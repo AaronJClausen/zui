@@ -27,102 +27,15 @@ const key_translation = @import("keyboard.zig");
 
 const Proxy = wayland.Proxy;
 
-/// zui's host contract on Wayland windows, through libwayland-client and
-/// xdg-shell, on the thread that polls them: a Wayland client has no modal
-/// loop to escape, so events are read and dispatched in `zuiPoll` and
-/// `zuiWait`.
-///
-/// It reports the scale the compositor prefers, fractional where it
-/// offers fractional scales and viewports, the pointer, the wheel, keys
-/// through the compositor's keymap with their modifiers, evdev codes and
-/// repeats, typed text, focus, files dropped and the close button; the
-/// environment the desktop reports over D-Bus (theme, contrast, reduced
-/// motion, power); and SIGINT, SIGTERM and SIGHUP as terminate requests
-/// and the system sleeping and waking as lifecycle events. It sets the
-/// cursor, through cursor shapes where the compositor offers them and as
-/// built-in images otherwise, enables an input
-/// method's text at the caret of a frame's text-input request where it
-/// offers text input, reads and writes the clipboard, watches
-/// directories, offers notifications, file dialogs and opening URLs over
-/// the session bus, and waits for `nextFrame` on the
-/// display, the desktop's buses, its transfers and watches, a wake and a
-/// deadline.
-///
-/// Each window keeps a frame clock. `zuiPresenting` asks the compositor
-/// for a frame callback and, through `wp_presentation`, a feedback, both
-/// carried by the commit of the frame that follows; the feedback reports
-/// the frame shown and the display's refresh, from which the next refresh
-/// is predicted. Once a window has had a frame answered, a frame that is
-/// due waits for the answer to the callback its last frame carried: frames
-/// come at the display's rate, and a window the compositor hides draws only
-/// on input, without the renderer's swap ever having to wait. A window left
-/// unanswered for longer than an answer takes, as a hidden one is, stops
-/// holding the frames of the others, and one never answered, as a surface
-/// without a role, holds none. A configure appends `.redraw` to the
-/// window's next record.
-///
-/// `init` opens `.main`, and `zuiOpenWindow` up to `max_windows - 1` more,
-/// each a surface with its own events, scale, requests and chrome. The
-/// pointer's and the keyboard's events reach the window whose surface
-/// they entered. The seat, the clipboard, the watches and the services
-/// belong to the host, so they work whichever windows are open, and a
-/// terminate request, the system sleeping and the desktop's settings
-/// reach every window.
-///
-/// A window opened with `title_bar = .custom` asks the compositor, through
-/// xdg-decoration where it is offered, to leave the decorations to the
-/// window. Presses on the frame's chrome regions go to the compositor: the
-/// title bar moves the window, maximizes it on a double click and opens
-/// the window menu on a secondary click, and the edges resize it. The host
-/// works the caption buttons itself, and reports `custom_title_bar` and
-/// `window_maximized`. A compositor that insists on drawing its own title
-/// bar gets it, and `custom_title_bar` is then false.
-///
-/// A window with the native title bar gets the compositor's decorations
-/// through xdg-decoration. Where the compositor offers none, or answers that
-/// the window decorates itself, the host draws a title bar of its own above
-/// the window, a `HostTitleBar`, which moves, maximizes, minimizes, resizes and
-/// closes it.
-///
-/// A protocol error, or the compositor's connection ending, delivers a
-/// terminate request to every window, and the poll after it reports each
-/// closed; `displayError` says why.
-///
-/// A window opened with a `material` other than `.none` gets a surface
-/// that holds alpha and a blur behind the whole of it, through
-/// `ext_background_effect_v1`, or KWin's `org_kde_kwin_blur` where only
-/// that is offered, and reports `system_material` true unless reduced
-/// transparency is on. Where the compositor blurs through neither, the
-/// window stays opaque and reports it false.
-///
-/// `deinit` closes every window; the host must not move after `init`,
-/// since the compositor's listeners and the signal handler hold pointers
-/// into it. A window opened with `visible = false` is a surface without a
-/// role, which the compositor never shows.
-///
-/// ```zig
-/// const App = struct {
-///     pub const Host = zui_host.Host;
-///     pub const Renderer = zui_gpu_renderer.Default;
-///     // ...
-/// };
-/// ```
+/// zui's host on Wayland. Must not move after `init`: listeners and the signal
+/// handler point into it.
 pub const WaylandHost = struct {
     const Host = WaylandHost;
     pub const zui_surfaces: zui.SurfaceKinds = .initOne(.wayland);
     pub const zui_capabilities: zui.HostCapabilities = .{ .windows = .many, .system_material = true, .custom_title_bar = true };
 
-    /// The windows open at once, `.main` among them.
     pub const max_windows = 4;
 
-    /// The clipboard's selection, as text. `write` offers it as UTF-8 to
-    /// any reader, up to `data_device.DataDevice.clipboard_text_capacity`
-    /// bytes. `read` answers from the host's wait once the selection's
-    /// owner has written it, with up to that many bytes, `""` when the
-    /// clipboard holds no text, or `.failed` when its owner takes longer
-    /// than `data_device.DataDevice.transfer_timeout_ns`. While no other
-    /// selection has been named since the last `write`, it answers that
-    /// text at once.
     pub const zuiClipboard = struct {
         pub fn write(host: *Host, text: []const u8) zui.ServiceError!void {
             try host.data_device.writeSelection(host.globals.data_device_manager, text, host.latest_input_serial);
@@ -140,71 +53,44 @@ pub const WaylandHost = struct {
     pub const zuiNotifications = session_services.Notifications(Host);
     pub const zuiFileDialogs = session_services.FileDialogs(Host);
 
-    /// At any zoom a notch scrolls the same distance on screen.
     pub const layout_units_per_wheel_notch = 40;
 
     io: std.Io,
-    /// Physical pixels per layout unit in place of the buffer scale, for
-    /// tests that must not depend on the monitor.
     forced_scale: ?f32 = null,
     forced_bus_addresses: ?desktop_bus.Addresses = null,
-    /// Answers services as a test says instead of handing them to the
-    /// bus, so nothing shows or opens.
     service_fake: ?*services.ServiceFake = null,
-    /// Behaves as under a compositor that blurs behind no window, so the
-    /// fallback can be seen where one does.
     system_material_unavailable: bool = false,
-    /// What the compositor offers to blur through, in place of what it
-    /// advertises, for tests that must not depend on the compositor: the
-    /// blur managers are then not bound, and nothing is sent.
     forced_blur_offers: ?material.BlurOffers = null,
-    /// Globals left unbound as if the compositor did not offer them, so the
-    /// fallbacks can be seen where it does; `ZUI_HOST_WAYLAND_IGNORE` adds
-    /// to them.
     ignored_globals: IgnoredGlobals = .{},
 
     display: *wayland.Display,
-    /// The errno `wl_display_get_error` gave once the connection failed or
-    /// the compositor ended it for a protocol error; null while it holds.
     display_error: ?i32,
     registry: *Proxy,
     globals: Globals,
-    /// `wp_presentation` reports times on `CLOCK_MONOTONIC`, the clock
-    /// `now` reads; on another, a frame shown takes the instant its report
-    /// arrives.
+    /// `now` reads `CLOCK_MONOTONIC`. On another clock, a frame shown takes the
+    /// instant its report arrives.
     presentation_clock_is_monotonic: bool = false,
     blur_offers: material.BlurOffers,
     pointer: ?*Proxy,
     keyboard_device: ?*Proxy,
     cursor_shape_device: ?*Proxy,
-    /// Null where the compositor offers cursor shapes, or no shared memory.
     image_cursor: ?cursor_images.ImageCursor,
-    /// Null where the compositor offers no shared memory or subsurfaces.
     host_title_bar_memory: ?HostTitleBarMemory,
     keyboard: key_translation.Keyboard,
 
     windows: [max_windows]Window,
-    /// The id the next window opens with; ids are never given twice.
     next_window_id: u32,
-    /// The window whose surface the pointer entered, until it leaves.
     pointer_window: ?*Window,
-    /// The window whose surface has the keyboard's focus.
     keyboard_window: ?*Window,
-    /// The window whose surface has the seat's text-input focus.
     text_input_window: ?*Window,
-    /// The window the last drag entered, which its drop's files reach.
+    /// Outlives the drag, whose dropped files arrive later.
     drag_window: ?*Window,
 
-    /// The pointer is over `pointer_window`'s host-drawn title bar, not its
-    /// surface.
     pointer_on_host_title_bar: bool,
-    /// In the surface coordinates of `pointer_window`, or of its title bar.
+    /// In the surface coordinates of `pointer_window`, or of its host title bar.
     pointer_position: [2]f32,
     pointer_enter_serial: ?u32,
-    /// The serial of the last key, button or focus, which setting the
-    /// clipboard's selection names.
     latest_input_serial: u32,
-    /// In the surface coordinates of `drag_window`.
     drag_position: [2]f32,
     wheel_notches: [2]?i32,
     key_repeat: KeyRepeat,
@@ -216,17 +102,13 @@ pub const WaylandHost = struct {
     const app_id = "zui";
     const HostTitleBarMemory = HostTitleBar.Memory(max_windows);
 
-    /// The value of this variable, a list such as
-    /// `xdg-decoration,cursor-shape`, names globals to leave unbound.
+    /// Names globals to leave unbound, such as `xdg-decoration,cursor-shape`.
     pub const ignore_variable = "ZUI_HOST_WAYLAND_IGNORE";
 
     pub const IgnoredGlobals = struct {
-        /// `zxdg_decoration_manager_v1`: a native title bar is then the host's.
         decoration_manager: bool = false,
-        /// `wp_cursor_shape_manager_v1`: the cursor is then a built-in image.
         cursor_shape_manager: bool = false,
 
-        /// Those `value`, the variable's, names, added to these.
         pub fn with(self: IgnoredGlobals, value: ?[]const u8) IgnoredGlobals {
             const names = value orelse return self;
             var ignored = self;
@@ -238,16 +120,12 @@ pub const WaylandHost = struct {
             return ignored;
         }
     };
-    /// A frame late by more repeats than this gets this many, not a burst.
     const most_repeats_at_once = 4;
-    /// Keys per second; a compositor asking for more gets this many.
-    const fastest_repeat_rate = 1000;
+    const highest_keys_per_second = 1000;
 
     const KeyRepeat = struct {
-        /// Keys per second; 0 turns repeating off. Until the compositor
-        /// says otherwise, which before wl_keyboard version 4 it never
-        /// does, X's usual rate and delay.
-        rate: u32 = 25,
+        /// Compositors send no `repeat_info` before wl_keyboard version 4.
+        keys_per_second: u32 = 25,
         delay_ns: u64 = 600 * std.time.ns_per_ms,
         held: ?HeldKey = null,
 
@@ -271,80 +149,48 @@ pub const WaylandHost = struct {
         presentation: ?*Proxy = null,
     };
 
-    /// One of the host's windows: its surface and the role that shows it,
-    /// what it has been told and asked since its last poll, its size and
-    /// scale, and its chrome.
     pub const Window = struct {
         host: *Host,
         id: zui.WindowId = .main,
-        /// Holds an open window, from `zuiOpenWindow` to `zuiCloseWindow`.
         in_use: bool = false,
         surface: *Proxy = undefined,
         xdg_surface: ?*Proxy = null,
         toplevel: ?*Proxy = null,
-        /// Both null unless the compositor offers fractional scales and
-        /// viewports, which the host uses together.
         fractional_scale: ?*Proxy = null,
         viewport: ?*Proxy = null,
 
         inbox: Inbox = .{},
-        /// Something reached the inbox, or changed the next frame's size or
-        /// scale, since the last poll.
         changed_since_poll: bool = false,
         closed: bool = false,
         configured: bool = false,
-        /// The poll after the one that delivered a terminate request reports
-        /// the window closed.
         terminate_delivered: bool = false,
-        /// In surface coordinates, which are physical pixels over
-        /// `pixelsPerSurfaceCoordinate()`.
         surface_size: [2]u32 = .{ 0, 0 },
         configured_size: ?[2]u32 = null,
         buffer_scale: i32 = 1,
-        /// In 120ths, null until the compositor first prefers one; from then
-        /// on the buffer scale stays 1 and the viewport sizes the surface.
+        /// In 120ths. Once set, the buffer scale stays 1 and the viewport sizes the surface.
         preferred_fractional_scale: ?u32 = null,
-        /// The surface size the viewport was last given.
         viewport_destination: ?[2]u32 = null,
-        /// What the last poll converted surface coordinates to layout units by.
         surface_coordinates_per_unit: f32 = 1,
         requests: zui.HostRequests = .{},
         applied_cursor: ?zui.Cursor = null,
         window_chrome: chrome.WindowChrome = .{},
-        /// The host's title bar, where the compositor decorates nothing.
         host_title_bar: ?HostTitleBar = null,
-        /// The geometry last given to `xdg_surface.set_window_geometry`.
         window_geometry: ?[4]i32 = null,
         window_material: material.WindowMaterial = .{},
-        /// Null until the window has reported the whole environment.
         reported_environment: ?ReportedEnvironment = null,
-        /// Guards what `zuiPresenting` changes, since a render thread may
-        /// call it while the polling thread dispatches the compositor's
-        /// answers.
         frame_lock: std.Io.Mutex = .init,
-        /// Asked for by `zuiPresenting` and carried by the frame's commit;
-        /// null once the compositor has answered it.
         frame_callback: ?*Proxy = null,
-        /// The compositor answers with the frame callback, which never comes
-        /// for a surface it never shows.
+        /// No frame callback comes for a surface never shown.
         frame_answers: frame_pacing.FrameAnswers = .{},
         feedbacks_in_flight: [feedback_capacity]FeedbackInFlight = @splat(.{}),
-        /// Frames presented while every feedback was in flight, which were
-        /// given none, so their showing is never reported.
         frames_without_feedback: u32 = 0,
-        /// The last frame the compositor reported shown.
         shown: ?zui.FrameShown = null,
-        /// When the display last showed one of this window's frames.
         last_presented_at: ?zui.Instant = null,
-        /// The display's refresh interval, as the last frame shown
-        /// reported it; 0 when unknown.
+        /// 0 when unknown.
         refresh_ns: u64 = 0,
 
-        /// How many frames may await their presentation feedback at once.
         pub const feedback_capacity = 4;
 
-        /// A frame's presentation feedback, held until the compositor
-        /// answers it; a free slot's `proxy` is null.
         pub const FeedbackInFlight = struct {
             proxy: ?*Proxy = null,
             frame: u64 = 0,
@@ -355,8 +201,7 @@ pub const WaylandHost = struct {
             self.changed_since_poll = true;
         }
 
-        /// A window that delivered a terminate request awaits the poll that
-        /// reports it closed, or a wait after it would never end: a hidden
+        /// Without the poll after a terminate request, a wait would never end: a hidden
         /// window's frames are held until the compositor answers one.
         fn awaitsPollAtOnce(self: *const Window) bool {
             return self.in_use and (self.closed or self.terminate_delivered);
@@ -367,16 +212,11 @@ pub const WaylandHost = struct {
             self.changed_since_poll = true;
         }
 
-        /// The buffer's physical pixels per surface coordinate: the fractional
-        /// scale once the compositor prefers one, the buffer scale until then.
-        /// The renderer sizes the buffer at the viewport times the scale,
-        /// which is the surface's size times this.
         pub fn pixelsPerSurfaceCoordinate(self: *const Window) f32 {
             if (self.preferred_fractional_scale) |scale_120ths| return @as(f32, @floatFromInt(scale_120ths)) / wayland.fractional_scale_denominator;
             return @floatFromInt(self.buffer_scale);
         }
 
-        /// The buffer's size in physical pixels, which the renderer draws at.
         pub fn bufferSize(self: *const Window) [2]u32 {
             const pixels_per_surface_coordinate = self.pixelsPerSurfaceCoordinate();
             var size: [2]u32 = undefined;
@@ -384,9 +224,7 @@ pub const WaylandHost = struct {
             return size;
         }
 
-        /// At a fractional scale the buffer is drawn at physical pixels, so
-        /// the viewport gives the surface its size in surface coordinates; the
-        /// renderer's next commit applies it.
+        /// The renderer's next commit applies it.
         fn sizeViewport(self: *Window) void {
             if (self.preferred_fractional_scale == null) return;
             const viewport = self.viewport orelse return;
@@ -395,8 +233,6 @@ pub const WaylandHost = struct {
             wayland.send(viewport, wayland.viewport_set_destination, .{ @as(i32, @intCast(self.surface_size[0])), @as(i32, @intCast(self.surface_size[1])) });
         }
 
-        /// A native title bar the compositor does not draw, as it offers no
-        /// decorations or answers that the window draws its own.
         fn needsHostTitleBar(self: *const Window) bool {
             if (self.window_chrome.asked_for_custom or self.toplevel == null) return false;
             return self.window_chrome.decoration == null or self.window_chrome.decoration_mode == .client_side;
@@ -420,8 +256,6 @@ pub const WaylandHost = struct {
             if (self.reported_environment != null) self.reportEnvironment(self.host.session.settings);
         }
 
-        /// Reports each setting that differs from what the window last
-        /// reported, or every one the first time.
         fn reportEnvironment(self: *Window, settings: DesktopSettings) void {
             const current: ReportedEnvironment = .of(settings, .{
                 .shows_material = self.showsBlur(),
@@ -432,8 +266,6 @@ pub const WaylandHost = struct {
             self.reported_environment = current;
         }
 
-        /// The window holds alpha and the compositor still offers the blur
-        /// it was opened with.
         fn showsBlur(self: *const Window) bool {
             const protocol = self.window_material.protocol orelse return false;
             return self.host.blur_offers.offers(protocol);
@@ -443,8 +275,6 @@ pub const WaylandHost = struct {
             self.window_material.cover(self.host.globals.compositor.?, self.surface_size);
         }
 
-        /// Asks for the frame callback and the feedback that the commit of
-        /// frame `frame`, drawn at `at`, carries.
         fn prepareCommit(self: *Window, frame: u64, at: zui.Instant) void {
             self.frame_lock.lockUncancelable(self.host.io);
             defer self.frame_lock.unlock(self.host.io);
@@ -471,8 +301,6 @@ pub const WaylandHost = struct {
             slot.* = .{ .proxy = feedback, .frame = frame };
         }
 
-        /// The frame `feedback` was asked for, its slot freed; null for a
-        /// feedback the window no longer holds.
         fn releaseFeedback(self: *Window, feedback: *Proxy) ?u64 {
             self.frame_lock.lockUncancelable(self.host.io);
             defer self.frame_lock.unlock(self.host.io);
@@ -502,9 +330,6 @@ pub const WaylandHost = struct {
             return self.frame_answers.takesFrame(now_instant, self.changed_since_poll);
         }
 
-        /// The first refresh of the window's display after `instant`, or
-        /// null before the compositor has reported a frame shown with its
-        /// refresh.
         fn nextRefreshAfter(self: *const Window, instant: zui.Instant) ?zui.Instant {
             const presented_at = self.last_presented_at orelse return null;
             return frame_pacing.nextRefreshAfter(.{ .refresh_at = presented_at, .refresh_ns = self.refresh_ns }, instant);
@@ -534,11 +359,6 @@ pub const WaylandHost = struct {
             self.xdg_surface = null;
         }
 
-        // =============================================================
-        // What the compositor reports about this window. A harness calls
-        // these as the compositor's events would.
-        // =============================================================
-
         pub fn onConfigure(self: *Window, serial: u32) void {
             if (self.xdg_surface) |xdg_surface| wayland.send(xdg_surface, wayland.xdg_surface_ack_configure, .{serial});
             if (self.configured_size) |size| {
@@ -548,18 +368,14 @@ pub const WaylandHost = struct {
             self.configured = true;
             self.deliver(.redraw);
             if (self.window_chrome.applyConfigure()) self.reportEnvironmentChanges();
-            self.host.refreshTitleBar(self);
+            self.host.updateWindowGeometryAndHostTitleBar(self);
         }
 
-        /// A size of zero leaves the window's size to the client. `states` are
-        /// `xdg_toplevel.state`s, of which the host reads `maximized`.
         pub fn onToplevelConfigure(self: *Window, width: i32, height: i32, states: []const u32) void {
             self.configured_size = if (width > 0 and height > 0) .{ @intCast(width), @intCast(height) } else null;
             self.window_chrome.configured_maximized = chrome.statesHoldMaximized(states);
         }
 
-        /// The compositor says who draws the decorations. Drawing its own, it
-        /// takes the title bar back from a custom window.
         pub fn onDecorationConfigure(self: *Window, mode: chrome.DecorationMode) void {
             const was_custom = self.window_chrome.isCustom();
             self.window_chrome.onDecorationMode(mode);
@@ -572,7 +388,6 @@ pub const WaylandHost = struct {
             self.changed_since_poll = true;
         }
 
-        /// The compositor would show another frame.
         pub fn onFrameDone(self: *Window) void {
             self.frame_lock.lockUncancelable(self.host.io);
             defer self.frame_lock.unlock(self.host.io);
@@ -581,9 +396,6 @@ pub const WaylandHost = struct {
             self.frame_answers.answered();
         }
 
-        /// The compositor showed the frame `feedback` was asked for at
-        /// `at`, on a display that refreshes every `refresh_ns`, 0 when
-        /// unknown.
         pub fn onFramePresented(self: *Window, feedback: *Proxy, at: zui.Instant, refresh_ns: u32) void {
             const frame = self.releaseFeedback(feedback) orelse return;
             self.shown = .{ .frame = frame, .at = at };
@@ -591,13 +403,10 @@ pub const WaylandHost = struct {
             self.refresh_ns = refresh_ns;
         }
 
-        /// The compositor will never show the frame `feedback` was asked
-        /// for, as a later commit replaced it.
         pub fn onFrameDiscarded(self: *Window, feedback: *Proxy) void {
             _ = self.releaseFeedback(feedback);
         }
 
-        /// Ignored once the compositor has preferred a fractional scale.
         pub fn onPreferredBufferScale(self: *Window, factor: i32) void {
             if (self.preferred_fractional_scale != null) return;
             if (factor < 1 or factor == self.buffer_scale) return;
@@ -606,8 +415,6 @@ pub const WaylandHost = struct {
             self.changed_since_poll = true;
         }
 
-        /// In 120ths. The buffer scale returns to 1, since the buffer is then
-        /// drawn at physical pixels.
         pub fn onPreferredFractionalScale(self: *Window, scale_120ths: u32) void {
             if (scale_120ths == 0 or self.preferred_fractional_scale == scale_120ths) return;
             if (self.buffer_scale != 1 and wayland.wl_proxy_get_version(self.surface) >= 3) wayland.send(self.surface, wayland.surface_set_buffer_scale, .{@as(i32, 1)});
@@ -678,8 +485,7 @@ pub const WaylandHost = struct {
         self.openDataDevice();
         self.openTextInput();
 
-        // The seat's devices and their keymap each answer what the round
-        // trip before them asked for.
+        // Two round trips: the seat's devices, then their keymap.
         try self.openWindowIn(&self.windows[0], .main, options, 2);
 
         self.session.connectDesktop(self.forced_bus_addresses, self);
@@ -687,8 +493,6 @@ pub const WaylandHost = struct {
         self.session.handleTerminationSignals();
     }
 
-    /// Opens a window as `init` opens `.main`, hidden or shown as `options`
-    /// say, and returns once the compositor has configured it.
     pub fn zuiOpenWindow(self: *Host, options: zui.WindowOptions) zui.OpenWindowError!zui.WindowId {
         const window = for (&self.windows) |*window| {
             if (!window.in_use) break window;
@@ -700,8 +504,6 @@ pub const WaylandHost = struct {
         return id;
     }
 
-    /// Destroys `window`'s surface and frees its slot; its id polls false
-    /// from now on.
     pub fn zuiCloseWindow(self: *Host, id: zui.WindowId) void {
         const window = self.windowById(id) orelse return;
         if (self.pointer_window == window) {
@@ -722,18 +524,15 @@ pub const WaylandHost = struct {
         _ = wayland.wl_display_flush(self.display);
     }
 
-    /// The session the desktop's services are reached through.
     pub fn desktopSession(self: *Host) *Session {
         return &self.session;
     }
 
-    /// Whether the window `id` names is open and not closed by the user.
     pub fn hasOpenWindow(self: *Host, id: zui.WindowId) bool {
         const window = self.windowById(id) orelse return false;
         return !window.closed;
     }
 
-    /// The open window `id` names, or null.
     pub fn windowById(self: *Host, id: zui.WindowId) ?*Window {
         for (&self.windows) |*window| if (window.in_use and window.id == id) return window;
         return null;
@@ -751,8 +550,6 @@ pub const WaylandHost = struct {
         return null;
     }
 
-    /// Opens or closes the window's own title bar as `needsHostTitleBar`
-    /// says.
     fn openOrCloseHostTitleBar(self: *Host, window: *Window) void {
         const wanted = window.needsHostTitleBar();
         if (wanted == (window.host_title_bar != null)) return;
@@ -769,12 +566,10 @@ pub const WaylandHost = struct {
             window.host_title_bar = null;
             if (self.pointer_window == window) self.pointer_on_host_title_bar = false;
         }
-        self.refreshTitleBar(window);
+        self.updateWindowGeometryAndHostTitleBar(window);
     }
 
-    /// Draws the window's own title bar for its size, scale and theme, and
-    /// gives the window a geometry that holds it.
-    fn refreshTitleBar(self: *Host, window: *Window) void {
+    fn updateWindowGeometryAndHostTitleBar(self: *Host, window: *Window) void {
         const xdg_surface = window.xdg_surface orelse return;
         const bar_height: i32 = if (window.host_title_bar != null) HostTitleBar.height else 0;
         const width: i32 = @intCast(window.surface_size[0]);
@@ -796,8 +591,6 @@ pub const WaylandHost = struct {
         });
     }
 
-    /// Round trips until the compositor has configured the window, and at
-    /// least `least_round_trips` times.
     fn openWindowIn(self: *Host, window: *Window, id: zui.WindowId, options: zui.WindowOptions, least_round_trips: u32) !void {
         window.* = .{
             .host = self,
@@ -827,8 +620,7 @@ pub const WaylandHost = struct {
             if (wayland.wl_display_roundtrip(self.display) < 0) return error.CompositorUnreachable;
         }
         if (!window.configured) return error.WindowNotConfigured;
-        // After the round trips, which bring the background effect's
-        // capabilities.
+        // The round trips bring the background effect's capabilities.
         const offers: material.BlurOffers = if (self.system_material_unavailable) .{} else self.blur_offers;
         window.window_material.begin(options.material, offers, .{ .background_effect = self.globals.background_effect_manager, .kde_blur = self.globals.kde_blur_manager }, window.surface);
         window.coverWithBlur();
@@ -872,8 +664,6 @@ pub const WaylandHost = struct {
         wayland.addListener(fractional_scale, &fractional_scale_listener, window);
     }
 
-    /// Maps the memory the built-in cursor images and the host's title bars
-    /// are drawn into, once, where the compositor needs them.
     fn openSharedMemory(self: *Host) void {
         const wl_shm = self.globals.shm orelse return;
         const compositor = self.globals.compositor.?;
@@ -896,8 +686,7 @@ pub const WaylandHost = struct {
         wayland.addListener(proxy, &text_input_listener, self);
     }
 
-    /// Call after the renderer's `deinit`, whose EGL objects live on this
-    /// display.
+    /// Call after the renderer's `deinit`: its EGL objects live on this display.
     pub fn deinit(self: *Host) void {
         self.session.close();
         self.data_device.deinit();
@@ -944,7 +733,7 @@ pub const WaylandHost = struct {
         window.surface_coordinates_per_unit = surface_coordinates_per_unit;
         window.sizeViewport();
         window.coverWithBlur();
-        self.refreshTitleBar(window);
+        self.updateWindowGeometryAndHostTitleBar(window);
         const polled_at = self.now();
         record.begin(.{
             .now = polled_at,
@@ -958,21 +747,16 @@ pub const WaylandHost = struct {
         return true;
     }
 
-    /// Why the connection to the compositor ended, as an errno: `EPROTO` for
-    /// a protocol error. Null while it holds.
+    /// An errno, `EPROTO` for a protocol error. Null while connected.
     pub fn displayError(self: *const Host) ?i32 {
         return self.display_error;
     }
 
-    /// What the last poll of `id` converted surface coordinates to layout
-    /// units by, or 1 for a window that is not open.
     pub fn surfaceCoordinatesPerUnit(self: *Host, id: zui.WindowId) f32 {
         const window = self.windowById(id) orelse return 1;
         return window.surface_coordinates_per_unit;
     }
 
-    /// Reads whatever the compositor and the desktop have sent, without
-    /// waiting, and dispatches it, with any repeats and signals that came due.
     fn readAvailableEvents(self: *Host) void {
         _ = self.waitForEvents(0);
         self.deliverDueRepeats();
@@ -992,18 +776,6 @@ pub const WaylandHost = struct {
         return buffer[0..open_count];
     }
 
-    /// Returns on a wake, a signal or a window closing; on input in any
-    /// window, a key's repeat, or a change of size, scale or environment
-    /// once the frame is not held for the compositor to answer the last
-    /// one, or at once while no frame awaits an answer; and for
-    /// `.immediately` and `.at` also once the instant has come and the
-    /// frame is not held. `.next_display_frame` waits as `.immediately`
-    /// while a frame is held, and otherwise until the soonest refresh a
-    /// window's clock predicts, or not at all before any clock predicts one.
-    /// Whatever `next` is, a held wait ends within
-    /// `answer_expected_within_ns` of the frame it holds for. The
-    /// compositor's and the buses' other messages, such as a ping or a
-    /// buffer released after each frame, are dispatched without ending it.
     pub fn zuiWait(self: *Host, next: zui.NextFrame) void {
         defer self.session.clearWake();
         var facts_buffer: [max_windows]frame_pacing.WindowFacts = undefined;
@@ -1024,7 +796,6 @@ pub const WaylandHost = struct {
         }
     }
 
-    /// Null when no window's clock predicts a refresh.
     fn soonestRefreshAfter(self: *const Host, instant: zui.Instant) ?zui.Instant {
         var soonest: ?zui.Instant = null;
         for (&self.windows) |*window| if (window.in_use) {
@@ -1035,9 +806,6 @@ pub const WaylandHost = struct {
 
     const Waited = enum { events, woken, timed_out };
 
-    /// Waits up to `timeout_ns` (forever for null) for the display, the
-    /// desktop's buses, a transfer, a watch or a wake, then reads and
-    /// dispatches what they sent.
     fn waitForEvents(self: *Host, timeout_ns: ?u64) Waited {
         self.session.publishPending();
         if (self.display_error != null) return .events;
@@ -1093,9 +861,7 @@ pub const WaylandHost = struct {
         return if (polled and ready > 0) .events else .timed_out;
     }
 
-    /// Every window is told to terminate, and the poll after the one that
-    /// tells it reports it closed; the display is never read again, so no
-    /// wait spins on it.
+    /// The display is never read again, so no wait spins on it.
     fn endAfterDisplayError(self: *Host) void {
         if (self.display_error != null) return;
         const errno = wayland.wl_display_get_error(self.display);
@@ -1103,7 +869,6 @@ pub const WaylandHost = struct {
         self.deliverToEveryWindow(.{ .lifecycle = .terminate_requested });
     }
 
-    /// Asking for a window that is not open panics.
     pub fn zuiSurface(self: *Host, id: zui.WindowId) zui.Surface {
         const window = self.windowById(id) orelse std.debug.panic("zui_host: window {d} is not open", .{@intFromEnum(id)});
         return .{
@@ -1114,7 +879,6 @@ pub const WaylandHost = struct {
         };
     }
 
-    /// Takes the requests of each frame drawn for `id`.
     pub fn zuiApply(self: *Host, id: zui.WindowId, requests: zui.HostRequests) void {
         const window = self.windowById(id) orelse return;
         window.requests = requests;
@@ -1123,11 +887,6 @@ pub const WaylandHost = struct {
         _ = wayland.wl_display_flush(self.display);
     }
 
-    /// `id`'s frame clock: `ready` unless the compositor has yet to answer
-    /// its last frame, or, later than an answer takes, without input since
-    /// its last poll; the next refresh and the refresh interval once a
-    /// frame has been reported shown; and the last frame shown. A window
-    /// that is not open reports the defaults.
     pub fn zuiFrameClock(self: *Host, id: zui.WindowId) zui.FrameClock {
         const window = self.windowById(id) orelse return .{};
         const now_instant = self.now();
@@ -1139,59 +898,37 @@ pub const WaylandHost = struct {
         };
     }
 
-    /// Asks for the frame callback and the presentation feedback the commit
-    /// of `frame` carries, on the thread that submits it. At most
-    /// `Window.feedback_capacity` feedbacks are in flight; a frame
-    /// presented past them gets none, counted in the window's
-    /// `frames_without_feedback`.
     pub fn zuiPresenting(self: *Host, id: zui.WindowId, frame: zui.PresentedFrame) void {
         const window = self.windowById(id) orelse return;
         window.prepareCommit(frame.frame, self.now());
     }
 
-    /// Answers services through `fake` instead of the bus, from the next
-    /// call on.
     pub fn fakeServices(self: *Host, fake: *services.ServiceFake) void {
         self.service_fake = fake;
         self.session.services.fake = fake;
     }
 
-    /// Keeps up to `chrome.ChromeSnapshot.capacity` of `regions`, in
-    /// surface coordinates, to hit-test presses against; the rest are cut
-    /// from the end and counted in the window's
-    /// `window_chrome.snapshot.dropped`. A window without a custom title bar
-    /// keeps none.
     pub fn zuiChromeRegions(self: *Host, id: zui.WindowId, regions: []const zui.ChromeRegion) void {
         const window = self.windowById(id) orelse return;
         window.window_chrome.publish(regions, window.surface_coordinates_per_unit);
     }
 
-    /// What a press at `position`, in `id`'s surface coordinates, would be
-    /// to the window manager, from the window's last frame's chrome
-    /// regions: null where it reaches zui.
     pub fn chromeKindAt(self: *Host, id: zui.WindowId, position: [2]f32) ?zui.ChromeKind {
         const window = self.windowById(id) orelse return null;
         return window.window_chrome.kindAt(position);
     }
 
-    /// Closes the main window as its close button does: the next poll
-    /// returns false.
     pub fn close(self: *Host) void {
         const window = self.windowById(.main) orelse return;
         window.onClose();
     }
 
-    /// Asks the compositor to minimize the main window, as its minimize
-    /// button does, for an application that works its drawn caption buttons
-    /// from `clicked`, as the keyboard and a screen reader press them.
     pub fn minimize(self: *Host) void {
         const window = self.windowById(.main) orelse return;
         window.window_chrome.minimize(window.windowManager());
         _ = wayland.wl_display_flush(self.display);
     }
 
-    /// Asks the compositor to maximize the main window, or to restore it
-    /// when it is maximized.
     pub fn toggleMaximized(self: *Host) void {
         const window = self.windowById(.main) orelse return;
         window.window_chrome.toggleMaximized(window.windowManager());
@@ -1202,14 +939,6 @@ pub const WaylandHost = struct {
         for (&self.windows) |*window| if (window.in_use) window.deliver(event);
     }
 
-    // =================================================================
-    // What the compositor reports about the seat. A harness calls these
-    // as the compositor's events would.
-    // =================================================================
-
-    /// The seat's text-input focus came to `surface`; on one of the
-    /// windows', the input method is enabled again if its last frame asked
-    /// for it.
     pub fn onTextInputEnter(self: *Host, surface: ?*Proxy) void {
         const window = self.windowOfSurface(surface) orelse return;
         self.text_input_window = window;
@@ -1224,21 +953,16 @@ pub const WaylandHost = struct {
         self.text_input.onLeave();
     }
 
-    /// Kept, not reported, from the next `done` on.
     pub fn onPreeditString(self: *Host, utf8: ?[]const u8, cursor_begin: i32, cursor_end: i32) void {
         self.text_input.onPreeditString(utf8, cursor_begin, cursor_end);
     }
 
-    /// Typed at the next `done`.
     pub fn onCommitString(self: *Host, utf8: ?[]const u8) void {
         self.text_input.onCommitString(utf8);
     }
 
-    /// Text committed since the last `done` is typed into the window with
-    /// the text-input focus, and ends a wait; a `done` that commits none
-    /// does not. The serial is not compared with the commits: text is
-    /// applied whatever it is, and the host answers no `done` with requests
-    /// whose state a stale one would change.
+    /// Ignores `serial`: committed text applies whatever it is, and the host answers
+    /// no `done` with requests that a stale one would change.
     pub fn onTextInputDone(self: *Host, serial: u32) void {
         _ = serial;
         const applied = self.text_input.onDone();
@@ -1247,39 +971,29 @@ pub const WaylandHost = struct {
         if (applied.committed_text.len > 0) window.deliverText(applied.committed_text);
     }
 
-    /// A drag entered `surface`, at `position` in its surface coordinates;
-    /// one that offers a URI list is accepted.
     pub fn onDragEnter(self: *Host, serial: u32, surface: ?*Proxy, offer: ?*Proxy, position: [2]f32) void {
         self.drag_window = self.windowOfSurface(surface);
         self.data_device.onDragEnter(serial, offer);
         self.drag_position = position;
     }
 
-    /// In surface coordinates.
     pub fn onDragMotion(self: *Host, position: [2]f32) void {
         self.drag_position = position;
     }
 
-    /// The drag left without dropping.
     pub fn onDragLeave(self: *Host) void {
         self.data_device.onDragLeave();
     }
 
-    /// The files arrive as `files_dropped`, at the drag's last position,
-    /// once the drag's source has written their URI list.
     pub fn onDrop(self: *Host) void {
         self.data_device.onDrop();
     }
 
-    /// Reads a URI list from `read_fd` as if it had been dropped at the
-    /// drag's last position; a harness calls this as a drop's transfer
-    /// would. `read_fd` is then the host's to close.
+    /// Takes ownership of `read_fd`.
     pub fn receiveDropFrom(self: *Host, read_fd: i32) void {
         self.data_device.receiveDropFrom(read_fd);
     }
 
-    /// The pointer entered `surface`, at `position` in its surface
-    /// coordinates; until it leaves, its events reach that surface's window.
     pub fn onPointerEnter(self: *Host, surface: ?*Proxy, serial: u32, position: [2]f32) void {
         if (self.windowOfTitleBar(surface)) |owner| {
             self.pointer_window = owner;
@@ -1323,11 +1037,8 @@ pub const WaylandHost = struct {
         window.deliver(.{ .pointer_move = .{ .pointer = self.mouseAt(self.now()) } });
     }
 
-    /// A press on the title bar or an edge goes to the compositor, with
-    /// the serial `onInputSerial` gave last, and neither it nor its release
-    /// reaches zui. A caption button's press does, and its release arrives
-    /// as `pointer_cancel`: the host works the button, so zui shows the
-    /// press and reports no click.
+    /// A caption button's release arrives as `pointer_cancel`: the host works the
+    /// button, so zui reports no click.
     pub fn onPointerButton(self: *Host, evdev_button: u32, pressed: bool) void {
         const window = self.pointer_window orelse return;
         const button = keys.buttonFromEvdev(evdev_button) orelse return;
@@ -1354,9 +1065,6 @@ pub const WaylandHost = struct {
         window.deliver(if (pressed) .{ .pointer_down = press } else .{ .pointer_up = press });
     }
 
-    /// A press on the host's title bar goes to the compositor as one on a
-    /// custom title bar's chrome does, and a caption button works on its
-    /// release; none of it reaches zui.
     fn onTitleBarButton(self: *Host, window: *Window, button: zui.Button, pressed: bool) void {
         const bar = if (window.host_title_bar) |*bar| bar else return;
         const kind = HostTitleBar.kindAt(window.surface_size[0], window.window_chrome.resizable, self.pointer_position);
@@ -1378,13 +1086,12 @@ pub const WaylandHost = struct {
         _ = wayland.wl_display_flush(self.display);
     }
 
-    /// Wheels move in notches, reported before the axis they turn.
+    /// Arrives before the axis event it belongs to.
     pub fn onPointerAxisNotches(self: *Host, axis: u32, notches: i32) void {
         if (axis > wayland.pointer_axis_horizontal) return;
         self.wheel_notches[axis] = notches;
     }
 
-    /// Positive scrolls toward the end of the content, as zui's wheel does.
     pub fn onPointerAxis(self: *Host, axis: u32, value: f32) void {
         if (axis > wayland.pointer_axis_horizontal) return;
         const notches = self.wheel_notches[axis];
@@ -1405,8 +1112,6 @@ pub const WaylandHost = struct {
         return (self.forced_scale orelse pixels_per_surface_coordinate) / pixels_per_surface_coordinate;
     }
 
-    /// Takes the keymap as the compositor sent it, or the system's
-    /// default for null, which a harness without a seat uses.
     pub fn useKeymap(self: *Host, text: ?[*:0]const u8) error{InvalidKeymap}!void {
         const keymap = if (text) |keymap_text|
             xkb.xkb_keymap_new_from_string(self.keyboard.context, keymap_text, xkb.keymap_format_text_v1, 0)
@@ -1416,14 +1121,10 @@ pub const WaylandHost = struct {
         try self.keyboard.replaceKeymap(new_keymap, xkb.xkb_state_new(new_keymap));
     }
 
-    /// The serial of the input event a clipboard write that follows
-    /// answers.
     pub fn onInputSerial(self: *Host, serial: u32) void {
         self.latest_input_serial = serial;
     }
 
-    /// The keyboard's focus came to `surface`; until it leaves, keys reach
-    /// that surface's window.
     pub fn onKeyboardEnter(self: *Host, surface: ?*Proxy) void {
         const window = self.windowOfSurface(surface) orelse return;
         self.keyboard_window = window;
@@ -1443,29 +1144,23 @@ pub const WaylandHost = struct {
         self.keyboard.updateModifiers(depressed, latched, locked, 0, 0, group);
     }
 
-    /// A key held past the repeat delay repeats until it is released or
-    /// another key that repeats is pressed; a modifier pressed meanwhile
-    /// leaves it repeating.
     pub fn onKey(self: *Host, evdev_code: u32, pressed: bool) void {
         const at = self.now();
         self.deliverKey(evdev_code, pressed, false, at);
         const repeat = &self.key_repeat;
-        if (pressed and repeat.rate > 0 and self.keyboard_window != null and self.keyboard.keyRepeats(evdev_code)) {
+        if (pressed and repeat.keys_per_second > 0 and self.keyboard_window != null and self.keyboard.keyRepeats(evdev_code)) {
             repeat.held = .{ .evdev_code = evdev_code, .next_at = at.addNanoseconds(repeat.delay_ns) };
         } else if (!pressed) if (repeat.held) |held| if (held.evdev_code == evdev_code) {
             repeat.held = null;
         };
     }
 
-    /// Keys per second and the delay before the first repeat, in
-    /// milliseconds; a rate of 0 turns repeating off.
     pub fn onRepeatInfo(self: *Host, rate: i32, delay_ms: i32) void {
-        self.key_repeat.rate = @intCast(std.math.clamp(rate, 0, fastest_repeat_rate));
+        self.key_repeat.keys_per_second = @intCast(std.math.clamp(rate, 0, highest_keys_per_second));
         self.key_repeat.delay_ns = @as(u64, @intCast(@max(delay_ms, 0))) * std.time.ns_per_ms;
-        if (self.key_repeat.rate == 0) self.key_repeat.held = null;
+        if (self.key_repeat.keys_per_second == 0) self.key_repeat.held = null;
     }
 
-    /// When the held key repeats next, or null when none is held.
     pub fn nextRepeatAt(self: *const Host) ?zui.Instant {
         const held = self.key_repeat.held orelse return null;
         return held.next_at;
@@ -1478,10 +1173,9 @@ pub const WaylandHost = struct {
         if (pressed) self.typeKey(window, evdev_code, repeat);
     }
 
-    /// Each repeat is delivered at the instant it was due.
     fn deliverDueRepeats(self: *Host) void {
         const held = if (self.key_repeat.held) |*held| held else return;
-        const interval_ns = std.time.ns_per_s / self.key_repeat.rate;
+        const interval_ns = std.time.ns_per_s / self.key_repeat.keys_per_second;
         const now_instant = self.now();
         var delivered: u32 = 0;
         while (!now_instant.isBefore(held.next_at)) : (held.next_at = held.next_at.addNanoseconds(interval_ns)) {
@@ -1494,7 +1188,6 @@ pub const WaylandHost = struct {
         }
     }
 
-    /// The logical key at an evdev code in the current keymap.
     pub fn keyOf(self: *const Host, evdev_code: u32) zui.Key {
         return self.keyboard.keyOf(evdev_code);
     }
@@ -1505,21 +1198,15 @@ pub const WaylandHost = struct {
         if (key_translation.composedText(state, &self.keyboard.compose, self.keyboard.modifiers, evdev_code, repeat, &utf8)) |typed| window.deliverText(typed);
     }
 
-    /// What the desktop reports, to every window; a harness calls this as
-    /// the buses' replies and signals would.
     pub fn onDesktopReport(self: *Host, report: desktop_bus.Report) void {
         if (self.session.applyDesktopReport(report)) |lifecycle| return self.deliverToEveryWindow(.{ .lifecycle = lifecycle });
         for (&self.windows) |*window| if (window.in_use) window.reportEnvironmentChanges();
     }
 
-    /// Which of the desktop's services answered. The settings of one that
-    /// did not, or of a bus that could not be reached, as in a container
-    /// or under a compositor without a session bus, stay at zui's defaults.
     pub fn environmentSources(self: *const Host) desktop_bus.AnsweredServices {
         return self.session.desktop.sources;
     }
 
-    /// Whether this host turns `signal` into a terminate request.
     pub fn handlesSignal(self: *const Host, signal: std.posix.SIG) bool {
         return self.session.handlesSignal(signal);
     }
@@ -1548,13 +1235,12 @@ pub const WaylandHost = struct {
         window.applied_cursor = cursor;
     }
 
-    /// The cursor the pointer shows, null before it entered a window.
     pub fn shownCursor(self: *const Host) ?zui.Cursor {
         const window = self.pointer_window orelse return null;
         return window.applied_cursor;
     }
 
-    /// wp_cursor_shape_device_v1's shapes, named as CSS names cursors.
+    /// `wp_cursor_shape_device_v1.shape` values.
     fn cursorShape(cursor: zui.Cursor) u32 {
         return switch (cursor) {
             .default => 1,
@@ -1618,24 +1304,20 @@ pub const WaylandHost = struct {
         if (format != wayland.keymap_format_xkb_v1 or size == 0) return;
         const mapped = std.posix.mmap(null, size, .{ .READ = true }, .{ .TYPE = .PRIVATE }, fd, 0) catch return;
         defer std.posix.munmap(mapped);
-        // The compositor's keymap ends with a 0 byte inside `size`.
+        // The keymap's 0 byte is inside `size`.
         if (mapped[size - 1] != 0) return;
         self.useKeymap(@ptrCast(mapped.ptr)) catch {};
     }
 
-    /// Whether `ext_background_effect_manager_v1` blurs, as its
-    /// `capabilities` event says; a change reaches every window.
     pub fn onBackgroundEffectCapabilities(self: *Host, capabilities: u32) void {
         self.blur_offers.background_effect_blurs = capabilities & wayland.background_effect_capability_blur != 0;
         for (&self.windows) |*window| if (window.in_use) window.reportEnvironmentChanges();
     }
 
-    /// Which clock `wp_presentation` reports times on.
     pub fn onPresentationClock(self: *Host, clock_id: u32) void {
         self.presentation_clock_is_monotonic = clock_id == @intFromEnum(linux.CLOCK.MONOTONIC);
     }
 
-    /// The instant a frame was shown at, from its feedback's time.
     fn presentedAt(self: *const Host, seconds_high: u32, seconds_low: u32, nanoseconds: u32) zui.Instant {
         if (!self.presentation_clock_is_monotonic) return self.now();
         const seconds = (@as(u64, seconds_high) << 32) | seconds_low;

@@ -8,8 +8,6 @@ const file_watch = @import("file_watch.zig");
 const Inbox = @import("../shared/inbox.zig").Inbox;
 const environment_changes = @import("../shared/environment_changes.zig");
 
-/// What the desktop's buses have said, and the language the process's
-/// environment names, which every window reports.
 pub const DesktopSettings = struct {
     theme: zui.Environment.Theme = .light,
     contrast: zui.Environment.Contrast = .normal,
@@ -26,8 +24,6 @@ pub const DesktopSettings = struct {
     }
 };
 
-/// The fields of `zui.Environment` a Linux host reports: the desktop's
-/// settings, and what the window manager decides about each window.
 pub const ReportedEnvironment = struct {
     theme: zui.Environment.Theme,
     contrast: zui.Environment.Contrast,
@@ -42,7 +38,6 @@ pub const ReportedEnvironment = struct {
     window_maximized: bool,
     accent: ?zui.Color,
 
-    /// The desktop's part of it, beside the window's.
     pub fn of(settings: DesktopSettings, window: WindowFacts) ReportedEnvironment {
         return .{
             .theme = settings.theme,
@@ -62,9 +57,6 @@ pub const ReportedEnvironment = struct {
 
     pub const WindowFacts = struct { shows_material: bool = false, custom_title_bar: bool = false, maximized: bool = false };
 
-    /// Pushes a change for each field of `current` that differs from
-    /// `reported`, or for every field when nothing was reported yet; true
-    /// when it pushed one.
     pub fn deliverChanges(reported: ?ReportedEnvironment, current: ReportedEnvironment, inbox: *Inbox) bool {
         return environment_changes.deliverChanges(ReportedEnvironment, reported, current, inbox, pushChange);
     }
@@ -74,38 +66,26 @@ pub const ReportedEnvironment = struct {
     }
 };
 
-/// What a Linux host holds whichever display server it shows its windows
-/// on: the wake, SIGINT, SIGTERM and SIGHUP as terminate requests, the
-/// desktop's settings over D-Bus, the services and the watches. It must
-/// not move after `open`, since the signal handler holds a pointer to it.
+/// Must not move after `open`: the signal handler and wakers point into it.
 pub const Session = struct {
     io: std.Io,
-    /// An eventfd: any thread writes it, and the wait reads it after it
-    /// returns, so a wake that came before the wait ends it.
+    /// An eventfd, read only after a wait, so an earlier wake still ends the wait.
     wake_fd: i32,
     desktop: desktop_bus.DesktopBus = .{},
     settings: DesktopSettings = .{},
     services: services.Services,
     file_watches: file_watch.Watches = .{},
 
-    /// Set by the signal handler, and taken by the next poll.
     termination_signalled: std.atomic.Value(bool) = .init(false),
-    /// For each of `termination_signals`, whether this session handles it,
-    /// and what `close` gives it back.
     handled_signals: [termination_signals.len]bool = @splat(false),
     replaced_signal_actions: [termination_signals.len]std.posix.Sigaction = undefined,
 
-    /// How long `connectDesktop` waits for the desktop's settings, so the
-    /// first frame has them; later answers arrive as changes.
+    /// The wait gives the first frame its settings. Later answers arrive as changes.
     pub const desktop_answer_timeout_ns = 250 * std.time.ns_per_ms;
     const termination_signals = [_]std.posix.SIG{ .INT, .TERM, .HUP };
 
-    /// The descriptors `pollDescriptors` gives, which a host waits on
-    /// beside its display's.
     pub const descriptor_count = 5;
 
-    /// Takes the language from `locale_variables`, which the session
-    /// reports for as long as it is open.
     pub fn open(self: *Session, io: std.Io, service_fake: ?*services.ServiceFake, locale_variables: locale.LocaleVariables) error{NoWakeEvent}!void {
         self.* = .{
             .io = io,
@@ -145,18 +125,12 @@ pub const Session = struct {
         _ = linux.read(self.wake_fd, std.mem.asBytes(&count), @sizeOf(u64));
     }
 
-    /// Connects to the desktop's buses, `addresses` or the environment's
-    /// for null, and waits up to `desktop_answer_timeout_ns` for their answers,
-    /// each reaching `listener.onDesktopReport(report)`.
     pub fn connectDesktop(self: *Session, addresses: ?desktop_bus.Addresses, listener: anytype) void {
         var session_address: [256]u8 = undefined;
         const chosen = addresses orelse desktop_bus.DesktopBus.addressesFromEnvironment(&session_address);
         self.connectDesktopUntil(chosen, listener, self.now().addNanoseconds(desktop_answer_timeout_ns));
     }
 
-    /// `connectDesktop` at `chosen`, waiting no later than `deadline`, for a
-    /// host that connects to the session bus for more and waits for all of
-    /// it at once.
     pub fn connectDesktopUntil(self: *Session, chosen: desktop_bus.Addresses, listener: anytype, deadline: zui.Instant) void {
         self.desktop.open(self.io, chosen, deadline);
         if (chosen.session) |session| self.services.open(self.io, session, deadline);
@@ -174,8 +148,6 @@ pub const Session = struct {
         }
     }
 
-    /// Takes a report into the settings, or returns the lifecycle change it
-    /// is, which every window should receive.
     pub fn applyDesktopReport(self: *Session, report: desktop_bus.Report) ?zui.Lifecycle {
         const settings = &self.settings;
         switch (report) {
@@ -192,13 +164,11 @@ pub const Session = struct {
         return null;
     }
 
-    /// Publishes the services' answers that need no bus, before a wait.
     pub fn publishPending(self: *Session) void {
         self.services.publishPending(self.io, self.waker());
     }
 
-    /// The wake, the desktop's buses, the watches and the services, in
-    /// the order `receive` reads them.
+    /// In the order `receive` reads them. `ppoll` skips a negative fd.
     pub fn pollDescriptors(self: *const Session) [descriptor_count]linux.pollfd {
         const bus_fds = self.desktop.descriptors();
         return .{
@@ -210,9 +180,6 @@ pub const Session = struct {
         };
     }
 
-    /// Reads what `polled`, as `pollDescriptors` gave them, found ready,
-    /// the desktop's reports reaching `listener.onDesktopReport(report)`;
-    /// true when the wake was written.
     pub fn receive(self: *Session, polled: [descriptor_count]linux.pollfd, listener: anytype) bool {
         if (polled[1].revents | polled[2].revents != 0) self.desktop.receive(listener);
         if (polled[3].revents != 0) self.file_watches.receive();
@@ -249,24 +216,21 @@ pub const Session = struct {
         signalled_session.store(null, .release);
     }
 
-    /// Whether this session turns `signal` into a terminate request.
     pub fn handlesSignal(self: *const Session, signal: std.posix.SIG) bool {
         if (signalled_session.load(.acquire) != self) return false;
         for (termination_signals, self.handled_signals) |handled_signal, handled| if (handled_signal == signal) return handled;
         return false;
     }
 
-    /// True once after a termination signal arrived.
     pub fn takeTerminationSignal(self: *Session) bool {
         return self.termination_signalled.swap(false, .acq_rel);
     }
 };
 
-/// A signal handler has no context, so it reaches the session that
-/// installed it through here.
+/// A signal handler has no context.
 var signalled_session: std.atomic.Value(?*Session) = .init(null);
 
-/// Only sets a flag and wakes, which a signal handler may do.
+/// Only async-signal-safe work is allowed here.
 fn onTerminationSignal(_: std.posix.SIG) callconv(.c) void {
     const session = signalled_session.load(.acquire) orelse return;
     session.termination_signalled.store(true, .release);

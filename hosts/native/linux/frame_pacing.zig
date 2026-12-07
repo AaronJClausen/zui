@@ -5,61 +5,45 @@ const RefreshTiming = refresh_timing.RefreshTiming;
 const answer_expected_within_ns = refresh_timing.answer_expected_within_ns;
 const earlier = refresh_timing.earlier;
 
-/// Whether the display server has answered a window's frames, by showing
-/// them or asking for another.
-///
-/// Not thread-safe: the window guards it with its `frame_lock`.
+/// Guard with the window's `frame_lock`: a render thread may call
+/// `zuiPresenting` while the polling thread dispatches.
 pub const FrameAnswers = struct {
-    /// The server has answered one of the window's frames, so its answers
-    /// pace them; a window never shown may never have one answered.
+    /// Set by the first answer, which a window never shown may never get.
     paced: bool = false,
-    /// Null once every frame has been answered.
     first_unanswered_frame_drawn_at: ?zui.Instant = null,
 
     pub fn presented(self: *FrameAnswers, at: zui.Instant) void {
         if (self.first_unanswered_frame_drawn_at == null) self.first_unanswered_frame_drawn_at = at;
     }
 
-    /// Every frame presented so far is answered.
     pub fn answered(self: *FrameAnswers) void {
         self.* = .{ .paced = true };
     }
 
-    /// The instant the window stops holding the frames of others while its
-    /// own is unanswered, or null when it is not waiting for an answer.
     pub fn heldUntil(self: FrameAnswers) ?zui.Instant {
         if (!self.paced) return null;
         const drawn_at = self.first_unanswered_frame_drawn_at orelse return null;
         return drawn_at.addNanoseconds(answer_expected_within_ns);
     }
 
-    /// Not while an answer is awaited, and once it is overdue, as a hidden
-    /// window's is, only for input.
     pub fn takesFrame(self: FrameAnswers, now: zui.Instant, changed_since_poll: bool) bool {
         const held_until = self.heldUntil() orelse return true;
         return !now.isBefore(held_until) and changed_since_poll;
     }
 };
 
-/// What a wait needs to know of an open window.
 pub const WindowFacts = struct {
-    /// It closed, or delivered a terminate request.
     awaits_poll_at_once: bool = false,
     changed_since_poll: bool = false,
-    /// Its `FrameAnswers.heldUntil`.
     held_until: ?zui.Instant = null,
 };
 
 pub const FrameHold = union(enum) {
     released,
-    /// Until a window's frame is answered, or the instant comes.
     until: zui.Instant,
-    /// Every window's answer is overdue.
     until_answered,
 };
 
-/// A due frame waits while any window's answer is awaited and not yet
-/// overdue, or while every window's is overdue.
 pub fn frameHold(now: zui.Instant, open_windows: []const WindowFacts) FrameHold {
     var soonest_release: ?zui.Instant = null;
     var every_window_waits = open_windows.len > 0;
@@ -74,10 +58,8 @@ pub fn frameHold(now: zui.Instant, open_windows: []const WindowFacts) FrameHold 
     return if (every_window_waits) .until_answered else .released;
 }
 
-/// When what reached the windows since their last polls ends a wait, or
-/// null when nothing did: a close or a terminate request at once, and input
-/// once no window's answer is awaited, so a flood of moves merges in the
-/// inbox instead of drawing frames the display never shows.
+/// Input waits for an awaited answer, so a flood of moves merges in the inbox
+/// instead of drawing frames the display never shows.
 pub fn pollWantedAt(now: zui.Instant, open_windows: []const WindowFacts) ?zui.Instant {
     var changed_since_poll = false;
     for (open_windows) |window| {
@@ -92,15 +74,10 @@ pub fn pollWantedAt(now: zui.Instant, open_windows: []const WindowFacts) ?zui.In
 }
 
 pub const FrameDue = union(enum) {
-    /// The wait ends before it starts.
     at_once,
-    /// Not before the instant, nor while the frame is held.
     at: zui.Instant,
-    /// No frame is due: only an event ends the wait.
     on_event,
 
-    /// Asked once, as a wait for `next` starts. `next_refresh` is the
-    /// soonest a window's clock predicts, or null when none predicts one.
     pub fn of(next: zui.NextFrame, now: zui.Instant, open_windows: []const WindowFacts, next_refresh: ?zui.Instant) FrameDue {
         switch (next) {
             .on_event => return .on_event,
@@ -115,7 +92,7 @@ pub const FrameDue = union(enum) {
 
 pub const Decision = union(enum) {
     end_wait,
-    /// Decide again at the instant, or for null only once an event comes.
+    /// Null waits for an event.
     wake_at: ?zui.Instant,
 };
 
@@ -135,12 +112,9 @@ pub fn decide(now: zui.Instant, open_windows: []const WindowFacts, frame_due: Fr
     return .{ .wake_at = earlier(frame_wake_at, poll_at) };
 }
 
-/// The first refresh after both `instant` and `last_shown.refresh_at`, or
-/// null while `last_shown.refresh_ns` is 0, unknown.
 pub fn nextRefreshAfter(last_shown: RefreshTiming, instant: zui.Instant) ?zui.Instant {
     if (last_shown.refresh_ns == 0) return null;
-    // A compositor may report a frame shown slightly ahead of now, and that
-    // refresh is already taken.
+    // A compositor may report a frame shown slightly ahead of now.
     const refresh_taken = instant.isBefore(last_shown.refresh_at);
     return last_shown.nextRefreshAfter(if (refresh_taken) last_shown.refresh_at else instant);
 }

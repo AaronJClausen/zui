@@ -25,17 +25,12 @@ pub const HostTitleBar = @import("host_title_bar.zig").HostTitleBar;
 /// The display server a Linux host shows its windows on.
 pub const Backend = enum { wayland, x11 };
 
-/// The variable that forces a backend, `wayland` or `x11`.
+/// The environment variable that forces a backend: `wayland` or `x11`.
 pub const backend_variable = "ZUI_HOST_BACKEND";
 
-/// zui's host contract on Linux: `WaylandHost` where a Wayland compositor
-/// answers, and `X11Host` otherwise, chosen at `init`. `ZUI_HOST_BACKEND`
-/// set to `wayland` or `x11` forces one, and `forced_backend` wins over
-/// it. Each call is one switch on the backend chosen.
-///
-/// Its declarations are the Wayland host's, and both backends open up to
-/// `max_windows` windows and show the system material where the desktop
-/// blurs behind them.
+/// zui's host on Linux. `init` tries Wayland, then X11 where no compositor
+/// answers and `DISPLAY` is set. `forced_backend` forces one, and otherwise
+/// `ZUI_HOST_BACKEND` does. Must not move after `init`.
 ///
 /// ```zig
 /// const App = struct {
@@ -47,7 +42,9 @@ pub const backend_variable = "ZUI_HOST_BACKEND";
 pub const Host = struct {
     pub const zui_surfaces: zui.SurfaceKinds = .initMany(&.{ .wayland, .x11 });
     pub const zui_capabilities: zui.HostCapabilities = WaylandHost.zui_capabilities;
+    /// Includes `.main`.
     pub const max_windows = WaylandHost.max_windows;
+    /// Measured at zoom 1, so a notch scrolls the same distance at any zoom.
     pub const layout_units_per_wheel_notch = WaylandHost.layout_units_per_wheel_notch;
 
     comptime {
@@ -73,27 +70,24 @@ pub const Host = struct {
     pub const zuiNotifications = session_services.Notifications(Host);
     pub const zuiFileDialogs = session_services.FileDialogs(Host);
 
-    /// The backend `init` connects to, in place of `ZUI_HOST_BACKEND` and
-    /// the choice.
+    /// Wins over `ZUI_HOST_BACKEND`. `init` reads each field above `backend`.
     forced_backend: ?Backend = null,
-    /// Each of these is given to the backend `init` chooses; see
-    /// `WaylandHost`'s.
+    /// Physical pixels per layout unit, in place of the display's.
     forced_scale: ?f32 = null,
     forced_bus_addresses: ?desktop_bus.Addresses = null,
+    /// Answers services as a test says, so nothing shows or opens.
     service_fake: ?*services.ServiceFake = null,
+    /// Acts as a desktop that blurs behind no window, to show the fallback.
     system_material_unavailable: bool = false,
-    /// Wayland only: an X11 backend reads the desktop's offers.
+    /// Wayland only. `init` then binds no blur manager.
     forced_blur_offers: ?material.BlurOffers = null,
-    /// Wayland only.
+    /// Wayland only. Treated as not offered, with those `ZUI_HOST_WAYLAND_IGNORE` names.
     ignored_wayland_globals: WaylandHost.IgnoredGlobals = .{},
 
     backend: union(Backend) { wayland: WaylandHost, x11: X11Host },
 
-    /// What `init` does with no backend forced, or with one.
     pub const Choice = enum { wayland_then_x11, wayland, x11 };
 
-    /// What the value of `ZUI_HOST_BACKEND` asks for; anything but
-    /// `wayland` or `x11` is the usual choice.
     pub fn choiceOf(variable: ?[]const u8) Choice {
         const named = variable orelse return .wayland_then_x11;
         const backend = std.meta.stringToEnum(Backend, named) orelse return .wayland_then_x11;
@@ -103,7 +97,6 @@ pub const Host = struct {
         };
     }
 
-    /// Connects to Wayland, or where no compositor answers, to X11.
     pub fn init(self: *Host, io: std.Io, options: zui.WindowOptions) !void {
         const choice: Choice = if (self.forced_backend) |backend| switch (backend) {
             .wayland => .wayland,
@@ -143,14 +136,13 @@ pub const Host = struct {
         try chosen.init(io, options);
     }
 
-    /// Call after the renderer's `deinit`.
+    /// Call after the renderer's `deinit`: its EGL objects live on this display.
     pub fn deinit(self: *Host) void {
         switch (self.backend) {
             inline else => |*chosen| chosen.deinit(),
         }
     }
 
-    /// The backend `init` connected to.
     pub fn backendInUse(self: *const Host) Backend {
         return self.backend;
     }
@@ -173,15 +165,12 @@ pub const Host = struct {
         }
     }
 
-    /// The backend's session, which the desktop's services are reached
-    /// through.
     pub fn desktopSession(self: *Host) *Session {
         return switch (self.backend) {
             inline else => |*chosen| chosen.desktopSession(),
         };
     }
 
-    /// Whether the window `id` names is open and not closed by the user.
     pub fn hasOpenWindow(self: *Host, id: zui.WindowId) bool {
         return switch (self.backend) {
             inline else => |*chosen| chosen.hasOpenWindow(id),
@@ -194,6 +183,7 @@ pub const Host = struct {
         };
     }
 
+    /// Panics for a window that is not open.
     pub fn zuiSurface(self: *Host, id: zui.WindowId) zui.Surface {
         return switch (self.backend) {
             inline else => |*chosen| chosen.zuiSurface(id),
@@ -206,60 +196,52 @@ pub const Host = struct {
         }
     }
 
-    /// See `WaylandHost.zuiFrameClock` and `X11Host.zuiFrameClock`.
     pub fn zuiFrameClock(self: *Host, id: zui.WindowId) zui.FrameClock {
         return switch (self.backend) {
             inline else => |*chosen| chosen.zuiFrameClock(id),
         };
     }
 
-    /// See `WaylandHost.zuiPresenting` and `X11Host.zuiPresenting`.
     pub fn zuiPresenting(self: *Host, id: zui.WindowId, frame: zui.PresentedFrame) void {
         switch (self.backend) {
             inline else => |*chosen| chosen.zuiPresenting(id, frame),
         }
     }
 
-    /// See `WaylandHost.zuiOpenWindow` and `X11Host.zuiOpenWindow`.
     pub fn zuiOpenWindow(self: *Host, options: zui.WindowOptions) zui.OpenWindowError!zui.WindowId {
         return switch (self.backend) {
             inline else => |*chosen| chosen.zuiOpenWindow(options),
         };
     }
 
-    /// Closes any window, `.main` included; its id then polls false.
     pub fn zuiCloseWindow(self: *Host, id: zui.WindowId) void {
         switch (self.backend) {
             inline else => |*chosen| chosen.zuiCloseWindow(id),
         }
     }
 
-    /// See `WaylandHost.zuiChromeRegions` and `X11Host.zuiChromeRegions`.
     pub fn zuiChromeRegions(self: *Host, id: zui.WindowId, regions: []const zui.ChromeRegion) void {
         switch (self.backend) {
             inline else => |*chosen| chosen.zuiChromeRegions(id, regions),
         }
     }
 
-    /// What a press at `position`, in `id`'s surface coordinates (an X11
-    /// window's physical pixels), would be to the window manager: null
-    /// where it reaches zui.
+    /// `position` is in surface coordinates, which are physical pixels on X11.
+    /// Null where a press reaches zui.
     pub fn chromeKindAt(self: *Host, id: zui.WindowId, position: [2]f32) ?zui.ChromeKind {
         return switch (self.backend) {
             inline else => |*chosen| chosen.chromeKindAt(id, position),
         };
     }
 
-    /// What the last poll of `id` converted surface coordinates to layout
-    /// units by, or 1 for a window that is not open.
+    /// As of the window's last poll, or 1 for a window that is not open.
     pub fn surfaceCoordinatesPerUnit(self: *Host, id: zui.WindowId) f32 {
         return switch (self.backend) {
             inline else => |*chosen| chosen.surfaceCoordinatesPerUnit(id),
         };
     }
 
-    /// Answers services through `fake` instead of the bus, from the next
-    /// call on.
+    /// Answers services through `fake` instead of the bus, from the next call on.
     pub fn fakeServices(self: *Host, fake: *services.ServiceFake) void {
         self.service_fake = fake;
         switch (self.backend) {
@@ -267,24 +249,21 @@ pub const Host = struct {
         }
     }
 
-    /// Closes the main window as its close button does: the next poll
-    /// returns false.
+    /// Acts as the main window's close button: its next poll returns false.
     pub fn close(self: *Host) void {
         switch (self.backend) {
             inline else => |*chosen| chosen.close(),
         }
     }
 
-    /// Asks the compositor or the window manager to minimize the main
-    /// window.
+    /// Asks the window manager to minimize the main window.
     pub fn minimize(self: *Host) void {
         switch (self.backend) {
             inline else => |*chosen| chosen.minimize(),
         }
     }
 
-    /// Asks the compositor or the window manager to maximize or restore the
-    /// main window.
+    /// Asks the window manager to maximize or restore the main window.
     pub fn toggleMaximized(self: *Host) void {
         switch (self.backend) {
             inline else => |*chosen| chosen.toggleMaximized(),
