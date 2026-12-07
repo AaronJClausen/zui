@@ -290,7 +290,7 @@ pub const WaylandHost = struct {
         inbox: Inbox = .{},
         /// Something reached the inbox, or changed the next frame's size or
         /// scale, since the last poll.
-        input_arrived: bool = false,
+        changed_since_poll: bool = false,
         closed: bool = false,
         configured: bool = false,
         /// The poll after the one that delivered a terminate request reports
@@ -352,7 +352,7 @@ pub const WaylandHost = struct {
 
         fn deliver(self: *Window, event: zui.Event) void {
             self.inbox.push(event);
-            self.input_arrived = true;
+            self.changed_since_poll = true;
         }
 
         /// A window that delivered a terminate request awaits the poll that
@@ -364,7 +364,7 @@ pub const WaylandHost = struct {
 
         fn deliverText(self: *Window, utf8: []const u8) void {
             self.inbox.pushText(utf8);
-            self.input_arrived = true;
+            self.changed_since_poll = true;
         }
 
         /// The buffer's physical pixels per surface coordinate: the fractional
@@ -415,8 +415,8 @@ pub const WaylandHost = struct {
             }
         }
 
-        /// Until the host reports the whole environment, a change waits for it.
-        fn reportEnvironmentOnceReported(self: *Window) void {
+        /// The first full report covers earlier changes.
+        fn reportEnvironmentChanges(self: *Window) void {
             if (self.reported_environment != null) self.reportEnvironment(self.host.session.settings);
         }
 
@@ -428,7 +428,7 @@ pub const WaylandHost = struct {
                 .custom_title_bar = self.window_chrome.isCustom(),
                 .maximized = self.window_chrome.maximized,
             });
-            if (ReportedEnvironment.deliverChanges(self.reported_environment, current, &self.inbox)) self.input_arrived = true;
+            if (ReportedEnvironment.deliverChanges(self.reported_environment, current, &self.inbox)) self.changed_since_poll = true;
             self.reported_environment = current;
         }
 
@@ -490,7 +490,7 @@ pub const WaylandHost = struct {
             defer self.frame_lock.unlock(self.host.io);
             return .{
                 .awaits_poll_at_once = self.awaitsPollAtOnce(),
-                .input_arrived = self.input_arrived,
+                .changed_since_poll = self.changed_since_poll,
                 .held_until = self.frame_answers.heldUntil(),
             };
         }
@@ -499,7 +499,7 @@ pub const WaylandHost = struct {
             if (self.awaitsPollAtOnce()) return true;
             self.frame_lock.lockUncancelable(self.host.io);
             defer self.frame_lock.unlock(self.host.io);
-            return self.frame_answers.takesFrame(now_instant, self.input_arrived);
+            return self.frame_answers.takesFrame(now_instant, self.changed_since_poll);
         }
 
         /// The first refresh of the window's display after `instant`, or
@@ -547,7 +547,7 @@ pub const WaylandHost = struct {
             }
             self.configured = true;
             self.deliver(.redraw);
-            if (self.window_chrome.applyConfigure()) self.reportEnvironmentOnceReported();
+            if (self.window_chrome.applyConfigure()) self.reportEnvironmentChanges();
             self.host.refreshTitleBar(self);
         }
 
@@ -563,13 +563,13 @@ pub const WaylandHost = struct {
         pub fn onDecorationConfigure(self: *Window, mode: chrome.DecorationMode) void {
             const was_custom = self.window_chrome.isCustom();
             self.window_chrome.onDecorationMode(mode);
-            if (was_custom != self.window_chrome.isCustom()) self.reportEnvironmentOnceReported();
+            if (was_custom != self.window_chrome.isCustom()) self.reportEnvironmentChanges();
             self.host.openOrCloseHostTitleBar(self);
         }
 
         pub fn onClose(self: *Window) void {
             self.closed = true;
-            self.input_arrived = true;
+            self.changed_since_poll = true;
         }
 
         /// The compositor would show another frame.
@@ -603,7 +603,7 @@ pub const WaylandHost = struct {
             if (factor < 1 or factor == self.buffer_scale) return;
             self.buffer_scale = factor;
             if (wayland.wl_proxy_get_version(self.surface) >= 3) wayland.send(self.surface, wayland.surface_set_buffer_scale, .{factor});
-            self.input_arrived = true;
+            self.changed_since_poll = true;
         }
 
         /// In 120ths. The buffer scale returns to 1, since the buffer is then
@@ -613,7 +613,7 @@ pub const WaylandHost = struct {
             if (self.buffer_scale != 1 and wayland.wl_proxy_get_version(self.surface) >= 3) wayland.send(self.surface, wayland.surface_set_buffer_scale, .{@as(i32, 1)});
             self.buffer_scale = 1;
             self.preferred_fractional_scale = scale_120ths;
-            self.input_arrived = true;
+            self.changed_since_poll = true;
         }
     };
 
@@ -954,7 +954,7 @@ pub const WaylandHost = struct {
         });
         if (window.inbox.drainInto(record, .{ .surface_coordinates_per_unit = surface_coordinates_per_unit, .wheel_deltas_in = .surface_coordinates })) window.terminate_delivered = true;
         if (self.display_error != null) window.terminate_delivered = true;
-        window.input_arrived = false;
+        window.changed_since_poll = false;
         return true;
     }
 
@@ -1085,7 +1085,7 @@ pub const WaylandHost = struct {
         if (self.data_device.transfer(descriptors[first_transfer..])) |drop| {
             if (self.drag_window) |window| {
                 data_device.pushReceivedDrop(&window.inbox, self.drag_position, drop, self.now());
-                window.input_arrived = true;
+                window.changed_since_poll = true;
             }
         }
         _ = wayland.wl_display_flush(display);
@@ -1509,7 +1509,7 @@ pub const WaylandHost = struct {
     /// the buses' replies and signals would.
     pub fn onDesktopReport(self: *Host, report: desktop_bus.Report) void {
         if (self.session.settle(report)) |lifecycle| return self.deliverToEveryWindow(.{ .lifecycle = lifecycle });
-        for (&self.windows) |*window| if (window.in_use) window.reportEnvironmentOnceReported();
+        for (&self.windows) |*window| if (window.in_use) window.reportEnvironmentChanges();
     }
 
     /// Which of the desktop's services answered. The settings of one that
@@ -1627,7 +1627,7 @@ pub const WaylandHost = struct {
     /// `capabilities` event says; a change reaches every window.
     pub fn onBackgroundEffectCapabilities(self: *Host, capabilities: u32) void {
         self.blur_offers.background_effect_blurs = capabilities & wayland.background_effect_capability_blur != 0;
-        for (&self.windows) |*window| if (window.in_use) window.reportEnvironmentOnceReported();
+        for (&self.windows) |*window| if (window.in_use) window.reportEnvironmentChanges();
     }
 
     /// Which clock `wp_presentation` reports times on.

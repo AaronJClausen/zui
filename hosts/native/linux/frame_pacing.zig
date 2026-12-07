@@ -35,9 +35,9 @@ pub const FrameAnswers = struct {
 
     /// Not while an answer is awaited, and once it is overdue, as a hidden
     /// window's is, only for input.
-    pub fn takesFrame(self: FrameAnswers, now: zui.Instant, input_arrived: bool) bool {
+    pub fn takesFrame(self: FrameAnswers, now: zui.Instant, changed_since_poll: bool) bool {
         const held_until = self.heldUntil() orelse return true;
-        return !now.isBefore(held_until) and input_arrived;
+        return !now.isBefore(held_until) and changed_since_poll;
     }
 };
 
@@ -45,8 +45,7 @@ pub const FrameAnswers = struct {
 pub const WindowFacts = struct {
     /// It closed, or delivered a terminate request.
     awaits_poll_at_once: bool = false,
-    /// Since its last poll.
-    input_arrived: bool = false,
+    changed_since_poll: bool = false,
     /// Its `FrameAnswers.heldUntil`.
     held_until: ?zui.Instant = null,
 };
@@ -80,12 +79,12 @@ pub fn frameHold(now: zui.Instant, open_windows: []const WindowFacts) FrameHold 
 /// once no window's answer is awaited, so a flood of moves merges in the
 /// inbox instead of drawing frames the display never shows.
 pub fn pollWantedAt(now: zui.Instant, open_windows: []const WindowFacts) ?zui.Instant {
-    var input_arrived = false;
+    var changed_since_poll = false;
     for (open_windows) |window| {
         if (window.awaits_poll_at_once) return now;
-        if (window.input_arrived) input_arrived = true;
+        if (window.changed_since_poll) changed_since_poll = true;
     }
-    if (!input_arrived) return null;
+    if (!changed_since_poll) return null;
     return switch (frameHold(now, open_windows)) {
         .until => |release_at| release_at,
         .released, .until_answered => now,
@@ -159,7 +158,7 @@ const overdue: WindowFacts = .{ .held_until = atMilliseconds(1000) };
 
 fn withInput(window: WindowFacts) WindowFacts {
     var with_input = window;
-    with_input.input_arrived = true;
+    with_input.changed_since_poll = true;
     return with_input;
 }
 

@@ -244,7 +244,7 @@ pub const X11Host = struct {
         inbox: Inbox = .{},
         /// Something reached the inbox, or changed the next frame's size or
         /// scale, since the last poll.
-        input_arrived: bool = false,
+        changed_since_poll: bool = false,
         closed: bool = false,
         /// The poll after the one that delivered a terminate request
         /// reports the window closed.
@@ -305,7 +305,7 @@ pub const X11Host = struct {
 
         fn deliver(self: *Window, event: zui.Event) void {
             self.inbox.push(event);
-            self.input_arrived = true;
+            self.changed_since_poll = true;
         }
 
         /// A window that delivered a terminate request awaits the poll that
@@ -342,7 +342,7 @@ pub const X11Host = struct {
             defer self.frame_lock.unlock(self.host.io);
             return .{
                 .awaits_poll_at_once = self.awaitsPollAtOnce(),
-                .input_arrived = self.input_arrived,
+                .changed_since_poll = self.changed_since_poll,
                 .held_until = self.frame_answers.heldUntil(),
             };
         }
@@ -351,7 +351,7 @@ pub const X11Host = struct {
             if (self.awaitsPollAtOnce()) return true;
             self.frame_lock.lockUncancelable(self.host.io);
             defer self.frame_lock.unlock(self.host.io);
-            return self.frame_answers.takesFrame(now_instant, self.input_arrived);
+            return self.frame_answers.takesFrame(now_instant, self.changed_since_poll);
         }
 
         /// The first refresh of the window's display after `instant`, or
@@ -377,7 +377,7 @@ pub const X11Host = struct {
 
         fn deliverText(self: *Window, utf8: []const u8) void {
             self.inbox.pushText(utf8);
-            self.input_arrived = true;
+            self.changed_since_poll = true;
         }
 
         /// Reports each setting that differs from what the window last
@@ -388,7 +388,7 @@ pub const X11Host = struct {
                 .custom_title_bar = self.window_chrome.isCustom(),
                 .maximized = self.window_chrome.maximized,
             });
-            if (ReportedEnvironment.deliverChanges(self.reported_environment, current, &self.inbox)) self.input_arrived = true;
+            if (ReportedEnvironment.deliverChanges(self.reported_environment, current, &self.inbox)) self.changed_since_poll = true;
             self.reported_environment = current;
         }
 
@@ -401,9 +401,8 @@ pub const X11Host = struct {
             self.window_material.cover(self.host.connection, self.x_window, &self.host.atoms, self.size);
         }
 
-        /// Until the window reports the whole environment, a change waits
-        /// for it.
-        fn reportEnvironmentOnceReported(self: *Window) void {
+        /// The first full report covers earlier changes.
+        fn reportEnvironmentChanges(self: *Window) void {
             if (self.reported_environment != null) self.reportEnvironment(self.host.session.settings);
         }
 
@@ -418,7 +417,7 @@ pub const X11Host = struct {
 
         fn deliverDrop(self: *Window, dropped: x11_selections.Drop.Dropped) void {
             data_device.pushReceivedDrop(&self.inbox, dropped.position, dropped.received, self.host.now());
-            self.input_arrived = true;
+            self.changed_since_poll = true;
         }
 
         fn workCaptionButton(self: *Window, kind: zui.ChromeKind) void {
@@ -495,7 +494,7 @@ pub const X11Host = struct {
         /// The window's close button: its next poll returns false.
         pub fn onClose(self: *Window) void {
             self.closed = true;
-            self.input_arrived = true;
+            self.changed_since_poll = true;
         }
 
         /// `WM_PROTOCOLS`' `WM_DELETE_WINDOW` is the close button, and XDND's
@@ -527,13 +526,13 @@ pub const X11Host = struct {
 
         /// The window's `_NET_WM_STATE`, the atoms it holds.
         pub fn onWindowState(self: *Window, states: []const x11.Atom) void {
-            if (self.window_chrome.onWindowState(states, &self.host.atoms)) self.reportEnvironmentOnceReported();
+            if (self.window_chrome.onWindowState(states, &self.host.atoms)) self.reportEnvironmentChanges();
         }
 
         /// The window's `_NET_FRAME_EXTENTS`: left, right, top and bottom, or
         /// none once removed.
         pub fn onFrameExtents(self: *Window, extents: []const u32) void {
-            if (self.window_chrome.onFrameExtents(extents)) self.reportEnvironmentOnceReported();
+            if (self.window_chrome.onFrameExtents(extents)) self.reportEnvironmentChanges();
         }
     };
 
@@ -836,7 +835,7 @@ pub const X11Host = struct {
         });
         if (window.inbox.drainInto(record, .{ .surface_coordinates_per_unit = surface_coordinates_per_unit, .wheel_deltas_in = .surface_coordinates })) window.terminate_delivered = true;
         if (self.connection_lost) window.terminate_delivered = true;
-        window.input_arrived = false;
+        window.changed_since_poll = false;
         return true;
     }
 
@@ -1243,7 +1242,7 @@ pub const X11Host = struct {
             const window = self.host.input_method_window orelse return;
             window.inbox.dropped_events +|= events;
             window.inbox.dropped_bytes +|= bytes;
-            window.input_arrived = true;
+            window.changed_since_poll = true;
         }
     };
 
@@ -1358,7 +1357,7 @@ pub const X11Host = struct {
     /// the buses' replies and signals would.
     pub fn onDesktopReport(self: *Host, report: desktop_bus.Report) void {
         if (self.session.settle(report)) |lifecycle| return self.deliverToEveryWindow(.{ .lifecycle = lifecycle });
-        for (&self.windows) |*window| if (window.in_use) window.reportEnvironmentOnceReported();
+        for (&self.windows) |*window| if (window.in_use) window.reportEnvironmentChanges();
     }
 
     /// Which of the desktop's services answered.
@@ -1378,7 +1377,7 @@ pub const X11Host = struct {
         if (scale == self.resource_scale) return;
         self.resource_scale = scale;
         for (&self.windows) |*window| if (window.in_use) {
-            window.input_arrived = true;
+            window.changed_since_poll = true;
         };
     }
 
@@ -1442,7 +1441,7 @@ pub const X11Host = struct {
     /// The root window's `_NET_SUPPORTED` changed, as a window manager
     /// starting or leaving changes it.
     pub fn onWindowManagerSupport(self: *Host, support: x11_chrome.WindowManagerSupport) void {
-        for (&self.windows) |*window| if (window.in_use and window.window_chrome.onSupport(support)) window.reportEnvironmentOnceReported();
+        for (&self.windows) |*window| if (window.in_use and window.window_chrome.onSupport(support)) window.reportEnvironmentChanges();
     }
 
     /// What the desktop offers to blur through changed, as the blur
@@ -1450,7 +1449,7 @@ pub const X11Host = struct {
     /// A window keeps the visual it opened with.
     pub fn onBlurOffers(self: *Host, offers: x11_material.BlurOffers) void {
         self.blur_offers = offers;
-        for (&self.windows) |*window| if (window.in_use) window.reportEnvironmentOnceReported();
+        for (&self.windows) |*window| if (window.in_use) window.reportEnvironmentChanges();
     }
 
     /// In the physical pixels of the pointer's window.
