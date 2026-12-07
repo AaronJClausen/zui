@@ -492,6 +492,10 @@ pub const CallbackListener = extern struct {
     done: *const fn (?*anyopaque, ?*Proxy, u32) callconv(.c) void,
 };
 
+pub const BufferListener = extern struct {
+    release: *const fn (?*anyopaque, ?*Proxy) callconv(.c) void,
+};
+
 pub const SurfaceListener = extern struct {
     pub const highest_version = 6;
 

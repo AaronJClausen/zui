@@ -316,6 +316,33 @@ test "a native window the compositor decorates nothing of gets the host's title 
     try expectHostTitleBarWorks(&window);
 }
 
+test "a title bar resized while the compositor holds its buffers is drawn at its latest size by the wait that follows a release" {
+    var window: UnshownWindow = .{ .has_toplevel = true, .ignored_globals = .{ .decoration_manager = true } };
+    try window.open(1);
+    defer window.close();
+    const window_host = window.host();
+    const main = window.main();
+    var polled: zui_testing.PolledRecord = .{};
+    polled.init();
+    // The compositor's own releases must not free the buffers held by hand below.
+    if (wayland.wl_display_roundtrip(window_host.display) < 0) return error.CompositorUnreachable;
+    try testing.expect(polled.poll(window_host));
+    if (wayland.wl_display_roundtrip(window_host.display) < 0) return error.CompositorUnreachable;
+    const drawn_width = main.host_title_bar.?.drawn.?.width;
+
+    const held_by_compositor = &window_host.host_title_bar_memory.?.held_by_compositor;
+    held_by_compositor.* = @splat(true);
+    main.surface_size[0] = drawn_width + 20;
+    try testing.expect(polled.poll(window_host));
+    main.surface_size[0] = drawn_width + 40;
+    try testing.expect(polled.poll(window_host));
+    try testing.expectEqual(drawn_width, main.host_title_bar.?.drawn.?.width);
+
+    held_by_compositor[0] = false;
+    window_host.zuiWait(.{ .at = window_host.now().addSeconds(0.01) });
+    try testing.expectEqual(drawn_width + 40, main.host_title_bar.?.drawn.?.width);
+}
+
 test "under a compositor without xdg-decoration a native window gets the host's title bar unasked" {
     var window: UnshownWindow = .{ .has_toplevel = true };
     try window.open(1);
@@ -936,6 +963,22 @@ test "a modifier pressed while a key is held leaves it repeating; losing focus, 
 
     window_host.onRepeatInfo(0, 600);
     window_host.onKey(a, true);
+    try testing.expectEqual(@as(?zui.Instant, null), window_host.nextRepeatAt());
+}
+
+test "a keyboard the compositor takes away without a leave stops its held key's repeat" {
+    var window: UnshownWindow = .{};
+    try window.open(1);
+    defer window.close();
+    const window_host = window.host();
+    if (window_host.keyboard_device == null) {
+        std.debug.print("skipped: the seat has no keyboard to take away\n", .{});
+        return error.SkipZigTest;
+    }
+    window_host.onKey(evdevCodeOf(window_host, .a).?, true);
+    try testing.expect(window_host.nextRepeatAt() != null);
+    const no_devices = 0;
+    window_host.onSeatCapabilities(window_host.globals.seat.?, no_devices);
     try testing.expectEqual(@as(?zui.Instant, null), window_host.nextRepeatAt());
 }
 

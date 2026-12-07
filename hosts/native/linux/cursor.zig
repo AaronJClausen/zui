@@ -128,12 +128,12 @@ pub fn shapeOf(cursor: zui.Cursor) Shape {
 pub const ImageCursor = struct {
     pub const largest_scale = 4;
     const largest_size = Shape.grid * largest_scale;
-    pub const Memory = shm.Pool(2, largest_size * largest_size * 4);
+    pub const Memory = shm.Pool(1, largest_size * largest_size * 4);
 
     surface: *Proxy,
     memory: Memory,
-    next_slot: usize = 0,
     shown: ?Shown = null,
+    awaits_buffer_release: bool = false,
 
     pub const Shown = struct { cursor: zui.Cursor, scale: i32 };
 
@@ -151,18 +151,23 @@ pub const ImageCursor = struct {
         wayland.destroy(self.surface, wayland.surface_destroy);
     }
 
-    pub fn show(self: *ImageCursor, pointer: *Proxy, serial: u32, cursor: zui.Cursor, pixels_per_surface_coordinate: f32) void {
+    /// While the compositor holds every buffer, shows nothing new and sets
+    /// `awaits_buffer_release`.
+    pub fn show(self: *ImageCursor, pointer: *Proxy, serial: u32, cursor: zui.Cursor, pixels_per_surface_coordinate: f32) error{NotShown}!void {
+        self.awaits_buffer_release = false;
         const scale = shm.bufferScaleFor(self.surface, pixels_per_surface_coordinate, largest_scale);
         const wanted: Shown = .{ .cursor = cursor, .scale = scale };
         const shape = shapeOf(cursor);
         if (!std.meta.eql(self.shown, @as(?Shown, wanted))) {
             const size: u32 = @intCast(Shape.grid * scale);
-            const slot = self.next_slot;
-            const pixels = self.memory.pixels(slot, .{ size, size }) orelse return;
+            const only_surface = 0;
+            const slot = self.memory.writableSlot(only_surface) orelse {
+                self.awaits_buffer_release = true;
+                return error.NotShown;
+            };
+            const pixels = self.memory.pixels(slot, .{ size, size }) orelse return error.NotShown;
             shape.draw(pixels, size);
-            const buffer = self.memory.replaceBuffer(slot, .{ size, size }) orelse return;
-            self.next_slot = 1 - slot;
-            shm.attachWholeAndCommit(self.surface, buffer, scale);
+            self.memory.show(slot, .{ size, size }, self.surface, scale) catch return error.NotShown;
             self.shown = wanted;
         }
         const hotspot = shape.turnedHotspot();
@@ -193,4 +198,32 @@ test "the arrow points up and to the left, where its hotspot is" {
     arrow.draw(&pixels, Shape.grid);
     try std.testing.expectEqual(Shape.black, pixels[3 * Shape.grid + 2]);
     try std.testing.expectEqual(@as(u32, 0), pixels[3 * Shape.grid + 20]);
+}
+
+const FakeCompositor = @import("compositor_testing.zig").FakeCompositor;
+
+test "a cursor's image is not written while the compositor holds it, and is drawn once a buffer is released" {
+    var fake: FakeCompositor = try .open();
+    defer fake.close();
+    const compositor = try fake.bind(&wayland.wl_compositor_interface);
+    defer wayland.wl_proxy_destroy(compositor);
+    const wl_shm = try fake.bind(&wayland.wl_shm_interface);
+    defer wayland.wl_proxy_destroy(wl_shm);
+    const pointer = try fake.bind(&wayland.wl_pointer_interface);
+    defer wayland.wl_proxy_destroy(pointer);
+    var image_cursor = ImageCursor.init(compositor, wl_shm) orelse return error.NoImageCursor;
+    defer image_cursor.deinit();
+
+    const serial = 1;
+    try image_cursor.show(pointer, serial, .default, 1);
+    try image_cursor.show(pointer, serial, .text, 1);
+    const held_pixels = std.hash.Wyhash.hash(0, image_cursor.memory.memory);
+    try std.testing.expectError(error.NotShown, image_cursor.show(pointer, serial, .move, 1));
+    try std.testing.expect(image_cursor.awaits_buffer_release);
+    try std.testing.expectEqual(held_pixels, std.hash.Wyhash.hash(0, image_cursor.memory.memory));
+    try std.testing.expectEqual(zui.Cursor.text, image_cursor.shown.?.cursor);
+
+    try fake.releaseBuffer(image_cursor.memory.buffers[0].?);
+    try image_cursor.show(pointer, serial, .move, 1);
+    try std.testing.expectEqual(zui.Cursor.move, image_cursor.shown.?.cursor);
 }

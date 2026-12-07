@@ -12,16 +12,16 @@ pub const HostTitleBar = struct {
     const widest_pixels = 8192;
     const resize_band = 5;
     const corner_width = 12;
-    /// Two buffers for each window, so the one drawn is never the one shown.
+
     pub fn Memory(comptime windows: usize) type {
-        return shm.Pool(2 * windows, widest_pixels * height * largest_scale * 4);
+        return shm.Pool(windows, widest_pixels * height * largest_scale * 4);
     }
 
     surface: *Proxy,
     subsurface: *Proxy,
-    first_slot: usize,
-    next_slot: usize = 0,
+    window_index: usize,
     drawn: ?Look = null,
+    awaits_buffer_release: bool = false,
     presses: chrome.ChromePresses = .{},
 
     pub const Look = struct {
@@ -31,7 +31,7 @@ pub const HostTitleBar = struct {
         resizable: bool,
     };
 
-    pub fn open(compositor: *Proxy, subcompositor: *Proxy, parent: *Proxy, first_slot: usize) ?HostTitleBar {
+    pub fn open(compositor: *Proxy, subcompositor: *Proxy, parent: *Proxy, window_index: usize) ?HostTitleBar {
         const surface = wayland.create(compositor, wayland.compositor_create_surface, &wayland.wl_surface_interface, wayland.wl_proxy_get_version(compositor), .{wayland.no_id}) orelse return null;
         const subsurface = wayland.create(subcompositor, wayland.subcompositor_get_subsurface, &wayland.wl_subsurface_interface, 1, .{ wayland.no_id, surface, parent }) orelse {
             wayland.destroy(surface, wayland.surface_destroy);
@@ -41,7 +41,7 @@ pub const HostTitleBar = struct {
         const above: i32 = -height;
         wayland.send(subsurface, wayland.subsurface_set_position, .{ left, above });
         wayland.send(subsurface, wayland.subsurface_set_desync, .{});
-        return .{ .surface = surface, .subsurface = subsurface, .first_slot = first_slot };
+        return .{ .surface = surface, .subsurface = subsurface, .window_index = window_index };
     }
 
     pub fn close(self: *HostTitleBar) void {
@@ -49,18 +49,22 @@ pub const HostTitleBar = struct {
         wayland.destroy(self.surface, wayland.surface_destroy);
     }
 
+    /// While the compositor holds every buffer, draws nothing and sets
+    /// `awaits_buffer_release`.
     pub fn draw(self: *HostTitleBar, memory: anytype, look: Look) void {
+        self.awaits_buffer_release = false;
         if (std.meta.eql(self.drawn, @as(?Look, look))) return;
         var scale = look.scale;
         while (scale > 1 and look.width * @as(u32, @intCast(scale)) > widest_pixels) scale -= 1;
         const scale_pixels: u32 = @intCast(scale);
         const size: [2]u32 = .{ @min(look.width * scale_pixels, widest_pixels), height * scale_pixels };
-        const slot = self.first_slot + self.next_slot;
+        const slot = memory.writableSlot(self.window_index) orelse {
+            self.awaits_buffer_release = true;
+            return;
+        };
         const pixels = memory.pixels(slot, size) orelse return;
         paint(pixels, size, @floatFromInt(scale), look);
-        const buffer = memory.replaceBuffer(slot, size) orelse return;
-        self.next_slot = 1 - self.next_slot;
-        shm.attachWholeAndCommit(self.surface, buffer, scale);
+        memory.show(slot, size, self.surface, scale) catch return;
         self.drawn = look;
     }
 
@@ -158,4 +162,47 @@ test "the close button's cross is drawn in the glyph's color on the bar's backgr
     const center_x = 200 - HostTitleBar.button_width / 2;
     try std.testing.expectEqual(@as(u32, 0xff33_3333), pixels[(HostTitleBar.height / 2) * 200 + center_x]);
     try std.testing.expectEqual(@as(u32, 0xffeb_ebeb), pixels[(HostTitleBar.height / 2) * 200 + 40]);
+}
+
+const FakeCompositor = @import("compositor_testing.zig").FakeCompositor;
+
+test "a title bar's pixels are not written while the compositor holds them, and the latest look is drawn once it releases a buffer" {
+    var fake: FakeCompositor = try .open();
+    defer fake.close();
+    const compositor = try fake.bind(&wayland.wl_compositor_interface);
+    defer wayland.wl_proxy_destroy(compositor);
+    const subcompositor = try fake.bind(&wayland.wl_subcompositor_interface);
+    defer wayland.wl_proxy_destroy(subcompositor);
+    const wl_shm = try fake.bind(&wayland.wl_shm_interface);
+    defer wayland.wl_proxy_destroy(wl_shm);
+    const window_surface = wayland.create(compositor, wayland.compositor_create_surface, &wayland.wl_surface_interface, 1, .{wayland.no_id}) orelse return error.NoSurface;
+    defer wayland.wl_proxy_destroy(window_surface);
+    var memory = try HostTitleBar.Memory(1).init(wl_shm);
+    defer memory.deinit();
+    var bar = HostTitleBar.open(compositor, subcompositor, window_surface, 0) orelse return error.NoTitleBar;
+    defer bar.close();
+
+    const light: HostTitleBar.Look = .{ .width = 300, .scale = 1, .theme = .light, .resizable = true };
+    var dark = light;
+    dark.theme = .dark;
+    bar.draw(&memory, light);
+    bar.draw(&memory, dark);
+    const held_pixels = std.hash.Wyhash.hash(0, memory.memory);
+    var narrower = light;
+    narrower.width = 250;
+    var narrowest = dark;
+    narrowest.width = 200;
+    bar.draw(&memory, narrower);
+    bar.draw(&memory, narrowest);
+    try std.testing.expect(bar.awaits_buffer_release);
+    try std.testing.expectEqual(held_pixels, std.hash.Wyhash.hash(0, memory.memory));
+    try std.testing.expectEqual(dark, bar.drawn.?);
+
+    const dark_slot = 1;
+    const dark_pixels = memory.pixels(dark_slot, .{ dark.width, HostTitleBar.height }).?;
+    const held_dark_pixels = std.hash.Wyhash.hash(0, std.mem.sliceAsBytes(dark_pixels));
+    try fake.releaseBuffer(memory.buffers[0].?);
+    bar.draw(&memory, narrowest);
+    try std.testing.expectEqual(narrowest, bar.drawn.?);
+    try std.testing.expectEqual(held_dark_pixels, std.hash.Wyhash.hash(0, std.mem.sliceAsBytes(dark_pixels)));
 }

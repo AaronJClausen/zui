@@ -566,7 +566,7 @@ pub const WaylandHost = struct {
             const index = for (&self.windows, 0..) |*slot, index| {
                 if (slot == window) break index;
             } else unreachable;
-            window.host_title_bar = HostTitleBar.open(compositor, subcompositor, window.surface, 2 * index) orelse return;
+            window.host_title_bar = HostTitleBar.open(compositor, subcompositor, window.surface, index) orelse return;
         } else {
             window.host_title_bar.?.close();
             window.host_title_bar = null;
@@ -822,6 +822,7 @@ pub const WaylandHost = struct {
                 return .events;
             }
         }
+        self.drawWhatAwaitedBufferRelease();
         var wait_ns = timeout_ns;
         if (timeout_ns != 0) {
             const now_instant = self.now();
@@ -852,6 +853,7 @@ pub const WaylandHost = struct {
             if (polled and display_events & (linux.POLL.HUP | linux.POLL.ERR) != 0) self.endAfterDisplayError();
         }
         if (self.display_error == null and wayland.wl_display_dispatch_pending(display) < 0) self.endAfterDisplayError();
+        self.drawWhatAwaitedBufferRelease();
         const woken = polled and self.session.receive(descriptors[first_session..first_transfer].*, self);
         if (!polled) for (descriptors[first_transfer..]) |*descriptor| {
             descriptor.revents = 0;
@@ -865,6 +867,13 @@ pub const WaylandHost = struct {
         _ = wayland.wl_display_flush(display);
         if (woken) return .woken;
         return if (polled and ready > 0) .events else .timed_out;
+    }
+
+    fn drawWhatAwaitedBufferRelease(self: *Host) void {
+        for (&self.windows) |*window| if (window.in_use) if (window.host_title_bar) |bar| {
+            if (bar.awaits_buffer_release) self.updateWindowGeometryAndHostTitleBar(window);
+        };
+        if (self.image_cursor) |image_cursor| if (image_cursor.awaits_buffer_release) self.applyCursor();
     }
 
     /// The display is never read again, so no wait spins on it.
@@ -1236,7 +1245,7 @@ pub const WaylandHost = struct {
             wayland.send(device, wayland.cursor_shape_device_set_shape, .{ serial, cursorShape(cursor) });
         } else if (self.image_cursor) |*image_cursor| {
             const pointer = self.pointer orelse return;
-            image_cursor.show(pointer, serial, cursor, window.pixelsPerSurfaceCoordinate());
+            image_cursor.show(pointer, serial, cursor, window.pixelsPerSurfaceCoordinate()) catch return;
         } else return;
         window.applied_cursor = cursor;
     }
@@ -1280,10 +1289,11 @@ pub const WaylandHost = struct {
         if (!devices.keep_keyboard) if (self.keyboard_device) |device| {
             if (wayland.wl_proxy_get_version(device) >= 3) wayland.destroy(device, wayland.keyboard_release) else wayland.wl_proxy_destroy(device);
             self.keyboard_device = null;
+            self.key_repeat.held = null;
         };
     }
 
-    fn onSeatCapabilities(self: *Host, seat: *Proxy, capabilities: u32) void {
+    pub fn onSeatCapabilities(self: *Host, seat: *Proxy, capabilities: u32) void {
         const has_pointer = capabilities & wayland.seat_capability_pointer != 0;
         const has_keyboard = capabilities & wayland.seat_capability_keyboard != 0;
         self.releaseDevices(.{ .keep_pointer = has_pointer, .keep_keyboard = has_keyboard });
