@@ -6,6 +6,7 @@ const locale = @import("locale.zig");
 const services = @import("services.zig");
 const file_watch = @import("file_watch.zig");
 const Inbox = @import("../shared/inbox.zig").Inbox;
+const environment_changes = @import("../shared/environment_changes.zig");
 
 /// What the desktop's buses have said, and the language the process's
 /// environment names, which every window reports.
@@ -65,15 +66,11 @@ pub const ReportedEnvironment = struct {
     /// `reported`, or for every field when nothing was reported yet; true
     /// when it pushed one.
     pub fn deliverChanges(reported: ?ReportedEnvironment, current: ReportedEnvironment, inbox: *Inbox) bool {
-        var changed = false;
-        inline for (std.meta.fields(ReportedEnvironment)) |field| {
-            const value = @field(current, field.name);
-            if (reported == null or !std.meta.eql(@field(reported.?, field.name), value)) {
-                inbox.push(.{ .environment = @unionInit(zui.EnvironmentChange, field.name, value) });
-                changed = true;
-            }
-        }
-        return changed;
+        return environment_changes.deliverChanges(ReportedEnvironment, reported, current, inbox, pushChange);
+    }
+
+    fn pushChange(inbox: *Inbox, change: zui.EnvironmentChange) void {
+        inbox.push(.{ .environment = change });
     }
 };
 

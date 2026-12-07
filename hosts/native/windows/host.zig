@@ -14,6 +14,7 @@ pub const regional = @import("regional.zig");
 pub const frame_clock = @import("frame_clock.zig");
 const Inbox = @import("../shared/inbox.zig").Inbox;
 const refresh_timing = @import("../shared/refresh_timing.zig");
+const environment_changes = @import("../shared/environment_changes.zig");
 const RefreshTiming = refresh_timing.RefreshTiming;
 const earlier = refresh_timing.earlier;
 const RegistryWatch = @import("registry_watch.zig").RegistryWatch;
@@ -293,6 +294,29 @@ pub const Host = struct {
     const wm_close_host = win32.WM_APP + 12;
     /// To the anchor, from `text_scale_watch`.
     const wm_text_scale_changed = win32.WM_APP + 13;
+
+    /// The fields of `zui.Environment` the window thread reads from the
+    /// system and the window.
+    const ReportedSettings = struct {
+        theme: zui.Environment.Theme,
+        contrast: zui.Environment.Contrast,
+        reduced_motion: bool,
+        power: zui.Environment.Power,
+        reduced_transparency: bool,
+        system_material: bool,
+        accent: ?zui.Color,
+        text_scale: f32,
+        locale: zui.Locale,
+        direction: zui.ReadingDirection,
+        custom_title_bar: bool,
+        window_maximized: bool,
+
+        fn of(environment: zui.Environment) ReportedSettings {
+            var settings: ReportedSettings = undefined;
+            inline for (std.meta.fields(ReportedSettings)) |field| @field(settings, field.name) = @field(environment, field.name);
+            return settings;
+        }
+    };
 
     const WindowThreadState = struct {
         tracking_mouse: bool = false,
@@ -762,64 +786,35 @@ pub const Host = struct {
         /// every one on the first call.
         fn reportEnvironment(self: *Window, hwnd: win32.HWND, first: bool) void {
             const reported = &self.thread_state.environment;
-            const theme = readTheme();
-            if (first or theme != reported.theme) {
-                reported.theme = theme;
-                self.deliver(.{ .environment = .{ .theme = theme } });
-                const dark: win32.BOOL = @intFromBool(theme == .dark);
+            const locale = readLocale(self.host.forced_locale);
+            const reduced_transparency = !readTransparencyEnabled();
+            const current: ReportedSettings = .{
+                .theme = readTheme(),
+                .contrast = readContrast(),
+                .reduced_motion = readReducedMotion(),
+                .power = readPower(),
+                .reduced_transparency = reduced_transparency,
+                .system_material = self.thread_state.backdrop_applied and !reduced_transparency,
+                .accent = self.host.forced_accent orelse readAccent(),
+                .text_scale = readTextScale(self.host.text_scale_key),
+                .locale = locale.locale,
+                .direction = locale.direction,
+                .custom_title_bar = if (first) self.custom_title_bar else reported.custom_title_bar,
+                .window_maximized = if (first) win32.IsZoomed(hwnd) != 0 else reported.window_maximized,
+            };
+            const theme_changed = first or current.theme != reported.theme;
+            const previous: ?ReportedSettings = if (first) null else .of(reported.*);
+            _ = environment_changes.deliverChanges(ReportedSettings, previous, current, self, deliverEnvironmentChange);
+            inline for (std.meta.fields(ReportedSettings)) |field| @field(reported, field.name) = @field(current, field.name);
+            if (theme_changed) {
+                const dark: win32.BOOL = @intFromBool(current.theme == .dark);
                 _ = win32.DwmSetWindowAttribute(hwnd, win32.DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, @sizeOf(win32.BOOL));
             }
-            const contrast = readContrast();
-            if (first or contrast != reported.contrast) {
-                reported.contrast = contrast;
-                self.deliver(.{ .environment = .{ .contrast = contrast } });
-            }
-            const reduced_motion = readReducedMotion();
-            if (first or reduced_motion != reported.reduced_motion) {
-                reported.reduced_motion = reduced_motion;
-                self.deliver(.{ .environment = .{ .reduced_motion = reduced_motion } });
-            }
-            const power = readPower();
-            if (first or power != reported.power) {
-                reported.power = power;
-                self.deliver(.{ .environment = .{ .power = power } });
-            }
-            const reduced_transparency = !readTransparencyEnabled();
-            if (first or reduced_transparency != reported.reduced_transparency) {
-                reported.reduced_transparency = reduced_transparency;
-                self.deliver(.{ .environment = .{ .reduced_transparency = reduced_transparency } });
-            }
-            const system_material = self.thread_state.backdrop_applied and !reduced_transparency;
-            if (first or system_material != reported.system_material) {
-                reported.system_material = system_material;
-                self.deliver(.{ .environment = .{ .system_material = system_material } });
-            }
-            const accent = self.host.forced_accent orelse readAccent();
-            if (first or !std.meta.eql(accent, reported.accent)) {
-                reported.accent = accent;
-                self.deliver(.{ .environment = .{ .accent = accent } });
-            }
-            const text_scale = readTextScale(self.host.text_scale_key);
-            if (first or text_scale != reported.text_scale) {
-                reported.text_scale = text_scale;
-                self.deliver(.{ .environment = .{ .text_scale = text_scale } });
-            }
-            const locale = readLocale(self.host.forced_locale);
-            if (first or !locale.locale.eql(reported.locale)) {
-                reported.locale = locale.locale;
-                self.deliver(.{ .environment = .{ .locale = locale.locale } });
-            }
-            if (first or locale.direction != reported.direction) {
-                reported.direction = locale.direction;
-                self.deliver(.{ .environment = .{ .direction = locale.direction } });
-            }
-            if (first) {
-                reported.custom_title_bar = self.custom_title_bar;
-                self.deliver(.{ .environment = .{ .custom_title_bar = self.custom_title_bar } });
-                reported.window_maximized = win32.IsZoomed(hwnd) != 0;
-                self.deliver(.{ .environment = .{ .window_maximized = reported.window_maximized } });
-            }
             self.reportDisplayColor(hwnd, first);
+        }
+
+        fn deliverEnvironmentChange(self: *Window, change: zui.EnvironmentChange) void {
+            self.deliver(.{ .environment = change });
         }
 
         /// Picks the surface's format for the monitor the window is on, and

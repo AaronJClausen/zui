@@ -12,6 +12,7 @@ pub const windows = if (builtin.os.tag == .windows) @import("windows/host.zig") 
 pub const linux = if (builtin.os.tag == .linux) @import("linux/host.zig") else struct {};
 
 test {
+    _ = @import("shared/environment_changes.zig");
     _ = @import("shared/inbox.zig");
     _ = @import("shared/refresh_timing.zig");
     if (builtin.os.tag == .windows) _ = @import("windows/host.zig");
