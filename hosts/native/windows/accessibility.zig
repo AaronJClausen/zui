@@ -6,45 +6,36 @@ const uia = @import("uia.zig");
 const GUID = win32.GUID;
 const HRESULT = win32.HRESULT;
 
-/// Where the bridge reports what an assistive technology asks for: the
-/// host's inbox, so the request arrives in the next record.
 pub const ActionSink = struct {
     context: *anyopaque,
     deliverFn: *const fn (*anyopaque, zui.ActionEvent) void,
 
+    /// Call without the bridge's lock: the sink takes a lock of its own.
     fn deliver(self: ActionSink, event: zui.ActionEvent) void {
         self.deliverFn(self.context, event);
     }
 };
 
-/// One window's UI Automation provider: a fragment root for the window,
-/// and an element for each node of the last `Frame.semantics()` it was
-/// handed.
-///
-/// The UI thread copies each list into the back of two snapshots and swaps
-/// them under `lock`; UI Automation reads the front from whatever thread it
-/// calls on, holding `lock` shared. Every buffer is allocated in `init`, and
-/// the bridge must not move after it, since the elements point back to it.
+/// The UI thread, the only writer, fills the back snapshot and swaps it to the
+/// front under `lock`. UI Automation reads the front from any thread, holding
+/// `lock` shared. The bridge must not move after `init`: its elements point
+/// back to it.
 pub const Bridge = struct {
     hwnd: ?win32.HWND = null,
     sink: ActionSink,
-    /// Layout units a small scroll moves, as a notch of the wheel does.
     scroll_step: f32,
     lock: win32.SRWLOCK = .{},
     snapshots: [2]Snapshot = .{ .{}, .{} },
-    /// Written only by `publish`, under `lock`.
     front: u1 = 0,
     elements_lock: win32.SRWLOCK = .{},
     elements: []Element = &.{},
     root: Root = .{},
-    /// Only the window thread reads and writes these.
+    // Only the window thread uses the fields below.
     announced: Announced = .{},
-    /// The window thread handed UI Automation the root.
-    answered: bool = false,
+    root_provided: bool = false,
 
     const allocator = std.heap.page_allocator;
 
-    /// What listening clients were last told, to raise only what changed.
     const Announced = struct {
         structure: u64 = 0,
         focused_id: u64 = 0,
@@ -52,7 +43,6 @@ pub const Bridge = struct {
         current: u1 = 0,
     };
 
-    /// With no nodes of room, the bridge stays off and allocates nothing.
     pub fn init(self: *Bridge, capacity: zui.SemanticsCapacity, sink: ActionSink, scroll_step: f32) !void {
         self.* = .{ .sink = sink, .scroll_step = scroll_step };
         if (capacity.nodes == 0) return;
@@ -74,8 +64,6 @@ pub const Bridge = struct {
         return self.elements.len != 0;
     }
 
-    /// Copies what fits of `nodes` into the back snapshot and makes it the
-    /// front. Runs on the UI thread, the only one that writes snapshots.
     pub fn publish(self: *Bridge, nodes: []const zui.SemanticNode, pixels_per_unit: f32) zui.SemanticsDropped {
         var dropped: zui.SemanticsDropped = .{};
         const back = &self.snapshots[self.front ^ 1];
@@ -127,23 +115,17 @@ pub const Bridge = struct {
         };
     }
 
-    /// The provider for `WM_GETOBJECT`, or null to leave the message to
-    /// Windows: for a window opened without room, or for an object other
-    /// than UI Automation's root.
     pub fn answerGetObject(self: *Bridge, hwnd: win32.HWND, wparam: win32.WPARAM, lparam: win32.LPARAM) ?win32.LRESULT {
         if (!self.hasRoom()) return null;
         if (@as(i32, @truncate(lparam)) != uia.UiaRootObjectId) return null;
         self.hwnd = hwnd;
-        self.answered = true;
+        self.root_provided = true;
         return uia.UiaReturnRawElementProvider(hwnd, wparam, lparam, &self.root.simple);
     }
 
-    /// Raises what changed since the last call, while a client listens:
-    /// the focus, when the window has it, the tree's shape, and each
-    /// node's name, value and state. Runs on the window thread, so the UI
-    /// thread never waits on a client.
+    /// Runs on the window thread, so the UI thread never waits on a client.
     pub fn announceChanges(self: *Bridge) void {
-        if (!self.answered or uia.UiaClientsAreListening() == 0) return;
+        if (!self.root_provided or uia.UiaClientsAreListening() == 0) return;
         const announced = &self.announced;
         const previous = &announced.summaries[announced.current];
         const next = &announced.summaries[announced.current ^ 1];
@@ -198,8 +180,7 @@ pub const Bridge = struct {
         }
     }
 
-    /// Reads the text again, since summaries keep only its hash: from the
-    /// newest front, which is what a client would read.
+    /// Reads the text again, because summaries keep only its hash.
     fn raiseTextChange(self: *Bridge, element: *Element, property: uia.PROPERTYID, which: enum { label, value }) void {
         const snapshot = self.readFront();
         const new_value: win32.VARIANT = if (snapshot.find(element.id)) |index| text: {
@@ -214,20 +195,17 @@ pub const Bridge = struct {
         raiseChange(element, property, new_value);
     }
 
-    /// The old value is left empty, as UI Automation allows: summaries
-    /// keep only what tells a change.
+    /// UI Automation allows an empty old value.
     fn raiseChange(element: *Element, property: uia.PROPERTYID, new_value: win32.VARIANT) void {
         var raised = new_value;
         _ = uia.UiaRaiseAutomationPropertyChangedEvent(&element.simple, property, .{}, raised);
         _ = win32.VariantClear(&raised);
     }
 
-    /// Tells UI Automation the window is going, so clients drop what they
-    /// hold before the bridge's memory does. Runs on the window thread, at
-    /// `WM_DESTROY`.
+    /// Runs at `WM_DESTROY`, so clients let go before the bridge's memory is freed.
     pub fn disconnect(self: *Bridge, hwnd: win32.HWND) void {
-        if (!self.answered) return;
-        self.answered = false;
+        if (!self.root_provided) return;
+        self.root_provided = false;
         _ = uia.UiaReturnRawElementProvider(hwnd, 0, 0, null);
         _ = uia.UiaDisconnectProvider(&self.root.simple);
         for (self.elements) |*element| {
@@ -244,9 +222,8 @@ pub const Bridge = struct {
         win32.ReleaseSRWLockShared(&self.lock);
     }
 
-    /// The element for `id`, with a reference taken for the caller: the one
-    /// a client already holds, so a node keeps its identity from frame to
-    /// frame, or a free one. Null when every element is held.
+    /// Takes a reference for the caller. Reuses the element a client holds, so a
+    /// node keeps its identity between frames.
     fn elementFor(self: *Bridge, id: u64) ?*Element {
         win32.AcquireSRWLockExclusive(&self.elements_lock);
         defer win32.ReleaseSRWLockExclusive(&self.elements_lock);
@@ -271,7 +248,6 @@ pub const Bridge = struct {
         return .{ @floatFromInt(origin.x), @floatFromInt(origin.y) };
     }
 
-    /// The fragment for node `index` of `snapshot`, or null for no node.
     fn fragmentOf(self: *Bridge, snapshot: *const Snapshot, index: u32, found: *?*uia.IRawElementProviderFragment) HRESULT {
         if (index == no_node) {
             found.* = null;
@@ -316,8 +292,7 @@ const Node = struct {
         return !self.state.disabled and self.actions.contains(action);
     }
 
-    /// A radio and an option are chosen, not toggled, even when they say
-    /// whether they are checked.
+    /// A radio or an option is chosen, not toggled.
     fn offersToggle(self: *const Node) bool {
         return self.state.checked != null and !self.offersSelectionItem();
     }
@@ -326,9 +301,7 @@ const Node = struct {
         return self.role == .option or self.role == .radio;
     }
 
-    /// Only when no other pattern stands for the click, so a client toggles
-    /// a checkbox or opens a combo box by its own pattern; a slider or a
-    /// text field takes a click to focus it, which is no command.
+    /// A click on a slider or a text field only focuses it.
     fn offersInvoke(self: *const Node) bool {
         const clicks_for_another_pattern = switch (self.role) {
             .combo_box, .slider, .text_field, .progress_bar => true,
@@ -361,21 +334,17 @@ const Node = struct {
         return self.role == .dialog;
     }
 
-    /// The axis moves: it scrolls, and its content is larger than its view.
     fn scrollsAlong(self: *const Node, axis: usize) bool {
         const scroll = self.scroll orelse return false;
         return scroll.axes[axis] and scroll.content[axis] > scroll.viewport[axis];
     }
 
-    /// How far along its content the view is on `axis`, from 0 to 100, or
-    /// `UIA_ScrollPatternNoScroll`.
     fn scrollPercent(self: *const Node, axis: usize) f64 {
         if (!self.scrollsAlong(axis)) return uia.UIA_ScrollPatternNoScroll;
         const scroll = self.scroll.?;
         return std.math.clamp(scroll.offset[axis] / (scroll.content[axis] - scroll.viewport[axis]) * 100, 0, 100);
     }
 
-    /// How much of its content the view shows on `axis`, from 0 to 100.
     fn scrollViewSize(self: *const Node, axis: usize) f64 {
         const scroll = self.scroll orelse return 100;
         if (scroll.content[axis] <= 0) return 100;
@@ -395,36 +364,33 @@ const Node = struct {
     }
 };
 
-/// Open addressing from a node's id to its index.
-const IdIndex = struct {
+const NodeIndexById = struct {
     slots: []Slot = &.{},
 
     const Slot = struct {
         id: u64 = 0,
-        /// 0 is an empty slot.
         index_plus_one: u32 = 0,
     };
 
-    fn allocate(self: *IdIndex, nodes: u32) !void {
+    fn allocate(self: *NodeIndexById, nodes: u32) !void {
         self.slots = try Bridge.allocator.alloc(Slot, try std.math.ceilPowerOfTwo(usize, @as(usize, nodes) * 2));
         self.clear();
     }
 
-    fn free(self: *IdIndex) void {
+    fn free(self: *NodeIndexById) void {
         Bridge.allocator.free(self.slots);
         self.slots = &.{};
     }
 
-    fn clear(self: *IdIndex) void {
+    fn clear(self: *NodeIndexById) void {
         @memset(self.slots, .{});
     }
 
-    fn slotOf(self: *const IdIndex, id: u64) usize {
+    fn slotOf(self: *const NodeIndexById, id: u64) usize {
         return @as(usize, @truncate((id *% 0x9E37_79B9_7F4A_7C15) >> 32)) & (self.slots.len - 1);
     }
 
-    /// A second index for an id already listed keeps the first.
-    fn insert(self: *IdIndex, id: u64, index: u32) void {
+    fn insert(self: *NodeIndexById, id: u64, index: u32) void {
         var slot = self.slotOf(id);
         while (self.slots[slot].index_plus_one != 0) : (slot = (slot + 1) & (self.slots.len - 1)) {
             if (self.slots[slot].id == id) return;
@@ -432,7 +398,7 @@ const IdIndex = struct {
         self.slots[slot] = .{ .id = id, .index_plus_one = index + 1 };
     }
 
-    fn find(self: *const IdIndex, id: u64) ?u32 {
+    fn find(self: *const NodeIndexById, id: u64) ?u32 {
         if (self.slots.len == 0) return null;
         var slot = self.slotOf(id);
         while (self.slots[slot].index_plus_one != 0) : (slot = (slot + 1) & (self.slots.len - 1)) {
@@ -447,7 +413,7 @@ const Snapshot = struct {
     count: u32 = 0,
     text: []u8 = &.{},
     text_len: u32 = 0,
-    index: IdIndex = .{},
+    index: NodeIndexById = .{},
     first_root: u32 = no_node,
     last_root: u32 = no_node,
     focused: u32 = no_node,
@@ -477,7 +443,6 @@ const Snapshot = struct {
         self.pixels_per_unit = pixels_per_unit;
     }
 
-    /// Copies what fits of `content`, cut at a character boundary.
     fn keepText(self: *Snapshot, content: []const u8, dropped: *zui.SemanticsDropped) TextSpan {
         var kept = @min(content.len, self.text.len - self.text_len);
         if (kept < content.len) {
@@ -494,7 +459,6 @@ const Snapshot = struct {
         return self.text[span.start..][0..span.len];
     }
 
-    /// Appends node `index` to its parent's children, or to the roots.
     fn link(self: *Snapshot, index: u32) void {
         const node = &self.nodes[index];
         if (node.parent == no_node) {
@@ -513,8 +477,7 @@ const Snapshot = struct {
         return self.index.find(id);
     }
 
-    /// The last node, in tree order, whose bounds hold `point`: the
-    /// innermost, or the one drawn over the others.
+    /// The last match in tree order is the innermost, or the one drawn on top.
     fn nodeAt(self: *const Snapshot, point: [2]f32) u32 {
         var index = self.count;
         while (index > 0) {
@@ -533,7 +496,6 @@ const Snapshot = struct {
         return false;
     }
 
-    /// The nearest node around `index` with `role`, or `no_node`.
     fn enclosingWith(self: *const Snapshot, index: u32, role: zui.SemanticRole) u32 {
         var enclosing = self.nodes[index].parent;
         while (enclosing != no_node) : (enclosing = self.nodes[enclosing].parent) {
@@ -543,7 +505,6 @@ const Snapshot = struct {
     }
 };
 
-/// What a node shows a client, enough to tell that it changed.
 const Summary = struct {
     id: u64,
     label: u64,
@@ -560,7 +521,7 @@ const Summary = struct {
 const Summaries = struct {
     items: []Summary = &.{},
     count: u32 = 0,
-    index: IdIndex = .{},
+    index: NodeIndexById = .{},
 
     fn allocate(self: *Summaries, nodes: u32) !void {
         self.items = try Bridge.allocator.alloc(Summary, nodes);
@@ -615,8 +576,6 @@ fn headingLevel(node: *const Node) i32 {
     return uia.HeadingLevel1 + node.level - 1;
 }
 
-/// Layout units a scroll request moves `axis` by: a wheel notch for a small
-/// step, the view's size for a large one.
 fn scrollDistance(amount: uia.ScrollAmount, scroll: zui.SemanticScroll, axis: usize, step: f32) ?f32 {
     return switch (amount) {
         .no_amount => 0,
@@ -628,7 +587,6 @@ fn scrollDistance(amount: uia.ScrollAmount, scroll: zui.SemanticScroll, axis: us
     };
 }
 
-/// A `VT_BSTR` holding `utf8`, which OLE allocates for the caller to free.
 fn string(utf8: []const u8) error{OutOfMemory}!win32.VARIANT {
     return .{ .vt = win32.VT_BSTR, .value = .{ .string = try allocateString(utf8) } };
 }
@@ -676,8 +634,6 @@ fn controlType(role: zui.SemanticRole) uia.CONTROLTYPEID {
     };
 }
 
-/// The steps an `adjust` moves a range by to reach `target`: whole steps
-/// when it has a step, and one toward it when it moves continuously.
 fn stepsToward(range: zui.SemanticRange, target: f64) i32 {
     const distance = target - range.value;
     if (range.step <= 0) return if (distance > 0) 1 else if (distance < 0) -1 else 0;
@@ -685,13 +641,10 @@ fn stepsToward(range: zui.SemanticRange, target: f64) i32 {
     return @intFromFloat(std.math.clamp(steps, std.math.minInt(i32), std.math.maxInt(i32)));
 }
 
-/// What one small step moves a range by, when it moves continuously.
 fn smallChange(range: zui.SemanticRange) f64 {
     return if (range.step > 0) range.step else (range.max - range.min) / 100;
 }
 
-/// The `IUnknown` methods of `Object`'s interface in its field `field`,
-/// each passed on to `Object`'s own.
 fn UnknownOf(comptime Object: type, comptime Interface: type, comptime field: []const u8) type {
     return struct {
         fn object(self: *Interface) *Object {
@@ -714,11 +667,8 @@ fn UnknownOf(comptime Object: type, comptime Interface: type, comptime field: []
     };
 }
 
-/// One node, found by its id in the front snapshot on every call, so it
-/// reads as the latest frame declared it, and as gone once no frame does.
+/// Finds its node by id on every call, so it reads as the latest frame declares it.
 const Element = struct {
-    /// Its table goes on with `ShowContextMenu`, so it is also an
-    /// `IRawElementProviderSimple2`.
     simple: uia.IRawElementProviderSimple = .{ .vtable = &simple_vtable.simple },
     fragment: uia.IRawElementProviderFragment = .{ .vtable = &fragment_vtable },
     invoke: uia.IInvokeProvider = .{ .vtable = &invoke_vtable },
@@ -807,8 +757,8 @@ const Element = struct {
     const selection_vtable: uia.ISelectionProvider.VTable = .{
         .unknown = Selection.methods,
         .GetSelection = currentSelection,
-        .get_CanSelectMultiple = selectsOne,
-        .get_IsSelectionRequired = selectsOne,
+        .get_CanSelectMultiple = selectionAnswersNo,
+        .get_IsSelectionRequired = selectionAnswersNo,
     };
     const scroll_vtable: uia.IScrollProvider.VTable = .{
         .unknown = Scroll.methods,
@@ -880,8 +830,7 @@ const Element = struct {
         }
     };
 
-    /// Holds the bridge's lock shared until `doneReading`; null when the
-    /// node is gone.
+    /// Unless null, holds the bridge's lock shared until `doneReading`.
     fn read(self: *Element) ?Reading {
         const snapshot = self.bridge.readFront();
         const index = snapshot.find(self.id) orelse {
@@ -891,8 +840,6 @@ const Element = struct {
         return .{ .snapshot = snapshot, .index = index };
     }
 
-    /// Copies what `answer` gives from the node into `result`, or fails
-    /// when the node is gone.
     fn answerFromNode(self: *Element, comptime Result: type, result: *Result, comptime answer: fn (*const Node) Result) HRESULT {
         const reading = self.read() orelse return uia.UIA_E_ELEMENTNOTAVAILABLE;
         defer self.bridge.doneReading();
@@ -900,9 +847,6 @@ const Element = struct {
         return win32.S_OK;
     }
 
-    /// Delivers `action` when the node takes `needed` and is not already as
-    /// asked, after letting go of the lock, since the host's inbox has a
-    /// lock of its own.
     fn request(self: *Element, comptime needed: zui.ActionKind, action: zui.Action, comptime already_done: ?fn (*const Node) bool) HRESULT {
         const reading = self.read() orelse return uia.UIA_E_ELEMENTNOTAVAILABLE;
         const node = reading.node();
@@ -999,8 +943,7 @@ const Element = struct {
         return self.bridge.fragmentOf(reading.snapshot, target, found);
     }
 
-    /// `[UiaAppendRuntimeId, low, high]`, so the whole 64-bit id
-    /// round-trips.
+    /// `[UiaAppendRuntimeId, low, high]`, which keeps all 64 bits of the id.
     fn runtimeId(fragment: *uia.IRawElementProviderFragment, found: *?*win32.SAFEARRAY) callconv(.winapi) HRESULT {
         const self = Fragment.object(fragment);
         found.* = null;
@@ -1128,8 +1071,7 @@ const Element = struct {
         }.answer);
     }
 
-    /// zui has no action that replaces an element's text: a client types
-    /// into a text field through the keyboard.
+    /// zui has no action that sets text: a client types it.
     fn setTextValue(value: *uia.IValueProvider, _: [*:0]const u16) callconv(.winapi) HRESULT {
         const self = Value.object(value);
         _ = self.read() orelse return uia.UIA_E_ELEMENTNOTAVAILABLE;
@@ -1148,8 +1090,7 @@ const Element = struct {
         return win32.S_OK;
     }
 
-    /// An enabled text field reads as editable, which it is from the
-    /// keyboard; a combo box's text is its choice, changed by choosing.
+    /// An enabled text field is editable from the keyboard.
     fn textIsReadOnly(value: *uia.IValueProvider, read_only: *win32.BOOL) callconv(.winapi) HRESULT {
         return Value.object(value).answerFromNode(win32.BOOL, read_only, struct {
             fn answer(node: *const Node) win32.BOOL {
@@ -1179,7 +1120,6 @@ const Element = struct {
         }.answer);
     }
 
-    /// The list around an option, or the group around a radio.
     fn selectionContainer(selection_item: *uia.ISelectionItemProvider, found: *?*uia.IRawElementProviderSimple) callconv(.winapi) HRESULT {
         const self = SelectionItem.object(selection_item);
         found.* = null;
@@ -1193,7 +1133,6 @@ const Element = struct {
         return win32.S_OK;
     }
 
-    /// The selected options inside the list, as `VT_UNKNOWN` providers.
     fn currentSelection(selection: *uia.ISelectionProvider, found: *?*win32.SAFEARRAY) callconv(.winapi) HRESULT {
         const self = Selection.object(selection);
         found.* = null;
@@ -1223,14 +1162,11 @@ const Element = struct {
         return win32.S_OK;
     }
 
-    fn selectsOne(_: *uia.ISelectionProvider, answer: *win32.BOOL) callconv(.winapi) HRESULT {
+    fn selectionAnswersNo(_: *uia.ISelectionProvider, answer: *win32.BOOL) callconv(.winapi) HRESULT {
         answer.* = 0;
         return win32.S_OK;
     }
 
-    /// Delivers the `scroll` that `scroll_request.distance` works out from the
-    /// node, or fails as it says: on an axis that cannot move, or past the
-    /// content.
     fn requestScroll(self: *Element, scroll_request: anytype) HRESULT {
         const reading = self.read() orelse return uia.UIA_E_ELEMENTNOTAVAILABLE;
         const node = reading.node();
@@ -1321,7 +1257,6 @@ const Element = struct {
         return Window.object(window).request(.dismiss, .dismiss, null);
     }
 
-    /// A dialog drawn inside the window is neither maximized nor minimized.
     fn keepVisualState(_: *uia.IWindowProvider, _: uia.WindowVisualState) callconv(.winapi) HRESULT {
         return uia.UIA_E_INVALIDOPERATION;
     }
@@ -1347,9 +1282,7 @@ const Element = struct {
     }
 };
 
-/// The window's fragment root: Windows' own provider for the window names
-/// it and places it, and its children are the nodes with no node around
-/// them. It lives as long as the bridge, so its count only tracks holders.
+/// Windows' own provider for the window supplies its name and bounds.
 const Root = struct {
     simple: uia.IRawElementProviderSimple = .{ .vtable = &simple_vtable },
     fragment: uia.IRawElementProviderFragment = .{ .vtable = &fragment_vtable },

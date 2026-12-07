@@ -1,7 +1,3 @@
-//! The shell's file dialogs, `IFileOpenDialog` and `IFileSaveDialog`: the
-//! COM declarations the host uses, and a dialog's settings copied into
-//! memory of the host's, so showing one allocates nothing of the process's.
-
 const std = @import("std");
 const zui = @import("zui");
 const win32 = @import("win32.zig");
@@ -25,7 +21,7 @@ pub const FOS_PATHMUSTEXIST: u32 = 0x800;
 pub const FOS_FILEMUSTEXIST: u32 = 0x1000;
 
 pub const SIGDN_FILESYSPATH: i32 = @bitCast(@as(u32, 0x80058000));
-/// What `Show` returns when the user cancels: `HRESULT_FROM_WIN32(ERROR_CANCELLED)`.
+/// `HRESULT_FROM_WIN32(ERROR_CANCELLED)`
 pub const E_CANCELLED: HRESULT = @bitCast(@as(u32, 0x800704C7));
 
 pub const COMDLG_FILTERSPEC = extern struct { pszName: LPCWSTR, pszSpec: LPCWSTR };
@@ -46,7 +42,7 @@ pub const IShellItem = extern struct {
         _ = self.vtable.unknown.Release(self);
     }
 
-    /// The item's file-system path, which the caller frees with `CoTaskMemFree`.
+    /// The caller frees it with `CoTaskMemFree`.
     pub fn fileSystemPath(self: *IShellItem) ?[*:0]u16 {
         var name: ?[*:0]u16 = null;
         if (!win32.succeeded(self.vtable.GetDisplayName(self, SIGDN_FILESYSPATH, &name))) return null;
@@ -73,7 +69,6 @@ pub const IShellItemArray = extern struct {
     }
 };
 
-/// `IFileDialog`, which both dialogs are, behind `IModalWindow`'s `Show`.
 pub const IFileDialog = extern struct {
     vtable: *const VTable,
 
@@ -103,7 +98,7 @@ pub const IFileDialog = extern struct {
         SetClientGuid: *const anyopaque,
         ClearClientData: *const anyopaque,
         SetFilter: *const anyopaque,
-        /// `IFileOpenDialog`'s own, valid only on an open dialog.
+        /// Only an `IFileOpenDialog` has it.
         GetResults: *const fn (self: *IFileDialog, items: *?*IShellItemArray) callconv(.winapi) HRESULT,
     };
 
@@ -124,9 +119,7 @@ pub const IOleWindow = extern struct {
     };
 };
 
-/// Ends a dialog's `Show` as its Cancel button would. `IFileDialog.Close`
-/// does not, unless called from the dialog's own events, so the dialog's
-/// window is sent `WM_CLOSE` instead.
+/// `IFileDialog.Close` ends `Show` only when called from the dialog's own events.
 pub fn cancelShown(dialog: *IFileDialog) void {
     var object: ?*anyopaque = null;
     if (!win32.succeeded(dialog.vtable.unknown.QueryInterface(dialog, &IID_IOleWindow, &object))) return;
@@ -141,8 +134,7 @@ pub extern "shell32" fn SHCreateItemFromParsingName(path: LPCWSTR, bind_context:
 pub extern "ole32" fn CoTaskMemFree(memory: ?*anyopaque) callconv(.winapi) void;
 extern "kernel32" fn GetFullPathNameW(name: LPCWSTR, buffer_units: win32.DWORD, buffer: [*]u16, file_part: ?*?[*:0]u16) callconv(.winapi) win32.DWORD;
 
-/// A `zui.FileDialog` in UTF-16, its strings in one fixed buffer, with the
-/// directory made absolute, since the shell takes only absolute ones.
+/// Must not move after `copy`: the strings point into `units`.
 pub const CopiedDialog = struct {
     kind: zui.FileDialog.Kind = .open_file,
     units: [unit_capacity]u16 = undefined,
@@ -150,7 +142,6 @@ pub const CopiedDialog = struct {
     title: ?LPCWSTR = null,
     directory: ?LPCWSTR = null,
     file_name: ?LPCWSTR = null,
-    /// A save dialog's first filter's first extension, added to a name typed without one.
     default_extension: ?LPCWSTR = null,
     filters: [filter_capacity]COMDLG_FILTERSPEC = undefined,
     filter_count: usize = 0,
@@ -158,9 +149,6 @@ pub const CopiedDialog = struct {
     pub const unit_capacity = 8 * 1024;
     pub const filter_capacity = 16;
 
-    /// `error.TooLarge` when the strings or the filters do not fit, and
-    /// `error.InvalidUtf8` for a string that is not UTF-8. Nothing is kept
-    /// from a dialog that fails.
     pub fn copy(self: *CopiedDialog, dialog: zui.FileDialog) zui.ServiceError!void {
         self.* = .{ .kind = dialog.kind };
         errdefer self.* = .{};
@@ -177,7 +165,6 @@ pub const CopiedDialog = struct {
         }
     }
 
-    /// What the dialog's `SetOptions` is given, beyond the options it starts with.
     pub fn options(self: *const CopiedDialog) u32 {
         const always = FOS_FORCEFILESYSTEM | FOS_NOCHANGEDIR | FOS_PATHMUSTEXIST;
         return always | switch (self.kind) {
@@ -200,7 +187,7 @@ pub const CopiedDialog = struct {
         return self.units[start .. start + units :0];
     }
 
-    /// `*.zon;*.json`, or `*.*` for a filter without extensions.
+    /// `{ "zon", "json" }` -> `*.zon;*.json`
     fn appendPattern(self: *CopiedDialog, extensions: []const []const u8) zui.ServiceError!LPCWSTR {
         const start = self.units_len;
         if (extensions.len == 0) return self.append("*.*");
@@ -217,6 +204,7 @@ pub const CopiedDialog = struct {
         return self.units[start..end :0];
     }
 
+    /// The shell takes only absolute directories.
     fn appendAbsolute(self: *CopiedDialog, directory: []const u8) zui.ServiceError!LPCWSTR {
         const relative = try self.append(directory);
         const start = self.units_len;
@@ -236,8 +224,6 @@ pub const CopiedDialog = struct {
     }
 };
 
-/// A dialog made with `CoCreateInstance` and given every setting of `copied`
-/// that the shell accepts; null when the shell cannot make one.
 pub fn create(copied: *const CopiedDialog) ?*IFileDialog {
     const class = if (copied.kind == .save_file) &CLSID_FileSaveDialog else &CLSID_FileOpenDialog;
     const interface = if (copied.kind == .save_file) &IID_IFileDialog else &IID_IFileOpenDialog;
@@ -262,11 +248,9 @@ pub fn create(copied: *const CopiedDialog) ?*IFileDialog {
     return dialog;
 }
 
-/// Each path the user chose, as UTF-8 followed by a 0 byte, in `buffer`.
 pub const ChosenPaths = struct {
     buffer: []u8,
     len: usize = 0,
-    /// Paths that did not fit whole, counted with their 0 bytes.
     left_out_bytes: u32 = 0,
 
     pub fn add(self: *ChosenPaths, path: []const u16) void {
@@ -301,7 +285,6 @@ pub const ChosenPaths = struct {
     }
 };
 
-/// What the shown dialog answers: its paths, or that the user canceled it.
 pub fn collectAnswer(dialog: *IFileDialog, kind: zui.FileDialog.Kind, shown: HRESULT, paths: *ChosenPaths) zui.ServiceAnswer.Outcome {
     if (shown == E_CANCELLED) return .canceled;
     if (!win32.succeeded(shown)) return .{ .failed = .unavailable };

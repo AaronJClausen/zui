@@ -1,7 +1,3 @@
-//! A UI Automation client for the host's tests, which read the window as an
-//! assistive technology does. Each call blocks until UI Automation answers,
-//! so it must run on a thread that owns no window.
-
 const std = @import("std");
 const zui_host = @import("zui_host");
 const win32 = zui_host.windows.win32;
@@ -26,8 +22,7 @@ const IID_IUIAutomationScrollPattern: win32.GUID = .{ .data1 = 0x88f4d42a, .data
 const TreeScope_Descendants = 0x4;
 const TreeScope_Subtree = 0x7;
 
-/// A COM object reached through its table of methods, by index in the
-/// order the SDK's header declares them.
+/// Method numbers follow the vtable order in the SDK's header.
 const Object = extern struct {
     vtable: [*]const *const anyopaque,
 
@@ -44,11 +39,10 @@ fn check(result: HRESULT) error{AutomationFailed}!void {
     if (!win32.succeeded(result)) return error.AutomationFailed;
 }
 
+/// Each call blocks until UI Automation answers, so use a thread that owns no window.
 pub const Client = struct {
     automation: *Object,
 
-    /// Joins the calling thread to the multithreaded apartment, as UI
-    /// Automation's clients should.
     pub fn init() !Client {
         const joined = win32.CoInitializeEx(null, win32.COINIT_MULTITHREADED);
         if (!win32.succeeded(joined)) return error.ComUnavailable;
@@ -69,7 +63,6 @@ pub const Client = struct {
         return .{ .object = found orelse return error.NoElement };
     }
 
-    /// The first element under `root` whose name is `name`, or null.
     pub fn findByName(self: *Client, root: Element, name: []const u8) !?Element {
         var name_utf16: [128]u16 = undefined;
         const units = try std.unicode.utf8ToUtf16Le(&name_utf16, name);
@@ -83,13 +76,11 @@ pub const Client = struct {
         return if (found) |object| .{ .object = object } else null;
     }
 
-    /// Removes every handler this client added, from the thread that added
-    /// them.
+    /// Call it on the thread that added the handlers.
     pub fn stopListening(self: *Client) void {
         _ = self.automation.method(41, fn (*Object) callconv(.winapi) HRESULT)(self.automation);
     }
 
-    /// Walks every element, as `ProviderOptions` and views leave them.
     pub fn rawViewWalker(self: *Client) !Walker {
         var found: ?*Object = null;
         try check(self.automation.method(16, fn (*Object, *?*Object) callconv(.winapi) HRESULT)(self.automation, &found));
@@ -108,7 +99,6 @@ pub const Element = struct {
         try check(self.object.method(3, fn (*Object) callconv(.winapi) HRESULT)(self.object));
     }
 
-    /// The name in `buffer`, as UTF-8.
     pub fn name(self: Element, buffer: []u8) ![]u8 {
         return self.stringProperty(23, buffer);
     }
@@ -123,21 +113,16 @@ pub const Element = struct {
         return found;
     }
 
-    /// In screen pixels.
     pub fn boundingRectangle(self: Element) !win32.RECT {
         var found: win32.RECT = .{};
         try check(self.object.method(43, fn (*Object, *win32.RECT) callconv(.winapi) HRESULT)(self.object, &found));
         return found;
     }
 
-    /// Invokes it through its Invoke pattern, or returns false when it has
-    /// none.
     pub fn invoke(self: Element) !bool {
         return self.callPattern(uia.UIA_InvokePatternId, &IID_IUIAutomationInvokePattern, 3);
     }
 
-    /// Toggles it through its Toggle pattern, or returns false when it has
-    /// none.
     pub fn toggle(self: Element) !bool {
         return self.callPattern(uia.UIA_TogglePatternId, &IID_IUIAutomationTogglePattern, 3);
     }
@@ -176,8 +161,6 @@ pub const Element = struct {
         return true;
     }
 
-    /// Its Value pattern's text in `buffer`, or null when it has no Value
-    /// pattern.
     pub fn valueText(self: Element, buffer: []u8) !?[]u8 {
         const pattern = try self.patternObject(uia.UIA_ValuePatternId, &IID_IUIAutomationValuePattern) orelse return null;
         defer pattern.release();
@@ -189,7 +172,6 @@ pub const Element = struct {
         return read_only != 0;
     }
 
-    /// Fails as the provider does when the value cannot be set.
     pub fn setValueText(self: Element, text: [*:0]const u16) !bool {
         const pattern = try self.patternObject(uia.UIA_ValuePatternId, &IID_IUIAutomationValuePattern) orelse return false;
         defer pattern.release();
@@ -206,7 +188,6 @@ pub const Element = struct {
         return selected != 0;
     }
 
-    /// The element its SelectionItem pattern names as its container.
     pub fn selectionContainer(self: Element) !?Element {
         const pattern = try self.patternObject(uia.UIA_SelectionItemPatternId, &IID_IUIAutomationSelectionItemPattern) orelse return null;
         defer pattern.release();
@@ -215,8 +196,6 @@ pub const Element = struct {
         return if (found) |object| .{ .object = object } else null;
     }
 
-    /// The first element its Selection pattern reports selected, and how
-    /// many it reports.
     pub fn firstSelected(self: Element) !?struct { count: i32, first: ?Element } {
         const pattern = try self.patternObject(uia.UIA_SelectionPatternId, &IID_IUIAutomationSelectionPattern) orelse return null;
         defer pattern.release();
@@ -245,8 +224,6 @@ pub const Element = struct {
         return true;
     }
 
-    /// Its scroll position, and how much of its content it shows, from 0
-    /// to 100, horizontally then vertically.
     pub const Scrolled = struct { percent: [2]f64, view_size: [2]f64 };
 
     pub fn scrolled(self: Element) !?Scrolled {
@@ -258,8 +235,6 @@ pub const Element = struct {
         };
     }
 
-    /// Closes it through its Window pattern, or returns false when it has
-    /// none.
     pub fn closeWindow(self: Element) !bool {
         return self.callPattern(uia.UIA_WindowPatternId, &IID_IUIAutomationWindowPattern, 3);
     }
@@ -271,7 +246,6 @@ pub const Element = struct {
         try check(element3.?.method(91, fn (*Object) callconv(.winapi) HRESULT)(element3.?));
     }
 
-    /// The integer value of `property`, or null when it is not one.
     pub fn integerProperty(self: Element, property: uia.PROPERTYID) !?i32 {
         var value: win32.VARIANT = .{};
         try check(self.object.method(10, fn (*Object, uia.PROPERTYID, *win32.VARIANT) callconv(.winapi) HRESULT)(self.object, property, &value));
@@ -293,7 +267,6 @@ pub const Element = struct {
         return found;
     }
 
-    /// Calls the pattern's method at `index`, which takes no argument.
     fn callPattern(self: Element, pattern_id: uia.PATTERNID, iid: *const win32.GUID, comptime index: usize) !bool {
         const pattern = try self.patternObject(pattern_id, iid) orelse return false;
         defer pattern.release();
@@ -320,7 +293,6 @@ pub const Element = struct {
     }
 };
 
-/// The string the getter at `index` returns, in `buffer` as UTF-8.
 fn readString(object: *Object, comptime index: usize, buffer: []u8) ![]u8 {
     var found: win32.BSTR = null;
     try check(object.method(index, fn (*Object, *win32.BSTR) callconv(.winapi) HRESULT)(object, &found));
@@ -330,9 +302,6 @@ fn readString(object: *Object, comptime index: usize, buffer: []u8) ![]u8 {
     return buffer[0..std.unicode.wtf16LeToWtf8(buffer, units)];
 }
 
-/// Counts the property-changed events UI Automation reports for one
-/// property, keeping the last integer value, from whichever thread UI
-/// Automation calls it on.
 pub const PropertyChanges = struct {
     handler: Object = .{ .vtable = &vtable },
     seen: std.atomic.Value(u32) = .init(0),
@@ -359,7 +328,7 @@ pub const PropertyChanges = struct {
         return win32.E_NOINTERFACE;
     }
 
-    /// The handler lives on its test's stack, past the last call.
+    /// Not reference-counted: the handler outlives its last call.
     fn addRef(_: *Object) callconv(.winapi) u32 {
         return 1;
     }
@@ -375,8 +344,6 @@ pub const PropertyChanges = struct {
         return win32.S_OK;
     }
 
-    /// Listens for `property` on `element` and everything in it, until the
-    /// client's `stopListening`.
     pub fn listen(self: *PropertyChanges, client: *Client, element: Element, property: uia.PROPERTYID) !void {
         var properties = [_]uia.PROPERTYID{property};
         try check(client.automation.method(34, fn (*Object, *Object, i32, ?*Object, *Object, [*]uia.PROPERTYID, i32) callconv(.winapi) HRESULT)(client.automation, element.object, TreeScope_Subtree, null, &self.handler, &properties, 1));

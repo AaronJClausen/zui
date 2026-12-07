@@ -1,6 +1,3 @@
-//! The UI Automation provider declarations the accessibility bridge uses,
-//! and nothing more.
-
 const win32 = @import("win32.zig");
 const GUID = win32.GUID;
 const HRESULT = win32.HRESULT;
@@ -128,8 +125,7 @@ pub const ISelectionProvider = extern struct {
     };
 };
 
-/// `IRawElementProviderSimple`'s table followed by `ShowContextMenu`, so a
-/// provider whose table is this one is both.
+/// Extends `IRawElementProviderSimple`'s table, so one pointer serves as both interfaces.
 pub const IRawElementProviderSimple2VTable = extern struct {
     simple: IRawElementProviderSimple.VTable,
     ShowContextMenu: *const fn (self: *IRawElementProviderSimple) callconv(.winapi) HRESULT,
@@ -171,7 +167,6 @@ pub const IWindowProvider = extern struct {
 pub const ScrollAmount = enum(i32) { large_decrement = 0, small_decrement = 1, no_amount = 2, large_increment = 3, small_increment = 4, _ };
 pub const WindowVisualState = enum(i32) { normal = 0, maximized = 1, minimized = 2, _ };
 pub const WindowInteractionState = enum(i32) { running = 0, closing = 1, ready_for_user_interaction = 2, blocked_by_modal_window = 3, not_responding = 4 };
-/// What a scroll percentage reads on an axis that does not scroll.
 pub const UIA_ScrollPatternNoScroll: f64 = -1;
 
 pub const ToggleState = enum(i32) { off = 0, on = 1, indeterminate = 2 };
@@ -242,7 +237,7 @@ pub const UIA_HeadingLevelPropertyId: PROPERTYID = 30173;
 pub const UIA_IsDialogPropertyId: PROPERTYID = 30174;
 
 pub const HeadingLevel_None: i32 = 80050;
-/// `HeadingLevel1` to `HeadingLevel9` follow it.
+/// `HeadingLevel2` to `HeadingLevel9` are the next eight values.
 pub const HeadingLevel1: i32 = 80051;
 
 pub const UIA_ButtonControlTypeId: CONTROLTYPEID = 50000;
