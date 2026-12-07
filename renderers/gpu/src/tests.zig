@@ -217,6 +217,21 @@ test "a backend restarted after its device was lost draws again in the memory in
     try testing.expectEqual(uniforms_reserved, renderer.uniform_bytes.ptr);
 }
 
+test "ten restarts of the backend allocate nothing" {
+    const R = RecordingWithRuns(true, 4096);
+    var counting: testing.FailingAllocator = .init(testing.allocator, .{});
+    var renderer: R = .{};
+    try renderer.init(setupOf(counting.allocator()), &zui_glyphs.Fonts.none);
+    defer renderer.deinit();
+    const allocations_at_init = counting.allocations;
+    for (0..10) |_| {
+        renderer.gpu.backendAt(0).?.loseDevice();
+        try renderer.restartBackend(null);
+        try submitThreeRectangles(R, &renderer);
+    }
+    try testing.expectEqual(0, counting.allocations - allocations_at_init);
+}
+
 test "a renderer drawing through the CPU renderer has no backend to restart" {
     var renderer: Renderer(.{ .backends = &.{zui_gpu.Recording(.{ .fail_at_start = error.DriverMissing })} }) = .{};
     try renderer.init(setupOf(testing.allocator), &zui_glyphs.Fonts.none);

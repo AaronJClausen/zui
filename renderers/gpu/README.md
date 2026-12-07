@@ -47,12 +47,12 @@ draws of a frame and a table of `max_surfaces` surfaces, then starts the
 logs `gpu.report()`: which backend started and why each before it did
 not, as `ReportText` writes it
 (`direct3d12 started, after recording failed with error.DriverMissing`).
-Nothing is allocated after it but by `restartBackend(surface)`, which
-stops a backend whose device was lost and starts it again, on `surface`
-when it is a native window, in the memory `init` reserved: only the
-backend reserves its tables at its start. Every swapchain, texture and
-image went with the old device, so other windows are attached again and
-images made again.
+Nothing is allocated after it. `restartBackend(surface)` stops a backend
+whose device was lost and starts it again, on `surface` when it is a
+native window, in the memory `init` reserved; the first restart
+allocates what a backend that fails before the one that starts needs,
+and no other allocates. Every swapchain, texture and image went with the
+old device, so other windows are attached again and images made again.
 
 `zuiSubmit` builds the frame's scene, writes the primitives, the tables
 and every batch's uniforms once each and the glyph atlas only when it

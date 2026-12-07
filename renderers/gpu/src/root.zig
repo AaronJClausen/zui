@@ -43,5 +43,6 @@ test {
     _ = @import("drawing_pipelines.zig");
     _ = @import("sdr_white.zig");
     _ = @import("backend_switch.zig");
+    _ = @import("backend_memory.zig");
     _ = @import("tests.zig");
 }

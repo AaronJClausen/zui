@@ -26,6 +26,13 @@ for (const entry of await readdir(tourDirectory, { recursive: true, withFileType
   served[url === "/index.html" ? "/" : url] = { path, type: contentTypes[extname(path)] ?? "application/octet-stream" };
 }
 
+const screens = [
+  { left: 0, scale: 1 },
+  { left: 800, scale: 1.5 },
+  { left: 2000, scale: 2 },
+];
+const screenInfo = "{0,0 800x600}{800,0 1200x900 devicePixelRatio=1.5}{2000,0 1600x1200 devicePixelRatio=2}";
+
 let page = null;
 
 async function fail(message) {
@@ -37,7 +44,7 @@ async function fail(message) {
 const watchdog = setTimeout(() => fail(`not done after ${watchdogMilliseconds / 1000} s`), watchdogMilliseconds);
 
 try {
-  page = await openHeadlessPage(chromiumPath, served, { headers: isolationHeaders, attachWorkers: true });
+  page = await openHeadlessPage(chromiumPath, served, { headers: isolationHeaders, attachWorkers: true, screenInfo });
 } catch (error) {
   await fail(error.message);
 }
@@ -117,6 +124,18 @@ async function expectRedrawAfter(what, act) {
   await act();
   await waitUntil(async () => (await redrawsReceived()) > before, `the tour's records carried no .redraw after ${what}`);
 }
+
+// At one CSS size, nothing but the change of scale tells the page to measure
+// the canvas. `Emulation.setDeviceMetricsOverride` changes the scale without
+// telling media queries, so the window moves between screens.
+await evaluate(`(Object.assign(host.canvas.style, { width: "320px", height: "200px" }), true)`);
+const { windowId } = await send("Browser.getWindowForTarget");
+for (const { left, scale } of [...screens.slice(1), screens[0]]) {
+  await send("Browser.setWindowBounds", { windowId, bounds: { left, top: 0 } });
+  await waitUntil(() => evaluate(`devicePixelRatio === ${scale}`), `the window did not move to the screen of scale ${scale}`);
+  await waitUntil(() => inWorker(`((canvas) => canvas.width === ${320 * scale} && canvas.height === ${200 * scale})(zuiHost.canvases.get(0))`), `the canvas was not drawn at the scale of ${scale} its window moved to`);
+}
+await evaluate(`(Object.assign(host.canvas.style, { width: "", height: "" }), true)`);
 
 await expectRedrawAfter("the canvas was resized", () => send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1.25, mobile: false }));
 await waitUntil(() => inWorker("((canvas) => canvas.width === 1600 && canvas.height === 1000)(zuiHost.canvases.get(0))"), "the canvas was not drawn at its new size");
@@ -245,15 +264,24 @@ if (Math.abs(refreshHertz - displayHertz) > refreshDisagreementMost * displayHer
 if ((await inWorker("zuiHost.module.zuiTourLastShownFrameNumberForCheck()")) === 0) await fail("the host's clock reported no frame shown after the tour drew");
 
 await inWorker("keepPixels('before the loss')");
-await inWorker("(globalThis.loseContext = zuiHost.canvases.get(0).getContext('webgl2').getExtension('WEBGL_lose_context'), loseContext.loseContext(), true)");
-await waitUntil(() => inWorker("zuiHost.contextsLost === 1"), "the worker did not hear its context was lost");
-await pause(200);
-const drawnWhileLost = await inWorker("zuiHost.framesDrawn");
-const redrawsBeforeRestore = await redrawsReceived();
-await inWorker("(loseContext.restoreContext(), true)");
-await waitUntil(() => inWorker("zuiHost.contextsRestored === 1"), "the worker did not hear its context was restored");
-await waitUntil(async () => (await redrawsReceived()) > redrawsBeforeRestore, "the tour's records carried no .redraw after the context was restored");
-await waitUntil(async () => (await inWorker("zuiHost.framesDrawn")) > drawnWhileLost, "the worker drew no frame after its context was restored");
+const memoryBytes = () => inWorker("zuiHost.memory.buffer.byteLength");
+const memoryBeforeTheLosses = await memoryBytes();
+await inWorker("(globalThis.loseContext = zuiHost.canvases.get(0).getContext('webgl2').getExtension('WEBGL_lose_context'), true)");
+async function loseAndRestoreContext(loss) {
+  await inWorker("(loseContext.loseContext(), true)");
+  await waitUntil(() => inWorker(`zuiHost.contextsLost === ${loss}`), "the worker did not hear its context was lost");
+  await pause(200);
+  const drawnWhileLost = await inWorker("zuiHost.framesDrawn");
+  const redrawsBeforeRestore = await redrawsReceived();
+  await inWorker("(loseContext.restoreContext(), true)");
+  await waitUntil(() => inWorker(`zuiHost.contextsRestored === ${loss}`), "the worker did not hear its context was restored");
+  await waitUntil(async () => (await redrawsReceived()) > redrawsBeforeRestore, "the tour's records carried no .redraw after the context was restored");
+  await waitUntil(async () => (await inWorker("zuiHost.framesDrawn")) > drawnWhileLost, "the worker drew no frame after its context was restored");
+}
+const contextLosses = 10;
+for (let loss = 1; loss <= contextLosses; loss += 1) await loseAndRestoreContext(loss);
+const memoryGrowth = (await memoryBytes()) - memoryBeforeTheLosses;
+if (memoryGrowth !== 0) await fail(`the module's memory grew by ${memoryGrowth} bytes over ${contextLosses} lost contexts`);
 await pause(500);
 const restoredChange = await inWorker("differingFrom('before the loss')");
 const restoredFromHandbook = await inWorker("differingFrom('handbook')");

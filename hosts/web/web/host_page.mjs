@@ -34,8 +34,6 @@ export async function runOnHost(canvas, moduleUrl, stopped) {
     measured = now;
     if (changed) worker.post({ type: "resize", ...now });
   }
-  // A resize, or a change of scale, is heard before `devicePixelRatio`
-  // says the new one, so the canvas is measured on the next animation frame.
   let measuring = false;
   function measureSoon() {
     if (measuring) return;

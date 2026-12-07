@@ -12,7 +12,7 @@ const evaluateMilliseconds = 20_000;
 //   await page.close();
 //
 // The page sets `window.ready = true` once it has loaded.
-export async function openHeadlessPage(chromiumPath, served, { headers = {}, attachWorkers = false } = {}) {
+export async function openHeadlessPage(chromiumPath, served, { headers = {}, attachWorkers = false, screenInfo = null } = {}) {
   let chromium = null;
   let profileDirectory = null;
   let socket = null;
@@ -56,6 +56,7 @@ export async function openHeadlessPage(chromiumPath, served, { headers = {}, att
     profileDirectory = await mkdtemp(join(tmpdir(), "zui-web-chromium-"));
     chromium = spawn(chromiumPath, [
       "--headless",
+      ...(screenInfo ? [`--screen-info=${screenInfo}`] : []),
       `--user-data-dir=${profileDirectory}`,
       "--remote-debugging-port=0",
       // The same software rasterizer on every machine

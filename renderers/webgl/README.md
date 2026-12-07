@@ -43,11 +43,11 @@ A WebGL context the browser takes away loses the device: a frame
 submitted while it is lost is dropped and counted in
 `frames_dropped_while_lost`, and the surface given back once the context
 returns (`zuiAttachSurface`) stops the backend and starts it again on
-the canvas (the GPU renderer's `restartBackend`), keeping every buffer
-`init` reserved, the glyph atlas written whole with the next frame and
-images made again by `makeImage`. `sceneOverflows` counts the frames
-whose scene was full and the blurs past a frame's 16 drawn as their
-tint; `lastFrame` says what the last frame sent the GPU. `makeImage`,
+the canvas (the GPU renderer's `restartBackend`), in the memory `init`
+reserved, the glyph atlas written whole with the next frame and images
+made again by `makeImage`. `sceneOverflows` counts the frames whose
+scene was full and the blurs past a frame's 16 drawn as their tint;
+`lastFrame` says what the last frame sent the GPU. `makeImage`,
 `updateImage` and `destroyImage` make the frames' `zui_gpu.Image`s. Its
 one material is zui's pattern material,
 `zui_gpu.pipelines.patternMaterial`, the first, which
