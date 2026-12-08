@@ -12,13 +12,13 @@ desktop window narrowed to 400 units still behaves as a desktop
 application; flipping through fifty items by pointer or touch never
 moves the list; and by D-pad, every direction's opposite goes back.
 
-**Status.** Not started.
+**Status.** In progress: `33-adaptive:01-adaptive-in-spec` is done,
+SPEC.md §19.19.
 
 ## Items
 
 | Item | Status |
 |---|---|
-| `33-adaptive:01-adaptive-in-spec` Adaptive applications, in the spec | not started |
 | `33-adaptive:02-device-facts` Device facts and the idiom | not started |
 | `33-adaptive:03-steady-place` The place of interaction holds still | not started |
 | `33-adaptive:04-kept-panes` Hidden panes keep their state and know their room | not started |

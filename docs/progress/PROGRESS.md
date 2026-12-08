@@ -410,3 +410,11 @@ In progress: [the group](../roadmap/32-stats/README.md).
 | Item | Status |
 |---|---|
 | [`32-stats:01-stats-in-spec`](32-stats/01-stats-in-spec.md) Live frame statistics, in the spec | done |
+
+## 33-adaptive: Adaptive applications
+
+In progress: [the group](../roadmap/33-adaptive/README.md).
+
+| Item | Status |
+|---|---|
+| [`33-adaptive:01-adaptive-in-spec`](33-adaptive/01-adaptive-in-spec.md) Adaptive applications, in the spec | done |

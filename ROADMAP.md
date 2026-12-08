@@ -191,7 +191,6 @@ last package has landed.
 | `31-compute:02-adopt-a-device` | `gpu/`, `hosts/native/` | `31-compute:01-in-spec`, `18-gpu:03-direct3d`, `18-gpu:06-vulkan` | |
 | `31-compute:03-gpu-timing` | `gpu/`, `core/zui_profile/` | `31-compute:02-adopt-a-device` | |
 | `31-compute:05-record-into` | `gpu/`, `renderers/`, `core/zui_app/` | `31-compute:02-adopt-a-device` | |
-| `33-adaptive:01-adaptive-in-spec` | `SPEC.md` | | |
 | `20-input:02-core-modules-adopt` | `core/` | `20-input:01-contract` | in progress: slices 1 to 5 of 7, every pointer's buttons and modifiers, the wheel's unit scaled by the core, the physical key, `ui.click(id)`, each event's origin and `ui.inputOrigins(id)`, the new buttons, keys, modifiers and events, a pad navigating, the text-input session with `ui.composition()` and `ui.textEdits()`, a table's Ctrl- and Shift-click and a text field holding the session; next the wire, once the web host's work lands |
 | `20-input:03-frame-requests` | `core/src/`, `core/zui_app/` | `20-input:02-core-modules-adopt` | |
 | `20-input:04-hosts-adopt` | `hosts/`, `renderers/terminal/` | `20-input:02-core-modules-adopt` | |
