@@ -31,4 +31,3 @@ slices it then.
 | `19-present:03-hosts-keep-time` Every host keeps time | in progress: slices 1 to 5 done (Wayland, X11, the terminal, the web and Windows); remaining: a resize acknowledged, two displays at different rates, real Xorg and the jitter |
 | `19-present:04-loss-and-resize` Loss and resize | not started |
 | `19-present:05-damage` Damage | not started |
-| `19-present:07-pushed-host-pacing` A pushed host's frame clock is checked | not started |
