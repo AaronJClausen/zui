@@ -318,6 +318,7 @@ In progress: [the group](../roadmap/18-gpu/README.md).
 | Item | Status |
 |---|---|
 | [`18-gpu:01-contract`](18-gpu/01-contract.md) The GPU contract | done |
+| [`18-gpu:03-direct3d`](18-gpu/03-direct3d.md) Direct3D | done: Direct3D 12 loaded at run time, offscreen and in Win32 windows through DirectComposition, passing the renderer suite in SDR and scRGB on a GPU and, in CI, on WARP |
 | [`18-gpu:04-opengl`](18-gpu/04-opengl.md) OpenGL and OpenGL ES | done: OpenGL 3.3 and OpenGL ES 3 through EGL loaded at run time, offscreen and in Wayland and X11 windows, every test-card scene within 2 levels of the reference on NVIDIA and llvmpipe; without EGL the GPU renderer falls back to the CPU renderer; content streams moved to `28-embed:02-shared-textures` |
 | [`18-gpu:10-cheap-primitives`](18-gpu/10-cheap-primitives.md) Primitives cheap on a software rasterizer | done: narrow programs by kind, corners and border on WebGL 2, which sets `Capabilities.prefers_narrow_programs`; a tour frame under SwiftShader 335 ms to 45 ms, against `frame_drawer.mjs`'s 47; every other backend one program and its draws as before |
 | [`18-gpu:09-gpu-renderer`](18-gpu/09-gpu-renderer.md) The GPU renderer | done: Direct3D 12 on Windows, OpenGL and OpenGL ES on Wayland and X11, every `hosts/native/` target on it with no `zui_sokol`, and the CPU renderer when no backend starts (`ZUI_GPU_BACKENDS=none`) |

@@ -187,6 +187,5 @@ entry points and qualifiers, every `[[texture]]`, `[[buffer]]` and
 MSL layout member by member against its Zig struct. No pixel has been
 drawn by the MSL yet: `14-macos:05-metal` checks it against the CPU
 reference, compiling it with fast math off, which Metal's compiler turns
-on by default. Waiting on CI: the first run of `gpu-shaders-msl`
-compiling all 11 stages. Next: sokol-shdc removed with
-`18-gpu:08-retire-sokol`.
+on by default. CI's `gpu-shaders-msl` compiles every stage (run
+47958531169). Next: sokol-shdc removed with `18-gpu:08-retire-sokol`.

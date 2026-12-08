@@ -103,3 +103,9 @@ found 3"), and `zui_testing`'s "a host whose wait strands an event
 posted to one window between the polls of two fails the suite" 10 times;
 each wants its own item. What remains is three full-matrix runs that
 pass core's Windows shards.
+
+CI met it twice more, each "test runner failed to respond" after a
+minute: on 2026-12-05 in `zui_motion`, shard 1 in ReleaseSafe (run
+47530953947), and on 2026-12-08 in `zui_async`, in Debug, in a push's
+`core: tests (windows-latest)` (run 47958531169). So it is neither
+ReleaseFast's nor shard 2's alone, and `zui_app`'s fix did not end it.
