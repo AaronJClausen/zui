@@ -343,6 +343,7 @@ In progress: [the group](../roadmap/20-input/README.md).
 | Item | Status |
 |---|---|
 | [`20-input:01-contract`](20-input/01-contract.md) The larger vocabulary, in the spec | done |
+| [`20-input:02-core-modules-adopt`](20-input/02-core-modules-adopt.md) The core, the modules and the wire adopt it | done: every event, origin, setting and the text-input session in the core, the widgets on them, and the wire at version 3 |
 
 ## 26-profile: Profiling
 

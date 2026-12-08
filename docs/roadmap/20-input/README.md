@@ -16,8 +16,8 @@ recorded session replays to the same commands; text composed in an IME
 is shown at the caret on every desktop host and the web.
 
 **Status.** In progress: the vocabulary is in the spec
-(`20-input:01-contract`); the core, the wire and the hosts do not carry
-it yet.
+(`20-input:01-contract`), and the core, the modules and the wire carry
+it (`20-input:02-core-modules-adopt`); the hosts do not report it yet.
 
 Each item's Grounding is the audit's, at `dbdf313`; the session that
 takes an item confirms it, as CLAUDE.md says, and researches, plans and
@@ -27,7 +27,6 @@ slices it then.
 
 | Item | Status |
 |---|---|
-| `20-input:02-core-modules-adopt` The core, the modules and the wire adopt it | in progress: slices 1 to 5 of 7, pointers, the wheel, keys, each event's origin, the new buttons, keys, modifiers and events, the text-input session, and the widgets on it |
 | `20-input:03-frame-requests` Requests declaration can make | not started |
 | `20-input:04-hosts-adopt` The hosts report it | not started |
 | `20-input:05-system-settings` The interaction settings the system gives | not started |
