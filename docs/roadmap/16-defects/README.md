@@ -33,7 +33,9 @@ profiled run of the tour, is done; and
 `16-defects:35-host-settings-unset` to `16-defects:40-sea-state-pacing`,
 added on 2026-12-07 from the comment audit of `hosts/`, are done, but
 for `16-defects:35-host-settings-unset`, whose suite is to run on
-Windows, and `16-defects:38-windows-host-leftovers`, not started.
+Windows, and `16-defects:38-windows-host-leftovers`, not started; and
+`16-defects:41-path-record-tails`, added on 2026-12-07 from CI run
+47958531169, is done.
 
 Each item's Grounding is the audit's, at `dbdf313`; the session that
 takes an item confirms it, as CLAUDE.md says, and researches, plans and
