@@ -345,7 +345,7 @@ jobs:
   # The SPIR-V is compiled offline and committed, so a shader changed
   # without `zig build shaders` is caught here, where the tools are.
   gpu-shaders:
-    name: "gpu: validate the shaders and their committed SPIR-V"
+    name: "gpu: validate the GLSL, WGSL and committed SPIR-V"
     needs: changes
     if: needs.changes.outputs.gpu == 'true'
     runs-on: ubuntu-latest
@@ -359,7 +359,17 @@ jobs:
         with:
           use-cache: false
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends glslang-tools spirv-tools
+      - name: Restore naga
+        id: naga-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cargo/bin/naga
+          key: naga-30.0.2-${{ runner.os }}
+      - name: Install naga
+        if: steps.naga-cache.outputs.cache-hit != 'true'
+        run: cargo install naga-cli --locked --version 30.0.2
       - run: zig build shaders-check-glsl
+      - run: zig build shaders-check-wgsl
       - name: Fail if the committed SPIR-V is not what the sources compile to
         run: zig build shaders-spirv && git diff --exit-code -- src/shaders/spirv
 

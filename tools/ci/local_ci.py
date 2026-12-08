@@ -40,7 +40,7 @@ from zig_caches import Removal, container_cache_name, trim_local_ci_caches
 WORKFLOW = pathlib.Path(".github/workflows/ci.yml")
 DOCKERFILE = pathlib.Path(__file__).resolve().parent / "Dockerfile"
 CROSS_TARGETS = {"windows-latest": ("Windows", "x86_64-windows"), "macos-latest": ("macOS", "aarch64-macos")}
-ACTIONS_WITHOUT_LOCAL_MEANING = ("actions/checkout@", "mlugg/setup-zig@", "actions/upload-artifact@")
+ACTIONS_WITHOUT_LOCAL_MEANING = ("actions/cache@", "actions/checkout@", "mlugg/setup-zig@", "actions/upload-artifact@")
 PACKAGE_INSTALL = re.compile(r"apt-get install([^\n&|;]*)")
 ONLY_INSTALLS_PACKAGES = re.compile(r"^\s*sudo apt-get update && sudo apt-get install [^\n&|;]*$")
 # The container cannot change the host's ASLR entropy; the kernel's own setting stands.

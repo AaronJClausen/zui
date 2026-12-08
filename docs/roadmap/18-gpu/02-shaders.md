@@ -26,7 +26,7 @@ a content stream's hole draws with (SPEC.md §13.6.5, §16.9.7).
 
 - [x] every shader exists for HLSL, GLSL and GLSL ES, SPIR-V, WGSL and
   Metal's language
-- [ ] each is checked against the reference by the backend that uses it,
+- [x] each is checked against the reference by the backend that uses it,
   and the ones with no backend yet are at least compiled in CI
 - [x] sokol-shdc and its generated files are gone
 
@@ -47,8 +47,8 @@ one source per stage beside them as well, a variant's defines given as
 **Spec.** the shader set, to be written by
 `17-draw:01-primitives-in-spec` and `18-gpu:01-contract`.
 
-**Status.** In progress. Slice 1 is done: the drawing stage's primitive
-pipeline,
+**Status.** Done but for its first run on GitHub. Slice 1 is done: the
+drawing stage's primitive pipeline,
 `zui_gpu.pipelines.primitives(.{ .colors, .target_format, .blend })`, in
 GLSL 3.30 core, GLSL ES 3.00 and SPIR-V, ported from the sokol and WebGL
 renderers' coverage and checked against SPEC.md §13.6: every kind,
@@ -113,22 +113,21 @@ variants hash the same as at `021fa51`, and `zig build shaders-spirv`
 leaves the committed SPIR-V unchanged. Each description's `wgsl` is the
 assembled text, entry point `main` in each stage; nothing is compiled or
 committed from it. `shaders-check-wgsl` validates all 11 stages with
-naga 30.0.2 and is part of `shaders-check`; CI calls the per-language
-steps and has no naga, so it runs no WGSL job yet. Where WGSL's rules
-differ from the GLSL's, the WGSL is restructured without changing a
-result: `#ifdef` alternatives become one function branching on its
-constant (`workingColor`, `gradientColorAt`, the present, and the
-`replace` fragment as `coverageAlone`); `touched.zw = …` builds
-`touched` from its two halves, since WGSL assigns no multi-component
-swizzle; a ternary is `select` only where both sides are pure, and an
-`if` where a side may discard or is costly (the rectangle's choice of
-gradient or solid fill, and its border's coverage); uniform members are
-read through their block's variable (`draw_uniforms.target_size`);
-`from` and `unorm`, which WGSL reserves, are renamed; and, as in HLSL,
-the vertex stage flips y for WebGPU's clip space. Every texture is read
-by `textureLoad` and no derivative is taken, so WGSL's uniformity
-analysis has nothing to reject. The binding layout is written down once
-in `pipelines.webgpu_bindings`: texture slot `n` at
+naga 30.0.2 and is part of `shaders-check`. Where WGSL's rules differ
+from the GLSL's, the WGSL is restructured without changing a result:
+`#ifdef` alternatives become one function branching on its constant
+(`workingColor`, `gradientColorAt`, the present, and the `replace`
+fragment as `coverageAlone`); `touched.zw = …` builds `touched` from its
+two halves, since WGSL assigns no multi-component swizzle; a ternary is
+`select` only where both sides are pure, and an `if` where a side may
+discard or is costly (the rectangle's choice of gradient or solid fill,
+and its border's coverage); uniform members are read through their
+block's variable (`draw_uniforms.target_size`); `from` and `unorm`,
+which WGSL reserves, are renamed; and, as in HLSL, the vertex stage
+flips y for WebGPU's clip space. Every texture is read by `textureLoad`
+and no derivative is taken, so WGSL's uniformity analysis has nothing to
+reject. The binding layout is written down once in
+`pipelines.webgpu_bindings`: texture slot `n` at
 `@group(0) @binding(n)`, the sampler at `@group(0) @binding(16)`,
 uniform range `n` at `@group(1) @binding(n)`, and instance attribute `n`
 at `@location(n)`. An application's material gives
@@ -189,5 +188,7 @@ drawn by the MSL yet: `14-macos:05-metal` checks it against the CPU
 reference, compiling it with fast math off, which Metal's compiler turns
 on by default. CI's `gpu-shaders-msl` compiles every stage (run
 47958531169). sokol-shdc and its generated files left with
-`18-gpu:08-retire-sokol`. Remaining: the second box, since no CI job
-validates the WGSL.
+`18-gpu:08-retire-sokol`. `gpu-shaders` also runs `shaders-check-wgsl`
+with naga 30.0.2, installed by `cargo install naga-cli --locked` and
+cached by version, the whole job taking 40 s in local CI with nothing
+cached. Its first run on GitHub is awaited.

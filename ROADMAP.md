@@ -176,7 +176,7 @@ last package has landed.
 | `11-polish:41-pixel-hashes` | `apps/test_card/`, `renderers/`, `hosts/native/`, `.github/` | `11-polish:39-frame-snapshots`, `17-draw:03-cpu-reference`, `17-draw:04-conformance-on-the-reference`, `17-draw:05-renderers-on-draw` | waiting on `17-draw:05-renderers-on-draw` |
 | `11-polish:43-test-card-review` | `apps/test_card/` | `11-polish:41-pixel-hashes`, `17-draw:03-cpu-reference` | waiting on `11-polish:41-pixel-hashes` |
 | `26-profile:05-analyzer` | `profile/` | `26-profile:03-io-and-waits`, `26-profile:04-counters-and-sampling` | waiting on `26-profile:08-startup-and-close`: built, but for the slow close |
-| `18-gpu:02-shaders` | `gpu/` | `18-gpu:01-contract`, `17-draw:03-cpu-reference` | in progress: the primitives, the blur's passes, the material hook and the present in GLSL, GLSL ES, SPIR-V, HLSL (DXBC) and WGSL and MSL; sokol-shdc gone; no CI job validates the WGSL yet |
+| `18-gpu:02-shaders` | `gpu/` | `18-gpu:01-contract`, `17-draw:03-cpu-reference` | waiting on CI: built; the first run of `gpu-shaders` with `shaders-check-wgsl` |
 | `17-draw:06-effects` | `draw/`, `gpu/` | `17-draw:05-renderers-on-draw`, `18-gpu:01-contract`, `18-gpu:03-direct3d`, `18-gpu:04-opengl` | |
 | `11-polish:10-samples` | `examples/` | `11-polish:09-template-project`, `18-gpu:08-retire-sokol` | |
 | `11-polish:12-developer-experience-audit` | `examples/`, `README.md`, `docs/` | `11-polish:09-template-project`, `11-polish:10-samples`, `18-gpu:08-retire-sokol` | waiting on `11-polish:10-samples` |

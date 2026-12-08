@@ -216,15 +216,16 @@ minutes:
   report with its snapshots exactly, also run on Windows and macOS, as
   `test-all` with `-Dpackages`;
 - `gpu/`'s shaders, when `gpu/` changes, in a job from `gpu/` with the
-  Khronos tools installed: `shaders-check-glsl`, which validates each
-  GLSL and GLSL ES stage and each committed SPIR-V file, then
-  `shaders-spirv`, failing when the SPIR-V it compiles differs from what
-  is committed; and in a job on Windows with the fxc of Windows SDK
-  10.0.26100.0 on the path, `shaders-check-hlsl`, then `shaders-dxbc`,
-  failing when the DXBC it compiles differs from what is committed; and
-  in a job on macOS, `gpu-shaders-msl`, which downloads Xcode's Metal
-  toolchain where the runner's Xcode lacks it, `shaders-check-msl`,
-  which compiles each MSL stage with `-Werror`;
+  Khronos tools and naga 30.0.2 (cached by its version) installed:
+  `shaders-check-glsl`, which validates each GLSL and GLSL ES stage and
+  each committed SPIR-V file, `shaders-check-wgsl`, which validates each
+  WGSL stage, then `shaders-spirv`, failing when the SPIR-V it compiles
+  differs from what is committed; and in a job on Windows with the fxc
+  of Windows SDK 10.0.26100.0 on the path, `shaders-check-hlsl`, then
+  `shaders-dxbc`, failing when the DXBC it compiles differs from what is
+  committed; and in a job on macOS, `gpu-shaders-msl`, which downloads
+  Xcode's Metal toolchain where the runner's Xcode lacks it,
+  `shaders-check-msl`, which compiles each MSL stage with `-Werror`;
 - `gpu/gl/`, the OpenGL backend, when it or a package it names changes,
   in a job from the root with Mesa's EGL installed, where its tests draw
   on llvmpipe with no GPU and no display: `test-all` and `check-all`

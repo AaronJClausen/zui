@@ -217,7 +217,7 @@ Run from `gpu/`:
 | `zig build shaders-check` | runs `shaders-check-glsl`, `shaders-check-hlsl` and `shaders-check-wgsl`, and on macOS `shaders-check-msl`; neither `test` nor `check` runs any of the shader steps, which need their tools on the path |
 | `zig build shaders-check-glsl` | validates each GLSL 3.30 and GLSL ES 3.00 stage with `glslangValidator`, and each committed SPIR-V file with `spirv-val` for Vulkan 1.0; CI runs it, and `shaders-spirv`, in a job of its own |
 | `zig build shaders-check-hlsl` | compiles each HLSL stage with `fxc /WX` for Shader Model 5.1, failing on any warning; CI runs it, and `shaders-dxbc`, in a job of its own on Windows with the fxc of SDK 10.0.26100.0, whose bytes the committed DXBC are |
-| `zig build shaders-check-wgsl` | validates each WGSL stage with `naga`, found on the path or in cargo's bin directory (`cargo install naga-cli --locked`); CI runs no job of it yet |
+| `zig build shaders-check-wgsl` | validates each WGSL stage with `naga`, found on the path or in cargo's bin directory (`cargo install naga-cli --locked`); CI runs it, with naga 30.0.2, in the job that runs `shaders-check-glsl` |
 | `zig build shaders-check-msl` | compiles each MSL stage with `xcrun -sdk macosx metal -std=metal3.0 -Werror`, failing on any warning; it needs macOS, Xcode and its Metal toolchain (`xcodebuild -downloadComponent MetalToolchain`), fails elsewhere saying so, and CI runs it in a job of its own on macOS |
 | `zig build shaders` | runs `shaders-spirv` and `shaders-dxbc`; run it after changing a shader, and commit what it writes |
 | `zig build shaders-spirv` | compiles each stage's Vulkan GLSL into its SPIR-V in `src/shaders/spirv/` with `glslangValidator -V` |
