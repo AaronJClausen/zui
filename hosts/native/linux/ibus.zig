@@ -5,6 +5,7 @@ const dbus = @import("dbus.zig");
 const keyboard = @import("keyboard.zig");
 const text_input = @import("text_input.zig");
 const BoundedText = @import("services.zig").BoundedText;
+const TextSession = @import("../shared/text_session.zig").TextSession;
 
 const bus_service: dbus.Header = .{ .type = .method_call, .destination = "org.freedesktop.DBus", .path = "/org/freedesktop/DBus", .interface = "org.freedesktop.DBus" };
 
@@ -20,9 +21,11 @@ pub const context_interface = "org.freedesktop.IBus.InputContext";
 const context_signals_rule_start = "type='signal',interface='" ++ context_interface ++ "',path='";
 const client_name = "zui";
 
-pub const capabilities: u32 = capability_preedit_text | capability_focus;
+pub const capabilities: u32 = capability_preedit_text | capability_focus | capability_surrounding_text;
 const capability_preedit_text: u32 = 1 << 0;
 const capability_focus: u32 = 1 << 3;
+const capability_surrounding_text: u32 = 1 << 5;
+pub const properties_interface = "org.freedesktop.DBus.Properties";
 /// Marks a release. The other bits of a key's state are X's modifier mask.
 pub const release_mask: u32 = 1 << 30;
 
@@ -45,6 +48,57 @@ pub const ForwardedKey = struct {
     }
 };
 
+/// Characters from the caret: -1 and 1 are the one before it.
+pub const Deletion = struct { first: i32, count: u32 };
+
+pub const ContentType = struct {
+    purpose: Purpose,
+    hints: Hints,
+
+    pub const Purpose = enum(u32) { free_form = 0, digits = 2, number = 3, phone = 4, url = 5, email = 6, name = 7, password = 8, pin = 9 };
+
+    pub const Hints = packed struct(u32) {
+        spellcheck: bool = false,
+        no_spellcheck: bool = false,
+        word_completion: bool = false,
+        lowercase: bool = false,
+        uppercase_characters: bool = false,
+        uppercase_words: bool = false,
+        uppercase_sentences: bool = false,
+        _unused: u4 = 0,
+        private: bool = false,
+        _: u20 = 0,
+    };
+
+    pub fn of(session: *const TextSession) ContentType {
+        const concealed = session.isConcealed();
+        const spellcheck = session.hints.spellcheck and !concealed;
+        const capitalize = session.capitalization();
+        return .{
+            .purpose = switch (session.purpose) {
+                .text, .multiline, .search, .address, .date, .time => .free_form,
+                .name => .name,
+                .email => .email,
+                .url => .url,
+                .phone => .phone,
+                .number, .one_time_code => .digits,
+                .decimal => .number,
+                .pin => .pin,
+                .password => .password,
+            },
+            .hints = .{
+                .spellcheck = spellcheck,
+                .no_spellcheck = !spellcheck,
+                .word_completion = session.hints.predict and !concealed,
+                .uppercase_characters = capitalize == .characters,
+                .uppercase_words = capitalize == .words,
+                .uppercase_sentences = capitalize == .sentences,
+                .private = concealed,
+            },
+        };
+    }
+};
+
 pub const InputContext = struct {
     bus: dbus.Connection = .{},
     phase: Phase = .closed,
@@ -55,12 +109,17 @@ pub const InputContext = struct {
     wanted_caret: ?CursorRectangle = null,
     focused: bool = false,
     sent_caret: ?CursorRectangle = null,
+    wanted_session: ?TextSession = null,
+    /// Null after each loss of focus.
+    sent_session: ?TextSession = null,
     input_method_responsive: bool = true,
     held: [held_capacity]Held = undefined,
     held_count: usize = 0,
-    held_commits: [held_commit_capacity]u8 = undefined,
-    held_commits_len: usize = 0,
-    preedit: text_input.TextInput.Preedit = .{},
+    held_text: [held_text_capacity]u8 = undefined,
+    held_text_len: usize = 0,
+    preedit: text_input.TextInput.Text = .{},
+    preedit_caret: u32 = 0,
+    preedit_target: [2]u32 = .{ 0, 0 },
     preedit_visible: bool = false,
     left_out_events: u32 = 0,
     left_out_bytes: u32 = 0,
@@ -76,12 +135,12 @@ pub const InputContext = struct {
     pub const CursorRectangle = text_input.TextInput.CursorRectangle;
 
     pub const held_capacity = 64;
-    pub const held_commit_capacity = 4 * 1024;
+    pub const held_text_capacity = 4 * 1024;
     /// fcitx5 took at most 1.7 ms over 100 keys.
     pub const answer_bound_ns = 100 * std.time.ns_per_ms;
     const name_capacity = 255;
     const path_capacity = 255;
-    const message_body_capacity = 512;
+    const message_body_capacity = TextSession.text_capacity + 512;
     const send_timeout_ns = 100 * std.time.ns_per_ms;
 
     const Held = struct {
@@ -91,9 +150,13 @@ pub const InputContext = struct {
 
     const Entry = union(enum) {
         key: struct { key: HeldKey, serial: u32, answer: Answer },
-        commit: struct { window: zui.WindowId, start: usize, len: usize },
+        commit: struct { window: zui.WindowId, text: HeldText },
+        preedit: struct { window: zui.WindowId, text: HeldText, caret: u32, target: [2]u32 },
+        deletion: struct { window: zui.WindowId, deletion: Deletion },
         forwarded: struct { window: zui.WindowId, key: ForwardedKey },
     };
+
+    const HeldText = struct { start: usize, len: usize };
 
     const Answer = enum { awaited, consumed, not_consumed };
 
@@ -130,8 +193,13 @@ pub const InputContext = struct {
     pub fn close(self: *InputContext) void {
         self.bus.close();
         self.phase = .closed;
+        self.forgetSentFocus();
+    }
+
+    fn forgetSentFocus(self: *InputContext) void {
         self.focused = false;
         self.sent_caret = null;
+        self.sent_session = null;
     }
 
     pub fn descriptor(self: *const InputContext) i32 {
@@ -140,7 +208,12 @@ pub const InputContext = struct {
 
     /// Valid until the next `receive` or loss of focus.
     pub fn preeditText(self: *const InputContext) []const u8 {
-        return if (self.preedit_visible) self.preedit.text.slice() else "";
+        return if (self.preedit_visible) self.preedit.slice() else "";
+    }
+
+    fn shownPreedit(self: *const InputContext) TextSession.Preedit {
+        if (!self.preedit_visible) return .{};
+        return .{ .text = self.preedit.slice(), .caret = self.preedit_caret, .target = self.preedit_target };
     }
 
     /// `caret` is in root coordinates.
@@ -149,12 +222,16 @@ pub const InputContext = struct {
         self.apply(io);
     }
 
+    pub fn sendSessionChanges(self: *InputContext, io: std.Io, session: *const TextSession, caret: CursorRectangle) void {
+        self.wanted_session = session.*;
+        self.sendFocusAndCaretChanges(io, caret);
+    }
+
     fn apply(self: *InputContext, io: std.Io) void {
         if (self.phase != .ready) return;
         const caret = self.wanted_caret orelse {
             if (self.focused) {
-                self.focused = false;
-                self.sent_caret = null;
+                self.forgetSentFocus();
                 self.forgetComposition();
                 self.sendToContext(io, "FocusOut", "", "");
             }
@@ -164,6 +241,7 @@ pub const InputContext = struct {
             self.focused = true;
             self.sendToContext(io, "FocusIn", "", "");
         }
+        if (self.wanted_session) |*session| self.applySession(io, session);
         if (self.sent_caret) |sent| if (std.meta.eql(sent, caret)) return;
         self.sent_caret = caret;
         var body: dbus.Writer = .{ .buffer = &self.message_body };
@@ -174,8 +252,46 @@ pub const InputContext = struct {
         self.sendToContext(io, "SetCursorLocation", "iiii", body.buffer[0..body.len]);
     }
 
+    fn applySession(self: *InputContext, io: std.Io, session: *const TextSession) void {
+        const sent = self.sent_session;
+        self.sent_session = session.*;
+        const continues = if (sent) |*last| session.continues(last) else false;
+        if (sent != null and !continues) {
+            self.forgetComposition();
+            self.sendToContext(io, "Reset", "", "");
+        }
+        const content_type: ContentType = .of(session);
+        if (!continues or !std.meta.eql(content_type, ContentType.of(&sent.?))) self.sendContentType(io, content_type);
+        if (!continues or !session.showsSameTextAs(&sent.?)) self.sendSurroundingText(io, session);
+    }
+
+    fn sendContentType(self: *InputContext, io: std.Io, content_type: ContentType) void {
+        var body: dbus.Writer = .{ .buffer = &self.message_body };
+        body.string(context_interface);
+        body.string("ContentType");
+        body.signature("(uu)");
+        body.beginStruct();
+        body.uint32(@intFromEnum(content_type.purpose));
+        body.uint32(@bitCast(content_type.hints));
+        var header = self.contextCall("Set", "ssv", true);
+        header.interface = properties_interface;
+        _ = self.send(io, header, body.buffer[0..body.len]);
+    }
+
+    fn sendSurroundingText(self: *InputContext, io: std.Io, session: *const TextSession) void {
+        const text = session.text();
+        const selection = session.selectionInText();
+        var body: dbus.Writer = .{ .buffer = &self.message_body };
+        writeText(&body, text);
+        body.uint32(characterCount(text[0..selection[1]]));
+        body.uint32(characterCount(text[0..selection[0]]));
+        self.sendToContext(io, "SetSurroundingText", "vuu", body.buffer[0..body.len]);
+    }
+
     fn forgetComposition(self: *InputContext) void {
-        self.preedit = .{};
+        self.preedit.len = 0;
+        self.preedit_caret = 0;
+        self.preedit_target = .{ 0, 0 };
         self.preedit_visible = false;
     }
 
@@ -247,14 +363,35 @@ pub const InputContext = struct {
                     .consumed => listener.onKeyAnswered(&key.key, false),
                     .not_consumed => listener.onKeyAnswered(&key.key, true),
                 },
-                .commit => |commit_held| listener.onCommittedText(commit_held.window, self.held_commits[commit_held.start..][0..commit_held.len]),
+                .commit => |commit_held| listener.onCommittedText(commit_held.window, self.heldText(commit_held.text)),
+                .preedit => |preedit| listener.onPreedit(preedit.window, .{ .text = self.heldText(preedit.text), .caret = preedit.caret, .target = preedit.target }),
+                .deletion => |deletion| listener.onDeletion(deletion.window, deletion.deletion),
                 .forwarded => |forwarded| listener.onForwardedKey(forwarded.window, forwarded.key),
             }
         }
         std.mem.copyForwards(Held, self.held[0 .. self.held_count - delivered], self.held[delivered..self.held_count]);
         self.held_count -= delivered;
-        if (self.held_count == 0) self.held_commits_len = 0;
+        if (self.held_count == 0) self.held_text_len = 0;
         self.reportLeftOut(listener);
+    }
+
+    fn heldText(self: *const InputContext, held: HeldText) []const u8 {
+        return self.held_text[held.start..][0..held.len];
+    }
+
+    fn holdText(self: *InputContext, text: []const u8) ?HeldText {
+        if (self.held_count == held_capacity or text.len > held_text_capacity - self.held_text_len) {
+            self.left_out_bytes +|= std.math.lossyCast(u32, text.len);
+            return null;
+        }
+        const held: HeldText = .{ .start = self.held_text_len, .len = text.len };
+        @memcpy(self.held_text[held.start..][0..held.len], text);
+        self.held_text_len += text.len;
+        return held;
+    }
+
+    fn holdBehindLast(self: *InputContext, entry: Entry) void {
+        self.hold(entry, self.held[self.held_count - 1].held_at);
     }
 
     /// The input method answers keys in order, so what it sends comes from the
@@ -333,8 +470,7 @@ pub const InputContext = struct {
             return;
         }
         self.phase = .ready;
-        self.focused = false;
-        self.sent_caret = null;
+        self.forgetSentFocus();
         self.changeMatch(io, "AddMatch", &.{ context_signals_rule_start, self.path.slice(), "',sender='", self.input_method_name.slice(), "'" }, self.sendDeadline(io)) catch return self.close();
         var capability_body: dbus.Writer = .{ .buffer = &self.message_body };
         capability_body.uint32(capabilities);
@@ -360,8 +496,7 @@ pub const InputContext = struct {
         if (new_owner.len == 0) {
             if (self.phase == .closed) return;
             self.phase = .closed;
-            self.focused = false;
-            self.sent_caret = null;
+            self.forgetSentFocus();
             self.forgetComposition();
             self.answerAwaitedAsNotConsumed();
             self.deliverAnswered(listener);
@@ -383,22 +518,32 @@ pub const InputContext = struct {
         const signature = header.signature;
         if (std.mem.eql(u8, member, "CommitText") and std.mem.eql(u8, signature, "v")) {
             const committed = try readText(body) orelse return;
-            self.commit(committed, listener);
+            self.commit(committed.text, listener);
         } else if ((std.mem.eql(u8, member, "UpdatePreeditText") and std.mem.eql(u8, signature, "vub")) or
             (std.mem.eql(u8, member, "UpdatePreeditTextWithMode") and std.mem.eql(u8, signature, "vubu")))
         {
             const composing = try readText(body) orelse return;
             const cursor_characters = try body.uint32();
             self.preedit_visible = try body.boolean();
-            self.left_out_bytes +|= self.preedit.text.set(composing);
-            const cursor = byteOffsetOfCharacter(self.preedit.text.slice(), cursor_characters);
-            self.preedit.cursor_begin = cursor;
-            self.preedit.cursor_end = cursor;
-            self.reportLeftOut(listener);
+            self.left_out_bytes +|= self.preedit.set(composing.text);
+            const preedit = self.preedit.slice();
+            self.preedit_caret = byteOffsetOfCharacter(preedit, cursor_characters);
+            for (&self.preedit_target, composing.highlighted_characters) |*offset, character| offset.* = byteOffsetOfCharacter(preedit, character);
+            self.reportPreedit(listener);
         } else if (std.mem.eql(u8, member, "HidePreeditText") and signature.len == 0) {
             self.preedit_visible = false;
+            self.reportPreedit(listener);
         } else if (std.mem.eql(u8, member, "ShowPreeditText") and signature.len == 0) {
             self.preedit_visible = true;
+            self.reportPreedit(listener);
+        } else if (std.mem.eql(u8, member, "DeleteSurroundingText") and std.mem.eql(u8, signature, "iu")) {
+            const deletion: Deletion = .{ .first = @bitCast(try body.uint32()), .count = try body.uint32() };
+            const window = self.windowOfOldestHeldKey() orelse return listener.onDeletion(null, deletion);
+            if (self.held_count == held_capacity) {
+                self.left_out_events +|= 1;
+                return self.reportLeftOut(listener);
+            }
+            self.holdBehindLast(.{ .deletion = .{ .window = window, .deletion = deletion } });
         } else if (std.mem.eql(u8, member, "ForwardKeyEvent") and std.mem.eql(u8, signature, "uuu")) {
             const forwarded: ForwardedKey = .{ .keysym = try body.uint32(), .evdev_code = try body.uint32(), .state = try body.uint32() };
             const window = self.windowOfOldestHeldKey() orelse return listener.onForwardedKey(null, forwarded);
@@ -406,21 +551,23 @@ pub const InputContext = struct {
                 self.left_out_events +|= 1;
                 return self.reportLeftOut(listener);
             }
-            self.hold(.{ .forwarded = .{ .window = window, .key = forwarded } }, self.held[self.held_count - 1].held_at);
+            self.holdBehindLast(.{ .forwarded = .{ .window = window, .key = forwarded } });
         }
     }
 
     fn commit(self: *InputContext, committed: []const u8, listener: anytype) void {
         if (committed.len == 0) return;
         const window = self.windowOfOldestHeldKey() orelse return listener.onCommittedText(null, committed);
-        if (self.held_count == held_capacity or committed.len > held_commit_capacity - self.held_commits_len) {
-            self.left_out_bytes +|= std.math.lossyCast(u32, committed.len);
-            return self.reportLeftOut(listener);
-        }
-        const start = self.held_commits_len;
-        @memcpy(self.held_commits[start..][0..committed.len], committed);
-        self.held_commits_len += committed.len;
-        self.hold(.{ .commit = .{ .window = window, .start = start, .len = committed.len } }, self.held[self.held_count - 1].held_at);
+        const held = self.holdText(committed) orelse return self.reportLeftOut(listener);
+        self.holdBehindLast(.{ .commit = .{ .window = window, .text = held } });
+    }
+
+    fn reportPreedit(self: *InputContext, listener: anytype) void {
+        defer self.reportLeftOut(listener);
+        const preedit = self.shownPreedit();
+        const window = self.windowOfOldestHeldKey() orelse return listener.onPreedit(null, preedit);
+        const held = self.holdText(preedit.text) orelse return;
+        self.holdBehindLast(.{ .preedit = .{ .window = window, .text = held, .caret = preedit.caret, .target = preedit.target } });
     }
 
     fn contextCall(self: *const InputContext, member: []const u8, signature: []const u8, no_reply_expected: bool) dbus.Header {
@@ -463,17 +610,47 @@ pub const InputContext = struct {
     }
 };
 
-pub fn readText(body: *dbus.Reader) dbus.Reader.Error!?[]const u8 {
+pub const ReadText = struct {
+    text: []const u8,
+    /// What has a background of its own: the clause being converted.
+    highlighted_characters: [2]u32,
+};
+
+pub fn readText(body: *dbus.Reader) dbus.Reader.Error!?ReadText {
     if (!try body.beginVariantStruct("(sa{sv}sv)")) return null;
     _ = try body.string();
     try body.skip("a{sv}");
     const text = try body.string();
-    try body.skip("v");
-    return text;
+    return .{ .text = text, .highlighted_characters = try readHighlight(body) };
 }
 
-/// IBus counts characters, the preedit counts bytes.
-fn byteOffsetOfCharacter(utf8: []const u8, character: u32) i32 {
+fn readHighlight(body: *dbus.Reader) dbus.Reader.Error![2]u32 {
+    var highlighted: [2]u32 = .{ 0, 0 };
+    if (!try body.beginVariantStruct("(sa{sv}av)")) return highlighted;
+    _ = try body.string();
+    try body.skip("a{sv}");
+    const attributes_end = try body.beginArray(1);
+    while (body.position < attributes_end) {
+        if (!try body.beginVariantStruct("(sa{sv}uuuu)")) continue;
+        _ = try body.string();
+        try body.skip("a{sv}");
+        const kind = try body.uint32();
+        _ = try body.uint32();
+        const range: [2]u32 = .{ try body.uint32(), try body.uint32() };
+        if (kind != background_attribute or range[0] >= range[1]) continue;
+        highlighted = if (highlighted[0] == highlighted[1]) range else .{ @min(highlighted[0], range[0]), @max(highlighted[1], range[1]) };
+    }
+    return highlighted;
+}
+
+const background_attribute = 3;
+
+fn characterCount(utf8: []const u8) u32 {
+    return @intCast(std.unicode.utf8CountCodepoints(utf8) catch 0);
+}
+
+/// IBus counts characters, zui counts bytes.
+fn byteOffsetOfCharacter(utf8: []const u8, character: u32) u32 {
     var characters: u32 = 0;
     var offset: usize = 0;
     while (offset < utf8.len and characters < character) : (characters += 1) {
@@ -487,6 +664,11 @@ fn isSignal(header: dbus.Header, interface: []const u8, member: []const u8, sign
 }
 
 pub fn writeText(body: *dbus.Writer, text: []const u8) void {
+    writeHighlightedText(body, text, null);
+}
+
+/// As an input method marks the clause it is converting.
+pub fn writeHighlightedText(body: *dbus.Writer, text: []const u8, highlighted_characters: ?[2]u32) void {
     body.signature("(sa{sv}sv)");
     body.beginStruct();
     body.string("IBusText");
@@ -499,6 +681,14 @@ pub fn writeText(body: *dbus.Writer, text: []const u8) void {
     const attachments_of_attributes = body.beginArray(8);
     body.endArray(attachments_of_attributes);
     const attributes = body.beginArray(1);
+    if (highlighted_characters) |range| {
+        body.signature("(sa{sv}uuuu)");
+        body.beginStruct();
+        body.string("IBusAttribute");
+        const attachments_of_attribute = body.beginArray(8);
+        body.endArray(attachments_of_attribute);
+        for ([_]u32{ background_attribute, 0xC8C8F0, range[0], range[1] }) |value| body.uint32(value);
+    }
     body.endArray(attributes);
 }
 
@@ -513,7 +703,7 @@ const Answered = struct {
     left_out_events: u32 = 0,
     left_out_bytes: u32 = 0,
 
-    const Logged = union(enum) { key: struct { evdev_code: u32, types: bool }, commit, forwarded: u32 };
+    const Logged = union(enum) { key: struct { evdev_code: u32, types: bool }, commit, forwarded: u32, preedit: struct { len: usize, caret: u32, target: [2]u32 }, deletion: Deletion };
 
     pub fn onKeyAnswered(self: *Answered, key: *const HeldKey, types: bool) void {
         self.append(.{ .key = .{ .evdev_code = key.evdev_code, .types = types } });
@@ -524,6 +714,14 @@ const Answered = struct {
         @memcpy(self.typed[self.typed_len..][0..utf8.len], utf8);
         self.typed_len += utf8.len;
         self.append(.commit);
+    }
+
+    pub fn onPreedit(self: *Answered, _: ?zui.WindowId, preedit: TextSession.Preedit) void {
+        self.append(.{ .preedit = .{ .len = preedit.text.len, .caret = preedit.caret, .target = preedit.target } });
+    }
+
+    pub fn onDeletion(self: *Answered, _: ?zui.WindowId, deletion: Deletion) void {
+        self.append(.{ .deletion = deletion });
     }
 
     pub fn onForwardedKey(self: *Answered, _: ?zui.WindowId, forwarded: ForwardedKey) void {
@@ -693,6 +891,68 @@ test "keys are held in order until answered: a consumed one types nothing, and t
     try testing.expectEqual(@as(?zui.Instant, null), paired.context.heldKeysDueAt());
 }
 
+test "what the input method changes while it holds a key waits for the key and keeps its order, the clause being converted in bytes" {
+    var paired: PairedContext = .{};
+    try paired.open();
+    defer paired.close();
+    var answered: Answered = .{};
+    paired.context.sendFocusAndCaretChanges(testing.io, .{ .x = 0, .y = 0, .width = 1, .height = 1 });
+    var sent: SentMembers = .{};
+    try paired.takeSentMembers(&sent);
+    paired.context.takeKey(testing.io, keyOf(1), instantAt(0), &answered);
+    try paired.takeSentMembers(&sent);
+
+    var body_buffer: [512]u8 = undefined;
+    var body: dbus.Writer = .{ .buffer = &body_buffer };
+    body.int32(-1);
+    body.uint32(1);
+    try paired.signal("DeleteSurroundingText", "iu", body_buffer[0..body.len], &answered);
+    body = .{ .buffer = &body_buffer };
+    writeText(&body, "x");
+    try paired.signal("CommitText", "v", body_buffer[0..body.len], &answered);
+    body = .{ .buffer = &body_buffer };
+    writeHighlightedText(&body, "a\u{4f60}\u{597d}", .{ 1, 2 });
+    body.uint32(2);
+    body.boolean(true);
+    try paired.signal("UpdatePreeditText", "vub", body_buffer[0..body.len], &answered);
+    try testing.expectEqual(@as(usize, 0), answered.count);
+    try paired.answer(sent.serials[0], true, &answered);
+    try testing.expectEqualDeep(&[_]Answered.Logged{
+        .{ .key = .{ .evdev_code = 1, .types = false } },
+        .{ .deletion = .{ .first = -1, .count = 1 } },
+        .commit,
+        .{ .preedit = .{ .len = 7, .caret = 4, .target = .{ 1, 4 } } },
+    }, answered.all());
+    try paired.signal("HidePreeditText", "", "", &answered);
+    try testing.expectEqualDeep(Answered.Logged{ .preedit = .{ .len = 0, .caret = 0, .target = .{ 0, 0 } } }, answered.log[answered.count - 1]);
+}
+
+test "the session's content type and text are sent when they change, and another field resets the input method" {
+    var paired: PairedContext = .{};
+    try paired.open();
+    defer paired.close();
+    var sent: SentMembers = .{};
+    try paired.takeSentMembers(&sent);
+    const caret: InputContext.CursorRectangle = .{ .x = 0, .y = 0, .width = 1, .height = 1 };
+    const name: TextSession = .of(.{ .field = 1, .caret = .{}, .surrounding = "Ad", .selection = .{ 2, 2 }, .purpose = .name });
+    const longer_name: TextSession = .of(.{ .field = 1, .caret = .{}, .surrounding = "Ada", .selection = .{ 3, 3 }, .purpose = .name });
+    const password: TextSession = .of(.{ .field = 2, .caret = .{}, .surrounding = "secret", .selection = .{ 6, 6 }, .purpose = .password });
+    const steps = [_]struct { *const TextSession, []const []const u8 }{
+        .{ &name, &.{ "FocusIn", "Set", "SetSurroundingText", "SetCursorLocation" } },
+        .{ &name, &.{} },
+        .{ &longer_name, &.{"SetSurroundingText"} },
+        .{ &password, &.{ "Reset", "Set", "SetSurroundingText" } },
+    };
+    for (steps) |step| {
+        paired.context.sendSessionChanges(testing.io, step[0], caret);
+        try paired.takeSentMembers(&sent);
+        try testing.expectEqual(step[1].len, sent.count);
+        for (step[1], 0..) |member, index| try testing.expectEqualStrings(member, sent.memberAt(index));
+    }
+    try testing.expectEqualStrings("", paired.context.sent_session.?.text());
+    try testing.expectEqual(ContentType{ .purpose = .password, .hints = .{ .no_spellcheck = true, .private = true } }, ContentType.of(&password));
+}
+
 test "text committed for a key held as the focus moved goes to that key's window" {
     var paired: PairedContext = .{};
     try paired.open();
@@ -849,7 +1109,7 @@ test "the preedit is kept with its cursor in bytes, hidden and shown, and one th
     body.boolean(true);
     try paired.signal("UpdatePreeditText", "vub", body_buffer[0..body.len], &answered);
     try testing.expectEqualStrings("n\u{4f60}h", paired.context.preeditText());
-    try testing.expectEqual(@as(i32, 4), paired.context.preedit.cursor_begin);
+    try testing.expectEqual(@as(u32, 4), paired.context.preedit_caret);
     try paired.signal("HidePreeditText", "", "", &answered);
     try testing.expectEqualStrings("", paired.context.preeditText());
     try paired.signal("ShowPreeditText", "", "", &answered);

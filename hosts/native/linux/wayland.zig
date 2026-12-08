@@ -126,6 +126,10 @@ pub const seat_capability_keyboard = 2;
 pub const pointer_button_pressed = 1;
 pub const pointer_axis_vertical = 0;
 pub const pointer_axis_horizontal = 1;
+pub const PointerAxisSource = enum(u32) { wheel, finger, continuous, wheel_tilt, _ };
+/// Before it, no `frame` groups a pointer's events.
+pub const pointer_frame_since = 5;
+pub const axis_units_per_notch = 120;
 pub const keyboard_key_pressed = 1;
 pub const keymap_format_xkb_v1 = 1;
 
@@ -158,7 +162,7 @@ pub const xdg_wm_base_get_xdg_surface = 2;
 pub const xdg_wm_base_pong = 3;
 pub const xdg_wm_base_interface: Interface = .{
     .name = "xdg_wm_base",
-    .version = 1,
+    .version = XdgToplevelListener.highest_version,
     .method_count = 4,
     .methods = &[_]Message{
         message("destroy", "", &untyped),
@@ -176,7 +180,7 @@ pub const xdg_surface_set_window_geometry = 3;
 pub const xdg_surface_ack_configure = 4;
 pub const xdg_surface_interface: Interface = .{
     .name = "xdg_surface",
-    .version = 1,
+    .version = XdgToplevelListener.highest_version,
     .method_count = 5,
     .methods = &[_]Message{
         message("destroy", "", &untyped),
@@ -202,7 +206,7 @@ pub const xdg_toplevel_unset_maximized = 10;
 pub const xdg_toplevel_set_minimized = 13;
 pub const xdg_toplevel_interface: Interface = .{
     .name = "xdg_toplevel",
-    .version = 1,
+    .version = XdgToplevelListener.highest_version,
     .method_count = 14,
     .methods = &[_]Message{
         message("destroy", "", &untyped),
@@ -220,10 +224,12 @@ pub const xdg_toplevel_interface: Interface = .{
         message("unset_fullscreen", "", &untyped),
         message("set_minimized", "", &untyped),
     },
-    .event_count = 2,
+    .event_count = 4,
     .events = &[_]Message{
         message("configure", "iia", &untyped),
         message("close", "", &untyped),
+        message("configure_bounds", "4ii", &untyped),
+        message("wm_capabilities", "5a", &untyped),
     },
 };
 
@@ -384,6 +390,9 @@ pub const text_input_manager_interface: Interface = .{
 pub const text_input_destroy = 0;
 pub const text_input_enable = 1;
 pub const text_input_disable = 2;
+pub const text_input_set_surrounding_text = 3;
+pub const text_input_set_text_change_cause = 4;
+pub const text_input_set_content_type = 5;
 pub const text_input_set_cursor_rectangle = 6;
 pub const text_input_commit = 7;
 pub const text_input_interface: Interface = .{
@@ -484,8 +493,13 @@ pub const XdgSurfaceListener = extern struct {
 };
 
 pub const XdgToplevelListener = extern struct {
+    /// The first to report a suspended window.
+    pub const highest_version = 6;
+
     configure: *const fn (?*anyopaque, ?*Proxy, i32, i32, ?*Array) callconv(.c) void,
     close: *const fn (?*anyopaque, ?*Proxy) callconv(.c) void,
+    configure_bounds: *const fn (?*anyopaque, ?*Proxy, i32, i32) callconv(.c) void,
+    wm_capabilities: *const fn (?*anyopaque, ?*Proxy, ?*Array) callconv(.c) void,
 };
 
 pub const CallbackListener = extern struct {
@@ -506,14 +520,15 @@ pub const SurfaceListener = extern struct {
 };
 
 pub const SeatListener = extern struct {
-    pub const highest_version = 5;
+    /// The first to report a wheel's fractions of a notch.
+    pub const highest_version = 8;
 
     capabilities: *const fn (?*anyopaque, ?*Proxy, u32) callconv(.c) void,
     name: *const fn (?*anyopaque, ?*Proxy, [*:0]const u8) callconv(.c) void,
 };
 
 pub const PointerListener = extern struct {
-    pub const highest_version = 5;
+    pub const highest_version = SeatListener.highest_version;
 
     enter: *const fn (?*anyopaque, ?*Proxy, u32, ?*Proxy, Fixed, Fixed) callconv(.c) void,
     leave: *const fn (?*anyopaque, ?*Proxy, u32, ?*Proxy) callconv(.c) void,
@@ -524,10 +539,11 @@ pub const PointerListener = extern struct {
     axis_source: *const fn (?*anyopaque, ?*Proxy, u32) callconv(.c) void,
     axis_stop: *const fn (?*anyopaque, ?*Proxy, u32, u32) callconv(.c) void,
     axis_discrete: *const fn (?*anyopaque, ?*Proxy, u32, i32) callconv(.c) void,
+    axis_value120: *const fn (?*anyopaque, ?*Proxy, u32, i32) callconv(.c) void,
 };
 
 pub const KeyboardListener = extern struct {
-    pub const highest_version = 5;
+    pub const highest_version = SeatListener.highest_version;
 
     keymap: *const fn (?*anyopaque, ?*Proxy, u32, i32, u32) callconv(.c) void,
     enter: *const fn (?*anyopaque, ?*Proxy, u32, ?*Proxy, ?*Array) callconv(.c) void,

@@ -62,7 +62,18 @@ written by its name, so removing `window_maximized` changes no other.
 
 **Spec.** §7, §16.3, as `20-input:01-contract` writes them.
 
-**Status.** In progress: the terminal and the web.
+**Status.** In progress: the Linux host, the terminal and the web.
+
+On Wayland and X11, pointers carry the buttons held and the modifiers,
+the wheel its unit, and on Wayland a touchpad's phases, keys their
+physical place and the new logical names, and modifiers AltGr and the
+locks. `background` and `foreground` follow `suspended` and
+`_NET_WM_STATE_HIDDEN`. The input method's preedit is `composition`, its
+deletions `text_edit`, and it is sent the session's text, content type
+and caret when they change; a key it takes on X11 is no longer reported.
+A notch scrolls the core's three lines at any scale and zoom.
+`xdg_wm_base` is bound up to version 6 and the seat up to 8. Composition
+was tested by driving the protocols, not with a real input method.
 
 The web host and the wire client send every button held, the modifiers
 with AltGr and the locks, a pen's twist and eraser, a touch's contact,

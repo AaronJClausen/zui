@@ -79,6 +79,47 @@ pub const Inbox = struct {
         self.push(.{ .text = self.text[start..self.text_len] });
     }
 
+    /// Takes back the last character of the queued text. Returns its length in
+    /// bytes, or null when no text is queued.
+    pub fn takeBackTypedCharacter(self: *Inbox) ?usize {
+        var index = self.event_count;
+        while (index > 0) {
+            index -= 1;
+            const queued = &self.events[index];
+            if (queued.* != .text or queued.text.len == 0) continue;
+            const typed = queued.text;
+            const start = lastCharacterStart(typed);
+            queued.text = typed[0..start];
+            return typed.len - start;
+        }
+        return null;
+    }
+
+    fn lastCharacterStart(utf8: []const u8) usize {
+        var start = utf8.len - 1;
+        while (start > 0 and utf8[start] & 0xC0 == 0x80) start -= 1;
+        return start;
+    }
+
+    /// Replaces a composition queued last. Text that does not fit is cut at a
+    /// character.
+    pub fn pushComposition(self: *Inbox, composition: zui.Composition) void {
+        if (self.event_count > 0 and self.events[self.event_count - 1] == .composition) {
+            self.event_count -= 1;
+            const replaced = self.events[self.event_count].composition.text;
+            if (replaced.ptr + replaced.len == self.text[self.text_len..].ptr) self.text_len -= replaced.len;
+        }
+        const room = text_capacity - self.text_len;
+        const kept = if (composition.text.len <= room) composition.text.len else lastCharacterStart(composition.text[0 .. room + 1]);
+        self.dropped_bytes +|= std.math.lossyCast(u32, composition.text.len - kept);
+        const copy = self.text[self.text_len..][0..kept];
+        @memcpy(copy, composition.text[0..kept]);
+        self.text_len += kept;
+        var queued = composition;
+        queued.text = copy;
+        self.push(.{ .composition = queued });
+    }
+
     /// Takes a drop's paths, each followed by a 0 byte.
     ///
     /// ```zig
@@ -128,10 +169,10 @@ pub const Inbox = struct {
             .pointer_move => |*move| divide(&move.pointer.position, surface_coordinates_per_unit),
             .wheel => |*wheel| {
                 divide(&wheel.position, surface_coordinates_per_unit);
-                switch (conversion.wheel_deltas_in) {
+                if (wheel.unit == .units) switch (conversion.wheel_deltas_in) {
                     .surface_coordinates => divide(&wheel.delta, surface_coordinates_per_unit),
                     .layout_units => {},
-                }
+                };
             },
             .files_dropped => |*drop| divide(&drop.position, surface_coordinates_per_unit),
             else => {},
@@ -179,6 +220,35 @@ test "a wheel's delta in layout units is kept while its position is converted" {
         try std.testing.expectEqual([2]f32{ 40 / surface_coordinates_per_unit, 80 / surface_coordinates_per_unit }, wheel.position);
         try std.testing.expectEqual([2]f32{ 0, 40 }, wheel.delta);
     }
+}
+
+test "a wheel's steps are kept at any zoom" {
+    for ([_]f32{ 1, 2, 0.5 }) |surface_coordinates_per_unit| {
+        const wheel = drainedWheel(.{ .position = .{ 40, 80 }, .delta = .{ 0, 1.5 }, .unit = .steps, .at = .zero }, .{
+            .surface_coordinates_per_unit = surface_coordinates_per_unit,
+            .wheel_deltas_in = .surface_coordinates,
+        });
+        try std.testing.expectEqual([2]f32{ 40 / surface_coordinates_per_unit, 80 / surface_coordinates_per_unit }, wheel.position);
+        try std.testing.expectEqual([2]f32{ 0, 1.5 }, wheel.delta);
+    }
+}
+
+test "consecutive compositions become the last, one after text is kept apart, and one that does not fit is cut at a character" {
+    var inbox: Inbox = .{};
+    for ([_][]const u8{ "n", "ni" }) |preedit| inbox.pushComposition(.{ .field = 1, .text = preedit, .caret = 0, .at = .zero });
+    inbox.pushText("x");
+    inbox.pushComposition(.{ .field = 1, .text = "h", .caret = 0, .at = .zero });
+    try std.testing.expectEqual(@as(usize, 3), inbox.event_count);
+    try std.testing.expectEqualStrings("ni", inbox.events[0].composition.text);
+    try std.testing.expectEqualStrings("x", inbox.events[1].text);
+    try std.testing.expectEqualStrings("h", inbox.events[2].composition.text);
+    try std.testing.expectEqual(@as(usize, 4), inbox.text_len);
+
+    inbox = .{};
+    const too_long = "a" ** (Inbox.text_capacity - 1) ++ "\u{e9}";
+    inbox.pushComposition(.{ .field = 1, .text = too_long, .caret = 0, .at = .zero });
+    try std.testing.expectEqual(@as(usize, Inbox.text_capacity - 1), inbox.events[0].composition.text.len);
+    try std.testing.expectEqual(@as(u32, 2), inbox.dropped_bytes);
 }
 
 test "consecutive moves of one pointer become the last, and a full inbox drops its oldest move, never a press or a release" {

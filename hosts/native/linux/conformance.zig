@@ -8,6 +8,7 @@ const xkb = zui_host.linux.xkb;
 const HostTitleBar = zui_host.linux.HostTitleBar;
 const desktop_bus = zui_host.linux.desktop_bus;
 const locale = zui_host.linux.locale;
+const input_testing = @import("input_testing.zig");
 const services = zui_host.linux.services;
 
 const testing = std.testing;
@@ -210,22 +211,165 @@ test "a configured size is the window's size once the configure is done" {
     try testing.expectEqual([2]f32{ 500, 400 }, polled.builder.params.viewport);
 }
 
-test "a wheel's notch scrolls a step toward the end, and a touchpad its distance" {
+test "a notch is a wheel's step and a fraction of one a fraction, with the modifiers held, sent once its frame ends" {
     var window: UnshownWindow = .{};
     try window.open(1);
     defer window.close();
+    const window_host = window.host();
     var polled: zui_testing.PolledRecord = .{};
     polled.init();
-    _ = polled.poll(window.host());
+    _ = polled.poll(window_host);
 
-    window.host().onPointerAxisNotches(0, 1);
-    window.host().onPointerAxis(0, 15);
-    _ = polled.poll(window.host());
-    try testing.expectEqual([2]f32{ 0, Host.layout_units_per_wheel_notch }, polled.find(.wheel).?.delta);
+    window_host.onPointerAxisSource(.wheel);
+    window_host.onPointerAxisNotches(0, 1);
+    window_host.onPointerAxis(0, 15);
+    _ = polled.poll(window_host);
+    try testing.expectEqual(null, polled.find(.wheel));
+    window_host.keyboard.modifiers = .{ .control = true };
+    window_host.onPointerFrame();
+    _ = polled.poll(window_host);
+    const notch = polled.find(.wheel).?;
+    try testing.expectEqual([2]f32{ 0, 1 }, notch.delta);
+    try testing.expectEqual(zui.WheelUnit.steps, notch.unit);
+    try testing.expectEqual(zui.WheelDevice.wheel, notch.device);
+    try testing.expectEqual(zui.WheelPhase.none, notch.phase);
+    try testing.expectEqual(zui.Modifiers{ .control = true }, notch.modifiers);
 
-    window.host().onPointerAxis(1, -7.5);
-    _ = polled.poll(window.host());
-    try testing.expectEqual([2]f32{ -7.5, 0 }, polled.find(.wheel).?.delta);
+    window_host.onPointerAxisNotches(1, -0.25);
+    window_host.onPointerAxis(1, -3.75);
+    window_host.onPointerFrame();
+    window_host.onPointerFrame();
+    _ = polled.poll(window_host);
+    try testing.expectEqual(@as(usize, 1), countOfKind(&polled, .wheel));
+    try testing.expectEqual([2]f32{ -0.25, 0 }, polled.find(.wheel).?.delta);
+}
+
+fn scrollTouchpad(window_host: *Host, axis: u32, distance: f32) void {
+    window_host.onPointerAxisSource(.finger);
+    window_host.onPointerAxis(axis, distance);
+    window_host.onPointerFrame();
+}
+
+test "a touchpad's scroll begins, moves in units, and ends once both axes stop or the pointer leaves" {
+    var window: UnshownWindow = .{};
+    try window.open(1);
+    defer window.close();
+    const window_host = window.host();
+    var polled: zui_testing.PolledRecord = .{};
+    polled.init();
+    _ = polled.poll(window_host);
+
+    scrollTouchpad(window_host, 0, 7.5);
+    scrollTouchpad(window_host, 1, -2);
+    for ([_]u32{ 0, 1 }) |axis| {
+        window_host.onPointerAxisSource(.finger);
+        window_host.onPointerAxisStop(axis);
+        window_host.onPointerFrame();
+    }
+    scrollTouchpad(window_host, 0, 3);
+    window_host.onPointerLeave();
+    _ = polled.poll(window_host);
+    const expected = [_]struct { zui.WheelPhase, [2]f32 }{
+        .{ .began, .{ 0, 7.5 } },
+        .{ .moved, .{ -2, 0 } },
+        .{ .moved, .{ 0, 0 } },
+        .{ .ended, .{ 0, 0 } },
+        .{ .began, .{ 0, 3 } },
+        .{ .ended, .{ 0, 0 } },
+    };
+    var seen: usize = 0;
+    for (polled.builder.events()) |event| if (event == .wheel) {
+        try testing.expectEqual(expected[seen][0], event.wheel.phase);
+        try testing.expectEqual(expected[seen][1], event.wheel.delta);
+        try testing.expectEqual(zui.WheelUnit.units, event.wheel.unit);
+        try testing.expectEqual(zui.WheelDevice.touchpad, event.wheel.device);
+        seen += 1;
+    };
+    try testing.expectEqual(expected.len, seen);
+}
+
+test "a pointer's events carry the buttons held after each and the modifiers, side buttons as back and forward" {
+    var window: UnshownWindow = .{};
+    try window.open(1);
+    defer window.close();
+    const window_host = window.host();
+    var polled: zui_testing.PolledRecord = .{};
+    polled.init();
+    _ = polled.poll(window_host);
+
+    window_host.keyboard.modifiers = .{ .shift = true };
+    window_host.onPointerButton(keys.evdev_button_left, true);
+    window_host.onPointerButton(keys.evdev_button_side, true);
+    _ = polled.poll(window_host);
+    try testing.expectEqual(zui.Buttons.of(&.{.primary}), polled.find(.pointer_down).?.pointer.buttons);
+    const both = polled.builder.events()[polled.builder.events().len - 1].pointer_down;
+    try testing.expectEqual(zui.Button.back, both.button);
+    try testing.expectEqual(zui.Buttons.of(&.{ .primary, .back }), both.pointer.buttons);
+    try testing.expectEqual(zui.Modifiers{ .shift = true }, both.pointer.modifiers);
+
+    window_host.keyboard.modifiers = .{ .shift = true };
+    window_host.onPointerMotion(.{ 12, 12 });
+    window_host.onPointerButton(keys.evdev_button_left, false);
+    _ = polled.poll(window_host);
+    try testing.expectEqual(zui.Buttons.of(&.{ .primary, .back }), polled.find(.pointer_move).?.pointer.buttons);
+    try testing.expectEqual(zui.Modifiers{ .shift = true }, polled.find(.pointer_move).?.pointer.modifiers);
+    try testing.expectEqual(zui.Buttons.of(&.{.back}), polled.find(.pointer_up).?.pointer.buttons);
+
+    window_host.onPointerButton(keys.evdev_button_side, false);
+    window_host.onPointerButton(keys.evdev_button_extra, true);
+    window_host.onPointerButton(keys.evdev_button_extra, false);
+    window_host.onPointerButton(0x117, true);
+    _ = polled.poll(window_host);
+    try testing.expectEqual(zui.Button.forward, polled.find(.pointer_down).?.button);
+    const numbered: zui.Button = @enumFromInt(7);
+    try testing.expectEqual(zui.Buttons.of(&.{numbered}), polled.builder.events()[polled.builder.events().len - 1].pointer_down.pointer.buttons);
+}
+
+test "keys carry their place on the keyboard, the keypad, lock, media and late function keys their own names, and modifiers the locks" {
+    var window: UnshownWindow = .{};
+    try window.open(1);
+    defer window.close();
+    try input_testing.expectKeysAndLocksReported(window.host(), Host.onKey, struct {
+        fn setModifiers(window_host: *Host, held: u32, locked: u32) void {
+            window_host.onModifiers(held, 0, locked, 0);
+        }
+    }.setModifiers);
+    window.host().onModifiers(1, 0, 2, 0);
+    window.host().onKeyboardLeave();
+    try testing.expectEqual(zui.Modifiers{ .caps_lock = true }, window.host().keyboard.modifiers);
+}
+
+fn suspendWindow(window: *Host.Window, suspended: bool) void {
+    const suspended_state = 9;
+    window.onToplevelConfigure(0, 0, if (suspended) &.{suspended_state} else &.{});
+    window.onConfigure(1);
+}
+
+fn lifecycleOf(polled: *zui_testing.PolledRecord, window_host: *Host) ?zui.Lifecycle {
+    _ = polled.poll(window_host);
+    return polled.find(.lifecycle);
+}
+
+test "the application goes to the background once every window is suspended, and returns with the first shown, opened or left" {
+    var window: UnshownWindow = .{};
+    try window.open(1);
+    defer window.close();
+    const window_host = window.host();
+    var polled: zui_testing.PolledRecord = .{};
+    polled.init();
+    _ = polled.poll(window_host);
+    const second = try window_host.zuiOpenWindow(.{ .title = "second", .size = .{ 100, 100 }, .visible = false });
+
+    suspendWindow(mainOf(window_host), true);
+    try testing.expectEqual(null, lifecycleOf(&polled, window_host));
+    suspendWindow(window_host.windowById(second).?, true);
+    try testing.expectEqual(zui.Lifecycle.background, lifecycleOf(&polled, window_host).?);
+    suspendWindow(window_host.windowById(second).?, false);
+    try testing.expectEqual(zui.Lifecycle.foreground, lifecycleOf(&polled, window_host).?);
+    window_host.zuiCloseWindow(second);
+    try testing.expectEqual(zui.Lifecycle.background, lifecycleOf(&polled, window_host).?);
+    _ = try window_host.zuiOpenWindow(.{ .title = "third", .size = .{ 100, 100 }, .visible = false });
+    try testing.expectEqual(zui.Lifecycle.foreground, lifecycleOf(&polled, window_host).?);
 }
 
 test "a protocol error ends every window with a terminate request, after which no wait waits and the window reports closed" {
@@ -385,7 +529,21 @@ test "without cursor shapes the pointer shows the built-in image of the cursor a
     try testing.expectEqual(zui.Cursor.text, window_host.shownCursor().?);
 }
 
-test "a wheel's notch and a touchpad scroll the same distance on screen at any zoom" {
+test "a wheel's notch scrolls three lines at any scale and zoom" {
+    var window: UnshownWindow = .{};
+    try window.open(1);
+    defer window.close();
+    try input_testing.expectNotchScrollsThreeLines(window.host(), struct {
+        fn turnNotch(window_host: *Host, position: [2]f32) void {
+            window_host.onPointerMotion(position);
+            window_host.onPointerAxisNotches(0, 1);
+            window_host.onPointerAxis(0, 15);
+            window_host.onPointerFrame();
+        }
+    }.turnNotch);
+}
+
+test "a touchpad scrolls the same distance on screen at any zoom" {
     var window: UnshownWindow = .{};
     try window.open(2);
     defer window.close();
@@ -393,13 +551,7 @@ test "a wheel's notch and a touchpad scroll the same distance on screen at any z
     polled.init();
     polled.builder.params.zoom = 2;
     _ = polled.poll(window.host());
-
-    window.host().onPointerAxisNotches(0, 1);
-    window.host().onPointerAxis(0, 15);
-    _ = polled.poll(window.host());
-    try testing.expectEqual([2]f32{ 0, Host.layout_units_per_wheel_notch / 2 }, polled.find(.wheel).?.delta);
-
-    window.host().onPointerAxis(1, 16);
+    scrollTouchpad(window.host(), 1, 16);
     _ = polled.poll(window.host());
     try testing.expectEqual([2]f32{ 16.0 / 4.0, 0 }, polled.find(.wheel).?.delta);
 }
@@ -1543,7 +1695,8 @@ test "a frame whose text-input request is unchanged, or absent while none was en
     const caret: zui.Rect = .{ .x = 4, .y = 4, .width = 1, .height = 12 };
     window_host.zuiApply(.main, askingForTextInputAt(caret));
     const sent = window_host.text_input.requests_sent;
-    try testing.expectEqual(@as(u32, 3), sent);
+    const enable_text_content_type_rectangle_and_commit = 5;
+    try testing.expectEqual(@as(u32, enable_text_content_type_rectangle_and_commit), sent);
     window_host.zuiApply(.main, askingForTextInputAt(caret));
     window_host.zuiApply(.main, askingForTextInputAt(caret));
     try testing.expectEqual(sent, window_host.text_input.requests_sent);
@@ -1618,7 +1771,7 @@ test "a done whose serial lags the commits still applies its text, as the protoc
     try testing.expectEqualStrings("late", typedText(&polled, &buffer));
 }
 
-test "composing text alone is kept, reports nothing and does not end a wait" {
+test "composing text is reported with its caret and the clause being converted, ends a wait, and ends with an empty one unless text replaced it" {
     var window: UnshownWindow = .{};
     try window.open(1);
     defer window.close();
@@ -1627,21 +1780,101 @@ test "composing text alone is kept, reports nothing and does not end a wait" {
     polled.init();
     _ = polled.poll(window_host);
     window_host.onTextInputEnter(mainOf(window_host).surface);
-    window_host.zuiApply(.main, askingForTextInputAt(.{ .x = 4, .y = 4, .width = 1, .height = 12 }));
+    const caret: zui.Rect = .{ .x = 4, .y = 4, .width = 1, .height = 12 };
+    window_host.zuiApply(.main, .{ .text_input = .{ .field = 9, .caret = caret } });
 
-    window_host.onPreeditString("ni", 2, 2);
+    window_host.onPreeditString("ni", 2, 1);
     window_host.onTextInputDone(window_host.text_input.commits);
-    try testing.expectEqualStrings("ni", window_host.text_input.preeditText());
     const waited_from = window_host.now();
-    window_host.zuiWait(.{ .at = waited_from.addSeconds(0.05) });
-    try testing.expect(window_host.now().secondsSince(waited_from) >= 0.05);
+    window_host.zuiWait(.{ .at = waited_from.addSeconds(2) });
+    try testing.expect(window_host.now().secondsSince(waited_from) < 1);
     _ = polled.poll(window_host);
-    var buffer: [32]u8 = undefined;
-    try testing.expectEqualStrings("", typedText(&polled, &buffer));
+    const composing = polled.find(.composition).?;
+    try testing.expectEqual(@as(u64, 9), composing.field);
+    try testing.expectEqualStrings("ni", composing.text);
+    try testing.expectEqual(@as(u32, 1), composing.caret);
+    try testing.expectEqual([2]u32{ 1, 2 }, composing.target);
 
     window_host.onCommitString("\u{4f60}");
     window_host.onTextInputDone(window_host.text_input.commits);
-    try testing.expectEqualStrings("", window_host.text_input.preeditText());
+    _ = polled.poll(window_host);
+    var buffer: [32]u8 = undefined;
+    try testing.expectEqualStrings("\u{4f60}", typedText(&polled, &buffer));
+    try testing.expectEqual(null, polled.find(.composition));
+
+    window_host.onPreeditString("h", 1, 1);
+    window_host.onTextInputDone(window_host.text_input.commits);
+    _ = polled.poll(window_host);
+    window_host.onTextInputDone(window_host.text_input.commits);
+    _ = polled.poll(window_host);
+    try testing.expectEqualStrings("", polled.find(.composition).?.text);
+
+    window_host.onPreeditString("h", 1, 1);
+    window_host.onTextInputDone(window_host.text_input.commits);
+    _ = polled.poll(window_host);
+    window_host.zuiApply(.main, .{ .text_input = .{ .field = 10, .caret = caret } });
+    _ = polled.poll(window_host);
+    try testing.expectEqualStrings("", polled.find(.composition).?.text);
+}
+
+test "text the input method deletes is an edit of the session's field and revision, before the text it commits" {
+    var window: UnshownWindow = .{};
+    try window.open(1);
+    defer window.close();
+    const window_host = window.host();
+    var polled: zui_testing.PolledRecord = .{};
+    polled.init();
+    _ = polled.poll(window_host);
+    window_host.onTextInputEnter(mainOf(window_host).surface);
+    window_host.zuiApply(.main, .{ .text_input = .{ .field = 9, .revision = 4, .caret = .{}, .surrounding = "teh", .surrounding_start = 50, .selection = .{ 53, 53 } } });
+
+    window_host.onDeleteSurroundingText(3, 0);
+    window_host.onCommitString("the");
+    window_host.onTextInputDone(window_host.text_input.commits);
+    _ = polled.poll(window_host);
+    const events = polled.builder.events();
+    const edit = events[events.len - 2].text_edit;
+    try testing.expectEqual(@as(u64, 9), edit.field);
+    try testing.expectEqual(@as(u32, 4), edit.revision);
+    try testing.expectEqual([2]u32{ 50, 53 }, edit.replace);
+    try testing.expectEqual([2]u32{ 50, 50 }, edit.selection.?);
+    try testing.expectEqualStrings("the", events[events.len - 1].text);
+}
+
+test "the session's text, content type and caret are each sent only when they change, and a concealed field's text never" {
+    var window: UnshownWindow = .{};
+    try window.open(1);
+    defer window.close();
+    const window_host = window.host();
+    const text_input = &window_host.text_input;
+    window_host.onTextInputEnter(mainOf(window_host).surface);
+    const commit = 1;
+    const text_and_cause = 2;
+    const enable_content_type_and_rectangle = 3;
+    var session: zui.TextInputSession = .{ .field = 1, .caret = .{}, .surrounding = "Ad", .selection = .{ 2, 2 }, .purpose = .name };
+    window_host.zuiApply(.main, .{ .text_input = session });
+
+    var sent = text_input.requests_sent;
+    session.surrounding = "Ada";
+    session.selection = .{ 3, 3 };
+    window_host.zuiApply(.main, .{ .text_input = session });
+    try testing.expectEqual(sent + text_and_cause + commit, text_input.requests_sent);
+    try testing.expectEqualStrings("Ada", text_input.committed_session.text());
+
+    sent = text_input.requests_sent;
+    session.purpose = .email;
+    window_host.zuiApply(.main, .{ .text_input = session });
+    try testing.expectEqual(sent + 1 + commit, text_input.requests_sent);
+
+    sent = text_input.requests_sent;
+    session = .{ .field = 2, .caret = .{}, .surrounding = "secret", .selection = .{ 6, 6 }, .purpose = .password };
+    window_host.zuiApply(.main, .{ .text_input = session });
+    try testing.expectEqual(sent + enable_content_type_and_rectangle + commit, text_input.requests_sent);
+    try testing.expectEqualStrings("", text_input.committed_session.text());
+    sent = text_input.requests_sent;
+    session.surrounding = "secrets";
+    window_host.zuiApply(.main, .{ .text_input = session });
+    try testing.expectEqual(sent, text_input.requests_sent);
 }
 
 test "leaving and entering the window again enables the input method again, the caret resent" {
@@ -1663,7 +1896,7 @@ test "leaving and entering the window again enables the input method again, the 
     try testing.expectEqual(sent, window_host.text_input.requests_sent);
 
     window_host.onTextInputEnter(mainOf(window_host).surface);
-    try testing.expectEqual(sent + 3, window_host.text_input.requests_sent);
+    try testing.expectEqual(sent + 5, window_host.text_input.requests_sent);
     try testing.expectEqual(TextInput.CursorRectangle{ .x = 4, .y = 4, .width = 1, .height = 12 }, window_host.text_input.committed_caret.?);
 }
 

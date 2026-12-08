@@ -21,6 +21,8 @@ const session_services = @import("session_services.zig");
 const DesktopSettings = session_module.DesktopSettings;
 const ReportedEnvironment = session_module.ReportedEnvironment;
 const Inbox = @import("../shared/inbox.zig").Inbox;
+const ApplicationVisibility = @import("../shared/application_visibility.zig").ApplicationVisibility;
+const TextSession = @import("../shared/text_session.zig").TextSession;
 const field_defaults = @import("../shared/field_defaults.zig");
 const earlier = @import("../shared/refresh_timing.zig").earlier;
 const frame_pacing = @import("frame_pacing.zig");
@@ -53,8 +55,6 @@ pub const WaylandHost = struct {
     pub const zuiOpenUrl = session_services.OpenUrl(Host);
     pub const zuiNotifications = session_services.Notifications(Host);
     pub const zuiFileDialogs = session_services.FileDialogs(Host);
-
-    pub const layout_units_per_wheel_notch = 40;
 
     io: std.Io,
     forced_scale: ?f32 = null,
@@ -90,10 +90,13 @@ pub const WaylandHost = struct {
     pointer_on_host_title_bar: bool,
     /// In the surface coordinates of `pointer_window`, or of its host title bar.
     pointer_position: [2]f32,
+    held_buttons: zui.Buttons,
     pointer_enter_serial: ?u32,
     latest_input_serial: u32,
     drag_position: [2]f32,
-    wheel_notches: [2]?i32,
+    wheel_frame: WheelFrame,
+    touchpad_scrolls: [2]bool,
+    visibility: ApplicationVisibility,
     key_repeat: KeyRepeat,
 
     data_device: data_device.DataDevice,
@@ -123,6 +126,33 @@ pub const WaylandHost = struct {
     };
     const most_repeats_at_once = 4;
     const highest_keys_per_second = 1000;
+
+    /// What the events of one `wl_pointer.frame` say of the wheel, each pair by
+    /// `wl_pointer.axis`.
+    const WheelFrame = struct {
+        source: ?wayland.PointerAxisSource = null,
+        notches: [2]?f32 = .{ null, null },
+        distance: [2]?f32 = .{ null, null },
+        stopped: [2]bool = .{ false, false },
+
+        fn unit(self: *const WheelFrame) zui.WheelUnit {
+            return if (self.notches[0] != null or self.notches[1] != null) .steps else .units;
+        }
+
+        fn delta(self: *const WheelFrame) [2]f32 {
+            const moved = if (self.unit() == .steps) &self.notches else &self.distance;
+            return .{ moved[wayland.pointer_axis_horizontal] orelse 0, moved[wayland.pointer_axis_vertical] orelse 0 };
+        }
+
+        fn device(self: *const WheelFrame) zui.WheelDevice {
+            if (self.unit() == .steps) return .wheel;
+            return switch (self.source orelse return .unknown) {
+                .wheel, .wheel_tilt => .wheel,
+                .finger => .touchpad,
+                .continuous, _ => .unknown,
+            };
+        }
+    };
 
     const KeyRepeat = struct {
         /// Compositors send no `repeat_info` before wl_keyboard version 4.
@@ -164,6 +194,8 @@ pub const WaylandHost = struct {
         changed_since_poll: bool = false,
         closed: bool = false,
         configured: bool = false,
+        configured_suspended: bool = false,
+        suspended: bool = false,
         terminate_delivered: bool = false,
         surface_size: [2]u32 = .{ 0, 0 },
         configured_size: ?[2]u32 = null,
@@ -172,7 +204,10 @@ pub const WaylandHost = struct {
         preferred_fractional_scale: ?u32 = null,
         viewport_destination: ?[2]u32 = null,
         surface_coordinates_per_unit: f32 = 1,
-        requests: zui.HostRequests = .{},
+        requested_cursor: zui.Cursor = .default,
+        text_session: ?TextSession = null,
+        input_method_changed_text: bool = false,
+        composing: bool = false,
         applied_cursor: ?zui.Cursor = null,
         window_chrome: chrome.WindowChrome = .{},
         host_title_bar: ?HostTitleBar = null,
@@ -210,6 +245,20 @@ pub const WaylandHost = struct {
 
         fn deliverText(self: *Window, utf8: []const u8) void {
             self.inbox.pushText(utf8);
+            self.composing = false;
+            self.changed_since_poll = true;
+        }
+
+        fn deliverPreedit(self: *Window, preedit: TextSession.Preedit) void {
+            const session = if (self.text_session) |*session| session else return;
+            self.inbox.pushComposition(session.composition(preedit, self.host.now()));
+            self.composing = preedit.text.len > 0;
+            self.changed_since_poll = true;
+        }
+
+        fn endComposition(self: *Window) void {
+            self.composing = false;
+            self.inbox.pushComposition(.{ .field = if (self.text_session) |session| session.field else 0, .text = "", .caret = 0, .at = self.host.now() });
             self.changed_since_poll = true;
         }
 
@@ -367,6 +416,8 @@ pub const WaylandHost = struct {
                 self.surface_size = .{ size[0], @max(size[1] -| bar_height, 1) };
             }
             self.configured = true;
+            self.suspended = self.configured_suspended;
+            self.host.reportVisibility();
             self.deliver(.redraw);
             if (self.window_chrome.applyConfigure()) self.reportEnvironmentChanges();
             self.host.updateWindowGeometryAndHostTitleBar(self);
@@ -374,7 +425,8 @@ pub const WaylandHost = struct {
 
         pub fn onToplevelConfigure(self: *Window, width: i32, height: i32, states: []const u32) void {
             self.configured_size = if (width > 0 and height > 0) .{ @intCast(width), @intCast(height) } else null;
-            self.window_chrome.configured_maximized = chrome.statesHoldMaximized(states);
+            self.window_chrome.configured_maximized = chrome.statesHold(states, .maximized);
+            self.configured_suspended = chrome.statesHold(states, .suspended);
         }
 
         pub fn onDecorationConfigure(self: *Window, mode: chrome.DecorationMode) void {
@@ -466,10 +518,13 @@ pub const WaylandHost = struct {
             .text_input_window = null,
             .drag_window = null,
             .pointer_position = .{ 0, 0 },
+            .held_buttons = .{},
             .pointer_enter_serial = null,
             .latest_input_serial = 0,
             .drag_position = .{ 0, 0 },
-            .wheel_notches = .{ null, null },
+            .wheel_frame = .{},
+            .touchpad_scrolls = .{ false, false },
+            .visibility = .{},
             .key_repeat = .{},
             .data_device = .{ .io = io },
             .text_input = .{},
@@ -506,6 +561,7 @@ pub const WaylandHost = struct {
         const id: zui.WindowId = @enumFromInt(self.next_window_id);
         self.openWindowIn(window, id, options, 0) catch return error.WindowNotCreated;
         self.next_window_id += 1;
+        self.reportVisibility();
         window.reportEnvironment(self.session.settings);
         return id;
     }
@@ -527,6 +583,7 @@ pub const WaylandHost = struct {
         if (self.drag_window == window) self.drag_window = null;
         window.destroyObjects();
         window.in_use = false;
+        self.reportVisibility();
         _ = wayland.wl_display_flush(self.display);
     }
 
@@ -634,10 +691,10 @@ pub const WaylandHost = struct {
 
     fn giveToplevelRole(self: *Host, window: *Window, options: zui.WindowOptions) !void {
         const wm_base = self.globals.wm_base.?;
-        const xdg_surface = wayland.create(wm_base, wayland.xdg_wm_base_get_xdg_surface, &wayland.xdg_surface_interface, 1, .{ wayland.no_id, window.surface }) orelse return error.NoXdgSurface;
+        const xdg_surface = wayland.create(wm_base, wayland.xdg_wm_base_get_xdg_surface, &wayland.xdg_surface_interface, wayland.wl_proxy_get_version(wm_base), .{ wayland.no_id, window.surface }) orelse return error.NoXdgSurface;
         window.xdg_surface = xdg_surface;
         wayland.addListener(xdg_surface, &xdg_surface_listener, window);
-        const toplevel = wayland.create(xdg_surface, wayland.xdg_surface_get_toplevel, &wayland.xdg_toplevel_interface, 1, .{wayland.no_id}) orelse return error.NoToplevel;
+        const toplevel = wayland.create(xdg_surface, wayland.xdg_surface_get_toplevel, &wayland.xdg_toplevel_interface, wayland.wl_proxy_get_version(xdg_surface), .{wayland.no_id}) orelse return error.NoToplevel;
         window.toplevel = toplevel;
         wayland.addListener(toplevel, &toplevel_listener, window);
         if (self.globals.decoration_manager) |manager| {
@@ -896,9 +953,11 @@ pub const WaylandHost = struct {
 
     pub fn zuiApply(self: *Host, id: zui.WindowId, requests: zui.HostRequests) void {
         const window = self.windowById(id) orelse return;
-        window.requests = requests;
+        window.requested_cursor = requests.cursor;
+        window.text_session = if (requests.text_input) |session| .of(session) else null;
         if (self.pointer_window == window) self.applyCursor();
         if (self.text_input_window == window) self.applyTextInput();
+        window.input_method_changed_text = false;
         _ = wayland.wl_display_flush(self.display);
     }
 
@@ -954,6 +1013,15 @@ pub const WaylandHost = struct {
         for (&self.windows) |*window| if (window.in_use) window.deliver(event);
     }
 
+    fn reportVisibility(self: *Host) void {
+        var windows: ApplicationVisibility.Windows = .{};
+        for (&self.windows) |*window| if (window.in_use) {
+            windows.open += 1;
+            windows.seen += @intFromBool(!window.suspended);
+        };
+        if (self.visibility.update(windows)) |change| self.deliverToEveryWindow(.{ .lifecycle = change });
+    }
+
     pub fn onTextInputEnter(self: *Host, surface: ?*Proxy) void {
         const window = self.windowOfSurface(surface) orelse return;
         self.text_input_window = window;
@@ -966,6 +1034,12 @@ pub const WaylandHost = struct {
         if (self.text_input_window != window) return;
         self.text_input_window = null;
         self.text_input.onLeave();
+        self.endForgottenComposition();
+    }
+
+    fn endForgottenComposition(self: *Host) void {
+        if (self.text_input.preeditText().len > 0) return;
+        for (&self.windows) |*window| if (window.in_use and window.composing) window.endComposition();
     }
 
     pub fn onPreeditString(self: *Host, utf8: ?[]const u8, cursor_begin: i32, cursor_end: i32) void {
@@ -976,14 +1050,27 @@ pub const WaylandHost = struct {
         self.text_input.onCommitString(utf8);
     }
 
-    /// Ignores `serial`: committed text applies whatever it is, and the host answers
-    /// no `done` with requests that a stale one would change.
+    pub fn onDeleteSurroundingText(self: *Host, bytes_before: u32, bytes_after: u32) void {
+        self.text_input.onDeleteSurroundingText(bytes_before, bytes_after);
+    }
+
+    /// Ignores `serial`: changes apply whatever it is, and the next frame sends the
+    /// field as it then is, since no later `done` is promised to send it after.
     pub fn onTextInputDone(self: *Host, serial: u32) void {
         _ = serial;
         const applied = self.text_input.onDone();
         const window = self.text_input_window orelse return;
         window.inbox.dropped_bytes +|= applied.left_out_bytes;
-        if (applied.committed_text.len > 0) window.deliverText(applied.committed_text);
+        if (window.text_session) |*session| if (applied.deletion.before | applied.deletion.after != 0) {
+            session.deleteAroundSelection(&window.inbox, applied.deletion.before, applied.deletion.after, self.now());
+            window.input_method_changed_text = true;
+            window.changed_since_poll = true;
+        };
+        if (applied.committed_text.len > 0) {
+            window.deliverText(applied.committed_text);
+            window.input_method_changed_text = true;
+        }
+        if (applied.preedit) |preedit| window.deliverPreedit(preedit);
     }
 
     pub fn onDragEnter(self: *Host, serial: u32, surface: ?*Proxy, offer: ?*Proxy, position: [2]f32) void {
@@ -1010,6 +1097,7 @@ pub const WaylandHost = struct {
     }
 
     pub fn onPointerEnter(self: *Host, surface: ?*Proxy, serial: u32, position: [2]f32) void {
+        self.held_buttons = .{};
         if (self.windowOfTitleBar(surface)) |owner| {
             self.pointer_window = owner;
             self.pointer_on_host_title_bar = true;
@@ -1034,6 +1122,8 @@ pub const WaylandHost = struct {
 
     pub fn onPointerLeave(self: *Host) void {
         self.pointer_enter_serial = null;
+        self.endTouchpadScroll();
+        self.held_buttons = .{};
         const window = self.pointer_window orelse return;
         self.pointer_window = null;
         if (self.pointer_on_host_title_bar) {
@@ -1058,9 +1148,10 @@ pub const WaylandHost = struct {
         const window = self.pointer_window orelse return;
         const button = keys.buttonFromEvdev(evdev_button) orelse return;
         if (self.pointer_on_host_title_bar) return self.onTitleBarButton(window, button, pressed);
-        const press: zui.PointerButton = .{ .pointer = self.mouseAt(self.now()), .button = button };
+        const at = self.now();
+        if (!pressed) self.held_buttons = self.held_buttons.without(button);
         if (pressed) {
-            const handled = window.window_chrome.press(button, self.pointer_position, self.latest_input_serial, press.pointer.at, window.windowManager());
+            const handled = window.window_chrome.press(button, self.pointer_position, self.latest_input_serial, at, window.windowManager());
             if (handled == .handed_to_window_manager) {
                 _ = wayland.wl_display_flush(self.display);
                 return;
@@ -1077,6 +1168,8 @@ pub const WaylandHost = struct {
                 return;
             },
         }
+        if (pressed) self.held_buttons = self.held_buttons.with(button);
+        const press: zui.PointerButton = .{ .pointer = self.mouseAt(at), .button = button };
         window.deliver(if (pressed) .{ .pointer_down = press } else .{ .pointer_up = press });
     }
 
@@ -1101,30 +1194,67 @@ pub const WaylandHost = struct {
         _ = wayland.wl_display_flush(self.display);
     }
 
-    /// Arrives before the axis event it belongs to.
-    pub fn onPointerAxisNotches(self: *Host, axis: u32, notches: i32) void {
-        if (axis > wayland.pointer_axis_horizontal) return;
-        self.wheel_notches[axis] = notches;
+    pub fn onPointerAxisSource(self: *Host, source: wayland.PointerAxisSource) void {
+        self.wheel_frame.source = source;
     }
 
-    pub fn onPointerAxis(self: *Host, axis: u32, value: f32) void {
+    pub fn onPointerAxisNotches(self: *Host, axis: u32, notches: f32) void {
         if (axis > wayland.pointer_axis_horizontal) return;
-        const notches = self.wheel_notches[axis];
-        self.wheel_notches[axis] = null;
+        self.wheel_frame.notches[axis] = notches;
+    }
+
+    pub fn onPointerAxis(self: *Host, axis: u32, distance: f32) void {
+        if (axis > wayland.pointer_axis_horizontal) return;
+        self.wheel_frame.distance[axis] = (self.wheel_frame.distance[axis] orelse 0) + distance;
+    }
+
+    pub fn onPointerAxisStop(self: *Host, axis: u32) void {
+        if (axis > wayland.pointer_axis_horizontal) return;
+        self.wheel_frame.stopped[axis] = true;
+    }
+
+    /// Ends the group of events that happened together.
+    pub fn onPointerFrame(self: *Host) void {
+        const frame = self.wheel_frame;
+        self.wheel_frame = .{};
+        const phase = self.touchpadPhase(&frame);
+        const delta = frame.delta();
+        if (phase == .none and delta[0] == 0 and delta[1] == 0) return;
+        self.deliverWheel(.{ .position = self.pointer_position, .delta = delta, .unit = frame.unit(), .phase = phase, .device = if (phase == .none) frame.device() else .touchpad, .modifiers = self.keyboard.modifiers, .at = self.now() });
+    }
+
+    fn touchpadPhase(self: *Host, frame: *const WheelFrame) zui.WheelPhase {
+        const was_scrolling = self.isTouchpadScrolling();
+        for (&self.touchpad_scrolls, frame.distance, frame.stopped) |*scrolls, distance, stopped| {
+            if (frame.source == .finger and distance != null) scrolls.* = true;
+            if (stopped) scrolls.* = false;
+        }
+        if (self.isTouchpadScrolling()) {
+            if (!was_scrolling) return .began;
+            return if (frame.source == .finger) .moved else .none;
+        }
+        return if (was_scrolling) .ended else .none;
+    }
+
+    fn isTouchpadScrolling(self: *const Host) bool {
+        return self.touchpad_scrolls[0] or self.touchpad_scrolls[1];
+    }
+
+    /// For a pointer taken away mid-scroll, whose stop never comes.
+    fn endTouchpadScroll(self: *Host) void {
+        self.wheel_frame = .{};
+        if (!self.isTouchpadScrolling()) return;
+        self.touchpad_scrolls = .{ false, false };
+        self.deliverWheel(.{ .position = self.pointer_position, .delta = .{ 0, 0 }, .phase = .ended, .device = .touchpad, .modifiers = self.keyboard.modifiers, .at = self.now() });
+    }
+
+    fn deliverWheel(self: *Host, wheel: zui.Wheel) void {
         const window = self.pointer_window orelse return;
-        if (self.pointer_on_host_title_bar) return;
-        const distance = if (notches) |count| @as(f32, @floatFromInt(count)) * layout_units_per_wheel_notch * self.surfaceCoordinatesPerUnzoomedUnit(window) else value;
-        const delta: [2]f32 = if (axis == wayland.pointer_axis_vertical) .{ 0, distance } else .{ distance, 0 };
-        window.deliver(.{ .wheel = .{ .position = self.pointer_position, .delta = delta, .at = self.now() } });
+        if (!self.pointer_on_host_title_bar) window.deliver(.{ .wheel = wheel });
     }
 
     fn mouseAt(self: *const Host, at: zui.Instant) zui.Pointer {
-        return .{ .id = .mouse, .kind = .mouse, .position = self.pointer_position, .at = at };
-    }
-
-    fn surfaceCoordinatesPerUnzoomedUnit(self: *const Host, window: *const Window) f32 {
-        const pixels_per_surface_coordinate = window.pixelsPerSurfaceCoordinate();
-        return (self.forced_scale orelse pixels_per_surface_coordinate) / pixels_per_surface_coordinate;
+        return .{ .id = .mouse, .kind = .mouse, .position = self.pointer_position, .buttons = self.held_buttons, .modifiers = self.keyboard.modifiers, .at = at };
     }
 
     pub fn useKeymap(self: *Host, text: ?[*:0]const u8) error{InvalidKeymap}!void {
@@ -1148,7 +1278,7 @@ pub const WaylandHost = struct {
 
     pub fn onKeyboardLeave(self: *Host) void {
         self.keyboard.compose.reset();
-        self.keyboard.modifiers = .{};
+        self.keyboard.releaseModifierKeys();
         self.key_repeat.held = null;
         const window = self.keyboard_window orelse return;
         self.keyboard_window = null;
@@ -1183,7 +1313,7 @@ pub const WaylandHost = struct {
 
     fn deliverKey(self: *Host, evdev_code: u32, pressed: bool, repeat: bool, at: zui.Instant) void {
         const window = self.keyboard_window orelse return;
-        const key_event: zui.KeyEvent = .{ .key = self.keyOf(evdev_code), .modifiers = self.keyboard.modifiers, .repeat = repeat, .scancode = evdev_code, .at = at };
+        const key_event: zui.KeyEvent = .{ .key = self.keyOf(evdev_code), .physical = keys.physicalFromEvdev(evdev_code), .modifiers = self.keyboard.modifiers, .repeat = repeat, .scancode = evdev_code, .at = at };
         window.deliver(if (pressed) .{ .key_down = key_event } else .{ .key_up = key_event });
         if (pressed) self.typeKey(window, evdev_code, repeat);
     }
@@ -1232,14 +1362,15 @@ pub const WaylandHost = struct {
 
     fn applyTextInput(self: *Host) void {
         const window = self.text_input_window orelse return;
-        const area = window.requests.text_input orelse return self.text_input.apply(null);
-        self.text_input.apply(.covering(area.caret, window.surface_coordinates_per_unit));
+        const wanted: ?text_input.TextInput.Wanted = if (window.text_session) |*session| .{ .session = session, .caret = .covering(session.caret, window.surface_coordinates_per_unit) } else null;
+        self.text_input.apply(wanted, if (window.input_method_changed_text) .input_method else .other);
+        self.endForgottenComposition();
     }
 
     fn applyCursor(self: *Host) void {
         const window = self.pointer_window orelse return;
         const serial = self.pointer_enter_serial orelse return;
-        const cursor = if (self.pointer_on_host_title_bar) HostTitleBar.cursorOver(HostTitleBar.kindAt(window.surface_size[0], window.window_chrome.resizable, self.pointer_position)) else window.requests.cursor;
+        const cursor = if (self.pointer_on_host_title_bar) HostTitleBar.cursorOver(HostTitleBar.kindAt(window.surface_size[0], window.window_chrome.resizable, self.pointer_position)) else window.requested_cursor;
         if (window.applied_cursor == cursor) return;
         if (self.cursor_shape_device) |device| {
             wayland.send(device, wayland.cursor_shape_device_set_shape, .{ serial, cursorShape(cursor) });
@@ -1285,6 +1416,8 @@ pub const WaylandHost = struct {
             if (wayland.wl_proxy_get_version(pointer) >= 3) wayland.destroy(pointer, wayland.pointer_release) else wayland.wl_proxy_destroy(pointer);
             self.pointer = null;
             self.pointer_enter_serial = null;
+            self.endTouchpadScroll();
+            self.held_buttons = .{};
         };
         if (!devices.keep_keyboard) if (self.keyboard_device) |device| {
             if (wayland.wl_proxy_get_version(device) >= 3) wayland.destroy(device, wayland.keyboard_release) else wayland.wl_proxy_destroy(device);
@@ -1344,7 +1477,7 @@ pub const WaylandHost = struct {
         const Wanted = struct { interface: *const wayland.Interface, slot: *?*Proxy, highest_version: u32 };
         const wanted = [_]Wanted{
             .{ .interface = &wayland.wl_compositor_interface, .slot = &self.globals.compositor, .highest_version = wayland.SurfaceListener.highest_version },
-            .{ .interface = &wayland.xdg_wm_base_interface, .slot = &self.globals.wm_base, .highest_version = 1 },
+            .{ .interface = &wayland.xdg_wm_base_interface, .slot = &self.globals.wm_base, .highest_version = wayland.XdgToplevelListener.highest_version },
             .{ .interface = &wayland.wl_seat_interface, .slot = &self.globals.seat, .highest_version = wayland.SeatListener.highest_version },
             .{ .interface = &wayland.wl_shm_interface, .slot = &self.globals.shm, .highest_version = 1 },
             .{ .interface = &wayland.wl_subcompositor_interface, .slot = &self.globals.subcompositor, .highest_version = 1 },
@@ -1360,7 +1493,9 @@ pub const WaylandHost = struct {
             if (global.slot.* != null or !std.mem.eql(u8, interface_name, std.mem.span(global.interface.name))) continue;
             if (self.ignored_globals.decoration_manager and global.slot == &self.globals.decoration_manager) continue;
             if (self.ignored_globals.cursor_shape_manager and global.slot == &self.globals.cursor_shape_manager) continue;
-            global.slot.* = wayland.bind(registry, name, global.interface, @min(version, global.highest_version));
+            // An older libwayland knows fewer of its interfaces' events.
+            const library_version: u32 = @intCast(global.interface.version);
+            global.slot.* = wayland.bind(registry, name, global.interface, @min(version, global.highest_version, library_version));
         }
         if (self.forced_blur_offers == null) self.bindBlurManager(registry, name, interface_name);
     }
@@ -1423,6 +1558,12 @@ pub const WaylandHost = struct {
                 windowFrom(data).onClose();
             }
         }.close,
+        .configure_bounds = struct {
+            fn configureBounds(_: ?*anyopaque, _: ?*Proxy, _: i32, _: i32) callconv(.c) void {}
+        }.configureBounds,
+        .wm_capabilities = struct {
+            fn wmCapabilities(_: ?*anyopaque, _: ?*Proxy, _: ?*wayland.Array) callconv(.c) void {}
+        }.wmCapabilities,
     };
 
     const background_effect_manager_listener: wayland.BackgroundEffectManagerListener = .{
@@ -1550,8 +1691,10 @@ pub const WaylandHost = struct {
             }
         }.commitString,
         .delete_surrounding_text = struct {
-            fn ignoredSinceNoSurroundingTextIsSent(_: ?*anyopaque, _: ?*Proxy, _: u32, _: u32) callconv(.c) void {}
-        }.ignoredSinceNoSurroundingTextIsSent,
+            fn deleteSurroundingText(data: ?*anyopaque, _: ?*Proxy, bytes_before: u32, bytes_after: u32) callconv(.c) void {
+                hostFrom(data).onDeleteSurroundingText(bytes_before, bytes_after);
+            }
+        }.deleteSurroundingText,
         .done = struct {
             fn done(data: ?*anyopaque, _: ?*Proxy, serial: u32) callconv(.c) void {
                 hostFrom(data).onTextInputDone(serial);
@@ -1593,24 +1736,36 @@ pub const WaylandHost = struct {
             }
         }.button,
         .axis = struct {
-            fn axis(data: ?*anyopaque, _: ?*Proxy, _: u32, which: u32, value: wayland.Fixed) callconv(.c) void {
+            fn axis(data: ?*anyopaque, pointer: ?*Proxy, _: u32, which: u32, value: wayland.Fixed) callconv(.c) void {
                 hostFrom(data).onPointerAxis(which, wayland.fixedToFloat(value));
+                if (wayland.wl_proxy_get_version(pointer.?) < wayland.pointer_frame_since) hostFrom(data).onPointerFrame();
             }
         }.axis,
         .frame = struct {
-            fn frame(_: ?*anyopaque, _: ?*Proxy) callconv(.c) void {}
+            fn frame(data: ?*anyopaque, _: ?*Proxy) callconv(.c) void {
+                hostFrom(data).onPointerFrame();
+            }
         }.frame,
         .axis_source = struct {
-            fn axisSource(_: ?*anyopaque, _: ?*Proxy, _: u32) callconv(.c) void {}
+            fn axisSource(data: ?*anyopaque, _: ?*Proxy, source: u32) callconv(.c) void {
+                hostFrom(data).onPointerAxisSource(@enumFromInt(source));
+            }
         }.axisSource,
         .axis_stop = struct {
-            fn axisStop(_: ?*anyopaque, _: ?*Proxy, _: u32, _: u32) callconv(.c) void {}
+            fn axisStop(data: ?*anyopaque, _: ?*Proxy, _: u32, which: u32) callconv(.c) void {
+                hostFrom(data).onPointerAxisStop(which);
+            }
         }.axisStop,
         .axis_discrete = struct {
             fn axisDiscrete(data: ?*anyopaque, _: ?*Proxy, which: u32, notches: i32) callconv(.c) void {
-                hostFrom(data).onPointerAxisNotches(which, notches);
+                hostFrom(data).onPointerAxisNotches(which, @floatFromInt(notches));
             }
         }.axisDiscrete,
+        .axis_value120 = struct {
+            fn axisValue120(data: ?*anyopaque, _: ?*Proxy, which: u32, value: i32) callconv(.c) void {
+                hostFrom(data).onPointerAxisNotches(which, @as(f32, @floatFromInt(value)) / wayland.axis_units_per_notch);
+            }
+        }.axisValue120,
     };
 
     const keyboard_listener: wayland.KeyboardListener = .{

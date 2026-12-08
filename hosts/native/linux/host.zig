@@ -45,8 +45,6 @@ pub const Host = struct {
     pub const zui_capabilities: zui.HostCapabilities = WaylandHost.zui_capabilities;
     /// Includes `.main`.
     pub const max_windows = WaylandHost.max_windows;
-    /// Measured at zoom 1, so a notch scrolls the same distance at any zoom.
-    pub const layout_units_per_wheel_notch = WaylandHost.layout_units_per_wheel_notch;
 
     comptime {
         std.debug.assert(X11Host.max_windows == max_windows);

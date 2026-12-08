@@ -314,9 +314,10 @@ pub const WindowChrome = struct {
     }
 };
 
-pub fn statesHoldMaximized(states: []const u32) bool {
-    const maximized = 1;
-    return std.mem.indexOfScalar(u32, states, maximized) != null;
+pub const ToplevelState = enum(u32) { maximized = 1, suspended = 9 };
+
+pub fn statesHold(states: []const u32, state: ToplevelState) bool {
+    return std.mem.indexOfScalar(u32, states, @intFromEnum(state)) != null;
 }
 
 const no_window_manager: WindowManager = .{ .toplevel = null, .seat = null };
@@ -360,9 +361,9 @@ test "a compositor that insists on its own decorations takes the chrome back" {
 }
 
 test "the maximized state is found among a configure's states" {
-    try std.testing.expect(statesHoldMaximized(&.{ 4, 1 }));
-    try std.testing.expect(!statesHoldMaximized(&.{ 4, 5 }));
-    try std.testing.expect(!statesHoldMaximized(&.{}));
+    try std.testing.expect(statesHold(&.{ 4, 1 }, .maximized));
+    try std.testing.expect(!statesHold(&.{ 4, 5 }, .maximized));
+    try std.testing.expect(!statesHold(&.{}, .maximized));
 }
 
 test "the title bar's second press within the double click's time toggles maximize, and a third starts again with a move" {

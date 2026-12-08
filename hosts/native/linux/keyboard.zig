@@ -50,6 +50,11 @@ pub const Keyboard = struct {
         self.modifiers = modifiersOf(state);
     }
 
+    /// Leaves the locks, which stay on when keys are released.
+    pub fn releaseModifierKeys(self: *Keyboard) void {
+        self.modifiers = .{ .caps_lock = self.modifiers.caps_lock, .num_lock = self.modifiers.num_lock };
+    }
+
     pub fn keyRepeats(self: *const Keyboard, evdev_code: u32) bool {
         const keymap = self.keymap orelse return false;
         return xkb.xkb_keymap_key_repeats(keymap, evdev_code + xkb.evdev_offset) != 0;
@@ -58,6 +63,10 @@ pub const Keyboard = struct {
     pub fn keyOf(self: *const Keyboard, evdev_code: u32) zui.Key {
         const loaded = self.keymap orelse return keys.keyFromEvdev(evdev_code);
         const keycode = evdev_code + xkb.evdev_offset;
+        if (self.state) |key_state| {
+            const keysym = xkb.xkb_state_key_get_one_sym(key_state, keycode);
+            if (keys.isKeypadKeysymNumLockChooses(keysym)) return keys.keyFromKeysym(keysym);
+        }
         var symbols: ?[*]const xkb.Keysym = null;
         const layout = if (self.state) |key_state| xkb.xkb_state_key_get_layout(key_state, keycode) else 0;
         const count = xkb.xkb_keymap_key_get_syms_by_level(loaded, keycode, layout, 0, &symbols);
@@ -70,11 +79,19 @@ pub const Keyboard = struct {
 };
 
 fn modifiersOf(state: *xkb.State) zui.Modifiers {
-    return .{ .shift = isActive(state, "Shift"), .control = isActive(state, "Control"), .alt = isActive(state, "Mod1"), .super = isActive(state, "Mod4") };
+    return .{
+        .shift = isActive(state, "Shift", xkb.state_mods_effective),
+        .control = isActive(state, "Control", xkb.state_mods_effective),
+        .alt = isActive(state, "Mod1", xkb.state_mods_effective),
+        .super = isActive(state, "Mod4", xkb.state_mods_effective),
+        .alt_graph = isActive(state, "Mod5", xkb.state_mods_effective),
+        .caps_lock = isActive(state, "Lock", xkb.state_mods_locked),
+        .num_lock = isActive(state, "Mod2", xkb.state_mods_locked),
+    };
 }
 
-fn isActive(state: *xkb.State, name: [*:0]const u8) bool {
-    return xkb.xkb_state_mod_name_is_active(state, name, xkb.state_mods_effective) > 0;
+fn isActive(state: *xkb.State, name: [*:0]const u8, component: c_int) bool {
+    return xkb.xkb_state_mod_name_is_active(state, name, component) > 0;
 }
 
 pub fn composedText(state: *xkb.State, compose: *Compose, modifiers: zui.Modifiers, evdev_code: u32, repeat: bool, buffer: *[64]u8) ?[]const u8 {

@@ -5,6 +5,7 @@ const zui_testing = @import("zui_testing");
 const X11Host = zui_host.linux.X11Host;
 const x11 = zui_host.linux.x11;
 const services = zui_host.linux.services;
+const input_testing = @import("input_testing.zig");
 const desktop_bus = zui_host.linux.desktop_bus;
 const x11_chrome = zui_host.linux.x11_chrome;
 const WindowManagerSupport = x11_chrome.WindowManagerSupport;
@@ -272,7 +273,7 @@ test "on X11 a key the server repeats arrives as presses, each after the first a
     try testing.expect(!polled.find(.key_down).?.repeat);
 }
 
-test "on X11 each press of buttons 4 to 7 is a wheel's notch, toward the end for down and right, and 1 to 3 are the primary, middle and secondary buttons" {
+test "on X11 each press of buttons 4 to 7 is a wheel's step, toward the end for down and right, 1 to 3 are the primary, middle and secondary buttons, 8 and 9 back and forward, and each event carries the buttons held and the modifiers" {
     var window: UnmappedWindow = .{};
     try window.open(2);
     defer window.close();
@@ -282,32 +283,81 @@ test "on X11 each press of buttons 4 to 7 is a wheel's notch, toward the end for
     _ = polled.poll(window_host);
 
     const notches = [_]struct { u8, [2]f32 }{
-        .{ 4, .{ 0, -X11Host.layout_units_per_wheel_notch } },
-        .{ 5, .{ 0, X11Host.layout_units_per_wheel_notch } },
-        .{ 6, .{ -X11Host.layout_units_per_wheel_notch, 0 } },
-        .{ 7, .{ X11Host.layout_units_per_wheel_notch, 0 } },
+        .{ 4, .{ 0, -1 } },
+        .{ 5, .{ 0, 1 } },
+        .{ 6, .{ -1, 0 } },
+        .{ 7, .{ 1, 0 } },
     };
+    const live_server_state_replaced: zui.Modifiers = .{ .control = true };
     for (notches) |notch| {
+        window_host.keyboard.modifiers = live_server_state_replaced;
         window_host.onButton(notch[0], true, .{ 40, 60 });
         window_host.onButton(notch[0], false, .{ 40, 60 });
         _ = polled.poll(window_host);
         try testing.expectEqual(@as(usize, 1), countOf(&polled, .wheel));
         const wheel = polled.find(.wheel).?;
         try testing.expectEqual(notch[1], wheel.delta);
+        try testing.expectEqual(zui.WheelUnit.steps, wheel.unit);
+        try testing.expectEqual(zui.WheelPhase.none, wheel.phase);
+        try testing.expectEqual(zui.Modifiers{ .control = true }, wheel.modifiers);
         try testing.expectEqual([2]f32{ 20, 30 }, wheel.position);
         try testing.expectEqual(@as(usize, 0), countOf(&polled, .pointer_down));
     }
 
-    for ([_]struct { u8, zui.Button }{ .{ 1, .primary }, .{ 2, .middle }, .{ 3, .secondary } }) |pair| {
+    for ([_]struct { u8, zui.Button }{ .{ 1, .primary }, .{ 2, .middle }, .{ 3, .secondary }, .{ 8, .back }, .{ 9, .forward }, .{ 12, @enumFromInt(12) } }) |pair| {
+        window_host.keyboard.modifiers = live_server_state_replaced;
         window_host.onButton(pair[0], true, .{ 10, 10 });
         window_host.onButton(pair[0], false, .{ 10, 10 });
         _ = polled.poll(window_host);
         try testing.expectEqual(pair[1], polled.find(.pointer_down).?.button);
         try testing.expectEqual(pair[1], polled.find(.pointer_up).?.button);
+        try testing.expectEqual(zui.Buttons.of(&.{pair[1]}), polled.find(.pointer_down).?.pointer.buttons);
+        try testing.expectEqual(zui.Modifiers{ .control = true }, polled.find(.pointer_down).?.pointer.modifiers);
+        try testing.expect(polled.find(.pointer_up).?.pointer.buttons.isEmpty());
     }
-    window_host.onButton(8, true, .{ 10, 10 });
+}
+
+test "on X11 a button released where another client held the pointer is no longer held at the next event" {
+    var window: UnmappedWindow = .{};
+    try window.open(1);
+    defer window.close();
+    const window_host = window.host();
+    var polled: zui_testing.PolledRecord = .{};
+    polled.init();
     _ = polled.poll(window_host);
-    try testing.expectEqual(@as(usize, 0), countOf(&polled, .pointer_down));
+    window_host.onButton(1, true, .{ 10, 10 });
+    var pressed = pointerButtonEvent(x11.button_press, mainOf(window_host).x_window, 3, .{ 10, 10 });
+    window_host.dispatch(&pressed);
+    _ = polled.poll(window_host);
+    const events = polled.builder.events();
+    try testing.expectEqual(zui.Buttons.of(&.{.secondary}), events[events.len - 1].pointer_down.pointer.buttons);
+}
+
+test "on X11 a wheel's notch scrolls three lines at any scale and zoom" {
+    var window: UnmappedWindow = .{};
+    try window.open(1);
+    defer window.close();
+    try input_testing.expectNotchScrollsThreeLines(window.host(), struct {
+        fn turnNotch(window_host: *X11Host, position: [2]f32) void {
+            window_host.onButton(5, true, position);
+            window_host.onButton(5, false, position);
+        }
+    }.turnNotch);
+}
+
+test "on X11 keys carry their place on the keyboard, the keypad, lock, media and late function keys their own names, and modifiers the locks" {
+    var window: UnmappedWindow = .{};
+    try window.open(1);
+    defer window.close();
+    try input_testing.expectKeysAndLocksReported(window.host(), struct {
+        fn press(window_host: *X11Host, evdev_code: u32, pressed: bool) void {
+            window_host.onKey(@intCast(evdev_code + 8), pressed);
+        }
+    }.press, struct {
+        fn setModifiers(window_host: *X11Host, held: u8, locked: u8) void {
+            window_host.onXkbState(held, 0, locked, 0, 0, 0);
+        }
+    }.setModifiers);
 }
 
 test "on X11 the server resizing the window is its new size at the next poll" {
@@ -1497,6 +1547,42 @@ test "on X11 window_maximized follows the _NET_WM_STATE another client writes, a
     try testing.expect(!titled.windowChrome().maximized);
 }
 
+test "on X11 the application goes to the background once _NET_WM_STATE hides its last window in view, and returns when one is shown" {
+    var titled: TitleBarWindow = .{};
+    try titled.open(1);
+    defer titled.close();
+    const window_host = titled.host();
+    var other = try OtherClient.open();
+    defer other.close();
+    const second = try window_host.zuiOpenWindow(second_window_options);
+    const second_window = window_host.windowById(second).?;
+    const hidden = window_host.atoms.net_wm_state_hidden;
+
+    second_window.onWindowState(&.{hidden});
+    _ = titled.polled.poll(window_host);
+    try testing.expectEqual(null, titled.polled.find(.lifecycle));
+    _ = x11.xcb_change_property(other.connection, x11.property_mode_replace, mainOf(window_host).x_window, other.atoms.net_wm_state, x11.atom_atom, 32, 1, &hidden);
+    other.waitUntilServerApplied();
+    try testing.expectEqual(zui.Lifecycle.background, (try awaitLifecycle(&titled)));
+    second_window.onWindowState(&.{});
+    try testing.expectEqual(zui.Lifecycle.foreground, (try awaitLifecycle(&titled)));
+    window_host.zuiCloseWindow(second);
+    try testing.expectEqual(zui.Lifecycle.background, (try awaitLifecycle(&titled)));
+    _ = x11.xcb_delete_property(other.connection, mainOf(window_host).x_window, other.atoms.net_wm_state);
+    other.waitUntilServerApplied();
+    try testing.expectEqual(zui.Lifecycle.foreground, (try awaitLifecycle(&titled)));
+}
+
+fn awaitLifecycle(titled: *TitleBarWindow) !zui.Lifecycle {
+    const give_up_at = deadlineIn(5);
+    while (titled.host().now().isBefore(give_up_at)) {
+        _ = titled.polled.poll(titled.host());
+        if (titled.polled.find(.lifecycle)) |lifecycle| return lifecycle;
+        titled.host().zuiWait(.{ .at = titled.host().now().addSeconds(0.02) });
+    }
+    return error.Timeout;
+}
+
 const StandInWindowManager = struct {
     display: *x11.Display,
     connection: *x11.Connection,
@@ -1640,7 +1726,7 @@ const PlayedInputMethod = struct {
         }
         if (header.type != .method_call or self.call_count == self.calls.len) return;
         const interface = header.interface orelse return;
-        if (!std.mem.eql(u8, interface, ibus.portal.interface) and !std.mem.eql(u8, interface, ibus.context_interface)) return;
+        if (!std.mem.eql(u8, interface, ibus.portal.interface) and !std.mem.eql(u8, interface, ibus.context_interface) and !std.mem.eql(u8, interface, ibus.properties_interface)) return;
         var call: Call = .{ .serial = header.serial };
         _ = call.member.set(header.member orelse "");
         _ = call.sender.set(header.sender orelse "");
@@ -1684,11 +1770,36 @@ const PlayedInputMethod = struct {
         try self.reply(call, "b", body_buffer[0..body.len]);
     }
 
+    fn expectFocusIn(self: *PlayedInputMethod) !void {
+        for ([_][]const u8{ "FocusIn", "Set", "SetSurroundingText" }) |member| _ = try self.expectCall(member);
+    }
+
     fn commit(self: *PlayedInputMethod, text: []const u8) !void {
         var body_buffer: [512]u8 = undefined;
         var body: dbus.Writer = .{ .buffer = &body_buffer };
         ibus.writeText(&body, text);
-        _ = try self.bus.send(testing.io, .{ .type = .signal, .path = played_context_path, .interface = ibus.context_interface, .member = "CommitText", .signature = "v" }, body_buffer[0..body.len], deadlineIn(1));
+        try self.signal("CommitText", "v", body_buffer[0..body.len]);
+    }
+
+    fn compose(self: *PlayedInputMethod, text: []const u8, caret: u32, highlighted_characters: ?[2]u32) !void {
+        var body_buffer: [512]u8 = undefined;
+        var body: dbus.Writer = .{ .buffer = &body_buffer };
+        ibus.writeHighlightedText(&body, text, highlighted_characters);
+        body.uint32(caret);
+        body.boolean(true);
+        try self.signal("UpdatePreeditText", "vub", body_buffer[0..body.len]);
+    }
+
+    fn deleteCharacters(self: *PlayedInputMethod, first: i32, count: u32) !void {
+        var body_buffer: [8]u8 = undefined;
+        var body: dbus.Writer = .{ .buffer = &body_buffer };
+        body.int32(first);
+        body.uint32(count);
+        try self.signal("DeleteSurroundingText", "iu", body_buffer[0..body.len]);
+    }
+
+    fn signal(self: *PlayedInputMethod, member: []const u8, signature: []const u8, body: []const u8) !void {
+        _ = try self.bus.send(testing.io, .{ .type = .signal, .path = played_context_path, .interface = ibus.context_interface, .member = member, .signature = signature }, body, deadlineIn(1));
     }
 };
 
@@ -1759,7 +1870,7 @@ const InputMethodWindow = struct {
     fn focusAtCaret(self: *InputMethodWindow) !void {
         self.host().onFocus(mainOf(self.host()), true);
         self.askForTextInput(caret);
-        _ = try self.played.expectCall("FocusIn");
+        try self.played.expectFocusIn();
         _ = try self.played.expectCall("SetCursorLocation");
     }
 
@@ -1820,7 +1931,7 @@ test "on X11 the session's input method is asked for a context at init, and focu
 
     tested.askForTextInput(InputMethodWindow.caret);
     window_host.onFocus(mainOf(window_host), true);
-    _ = try tested.played.expectCall("FocusIn");
+    try tested.played.expectFocusIn();
     const origin = mainOf(window_host).origin_on_root.?;
     const located = try tested.played.expectCall("SetCursorLocation");
     try testing.expectEqual([4]u32{ @bitCast(origin[0] + 20), @bitCast(origin[1] + 40), 2, 32 }, located.arguments);
@@ -1841,11 +1952,11 @@ test "on X11 the session's input method is asked for a context at init, and focu
     tested.pump();
     try testing.expectEqual(unfocused_sent, requestsSent(&tested));
     window_host.onFocus(mainOf(window_host), true);
-    _ = try tested.played.expectCall("FocusIn");
+    try tested.played.expectFocusIn();
     _ = try tested.played.expectCall("SetCursorLocation");
 }
 
-test "on X11 a key the input method consumes reaches the record as a key and types nothing, one it does not types, and committed text is typed once" {
+test "on X11 a key the input method consumes is not reported, pressed or released, one it does not types, and committed text is typed once" {
     var tested: InputMethodWindow = .{};
     try tested.open();
     defer tested.close();
@@ -1859,11 +1970,6 @@ test "on X11 a key the input method consumes reaches the record as a key and typ
     try testing.expectEqual(tested.evdevCodeOf(.a), pressed.arguments[1]);
     try testing.expectEqual(@as(u32, 0), pressed.arguments[2] & ibus.release_mask);
     try tested.played.answerKey(&pressed, true);
-    try tested.pumpUntil(struct {
-        fn pressedOne(input_method_window: *InputMethodWindow) bool {
-            return input_method_window.reported.keys_down_count == 1;
-        }
-    }.pressedOne);
 
     tested.press(.a, false);
     const released = try tested.played.expectCall("ProcessKeyEvent");
@@ -1877,7 +1983,7 @@ test "on X11 a key the input method consumes reaches the record as a key and typ
         }
     }.typedB);
     try testing.expectEqualStrings("b", tested.reported.typed());
-    try testing.expectEqual(@as(usize, 1), tested.reported.keys_up_count);
+    try testing.expectEqual(@as(usize, 0), tested.reported.keys_up_count);
 
     try tested.played.commit("\u{4f60}\u{597d}");
     try tested.pumpUntil(struct {
@@ -1887,7 +1993,43 @@ test "on X11 a key the input method consumes reaches the record as a key and typ
     }.committed);
     tested.pumpFor(0.05);
     try testing.expectEqualStrings("b\u{4f60}\u{597d}", tested.reported.typed());
-    try testing.expectEqualSlices(u32, &.{ tested.evdevCodeOf(.a), tested.evdevCodeOf(.b) }, tested.reported.pressed());
+    try testing.expectEqualSlices(u32, &.{tested.evdevCodeOf(.b)}, tested.reported.pressed());
+}
+
+fn awaitEvent(tested: *InputMethodWindow, comptime tag: std.meta.Tag(zui.Event)) !@FieldType(zui.Event, @tagName(tag)) {
+    const give_up_at = deadlineIn(5);
+    while (tested.host().now().isBefore(give_up_at)) {
+        tested.pump();
+        if (tested.polled.find(tag)) |event| return event;
+    }
+    return error.Timeout;
+}
+
+test "on X11 the input method's preedit is a composition, what it deletes an edit of the session's field, and losing focus ends the composition" {
+    var tested: InputMethodWindow = .{};
+    try tested.open();
+    defer tested.close();
+    const window_host = tested.host();
+    window_host.onFocus(mainOf(window_host), true);
+    window_host.zuiApply(.main, .{ .text_input = .{ .field = 9, .revision = 4, .caret = InputMethodWindow.caret, .surrounding = "\u{4f60}x", .selection = .{ 4, 4 } } });
+    try tested.played.expectFocusIn();
+
+    try tested.played.deleteCharacters(-2, 1);
+    const edit = try awaitEvent(&tested, .text_edit);
+    try testing.expectEqual(@as(u64, 9), edit.field);
+    try testing.expectEqual(@as(u32, 4), edit.revision);
+    try testing.expectEqual([2]u32{ 0, 3 }, edit.replace);
+    try testing.expectEqual([2]u32{ 1, 1 }, edit.selection.?);
+
+    try tested.played.compose("\u{306b}\u{307b}", 1, .{ 0, 1 });
+    const composing = try awaitEvent(&tested, .composition);
+    try testing.expectEqual(@as(u64, 9), composing.field);
+    try testing.expectEqualStrings("\u{306b}\u{307b}", composing.text);
+    try testing.expectEqual(@as(u32, 3), composing.caret);
+    try testing.expectEqual([2]u32{ 0, 3 }, composing.target);
+
+    window_host.onFocus(mainOf(window_host), false);
+    try testing.expectEqualStrings("", (try awaitEvent(&tested, .composition)).text);
 }
 
 test "on X11 keys the input method does not answer within the bound are typed in order, it is passed over until it answers, and then asked again" {

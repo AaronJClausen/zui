@@ -4,6 +4,7 @@ pub const State = opaque {};
 pub const Keysym = u32;
 
 pub const keymap_format_text_v1 = 1;
+pub const state_mods_locked = 1 << 2;
 pub const state_mods_effective = 1 << 3;
 /// An evdev code plus this is the XKB key code.
 pub const evdev_offset = 8;

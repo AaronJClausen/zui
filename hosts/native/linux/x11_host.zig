@@ -13,6 +13,8 @@ const session_services = @import("session_services.zig");
 const DesktopSettings = session_module.DesktopSettings;
 const ReportedEnvironment = session_module.ReportedEnvironment;
 const Inbox = @import("../shared/inbox.zig").Inbox;
+const ApplicationVisibility = @import("../shared/application_visibility.zig").ApplicationVisibility;
+const TextSession = @import("../shared/text_session.zig").TextSession;
 const field_defaults = @import("../shared/field_defaults.zig");
 const earlier = @import("../shared/refresh_timing.zig").earlier;
 const frame_pacing = @import("frame_pacing.zig");
@@ -59,7 +61,6 @@ pub const X11Host = struct {
     pub const zuiNotifications = session_services.Notifications(Host);
     pub const zuiFileDialogs = session_services.FileDialogs(Host);
 
-    pub const layout_units_per_wheel_notch = 40;
     pub const clipboard_text_capacity = x11_selections.Clipboard.text_capacity;
     pub const unscaled_dpi = 96;
 
@@ -93,8 +94,12 @@ pub const X11Host = struct {
     /// Whether the server sends a held key's repeats as presses without releases.
     detectable_repeat: bool,
     keys_down: std.StaticBitSet(256),
+    /// By evdev code. Their releases are not reported either.
+    keys_taken_by_input_method: std.StaticBitSet(256),
     pointer_position: [2]f32,
     pointer_root_position: [2]i32,
+    held_buttons: zui.Buttons,
+    visibility: ApplicationVisibility,
 
     windows: [max_windows]Window,
     next_window_id: u32,
@@ -122,7 +127,10 @@ pub const X11Host = struct {
         size: [2]u32 = .{ 0, 0 },
         focused: bool = false,
         surface_coordinates_per_unit: f32 = 1,
-        requests: zui.HostRequests = .{},
+        requested_cursor: zui.Cursor = .default,
+        text_session: ?TextSession = null,
+        composing: bool = false,
+        hidden: bool = false,
         applied_cursor: ?zui.Cursor = null,
         window_chrome: x11_chrome.WindowChrome = .{},
         window_material: x11_material.WindowMaterial = .{},
@@ -219,6 +227,20 @@ pub const X11Host = struct {
 
         fn deliverText(self: *Window, utf8: []const u8) void {
             self.inbox.pushText(utf8);
+            self.composing = false;
+            self.changed_since_poll = true;
+        }
+
+        fn deliverPreedit(self: *Window, preedit: TextSession.Preedit) void {
+            const session = if (self.text_session) |*session| session else return;
+            self.inbox.pushComposition(session.composition(preedit, self.host.now()));
+            self.composing = preedit.text.len > 0;
+            self.changed_since_poll = true;
+        }
+
+        fn endComposition(self: *Window) void {
+            self.composing = false;
+            self.inbox.pushComposition(.{ .field = if (self.text_session) |session| session.field else 0, .text = "", .caret = 0, .at = self.host.now() });
             self.changed_since_poll = true;
         }
 
@@ -270,7 +292,7 @@ pub const X11Host = struct {
         }
 
         fn applyCursor(self: *Window) void {
-            const cursor = self.requests.cursor;
+            const cursor = self.requested_cursor;
             if (self.applied_cursor == cursor) return;
             self.applied_cursor = cursor;
             const loaded = self.host.cursorOf(cursor);
@@ -351,6 +373,8 @@ pub const X11Host = struct {
 
         pub fn onWindowState(self: *Window, states: []const x11.Atom) void {
             if (self.window_chrome.onWindowState(states, &self.host.atoms)) self.reportEnvironmentChanges();
+            self.hidden = std.mem.indexOfScalar(x11.Atom, states, self.host.atoms.net_wm_state_hidden) != null;
+            self.host.reportVisibility();
         }
 
         pub fn onFrameExtents(self: *Window, extents: []const u32) void {
@@ -403,8 +427,11 @@ pub const X11Host = struct {
             .xkb_keyboard = null,
             .detectable_repeat = false,
             .keys_down = .initEmpty(),
+            .keys_taken_by_input_method = .initEmpty(),
             .pointer_position = .{ 0, 0 },
             .pointer_root_position = .{ 0, 0 },
+            .held_buttons = .{},
+            .visibility = .{},
             .windows = @splat(.{ .host = self }),
             .next_window_id = @intFromEnum(zui.WindowId.main) + 1,
             .pointer_window = null,
@@ -454,6 +481,7 @@ pub const X11Host = struct {
         const id: zui.WindowId = @enumFromInt(self.next_window_id);
         self.openWindowIn(window, id, options) catch return error.WindowNotCreated;
         self.next_window_id += 1;
+        self.reportVisibility();
         window.reportEnvironment(self.session.settings);
         return id;
     }
@@ -461,6 +489,7 @@ pub const X11Host = struct {
     pub fn zuiCloseWindow(self: *Host, id: zui.WindowId) void {
         const window = self.windowById(id) orelse return;
         window.in_use = false;
+        self.reportVisibility();
         if (self.pointer_window == window) self.pointer_window = null;
         if (self.input_method_window == window) self.input_method_window = null;
         if (self.keyboard_window == window) {
@@ -749,6 +778,7 @@ pub const X11Host = struct {
         var listener: InputMethodListener = .{ .host = self };
         if (polled and descriptors[input_method].revents != 0) self.input_context.receive(self.io, &listener);
         self.input_context.expire(now_instant, &listener);
+        self.endForgottenComposition();
         const woken = polled and self.session.receive(descriptors[first_session..input_method].*, self);
         _ = x11.xcb_flush(self.connection);
         if (woken) return .woken;
@@ -782,6 +812,7 @@ pub const X11Host = struct {
             x11.button_press, x11.button_release => {
                 const button: *const x11.InputEvent = @ptrCast(event);
                 self.last_key_or_button_server_time = button.time;
+                self.readHeldButtons(button.state);
                 self.pointer_root_position = .{ button.root_x, button.root_y };
                 self.pointer_window = self.windowOfX(button.event) orelse return;
                 self.onButton(button.detail, event.code() == x11.button_press, .{ @floatFromInt(button.event_x), @floatFromInt(button.event_y) });
@@ -789,12 +820,14 @@ pub const X11Host = struct {
             x11.motion_notify => {
                 const motion: *const x11.InputEvent = @ptrCast(event);
                 self.pointer_root_position = .{ motion.root_x, motion.root_y };
+                self.readHeldButtons(motion.state);
                 self.pointer_window = self.windowOfX(motion.event) orelse return;
                 self.onPointerMotion(.{ @floatFromInt(motion.event_x), @floatFromInt(motion.event_y) });
             },
             x11.enter_notify => {
                 const crossing: *const x11.CrossingEvent = @ptrCast(event);
                 const window = self.windowOfX(crossing.event) orelse return;
+                self.readHeldButtons(crossing.state);
                 self.onPointerEnter(window, .{ @floatFromInt(crossing.event_x), @floatFromInt(crossing.event_y) });
             },
             x11.leave_notify => {
@@ -930,7 +963,8 @@ pub const X11Host = struct {
 
     pub fn zuiApply(self: *Host, id: zui.WindowId, requests: zui.HostRequests) void {
         const window = self.windowById(id) orelse return;
-        window.requests = requests;
+        window.requested_cursor = requests.cursor;
+        window.text_session = if (requests.text_input) |session| .of(session) else null;
         window.applyCursor();
         if (self.keyboard_window == window) self.applyInputMethod();
         _ = x11.xcb_flush(self.connection);
@@ -959,16 +993,35 @@ pub const X11Host = struct {
     }
 
     fn applyInputMethod(self: *Host) void {
+        self.sendInputMethodChanges();
+        self.endForgottenComposition();
+    }
+
+    fn endForgottenComposition(self: *Host) void {
+        if (self.input_context.held_count > 0 or self.input_context.preeditText().len > 0) return;
+        for (&self.windows) |*window| if (window.in_use and window.composing) window.endComposition();
+    }
+
+    fn reportVisibility(self: *Host) void {
+        var windows: ApplicationVisibility.Windows = .{};
+        for (&self.windows) |*window| if (window.in_use) {
+            windows.open += 1;
+            windows.seen += @intFromBool(!window.hidden);
+        };
+        if (self.visibility.update(windows)) |change| self.deliverToEveryWindow(.{ .lifecycle = change });
+    }
+
+    fn sendInputMethodChanges(self: *Host) void {
         if (!self.input_context.bus.isOpen()) return;
         const window = self.keyboard_window orelse return self.input_context.sendFocusAndCaretChanges(self.io, null);
         if (!window.focused) return self.input_context.sendFocusAndCaretChanges(self.io, null);
-        const area = window.requests.text_input orelse return self.input_context.sendFocusAndCaretChanges(self.io, null);
+        const session = if (window.text_session) |*session| session else return self.input_context.sendFocusAndCaretChanges(self.io, null);
         const origin = window.originOnRoot();
-        var caret: TextInput.CursorRectangle = .covering(area.caret, window.surface_coordinates_per_unit);
+        var caret: TextInput.CursorRectangle = .covering(session.caret, window.surface_coordinates_per_unit);
         caret.x +|= origin[0];
         caret.y +|= origin[1];
         self.input_method_window = window;
-        self.input_context.sendFocusAndCaretChanges(self.io, caret);
+        self.input_context.sendSessionChanges(self.io, session, caret);
     }
 
     const InputMethodListener = struct {
@@ -981,6 +1034,7 @@ pub const X11Host = struct {
 
         pub fn onKeyAnswered(self: *InputMethodListener, key: *const ibus.HeldKey, types: bool) void {
             const host = self.host;
+            if (self.inputMethodTook(key, types)) return;
             const window = host.windowById(key.window) orelse return;
             window.deliver(key.event);
             if (!types) return;
@@ -989,9 +1043,35 @@ pub const X11Host = struct {
             if (pressed_key.composedText(&host.keyboard.compose, &utf8)) |typed| window.deliverText(typed);
         }
 
+        fn inputMethodTook(self: *InputMethodListener, key: *const ibus.HeldKey, types: bool) bool {
+            const taken = &self.host.keys_taken_by_input_method;
+            switch (key.event) {
+                .key_down => |press| {
+                    if (types) taken.unset(key.evdev_code) else if (!press.repeat) taken.set(key.evdev_code);
+                    return !types;
+                },
+                else => {
+                    defer taken.unset(key.evdev_code);
+                    return taken.isSet(key.evdev_code);
+                },
+            }
+        }
+
         pub fn onCommittedText(self: *InputMethodListener, held_for: ?zui.WindowId, utf8: []const u8) void {
             const window = self.windowTakingInput(held_for) orelse return;
             window.deliverText(utf8);
+        }
+
+        pub fn onPreedit(self: *InputMethodListener, held_for: ?zui.WindowId, preedit: TextSession.Preedit) void {
+            const window = self.windowTakingInput(held_for) orelse return;
+            window.deliverPreedit(preedit);
+        }
+
+        pub fn onDeletion(self: *InputMethodListener, held_for: ?zui.WindowId, deletion: ibus.Deletion) void {
+            const window = self.windowTakingInput(held_for) orelse return;
+            const session = if (window.text_session) |*session| session else return;
+            session.deleteCharacters(&window.inbox, deletion.first, deletion.count, self.host.now());
+            window.changed_since_poll = true;
         }
 
         pub fn onForwardedKey(self: *InputMethodListener, held_for: ?zui.WindowId, forwarded: ibus.ForwardedKey) void {
@@ -1000,11 +1080,13 @@ pub const X11Host = struct {
             const named = keys.keyFromKeysym(forwarded.keysym);
             const key_event: zui.KeyEvent = .{
                 .key = if (named != .unidentified) named else host.keyOf(forwarded.evdev_code),
+                .physical = keys.physicalFromEvdev(forwarded.evdev_code),
                 .modifiers = host.keyboard.modifiers,
                 .scancode = forwarded.evdev_code,
                 .at = host.now(),
             };
             if (forwarded.isRelease()) return window.deliver(.{ .key_up = key_event });
+            if (forwarded.evdev_code < host.keys_taken_by_input_method.capacity()) host.keys_taken_by_input_method.unset(forwarded.evdev_code);
             window.deliver(.{ .key_down = key_event });
             if (forwarded.state & (x11_control_mask | x11_alt_mask | x11_super_mask) != 0) return;
             var utf8: [64]u8 = undefined;
@@ -1191,21 +1273,15 @@ pub const X11Host = struct {
         self.pointer_position = position;
         const window = self.pointer_window orelse return;
         if (wheelNotch(x_button)) |notch| {
-            const pixels_per_unzoomed_unit = self.forced_scale orelse self.resource_scale;
-            const delta: [2]f32 = .{ notch[0] * pixels_per_unzoomed_unit, notch[1] * pixels_per_unzoomed_unit };
-            if (pressed) window.deliver(.{ .wheel = .{ .position = position, .delta = delta, .at = self.now() } });
+            if (pressed) window.deliver(.{ .wheel = .{ .position = position, .delta = notch, .unit = .steps, .modifiers = self.keyboard.modifiers, .at = self.now() } });
             return;
         }
-        const button: zui.Button = switch (x_button) {
-            1 => .primary,
-            2 => .middle,
-            3 => .secondary,
-            else => return,
-        };
-        const press: zui.PointerButton = .{ .pointer = self.mouseAt(self.now()), .button = button };
+        const button = keys.buttonFromX(x_button) orelse return;
+        const at = self.now();
+        if (!pressed) self.held_buttons = self.held_buttons.without(button);
         const window_chrome = &window.window_chrome;
         if (pressed) {
-            if (window_chrome.press(button, position, self.pointer_root_position, x_button, press.pointer.at, window.chromeEndpoint()) == .handed_to_window_manager) {
+            if (window_chrome.press(button, position, self.pointer_root_position, x_button, at, window.chromeEndpoint()) == .handed_to_window_manager) {
                 _ = x11.xcb_flush(self.connection);
                 return;
             }
@@ -1218,21 +1294,33 @@ pub const X11Host = struct {
                 return;
             },
         }
+        if (pressed) self.held_buttons = self.held_buttons.with(button);
+        const press: zui.PointerButton = .{ .pointer = self.mouseAt(at), .button = button };
         window.deliver(if (pressed) .{ .pointer_down = press } else .{ .pointer_up = press });
     }
 
     fn wheelNotch(x_button: u8) ?[2]f32 {
         return switch (x_button) {
-            4 => .{ 0, -layout_units_per_wheel_notch },
-            5 => .{ 0, layout_units_per_wheel_notch },
-            6 => .{ -layout_units_per_wheel_notch, 0 },
-            7 => .{ layout_units_per_wheel_notch, 0 },
+            4 => .{ 0, -1 },
+            5 => .{ 0, 1 },
+            6 => .{ -1, 0 },
+            7 => .{ 1, 0 },
             else => null,
         };
     }
 
     fn mouseAt(self: *const Host, at: zui.Instant) zui.Pointer {
-        return .{ .id = .mouse, .kind = .mouse, .position = self.pointer_position, .at = at };
+        return .{ .id = .mouse, .kind = .mouse, .position = self.pointer_position, .buttons = self.held_buttons, .modifiers = self.keyboard.modifiers, .at = at };
+    }
+
+    /// Corrects for a release another client's grab took. The server reports no
+    /// button past the wheel's this way.
+    fn readHeldButtons(self: *Host, state: u16) void {
+        for (1..4) |x_button| {
+            const button = keys.buttonFromX(@intCast(x_button)).?;
+            const held = state & (x11.first_button_mask << @intCast(x_button - 1)) != 0;
+            self.held_buttons = if (held) self.held_buttons.with(button) else self.held_buttons.without(button);
+        }
     }
 
     pub fn onXkbState(self: *Host, base_mods: u8, latched_mods: u8, locked_mods: u8, base_group: i16, latched_group: i16, locked_group: u8) void {
@@ -1246,7 +1334,7 @@ pub const X11Host = struct {
         self.keys_down.setValue(x_keycode, pressed);
         const window = self.keyboard_window orelse return;
         self.input_method_window = window;
-        const key_event: zui.KeyEvent = .{ .key = self.keyOf(evdev_code), .modifiers = self.keyboard.modifiers, .repeat = repeat, .scancode = evdev_code, .at = self.now() };
+        const key_event: zui.KeyEvent = .{ .key = self.keyOf(evdev_code), .physical = keys.physicalFromEvdev(evdev_code), .modifiers = self.keyboard.modifiers, .repeat = repeat, .scancode = evdev_code, .at = self.now() };
         const state = self.keyboard.state;
         const release_bit: u32 = if (pressed) 0 else ibus.release_mask;
         const key: ibus.HeldKey = .{

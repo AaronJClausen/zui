@@ -263,14 +263,22 @@ loop to escape. So far it:
   (`wl_surface.preferred_buffer_scale`). It keeps the window's size in
   layout units when the scale changes, and takes the size the compositor
   configures, such as a tiling compositor's tile;
-- reports the mouse, the wheel (40 layout units a notch at a zoom of 1,
-  and a touchpad's distance, each the same distance on screen at any
-  zoom), keys through the compositor's keymap with their modifiers and
-  evdev codes, typed text, and whether the window has focus; typed text
-  goes through the locale's compose sequences (xkbcommon's, from
-  `LC_ALL`, `LC_CTYPE` or `LANG`), so a dead acute and `e` type "é" and
-  `Multi_key` `o` `c` types "©", a key inside a sequence typing nothing,
-  as on X11;
+- reports the mouse, each event with the buttons held after it and the
+  modifiers: back, forward, and any button past them by its distance
+  from the left button's code; the wheel, sent once per
+  `wl_pointer.frame`: a mouse's notches as `steps`, in fractions where
+  the wheel gives them, which the core scrolls three lines each at any
+  scale and zoom, and a touchpad's distance as `units`, the same
+  distance on screen at any zoom, with its `began`, `moved` and `ended`;
+  keys through the compositor's keymap with their modifiers (AltGr, Caps
+  Lock and Num Lock among them), their place on the keyboard
+  (`physical`) and their evdev codes, a keypad key a digit or a
+  navigation key as Num Lock says, and the keypad's Enter as `enter`,
+  told apart by `physical`; typed text, and whether the window has
+  focus; typed text goes through the locale's compose sequences
+  (xkbcommon's, from `LC_ALL`, `LC_CTYPE` or `LANG`), so a dead acute
+  and `e` type "é" and `Multi_key` `o` `c` types "©", a key inside a
+  sequence typing nothing, as on X11;
 - repeats a held key at the rate and after the delay the compositor
   gives (`wl_keyboard.repeat_info`), each repeat a `key_down` with
   `repeat` set and its text typed again; a modifier pressed meanwhile
@@ -308,7 +316,9 @@ loop to escape. So far it:
   the compositor's connection ending, is `.terminate_requested` for
   every window, after which no wait waits and the next poll reports it
   closed, `host.displayError()` saying why (an errno, `EPROTO` for a
-  protocol error);
+  protocol error). Once no open window can be seen (`xdg_toplevel`'s
+  `suspended`, from version 6 of `xdg_wm_base`) every window gets
+  `.background`, and `.foreground` when one can again;
 - keeps every press and release however much arrives between polls, by
   the same rule as on Windows: moves and leaves merge, a queued redraw
   is kept once, and a full inbox drops its oldest move or leave;
@@ -361,12 +371,15 @@ loop to escape. So far it:
 - enables the input method where the compositor offers
   `zwp_text_input_v3`, while the window has the seat's text-input focus
   and a frame's text-input request names a caret, with its cursor
-  rectangle around the caret in surface coordinates, and disables it
-  while no editable asks; it sends nothing for a frame that asks for
-  what the last one did. Text the input method commits is typed as
-  `text` when it is done, beside text typed from keys. Composing text
-  (the preedit) is kept but not reported yet, and no surrounding text or
-  content type is sent;
+  rectangle around the caret in surface coordinates, the text around the
+  caret with its selection, and a content type from the field's purpose
+  and hints, and disables it while no editable asks; each is sent only
+  when it changes, and a concealed field's text never. Text the input
+  method commits is typed as `text` when it is done, beside text typed
+  from keys. Composing text (the preedit) is a `composition` with its
+  caret and the clause being converted, an empty one ending it, and text
+  the input method deletes a `text_edit` of the session's field and
+  revision, after taking back what was typed since the last frame;
 - offers zui's host services over the session bus, the Windows host's
   shapes:
   `Host.zuiNotifications.show(host, request, notification, sink)`, a
@@ -440,8 +453,7 @@ one without a role, holds none. A configure appends `.redraw` to the
 window's next record. The X11 host keeps its clock through the Present
 extension (see *On X11*). The services have a connection to the session
 bus of their own, which reads nothing while no call waits for an answer.
-Low memory, reduced transparency from the desktop, the input method's
-composing text are still to come.
+Low memory and reduced transparency from the desktop are still to come.
 
 It passes zui's host suite (`zui_testing.expectHostConforms`) against
 windows the compositor never shows, two of them for its many-windows
@@ -503,12 +515,14 @@ events on the thread that polls it. So far it:
 - reports the scale `Xft.dpi` gives in the resource manager's string (96
   is 1, 144 is 1.5), read at `init` and again whenever the root window's
   `RESOURCE_MANAGER` changes; without it the scale is 1;
-- reports the mouse (buttons 1 to 3 as zui's primary, middle and
-  secondary buttons; back and forward have no zui button), the wheel (a
-  notch of buttons 4 to 7 is 40 layout units at a zoom of 1, the same
-  distance on screen at any zoom), keys through the server's XKB keymap
-  (`xkbcommon-x11`) with the modifiers XKB's state events report, their
-  evdev codes (the X key code less 8) and typed text through the
+- reports the mouse, each event with the buttons held after it and the
+  modifiers (buttons 1 to 3 as zui's primary, middle and secondary
+  buttons, 8 and 9 as back and forward, 10 to 31 by their number), the
+  wheel (each press of buttons 4 to 7 one of `steps`, from a device X
+  does not name, since a touchpad's scroll arrives the same way), keys
+  through the server's XKB keymap (`xkbcommon-x11`) with the modifiers
+  XKB's state events report, their place on the keyboard, as on Wayland,
+  their evdev codes (the X key code less 8) and typed text through the
   locale's compose sequences, as on Wayland, the pointer leaving, and
   whether the window has focus (a grab's moving the keyboard aside is
   not a change of focus);
@@ -566,28 +580,33 @@ events on the thread that polls it. So far it:
   it connects to the session bus and asks the portal
   `org.freedesktop.portal.IBus` for an input context (without starting
   an input method the session does not run), setting its capabilities to
-  preedit text and focus once it answers. While a frame's
-  `HostRequests.text_input` names a caret and the window has focus, the
-  context is focused (`FocusIn`) with the caret's rectangle in root
-  coordinates (`SetCursorLocation`), and otherwise unfocused
-  (`FocusOut`), each sent only when it changes. While it is focused,
-  each press and release goes to `ProcessKeyEvent` with its keysym,
-  evdev code and modifier mask, and waits, in order behind the keys
-  before it, for the answer: a key the input method consumes reaches the
-  record as a key and types nothing, and one it does not types through
-  the keymap and compose. A key unanswered after 100 ms (fcitx5 here
-  answers in under 2 ms) is typed with every key behind it, and the
-  input method is passed over until it answers again. `CommitText` is
-  typed once, behind the keys held before it, `ForwardKeyEvent` types
-  the key it names, and the preedit (`UpdatePreeditText`) is kept but
-  not yet reported. A key held while the focus moves is typed into the
-  window it was pressed in, or dropped if that window has closed. An
-  input method that leaves the bus types the keys it held at once, and
-  one that takes its place is asked for a context again. Up to 64 keys
-  and 4 KiB of committed text are held; what does not fit is counted in
-  the record's dropped events and text bytes;
+  preedit text, focus and surrounding text once it answers. While a
+  frame's `HostRequests.text_input` names a caret and the window has
+  focus, the context is focused (`FocusIn`) with the caret's rectangle
+  in root coordinates (`SetCursorLocation`), the text around the caret
+  (`SetSurroundingText`, empty for a concealed field) and its
+  `ContentType`, and otherwise unfocused (`FocusOut`), each sent only
+  when it changes; another field resets it (`Reset`). While it is
+  focused, each press and release goes to `ProcessKeyEvent` with its
+  keysym, evdev code and modifier mask, and waits, in order behind the
+  keys before it, for the answer: a key the input method consumes is not
+  reported, and one it does not is, and types through the keymap and
+  compose. A key unanswered after 100 ms (fcitx5 here answers in under 2
+  ms) is typed with every key behind it, and the input method is passed
+  over until it answers again. `CommitText` is typed once, behind the
+  keys held before it, `ForwardKeyEvent` types the key it names, the
+  preedit (`UpdatePreeditText`) is a `composition`, the clause with a
+  background of its own its target, and `DeleteSurroundingText` a
+  `text_edit`, each in order behind the keys held before it. A key held
+  while the focus moves is typed into the window it was pressed in, or
+  dropped if that window has closed. An input method that leaves the bus
+  types the keys it held at once, and one that takes its place is asked
+  for a context again. Up to 64 keys and 4 KiB of committed and
+  composing text are held; what does not fit is counted in the record's
+  dropped events and text bytes;
 - reports the desktop's environment, the lifecycle events and the
-  services as the Wayland host does, through the same D-Bus clients, and
+  services as the Wayland host does, through the same D-Bus clients,
+  `_NET_WM_STATE_HIDDEN` saying which windows cannot be seen, and
   watches directories through the same inotify watches. Losing the X
   server is `.terminate_requested` for every window, after which no wait
   waits and the next poll reports it closed; `deinit` then leaves the
@@ -636,17 +655,17 @@ in `INCR`'s chunks within and past the bound, and drags and drops onto
 the window, with and without a URI list. With
 `ZUI_HOST_TEST_SESSION_BUS` set, a test plays the input method on that
 bus under the portal's name and checks the context's creation, focus and
-the caret following the frames, a consumed key typing nothing and an
-unconsumed one typing, committed text typed once, keys unanswered past
-the bound typed in order, and an input method that leaves the bus, or
-none at all, leaving typing to the keymap; with
-`ZUI_HOST_TEST_SHOWN_WINDOW` set, a shown window types through the
-session's own input method, and another presents pixmaps through Present
-to pass the suite's pacing checks (`zui_testing.findPacingViolation`),
-the frame clock otherwise tested with the server's blanks reported by
-hand. Without an X server to connect to, they are skipped with a
-message. Under Wayland they run against Xwayland when `DISPLAY` is set,
-and CI runs them under Xvfb.
+the caret following the frames, a consumed key not reported and an
+unconsumed one typing, committed text typed once, a preedit and a
+deletion reported, keys unanswered past the bound typed in order, and an
+input method that leaves the bus, or none at all, leaving typing to the
+keymap; with `ZUI_HOST_TEST_SHOWN_WINDOW` set, a shown window types
+through the session's own input method, and another presents pixmaps
+through Present to pass the suite's pacing checks
+(`zui_testing.findPacingViolation`), the frame clock otherwise tested
+with the server's blanks reported by hand. Without an X server to
+connect to, they are skipped with a message. Under Wayland they run
+against Xwayland when `DISPLAY` is set, and CI runs them under Xvfb.
 
 ## Accessibility
 

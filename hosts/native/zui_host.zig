@@ -11,11 +11,13 @@ pub const windows = if (builtin.os.tag == .windows) @import("windows/host.zig") 
 pub const linux = if (builtin.os.tag == .linux) @import("linux/host.zig") else struct {};
 
 test {
+    _ = @import("shared/application_visibility.zig");
     _ = @import("shared/environment_changes.zig");
     _ = @import("shared/field_defaults.zig");
     _ = @import("shared/inbox.zig");
     _ = @import("shared/received_text.zig");
     _ = @import("shared/refresh_timing.zig");
+    _ = @import("shared/text_session.zig");
     if (builtin.os.tag == .windows) _ = @import("windows/host.zig");
     if (builtin.os.tag == .linux) _ = @import("linux/host.zig");
 }
