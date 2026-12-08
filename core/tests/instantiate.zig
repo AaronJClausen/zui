@@ -551,6 +551,70 @@ export fn zuiCheckRenderer() usize {
     return renderer.drawn;
 }
 
+const StreamRenderer = struct {
+    pub const zui_surfaces: zui.SurfaceKinds = .initOne(.offscreen);
+    pub const zui_stream_paths: zui.StreamPaths = .initMany(&.{ .layer, .pixels_copied });
+
+    ring: zui.StreamRing = .init(2),
+    placed_pixels: u32 = 0,
+
+    pub fn zuiSubmit(self: *StreamRenderer, _: zui.Surface, frame: anytype) !void {
+        for (frame.commands()) |command| switch (command.payload) {
+            .stream => if (zui.streamPlacementOf(command, frame.params)) |placement| {
+                self.placed_pixels += placement.pixel_size[0];
+            },
+            .rectangle, .border, .text, .clip_begin, .clip_end => {},
+        };
+        const drawing = self.ring.acquire() orelse return;
+        _ = self.ring.finish(drawing);
+        const newest = self.ring.holdNewest({}, zui.StreamRing.everyFrame) orelse return;
+        self.ring.release(newest);
+    }
+
+    pub fn zuiMakeStream(_: *StreamRenderer, options: zui.StreamOptions) zui.StreamError!zui.StreamHandle {
+        return .{ .id = @enumFromInt(1), .layer = options.layer };
+    }
+
+    pub fn zuiDestroyStream(_: *StreamRenderer, _: zui.StreamId) void {}
+
+    pub fn zuiStreamProducer(_: *StreamRenderer, _: zui.StreamId) zui.StreamProducer {
+        return .none;
+    }
+
+    pub fn zuiExportStream(_: *StreamRenderer, _: zui.StreamId) zui.StreamError!zui.StreamExport {
+        return error.Unsupported;
+    }
+
+    pub fn zuiStreamReport(_: *const StreamRenderer, _: zui.StreamId) zui.StreamReport {
+        return .{ .path = .pixels_copied, .reason = .cpu_producer };
+    }
+
+    pub fn zuiStreamSurface(_: *StreamRenderer, _: zui.StreamId, _: ?zui.Surface) void {}
+};
+
+const StreamUi = zui.Context(.{ .limits = .{ .max_elements = 8 }, .stream_paths = StreamRenderer.zui_stream_paths });
+
+var stream_memory: [StreamUi.required_bytes]u8 align(StreamUi.buffer_alignment) = undefined;
+
+export fn zuiCheckStreams() usize {
+    comptime zui.checkRenderer(StreamRenderer);
+    var renderer: StreamRenderer = .{};
+    const handle = renderer.zuiMakeStream(.{ .producer = .cpu, .max_pixel_size = .{ 8, 8 }, .layer = .above }) catch return 0;
+    const producer = renderer.zuiStreamProducer(handle.id);
+    if (producer.acquire()) |drawn| producer.finish(drawn, .{ 8, 8 });
+    producer.close();
+    var ui = StreamUi.initBuffer(&stream_memory, undefined) catch return 0;
+    ui.beginFrame(&.{ .params = .{ .now = .zero, .viewport = .{ 100, 100 } } });
+    var events = ui.streamInput(.of("minimap"));
+    var forwarded: usize = @intFromFloat(events.pixelsPerUnit());
+    while (events.next()) |_| forwarded += 1;
+    ui.stream(.{ .handle = handle, .natural_size = .{ 8, 8 } }, .{ .id = .of("minimap"), .interactive = true });
+    const frame = ui.endFrame();
+    defer ui.release(frame);
+    renderer.zuiSubmit(.offscreen(.{ .pixel_size = .{ 100, 100 } }), frame) catch return 0;
+    return forwarded + renderer.placed_pixels;
+}
+
 const PathRenderer = struct {
     pub const zui_commands: zui.CommandSet = .initMany(&.{ .gradient, .path });
     pub const zui_surfaces: zui.SurfaceKinds = .initOne(.offscreen);

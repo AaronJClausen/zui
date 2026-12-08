@@ -135,11 +135,11 @@ pub fn CardOn(comptime Backend: type) type {
             try writeTable(backend, handles.transforms, std.mem.sliceAsBytes(built.transforms));
             try backend.zuiWriteBuffer(handles.instances, 0, std.mem.sliceAsBytes(built.primitives));
             defer for (built.textures, 0..) |texture, index| switch (texture) {
-                .glyph_atlas_page => {},
+                .glyph_atlas_page, .stream => {},
                 .image => backend.zuiDestroyTexture(imageTexture(index)),
             };
             for (built.textures, 0..) |texture, index| switch (texture) {
-                .glyph_atlas_page => {},
+                .glyph_atlas_page, .stream => {},
                 .image => |image| {
                     const size: [2]u32 = .{ image.width, image.height };
                     try backend.zuiCreateTexture(imageTexture(index), .{ .size = size, .format = .rgba8_unorm });
@@ -166,6 +166,7 @@ pub fn CardOn(comptime Backend: type) type {
                     batch_draw.textures[pipelines.texture_slots.first_scene_texture + slot] = switch (built.textures[scene_texture]) {
                         .glyph_atlas_page => handles.glyph_atlas,
                         .image => imageTexture(scene_texture),
+                        .stream => unreachable,
                     };
                 }
                 batch_draw.uniforms[pipelines.uniform_ranges.draw] = .{ .buffer = handles.uniforms, .offset = uniforms_offset, .size = @sizeOf(pipelines.DrawUniforms) };

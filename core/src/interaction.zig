@@ -45,6 +45,12 @@ pub const Space = struct {
     /// Empty when the transform flattens it, so nothing in it is hit.
     clip: style.Rect,
     parent: u32,
+
+    /// How far the transforms around the space stretch any length in it.
+    pub fn stretch(self: *const Space) f32 {
+        const to_window = self.from_window.inverse() orelse return 1;
+        return paths.stretch(to_window.x_axis[0], to_window.x_axis[1], to_window.y_axis[0], to_window.y_axis[1]);
+    }
 };
 
 /// What an element accepts from pointers. When elements are nested, a
@@ -575,6 +581,11 @@ pub fn Contact(comptime max_chain: usize, comptime has_gestures: bool) type {
 
         pub fn init(pointer: input.Pointer) Self {
             return .{ .pointer = pointer, .buttons = .initEmpty(), .press_target = 0, .press_order = 0, .hover_stale = false, .hover_chain = undefined, .hover_count = 0, .lifted = false, .secondary_target = 0, .press_modifiers = .{}, .auxiliary_target = 0, .auxiliary_button = .secondary, .auxiliary_modifiers = .{}, .press_cancelled = false, .gesture = if (has_gestures) .pressedAt(pointer) else {} };
+        }
+
+        /// The element any of its buttons pressed, or 0.
+        pub fn pressedElement(self: *const Self) u64 {
+            return if (self.press_target != 0) self.press_target else self.auxiliary_target;
         }
 
         pub fn hovers(self: *const Self) bool {

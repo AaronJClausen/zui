@@ -1,4 +1,5 @@
 const std = @import("std");
+const zui = @import("zui");
 
 /// What a scene builder holds a fixed number of, by name.
 pub const Capacity = enum { primitives, clips, transforms, textures, batches, edges };
@@ -20,6 +21,52 @@ pub const Lowering = enum {
     /// rectangles: its fill a rectangle for each run of each pixel row
     /// inside it, its stroke dots along its line.
     path,
+};
+
+/// How a frame drew a content stream.
+pub const DrawnStream = struct {
+    stream: zui.StreamId,
+    /// `layer`, or the texture path the renderer made it on; null from a
+    /// scene builder alone, which does not know that path.
+    path: ?zui.StreamPath,
+    /// Why it is not a layer.
+    not_layer: zui.StreamNotLayer,
+    /// Why its texture path is not an earlier one.
+    reason: zui.StreamPathReason = .first,
+};
+
+/// The content streams a frame drew, each once, in paint order.
+pub const DrawnStreams = struct {
+    /// The most listed; a frame may draw more.
+    pub const capacity = 16;
+
+    items: [capacity]DrawnStream = undefined,
+    listed: u8 = 0,
+    /// Those past the list included, each time one is drawn.
+    count: u32 = 0,
+
+    pub fn slice(self: *const DrawnStreams) []const DrawnStream {
+        return self.items[0..self.listed];
+    }
+
+    pub fn add(self: *DrawnStreams, drawn: DrawnStream) void {
+        for (self.slice()) |known| if (known.stream == drawn.stream) return;
+        self.count += 1;
+        if (self.listed == capacity) return;
+        self.items[self.listed] = drawn;
+        self.listed += 1;
+    }
+
+    /// Fills in the texture path of each stream drawn from one, by
+    /// `renderer`'s `zuiStreamReport`.
+    pub fn addReportsOf(self: *DrawnStreams, renderer: anytype) void {
+        for (self.items[0..self.listed]) |*drawn| {
+            if (drawn.path != null) continue;
+            const report = renderer.zuiStreamReport(drawn.stream);
+            drawn.path = report.path;
+            drawn.reason = report.reason;
+        }
+    }
 };
 
 /// What building one scene left out and lowered.
@@ -65,6 +112,8 @@ pub const Diagnostics = struct {
     /// Every command the frame held, each made into primitives, culled,
     /// left out or kept as a clip, a transform or a boundary.
     commands_consumed: u32 = 0,
+    /// How each content stream was drawn.
+    streams: DrawnStreams = .{},
 
     pub fn ok(self: Diagnostics) bool {
         return self.exceeded.count() == 0 and !self.glyph_atlas_full;

@@ -51,7 +51,7 @@ pub fn ConformanceReferenceOf(comptime Images: type) type {
             const kinds = try gpa.alloc(reference.PixelKinds, @as(usize, target_size_limit[0]) * target_size_limit[1]);
             errdefer gpa.free(kinds);
             self.* = .{
-                .drawn = try .init(gpa, text, .{ .target_size_limit = target_size_limit, .output_formats = .initFull() }),
+                .drawn = try .init(gpa, text, .{ .target_size_limit = target_size_limit, .output_formats = .initFull(), .streams = .{ .count = 0, .texels = 0 } }),
                 .kinds = kinds,
             };
             self.drawn.images = images;

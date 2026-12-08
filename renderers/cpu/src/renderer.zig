@@ -24,6 +24,7 @@ pub const Options = struct {
     target_size_limit: [2]u32 = .{ 3840, 2160 },
     capacities: zui_draw.Capacities = .{},
     images: image_table.ImageCapacities = .{},
+    streams: zui_draw.StreamCapacities = .{ .texels = 1 << 22 },
 };
 
 /// What presenting into windows left out, beside what building the
@@ -43,8 +44,8 @@ pub const Presentation = struct {
     skipped_frames: u64 = 0,
 };
 
-/// `RendererWith` its defaults: windows up to 3840 by 2160 pixels, and 64
-/// images of 4 MiB of pixels together.
+/// `RendererWith` its defaults: windows up to 3840 by 2160 pixels, 64
+/// images of 4 MiB of pixels together, and 8 content streams of 16 MiB.
 pub const Renderer = RendererWith(.{});
 
 /// The CPU reference presenting each frame into a window, for a machine
@@ -87,6 +88,7 @@ pub fn RendererWith(comptime options: Options) type {
         pub const zui_corner_shapes: zui.CornerShapeSet = Drawing.zui_corner_shapes;
         pub const zui_extended_color = true;
         pub const zui_render_thread = true;
+        pub const zui_stream_paths: zui.StreamPaths = Drawing.zui_stream_paths;
         pub const ImageHandle = zui_gpu.Image;
         pub const glyph_placement: zui_glyphs.Placement = Drawing.glyph_placement;
         pub const target_size_limit = options.target_size_limit;
@@ -111,7 +113,7 @@ pub fn RendererWith(comptime options: Options) type {
         missing_library: library.Missing = .{ .library = "" },
 
         /// Reserves the pixels it draws into, the scene builder's memory and
-        /// the image table from `setup.gpa`; on Windows opens GDI, and for a
+        /// the images' and streams' memory from `setup.gpa`; on Windows opens GDI, and for a
         /// Wayland or X11 `setup.surface` opens its client libraries and
         /// attaches it.
         /// `text` is what the frames are measured with, or anything
@@ -126,7 +128,7 @@ pub fn RendererWith(comptime options: Options) type {
             errdefer if (is_linux) self.windows.deinit();
             self.images = try .init(setup.gpa, options.images);
             errdefer self.images.deinit(setup.gpa);
-            self.drawing = try .init(setup.gpa, text, .{ .target_size_limit = options.target_size_limit, .capacities = options.capacities });
+            self.drawing = try .init(setup.gpa, text, .{ .target_size_limit = options.target_size_limit, .capacities = options.capacities, .streams = options.streams });
             errdefer self.drawing.deinit(setup.gpa);
             self.drawing.images = self.images;
             if (is_windows) self.window_library = WindowLibrary.load(&self.missing_library) orelse return error.LibraryMissing;
@@ -172,6 +174,32 @@ pub fn RendererWith(comptime options: Options) type {
         /// window closes.
         pub fn zuiDetachSurface(self: *Self, surface: zui.Surface) void {
             if (is_linux) self.windows.detach(surface.window);
+        }
+
+        /// A content stream whose producer, on the processor, writes SDR
+        /// pixels into memory reserved at `init`.
+        pub fn zuiMakeStream(self: *Self, stream_options: zui.StreamOptions) zui.StreamError!zui.StreamHandle {
+            return self.drawing.zuiMakeStream(stream_options);
+        }
+
+        /// Frees the stream's memory, once its producer has made its last
+        /// call.
+        pub fn zuiDestroyStream(self: *Self, stream: zui.StreamId) void {
+            self.drawing.zuiDestroyStream(stream);
+        }
+
+        pub fn zuiStreamProducer(self: *Self, stream: zui.StreamId) zui.StreamProducer {
+            return self.drawing.zuiStreamProducer(stream);
+        }
+
+        /// Always `error.Unsupported`: its streams' memory is this
+        /// process's.
+        pub fn zuiExportStream(self: *Self, stream: zui.StreamId) zui.StreamError!zui.StreamExport {
+            return self.drawing.zuiExportStream(stream);
+        }
+
+        pub fn zuiStreamReport(self: *const Self, stream: zui.StreamId) zui.StreamReport {
+            return self.drawing.zuiStreamReport(stream);
         }
 
         fn presentsTo(surface: zui.Surface) bool {

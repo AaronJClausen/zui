@@ -239,6 +239,7 @@ pub fn Inspector(comptime Ui: type) type {
         /// The name an id was made from, kept only in a `-Dzui-debug` build.
         pub const DebugName = @FieldType(Ui.ElementView, "name");
         const CustomData = @FieldType(Ui.ElementContent, "custom");
+        const DeclaredStream = @FieldType(Ui.ElementContent, "stream");
         const has_debug_names = DebugName != void;
         const Tracer = Ui.features.Tracer;
         /// Whether the context's tracer is a `ZoneTimer`, whose times the
@@ -265,7 +266,7 @@ pub fn Inspector(comptime Ui: type) type {
         };
 
         /// What an element holds. The root is told apart from other boxes.
-        pub const Kind = enum { root, box, text, image, custom };
+        pub const Kind = enum { root, box, text, image, custom, stream };
 
         /// One element of the observed tree.
         pub const Row = struct {
@@ -320,6 +321,7 @@ pub fn Inspector(comptime Ui: type) type {
             text: Ui.TextStyle,
             image: Ui.Image,
             custom: CustomData,
+            stream: DeclaredStream,
         };
 
         /// The panel's id unless `panel_id` is set, for an application that
@@ -431,6 +433,7 @@ pub fn Inspector(comptime Ui: type) type {
                     .text => .text,
                     .image => .image,
                     .custom => .custom,
+                    .stream => .stream,
                 },
                 .size = .{ element.rect.width, element.rect.height },
                 .text_preview_storage = undefined,
@@ -460,6 +463,7 @@ pub fn Inspector(comptime Ui: type) type {
                     .text => |text| .{ .text = text.style },
                     .image => |image| .{ .image = image },
                     .custom => |custom| .{ .custom = custom },
+                    .stream => |stream| .{ .stream = stream },
                 },
             };
         }
@@ -590,6 +594,7 @@ pub fn Inspector(comptime Ui: type) type {
                 .text => |text_style| self.declareChangedFields(ui, "text", text_style),
                 .image => |image| self.line(ui, "image = {f}", .{formatted(image)}),
                 .custom => |custom| self.line(ui, "custom = {f}", .{formatted(custom)}),
+                .stream => |stream| self.line(ui, "stream = {f}", .{formatted(stream)}),
             }
         }
 

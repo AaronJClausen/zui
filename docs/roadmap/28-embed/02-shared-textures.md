@@ -49,4 +49,21 @@ next display frame, not at once.
 
 **Spec.** The content stream's section, §16.
 
-**Status.** Not started.
+**Status.** In progress. Slice A is done: streams in the core, the
+drawing stage and the CPU renderer. The core has the vocabulary of
+§16.9, `ui.stream` and its command, `ui.streamInput`,
+`Limits.max_streams`, `zui.streamPlacementOf` and the renderer's rules
+of §16.9.8; `zui_draw` draws a stream's texture entry and the hole of a
+layer below, and lists each stream in `Diagnostics.streams`. The
+reference draws a stream under a clip, a rounded corner and a transform
+exactly as the same image, and on the CPU renderer a producer thread
+that stalls leaves the element on its last frame. No scenario of core's
+`zig build counts` changed; in `draw/`, building 4,096 boxes takes 1.47%
+more instructions and 1,000 texts 0.51%.
+
+Slice B is next: `contextConfig` copying `zui_stream_paths`, the rest of
+`zui_app`'s part, `zuiNativeDevice`, `zuiNativeTexture` and the ring of
+textures on every backend, ordered by `zui.StreamRing`, whose
+`holdNewest` asks whether a frame's fence has passed, and the GPU
+renderer's streams, whose `pixels_copied` can take its frames from
+`zui_draw.PixelStreams`.

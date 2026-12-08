@@ -36,11 +36,15 @@ pub const Batch = struct {
     /// The backdrop blur's radius in pixels, the standard deviation of
     /// its Gaussian, as `BlurTaps.gaussian` takes it.
     backdrop_blur_radius: f32 = 0,
+    /// Its one rectangle is the hole of a content stream's layer below,
+    /// drawn with `replace` blending: each channel beneath, alpha included,
+    /// times 1 minus the coverage.
+    replaces: bool = false,
 
     /// Whether a primitive added after this batch's may join it: not after
-    /// a boundary, and never into a batch of one material or blur.
+    /// a boundary, and never into a batch of one material, blur or hole.
     pub fn acceptsPrimitives(batch: *const Batch) bool {
-        return batch.then == .none and batch.material_command == null and batch.backdrop_blur_command == null;
+        return batch.then == .none and batch.material_command == null and batch.backdrop_blur_command == null and !batch.replaces;
     }
 
     pub fn textures(batch: *const Batch) []const u16 {
@@ -74,6 +78,10 @@ pub fn Texture(comptime ImageHandle: type) type {
         /// The glyph atlas, `Scene.glyph_atlas`; its only page is 0.
         glyph_atlas_page: u16,
         image: ImageHandle,
+        /// The newest finished frame of a content stream, bound as the scene
+        /// is executed; the primitives sampling it draw nothing before there
+        /// is one.
+        stream: zui.StreamId,
     };
 }
 

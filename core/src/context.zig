@@ -20,6 +20,7 @@ const exit_module = @import("exit.zig");
 const sweeps = @import("sweeps.zig");
 const paths_module = @import("paths.zig");
 const services_module = @import("services.zig");
+const streams_module = @import("streams.zig");
 
 const Id = id_module.Id;
 const Instant = record_types.Instant;
@@ -64,6 +65,9 @@ pub const Config = struct {
     /// always with `round`, which the rest are drawn as. With more than
     /// `round`, the commands carry each element's shape.
     corner_shapes: style.CornerShapeSet = .initOne(.round),
+    /// How the renderer shows a content stream, its `zui_stream_paths`.
+    /// Empty removes `stream`, from the API and from the commands.
+    stream_paths: streams_module.StreamPaths = .initEmpty(),
 
     features: Features = .{},
     /// Frames alive at once: one being declared plus those a renderer holds.
@@ -149,6 +153,10 @@ pub const Limits = struct {
     /// Service calls per frame, what they point to counted in
     /// `max_text_bytes`. 0 compiles `call` out.
     max_service_calls: u16 = 0,
+    /// Content streams shown per frame. Past it, an element showing another
+    /// is laid out and draws nothing. Ignored without
+    /// `Config.stream_paths`.
+    max_streams: u8 = 8,
 };
 
 /// Names a limit by its `Limits` field, so a diagnostic can never name a
@@ -302,7 +310,7 @@ fn checkColor(comptime Color: type) void {
     if (Color != style.Color and Color != style.ExtendedColor) @compileError("zui: Color must be zui.Color or zui.ExtendedColor, got " ++ @typeName(Color));
 }
 
-const ContentKind = enum(u8) { none, text, image, custom };
+const ContentKind = enum(u8) { none, text, image, custom, stream };
 
 pub const ElementFlags = packed struct(u32) {
     explicit_id: bool = false,
@@ -417,10 +425,13 @@ pub fn Context(comptime config: Config) type {
             .commands = config.commands,
             .corner_shapes = config.corner_shapes,
             .paths = has_paths,
+            .streams = has_streams,
         });
         /// The focused element's border, as emission keeps it for the end
         /// of its stacking context.
         pub const KeptRing = emission.KeptRing(RenderCommand, draws_transforms);
+        /// `stream` and `streamInput` exist.
+        pub const has_streams = config.stream_paths.count() != 0;
         pub const has_image = config.ImageHandle != void;
         /// What `image` declares.
         pub const Image = struct {
@@ -585,6 +596,7 @@ pub fn Context(comptime config: Config) type {
             text: struct { bytes: []const u8, style: TextStyle },
             image: Image,
             custom: config.CustomData,
+            stream: if (has_streams) streams_module.Stream else void,
         };
 
         /// One frame's memory. Only its methods and `diagnostics` and
@@ -794,6 +806,7 @@ pub fn Context(comptime config: Config) type {
                     } else unreachable,
                     .image => if (has_image) .{ .image = self.images[record_index] } else unreachable,
                     .custom => .{ .custom = self.customs[record_index] },
+                    .stream => if (has_streams) .{ .stream = self.streamOf(index) } else unreachable,
                 };
             }
 
@@ -857,6 +870,11 @@ pub fn Context(comptime config: Config) type {
                 return self.images[self.content_index[index]];
             }
 
+            /// What `stream` declared, for a stream's element.
+            pub fn streamOf(self: *const Frame, index: Index) streams_module.Stream {
+                return self.frameSlot().stream_list.declared[self.content_index[index]];
+            }
+
             pub fn kindOf(self: *const Frame, index: Index) ContentKind {
                 return self.content_kind[index];
             }
@@ -896,6 +914,11 @@ pub fn Context(comptime config: Config) type {
                     list.asked = .{};
                     list.paint_count = 0;
                 }
+                if (has_streams) {
+                    const list = &self.mutableFrameSlot().stream_list;
+                    list.declared_count = 0;
+                    list.shown_count = 0;
+                }
                 self.diagnostics = .{};
                 self.host_requests = .{};
                 self.pixels_per_unit = .{ params.scale[0] * params.zoom, params.scale[1] * params.zoom };
@@ -913,7 +936,21 @@ pub fn Context(comptime config: Config) type {
             exit_list: ExitList,
             path_list: PathList,
             service_calls: [limits.max_service_calls]services_module.RecordedServiceCall,
+            stream_list: StreamList,
         };
+
+        const StreamList = if (has_streams) struct {
+            declared: [max_elements]streams_module.Stream,
+            declared_count: u32,
+            /// Each stream emission drew, once.
+            shown: [limits.max_streams]streams_module.StreamId,
+            shown_count: u32,
+        } else struct {};
+
+        /// The streams `frame` declares, for emission.
+        pub fn streamListOf(frame: *Frame) *StreamList {
+            return &frame.mutableFrameSlot().stream_list;
+        }
 
         /// Each element's paths are chained in declaration order from
         /// `first_path_of`, which is never cleared: an entry counts only
@@ -1002,7 +1039,16 @@ pub fn Context(comptime config: Config) type {
             /// decoration was drawn with, which nested children follow.
             /// Written only as emission enters the element.
             drawn_corner_radii: [if (features.nested_corners) max_elements else 0]style.CornerRadius,
+            stream_input: StreamInputMemory,
         };
+
+        /// The frame's events and the elements each was for, kept only
+        /// while the last frame declared a stream.
+        const StreamInputMemory = if (has_streams) struct {
+            events: [limits.max_events_per_frame]streams_module.DeliveredEvent,
+            event_count: u32,
+            last_frame_declared_one: bool,
+        } else struct {};
 
         /// The bytes `initBuffer` needs; `init` makes one allocation of this size.
         pub const required_bytes: usize = @sizeOf(Memory);
@@ -1104,6 +1150,10 @@ pub fn Context(comptime config: Config) type {
             self.memory.results.reset();
             self.memory.input.reset();
             if (keeps_exit_ghosts) self.memory.exit_ghosts.reset();
+            if (has_streams) {
+                self.memory.stream_input.event_count = 0;
+                self.memory.stream_input.last_frame_declared_one = false;
+            }
             for (&self.memory.frames) |*frame_slot| {
                 const frame = &frame_slot.frame;
                 frame.held = .init(false);
@@ -1320,6 +1370,7 @@ pub fn Context(comptime config: Config) type {
             const focus = &self.memory.input.focus;
             if (focus.* != 0 and !results.isFocusable(focus.*)) focus.* = 0;
             if (has_sources) self.settleSources(frame);
+            if (has_streams) self.memory.stream_input.last_frame_declared_one = frame.frameSlot().stream_list.declared_count != 0;
 
             frame.held.store(true, .release);
             self.current = null;
@@ -1735,6 +1786,25 @@ pub fn Context(comptime config: Config) type {
             if (self.leaf(element, .custom, record_index)) {
                 frame.customs[record_index] = data;
                 frame.custom_count += 1;
+            }
+        }
+
+        /// A leaf showing a content stream: the newest frame its producer
+        /// finished, whatever the producer is doing now. Until it finishes
+        /// its first, what is beneath the element shows. A second element
+        /// showing the same stream draws the same frame.
+        ///
+        /// ```zig
+        /// ui.stream(.{ .handle = minimap, .natural_size = .{ 192, 192 } }, .{ .id = .of("minimap"), .interactive = true });
+        /// ```
+        pub fn stream(self: *Self, shown: streams_module.Stream, element: Element) void {
+            if (!has_streams) @compileError("zui: stream() needs Config.stream_paths set to the paths your renderer shows a stream by");
+            const frame = self.declaring();
+            const list = streamListOf(frame);
+            const record_index = list.declared_count;
+            if (self.leaf(element, .stream, record_index)) {
+                list.declared[record_index] = shown;
+                list.declared_count += 1;
             }
         }
 
@@ -2367,6 +2437,7 @@ pub fn Context(comptime config: Config) type {
             const input_state = &self.memory.input;
             const results = &self.memory.results;
             input_state.clearFrameEvents();
+            if (has_streams) self.memory.stream_input.event_count = 0;
             // The layout may have moved under a pointer that did not, so every
             // hovering pointer is hit-tested once a frame even without a move.
             for (&input_state.contacts) |*slot| {
@@ -2391,7 +2462,11 @@ pub fn Context(comptime config: Config) type {
             }
             for (events[0..kept], 0..) |event, event_index| {
                 input_state.applying_origin = origin_starts.originOf(event_index);
-                self.applyEvent(frame, event);
+                if (has_streams and self.memory.stream_input.last_frame_declared_one) {
+                    self.applyEventForStreams(frame, event);
+                } else {
+                    self.applyEvent(frame, event);
+                }
             }
             if (input_state.composition) |composing| if (composing.field != input_state.focus) {
                 input_state.composition = null;
@@ -2405,6 +2480,48 @@ pub fn Context(comptime config: Config) type {
                     _ = self.refreshHover(contact);
                 };
             }
+        }
+
+        /// Applies `event` and keeps it for `streamInput`, with the elements
+        /// it was for: the one a pointer pressed is read before the event
+        /// and after it, since a press begins with one and ends with
+        /// another.
+        fn applyEventForStreams(self: *Self, frame: *Frame, event: input.Event) void {
+            const input_state = &self.memory.input;
+            const pointer_id: ?input.PointerId = switch (event) {
+                .pointer_down, .pointer_up => |change| change.pointer.id,
+                .pointer_move => |move| move.pointer.id,
+                .pointer_cancel, .pointer_leave => |id| id,
+                else => null,
+            };
+            const contact_before = if (pointer_id) |id| input_state.find(id) else null;
+            const position: ?[2]f32 = switch (event) {
+                .pointer_down, .pointer_up => |change| change.pointer.position,
+                .pointer_move => |move| move.pointer.position,
+                .pointer_cancel, .pointer_leave => if (contact_before) |contact| contact.pointer.position else null,
+                .wheel => |wheel| wheel.position,
+                .os_gesture => |gesture| gesture.position,
+                else => null,
+            };
+            const region_under = if (position) |point| self.topmostAt(point) else null;
+            var delivered: streams_module.DeliveredEvent = .{
+                .event = event,
+                .over = if (region_under) |region| self.memory.results.regions[region].hash else 0,
+                .held_by = switch (event) {
+                    .key_down, .key_up, .text => input_state.focus,
+                    else => if (contact_before) |contact| contact.pressedElement() else 0,
+                },
+            };
+            const typed_before = input_state.text_len;
+            self.applyEvent(frame, event);
+            if (event == .text) delivered.event.text = input_state.text[typed_before..input_state.text_len];
+            if (delivered.held_by == 0) if (pointer_id) |id| if (input_state.find(id)) |contact| {
+                delivered.held_by = contact.pressedElement();
+            };
+            if (delivered.over == 0 and delivered.held_by == 0) return;
+            const kept = &self.memory.stream_input;
+            kept.events[kept.event_count] = delivered;
+            kept.event_count += 1;
         }
 
         fn applyEvent(self: *Self, frame: *Frame, event: input.Event) void {
@@ -3559,6 +3676,42 @@ pub fn Context(comptime config: Config) type {
             return self.memory.input.originsActingOn(element_id.hash);
         }
 
+        /// This frame's input for `element_id`, a content stream's element,
+        /// for the application to pass on to what draws the stream: pointer
+        /// events over it or pressed on it, their positions from its
+        /// top-left as hit testing finds them, and key and text events
+        /// while it is focused. Nothing without an id, or for an element
+        /// that is not interactive.
+        ///
+        /// ```zig
+        /// var events = ui.streamInput(.of("minimap"));
+        /// while (events.next()) |event| game.minimap_input.push(event);
+        /// ```
+        pub fn streamInput(self: *const Self, element_id: Id) streams_module.StreamInput {
+            if (!has_streams) @compileError("zui: streamInput() needs Config.stream_paths set to the paths your renderer shows a stream by");
+            if (element_id.isNone()) return .{};
+            const results = &self.memory.results;
+            const entry = results.find(element_id.hash) orelse return .{};
+            if (entry.region == interaction.no_region or !entry.region_flags.interactive or entry.region_flags.disabled) return .{};
+            const kept = &self.memory.stream_input;
+            const pixels_per_unit = self.pixelsPerUnit();
+            var events: streams_module.StreamInput = .{
+                .events = kept.events[0..kept.event_count],
+                .element = element_id.hash,
+                .origin = .{ entry.rect.x, entry.rect.y },
+                .pixels_per_unit = @max(pixels_per_unit[0], pixels_per_unit[1]),
+            };
+            if (draws_transforms) {
+                const space_index = results.regions[entry.region].space;
+                if (space_index != interaction.no_space) {
+                    const space = &results.spaces[space_index];
+                    events.from_window = space.from_window;
+                    events.pixels_per_unit *= space.stretch();
+                }
+            }
+            return events;
+        }
+
         pub fn focused(self: *const Self, element_id: Id) bool {
             return !element_id.isNone() and self.memory.input.focus == element_id.hash;
         }
@@ -3792,4 +3945,5 @@ fn validateConfig(comptime config: Config) void {
     }
     if (config.commands.contains(.material) and config.MaterialHandle == void) @compileError("zui: commands includes .material but MaterialHandle is void");
     if (!config.corner_shapes.contains(.round)) @compileError("zui: corner_shapes does not include .round, which every other shape is drawn as");
+    if (streams_module.streamPathsMistake(config.stream_paths)) |mistake| @compileError("zui: stream_paths " ++ mistake);
 }

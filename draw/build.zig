@@ -147,6 +147,7 @@ fn runInNode(b: *std.Build, tests: *std.Build.Step.Compile) *std.Build.Step.Run 
 fn drawModuleOptions(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, core_options: CoreOptions) std.Build.Module.CreateOptions {
     const imports = b.allocator.dupe(std.Build.Module.Import, &.{
         .{ .name = "zui", .module = coreModule(b, target, optimize, core_options, "zui") },
+        .{ .name = "zui_async", .module = coreModule(b, target, optimize, core_options, "zui_async") },
         .{ .name = "zui_glyphs", .module = b.dependency("zui_glyphs", .{ .target = target, .optimize = optimize }).module("zui_glyphs") },
     }) catch @panic("out of memory");
     return .{ .root_source_file = b.path("src/root.zig"), .target = target, .optimize = optimize, .imports = imports };

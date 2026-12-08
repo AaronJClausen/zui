@@ -4923,6 +4923,33 @@ These names compile, but they don't do anything yet. This list is from
   ui.close();
   ```
 
+- **Content streams**: `ui.stream` shows pixels another thread draws on
+  its own schedule, clipped, rounded and transformed as an image is, and
+  `ui.streamInput` gives that thread's input in the element's own units.
+  Neither side waits: the element keeps the producer's last finished
+  frame. Only the CPU renderer shows streams yet, from pixels written on
+  the processor, and `zui_app` does not yet make them or set
+  `stream_paths` for you; textures, other processes and layers the
+  system composites are to come.
+
+  ```zig
+  const StreamUi = zui.Context(.{ .stream_paths = zui_cpu_renderer.Renderer.zui_stream_paths });
+
+  const minimap = try renderer.zuiMakeStream(.{ .producer = .cpu, .max_pixel_size = .{ 256, 256 }, .waker = host.zuiWaker() });
+  const producer = renderer.zuiStreamProducer(minimap.id);
+
+  // Each frame:
+  var events = ui.streamInput(.of("minimap"));
+  while (events.next()) |event| game.minimap_input.push(event);
+  ui.stream(.{ .handle = minimap, .natural_size = .{ 192, 192 }, .corner_radius = .all(12) }, .{ .id = .of("minimap"), .interactive = true });
+
+  // On the producer's own thread, at its own rate:
+  const placement = producer.placement() orelse return;
+  const target = producer.acquire() orelse return;
+  drawMinimap(target.pixels.bytes, target.pixels.stride, placement.pixel_size);
+  producer.finish(target, placement.pixel_size);
+  ```
+
 - **The GPU contract, `zui_gpu`**: a backend for each graphics API is
   checked by `zui.checkGpu`; `Gpu(.{ ... })` names a set of them and
   keeps the first that starts at run time, reporting why each earlier

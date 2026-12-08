@@ -14,7 +14,7 @@ const ImageTable = @import("image_table.zig").ImageTable;
 const testing = std.testing;
 const is_windows = builtin.os.tag == .windows;
 
-const SmallRenderer = RendererWith(.{ .target_size_limit = .{ 64, 48 }, .images = .{ .count = 4, .texels = 64 } });
+const SmallRenderer = RendererWith(.{ .target_size_limit = .{ 64, 48 }, .images = .{ .count = 4, .texels = 64 }, .streams = .{ .count = 1, .texels = 256 } });
 const Ui = zui.Context(.{
     .Text = zui_testing.FixedMetricsText(u16),
     .commands = SmallRenderer.zui_commands,
@@ -107,6 +107,57 @@ test "a frame drawn offscreen draws the renderer's images and its clear color, a
         try testing.expectEqual(zui.Color.rgb(0xff8000), renderer.pixel(6, 6));
     }
     renderer.destroyImage(orange);
+    try testing.expectEqual(allocations_at_init, failing.allocations);
+}
+
+/// Finishes one frame of one color, then holds another until told to stop.
+const StallingProducer = struct {
+    producer: zui.StreamProducer,
+    stalled: std.atomic.Value(bool) = .init(false),
+    stopping: std.atomic.Value(bool) = .init(false),
+    was_refused_a_second_frame: bool = false,
+
+    fn run(self: *StallingProducer) void {
+        const first = self.producer.acquire().?;
+        @memcpy(first.pixels.bytes, &solidRgba(64, .{ 255, 128, 0, 255 }));
+        self.producer.finish(first, .{ 8, 8 });
+        _ = self.producer.acquire().?;
+        self.was_refused_a_second_frame = self.producer.acquire() == null;
+        self.stalled.store(true, .release);
+        while (!self.stopping.load(.acquire)) std.atomic.spinLoopHint();
+    }
+};
+
+test "a producer thread that stalls leaves the element on its last frame, waited for by no call and allocating nothing" {
+    if (builtin.single_threaded) return error.SkipZigTest;
+    const StreamUi = zui.Context(.{ .commands = SmallRenderer.zui_commands, .ImageHandle = SmallRenderer.ImageHandle, .stream_paths = SmallRenderer.zui_stream_paths });
+    var failing: std.testing.FailingAllocator = .init(testing.allocator, .{});
+    var boxes: zui_glyphs.testing.BoxFonts = .{};
+    var renderer: SmallRenderer = undefined;
+    try renderer.init(.{ .gpa = failing.allocator(), .io = testing.io, .surface = null }, &boxes);
+    defer renderer.deinit();
+    const allocations_at_init = failing.allocations;
+    var ui: StreamUi = try .init(testing.allocator, testing.io);
+    defer ui.deinit(testing.allocator);
+
+    const stream = try renderer.zuiMakeStream(.{ .producer = .cpu, .max_pixel_size = .{ 8, 8 }, .ring = 2 });
+    var stalling: StallingProducer = .{ .producer = renderer.zuiStreamProducer(stream.id) };
+    const thread = try std.Thread.spawn(.{}, StallingProducer.run, .{&stalling});
+    defer thread.join();
+    defer stalling.stopping.store(true, .release);
+    while (!stalling.stalled.load(.acquire)) std.atomic.spinLoopHint();
+
+    // The thread stops only after these frames, so one that waited for it would never return.
+    for (0..10) |_| {
+        ui.beginFrame(&.{ .params = .{ .now = .zero, .viewport = .{ 16, 16 } } });
+        ui.stream(.{ .handle = stream }, .{ .layout = .{ .sizing = .{ .width = .fixed(16), .height = .fixed(16) } } });
+        const frame = ui.endFrame();
+        defer ui.release(frame);
+        try renderer.zuiSubmit(.offscreen(.{ .pixel_size = .{ 16, 16 } }), frame);
+        try testing.expectEqual(zui.Color.rgb(0xff8000), renderer.pixel(8, 8));
+    }
+    try testing.expect(stalling.was_refused_a_second_frame);
+    try testing.expectEqual(zui.StreamReport{ .path = .pixels_copied, .reason = .cpu_producer, .frames_finished = 1, .acquires_refused = 1 }, renderer.zuiStreamReport(stream.id));
     try testing.expectEqual(allocations_at_init, failing.allocations);
 }
 

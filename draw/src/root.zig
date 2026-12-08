@@ -53,6 +53,11 @@ pub const chamfer_inset = scene_builder.chamfer_inset;
 pub const Capacity = diagnostics.Capacity;
 pub const Lowering = diagnostics.Lowering;
 pub const Diagnostics = diagnostics.Diagnostics;
+pub const DrawnStream = diagnostics.DrawnStream;
+pub const DrawnStreams = diagnostics.DrawnStreams;
+
+pub const PixelStreams = @import("pixel_streams.zig").PixelStreams;
+pub const StreamCapacities = @import("pixel_streams.zig").StreamCapacities;
 
 /// The CPU reference: a scene's primitives executed into pixels that are
 /// the same on every machine and in every optimize mode.
@@ -77,4 +82,5 @@ test {
     _ = @import("tests.zig");
     _ = @import("reference_tests.zig");
     _ = @import("path_tests.zig");
+    _ = @import("stream_tests.zig");
 }

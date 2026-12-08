@@ -1,6 +1,7 @@
 const std = @import("std");
 const style = @import("style.zig");
 const paths = @import("paths.zig");
+const streams = @import("streams.zig");
 
 /// A command a renderer may declare in `zui_commands`. Emission lowers the
 /// ones it does not declare to base commands, so it never sees them.
@@ -45,6 +46,8 @@ pub const CommandOptions = struct {
     /// The context declares paths, so `.path` in `commands` adds the
     /// variant; without them it would be a variant no frame ever holds.
     paths: bool = false,
+    /// The renderer shows content streams, which adds the `stream` command.
+    streams: bool = false,
 };
 
 pub fn RenderCommand(comptime options: CommandOptions) type {
@@ -75,6 +78,7 @@ pub fn RenderCommand(comptime options: CommandOptions) type {
                 .{ .name = "transform_end", .type = void, .present = options.commands.contains(.transform) },
                 .{ .name = "material", .type = Material, .present = options.commands.contains(.material) },
                 .{ .name = "path", .type = Path, .present = draws_paths },
+                .{ .name = "stream", .type = Stream, .present = options.streams },
             };
             var names: [all.len][]const u8 = undefined;
             var types: [all.len]type = undefined;
@@ -209,6 +213,23 @@ pub fn RenderCommand(comptime options: CommandOptions) type {
             paint: u32,
         };
 
+        /// A content stream's newest finished frame, drawn as an untinted
+        /// image is; a hole through zui's own pixels for a layer below, and
+        /// nothing for one above. `zui.streamPlacementOf` makes of the
+        /// command what its producer draws by.
+        pub const Stream = struct {
+            id: streams.StreamId,
+            corner_radius: style.CornerRadius = .zero,
+            corner_shape: CornerShape = round_corners,
+            path: streams.StreamPlacementPath,
+            not_layer: streams.StreamNotLayer,
+            /// The part of the bounds inside every clip around the element,
+            /// in its own units, snapped.
+            clip: style.Rect,
+            /// How far the transforms around the element stretch it.
+            stretch: f32 = 1,
+        };
+
         /// What `Frame.paths()` returns.
         pub const PathData = paths.PathDataWith(options.Color);
     };
@@ -234,6 +255,13 @@ test "a renderer that declares paths has a path variant only in a context with p
     try std.testing.expect(!@hasField(Declared.Payload, "path"));
     const Drawn = RenderCommand(.{ .TextStyle = style.TextStyle(u16), .commands = .initOne(.path), .paths = true });
     try std.testing.expect(@hasField(Drawn.Payload, "path"));
+}
+
+test "only a context with stream paths has a stream variant" {
+    const Without = RenderCommand(.{ .TextStyle = style.TextStyle(u16) });
+    try std.testing.expect(!@hasField(Without.Payload, "stream"));
+    const With = RenderCommand(.{ .TextStyle = style.TextStyle(u16), .streams = true });
+    try std.testing.expect(@hasField(With.Payload, "stream"));
 }
 
 test "payload types and optional commands add their variants in order" {

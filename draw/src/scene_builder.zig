@@ -77,6 +77,7 @@ const CommandKind = enum {
     transform_end,
     material,
     path,
+    stream,
 };
 
 fn kindOf(comptime tag_name: []const u8) CommandKind {
@@ -373,6 +374,7 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
             among_others,
             material_batch: u32,
             backdrop_blur_batch: BackdropBlurBatch,
+            stream_hole_batch,
         };
 
         const BackdropBlurBatch = struct { command: u32, radius_pixels: f32 };
@@ -1141,6 +1143,7 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
                         .transform_begin => pass.beginTransform(payload.affine(bounds), command.id),
                         .transform_end => pass.endTransform(),
                         .path => try pass.drawPath(bounds, payload),
+                        .stream => try pass.drawStream(bounds, payload),
                         .material => if (pass.device.materials) {
                             try pass.fillRectangleAs(.{ .material_batch = index }, bounds, payload.corner_radius, zui.cornerShapeOf(payload), payload.fallback);
                         } else {
@@ -1157,7 +1160,7 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
                     inline else => |_, tag| switch (comptime kindOf(@tagName(tag))) {
                         .clip_begin, .transform_begin => 1,
                         .clip_end, .transform_end => -1,
-                        .rectangle, .border, .text, .image, .custom, .gradient, .shadow, .backdrop_blur, .material, .path => 0,
+                        .rectangle, .border, .text, .image, .custom, .gradient, .shadow, .backdrop_blur, .material, .path, .stream => 0,
                     },
                 };
                 if (nesting < 0) {
@@ -1539,7 +1542,7 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
                 const radii = pass.pixelRadii(corner_radius, bounds);
                 const record = switch (placement) {
                     .among_others => if (surely_touches) try pass.addTouchingPrimitive() else try pass.addPrimitive(bounds),
-                    .material_batch, .backdrop_blur_batch => try pass.addPrimitiveAlone(bounds, placement),
+                    .material_batch, .backdrop_blur_batch, .stream_hole_batch => try pass.addPrimitiveAlone(bounds, placement),
                 } orelse return;
                 record.rectangle = .{
                     .header = pass.header(.rectangle, pass.cornerShape(corner_shape, radii), .solid),
@@ -1640,6 +1643,33 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
                 drawn.tint = pass.deviceColor(image.tint, &clamped);
                 drawn.texture = texture;
                 pass.countClamped(clamped);
+            }
+
+            fn drawStream(pass: *Pass, rect: zui.Rect, stream: anytype) Full!void {
+                switch (stream.path) {
+                    .texture => try pass.drawStreamTexture(rect, stream),
+                    .layer_below => try pass.fillRectangleAs(.stream_hole_batch, rect, .zero, .round, Color.transparent),
+                    .layer_above => {},
+                }
+                pass.builder.diagnostics.streams.add(.{
+                    .stream = stream.id,
+                    .path = if (stream.path == .texture) null else .layer,
+                    .not_layer = stream.not_layer,
+                });
+            }
+
+            fn drawStreamTexture(pass: *Pass, rect: zui.Rect, stream: anytype) Full!void {
+                const bounds = pass.pixelBounds(rect) orelse return pass.cull();
+                if (!pass.touchesAnyPixel(bounds)) return pass.cull();
+                const radii = pass.pixelRadii(stream.corner_radius, bounds);
+                const texture = try pass.textureOf(.{ .stream = stream.id });
+                const drawn = &zeroed(try pass.addTexturedPrimitive(texture)).image;
+                drawn.header = pass.header(.image, pass.cornerShape(zui.cornerShapeOf(stream), radii), .solid);
+                drawn.bounds = bounds;
+                drawn.radii = radii;
+                drawn.source = .{ 0, 0, 1, 1 };
+                drawn.tint = .white;
+                drawn.texture = texture;
             }
 
             fn drawText(pass: *Pass, rect: zui.Rect, line: anytype) Full!void {
@@ -1970,9 +2000,10 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
             }
 
             /// A record alone in a batch that names the material or backdrop
-            /// blur command `placement` gives, with a batch opened after it
-            /// so nothing joins it; null when it would touch no pixel. Its
-            /// bytes are what they were: the caller writes all of them.
+            /// blur command `placement` gives, or is a stream's hole, with a
+            /// batch opened after it so nothing joins it; null when it would
+            /// touch no pixel. Its bytes are what they were: the caller writes
+            /// all of them.
             fn addPrimitiveAlone(pass: *Pass, painted_area: [4]f32, placement: Placement) Full!?*Primitive {
                 if (!pass.touchesAnyPixel(painted_area)) {
                     pass.cull();
@@ -1988,6 +2019,7 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
                         batch_alone.backdrop_blur_command = blur.command;
                         batch_alone.backdrop_blur_radius = blur.radius_pixels;
                     },
+                    .stream_hole_batch => batch_alone.replaces = true,
                 }
                 return record;
             }

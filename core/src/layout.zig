@@ -232,17 +232,23 @@ fn wrappedContentSize(comptime Ui: type, frame: *const Ui.Frame, row: Ui.Index, 
 inline fn fitContent(comptime Ui: type, frame: *Ui.Frame, element: Ui.Index, comptime axis: Axis, content: ContentSize) void {
     const a = @intFromEnum(axis);
     const sizing = content.sizing;
-    const basis = if (Ui.has_image) naturalImageSize(Ui, frame, element, axis) orelse content else content;
+    const basis = if (Ui.has_image or Ui.has_streams) naturalContentSize(Ui, frame, element, axis) orelse content else content;
     frame.size[element][a] = clampSize(basis.preferred, sizing.min, sizing.max);
     frame.min_size[element][a] = clampSize(basis.min, sizing.min, sizing.max);
 }
 
-/// An image's width may shrink below its natural one, as a column narrower
-/// than the image squeezes it; its height then keeps the natural
+/// An image's or a stream's width may shrink below its natural one, as a
+/// column narrower than it squeezes it; its height then keeps the natural
 /// proportions.
-fn naturalImageSize(comptime Ui: type, frame: *const Ui.Frame, element: Ui.Index, comptime axis: Axis) ?ContentSize {
-    if (frame.kindOf(element) != .image) return null;
-    const natural = frame.imageOf(element).natural_size orelse return null;
+fn naturalContentSize(comptime Ui: type, frame: *const Ui.Frame, element: Ui.Index, comptime axis: Axis) ?ContentSize {
+    const kind = frame.kindOf(element);
+    const declared = if (Ui.has_image and kind == .image)
+        frame.imageOf(element).natural_size
+    else if (Ui.has_streams and kind == .stream)
+        frame.streamOf(element).natural_size
+    else
+        return null;
+    const natural = declared orelse return null;
     const element_layout = frame.layoutOf(element);
     const sizing = element_layout.sizing.axis(axis);
     const padding = element_layout.padding.total(axis);

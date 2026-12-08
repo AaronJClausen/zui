@@ -635,6 +635,7 @@ pub fn Renderer(comptime options: Options) type {
                     batch_draw.textures[pipelines.texture_slots.first_scene_texture + slot] = switch (scene.textures[scene_texture]) {
                         .glyph_atlas_page => tables.glyph_atlas,
                         .image => |image| if (@TypeOf(image) == void) unreachable else image.texture,
+                        .stream => unreachable,
                     };
                 }
                 const draw_uniforms = uniforms.writeBatch(index, batch_uniforms);

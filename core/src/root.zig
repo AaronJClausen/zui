@@ -17,6 +17,7 @@ const semantics = @import("semantics.zig");
 const chrome = @import("chrome.zig");
 const exit = @import("exit.zig");
 const sweeps = @import("sweeps.zig");
+const streams = @import("streams.zig");
 /// The core's flattening of paths, which its hit test and its lowering to
 /// rectangles use, and the scene builder draws through.
 pub const paths = @import("paths.zig");
@@ -74,13 +75,39 @@ pub const declaredPresentPaths = surface.declaredPresentPaths;
 pub const sharedPresentPaths = surface.sharedPresentPaths;
 pub const ChildPlacement = surface.ChildPlacement;
 
+pub const StreamId = streams.StreamId;
+pub const StreamOptions = streams.StreamOptions;
+pub const StreamProducerKind = streams.StreamProducerKind;
+pub const StreamLayer = streams.StreamLayer;
+pub const StreamHandle = streams.StreamHandle;
+pub const StreamError = streams.StreamError;
+pub const Stream = streams.Stream;
+pub const PixelRect = streams.PixelRect;
+pub const StreamPlacement = streams.StreamPlacement;
+pub const StreamPlacementPath = streams.StreamPlacementPath;
+pub const StreamNotLayer = streams.StreamNotLayer;
+pub const streamPlacementOf = streams.streamPlacementOf;
+pub const StreamProducer = streams.StreamProducer;
+pub const StreamFrame = streams.StreamFrame;
+pub const NativeStreamTexture = streams.NativeStreamTexture;
+pub const StreamExport = streams.StreamExport;
+pub const OsHandle = streams.OsHandle;
+pub const StreamPath = streams.StreamPath;
+pub const StreamPaths = streams.StreamPaths;
+pub const StreamPathReason = streams.StreamPathReason;
+pub const StreamReport = streams.StreamReport;
+pub const StreamInput = streams.StreamInput;
+pub const StreamRing = @import("stream_ring.zig").StreamRing;
+
 /// Fails to compile, with a message naming the declaration, unless
 /// `Renderer` implements the renderer contract: `zuiSubmit` and
 /// `zui_surfaces`, and optionally `zui_commands`, `zui_extended_color`,
 /// `zui_render_thread` (`zuiSubmit` may run on a thread other than the
 /// one that made the renderer), `zui_output_formats` (with `.sdr`, and
 /// `.scrgb_fp16` only beside `zui_extended_color`), `zui_present_paths`
-/// (with the path of each of its surface kinds) and the payload types
+/// (with the path of each of its surface kinds), `zui_stream_paths` with
+/// the stream calls from `zuiMakeStream` to `zuiStreamReport` (and with
+/// `.layer` also `zuiStreamSurface`), and the payload types
 /// `ImageHandle`, `MaterialHandle`, `CustomData` and `FontId`.
 ///
 /// ```zig
@@ -406,4 +433,6 @@ test {
     _ = @import("tests/paths.zig");
     _ = @import("tests/service_calls.zig");
     _ = @import("tests/flattening.zig");
+    _ = @import("stream_ring.zig");
+    _ = @import("tests/streams.zig");
 }

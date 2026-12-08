@@ -2783,10 +2783,10 @@ pub const RenderCommand = struct {
 `ImageHandle` is set, `custom` when `CustomData` is set and `stream`
 when `stream_paths` names a path. An `image` carries its handle, tint
 and corner radius, as declared (§10.1); a `stream` its stream's id, its
-corners and the path it takes this frame (§16.9.2). **Optional
-commands** exist only when `Config.commands` includes them: `gradient`,
-`shadow`, `backdrop_blur`, `transform_begin`/`transform_end`,
-`material`, `path`.
+corners, the path it takes this frame and what its placement is made of
+(§16.9.2). **Optional commands** exist only when `Config.commands`
+includes them: `gradient`, `shadow`, `backdrop_blur`,
+`transform_begin`/`transform_end`, `material`, `path`.
 
 `Payload` is a union built with `@Union` from exactly those variants, so
 a renderer's exhaustive `switch` covers what it draws and nothing else.
@@ -4458,13 +4458,13 @@ how often its glyph atlas and its layers ran out of room. It is called
 on the thread that submits, or once nothing is being submitted
 (§19.18.3). A renderer without it counts nothing.
 
-`zui_stream_paths` (optional, *planned: stage 28*, default none) names
-the paths by which the renderer shows a content stream; with any, it
-declares the calls that make and serve streams, `zuiMakeStream`,
-`zuiDestroyStream`, `zuiStreamProducer`, `zuiExportStream` and
-`zuiStreamReport`, and with `.layer` also `zuiStreamSurface`, each
-checked by `checkRenderer` (§16.9.7, §16.9.8). `contextConfig` copies it
-into `Config.stream_paths`.
+`zui_stream_paths` (optional, default none) names the paths by which the
+renderer shows a content stream; with any, it declares the calls that
+make and serve streams, `zuiMakeStream`, `zuiDestroyStream`,
+`zuiStreamProducer`, `zuiExportStream` and `zuiStreamReport`, and with
+`.layer` also `zuiStreamSurface`, each checked by `checkRenderer`
+(§16.9.7, §16.9.8). `contextConfig` copies it into
+`Config.stream_paths`.
 
 **Conformance.** A renderer passes `zui_testing.expectRendererConforms`
 (§19.4). Held to the CPU reference (§13.6), its pixels are within
@@ -5503,10 +5503,10 @@ const minimap = try renderer.zuiMakeStream(.{ .producer = .gpu, .max_pixel_size 
   reports it (§16.9.6). Whether a stream is a layer is chosen again in
   every frame, by its element.
 - **Waking.** A finished frame wakes `waker` at most once between two
-  frames zui draws, so a producer faster than the display costs zui no
-  more frames than the display shows, and an idle UI still shows the
-  producer's frames. A stream that is a layer does not wake it: the
-  compositor shows the producer's frames itself.
+  frames zui draws with the stream in them, so a producer faster than
+  the display costs zui no more frames than the display shows, and an
+  idle UI still shows the producer's frames. A stream that is a layer
+  does not wake it: the compositor shows the producer's frames itself.
 
 #### 16.9.2 The element
 
@@ -5531,15 +5531,22 @@ ui.stream(.{ .handle = minimap, .natural_size = .{ 192, 192 } }, .{ .id = .of("m
   none is checked, by its exhaustive `switch`, to draw none.
 - **The command.** A `stream` command (§13.1) carries the stream's id,
   its corners and the path this frame takes, `texture`, `layer_below` or
-  `layer_above`, the same as its placement's. The scene builder makes of
-  it an image primitive whose texture names the stream, which the
-  renderer binds to the newest finished frame when it draws; a hole for
-  a layer below; or nothing for a layer above (§13.6.2).
+  `layer_above`, the same as its placement's, with why it is not a
+  layer, the part of its bounds inside every clip and how far the
+  transforms around it stretch it:
+  `zui.streamPlacementOf(command, params)` makes its placement (§16.9.3)
+  of these alone, or null for a second element's. The scene builder
+  makes of it an image primitive whose texture names the stream, which
+  the renderer binds to the newest finished frame when it draws; a hole
+  for a layer below; or nothing for a layer above (§13.6.2).
 - **Declaring never waits.** The element names the stream and nothing of
   its frames, so declaration, layout and emission are the same whatever
   the producer is doing, and a replay of the frame draws the same
   commands. Until the producer finishes its first frame, the element
   shows what is beneath it.
+- **An exit animation draws no stream.** Once its element is no longer
+  declared a stream may be destroyed, so a leaving element's copy
+  (§19.9) is drawn without it.
 - **One element shows a stream.** A second element declaring the same
   stream in one frame is drawn from its textures, never as a layer, and
   has no placement: its producer draws at the first's size.
@@ -5557,7 +5564,7 @@ pub const StreamPlacement = struct {
     scale: f32,                     // the frame's scale × zoom, times the largest axis scale of the transforms around it
     pixel_size: [2]u32,             // what fills bounds pixel for pixel: its size times the transforms' scale, rounded up
     path: StreamPlacementPath,      // texture, layer_below or layer_above
-    not_layer: StreamNotLayer = .none,   // when the handle asked for a layer and this frame is not one: why
+    not_layer: StreamNotLayer = .none,   // why this frame's is not a layer; none when it is one
 };
 pub const PixelRect = struct { origin: [2]i32 = .{ 0, 0 }, size: [2]u32 = .{ 0, 0 } };
 pub const StreamPlacementPath = enum { texture, layer_below, layer_above };
@@ -5596,7 +5603,8 @@ pub const StreamNotLayer = enum { none, not_asked, no_layer_free, corners, trans
 /// Given by the renderer for a producer in this process; used on one thread of the producer's.
 pub const StreamProducer = struct {
     context: *anyopaque,
-    calls: *const Calls,
+    calls: *const Calls,                                       // the renderer's, one for each function below
+    pub const none: StreamProducer                             // of a stream destroyed or never made: no placement and no frame
     pub fn placement(self: StreamProducer) ?StreamPlacement   // the newest frame's; null when it placed none
     pub fn acquire(self: StreamProducer) ?StreamFrame          // where to draw next; null when every frame of the ring is held
     pub fn finish(self: StreamProducer, frame: StreamFrame, drawn: [2]u32) void   // the pixels from the top-left it drew
@@ -5621,13 +5629,14 @@ pub const OsHandle = union(enum) { fd: i32, windows: usize };   // a file descri
 
 - **The ring.** A stream's frames are a ring of `ring` textures, or
   pixel buffers, with a fence. `acquire` hands the producer the oldest
-  frame that no frame zui is drawing still samples; `finish` marks it
-  finished, for pixels at once and for a texture when its fence passes.
-  The renderer samples the newest finished frame when it draws, and
-  holds it until the frame that sampled it is done. No side waits: when
-  every frame of the ring is held, `acquire` returns null and the
-  producer skips a frame or waits on its own side, which the report
-  counts.
+  frame that is not the newest finished and that no frame zui is drawing
+  still samples; `finish` marks it finished, for pixels at once and for
+  a texture when its fence passes. The renderer samples the newest
+  finished frame when it draws, and holds it until the frame that
+  sampled it is done. No side waits: when every frame of the ring is
+  held, `acquire` returns null and the producer skips a frame or waits
+  on its own side, which the report counts. `zui.StreamRing` is that
+  order, by index and without a lock, for pixels and textures alike.
 - **A producer on the GPU** draws with the graphics API itself, on the
   device and a queue the renderer's backend gives it (§16.8), into the
   texture `acquire` names, and signals its fence at the value given in
@@ -5666,7 +5675,8 @@ see is the application's to pass on, by a channel of its own:
 ```zig
 pub fn streamInput(self: *const Self, id: Id) StreamInput   // Config.stream_paths not empty
 
-while (ui.streamInput(.of("minimap")).next()) |event| game.minimap_input.push(event);
+var events = ui.streamInput(.of("minimap"));
+while (events.next()) |event| game.minimap_input.push(event);
 ```
 
 `StreamInput` iterates this frame's pointer events over the element or
@@ -8350,7 +8360,10 @@ changed from its default.
     harness that opens a `.scrgb_fp16` target reads it back as
     `ExtendedColor`, where HDR white must read back as declared,
     brighter than SDR white, and translucent colors blend in linear
-    light.
+    light. A renderer whose `zui_stream_paths` has `.pixels_copied` also
+    draws a content stream: what is beneath it before its first finished
+    frame, then the newest one finished, also while its producer holds
+    another.
 
     **Against the reference.** A harness may also declare
     `reference(self)`, a pointer to what draws as the CPU reference

@@ -10,6 +10,7 @@ const record = @import("record.zig");
 const semantics = @import("semantics.zig");
 const chrome = @import("chrome.zig");
 const services = @import("services.zig");
+const streams = @import("streams.zig");
 const design = @import("design.zig");
 const WidgetState = @import("interaction.zig").WidgetState;
 
@@ -20,9 +21,13 @@ const known_declarations = text_declarations ++ source_declarations ++ renderer_
 
 const text_declarations = [_][]const u8{ "zuiMeasure", "zuiSegment", "zui_thread_safe", "zuiFingerprint" };
 const source_declarations = [_][]const u8{ "zuiSwap", "zuiView", "zuiDelivery", "zuiInject", "zuiPending", "zuiEndFrame", "zuiRefusedCount" };
-const renderer_declarations = [_][]const u8{ "zuiSubmit", "zui_surfaces", "zui_commands", "zui_corner_shapes", "zui_extended_color", "zui_render_thread", "zui_output_formats", "zui_present_paths" } ++ renderer_surface_calls;
+const renderer_declarations = [_][]const u8{ "zuiSubmit", "zui_surfaces", "zui_commands", "zui_corner_shapes", "zui_extended_color", "zui_render_thread", "zui_output_formats", "zui_present_paths", "zui_stream_paths" } ++ renderer_surface_calls ++ renderer_stream_calls ++ [_][]const u8{stream_surface_call};
 /// Called as each window after the first opens, and as each window closes.
 const renderer_surface_calls = [_][]const u8{ "zuiAttachSurface", "zuiDetachSurface" };
+/// Declared exactly when `zui_stream_paths` is not empty.
+const renderer_stream_calls = [_][]const u8{ "zuiMakeStream", "zuiDestroyStream", "zuiStreamProducer", "zuiExportStream", "zuiStreamReport" };
+/// Declared when `zui_stream_paths` includes `.layer`.
+const stream_surface_call = "zuiStreamSurface";
 const host_declarations = [_][]const u8{ "zuiPoll", "zuiWaker", "zuiSurface", "zuiApply", "zui_capabilities", "zui_output_formats", "zui_present_paths" } ++ host_loop_calls ++ host_window_calls ++ host_frame_calls ++ host_clock_calls ++ host_services;
 /// At most one: zui pulls the loop of a host that waits, the platform
 /// pushes the loop of a host that runs, and the application's own loop
@@ -130,6 +135,37 @@ pub fn checkRenderer(comptime Renderer: type) void {
     // Not "found ...": a generic function's type name spells out its inferred error set in builtins.
     if (!submits_a_frame) @compileError("zui: " ++ name ++ ".zuiSubmit must be " ++ expected_submit);
     checkSurfaceCalls(Renderer);
+    checkStreams(Renderer);
+}
+
+fn checkStreams(comptime Renderer: type) void {
+    const name = @typeName(Renderer);
+    if (@hasDecl(Renderer, "zui_stream_paths")) expectDeclarationType(Renderer, "zui_stream_paths", streams.StreamPaths, "zui.StreamPaths");
+    const stream_paths: streams.StreamPaths = if (@hasDecl(Renderer, "zui_stream_paths")) Renderer.zui_stream_paths else .initEmpty();
+    if (streams.streamPathsMistake(stream_paths)) |mistake| @compileError("zui: " ++ name ++ ".zui_stream_paths " ++ mistake);
+    for (streamCalls(Renderer)) |call| {
+        const is_surface_call = std.mem.eql(u8, call.declaration, stream_surface_call);
+        const is_needed = if (is_surface_call) stream_paths.contains(.layer) else stream_paths.count() != 0;
+        if (!@hasDecl(Renderer, call.declaration)) {
+            if (!is_needed) continue;
+            const needing = if (is_surface_call) "includes .layer" else "is not empty";
+            @compileError("zui: " ++ name ++ ".zui_stream_paths " ++ needing ++ " but " ++ name ++ " does not declare `" ++ call.declaration ++ "`, which must be " ++ call.expected_name);
+        }
+        if (stream_paths.count() == 0) @compileError("zui: " ++ name ++ " declares `" ++ call.declaration ++ "`, but its zui_stream_paths is empty");
+        expectHostCall(Renderer, call.declaration, call.Expected, call.expected_name);
+    }
+}
+
+fn streamCalls(comptime Renderer: type) []const HostCall {
+    const self = "*" ++ @typeName(Renderer);
+    return &.{
+        .{ .declaration = "zuiMakeStream", .Expected = fn (*Renderer, streams.StreamOptions) streams.StreamError!streams.StreamHandle, .expected_name = "fn (" ++ self ++ ", zui.StreamOptions) zui.StreamError!zui.StreamHandle" },
+        .{ .declaration = "zuiDestroyStream", .Expected = fn (*Renderer, streams.StreamId) void, .expected_name = "fn (" ++ self ++ ", zui.StreamId) void" },
+        .{ .declaration = "zuiStreamProducer", .Expected = fn (*Renderer, streams.StreamId) streams.StreamProducer, .expected_name = "fn (" ++ self ++ ", zui.StreamId) zui.StreamProducer" },
+        .{ .declaration = "zuiExportStream", .Expected = fn (*Renderer, streams.StreamId) streams.StreamError!streams.StreamExport, .expected_name = "fn (" ++ self ++ ", zui.StreamId) zui.StreamError!zui.StreamExport" },
+        .{ .declaration = "zuiStreamReport", .Expected = fn (*const Renderer, streams.StreamId) streams.StreamReport, .expected_name = "fn (*const " ++ @typeName(Renderer) ++ ", zui.StreamId) zui.StreamReport" },
+        .{ .declaration = stream_surface_call, .Expected = fn (*Renderer, streams.StreamId, ?surface.Surface) void, .expected_name = "fn (" ++ self ++ ", zui.StreamId, ?zui.Surface) void" },
+    };
 }
 
 fn checkSurfaceCalls(comptime Renderer: type) void {

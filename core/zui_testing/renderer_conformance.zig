@@ -11,7 +11,7 @@ pub const RendererConformance = struct {
     tolerance: u8 = 32,
 };
 
-pub const RendererError = error{ SubmitFailed, WrongColor, TextNotDrawn, DiffersFromReference };
+pub const RendererError = error{ SubmitFailed, WrongColor, TextNotDrawn, DiffersFromReference, StreamNotServed };
 pub const RendererViolation = DescribedViolation(RendererError);
 
 /// Every frame the suite draws is this size, in layout units at a scale
@@ -99,7 +99,11 @@ pub const turned_size: [2]f32 = .{ 48, 16 };
 /// - an empty frame;
 /// - a box with each corner shape;
 /// - the reference scene again, which shows that nothing an earlier frame
-///   set, such as a clip, outlived it.
+///   set, such as a clip, outlived it;
+/// - for a renderer whose `zui_stream_paths` has `.pixels_copied`, a
+///   content stream over a fill: the fill until its producer, on the
+///   suite's own thread, finishes a frame, then the newest frame finished,
+///   also while the producer holds another.
 ///
 /// With a reference, each scene is drawn at every scale of
 /// `reference_scales`, into a target of `targetSizeAt(scale)` pixels, and
@@ -204,6 +208,8 @@ const Scene = enum {
     empty,
     corner_shapes,
     compared_shapes,
+    /// Drawn after the others, over several frames.
+    stream,
 
     fn description(scene: Scene) []const u8 {
         return switch (scene) {
@@ -213,6 +219,7 @@ const Scene = enum {
             .empty => "an empty frame",
             .corner_shapes => "the corner shapes",
             .compared_shapes => "the compared shapes",
+            .stream => "a content stream",
         };
     }
 
@@ -282,6 +289,7 @@ pub fn findRendererViolation(comptime Renderer: type, harness: anytype, conforma
                 .empty => {},
                 .corner_shapes => declareCornerShapes(&ui),
                 .compared_shapes => declareComparedShapes(&ui, config, payloads),
+                .stream => unreachable,
             }
             const frame = ui.endFrame();
             defer ui.release(frame);
@@ -307,11 +315,80 @@ pub fn findRendererViolation(comptime Renderer: type, harness: anytype, conforma
                     .reference => pixels.reference(frame, config),
                     .deep_clips => pixels.deepClips(frame),
                     .corner_shapes => if (comptime config.corner_shapes.count() > 1) pixels.cornerShapes(frame, config.corner_shapes) else null,
-                    .out_of_bounds, .empty, .compared_shapes => null,
+                    .out_of_bounds, .empty, .compared_shapes, .stream => null,
                 };
                 if (found) |violation| return violation;
             }
         }
+    }
+    if (comptime @hasDecl(Renderer, "zui_stream_paths") and Renderer.zui_stream_paths.contains(.pixels_copied)) return findStreamViolation(Renderer, harness, conformance);
+    return null;
+}
+
+fn findStreamViolation(comptime Renderer: type, harness: anytype, conformance: RendererConformance) !?RendererViolation {
+    const Harness = @typeInfo(@TypeOf(harness)).pointer.child;
+    const Ui = zui.Context(config: {
+        var config = suiteConfig(Renderer, Harness.config);
+        config.stream_paths = Renderer.zui_stream_paths;
+        break :config config;
+    });
+    var ui: Ui = if (Ui.has_text) try .init(conformance.gpa, conformance.io, harness.text()) else try .init(conformance.gpa, conformance.io);
+    defer ui.deinit(conformance.gpa);
+
+    const renderer: *Renderer = harness.renderer();
+    const frame_size: [2]u32 = .{ 16, 16 };
+    const stream = renderer.zuiMakeStream(.{ .producer = .cpu, .max_pixel_size = frame_size, .ring = 3 }) catch |err| {
+        return .init(error.StreamNotServed, "returned error.{t} making a stream of 16 by 16 pixels", .{err});
+    };
+    defer renderer.zuiDestroyStream(stream.id);
+    const producer = renderer.zuiStreamProducer(stream.id);
+
+    const StreamStep = struct { finishes: ?zui.Color, shows: zui.Color, what: []const u8 };
+    const steps = [_]StreamStep{
+        .{ .finishes = null, .shows = scene_colors.background, .what = "the fill beneath a stream with no finished frame" },
+        .{ .finishes = scene_colors.image, .shows = scene_colors.image, .what = "a stream's first finished frame" },
+        .{ .finishes = null, .shows = scene_colors.image, .what = "a stream's last finished frame, while its producer holds another" },
+        .{ .finishes = scene_colors.fill, .shows = scene_colors.fill, .what = "a stream's newest finished frame" },
+    };
+    var held: ?zui.StreamFrame = null;
+    for (steps, 0..) |step, step_index| {
+        if (held == null and step_index > 0) held = producer.acquire() orelse {
+            return .init(error.StreamNotServed, "gave a stream's producer no frame, though at most one of its three is drawn", .{});
+        };
+        if (step.finishes) |color| {
+            const pixels = held.?.pixels;
+            for (0..frame_size[1]) |row| for (0..frame_size[0]) |column| {
+                pixels.bytes[row * pixels.stride + column * 4 ..][0..4].* = .{ color.r, color.g, color.b, 255 };
+            };
+            producer.finish(held.?, frame_size);
+            held = null;
+        }
+
+        ui.beginFrame(&.{ .params = .{
+            .now = .fromNanoseconds(step_index * std.time.ns_per_s / 60),
+            .viewport = .{ @floatFromInt(renderer_viewport[0]), @floatFromInt(renderer_viewport[1]) },
+        } });
+        ui.open(.{ .layout = .{ .sizing = .grow_both, .padding = .all(16) }, .decoration = .{ .background = declared(scene_colors.background) } });
+        ui.stream(.{ .handle = stream }, .{ .id = ids.picture, .layout = .{ .sizing = fixedSize(64, 64) } });
+        ui.close();
+        const frame = ui.endFrame();
+        defer ui.release(frame);
+        try frame.diagnostics.check();
+        const surface = harness.beginDraw(renderer_viewport);
+        renderer.zuiSubmit(surface, frame) catch |err| {
+            return .init(error.SubmitFailed, "returned error.{t} drawing a content stream", .{err});
+        };
+        if (@hasDecl(Harness, "endDraw")) harness.endDraw();
+
+        const placement = producer.placement() orelse {
+            return .init(error.StreamNotServed, "published no placement to the producer of the stream it drew", .{});
+        };
+        if (placement.stream != stream.id or !std.meta.eql(placement.pixel_size, .{ 64, 64 })) {
+            return .init(error.StreamNotServed, "published a placement of {d} by {d} pixels for a stream drawn at 64 by 64", .{ placement.pixel_size[0], placement.pixel_size[1] });
+        }
+        if (!PixelCheck(Harness).canRead(surface.format)) continue;
+        const pixels: PixelCheck(Harness) = .{ .harness = harness, .tolerance = conformance.tolerance, .scene = .stream, .format = surface.format, .blends_in_srgb_encoding = true };
+        if (pixels.expect(.{ .at = center(frame.rectOf(ids.picture).?), .color = step.shows, .what = step.what })) |violation| return violation;
     }
     return null;
 }

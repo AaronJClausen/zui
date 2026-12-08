@@ -16,12 +16,14 @@ pub const Image = struct {
     width: u32,
     height: u32,
     texels: []const [4]u8,
+    /// From one row to the next, when that is not `width`.
+    texels_per_row: ?u32 = null,
 
     /// The texel at `x`, `y`, each clamped to the nearest edge.
     fn texelClamped(image: Image, x: i32, y: i32) [4]u8 {
         const column: u32 = @intCast(std.math.clamp(x, 0, @as(i32, @intCast(image.width)) - 1));
         const row: u32 = @intCast(std.math.clamp(y, 0, @as(i32, @intCast(image.height)) - 1));
-        return image.texels[row * image.width + column];
+        return image.texels[row * (image.texels_per_row orelse image.width) + column];
     }
 };
 
@@ -162,7 +164,9 @@ pub const DrawOptions = struct {
 ///
 /// `images` says what each image handle's texels are: `{}` when the
 /// scene's handles are `Image`s, or have no images, and otherwise a value
-/// with `fn imageOf(images, handle) zui_draw.reference.Image`.
+/// with `fn imageOf(images, handle) zui_draw.reference.Image`. A content
+/// stream is drawn when `images` also has `fn streamFrameOf(images, stream:
+/// zui.StreamId) ?zui_draw.reference.Image`, its newest finished frame.
 pub fn drawScene(scene: anytype, target: anytype, images: anytype) void {
     executeScene(scene, target, images, null, .{});
 }
@@ -211,6 +215,7 @@ fn executeScene(scene: anytype, target: anytype, images: anytype, blurred_rows: 
     const width = @min(scene.target_size[0], target.width);
     const height = @min(scene.target_size[1], target.height);
     var next_batch: usize = 0;
+    var replaces = false;
     for (scene.primitives, 0..) |*primitive, primitive_index| {
         const touched = within(scene.touchedPixels(primitive), width, height);
         const header = primitive.header;
@@ -222,6 +227,7 @@ fn executeScene(scene: anytype, target: anytype, images: anytype, blurred_rows: 
         };
         while (next_batch < scene.batches.len and scene.batches[next_batch].first_primitive <= primitive_index) : (next_batch += 1) {
             const batch = scene.batches[next_batch];
+            replaces = batch.replaces;
             if (batch.backdrop_blur_command == null or batch.primitive_count == 0 or batch.first_primitive != primitive_index) continue;
             if (touched.isEmpty() or header.kind != .rectangle) continue;
             executor.blurredBackdrop(&primitive.rectangle, header.corner_shape, batch.backdrop_blur_radius, blurred_rows);
@@ -229,12 +235,16 @@ fn executeScene(scene: anytype, target: anytype, images: anytype, blurred_rows: 
         if (touched.isEmpty()) continue;
         switch (header.kind) {
             .rectangle => switch (header.fill) {
-                .solid => executor.solidRectangle(&primitive.rectangle, header.corner_shape),
+                .solid => if (replaces) executor.hole(&primitive.rectangle, header.corner_shape) else executor.solidRectangle(&primitive.rectangle, header.corner_shape),
                 .linear_gradient => executor.linearGradient(&primitive.rectangle, header.corner_shape),
             },
             .glyph => executor.glyph(&primitive.glyph, scene.glyph_atlas),
             .image => {
-                const texels = imageOf(images, scene.textures[primitive.image.texture].image);
+                const texels = switch (scene.textures[primitive.image.texture]) {
+                    .glyph_atlas_page => unreachable,
+                    .image => |handle| imageOf(images, handle),
+                    .stream => |stream| streamFrameOf(images, stream) orelse continue,
+                };
                 if (texels.width == 0 or texels.height == 0) continue;
                 executor.image(&primitive.image, header.corner_shape, texels);
             },
@@ -256,6 +266,12 @@ fn imageOf(images: anytype, handle: anytype) Image {
     if (@TypeOf(handle) == Image) return handle;
     if (@TypeOf(handle) == void) unreachable;
     return images.imageOf(handle);
+}
+
+fn streamFrameOf(images: anytype, stream: zui.StreamId) ?Image {
+    const Images = @TypeOf(images);
+    if (@typeInfo(Images) != .@"struct" or !@hasDecl(Images, "streamFrameOf")) return null;
+    return images.streamFrameOf(stream);
 }
 
 fn within(box: PixelBox, width: u32, height: u32) PixelBox {
@@ -323,6 +339,30 @@ fn PrimitiveExecutor(comptime Destination: type, comptime Color: type, comptime 
                         fill[2] * fill_alpha + border[2] * border_alpha,
                         alpha,
                     });
+                }
+            }
+        }
+
+        /// Clears what is beneath by its coverage, alpha included, so the
+        /// system shows a layer below through it.
+        fn hole(self: Self, rectangle: *const Records.Rectangle, shape: zui.CornerShape) void {
+            var y = self.touched.top;
+            while (y < self.touched.bottom) : (y += 1) {
+                var x = self.touched.left;
+                while (x < self.touched.right) : (x += 1) {
+                    const centre = pixelCentre(x, y);
+                    const clip = clipCoverage(centre, self.clip);
+                    if (clip == 0) continue;
+                    const level = quantize(shapeCoverage(self.localPoint(centre), rectangle.bounds, rectangle.radii, shape, self.to_local) * clip);
+                    if (level == 0) continue;
+                    if (marks_kinds) {
+                        self.mark(x, y, if (level == 255) .rectangle_interior else .rectangle_edge);
+                        continue;
+                    }
+                    const texel = &self.target.texels[@as(usize, @intCast(y)) * self.target.width + @as(usize, @intCast(x))];
+                    var remaining: [4]f32 = undefined;
+                    for (&remaining, texel.*) |*channel, held| channel.* = loaded(held) * (1 - unorm[level]);
+                    texel.* = stored(Destination.format, remaining);
                 }
             }
         }

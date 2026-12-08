@@ -5,6 +5,7 @@ const layout = @import("layout.zig");
 const exit_module = @import("exit.zig");
 const Instant = @import("record.zig").Instant;
 const paths = @import("paths.zig");
+const streams = @import("streams.zig");
 
 /// An open element whose subtree is drawn differently from its parent's:
 /// it clips, has a border to draw after its children, floats, is a hit
@@ -801,6 +802,7 @@ fn Emitter(comptime Ui: type) type {
                 },
                 .custom => if (Ui.RenderCommand.has_custom and drawn) self.push(.{ .bounds = self.snap(bounds), .id = element_id, .z = level.z, .payload = .{ .custom = frame.customs[frame.content_index[element]] } }),
                 .text => if (Ui.has_text) self.emitText(element, element_id, level),
+                .stream => if (Ui.has_streams and drawn) @call(.never_inline, emitStream, .{ self, element, element_id, bounds, visible, level.z, space }),
             }
 
             if (flags.interactive or flags.scroll_x or flags.scroll_y or flags.disabled or flags.captures_pointer) {
@@ -827,6 +829,35 @@ fn Emitter(comptime Ui: type) type {
             const transforms = if (comptime Ui.draws_transforms) transform_ends.own != .none else false;
             if (!level.pushed_clip and !has_border and !floating and !flags.isolate and level.region == parent.region and !flags.focus_scope and !transforms and exit_candidate == null) return null;
             return level;
+        }
+
+        fn emitStream(self: *Self, element: Ui.Index, element_id: u64, bounds: style.Rect, visible: style.Rect, z: i16, space: if (Ui.draws_transforms) u32 else void) void {
+            const frame = self.frame;
+            const stream = frame.streamOf(element);
+            const list = Ui.streamListOf(frame);
+            const is_second_element = std.mem.indexOfScalar(streams.StreamId, list.shown[0..list.shown_count], stream.handle.id) != null;
+            if (!is_second_element) {
+                const diagnostics = &frame.diagnostics;
+                diagnostics.needed.set(.max_streams, diagnostics.needed.get(.max_streams) + 1);
+                if (list.shown_count == list.shown.len) {
+                    diagnostics.exceeded.insert(.max_streams);
+                    if (diagnostics.first_dropped_id == 0) diagnostics.first_dropped_id = element_id;
+                    return;
+                }
+                list.shown[list.shown_count] = stream.handle.id;
+                list.shown_count += 1;
+            }
+            const snapped = self.snap(bounds);
+            const corners = self.cornersIn(snapped, stream.corner_radius, stream.corner_shape);
+            self.push(.{ .bounds = snapped, .id = element_id, .z = z, .payload = .{ .stream = .{
+                .id = stream.handle.id,
+                .corner_radius = corners.radius,
+                .corner_shape = corners.shape,
+                .path = .texture,
+                .not_layer = if (is_second_element) .second_element else if (stream.handle.layer == .none) .not_asked else .no_layer_free,
+                .clip = self.snap(visible),
+                .stretch = if (comptime Ui.draws_transforms) self.stretchOf(space) else 1,
+            } } });
         }
 
         fn exitTrack(parent: Level, element_id: u64, exit_candidate: ?u32, first_command: u32, attempted_before: u32, floating: bool, outer_space: if (Ui.draws_transforms) u32 else void) ExitTrack {
@@ -897,6 +928,8 @@ fn Emitter(comptime Ui: type) type {
             for (commands) |command| {
                 var drawn = command;
                 if (comptime Ui.RenderCommand.draws_paths) if (drawn.payload == .path) continue;
+                // Once its element is no longer declared, a stream may be destroyed.
+                if (comptime Ui.has_streams) if (drawn.payload == .stream) continue;
                 if (fades) exit_module.fadeCommand(Ui.RenderCommand, &drawn, opacity);
                 if (Ui.has_text and drawn.payload == .text) {
                     const content = drawn.payload.text.content;
@@ -1430,8 +1463,7 @@ fn Emitter(comptime Ui: type) type {
 
         fn stretchOf(self: *const Self, space: u32) f32 {
             if (space == no_space) return 1;
-            const to_window = self.results.spaces[space].from_window.inverse() orelse return 1;
-            return paths.stretch(to_window.x_axis[0], to_window.x_axis[1], to_window.y_axis[0], to_window.y_axis[1]);
+            return self.results.spaces[space].stretch();
         }
 
         /// The box of the finite points, controls included; null when none

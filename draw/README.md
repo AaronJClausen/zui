@@ -5,11 +5,12 @@ primitives, in paint order and cut into batches, with the clip,
 transform and texture tables they index. It is the one consumer of a
 frame's commands for every output that draws pixels: a GPU backend
 executes the primitives through the GPU contract, and the CPU reference
-on the processor. Pure Zig, importing only `zui` and `zui_glyphs`, for
-every target the core builds for, `wasm32-freestanding` among them. The
-scene builder and the CPU reference, with its renderer for `offscreen`
-surfaces, are here; the GPU contract comes next (`18-gpu:01-contract`),
-and no window's renderer draws through it yet.
+on the processor. Pure Zig, importing only `zui`, `zui_async` and
+`zui_glyphs`, for every target the core builds for,
+`wasm32-freestanding` among them. The scene builder and the CPU
+reference, with its renderer for `offscreen` surfaces, are here; the GPU
+contract comes next (`18-gpu:01-contract`), and no window's renderer
+draws through it yet.
 
 ```zig
 const zui_draw = @import("zui_draw");
@@ -45,8 +46,8 @@ holds until the next `build`:
 | `edges` | each a `FillEdge`, `[4]f32` x0, y0, x1, y1 on the device, cut to its band's rows; each band reads its run of them |
 | `clips` | each `[4]f32` in device pixels, entry 0 the whole target |
 | `transforms` | `to_device` and `to_local`, each an affine `[6]f32`, entry 0 the identity |
-| `textures` | the glyph atlas's page and each image handle, in the order first drawn |
-| `batches` | runs of primitives one draw executes, each binding up to 8 textures, and `then`, a custom command to hand to the renderer before the next; a batch whose `material_command` is set holds one solid rectangle and binds no texture, and that command's material pipeline draws it in place of its fallback |
+| `textures` | the glyph atlas's page, each image handle and each content stream, in the order first drawn |
+| `batches` | runs of primitives one draw executes, each binding up to 8 textures, and `then`, a custom command to hand to the renderer before the next; a batch whose `material_command` is set holds one solid rectangle and binds no texture, and that command's material pipeline draws it in place of its fallback; one that `replaces` holds the hole of a stream's layer below, drawn with `replace` blending |
 | `glyph_atlas` | the `zui_glyphs.Atlas(.rg8)` the glyphs sample, kept between frames; whoever uploads it clears its `changed` |
 | `diagnostics` | what was left out, culled and lowered |
 
@@ -62,8 +63,9 @@ A frame with one atlas page and no image, material, backdrop blur or
 custom command is one batch. A batch ends only where a primitive needs a
 ninth texture, at a custom command, or at a material or a blurred
 backdrop blur, whose rectangle is a batch alone naming its command
-(`Batch.material_command`, `Batch.backdrop_blur_command`); a clip, a
-transform, a kind or a color never ends one.
+(`Batch.material_command`, `Batch.backdrop_blur_command`), or at a
+content stream's hole (`Batch.replaces`); a clip, a transform, a kind or
+a color never ends one.
 
 `zui_draw.Device` says what the device a scene is built for draws, known
 only once it has started: its `corner_shapes`, whether its target has
@@ -145,6 +147,15 @@ is allocated after it. A surface larger than the limit, of a format not
 reserved or not `offscreen` is refused with an error. Its last frame's
 `diagnostics` are the scene builder's.
 
+**Content streams.** `CpuRenderer` shows streams whose producers write
+SDR pixels on the processor (`pixels_copied`), kept in
+`zui_draw.PixelStreams`: `Options.streams` reserves 8 of them and 4 MiB
+of pixels at `init`, each stream taking its `max_pixel_size` times its
+`ring`. A frame samples the newest finished frame where the producer
+wrote it, held until the frame is drawn, and neither side ever waits for
+the other. `drawScene` takes a stream's frame from its images'
+`streamFrameOf`, when they have one, and draws nothing for it otherwise.
+
 `zui_draw.ConformanceReference` is the reference as zui's renderer suite
 takes it from a harness (SPEC.md §19.4): a `CpuRenderer` of both formats
 that draws each frame the backend drew, and says what drew each pixel,
@@ -206,6 +217,9 @@ says this device cannot draw at run time, a `material` as a rectangle in
 its fallback among the others, a `corner_shape` drawn round and an
 `extended_color` clamped to 0 and 1. `culled`, `texts_without_font`,
 `texts_not_stored` and `commands_consumed` are counts, not failures.
+`streams` lists up to 16 of the content streams drawn, each with its
+path, why it is not a layer and, from a renderer, why its texture path
+is not an earlier one.
 
 ## Limits
 

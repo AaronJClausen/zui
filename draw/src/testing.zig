@@ -32,6 +32,7 @@ pub fn expectGuarantees(scene: anytype) !void {
             const header = scene.primitives[batch.first_primitive].header;
             try testing.expect(header.kind == .rectangle and header.fill == .solid);
         }
+        if (batch.replaces) try testing.expect(batch.primitive_count == 1 and scene.primitives[batch.first_primitive].header.kind == .rectangle);
         for (scene.primitives[batch.first_primitive..][0..batch.primitive_count]) |*primitive| {
             switch (primitive.header.kind) {
                 .glyph => try testing.expect(batch.slotOf(primitive.glyph.page) != null),

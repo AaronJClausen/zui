@@ -34,11 +34,12 @@ try renderer.zuiSubmit(host.zuiSurface(.main), frame);
 compile time, the largest surface it draws (`target_size_limit`, 3840 by
 2160 pixels by default), the scene builder's `capacities`, and its
 `images`: how many it keeps (64) and the pixels they hold together (4
-MiB). It draws what the CPU reference draws: every optional command,
-every corner shape, gradients, shadows, transforms and extended colors,
-its text on the pixel grid in the fonts `init` is given. Its surfaces
-are `win32` windows on Windows, `wayland` and `x11` windows on Linux,
-and `offscreen` images of its own, read with `pixel` and `drawnTexels`.
+MiB), and its `streams`, the same (8 and 16 MiB). It draws what the CPU
+reference draws: every optional command, every corner shape, gradients,
+shadows, transforms and extended colors, its text on the pixel grid in
+the fonts `init` is given. Its surfaces are `win32` windows on Windows,
+`wayland` and `x11` windows on Linux, and `offscreen` images of its own,
+read with `pixel` and `drawnTexels`.
 
 On a `win32` window, `zuiSubmit` draws the frame into pixels reserved at
 `init` and writes them into the window's client area with GDI's
@@ -82,6 +83,19 @@ other handle. `makeImage`, `updateImage` and `destroyImage` keep an
 image's pixels, sRGB-encoded with straight alpha, in a table reserved at
 `init`: a slot each, and the first run of the table's texels that fits.
 A frame that names an image destroyed draws nothing there.
+
+It shows content streams (SPEC.md §16.9) by `pixels_copied` alone: a
+producer on any one thread of this process writes SDR pixels into a ring
+reserved at `init`, and each frame draws the newest it finished, without
+either waiting for the other. `zuiMakeStream`, `zuiDestroyStream` and
+`zuiStreamReport` are called on the thread that submits. Until
+`zui_app.contextConfig` sets it, a context names the paths itself:
+
+```zig
+const Ui = zui.Context(zui_app.contextConfig(zui_cpu_renderer.Renderer, .{ .Text = MyText, .stream_paths = zui_cpu_renderer.Renderer.zui_stream_paths }));
+const meter = try renderer.zuiMakeStream(.{ .producer = .cpu, .max_pixel_size = .{ 256, 64 }, .waker = host.zuiWaker() });
+const producer = renderer.zuiStreamProducer(meter.id); // for the thread that draws it
+```
 
 ## What it needs at run time
 
@@ -133,6 +147,11 @@ window's resize included.
 - **Images.** Every slot taken, or no run of free texels long enough, is
   `error.CapacityExceeded` from `makeImage`; an image destroyed is
   `error.UnknownImage` from `updateImage`.
+- **Streams.** A producer that is not `.cpu`, or a format other than
+  `.sdr`, is `error.Unsupported` from `zuiMakeStream`, and so is every
+  `zuiExportStream`; a ring larger than all the pixels reserved is
+  `error.TooLarge`, and one larger than other streams leave
+  `error.OutOfMemory`.
 - **Diagnostics.** `diagnostics` is what building the last frame left
   out, culled and lowered (`zui_draw.Diagnostics`); `presentation`
   counts the frames presented, cropped, skipped and drawn in SDR in
@@ -147,7 +166,7 @@ Run from `renderers/cpu/`:
 
 | Command | What it does |
 |---|---|
-| `zig build test` | the image table making, updating, reusing and refusing images; frames drawn offscreen through the renderer, with an image and its clear color, with an allocator that fails after `init`; the surfaces it refuses and the windows it presents into; a window's pixels written in the layout its channel masks and byte order say and read back; an X server's setup read for a visual's layout; and, on Windows, GDI writing the reference's pixels into a bitmap, read back with their alpha, at a size below the one reserved, and leaving them as they were |
+| `zig build test` | the image table making, updating, reusing and refusing images; frames drawn offscreen through the renderer, with an image and its clear color, with an allocator that fails after `init`; a content stream whose producer's thread stalls, left on its last frame; the surfaces it refuses and the windows it presents into; a window's pixels written in the layout its channel masks and byte order say and read back; an X server's setup read for a visual's layout; and, on Windows, GDI writing the reference's pixels into a bitmap, read back with their alpha, at a size below the one reserved, and leaving them as they were |
 | `zig build conformance` | in a window that is never shown, a Win32 window, a Wayland surface with no role or, with `ZUI_HOST_BACKEND=x11`, an X11 window never mapped: every scene of the test card presented into it, each identical to its approved image, `apps/test_card/snapshots/<scene>.reference.png`, pixel for pixel, read back on Linux from the memory the compositor or X server reads, on X11 through MIT-SHM and `PutImage` both, with each way's time a frame; `zui_testing.expectRendererConforms` through the window, resized to each size the suite draws, compared with the CPU reference at scales of 1, 1.25, 1.5 and 2; the window resized smaller, past the size reserved and back, and an scRGB surface, each drawn as the approved image's top-left, with an allocator that fails after `init`; every scene of the test card drawn offscreen at those four scales, compared with the CPU reference's drawing and, at a scale of 1, its approved image, the images of a scene that differs written to the directory `ZUI_TEST_CARD_FAILURES` names; on Linux, a second window attached, presented into and detached, and one past `max_surfaces` refused; and a Win32 or X11 window destroyed, `error.SurfaceLost`. Skipped, saying why, without a display server, and on macOS. It reruns every time, as its outcome is the display server's |
 | `zig build check` | compiles the tests and the conformance harness, with `-Dtarget` for another system's |
 | `zig build fmt` | formats the package |
