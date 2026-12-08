@@ -1095,6 +1095,28 @@ test "at no border width the design skin draws no muted edge, rim or divider, an
     try testing.expectEqual(zui.Edges.all(2), skin.zuiStyle(.checkbox_box, .idle, &.{}).focus_ring.?.widths);
 }
 
+test "a radio's ring and its dot are circles in the default design, as its indicator shape asks" {
+    var tokens: zui.design.Tokens(Ui, void) = .{};
+    _ = zui_design.resolve(zui_design.default, .{ .theme = .dark }, &tokens);
+    const skin: zui_widgets.DesignSkin(Ui) = .{ .tokens = &tokens };
+    for ([_]zui_widgets.Part{ .radio_circle, .radio_circle_selected }) |part| {
+        for (std.enums.values(zui.WidgetState)) |state| {
+            const style = skin.zuiStyle(part, state, &.{});
+            try testing.expectEqual(zui.CornerRadius.all(zui_design.bubble_radius), style.corner_radius);
+            try testing.expectEqual(zui.CornerShape.round, style.corner_shape);
+        }
+    }
+
+    var sharp_design = zui_design.default;
+    sharp_design.shapes.set(.indicator, .sharp);
+    var sharp_tokens: zui.design.Tokens(Ui, void) = .{};
+    _ = zui_design.resolve(sharp_design, .{ .theme = .dark }, &sharp_tokens);
+    const sharp_skin: zui_widgets.DesignSkin(Ui) = .{ .tokens = &sharp_tokens };
+    const asked_for = sharp_skin.zuiStyle(.radio_circle, .idle, &.{});
+    try testing.expectEqual(zui.CornerRadius.all(4), asked_for.corner_radius);
+    try testing.expectEqual(zui.CornerShape.continuous, asked_for.corner_shape);
+}
+
 test "the design skin's widths keep their ratio to the border width, and none is below 1 at high contrast" {
     const thin = tokensAtBorderWidth(.thin, .normal);
     const thick = tokensAtBorderWidth(.thick, .normal);
