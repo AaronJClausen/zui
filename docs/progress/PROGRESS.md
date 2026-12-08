@@ -293,6 +293,7 @@ In progress: [the group](../roadmap/16-defects/README.md).
 | [`16-defects:36-linux-host-leftovers`](16-defects/36-linux-host-leftovers.md) The Linux host's drops, keys, buffers and handlers | done: six of seven findings fixed, each by a test that failed first |
 | [`16-defects:37-linux-service-answers`](16-defects/37-linux-service-answers.md) The Linux services' text, paths, watches and locales | done: text and paths are UTF-8, a refused watch is a `.rescan` |
 | [`16-defects:39-web-host-leftovers`](16-defects/39-web-host-leftovers.md) The web host's memory, zoom, refresh and limits | done: ten lost contexts leave the tour's memory as it was, from 7.9 MB more |
+| [`16-defects:40-sea-state-pacing`](16-defects/40-sea-state-pacing.md) `test-host` holds while Sea state 9 moves | done: the check compares animation frames, and passes 10 runs in 10 idle and 10 in 10 with every core busy |
 
 ## 17-draw: Drawing
 

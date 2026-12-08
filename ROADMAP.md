@@ -160,7 +160,6 @@ last package has landed.
 | `16-defects:30-windows-runner-exit` | `core/build.zig`, `.github/workflows/full.yml` | | waiting on CI: three nightly full-matrix runs that pass core's Windows shards; a `zui_app` hang was reproduced on Windows and fixed, CI's own "failed to respond" was not |
 | `16-defects:35-host-settings-unset` | `hosts/native/` | | waiting on Windows: built, its conformance suite to run there |
 | `16-defects:38-windows-host-leftovers` | `hosts/native/windows/` | | waiting on Windows: its tests run only there |
-| `16-defects:40-sea-state-pacing` | `hosts/web/`, `renderers/webgl/` | | |
 | `11-polish:72-surface-kinds` | `core/src/design.zig`, `core/zui_design/`, `core/zui_widgets/`, `core/zui_widgets_data/`, `apps/tour/` | `11-polish:66-colors-from-bases` | waiting on the owner's review of 16 permutations: Toolbar, StatusBar and Table/alternate_rows at `glance` |
 | `11-polish:73-translucent-surfaces` | `core/src/design.zig`, `core/zui_design/`, `core/zui_widgets/`, `apps/review/` | `11-polish:65-factors-and-presets`, `11-polish:72-surface-kinds` | waiting on the owner's review of `zui_themes.fluent`'s overlays, toolbars and status bars, now translucent |
 | `11-polish:74-automatic-colors` | `core/zui_design/`, `themes/` | `11-polish:66-colors-from-bases` | waiting on the owner's review of `zui_themes.boring`, `.breeze`, `.dystopian`, `.futuristic`, `.hobby`, `.professional` and `.tooling`: their status colors |

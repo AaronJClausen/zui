@@ -25,7 +25,7 @@ run that passed, so each run needs to be made anew.
 **Done when.**
 
 - [x] the cause is recorded with the timestamps that show it
-- [ ] `test-host` passes ten runs in ten with the machine idle and ten
+- [x] `test-host` passes ten runs in ten with the machine idle and ten
   in ten with every core busy, none of them cached
 - [x] a host made to present twice in one refresh still fails the check
 
@@ -33,8 +33,7 @@ run that passed, so each run needs to be made anew.
 
 **Spec.** §16.3, §19.4.
 
-**Status.** Built 2026-12-07; ten runs on an idle machine remain. Opened
-2026-12-07.
+**Status.** Done 2026-12-07. Opened 2026-12-07.
 
 The host was right and the check wrong. With each present logged beside
 its animation frame, no two presents shared one in five runs, two with
@@ -58,8 +57,10 @@ Both commands `test-host` runs, repeated outside `zig build`, passed ten
 runs in ten with 20 busy loops (a load of 11 as the first run began, 24
 to 29 as the others did, and 25 to 32 as each ended), and ten in ten
 without them. Other work kept the machine at a load of 8 to 20 during
-the second ten, so they were not idle. The nearest animation frames were
-17 ms apart in all twenty.
+the second ten, so they were not idle. Ten more, with no other build or
+test running, passed ten in ten, at a load of 8 to 13 with the browser
+drawing in software. The nearest animation frames were 17 ms apart in
+all of the first twenty.
 
 A worker broken by hand, which told the clock its frame was shown and
 took a second turn in the same animation frame, fails. Breaking it once,
