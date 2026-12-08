@@ -1,4 +1,5 @@
 const std = @import("std");
+const builtin = @import("builtin");
 const zui_draw = @import("zui_draw");
 const test_card = @import("zui_test_card");
 const headless = @import("test_card_headless");
@@ -406,6 +407,7 @@ fn freeFiles(files: *const [scene_files.count][]u8) void {
 }
 
 test "approving a scene of the review writes its files alone, after which every comparison passes" {
+    if (builtin.os.tag == .wasi) return error.SkipZigTest; // `run_wasi.mjs` gives the tests no directory.
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
     const card_review = try testing.allocator.create(CardReview);
@@ -457,6 +459,7 @@ test "approving a scene of the review writes its files alone, after which every 
 }
 
 test "a directory without a scene's files reviews it as new, and approving writes them" {
+    if (builtin.os.tag == .wasi) return error.SkipZigTest; // `run_wasi.mjs` gives the tests no directory.
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
     const card_review = try testing.allocator.create(CardReview);

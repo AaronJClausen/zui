@@ -16,7 +16,6 @@ and each is given its Grounding, Plan and Done when as it is taken.
 | `11-polish:06-text-editing` Text editing | not started; waits on `20-input:04-hosts-adopt` and `12-font-system:03-runs-and-atlas` |
 | `11-polish:12-developer-experience-audit` A developer-experience audit | not started |
 | `11-polish:31-rich-text-reordering` Rich text and the reorderable list | not started; waits on `12-font-system:03-runs-and-atlas` and `11-polish:06-text-editing` |
-| `11-polish:41-pixel-hashes` The test card's pixels against the reference | waiting on CI: built and passing on Linux; the first `native-linux` run of the check |
 | `11-polish:50-decorated-designs` Designs that need more than tokens | not started |
 | `11-polish:72-surface-kinds` Surfaces by depth, tint, strength and material | waiting on the owner's review of 16 permutations: the kinds, chrome, alternate rows and `zuiKinds` built, every role of today unchanged |
 | `11-polish:73-translucent-surfaces` Translucent and blurred surfaces, and their dial | built; waiting on the owner's review of `zui_themes.fluent`'s overlays, toolbars and status bars |

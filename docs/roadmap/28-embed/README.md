@@ -22,7 +22,6 @@ which path each element took is reported in `Diagnostics`.
 
 | Item | Status |
 |---|---|
-| `28-embed:02-shared-textures` Textures shared on one device | waiting on CI: built; `gpu/direct3d`'s producer suite and `renderers/gpu`'s stream tests to run in the WARP jobs |
 | `28-embed:03-across-processes` GPU memory shared between processes | not started |
 | `28-embed:04-compositor-layers` Layers the system composites | not started |
 | `28-embed:05-minimap-sample` The minimap sample | not started |

@@ -36,9 +36,9 @@ next display frame, not at once.
 
 **Done when.**
 
-- [ ] on every backend, a producer that stalls for a second leaves the
+- [x] on every backend, a producer that stalls for a second leaves the
   UI's frame times unchanged, and the element shows its last frame
-- [ ] the reference renderer and each backend draw a stream with a clip,
+- [x] the reference renderer and each backend draw a stream with a clip,
   a rounded corner and a transform as they draw an image
 - [x] `zui_app` makes and destroys a renderer's streams on the thread
   that submits, hands each placed layer to the renderer before the frame
@@ -49,32 +49,31 @@ next display frame, not at once.
 
 **Spec.** The content stream's section, §16.
 
-**Status.** Built, waiting on CI. Slice A is done: streams in the core,
-the drawing stage and the CPU renderer. The core has the vocabulary of
-§16.9, `ui.stream` and its command, `ui.streamInput`,
-`Limits.max_streams`, `zui.streamPlacementOf` and the renderer's rules
-of §16.9.8; `zui_draw` draws a stream's texture entry and the hole of a
-layer below, and lists each stream in `Diagnostics.streams`. The
-reference draws a stream under a clip, a rounded corner and a transform
-exactly as the same image, and on the CPU renderer a producer thread
-that stalls leaves the element on its last frame. No scenario of core's
-`zig build counts` changed; in `draw/`, building 4,096 boxes takes 1.47%
-more instructions and 1,000 texts 0.51%.
+**Status.** Done. Slice A: streams in the core, the drawing stage and
+the CPU renderer. The core has the vocabulary of §16.9, `ui.stream` and
+its command, `ui.streamInput`, `Limits.max_streams`,
+`zui.streamPlacementOf` and the renderer's rules of §16.9.8; `zui_draw`
+draws a stream's texture entry and the hole of a layer below, and lists
+each stream in `Diagnostics.streams`. The reference draws a stream under
+a clip, a rounded corner and a transform exactly as the same image, and
+on the CPU renderer a producer thread that stalls leaves the element on
+its last frame. No scenario of core's `zig build counts` changed; in
+`draw/`, building 4,096 boxes takes 1.47% more instructions and 1,000
+texts 0.51%.
 
-Slice B is built: streams on the GPU and in the application loop. The
-recording backend, OpenGL, OpenGL ES, Vulkan and Direct3D 12 share
-textures with a producer on another thread; the GPU renderer shows them
-and pixels copied from the processor; and `zui_app` makes and destroys
-streams on the thread that submits, hands over layers and draws a
-stream's wake at the next display frame. On OpenGL, OpenGL ES and Vulkan
-a stream under a clip, a rounded corner and a transform is drawn as the
-same image, within `zui_testing.reference_tolerances`, and there and on
-the recording backend a producer that stalls for a second leaves the
-frame times unchanged and the element on its last frame.
+Slice B: streams on the GPU and in the application loop. The recording
+backend, OpenGL, OpenGL ES, Vulkan and Direct3D 12 share textures with a
+producer on another thread; the GPU renderer shows them and pixels
+copied from the processor; and `zui_app` makes and destroys streams on
+the thread that submits, hands over layers and draws a stream's wake at
+the next display frame. On OpenGL, OpenGL ES and Vulkan a stream under a
+clip, a rounded corner and a transform is drawn as the same image,
+within `zui_testing.reference_tolerances`, and there and on the
+recording backend a producer that stalls for a second leaves the frame
+times unchanged and the element on its last frame.
 
-The first two boxes wait for Direct3D 12, whose tests are written but
-run only on Windows: in CI's WARP jobs, check `gpu/direct3d`'s producer
-suite and `renderers/gpu`'s stream tests.
+Direct3D 12 passed the same tests on WARP in CI (run 48144914787):
+`gpu/direct3d`'s producer suite and `renderers/gpu`'s stream tests.
 
 **What a stream's new frame costs an idle window,** for *A frame for a
 stream's new frame alone* in `docs/roadmap/decisions.md`: processor

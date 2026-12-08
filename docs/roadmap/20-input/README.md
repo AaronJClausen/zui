@@ -30,4 +30,3 @@ slices it then.
 | Item | Status |
 |---|---|
 | `20-input:04-hosts-adopt` The hosts report it | in progress: every host moved and the old names gone; next the Windows IME, on Windows |
-| `20-input:05-system-settings` The interaction settings the system gives | waiting on CI: built; the Windows host's tests to run there |

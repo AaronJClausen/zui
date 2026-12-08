@@ -204,6 +204,7 @@ In progress: [the group](../roadmap/11-polish/README.md).
 | [`11-polish:38-test-card`](11-polish/38-test-card.md) The test card | done |
 | [`11-polish:39-frame-snapshots`](11-polish/39-frame-snapshots.md) Frame snapshots | done |
 | [`11-polish:40-terminal-snapshots`](11-polish/40-terminal-snapshots.md) Terminal snapshots | done |
+| [`11-polish:41-pixel-hashes`](11-polish/41-pixel-hashes.md) The test card's pixels against the reference | done: `test-card -- --check` compares every scene with the CPU reference's, offscreen at four scales and in the window, in CI too, writing the drawn, approved and diff images on a mismatch |
 | [`11-polish:42-scripted-input`](11-polish/42-scripted-input.md) Scripted input on the test card | done |
 | [`11-polish:43-test-card-review`](11-polish/43-test-card-review.md) The test card's review mode | done: `test-card -- --review` in `hosts/native/` shows each scene the reference draws differently from its approved files, and a key approves it, writing that scene's files alone |
 | [`11-polish:44-test-card-on-the-web`](11-polish/44-test-card-on-the-web.md) The test card in the web checks | retired: folded into `18-gpu:05-webgl2` |
@@ -352,6 +353,7 @@ In progress: [the group](../roadmap/20-input/README.md).
 | [`20-input:01-contract`](20-input/01-contract.md) The larger vocabulary, in the spec | done |
 | [`20-input:02-core-modules-adopt`](20-input/02-core-modules-adopt.md) The core, the modules and the wire adopt it | done: every event, origin, setting and the text-input session in the core, the widgets on them, and the wire at version 3 |
 | [`20-input:03-frame-requests`](20-input/03-frame-requests.md) Requests declaration can make | done: `ui.call` asks for a host's service in declaration, `zui_app` carries it out after the frame and a replay does not; `limits.max_service_calls` is 0 by default, which compiles it out |
+| [`20-input:05-system-settings`](20-input/05-system-settings.md) The interaction settings the system gives | done: each host reports what its platform gives, and the caret, held buttons, double clicks and scroll bars follow it |
 
 ## 26-profile: Profiling
 
@@ -385,6 +387,7 @@ In progress: [the group](../roadmap/28-embed/README.md).
 | Item | Status |
 |---|---|
 | [`28-embed:01-embedding-in-spec`](28-embed/01-embedding-in-spec.md) Content drawn elsewhere, in the spec | done |
+| [`28-embed:02-shared-textures`](28-embed/02-shared-textures.md) Textures shared on one device | done: streams in the core, `zui_draw`, the CPU and GPU renderers and `zui_app`, shared with a producer on another thread on Direct3D 12, Vulkan, OpenGL and OpenGL ES, and copied from its pixels everywhere |
 
 ## 29-agents: Agents in development
 

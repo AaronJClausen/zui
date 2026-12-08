@@ -169,11 +169,9 @@ last package has landed.
 | `11-polish:73-translucent-surfaces` | `core/src/design.zig`, `core/zui_design/`, `core/zui_widgets/`, `apps/review/` | `11-polish:65-factors-and-presets`, `11-polish:72-surface-kinds` | waiting on the owner's review of `zui_themes.fluent`'s overlays, toolbars and status bars, now translucent |
 | `11-polish:74-automatic-colors` | `core/zui_design/`, `themes/` | `11-polish:66-colors-from-bases` | waiting on the owner's review of `zui_themes.boring`, `.breeze`, `.dystopian`, `.futuristic`, `.hobby`, `.professional` and `.tooling`: their status colors |
 | `17-draw:05-renderers-on-draw` | `renderers/`, `hosts/` | `17-draw:04-conformance-on-the-reference` | waiting on Windows: the tour and the test card to run there in a window on the GPU renderer; all else done |
-| `11-polish:41-pixel-hashes` | `apps/test_card/`, `renderers/`, `hosts/native/`, `.github/` | `11-polish:39-frame-snapshots`, `17-draw:03-cpu-reference`, `17-draw:04-conformance-on-the-reference`, `17-draw:05-renderers-on-draw` | waiting on CI: built and passing on Linux; the first `native-linux` run of the check |
 | `26-profile:05-analyzer` | `profile/` | `26-profile:03-io-and-waits`, `26-profile:04-counters-and-sampling` | waiting on `26-profile:08-startup-and-close`: built, but for the slow close |
 | `17-draw:06-effects` | `draw/`, `gpu/` | `17-draw:05-renderers-on-draw`, `18-gpu:01-contract`, `18-gpu:03-direct3d`, `18-gpu:04-opengl` | |
 | `11-polish:12-developer-experience-audit` | `examples/`, `README.md`, `docs/` | `11-polish:09-template-project`, `11-polish:10-samples`, `18-gpu:08-retire-sokol` | |
-| `28-embed:02-shared-textures` | `core/src/`, `draw/`, `gpu/`, `renderers/` | `28-embed:01-embedding-in-spec`, `18-gpu:03-direct3d`, `18-gpu:04-opengl` | waiting on CI: built; `gpu/direct3d`'s producer suite and `renderers/gpu`'s stream tests to run in the WARP jobs |
 | `17-draw:09-color-filter` | `core/src/`, `core/zui_design/`, `draw/`, `gpu/`, `renderers/`, `apps/tour/` | `11-polish:63-color-adjustments-and-high-contrast`, `17-draw:05-renderers-on-draw`, `19-present:01-contract`, `18-gpu:03-direct3d`, `18-gpu:04-opengl`, `18-gpu:05-webgl2` | |
 | `17-draw:18-path-builder-speed` | `core/src/`, `draw/` | | waiting on the owner's `turbo`: the chart, the sparklines, the node graph, the trail and the shapes built in about the instructions of their budgets or fewer (the sparklines from 4.77 M to 1.50 M); next `bench-vector` and `bench-compare` in benchmarking mode, where the sparklines may still miss their 150 µs |
 | `11-polish:76-card-surface-roles` | `apps/test_card/`, `draw/` | `11-polish:72-surface-kinds`, `17-draw:18-path-builder-speed` | waiting on `17-draw:18-path-builder-speed` |
@@ -190,7 +188,6 @@ last package has landed.
 | `31-compute:03-gpu-timing` | `gpu/`, `core/zui_profile/` | `31-compute:02-adopt-a-device` | |
 | `31-compute:05-record-into` | `gpu/`, `renderers/`, `core/zui_app/` | `31-compute:02-adopt-a-device` | |
 | `20-input:04-hosts-adopt` | `hosts/`, `renderers/terminal/` | `20-input:02-core-modules-adopt` | in progress: every host moved and the old names gone; next the Windows IME, on Windows |
-| `20-input:05-system-settings` | `core/src/`, `hosts/` | `20-input:04-hosts-adopt` | waiting on CI: built; the Windows host's tests to run there |
 | `21-windowing:10-fullscreen` | `core/src/`, `core/zui_app/`, `hosts/`, `apps/tour/` | `33-adaptive:01-adaptive-in-spec`, `20-input:04-hosts-adopt` | |
 | `26-profile:09-scripted-runs` | `core/zui_profile/`, `profile/` | `26-profile:05-analyzer`, `20-input:02-core-modules-adopt` | |
 | `26-profile:10-guided-runs` | `core/zui_profile/` | `26-profile:07-viewer`, `20-input:04-hosts-adopt` | |
