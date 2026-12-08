@@ -14,8 +14,8 @@ and each is given its Grounding, Plan and Done when as it is taken.
 | Item | Status |
 |---|---|
 | `11-polish:06-text-editing` Text editing | not started; waits on `20-input:04-hosts-adopt` and `12-font-system:03-runs-and-atlas` |
-| `11-polish:10-samples` Samples | not started; waits on `18-gpu:08-retire-sokol` |
-| `11-polish:12-developer-experience-audit` A developer-experience audit | not started; waits on `18-gpu:08-retire-sokol` |
+| `11-polish:10-samples` Samples | not started |
+| `11-polish:12-developer-experience-audit` A developer-experience audit | not started; waits on `11-polish:10-samples` |
 | `11-polish:31-rich-text-reordering` Rich text and the reorderable list | not started; waits on `12-font-system:03-runs-and-atlas` and `11-polish:06-text-editing` |
 | `11-polish:41-pixel-hashes` The test card's pixels against the reference | not started; waits for `17-draw:05-renderers-on-draw` |
 | `11-polish:43-test-card-review` The test card's review mode | not started; redone on `17-draw:03-cpu-reference` |

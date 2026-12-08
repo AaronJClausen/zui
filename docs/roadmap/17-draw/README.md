@@ -29,7 +29,7 @@ slices it then.
 
 | Item | Status |
 |---|---|
-| `17-draw:05-renderers-on-draw` The renderers on the drawing stage | in progress: slices 1 to 4, raylib removed and the sokol and WebGL renderers on `zui_draw` (the tour on sokol from 165 draws and 978 KB a frame to 1.6 and 167 KB, on the page from 1.35 MB a frame to 79 KB), sokol run on Windows; Direct3D's pixels against the reference wait on `18-gpu:03-direct3d` |
+| `17-draw:05-renderers-on-draw` The renderers on the drawing stage | in progress: slices 1 to 4, raylib removed and the sokol and WebGL renderers on `zui_draw` (the tour on sokol from 165 draws and 978 KB a frame to 1.6 and 167 KB, on the page from 1.35 MB a frame to 79 KB), sokol run on Windows; sokol has left (`18-gpu:08-retire-sokol`) and every renderer that draws pixels is on `zui_draw`; next its two open boxes checked against the GPU renderer |
 | `17-draw:06-effects` Effects on the new pipeline | not started |
 | `17-draw:07-vocabulary` A larger vocabulary | not started |
 | `17-draw:09-color-filter` A color filter over everything zui draws | not started |

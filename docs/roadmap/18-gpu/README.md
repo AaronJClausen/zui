@@ -29,7 +29,6 @@ slices it then.
 
 | Item | Status |
 |---|---|
-| `18-gpu:02-shaders` The shaders | in progress: every language compiled in CI; sokol-shdc leaves with `18-gpu:08-retire-sokol` |
+| `18-gpu:02-shaders` The shaders | in progress: sokol-shdc gone; no CI job validates the WGSL yet |
 | `18-gpu:06-vulkan` Vulkan | in progress: slices 1 to 4, offscreen and in Wayland, X11 and Win32 windows, passing the contract and the test card on Linux and Windows, first in the GPU renderer's backends on Linux and after Direct3D 12 on Windows; waiting on `19-present:04-loss-and-resize` for a lost device recovered |
 | `18-gpu:07-webgpu` WebGPU | not started |
-| `18-gpu:08-retire-sokol` sokol, retired | not started |

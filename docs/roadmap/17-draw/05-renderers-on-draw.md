@@ -167,3 +167,7 @@ at least 1/4096, so dividing by `max(b, 1/4096)` changes no coverage;
 and, that warning gone, of an uninitialized result in `deviceEdge`,
 which now calls `edgeCoverage` once, last, with the same arguments as
 before. The shaders were regenerated.
+
+Since then sokol has left (`18-gpu:08-retire-sokol`), and the GPU
+renderer draws the tour and the test card. Next: the two open boxes,
+checked against it.

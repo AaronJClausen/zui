@@ -24,11 +24,11 @@ a content stream's hole draws with (SPEC.md §13.6.5, §16.9.7).
 
 **Done when.**
 
-- [ ] every shader exists for HLSL, GLSL and GLSL ES, SPIR-V, WGSL and
+- [x] every shader exists for HLSL, GLSL and GLSL ES, SPIR-V, WGSL and
   Metal's language
 - [ ] each is checked against the reference by the backend that uses it,
   and the ones with no backend yet are at least compiled in CI
-- [ ] sokol-shdc and its generated files are gone
+- [x] sokol-shdc and its generated files are gone
 
 **Settled.** Each language is written by hand from the spec's
 mathematics, the default (`docs/roadmap/decisions.md`). GLSL 3.30 core,
@@ -188,4 +188,6 @@ MSL layout member by member against its Zig struct. No pixel has been
 drawn by the MSL yet: `14-macos:05-metal` checks it against the CPU
 reference, compiling it with fast math off, which Metal's compiler turns
 on by default. CI's `gpu-shaders-msl` compiles every stage (run
-47958531169). Next: sokol-shdc removed with `18-gpu:08-retire-sokol`.
+47958531169). sokol-shdc and its generated files left with
+`18-gpu:08-retire-sokol`. Remaining: the second box, since no CI job
+validates the WGSL.
