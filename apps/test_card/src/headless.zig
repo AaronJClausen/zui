@@ -109,6 +109,54 @@ pub fn snapshotFileName(buffer: []u8, scene: test_card.Scene, placement: Snapsho
     return std.fmt.bufPrint(buffer, "{t}.{t}.txt", .{ scene, placement });
 }
 
+/// `scene` held from the card's first frame and written to `writer` as the
+/// snapshot `placement` approves.
+pub fn writeSceneSnapshot(gpa: std.mem.Allocator, io: std.Io, writer: *std.Io.Writer, scene: test_card.Scene, placement: SnapshotPlacement) !void {
+    switch (placement) {
+        inline else => |each| {
+            const SceneHarness = Harness(each.Renderer());
+            const harness = try gpa.create(SceneHarness);
+            defer gpa.destroy(harness);
+            harness.* = .{};
+            try harness.init(gpa, io);
+            defer harness.deinit();
+            const drawn = harness.heldFrame(scene);
+            defer harness.ui.release(drawn);
+            try harness.writeSnapshot(writer, drawn);
+        },
+    }
+}
+
+/// What approving a file did to it.
+pub const Approval = enum { unchanged, written };
+
+/// Writes `scene`'s snapshot in `placement` into `directory`, leaving the
+/// file untouched when it already holds it.
+pub fn approveSnapshot(gpa: std.mem.Allocator, io: std.Io, directory: std.Io.Dir, scene: test_card.Scene, placement: SnapshotPlacement) !Approval {
+    var drawn: std.Io.Writer.Allocating = .init(gpa);
+    defer drawn.deinit();
+    try writeSceneSnapshot(gpa, io, &drawn.writer, scene, placement);
+    var name_buffer: [64]u8 = undefined;
+    const name = try snapshotFileName(&name_buffer, scene, placement);
+    if (try readApprovedSnapshot(gpa, io, directory, scene, placement)) |approved| {
+        defer gpa.free(approved);
+        if (std.mem.eql(u8, approved, drawn.written())) return .unchanged;
+    }
+    try directory.writeFile(io, .{ .sub_path = name, .data = drawn.written() });
+    return .written;
+}
+
+/// The text of `scene`'s approved snapshot in `directory`, or null when the
+/// directory holds none; the caller frees it.
+pub fn readApprovedSnapshot(gpa: std.mem.Allocator, io: std.Io, directory: std.Io.Dir, scene: test_card.Scene, placement: SnapshotPlacement) !?[]u8 {
+    var name_buffer: [64]u8 = undefined;
+    const name = try snapshotFileName(&name_buffer, scene, placement);
+    return directory.readFileAlloc(io, name, gpa, .limited(1 << 22)) catch |err| switch (err) {
+        error.FileNotFound => null,
+        else => err,
+    };
+}
+
 /// The card's regions, by their rectangles in `frame`, which a snapshot's
 /// differences are named by.
 pub fn regionsOf(frame: anytype) [std.enums.values(test_card.Region).len]zui_testing.SnapshotRegion {

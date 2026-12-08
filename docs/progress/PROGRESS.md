@@ -205,6 +205,7 @@ In progress: [the group](../roadmap/11-polish/README.md).
 | [`11-polish:39-frame-snapshots`](11-polish/39-frame-snapshots.md) Frame snapshots | done |
 | [`11-polish:40-terminal-snapshots`](11-polish/40-terminal-snapshots.md) Terminal snapshots | done |
 | [`11-polish:42-scripted-input`](11-polish/42-scripted-input.md) Scripted input on the test card | done |
+| [`11-polish:43-test-card-review`](11-polish/43-test-card-review.md) The test card's review mode | done: `test-card -- --review` in `hosts/native/` shows each scene the reference draws differently from its approved files, and a key approves it, writing that scene's files alone |
 | [`11-polish:44-test-card-on-the-web`](11-polish/44-test-card-on-the-web.md) The test card in the web checks | retired: folded into `18-gpu:05-webgl2` |
 | [`11-polish:45-focus-ring-done-right`](11-polish/45-focus-ring-done-right.md) A focus ring that sits evenly, above its neighbours, only for navigation without a pointer | done |
 | [`11-polish:46-dropdown-above-its-overlay`](11-polish/46-dropdown-above-its-overlay.md) A dropdown's list above the overlay it opens in | done |

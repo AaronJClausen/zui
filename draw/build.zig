@@ -96,10 +96,14 @@ pub fn build(b: *std.Build) void {
     const truetype_dependency = b.dependency("zui_truetype", core_options.on(target, optimize));
     const card = testCardModules(b, target, optimize, core_options, truetype_dependency);
     b.modules.put(b.allocator, b.dupe("test_card_headless"), card.headless) catch @panic("out of memory");
-    _ = b.addModule("zui_card_check", cardCheckModuleOptions(b, card, draw_module, core_options));
-    const card_check_tests = b.addTest(.{ .filters = test_filters, .name = "zui-draw-card-check", .root_module = b.createModule(cardCheckModuleOptions(b, card, draw_module, core_options)) });
+    const card_images_module = b.addModule("zui_card_images", cardImagesModuleOptions(b, card, draw_module));
+    _ = b.addModule("zui_card_check", cardCheckModuleOptions(b, card, draw_module, core_options, card_images_module));
+    const card_check_tests = b.addTest(.{ .filters = test_filters, .name = "zui-draw-card-check", .root_module = b.createModule(cardCheckModuleOptions(b, card, draw_module, core_options, card_images_module)) });
     test_step.dependOn(&b.addRunArtifact(card_check_tests).step);
     check_step.dependOn(&card_check_tests.step);
+    const card_images_tests = b.addTest(.{ .filters = test_filters, .name = "zui-draw-card-images", .root_module = b.createModule(cardImagesModuleOptions(b, card, draw_module)) });
+    test_step.dependOn(&b.addRunArtifact(card_images_tests).step);
+    check_step.dependOn(&card_images_tests.step);
     const frame_tests = b.addTest(.{ .filters = test_filters, .name = "zui-draw-frames", .root_module = frameTestsModule(b, target, optimize, core_options, draw_module, card) });
     test_step.dependOn(&b.addRunArtifact(frame_tests).step);
     check_step.dependOn(&frame_tests.step);
@@ -264,10 +268,23 @@ fn embeddedApprovedImages(b: *std.Build, card: TestCardModules) *std.Build.Modul
     return b.createModule(.{ .root_source_file = approved_root });
 }
 
+/// `zui_card_images`: the card's scenes drawn by the reference, compared
+/// with the approved files of a directory at run time, and approved there:
+/// what `zig build approve` and the hosts' `test-card -- --review` share.
+fn cardImagesModuleOptions(b: *std.Build, card: TestCardModules, draw_module: *std.Build.Module) std.Build.Module.CreateOptions {
+    const imports = b.allocator.dupe(std.Build.Module.Import, &.{
+        .{ .name = "zui_draw", .module = draw_module },
+        .{ .name = "zui_test_card", .module = card.test_card },
+        .{ .name = "test_card_headless", .module = card.headless },
+    }) catch @panic("out of memory");
+    return .{ .root_source_file = b.path("src/test_card_images.zig"), .target = card.target, .optimize = card.optimize, .imports = imports };
+}
+
 /// `zui_card_check`: the card's scenes drawn by a renderer and compared
 /// with the reference's, for the packages of renderers and hosts.
-fn cardCheckModuleOptions(b: *std.Build, card: TestCardModules, draw_module: *std.Build.Module, core_options: CoreOptions) std.Build.Module.CreateOptions {
+fn cardCheckModuleOptions(b: *std.Build, card: TestCardModules, draw_module: *std.Build.Module, core_options: CoreOptions, card_images_module: *std.Build.Module) std.Build.Module.CreateOptions {
     const imports = b.allocator.dupe(std.Build.Module.Import, &.{
+        .{ .name = "zui_card_images", .module = card_images_module },
         .{ .name = "zui", .module = coreModule(b, card.target, card.optimize, core_options, "zui") },
         .{ .name = "zui_testing", .module = coreModule(b, card.target, card.optimize, core_options, "zui_testing") },
         .{ .name = "zui_draw", .module = draw_module },

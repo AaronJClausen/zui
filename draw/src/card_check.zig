@@ -19,7 +19,7 @@ const zui_draw = @import("zui_draw");
 const test_card = @import("zui_test_card");
 const headless = @import("test_card_headless");
 const approved = @import("test_card_approved_images");
-const card_images = @import("test_card_images.zig");
+const card_images = @import("zui_card_images");
 
 /// The variable naming the directory that failing comparisons write their
 /// images to.

@@ -352,3 +352,209 @@ test "a --frames run is clean when every frame was ok and nothing overflowed, an
         try testing.expect(!session.app.runWasClean());
     }
 }
+
+fn expectLines(expected: []const test_card.review.DifferingLine, actual: []const test_card.review.DifferingLine) !void {
+    try testing.expectEqual(expected.len, actual.len);
+    for (expected, actual) |expected_line, actual_line| {
+        try testing.expectEqual(expected_line.change, actual_line.change);
+        try testing.expectEqual(expected_line.number, actual_line.number);
+        try testing.expectEqualStrings(expected_line.text, actual_line.text);
+    }
+}
+
+test "the lines that differ between two texts are named with their neighbours and the lines left out" {
+    const same = "a\nb\nc\n";
+    try expectLines(&.{}, try test_card.review.differingLines(testing.allocator, same, same));
+
+    const ten = "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n";
+    const changed = try test_card.review.differingLines(testing.allocator, ten, "1\n2\n3\n4\n5\nsix\n7\n8\n9\n10\n");
+    defer testing.allocator.free(changed);
+    try expectLines(&.{
+        .{ .change = .gap, .number = 3, .text = "" },
+        .{ .change = .unchanged, .number = 4, .text = "4" },
+        .{ .change = .unchanged, .number = 5, .text = "5" },
+        .{ .change = .approved_only, .number = 6, .text = "6" },
+        .{ .change = .drawn_only, .number = 6, .text = "six" },
+        .{ .change = .unchanged, .number = 7, .text = "7" },
+        .{ .change = .unchanged, .number = 8, .text = "8" },
+        .{ .change = .gap, .number = 2, .text = "" },
+    }, changed);
+
+    const inserted = try test_card.review.differingLines(testing.allocator, "a\nb\n", "a\nnew\nb\nc\n");
+    defer testing.allocator.free(inserted);
+    try expectLines(&.{
+        .{ .change = .unchanged, .number = 1, .text = "a" },
+        .{ .change = .drawn_only, .number = 2, .text = "new" },
+        .{ .change = .unchanged, .number = 2, .text = "b" },
+        .{ .change = .drawn_only, .number = 4, .text = "c" },
+    }, inserted);
+
+    const missing = try test_card.review.differingLines(testing.allocator, "", "only\n");
+    defer testing.allocator.free(missing);
+    try expectLines(&.{.{ .change = .drawn_only, .number = 1, .text = "only" }}, missing);
+}
+
+/// The review on `Renderer`'s context, declared without a host and driven by keys.
+fn ReviewChecks(comptime Renderer: type) type {
+    return struct {
+        const Harness = headless.Harness(Renderer);
+        const Ui = Harness.Ui;
+        const Screen = test_card.review.Screen(Ui);
+
+        const Fixture = struct {
+            harness: Harness = .{},
+            screen: Screen = undefined,
+
+            fn init(fixture: *Fixture) !void {
+                try fixture.harness.init(testing.allocator, io);
+                fixture.screen.init(&fixture.harness.tokens);
+            }
+
+            fn deinit(fixture: *Fixture) void {
+                fixture.harness.deinit();
+            }
+
+            fn frame(fixture: *Fixture, events: []const zui.Event) !void {
+                const builder = &fixture.harness.builder;
+                builder.begin(.{ .now = .zero, .viewport = .{ @floatFromInt(test_card.review.window_size[0]), @floatFromInt(test_card.review.window_size[1]) } });
+                for (events) |event| builder.append(event);
+                fixture.harness.ui.beginFrame(&builder.record());
+                fixture.screen.declare(&fixture.harness.ui);
+                const drawn = fixture.harness.ui.endFrame();
+                defer fixture.harness.ui.release(drawn);
+                try testing.expect(drawn.diagnostics.ok());
+            }
+
+            fn press(fixture: *Fixture, key: zui.Key) !void {
+                try fixture.frame(&.{ .{ .key_down = .{ .key = key, .at = .zero } }, .{ .key_up = .{ .key = key, .at = .zero } } });
+            }
+
+            fn settle(fixture: *Fixture) !void {
+                for (0..test_card.settling_frames) |_| try fixture.frame(&.{});
+            }
+
+            fn shows(fixture: *Fixture, id: zui.Id) bool {
+                return fixture.harness.ui.rectOf(id) != null;
+            }
+        };
+
+        fn differenceOf(scene: test_card.Scene, files: []const test_card.review.FileDifference) test_card.review.SceneDifference {
+            return .{
+                .scene = scene,
+                .differing_pixels = 12,
+                .regions = &.{.{ .region = .geometry, .pixels = 12, .largest_difference = 255 }},
+                .files = files,
+                .terminal_snapshot_stale = true,
+            };
+        }
+
+        fn expectNothingToReviewSaysSo() !void {
+            const fixture = try testing.allocator.create(Fixture);
+            defer testing.allocator.destroy(fixture);
+            fixture.* = .{};
+            try fixture.init();
+            defer fixture.deinit();
+            fixture.screen.setDifferences(&.{});
+            try fixture.settle();
+            try testing.expect(fixture.shows(test_card.review.ids.quit));
+            try testing.expect(!fixture.shows(test_card.review.ids.approve));
+            try testing.expect(!fixture.shows(test_card.review.ids.approved_pane));
+            try fixture.press(.a);
+            try fixture.press(.right);
+            try testing.expectEqual(null, fixture.screen.takeApprovalRequest());
+            try testing.expect(!fixture.screen.quit_requested);
+            try fixture.press(.q);
+            try testing.expect(fixture.screen.quit_requested);
+        }
+
+        fn expectOneSceneIsReviewedByKeys() !void {
+            const fixture = try testing.allocator.create(Fixture);
+            defer testing.allocator.destroy(fixture);
+            fixture.* = .{};
+            try fixture.init();
+            defer fixture.deinit();
+            const lines = [_]test_card.review.DifferingLine{
+                .{ .change = .approved_only, .number = 3, .text = "rectangle id=card x=0" },
+                .{ .change = .drawn_only, .number = 3, .text = "rectangle id=card x=1" },
+            };
+            const files = [_]test_card.review.FileDifference{.{ .name = "hovered.pixels.txt", .lines = &lines }};
+            fixture.screen.setDifferences(&.{differenceOf(.hovered, &files)});
+            try fixture.settle();
+            for ([_]zui.Id{ test_card.review.ids.approved_pane, test_card.review.ids.drawn_pane, test_card.review.ids.approve, test_card.review.ids.text_list }) |id| try testing.expect(fixture.shows(id));
+            try testing.expectEqual(test_card.Scene.hovered, fixture.screen.selectedScene().?);
+
+            try fixture.press(.right);
+            try fixture.press(.left);
+            try testing.expectEqual(0, fixture.screen.selected);
+            try testing.expect(!fixture.screen.showing_difference);
+            try fixture.press(.d);
+            try testing.expect(fixture.screen.showing_difference);
+            try fixture.press(.d);
+            try testing.expect(!fixture.screen.showing_difference);
+
+            try testing.expectEqual(null, fixture.screen.takeApprovalRequest());
+            try fixture.press(.a);
+            try testing.expectEqual(test_card.Scene.hovered, fixture.screen.takeApprovalRequest().?);
+            try testing.expectEqual(null, fixture.screen.takeApprovalRequest());
+
+            fixture.screen.setDifferences(&.{});
+            try fixture.settle();
+            try testing.expect(!fixture.shows(test_card.review.ids.approve));
+        }
+
+        fn expectSeveralScenesAreWalkedAndApprovedByKeys() !void {
+            const fixture = try testing.allocator.create(Fixture);
+            defer testing.allocator.destroy(fixture);
+            fixture.* = .{};
+            try fixture.init();
+            defer fixture.deinit();
+            var long_lines: [300]test_card.review.DifferingLine = undefined;
+            for (&long_lines, 0..) |*line, index| line.* = .{ .change = if (index % 2 == 0) .approved_only else .drawn_only, .number = @intCast(index), .text = "rectangle id=text x=0 y=96 w=320 h=208 color=#f5f8fe" };
+            const long_files = [_]test_card.review.FileDifference{.{ .name = "pixels", .lines = &long_lines }};
+            const short_files = [_]test_card.review.FileDifference{.{ .name = "pixels", .lines = long_lines[0..2] }};
+            const differences = [_]test_card.review.SceneDifference{
+                differenceOf(.rest, &long_files),
+                differenceOf(.pressed, &short_files),
+                differenceOf(.scrolled, &long_files),
+            };
+            fixture.screen.setDifferences(&differences);
+            try fixture.settle();
+            try testing.expectEqual(test_card.Scene.rest, fixture.screen.selectedScene().?);
+
+            try fixture.press(.right);
+            try testing.expectEqual(test_card.Scene.pressed, fixture.screen.selectedScene().?);
+            try fixture.press(.n);
+            try testing.expectEqual(test_card.Scene.scrolled, fixture.screen.selectedScene().?);
+            try fixture.press(.right);
+            try testing.expectEqual(test_card.Scene.scrolled, fixture.screen.selectedScene().?);
+            try fixture.settle();
+
+            try testing.expectEqual(0, fixture.harness.ui.scrollOffset(test_card.review.ids.text_list)[1]);
+            try fixture.press(.page_down);
+            try fixture.settle();
+            try testing.expect(fixture.harness.ui.scrollOffset(test_card.review.ids.text_list)[1] > 0);
+
+            try fixture.press(.a);
+            try testing.expectEqual(test_card.Scene.scrolled, fixture.screen.takeApprovalRequest().?);
+            fixture.screen.setDifferences(differences[0..2]);
+            try testing.expectEqual(test_card.Scene.pressed, fixture.screen.selectedScene().?);
+            try fixture.settle();
+            try fixture.press(.p);
+            try testing.expectEqual(test_card.Scene.rest, fixture.screen.selectedScene().?);
+            try fixture.press(.left);
+            try testing.expectEqual(test_card.Scene.rest, fixture.screen.selectedScene().?);
+        }
+    };
+}
+
+test "the review says so when no scene differs, and quits by key" {
+    inline for (renderers) |Renderer| try ReviewChecks(Renderer).expectNothingToReviewSaysSo();
+}
+
+test "the review of one differing scene toggles its difference and asks for its approval by key" {
+    inline for (renderers) |Renderer| try ReviewChecks(Renderer).expectOneSceneIsReviewedByKeys();
+}
+
+test "the review of several differing scenes walks them, scrolls the differing lines and asks for each approval by key" {
+    inline for (renderers) |Renderer| try ReviewChecks(Renderer).expectSeveralScenesAreWalkedAndApprovedByKeys();
+}

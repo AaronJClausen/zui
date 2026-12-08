@@ -21,6 +21,10 @@ const text_file = @import("text.zig");
 /// The script `--script` runs, and its run.
 pub const script = @import("script.zig");
 
+/// The review of the scenes that differ from their approved files, which
+/// `--review` runs.
+pub const review = @import("review.zig");
+
 pub const size = card_file.size;
 pub const Scene = card_file.Scene;
 pub const Region = card_file.Region;

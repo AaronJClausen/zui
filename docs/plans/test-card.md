@@ -14,7 +14,7 @@ in `docs/roadmap/11-polish/README.md`, where their progress is recorded:
 | T3 | `11-polish:40-terminal-snapshots` | the terminal's cells of each scene, committed and compared exactly |
 | T4 | `11-polish:41-pixel-hashes` | each scene's pixels compared with the CPU reference's, within the tolerance of each kind of primitive, at every scale |
 | T5 | `11-polish:42-scripted-input` | input through each host's own event path, its effects checked |
-| T6 | `11-polish:43-test-card-review` | the test card's review mode: approve a scene by looking at it |
+| T6 | `11-polish:43-test-card-review` | the test card's review mode: each scene that differs shown as the reference draws it beside its approved image, with the difference and the snapshots' differing lines, and approved by a key |
 | T7 | `11-polish:44-test-card-on-the-web` | the card in the web checks: WebAssembly lays it out as native does, and WebGL draws it as sokol does |
 
 ## What already checks what
@@ -148,15 +148,25 @@ come out everywhere. Where that may fail:
 
 ## Approval
 
-There is one app. `--review` (`11-polish:43-test-card-review`) opens the
-card's review mode: for each scene that differs it shows the drawn frame
-and the approved one side by side, the diff over them, and the
-snapshot's text diff; a key approves it, rewriting its snapshot, its
-dump or its hash line. Until T6 lands,
-`zig build test-card -- --approve` writes the same files and the images
-into `ZUI_TEST_CARD_FAILURES` for any image viewer. The permutation
-review of `11-polish:22-appearance-review` may take the review mode over
-once it exists; the two show the same kind of comparison.
+There is one app. Its review mode (`11-polish:43-test-card-review`) is
+`zig build test-card -- --review` in `hosts/native/`: the CPU reference
+draws every scene, and each scene that differs from the files in
+`apps/test_card/snapshots/` is shown, the image drawn now beside the
+approved one, the difference marked over both on request, where the
+pixels differ by region, and the snapshots' differing lines in a
+scrolling list. Next, previous, approve, the difference and quit are
+keys and buttons. Approving rewrites that scene's
+`<scene>.reference.png`, `<scene>.pixels.txt` and `<scene>.cells.txt`
+alone, through the code `zig build approve` in `draw/` and in
+`apps/test_card/` run, and leaves every other file of the directory as
+it is. `<scene>.terminal.txt` stays the terminal's
+`zig build test-card -- --dump --approve`, and the review says so when a
+scene's cells snapshot changed. The screen, `zui_test_card.review`, is
+given its images and text as data and imports no renderer, host or
+`draw/`, as the card does; the target reads the directory at run time.
+The permutation review of `11-polish:22-appearance-review` may take the
+review mode over once it exists; the two show the same kind of
+comparison.
 
 ## Decisions
 

@@ -57,10 +57,13 @@ pub fn build(b: *std.Build) void {
 
     const examples: Examples = .{ .b = b, .target = target, .optimize = optimize, .host_module = host_module, .core = core, .check_step = check_step, .core_options = core_options };
     const tour = if (has_host) examples.add("zui-host-tour", "examples/tour.zig", &.{.{ .name = "zui_tour", .module = b.dependency("zui_tour", core_options.dependencyArguments(target, optimize)).module("zui_tour") }}, .{}, "tour", "Run zui's tour on this host (`-- --visit-every-screen 30` visits every screen and quits; `-- --measure-idle` reports its idle CPU time)") else null;
+    const test_card_dependency = b.dependency("zui_test_card", core_options.dependencyArguments(target, optimize));
+    const draw_dependency = b.dependency("zui_draw", core_options.dependencyArguments(target, optimize));
     const test_card = if (has_host) examples.add("zui-host-test-card", "examples/test_card.zig", &.{
-        .{ .name = "zui_test_card", .module = b.dependency("zui_test_card", core_options.dependencyArguments(target, optimize)).module("zui_test_card") },
-        .{ .name = "zui_card_check", .module = b.dependency("zui_draw", core_options.dependencyArguments(target, optimize)).module("zui_card_check") },
-    }, .{}, "test-card", "Run zui's test card on this host (`-- --frames 6` draws every scene once and quits; `-- --check` compares every scene with the CPU reference's, offscreen at every scale and in the window)") else null;
+        .{ .name = "zui_test_card", .module = test_card_dependency.module("zui_test_card") },
+        .{ .name = "zui_card_check", .module = draw_dependency.module("zui_card_check") },
+        .{ .name = "zui_card_images", .module = draw_dependency.module("zui_card_images") },
+    }, .{ .snapshots_for_review = test_card_dependency.path("snapshots") }, "test-card", "Run zui's test card on this host (`-- --frames 6` draws every scene once and quits; `-- --check` compares every scene with the CPU reference's, offscreen at every scale and in the window; `-- --review` shows the scenes whose reference drawing differs from the approved files and approves the one asked for)") else null;
     const review = if (has_host) examples.add("zui-host-review", "examples/review.zig", &.{
         .{ .name = "zui_draw", .module = b.dependency("zui_draw", core_options.dependencyArguments(target, optimize)).module("zui_draw") },
         .{ .name = "zui_review", .module = b.dependency("zui_review", core_options.dependencyArguments(target, optimize)).module("zui_review") },
@@ -110,6 +113,11 @@ fn linkThroughLlvmOnLinux(compile: *std.Build.Step.Compile) void {
     }
 }
 
+fn contains(arguments: []const []const u8, wanted: []const u8) bool {
+    for (arguments) |argument| if (std.mem.eql(u8, argument, wanted)) return true;
+    return false;
+}
+
 const Examples = struct {
     b: *std.Build,
     target: std.Build.ResolvedTarget,
@@ -121,6 +129,8 @@ const Examples = struct {
 
     const Options = struct {
         run_after_install: bool = false,
+        /// The directory a `--review` run reads and writes the approved files of, which the step names in `--snapshots <dir>` unless the arguments do.
+        snapshots_for_review: ?std.Build.LazyPath = null,
     };
 
     fn add(examples: Examples, name: []const u8, source: []const u8, extra_imports: []const std.Build.Module.Import, options: Options, step_name: []const u8, description: []const u8) *std.Build.Step.Compile {
@@ -152,6 +162,12 @@ const Examples = struct {
             b.installArtifact(executable);
         }
         if (b.args) |arguments| run.addArgs(arguments);
+        if (options.snapshots_for_review) |snapshots| if (b.args) |arguments| {
+            if (contains(arguments, "--review") and !contains(arguments, "--snapshots")) {
+                run.addArg("--snapshots");
+                run.addDirectoryArg(snapshots);
+            }
+        };
         b.step(step_name, description).dependOn(&run.step);
         examples.check_step.dependOn(&executable.step);
         return executable;

@@ -6,6 +6,7 @@ const zui_host = @import("zui_host");
 const zui_truetype = @import("zui_truetype");
 const zui_test_card = @import("zui_test_card");
 const zui_card_check = @import("zui_card_check");
+const zui_card_images = @import("zui_card_images");
 const zui_gpu_renderer = @import("zui_gpu_renderer");
 const window_renderer = @import("window_renderer.zig");
 
@@ -19,10 +20,13 @@ const App = zui_test_card.App(.{
 });
 
 /// Ignores `--hidden`. With `--check` alone, compares every scene's pixels with
-/// the CPU reference's instead.
+/// the CPU reference's instead. With `--review` first, shows the scenes the
+/// reference draws differently from the approved files in `--snapshots <dir>`,
+/// and approves them there when asked.
 pub fn main(init: std.process.Init) !void {
     const arguments = try init.minimal.args.toSlice(init.arena.allocator());
     if (arguments.len == 2 and std.mem.eql(u8, arguments[1], "--check")) return checkAgainstReference(init);
+    if (arguments.len >= 2 and std.mem.eql(u8, arguments[1], "--review")) return reviewAgainstApproved(init, arguments[2..]);
     const options = try zui_test_card.Options.parse(arguments);
     if (options.screenshot_path != null) {
         std.log.err("this host's test card saves no screenshot", .{});
@@ -300,5 +304,148 @@ const ScriptThroughDisplayServerEvents = struct {
 
     fn inSurfaceCoordinates(position: [2]f32, per_unit: f32) [2]f32 {
         return .{ position[0] * per_unit, position[1] * per_unit };
+    }
+};
+
+const ReviewArguments = struct {
+    snapshots_path: []const u8,
+    frame_limit: ?u64 = null,
+
+    const usage = "--snapshots <dir>, the test card's snapshots/ directory, which zig build test-card -- --review passes, and --frames <count>";
+
+    fn parse(arguments: []const [:0]const u8) !ReviewArguments {
+        var snapshots_path: ?[]const u8 = null;
+        var frame_limit: ?u64 = null;
+        var index: usize = 0;
+        while (index < arguments.len) : (index += 1) {
+            const has_value = index + 1 < arguments.len;
+            if (std.mem.eql(u8, arguments[index], "--snapshots") and has_value) {
+                index += 1;
+                snapshots_path = arguments[index];
+            } else if (std.mem.eql(u8, arguments[index], "--frames") and has_value) {
+                index += 1;
+                frame_limit = try std.fmt.parseInt(u64, arguments[index], 10);
+            } else {
+                std.log.err("the review takes {s}", .{usage});
+                return error.UnknownArgument;
+            }
+        }
+        return .{ .snapshots_path = snapshots_path orelse {
+            std.log.err("the review needs {s}", .{usage});
+            return error.UnknownArgument;
+        }, .frame_limit = frame_limit };
+    }
+};
+
+/// What the review's application reads, since the session makes it by its type alone.
+var review_arguments: ReviewArguments = undefined;
+
+fn reviewAgainstApproved(init: std.process.Init, arguments: []const [:0]const u8) !void {
+    review_arguments = try .parse(arguments);
+    try zui_test_card.run(ReviewOnHost, init, .{ .title = "zui test card review (zui_host, " ++ window_renderer.name ++ ")", .size = zui_test_card.review.window_size, .resizable = false });
+}
+
+const Review = zui_test_card.review.App(.{ .Host = zui_host.Host, .Renderer = window_renderer.WindowRenderer, .Text = zui_truetype.Text });
+
+/// The review of the scenes the reference draws differently from the files in a directory, approving the one asked for by writing its files there.
+const ReviewOnHost = struct {
+    pub const Host = Review.Host;
+    pub const Renderer = Review.Renderer;
+    pub const Text = Review.Text;
+
+    review: Review,
+    gpa: std.mem.Allocator,
+    io: std.Io,
+    renderer: *Renderer,
+    snapshots: std.Io.Dir,
+    card_review: *zui_card_images.CardReview,
+    pictures: [zui_test_card.Scene.count]Review.ScreenOnUi.Pictures = @splat(.{}),
+    frame_limit: ?u64,
+
+    pub fn init(app: *ReviewOnHost, start: zui_app.Start(ReviewOnHost)) !void {
+        try app.review.init(Review.startOf(start));
+        app.gpa = start.gpa;
+        app.io = start.io;
+        app.renderer = start.renderer;
+        app.pictures = @splat(.{});
+        app.frame_limit = review_arguments.frame_limit;
+        app.snapshots = try std.Io.Dir.cwd().openDir(start.io, review_arguments.snapshots_path, .{});
+        errdefer app.snapshots.close(start.io);
+        app.card_review = try start.gpa.create(zui_card_images.CardReview);
+        errdefer start.gpa.destroy(app.card_review);
+        try app.card_review.init(start.gpa, start.io);
+        errdefer app.card_review.deinit();
+        try app.card_review.compareAll(app.snapshots);
+        for (app.card_review.differing()) |difference| app.uploadPictures(difference.scene);
+        app.review.screen.setDifferences(app.card_review.differing());
+        std.log.info("{d} of {d} scenes differ from the files in {s}", .{ app.card_review.differing().len, zui_test_card.Scene.count, review_arguments.snapshots_path });
+    }
+
+    pub fn deinit(app: *ReviewOnHost) void {
+        for (std.enums.values(zui_test_card.Scene)) |scene| app.destroyPictures(scene);
+        app.card_review.deinit();
+        app.gpa.destroy(app.card_review);
+        app.snapshots.close(app.io);
+    }
+
+    fn uploadPictures(app: *ReviewOnHost, scene: zui_test_card.Scene) void {
+        const kept = app.card_review.picturesOf(scene) orelse return;
+        const made: Review.ScreenOnUi.Pictures = .{
+            .approved = if (kept.approved.len == 0) null else app.makeImage(kept.approved),
+            .drawn = app.makeImage(kept.drawn),
+            .difference = app.makeImage(kept.marks),
+        };
+        app.pictures[@intFromEnum(scene)] = made;
+        app.review.screen.setPictures(scene, made);
+    }
+
+    fn makeImage(app: *ReviewOnHost, texels: []const [4]u8) ?Renderer.ImageHandle {
+        return app.renderer.makeImage(.{ .size = zui_test_card.window_size, .rgba = std.mem.sliceAsBytes(texels) }) catch |err| {
+            std.log.err("the review's image was not made: {t}", .{err});
+            return null;
+        };
+    }
+
+    fn destroyPictures(app: *ReviewOnHost, scene: zui_test_card.Scene) void {
+        const held = app.pictures[@intFromEnum(scene)];
+        for ([_]?Renderer.ImageHandle{ held.approved, held.drawn, held.difference }) |maybe_image| {
+            if (maybe_image) |image| app.renderer.destroyImage(image);
+        }
+        app.pictures[@intFromEnum(scene)] = .{};
+        app.review.screen.setPictures(scene, .{});
+    }
+
+    fn approve(app: *ReviewOnHost, scene: zui_test_card.Scene) void {
+        app.card_review.approve(app.snapshots, scene) catch |err| {
+            std.log.err("the {t} scene was not approved: {t}", .{ scene, err });
+            return app.review.screen.say("the {t} scene was not approved: {t}", .{ scene, err });
+        };
+        app.destroyPictures(scene);
+        app.review.screen.approved_count += 1;
+        app.review.screen.say("approved the {t} scene: its image and snapshots are written", .{scene});
+        app.review.screen.setDifferences(app.card_review.differing());
+    }
+
+    pub fn scriptOutcome(_: *const ReviewOnHost) zui_test_card.script.Outcome {
+        return .not_asked;
+    }
+
+    pub fn runWasClean(app: *const ReviewOnHost) bool {
+        return app.review.diagnostics_ok;
+    }
+
+    pub fn zuiDeclare(app: *ReviewOnHost, ui: *Review.Ui) void {
+        if (app.frame_limit != null) ui.requestFrame();
+        app.review.zuiDeclare(ui);
+    }
+
+    pub fn zuiObserve(app: *ReviewOnHost, ui: *const Review.Ui, frame: *const Review.Ui.Frame) void {
+        app.review.zuiObserve(ui, frame);
+    }
+
+    pub fn zuiLoader(app: *ReviewOnHost, ui: *const Review.Ui, io: std.Io) void {
+        app.review.zuiLoader(ui, io);
+        if (app.review.screen.takeApprovalRequest()) |scene| app.approve(scene);
+        if (app.frame_limit) |limit| if (app.review.frames >= limit) app.review.closeHost();
     }
 };

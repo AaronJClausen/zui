@@ -225,6 +225,9 @@ compared with these. The card never names `draw/`, so the comparison and
 its step live there: `zig build approve`, run from `draw/`, writes each
 scene whose pixels changed and leaves the rest untouched.
 
+The approved files can also be approved by looking at them, as
+[the review](#the-review) does.
+
 In a browser, the checks of
 [hosts/web/](../../hosts/web/README.md#development) store nothing.
 `test-draw` draws each scene, held until it settles, on a page's canvas
@@ -235,13 +238,55 @@ its `Region.idName`, such as `test_card.controls`. `test-demo` runs the
 card in a worker, its scenes in turn, and checks each frame, byte for
 byte, against the one the native build lays out.
 
+## The review
+
+`zui_test_card.review` is the screen that approves by looking,
+`Screen(Ui)` on a context and `App(.{ .Host, .Renderer, .Text })` as
+`zui_app` runs it. It is handed data and imports no renderer, host or
+`draw/`: a `SceneDifference` for each scene that differs, with its
+pixels that differ by region, the differing lines of its snapshot files,
+as `review.differingLines` finds them, and whether the terminal's
+snapshot of it will go stale, and, on a renderer with images, a
+`Pictures` for each, which the target made through its renderer: the
+approved image, the drawn one and the marks over the pixels that differ.
+A renderer with no images shows the regions and the lines. With nothing
+to review it says so.
+
+| Key | What it does |
+|---|---|
+| Right, `n` | the next scene |
+| Left, `p` | the previous scene |
+| `a` | approve the scene on show: the screen asks, and the target writes its files between frames |
+| `d` | show or hide the difference, marked in red over both images |
+| Up, Down, Page Up, Page Down, Home, End | scroll the snapshots' differing lines, which have the focus when a scene opens; the wheel and the scrollbar do too |
+| Escape, `q` | quit |
+
+Every key is a button as well, and Tab moves between them. A line of a
+snapshot is shown as `-` when only the approved text has it and `+` when
+only the drawn one does, with two unchanged lines about each change and
+a gap standing for the rest.
+
+The target is `zig build test-card -- --review` in
+[hosts/native/](../../hosts/native/README.md#the-tour-on-a-native-host).
+It has the CPU reference draw every scene, in the order the approved
+images were drawn in, compares each with the files of `snapshots/`,
+which the build step passes and `--snapshots <dir>` replaces, and on
+approval writes that scene's `<scene>.reference.png`,
+`<scene>.pixels.txt` and `<scene>.cells.txt` and no other file, through
+the code `zig build approve` runs. The terminal's `<scene>.terminal.txt`
+stays the terminal's own `--dump --approve`, and the review says so
+under a scene whose cells snapshot changed. `--frames <count>` quits
+after that many frames. After a change to the card that is meant, the
+review shows exactly what moved, and approving each scene it lists makes
+`--check` and the tests pass again.
+
 ## Development
 
 Run from `apps/test_card/`; the tests measure with `zui_truetype`:
 
 | Command | What it does |
 |---|---|
-| `zig build test` | declare every scene headlessly, in turn and held, on renderers that draw every optional command and none, in pixels and in cells: each region where the card puts it with its content inside it, each scene's hover, press, focus, dialog and scroll, a scene drawn after another the same as the scene held, clean diagnostics, and the text and focus ring meeting their contrast targets with `zui_design.audit`; compare every scene's snapshot with its approved one in `snapshots/`; run the script on the same renderers, and fail it with a button that ignores its press; run the card through `zui_app`, ignoring the host's input, and see a clean `--frames` run clean; and check the card's compile errors |
+| `zig build test` | declare every scene headlessly, in turn and held, on renderers that draw every optional command and none, in pixels and in cells: each region where the card puts it with its content inside it, each scene's hover, press, focus, dialog and scroll, a scene drawn after another the same as the scene held, clean diagnostics, and the text and focus ring meeting their contrast targets with `zui_design.audit`; compare every scene's snapshot with its approved one in `snapshots/`; find the lines that differ between two snapshots, and run the review's screen with no, one and several scenes to review, by keyboard, on the same renderers; run the script on the same renderers, and fail it with a button that ignores its press; run the card through `zui_app`, ignoring the host's input, and see a clean `--frames` run clean; and check the card's compile errors |
 | `zig build check` | compile the tests, natively and for `wasm32-freestanding`, and the program `approve` runs |
 | `zig build approve` | write every scene's snapshot, in pixels and in cells, into `snapshots/` |
 
