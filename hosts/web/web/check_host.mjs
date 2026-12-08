@@ -147,12 +147,12 @@ const fewestDistinctColors = 64;
 if (distinctColors < fewestDistinctColors) await fail(`the canvas shows ${distinctColors} colors, not a frame of the tour`);
 
 await evaluate(`(() => {
-  window.animationFramesSeen = 0;
-  const count = () => {
-    animationFramesSeen += 1;
-    requestAnimationFrame(count);
+  window.animationFrameTimestamps = [];
+  const keepTimestamp = (timestamp) => {
+    animationFrameTimestamps.push(timestamp);
+    requestAnimationFrame(keepTimestamp);
   };
-  requestAnimationFrame(count);
+  requestAnimationFrame(keepTimestamp);
   return true;
 })()`);
 
@@ -177,7 +177,7 @@ async function untilWorkerQuiet() {
 
 async function idleTurns(screen) {
   await untilWorkerQuiet();
-  const counts = async () => ({ ...(await inWorker("({ turns: zuiHost.turns, drawn: zuiHost.framesDrawn })")), animation: await evaluate("animationFramesSeen") });
+  const counts = async () => ({ ...(await inWorker("({ turns: zuiHost.turns, drawn: zuiHost.framesDrawn })")), animation: await evaluate("animationFrameTimestamps.length") });
   const before = await counts();
   await pause(idleMilliseconds);
   const after = await counts();
@@ -187,7 +187,8 @@ async function idleTurns(screen) {
   const seconds = idleMilliseconds / 1000;
   if (animation < animationFramesFewest) await fail(`the page saw ${animation} animation frames in ${seconds} s, too few to tell whether the tour sleeps`);
   if (turns > idleTurnsMost) await fail(`the worker took ${turns} turns in ${seconds} s idle on ${screen}, of the display's ${animation} frames, so it never sleeps`);
-  return { turns, drawn, animation };
+  const animationFrameTimestamps = await evaluate(`animationFrameTimestamps.slice(${before.animation}, ${after.animation})`);
+  return { turns, drawn, animation, animationFrameTimestamps };
 }
 
 async function expectDrawnAfter(what, act) {
@@ -255,11 +256,17 @@ const settingsIdle = await idleTurns("Settings");
 
 await waitUntil(async () => (await inWorker("zuiHost.module.zuiTourRefreshNanosecondsForCheck()")) > 0, "the host measured no refresh");
 const refreshMilliseconds = (await inWorker("zuiHost.module.zuiTourRefreshNanosecondsForCheck()")) / 1e6;
-const displayHertz = handbookIdle.animation / (idleMilliseconds / 1000);
+// A busy machine misses animation frames, which lengthens intervals but never
+// shortens them, so the display's refresh is among the shortest.
+function displayRefreshMilliseconds(timestamps) {
+  const shortestFirst = timestamps.slice(1).map((timestamp, i) => timestamp - timestamps[i]).sort((a, b) => a - b);
+  return shortestFirst[Math.floor(shortestFirst.length / 10)];
+}
+const displayHertz = 1000 / displayRefreshMilliseconds(handbookIdle.animationFrameTimestamps);
 const refreshHertz = 1000 / refreshMilliseconds;
 const refreshDisagreementMost = 0.15;
 if (Math.abs(refreshHertz - displayHertz) > refreshDisagreementMost * displayHertz) {
-  await fail(`the host measured a refresh of ${refreshMilliseconds.toFixed(2)} ms, ${refreshHertz.toFixed(1)} Hz, but the page saw ${displayHertz.toFixed(1)} animation frames a second`);
+  await fail(`the host measured a refresh of ${refreshMilliseconds.toFixed(2)} ms, ${refreshHertz.toFixed(1)} Hz, but the page's animation frames came at ${displayHertz.toFixed(1)} Hz`);
 }
 if ((await inWorker("zuiHost.module.zuiTourLastShownFrameNumberForCheck()")) === 0) await fail("the host's clock reported no frame shown after the tour drew");
 
@@ -475,7 +482,7 @@ console.log(
     `after a lost context came back, ${(restoredChange * 100).toFixed(2)}% of Settings differs from before; ` +
     `the canvas's luminance went from ${darkLuminance.toFixed(0)} dark to ${lightLuminance.toFixed(0)} light, more contrast changed ${(contrastChange * 100).toFixed(1)}% of it ` +
     `and a right-to-left document ${(rightToLeftDocumentChange * 100).toFixed(2)}%; hidden, the worker drew no frame and took ${turnsWhileHidden} turns in ${hiddenMilliseconds / 1000} s; ` +
-    `its clock measured a refresh of ${refreshMilliseconds.toFixed(2)} ms (${refreshHertz.toFixed(1)} Hz) against the page's ${displayHertz.toFixed(1)} animation frames a second; ` +
+    `its clock measured a refresh of ${refreshMilliseconds.toFixed(2)} ms (${refreshHertz.toFixed(1)} Hz) against the ${displayHertz.toFixed(1)} Hz of the page's animation frames, ${handbookIdle.animation} in ${idleMilliseconds / 1000} s; ` +
     `on Sea state 9 it drew ${moving.drawn} frames on ${moving.animationFrames} animation frames, the nearest ${moving.shortestAnimationFrameInterval.toFixed(0)} ms apart, and took ${moving.turns} turns in ${movingMilliseconds / 1000} s, moving ${(moving.moved * 100).toFixed(0)}% of the canvas, ` +
     `${reducedMotionIdle.turns} in ${idleMilliseconds / 1000} s with reduced motion, changing ${(stillWallChange * 100).toFixed(2)}% in ${quietMilliseconds / 1000} s, and ${movingAgain.turns} after; ` +
     `Settings' hidden text field took ${JSON.stringify(receivedText.slice(receivedBefore.length))} once, and the clipboard went both ways`,
