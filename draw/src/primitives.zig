@@ -76,6 +76,7 @@ pub fn Primitives(comptime Color: type) type {
         }
     }
     return struct {
+        const primitive_size: usize = if (Color == zui.Color) 64 else 72;
         pub const Rectangle = extern struct {
             header: Header,
             /// Left, top, right, bottom.
@@ -106,6 +107,7 @@ pub fn Primitives(comptime Color: type) type {
             color: Color,
             /// Into the scene's textures.
             page: u16,
+            tail: [primitive_size - 58 - @sizeOf(Color)]u8 = @splat(0),
         };
 
         pub const Image = extern struct {
@@ -117,6 +119,7 @@ pub fn Primitives(comptime Color: type) type {
             tint: Color,
             /// Into the scene's textures.
             texture: u16,
+            tail: [primitive_size - 58 - @sizeOf(Color)]u8 = @splat(0),
         };
 
         pub const Shadow = extern struct {
@@ -127,6 +130,7 @@ pub fn Primitives(comptime Color: type) type {
             blur: f32,
             reserved: [12]u8 = @splat(0),
             color: Color,
+            tail: [primitive_size - 56 - @sizeOf(Color)]u8 = @splat(0),
         };
 
         /// One straight piece of a stroke, which also covers its side of
@@ -153,6 +157,7 @@ pub fn Primitives(comptime Color: type) type {
             edge_count: u32,
             reserved: [24]u8 = @splat(0),
             color: Color,
+            tail: [primitive_size - 56 - @sizeOf(Color)]u8 = @splat(0),
         };
 
         pub const Primitive = extern union {
@@ -170,8 +175,10 @@ pub fn Primitives(comptime Color: type) type {
         };
 
         comptime {
-            const size: usize = if (Color == zui.Color) 64 else 72;
-            std.debug.assert(@sizeOf(Primitive) == size);
+            std.debug.assert(@sizeOf(Primitive) == primitive_size);
+            for (std.meta.fields(Primitive)) |variant| {
+                if (variant.type != Header) std.debug.assert(@sizeOf(variant.type) == primitive_size);
+            }
             std.debug.assert(@alignOf(Primitive) == 4);
             for (.{ Rectangle, Glyph, Image, Shadow }) |Record| {
                 std.debug.assert(@offsetOf(Record, "header") == 0);
