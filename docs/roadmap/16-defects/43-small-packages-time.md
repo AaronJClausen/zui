@@ -70,11 +70,14 @@ row count four jobs of the pure packages. The faster fix is in
 
 **Spec.** None.
 
-**Status.** Built and measured here; waiting on CI for its last box.
-Read the first run of a UTC day: `themes: tests and checks` is the one
-near its limit, estimated at 6.5 minutes, and if the runner's three
-side-by-side compiles slow each other past 10, the remedy is `themes/`'
-compile time, or one job for each of its three builds.
+**Status.** Built and measured here; waiting on CI for its last box. In
+run 47981155978, on 2026-12-08, `themes: tests and checks` started with
+no cache and took 6 minutes 4 s; the small packages took 1 minute 58 s,
+but with a cache, so a cold run of theirs is still to be read. Read the
+first run of a UTC day: `themes: tests and checks` is the one near its
+limit, estimated at 6.5 minutes, and if the runner's three side-by-side
+compiles slow each other past 10, the remedy is `themes/`' compile time,
+or one job for each of its three builds.
 
 The out-of-scope job `apps/tour: tests and checks`, 505 s in the same
 run, measured the same way (`test-all` 143 s, native `check-all` 36 s,
