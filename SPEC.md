@@ -221,7 +221,10 @@ refuses a graph with a cycle or a name it does not declare. So
 `zui_design`, `zui_widgets` and `zui_widgets_data`, its tests
 `zui_testing` too (§19.17), and *(planned: stage 32)* `zui_profile` and
 `zui_stats` name `zui_clock`, which names no module, and `zui_app` names
-`zui_stats` (§19.18). A module may also import its own build options
+`zui_stats` (§19.18), and *(planned: `33-adaptive:04-kept-panes`)*
+`zui_adaptive` names `zui_widgets` and `zui_widgets_data`, its tests
+`zui_testing` and `zui_design` too, and no module names `zui_adaptive`
+(§19.19). A module may also import its own build options
 (`zui_tracy_options`, `zui_profile_options`, `zui_stats_options`) and a
 third-party library it binds, never another part of zui.
 
@@ -234,7 +237,8 @@ third-party library it binds, never another part of zui.
 | `-Dzui-agent=bool` *(planned: stage 29)* | `true` in Debug, `false` in the release modes | `zui_agent` builds (§19.14): `zui_app` attaches an agent when the run asks (`--agent`, `ZUI_AGENT`), and ids keep their names as with `-Dzui-debug`. Off, nothing of `zui_agent` is analyzed and `zui_app` opens no channel, so a release build reaches agents only through `zui_assist`'s grants. |
 | `-Dzui-stats=off\|basic\|detailed` *(planned: `32-stats:05-collection`)* | `off` | `zui_app` writes each frame's statistics into a ring of shared memory that the viewer `zui-stats` reads (§19.18): `basic` what `zui_app` knows of the frame, `detailed` also each zone's time and the renderer's statistics. Off, nothing of them is compiled. |
 
-Everything else is per-`Context` configuration (§4).
+Everything else is per-`Context` configuration (§4), the idioms and the
+viewing distances a build includes among it (§19.19.1).
 
 ### 3.5 Targets
 
@@ -272,6 +276,11 @@ pub const Config = struct {
     /// How the renderer shows a content stream (§16.9); empty removes `stream`.
     stream_paths: StreamPaths = .initEmpty(),
 
+    /// How the application behaves (§19.19.2); with one, the choice is made at comptime.
+    idioms: IdiomSet = .initOne(.desktop),                  // std.EnumSet(zui.Idiom)
+    /// How far away it is looked at from (§19.19.3).
+    distances: ViewingDistanceSet = .initOne(.desk),        // std.EnumSet(zui.ViewingDistance)
+
     features: Features = .{},
     /// Frames alive at once: one being declared plus those a renderer holds.
     frames_in_flight: u8 = 2,
@@ -285,6 +294,7 @@ pub const Limits = struct {
     max_effects: u32 = 256,                 // elements with effects per frame; past it, drawn without them
     state_slots: u32 = 1024,                // persistent `(id, type)` entries (§12); a power of two
     state_frames_until_eviction: u8 = 2,    // counted from the last frame its element was declared
+    max_kept_subtrees: u8 = 0,              // hidden subtrees whose state is kept at once (§12); 0 compiles keeping out
     measure_cache_entries: u32 = 4096,      // the segment cache (§9.3); a power of two
     string_cache_entries: u32 = 1024,       // the whole-string cache (§9.3); a power of two
     max_input_contacts: u8 = 10,            // e.g. fingers, pens and mice touching or hovering at once
@@ -310,6 +320,8 @@ pub const Features = struct {
     safety_sweeps: bool = std.debug.runtime_safety,   // invariant checks at the end of `endFrame` (§20.1)
     nested_corners: bool = false,                     // `Decoration.nested_corners` (§18.7)
     trails: bool = false,                             // `Stroke.widths` and `Stroke.colors`, a width and a color at each point (§10.4)
+    steady_place: bool = true,                        // `Element.steady`: what is pressed holds still (§8.3)
+    directional_focus: bool = false,                  // a D-pad's and a remote's directions move focus (§11.2)
     /// The tracer contract (§16.5). `void` compiles tracing out.
     Tracer: type = void,
 };
@@ -324,6 +336,7 @@ pub const Features = struct {
 | `RenderCommand` | `commands`, `ImageHandle`, `CustomData`, `MaterialHandle`, `Color`, `stream_paths` | a union with exactly the variants this renderer draws (§13.1) |
 | `FrameRecord`, `Deliveries`, `SourceField` | `Sources` | one delivery field per source, and a `FieldEnum` for `ui.source` (§14) |
 | API surface | payload types, `Text`, `stream_paths`, `max_path_points`, features | `image`, `custom`, `stream`, `streamInput`, `path`, `beginPath`, `text`, `semantics`, `chromeRegions`, `wrapChildren` and the gesture queries exist only when their type, paths, limit or feature is set; calling one that does not is a compile error naming the field to set |
+| `Ui.Idiom`, `Ui.ViewingDistance` | `idioms`, `distances` | enums of exactly the tags included, so a `switch` over `ui.idiom()` names each and no other; with one tag, `ui.idiom()` is a constant and nothing resolves it (§19.19.2) |
 | contract checks | `Text`, `Sources`, `Tracer` | run once, at instantiation, with exact messages (§16.1) |
 
 ### 4.2 Validation
@@ -358,6 +371,8 @@ compile-error test:
   `"zui: chromeRegions() needs Config.features.chrome_regions = true"`,
   `"zui: announce() needs Config.features.semantics = true"`,
   `"zui: semanticsUpdate() needs Config.features.semantics = true"`;
+- the rules of `idioms`, `distances` and `max_kept_subtrees`
+  (§19.19.10);
 - every contract violation, in the form of §16.1.
 
 Limit names in diagnostics come from `std.meta.FieldEnum(Limits)`, so a
@@ -652,7 +667,10 @@ loader, whose publishes must count.
 Interaction queries answer for the **previous** frame's layout, because
 a click is resolved against what was on screen when the user clicked.
 Declaration therefore never waits for layout, and styles can depend on
-interaction before the element is declared.
+interaction before the element is declared. What adapts to its size does
+not read `rectOf`, which has no answer in its first frame and last
+frame's after a resize: `zui_adaptive` hands each pane its exact width
+and height before its content is declared (§19.19.4).
 
 ### 6.8 Relay, replay and determinism
 
@@ -958,6 +976,12 @@ pub const Environment = struct {
     safe_area: Insets = .{},        // from each edge, in layout units: what cutouts, rounded corners and the system's bars cover
     keyboard_area: ?Rect = null,    // what an on-screen keyboard covers, in the surface's layout units; null while none shows
     pointing: Pointing = .{},       // how the user points: the primary pointer's accuracy and hover, and any pointer's
+    device: Device = .unknown,              // a guess: unknown, computer, phone, tablet, handheld or television
+    device_mode: DeviceMode = .unknown,     // how its user has set it up: unknown, desk, slate or console
+    idiom_choice: ?Idiom = null,            // the user's, sent by the application and never by a host (§19.19.2)
+    viewing_distance: ViewingDistance = .desk,   // hand, desk or room
+    fold: ?Fold = null,                     // the fold or hinge across the window; null where there is none
+    monitors: Monitors = .{},               // how many there are, and which the window is on
     assistive_technology: bool = false,     // a screen reader or another client of the accessibility API listens (§13.5)
 
     double_click_seconds: f32 = 0.3,        // the longest wait between two clicks or taps of one double click
@@ -977,6 +1001,20 @@ pub const Pointing = packed struct(u8) {
     any_fine: bool = true, any_coarse: bool = false, any_hover: bool = true,
     _: u3 = 0,
 };
+pub const Device = enum(u8) { unknown = 0, computer = 1, phone = 2, tablet = 3, handheld = 4, television = 5 };
+/// desk: a keyboard attached, or docked; slate: the keyboard detached or folded away; console: a mode driven by a controller or a remote.
+pub const DeviceMode = enum(u8) { unknown = 0, desk = 1, slate = 2, console = 3 };
+pub const Idiom = enum(u8) { desktop = 0, touch = 1, controller = 2 };
+pub const ViewingDistance = enum(u8) { hand = 0, desk = 1, room = 2 };
+pub const Fold = struct {
+    area: Rect,                     // what it covers, in the surface's layout units; zero across for a crease that hides nothing
+    half_open: bool = false,        // bent, as a book or a laptop; false while flat
+    separates: bool = false,        // the two sides read as two screens: a hinge between panels, or a screen that is bent
+    pub fn parts(self: Fold) enum { side_by_side, above_and_below }   // above_and_below where the area is wider than tall
+};
+/// A monitor by its place in the host's order, the primary first where the platform has one; it may change when one is plugged in.
+pub const MonitorIndex = enum(u8) { first = 0, _ };
+pub const Monitors = struct { count: u8 = 1, current: MonitorIndex = .first };
 
 /// One field's new value: `.{ .environment = .{ .theme = .dark } }`.
 pub const EnvironmentChange = union(enum) { theme: Environment.Theme, contrast: Environment.Contrast, ... };
@@ -1010,6 +1048,28 @@ system's (§19.13.5).
 - **How the user points** is CSS's `pointer`, `hover`, `any-pointer` and
   `any-hover`: a skin makes targets larger when `fine` is false and
   shows on press what it would show on hover when `hover` is false.
+- **What the device is, and how it is set up,** are two facts. `device`
+  is the host's guess, which sets defaults and chooses no layout;
+  `unknown` is a good answer. `device_mode` changes only when the user
+  does something to the device on purpose: detaches its keyboard, docks
+  it, enters a console's mode. It is state, as every field here is, and
+  not an event of its own, so a frame that starts late still knows it. A
+  host turns its platform's signals into the one value, and never
+  derives it, or `device`, from a window's size, a zoom or which pointer
+  was used last. A host that knows either reports it in the window's
+  first record, with `pointing`, so the first frame is right. An
+  application that knows more than its host, as one that links a
+  platform's SDK does, appends the fact itself (§7.5). The core resolves
+  the idiom from them (§19.19.2). *(Planned: the fields,
+  `20-input:02-core-modules-adopt`; the hosts' reports,
+  `33-adaptive:02-device-facts`.)*
+- **The viewing distance** is `hand` for a phone, a tablet or a handheld
+  in use, `room` for a television, and `desk` otherwise.
+- **The fold** is one: where a device has two, the host reports one that
+  separates over one that does not, then the one nearest the window's
+  middle.
+- **Monitors** are for choosing where fullscreen goes (§7.3). A host
+  that cannot count them reports one.
 - **What a design follows.** `zui_design` reads the theme, contrast,
   reduced transparency, text scale, reduced motion, accent and pointing
   as the needs of §18.3, each as a description in `zui_design.settings`
@@ -1033,6 +1093,12 @@ system's (§19.13.5).
 | `safe_area` | none | none | none | `env(safe-area-inset-*)` | `WindowInsets` of the system bars and the display cutout | `safeAreaInsets` |
 | `keyboard_area` | `InputPane.OccludedRect` | none: the protocol has no geometry | none | the VirtualKeyboard API's `boundingRect`, or `visualViewport` | `WindowInsets.Type.ime()` | `keyboardLayoutGuide`, `UIKeyboardWillChangeFrameNotification` |
 | `pointing` | `GetSystemMetrics(SM_DIGITIZER)`, `SM_MOUSEPRESENT` | `wl_seat`'s capabilities | XInput2's device classes | `pointer`, `any-pointer`, `hover`, `any-hover` | `Configuration.touchscreen`, `InputDevice` sources | `userInterfaceIdiom`, `UIPointerInteraction` on a trackpad |
+| `device` | `PowerDeterminePlatformRoleEx`: desktop, mobile and workstation a computer, slate a tablet; a handheld, none | `hostname1`'s `Chassis`: `desktop` and `laptop` a computer, `tablet`, `handset` a phone; a handheld, none documented | as on Wayland | a guess from `navigator.userAgentData` and the user agent; a Mac with `maxTouchPoints` above 1 is a tablet, as iPadOS presents itself | `getCurrentModeType`'s `UI_MODE_TYPE_TELEVISION`; else the shorter side of the maximum window metrics, a tablet from 600 dp, never the window's | `userInterfaceIdiom`: `phone`, `pad`, `tv` |
+| `device_mode` | `SM_CONVERTIBLESLATEMODE` and its `WM_SETTINGCHANGE`, read only where `GetAutoRotationState` has neither `AR_NOT_SUPPORTED` nor `AR_NOSENSOR`, since it says nothing on a desktop PC: 0 is `slate`, unless `AR_DOCKED` or `AR_LAPTOP`, which are `desk`; `console`, none | `login1`'s `Docked` is `desk`; `slate`, none: no protocol tells a client; `console`, none documented | as on Wayland | none | `getCurrentModeType`: `UI_MODE_TYPE_DESK` is `desk`, `UI_MODE_TYPE_TELEVISION` `console` | none; `console` on `tv` |
+| `idiom_choice` | none: the application's | none: the application's | none: the application's | none: the application's | none: the application's | none: the application's |
+| `viewing_distance` | `hand` while `device_mode` is `slate` | from `device`: `hand` on a tablet or a handset not docked | as on Wayland | from `device`: `hand` on a phone or a tablet | from `device` and `device_mode` | from `device` |
+| `fold` | none | none | none | the gap between two of `window.viewport.segments`, which separate; `navigator.devicePosture.type`, `folded` being `half_open`; null with one segment | WindowManager's `FoldingFeature`: `bounds`, `state`, `isSeparating` | none |
+| `monitors` | `EnumDisplayMonitors`, `MonitorFromWindow` | `wl_output`s as announced, `wl_surface.enter`; no primary | RandR's monitors and primary | `getScreenDetails` where the user has allowed it, else one | none: one | none: one |
 | `assistive_technology` | `SPI_GETSCREENREADER`, `UiaClientsAreListening` | AT-SPI's `org.a11y.Status` | as on Wayland | none: true while the mirror is in the document | `AccessibilityManager.isEnabled` | `UIAccessibility.isVoiceOverRunning` |
 | double click, drag, long press | `GetDoubleClickTime`, `SM_CXDOUBLECLK`, `SM_CXDRAG` | GNOME's `double-click`, `drag-threshold` | as on Wayland | none | `ViewConfiguration`'s `getDoubleTapTimeout`, `getScaledTouchSlop`, `getLongPressTimeout` | none: UIKit's constants |
 | caret blink, key repeat | `GetCaretBlinkTime`, `SPI_GETKEYBOARDDELAY`, `SPI_GETKEYBOARDSPEED` | GNOME's `cursor-blink-time`; `wl_keyboard.repeat_info` | GNOME's; XKB's repeat controls | none | `getKeyRepeatDelay`, `getKeyRepeatTimeout` | none |
@@ -1066,9 +1132,11 @@ pub const WindowRequests = struct {
     icon: ?WindowIcon = null,                  // RGBA8 pixels and their size, in the frame that changes them
     min_size: ?[2]f32 = null,                  // layout units; null for none
     max_size: ?[2]f32 = null,
-    operation: ?WindowOperation = null,        // minimize, maximize, restore, enter_fullscreen, leave_fullscreen,
-                                               // activate, request_attention, or resize: [2]f32
+    operation: ?WindowOperation = null,
 };
+pub const WindowOperation = union(enum) { minimize, maximize, restore, enter_fullscreen: FullscreenOn, leave_fullscreen,
+    activate, request_attention, resize: [2]f32 };
+pub const FullscreenOn = union(enum) { own_monitor, monitor: MonitorIndex };   // the one the window is on, or one of Environment.monitors
 pub const PopupRequest = struct {
     id: u64,                       // the floating element's id hash
     parent: u64 = 0,               // the popup it opens from, or 0 for the window
@@ -1109,6 +1177,21 @@ pub fn call(self: *Self, call: ServiceCall, answer: SourceField) ServiceRequest 
   `Environment.window_state` and the viewport, not assumed: a tiling
   window manager may refuse a size or a maximize. One a platform lacks
   is ignored, as a browser page cannot be minimized.
+- **Fullscreen** is a window without borders that fills one monitor,
+  never a display mode of its own. `enter_fullscreen` names the window's
+  own monitor or one by its index; an index past
+  `Environment.monitors.count` is the window's own, and in a window
+  already fullscreen it moves it there. `leave_fullscreen` gives back
+  the monitor, the place, the size and the maximized state the window
+  had, kept by the host; when that monitor is gone, the window is placed
+  whole on one that remains. A window is opened in fullscreen by
+  `WindowOptions.fullscreen` (§16.3), and then leaves to its `size`. A
+  refusal leaves `Environment.window_state` as it was and is not tried
+  again. A browser grants it only within a user's action, so a page is
+  never opened in it, and its own Escape is reported as any change is. A
+  Wayland compositor may choose another monitor, which
+  `Environment.monitors` then says. *(Planned:
+  `21-windowing:10-fullscreen`.)*
 - **Popup surfaces.** A floating element that declares `Floating.popup`
   (§8.4) is listed with its anchor and its stacking context's commands.
   Where `Environment.popup_surfaces` is true, the host makes it a
@@ -1154,6 +1237,7 @@ pub fn call(self: *Self, call: ServiceCall, answer: SourceField) ServiceRequest 
 | text-input session | TSF's `ITextStoreACP2`, its input scopes; IMM32's `ImmSetCompositionWindow`, `ImmSetCandidateWindow` | `zwp_text_input_v3.set_surrounding_text`, `set_content_type`, `set_cursor_rectangle` | IBus's `SetSurroundingText`, `SetContentType`, `SetCursorLocation`; XIM's `XNSpotLocation` | `EditContext.updateText`, `updateSelection`, `updateControlBounds`; a hidden field's `inputmode`, `enterkeyhint`, `autocapitalize` | `EditorInfo`, `InputMethodManager.updateSelection`, `updateCursorAnchorInfo`, `restartInput` | `UITextInputTraits`, `inputDelegate` |
 | title, application id, icon | `SetWindowTextW`, the AppUserModelID property, `WM_SETICON` | `xdg_toplevel.set_title`, `set_app_id`; `xdg_toplevel_icon_v1` | `_NET_WM_NAME`, `WM_CLASS` before the window maps, `_NET_WM_ICON` | `document.title`, the page's icon link | `setTaskDescription` | `UIScene.title` |
 | size limits and operations | `WM_GETMINMAXINFO`, `ShowWindow`, `SetWindowPos`, `FlashWindowEx` | `set_min_size`, `set_max_size`, `set_minimized`, `set_maximized`, `set_fullscreen`; `xdg_activation_v1` | `WM_NORMAL_HINTS`, `_NET_WM_STATE`, `_NET_ACTIVE_WINDOW`, `_NET_WM_STATE_DEMANDS_ATTENTION` | `requestFullscreen`; the rest ignored | `Activity` multi-window bounds; the rest ignored | `UISceneSizeRestrictions`; the rest ignored |
+| fullscreen's monitor | `SetWindowPos` to `GetMonitorInfoW`'s `rcMonitor`, without borders | `set_fullscreen`'s `wl_output`, a preference | `_NET_WM_FULLSCREEN_MONITORS`, the one monitor for all four edges, with `_NET_WM_STATE_FULLSCREEN` | `requestFullscreen({ screen })`, a screen of `getScreenDetails` | none: its own, the bars hidden by `WindowInsetsController` | none: its own, by `prefersStatusBarHidden` |
 | popup surfaces | an owned `WS_POPUP` window, `SetWindowPos` against the work area | `xdg_popup` with `xdg_positioner`, `grab` | an override-redirect window and a grab | none: a layer | `PopupWindow` | none: a layer |
 | pointer lock | `ClipCursor`, raw input, `ShowCursor` | `zwp_pointer_constraints_v1` | `XGrabPointer` with `confine_to`, XFixes's `HideCursor` | `requestPointerLock({ unadjustedMovement })` | `View.requestPointerCapture` | `prefersPointerLocked` |
 | drop answer | `IDropTarget::DragOver`'s effect | `wl_data_offer.accept`, `set_actions` | XDND's `XdndStatus` | `dropEffect`, `preventDefault` | `DragEvent`'s result | `UIDropProposal` |
@@ -1480,6 +1564,56 @@ was measured slower, so they stay separate.
 - **Routing.** Wheel and pan go to the innermost scroll container under
   the pointer that accepts that axis and still has room, then outward:
   the same rule as every other gesture (§11.4).
+
+**The steady place** *(planned: `33-adaptive:03-steady-place`)*. What
+the user pressed stays under the hand while content changes around it
+(§19.19.5 gives the contract). Compiled out without
+`features.steady_place`, which leaves `Element.steady` ignored; a frame
+that declares no group does no work for it.
+
+```zig
+pub const Steady = enum(u2) { none, group, item };   // Element.steady; either needs an id
+pub fn releasePlace(self: *Self) void                // what this frame changes is meant to move: a sort, a new page
+```
+
+- **A group** is what the user works through, such as a list, and its
+  **items** are the steps, such as its rows. Its **absorber** is the
+  group itself where it scrolls, and otherwise the innermost scroll
+  container around it, on each axis that scrolls. A group with no
+  absorber is not corrected; what is around it reserves its room.
+- **The anchor** of an absorber is, in this order: the item a pointer
+  last pressed in it, or the group when the press was on no item, while
+  the hold lasts; the item under a mouse or pen resting over it; and,
+  where its offset is above zero, the first item wholly in view. An
+  absorber at its start with neither of the first two has no anchor, so
+  a feed shows what arrives at its top.
+- **The correction.** Once the absorber's content is placed, the anchor
+  is compared with where it was in the window last frame, transforms
+  left out. A difference goes into the scroll offset and the absorber's
+  subtree is placed again, before anything is emitted, so no frame shows
+  the move. An animated change is corrected in each of its frames.
+- **Blank space.** Where the offset would leave `[0, content − size]`,
+  the range is widened by as much as is missing for as long as the hold
+  lasts, and never shrinks past where the user has scrolled back to.
+- **A removed item hands over.** The absorber remembers the items before
+  and after its anchor. When the anchor is not declared, the leading
+  edge of the one after takes its place, or, with none after, the one
+  before; it is then the anchor.
+- **A hold begins** at a pointer's press in the group and lasts through
+  everything that arrives later. It ends when the user scrolls the
+  absorber; when a mouse or pen leaves the group, or a touch presses
+  outside it; at input by direction (§11.2); at `setScrollOffset` on the
+  absorber; at `releasePlace`; and when a drag moves an item. Blank
+  space left over goes with it, but for a scroll, which uses it up.
+- **A window's own change is not held back.** In a frame whose viewport,
+  scale, zoom, safe area, keyboard area or fold changed, nothing is
+  corrected, and where the anchor lands is its place from then on.
+- **It is checked.** With `features.safety_sweeps`,
+  `Diagnostics.place_moved`, a
+  `?struct { group: u64, item: u64, by: [2]f32 }`, names the first item
+  of a held group that moved all the same; `ok()` does not count it.
+- **Its memory** is one state slot for each absorber (§12). Without
+  room, the place is not held and the limit is reported.
 
 ### 8.4 Floating elements
 
@@ -1844,6 +1978,10 @@ pub const Element = struct {
     interactive: ?bool = null,          // takes hover, press and click, and blocks them below it
     focusable: ?bool = null,            // implies interactive
     focus_scope: ?bool = null,          // Tab cycles inside this subtree, as in a dialog
+    focus_group: bool = false,          // features.directional_focus: focus by direction resumes where it left (§11.2)
+    own_directions: Directions = .{},   // features.directional_focus: the directions it uses itself, as a slider its axis
+    steady: Steady = .none,             // features.steady_place: a group, or an item of one, that holds still (§8.3)
+    keep_state: bool = false,           // limits.max_kept_subtrees: its subtree's state can be kept while hidden (§12)
     disabled: ?bool = null,             // no hover, press or focus; queries report `.disabled`
     gestures: Gestures = .{},           // features.gestures, ignored without it; makes it interactive (§11.4)
     cursor: ?Cursor = null,             // the pointer's shape while this element is hot
@@ -2325,6 +2463,69 @@ rule:
 .border = if (ui.focused(id) and ui.focusVisible()) focus_ring else null,
 ```
 
+**The input of the moment** *(planned:
+`33-adaptive:08-adaptive-components`)*. `lastInput` says what the user
+last acted with, for what is not yet on screen, a hint or a menu about
+to open, and never for moving what is:
+
+```zig
+pub const InputMeans = enum { pointer, touch, keyboard, directions };   // pointer: a mouse or a pen
+pub fn lastInput(self: *const Self) InputMeans   // of the last press, wheel, key or pad button; before any, touch where pointing.fine is false
+```
+
+**The steady route** *(planned: `33-adaptive:09-steady-route`)*. With
+`features.directional_focus`, a direction moves focus, and its opposite
+goes back. A direction is a press of a pad's D-pad in every idiom, and
+of an arrow key, which is how a host sends a remote's, in the
+`controller` idiom alone, so arrows on a desktop do what they did.
+`navigated` and `adjusted` answer an element only for the directions it
+lists in `own_directions`
+(`Directions = packed struct(u4) { left, right, up, down: bool = false }`);
+the rest move focus. Without the feature nothing here is compiled, and
+every direction is the focused element's.
+
+For each press, in order, the first that applies:
+
+1. **Back along the route.** The core keeps the last 32 moves, each the
+   element left and the direction. When the press is the opposite of the
+   last one and that element can still be focused, focus returns to it
+   and the move is forgotten. The oldest are forgotten past 32. A
+   pointer's press, Tab and `requestFocus` empty the route.
+2. **Within the innermost group.** Of the focusable, enabled elements of
+   the same `focus_group` and focus scope whose center lies that way:
+   those that overlap the focused one across the direction, the nearest
+   first; then the rest, by distance along the direction plus twice the
+   distance across it. A tie goes to the first declared. An element
+   scrolled out of view counts inside its own group only.
+3. **Out of the group,** by the same rule among the elements and groups
+   around it, outward. A group entered takes focus where it was left, or
+   at the element nearest when it was never entered.
+4. **At an edge,** focus stays.
+
+With nothing focused, a direction focuses the element that last had
+focus, or the first in the scope.
+
+- **The ring or the content.** A group that fits its scroll container
+  moves the ring. In a longer one the content scrolls beneath a ring
+  that stays where focus entered, until an end of the content, where the
+  ring moves. Which of the two is decided as focus enters and kept until
+  it leaves.
+- **What changes around it.** Focus is an element's, not a position's,
+  so items inserted or loaded leave it where it is. When the focused
+  element is no longer declared, focus goes to the one beyond it in the
+  direction last pressed, else to the one before it, else to the group's
+  nearest. The route drops elements that are gone and leads to the next
+  it remembers. A new element never takes focus, and is reached in the
+  direction it appeared.
+- **Quick presses** go by the last frame's layout, with transforms left
+  out, so an animation's place is never aimed at. Two presses in one
+  record are two moves.
+- **A resting mouse** hovers nothing from a direction's press until it
+  moves, so content that passes beneath it takes no selection.
+- **The rules follow the input.** A press by touch or pointer holds the
+  steady place (§8.3), and a direction the route, on one device in one
+  session.
+
 ### 11.3 Intents
 
 Queries that merge devices into what the user meant:
@@ -2337,6 +2538,7 @@ Queries that merge devices into what the user meant:
 | `doubleTapped(id)` | a second tap within the double-tap window, on an element with `double_tap` |
 | `dismissed(id)` | Escape, back, a gamepad's `east` button, a popup the host closed (§7.3), while `id` or an element in its focus scope is focused; a `dismiss` action naming one of them |
 | `adjusted(id) ?i32` | arrows on a focused slider, a dial, `adjust` action: right and up +1, left and down −1, and an action's own steps |
+| `backRequested() bool` *(planned: `33-adaptive:05-shell`)* | `browser_back`, which is how a host sends the system's back; a mouse's back button; Alt and Left; and, but in the `desktop` idiom, Escape and a gamepad's `east`; never while focus is in a focus scope, whose overlay it dismisses |
 | `navigated(id) ?NavigationDirection` | arrows, D-pad, on the focused element: `left`, `right`, `up` or `down`, the last this frame |
 
 `navigated` returns a `NavigationDirection`, not `Layout`'s `Direction`,
@@ -2488,6 +2690,18 @@ pub fn stateIfPresent(self: *Self, id: Id, comptime T: type) ?*T   // null inste
   unmounting.
 - **Full table.** `state` returns zeroed scratch memory and the frame
   reports the `state_slots` limit (§17.2). Nothing is corrupted.
+- **Kept while hidden** *(planned: `33-adaptive:04-kept-panes`)*. An
+  element with `keep_state` and an id owns every slot used by its
+  subtree, the application's own among them, and
+  `ui.keepState(id: Id) void`, called in each frame it is not declared,
+  keeps them from eviction, with those of subtrees kept inside it. It
+  also remembers which of its elements was focused: when it is declared
+  again and nothing else is focused, focus returns there. Momentum and a
+  drag end as they would unkept. Each such element takes one slot, and
+  kept slots count against `state_slots`. Past `max_kept_subtrees` in
+  one frame, the first kept stay, the rest are evicted as ever, and the
+  limit is reported (§17.2). At its default of 0 no slot records an
+  owner, `Element.keep_state` is ignored and nothing is compiled.
 
 Scroll offsets, focus, caret positions, gesture and momentum state,
 motion and drag payloads all live here.
@@ -4331,7 +4545,7 @@ pub const HostCapabilities = struct {
 };
 pub const StreamLayers = struct { above: u8 = 0, below: u8 = 0 };
 /// What a host opens a window with (`zui_app` passes it to the host's `init`, and to `zuiOpenWindow`).
-pub const WindowOptions = struct { title: [:0]const u8 = "zui", size: [2]u32 = .{ 1280, 720 }, visible: bool = true, resizable: bool = true, material: SystemMaterial = .none, semantics: SemanticsCapacity = .{}, title_bar: TitleBar = .native };
+pub const WindowOptions = struct { title: [:0]const u8 = "zui", size: [2]u32 = .{ 1280, 720 }, visible: bool = true, resizable: bool = true, material: SystemMaterial = .none, semantics: SemanticsCapacity = .{}, title_bar: TitleBar = .native, fullscreen: ?FullscreenOn = null };   // fullscreen: opened in it, on that monitor (§7.3)
 /// Who draws a window's title bar: the system, or the application (§13.4).
 pub const TitleBar = enum { native, custom };
 /// Room for a window's accessibility bridge; zero nodes opens it with none.
@@ -4384,6 +4598,14 @@ pub fn checkHostAndRenderer(comptime Host: type, comptime Renderer: type) void  
   the window has closed. It is a drain: it never blocks, never presents
   and never begins drawing, so a turn may poll without declaring, and a
   loop that is not zui's may poll whenever it turns.
+
+- **The device's facts** *(planned: `33-adaptive:02-device-facts`)*. A
+  host reports `device`, `device_mode`, `viewing_distance`, `fold` and
+  `monitors` as §7.2's table says, the first two in a window's first
+  record when it knows them, and each again only when it changes. The
+  host suite resizes, zooms and presses, and fails a host whose `device`
+  or `device_mode` changed. A wire host passes on its client's, so an
+  application drawn elsewhere behaves as the device in the user's hands.
 
 - **`zuiWait`** returns at once for `.immediately`, at the instant for
   `.at`, and on input or a wake for `.on_event`. Its wake is sticky: it
@@ -6348,6 +6570,7 @@ pub const Choices = struct {
     text_scale: ?f32 = null,
     reduced_motion: ?bool = null,
     pointer: ?zui.design.Pointer = null,     // enum { fine, coarse }
+    idiom: ?zui.Idiom = null,                // how the application behaves (§19.19.2); planned: 33-adaptive:02-device-facts
     color_adjustment: ColorAdjustment = .off, // enum { off, red_green_protan, red_green_deutan, blue_yellow, monochrome }
     adjust_theme_colors: bool = true,        // 17-draw:09-color-filter's three switches
     color_filter: zui.ColorFilter.Scope = .off, // enum { off, everything, all_but_exempt }
@@ -6443,6 +6666,10 @@ if (!std.meta.eql(preferences, app.preferences)) {
   value as an `EnvironmentChange` in its next record, and the system's,
   kept from what the host reported, when it is set back.
   `zui_appearance.State` says when (§19.17).
+- **The idiom is applied by the core.** `Choices.idiom` is in no
+  `Preferences`, since no token depends on it. The application sends it
+  as `EnvironmentChange.idiom_choice`, in its first record when it was
+  kept from an earlier run and again when it changes, null with it.
 - **`resolve` is a free function,** since `Design` is the core's and a
   module cannot give it methods. It takes the tokens as a pointer to any
   `zui.design.Tokens(Ui, ExtraRoles)`, and resolves the design under
@@ -6810,6 +7037,25 @@ pub const SpacingTable = struct {
   `Preferences.pointer = .coarse`) at least 44; the focus ring keeps at
   least its 2 units, drawn 2 units outside the part's edge.
 
+- **At a distance** *(planned: `33-adaptive:09-steady-route`)*.
+  `zui_design.resolveAt(design, preferences, distance, viewport, *tokens)`
+  is `resolve` for a context that includes more than one viewing
+  distance, given `ui.distance()` and `ui.viewport()`; with `.desk` the
+  only one included it is `resolve` and nothing more.
+
+  | | `hand` | `desk` | `room` |
+  |---|---|---|---|
+  | every length and type size | × 1 | × 1 | × `distanceScale` |
+  | the focus ring's least width | 3 | 2 | 4, before the scale |
+  | the least target | 44 | the pointer's | 44, before the scale |
+  | the least spacing step | the user's | the user's | `comfortable` |
+
+  `zui_design.distanceScale(distance, viewport) f32` is 1 but at `room`,
+  where it is the smaller of width ÷ 960 and height ÷ 540, kept between
+  1 and 4: a television is designed for as 960 by 540 units, which one
+  that scales for itself already reports. It is resolved again when the
+  distance changes, and at `room` when the viewport does.
+
 - **Text scale reaches spacing by half:** a part that draws text pads by
   its tier × (1 + (text_scale − 1) / 2), so large text has room without
   the layout outgrowing the window. The text size factor does not reach
@@ -7024,7 +7270,10 @@ largest step and its smaller steps only shrink text; nor are `face`,
 whose fonts are the application's, `corner_shape`, which moves no layout
 and no color, or the accent and the page, which arrive at run time and
 are repaired (§18.4). A value between a dial's ends is checked by the
-tests of `zui_design`, not seen in the review.
+tests of `zui_design`, not seen in the review. Nor is a device an axis:
+the device lab *(planned: `33-adaptive:06-device-lab`)* runs a component
+or a screen through profiles, each a whole set of the facts of §7.2 with
+a size and a scale, so no stored key changes.
 
 **Keys under a changed axis.** An item that renames an axis or a value,
 or adds an axis, rewrites every stored key in the verdict files in the
@@ -7202,6 +7451,7 @@ setting described later reaches every panel with no edit there.
 pub const Setting = enum {
     design, density, spacing, text_size, face, corner_shape, corner_radius, border_width, accent,
     theme, page, contrast, transparency, text_scale, color_adjustment, reduced_motion, pointer,
+    idiom,                                                      // planned: 33-adaptive:02-device-facts
     adjust_theme_colors, color_filter, color_filter_strength,   // planned: 17-draw:09-color-filter
 };
 pub const SettingKind = enum { few, many, steps, range, color, on_off };
@@ -7252,12 +7502,17 @@ a value a panel can hold at run time.
   | `color_adjustment` | needs | many | `ColorAdjustment` | | |
   | `reduced_motion` | needs | on_off | `bool` | `Environment.reduced_motion` | |
   | `pointer` | needs | few | `Pointer` | `.coarse` where `Environment.pointing.fine` is false | |
+  | `idiom` | needs | few | `zui.Idiom` | `zui.idiomOf(environment)` | |
   | `adjust_theme_colors`, `color_filter`, `color_filter_strength` | needs | on_off, few, range | `bool`, `zui.ColorFilter.Scope`, `f32` | | |
 
   `page` follows no system: null is the design's page, whose first
   choice reads as the design's own. Choosing `theme`, or setting it back
   to the system's, writes `page` null. `Setting`'s order is zui's order
   in a panel, and `group` its groups.
+
+- **`idiom` offers what the build includes.** Its control lists the
+  idioms of `Config.idioms`, and in a context with one, a panel leaves
+  its row out.
 
 - **Every field is described.** A field of `Factors`, or of `Choices`
   but `factors`, with no description fails the build, naming it
@@ -7541,36 +7796,41 @@ opposite side where the window has no room, kept inside it along the
 other axis; a pinned one has no backdrop and keeps no focus scope, so
 the page beside it still takes the pointer. A dialog stands over the
 `scrim` at the `modal` elevation, focuses the element it names, keeps
-Tab inside it, and in a window narrower than 600 units is a sheet along
-the bottom. Menus, popovers and dialogs close on Escape, a click outside
-and a `dismiss` action, and give focus back to their opener. Every
-overlay floats, so it is a stacking context (§8.4), and an overlay
-declared inside another, between a menu's, a popover's or a dialog's
-opening and its `end`, floats above it: a dropdown's list, a menu, a
-popover and a slider's bubble, with their backdrop, take their skin's
-`layer` in the enclosing overlay's context, so they paint over
-everything declared in that surface, and a click on it closes them as a
-click outside does, without reaching the control it lands on. A dialog,
-a toast, the command palette and a tooltip declare `.stack = .frame` and
-paint in the root's context wherever they are declared, above the popups
-there, so a dialog opened in a popover or in an isolated card covers
-everything; a dialog's scrim and panel share a `z`, so a dialog opened
-in another covers it too. A part floating within a control, such as a
-toggle's thumb, a slider's ticks, the tabs' indicator or an avatar's
-presence dot, takes a small `z` of its own and paints above the surface
-it is declared in with no layer counted from the surface's. A widget
-that opens an overlay of its own follows the same rule. A dialog's close
-button sits at its trailing top corner, through the floating anchors'
-mirroring (§8.1). Toasts wait in a `ToastQueue` over storage the
-application owns, which refuses one past its capacity; up to three show
-at the bottom center, the newest in front, each for 5 s from when it
-shows and paused while hovered or focused, and report the `status` role.
-Each overlay enters through `Tokens.motion`'s `popover_enter`,
-`dialog_enter` or `toast_enter` and leaves as an exit ghost through the
-matching exit, declared once more in the frame it closes so its fade
-starts there; both land at once under reduced motion. A tooltip or a
-toast waiting on its time asks only for a frame at its deadline. Each
-overlay declares its `zuiPreviews` in `zui_widgets.previews.overlays`.
+Tab inside it, and is centred, no wider than the window less its
+margins, or a sheet along the bottom: in a window narrower than 600
+units, when the last press before it opened was a touch *(planned:
+`16-defects:42-dialog-sheet-by-width`)*, and from
+`33-adaptive:08-adaptive-components` in the `touch` idiom. It is decided
+as the dialog opens and held until it closes. Menus, popovers and
+dialogs close on Escape, a click outside and a `dismiss` action, and
+give focus back to their opener. Every overlay floats, so it is a
+stacking context (§8.4), and an overlay declared inside another, between
+a menu's, a popover's or a dialog's opening and its `end`, floats above
+it: a dropdown's list, a menu, a popover and a slider's bubble, with
+their backdrop, take their skin's `layer` in the enclosing overlay's
+context, so they paint over everything declared in that surface, and a
+click on it closes them as a click outside does, without reaching the
+control it lands on. A dialog, a toast, the command palette and a
+tooltip declare `.stack = .frame` and paint in the root's context
+wherever they are declared, above the popups there, so a dialog opened
+in a popover or in an isolated card covers everything; a dialog's scrim
+and panel share a `z`, so a dialog opened in another covers it too. A
+part floating within a control, such as a toggle's thumb, a slider's
+ticks, the tabs' indicator or an avatar's presence dot, takes a small
+`z` of its own and paints above the surface it is declared in with no
+layer counted from the surface's. A widget that opens an overlay of its
+own follows the same rule. A dialog's close button sits at its trailing
+top corner, through the floating anchors' mirroring (§8.1). Toasts wait
+in a `ToastQueue` over storage the application owns, which refuses one
+past its capacity; up to three show at the bottom center, the newest in
+front, each for 5 s from when it shows and paused while hovered or
+focused, and report the `status` role. Each overlay enters through
+`Tokens.motion`'s `popover_enter`, `dialog_enter` or `toast_enter` and
+leaves as an exit ghost through the matching exit, declared once more in
+the frame it closes so its fade starts there; both land at once under
+reduced motion. A tooltip or a toast waiting on its time asks only for a
+frame at its deadline. Each overlay declares its `zuiPreviews` in
+`zui_widgets.previews.overlays`.
 
 A banner spans its container in its tone's container role, with the
 tone's icon, a title, one action and a close button; it reports the
@@ -7624,6 +7884,33 @@ A module's components draw through the same `Widgets`: `icon` draws the
 skin's icon, and an overlay or a floating part of another module follows
 the rule above through stacking contexts alone. `zui_widgets.data_parts`
 lists the parts only `zui_widgets_data` asks a skin for.
+
+**How a component adapts** *(planned:
+`33-adaptive:08-adaptive-components`)*. A component reads the idiom from
+its context (§19.19.2) and the room from the container it is declared
+in, and imports nothing of `zui_adaptive`:
+
+| Component | By the idiom | By its room | By the input of the moment |
+|---|---|---|---|
+| menu, context menu, dropdown | in `touch`, in a window narrower than 600 units or shorter than 480, a sheet along the bottom; else at its control | scrolls within the window | opened by touch, its rows are at least 44 tall |
+| dialog | in `touch`, narrower than 600, a sheet; else centred | in a window shorter than 480, its text and its actions side by side | |
+| popover, date, time and color pickers | in `touch`, narrower than 600, a sheet | flips and slides as today | |
+| tooltip | in `touch` and `controller`, for focus alone | | a pointer's hover, or focus that shows |
+| a row's or a card's hover actions | in `desktop`, on hover and focus; in `touch`, in its context menu, by a long press; in `controller`, on focus | the first stays, the rest in a menu | |
+| table | | columns leave by `Column.priority`, the lowest first, until one is left, a list | |
+| toolbar | in `controller`, each action's button as a hint | overflows into its menu; shares a row with the title where height is under 480 | hints follow `ui.lastInput()` |
+| `labeledRow`, property grid | | label above its editor under 360 units, and two columns from 960 | |
+| tabs, breadcrumbs, segmented | | scroll, fold, or become a dropdown | |
+
+A form decided as something opens is held until it closes, so a tap on a
+touch laptop moves nothing on screen. Each option that has forms takes
+`form: Form = .adaptive`, a comptime value; one fixed, as
+`.form = .centered`, generates no code for the others, nor does an idiom
+`Config.idioms` leaves out. Lists, tables, trees, tabs, navigation,
+segmented controls and accordions declare themselves steady groups and
+their rows its items (§8.3), and focus groups (§11.2); a table's sort
+calls `releasePlace`. A button that shows progress, and a count in a
+row, keep the width they had *(planned: `33-adaptive:03-steady-place`)*.
 
 #### 19.2.1 `zui_widgets_data`
 
@@ -11679,6 +11966,7 @@ pub fn State(comptime Tokens: type) type {                  // a zui.design.Toke
         unlisted_designs: usize = 0,                         // the designs past the 32 a dropdown lists
 
         pub fn follow(self: *@This(), environment: *const zui.Environment) Followed
+        pub fn followAt(self: *@This(), environment: *const zui.Environment, distance: anytype, viewport: [2]f32) Followed // by resolveAt (§18.5); planned: 33-adaptive:09-steady-route
         pub fn chooseDesign(self: *@This(), design: usize) void           // makes it the design, `choices.factors` null
         pub fn shown(self: *const @This(), comptime setting: zui_design.Setting) ?zui_design.ValueOf(setting) // null: "System" or "Custom"
         pub fn write(self: *@This(), comptime setting: zui_design.Setting, value: zui_design.ChoiceOf(setting)) void // `chooseDesign` or `zui_design.choose`
@@ -11706,6 +11994,7 @@ pub const previews = struct { Row, Panel };                  // each with `zuiPr
 pub const Followed = struct {
     resolved: bool,                                          // the tokens changed
     pass_on: ?zui.EnvironmentChange = null,                  // to send in the next record: reduced motion
+    pass_on_idiom: ?zui.EnvironmentChange = null,            // and the idiom chosen; planned: 33-adaptive:02-device-facts
 };
 
 // on the value `of` returns:
@@ -12315,6 +12604,493 @@ clock does, outside this budget; a page's is measured by
 profiler's cost. The viewer costs the application nothing but the cache
 lines both touch: it runs in another process and never wakes it.
 
+### 19.19 `zui_adaptive` *(planned: stage 33)*
+
+An application declares what it has, its destinations and their panes,
+once; the shell arranges them in the window they are in, and they behave
+as the users of that device expect. Nothing in the application names a
+size or a device.
+
+Five questions are kept apart, each with its own answer:
+
+| Question | Values | Decides |
+|---|---|---|
+| **idiom:** how should it behave? | `desktop`, `touch`, `controller` | what navigation, menus, dialogs and back do |
+| **strategy:** what kind of page is it? | `browse`, `document`, `canvas`, `dashboard`, or the application's own | what is protected, what gives way first, what uses more room |
+| **space:** how much room is there? | width and height, less insets, the on-screen keyboard and a hinge | which of the idiom's arrangements is shown |
+| **input:** what is used now? | `ui.lastInput()` | hints, hover, the focus ring, and what opens next |
+| **distance:** how far away is it? | `hand`, `desk`, `room` | type, spacing and how focus is shown |
+
+The rules, which every part below keeps:
+
+- **Space never changes behavior.** It chooses among the arrangements
+  the idiom has. A desktop window 400 units wide is a desktop
+  application.
+- **The idiom changes only on a deliberate event,** never a resize, a
+  zoom or a tap.
+- **The device is a guess that sets defaults,** and no layout is chosen
+  by it.
+- **Who wins:** the user's choice, then the application's strategy, then
+  the idiom, then space.
+- **The steady place,** by touch and pointer (§19.19.5), and **the
+  steady route,** by direction (§19.19.6).
+- **Designed arrangements, chosen predictably:** a short list, the first
+  that fits, steady at a boundary and able to say why.
+- **Nothing is lost.** Resizing, rotating, folding and going back keep
+  scroll offsets, selection, focus and drafts.
+- **A second page only by the user's action.** Only supporting content
+  appears by itself.
+- **Pay only for what is declared.**
+
+| Part | Holds |
+|---|---|
+| `zui` | the facts (§7.2), the idiom and the distance, the steady place (§8.3), focus by direction (§11.2), hidden subtrees' state (§12) |
+| `zui_adaptive`, in `core/zui_adaptive/` | the shell, the strategies and the choice; imports `zui`, `zui_widgets` and `zui_widgets_data`, and compiles for `wasm32-freestanding` |
+| `zui_widgets` and its modules | each component's forms (§19.2), from the context alone |
+| `zui_testing` and `apps/review/` | the device lab *(`33-adaptive:06-device-lab`)* |
+
+#### 19.19.1 What a build contains
+
+```zig
+pub const Ui = zui.Context(zui_app.contextConfig(Renderer, .{
+    .idioms = .initMany(&.{ .desktop, .touch }),
+    .limits = .{ .max_kept_subtrees = 8 },
+}));
+```
+
+- **An idiom left out** has no tag in `Ui.Idiom`, and its arrangements
+  and components' forms are not analyzed. With one, nothing resolves or
+  stores an idiom.
+- **A distance left out** has no tag in `Ui.ViewingDistance`; with
+  `desk` alone nothing scales.
+- **A strategy** is compiled when a destination names it.
+- **The defaults,** `desktop` at `desk`, are what zui did before this
+  section, and their instruction counts are the same.
+
+#### 19.19.2 The idiom
+
+The core holds it, so every module reads it from its `Ui`:
+
+```zig
+pub fn idiom(self: *const Self) Ui.Idiom                                  // a constant in a context with one
+pub inline fn behavesAs(self: *const Self, comptime idiom: zui.Idiom) bool   // comptime false for one left out: for generic components
+
+pub fn idiomOf(environment: *const Environment) Idiom                      // zui's: what the facts and the choice say now
+pub fn nearestIdiom(wanted: Idiom, included: IdiomSet) Idiom
+```
+
+An application that arranges something by hand switches over the idioms
+it includes, and Zig refuses a `switch` that misses one or names
+another:
+
+```zig
+switch (ui.idiom()) {
+    .desktop => declareShortcuts(ui),
+    .touch => declareSwipeHint(ui),
+}
+```
+
+`idiomOf` takes the first that answers:
+
+| | Says | Idiom |
+|---|---|---|
+| 1 | `idiom_choice` | the user's |
+| 2 | `device_mode` | `desk`: `desktop`; `slate`: `touch`; `console`: `controller` |
+| 3 | `device` | `computer`: `desktop`; `phone`, `tablet`: `touch`; `handheld`, `television`: `controller` |
+| 4 | `pointing` | `touch` where the primary pointer is neither fine nor hovers; otherwise `desktop` |
+
+- **One the build leaves out** becomes the nearest: `touch`, then
+  `controller`, for `desktop`; `desktop`, then `controller`, for
+  `touch`; `touch`, then `desktop`, for `controller`.
+- **When it is resolved.** In the first `beginFrame`, after the record's
+  events, and again only in a record that changes `idiom_choice`,
+  `device_mode` or `device`. `pointing` is read then and at no other
+  time, so a mouse plugged into a phone, a tap, a resize and a zoom
+  change nothing. The result is kept by the context, and a replay
+  resolves the same.
+- **An iPad with a trackpad** is a `tablet`, so `touch`, with hover
+  where the pointer has it.
+- **A terminal** reports none of the facts, so it is `desktop`.
+- **The user's choice** is the setting `idiom` (§18.10), sent by the
+  application (§18.3).
+
+#### 19.19.3 The distance
+
+`pub fn distance(self: *const Self) Ui.ViewingDistance` is
+`Environment.viewing_distance`, a constant in a context with one. A
+distance left out becomes `desk`, or the first included without it. It
+reaches type, spacing and the focus ring through `zui_design.resolveAt`
+(§18.5). At `room` the shell keeps controls and text a twentieth of the
+window inside each edge, for a television's overscan, and draws
+backgrounds to the edge.
+
+#### 19.19.4 The shell
+
+```zig
+pub fn Shell(comptime Widgets: type, comptime destinations: anytype) type
+
+pub const Pane = struct {
+    title: []const u8,
+    role: Role,
+    width: Width,
+    least_height: f32 = 160,
+    priority: u8 = 0,                  // among panes of one role, the highest is kept longest
+    open: bool = true,                 // a supporting pane's, until the user opens or closes it
+    most_open: u8 = 1,                 // above 1, may be opened beside itself, for another key
+};
+pub const Role = enum { list, main, supporting, tile };   // main panes in order are levels, each deeper than the last
+pub const Width = struct { least: f32, ideal: f32, most: ?f32 = null };   // layout units; null uses all the room there is
+pub const Glance = struct { below: [2]f32 };              // shown in a window under either length, in desktop alone
+```
+
+`destinations` is a struct literal with a field for each destination,
+itself a literal of `title`, `strategy` and `panes`, and optionally
+`icon`, a `zui.design.Icon`, and `glance`, a `Glance`. An application:
+
+```zig
+const Shell = zui_adaptive.Shell(Widgets, .{
+    .vessels = .{
+        .title = "Vessels",
+        .icon = .search,
+        .strategy = zui_adaptive.browse,
+        .panes = .{
+            .list = zui_adaptive.Pane{ .title = "Vessels", .role = .list, .width = .{ .least = 220, .ideal = 320 } },
+            .vessel = zui_adaptive.Pane{ .title = "Vessel", .role = .main, .width = .{ .least = 320, .ideal = 640, .most = 880 } },
+            .history = zui_adaptive.Pane{ .title = "History", .role = .supporting, .width = .{ .least = 260, .ideal = 300 } },
+        },
+    },
+    .handbook = .{
+        .title = "Handbook",
+        .strategy = zui_adaptive.document,
+        .panes = .{ .text = zui_adaptive.Pane{ .title = "Handbook", .role = .main, .width = .{ .least = 280, .ideal = 680, .most = 760 } } },
+    },
+});
+
+pub fn zuiDeclare(app: *App, ui: *Ui) void {
+    var shell = Shell.begin(ui, app.widgets(), &app.shell, .{});
+    defer shell.end();
+    switch (app.shell.destination) {
+        .vessels => {
+            const page = shell.page(.vessels);
+            if (page.pane(.list)) |room| {
+                defer page.endPane();
+                if (declareVesselList(ui, room, app)) |chosen| {
+                    app.vessel = chosen;
+                    page.show(.vessel);
+                }
+            }
+            if (page.pane(.vessel)) |_| {
+                defer page.endPane();
+                declareVessel(ui, app.vessel);
+            }
+            if (page.pane(.history)) |_| {
+                defer page.endPane();
+                declareHistory(ui, app.vessel);
+            }
+        },
+        .handbook => {
+            const page = shell.page(.handbook);
+            if (page.pane(.text)) |room| {
+                defer page.endPane();
+                declareHandbook(ui, room.width);
+            }
+        },
+    }
+}
+```
+
+On a desktop the vessel fills the pane beside its list. On a phone
+`show` puts it in the list's place, and back returns to the list as it
+was.
+
+```zig
+// what Shell returns:
+pub const Destination = std.meta.FieldEnum(@TypeOf(destinations));
+pub const State = struct { destination: Destination = first, ... };    // the application's; plain data, kept between runs if it likes
+pub const Options = struct {
+    id: zui.Id = .of("zui_adaptive.shell"),
+    scale: f32 = 1,                                                    // multiplies every declared length: the text scale, times distanceScale
+};
+pub fn begin(ui: *Ui, widgets: Widgets, state: *State, options: Options) @This()   // declares the navigation
+pub fn end(self: *@This()) void
+pub fn go(self: *@This(), destination: Destination) void                           // as choosing it in the navigation
+pub fn page(self: *@This(), comptime destination: Destination) Page(destination)
+
+// on a Page:
+pub fn pane(self, comptime which: PaneOf) ?Room                  // null while it is hidden
+pub fn paneFor(self, comptime which: PaneOf, index: u8) ?KeyedRoom   // .{ .key, .room }: for a pane with most_open above 1
+pub fn glance(self) ?Room                                        // the glance view, in place of every pane
+pub fn endPane(self) void                                        // after each that was not null
+pub fn show(self, comptime which: PaneOf) void                   // the user chose to go there
+pub fn openBeside(self, comptime which: PaneOf, key: u64) bool   // from a user's action; false when most_open are open
+pub fn close(self, comptime which: PaneOf, key: u64) void
+pub fn toggle(self, comptime which: PaneOf) void                 // a supporting pane's, for a button of the application's own
+pub fn swiped(self, comptime which: PaneOf) ?enum { previous, next }   // across a sheet
+pub fn why(self, comptime which: PaneOf) Reason
+
+pub const Room = struct {
+    width: f32, height: f32,                                     // exact, this frame's
+    placement: Placement,
+    short: bool,                                                 // the title, tabs and toolbar share a row
+};
+pub const Placement = enum { beside, stacked, over, sheet, alone, tile };
+```
+
+A pane's room is a value handed to its code, never inherited. The panes
+are placed by the rectangles the choice gave, so they may be declared in
+any order; Tab follows the order declared. A pane that returns null is
+not declared, and the shell keeps its state (§12), as it does for the
+destinations not shown. A pane for a key mixes the key into its ids with
+`Id.keyedChild`.
+
+**Strategies are data,** and an application's own is made of the same
+parts:
+
+```zig
+pub const Strategy = struct {
+    name: []const u8,
+    desktop: []const Arrangement = &.{},     // the roomiest first
+    touch: []const Arrangement = &.{},
+    controller: []const Arrangement = &.{},
+};
+pub const Arrangement = struct {
+    name: []const u8,
+    navigation: enum { labels, icons, toggle, bar, rail },
+    panes: enum { beside, stacked, one_at_a_time } = .beside,               // the list and the main panes
+    supporting: enum { beside, by_priority, over, toggled } = .by_priority,
+};
+```
+
+| Strategy | Protects | `desktop`, as room shrinks | `touch` (`bar`) and `controller` (`rail`) |
+|---|---|---|---|
+| `browse` | the list and what is chosen in it | `labels` with `beside`; `icons` with `beside`; `icons`; `toggle`; `toggle` `stacked` with `toggled`; `toggle` with `toggled` | by priority; `one_at_a_time` with `toggled` |
+| `document` | the length of a line | `labels` with `beside`; `icons` with `beside`; `icons`; `toggle` | as `browse` |
+| `canvas` | the canvas | `labels` with `beside`; `icons`; `icons` with `over`; `toggle` with `over` | by priority; `one_at_a_time` with `toggled` |
+| `dashboard` | the most important tiles | `labels`; `icons`; `toggle` | as `browse` |
+
+Supporting panes are `by_priority` where none is named: as many beside
+as fit, the highest priority first, and the rest behind their toggles.
+`over` floats them on the main pane, where they take no room. `tile`
+panes fill rows in order of priority, as many to a row as their least
+widths allow, and the page scrolls; with less room the less important
+move down.
+
+**Navigation.** `labels` is a sidebar of names, 240 units; `icons` the
+same at 56; `toggle` a button that opens it. The button stands in the
+window's top leading corner in all three. Opened by the user, the
+sidebar stands beside the panes, which are arranged in what it leaves,
+and stays through every navigation until the user closes it. `bar` is
+tabs along the bottom, 64 units, the first four and "More" past five, or
+a rail at the leading edge, 80 units, where height is under 480; "More"
+opens a drawer over the page that leaves on navigation. `rail` is the
+rail at any height.
+
+**The choice** is a pure function, which the shell calls and a test may:
+
+```zig
+pub fn choose(strategy: *const Strategy, idiom: zui.Idiom, panes: []const Pane, space: Space, kept: Kept) Choice
+
+pub const Space = struct {
+    width: f32, height: f32,                                      // the window less the safe area and the on-screen keyboard
+    keyboard_height: f32 = 0,                                     // what the keyboard took of it
+    fold: ?zui.Fold = null,                                       // from the space's own corner
+    scale: f32 = 1,                                               // Options.scale
+};
+pub const Kept = struct {
+    arrangement: ?u8 = null,                                      // the one shown until now; null the first time
+    by_user: [max_panes]enum(u8) { unset, opened, closed } = @splat(.unset),
+    navigation_by_user: enum(u8) { unset, opened, closed } = .unset,
+    level: u8 = 0,                                                // the deepest shown, counting the list, if any, and then each main pane
+    levels_beside: bool = false,                                  // as the last Choice says, as is `short`
+    short: bool = false,
+    list_width: ?f32 = null,                                      // as the user dragged it
+};
+pub const Choice = struct {
+    arrangement: u8,
+    levels_beside: bool,
+    short: bool,
+    navigation: zui.Rect,
+    panes: [max_panes]struct { area: ?zui.Rect, placement: Placement, reason: Reason }, // a null area while hidden
+};
+pub const Reason = union(enum) {
+    shown,
+    closed_by_user,
+    not_opened,                                                   // Pane.open is false
+    another_shown,                                                // one at a time
+    another_destination,
+    no_room: struct { needs: f32, left: f32 },
+    pub fn write(self: Reason, writer: *std.Io.Writer, pane: []const u8) !void   // "details: needs 260, 190 left"
+};
+pub const max_panes = 8;
+pub const switch_margin = 24;
+pub const short_below_height = 480;
+```
+
+1. **Space** is the window less the safe area and the on-screen
+   keyboard. `short`, and with it the form of the navigation, is judged
+   by the height with `keyboard_height` added back, since the keyboard
+   covers the bar, so typing never turns tabs into a rail.
+2. **An arrangement fits** when the least widths of its navigation, its
+   list, its widest main pane and the supporting panes it requires
+   beside them fit the width, and the tallest least height the height.
+   `stacked` puts the list above and is judged by the sum of the least
+   heights; its text reflows to any width. `one_at_a_time` needs the
+   widest pane's least width alone.
+3. **The first that fits is taken,** and the last when none does: its
+   panes then share the width in proportion to their least widths, text
+   reflows, and only wide content, such as a table, pans.
+4. **At a boundary it holds.** A roomier arrangement than the one shown
+   is taken only when it would fit with `switch_margin` units less; a
+   tighter one as soon as the one shown does not fit. `short`, at 480,
+   holds the same way.
+5. **Widths.** Each pane gets its least; what is left goes to the list,
+   the main panes and the supporting panes, in that order, up to their
+   ideals; then to the main panes up to their `most`; then to equal
+   margins on both sides. Supporting panes count as open here, so the
+   list's place does not depend on them, and the whole reserved
+   arrangement is centered, not what shows of it. A closed one's room
+   goes to the main pane before it.
+6. **Levels.** In the arrangement taken, every main pane stands beside
+   its parent where all of them fit at their least widths, its room
+   reserved before it is opened; otherwise one is shown, the deepest
+   opened, in its parent's place, with the list still beside it. The
+   same margin holds at that boundary. The column pressed never scrolls
+   sideways.
+
+**When it chooses.** On a change of the window, the idiom, the distance
+or the scale, on navigation, and when the user opens or closes the
+sidebar; otherwise the arrangement is kept. What was hidden for want of
+room and what the user closed are kept apart (`Kept.by_user`), and more
+room undoes only the first. The user drags the edge between the list and
+the main pane, within their least widths, and the width is kept.
+
+**Back** (`ui.backRequested()`, §11.3) closes an open sheet or drawer,
+then goes up a level where the one shown took its parent's place, then
+to the destination before, up to 16 of them.
+
+**Short and small windows** *(`33-adaptive:11-short-windows`)*. Under
+480 units high, `Room.short` is true, a `desktop` sidebar is `icons` at
+most and the status bar joins the title's row. A destination with
+`glance` shows that view in a `desktop` window narrower than `below[0]`
+or shorter than `below[1]`, and returns to its panes as they were.
+
+**Open beside** *(`33-adaptive:13-open-beside`)*. `openBeside` adds a
+pane for another key next to the first, each with its own state. Where
+they no longer fit they are tabs of one pane, and come apart again when
+there is room.
+
+**A fold** *(`33-adaptive:14-folds`)* that `separates` parts the panes
+before any width is compared. Side by side, the navigation and the list
+take the leading side and the main pane the other; with no list, the
+main pane takes the larger side and supporting panes the other. Above
+and below, the main pane is above and the rest below. No pane crosses
+it. `Environment.sideOfFold(viewport: [2]f32, point: [2]f32) zui.Rect`
+gives the side a point is on, or the whole viewport, which dialogs and
+sheets keep to.
+
+#### 19.19.5 The steady place
+
+By touch and pointer, when an interaction, or content arriving by
+itself, changes the page, what was pressed, its siblings and what is
+used to flip through them stay where they are.
+
+| | |
+|---|---|
+| **The cause** | a pointer's press and all that follows from it, however late; or content that arrives with no press |
+| **Protected** | the steady group pressed (§8.3); without a press, the item under a resting pointer, else the first in view |
+| **Held** | until the user scrolls it, the pointer leaves it or a touch lands elsewhere, focus moves by direction, or the page changes |
+| **Exempt** | a window's own change, the on-screen keyboard included; a `touch` page replaced whole, whose back restores it exactly; what is meant to move things, such as a drag or a sort |
+
+The core corrects what scrolls (§8.3). The shell keeps the rest by
+design: a detail's room is reserved before it opens; no interaction
+within a page chooses another arrangement, so none moves the navigation
+or the list; and a supporting pane the user opens takes its reserved
+room from the main pane's trailing side, or, where none is reserved,
+opens over the page from the side away from the press. In `touch` it is
+a sheet a third of the window high. A tapped map pin is therefore not
+pushed aside: the map stays, the sheet opens short, and a swipe across
+it, `swiped`, moves between pins. `go` and, where panes show one at a
+time, `show` call `releasePlace`.
+
+#### 19.19.6 The steady route
+
+By direction, the screen may move and the route may not: a direction's
+opposite goes back (§11.2). The navigation and each pane are focus
+groups, so a pane entered again resumes where it was left. A pane that
+appears takes no focus and is reached in the direction it appeared;
+where panes show one at a time, `show` by a direction's input focuses
+the pane shown, and back the element left. In `controller`, the shell
+names what each button does along the bottom edge.
+
+#### 19.19.7 Nothing is lost
+
+Each pane hidden, by room, by the user, by a level or by another
+destination, is kept by `ui.keepState` for as long as the shell is
+declared: its scroll offsets, focus, carets and the application's own
+slots. A selection and a draft's text are the application's data, which
+the shell never touches.
+
+#### 19.19.8 Taking over by hand
+
+An application may use any part alone: `ui.idiom()` with a layout of its
+own, `choose` with rectangles it places itself, `Element.steady` on its
+own next and previous buttons, or `keepState` for its own tabs.
+
+#### 19.19.9 Limits
+
+| Capacity | Set by | Past it |
+|---|---|---|
+| destinations, panes of one, arrangements of an idiom | 16, 8, 8 | a compile error |
+| panes whose state is kept | `max_kept_subtrees` | a compile error, since the shell knows its panes |
+| the state they hold | `state_slots` | what fits is kept, and the frame reports it (§17.2) |
+| one pane's keys open at once | `Pane.most_open`, at most 4 | `openBeside` returns false |
+| destinations back remembers | 16 | the oldest is forgotten |
+| moves the route remembers | 32 | the oldest is forgotten |
+
+#### 19.19.10 Compile errors
+
+The core's:
+
+- `"zui: Config.idioms is empty; name at least one of .desktop, .touch and .controller"`;
+- `"zui: Config.distances is empty; name at least one of .hand, .desk and .room"`;
+- `"zui: Config.idioms includes .controller but Config.features.directional_focus is false"`;
+- `"zui: keepState() needs Config.limits.max_kept_subtrees above 0"`;
+- `"zui: releasePlace() needs Config.features.steady_place = true"`.
+
+`zui_adaptive`'s:
+
+- `"zui_adaptive: Shell needs a zui_widgets.Widgets(Ui, Skin), got u32"`;
+- `"zui_adaptive: a shell needs at least one destination"`;
+- `"zui_adaptive: a shell has at most 16 destinations, got 17"`;
+- `` "zui_adaptive: destination `vessels` has no `title`" ``, and the
+  same with `strategy` and `panes`;
+- `` "zui_adaptive: destination `vessels` has unknown `pane`; it takes title, icon, strategy, panes and glance" ``;
+- `` "zui_adaptive: destination `vessels` has no .main or .tile pane" ``;
+- `` "zui_adaptive: destination `vessels` has 2 .list panes, but at most one" ``;
+- `` "zui_adaptive: destination `vessels` has 9 panes, but at most 8" ``;
+- `` "zui_adaptive: pane `vessels.list` must be a zui_adaptive.Pane, got u32" ``;
+- `` "zui_adaptive: pane `vessels.list` has a least width of 320, above its ideal of 240" ``,
+  and
+  `` "zui_adaptive: pane `vessels.list` has an ideal width of 320, above its most of 240" ``;
+- `` "zui_adaptive: pane `vessels.vessel` has a most_open of 5; it is 1 to 4" ``;
+- `` "zui_adaptive: strategy `review` has no arrangement for .touch, which Config.idioms includes" ``;
+- `` "zui_adaptive: strategy `review` has 9 arrangements for .desktop, but at most 8" ``;
+- `"zui_adaptive: this shell keeps 4 panes, but Config.limits.max_kept_subtrees is 0"`,
+  each pane counted `most_open` times;
+- `` "zui_adaptive: openBeside() needs pane `vessels.history` to have a most_open above 1" ``,
+  and the same with `paneFor()`;
+- `` "zui_adaptive: glance() needs destination `vessels` to declare `glance`" ``.
+
+#### 19.19.11 What it costs
+
+An application that does not use it pays nothing: with the defaults of
+§19.19.1 and no steady group, instruction counts are those of a build
+without this section. A page of three panes whose arrangement is kept
+costs under 1 µs a frame beyond the widgets its navigation declares, and
+`choose`, which runs only when something changed, under 2 µs for eight
+arrangements of eight panes. It allocates nothing. Both budgets are
+provisional, and `33-adaptive:05-shell` measures them (§20.2).
+
 ---
 
 ## 20. Verification and budgets
@@ -12400,6 +13176,8 @@ same clock as every comparison:
 | 133 pointer moves in one frame | one hover hit test per pointer |
 | a frame with 10 idle sources | no more instructions than with none |
 | a zone of `zui_profile` without counters, its begin and end recorded | < 20 ns |
+| a page of 3 panes in `zui_adaptive`'s shell, its arrangement kept *(provisional)* | < 1 µs |
+| choosing an arrangement: 8 arrangements, 8 panes *(provisional)* | < 2 µs |
 | an idle application | 0% CPU |
 | allocations after `init` | 0 |
 
@@ -12412,23 +13190,24 @@ the core's own time for the same text, under 4 ns a byte. Today a
 rounded rectangle is 108 vertices built on the CPU; a primitive is one
 record, and the GPU computes its pixels.
 
-The rows marked provisional are the paths' (§10.4, §13.6.2), proposed by
-`17-draw:10-vector-research` from prototypes measured with Turbo Boost
-on, without the builder's lookups of clips and transforms and without
-building bands, and await the owner's approval; the six scenes are
-`draw/bench/vector_scenes.zig`'s, built by `zig build bench-vector` in
-`draw/` at a scale of 1. `17-draw:12-reference-paths` measures them in
-benchmarking mode, through the scene builder with its lookups and the
-bands built, and confirms or revises each before it holds; at its slice
-4, in benchmarking mode, none held, each 7 to 48 times over, and
-`17-draw:18-path-builder-speed` makes them hold. The icons' row assumes
-each outline's mask kept in a warm atlas, as a glyph is, so it is held
-by `17-draw:15-outline-icons`, which keeps them there, and not by icons
-built into bands each frame. Beside them, also provisional,
-`17-draw:13-gpu-paths` holds the GPU's time on an RTX 2060 SUPER at a
-scale of 2: the chart under 0.25 ms, the sparklines under 0.6 ms, the
-node graph under 0.5 ms, and the icons, the trail and the shapes between
-elements each under 0.1 ms.
+The shell's two rows are provisional until `33-adaptive:05-shell`
+measures them (§19.19.11). The other rows marked provisional are the
+paths' (§10.4, §13.6.2), proposed by `17-draw:10-vector-research` from
+prototypes measured with Turbo Boost on, without the builder's lookups
+of clips and transforms and without building bands, and await the
+owner's approval; the six scenes are `draw/bench/vector_scenes.zig`'s,
+built by `zig build bench-vector` in `draw/` at a scale of 1.
+`17-draw:12-reference-paths` measures them in benchmarking mode, through
+the scene builder with its lookups and the bands built, and confirms or
+revises each before it holds; at its slice 4, in benchmarking mode, none
+held, each 7 to 48 times over, and `17-draw:18-path-builder-speed` makes
+them hold. The icons' row assumes each outline's mask kept in a warm
+atlas, as a glyph is, so it is held by `17-draw:15-outline-icons`, which
+keeps them there, and not by icons built into bands each frame. Beside
+them, also provisional, `17-draw:13-gpu-paths` holds the GPU's time on
+an RTX 2060 SUPER at a scale of 2: the chart under 0.25 ms, the
+sparklines under 0.6 ms, the node graph under 0.5 ms, and the icons, the
+trail and the shapes between elements each under 0.1 ms.
 
 ### 20.3 Measuring
 

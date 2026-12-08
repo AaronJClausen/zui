@@ -60,14 +60,24 @@ otherwise:
 
 **Done when.**
 
-- [ ] SPEC.md states each of the above, with each compile-error message
-- [ ] the record's additions are in §7.2 and §7.3 before slices 6 and 7
+- [x] SPEC.md states each of the above, with each compile-error message
+- [x] the record's additions are in §7.2 and §7.3 before slices 6 and 7
   of `20-input:02-core-modules-adopt` are built
-- [ ] ARCHITECTURE.md §7 lists what the code does not yet do
+- [x] ARCHITECTURE.md §7 lists what the code does not yet do
 
 **Waits for** nothing.
 
 **Spec.** §7.2, §7.3, §8.3, §11.2, §12, §16.3, §18, §19.2; the section
 on `zui_adaptive`, written by this item.
 
-**Status.** Not started.
+**Status.** Done. SPEC.md §19.19 is the contract of `zui_adaptive`. The
+record gains six fields of `Environment` (`device`, `device_mode`,
+`idiom_choice`, `viewing_distance`, `fold`, `monitors`) in §7.2 and
+`FullscreenOn` in §7.3, with no new event. The core holds the idiom
+(`ui.idiom()`), the steady place is in §8.3, the steady route in §11.2
+and kept state in §12. Each question under *To settle* took its default.
+The shell's budgets are provisional until `33-adaptive:05-shell`
+measures them. Neither Valve nor Windows documents a signal for a
+handheld or its console mode that a host can read without an SDK, so
+`33-adaptive:02-device-facts` has an application report it or finds one
+on a device.
