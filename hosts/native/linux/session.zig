@@ -7,6 +7,8 @@ const services = @import("services.zig");
 const file_watch = @import("file_watch.zig");
 const Inbox = @import("../shared/inbox.zig").Inbox;
 const environment_changes = @import("../shared/environment_changes.zig");
+const InteractionSettings = @import("../shared/interaction_settings.zig").InteractionSettings;
+const linux_interaction = @import("../shared/linux_interaction.zig");
 
 pub const DesktopSettings = struct {
     theme: zui.Environment.Theme = .light,
@@ -18,6 +20,17 @@ pub const DesktopSettings = struct {
     on_battery: bool = false,
     power_saver: bool = false,
     accent: ?zui.Color = null,
+    interaction: InteractionSettings = .{},
+    cursor_blink: linux_interaction.CursorBlink = .{},
+
+    pub fn useKeyRepeat(self: *DesktopSettings, repeat: linux_interaction.KeyRepeat) void {
+        self.interaction.key_repeat_delay_seconds = repeat.delay_seconds;
+        self.interaction.key_repeat_interval_seconds = repeat.interval_seconds;
+    }
+
+    pub fn doubleClickSeconds(self: *const DesktopSettings) f32 {
+        return self.interaction.double_click_seconds orelse (zui.Environment{}).double_click_seconds;
+    }
 
     pub fn power(self: DesktopSettings) zui.Environment.Power {
         return if (self.power_saver) .saver else if (self.on_battery) .battery else .plugged;
@@ -73,10 +86,14 @@ pub const ReportedEnvironment = struct {
         return environment_changes.deliverChanges(ReportedEnvironment, reported, current, inbox, pushChange);
     }
 
-    fn pushChange(inbox: *Inbox, change: zui.EnvironmentChange) void {
-        inbox.push(.{ .environment = change });
-    }
+    const pushChange = Inbox.pushEnvironmentChange;
 };
+
+pub fn deliverInteractionChanges(reported: *InteractionSettings, current: *const InteractionSettings, inbox: *Inbox) bool {
+    const changed = InteractionSettings.deliverChanges(reported, current, inbox, Inbox.pushEnvironmentChange);
+    reported.* = current.*;
+    return changed;
+}
 
 /// Must not move after `open`: the signal handler and wakers point into it.
 pub const Session = struct {
@@ -102,7 +119,10 @@ pub const Session = struct {
         self.* = .{
             .io = io,
             .wake_fd = undefined,
-            .settings = .{ .language = .of(locale_variables) },
+            .settings = .{
+                .language = .of(locale_variables),
+                .interaction = .{ .first_weekday = locale.firstWeekday(locale_variables) },
+            },
             .services = .{ .fake = service_fake },
         };
         const wake_fd = linux.eventfd(0, linux.EFD.CLOEXEC | linux.EFD.NONBLOCK);
@@ -171,6 +191,19 @@ pub const Session = struct {
             .on_battery => |on_battery| settings.on_battery = on_battery,
             .power_saver => |power_saver| settings.power_saver = power_saver,
             .accent => |accent| settings.accent = accent,
+            .double_click_seconds => |seconds| settings.interaction.double_click_seconds = seconds,
+            .drag_threshold => |units| settings.interaction.drag_threshold = units,
+            .scroll_bars => |scroll_bars| settings.interaction.scroll_bars = scroll_bars,
+            .ui_font => |font| settings.interaction.ui_font = font,
+            .hour_cycle => |hour_cycle| settings.interaction.hour_cycle = hour_cycle,
+            .cursor_blinks => |blinks| {
+                settings.cursor_blink.blinks = blinks;
+                settings.interaction.caret_blink_seconds = settings.cursor_blink.halfCycleSeconds();
+            },
+            .cursor_blink_cycle_seconds => |cycle| {
+                settings.cursor_blink.cycle_seconds = cycle;
+                settings.interaction.caret_blink_seconds = settings.cursor_blink.halfCycleSeconds();
+            },
             .preparing_for_sleep => |sleeping| return if (sleeping) .@"suspend" else .@"resume",
         }
         return null;
@@ -279,6 +312,44 @@ test "the first report carries the language the environment variables name, and 
     try testing.expect(ReportedEnvironment.deliverChanges(first, .of(session.settings, .{}), &inbox));
     try testing.expectEqual(1, inbox.event_count);
     try testing.expectEqual(zui.EnvironmentChange{ .text_scale = 1.25 }, inbox.events[0].environment);
+}
+
+test "interaction settings are sent once the desktop gives them, and the caret blinks at half the cursor's cycle" {
+    var session: Session = undefined;
+    try session.open(testing.io, null, .{});
+    defer session.close();
+    var inbox: Inbox = .{};
+    var reported: InteractionSettings = .{};
+    try testing.expect(!deliverInteractionChanges(&reported, &session.settings.interaction, &inbox));
+
+    const font = linux_interaction.uiFontFromPangoDescription("Adwaita Sans 12").?;
+    for ([_]desktop_bus.Report{
+        .{ .double_click_seconds = 0.4 },
+        .{ .drag_threshold = 5 },
+        .{ .scroll_bars = .overlay },
+        .{ .ui_font = font },
+        .{ .hour_cycle = .h12 },
+        .{ .cursor_blink_cycle_seconds = 1.2 },
+        .{ .cursor_blinks = true },
+    }) |report| try testing.expectEqual(null, session.applyDesktopReport(report));
+    session.settings.useKeyRepeat(.ofRate(25, 600));
+    try testing.expect(deliverInteractionChanges(&reported, &session.settings.interaction, &inbox));
+    try testing.expectEqual(8, inbox.event_count);
+    const environment = environmentOf(&inbox);
+    try testing.expectEqual(@as(f32, 0.4), environment.double_click_seconds);
+    try testing.expectEqual(@as(f32, 5), environment.drag_threshold);
+    try testing.expectEqual(zui.ScrollBars.overlay, environment.scroll_bars);
+    try testing.expectEqualStrings("Adwaita Sans", environment.ui_font.family());
+    try testing.expectEqual(zui.HourCycle.h12, environment.hour_cycle.?);
+    try testing.expectEqual(@as(f32, 0.6), environment.caret_blink_seconds);
+    try testing.expectEqual(@as(f32, 0.6), environment.key_repeat_delay_seconds);
+    try testing.expectEqual(@as(f32, 0.04), environment.key_repeat_interval_seconds);
+
+    _ = session.applyDesktopReport(.{ .cursor_blinks = false });
+    inbox = .{};
+    try testing.expect(deliverInteractionChanges(&reported, &session.settings.interaction, &inbox));
+    try testing.expectEqual(1, inbox.event_count);
+    try testing.expectEqual(zui.EnvironmentChange{ .caret_blink_seconds = 0 }, inbox.events[0].environment);
 }
 
 test "closing a session keeps a handler the application installed after it, and puts the default back for a signal still its own" {

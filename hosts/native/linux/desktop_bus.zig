@@ -1,6 +1,7 @@
 const std = @import("std");
 const zui = @import("zui");
 const dbus = @import("dbus.zig");
+const linux_interaction = @import("../shared/linux_interaction.zig");
 
 pub const Report = union(enum) {
     theme: zui.Environment.Theme,
@@ -10,6 +11,13 @@ pub const Report = union(enum) {
     text_scale: f32,
     /// No portal key carries it, so only a harness reports it.
     reduced_transparency: bool,
+    double_click_seconds: f32,
+    drag_threshold: f32,
+    cursor_blinks: bool,
+    cursor_blink_cycle_seconds: f32,
+    scroll_bars: zui.ScrollBars,
+    ui_font: zui.UiFont,
+    hour_cycle: zui.HourCycle,
     on_battery: bool,
     power_saver: bool,
     /// False once the system wakes.
@@ -35,8 +43,9 @@ const portal = struct {
     const interface = "org.freedesktop.portal.Settings";
     const appearance = "org.freedesktop.appearance";
     const desktop_interface = "org.gnome.desktop.interface";
-    const namespaces = [_][]const u8{ appearance, desktop_interface };
-    const setting_changed_rules = [_][]const u8{ settingChangedRule(appearance), settingChangedRule(desktop_interface) };
+    const mouse = "org.gnome.desktop.peripherals.mouse";
+    const namespaces = [_][]const u8{ appearance, desktop_interface, mouse };
+    const setting_changed_rules = [_][]const u8{ settingChangedRule(appearance), settingChangedRule(desktop_interface), settingChangedRule(mouse) };
 
     fn settingChangedRule(comptime namespace: []const u8) []const u8 {
         return "type='signal',sender='" ++ service ++ "',interface='" ++ interface ++ "',member='SettingChanged',path='" ++ path ++ "',arg0='" ++ namespace ++ "'";
@@ -96,7 +105,7 @@ pub const DesktopBus = struct {
         try self.session.open(io, address, deadline);
         try sayHello(&self.session, io, deadline);
         for (portal.setting_changed_rules) |rule| try addMatch(&self.session, io, rule, deadline);
-        var body_buffer: [128]u8 = undefined;
+        var body_buffer: [256]u8 = undefined;
         var body: dbus.Writer = .{ .buffer = &body_buffer };
         body.stringArray(&portal.namespaces);
         self.awaited.settings = try self.session.send(io, .{
@@ -257,11 +266,12 @@ fn isSignal(header: dbus.Header, interface: []const u8, member: []const u8) bool
     return std.mem.eql(u8, header.interface orelse "", interface) and std.mem.eql(u8, header.member orelse "", member);
 }
 
-const Namespace = enum { appearance, desktop_interface };
+const Namespace = enum { appearance, desktop_interface, mouse };
 
 fn namespaceOf(name: []const u8) ?Namespace {
     if (std.mem.eql(u8, name, portal.appearance)) return .appearance;
     if (std.mem.eql(u8, name, portal.desktop_interface)) return .desktop_interface;
+    if (std.mem.eql(u8, name, portal.mouse)) return .mouse;
     return null;
 }
 
@@ -293,14 +303,45 @@ fn readSetting(body: *dbus.Reader, namespace: Namespace, key: []const u8, listen
     switch (namespace) {
         .appearance => try readAppearanceSetting(body, key, listener),
         .desktop_interface => try readDesktopInterfaceSetting(body, key, listener),
+        .mouse => try readMouseSetting(body, key, listener),
     }
 }
 
 fn readDesktopInterfaceSetting(body: *dbus.Reader, key: []const u8, listener: anytype) dbus.Reader.Error!void {
+    const Setting = enum { @"text-scaling-factor", @"cursor-blink", @"cursor-blink-time", @"overlay-scrolling", @"font-name", @"clock-format" };
     const value_signature = try body.variantSignature();
-    if (!std.mem.eql(u8, key, "text-scaling-factor") or !std.mem.eql(u8, value_signature, "d")) return body.skip(value_signature);
-    const text_scale: f32 = @floatCast(try body.double());
-    if (std.math.isFinite(text_scale) and text_scale > 0) listener.onDesktopReport(.{ .text_scale = text_scale });
+    const setting = std.meta.stringToEnum(Setting, key) orelse return body.skip(value_signature);
+    const expected_signature = switch (setting) {
+        .@"text-scaling-factor" => "d",
+        .@"cursor-blink", .@"overlay-scrolling" => "b",
+        .@"cursor-blink-time" => "i",
+        .@"font-name", .@"clock-format" => "s",
+    };
+    if (!std.mem.eql(u8, value_signature, expected_signature)) return body.skip(value_signature);
+    switch (setting) {
+        .@"text-scaling-factor" => {
+            const text_scale: f32 = @floatCast(try body.double());
+            if (std.math.isFinite(text_scale) and text_scale > 0) listener.onDesktopReport(.{ .text_scale = text_scale });
+        },
+        .@"cursor-blink" => listener.onDesktopReport(.{ .cursor_blinks = try body.boolean() }),
+        .@"cursor-blink-time" => if (linux_interaction.secondsFromMilliseconds(try body.int32())) |cycle| listener.onDesktopReport(.{ .cursor_blink_cycle_seconds = cycle }),
+        .@"overlay-scrolling" => listener.onDesktopReport(.{ .scroll_bars = if (try body.boolean()) .overlay else .always }),
+        .@"font-name" => if (linux_interaction.uiFontFromPangoDescription(try body.string())) |font| listener.onDesktopReport(.{ .ui_font = font }),
+        .@"clock-format" => if (linux_interaction.hourCycleFromClockFormat(try body.string())) |hour_cycle| listener.onDesktopReport(.{ .hour_cycle = hour_cycle }),
+    }
+}
+
+fn readMouseSetting(body: *dbus.Reader, key: []const u8, listener: anytype) dbus.Reader.Error!void {
+    const Setting = enum { @"double-click", @"drag-threshold" };
+    const value_signature = try body.variantSignature();
+    const setting = std.meta.stringToEnum(Setting, key) orelse return body.skip(value_signature);
+    if (!std.mem.eql(u8, value_signature, "i")) return body.skip(value_signature);
+    const value = try body.int32();
+    switch (setting) {
+        .@"double-click" => if (linux_interaction.secondsFromMilliseconds(value)) |seconds| listener.onDesktopReport(.{ .double_click_seconds = seconds }),
+        // GNOME's pixels are logical ones, as layout units are.
+        .@"drag-threshold" => if (value > 0) listener.onDesktopReport(.{ .drag_threshold = @floatFromInt(value) }),
+    }
 }
 
 fn readAppearanceSetting(body: *dbus.Reader, key: []const u8, listener: anytype) dbus.Reader.Error!void {
@@ -365,7 +406,7 @@ fn readString(body: *dbus.Reader) dbus.Reader.Error!?[]const u8 {
 const testing = std.testing;
 
 const Reports = struct {
-    list: [8]Report = undefined,
+    list: [16]Report = undefined,
     count: usize = 0,
 
     pub fn onDesktopReport(self: *Reports, report: Report) void {
@@ -428,6 +469,86 @@ test "the portal's settings are the accent, theme, contrast, reduced motion and 
     try testing.expectEqualSlices(Report, &.{ .{ .text_scale = 1.25 }, .{ .accent = .rgb(0x3366ff) }, .{ .theme = .dark }, .{ .contrast = .high }, .{ .reduced_motion = true } }, reports.all());
     try testing.expect(desktop.sources.settings_portal);
     try testing.expect(!desktop.awaitingReplies());
+}
+
+const ScriptedSetting = struct {
+    namespace: []const u8,
+    key: []const u8,
+    value: union(enum) { boolean: bool, integer: i32, string: []const u8 },
+
+    fn write(self: ScriptedSetting, body: *dbus.Writer) void {
+        body.string(self.key);
+        switch (self.value) {
+            .boolean => |value| {
+                body.signature("b");
+                body.boolean(value);
+            },
+            .integer => |value| {
+                body.signature("i");
+                body.int32(value);
+            },
+            .string => |value| {
+                body.signature("s");
+                body.string(value);
+            },
+        }
+    }
+};
+
+fn readScriptedSettings(settings: []const ScriptedSetting, reports: *Reports) !void {
+    var body_buffer: [1024]u8 = undefined;
+    var body: dbus.Writer = .{ .buffer = &body_buffer };
+    const namespaces = body.beginArray(8);
+    for (settings) |setting| {
+        body.beginStruct();
+        body.string(setting.namespace);
+        const entries = body.beginArray(8);
+        body.beginStruct();
+        setting.write(&body);
+        body.endArray(entries);
+    }
+    body.endArray(namespaces);
+    var desktop: DesktopBus = .{ .awaited = .{ .settings = 4 } };
+    var buffer: [2048]u8 = undefined;
+    desktop.readSessionMessage(try decodeMessage(&buffer, .{ .type = .method_return, .reply_serial = 4, .signature = "a{sa{sv}}" }, body_buffer[0..body.len]), reports);
+}
+
+test "GNOME's interaction settings are reported in seconds and layout units, and one of another type or out of range is passed over" {
+    var reports: Reports = .{};
+    try readScriptedSettings(&.{
+        .{ .namespace = portal.mouse, .key = "left-handed", .value = .{ .boolean = true } },
+        .{ .namespace = portal.mouse, .key = "double-click", .value = .{ .integer = 400 } },
+        .{ .namespace = portal.mouse, .key = "drag-threshold", .value = .{ .integer = 5 } },
+        .{ .namespace = portal.desktop_interface, .key = "cursor-blink", .value = .{ .boolean = true } },
+        .{ .namespace = portal.desktop_interface, .key = "cursor-blink-time", .value = .{ .integer = 1200 } },
+        .{ .namespace = portal.desktop_interface, .key = "overlay-scrolling", .value = .{ .boolean = false } },
+        .{ .namespace = portal.desktop_interface, .key = "font-name", .value = .{ .string = "Adwaita Sans 12" } },
+        .{ .namespace = portal.desktop_interface, .key = "clock-format", .value = .{ .string = "24h" } },
+    }, &reports);
+    const font = linux_interaction.uiFontFromPangoDescription("Adwaita Sans 12").?;
+    try testing.expectEqual(@as(f32, 16), font.size);
+    try testing.expectEqualSlices(Report, &.{
+        .{ .double_click_seconds = 0.4 },
+        .{ .drag_threshold = 5 },
+        .{ .cursor_blinks = true },
+        .{ .cursor_blink_cycle_seconds = 1.2 },
+        .{ .scroll_bars = .always },
+        .{ .ui_font = font },
+        .{ .hour_cycle = .h23 },
+    }, reports.all());
+
+    reports = .{};
+    try readScriptedSettings(&.{
+        .{ .namespace = portal.mouse, .key = "double-click", .value = .{ .string = "400" } },
+        .{ .namespace = portal.mouse, .key = "double-click", .value = .{ .integer = 0 } },
+        .{ .namespace = portal.mouse, .key = "drag-threshold", .value = .{ .integer = -3 } },
+        .{ .namespace = portal.desktop_interface, .key = "cursor-blink", .value = .{ .integer = 1 } },
+        .{ .namespace = portal.desktop_interface, .key = "cursor-blink-time", .value = .{ .integer = 0 } },
+        .{ .namespace = portal.desktop_interface, .key = "clock-format", .value = .{ .string = "" } },
+        .{ .namespace = portal.desktop_interface, .key = "font-name", .value = .{ .string = "" } },
+        .{ .namespace = portal.desktop_interface, .key = "overlay-scrolling", .value = .{ .boolean = true } },
+    }, &reports);
+    try testing.expectEqualSlices(Report, &.{.{ .scroll_bars = .overlay }}, reports.all());
 }
 
 test "a changed accent is reported, and one out of range is reported as unset" {

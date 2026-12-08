@@ -342,6 +342,7 @@ await expectSetting("reduced_transparency", "false", () => emulateMedia({ "prefe
 // The protocol cannot change `navigator.language` for a loaded page.
 const otherLanguage = "ar-EG";
 await expectSetting("locale", otherLanguage, () => evaluate(`(Object.defineProperty(navigator, "language", { value: ${JSON.stringify(otherLanguage)}, configurable: true }), dispatchEvent(new Event("languagechange")), true)`));
+await waitUntil(() => inWorker(`zuiHost.settings.hour_cycle === "h12" && zuiHost.settings.first_weekday === "saturday"`), `the worker did not hear ${otherLanguage}'s hour cycle and first weekday`);
 await expectSetting("locale", pageMeasured.locale, () => evaluate(`(delete navigator.language, dispatchEvent(new Event("languagechange")), true)`));
 await expectSetting("text_scale", "1.25", () => evaluate(`(document.documentElement.style.fontSize = "20px", true)`));
 await expectSetting("text_scale", "1", () => evaluate(`(document.documentElement.style.removeProperty("font-size"), true)`));

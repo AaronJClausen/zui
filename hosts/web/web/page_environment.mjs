@@ -115,6 +115,28 @@ function batteryPower() {
   };
 }
 
+function pageLocale() {
+  try {
+    return new Intl.Locale(navigator.language);
+  } catch {
+    return null;
+  }
+}
+
+function hourCycle() {
+  const locale = pageLocale();
+  const preferred = (locale?.getHourCycles?.() ?? locale?.hourCycles)?.[0];
+  return { h11: "h12", h12: "h12", h23: "h23", h24: "h23" }[preferred] ?? "none";
+}
+
+const weekdaysFromMonday = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"];
+
+function firstWeekday() {
+  const locale = pageLocale();
+  const mondayIsOne = (locale?.getWeekInfo?.() ?? locale?.weekInfo)?.firstDay;
+  return weekdaysFromMonday[mondayIsOne - 1] ?? "none";
+}
+
 const pageSettings = [
   fromMedia("theme", ["(prefers-color-scheme: dark)"], (dark) => (dark ? "dark" : "light")),
   fromMedia("contrast", ["(prefers-contrast: more)", "(forced-colors: active)"], (more, forced) => (more || forced ? "high" : "normal")),
@@ -122,6 +144,8 @@ const pageSettings = [
   fromMedia("reduced_transparency", ["(prefers-reduced-transparency: reduce)"], String),
   textScale(),
   fromEvents("locale", () => navigator.language, globalThis, ["languagechange"]),
+  fromEvents("hour_cycle", hourCycle, globalThis, ["languagechange"]),
+  fromEvents("first_weekday", firstWeekday, globalThis, ["languagechange"]),
   readingDirection(),
   batteryPower(),
   fromEvents("window_focused", () => String(document.hasFocus()), globalThis, ["focus", "blur"]),

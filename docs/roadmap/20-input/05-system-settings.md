@@ -29,14 +29,33 @@ with what it follows (SPEC.md §7.2, §18.3, §18.10), so
 
 **Done when.**
 
-- [ ] a double-click interval set in the host suite changes what the
+- [x] a double-click interval set in the host suite changes what the
   core counts as a double tap
-- [ ] each host's conformance reports each setting its platform gives,
+- [x] each host's conformance reports each setting its platform gives,
   and its `README.md` lists the rest
-- [ ] `zig build counts` is unchanged for frames that use none of them
+- [x] `zig build counts` is unchanged for frames that use none of them
 
 **Waits for** `20-input:04-hosts-adopt`.
 
 **Spec.** §7.2, §11.4, as `20-input:01-contract` writes them.
 
-**Status.** Not started.
+**Status.** Done, but for the Windows host's tests, which have only been
+compiled, for CI to run. Each host reports each setting its platform
+gives and sends none it does not: Windows all but the long press; Linux
+GNOME's through the settings portal, key repeat from
+`wl_keyboard.repeat_info` or XKB's controls, and `LC_TIME`'s first
+weekday through glibc; the web host the hour cycle and the first
+weekday; the terminal none. Every conversion on the native hosts is a
+pure function in `hosts/native/shared/`, tested on every OS. The host
+suite sets the double click's interval through a host's harness and the
+core counts the same two clicks as a double click or as two. A focused
+field's caret blinks by the setting, asking for a frame only at each
+flip and never while steady; a held stepper button repeats by the key
+repeat, an interval of 0 meaning keys do not repeat; a scrollbar stays
+shown where the user keeps scroll bars shown. `scroll_bars` now defaults
+to `overlay`, which is what the widgets did before a host reported it
+(the owner's choice, 2026-12-08), so nothing looks different until a
+system says `always`. The UI font is reported and no skin follows it
+before `12-font-system:06-system-font-fallback`. None of these is a need
+of the design, so `zui_design.settings` describes none.
+`zig build counts` is identical in instructions in every scenario.

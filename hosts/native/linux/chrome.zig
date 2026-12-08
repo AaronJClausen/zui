@@ -78,10 +78,9 @@ pub const ChromePresses = struct {
     pressed_caption_button: ?zui.ChromeKind = null,
     handed_buttons: std.EnumSet(zui.Button) = .initEmpty(),
     last_title_bar_press_at: ?zui.Instant = null,
-
     /// Between presses, because the host sees no release of a press handed to
     /// the window manager.
-    pub const double_click_seconds: f64 = (zui.Environment{}).double_click_seconds;
+    double_click_seconds: f32 = (zui.Environment{}).double_click_seconds,
 
     pub const Press = union(enum) {
         reaches_zui,
@@ -101,7 +100,7 @@ pub const ChromePresses = struct {
         switch (button) {
             .primary => switch (kind) {
                 .title_bar => {
-                    if (self.last_title_bar_press_at) |last| if (at.isBefore(last.addSeconds(double_click_seconds))) {
+                    if (self.last_title_bar_press_at) |last| if (at.isBefore(last.addSeconds(self.double_click_seconds))) {
                         self.last_title_bar_press_at = null;
                         return self.handed(button, .toggle_maximized);
                     };
@@ -144,7 +143,7 @@ pub const ChromePresses = struct {
     }
 
     pub fn forget(self: *ChromePresses) void {
-        self.* = .{};
+        self.* = .{ .double_click_seconds = self.double_click_seconds };
     }
 
     fn handed(self: *ChromePresses, button: zui.Button, gesture: ChromeGesture) Press {
@@ -370,12 +369,12 @@ test "the maximized state is found among a configure's states" {
 }
 
 test "the title bar's second press within the double click's time toggles maximize, and a third starts again with a move" {
-    var presses: ChromePresses = .{};
+    var presses: ChromePresses = .{ .double_click_seconds = 0.5 };
     const at: zui.Instant = .zero;
     try std.testing.expectEqual(ChromePresses.Press{ .handed_to_window_manager = .move }, presses.press(.primary, .title_bar, .{ 1, 1 }, at));
     try std.testing.expectEqual(ChromePresses.Release.swallowed, presses.release(.primary, null));
-    try std.testing.expectEqual(ChromePresses.Press{ .handed_to_window_manager = .toggle_maximized }, presses.press(.primary, .title_bar, .{ 1, 1 }, at.addSeconds(0.1)));
-    try std.testing.expectEqual(ChromePresses.Press{ .handed_to_window_manager = .move }, presses.press(.primary, .title_bar, .{ 1, 1 }, at.addSeconds(0.2)));
-    const late = at.addSeconds(0.2 + ChromePresses.double_click_seconds);
+    try std.testing.expectEqual(ChromePresses.Press{ .handed_to_window_manager = .toggle_maximized }, presses.press(.primary, .title_bar, .{ 1, 1 }, at.addSeconds(0.4)));
+    try std.testing.expectEqual(ChromePresses.Press{ .handed_to_window_manager = .move }, presses.press(.primary, .title_bar, .{ 1, 1 }, at.addSeconds(0.5)));
+    const late = at.addSeconds(0.5 + presses.double_click_seconds);
     try std.testing.expectEqual(ChromePresses.Press{ .handed_to_window_manager = .move }, presses.press(.primary, .title_bar, .{ 1, 1 }, late));
 }

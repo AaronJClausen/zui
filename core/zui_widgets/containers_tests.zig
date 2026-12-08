@@ -451,6 +451,23 @@ test "the thumb fades once scrolling has stopped for its idle time, unless the p
     try testing.expect(try thumbAlpha(frame, Inbox.area) > 0);
 }
 
+test "where the user keeps scroll bars shown the thumb stays, asking for no frame, and fades again once they overlay" {
+    var fixture: Fixture(Ui) = .{};
+    var app: Inbox = .{};
+    _ = try startInbox(&fixture, &app);
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    driver.now = driver.now.addSeconds(1);
+    var frame = try driver.frame(&app, Inbox.declare, &.{.{ .environment = .{ .scroll_bars = .always } }});
+    for (0..20) |_| frame = try driver.frame(&app, Inbox.declare, &.{});
+    try testing.expect(try thumbAlpha(frame, Inbox.area) > 0);
+    try testing.expectEqual(zui.NextFrame.on_event, fixture.ui.nextFrame());
+
+    _ = try driver.frame(&app, Inbox.declare, &.{.{ .environment = .{ .scroll_bars = .overlay } }});
+    for (0..20) |_| frame = try driver.frame(&app, Inbox.declare, &.{});
+    try testing.expectEqual(@as(u8, 0), try thumbAlpha(frame, Inbox.area));
+}
+
 const AlwaysShownList = struct {
     const list: zui.Id = .of("list");
     const rows = list.child("rows");

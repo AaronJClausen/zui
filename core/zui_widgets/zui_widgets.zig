@@ -1872,6 +1872,8 @@ const slider_track_thickness = 4;
 const slider_thumb_side = 20;
 const slider_thumb_border_in_state_outlines = 2;
 const caret_width = 2;
+/// Keeps a mistaken setting from asking for every frame.
+const shortest_blink_ns = 50 * std.time.ns_per_ms;
 const slider_bubble_offset = 8;
 const slider_tick_side = 4;
 /// A slider of more steps draws no ticks, which would run together.
@@ -3770,6 +3772,8 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             /// Advanced by every change the field makes itself, so an edit
             /// the host made against an older one is dropped.
             revision: u32,
+            was_blinking: bool,
+            blink_started_at: zui.Instant,
         };
 
         /// One line of editable text. Clicking places the caret; typing
@@ -3778,7 +3782,9 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
         /// the end. While focused it holds the host's text-input session:
         /// it applies the input method's and the on-screen keyboard's
         /// edits, and draws the text being composed, underlined, at the
-        /// caret.
+        /// caret. The caret blinks as the environment's
+        /// `caret_blink_seconds` says, from the last edit or move, while
+        /// the window has focus and no text is being composed.
         ///
         /// ```zig
         /// _ = widgets.textField(ui, .of("email"), &app.email, .{
@@ -3909,10 +3915,14 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 if (inserted != 0) result.changed = true;
                 if (changed_by_key or inserted != 0) moved_itself = true;
             }
+            const composing = if (focused) ui.composition() else null;
+            const blinking = focused and composing == null and ui.environment().window_focused;
+            if (!caret.was_blinking or moved_itself or result.changed or position != caret.position) caret.blink_started_at = ui.now();
+            caret.was_blinking = blinking;
+            const caret_shown = focused and (!blinking or blinkShown(ui, caret.blink_started_at));
             caret.position = @intCast(position);
             if (moved_itself) caret.revision +%= 1;
 
-            const composing = if (focused) ui.composition() else null;
             const shown = shownAround(text.slice(), position, composing);
             const before = text.slice()[0..shown.before_end];
             const after = text.slice()[shown.after_start..];
@@ -3954,7 +3964,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 ui.box(.{
                     .id = id.child("caret"),
                     .decoration = .{
-                        .background = if (focused) caret_look.background else null,
+                        .background = if (caret_shown) caret_look.background else null,
                     },
                     .layout = .{ .sizing = .{ .width = .fixed(caret_look.size[0]), .height = .fixed(text_style.size) } },
                 });
@@ -3992,6 +4002,16 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 .purpose = options.purpose,
             });
             return result;
+        }
+
+        /// Asks for a frame at the next flip.
+        fn blinkShown(ui: *Ui, started_at: zui.Instant) bool {
+            const half_seconds = ui.environment().caret_blink_seconds;
+            if (!(half_seconds > 0)) return true;
+            const half_ns = @max(zui.Instant.zero.addSeconds(half_seconds).nanoseconds, shortest_blink_ns);
+            const flips = (ui.now().nanoseconds -| started_at.nanoseconds) / half_ns;
+            ui.requestFrameAt(started_at.addNanoseconds((flips + 1) *| half_ns));
+            return flips % 2 == 0;
         }
 
         /// False for an edit made against another field or an older revision.
@@ -4451,15 +4471,16 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             /// The `z` it takes in the stacking context around its
             /// container: at 0 it paints in place, over the content.
             layer: i16 = 0,
-            /// Whether it fades once scrolling stops, or stays.
-            shown: ScrollbarShown = .while_scrolling,
+            /// Whether it follows the user's setting, or stays.
+            shown: ScrollbarShown = .by_setting,
         };
 
         pub const ScrollbarShown = enum {
-            /// While scrolling, and for a moment after, or while the
-            /// pointer is over its track, it is dragged, or its container
-            /// has focus.
-            while_scrolling,
+            /// Where the environment's `scroll_bars` is `overlay`, while
+            /// scrolling, and for a moment after, or while the pointer is
+            /// over its track, it is dragged, or its container has focus;
+            /// where it is `always`, whenever the content does not fit.
+            by_setting,
             /// Whenever the content does not fit, as a card that is a pure
             /// function of its state draws it.
             always,
@@ -4530,14 +4551,12 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 motion.last_offset = offset[along];
                 motion.scrolled_at = now;
             }
-            const shown = switch (options.shown) {
-                .always => true,
-                .while_scrolling => shown: {
-                    const fades_at = motion.scrolled_at.addSeconds(scrollbar_idle_seconds);
-                    const recently_scrolled = now.isBefore(fades_at);
-                    if (recently_scrolled) ui.requestFrameAt(fades_at);
-                    break :shown recently_scrolled or over_track or dragging or ui.focused(scroll_id);
-                },
+            const stays = options.shown == .always or ui.environment().scroll_bars == .always;
+            const shown = stays or shown: {
+                const fades_at = motion.scrolled_at.addSeconds(scrollbar_idle_seconds);
+                const recently_scrolled = now.isBefore(fades_at);
+                if (recently_scrolled) ui.requestFrameAt(fades_at);
+                break :shown recently_scrolled or over_track or dragging or ui.focused(scroll_id);
             };
             const opacity = animate(ui, thumb_id.child("opacity"), f32, if (shown) 1 else 0, thumb.motion);
             const thickness = wholeSteps(ui, animate(ui, thumb_id.child("thickness"), f32, thumb.size[0], thumb.motion), 1 - along);
@@ -5148,12 +5167,52 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             scrubbing: bool,
             scrub_start_x: f32,
             scrub_start_value: f64,
+            held: HeldStep,
+            /// The held button has stepped, so its release does not.
+            repeated: bool,
+            repeats_at: zui.Instant,
         };
+
+        const HeldStep = enum(u8) { none, decrement, increment };
 
         const stepper_typed_capacity = 24;
 
+        const stepper_repeats_at_once = 4;
+
+        /// The steps a held button is due, by the environment's key repeat:
+        /// after its delay and then at each interval, never at its limit or
+        /// where the interval is 0, and starting over once the pointer comes back
+        /// from outside the button.
+        fn heldSteps(ui: *Ui, entry: *StepperEntry, decrement_id: zui.Id, increment_id: zui.Id, at_min: bool, at_max: bool) f64 {
+            const held: HeldStep = if (ui.pressed(decrement_id)) .decrement else if (ui.pressed(increment_id)) .increment else .none;
+            if (held != entry.held) entry.repeated = false;
+            const just_pressed = held != entry.held;
+            entry.held = held;
+            if (held == .none) return 0;
+            const settings = ui.environment();
+            if (!(settings.key_repeat_interval_seconds > 0)) return 0;
+            const now = ui.now();
+            const over = ui.hovered(if (held == .decrement) decrement_id else increment_id);
+            const at_limit = if (held == .decrement) at_min else at_max;
+            if (just_pressed or !over or at_limit) entry.repeats_at = now.addSeconds(settings.key_repeat_delay_seconds);
+            if (!over or at_limit) return 0;
+            var steps: f64 = 0;
+            while (!now.isBefore(entry.repeats_at)) {
+                if (steps == stepper_repeats_at_once) {
+                    entry.repeats_at = now.addSeconds(settings.key_repeat_interval_seconds);
+                    break;
+                }
+                steps += 1;
+                entry.repeats_at = entry.repeats_at.addSeconds(settings.key_repeat_interval_seconds);
+                entry.repeated = true;
+            }
+            ui.requestFrameAt(entry.repeats_at);
+            return if (held == .decrement) -steps else steps;
+        }
+
         /// Edits the integer or float behind `value` between − and +
-        /// buttons, each disabled at its limit. While focused, Up and Down
+        /// buttons, each disabled at its limit and repeating while held, as
+        /// a held key does. While focused, Up and Down
         /// step and typing replaces the value; dragging the value sideways
         /// scrubs it a step for every few units. It grows past its control
         /// height when large text makes its value taller. Returns whether
@@ -5175,8 +5234,12 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             if (!focused or !entry.was_focused) entry.typed_len = 0;
             entry.was_focused = focused;
             if (!options.disabled) {
-                if (ui.clicked(decrement_id)) proposed -= options.step;
-                if (ui.clicked(increment_id)) proposed += options.step;
+                const released_after_repeating = entry.repeated;
+                proposed += options.step * heldSteps(ui, entry, decrement_id, increment_id, previous <= options.min, previous >= options.max);
+                if (!released_after_repeating) {
+                    if (ui.clicked(decrement_id)) proposed -= options.step;
+                    if (ui.clicked(increment_id)) proposed += options.step;
+                }
                 if (ui.adjusted(id)) |steps| {
                     proposed += options.step * @as(f64, @floatFromInt(steps));
                     entry.typed_len = 0;

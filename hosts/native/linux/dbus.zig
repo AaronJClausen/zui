@@ -212,6 +212,10 @@ pub const Reader = struct {
         return std.mem.readInt(u32, (try self.take(4))[0..4], self.endian);
     }
 
+    pub fn int32(self: *Reader) Error!i32 {
+        return @bitCast(try self.uint32());
+    }
+
     pub fn boolean(self: *Reader) Error!bool {
         return try self.uint32() != 0;
     }

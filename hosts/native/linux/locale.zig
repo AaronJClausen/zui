@@ -1,16 +1,26 @@
 const std = @import("std");
+const builtin = @import("builtin");
 const zui = @import("zui");
+const linux_interaction = @import("../shared/linux_interaction.zig");
 
 pub const LocaleVariables = struct {
     lc_all: ?[]const u8 = null,
     lc_messages: ?[]const u8 = null,
+    lc_time: ?[:0]const u8 = null,
     lang: ?[]const u8 = null,
 
     pub fn ofProcess() LocaleVariables {
-        return .{ .lc_all = variable("LC_ALL"), .lc_messages = variable("LC_MESSAGES"), .lang = variable("LANG") };
+        return .{ .lc_all = variable("LC_ALL"), .lc_messages = variable("LC_MESSAGES"), .lc_time = timeLocaleOfProcess(), .lang = variable("LANG") };
     }
 
-    fn variable(comptime name: [:0]const u8) ?[]const u8 {
+    fn timeLocaleOfProcess() ?[:0]const u8 {
+        for ([_]?[:0]const u8{ variable("LC_ALL"), variable("LC_TIME"), variable("LANG") }) |value| {
+            if (value) |text| if (text.len > 0) return text;
+        }
+        return null;
+    }
+
+    fn variable(comptime name: [:0]const u8) ?[:0]const u8 {
         return if (std.c.getenv(name)) |value| std.mem.span(value) else null;
     }
 
@@ -21,6 +31,32 @@ pub const LocaleVariables = struct {
         return null;
     }
 };
+
+const glibc = struct {
+    const Locale = opaque {};
+    const time_mask = 1 << 2;
+    const first_weekday_item = 0x20068;
+    const week_origin_item = 0x20066;
+
+    extern "c" fn newlocale(category_mask: c_int, name: [*:0]const u8, base: ?*Locale) ?*Locale;
+    extern "c" fn freelocale(locale: *Locale) void;
+    extern "c" fn nl_langinfo_l(item: c_int, locale: *Locale) ?[*]const u8;
+};
+
+/// Null for `C` and `POSIX`, which are no one's choice, for a locale that is
+/// not installed, and without glibc, which alone tells it.
+pub fn firstWeekday(variables: LocaleVariables) ?zui.Weekday {
+    if (!builtin.abi.isGnu()) return null;
+    const name = variables.lc_time orelse return null;
+    const codeset_start = std.mem.indexOfScalar(u8, name, '.') orelse name.len;
+    for ([_][]const u8{ "C", "POSIX" }) |unchosen| if (std.mem.eql(u8, name[0..codeset_start], unchosen)) return null;
+    const time_locale = glibc.newlocale(glibc.time_mask, name, null) orelse return null;
+    defer glibc.freelocale(time_locale);
+    const first = glibc.nl_langinfo_l(glibc.first_weekday_item, time_locale) orelse return null;
+    // This item's value is the pointer itself.
+    const week_origin = @intFromPtr(glibc.nl_langinfo_l(glibc.week_origin_item, time_locale));
+    return linux_interaction.firstWeekdayFromLocale(first[0], week_origin);
+}
 
 pub const Language = struct {
     locale: zui.Locale = .default,
@@ -141,6 +177,12 @@ test "LC_ALL wins over LC_MESSAGES, which wins over LANG, and an empty one is pa
     try expectLanguage("ja-JP", .left_to_right, .{ .lc_all = "ja_JP.UTF-8", .lc_messages = "fr_FR", .lang = "de_DE" });
     try expectLanguage("fr-FR", .left_to_right, .{ .lc_all = "", .lc_messages = "fr_FR", .lang = "de_DE" });
     try expectLanguage("de-DE", .left_to_right, .{ .lc_messages = "", .lang = "de_DE" });
+}
+
+test "LC_TIME's first weekday is read where its locale is installed, and C, POSIX and an unknown locale have none" {
+    for ([_]?[:0]const u8{ null, "C", "C.UTF-8", "POSIX", "xx_XX.UTF-8" }) |lc_time| try testing.expectEqual(null, firstWeekday(.{ .lc_time = lc_time }));
+    if (firstWeekday(.{ .lc_time = "en_US.UTF-8" })) |weekday| try testing.expectEqual(zui.Weekday.sunday, weekday);
+    if (firstWeekday(.{ .lc_time = "de_DE.UTF-8" })) |weekday| try testing.expectEqual(zui.Weekday.monday, weekday);
 }
 
 test "C, POSIX, nothing set and a name that is no language leave the default" {

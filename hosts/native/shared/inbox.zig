@@ -137,6 +137,22 @@ pub const Inbox = struct {
         self.push(.{ .composition = queued });
     }
 
+    pub fn pushEnvironmentChange(self: *Inbox, change: zui.EnvironmentChange) void {
+        var queued = change;
+        if (queued == .ui_font) {
+            const family = queued.ui_font.keptFamily();
+            if (family.len > text_capacity - self.text_len) {
+                self.dropped_bytes +|= @intCast(family.len);
+                return;
+            }
+            const copy = self.text[self.text_len..][0..family.len];
+            @memcpy(copy, family);
+            self.text_len += family.len;
+            queued.ui_font.family = copy;
+        }
+        self.push(.{ .environment = queued });
+    }
+
     /// Takes a drop's items, written as `zui.DataDropped.items`.
     ///
     /// ```zig
@@ -328,6 +344,19 @@ test "a second redraw is dropped while one is queued, whatever came between, and
     try std.testing.expect(inbox.events[0] == .redraw);
     try std.testing.expect(inbox.events[1] == .key_down);
     try std.testing.expectEqual(@as(u32, 0), inbox.dropped_events);
+}
+
+test "a UI font's family is kept until it is drained, apart from the text typed around it" {
+    var inbox: Inbox = .{};
+    inbox.pushText("a");
+    var family = "Adwaita Sans".*;
+    inbox.pushEnvironmentChange(.{ .ui_font = .{ .family = &family, .size = 15 } });
+    @memset(&family, 'x');
+    inbox.pushText("b");
+    try std.testing.expectEqual(@as(usize, 3), inbox.event_count);
+    try std.testing.expectEqualStrings("a", inbox.events[0].text);
+    try std.testing.expectEqualStrings("Adwaita Sans", inbox.events[1].environment.ui_font.family);
+    try std.testing.expectEqualStrings("b", inbox.events[2].text);
 }
 
 test "each drop keeps the items written for it, and one with none queues nothing" {

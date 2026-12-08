@@ -801,6 +801,96 @@ test "a number stepper steps with its buttons, disabled at each limit, and with 
     try testing.expectEqual(@as(u8, 2), app.nights);
 }
 
+const HeldRooms = struct {
+    const id: zui.Id = .of("rooms");
+    const decrement = id.child("decrement");
+    const increment = id.child("increment");
+    rooms: u8 = 10,
+
+    fn declare(app: *HeldRooms, ui: *Ui) void {
+        ui.open(.{ .layout = .{ .padding = .all(20) } });
+        _ = widgets.numberStepper(ui, id, &app.rooms, .{ .min = 0, .max = 99 });
+        ui.close();
+    }
+};
+
+fn pressAt(position: [2]f32, at: zui.Instant) [2]zui.Event {
+    const pointer: zui.Pointer = .{ .id = .mouse, .kind = .mouse, .position = position, .buttons = .of(&.{.primary}), .at = at };
+    return .{ .{ .pointer_move = .{ .pointer = pointer } }, .{ .pointer_down = .{ .pointer = pointer } } };
+}
+
+fn releaseAt(position: [2]f32, at: zui.Instant) zui.Event {
+    return .{ .pointer_up = .{ .pointer = .{ .id = .mouse, .kind = .mouse, .position = position, .at = at } } };
+}
+
+test "a held stepper button repeats by the key repeat settings, asking for a frame only at each step, and its release adds none" {
+    var fixture: Fixture(Ui) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    driver.frame_interval_ns = 0;
+    driver.now = .fromNanoseconds(std.time.ns_per_s);
+    var app: HeldRooms = .{};
+    _ = try driver.frame(&app, HeldRooms.declare, &.{ .{ .environment = .{ .key_repeat_delay_seconds = 0.25 } }, .{ .environment = .{ .key_repeat_interval_seconds = 0.125 } } });
+    const on_increment = try driver.pointOn(HeldRooms.increment, .{ 0.5, 0.5 });
+    const pressed_at = driver.now;
+    _ = try driver.frame(&app, HeldRooms.declare, &pressAt(on_increment, pressed_at));
+    try testing.expectEqual(@as(u8, 10), app.rooms);
+    for ([_]f64{ 0.25, 0.375, 0.5 }, 11..) |due, rooms| {
+        try testing.expectEqual(zui.NextFrame{ .at = pressed_at.addSeconds(due) }, fixture.ui.nextFrame());
+        driver.now = pressed_at.addSeconds(due);
+        _ = try driver.frame(&app, HeldRooms.declare, &.{});
+        try testing.expectEqual(@as(u8, @intCast(rooms)), app.rooms);
+    }
+    _ = try driver.frame(&app, HeldRooms.declare, &.{releaseAt(on_increment, driver.now)});
+    try testing.expectEqual(@as(u8, 13), app.rooms);
+    _ = try driver.click(&app, HeldRooms.declare, HeldRooms.increment);
+    try testing.expectEqual(@as(u8, 14), app.rooms);
+    _ = try driver.click(&app, HeldRooms.declare, HeldRooms.decrement);
+    try testing.expectEqual(@as(u8, 13), app.rooms);
+}
+
+test "a held stepper button stops while the pointer is outside it, catches up a few steps at most, and never repeats where keys do not" {
+    var fixture: Fixture(Ui) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    driver.frame_interval_ns = 0;
+    driver.now = .fromNanoseconds(std.time.ns_per_s);
+    var app: HeldRooms = .{};
+    _ = try driver.frame(&app, HeldRooms.declare, &.{});
+    const on_decrement = try driver.pointOn(HeldRooms.decrement, .{ 0.5, 0.5 });
+    _ = try driver.frame(&app, HeldRooms.declare, &pressAt(on_decrement, driver.now));
+    driver.now = driver.now.addSeconds(5);
+    _ = try driver.frame(&app, HeldRooms.declare, &.{});
+    try testing.expectEqual(@as(u8, 6), app.rooms);
+
+    const outside: zui.Pointer = .{ .id = .mouse, .kind = .mouse, .position = .{ 700, 500 }, .buttons = .of(&.{.primary}), .at = driver.now };
+    _ = try driver.frame(&app, HeldRooms.declare, &.{.{ .pointer_move = .{ .pointer = outside } }});
+    driver.now = driver.now.addSeconds(5);
+    _ = try driver.frame(&app, HeldRooms.declare, &.{});
+    try testing.expectEqual(@as(u8, 6), app.rooms);
+    try testing.expectEqual(zui.NextFrame.on_event, fixture.ui.nextFrame());
+    _ = try driver.frame(&app, HeldRooms.declare, &.{releaseAt(outside.position, driver.now)});
+
+    app.rooms = 1;
+    _ = try driver.frame(&app, HeldRooms.declare, &pressAt(on_decrement, driver.now));
+    driver.now = driver.now.addSeconds(5);
+    _ = try driver.frame(&app, HeldRooms.declare, &.{});
+    _ = try driver.frame(&app, HeldRooms.declare, &.{});
+    try testing.expectEqual(@as(u8, 0), app.rooms);
+    try testing.expectEqual(zui.NextFrame.on_event, fixture.ui.nextFrame());
+    _ = try driver.frame(&app, HeldRooms.declare, &.{releaseAt(on_decrement, driver.now)});
+    app.rooms = 6;
+
+    _ = try driver.frame(&app, HeldRooms.declare, &.{.{ .environment = .{ .key_repeat_interval_seconds = 0 } }});
+    _ = try driver.frame(&app, HeldRooms.declare, &pressAt(on_decrement, driver.now));
+    try testing.expectEqual(zui.NextFrame.on_event, fixture.ui.nextFrame());
+    driver.now = driver.now.addSeconds(5);
+    _ = try driver.frame(&app, HeldRooms.declare, &.{releaseAt(on_decrement, driver.now)});
+    try testing.expectEqual(@as(u8, 5), app.rooms);
+}
+
 test "typing into a focused number stepper replaces its value" {
     var fixture: Fixture(Ui) = .{};
     try fixture.init();

@@ -277,46 +277,50 @@ settings into the same sink, once at the start and again on each change:
 `prefers-color-scheme`, `prefers-contrast: more` or
 `forced-colors: active` as high contrast, `prefers-reduced-motion`,
 `prefers-reduced-transparency`, `navigator.language` and
-`languagechange`, the document's computed `direction`, watched for
-changes of the root's `dir` and `lang`, `focus` and `blur`, the
-`AccentColor` system color, read from a hidden element's computed
-`color` ("none" where `CSS.supports` does not know it), the text scale,
-the root element's computed font size over the browser's default (a
-hidden element's at `font-size: medium`), followed by a `ResizeObserver`
-on two hidden elements `1rem` and `1em` wide at that size and by changes
-of the root's `style` and `class`, power from `navigator.getBattery()`
-where the browser has it, "battery" while it is not charging and
-otherwise "plugged", followed on `chargingchange` and reported as
-"plugged" until the battery answers, and `visibilitychange`. No event
-tells of a new accent alone, so the page reads it again when the color
-scheme or forced colors change. A browser gives no power saver or HDR
-headroom, and no system material, custom title bar or maximized window,
-so they stay at their defaults. The worker delivers the first settings
-before it attaches the canvas, so the first record carries them. The
-worker instantiates the module on shared memory and calls its
-`zuiWebRun`, which runs the application through `zui_app.runWith`; the
-host's `zuiRun` keeps its turns and calls `zuiWebHostYield`, which
-throws, unwinding to the worker's event loop without running the
-epilogues of the frames below, as Emscripten's main loop does. The
-worker then starts the task threads, each a worker on the same memory
-(`web/task_thread.mjs`), attaches the canvas, which it registered with
-`zui_gpu_webgl`'s executor before the module started, and from then on
-takes each turn, `zuiWebHostTurn`, from `requestAnimationFrame` or a
-timer as the host schedules it (`zuiWebHostSchedule`), a timer's turn
-waiting until the GPU has drawn the last frame (`canvasIsBehind`), so
-that frames slower than their timer, as a software GPU draws them, do
-not queue up until the browser's animation frames stop, and hands the
-page's events to the module's `zuiWeb*` exports, which take them as the
-client's do, with their times moved onto the worker's clock. A wake from
-a task's thread is posted to the host's worker, which asks for a turn
-unless one is due. A lost WebGL context, whose default the worker
-prevents, suspends the surfaces, the renderer dropping any frame drawn
-before; when the browser restores it, the surfaces resume and the
-renderer starts its backend again on the canvas, writing the whole glyph
-atlas with the next frame. `zuiHost.framesDrawn` counts the frames
-presented. An application's root names `zui_web.worker.std_options` and
-`zui_web.worker.os`, whose `heap.page_allocator` is the allocator
-`zui_web.worker.setup` hands the application, and exports `zuiWebRun`:
+`languagechange`, with that language's hour cycle and first weekday from
+`Intl.Locale` ("none" where the browser does not tell them), the
+document's computed `direction`, watched for changes of the root's `dir`
+and `lang`, `focus` and `blur`, the `AccentColor` system color, read
+from a hidden element's computed `color` ("none" where `CSS.supports`
+does not know it), the text scale, the root element's computed font size
+over the browser's default (a hidden element's at `font-size: medium`),
+followed by a `ResizeObserver` on two hidden elements `1rem` and `1em`
+wide at that size and by changes of the root's `style` and `class`,
+power from `navigator.getBattery()` where the browser has it, "battery"
+while it is not charging and otherwise "plugged", followed on
+`chargingchange` and reported as "plugged" until the battery answers,
+and `visibilitychange`. No event tells of a new accent alone, so the
+page reads it again when the color scheme or forced colors change. A
+browser gives no power saver or HDR headroom, no system material, custom
+title bar or maximized window, and no UI font, double click, drag
+threshold, long press, caret blink, wheel lines, key repeat or scroll
+bar setting, so they stay at their defaults. The worker delivers the
+first settings before it attaches the canvas, so the first record
+carries them. The worker instantiates the module on shared memory and
+calls its `zuiWebRun`, which runs the application through
+`zui_app.runWith`; the host's `zuiRun` keeps its turns and calls
+`zuiWebHostYield`, which throws, unwinding to the worker's event loop
+without running the epilogues of the frames below, as Emscripten's main
+loop does. The worker then starts the task threads, each a worker on the
+same memory (`web/task_thread.mjs`), attaches the canvas, which it
+registered with `zui_gpu_webgl`'s executor before the module started,
+and from then on takes each turn, `zuiWebHostTurn`, from
+`requestAnimationFrame` or a timer as the host schedules it
+(`zuiWebHostSchedule`), a timer's turn waiting until the GPU has drawn
+the last frame (`canvasIsBehind`), so that frames slower than their
+timer, as a software GPU draws them, do not queue up until the browser's
+animation frames stop, and hands the page's events to the module's
+`zuiWeb*` exports, which take them as the client's do, with their times
+moved onto the worker's clock. A wake from a task's thread is posted to
+the host's worker, which asks for a turn unless one is due. A lost WebGL
+context, whose default the worker prevents, suspends the surfaces, the
+renderer dropping any frame drawn before; when the browser restores it,
+the surfaces resume and the renderer starts its backend again on the
+canvas, writing the whole glyph atlas with the next frame.
+`zuiHost.framesDrawn` counts the frames presented. An application's root
+names `zui_web.worker.std_options` and `zui_web.worker.os`, whose
+`heap.page_allocator` is the allocator `zui_web.worker.setup` hands the
+application, and exports `zuiWebRun`:
 
 ```zig
 const Tour = zui_tour.App(.{ .Host = zui_web.Host, .Renderer = zui_webgl.Renderer, .Text = zui_truetype.Text, .renderer_name = "WebGL 2" });

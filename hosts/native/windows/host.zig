@@ -17,6 +17,8 @@ const ApplicationVisibility = @import("../shared/application_visibility.zig").Ap
 const field_defaults = @import("../shared/field_defaults.zig");
 const refresh_timing = @import("../shared/refresh_timing.zig");
 const environment_changes = @import("../shared/environment_changes.zig");
+const InteractionSettings = @import("../shared/interaction_settings.zig").InteractionSettings;
+const windows_interaction = @import("../shared/windows_interaction.zig");
 const RefreshTiming = refresh_timing.RefreshTiming;
 const earlier = refresh_timing.earlier;
 const RegistryWatch = @import("registry_watch.zig").RegistryWatch;
@@ -166,6 +168,8 @@ pub const Host = struct {
     forced_display_color: ?display.DisplayColor = null,
     /// In place of the user's accent.
     forced_accent: ?zui.Color = null,
+    /// In place of `GetDoubleClickTime`'s.
+    forced_double_click_seconds: ?f32 = null,
     /// Answers services as a test says, so nothing opens or shows.
     service_fake: ?*services.ServiceFake = null,
     /// In place of the user's locale. Windows still gives its reading direction.
@@ -208,6 +212,7 @@ pub const Host = struct {
 
     file_watches: file_watch.Watches,
     text_scale_watch: RegistryWatch,
+    scroll_bars_watch: RegistryWatch,
 
     services: services.Services,
 
@@ -226,6 +231,8 @@ pub const Host = struct {
     const wm_open_window = win32.WM_APP + 11;
     const wm_close_host = win32.WM_APP + 12;
     const wm_text_scale_changed = win32.WM_APP + 13;
+    const wm_scroll_bars_changed = win32.WM_APP + 14;
+    const scroll_bars_registry_key = W("Control Panel\\Accessibility");
 
     const ReportedSettings = struct {
         theme: zui.Environment.Theme,
@@ -253,6 +260,7 @@ pub const Host = struct {
         buttons_down: u8 = 0,
         high_surrogate: ?u16 = null,
         environment: zui.Environment = .{},
+        reported_interaction: InteractionSettings = .{},
         cursors: std.EnumArray(zui.Cursor, ?win32.HCURSOR) = .initFill(null),
         applied: zui.HostRequests = .{},
         ime_enabled: bool = true,
@@ -712,6 +720,9 @@ pub const Host = struct {
             const previous: ?ReportedSettings = if (first) null else .of(reported.*);
             _ = environment_changes.deliverChanges(ReportedSettings, previous, current, self, deliverEnvironmentChange);
             inline for (std.meta.fields(ReportedSettings)) |field| @field(reported, field.name) = @field(current, field.name);
+            const interaction = readInteraction(self.host.forced_locale, self.host.forced_double_click_seconds, current.text_scale);
+            _ = InteractionSettings.deliverChanges(&self.thread_state.reported_interaction, &interaction, self, deliverEnvironmentChange);
+            self.thread_state.reported_interaction = interaction;
             if (theme_changed) {
                 const dark: win32.BOOL = @intFromBool(current.theme == .dark);
                 _ = win32.DwmSetWindowAttribute(hwnd, win32.DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, @sizeOf(win32.BOOL));
@@ -720,7 +731,10 @@ pub const Host = struct {
         }
 
         fn deliverEnvironmentChange(self: *Window, change: zui.EnvironmentChange) void {
-            self.deliver(.{ .environment = change });
+            win32.AcquireSRWLockExclusive(&self.host.lock);
+            defer win32.ReleaseSRWLockExclusive(&self.host.lock);
+            self.inbox.pushEnvironmentChange(change);
+            self.endWaitsUntilPolled();
         }
 
         fn reportDisplayColor(self: *Window, hwnd: win32.HWND, first: bool) void {
@@ -762,6 +776,7 @@ pub const Host = struct {
         const system_material_unavailable = self.system_material_unavailable;
         const forced_display_color = self.forced_display_color;
         const forced_accent = self.forced_accent;
+        const forced_double_click_seconds = self.forced_double_click_seconds;
         const service_fake = self.service_fake;
         const forced_locale = self.forced_locale;
         const text_scale_registry_key = self.text_scale_registry_key;
@@ -773,6 +788,7 @@ pub const Host = struct {
             .system_material_unavailable = system_material_unavailable,
             .forced_display_color = forced_display_color,
             .forced_accent = forced_accent,
+            .forced_double_click_seconds = forced_double_click_seconds,
             .service_fake = service_fake,
             .forced_locale = forced_locale,
             .text_scale_registry_key = text_scale_registry_key,
@@ -800,6 +816,7 @@ pub const Host = struct {
             .anchor_destroyed = false,
             .file_watches = .{},
             .text_scale_watch = .{},
+            .scroll_bars_watch = .{},
             .services = .{ .fake = service_fake },
         };
         for (&self.windows) |*window| window.* = .{ .host = self };
@@ -825,6 +842,7 @@ pub const Host = struct {
         _ = win32.PostMessageW(self.anchor, wm_close_host, 0, 0);
         self.window_thread.join();
         self.text_scale_watch.stop();
+        self.scroll_bars_watch.stop();
         for ([_]?win32.HANDLE{ self.window_created, self.woken, self.input_arrived, self.terminate_polled, self.timer, self.low_memory }) |handle| {
             if (handle) |open| _ = win32.CloseHandle(open);
         }
@@ -1178,6 +1196,7 @@ pub const Host = struct {
             _ = win32.DestroyWindow(self.anchor);
         } else {
             self.text_scale_watch.start(self.text_scale_registry_key, self.anchor, wm_text_scale_changed);
+            self.scroll_bars_watch.start(scroll_bars_registry_key, self.anchor, wm_scroll_bars_changed);
         }
         _ = win32.SetEvent(self.window_created);
 
@@ -1242,6 +1261,11 @@ pub const Host = struct {
             },
             wm_text_scale_changed => {
                 self.text_scale_watch.rearm();
+                for (&self.windows) |*window| if (window.in_use) window.reportEnvironment(window.hwnd, false);
+                return 0;
+            },
+            wm_scroll_bars_changed => {
+                self.scroll_bars_watch.rearm();
                 for (&self.windows) |*window| if (window.in_use) window.reportEnvironment(window.hwnd, false);
                 return 0;
             },
@@ -1473,17 +1497,66 @@ pub const Host = struct {
     const LocaleSettings = struct { locale: zui.Locale, direction: zui.ReadingDirection };
 
     fn readLocale(forced: ?zui.Locale) LocaleSettings {
-        var user_name: [win32.LOCALE_NAME_MAX_LENGTH]u16 = undefined;
-        var forced_name: [zui.Locale.capacity + 1]u16 = undefined;
-        const name: [:0]const u16 = if (forced) |locale| regional.nameFromLocale(&locale, &forced_name) else user: {
-            const len_with_terminator = win32.GetUserDefaultLocaleName(&user_name, user_name.len);
-            if (len_with_terminator <= 0) return .{ .locale = .default, .direction = .left_to_right };
-            break :user user_name[0..@intCast(len_with_terminator - 1) :0];
-        };
-        var reading_layout: win32.DWORD = 0;
+        var name_buffer: [win32.LOCALE_NAME_MAX_LENGTH]u16 = undefined;
+        const name = localeName(forced, &name_buffer) orelse return .{ .locale = .default, .direction = .left_to_right };
+        return .{ .locale = regional.localeFromName(name) orelse .default, .direction = regional.directionFromReadingLayout(localeNumber(name, win32.LOCALE_IREADINGLAYOUT) orelse 0) };
+    }
+
+    fn localeName(forced: ?zui.Locale, buffer: *[win32.LOCALE_NAME_MAX_LENGTH]u16) ?[:0]const u16 {
+        if (forced) |locale| return regional.nameFromLocale(&locale, buffer[0 .. zui.Locale.capacity + 1]);
+        const len_with_terminator = win32.GetUserDefaultLocaleName(buffer, buffer.len);
+        if (len_with_terminator <= 0) return null;
+        return buffer[0..@intCast(len_with_terminator - 1) :0];
+    }
+
+    fn localeNumber(name: [:0]const u16, kind: win32.DWORD) ?win32.DWORD {
+        var number: win32.DWORD = 0;
         const units_in_a_number = @sizeOf(win32.DWORD) / @sizeOf(u16);
-        if (win32.GetLocaleInfoEx(name.ptr, win32.LOCALE_IREADINGLAYOUT | win32.LOCALE_RETURN_NUMBER, @ptrCast(&reading_layout), units_in_a_number) == 0) reading_layout = 0;
-        return .{ .locale = regional.localeFromName(name) orelse .default, .direction = regional.directionFromReadingLayout(reading_layout) };
+        if (win32.GetLocaleInfoEx(name.ptr, kind | win32.LOCALE_RETURN_NUMBER, @ptrCast(&number), units_in_a_number) == 0) return null;
+        return number;
+    }
+
+    fn readInteraction(forced_locale: ?zui.Locale, forced_double_click_seconds: ?f32, text_scale: f32) InteractionSettings {
+        // At this DPI a pixel is a layout unit.
+        const unscaled_dpi = 96;
+        var settings: InteractionSettings = .{
+            .double_click_seconds = forced_double_click_seconds orelse windows_interaction.doubleClickSeconds(win32.GetDoubleClickTime()),
+            .double_click_distance = windows_interaction.doubleClickDistance(win32.GetSystemMetricsForDpi(win32.SM_CXDOUBLECLK, unscaled_dpi)),
+            .drag_threshold = windows_interaction.dragThreshold(win32.GetSystemMetricsForDpi(win32.SM_CXDRAG, unscaled_dpi)),
+            .caret_blink_seconds = windows_interaction.caretBlinkSeconds(win32.GetCaretBlinkTime()),
+            .scroll_bars = windows_interaction.scrollBars(readDynamicScrollbars()),
+        };
+        if (systemParameter(win32.SPI_GETKEYBOARDDELAY)) |step| settings.key_repeat_delay_seconds = windows_interaction.keyRepeatDelaySeconds(step);
+        if (systemParameter(win32.SPI_GETKEYBOARDSPEED)) |step| settings.key_repeat_interval_seconds = windows_interaction.keyRepeatIntervalSeconds(step);
+        if (systemParameter(win32.SPI_GETWHEELSCROLLLINES)) |lines| settings.wheel_scroll = windows_interaction.wheelScroll(lines);
+
+        var metrics: win32.NONCLIENTMETRICSW = .{};
+        if (win32.SystemParametersInfoForDpi(win32.SPI_GETNONCLIENTMETRICS, metrics.cbSize, &metrics, 0, unscaled_dpi) != 0) {
+            settings.ui_font = windows_interaction.messageFont(&metrics.lfMessageFont.lfFaceName, metrics.lfMessageFont.lfHeight, text_scale);
+        }
+
+        var name_buffer: [win32.LOCALE_NAME_MAX_LENGTH]u16 = undefined;
+        if (localeName(forced_locale, &name_buffer)) |name| {
+            if (localeNumber(name, win32.LOCALE_IFIRSTDAYOFWEEK)) |day| settings.first_weekday = windows_interaction.firstWeekday(day);
+            var time_format: [win32.longest_time_format]u16 = undefined;
+            const len_with_terminator = win32.GetLocaleInfoEx(name.ptr, win32.LOCALE_STIMEFORMAT, &time_format, time_format.len);
+            if (len_with_terminator > 0) settings.hour_cycle = windows_interaction.hourCycleFromTimeFormat(time_format[0..@intCast(len_with_terminator - 1)]);
+        }
+        return settings;
+    }
+
+    fn systemParameter(action: win32.UINT) ?win32.DWORD {
+        var value: win32.DWORD = 0;
+        return if (win32.SystemParametersInfoW(action, 0, &value, 0) == 0) null else value;
+    }
+
+    /// Settings > Accessibility > Visual effects > Always show scrollbars,
+    /// which is off until the user turns it on.
+    fn readDynamicScrollbars() win32.DWORD {
+        var dynamic: win32.DWORD = 1;
+        var size: win32.DWORD = @sizeOf(win32.DWORD);
+        if (win32.RegGetValueW(win32.HKEY_CURRENT_USER, scroll_bars_registry_key, W("DynamicScrollbars"), win32.RRF_RT_REG_DWORD, null, &dynamic, &size) != 0) return 1;
+        return dynamic;
     }
 
     fn readTheme() zui.Environment.Theme {

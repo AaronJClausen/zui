@@ -19,6 +19,7 @@ pub const material = @import("material.zig");
 const session_services = @import("session_services.zig");
 const Session = @import("session.zig").Session;
 const field_defaults = @import("../shared/field_defaults.zig");
+pub const InteractionSettings = @import("../shared/interaction_settings.zig").InteractionSettings;
 pub const WaylandHost = @import("wayland_host.zig").WaylandHost;
 pub const X11Host = @import("x11_host.zig").X11Host;
 pub const HostTitleBar = @import("host_title_bar.zig").HostTitleBar;

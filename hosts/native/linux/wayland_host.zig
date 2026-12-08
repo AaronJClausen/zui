@@ -20,7 +20,9 @@ const Session = session_module.Session;
 const session_services = @import("session_services.zig");
 const DesktopSettings = session_module.DesktopSettings;
 const ReportedEnvironment = session_module.ReportedEnvironment;
+const deliverInteractionChanges = session_module.deliverInteractionChanges;
 const Inbox = @import("../shared/inbox.zig").Inbox;
+const InteractionSettings = @import("../shared/interaction_settings.zig").InteractionSettings;
 const OutsideDrag = @import("../shared/outside_drag.zig").OutsideDrag;
 const ApplicationVisibility = @import("../shared/application_visibility.zig").ApplicationVisibility;
 const TextSession = @import("../shared/text_session.zig").TextSession;
@@ -216,6 +218,7 @@ pub const WaylandHost = struct {
         window_geometry: ?[4]i32 = null,
         window_material: material.WindowMaterial = .{},
         reported_environment: ?ReportedEnvironment = null,
+        reported_interaction: InteractionSettings = .{},
         frame_lock: std.Io.Mutex = .init,
         frame_callback: ?*Proxy = null,
         /// No frame callback comes for a surface never shown.
@@ -317,6 +320,9 @@ pub const WaylandHost = struct {
             });
             if (ReportedEnvironment.deliverChanges(self.reported_environment, current, &self.inbox)) self.changed_since_poll = true;
             self.reported_environment = current;
+            if (deliverInteractionChanges(&self.reported_interaction, &settings.interaction, &self.inbox)) self.changed_since_poll = true;
+            self.window_chrome.presses.double_click_seconds = settings.doubleClickSeconds();
+            if (self.host_title_bar) |*bar| bar.presses.double_click_seconds = settings.doubleClickSeconds();
         }
 
         fn showsBlur(self: *const Window) bool {
@@ -628,6 +634,7 @@ pub const WaylandHost = struct {
                 if (slot == window) break index;
             } else unreachable;
             window.host_title_bar = HostTitleBar.open(compositor, subcompositor, window.surface, index) orelse return;
+            window.host_title_bar.?.presses.double_click_seconds = self.session.settings.doubleClickSeconds();
         } else {
             window.host_title_bar.?.close();
             window.host_title_bar = null;
@@ -1314,8 +1321,11 @@ pub const WaylandHost = struct {
 
     pub fn onRepeatInfo(self: *Host, rate: i32, delay_ms: i32) void {
         self.key_repeat.keys_per_second = @intCast(std.math.clamp(rate, 0, highest_keys_per_second));
-        self.key_repeat.delay_ns = @as(u64, @intCast(@max(delay_ms, 0))) * std.time.ns_per_ms;
+        const delay_milliseconds: u32 = @intCast(@max(delay_ms, 0));
+        self.key_repeat.delay_ns = @as(u64, delay_milliseconds) * std.time.ns_per_ms;
         if (self.key_repeat.keys_per_second == 0) self.key_repeat.held = null;
+        self.session.settings.useKeyRepeat(.ofRate(self.key_repeat.keys_per_second, delay_milliseconds));
+        for (&self.windows) |*window| if (window.in_use) window.reportEnvironmentChanges();
     }
 
     pub fn nextRepeatAt(self: *const Host) ?zui.Instant {

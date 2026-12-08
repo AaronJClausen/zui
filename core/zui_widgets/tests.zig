@@ -228,6 +228,53 @@ test "a text field edits at the caret" {
     try testing.expectEqual(@as(u32, 2), form.submitted);
 }
 
+fn caretDrawn(frame: *const Ui.Frame) bool {
+    for (frame.commands()) |command| if (command.id == Form.ids.name.child("caret").hash and command.payload == .rectangle) return true;
+    return false;
+}
+
+test "a focused field's caret blinks by the setting, asking for a frame only at each flip, and typing or moving shows it again" {
+    var fixture: Fixture = .{};
+    var form: Form = undefined;
+    try start(&fixture, &form, "ad");
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    driver.frame_interval_ns = 0;
+    _ = try driver.focus(&form, Form.declare, Form.ids.name);
+    driver.now = driver.now.addSeconds(10);
+    try testing.expect(caretDrawn(try driver.frame(&form, Form.declare, &.{})));
+    try testing.expectEqual(zui.NextFrame.on_event, fixture.ui.nextFrame());
+
+    _ = try driver.frame(&form, Form.declare, &.{.{ .environment = .{ .caret_blink_seconds = 0.5 } }});
+    var typed_at = driver.now;
+    _ = try driver.typeText(&form, Form.declare, "a");
+    for ([_]f64{ 0.5, 1, 1.5 }, [_]bool{ false, true, false }) |due, drawn| {
+        try testing.expectEqual(zui.NextFrame{ .at = typed_at.addSeconds(due) }, fixture.ui.nextFrame());
+        driver.now = typed_at.addSeconds(due);
+        try testing.expectEqual(drawn, caretDrawn(try driver.frame(&form, Form.declare, &.{})));
+    }
+    typed_at = driver.now;
+    try testing.expect(caretDrawn(try driver.pressKeys(&form, Form.declare, &.{.left})));
+    try testing.expectEqual(zui.NextFrame{ .at = typed_at.addSeconds(0.5) }, fixture.ui.nextFrame());
+
+    driver.now = typed_at.addSeconds(0.5);
+    const unfocused = try driver.frame(&form, Form.declare, &.{.{ .environment = .{ .window_focused = false } }});
+    try testing.expect(caretDrawn(unfocused));
+    try testing.expectEqual(zui.NextFrame.on_event, fixture.ui.nextFrame());
+    driver.now = driver.now.addSeconds(10.5);
+    try testing.expect(caretDrawn(try driver.frame(&form, Form.declare, &.{.{ .environment = .{ .window_focused = true } }})));
+    try testing.expectEqual(zui.NextFrame{ .at = driver.now.addSeconds(0.5) }, fixture.ui.nextFrame());
+
+    fixture.ui.requestFocus(.none);
+    _ = try driver.frame(&form, Form.declare, &.{});
+    try testing.expect(!caretDrawn(try driver.frame(&form, Form.declare, &.{})));
+    try testing.expectEqual(zui.NextFrame.on_event, fixture.ui.nextFrame());
+
+    driver.now = driver.now.addSeconds(10.5);
+    try testing.expect(caretDrawn(try driver.focus(&form, Form.declare, Form.ids.name)));
+    try testing.expectEqual(zui.NextFrame{ .at = driver.now.addSeconds(0.5) }, fixture.ui.nextFrame());
+}
+
 test "a text field moves and deletes whole characters" {
     var fixture: Fixture = .{};
     var form: Form = undefined;

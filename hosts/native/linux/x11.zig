@@ -11,6 +11,7 @@ pub const VoidCookie = extern struct { sequence: c_uint };
 pub const InternAtomCookie = extern struct { sequence: c_uint };
 pub const GetPropertyCookie = extern struct { sequence: c_uint };
 pub const PerClientFlagsCookie = extern struct { sequence: c_uint };
+pub const XkbGetControlsCookie = extern struct { sequence: c_uint };
 pub const GetSelectionOwnerCookie = extern struct { sequence: c_uint };
 pub const TranslateCoordinatesCookie = extern struct { sequence: c_uint };
 pub const ListPropertiesCookie = extern struct { sequence: c_uint };
@@ -351,6 +352,23 @@ pub const PerClientFlagsReply = extern struct {
     pad0: [8]u8,
 };
 
+pub const XkbGetControlsReply = extern struct {
+    response_type: u8,
+    device_id: u8,
+    sequence: u16,
+    length: u32,
+    mouse_keys_and_groups: [12]u8,
+    repeat_delay_ms: u16,
+    repeat_interval_ms: u16,
+    slow_keys_to_access_x_timeout: [32]u8,
+    enabled_controls: u32,
+    per_key_repeat: [32]u8,
+};
+
+comptime {
+    if (@offsetOf(XkbGetControlsReply, "repeat_delay_ms") != 20 or @offsetOf(XkbGetControlsReply, "enabled_controls") != 56) @compileError("XkbGetControlsReply does not match xcb's layout");
+}
+
 pub const XkbSelectEventsDetails = extern struct {
     affect_new_keyboard: u16 = 0,
     new_keyboard_details: u16 = 0,
@@ -465,9 +483,13 @@ pub const xkb_use_core_keyboard = 0x100;
 pub const xkb_new_keyboard_notify = 0;
 pub const xkb_map_notify = 1;
 pub const xkb_state_notify = 2;
+pub const xkb_controls_notify = 3;
 pub const xkb_event_type_new_keyboard_notify = 1;
 pub const xkb_event_type_map_notify = 2;
 pub const xkb_event_type_state_notify = 4;
+pub const xkb_event_type_controls_notify = 8;
+pub const xkb_control_repeat_keys = 1;
+pub const xkb_control_controls_enabled = 1 << 31;
 pub const xkb_new_keyboard_detail_keycodes = 1;
 pub const xkb_map_parts = 1 | 2 | 4 | 8 | 16 | 64 | 128;
 /// The base, latched and locked modifiers and groups.
@@ -539,6 +561,8 @@ pub extern "xcb" fn xcb_connection_has_error(connection: *Connection) callconv(.
 
 pub extern "xcb-xkb" fn xcb_xkb_per_client_flags(connection: *Connection, device_spec: u16, change: u32, value: u32, controls_to_change: u32, auto_controls: u32, auto_controls_values: u32) callconv(.c) PerClientFlagsCookie;
 pub extern "xcb-xkb" fn xcb_xkb_per_client_flags_reply(connection: *Connection, cookie: PerClientFlagsCookie, err: ?*?*GenericError) callconv(.c) ?*PerClientFlagsReply;
+pub extern "xcb-xkb" fn xcb_xkb_get_controls(connection: *Connection, device_spec: u16) callconv(.c) XkbGetControlsCookie;
+pub extern "xcb-xkb" fn xcb_xkb_get_controls_reply(connection: *Connection, cookie: XkbGetControlsCookie, err: ?*?*GenericError) callconv(.c) ?*XkbGetControlsReply;
 pub extern "xcb-xkb" fn xcb_xkb_select_events_aux(connection: *Connection, device_spec: u16, affect_which: u16, clear: u16, select_all: u16, affect_map: u16, map: u16, details: *const XkbSelectEventsDetails) callconv(.c) VoidCookie;
 
 pub extern "xcb-cursor" fn xcb_cursor_context_new(connection: *Connection, screen: *Screen, context: *?*CursorContext) callconv(.c) c_int;

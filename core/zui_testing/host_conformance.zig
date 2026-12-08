@@ -1,6 +1,7 @@
 const std = @import("std");
 const zui = @import("zui");
 const DescribedViolation = @import("violation.zig").DescribedViolation;
+const FixedMetricsText = @import("zui_testing.zig").FixedMetricsText;
 
 pub const HostConformance = struct {
     /// Runs the suite's waker, which wakes the host from another thread.
@@ -39,6 +40,8 @@ pub const HostError = error{
     OutputFormatNotDeclared,
     EventLost,
     ButtonLostInFlood,
+    SettingLost,
+    DoubleClickMiscounted,
     EventStranded,
     ImmediateWaited,
     WakeNotSticky,
@@ -103,6 +106,9 @@ const other_thread_wake_ns = 20 * std.time.ns_per_ms;
 ///   the system's accent color among them;
 /// - a press and its release posted among more moves than an inbox holds
 ///   both arrive, in order;
+/// - with a harness that posts `double_click_seconds`, the same two clicks
+///   are a double click to the core under a long interval and two single
+///   ones under a short one;
 /// - `zuiSurface` gives a kind its `zui_surfaces` names, in an output format
 ///   its `zui_output_formats` names;
 /// - `zuiWait` returns at once for `.immediately`;
@@ -213,6 +219,7 @@ pub fn findHostViolation(comptime Host: type, harness: anytype, conformance: Hos
 
     if (try expectPostedEvents(host, harness, &builder, conformance)) |violation| return violation;
     if (try expectButtonsKeptThroughFlood(host, harness, &builder, conformance)) |violation| return violation;
+    if (try expectDoubleClicksFollowSetting(host, harness, &builder, conformance)) |violation| return violation;
 
     var started = now(io);
     host.zuiWait(.immediately);
@@ -493,6 +500,75 @@ fn expectButtonsKeptThroughFlood(host: anytype, harness: anytype, builder: *zui.
 
 /// Moves the pointer `count` times, the last onto `destination`, until the
 /// harness refuses one.
+const ClickCounter = struct {
+    const Text = FixedMetricsText(u16);
+    const Ui = zui.Context(.{ .limits = .{ .max_elements = 16, .max_text_bytes = 64, .max_depth = 4, .max_render_commands = 16, .state_slots = 16, .measure_cache_entries = 16 }, .Text = Text });
+    const clicked: zui.Id = .of("clicked");
+
+    ui: *Ui,
+    double_click_seconds: f32 = 0,
+    clicks: u32 = 0,
+    last_click_count: u32 = 0,
+
+    fn take(self: *ClickCounter, builder: *const zui.RecordBuilder) void {
+        self.ui.beginFrame(&.{ .params = builder.params, .events = builder.events() });
+        if (self.ui.click(clicked)) |click| {
+            self.clicks += 1;
+            self.last_click_count = click.count;
+        }
+        self.double_click_seconds = self.ui.environment().double_click_seconds;
+        self.ui.box(.{ .id = clicked, .interactive = true, .layout = .{ .sizing = .grow_both } });
+        self.ui.release(self.ui.endFrame());
+    }
+};
+
+const between_clicks_ns = 20 * std.time.ns_per_ms;
+const double_click_intervals = [_]struct { seconds: f32, last_click_count: u32 }{
+    .{ .seconds = 60, .last_click_count = 2 },
+    .{ .seconds = 0.001, .last_click_count = 1 },
+};
+
+/// Skipped by a harness that refuses the setting or a click.
+fn expectDoubleClicksFollowSetting(host: anytype, harness: anytype, builder: *zui.RecordBuilder, conformance: HostConformance) !?HostViolation {
+    const io = conformance.io;
+    const gpa = std.heap.page_allocator;
+    var text: ClickCounter.Text = .{};
+    var ui: ClickCounter.Ui = try .init(gpa, io, &text);
+    defer ui.deinit(gpa);
+    for (double_click_intervals) |interval| {
+        if (!harness.post(.{ .environment = .{ .double_click_seconds = interval.seconds } })) return null;
+        var counter: ClickCounter = .{ .ui = &ui };
+        var started = now(io);
+        while (counter.double_click_seconds != interval.seconds) {
+            if (now(io).nanoseconds -| started.nanoseconds > conformance.event_arrival_ns) {
+                return .init(error.SettingLost, "did not report a double click's interval of {d} s", .{interval.seconds});
+            }
+            host.zuiWait(.immediately);
+            if (!host.zuiPoll(conformance.window, builder)) return .init(error.WindowClosed, "closed its window while the suite polled for a setting", .{});
+            counter.take(builder);
+        }
+        counter.clicks = 0;
+        for (1..3) |clicks| {
+            try io.sleep(.fromNanoseconds(between_clicks_ns), .awake);
+            const pointer: zui.Pointer = .{ .id = .mouse, .kind = .mouse, .position = .{ 10, 10 }, .at = now(io) };
+            for ([_]zui.Event{ .{ .pointer_move = .{ .pointer = pointer } }, .{ .pointer_down = .{ .pointer = pointer } }, .{ .pointer_up = .{ .pointer = pointer } } }) |event| {
+                if (!harness.post(event)) return null;
+            }
+            started = now(io);
+            while (counter.clicks < clicks) {
+                if (now(io).nanoseconds -| started.nanoseconds > conformance.event_arrival_ns) return .init(error.EventLost, "lost a click posted to test a double click", .{});
+                host.zuiWait(.immediately);
+                if (!host.zuiPoll(conformance.window, builder)) return .init(error.WindowClosed, "closed its window while the suite polled for a click", .{});
+                counter.take(builder);
+            }
+        }
+        if (counter.last_click_count != interval.last_click_count) {
+            return .init(error.DoubleClickMiscounted, "reported two clicks {d} ms apart that the core counts as {d} under a double click's interval of {d} s", .{ milliseconds(between_clicks_ns), counter.last_click_count, interval.seconds });
+        }
+    }
+    return null;
+}
+
 fn postMoves(harness: anytype, count: u32, destination: zui.Pointer) void {
     for (0..count) |index| {
         var moved = destination;
@@ -836,6 +912,8 @@ const QueueHostFlaw = enum {
     copies_without_clipboard,
     /// Its queue keeps every move, and drops the newest event once full.
     drops_newest_when_full,
+    /// It never reports a changed interval of the double click.
+    keeps_double_click_interval,
 };
 
 /// What a test host keeps of what its harness posts. Consecutive moves of
@@ -881,6 +959,7 @@ fn QueueHost(comptime flaw: QueueHostFlaw) type {
     return struct {
         const Self = @This();
         pub const zui_surfaces: zui.SurfaceKinds = .initOne(.offscreen);
+        const host_flaw = flaw;
 
         io: std.Io,
         woken: std.Io.Event = .unset,
@@ -1010,6 +1089,8 @@ fn QueueHostHarness(comptime Host: type) type {
 
         pub fn post(self: *Self, event: zui.Event) bool {
             if (event == .key_up) return false;
+            const double_click_interval = event == .environment and event.environment == .double_click_seconds;
+            if (double_click_interval and Host.host_flaw == .keeps_double_click_interval) return true;
             self.queue_host.queued.push(event);
             return true;
         }
@@ -1219,6 +1300,14 @@ test "a host whose full queue drops the newest event loses a press among a flood
     const violation = (try findHostViolation(Host, &harness, .{ .io = std.testing.io, .event_arrival_ns = 50 * std.time.ns_per_ms })).?;
     try std.testing.expectEqual(error.ButtonLostInFlood, violation.kind);
     try std.testing.expectEqualStrings("lost the press posted after 2048 moves among 4096", violation.description());
+}
+
+test "a host that never reports the double click's interval fails the suite" {
+    const Host = QueueHost(.keeps_double_click_interval);
+    var harness: QueueHostHarness(Host) = .{ .queue_host = .{ .io = std.testing.io } };
+    const violation = (try findHostViolation(Host, &harness, .{ .io = std.testing.io, .event_arrival_ns = 50 * std.time.ns_per_ms })).?;
+    try std.testing.expectEqual(error.SettingLost, violation.kind);
+    try std.testing.expectEqualStrings("did not report a double click's interval of 60 s", violation.description());
 }
 
 test "a host that clears a wake before waiting fails the suite" {

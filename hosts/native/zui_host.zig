@@ -15,10 +15,13 @@ test {
     _ = @import("shared/environment_changes.zig");
     _ = @import("shared/field_defaults.zig");
     _ = @import("shared/inbox.zig");
+    _ = @import("shared/interaction_settings.zig");
+    _ = @import("shared/linux_interaction.zig");
     _ = @import("shared/outside_drag.zig");
     _ = @import("shared/received_text.zig");
     _ = @import("shared/refresh_timing.zig");
     _ = @import("shared/text_session.zig");
+    _ = @import("shared/windows_interaction.zig");
     if (builtin.os.tag == .windows) _ = @import("windows/host.zig");
     if (builtin.os.tag == .linux) _ = @import("linux/host.zig");
 }

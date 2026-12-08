@@ -1089,7 +1089,7 @@ pub const Environment = struct {
     /// For what the application repeats itself, as a held stepper.
     key_repeat_delay_seconds: f32 = 0.5,
     key_repeat_interval_seconds: f32 = 0.033,
-    scroll_bars: ScrollBars = .always,
+    scroll_bars: ScrollBars = .overlay,
 
     pub const Theme = enum(u8) { light, dark };
     pub const Contrast = enum(u8) { normal, high };

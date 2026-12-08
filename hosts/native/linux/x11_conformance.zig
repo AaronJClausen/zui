@@ -4,6 +4,7 @@ const zui = @import("zui");
 const zui_testing = @import("zui_testing");
 const X11Host = zui_host.linux.X11Host;
 const x11 = zui_host.linux.x11;
+const InteractionSettings = zui_host.linux.InteractionSettings;
 const services = zui_host.linux.services;
 const input_testing = @import("input_testing.zig");
 const desktop_bus = zui_host.linux.desktop_bus;
@@ -94,6 +95,7 @@ const ServerHarness = struct {
             },
             .environment => |change| switch (change) {
                 .accent => |accent| window_host.onDesktopReport(.{ .accent = accent }),
+                .double_click_seconds => |seconds| window_host.onDesktopReport(.{ .double_click_seconds = seconds }),
                 else => return false,
             },
             else => return false,
@@ -177,7 +179,7 @@ test "on X11 the first poll reports focus and the environment, and a viewport in
     try testing.expectEqual(@as([2]f32, @splat(2)), polled.builder.params.scale);
     try testing.expectEqual([2]f32{ 320 / 1.25, 240 / 1.25 }, polled.builder.params.viewport);
     try testing.expectEqual(false, polled.find(.environment).?.window_focused);
-    try testing.expectEqual(@as(usize, 13), countOf(&polled, .environment));
+    try testing.expectEqual(@as(usize, 13), alwaysReportedChanges(&polled));
     try testing.expectEqual(zui.Surface{
         .window = .main,
         .pixel_size = .{ 640, 480 },
@@ -732,6 +734,48 @@ test "on X11 a desktop setting that changes is reported" {
     _ = polled.poll(window_host);
     try testing.expectEqual(zui.Environment.Theme.dark, polled.find(.environment).?.theme);
     try testing.expectEqual(zui.Lifecycle.@"suspend", polled.find(.lifecycle).?);
+}
+
+fn alwaysReportedChanges(polled: *const zui_testing.PolledRecord) usize {
+    var count: usize = 0;
+    for (polled.builder.events()) |event| if (event == .environment and !InteractionSettings.includes(event.environment)) {
+        count += 1;
+    };
+    return count;
+}
+
+fn appliedTo(environment: zui.Environment, polled: *const zui_testing.PolledRecord) zui.Environment {
+    var applied = environment;
+    for (polled.builder.events()) |event| if (event == .environment) applied.apply(event.environment);
+    return applied;
+}
+
+test "on X11 the server's key repeat is reported at the first poll and again when it changes, its interval 0 when keys do not repeat" {
+    var window: UnmappedWindow = .{};
+    try window.open(1);
+    defer window.close();
+    const window_host = window.host();
+    var polled: zui_testing.PolledRecord = .{};
+    polled.init();
+    _ = polled.poll(window_host);
+    if (window_host.xkb_keyboard) |keyboard| {
+        const controls = x11.xcb_xkb_get_controls_reply(window_host.connection, x11.xcb_xkb_get_controls(window_host.connection, @intCast(keyboard.device_id)), null) orelse return error.NoControls;
+        defer x11.free(controls);
+        const repeats = controls.enabled_controls & x11.xkb_control_repeat_keys != 0;
+        const reported = appliedTo(.{}, &polled);
+        try testing.expectApproxEqAbs(@as(f32, @floatFromInt(controls.repeat_delay_ms)) / 1000, reported.key_repeat_delay_seconds, 1e-6);
+        try testing.expectApproxEqAbs(if (repeats) @as(f32, @floatFromInt(controls.repeat_interval_ms)) / 1000 else 0, reported.key_repeat_interval_seconds, 1e-6);
+    }
+
+    window_host.onKeyRepeat(.ofInterval(true, 20, 350));
+    _ = polled.poll(window_host);
+    const changed = appliedTo(.{}, &polled);
+    try testing.expectEqual(@as(f32, 0.35), changed.key_repeat_delay_seconds);
+    try testing.expectEqual(@as(f32, 0.02), changed.key_repeat_interval_seconds);
+
+    window_host.onKeyRepeat(.ofInterval(false, 20, 350));
+    _ = polled.poll(window_host);
+    try testing.expectEqual(zui.EnvironmentChange{ .key_repeat_interval_seconds = 0 }, polled.find(.environment).?);
 }
 
 test "on X11 the desktop's accent is reported, and as null once unset" {
@@ -2354,7 +2398,7 @@ test "on X11 a second window opens with an X window of its own, its close button
     polled.init();
     try testing.expect(polled.pollWindow(window_host, second));
     try testing.expectEqual([2]f32{ 320, 240 }, polled.builder.params.viewport);
-    try testing.expectEqual(@as(usize, 13), countOf(&polled, .environment));
+    try testing.expectEqual(@as(usize, 13), alwaysReportedChanges(&polled));
 
     var event = std.mem.zeroes(x11.GenericEvent);
     const message: *x11.ClientMessageEvent = @ptrCast(&event);

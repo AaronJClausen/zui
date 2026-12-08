@@ -8,6 +8,7 @@ const xkb = zui_host.linux.xkb;
 const HostTitleBar = zui_host.linux.HostTitleBar;
 const desktop_bus = zui_host.linux.desktop_bus;
 const locale = zui_host.linux.locale;
+const InteractionSettings = zui_host.linux.InteractionSettings;
 const input_testing = @import("input_testing.zig");
 const services = zui_host.linux.services;
 
@@ -100,6 +101,7 @@ const CompositorHarness = struct {
             },
             .environment => |change| switch (change) {
                 .accent => |accent| window_host.onDesktopReport(.{ .accent = accent }),
+                .double_click_seconds => |seconds| window_host.onDesktopReport(.{ .double_click_seconds = seconds }),
                 else => return false,
             },
             else => return false,
@@ -619,17 +621,19 @@ test "the close button closes the window at the next poll" {
     try testing.expect(!polled.poll(window.host()));
 }
 
+/// `changes` leaves out the interaction settings, which only some desktops
+/// give.
 fn environmentOf(polled: *const zui_testing.PolledRecord) struct { environment: zui.Environment, changes: usize } {
     var environment: zui.Environment = .{};
     var changes: usize = 0;
     for (polled.builder.events()) |event| if (event == .environment and event.environment != .window_focused) {
         environment.apply(event.environment);
-        changes += 1;
+        if (!InteractionSettings.includes(event.environment)) changes += 1;
     };
     return .{ .environment = environment, .changes = changes };
 }
 
-test "without a bus to read, the first poll reports the environment at zui's defaults, and the language the process's environment names" {
+test "without a bus to read, the first poll reports the environment at zui's defaults, and what the process's environment and the compositor's keyboard name" {
     var window: UnshownWindow = .{};
     try window.openReading(1, .{ .session = "unix:path=/nonexistent/zui-host-session-bus", .system = "unix:path=/nonexistent/zui-host-system-bus" });
     defer window.close();
@@ -639,7 +643,11 @@ test "without a bus to read, the first poll reports the environment at zui's def
     const reported = environmentOf(&polled);
     try testing.expectEqual(@as(usize, 12), reported.changes);
     const language: locale.Language = .of(.ofProcess());
-    try testing.expectEqual(zui.Environment{ .window_focused = true, .locale = language.locale, .direction = language.direction }, reported.environment);
+    var expected: zui.Environment = .{ .window_focused = true, .locale = language.locale, .direction = language.direction, .first_weekday = locale.firstWeekday(.ofProcess()) };
+    const interaction = window.host().session.settings.interaction;
+    if (interaction.key_repeat_delay_seconds) |seconds| expected.key_repeat_delay_seconds = seconds;
+    if (interaction.key_repeat_interval_seconds) |seconds| expected.key_repeat_interval_seconds = seconds;
+    try testing.expectEqual(expected, reported.environment);
     try testing.expectEqual(desktop_bus.AnsweredServices{}, window.host().environmentSources());
 }
 
@@ -1116,6 +1124,30 @@ test "a modifier pressed while a key is held leaves it repeating; losing focus, 
     window_host.onRepeatInfo(0, 600);
     window_host.onKey(a, true);
     try testing.expectEqual(@as(?zui.Instant, null), window_host.nextRepeatAt());
+}
+
+test "the compositor's key repeat is reported at the first poll and again when it changes, its interval 0 when keys do not repeat" {
+    var window: UnshownWindow = .{};
+    try window.open(1);
+    defer window.close();
+    const window_host = window.host();
+    var polled: zui_testing.PolledRecord = .{};
+    polled.init();
+    _ = polled.poll(window_host);
+    const first = environmentOf(&polled).environment;
+    if (window_host.keyboard_device != null) {
+        try testing.expectApproxEqAbs(1 / @as(f32, @floatFromInt(window_host.key_repeat.keys_per_second)), first.key_repeat_interval_seconds, 1e-6);
+    }
+
+    window_host.onRepeatInfo(50, 200);
+    _ = polled.poll(window_host);
+    const changed = environmentOf(&polled).environment;
+    try testing.expectEqual(@as(f32, 0.2), changed.key_repeat_delay_seconds);
+    try testing.expectEqual(@as(f32, 0.02), changed.key_repeat_interval_seconds);
+
+    window_host.onRepeatInfo(0, 200);
+    _ = polled.poll(window_host);
+    try testing.expectEqual(zui.EnvironmentChange{ .key_repeat_interval_seconds = 0 }, polled.find(.environment).?);
 }
 
 test "a keyboard the compositor takes away without a leave stops its held key's repeat" {

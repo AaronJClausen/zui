@@ -32,9 +32,9 @@ The host must not move between `init` and `deinit`, since its window
 thread (on Windows) and the compositor's listeners (on Linux) hold a
 pointer to it, as does the Linux host's signal handler. `forced_scale`,
 `system_material_unavailable`, on Windows `forced_display_color`,
-`forced_accent`, `forced_locale`, `text_scale_registry_key` and
-`session_end_wait_ms`, and on Linux `forced_backend`,
-`forced_bus_addresses`, `forced_blur_offers` and
+`forced_accent`, `forced_locale`, `forced_double_click_seconds`,
+`text_scale_registry_key` and `session_end_wait_ms`, and on Linux
+`forced_backend`, `forced_bus_addresses`, `forced_blur_offers` and
 `ignored_wayland_globals`, may be set before `init`, which keeps them;
 `zui_app` starts each field at its default, and a host made with
 `create` starts them with `host.setFieldsToDefaults()`. `service_fake`
@@ -137,6 +137,19 @@ while the user drags its edges or moves it. It:
   2.25), followed through a watch on that key, and the locale
   (`GetUserDefaultLocaleName`, as a BCP 47 tag) with its reading
   direction (`LOCALE_IREADINGLAYOUT`), read again on `WM_SETTINGCHANGE`;
+- reports how the user works, read again on `WM_SETTINGCHANGE`: the
+  double click's interval (`GetDoubleClickTime`) and distance (half
+  `SM_CXDOUBLECLK`, a rectangle around the first click), the drag
+  threshold (`SM_CXDRAG`), the caret's blink (`GetCaretBlinkTime`,
+  already half a cycle; 0 where it never blinks), key repeat
+  (`SPI_GETKEYBOARDDELAY` and `SPI_GETKEYBOARDSPEED`), the wheel's lines
+  or a page (`SPI_GETWHEELSCROLLLINES`), whether scroll bars hide
+  themselves (`DynamicScrollbars` under
+  `HKCU\Control Panel\Accessibility`, followed through a watch on that
+  key), the message font, at its size before the user's text size, and
+  the locale's clock (`LOCALE_STIMEFORMAT`) and first weekday
+  (`LOCALE_IFIRSTDAYOFWEEK`). Windows gives no long press, which stays
+  zui's 0.5 s;
 - reports lifecycle events: Ctrl+C, Ctrl+Break, the console closing,
   logging off, shutting down and the session ending are
   `.terminate_requested`, once each, after which the next poll reports
@@ -303,6 +316,18 @@ loop to escape. So far it:
   portal or either daemon, as in a container or under a bare compositor,
   those settings stay at zui's defaults, and `host.environmentSources()`
   says which answered;
+- reports how the user works, each setting only where the desktop gives
+  it: from the same portal, GNOME's `double-click` and `drag-threshold`
+  (`org.gnome.desktop.peripherals.mouse`), `cursor-blink` and
+  `cursor-blink-time`, a whole cycle, as `caret_blink_seconds`, half of
+  one, `overlay-scrolling`, `clock-format`, and `font-name` as the
+  family and its size in layout units, without its style; key repeat
+  from `wl_keyboard.repeat_info`, or on X11 from XKB's controls, its
+  interval 0 where keys do not repeat; and the first weekday of the
+  first of `LC_ALL`, `LC_TIME` and `LANG` that is set, read once, with
+  glibc, where that locale is installed. No Linux setting gives the
+  double click's distance, the long press or the wheel's lines, which
+  stay zui's 8 units, 0.5 s and 3;
 - reports the locale, as a BCP 47 tag, from the first of `LC_ALL`,
   `LC_MESSAGES` and `LANG` that is set and not empty, read once when the
   host opens and not followed: `fr_CA.UTF-8@euro` is `fr-CA`, a `@latin`
@@ -887,8 +912,8 @@ decorations to the client; where it is not, a window is already
 client-side. The host keeps a copy of up to 256 regions in surface
 coordinates and hit-tests each press against it, the last region on top:
 a primary press on the title bar is `xdg_toplevel.move`, a second within
-0.3 s, `zui.Environment.double_click_seconds`' default, of the first
-maximizes or restores the window, and a secondary press opens the
+the desktop's double-click interval (0.3 s where it gives none) of the
+first maximizes or restores the window, and a secondary press opens the
 compositor's window menu (`show_window_menu`); a press on a resize edge
 or grip is `xdg_toplevel.resize` from that edge. Each goes with the
 press's serial, and neither the press nor its release reaches zui. The

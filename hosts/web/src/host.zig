@@ -40,7 +40,8 @@ pub const BrowserTextEdit = struct {
 
 /// The page's settings, which it sends as text: a `bool` as `"true"` or
 /// `"false"`, an enum by its tag name, a locale as its BCP 47 tag, a color as
-/// `#rrggbb` or `"none"`, a text scale as a finite decimal above 0.
+/// `#rrggbb` or `"none"`, an hour cycle or a first weekday by its tag name or
+/// `"none"`, a text scale as a finite decimal above 0.
 ///
 /// ```zig
 /// host.changeSetting("theme", "dark");
@@ -48,6 +49,7 @@ pub const BrowserTextEdit = struct {
 /// host.changeSetting("accent", "#0075ff");
 /// host.changeSetting("text_scale", "1.25");
 /// host.changeSetting("power", "battery");
+/// host.changeSetting("first_weekday", "monday");
 /// ```
 pub const PageEnvironment = struct {
     theme: zui.Environment.Theme = .light,
@@ -60,6 +62,8 @@ pub const PageEnvironment = struct {
     power: zui.Environment.Power = .plugged,
     window_focused: bool = true,
     accent: ?zui.Color = null,
+    hour_cycle: ?zui.HourCycle = null,
+    first_weekday: ?zui.Weekday = null,
 
     const Setting = std.meta.FieldEnum(PageEnvironment);
 
@@ -84,6 +88,7 @@ pub const PageEnvironment = struct {
         if (Value == f32) return positiveScale(text);
         if (Value == zui.Locale) return localeKeepingWholeSubtags(text);
         if (Value == ?zui.Color) return colorOrNone(text);
+        if (@typeInfo(Value) == .optional) return tagOrNone(@typeInfo(Value).optional.child, text);
         return std.meta.stringToEnum(Value, text);
     }
 
@@ -99,6 +104,13 @@ pub const PageEnvironment = struct {
         for (text[1..]) |digit| if (!std.ascii.isHex(digit)) return null;
         const hex = std.fmt.parseInt(u24, text[1..], 16) catch unreachable;
         return zui.Color.rgb(hex);
+    }
+
+    /// The outer null refuses `text`; the inner null is `"none"`.
+    fn tagOrNone(comptime Tag: type, text: []const u8) ??Tag {
+        if (std.mem.eql(u8, text, "none")) return @as(?Tag, null);
+        const tag = std.meta.stringToEnum(Tag, text) orelse return null;
+        return tag;
     }
 
     /// `"en-US-x-twain-and-tom-sawyer" -> "en-US-x-twain-and-tom"`
@@ -1282,6 +1294,8 @@ test "each setting the page changes reaches the next record once, and an unchang
         .{ .name = "power", .text = "saver", .expected = .{ .power = .saver } },
         .{ .name = "window_focused", .text = "false", .expected = .{ .window_focused = false } },
         .{ .name = "accent", .text = "#0075ff", .expected = .{ .accent = .rgb(0x0075ff) } },
+        .{ .name = "hour_cycle", .text = "h23", .expected = .{ .hour_cycle = .h23 } },
+        .{ .name = "first_weekday", .text = "sunday", .expected = .{ .first_weekday = .sunday } },
     };
     comptime std.debug.assert(changes.len == std.meta.fields(PageEnvironment).len);
     for (changes) |change| {
@@ -1310,6 +1324,20 @@ test "an accent the page no longer has is reported as null" {
     try testing.expectEqual(zui.EnvironmentChange{ .accent = null }, driver.events()[0].environment);
 }
 
+test "an hour cycle and a first weekday the browser no longer gives are reported as null" {
+    var host = scriptedHost();
+    var driver: ScriptedDriver = .{ .host = &host };
+    host.changeSetting("hour_cycle", "h12");
+    host.changeSetting("first_weekday", "monday");
+    try startedHost(&driver);
+    host.changeSetting("hour_cycle", "none");
+    host.changeSetting("first_weekday", "none");
+    try host.turns().take();
+    try testing.expectEqual(2, driver.events().len);
+    try testing.expectEqual(zui.EnvironmentChange{ .hour_cycle = null }, driver.events()[0].environment);
+    try testing.expectEqual(zui.EnvironmentChange{ .first_weekday = null }, driver.events()[1].environment);
+}
+
 test "a setting changed and changed back between two polls sends nothing" {
     var host = scriptedHost();
     var driver: ScriptedDriver = .{ .host = &host };
@@ -1330,6 +1358,8 @@ test "a setting or a value the host does not know is left out" {
     host.changeSetting("reduced_motion", "yes");
     host.changeSetting("locale", "");
     host.changeSetting("power", "charging");
+    host.changeSetting("hour_cycle", "h24");
+    host.changeSetting("first_weekday", "7");
     for ([_][]const u8{ "", "0", "-1.25", "nan", "inf", "1e39", "1.25x", "large" }) |text| host.changeSetting("text_scale", text);
     for ([_][]const u8{ "blue", "#0075f", "#+075ff", "#00_5ff", "rgb(0, 117, 255)" }) |text| host.changeSetting("accent", text);
     try testing.expectEqual(schedules, host.platform.schedules);

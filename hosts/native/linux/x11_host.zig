@@ -12,10 +12,13 @@ const Session = session_module.Session;
 const session_services = @import("session_services.zig");
 const DesktopSettings = session_module.DesktopSettings;
 const ReportedEnvironment = session_module.ReportedEnvironment;
+const deliverInteractionChanges = session_module.deliverInteractionChanges;
 const Inbox = @import("../shared/inbox.zig").Inbox;
+const InteractionSettings = @import("../shared/interaction_settings.zig").InteractionSettings;
 const ApplicationVisibility = @import("../shared/application_visibility.zig").ApplicationVisibility;
 const TextSession = @import("../shared/text_session.zig").TextSession;
 const field_defaults = @import("../shared/field_defaults.zig");
+const linux_interaction = @import("../shared/linux_interaction.zig");
 const earlier = @import("../shared/refresh_timing.zig").earlier;
 const frame_pacing = @import("frame_pacing.zig");
 const data_device = @import("data_device.zig");
@@ -138,6 +141,7 @@ pub const X11Host = struct {
         drop: x11_selections.Drop = .{},
         origin_on_root: ?[2]i32 = null,
         reported_environment: ?ReportedEnvironment = null,
+        reported_interaction: InteractionSettings = .{},
         frame_lock: std.Io.Mutex = .init,
         present_event_id: u32 = 0,
         notifications_in_flight: [notification_capacity]NotificationInFlight = @splat(.{}),
@@ -255,6 +259,8 @@ pub const X11Host = struct {
             });
             if (ReportedEnvironment.deliverChanges(self.reported_environment, current, &self.inbox)) self.changed_since_poll = true;
             self.reported_environment = current;
+            if (deliverInteractionChanges(&self.reported_interaction, &settings.interaction, &self.inbox)) self.changed_since_poll = true;
+            self.window_chrome.presses.double_click_seconds = settings.doubleClickSeconds();
         }
 
         fn showsBlur(self: *const Window) bool {
@@ -625,8 +631,10 @@ pub const X11Host = struct {
             .new_keyboard_details = x11.xkb_new_keyboard_detail_keycodes,
             .affect_state = x11.xkb_state_parts,
             .state_details = x11.xkb_state_parts,
+            .affect_controls = x11.xkb_control_repeat_keys | x11.xkb_control_controls_enabled,
+            .control_details = x11.xkb_control_repeat_keys | x11.xkb_control_controls_enabled,
         };
-        const events = x11.xkb_event_type_new_keyboard_notify | x11.xkb_event_type_map_notify | x11.xkb_event_type_state_notify;
+        const events = x11.xkb_event_type_new_keyboard_notify | x11.xkb_event_type_map_notify | x11.xkb_event_type_state_notify | x11.xkb_event_type_controls_notify;
         _ = x11.xcb_xkb_select_events_aux(connection, @intCast(device_id), events, 0, 0, x11.xkb_map_parts, x11.xkb_map_parts, &details);
         const repeat_flag = x11.xkb_per_client_flag_detectable_auto_repeat;
         const cookie = x11.xcb_xkb_per_client_flags(connection, @intCast(device_id), repeat_flag, repeat_flag, 0, 0, 0);
@@ -634,6 +642,19 @@ pub const X11Host = struct {
             defer x11.free(reply);
             self.detectable_repeat = reply.value & repeat_flag != 0;
         }
+        self.readKeyRepeat();
+    }
+
+    fn readKeyRepeat(self: *Host) void {
+        const keyboard_device = self.xkb_keyboard orelse return;
+        const reply = x11.xcb_xkb_get_controls_reply(self.connection, x11.xcb_xkb_get_controls(self.connection, @intCast(keyboard_device.device_id)), null) orelse return;
+        defer x11.free(reply);
+        self.onKeyRepeat(.ofInterval(reply.enabled_controls & x11.xkb_control_repeat_keys != 0, reply.repeat_interval_ms, reply.repeat_delay_ms));
+    }
+
+    pub fn onKeyRepeat(self: *Host, repeat: linux_interaction.KeyRepeat) void {
+        self.session.settings.useKeyRepeat(repeat);
+        for (&self.windows) |*window| if (window.in_use) window.reportEnvironmentChanges();
     }
 
     fn reloadKeymap(self: *Host) void {
@@ -936,7 +957,12 @@ pub const X11Host = struct {
     fn dispatchXkb(self: *Host, event: *const x11.XkbEventHeader, keyboard_device: XkbKeyboard) void {
         if (event.device_id != keyboard_device.device_id) return;
         switch (event.xkb_type) {
-            x11.xkb_new_keyboard_notify, x11.xkb_map_notify => self.reloadKeymap(),
+            x11.xkb_new_keyboard_notify => {
+                self.reloadKeymap();
+                self.readKeyRepeat();
+            },
+            x11.xkb_map_notify => self.reloadKeymap(),
+            x11.xkb_controls_notify => self.readKeyRepeat(),
             x11.xkb_state_notify => {
                 const state: *const x11.XkbStateNotifyEvent = @ptrCast(event);
                 self.onXkbState(state.base_mods, state.latched_mods, state.locked_mods, state.base_group, state.latched_group, state.locked_group);

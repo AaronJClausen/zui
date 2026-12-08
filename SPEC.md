@@ -714,7 +714,7 @@ pub fn Relay(comptime Record: type) type {   // as `Waker`: the listener's point
 *The vocabulary of the second breaking change (`20-input:01-contract`).
 The core, the modules and the wire adopt it in
 `20-input:02-core-modules-adopt`, the hosts in
-`20-input:04-hosts-adopt`, and the settings in
+`20-input:04-hosts-adopt`, and the settings came with
 `20-input:05-system-settings`; ARCHITECTURE.md §7 lists what the code
 does not carry yet.* Each part names the facility it maps to on Windows,
 Wayland, X11, the web, Android and iOS. A host reports what its platform
@@ -1007,8 +1007,8 @@ pub const Environment = struct {
     caret_blink_seconds: f32 = 0,           // each half of a blink; 0 holds the caret steady
     wheel_scroll: WheelScroll = .{ .lines = 3 },   // what a wheel step scrolls: a number of lines, or a page
     key_repeat_delay_seconds: f32 = 0.5,    // for what the application repeats itself, as a held stepper
-    key_repeat_interval_seconds: f32 = 0.033,
-    scroll_bars: ScrollBars = .always,      // always, or overlay: shown while scrolling
+    key_repeat_interval_seconds: f32 = 0.033,      // 0 where keys do not repeat
+    scroll_bars: ScrollBars = .overlay,     // always, or overlay: shown while scrolling
 };
 pub const Insets = struct { top: f32 = 0, right: f32 = 0, bottom: f32 = 0, left: f32 = 0 };
 pub const Pointing = packed struct(u8) {
@@ -1055,10 +1055,16 @@ language it shows, which need not be the system's (§19.13.5).
   click, the drag threshold and the long press from here (§11.4), and
   the widgets the caret's blink, the wheel's step, key repeat, the
   scroll bars and the UI font, so an application follows the system
-  without code of its own. *(Planned for the widgets:
-  `20-input:05-system-settings`.)* Each default is what zui used before
-  the host reported one, so a host that reports none changes nothing.
-  `11-polish:51-follow-the-system` lets the user fix any of them.
+  without code of its own. *(Planned for the UI font:
+  `12-font-system:06-system-font-fallback`.)* Each default is what zui
+  used before the host reported one, so a host that reports none changes
+  nothing, and a host sends no setting its platform does not give. A
+  focused field's caret blinks while its window has focus and nothing is
+  being composed, starting again, shown, at each edit or move, and asks
+  for a frame only when it flips; a steady one asks for none. A held
+  stepper button steps again after the key repeat's delay and at each
+  interval. `11-polish:51-follow-the-system` lets the user fix any of
+  them.
 - **Insets and the keyboard.** `safe_area` is what an application keeps
   its controls out of, as a phone's notch; `keyboard_area` is what an
   on-screen keyboard covers, so the focused field can be scrolled into
@@ -1120,8 +1126,8 @@ language it shows, which need not be the system's (§19.13.5).
 | `monitors` | `EnumDisplayMonitors`, `MonitorFromWindow` | `wl_output`s as announced, `wl_surface.enter`; no primary | RandR's monitors and primary | `getScreenDetails` where the user has allowed it, else one | none: one | none: one |
 | `assistive_technology` | `SPI_GETSCREENREADER`, `UiaClientsAreListening` | AT-SPI's `org.a11y.Status` | as on Wayland | none: true while the mirror is in the document | `AccessibilityManager.isEnabled` | `UIAccessibility.isVoiceOverRunning` |
 | double click, drag, long press | `GetDoubleClickTime`, `SM_CXDOUBLECLK`, `SM_CXDRAG` | GNOME's `double-click`, `drag-threshold` | as on Wayland | none | `ViewConfiguration`'s `getDoubleTapTimeout`, `getScaledTouchSlop`, `getLongPressTimeout` | none: UIKit's constants |
-| caret blink, key repeat | `GetCaretBlinkTime`, `SPI_GETKEYBOARDDELAY`, `SPI_GETKEYBOARDSPEED` | GNOME's `cursor-blink-time`; `wl_keyboard.repeat_info` | GNOME's; XKB's repeat controls | none | `getKeyRepeatDelay`, `getKeyRepeatTimeout` | none |
-| wheel step, scroll bars | `SPI_GETWHEELSCROLLLINES`, `UISettings.AutoHideScrollBars` | GNOME's `overlay-scrolling` | as on Wayland | none | none: overlay | none: overlay |
+| caret blink, key repeat | `GetCaretBlinkTime`, `SPI_GETKEYBOARDDELAY`, `SPI_GETKEYBOARDSPEED` | GNOME's `cursor-blink`, `cursor-blink-time`; `wl_keyboard.repeat_info` | GNOME's; XKB's repeat controls | none | `getKeyRepeatDelay`, `getKeyRepeatTimeout` | none |
+| wheel step, scroll bars | `SPI_GETWHEELSCROLLLINES`, `DynamicScrollbars` under `HKCU\Control Panel\Accessibility` | GNOME's `overlay-scrolling` | as on Wayland | none | none: overlay | none: overlay |
 
 ### 7.3 Host requests
 
@@ -7822,12 +7828,14 @@ color adjustment the tokens were resolved for.
 `ui.close()`, and the others with `end` on the value they return, which
 declares what follows the content: the scroll area's scrollbars and edge
 fades, the group box's description. The scrollbar is thin at rest, wider
-while the pointer is over its track, and fades once scrolling stops; it
-is a function of its own, `scrollbar`, for any scroll container that
-holds its content in one child, which may keep it shown whenever the
-content does not fit (`.shown = .always`). Tabs and the navigation list
-keep only the selected tab or row in the Tab order, and the arrow keys
-move the selection and the focus with it. A navigation list's row
+while the pointer is over its track, and fades once scrolling stops,
+unless the environment's `scroll_bars` is `always` (§7.2), which keeps
+it shown whenever the content does not fit; it is a function of its own,
+`scrollbar`, for any scroll container that holds its content in one
+child, which may keep it shown whatever the setting
+(`.shown = .always`). Tabs and the navigation list keep only the
+selected tab or row in the Tab order, and the arrow keys move the
+selection and the focus with it. A navigation list's row
 (`zui_widgets.NavigationItem`) may end in a count and a shortcut, and
 its rows stand the skin's `navigation_list` gap apart, in `DesignSkin`
 the `xs` spacing tier, so the gap follows the density. Each container
@@ -9891,9 +9899,8 @@ fn calendarNames(messages: *Messages) zui_widgets_data.DateNames {
 
 The names are static and outlive any change of locale. The first weekday
 and the clock are the locale's; a system whose user set them otherwise
-reports it through the environment once the record carries it
-(`20-input:05-system-settings`), and the application passes that in
-place of the locale's.
+reports it through the environment's `first_weekday` and `hour_cycle`
+(§7.2), and the application passes that in place of the locale's.
 
 #### 19.13.7 Catalogs loaded at run time
 

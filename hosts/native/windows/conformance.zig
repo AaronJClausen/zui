@@ -108,6 +108,10 @@ const MessageHarness = struct {
                     self.window.window_host.forced_accent = accent orelse return false;
                     sendTo(hwnd, win32.WM_DWMCOLORIZATIONCOLORCHANGED, 0, 0);
                 },
+                .double_click_seconds => |seconds| {
+                    self.window.window_host.forced_double_click_seconds = seconds;
+                    sendTo(hwnd, win32.WM_SETTINGCHANGE, 0, 0);
+                },
                 else => return false,
             },
             else => return false,
@@ -475,6 +479,35 @@ test "the text size, locale and reading direction are reported at the first poll
     window.send(win32.WM_SETTINGCHANGE, 0, 0);
     _ = polled.poll(&window.window_host);
     try testing.expectEqual(null, polled.find(.environment));
+}
+
+test "the interaction settings Windows gives are reported at the first poll, and a locale's clock and first weekday again when it changes" {
+    var window: HiddenWindow = .{ .forced_locale = try .parse("en-US") };
+    try window.open(1);
+    defer window.close();
+    var polled: zui_testing.PolledRecord = .{};
+    polled.init();
+    _ = polled.poll(&window.window_host);
+    var reported: std.EnumSet(std.meta.Tag(zui.EnvironmentChange)) = .initEmpty();
+    for (polled.builder.events()) |event| if (event == .environment) reported.insert(event.environment);
+    for ([_]std.meta.Tag(zui.EnvironmentChange){
+        .hour_cycle,          .first_weekday, .ui_font,                  .double_click_seconds,        .double_click_distance, .drag_threshold,
+        .caret_blink_seconds, .wheel_scroll,  .key_repeat_delay_seconds, .key_repeat_interval_seconds, .scroll_bars,
+    }) |setting| if (!reported.contains(setting)) {
+        std.debug.print("{t} was not reported\n", .{setting});
+        return error.SettingNotReported;
+    };
+    const first = reportedEnvironment(&polled);
+    try testing.expectEqual(@as(f32, @floatFromInt(win32.GetDoubleClickTime())) / 1000, first.double_click_seconds);
+    try testing.expect(first.ui_font.family().len > 0 and first.ui_font.size > 0);
+
+    window.window_host.forced_locale = try .parse("de-DE");
+    window.send(win32.WM_SETTINGCHANGE, 0, 0);
+    _ = polled.poll(&window.window_host);
+    var changed = first;
+    for (polled.builder.events()) |event| if (event == .environment) changed.apply(event.environment);
+    try testing.expectEqual(zui.HourCycle.h23, changed.hour_cycle.?);
+    try testing.expectEqual(zui.Weekday.monday, changed.first_weekday.?);
 }
 
 test "without a text size set, the text scale is 1, and the user's locale is reported" {

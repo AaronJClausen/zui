@@ -138,6 +138,7 @@ host's viewport and the pointer shrink by it, over the same cells.
 | Ctrl+C | the key, then a `.terminate_requested` lifecycle event; the host ends the run after the record that carries it |
 | paste | bracketed paste (`CSI 200~` … `CSI 201~`) as one text event, held until the paste ends, its line breaks as `\n` and its keys and sequences as text; what does not fit `InputDecoder.text_capacity` is dropped from the first code point that does not, and counted in the record's `dropped_text_bytes` |
 | focus | focus reports (`CSI I` / `CSI O`) as the environment's `window_focused` |
+| the user's settings | none: a terminal tells no UI font, clock, first weekday, double click, drag threshold, long press, caret blink, wheel lines, key repeat or scroll bar setting, so each stays at its default |
 
 What a terminal cannot do:
 

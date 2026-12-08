@@ -1304,12 +1304,17 @@ transparency, text scale, locale, reading direction, HDR headroom,
 power, window focus, the user's accent color (`null` where the system
 has none), and whether the system material (Mica on Windows, a
 compositor's blur on Wayland or X11) shows behind the window. It also
-holds the settings the hosts will report with
-`20-input:05-system-settings` and stages 21, 24 and 33, each at a
-default that changes nothing until then: the UI font, the clock and
-first weekday, safe-area insets and the on-screen keyboard's area, how
-the user points, the drag threshold, long press, caret blink, key repeat
-and scroll bars, and the device, its mode, its fold and its monitors. An
+holds how the user works, where the system says: the double click, the
+drag threshold, the caret's blink, key repeat, the wheel's lines, the
+scroll bars, the UI font, the clock and the first weekday. Gestures
+follow them, a focused field's caret blinks by them, waking an idle
+application only when it flips, and a held stepper button repeats by
+them. Windows gives all of these; GNOME's settings give all but the
+double click's distance and the wheel's lines; a browser gives the clock
+and the first weekday, and a terminal none. The settings the hosts will
+report with stages 21, 24 and 33 stay at defaults that change nothing
+until then: safe-area insets and the on-screen keyboard's area, how the
+user points, and the device, its mode, its fold and its monitors. An
 application that knows one appends it itself, as
 `.{ .environment = .{ .drag_threshold = 4 } }`, and the gestures follow
 it. The native Windows host reads them from the system, the accent from
@@ -2376,13 +2381,14 @@ unbalanced tree is caught only at the end of the frame.
 
 Cards at the raised elevation, which can act as buttons; dividers with
 an inset or a label; scroll areas whose scrollbar is thin at rest,
-widens under the pointer and fades when scrolling stops; group boxes of
-settings rows; tabs over an enum, underlined or in a pill groove; a
-sidebar's navigation list with section headings, counts and shortcuts,
-its rows a density's `xs` spacing tier apart; and breadcrumbs that
-return the crumb chosen, past four folding the middle ones into a menu.
-The arrow keys move the selection of tabs and the list, and a focused
-scroll area scrolls with the arrows, Page Up and Down, Home and End.
+widens under the pointer and fades when scrolling stops, or stays where
+the user's system keeps scroll bars shown; group boxes of settings rows;
+tabs over an enum, underlined or in a pill groove; a sidebar's
+navigation list with section headings, counts and shortcuts, its rows a
+density's `xs` spacing tier apart; and breadcrumbs that return the crumb
+chosen, past four folding the middle ones into a menu. The arrow keys
+move the selection of tabs and the list, and a focused scroll area
+scrolls with the arrows, Page Up and Down, Home and End.
 
 `src/ui/library.zig`
 
@@ -2421,7 +2427,8 @@ A card closes with `ui.close()`; a scroll area and a group box close
 with `end` on what they return, which draws the scrollbar or the
 description after the content. A table of your own reuses the scrollbar
 with `widgets.scrollbar(ui, table_id, rows_id, .y, .{})`, and
-`.{ .shown = .always }` keeps it shown while the content does not fit.
+`.{ .shown = .always }` keeps it shown while the content does not fit,
+whatever the setting.
 
 <a id="widget-inputs"></a>
 
@@ -2432,20 +2439,21 @@ any integer or float, a search field with its shortcut and a clear
 button, filter chips and closable tags, and switches beside the
 checkbox, the slider, the text field and the dropdown. The arrow keys
 move a radio group's or a segmented control's choice and the focus with
-it; a number stepper steps with Up and Down, takes typed digits and
-scrubs when its value is dragged sideways; Escape clears a search field
-and a second Escape leaves it. A text field shows its label above it,
-its help or its error below it, an icon at its start and a unit at its
-end; while focused it holds the host's text-input session, so it applies
-the input method's and the on-screen keyboard's edits and draws the text
-being composed, underlined, at the caret, and its `purpose` chooses the
-keyboard, a `password` keeping its text from the input method; a dragged
-slider shows its value in a bubble and may tick each step; the dropdown
-checks its selected option. Tabs, segmented controls, radio groups and
-enum dropdowns label each of the enum's tags from its identifier, or
-from `.labels`, a `zui_widgets.TagLabels(Enum)` with a field for every
-tag, so a translation of each comes from a catalog and a tag left
-without one is a compile error.
+it; a number stepper steps with Up and Down, repeats while a button is
+held, takes typed digits and scrubs when its value is dragged sideways;
+Escape clears a search field and a second Escape leaves it. A text field
+shows its label above it, its help or its error below it, an icon at its
+start and a unit at its end; while focused it holds the host's
+text-input session, so it applies the input method's and the on-screen
+keyboard's edits and draws the text being composed, underlined, at the
+caret, and its `purpose` chooses the keyboard, a `password` keeping its
+text from the input method; a dragged slider shows its value in a bubble
+and may tick each step; the dropdown checks its selected option. Tabs,
+segmented controls, radio groups and enum dropdowns label each of the
+enum's tags from its identifier, or from `.labels`, a
+`zui_widgets.TagLabels(Enum)` with a field for every tag, so a
+translation of each comes from a catalog and a tag left without one is a
+compile error.
 
 `src/ui/booking.zig`
 

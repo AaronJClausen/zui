@@ -171,6 +171,8 @@ pub const SC_MAXIMIZE = 0xF030;
 pub const SC_CLOSE = 0xF060;
 pub const SC_RESTORE = 0xF120;
 pub const SM_CYSIZEFRAME = 33;
+pub const SM_CXDOUBLECLK = 36;
+pub const SM_CXDRAG = 68;
 pub const SM_CXPADDEDBORDER = 92;
 
 pub const WM_NCCALCSIZE = 0x0083;
@@ -256,9 +258,53 @@ pub const CFS_FORCE_POSITION = 0x0020;
 pub const CFS_EXCLUDE = 0x0080;
 pub const IACE_DEFAULT = 0x0010;
 
+pub const SPI_GETKEYBOARDSPEED = 0x000A;
+pub const SPI_GETKEYBOARDDELAY = 0x0016;
+pub const SPI_GETNONCLIENTMETRICS = 0x0029;
 pub const SPI_GETHIGHCONTRAST = 0x0042;
+pub const SPI_GETWHEELSCROLLLINES = 0x0068;
 pub const SPI_GETCLIENTAREAANIMATION = 0x1042;
 pub const HCF_HIGHCONTRASTON = 0x00000001;
+
+pub const LOGFONTW = extern struct {
+    lfHeight: LONG = 0,
+    lfWidth: LONG = 0,
+    lfEscapement: LONG = 0,
+    lfOrientation: LONG = 0,
+    lfWeight: LONG = 0,
+    lfItalic: u8 = 0,
+    lfUnderline: u8 = 0,
+    lfStrikeOut: u8 = 0,
+    lfCharSet: u8 = 0,
+    lfOutPrecision: u8 = 0,
+    lfClipPrecision: u8 = 0,
+    lfQuality: u8 = 0,
+    lfPitchAndFamily: u8 = 0,
+    lfFaceName: [32]u16 = @splat(0),
+};
+
+pub const NONCLIENTMETRICSW = extern struct {
+    cbSize: UINT = @sizeOf(NONCLIENTMETRICSW),
+    iBorderWidth: c_int = 0,
+    iScrollWidth: c_int = 0,
+    iScrollHeight: c_int = 0,
+    iCaptionWidth: c_int = 0,
+    iCaptionHeight: c_int = 0,
+    lfCaptionFont: LOGFONTW = .{},
+    iSmCaptionWidth: c_int = 0,
+    iSmCaptionHeight: c_int = 0,
+    lfSmCaptionFont: LOGFONTW = .{},
+    iMenuWidth: c_int = 0,
+    iMenuHeight: c_int = 0,
+    lfMenuFont: LOGFONTW = .{},
+    lfStatusFont: LOGFONTW = .{},
+    lfMessageFont: LOGFONTW = .{},
+    iPaddedBorderWidth: c_int = 0,
+};
+
+comptime {
+    if (@sizeOf(NONCLIENTMETRICSW) != 504) @compileError("NONCLIENTMETRICSW does not match the SDK's layout");
+}
 
 pub const CTRL_C_EVENT = 0;
 pub const CTRL_BREAK_EVENT = 1;
@@ -284,6 +330,9 @@ pub const WAITORTIMERCALLBACK = *const fn (context: ?*anyopaque, timed_out: u8) 
 
 pub const LOCALE_NAME_MAX_LENGTH = 85;
 pub const LOCALE_IREADINGLAYOUT = 0x00000070;
+pub const LOCALE_STIMEFORMAT = 0x00001003;
+pub const LOCALE_IFIRSTDAYOFWEEK = 0x0000100C;
+pub const longest_time_format = 80;
 pub const LOCALE_RETURN_NUMBER = 0x20000000;
 
 pub const QS_SENDMESSAGE = 0x0040;
@@ -421,6 +470,9 @@ pub extern "user32" fn CloseClipboard() callconv(.winapi) BOOL;
 pub extern "user32" fn EmptyClipboard() callconv(.winapi) BOOL;
 pub extern "user32" fn GetClipboardData(format: UINT) callconv(.winapi) ?HANDLE;
 pub extern "user32" fn SetClipboardData(format: UINT, memory: ?HANDLE) callconv(.winapi) ?HANDLE;
+pub extern "user32" fn GetDoubleClickTime() callconv(.winapi) UINT;
+pub extern "user32" fn GetCaretBlinkTime() callconv(.winapi) UINT;
+pub extern "user32" fn SystemParametersInfoForDpi(action: UINT, param: UINT, value: ?*anyopaque, win_ini: UINT, dpi: UINT) callconv(.winapi) BOOL;
 pub extern "user32" fn SystemParametersInfoW(action: UINT, param: UINT, value: ?*anyopaque, win_ini: UINT) callconv(.winapi) BOOL;
 
 pub const MF_STRING = 0x0000;
