@@ -27,7 +27,8 @@ announces it, and finds the rings others announced.
 - The web: a `SharedArrayBuffer` the page holds, and an announcement on
   the `BroadcastChannel` of `32-stats:02-web-transport`.
 - Finding: listing what is announced, and dropping an entry whose
-  process has exited or whose heartbeat has stopped.
+  process has exited or whose announcement has lapsed, as SPEC.md
+  §19.18.6 says for each host: an idle application stores no heartbeat.
 - A host service check in `hosts/native/`'s `services -- --check`, and
   conformance tests where the host has them.
 

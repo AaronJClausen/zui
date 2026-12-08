@@ -400,3 +400,11 @@ In progress: [the group](../roadmap/31-compute/README.md).
 |---|---|
 | [`31-compute:01-in-spec`](31-compute/01-in-spec.md) Sharing the GPU, in the spec | done |
 | [`31-compute:07-threads`](31-compute/07-threads.md) The threads zui runs on | done |
+
+## 32-stats: Live frame statistics
+
+In progress: [the group](../roadmap/32-stats/README.md).
+
+| Item | Status |
+|---|---|
+| [`32-stats:01-stats-in-spec`](32-stats/01-stats-in-spec.md) Live frame statistics, in the spec | done |

@@ -10,7 +10,7 @@ finds the applications that publish a ring, attaches to one and draws it
 on its own clock, so it stays current while the application sleeps. A
 build that declares none compiles none of it.
 
-**Done when:** the tour built with `-Dzui-stats=true` publishes a ring
+**Done when:** the tour built with `-Dzui-stats=basic` publishes a ring
 on Linux, Windows and the web, and `zui-stats` finds it unasked,
 attaches, and shows each frame's phases, counts, reasons and diagnostics
 within a display frame of its arrival, and "no frame for N s" while the
@@ -20,13 +20,13 @@ identical with statistics off, and its frame time with them on is within
 the cost the spec states, measured by `bench-compare`; and the tour, the
 inspector and every other app draw no performance readout of their own.
 
-**Status.** Not started.
+**Status.** In progress: `32-stats:01-stats-in-spec` is done, SPEC.md
+§19.18.
 
 ## Items
 
 | Item | Status |
 |---|---|
-| `32-stats:01-stats-in-spec` Live frame statistics, in the spec | not started |
 | `32-stats:02-web-transport` The web's transport, measured | not started |
 | `32-stats:03-ring-and-format` The ring and its format | not started |
 | `32-stats:04-shared-memory` Shared memory and finding applications | not started |
@@ -47,10 +47,10 @@ How the pieces divide:
   service: a file in `$XDG_RUNTIME_DIR` on Linux, a named file mapping
   on Windows, a `SharedArrayBuffer` on the web; and they announce it, so
   the viewer finds it.
-- **`zui_app`** collects, in builds with `-Dzui-stats=true`: it times
-  each phase of a frame it already runs, reads the renderer's optional
-  statistics, and writes one sample into the ring after each frame. Off,
-  no code of it is generated.
+- **`zui_app`** collects, in builds with `-Dzui-stats=basic` or
+  `detailed`: it times each phase of a frame it already runs, reads the
+  renderer's optional statistics, and writes one sample into the ring
+  after each frame. Off, no code of it is generated.
 - **The viewer,** `apps/stats/`, is an application on zui like the tour,
   generic over host, renderer and font system, drawn with `zui_perf`'s
   panel; `zui-stats` is its native target, and `stats.html` its page

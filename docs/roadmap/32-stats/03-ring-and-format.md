@@ -24,7 +24,7 @@ application runs and the reader a viewer runs, over memory it is handed.
   refuses another version, as `zui_wire` does.
 - The writer: one slot per frame, its sample, then its sequence number
   published with release ordering; the head on a cache line of its own;
-  a heartbeat the writer updates at most once a frame.
+  a heartbeat, `Control.wakes`, stored once a turn of the loop.
 - The reader: reads the newest slots since its last, checks each slot's
   number before and after, discards a slot written while it read, and
   counts gaps as lost.

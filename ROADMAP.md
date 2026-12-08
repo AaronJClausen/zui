@@ -201,7 +201,6 @@ last package has landed.
 | `21-windowing:10-fullscreen` | `core/src/`, `core/zui_app/`, `hosts/`, `apps/tour/` | `33-adaptive:01-adaptive-in-spec`, `20-input:04-hosts-adopt` | |
 | `26-profile:09-scripted-runs` | `core/zui_profile/`, `profile/` | `26-profile:05-analyzer`, `20-input:02-core-modules-adopt` | |
 | `26-profile:10-guided-runs` | `core/zui_profile/` | `26-profile:07-viewer`, `20-input:04-hosts-adopt` | |
-| `32-stats:01-stats-in-spec` | `SPEC.md` | | |
 | `32-stats:02-web-transport` | `hosts/web/`, `SPEC.md` | `32-stats:01-stats-in-spec` | |
 | `32-stats:03-ring-and-format` | `core/zui_stats/`, `core/zui_profile/`, `core/build.zig` | `32-stats:01-stats-in-spec` | |
 | `32-stats:04-shared-memory` | `hosts/` | `32-stats:02-web-transport`, `32-stats:03-ring-and-format` | |
