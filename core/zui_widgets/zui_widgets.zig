@@ -2341,7 +2341,7 @@ const Designed = struct {
         .label_code = onPage(.code),
         .label_numeric = onPage(.numeric),
         .row_label = .{ .text = .on_surface, .type = .body, .on = .page, .gap = .l },
-        .row_description = .{ .text = .on_surface_muted, .type = .caption, .on = .page },
+        .row_description = .{ .text = .on_surface_muted, .type = .caption, .on = .page, .gap = .s },
         .disclosure = .{
             .text = .on_surface,
             .type = .body_strong,
@@ -3346,6 +3346,11 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             /// A divider above the row, inset at its leading edge, for
             /// every row of a list on one card but the first.
             divider_above: bool = false,
+            /// Names the row, so its rectangle in the previous frame can be asked.
+            id: zui.Id = .none,
+            /// The control goes under the label, in the row's whole width,
+            /// for a row with too little room beside it.
+            control_below: bool = false,
         };
 
         /// `labeledRow` with a description under its label, and a divider
@@ -3364,8 +3369,13 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
         pub fn labeledRowWith(self: Self, ui: *Ui, content: []const u8, options: LabeledRowOptions) void {
             if (options.divider_above) self.divider(ui, .{ .inset = .leading });
             const row_label = self.style(ui, .row_label, .idle);
-            ui.open(.{ .layout = .{ .sizing = .{ .width = .grow }, .child_gap = row_label.gap, .child_alignment = .{ .y = .center } } });
-            ui.open(.{ .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .fixed(row_label.size[0]) } } });
+            if (options.control_below) {
+                ui.open(.{ .id = options.id, .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .grow }, .child_gap = self.style(ui, .row_description, .idle).gap } });
+                ui.open(.{ .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .grow } } });
+            } else {
+                ui.open(.{ .id = options.id, .layout = .{ .sizing = .{ .width = .grow }, .child_gap = row_label.gap, .child_alignment = .{ .y = .center } } });
+                ui.open(.{ .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .fixed(row_label.size[0]) } } });
+            }
             ui.text(content, singleLine(row_label.text));
             if (options.description.len != 0) ui.text(options.description, self.style(ui, .row_description, .idle).text);
             ui.close();
@@ -4034,6 +4044,10 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             /// `.fit` is at least as wide as the widest label, so the
             /// control keeps its size when the selection changes.
             width: zui.Sizing = .fit,
+            /// The shown label wraps onto lines and the control grows
+            /// taller, for a label wider than the room; give it a width
+            /// other than `.fit`.
+            wraps_label: bool = false,
         };
 
         const Popup = struct { open: bool };
@@ -4075,7 +4089,9 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             const state = stateOf(ui, id, options.disabled);
             const look = self.style(ui, .dropdown, state);
             const indicator = self.style(ui, .dropdown_indicator, state);
-            const text_style = singleLine(look.text);
+            const wraps_label = options.wraps_label;
+            var text_style = look.text;
+            text_style.wrap = if (wraps_label) .words else .none;
             const indicator_style = singleLine(indicator.text);
             var width = options.width;
             if (width.rule == .fit) {
@@ -4093,7 +4109,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 .semantics = .{ .role = .combo_box, .label = options.label, .value = .{ .text = selected_label }, .state = .{ .expanded = popup.open } },
                 .decoration = decorationOf(look, focusShown(ui, id)),
                 .layout = .{
-                    .sizing = .{ .width = width, .height = .fixed(look.size[1]) },
+                    .sizing = .{ .width = width, .height = if (wraps_label) .fitBetween(look.size[1], std.math.inf(f32)) else .fixed(look.size[1]) },
                     .padding = look.padding,
                     .child_gap = look.gap,
                     .child_alignment = .{ .y = .center },

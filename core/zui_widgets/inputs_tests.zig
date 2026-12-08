@@ -180,6 +180,35 @@ test "a labeled row describes itself under its label, and the rows of a list sta
     try testing.expect(line.y + line.height <= frame.rectOf(SettingsRows.second).?.y);
 }
 
+const BelowRow = struct {
+    const row: zui.Id = .of("row");
+    const control: zui.Id = .of("control");
+    below: bool,
+
+    fn declare(app: *BelowRow, ui: *Ui) void {
+        ui.open(.{ .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .fixed(400) } } });
+        defer ui.close();
+        widgets.labeledRowWith(ui, "Wi-Fi only", .{ .description = "Waits for Wi-Fi", .id = row, .control_below = app.below });
+        ui.box(.{ .id = control, .layout = .{ .sizing = .{ .width = .fixed(40), .height = .fixed(20) } } });
+        ui.close();
+    }
+};
+
+test "a labeled row with its control below puts it under the label and description, in the row's whole width" {
+    var fixture: Fixture(Ui) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    var beside: BelowRow = .{ .below = false };
+    var frame = try fixture.driver.frame(&beside, BelowRow.declare, &.{});
+    try testing.expect(frame.rectOf(BelowRow.control).?.x > frame.rectOf(BelowRow.row).?.x + 100);
+    var below: BelowRow = .{ .below = true };
+    frame = try fixture.driver.frame(&below, BelowRow.declare, &.{});
+    const description = textCommand(frame, "Waits for Wi-Fi").?;
+    try testing.expectEqual(frame.rectOf(BelowRow.row).?.x, frame.rectOf(BelowRow.control).?.x);
+    try testing.expect(frame.rectOf(BelowRow.control).?.y >= description.bounds.y + description.bounds.height);
+    try testing.expectApproxEqAbs(400, frame.rectOf(BelowRow.row).?.width, 0.01);
+}
+
 // =============================================================
 // Disclosure
 // =============================================================
@@ -565,6 +594,32 @@ test "an open dropdown checks its selected option at its end, in on_surface_acce
     try testing.expectEqual(0, textCount(frame, "*"));
     try testing.expect(textCommand(frame, "v") != null);
     try testing.expectEqual(1, frame.diagnostics.missing_icons);
+}
+
+const Narrow = struct {
+    const id: zui.Id = .of("narrow");
+    wraps: bool,
+    width: f32 = 220,
+
+    fn declare(app: *Narrow, ui: *Ui) void {
+        ui.open(.{ .layout = .{ .sizing = .{ .width = .fixed(app.width) } } });
+        defer ui.close();
+        var choice: usize = 0;
+        _ = widgets.dropdown(ui, id, &choice, &.{ "Red-green, protanopia deficiency", "Blue-yellow" }, .{ .width = .grow, .wraps_label = app.wraps });
+    }
+};
+
+test "a dropdown that wraps its label fits a narrow room by growing taller, and one that does not keeps its height" {
+    var fixture: Fixture(Ui) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    var wrapping: Narrow = .{ .wraps = true };
+    _ = try fixture.driver.frame(&wrapping, Narrow.declare, &.{});
+    const wrapped = (try fixture.driver.frame(&wrapping, Narrow.declare, &.{})).rectOf(Narrow.id).?;
+    var single: Narrow = .{ .wraps = false };
+    const unwrapped = (try fixture.driver.frame(&single, Narrow.declare, &.{})).rectOf(Narrow.id).?;
+    try testing.expectApproxEqAbs(220, wrapped.width, 0.01);
+    try testing.expect(wrapped.height > unwrapped.height);
 }
 
 // =============================================================

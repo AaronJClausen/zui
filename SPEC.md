@@ -7803,18 +7803,21 @@ A button takes a `ControlSize`, which sets its height and its label's
 type, and a leading icon; a text field shows its label above it, its
 help or its error below it, an icon at its start and a unit at its end;
 `labelWith` sets a label's type role and its tone (`default`, `muted`,
-`accent`), and `labeledRowWith` a row's description and the inset
-divider that parts the rows of a list on one card. A dragged slider
-shows its value in a bubble above the thumb and may tick each step; the
-dropdown checks its selected option; the disclosure's chevron turns
-through `Tokens.motion.disclosure`, a pressed button shrinks through
-`motion.press` and a checkbox's mark grows in through `motion.check`,
-each landing at once under reduced motion. A skin draws icons through an
-optional `zuiIcon(name) ?zui.design.IconGlyph`, which `DesignSkin`
-answers from `Tokens.icon`. A component's own indicator without one
-falls back to the skin's glyph; an icon with no glyph to fall back to,
-such as one the application asked for, is not drawn and is counted in
-`Diagnostics.missing_icons`, which is not a failure.
+`accent`), and `labeledRowWith` a row's description, the inset divider
+that parts the rows of a list on one card, an `id` for the row's
+rectangle, and `control_below`, which stacks the control under the label
+for a row without the room to hold it beside. A dragged slider shows its
+value in a bubble above the thumb and may tick each step; the dropdown
+checks its selected option and, given `wraps_label` and a width other
+than `.fit`, wraps the label it shows onto lines; the disclosure's
+chevron turns through `Tokens.motion.disclosure`, a pressed button
+shrinks through `motion.press` and a checkbox's mark grows in through
+`motion.check`, each landing at once under reduced motion. A skin draws
+icons through an optional `zuiIcon(name) ?zui.design.IconGlyph`, which
+`DesignSkin` answers from `Tokens.icon`. A component's own indicator
+without one falls back to the skin's glyph; an icon with no glyph to
+fall back to, such as one the application asked for, is not drawn and is
+counted in `Diagnostics.missing_icons`, which is not a failure.
 
 What floats over the page is declared after what it floats beside. A
 tooltip shows after 0.5 s of hover, at once within 0.3 s of another
@@ -12076,13 +12079,25 @@ _ = appearance.setting(ui, .of("toolbar.theme"), .theme, &app.appearance);
   own" button first, `id.child("own")`, and its picker opens on the
   design's page.
 - **A row** is the setting beside its label and a line of what it
-  changes, in `zui_widgets`' `labeledRowWith` look. **A panel** is rows
-  of the settings listed, in zui's order and `zui_design.SettingGroup`'s
-  groups whatever the list's order, with a reset that writes each listed
-  setting back: a factor to the design's preset, a need to null, the
-  page to null. A row's control is `id.child("<setting>")`, a group's
-  box `id.child("look")` or `id.child("needs")`, the reset
-  `id.child("reset")`, disabled while nothing listed would change.
+  changes, in `zui_widgets`' `labeledRowWith` look. A row holds its
+  control in the roomiest of three arrangements it fits: beside the
+  label; under the label, a slider's or a switch's "System" checkbox
+  above it; and under the label in a narrower form, where a choice among
+  few is a dropdown whose label wraps, and a color's buttons and
+  swatches go in lines of the room's width. It learns the room from its
+  own width and its container's in the previous frame, so the first
+  frame at a new width shows the old arrangement and the next the new,
+  and keeps every command it drew while the control fits beside the
+  label. A slider's value is as wide as its widest text, at least 96
+  units. A dropdown is as wide as its widest word, so a label of one
+  long word still overflows a window narrower than it. **A panel** is
+  rows of the settings listed, in zui's order and
+  `zui_design.SettingGroup`'s groups whatever the list's order, with a
+  reset that writes each listed setting back: a factor to the design's
+  preset, a need to null, the page to null. A row's control is
+  `id.child("<setting>")`, a group's box `id.child("look")` or
+  `id.child("needs")`, the reset `id.child("reset")`, disabled while
+  nothing listed would change.
 - **Its words** are `Words`, a struct of English: `system`, `custom` and
   `reset`, each setting's label and description, and each value's label,
   a setting described later taking its label from its name until it is

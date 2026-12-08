@@ -538,3 +538,89 @@ test "every appearance component audits clean in every scheme" {
         }
     }
 }
+
+const narrow_window_width = 360;
+const frames_to_settle = 6;
+
+fn expectPanelFitsNarrowWindow(text_scale: f32) !void {
+    const Everything = App(.panel, zui_appearance.all);
+    var fixture: Fixture = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    var app: Everything = .{};
+    app.state.design_labels = &.{ "zui", "Compact" };
+    fixture.driver.viewport = .{ narrow_window_width, 4000 };
+    _ = try fixture.driver.frame(&app, Everything.declare, &.{.{ .environment = .{ .text_scale = text_scale } }});
+    var frame = try fixture.driver.frame(&app, Everything.declare, &.{});
+    for (0..frames_to_settle) |_| frame = try fixture.driver.frame(&app, Everything.declare, &.{});
+    var sideways: usize = 0;
+    for (0..frame.elementCount()) |index| {
+        const rect = frame.inspect(@intCast(index)).rect;
+        if (rect.x < -0.5 or rect.x + rect.width > narrow_window_width + 0.5) {
+            std.debug.print("element {d} at {any} runs past the window at text scale {d}\n", .{ index, rect, text_scale });
+            sideways += 1;
+        }
+    }
+    const options: zui_design.AuditOptions = .fromTokensAt(&app.state.tokens, 0);
+    var room: [page_room]zui_design.Finding = undefined;
+    const findings = zui_design.audit(frame, options, &room);
+    for (findings.slice()) |finding| std.debug.print("text scale {d}: {any}\n", .{ text_scale, finding });
+    try testing.expectEqual(0, sideways);
+    try testing.expectEqual(0, findings.slice().len + findings.dropped);
+}
+
+test "a panel of every setting fits a window 360 units wide at text scales of 1 and 2" {
+    try expectPanelFitsNarrowWindow(1);
+    try expectPanelFitsNarrowWindow(2);
+}
+
+fn settleFrames(fixture: *Fixture, app: anytype, comptime declare: anytype, events: []const zui.Event) !*const Ui.Frame {
+    var frame = try fixture.driver.frame(app, declare, events);
+    for (0..frames_to_settle) |_| frame = try fixture.driver.frame(app, declare, &.{});
+    return frame;
+}
+
+test "a choice too wide beside its label goes under it, then becomes a dropdown, and returns as the room does" {
+    const Density = App(.panel, &.{.density});
+    var fixture: Fixture = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    var app: Density = .{};
+    const density_id = settingId(.density);
+    const row_id = density_id.child("row");
+
+    fixture.driver.viewport = .{ 1200, 800 };
+    var frame = try settleFrames(&fixture, &app, Density.declare, &.{});
+    try testing.expect(frame.rectOf(density_id).?.x > frame.rectOf(row_id).?.x + 100);
+    try testing.expectEqual(zui.SemanticRole.group, (try nodeOf(frame, density_id)).role);
+
+    fixture.driver.viewport = .{ narrow_window_width, 800 };
+    frame = try settleFrames(&fixture, &app, Density.declare, &.{});
+    try testing.expectEqual(frame.rectOf(row_id).?.x, frame.rectOf(density_id).?.x);
+    try testing.expect(frame.rectOf(density_id).?.y > frame.rectOf(row_id).?.y + 20);
+    try testing.expectEqual(zui.SemanticRole.group, (try nodeOf(frame, density_id)).role);
+
+    frame = try settleFrames(&fixture, &app, Density.declare, &.{.{ .environment = .{ .text_scale = 2 } }});
+    try testing.expectEqual(zui.SemanticRole.combo_box, (try nodeOf(frame, density_id)).role);
+
+    fixture.driver.viewport = .{ 1200, 800 };
+    frame = try settleFrames(&fixture, &app, Density.declare, &.{.{ .environment = .{ .text_scale = 1 } }});
+    try testing.expect(frame.rectOf(density_id).?.x > frame.rectOf(row_id).?.x + 100);
+    try testing.expectEqual(zui.SemanticRole.group, (try nodeOf(frame, density_id)).role);
+}
+
+test "a slider's system checkbox goes above it under its label, and a color's swatches wrap into lines" {
+    const Both = App(.panel, &.{ .contrast, .accent });
+    var fixture: Fixture = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    var app: Both = .{};
+    fixture.driver.viewport = .{ narrow_window_width, 1200 };
+    const frame = try settleFrames(&fixture, &app, Both.declare, &.{.{ .environment = .{ .text_scale = 2 } }});
+    const checkbox = frame.rectOf(settingId(.contrast).child("system")).?;
+    const slider = frame.rectOf(settingId(.contrast)).?;
+    try testing.expect(slider.y >= checkbox.y + checkbox.height);
+    const first_swatch = frame.rectOf(settingId(.accent).indexedChild("swatch", 0)).?;
+    const last_swatch = frame.rectOf(settingId(.accent).indexedChild("swatch", zui_appearance.default_accent_swatches.len - 1)).?;
+    try testing.expect(last_swatch.y > first_swatch.y);
+}

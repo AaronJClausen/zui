@@ -398,30 +398,47 @@ pub fn Appearance(comptime WidgetsType: type) type {
         /// _ = appearance.setting(ui, .of("toolbar.theme"), .theme, &app_appearance);
         /// ```
         pub fn setting(self: Self, ui: *Ui, id: zui.Id, comptime which: Setting, state: anytype) bool {
+            return self.control(ui, id, which, state, false, null);
+        }
+
+        /// A control under its label stacks the parts of a slider or a
+        /// switch; `compact_room` is the width of a choice or a color in
+        /// the narrower form it takes when its usual one is too wide, null
+        /// for the usual form.
+        fn control(self: Self, ui: *Ui, id: zui.Id, comptime which: Setting, state: anytype, under_label: bool, compact_room: ?f32) bool {
             return switch (comptime zui_design.descriptionOf(which).kind) {
-                .few => self.few(ui, id, which, state),
-                .many => self.many(ui, id, which, state),
-                .steps => self.steps(ui, id, which, state),
-                .range => self.range(ui, id, which, state),
-                .color => self.color(ui, id, which, state),
-                .on_off => self.onOff(ui, id, which, state),
+                .few => self.few(ui, id, which, state, compact_room != null),
+                .many => self.many(ui, id, which, state, compact_room != null),
+                .steps => self.steps(ui, id, which, state, under_label),
+                .range => self.range(ui, id, which, state, under_label),
+                .color => self.color(ui, id, which, state, compact_room),
+                .on_off => self.onOff(ui, id, which, state, under_label),
             };
         }
 
-        /// `setting` beside its label and a line of what it changes.
+        /// `setting` beside its label and a line of what it changes. A row
+        /// without the room for that puts the setting under its label, and
+        /// then in a narrower form.
         ///
         /// ```zig
         /// _ = appearance.row(ui, .of("page.spacing"), .spacing, &app_appearance);
         /// ```
         pub fn row(self: Self, ui: *Ui, id: zui.Id, comptime which: Setting, state: anytype) bool {
-            return self.rowWith(ui, id, which, state, false);
+            const room_id = id.child("room");
+            ui.open(.{ .id = room_id, .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .grow } } });
+            defer ui.close();
+            const room = if (ui.rectOf(room_id)) |rect| @min(rect.width, ui.viewport()[0] - rect.x) else null;
+            return self.rowWith(ui, id, which, state, false, room);
         }
 
-        fn rowWith(self: Self, ui: *Ui, id: zui.Id, comptime which: Setting, state: anytype, divider_above: bool) bool {
+        fn rowWith(self: Self, ui: *Ui, id: zui.Id, comptime which: Setting, state: anytype, divider_above: bool, room: ?f32) bool {
             const word = wordOf(state, which);
-            self.widgets.labeledRowWith(ui, word.label, .{ .description = word.description, .divider_above = divider_above });
+            const row_id = id.child("row");
+            const fit = ui.state(id.child("arrangement"), RowFit);
+            if (fit.rearrange(room, if (ui.rectOf(row_id)) |rect| rect.width else null)) ui.requestFrame();
+            self.widgets.labeledRowWith(ui, word.label, .{ .description = word.description, .divider_above = divider_above, .id = row_id, .control_below = fit.arrangement != .beside });
             defer ui.close();
-            return self.setting(ui, id, which, state);
+            return self.control(ui, id, which, state, fit.arrangement != .beside, if (fit.arrangement == .compact) room else null);
         }
 
         /// Rows of the settings listed, in zui's order and in a group box
@@ -441,10 +458,15 @@ pub fn Appearance(comptime WidgetsType: type) type {
             inline for (comptime std.enums.values(SettingGroup)) |group| {
                 const in_group = comptime listedIn(settings, group);
                 if (in_group.len != 0) {
-                    const box = self.widgets.groupBox(ui, id.child(@tagName(group)), @field(state.words.groups, @tagName(group)), .{});
+                    const group_id = id.child(@tagName(group));
+                    const box = self.widgets.groupBox(ui, group_id, @field(state.words.groups, @tagName(group)), .{});
+                    const rows_id = group_id.child("rows");
+                    const room = if (ui.rectOf(rows_id)) |rect| rect.width else null;
+                    ui.open(.{ .id = rows_id, .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .percent(1) }, .child_gap = self.widgets.style(ui, .group_box_body, .idle).gap } });
                     inline for (in_group, 0..) |which, index| {
-                        if (self.rowWith(ui, id.child(@tagName(which)), which, state, index != 0)) changed = true;
+                        if (self.rowWith(ui, id.child(@tagName(which)), which, state, index != 0, room)) changed = true;
                     }
+                    ui.close();
                     box.end(ui);
                 }
             }
@@ -460,24 +482,24 @@ pub fn Appearance(comptime WidgetsType: type) type {
             return changed;
         }
 
-        fn few(self: Self, ui: *Ui, id: zui.Id, comptime which: Setting, state: anytype) bool {
+        fn few(self: Self, ui: *Ui, id: zui.Id, comptime which: Setting, state: anytype, as_dropdown: bool) bool {
             const Value = ValueOf(which);
             const shown = state.shown(which);
             const every_value: u8 = (1 << std.enums.values(Value).len) - 1;
-            if (comptime which != .face) return self.segmentsShowing(ui, id, which, state, every_value, shown);
+            if (comptime which != .face) return self.segmentsShowing(ui, id, which, state, every_value, shown, as_dropdown);
             return switch (offeredFaces(state, shown)) {
-                inline 1...every_value => |offered| self.segmentsShowing(ui, id, which, state, offered, shown),
+                inline 1...every_value => |offered| self.segmentsShowing(ui, id, which, state, offered, shown, as_dropdown),
                 else => unreachable,
             };
         }
 
-        fn segmentsShowing(self: Self, ui: *Ui, id: zui.Id, comptime which: Setting, state: anytype, comptime offered: u8, shown: ?ValueOf(which)) bool {
+        fn segmentsShowing(self: Self, ui: *Ui, id: zui.Id, comptime which: Setting, state: anytype, comptime offered: u8, shown: ?ValueOf(which), as_dropdown: bool) bool {
             const names_others = comptime zui_design.descriptionOf(which).named_from.len != 0;
-            if (names_others and shown == null) return self.segments(ui, id, which, state, offered, true, shown);
-            return self.segments(ui, id, which, state, offered, false, shown);
+            if (names_others and shown == null) return self.segments(ui, id, which, state, offered, true, shown, as_dropdown);
+            return self.segments(ui, id, which, state, offered, false, shown, as_dropdown);
         }
 
-        fn segments(self: Self, ui: *Ui, id: zui.Id, comptime which: Setting, state: anytype, comptime offered: u8, comptime with_custom: bool, shown: ?ValueOf(which)) bool {
+        fn segments(self: Self, ui: *Ui, id: zui.Id, comptime which: Setting, state: anytype, comptime offered: u8, comptime with_custom: bool, shown: ?ValueOf(which), as_dropdown: bool) bool {
             const Value = ValueOf(which);
             const has_system = comptime followsSystem(which);
             const first_value: usize = @intFromBool(has_system);
@@ -497,7 +519,13 @@ pub fn Appearance(comptime WidgetsType: type) type {
             const shown_index: ?usize = if (shown) |value| std.mem.indexOfScalar(Value, &values, value) else null;
             const selected_index: usize = if (shown_index) |index| first_value + index else if (has_system) 0 else last_segment;
             var selected: Segment = @enumFromInt(@min(selected_index, last_segment));
-            if (!self.widgets.segmented(ui, id, &selected, .{ .label = wordOf(state, which).label, .labels = labels })) return false;
+            if (as_dropdown) {
+                var listed: [last_segment + 1][]const u8 = undefined;
+                inline for (@typeInfo(Segment).@"enum".fields, 0..) |segment, index| listed[index] = @field(labels, segment.name);
+                var dropdown_index: usize = @intFromEnum(selected);
+                if (!self.widgets.dropdown(ui, id, &dropdown_index, &listed, self.dropdownOptions(which, state, true))) return false;
+                selected = @enumFromInt(dropdown_index);
+            } else if (!self.widgets.segmented(ui, id, &selected, .{ .label = wordOf(state, which).label, .labels = labels })) return false;
             const chosen_index: usize = @intFromEnum(selected);
             if (has_system and chosen_index == 0) return writeSystem(state, which);
             if (chosen_index - first_value >= values.len) return false;
@@ -505,7 +533,7 @@ pub fn Appearance(comptime WidgetsType: type) type {
             return true;
         }
 
-        fn many(self: Self, ui: *Ui, id: zui.Id, comptime which: Setting, state: anytype) bool {
+        fn many(self: Self, ui: *Ui, id: zui.Id, comptime which: Setting, state: anytype, compact: bool) bool {
             const has_system = comptime followsSystem(which);
             const first_value: usize = @intFromBool(has_system);
             var labels: [most_designs_listed + 2][]const u8 = undefined;
@@ -528,19 +556,26 @@ pub fn Appearance(comptime WidgetsType: type) type {
                 count += 1;
             }
             var selected: usize = if (shown) |value| first_value + manyIndexOf(which, value) else if (has_system) 0 else count - 1;
-            if (!self.widgets.dropdown(ui, id, &selected, labels[0..count], .{ .label = wordOf(state, which).label })) return false;
+            if (!self.widgets.dropdown(ui, id, &selected, labels[0..count], self.dropdownOptions(which, state, compact))) return false;
             if (has_system and selected == 0) return writeSystem(state, which);
             if (selected >= value_count + first_value) return false;
             state.write(which, manyValueAt(which, selected - first_value));
             return true;
         }
 
-        fn steps(self: Self, ui: *Ui, id: zui.Id, comptime which: Setting, state: anytype) bool {
+        fn dropdownOptions(self: Self, comptime which: Setting, state: anytype, compact: bool) Widgets.DropdownOptions {
+            _ = self;
+            return .{ .label = wordOf(state, which).label, .width = if (compact) .grow else .fit, .wraps_label = compact };
+        }
+
+        fn steps(self: Self, ui: *Ui, id: zui.Id, comptime which: Setting, state: anytype, compact: bool) bool {
             const Value = ValueOf(which);
             const values = comptime std.enums.values(Value);
-            self.openControls(ui);
+            self.openControls(ui, compact);
             defer ui.close();
             var changed = self.systemCheckbox(ui, id, which, state, state.shown(which));
+            if (compact) self.openControls(ui, false);
+            defer if (compact) ui.close();
             var index = indexOfTag(Value, state.shown(which) orelse systemValue(ui, which, state) orelse values[0]);
             if (self.widgets.slider(ui, id, &index, .{ .min = 0, .max = @floatFromInt(values.len - 1), .step = 1, .ticks = true, .bubble = false, .label = wordOf(state, which).label })) {
                 index = @min(index, values.len - 1);
@@ -548,27 +583,36 @@ pub fn Appearance(comptime WidgetsType: type) type {
                 changed = true;
             }
             var value_bytes: [label_capacity]u8 = undefined;
-            self.valueText(ui, valueLabel(which, state, values[index], &value_bytes));
+            var widest: f32 = 0;
+            inline for (values) |value| {
+                var measured_bytes: [label_capacity]u8 = undefined;
+                widest = @max(widest, self.measuredWidth(ui, valueLabel(which, state, value, &measured_bytes)));
+            }
+            self.valueText(ui, valueLabel(which, state, values[index], &value_bytes), widest);
             return changed;
         }
 
-        fn range(self: Self, ui: *Ui, id: zui.Id, comptime which: Setting, state: anytype) bool {
+        fn range(self: Self, ui: *Ui, id: zui.Id, comptime which: Setting, state: anytype, compact: bool) bool {
             const ends = comptime zui_design.descriptionOf(which).range;
-            self.openControls(ui);
+            self.openControls(ui, compact);
             defer ui.close();
             var changed = self.systemCheckbox(ui, id, which, state, state.shown(which));
+            if (compact) self.openControls(ui, false);
+            defer if (compact) ui.close();
             var value: f32 = state.shown(which) orelse systemValue(ui, which, state) orelse ends[0];
             if (self.widgets.slider(ui, id, &value, .{ .min = ends[0], .max = ends[1], .step = (ends[1] - ends[0]) / range_stops, .bubble = false, .label = wordOf(state, which).label })) {
                 state.write(which, value);
                 changed = true;
             }
             var percent_bytes: [label_capacity]u8 = undefined;
-            self.valueText(ui, percentText(value, &percent_bytes));
+            var end_bytes: [label_capacity]u8 = undefined;
+            const widest = @max(self.measuredWidth(ui, percentText(ends[0], &percent_bytes)), self.measuredWidth(ui, percentText(ends[1], &end_bytes)));
+            self.valueText(ui, percentText(value, &percent_bytes), widest);
             return changed;
         }
 
-        fn onOff(self: Self, ui: *Ui, id: zui.Id, comptime which: Setting, state: anytype) bool {
-            self.openControls(ui);
+        fn onOff(self: Self, ui: *Ui, id: zui.Id, comptime which: Setting, state: anytype, compact: bool) bool {
+            self.openControls(ui, compact);
             defer ui.close();
             var changed = self.systemCheckbox(ui, id, which, state, state.shown(which));
             var on: bool = state.shown(which) orelse systemValue(ui, which, state) orelse false;
@@ -581,7 +625,7 @@ pub fn Appearance(comptime WidgetsType: type) type {
 
         const PickerState = struct { open: bool, color: zui.Color };
 
-        fn color(self: Self, ui: *Ui, id: zui.Id, comptime which: Setting, state: anytype) bool {
+        fn color(self: Self, ui: *Ui, id: zui.Id, comptime which: Setting, state: anytype, compact_room: ?f32) bool {
             const has_system = comptime followsSystem(which);
             const shown = state.shown(which);
             const swatches = state.swatches(which);
@@ -592,7 +636,9 @@ pub fn Appearance(comptime WidgetsType: type) type {
                     changed = true;
                 }
             }
-            ui.open(.{ .id = id, .semantics = .{ .role = .group, .label = wordOf(state, which).label }, .layout = .{ .child_gap = self.controlGap(ui), .child_alignment = .{ .y = .center } } });
+            const compact = compact_room != null;
+            const direction: zui.Direction = if (compact) .top_to_bottom else .left_to_right;
+            ui.open(.{ .id = id, .semantics = .{ .role = .group, .label = wordOf(state, which).label }, .layout = .{ .direction = direction, .sizing = .{ .width = if (compact) .grow else .fit }, .child_gap = self.controlGap(ui), .child_alignment = if (compact) .{} else .{ .y = .center } } });
             defer ui.close();
             const unchosen = shown == null;
             const unchosen_variant: zui_widgets.ButtonVariant = if (unchosen) .primary else .secondary;
@@ -605,7 +651,7 @@ pub fn Appearance(comptime WidgetsType: type) type {
                 state.write(which, null);
                 changed = true;
             }
-            for (swatches, 0..) |swatch, index| self.declareSwatch(ui, id.indexedChild("swatch", index), swatch, std.meta.eql(shown, @as(?zui.Color, swatch)));
+            if (!compact) self.declareSwatches(ui, id, swatches, shown, 0, swatches.len, false);
             const more_id = id.child("more");
             const picker = ui.state(id.child("picker_state"), PickerState);
             const opening = ui.clicked(more_id) and !picker.open;
@@ -619,7 +665,20 @@ pub fn Appearance(comptime WidgetsType: type) type {
                 if (opening) ui.requestFocus(id.child("picker").child("hue"));
                 popover.end(ui);
             }
+            if (compact_room) |room| {
+                const swatch_width = self.widgets.style(ui, .color_swatch, .idle).size[0];
+                const gap = self.controlGap(ui);
+                const per_line: usize = @max(1, @as(usize, @intFromFloat(@floor((room + gap) / (swatch_width + gap)))));
+                var line_start: usize = 0;
+                while (line_start < swatches.len) : (line_start += per_line) self.declareSwatches(ui, id, swatches, shown, line_start, @min(swatches.len, line_start + per_line), true);
+            }
             return changed;
+        }
+
+        fn declareSwatches(self: Self, ui: *Ui, id: zui.Id, swatches: []const zui.Color, shown: ?zui.Color, first: usize, end: usize, in_line: bool) void {
+            if (in_line) self.openControls(ui, false);
+            for (swatches[first..end], first..) |swatch, index| self.declareSwatch(ui, id.indexedChild("swatch", index), swatch, std.meta.eql(shown, @as(?zui.Color, swatch)));
+            if (in_line) ui.close();
         }
 
         fn declareSwatch(self: Self, ui: *Ui, swatch_id: zui.Id, swatch_color: zui.Color, selected: bool) void {
@@ -661,16 +720,21 @@ pub fn Appearance(comptime WidgetsType: type) type {
             return true;
         }
 
-        fn openControls(self: Self, ui: *Ui) void {
-            ui.open(.{ .layout = .{ .sizing = .{ .width = .grow }, .child_gap = self.controlGap(ui), .child_alignment = .{ .y = .center } } });
+        fn openControls(self: Self, ui: *Ui, one_above_another: bool) void {
+            const direction: zui.Direction = if (one_above_another) .top_to_bottom else .left_to_right;
+            ui.open(.{ .layout = .{ .direction = direction, .sizing = .{ .width = .grow }, .child_gap = self.controlGap(ui), .child_alignment = if (one_above_another) .{} else .{ .y = .center } } });
         }
 
         fn controlGap(self: Self, ui: *Ui) f32 {
             return self.widgets.style(ui, .row_label, .idle).gap;
         }
 
-        fn valueText(self: Self, ui: *Ui, content: []const u8) void {
-            ui.open(.{ .layout = .{ .sizing = .{ .width = .fixed(value_text_width) } } });
+        fn measuredWidth(self: Self, ui: *Ui, content: []const u8) f32 {
+            return ui.measureText(content, self.widgets.style(ui, .label, .idle).text)[0];
+        }
+
+        fn valueText(self: Self, ui: *Ui, content: []const u8, widest: f32) void {
+            ui.open(.{ .layout = .{ .sizing = .{ .width = .fixed(@max(value_text_width, widest)) } } });
             self.widgets.label(ui, content);
             ui.close();
         }
@@ -683,6 +747,51 @@ pub fn Appearance(comptime WidgetsType: type) type {
 
 const label_capacity = 64;
 const value_text_width = 96;
+const overflow_tolerance = 0.5;
+
+/// How a row holds its control, from the roomiest to the narrowest.
+const Arrangement = enum(u8) {
+    /// Beside the label.
+    beside,
+    /// Under the label, as wide as it needs.
+    below,
+    /// Under the label, in the narrower form its kind has.
+    compact,
+};
+
+/// What a row learns of the room it has from its width in the previous
+/// frame: a row wider than its room is held in a narrower arrangement, and
+/// goes back to a roomier one once the room reaches the width that
+/// arrangement needed.
+const RowFit = struct {
+    arrangement: Arrangement,
+    beside_needs: f32,
+    below_needs: f32,
+
+    /// Whether the arrangement changed.
+    fn rearrange(fit: *RowFit, room: ?f32, row_width: ?f32) bool {
+        const available = room orelse return false;
+        const width = row_width orelse return false;
+        const overflows = width > available + overflow_tolerance;
+        const before = fit.arrangement;
+        switch (fit.arrangement) {
+            .beside => if (overflows) {
+                fit.beside_needs = width;
+                fit.arrangement = .below;
+            },
+            .below => if (overflows) {
+                fit.below_needs = width;
+                fit.arrangement = .compact;
+            } else if (fit.beside_needs != 0 and available >= fit.beside_needs) {
+                fit.arrangement = .beside;
+            },
+            .compact => if (fit.below_needs != 0 and available >= fit.below_needs) {
+                fit.arrangement = .below;
+            },
+        }
+        return fit.arrangement != before;
+    }
+};
 /// A range's slider moves by this fraction of its span per step.
 const range_stops = 30;
 

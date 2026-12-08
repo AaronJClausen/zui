@@ -3286,10 +3286,14 @@ in a toolbar, a row on a page of your own, or a panel of those you list,
 laid out in zui's order and groups with a reset. You keep one `State`:
 each frame `follow` resolves the tokens when a choice or the environment
 changed and hands back the reduced motion to pass on to the environment.
-Its words are a struct of English you replace a field at a time, and a
-panel that lists a setting twice, or none, fails to compile. The tour's
-Settings › Appearance and Accessibility are two such panels, in the
-tour's own words.
+A row without the room for its control, as in a window 360 units wide or
+at large text, puts the control under its label, then in a narrower
+form: a dropdown whose label wraps for a choice, a color's buttons and
+swatches in lines, a slider's "System" checkbox above it. Its words are
+a struct of English you replace a field at a time, and a panel that
+lists a setting twice, or none, fails to compile. The tour's Settings ›
+Appearance and Accessibility are two such panels, in the tour's own
+words.
 
 `src/settings_page.zig`
 
