@@ -217,7 +217,7 @@ pub const RecordBuilder = struct {
 
     /// Keeps `event` if there is room, copying the bytes it points to into
     /// `text_buffer`, so the host may reuse its own at once: text cut at a
-    /// character, dropped paths whole. When there is no room for the event
+    /// character, dropped items whole. When there is no room for the event
     /// the newest is dropped, so what is kept stays in arrival order.
     pub fn append(self: *RecordBuilder, event: input.Event) void {
         if (self.event_count == self.event_buffer.len) {
@@ -226,8 +226,10 @@ pub const RecordBuilder = struct {
             return;
         }
         switch (event) {
-            .text => |text| self.appendText(text),
-            .files_dropped => |drop| self.appendFilesDropped(drop),
+            .text => |text| {
+                const copy = self.copyText(text);
+                if (copy.len != 0) self.keep(.{ .text = copy });
+            },
             .data_dropped => |drop| self.appendDataDropped(drop),
             .composition => |composition| {
                 var copy = composition;
@@ -255,7 +257,6 @@ pub const RecordBuilder = struct {
     pub fn borrowedBytes(event: input.Event) []const u8 {
         return switch (event) {
             .text => |text| text,
-            .files_dropped => |drop| drop.path_list,
             .data_dropped => |drop| drop.items,
             .composition => |composition| composition.text,
             .text_edit => |edit| edit.text,
@@ -307,35 +308,6 @@ pub const RecordBuilder = struct {
         self.event_count += 1;
     }
 
-    /// `append(.{ .text = text })`.
-    pub fn appendText(self: *RecordBuilder, text: []const u8) void {
-        if (self.event_count == self.event_buffer.len) return self.append(.{ .text = text });
-        const copy = self.copyText(text);
-        if (copy.len == 0) return;
-        self.keep(.{ .text = copy });
-    }
-
-    /// `append(.{ .files_dropped = drop })`: paths that do not fit are
-    /// dropped whole, and a drop with none left is not appended.
-    pub fn appendFilesDropped(self: *RecordBuilder, drop: input.FilesDropped) void {
-        if (self.event_count == self.event_buffer.len) return self.append(.{ .files_dropped = drop });
-        const start = self.text_len;
-        var paths = drop.paths();
-        while (paths.next()) |path| {
-            if (path.len + 1 > self.text_buffer.len - self.text_len) {
-                self.dropped_text_bytes +|= saturatingCount(path.len + 1);
-                continue;
-            }
-            @memcpy(self.text_buffer[self.text_len..][0..path.len], path);
-            self.text_buffer[self.text_len + path.len] = 0;
-            self.text_len += path.len + 1;
-        }
-        if (self.text_len == start) return;
-        var copy = drop;
-        copy.path_list = self.text_buffer[start..self.text_len];
-        self.keep(.{ .files_dropped = copy });
-    }
-
     /// Valid until the next `begin`.
     pub fn events(self: *const RecordBuilder) []const input.Event {
         return self.event_buffer[0..self.event_count];
@@ -382,8 +354,6 @@ pub const Cursor = enum(u8) {
     resize_nesw,
 };
 
-/// Where the focused editable's caret is, so the host can place the IME
-/// window beside it and show an on-screen keyboard.
 /// The focused editable's text-input session, which a frame carries in
 /// `HostRequests.text_input`: where its caret is, and what it holds, so an
 /// input method composes at the caret and an on-screen keyboard predicts
@@ -433,9 +403,6 @@ pub const TextInputSession = struct {
         return byte & 0b1100_0000 == 0b1000_0000;
     }
 };
-
-/// Hosts that construct a request from a caret alone still name it so.
-pub const TextInputArea = TextInputSession;
 
 /// The monitor a window fills in fullscreen: the one it is on, or one by its
 /// index.

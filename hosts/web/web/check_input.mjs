@@ -209,6 +209,24 @@ await send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: 
 await send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
 await takeRecord("a tap");
 
+const linkDragged = { items: [{ mimeType: "text/uri-list", data: "https://ziglang.org/" }], dragOperationsMask: 1 };
+const textDragged = { items: [{ mimeType: "text/plain", data: "héllo" }], dragOperationsMask: 1 };
+const drag = (type, x, y, data) => send("Input.dispatchDragEvent", { type, x, y, data });
+await drag("dragEnter", 200, 300, linkDragged);
+await drag("dragOver", 200, 300, linkDragged);
+await drag("dragOver", 210, 300, linkDragged);
+await drag("drop", 210, 300, linkDragged);
+await takeRecord("a link was dragged in and dropped");
+await drag("dragEnter", 200, 300, textDragged);
+await drag("dragOver", 200, 300, textDragged);
+// The protocol's `dragCancel` sends the page no `dragleave`.
+await evaluate("document.getElementById('frame').dispatchEvent(new DragEvent('dragleave'))");
+await takeRecord("text was dragged in and away");
+await drag("dragEnter", 200, 300, textDragged);
+await drag("dragOver", 200, 300, textDragged);
+await drag("drop", 200, 300, textDragged);
+await takeRecord("text was dropped");
+
 await send("Emulation.setDeviceMetricsOverride", { width: 1024, height: 768, deviceScaleFactor: 2, mobile: false });
 await takeRecord("the window was resized");
 await expectNoRecord("the resize was sent");

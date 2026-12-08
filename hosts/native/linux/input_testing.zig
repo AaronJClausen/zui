@@ -64,7 +64,7 @@ pub fn expectKeysAndLocksReported(window_host: anytype, comptime press: anytype,
     const cases = [_]struct { u32, zui.Key, zui.PhysicalKey }{
         .{ 16, .q, .key_q },
         .{ 28, .enter, .enter },
-        .{ 96, .enter, .numpad_enter },
+        .{ 96, .numpad_enter, .numpad_enter },
         .{ 42, .shift, .shift_left },
         .{ 54, .shift, .shift_right },
         .{ evdev_numpad_7, .home, .numpad_7 },

@@ -105,13 +105,10 @@ pub const WindowChrome = struct {
         return self.settle(was_custom);
     }
 
-    pub fn onWindowState(self: *WindowChrome, states: []const x11.Atom, atoms: *const x11.Atoms) bool {
+    pub fn onWindowState(self: *WindowChrome, states: []const x11.Atom, atoms: *const x11.Atoms) void {
         const vertically = std.mem.indexOfScalar(x11.Atom, states, atoms.net_wm_state_maximized_vert) != null;
         const horizontally = std.mem.indexOfScalar(x11.Atom, states, atoms.net_wm_state_maximized_horz) != null;
-        const maximized = vertically and horizontally;
-        if (maximized == self.maximized) return false;
-        self.maximized = maximized;
-        return true;
+        self.maximized = vertically and horizontally;
     }
 
     fn settle(self: *WindowChrome, was_custom: bool) bool {
@@ -229,11 +226,12 @@ test "a custom title bar needs the window manager's moves, and is taken back by 
 
 test "the window is maximized while _NET_WM_STATE holds both maximized states" {
     var window_chrome: WindowChrome = .{};
-    try std.testing.expect(!window_chrome.onWindowState(&.{20}, &test_atoms));
-    try std.testing.expect(window_chrome.onWindowState(&.{ 5, 21, 20 }, &test_atoms));
+    window_chrome.onWindowState(&.{20}, &test_atoms);
+    try std.testing.expect(!window_chrome.maximized);
+    window_chrome.onWindowState(&.{ 5, 21, 20 }, &test_atoms);
     try std.testing.expect(window_chrome.maximized);
-    try std.testing.expect(!window_chrome.onWindowState(&.{ 20, 21 }, &test_atoms));
-    try std.testing.expect(window_chrome.onWindowState(&.{}, &test_atoms));
+    window_chrome.onWindowState(&.{}, &test_atoms);
+    try std.testing.expect(!window_chrome.maximized);
 }
 
 test "each resize kind is the _NET_WM_MOVERESIZE direction of its edge" {

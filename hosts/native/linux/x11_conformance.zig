@@ -816,6 +816,10 @@ const OtherClient = struct {
     notified: ?x11.SelectionNotifyEvent = null,
     status: ?[5]u32 = null,
     finished: ?[5]u32 = null,
+    drags: [8]zui.DragOver = undefined,
+    drag_count: usize = 0,
+    drop: ?zui.DataDropped = null,
+    drop_items: [256]u8 = undefined,
 
     const Answer = union(enum) {
         refuse,
@@ -888,18 +892,36 @@ const OtherClient = struct {
         return .{ .type = reply.type, .value = buffer[0..length] };
     }
 
-    /// Polls first, because pending input would end every wait at once. The
+    /// Polls before each wait, because pending input would end it at once. The
     /// 3 s is longer than the host's transfer bound.
     fn pumpUntil(self: *OtherClient, window_host: *X11Host, condition: anytype) !void {
-        var pending: zui_testing.PolledRecord = .{};
-        pending.init();
-        _ = pending.poll(window_host);
         const deadline = window_host.now().addSeconds(3);
+        self.keepDragsAndDrop(window_host);
         while (!condition.holds()) {
             if (!window_host.now().isBefore(deadline)) return error.Timeout;
             window_host.zuiWait(.{ .at = window_host.now().addSeconds(0.005) });
             self.receive();
+            self.keepDragsAndDrop(window_host);
         }
+    }
+
+    fn keepDragsAndDrop(self: *OtherClient, window_host: *X11Host) void {
+        var polled: zui_testing.PolledRecord = .{};
+        polled.init();
+        _ = polled.poll(window_host);
+        for (polled.builder.events()) |event| switch (event) {
+            .drag_over => |drag| {
+                self.drags[self.drag_count] = drag;
+                self.drag_count += 1;
+            },
+            .data_dropped => |drop| {
+                const items = self.drop_items[0..drop.items.len];
+                @memcpy(items, drop.items);
+                self.drop = drop;
+                self.drop.?.items = items;
+            },
+            else => {},
+        };
     }
 
     fn receive(self: *OtherClient) void {
@@ -1121,21 +1143,23 @@ test "on X11 a read whose owner never answers fails after the transfer bound, an
     try testing.expect(!window_host.clipboard.owns_selection);
 }
 
-fn dropOf(polled: *zui_testing.PolledRecord, window_host: *X11Host) ?zui.FilesDropped {
-    _ = polled.poll(window_host);
-    return polled.find(.files_dropped);
+fn expectDragOver(other: *const OtherClient, expected: []const struct { zui.DragOver.Phase, zui.DataKinds, [2]f32 }) !void {
+    try testing.expectEqual(expected.len, other.drag_count);
+    for (expected, other.drags[0..other.drag_count]) |change, drag| {
+        const phase, const kinds, const position = change;
+        try testing.expectEqual(phase, drag.phase);
+        try testing.expectEqual(kinds, drag.kinds);
+        try testing.expectEqual(position, drag.position);
+    }
 }
 
-test "on X11 files another client drags in and drops arrive as files_dropped at the drop's position in layout units, only file URIs among them" {
+test "on X11 files and links another client drags in are reported over the window, and arrive as data_dropped at the drop's position in layout units" {
     var window: UnmappedWindow = .{};
     try window.open(2);
     defer window.close();
     const window_host = window.host();
     var other: OtherClient = try .open();
     defer other.close();
-    var polled: zui_testing.PolledRecord = .{};
-    polled.init();
-    _ = polled.poll(window_host);
 
     const atoms = other.atoms;
     const listed = [_]x11.Atom{ atoms.utf8_string, atoms.text, atoms.targets, atoms.uri_list };
@@ -1163,30 +1187,52 @@ test "on X11 files another client drags in and drops arrive as files_dropped at 
         }
     }{ .other = &other });
     try testing.expectEqual(@as(u32, 1), other.finished.?[1]);
-    const drop = dropOf(&polled, window_host).?;
+    const drop = other.drop.?;
     try testing.expectEqual([2]f32{ 60, 40 }, drop.position);
-    var paths = drop.paths();
-    try testing.expectEqualStrings("/home/user/My Theme.zon", paths.next().?);
-    try testing.expectEqualStrings("/tmp/notes.txt", paths.next().?);
-    try testing.expectEqual(@as(?[]const u8, null), paths.next());
+    try testing.expectEqualStrings("\x00/home/user/My Theme.zon\x00" ++ "\x03https://ziglang.org/\x00" ++ "\x00/tmp/notes.txt\x00", drop.items);
+    const files_and_links: zui.DataKinds = .initMany(&.{ .path, .uri });
+    try expectDragOver(&other, &.{ .{ .entered, files_and_links, .{ 60, 40 } }, .{ .left, files_and_links, .{ 60, 40 } } });
 }
 
-test "on X11 a drag that offers no URI list is refused and its drop finished unaccepted, and one that leaves drops nothing" {
+test "on X11 text another client drags in is dropped as text when it offers no URI list" {
     var window: UnmappedWindow = .{};
     try window.open(1);
     defer window.close();
     const window_host = window.host();
     var other: OtherClient = try .open();
     defer other.close();
-    var polled: zui_testing.PolledRecord = .{};
-    polled.init();
-    _ = polled.poll(window_host);
+    const atoms = other.atoms;
+    const host_window = mainOf(window_host).x_window;
+    other.own(atoms.xdnd_selection, host_window);
+    other.answer = .{ .whole = "caf\u{E9}" };
+
+    other.sendToHost(host_window, atoms.xdnd_enter, .{ other.window, 5 << 24, atoms.utf8_string, 0, 0 });
+    other.sendToHost(host_window, atoms.xdnd_position, .{ other.window, 0, 10 << 16 | 10, x11.current_time, atoms.xdnd_action_copy });
+    other.sendToHost(host_window, atoms.xdnd_drop, .{ other.window, 0, x11.current_time, 0, 0 });
+    try other.pumpUntil(window_host, struct {
+        other: *const OtherClient,
+        pub fn holds(self: @This()) bool {
+            return self.other.finished != null;
+        }
+    }{ .other = &other });
+    try testing.expectEqual(@as(u32, 1), other.finished.?[1]);
+    try testing.expectEqualStrings("\x02caf\u{E9}\x00", other.drop.?.items);
+    try expectDragOver(&other, &.{ .{ .entered, .initOne(.text), .{ 10, 10 } }, .{ .left, .initOne(.text), .{ 10, 10 } } });
+}
+
+test "on X11 a drag that offers neither a URI list nor text is refused and its drop finished unaccepted, and one that leaves drops nothing" {
+    var window: UnmappedWindow = .{};
+    try window.open(1);
+    defer window.close();
+    const window_host = window.host();
+    var other: OtherClient = try .open();
+    defer other.close();
     const atoms = other.atoms;
     const host_window = mainOf(window_host).x_window;
     other.own(atoms.xdnd_selection, host_window);
     other.answer = .{ .whole = "file:///tmp/notes.txt\r\n" };
 
-    other.sendToHost(host_window, atoms.xdnd_enter, .{ other.window, 5 << 24, atoms.utf8_string, 0, 0 });
+    other.sendToHost(host_window, atoms.xdnd_enter, .{ other.window, 5 << 24, x11.internAtom(other.connection, "image/png"), 0, 0 });
     other.sendToHost(host_window, atoms.xdnd_position, .{ other.window, 0, 10 << 16 | 10, x11.current_time, atoms.xdnd_action_copy });
     other.sendToHost(host_window, atoms.xdnd_drop, .{ other.window, 0, x11.current_time, 0, 0 });
     try other.pumpUntil(window_host, struct {
@@ -1211,7 +1257,15 @@ test "on X11 a drag that offers no URI list is refused and its drop finished una
     }{ .other = &other });
     window_host.zuiWait(.{ .at = window_host.now().addSeconds(0.05) });
     other.receive();
-    try testing.expectEqual(@as(?zui.FilesDropped, null), dropOf(&polled, window_host));
+    other.keepDragsAndDrop(window_host);
+    try testing.expectEqual(null, other.drop);
+    const files_and_links: zui.DataKinds = .initMany(&.{ .path, .uri });
+    try expectDragOver(&other, &.{
+        .{ .entered, .initEmpty(), .{ 10, 10 } },
+        .{ .left, .initEmpty(), .{ 10, 10 } },
+        .{ .entered, files_and_links, .{ 10, 10 } },
+        .{ .left, files_and_links, .{ 10, 10 } },
+    });
     try testing.expectEqual(@as(u32, 0), other.requests_answered);
 }
 
@@ -1368,7 +1422,7 @@ test "on X11 a custom title bar asks the window manager for no decorations and i
     try testing.expectEqualSlices(u32, &x11_chrome.WindowChrome.no_decorations_hint, x11.readCardinals(titled_host.connection, mainOf(titled_host).x_window, titled_host.atoms.motif_wm_hints, &hint));
     const environment = reportedEnvironment(&titled.polled);
     try testing.expect(environment.custom_title_bar);
-    try testing.expect(!environment.window_maximized);
+    try testing.expectEqual(zui.Environment.WindowState.normal, environment.window_state);
     try testing.expectEqual(zui.ChromeKind.title_bar, titled.kindAt(titled.pointIn(.title_bar)).?);
     try testing.expectEqual(@as(?zui.ChromeKind, null), titled.kindAt(titled.pointIn(.search)));
     try testing.expectEqual(zui.ChromeKind.close_button, titled.kindAt(titled.pointIn(.close)).?);
@@ -1515,7 +1569,7 @@ test "on X11 a double click on the title bar maximizes the window, and once _NET
     const atoms = &window_host.atoms;
     mainOf(window_host).onWindowState(&.{ atoms.net_wm_state_maximized_horz, atoms.net_wm_state_maximized_vert });
     _ = titled.polled.poll(window_host);
-    try testing.expect(titled.polled.find(.environment).?.window_maximized);
+    try testing.expectEqual(zui.EnvironmentChange{ .window_state = .maximized }, titled.polled.find(.environment).?);
 
     titled.click(title);
     try testing.expectEqual(std.meta.Tag(WindowManagerRequest).move_resize, std.meta.activeTag(titled.lastRequest().?));
@@ -1524,7 +1578,7 @@ test "on X11 a double click on the title bar maximizes the window, and once _NET
     try testing.expectEqual(@as(u32, 4), titled.windowChrome().requests_sent);
 }
 
-test "on X11 window_maximized follows the _NET_WM_STATE another client writes, and maximize then asks to restore" {
+test "on X11 window_state follows the _NET_WM_STATE another client writes, and maximize then asks to restore" {
     var titled: TitleBarWindow = .{};
     try titled.open(1);
     defer titled.close();
@@ -1537,13 +1591,23 @@ test "on X11 window_maximized follows the _NET_WM_STATE another client writes, a
     const maximized_states = [_]x11.Atom{ atoms.net_wm_state_maximized_vert, atoms.net_wm_state_maximized_horz };
     _ = x11.xcb_change_property(other.connection, x11.property_mode_replace, host_window, atoms.net_wm_state, x11.atom_atom, 32, maximized_states.len, &maximized_states);
     other.waitUntilServerApplied();
-    try titled.pollUntilReported(.{ .window_maximized = true });
+    try titled.pollUntilReported(.{ .window_state = .maximized });
     window_host.toggleMaximized();
     try testing.expectEqual(WindowManagerRequest.unset_maximized, titled.lastRequest().?);
 
+    for ([_]struct { []const x11.Atom, zui.Environment.WindowState }{
+        .{ &.{ atoms.net_wm_state_maximized_vert, atoms.net_wm_state_maximized_horz, atoms.net_wm_state_fullscreen }, .fullscreen },
+        .{ &.{ atoms.net_wm_state_fullscreen, atoms.net_wm_state_hidden }, .minimized },
+    }) |written| {
+        const states, const state = written;
+        _ = x11.xcb_change_property(other.connection, x11.property_mode_replace, host_window, atoms.net_wm_state, x11.atom_atom, 32, @intCast(states.len), states.ptr);
+        other.waitUntilServerApplied();
+        try titled.pollUntilReported(.{ .window_state = state });
+    }
+
     _ = x11.xcb_delete_property(other.connection, host_window, atoms.net_wm_state);
     other.waitUntilServerApplied();
-    try titled.pollUntilReported(.{ .window_maximized = false });
+    try titled.pollUntilReported(.{ .window_state = .normal });
     try testing.expect(!titled.windowChrome().maximized);
 }
 

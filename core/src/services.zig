@@ -53,7 +53,7 @@ pub const ServiceAnswer = struct {
     pub const Outcome = union(enum) {
         /// UTF-8.
         clipboard_text: []const u8,
-        /// Each path in UTF-8, followed by a 0 byte, as `FilesDropped.path_list`.
+        /// Each path in UTF-8, followed by a 0 byte.
         files_chosen: []const u8,
         menu_item_chosen: MenuItemId,
         notification_activated,

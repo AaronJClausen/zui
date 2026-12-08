@@ -26,6 +26,7 @@ pub const Turns = struct {
 };
 
 pub const BrowserPointer = browser_input.BrowserPointer;
+pub const DroppedData = browser_input.DroppedData;
 
 /// The page's change to the field of its text-input session, a `zui.TextEdit`
 /// that always says where the selection goes.
@@ -150,6 +151,7 @@ pub fn HostOn(comptime Platform: type) type {
         pub const inbox_event_capacity = 256;
         /// The most bytes of typed text held between two polls.
         pub const inbox_text_capacity = 1024;
+        pub const dropped_data_capacity = DroppedData.bytes_most;
         pub const clipboard_text_capacity = 64 * 1024;
         pub const url_capacity = 8 * 1024;
 
@@ -237,6 +239,8 @@ pub fn HostOn(comptime Platform: type) type {
             event_count: usize = 0,
             text: [inbox_text_capacity]u8 = undefined,
             text_len: usize = 0,
+            dropped_items: [dropped_data_capacity]u8 = undefined,
+            dropped_item_len: usize = 0,
             dropped_events: u32 = 0,
             dropped_text_bytes: u32 = 0,
 
@@ -246,6 +250,13 @@ pub fn HostOn(comptime Platform: type) type {
                 if (event == .pointer_move and self.event_count > 0) {
                     const last = &self.events_in_css_pixels[self.event_count - 1];
                     if (last.* == .pointer_move and last.pointer_move.pointer.id == event.pointer_move.pointer.id) {
+                        last.* = event;
+                        return;
+                    }
+                }
+                if (event == .drag_over and event.drag_over.phase == .moved and self.event_count > 0) {
+                    const last = &self.events_in_css_pixels[self.event_count - 1];
+                    if (last.* == .drag_over and last.drag_over.phase == .moved) {
                         last.* = event;
                         return;
                     }
@@ -296,6 +307,14 @@ pub fn HostOn(comptime Platform: type) type {
                     else => unreachable,
                 }
                 self.push(kept);
+            }
+
+            fn pushDropped(self: *Inbox, data: DroppedData, css_position: [2]f32, dropped_at: zui.Instant) void {
+                const written = data.writeItems(self.dropped_items[self.dropped_item_len..]);
+                self.dropped_text_bytes +|= std.math.lossyCast(u32, written.left_out_bytes);
+                if (written.items.len == 0) return;
+                self.dropped_item_len += written.items.len;
+                self.push(.{ .data_dropped = .{ .position = css_position, .items = written.items, .at = dropped_at } });
             }
 
             fn clear(self: *Inbox) void {
@@ -501,6 +520,19 @@ pub fn HostOn(comptime Platform: type) type {
 
         pub fn wheel(self: *Self, css_position: [2]f32, delta: [2]f32, browser_delta_mode: u32, modifier_bits: u32, at_milliseconds: f64) void {
             self.deliver(.{ .wheel = browser_input.wheel(css_position, delta, browser_delta_mode, modifier_bits, at_milliseconds) });
+        }
+
+        /// `browser_phase` is 0 as data enters, 1 as it moves and 2 as it leaves,
+        /// which a drop does first. `kind_bits` are what it offers: 4 for text,
+        /// 8 for links.
+        pub fn dragOver(self: *Self, browser_phase: u32, kind_bits: u32, css_position: [2]f32, modifier_bits: u32, at_milliseconds: f64) void {
+            const drag = browser_input.dragOver(browser_phase, kind_bits, css_position, modifier_bits, at_milliseconds) orelse return;
+            self.deliver(.{ .drag_over = drag });
+        }
+
+        pub fn dropData(self: *Self, data: DroppedData, css_position: [2]f32, at_milliseconds: f64) void {
+            self.inbox.pushDropped(data, css_position, browser_input.instant(at_milliseconds));
+            self.needTurn();
         }
 
         /// `modifier_bits` are Shift, Control, Alt, Meta, AltGraph, CapsLock and
@@ -974,6 +1006,40 @@ test "a wheel's pixels become layout units, and its lines and pages are the core
         try testing.expectEqual(unit, event.wheel.unit);
         try testing.expectEqual(delta, event.wheel.delta[1]);
     }
+}
+
+test "a drag from outside and its drop arrive in layout units, its moves as the last of them" {
+    var host = scriptedHost();
+    var driver: ScriptedDriver = .{ .host = &host, .zoom = 2 };
+    try startedHost(&driver);
+    const links = 1 << @intFromEnum(zui.DataKind.uri);
+    host.dragOver(0, links, .{ 2, 4 }, 0, 1);
+    host.dragOver(1, links, .{ 4, 4 }, 0, 2);
+    host.dragOver(1, links, .{ 8, 4 }, 0b10, 3);
+    host.dragOver(2, links, .{ 8, 4 }, 0b10, 4);
+    host.dragOver(3, links, .{ 8, 4 }, 0, 4);
+    const uri_list = "# a page\r\nhttps://ziglang.org/\r\nmailto:a@b.c";
+    host.dropData(.{ .format = .uri_list, .utf8 = uri_list, .whole_bytes = uri_list.len }, .{ 8, 4 }, 4);
+    host.dropData(.{ .format = .text, .utf8 = "", .whole_bytes = 0 }, .{ 8, 4 }, 5);
+    try host.turns().take();
+    const uri: zui.DataKinds = .initOne(.uri);
+    try testing.expectEqualDeep(@as([]const zui.Event, &.{
+        .{ .drag_over = .{ .phase = .entered, .position = .{ 1, 2 }, .kinds = uri, .at = at(1) } },
+        .{ .drag_over = .{ .phase = .moved, .position = .{ 4, 2 }, .kinds = uri, .modifiers = .{ .control = true }, .at = at(3) } },
+        .{ .drag_over = .{ .phase = .left, .position = .{ 4, 2 }, .kinds = uri, .modifiers = .{ .control = true }, .at = at(4) } },
+        .{ .data_dropped = .{ .position = .{ 4, 2 }, .items = "\x03https://ziglang.org/\x00\x03mailto:a@b.c\x00", .at = at(4) } },
+    }), driver.events());
+}
+
+test "dropped data that does not fit leaves out its last link, or the whole text, and counts it" {
+    var buffer: [16]u8 = undefined;
+    const cut: DroppedData = .{ .format = .uri_list, .utf8 = "zui:a\nzui:lo", .whole_bytes = 20 };
+    const links = cut.writeItems(&buffer);
+    try testing.expectEqualStrings("\x03zui:a\x00", links.items);
+    try testing.expectEqual(cut.whole_bytes - "zui:a\n".len, links.left_out_bytes);
+    const text = (DroppedData{ .format = .text, .utf8 = "x" ** 15, .whole_bytes = 15 }).writeItems(&buffer);
+    try testing.expectEqual(0, text.items.len);
+    try testing.expectEqual(15, text.left_out_bytes);
 }
 
 test "compositions between two polls become the last of them, before the text they commit" {

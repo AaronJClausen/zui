@@ -2,7 +2,9 @@ const std = @import("std");
 const zui = @import("zui");
 const x11 = @import("x11.zig");
 const data_device = @import("data_device.zig");
+const OutsideDrag = @import("../shared/outside_drag.zig").OutsideDrag;
 const received_text = @import("../shared/received_text.zig");
+const DropFormat = data_device.DropFormat;
 
 pub const Endpoint = struct {
     connection: *x11.Connection,
@@ -194,16 +196,32 @@ pub const Clipboard = struct {
 
 pub const Drop = struct {
     source: ?x11.Window = null,
-    offers_uri_list: bool = false,
+    offered: ?Offered = null,
     /// In physical pixels.
-    position: [2]f32 = .{ 0, 0 },
+    drag: OutsideDrag = .{},
     read: ?PendingDrop = null,
-    uri_list: [uri_list_capacity]u8 = undefined,
+    dropped_bytes: [data_device.DataDevice.drop_capacity]u8 = undefined,
 
     pub const version = 5;
-    pub const uri_list_capacity = data_device.DataDevice.uri_list_capacity;
 
-    const PendingDrop = struct { source: x11.Window, transfer: Transfer };
+    const Offered = struct {
+        format: DropFormat,
+        target: x11.Atom,
+
+        /// The one of `types` asked of the source, if any.
+        fn preferredOf(types: []align(1) const u32, atoms: *const x11.Atoms) ?Offered {
+            for ([_]Offered{
+                .{ .format = .uri_list, .target = atoms.uri_list },
+                .{ .format = .text, .target = atoms.text_plain_utf8 },
+                .{ .format = .text, .target = atoms.utf8_string },
+            }) |preferred| {
+                for (types) |offered| if (offered != x11.atom_none and offered == preferred.target) return preferred;
+            }
+            return null;
+        }
+    };
+
+    const PendingDrop = struct { source: x11.Window, format: DropFormat, transfer: Transfer };
 
     pub fn advertise(endpoint: Endpoint) void {
         const advertised: u32 = version;
@@ -212,60 +230,65 @@ pub const Drop = struct {
 
     pub fn onEnter(self: *Drop, endpoint: Endpoint, data: [5]u32) void {
         self.source = data[0];
-        const atoms = endpoint.atoms;
-        self.offers_uri_list = std.mem.indexOfScalar(u32, data[2..5], atoms.uri_list) != null;
-        // The first bit means `XdndTypeList` holds more types.
+        // The first bit means `XdndTypeList` holds every type.
         const lists_more_types = data[1] & 1 != 0;
-        if (lists_more_types and !self.offers_uri_list) self.offers_uri_list = sourceListsUriList(endpoint, data[0]);
+        self.offered = (if (lists_more_types) listedBySource(endpoint, data[0]) else null) orelse .preferredOf(data[2..5], endpoint.atoms);
+        self.drag.kinds = DropFormat.kindsOf(if (self.offered) |offered| offered.format else null);
     }
 
-    fn sourceListsUriList(endpoint: Endpoint, source: x11.Window) bool {
+    fn listedBySource(endpoint: Endpoint, source: x11.Window) ?Offered {
         const connection = endpoint.connection;
-        const reply = x11.xcb_get_property_reply(connection, x11.xcb_get_property(connection, 0, source, endpoint.atoms.xdnd_type_list, x11.atom_atom, 0, 1024), null) orelse return false;
+        const reply = x11.xcb_get_property_reply(connection, x11.xcb_get_property(connection, 0, source, endpoint.atoms.xdnd_type_list, x11.atom_atom, 0, 1024), null) orelse return null;
         defer x11.free(reply);
         const length: usize = @intCast(@max(x11.xcb_get_property_value_length(reply), 0));
-        if (reply.format != 32 or length < 4) return false;
+        if (reply.format != 32 or length < 4) return null;
         const value = x11.xcb_get_property_value(reply).?;
-        const types: []align(1) const u32 = std.mem.bytesAsSlice(u32, value[0 .. length / 4 * 4]);
-        for (types) |offered| if (offered == endpoint.atoms.uri_list) return true;
-        return false;
+        return .preferredOf(std.mem.bytesAsSlice(u32, value[0 .. length / 4 * 4]), endpoint.atoms);
     }
 
-    pub fn onPosition(self: *Drop, endpoint: Endpoint, data: [5]u32, root: x11.Window) void {
-        const source = self.source orelse return;
-        if (data[0] != source) return;
+    /// Where the drag is now, in physical pixels; null for another source's.
+    pub fn onPosition(self: *Drop, endpoint: Endpoint, data: [5]u32, root: x11.Window) ?[2]f32 {
+        const source = self.source orelse return null;
+        if (data[0] != source) return null;
         const root_x: i16 = @bitCast(@as(u16, @truncate(data[2] >> 16)));
         const root_y: i16 = @bitCast(@as(u16, @truncate(data[2])));
         const connection = endpoint.connection;
+        var position = self.drag.position;
         if (x11.xcb_translate_coordinates_reply(connection, x11.xcb_translate_coordinates(connection, root, endpoint.window, root_x, root_y), null)) |reply| {
             defer x11.free(reply);
-            self.position = .{ @floatFromInt(reply.dst_x), @floatFromInt(reply.dst_y) };
+            position = .{ @floatFromInt(reply.dst_x), @floatFromInt(reply.dst_y) };
         }
-        const accepted: u32 = @intFromBool(self.offers_uri_list);
-        const action = if (self.offers_uri_list) endpoint.atoms.xdnd_action_copy else x11.atom_none;
+        const accepted: u32 = @intFromBool(self.offered != null);
+        const action = if (self.offered != null) endpoint.atoms.xdnd_action_copy else x11.atom_none;
         x11.sendClientMessage(connection, source, endpoint.atoms.xdnd_status, .{ endpoint.window, accepted, 0, 0, action });
+        return position;
+    }
+
+    pub fn isFrom(self: *const Drop, data: [5]u32) bool {
+        return self.source == data[0];
     }
 
     pub fn onLeave(self: *Drop, data: [5]u32) void {
-        if (self.source == data[0]) self.source = null;
+        if (self.isFrom(data)) self.source = null;
     }
 
     pub fn onDrop(self: *Drop, endpoint: Endpoint, data: [5]u32, now: zui.Instant) void {
         const source = self.source orelse return;
         if (data[0] != source) return;
         self.source = null;
-        if (!self.offers_uri_list) return finish(endpoint, source, false);
+        const offered = self.offered orelse return finish(endpoint, source, false);
         if (self.read) |earlier| finish(endpoint, earlier.source, false);
         const atoms = endpoint.atoms;
         _ = x11.xcb_delete_property(endpoint.connection, endpoint.window, atoms.drop_property);
-        _ = x11.xcb_convert_selection(endpoint.connection, endpoint.window, atoms.xdnd_selection, atoms.uri_list, atoms.drop_property, data[2]);
+        _ = x11.xcb_convert_selection(endpoint.connection, endpoint.window, atoms.xdnd_selection, offered.target, atoms.drop_property, data[2]);
         self.read = .{
             .source = source,
-            .transfer = .{ .property = atoms.drop_property, .buffer = &self.uri_list, .deadline = now.addNanoseconds(data_device.DataDevice.transfer_timeout_ns) },
+            .format = offered.format,
+            .transfer = .{ .property = atoms.drop_property, .buffer = &self.dropped_bytes, .deadline = now.addNanoseconds(data_device.DataDevice.transfer_timeout_ns) },
         };
     }
 
-    pub const Dropped = struct { received: data_device.DataDevice.ReceivedDrop, position: [2]f32 };
+    pub const Dropped = struct { received: data_device.ReceivedDrop, position: [2]f32 };
 
     pub fn onSelectionNotify(self: *Drop, endpoint: Endpoint, property: x11.Atom, now: zui.Instant) ?Dropped {
         const read = if (self.read) |*read| read else return null;
@@ -289,7 +312,7 @@ pub const Drop = struct {
         const pending = read.*;
         self.read = null;
         finish(endpoint, pending.source, true);
-        return .{ .received = data_device.wholeUriLines(pending.transfer.received(), pending.transfer.left_out_bytes), .position = self.position };
+        return .{ .received = .{ .format = pending.format, .bytes = self.dropped_bytes[0..pending.transfer.len], .left_out_bytes = pending.transfer.left_out_bytes }, .position = self.drag.position };
     }
 
     pub fn expire(self: *Drop, endpoint: Endpoint, now: zui.Instant) void {

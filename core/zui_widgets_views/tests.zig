@@ -796,7 +796,7 @@ test "the arrows pan a focused canvas, + and - zoom about its middle and 0 reset
     _ = try driver.focus(&workshop, Workshop.declare, graphNodeId(1));
     _ = try driver.pressKeys(&workshop, Workshop.declare, &.{ .right, .up });
     try testing.expectEqual(.{ 304, 36 }, workshop.nodes[1].position);
-    _ = try driver.pressKeys(&workshop, Workshop.declare, &.{.enter});
+    _ = try driver.pressKeys(&workshop, Workshop.declare, &.{.numpad_enter});
     try testing.expectEqual(1, workshop.view.selected);
 }
 

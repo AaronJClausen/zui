@@ -83,9 +83,9 @@ pub const TextSession = struct {
         return .{ .field = self.field, .text = preedit.text, .caret = preedit.caret, .target = preedit.target, .at = at };
     }
 
-    /// Deletes up to so many bytes on each side of the selection. A field
-    /// applies a record's edits before its typed text, so what was typed since
-    /// the last frame is taken back from `inbox` first.
+    /// Deletes up to so many bytes on each side of the selection. An edit names
+    /// the text the last frame showed, so what was typed since is taken back
+    /// from `inbox` first.
     pub fn deleteAroundSelection(self: *TextSession, inbox: *Inbox, bytes_before: usize, bytes_after: usize, at: zui.Instant) void {
         var bytes_before_typed = bytes_before;
         while (bytes_before_typed > 0) bytes_before_typed -|= inbox.takeBackTypedCharacter() orelse break;
@@ -118,7 +118,7 @@ pub const TextSession = struct {
         }
         std.mem.copyForwards(u8, self.text_buffer[start..], self.text_buffer[end..self.text_len]);
         self.text_len -= end - start;
-        inbox.push(.{ .text_edit = .{ .field = self.field, .revision = self.revision, .replace = replace, .text = "", .selection = self.selection, .at = at } });
+        inbox.pushBeforeTypedText(.{ .text_edit = .{ .field = self.field, .revision = self.revision, .replace = replace, .text = "", .selection = self.selection, .at = at } });
     }
 
     fn characterStartAtOrBefore(self: *const TextSession, offset: usize) usize {
@@ -200,6 +200,15 @@ test "a deletion takes back text typed since the last frame before it reaches in
     session.deleteCharacters(&inbox, -2, 2, .zero);
     try testing.expectEqualStrings("", inbox.events[0].text);
     try expectEdit(.{ 101, 102 }, .{ 101, 101 }, inbox.events[2]);
+}
+
+test "a deletion after the caret goes ahead of text typed since the last frame" {
+    var session = sessionAround("ab", .{ 101, 101 });
+    var inbox: Inbox = .{};
+    inbox.pushText("x");
+    session.deleteAroundSelection(&inbox, 0, 1, .zero);
+    try expectEdit(.{ 101, 102 }, .{ 101, 101 }, inbox.events[0]);
+    try testing.expectEqualStrings("x", inbox.events[1].text);
 }
 
 test "a concealed field, and text that is not UTF-8 or holds a 0 byte, give the input method nothing" {

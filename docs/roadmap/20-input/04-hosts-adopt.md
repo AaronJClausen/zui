@@ -62,7 +62,9 @@ written by its name, so removing `window_maximized` changes no other.
 
 **Spec.** §7, §16.3, as `20-input:01-contract` writes them.
 
-**Status.** In progress: the Linux host, the terminal and the web.
+**Status.** In progress: everything but the Windows IME (`WM_IME_*`),
+which is a slice of its own for a Windows session. The old names,
+`wheel_deltas_in` among them, are gone, and the wire is at version 4.
 
 On Wayland and X11, pointers carry the buttons held and the modifiers,
 the wheel its unit, and on Wayland a touchpad's phases, keys their
@@ -71,9 +73,12 @@ locks. `background` and `foreground` follow `suspended` and
 `_NET_WM_STATE_HIDDEN`. The input method's preedit is `composition`, its
 deletions `text_edit`, and it is sent the session's text, content type
 and caret when they change; a key it takes on X11 is no longer reported.
-A notch scrolls the core's three lines at any scale and zoom.
-`xdg_wm_base` is bound up to version 6 and the seat up to 8. Composition
-was tested by driving the protocols, not with a real input method.
+A notch scrolls the core's three lines at any scale and zoom. A drag
+from another application is `drag_over` and its drop `data_dropped`:
+files as paths and links from a URI list, or text. `window_state` is
+normal, maximized or fullscreen, and on X11 minimized. `xdg_wm_base` is
+bound up to version 6 and the seat up to 8. Composition was tested by
+driving the protocols, not with a real input method.
 
 The web host and the wire client send every button held, the modifiers
 with AltGr and the locks, a pen's twist and eraser, a touch's contact,
@@ -82,8 +87,24 @@ the wheel's unit, physical and new logical keys, `background` and
 `text_edit`. The page's hidden field holds the session's text and
 selection at its caret, with the attributes its purpose, hints and Enter
 key choose. In headless Chromium a composition reaches the tour's
-focused field before its text, which arrives once. Not tried: Firefox,
-Safari and a phone's keyboard.
+focused field before its text, which arrives once. A dragged link or
+text is `drag_over` and `data_dropped`; files, which have no path in a
+browser, are refused until `21-windowing:08-data-transfer`. Not tried:
+Firefox, Safari and a phone's keyboard.
+
+The Windows host sends the buttons held and the modifiers with each
+mouse event, AltGr and the locks, the wheel as `steps`, the physical key
+from the scan code and its extended bit, the new logical keys,
+`window_state`, `background` and `foreground` as its windows are
+minimized and restored, and dropped files as `data_dropped`. It was
+compiled on Linux; its tests run on CI. `drag_over`, text and links need
+an `IDropTarget`, left to `21-windowing:08-data-transfer`.
+
+Every host sends the keypad's Enter as `numpad_enter`, which the core
+and the widgets take wherever they take Enter. An edit that follows
+typed text in one record is left out, and a field orders its edits
+against its keys by their instants, so none is applied to text that
+changed under it.
 
 The terminal's decoder reports the modifiers and the buttons held on
 pointer events, buttons 8 to 11 as back, forward and two numbered ones,

@@ -21,6 +21,7 @@ const session_services = @import("session_services.zig");
 const DesktopSettings = session_module.DesktopSettings;
 const ReportedEnvironment = session_module.ReportedEnvironment;
 const Inbox = @import("../shared/inbox.zig").Inbox;
+const OutsideDrag = @import("../shared/outside_drag.zig").OutsideDrag;
 const ApplicationVisibility = @import("../shared/application_visibility.zig").ApplicationVisibility;
 const TextSession = @import("../shared/text_session.zig").TextSession;
 const field_defaults = @import("../shared/field_defaults.zig");
@@ -84,7 +85,7 @@ pub const WaylandHost = struct {
     pointer_window: ?*Window,
     keyboard_window: ?*Window,
     text_input_window: ?*Window,
-    /// Outlives the drag, whose dropped files arrive later.
+    /// Outlives the drag, whose dropped data arrives later.
     drag_window: ?*Window,
 
     pointer_on_host_title_bar: bool,
@@ -93,7 +94,8 @@ pub const WaylandHost = struct {
     held_buttons: zui.Buttons,
     pointer_enter_serial: ?u32,
     latest_input_serial: u32,
-    drag_position: [2]f32,
+    /// In the surface coordinates of `drag_window`.
+    outside_drag: OutsideDrag,
     wheel_frame: WheelFrame,
     touchpad_scrolls: [2]bool,
     visibility: ApplicationVisibility,
@@ -310,6 +312,7 @@ pub const WaylandHost = struct {
             const current: ReportedEnvironment = .of(settings, .{
                 .shows_material = self.showsBlur(),
                 .custom_title_bar = self.window_chrome.isCustom(),
+                .fullscreen = self.window_chrome.fullscreen,
                 .maximized = self.window_chrome.maximized,
             });
             if (ReportedEnvironment.deliverChanges(self.reported_environment, current, &self.inbox)) self.changed_since_poll = true;
@@ -426,6 +429,7 @@ pub const WaylandHost = struct {
         pub fn onToplevelConfigure(self: *Window, width: i32, height: i32, states: []const u32) void {
             self.configured_size = if (width > 0 and height > 0) .{ @intCast(width), @intCast(height) } else null;
             self.window_chrome.configured_maximized = chrome.statesHold(states, .maximized);
+            self.window_chrome.configured_fullscreen = chrome.statesHold(states, .fullscreen);
             self.configured_suspended = chrome.statesHold(states, .suspended);
         }
 
@@ -521,7 +525,7 @@ pub const WaylandHost = struct {
             .held_buttons = .{},
             .pointer_enter_serial = null,
             .latest_input_serial = 0,
-            .drag_position = .{ 0, 0 },
+            .outside_drag = .{},
             .wheel_frame = .{},
             .touchpad_scrolls = .{ false, false },
             .visibility = .{},
@@ -804,7 +808,7 @@ pub const WaylandHost = struct {
             .scale = @splat(scale),
             .predicted = window.nextRefreshAfter(polled_at),
         });
-        if (window.inbox.drainInto(record, .{ .surface_coordinates_per_unit = surface_coordinates_per_unit, .wheel_deltas_in = .surface_coordinates })) window.terminate_delivered = true;
+        if (window.inbox.drainInto(record, surface_coordinates_per_unit)) window.terminate_delivered = true;
         if (self.display_error != null) window.terminate_delivered = true;
         window.changed_since_poll = false;
         return true;
@@ -917,7 +921,7 @@ pub const WaylandHost = struct {
         };
         if (self.data_device.transfer(descriptors[first_transfer..])) |drop| {
             if (self.drag_window) |window| {
-                data_device.pushReceivedDrop(&window.inbox, self.drag_position, drop, self.now());
+                data_device.pushReceivedDrop(&window.inbox, self.outside_drag.position, drop, self.now());
                 window.changed_since_poll = true;
             }
         }
@@ -1076,24 +1080,32 @@ pub const WaylandHost = struct {
     pub fn onDragEnter(self: *Host, serial: u32, surface: ?*Proxy, offer: ?*Proxy, position: [2]f32) void {
         self.drag_window = self.windowOfSurface(surface);
         self.data_device.onDragEnter(serial, offer);
-        self.drag_position = position;
+        self.outside_drag = .{ .kinds = self.data_device.draggedKinds() };
+        self.onDragMotion(position);
     }
 
     pub fn onDragMotion(self: *Host, position: [2]f32) void {
-        self.drag_position = position;
+        self.deliverDrag(self.outside_drag.moveTo(position, self.keyboard.modifiers, self.now()));
     }
 
     pub fn onDragLeave(self: *Host) void {
+        self.deliverDrag(self.outside_drag.leave(self.now()));
         self.data_device.onDragLeave();
     }
 
     pub fn onDrop(self: *Host) void {
+        self.deliverDrag(self.outside_drag.leave(self.now()));
         self.data_device.onDrop();
     }
 
+    fn deliverDrag(self: *Host, change: ?zui.Event) void {
+        const window = self.drag_window orelse return;
+        window.deliver(change orelse return);
+    }
+
     /// Takes ownership of `read_fd`.
-    pub fn receiveDropFrom(self: *Host, read_fd: i32) void {
-        self.data_device.receiveDropFrom(read_fd);
+    pub fn receiveDropFrom(self: *Host, format: data_device.DropFormat, read_fd: i32) void {
+        self.data_device.receiveDropFrom(format, read_fd);
     }
 
     pub fn onPointerEnter(self: *Host, surface: ?*Proxy, serial: u32, position: [2]f32) void {

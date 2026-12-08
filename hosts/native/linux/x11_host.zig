@@ -131,6 +131,7 @@ pub const X11Host = struct {
         text_session: ?TextSession = null,
         composing: bool = false,
         hidden: bool = false,
+        fullscreen: bool = false,
         applied_cursor: ?zui.Cursor = null,
         window_chrome: x11_chrome.WindowChrome = .{},
         window_material: x11_material.WindowMaterial = .{},
@@ -248,6 +249,8 @@ pub const X11Host = struct {
             const current: ReportedEnvironment = .of(settings, .{
                 .shows_material = self.showsBlur(),
                 .custom_title_bar = self.window_chrome.isCustom(),
+                .minimized = self.hidden,
+                .fullscreen = self.fullscreen,
                 .maximized = self.window_chrome.maximized,
             });
             if (ReportedEnvironment.deliverChanges(self.reported_environment, current, &self.inbox)) self.changed_since_poll = true;
@@ -355,15 +358,24 @@ pub const X11Host = struct {
             if (message_type == atoms.wm_protocols) {
                 if (data[0] == atoms.wm_delete_window) self.onClose();
             } else if (message_type == atoms.xdnd_enter) {
+                self.endDrag();
                 self.drop.onEnter(endpoint, data);
             } else if (message_type == atoms.xdnd_position) {
-                self.drop.onPosition(endpoint, data, host.screen.root);
+                if (self.drop.onPosition(endpoint, data, host.screen.root)) |position| {
+                    if (self.drop.drag.moveTo(position, host.keyboard.modifiers, host.now())) |moved| self.deliver(moved);
+                }
             } else if (message_type == atoms.xdnd_leave) {
+                if (self.drop.isFrom(data)) self.endDrag();
                 self.drop.onLeave(data);
             } else if (message_type == atoms.xdnd_drop) {
+                if (self.drop.isFrom(data)) self.endDrag();
                 self.drop.onDrop(endpoint, data, host.now());
             }
             _ = x11.xcb_flush(host.connection);
+        }
+
+        fn endDrag(self: *Window) void {
+            if (self.drop.drag.leave(self.host.now())) |left| self.deliver(left);
         }
 
         pub fn onDropSelectionNotify(self: *Window, property: x11.Atom) void {
@@ -372,8 +384,11 @@ pub const X11Host = struct {
         }
 
         pub fn onWindowState(self: *Window, states: []const x11.Atom) void {
-            if (self.window_chrome.onWindowState(states, &self.host.atoms)) self.reportEnvironmentChanges();
-            self.hidden = std.mem.indexOfScalar(x11.Atom, states, self.host.atoms.net_wm_state_hidden) != null;
+            const atoms = &self.host.atoms;
+            self.window_chrome.onWindowState(states, atoms);
+            self.hidden = std.mem.indexOfScalar(x11.Atom, states, atoms.net_wm_state_hidden) != null;
+            self.fullscreen = std.mem.indexOfScalar(x11.Atom, states, atoms.net_wm_state_fullscreen) != null;
+            self.reportEnvironmentChanges();
             self.host.reportVisibility();
         }
 
@@ -674,7 +689,7 @@ pub const X11Host = struct {
             .scale = @splat(scale),
             .predicted = window.nextRefreshAfter(polled_at),
         });
-        if (window.inbox.drainInto(record, .{ .surface_coordinates_per_unit = surface_coordinates_per_unit, .wheel_deltas_in = .surface_coordinates })) window.terminate_delivered = true;
+        if (window.inbox.drainInto(record, surface_coordinates_per_unit)) window.terminate_delivered = true;
         if (self.connection_lost) window.terminate_delivered = true;
         window.changed_since_poll = false;
         return true;

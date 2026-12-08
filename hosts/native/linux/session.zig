@@ -35,7 +35,7 @@ pub const ReportedEnvironment = struct {
     power: zui.Environment.Power,
     system_material: bool,
     custom_title_bar: bool,
-    window_maximized: bool,
+    window_state: zui.Environment.WindowState,
     accent: ?zui.Color,
 
     pub fn of(settings: DesktopSettings, window: WindowFacts) ReportedEnvironment {
@@ -50,12 +50,24 @@ pub const ReportedEnvironment = struct {
             .power = settings.power(),
             .system_material = window.shows_material and !settings.reduced_transparency,
             .custom_title_bar = window.custom_title_bar,
-            .window_maximized = window.maximized,
+            .window_state = window.state(),
             .accent = settings.accent,
         };
     }
 
-    pub const WindowFacts = struct { shows_material: bool = false, custom_title_bar: bool = false, maximized: bool = false };
+    pub const WindowFacts = struct {
+        shows_material: bool = false,
+        custom_title_bar: bool = false,
+        minimized: bool = false,
+        fullscreen: bool = false,
+        maximized: bool = false,
+
+        fn state(self: WindowFacts) zui.Environment.WindowState {
+            if (self.minimized) return .minimized;
+            if (self.fullscreen) return .fullscreen;
+            return if (self.maximized) .maximized else .normal;
+        }
+    };
 
     pub fn deliverChanges(reported: ?ReportedEnvironment, current: ReportedEnvironment, inbox: *Inbox) bool {
         return environment_changes.deliverChanges(ReportedEnvironment, reported, current, inbox, pushChange);

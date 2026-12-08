@@ -617,10 +617,7 @@ fn SteppedQueueHost(comptime blocks_in_poll: bool) type {
             if (!self.window_open) return false;
             if (blocks_in_poll) self.io.sleep(.fromNanoseconds(150 * std.time.ns_per_ms), .awake) catch {};
             record.begin(.{ .now = now(self.io), .viewport = .{ 800, 600 } });
-            for (self.queued[0..self.queued_count]) |event| switch (event) {
-                .text => |text| record.appendText(text),
-                else => record.append(event),
-            };
+            for (self.queued[0..self.queued_count]) |event| record.append(event);
             self.queued_count = 0;
             return true;
         }

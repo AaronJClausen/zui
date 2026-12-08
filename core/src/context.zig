@@ -2439,7 +2439,6 @@ pub fn Context(comptime config: Config) type {
                 .key_up => {},
                 .environment => |change| self.current_environment.apply(change),
                 .lifecycle => |change| input_state.lifecycle.insert(change),
-                .files_dropped => |drop| keepDrop(frame, input_state, drop),
                 .data_dropped => |drop| keepDataDrop(frame, input_state, drop),
                 .os_gesture => |gesture| {
                     input_state.os_gestures[input_state.os_gesture_count] = gesture;
@@ -2475,7 +2474,7 @@ pub fn Context(comptime config: Config) type {
             if (showsFocus(key_event)) input_state.focus_visible = true;
             switch (key_event.key) {
                 .tab => input_state.focus = self.memory.results.nextFocus(input_state.focus, !key_event.modifiers.shift),
-                .enter, .space => if (input_state.focus != 0) input_state.addClick(input_state.focus, .{ .modifiers = key_event.modifiers, .origin = input_state.applying_origin }),
+                .enter, .numpad_enter, .space => if (input_state.focus != 0) input_state.addClick(input_state.focus, .{ .modifiers = key_event.modifiers, .origin = input_state.applying_origin }),
                 .menu => if (input_state.focus != 0) input_state.addContextRequest(input_state.focus),
                 .escape => cancelPresses(input_state),
                 else => {},
@@ -2505,9 +2504,10 @@ pub fn Context(comptime config: Config) type {
         }
 
         /// Keeps an edit of the focused field whole, its text taken from
-        /// the end of the typed text's buffer, or drops and reports it.
+        /// the end of the typed text's buffer, or drops and reports it. Text
+        /// typed before it changed the field it was made against.
         fn keepTextEdit(frame: *Frame, input_state: *InputState, edit: input.TextEdit) void {
-            if (edit.field != input_state.focus or edit.field == 0) return;
+            if (edit.field != input_state.focus or edit.field == 0 or input_state.text_len != 0) return;
             const needed = &frame.diagnostics.needed;
             needed.set(.max_text_input_bytes, needed.get(.max_text_input_bytes) +| std.math.lossyCast(u32, edit.text.len));
             const room = limits.max_text_input_bytes - input_state.text_len - input_state.edit_text_len;
@@ -2609,27 +2609,6 @@ pub fn Context(comptime config: Config) type {
                     contact.press_cancelled = true;
                 };
             }
-        }
-
-        /// Keeps the paths that fit whole, and the drop if any did.
-        fn keepDrop(frame: *Frame, input_state: *InputState, drop: input.FilesDropped) void {
-            const needed = &frame.diagnostics.needed;
-            needed.set(.max_dropped_path_bytes, needed.get(.max_dropped_path_bytes) +| std.math.lossyCast(u32, drop.path_list.len));
-            if (input_state.dropped_path_len + drop.path_list.len > limits.max_dropped_path_bytes) frame.diagnostics.exceeded.insert(.max_dropped_path_bytes);
-            if (comptime limits.max_dropped_path_bytes == 0) return;
-            const start = input_state.dropped_path_len;
-            var file_paths = drop.paths();
-            while (file_paths.next()) |file_path| {
-                if (file_path.len + 1 > limits.max_dropped_path_bytes - input_state.dropped_path_len) continue;
-                @memcpy(input_state.dropped_paths[input_state.dropped_path_len..][0..file_path.len], file_path);
-                input_state.dropped_paths[input_state.dropped_path_len + file_path.len] = 0;
-                input_state.dropped_path_len += @intCast(file_path.len + 1);
-            }
-            if (input_state.dropped_path_len == start) return;
-            var kept = drop;
-            kept.path_list = input_state.dropped_paths[start..input_state.dropped_path_len];
-            input_state.drops[input_state.drop_count] = kept;
-            input_state.drop_count += 1;
         }
 
         fn contactFor(self: *Self, frame: *Frame, pointer: input.Pointer) ?*InputState.Slot {
@@ -3638,7 +3617,9 @@ pub fn Context(comptime config: Config) type {
 
         /// The host's edits of the focused field this frame, in order. A
         /// field applies each that names its current revision, without
-        /// advancing it, and drops one that names an older revision.
+        /// advancing it, and drops one that names an older revision. An edit
+        /// that came after typed text is left out: that text changed the
+        /// field under it.
         ///
         /// ```zig
         /// for (ui.textEdits()) |edit| if (edit.revision == draft.revision) draft.replace(edit.replace, edit.text, edit.selection);
@@ -3646,14 +3627,6 @@ pub fn Context(comptime config: Config) type {
         pub fn textEdits(self: *const Self) []const input.TextEdit {
             const input_state = &self.memory.input;
             return input_state.text_edits[0..input_state.text_edit_count];
-        }
-
-        /// Files dropped onto the surface this frame, in the order they
-        /// were dropped. Hit-test a drop's position with `rectOf` to find
-        /// the element it landed on.
-        pub fn filesDropped(self: *const Self) []const input.FilesDropped {
-            const input_state = &self.memory.input;
-            return input_state.drops[0..input_state.drop_count];
         }
 
         /// Data dropped onto the surface this frame, in order. Hit-test a

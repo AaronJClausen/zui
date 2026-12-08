@@ -37,7 +37,7 @@ const TwoWindowHost = struct {
         if (window != .main and !self.second_window_open) return false;
         record.begin(.{ .now = .zero, .viewport = .{ 320, 240 } });
         record.append(.{ .key_down = .{ .key = if (window == .main) .h else .i, .at = .zero } });
-        record.appendText("hi");
+        record.append(.{ .text = "hi" });
         record.append(.{ .key_down = .{ .key = .enter, .at = .zero } });
         return true;
     }

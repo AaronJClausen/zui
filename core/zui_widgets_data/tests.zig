@@ -370,7 +370,7 @@ test "the arrows move the selection, Ctrl moves only the keyboard's row, and Ent
 
     _ = try driver.pressKeys(&harbor, Harbor.declare, &.{.space});
     try testing.expectEqualSlices(u64, &.{3}, harbor.selection.keys());
-    _ = try driver.pressKeys(&harbor, Harbor.declare, &.{.enter});
+    _ = try driver.pressKeys(&harbor, Harbor.declare, &.{.numpad_enter});
     try testing.expectEqual(@as(?usize, 3), harbor.activated);
 
     _ = try driver.pressKeys(&harbor, Harbor.declare, &.{.page_down});
@@ -725,7 +725,7 @@ test "a click selects a row, a click on its chevron opens it, and Ctrl moves onl
     _ = try driver.pressKeys(&browser, Browser.declare, &.{ .down, .space });
     driver.modifiers = .{};
     try testing.expectEqualSlices(u64, &.{ 5, 6 }, browser.selection.keys());
-    _ = try driver.pressKeys(&browser, Browser.declare, &.{.enter});
+    _ = try driver.pressKeys(&browser, Browser.declare, &.{.numpad_enter});
     try testing.expectEqual(@as(?u64, 6), browser.activated);
     _ = try driver.pressKeys(&browser, Browser.declare, &.{.space});
     try testing.expectEqualSlices(u64, &.{6}, browser.selection.keys());
@@ -1119,7 +1119,7 @@ test "Up and Down move a palette's selection, Enter runs it, and focus goes back
     try testing.expect((try nodeOf(frame, resultId(3))).state.selected);
     _ = try driver.pressKeys(&studio, Studio.declare, &.{.down});
     _ = try driver.pressKeys(&studio, Studio.declare, &.{.down});
-    _ = try driver.pressKeys(&studio, Studio.declare, &.{.enter});
+    _ = try driver.pressKeys(&studio, Studio.declare, &.{.numpad_enter});
     try testing.expectEqual(@as(?usize, 1), studio.ran);
     try testing.expect(!studio.open);
     frame = try driver.frame(&studio, Studio.declare, &.{});
@@ -1584,7 +1584,7 @@ test "the arrows move the keyboard's day, Home and End to its week's ends, Page 
     try testing.expectEqual(Date{ .year = 2026, .month = 11, .day = 16 }, almanac.date);
     _ = try driver.pressKeys(&almanac, Almanac.declare, &.{ .end, .up, .left, .enter });
     try testing.expectEqual(Date{ .year = 2026, .month = 11, .day = 14 }, almanac.date);
-    _ = try driver.pressKeys(&almanac, Almanac.declare, &.{ .page_down, .enter });
+    _ = try driver.pressKeys(&almanac, Almanac.declare, &.{ .page_down, .numpad_enter });
     try testing.expectEqual(Date{ .year = 2026, .month = 12, .day = 14 }, almanac.date);
     var frame = try driver.frame(&almanac, Almanac.declare, &.{});
     try testing.expect(textCommand(frame, "December 2026") != null);
@@ -1809,7 +1809,7 @@ test "a time picker's list shows only the times in view, the nearest scrolled to
     const view = frame.rectOf(list).?;
     const nearest = frame.rectOf(list.indexedChild("time", 39)).?;
     try testing.expect(nearest.y >= view.y and nearest.y + nearest.height <= view.y + view.height + 0.5);
-    _ = try driver.pressKeys(&timetable, Timetable.declare, &.{ .down, .down, .enter });
+    _ = try driver.pressKeys(&timetable, Timetable.declare, &.{ .down, .down, .numpad_enter });
     try testing.expectEqual(Time{ .hour = 10, .minute = 15 }, timetable.time);
     frame = try driver.frame(&timetable, Timetable.declare, &.{});
     try testing.expect(frame.rectOf(list) == null);
@@ -1855,11 +1855,11 @@ const Customs = struct {
     }
 };
 
-fn filesDroppedOn(rect: zui.Rect, fractions: [2]f32, path_list: []const u8) zui.Event {
-    return .{ .files_dropped = .{ .position = .{ rect.x + rect.width * fractions[0], rect.y + rect.height * fractions[1] }, .path_list = path_list, .at = .zero } };
+fn droppedOn(rect: zui.Rect, fractions: [2]f32, items: []const u8) zui.Event {
+    return .{ .data_dropped = .{ .position = .{ rect.x + rect.width * fractions[0], rect.y + rect.height * fractions[1] }, .items = items, .at = .zero } };
 }
 
-test "files dropped on a drop zone are taken through its patterns, and files dropped beside it are not" {
+test "files dropped on a drop zone are taken through its patterns, without text dropped with them, and files dropped beside it are not" {
     var fixture: Fixture = .{};
     try fixture.init();
     defer fixture.deinit();
@@ -1868,10 +1868,10 @@ test "files dropped on a drop zone are taken through its patterns, and files dro
     _ = try driver.frame(&customs, Customs.declare, &.{});
     var frame = try driver.frame(&customs, Customs.declare, &.{});
     const zone = frame.rectOf(drop_zone_id).?;
-    _ = try driver.frame(&customs, Customs.declare, &.{filesDroppedOn(zone, .{ 0.5, 0.5 }, "/papers/bill.pdf\x00/papers/notes.txt\x00/photos/hold.JPG\x00")});
+    _ = try driver.frame(&customs, Customs.declare, &.{droppedOn(zone, .{ 0.5, 0.5 }, "\x00/papers/bill.pdf\x00\x00/papers/notes.txt\x00\x02a note.pdf\x00\x00/photos/hold.JPG\x00")});
     try testing.expectEqual(1, customs.taken);
     try testing.expectEqualStrings("/papers/bill.pdf;/photos/hold.JPG;", customs.path_bytes[0..customs.path_len]);
-    _ = try driver.frame(&customs, Customs.declare, &.{filesDroppedOn(zone, .{ 0.5, 1.2 }, "/papers/bill.pdf\x00")});
+    _ = try driver.frame(&customs, Customs.declare, &.{droppedOn(zone, .{ 0.5, 1.2 }, "\x00/papers/bill.pdf\x00")});
     try testing.expectEqual(1, customs.taken);
     frame = try driver.frame(&customs, Customs.declare, &.{});
     try testing.expectEqual(skinColor(.drop_zone, .idle), rectangleColorAt(frame, zone).?);
@@ -1887,7 +1887,7 @@ test "a drop of files a zone takes none of is refused for a moment, drawn in the
     var customs: Customs = .{};
     _ = try driver.frame(&customs, Customs.declare, &.{});
     const zone = (try driver.frame(&customs, Customs.declare, &.{})).rectOf(drop_zone_id).?;
-    _ = try driver.frame(&customs, Customs.declare, &.{filesDroppedOn(zone, .{ 0.2, 0.2 }, "/papers/notes.txt\x00")});
+    _ = try driver.frame(&customs, Customs.declare, &.{droppedOn(zone, .{ 0.2, 0.2 }, "\x00/papers/notes.txt\x00\x03https://example.com/bill.pdf\x00")});
     try testing.expectEqual(0, customs.taken);
     var frame = try driver.frame(&customs, Customs.declare, &.{});
     try testing.expectEqual(skinColor(.drop_zone_rejected, .idle), rectangleColorAt(frame, zone).?);

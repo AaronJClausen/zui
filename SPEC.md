@@ -903,7 +903,10 @@ The rules:
   one for the application's own use, a three-finger swipe among them.
   Touches the OS did not recognize stay pointer events.
 - **Keys carry both names.** `key` is for shortcuts and text navigation,
-  `physical` for games and bindings by position; `chordPressed` compares
+  `physical` for games and bindings by position. The keypad's Enter is
+  `numpad_enter`, and activates, submits and adds a line wherever Enter
+  does: `keyPressed` and `chordPressed` asked for `enter` match it too,
+  and asked for `numpad_enter` match it alone. `chordPressed` compares
   `key` and the four modifiers shift, control, alt and super, never the
   locks, and `physicalKeyPressed` compares `physical` alone. A key the
   input method took is not reported; what it makes arrives as `text`,
@@ -920,9 +923,11 @@ The rules:
   through `zui.InputSampler`, which turns successive states into events.
 - **A drop is data, not only paths.** While data from outside is dragged
   over the surface, `drag_over` reports it, and the frame says what a
-  drop there would do (`HostRequests.drop`, §7.3). A drop's items are
-  copied whole into `max_dropped_path_bytes`; an item that does not fit
-  is dropped and reported (§17.2). zui does not hit-test a drop: the
+  drop there would do (`HostRequests.drop`, §7.3). Every `entered` is
+  followed by a `left`, a drop's too: the drag ends before its
+  `data_dropped`, whose data may come later, or never. A drop's items
+  are copied whole into `max_dropped_path_bytes`; an item that does not
+  fit is dropped and reported (§17.2). zui does not hit-test a drop: the
   application compares its position with `rectOf`. A `grant` is opened
   through the host, never as a path.
 - **Lifecycle.** `background` is sent when no window of the application
@@ -1087,9 +1092,11 @@ language it shows, which need not be the system's (§19.13.5).
   described there once. `contrast` stays the two levels a system
   reports; the dial a user turns is `zui_design`'s. Until the
   environment reports pointing, the pointer need follows `fine`.
-- **The window's own state.** `window_state` replaces
-  `window_maximized`: a custom title bar shows restore while it is
-  `maximized`, and leaves itself out while it is `fullscreen`.
+- **The window's own state.** A custom title bar shows restore while
+  `window_state` is `maximized`, and leaves itself out while it is
+  `fullscreen`. A minimized window is `minimized` whatever it will be
+  restored to, and a fullscreen one `fullscreen` also while maximized.
+  Wayland never says that a window is minimized.
 
 | Field | Windows | Wayland | X11 | The web | Android | iOS |
 |---|---|---|---|---|---|---|
@@ -1336,7 +1343,12 @@ pub fn textEdits(self: *const Self) []const TextEdit  // this frame's, for the f
   and does not advance its revision for them; an edit that names an
   older one is dropped, since the field changed under it, and the host
   takes the new text from the next frame's session, as Android's
-  `restartInput` and Wayland's commit serial do.
+  `restartInput` and Wayland's commit serial do. Typed text and a key
+  that changes the field advance its revision, so an edit that arrives
+  after either in one record is dropped too: `textEdits()` leaves out
+  one that follows typed text, and a field orders the others against its
+  keys by `at`. A host that deletes around text still unpolled sends the
+  edit ahead of that text.
 - **What a host sends.** Committed text at the caret is still `text`, as
   a host without the session sends it; a preedit is `composition`, and
   every other change, a deletion around the caret, a correction, a
@@ -1396,7 +1408,8 @@ pub fn inputOrigins(self: *const Self, id: Id) EventOrigins    // the origins of
 ### 7.6 Moving to it
 
 The second breaking change lands in one release
-(`20-input:02-core-modules-adopt`, with the wire's version 3). An
+(`20-input:02-core-modules-adopt`, with the wire's version 3; the names
+it replaced left with version 4, `20-input:04-hosts-adopt`). An
 application changes:
 
 - `ui.requestTextInput(editable, caret)` to
@@ -1404,10 +1417,10 @@ application changes:
   with the field's purpose, and applies `textEdits()` and
   `composition()` as well as `typedText()`; `zui_widgets`' fields do
   this for it;
-- `Environment.window_maximized` to `window_state == .maximized`;
-- `files_dropped` and `filesDropped()` to `data_dropped` and
-  `dataDropped()`, reading each item's kind, and `paths()` to
-  `iterator()`;
+- what it asked of a maximized window to
+  `Environment.window_state == .maximized`;
+- its handling of dropped files to `data_dropped` and `dataDropped()`,
+  whose `iterator()` gives each item's kind and bytes;
 - `KeyEvent.scancode` used as a position to `KeyEvent.physical`;
 - `Gestures.touch_slop`, `double_tap_seconds` and `long_press_seconds`,
   where it read them, to the environment's settings;
@@ -1421,8 +1434,8 @@ A host changes:
   compile error otherwise;
 - its poll, to report each pointer's buttons and modifiers, the wheel's
   unit and phase, the physical key, composition and edits, and every
-  environment field its platform gives, each by the tables above;
-  `appendText` and `appendFilesDropped` become `append`, which copies;
+  environment field its platform gives, each by the tables above; every
+  event goes through `RecordBuilder.append`, which copies;
 - its `zuiApply`, to apply the new requests, ignoring what its platform
   lacks;
 - `zui_testing.expectHostConforms`'s checks, which cover each event it

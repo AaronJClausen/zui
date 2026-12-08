@@ -50,10 +50,7 @@ const TestHost = struct {
     pub fn zuiPoll(self: *TestHost, _: zui.WindowId, record: *zui.RecordBuilder) bool {
         if (self.polls == self.closes_after_polls) return false;
         record.begin(.{ .now = self.now(), .viewport = .{ 400, 300 }, .scale = @splat(self.scale) });
-        if (self.polls < self.script.len) for (self.script[self.polls]) |event| switch (event) {
-            .text => |text| record.appendText(text),
-            else => record.append(event),
-        };
+        if (self.polls < self.script.len) for (self.script[self.polls]) |event| record.append(event);
         for (0..self.flood) |_| record.append(.{ .pointer_leave = .mouse });
         self.polls += 1;
         return true;

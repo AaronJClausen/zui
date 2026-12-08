@@ -1,26 +1,21 @@
 const std = @import("std");
 const zui = @import("zui");
 
-/// Queued text and paths point into the inbox, so it must not move while it
+/// Queued text and dropped items point into the inbox, so it must not move while it
 /// holds events. Positions are in surface coordinates until `drainInto`.
 pub const Inbox = struct {
     events: [event_capacity]zui.Event = undefined,
     event_count: usize = 0,
     text: [text_capacity]u8 = undefined,
     text_len: usize = 0,
-    paths: [path_capacity]u8 = undefined,
-    path_len: usize = 0,
+    dropped_items: [dropped_item_capacity]u8 = undefined,
+    dropped_item_len: usize = 0,
     dropped_events: u32 = 0,
     dropped_bytes: u32 = 0,
 
     pub const event_capacity = 512;
     pub const text_capacity = 1024;
-    pub const path_capacity = 16 * 1024;
-
-    pub const Conversion = struct {
-        surface_coordinates_per_unit: f32,
-        wheel_deltas_in: enum { surface_coordinates, layout_units },
-    };
+    pub const dropped_item_capacity = 16 * 1024;
 
     /// A drag outside the window can send a leave after every move.
     /// Collapsing them, and dropping the oldest from a full inbox, keeps
@@ -31,6 +26,13 @@ pub const Inbox = struct {
             .pointer_move => |move| while (self.event_count > 0 and hoveringPointer(self.events[self.event_count - 1]) == move.pointer.id) {
                 self.event_count -= 1;
             },
+            .drag_over => |drag| if (drag.phase == .moved and self.event_count > 0) {
+                const last = &self.events[self.event_count - 1];
+                if (last.* == .drag_over and last.drag_over.phase == .moved) {
+                    last.* = event;
+                    return;
+                }
+            },
             .pointer_leave => if (self.event_count > 0 and std.meta.eql(self.events[self.event_count - 1], event)) return,
             else => {},
         }
@@ -40,6 +42,21 @@ pub const Inbox = struct {
         }
         self.events[self.event_count] = event;
         self.event_count += 1;
+    }
+
+    /// Queues an edit of the text the last frame showed before the text typed
+    /// since, which would make it an edit of older text.
+    pub fn pushBeforeTypedText(self: *Inbox, event: zui.Event) void {
+        if (!self.makeRoom()) {
+            self.dropped_events +|= 1;
+            return;
+        }
+        self.events[self.event_count] = event;
+        self.event_count += 1;
+        const queued = self.events[0..self.event_count];
+        for (queued, 0..) |before, index| if (before == .text and before.text.len != 0) {
+            return std.mem.rotate(zui.Event, queued[index..], queued.len - index - 1);
+        };
     }
 
     fn makeRoom(self: *Inbox) bool {
@@ -120,61 +137,50 @@ pub const Inbox = struct {
         self.push(.{ .composition = queued });
     }
 
-    /// Takes a drop's paths, each followed by a 0 byte.
+    /// Takes a drop's items, written as `zui.DataDropped.items`.
     ///
     /// ```zig
-    /// const path_list_len = writePaths(inbox.unusedPathBytes());
-    /// inbox.pushFilesDropped(position, path_list_len, at);
+    /// const items_len = writeItems(inbox.unusedItemBytes());
+    /// inbox.pushDataDropped(position, items_len, at);
     /// ```
-    pub fn unusedPathBytes(self: *Inbox) []u8 {
-        return self.paths[self.path_len..];
+    pub fn unusedItemBytes(self: *Inbox) []u8 {
+        return self.dropped_items[self.dropped_item_len..];
     }
 
-    pub fn pushFilesDropped(self: *Inbox, position: [2]f32, path_list_len: usize, at: zui.Instant) void {
-        if (path_list_len == 0) return;
-        const path_list = self.unusedPathBytes()[0..path_list_len];
-        self.path_len += path_list_len;
-        self.push(.{ .files_dropped = .{ .position = position, .path_list = path_list, .at = at } });
+    pub fn pushDataDropped(self: *Inbox, position: [2]f32, items_len: usize, at: zui.Instant) void {
+        if (items_len == 0) return;
+        const items = self.unusedItemBytes()[0..items_len];
+        self.dropped_item_len += items_len;
+        self.push(.{ .data_dropped = .{ .position = position, .items = items, .at = at } });
     }
 
-    pub fn drainInto(self: *Inbox, record: *zui.RecordBuilder, conversion: Conversion) bool {
+    pub fn drainInto(self: *Inbox, record: *zui.RecordBuilder, surface_coordinates_per_unit: f32) bool {
         var terminate_requested = false;
         for (self.events[0..self.event_count]) |queued| {
-            const converted = inLayoutUnits(queued, conversion);
-            switch (converted) {
-                .text => |text| record.appendText(text),
-                .files_dropped => |drop| record.appendFilesDropped(drop),
-                .lifecycle => |change| {
-                    if (change == .terminate_requested) terminate_requested = true;
-                    record.append(converted);
-                },
-                else => record.append(converted),
-            }
+            if (queued == .lifecycle and queued.lifecycle == .terminate_requested) terminate_requested = true;
+            record.append(inLayoutUnits(queued, surface_coordinates_per_unit));
         }
         record.dropped_events +|= self.dropped_events;
         record.dropped_text_bytes +|= self.dropped_bytes;
         self.event_count = 0;
         self.text_len = 0;
-        self.path_len = 0;
+        self.dropped_item_len = 0;
         self.dropped_events = 0;
         self.dropped_bytes = 0;
         return terminate_requested;
     }
 
-    fn inLayoutUnits(queued: zui.Event, conversion: Conversion) zui.Event {
-        const surface_coordinates_per_unit = conversion.surface_coordinates_per_unit;
+    fn inLayoutUnits(queued: zui.Event, surface_coordinates_per_unit: f32) zui.Event {
         var converted = queued;
         switch (converted) {
             .pointer_down, .pointer_up => |*press| divide(&press.pointer.position, surface_coordinates_per_unit),
             .pointer_move => |*move| divide(&move.pointer.position, surface_coordinates_per_unit),
             .wheel => |*wheel| {
                 divide(&wheel.position, surface_coordinates_per_unit);
-                if (wheel.unit == .units) switch (conversion.wheel_deltas_in) {
-                    .surface_coordinates => divide(&wheel.delta, surface_coordinates_per_unit),
-                    .layout_units => {},
-                };
+                if (wheel.unit == .units) divide(&wheel.delta, surface_coordinates_per_unit);
             },
-            .files_dropped => |*drop| divide(&drop.position, surface_coordinates_per_unit),
+            .drag_over => |*drag| divide(&drag.position, surface_coordinates_per_unit),
+            .data_dropped => |*drop| divide(&drop.position, surface_coordinates_per_unit),
             else => {},
         }
         return converted;
@@ -191,43 +197,26 @@ fn mouseMove(x: f32) zui.Event {
     return .{ .pointer_move = .{ .pointer = .{ .id = .mouse, .kind = .mouse, .position = .{ x, 0 }, .at = .zero } } };
 }
 
-fn drainedWheel(wheel: zui.Wheel, conversion: Inbox.Conversion) zui.Wheel {
+fn drainedWheel(wheel: zui.Wheel, surface_coordinates_per_unit: f32) zui.Wheel {
     var inbox: Inbox = .{};
     inbox.push(.{ .wheel = wheel });
     var events: [1]zui.Event = undefined;
     var record: zui.RecordBuilder = .init(&events, &.{});
-    _ = inbox.drainInto(&record, conversion);
+    _ = inbox.drainInto(&record, surface_coordinates_per_unit);
     return record.events()[0].wheel;
 }
 
 test "a wheel's delta in surface coordinates is converted as its position is, so it scrolls the same distance on screen at any zoom" {
     for ([_]f32{ 1, 2, 0.5 }) |surface_coordinates_per_unit| {
-        const wheel = drainedWheel(.{ .position = .{ 40, 80 }, .delta = .{ 0, 40 }, .at = .zero }, .{
-            .surface_coordinates_per_unit = surface_coordinates_per_unit,
-            .wheel_deltas_in = .surface_coordinates,
-        });
+        const wheel = drainedWheel(.{ .position = .{ 40, 80 }, .delta = .{ 0, 40 }, .at = .zero }, surface_coordinates_per_unit);
         try std.testing.expectEqual([2]f32{ 40 / surface_coordinates_per_unit, 80 / surface_coordinates_per_unit }, wheel.position);
         try std.testing.expectEqual(@as(f32, 40), wheel.delta[1] * surface_coordinates_per_unit);
     }
 }
 
-test "a wheel's delta in layout units is kept while its position is converted" {
-    for ([_]f32{ 1, 2, 0.5 }) |surface_coordinates_per_unit| {
-        const wheel = drainedWheel(.{ .position = .{ 40, 80 }, .delta = .{ 0, 40 }, .at = .zero }, .{
-            .surface_coordinates_per_unit = surface_coordinates_per_unit,
-            .wheel_deltas_in = .layout_units,
-        });
-        try std.testing.expectEqual([2]f32{ 40 / surface_coordinates_per_unit, 80 / surface_coordinates_per_unit }, wheel.position);
-        try std.testing.expectEqual([2]f32{ 0, 40 }, wheel.delta);
-    }
-}
-
 test "a wheel's steps are kept at any zoom" {
     for ([_]f32{ 1, 2, 0.5 }) |surface_coordinates_per_unit| {
-        const wheel = drainedWheel(.{ .position = .{ 40, 80 }, .delta = .{ 0, 1.5 }, .unit = .steps, .at = .zero }, .{
-            .surface_coordinates_per_unit = surface_coordinates_per_unit,
-            .wheel_deltas_in = .surface_coordinates,
-        });
+        const wheel = drainedWheel(.{ .position = .{ 40, 80 }, .delta = .{ 0, 1.5 }, .unit = .steps, .at = .zero }, surface_coordinates_per_unit);
         try std.testing.expectEqual([2]f32{ 40 / surface_coordinates_per_unit, 80 / surface_coordinates_per_unit }, wheel.position);
         try std.testing.expectEqual([2]f32{ 0, 1.5 }, wheel.delta);
     }
@@ -341,46 +330,69 @@ test "a second redraw is dropped while one is queued, whatever came between, and
     try std.testing.expectEqual(@as(u32, 0), inbox.dropped_events);
 }
 
-test "each drop keeps the paths written for it, and one with none queues nothing" {
+test "each drop keeps the items written for it, and one with none queues nothing" {
     var inbox: Inbox = .{};
-    inbox.pushFilesDropped(.{ 0, 0 }, 0, .zero);
+    inbox.pushDataDropped(.{ 0, 0 }, 0, .zero);
     try std.testing.expectEqual(@as(usize, 0), inbox.event_count);
-    for ([_][]const u8{ "/first\x00", "/second\x00/third\x00" }) |path_list| {
-        @memcpy(inbox.unusedPathBytes()[0..path_list.len], path_list);
-        inbox.pushFilesDropped(.{ 3, 4 }, path_list.len, .zero);
+    for ([_][]const u8{ "\x00/first\x00", "\x00/second\x00\x02third\x00" }) |items| {
+        @memcpy(inbox.unusedItemBytes()[0..items.len], items);
+        inbox.pushDataDropped(.{ 3, 4 }, items.len, .zero);
     }
     try std.testing.expectEqual(@as(usize, 2), inbox.event_count);
-    try std.testing.expectEqualStrings("/first\x00", inbox.events[0].files_dropped.path_list);
-    try std.testing.expectEqualStrings("/second\x00/third\x00", inbox.events[1].files_dropped.path_list);
+    try std.testing.expectEqualStrings("\x00/first\x00", inbox.events[0].data_dropped.items);
+    try std.testing.expectEqualStrings("\x00/second\x00\x02third\x00", inbox.events[1].data_dropped.items);
+}
+
+test "consecutive moves of a drag from outside become the last, and its entering and leaving are kept" {
+    var inbox: Inbox = .{};
+    for ([_]zui.DragOver.Phase{ .entered, .moved, .moved, .left }, 0..) |phase, index| {
+        inbox.push(.{ .drag_over = .{ .phase = phase, .position = .{ @floatFromInt(index), 0 }, .kinds = .initEmpty(), .at = .zero } });
+    }
+    try std.testing.expectEqual(@as(usize, 3), inbox.event_count);
+    try std.testing.expectEqual(@as(f32, 2), inbox.events[1].drag_over.position[0]);
+    try std.testing.expectEqual(zui.DragOver.Phase.left, inbox.events[2].drag_over.phase);
+}
+
+test "edits pushed before typed text keep their order ahead of it, and stay after the keys before it" {
+    var inbox: Inbox = .{};
+    inbox.push(.{ .key_down = .{ .key = .a, .at = .zero } });
+    inbox.pushText("a");
+    for ([_]u32{ 1, 2 }) |revision| inbox.pushBeforeTypedText(.{ .text_edit = .{ .field = 1, .revision = revision, .replace = .{ 0, 0 }, .text = "", .at = .zero } });
+    try std.testing.expectEqual(@as(usize, 4), inbox.event_count);
+    try std.testing.expect(inbox.events[0] == .key_down);
+    try std.testing.expectEqual(@as(u32, 1), inbox.events[1].text_edit.revision);
+    try std.testing.expectEqual(@as(u32, 2), inbox.events[2].text_edit.revision);
+    try std.testing.expectEqualStrings("a", inbox.events[3].text);
 }
 
 test "draining converts positions to layout units, reports a terminate request and what was dropped, and keeps nothing queued" {
-    const conversion: Inbox.Conversion = .{ .surface_coordinates_per_unit = 2, .wheel_deltas_in = .layout_units };
     var inbox: Inbox = .{ .dropped_events = 3, .dropped_bytes = 5 };
     inbox.push(mouseMove(40));
     inbox.push(.{ .pointer_down = mouse_press });
     inbox.pushText("typed");
-    const path_list = "/dropped\x00";
-    @memcpy(inbox.unusedPathBytes()[0..path_list.len], path_list);
-    inbox.pushFilesDropped(.{ 20, 60 }, path_list.len, .zero);
+    const items = "\x00/dropped\x00";
+    @memcpy(inbox.unusedItemBytes()[0..items.len], items);
+    inbox.push(.{ .drag_over = .{ .phase = .left, .position = .{ 20, 60 }, .kinds = .initOne(.path), .at = .zero } });
+    inbox.pushDataDropped(.{ 20, 60 }, items.len, .zero);
     inbox.push(.{ .lifecycle = .terminate_requested });
 
     var events: [8]zui.Event = undefined;
     var text: [64]u8 = undefined;
     var record: zui.RecordBuilder = .init(&events, &text);
-    try std.testing.expect(inbox.drainInto(&record, conversion));
+    try std.testing.expect(inbox.drainInto(&record, 2));
     const drained = record.events();
-    try std.testing.expectEqual(@as(usize, 5), drained.len);
+    try std.testing.expectEqual(@as(usize, 6), drained.len);
     try std.testing.expectEqual(@as(f32, 20), drained[0].pointer_move.pointer.position[0]);
     try std.testing.expectEqual([2]f32{ 0.5, 0.5 }, drained[1].pointer_down.pointer.position);
     try std.testing.expectEqualStrings("typed", drained[2].text);
-    try std.testing.expectEqual([2]f32{ 10, 30 }, drained[3].files_dropped.position);
-    try std.testing.expectEqualStrings(path_list, drained[3].files_dropped.path_list);
+    try std.testing.expectEqual([2]f32{ 10, 30 }, drained[3].drag_over.position);
+    try std.testing.expectEqual([2]f32{ 10, 30 }, drained[4].data_dropped.position);
+    try std.testing.expectEqualStrings(items, drained[4].data_dropped.items);
 
-    try std.testing.expect(!inbox.drainInto(&record, conversion));
-    try std.testing.expectEqual(@as(usize, 5), record.events().len);
+    try std.testing.expect(!inbox.drainInto(&record, 2));
+    try std.testing.expectEqual(@as(usize, 6), record.events().len);
     try std.testing.expectEqual(@as(u32, 3), record.dropped_events);
     try std.testing.expectEqual(@as(u32, 5), record.dropped_text_bytes);
     try std.testing.expectEqual(@as(usize, 0), inbox.text_len);
-    try std.testing.expectEqual(@as(usize, Inbox.path_capacity), inbox.unusedPathBytes().len);
+    try std.testing.expectEqual(@as(usize, Inbox.dropped_item_capacity), inbox.unusedItemBytes().len);
 }

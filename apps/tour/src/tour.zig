@@ -754,7 +754,7 @@ pub fn Tour(comptime kit: type) type {
         }
 
         fn captionButtons(tour: *Self, ui: *Ui, frame_shell: *const Shell) void {
-            const maximized = ui.environment().window_maximized;
+            const maximized = ui.environment().window_state == .maximized;
             if (captionButton(ui, frame_shell, ids.minimize, .minimize_button, frame_shell.message(.caption_minimize, .{}), false)) tour.window_request = .minimize;
             if (captionButton(ui, frame_shell, ids.maximize, .maximize_button, if (maximized) frame_shell.message(.caption_restore, .{}) else frame_shell.message(.caption_maximize, .{}), maximized)) tour.window_request = .toggle_maximized;
             if (captionButton(ui, frame_shell, ids.close, .close_button, frame_shell.message(.close_button, .{}), false)) tour.window_request = .close;

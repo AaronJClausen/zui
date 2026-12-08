@@ -587,13 +587,14 @@ pub const Atoms = struct {
     gtk_show_window_menu: Atom = 0,
     kde_net_wm_blur_behind_region: Atom = 0,
     net_wm_state_hidden: Atom = 0,
+    net_wm_state_fullscreen: Atom = 0,
 
     const names: [std.meta.fields(Atoms).len][]const u8 = .{
-        "WM_PROTOCOLS",         "WM_DELETE_WINDOW",   "_NET_WM_NAME",  "UTF8_STRING",                  "CLIPBOARD",                    "TARGETS",            "TEXT",                  "text/plain;charset=utf-8",
-        "INCR",                 "ZUI_CLIPBOARD",      "ZUI_DROP",      "text/uri-list",                "XdndAware",                    "XdndEnter",          "XdndPosition",          "XdndStatus",
-        "XdndLeave",            "XdndDrop",           "XdndFinished",  "XdndSelection",                "XdndTypeList",                 "XdndActionCopy",     "WM_CHANGE_STATE",       "_MOTIF_WM_HINTS",
-        "_NET_SUPPORTED",       "_NET_WM_MOVERESIZE", "_NET_WM_STATE", "_NET_WM_STATE_MAXIMIZED_VERT", "_NET_WM_STATE_MAXIMIZED_HORZ", "_NET_FRAME_EXTENTS", "_GTK_SHOW_WINDOW_MENU", "_KDE_NET_WM_BLUR_BEHIND_REGION",
-        "_NET_WM_STATE_HIDDEN",
+        "WM_PROTOCOLS",         "WM_DELETE_WINDOW",         "_NET_WM_NAME",  "UTF8_STRING",                  "CLIPBOARD",                    "TARGETS",            "TEXT",                  "text/plain;charset=utf-8",
+        "INCR",                 "ZUI_CLIPBOARD",            "ZUI_DROP",      "text/uri-list",                "XdndAware",                    "XdndEnter",          "XdndPosition",          "XdndStatus",
+        "XdndLeave",            "XdndDrop",                 "XdndFinished",  "XdndSelection",                "XdndTypeList",                 "XdndActionCopy",     "WM_CHANGE_STATE",       "_MOTIF_WM_HINTS",
+        "_NET_SUPPORTED",       "_NET_WM_MOVERESIZE",       "_NET_WM_STATE", "_NET_WM_STATE_MAXIMIZED_VERT", "_NET_WM_STATE_MAXIMIZED_HORZ", "_NET_FRAME_EXTENTS", "_GTK_SHOW_WINDOW_MENU", "_KDE_NET_WM_BLUR_BEHIND_REGION",
+        "_NET_WM_STATE_HIDDEN", "_NET_WM_STATE_FULLSCREEN",
     };
 
     pub fn intern(connection: *Connection) Atoms {

@@ -29,7 +29,7 @@ const TestHost = struct {
         if (!self.window_open) return false;
         record.begin(.{ .now = self.now(), .viewport = .{ 800, 600 }, .scale = @splat(2) });
         for (self.queued[0..self.queued_count]) |event| record.append(event);
-        if (self.queued_text.len != 0) record.appendText(self.queued_text);
+        if (self.queued_text.len != 0) record.append(.{ .text = self.queued_text });
         self.queued_count = 0;
         self.queued_text = "";
         return true;
@@ -302,7 +302,7 @@ test "a record builder keeps events in order and drops the newest that do not fi
     builder.append(.{ .pointer_leave = .mouse });
     builder.append(.{ .pointer_cancel = .mouse });
     builder.append(.{ .pointer_leave = @enumFromInt(1) });
-    builder.appendText("lost");
+    builder.append(.{ .text = "lost" });
 
     const record = builder.record();
     try testing.expectEqual(@as(usize, 2), record.events.len);
@@ -325,9 +325,9 @@ test "a record builder copies text, and cuts what does not fit at a character bo
     builder.begin(.{ .now = .zero, .viewport = .{ 100, 100 } });
 
     var host_text = "ab".*;
-    builder.appendText(&host_text);
+    builder.append(.{ .text = &host_text });
     host_text = "xx".*;
-    builder.appendText("cé€");
+    builder.append(.{ .text = "cé€" });
 
     const events = builder.events();
     try testing.expectEqual(@as(usize, 2), events.len);
@@ -337,48 +337,26 @@ test "a record builder copies text, and cuts what does not fit at a character bo
     try testing.expectEqual(@as(u32, 0), builder.dropped_events);
 }
 
-test "a record builder copies dropped paths, and drops whole the paths that do not fit" {
+test "a record builder copies dropped items, and drops whole the items that do not fit" {
     var event_buffer: [4]zui.Event = undefined;
-    var text_buffer: [16]u8 = undefined;
+    var text_buffer: [18]u8 = undefined;
     var builder: zui.RecordBuilder = .init(&event_buffer, &text_buffer);
     builder.begin(.{ .now = .zero, .viewport = .{ 100, 100 } });
 
-    var host_paths = "C:\\a\x00C:\\long\\b\x00".*;
-    builder.appendFilesDropped(.{ .position = .{ 5, 6 }, .path_list = &host_paths, .at = .fromNanoseconds(3) });
-    host_paths = @splat('x');
-    builder.appendFilesDropped(.{ .position = .{ 7, 8 }, .path_list = "too long a path\x00", .at = .zero });
+    var host_items = "\x00C:\\a\x00\x03zui://long\x00".*;
+    builder.append(.{ .data_dropped = .{ .position = .{ 5, 6 }, .items = &host_items, .at = .fromNanoseconds(3) } });
+    host_items = @splat('x');
+    builder.append(.{ .data_dropped = .{ .position = .{ 7, 8 }, .items = "\x00too long a path\x00", .at = .zero } });
 
     const events = builder.events();
     try testing.expectEqual(@as(usize, 1), events.len);
-    const drop = events[0].files_dropped;
+    const drop = events[0].data_dropped;
     try testing.expectEqual([2]f32{ 5, 6 }, drop.position);
-    var paths = drop.paths();
-    try testing.expectEqualStrings("C:\\a", paths.next().?);
-    try testing.expectEqualStrings("C:\\long\\b", paths.next().?);
-    try testing.expectEqual(@as(?[]const u8, null), paths.next());
-    try testing.expectEqual(@as(u32, 16), builder.dropped_text_bytes);
-}
-
-test "append copies what an event points to, as appendText and appendFilesDropped do" {
-    var event_buffer: [4]zui.Event = undefined;
-    var text_buffer: [16]u8 = undefined;
-    var builder: zui.RecordBuilder = .init(&event_buffer, &text_buffer);
-    builder.begin(.{ .now = .zero, .viewport = .{ 100, 100 } });
-
-    var host_text = "héllo".*;
-    var host_paths = "/a\x00".*;
-    builder.append(.{ .text = &host_text });
-    builder.append(.{ .files_dropped = .{ .position = .{ 1, 2 }, .path_list = &host_paths, .at = .zero } });
-    host_text = @splat('x');
-    host_paths = @splat('x');
-    builder.append(.{ .text = "0123456789" });
-
-    const events = builder.events();
-    try testing.expectEqual(@as(usize, 3), events.len);
-    try testing.expectEqualStrings("héllo", events[0].text);
-    try testing.expectEqualStrings("/a\x00", events[1].files_dropped.path_list);
-    try testing.expectEqualStrings("0123456", events[2].text);
-    try testing.expectEqual(@as(u32, 3), builder.dropped_text_bytes);
+    var items = drop.iterator();
+    try testing.expectEqualStrings("C:\\a", items.next().?.bytes);
+    try testing.expectEqualStrings("zui://long", items.next().?.bytes);
+    try testing.expectEqual(@as(?zui.DataItem, null), items.next());
+    try testing.expectEqual(@as(u32, 17), builder.dropped_text_bytes);
 }
 
 test "append copies a composition's, a text edit's and a data drop's bytes" {

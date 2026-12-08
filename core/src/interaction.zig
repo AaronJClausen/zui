@@ -685,8 +685,6 @@ pub fn State(comptime max_contacts: u8, comptime max_chain: usize, comptime max_
         acted_on_count: u32,
         dropped_paths: [max_path_bytes]u8,
         dropped_path_len: u32,
-        drops: [if (max_path_bytes == 0) 0 else max_events]input.FilesDropped,
-        drop_count: u16,
         data_drops: [if (max_path_bytes == 0) 0 else max_events]input.DataDropped,
         data_drop_count: u16,
         gamepad_events: [max_events]input.GamepadEvent,
@@ -777,7 +775,6 @@ pub fn State(comptime max_contacts: u8, comptime max_chain: usize, comptime max_
             self.acted_on_count = 0;
             self.applying_origin = .host;
             self.dropped_path_len = 0;
-            self.drop_count = 0;
             self.data_drop_count = 0;
             self.gamepad_event_count = 0;
             self.os_gesture_count = 0;
@@ -1009,16 +1006,20 @@ pub fn State(comptime max_contacts: u8, comptime max_chain: usize, comptime max_
 
         pub fn keyPressed(self: *const Self, key: input.Key) bool {
             for (self.key_events[0..self.key_event_count]) |event| {
-                if (event.key == key) return true;
+                if (isPressOf(key, event)) return true;
             }
             return false;
         }
 
         pub fn chordPressed(self: *const Self, chord: input.Chord) bool {
             for (self.key_events[0..self.key_event_count]) |event| {
-                if (event.key == chord.key and event.modifiers.held() == chord.modifiers.held()) return true;
+                if (isPressOf(chord.key, event) and event.modifiers.held() == chord.modifiers.held()) return true;
             }
             return false;
+        }
+
+        fn isPressOf(key: input.Key, event: input.KeyEvent) bool {
+            return event.key == key or (key == .enter and event.key == .numpad_enter);
         }
 
         pub fn physicalKeyPressed(self: *const Self, key: input.PhysicalKey) bool {

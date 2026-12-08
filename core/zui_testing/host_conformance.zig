@@ -869,10 +869,7 @@ fn PostedQueue(comptime capacity: usize, comptime drops_newest_when_full: bool) 
         }
 
         fn drainInto(self: *Self, record: *zui.RecordBuilder) void {
-            for (self.events[0..self.count]) |event| switch (event) {
-                .text => |text| record.appendText(text),
-                else => record.append(event),
-            };
+            for (self.events[0..self.count]) |event| record.append(event);
             self.count = 0;
         }
     };

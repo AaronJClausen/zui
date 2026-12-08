@@ -40,6 +40,8 @@ const b_typed = [_]zui.Event{ .{ .key_down = key(.b, .key_b, .{}) }, .{ .text = 
 const control: zui.Modifiers = .{ .control = true };
 const wheeled_at: [2]f32 = .{ 640, 400 };
 const tapped_at: [2]f32 = .{ 300, 300 };
+const dragged_to: [2]f32 = .{ 200, 300 };
+const dropped_at: [2]f32 = .{ 210, 300 };
 
 const expected_records = [_]ExpectedRecord{
     .{ .cursor_after = .default },
@@ -69,6 +71,9 @@ const expected_records = [_]ExpectedRecord{
     .{ .events = &.{.{ .wheel = .{ .position = wheeled_at, .delta = .{ 0, 120 }, .at = .zero } }} },
     .{ .events = &.{.{ .wheel = .{ .position = wheeled_at, .delta = .{ 0, -5 }, .modifiers = control, .at = .zero } }} },
     .{ .events = &.{ .{ .pointer_down = .{ .pointer = touch(tapped_at, 1) } }, .{ .pointer_up = .{ .pointer = touch(tapped_at, 0) } } } },
+    .{ .events = &.{ dragOver(.entered, dragged_to, .uri), dragOver(.moved, dropped_at, .uri), dragOver(.left, dropped_at, .uri), .{ .data_dropped = .{ .position = dropped_at, .items = "\x03https://ziglang.org/\x00", .at = .zero } } } },
+    .{ .events = &.{ dragOver(.entered, dragged_to, .text), dragOver(.left, dragged_to, .text) } },
+    .{ .events = &.{ dragOver(.entered, dragged_to, .text), dragOver(.left, dragged_to, .text), .{ .data_dropped = .{ .position = dragged_to, .items = "\x02héllo\x00", .at = .zero } } } },
     .{ .viewport = .{ 1024, 768 }, .scale = @splat(2) },
     .{ .viewport = .{ 1024, 768 }, .scale = @splat(2), .events = &.{.{ .lifecycle = .background }} },
     .{ .viewport = .{ 1024, 768 }, .scale = @splat(2), .events = &.{.{ .lifecycle = .foreground }} },
@@ -83,6 +88,10 @@ const expected_records = [_]ExpectedRecord{
         .events = &.{ .{ .key_down = .{ .key = .numpad_1, .physical = .numpad_1, .modifiers = .{ .alt_graph = true, .caps_lock = true }, .repeat = true, .at = .zero } }, .{ .text = "1" } },
     },
 };
+
+fn dragOver(phase: zui.DragOver.Phase, position: [2]f32, kind: zui.DataKind) zui.Event {
+    return .{ .drag_over = .{ .phase = phase, .position = position, .kinds = .initOne(kind), .at = .zero } };
+}
 
 /// A touch lifted has no pressure.
 fn touch(position: [2]f32, pressure: f32) zui.Pointer {
@@ -197,6 +206,7 @@ fn sameEvent(sent: zui.Event, wanted: zui.Event) bool {
         .text => |typed| std.mem.eql(u8, typed, wanted.text),
         .composition => |composition| std.mem.eql(u8, composition.text, wanted.composition.text) and std.meta.eql(withoutBrowserChosenValues(sent), withoutBrowserChosenValues(wanted)),
         .text_edit => |edit| std.mem.eql(u8, edit.text, wanted.text_edit.text) and std.meta.eql(withoutBrowserChosenValues(sent), withoutBrowserChosenValues(wanted)),
+        .data_dropped => |drop| std.mem.eql(u8, drop.items, wanted.data_dropped.items) and std.meta.eql(withoutBrowserChosenValues(sent), withoutBrowserChosenValues(wanted)),
         .key_down, .key_up => |sent_key| (sent_key.scancode != 0) == (sent_key.physical != .unidentified) and std.meta.eql(withoutBrowserChosenValues(sent), wanted),
         .pointer_down, .pointer_up => |pressed| (pressed.pointer.kind == .mouse or (pressed.pointer.id != .mouse and pressed.pointer.contact[0] > 0)) and std.meta.eql(withoutBrowserChosenValues(sent), wanted),
         else => std.meta.eql(withoutBrowserChosenValues(sent), wanted),
@@ -218,6 +228,11 @@ fn withoutBrowserChosenValues(event: zui.Event) zui.Event {
         },
         .pointer_move => |*moved| moved.pointer.at = .zero,
         .wheel => |*wheel| wheel.at = .zero,
+        .drag_over => |*drag| drag.at = .zero,
+        .data_dropped => |*drop| {
+            drop.at = .zero;
+            drop.items = no_text;
+        },
         .composition => |*composition| {
             composition.at = .zero;
             composition.text = no_text;
@@ -240,6 +255,8 @@ fn instantOf(event: zui.Event) ?zui.Instant {
         .pointer_down, .pointer_up => |pressed| pressed.pointer.at,
         .pointer_move => |moved| moved.pointer.at,
         .wheel => |wheel| wheel.at,
+        .drag_over => |drag| drag.at,
+        .data_dropped => |drop| drop.at,
         .composition => |composition| composition.at,
         .text_edit => |edit| edit.at,
         .key_down, .key_up => |pressed| pressed.at,

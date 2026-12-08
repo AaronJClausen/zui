@@ -263,7 +263,7 @@ pub fn Session(comptime Reviewed: type) type {
         pub fn pressKey(session: *Self, key: zui.Key) bool {
             if (session.draft) |*draft| {
                 switch (key) {
-                    .enter => session.commitRemark(),
+                    .enter, .numpad_enter => session.commitRemark(),
                     .escape => session.cancelRemark(),
                     .backspace => draft.deleteCharacter(),
                     else => {},

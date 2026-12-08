@@ -278,7 +278,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                         answered = true;
                         continue;
                     } else continue,
-                    .enter => {
+                    .enter, .numpad_enter => {
                         result.activated = cursor;
                         answered = true;
                         continue;
@@ -557,7 +557,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                         if (only_cursor) _ = selection.toggle(state.cursor) else selection.only(state.cursor);
                         result.selection_changed = true;
                     },
-                    .enter => result.activated = state.cursor,
+                    .enter, .numpad_enter => result.activated = state.cursor,
                     else => {},
                 }
                 if (target) |moved_to| {
@@ -1627,7 +1627,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                     .end => state.cursor + 6 - column,
                     .page_down => cursor.addMonths(years).dayNumber(),
                     .page_up => cursor.addMonths(-years).dayNumber(),
-                    .enter, .space => {
+                    .enter, .numpad_enter, .space => {
                         if (isChoosable(state.cursor, options)) chosen.* = state.cursor;
                         continue;
                     },
@@ -1945,7 +1945,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                 .up => state.cursor -|= 1,
                 .home => state.cursor = 0,
                 .end => state.cursor = @intCast(count - 1),
-                .enter, .space => {
+                .enter, .numpad_enter, .space => {
                     time.* = .fromMinutes(@as(i32, state.cursor) * step);
                     chosen = true;
                 },
@@ -2018,8 +2018,8 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
 
         /// An area that takes files dropped on it, of the types in
         /// `accept`, and, unless `Payload` is `void`, a `Payload` dragged
-        /// onto it, drawn in the accent while one is over it. A drop of
-        /// files none of which it accepts is refused: it is drawn in the
+        /// onto it, drawn in the accent while one is over it. A drop
+        /// with no file it accepts is refused: it is drawn in the
         /// danger color for a moment and nothing is returned. Its message
         /// ends in a link that asks the application to choose files, also
         /// with Enter while focused. A `Payload` needs a context with
@@ -2041,7 +2041,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             const browse_id = id.child("browse");
             const now = ui.now();
             var taken: ?Drop(Payload) = null;
-            if (ui.rectOf(id)) |rect| for (ui.filesDropped()) |dropped| {
+            if (ui.rectOf(id)) |rect| for (ui.dataDropped()) |dropped| {
                 const at = dropped.position;
                 if (at[0] < rect.x or at[1] < rect.y or at[0] >= rect.x + rect.width or at[1] >= rect.y + rect.height) continue;
                 const files: DroppedFiles = .{ .event = dropped, .accept = options.accept };
@@ -2375,7 +2375,7 @@ pub fn Drop(comptime Payload: type) type {
 
 /// Files dropped on a drop zone, read through its `accept` patterns.
 pub const DroppedFiles = struct {
-    event: zui.FilesDropped,
+    event: zui.DataDropped,
     accept: []const []const u8,
 
     /// The paths of the files the zone accepts.
@@ -2385,16 +2385,16 @@ pub const DroppedFiles = struct {
     /// while (paths.next()) |path| app.attach(path);
     /// ```
     pub fn paths(dropped: DroppedFiles) AcceptedPaths {
-        return .{ .all = dropped.event.paths(), .accept = dropped.accept };
+        return .{ .all = dropped.event.iterator(), .accept = dropped.accept };
     }
 
     pub const AcceptedPaths = struct {
-        all: std.mem.TokenIterator(u8, .scalar),
+        all: zui.DataItems,
         accept: []const []const u8,
 
         pub fn next(iterator: *AcceptedPaths) ?[]const u8 {
-            while (iterator.all.next()) |path| {
-                if (accepts(iterator.accept, path)) return path;
+            while (iterator.all.next()) |item| {
+                if (item.kind == .path and accepts(iterator.accept, item.bytes)) return item.bytes;
             }
             return null;
         }

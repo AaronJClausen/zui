@@ -981,7 +981,7 @@ pub fn Views(comptime UiType: type, comptime Skin: type) type {
                     .right => .{ grid_step, 0 },
                     .up => .{ 0, -grid_step },
                     .down => .{ 0, grid_step },
-                    .enter, .space => {
+                    .enter, .numpad_enter, .space => {
                         if (view.selected != index) result.selection_changed = true;
                         view.selected = index;
                         continue;

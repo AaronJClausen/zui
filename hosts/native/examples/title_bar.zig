@@ -99,7 +99,7 @@ const TitleBarApp = struct {
         ui.open(.{ .id = ids.content, .layout = .{ .direction = .top_to_bottom, .sizing = .grow_both, .padding = .all(24), .child_gap = 8 } });
         ui.text(instructions, .{ .size = 15, .color = palette.text, .wrap = .words });
         ui.close();
-        if (environment.custom_title_bar and !environment.window_maximized) {
+        if (environment.custom_title_bar and environment.window_state == .normal) {
             ui.open(.{ .layout = .{ .sizing = .{ .width = .grow }, .child_alignment = .{ .x = .end } } });
             defer ui.close();
             ui.box(.{ .id = ids.grip, .chrome = .resize_bottom_right, .layout = .{ .sizing = .{ .width = .fixed(grip_size), .height = .fixed(grip_size) } }, .decoration = .{ .background = palette.hovered } });
@@ -120,7 +120,7 @@ const TitleBarApp = struct {
         _ = app.widgets.textField(ui, ids.search, &app.search, .{ .label = "Search" });
         ui.box(.{ .layout = .{ .sizing = .{ .width = .grow } } });
 
-        const maximized = ui.environment().window_maximized;
+        const maximized = ui.environment().window_state == .maximized;
         if (captionButton(ui, ids.minimize, .minimize_button, "Minimize", palette.hovered, palette)) app.host.minimize();
         if (captionButton(ui, ids.maximize, .maximize_button, if (maximized) "Restore" else "Maximize", palette.hovered, palette)) app.host.toggleMaximized();
         if (captionButton(ui, ids.close, .close_button, "Close", palette.close_hovered, palette)) app.host.close();

@@ -205,8 +205,10 @@ pub const WindowChrome = struct {
     decoration_mode: ?DecorationMode = null,
     snapshot: ChromeSnapshot = .{},
     maximized: bool = false,
+    fullscreen: bool = false,
     /// Applied by the `xdg_surface.configure` that follows.
     configured_maximized: bool = false,
+    configured_fullscreen: bool = false,
     presses: ChromePresses = .{},
     last_request: ?WindowManagerRequest = null,
     requests_sent: u32 = 0,
@@ -289,8 +291,9 @@ pub const WindowChrome = struct {
     }
 
     pub fn applyConfigure(self: *WindowChrome) bool {
-        if (self.maximized == self.configured_maximized) return false;
+        if (self.maximized == self.configured_maximized and self.fullscreen == self.configured_fullscreen) return false;
         self.maximized = self.configured_maximized;
+        self.fullscreen = self.configured_fullscreen;
         return true;
     }
 
@@ -314,7 +317,7 @@ pub const WindowChrome = struct {
     }
 };
 
-pub const ToplevelState = enum(u32) { maximized = 1, suspended = 9 };
+pub const ToplevelState = enum(u32) { maximized = 1, fullscreen = 2, suspended = 9 };
 
 pub fn statesHold(states: []const u32, state: ToplevelState) bool {
     return std.mem.indexOfScalar(u32, states, @intFromEnum(state)) != null;

@@ -1,13 +1,19 @@
 const pointerKinds = { mouse: 0, touch: 1, pen: 2, eraser: 3 };
 const eraserButton = 5;
 const modifierStatesFromLowestBit = ["Shift", "Control", "Alt", "Meta", "AltGraph", "CapsLock", "NumLock"];
+const dragPhases = { entered: 0, moved: 1, left: 2 };
+// Files are not taken: a browser gives them no path.
+const droppedFormats = [
+  { type: "text/uri-list", isUriList: true, kindBit: 1 << 3 },
+  { type: "text/plain", isUriList: false, kindBit: 1 << 2 },
+];
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder();
 
 export const serviceFailures = { unavailable: 0, denied: 1 };
 
-export const sinkCalls = ["pointerDown", "pointerUp", "pointerMove", "pointerCancel", "pointerLeave", "wheel", "key", "typed", "compose", "editText", "setting", "pageShown", "clipboardText", "clipboardFailed"];
-export const sinkCallsEndingInATimeStamp = ["pointerDown", "pointerUp", "pointerMove", "wheel", "key", "compose", "editText"];
+export const sinkCalls = ["pointerDown", "pointerUp", "pointerMove", "pointerCancel", "pointerLeave", "wheel", "key", "typed", "compose", "editText", "dragOver", "dropData", "setting", "pageShown", "clipboardText", "clipboardFailed"];
+export const sinkCallsEndingInATimeStamp = ["pointerDown", "pointerUp", "pointerMove", "wheel", "key", "compose", "editText", "dragOver", "dropData"];
 
 export function exportsSink(wasm, memoryOf = () => wasm.memory) {
   const encodeInto = (text, at, most) => {
@@ -37,6 +43,12 @@ export function exportsSink(wasm, memoryOf = () => wasm.memory) {
     },
     editText(field, revision, text, replaced, selection, timeStamp) {
       wasm.zuiWebEditText(field, revision, encodeTyped(text), ...replaced, ...selection, timeStamp);
+    },
+    dragOver: (...call) => wasm.zuiWebDragOver(...call),
+    dropData(isUriList, data, x, y, timeStamp) {
+      const wholeBytes = textEncoder.encode(data).length;
+      const most = Math.min(wasm.zuiWebDroppedDataBytesMost() >>> 0, wholeBytes);
+      wasm.zuiWebDropData(isUriList, encodeInto(data, wasm.zuiWebDroppedData() >>> 0, most), wholeBytes, x, y, timeStamp);
     },
     setting(name, value) {
       const words = wasm.zuiWebSettingWords() >>> 0;
@@ -113,6 +125,16 @@ export class InputRecorder {
       event.preventDefault();
       this.key(event, false);
     });
+    this.drag = null;
+    this.listen("dragenter", (event) => this.dragged(event));
+    this.listen("dragover", (event) => this.dragged(event));
+    this.listen("dragleave", (event) => this.dragLeft(event));
+    this.listen("drop", (event) => {
+      event.preventDefault();
+      this.dragLeft(event);
+      const format = droppedFormatOf(event);
+      if (format) this.sink.dropData(format.isUriList, event.dataTransfer.getData(format.type), ...this.positionOf(event), event.timeStamp);
+    });
     this.listen("contextmenu", (event) => event.preventDefault());
   }
 
@@ -178,6 +200,23 @@ export class InputRecorder {
     return [...this.positionOf(event), event.buttons, modifiersOf(event), event.pressure, event.tiltX, event.tiltY, event.twist, event.width, event.height, event.timeStamp];
   }
 
+  // Without `preventDefault`, a file dropped would replace the page.
+  dragged(event) {
+    event.preventDefault();
+    const format = droppedFormatOf(event);
+    if (!format) event.dataTransfer.dropEffect = "none";
+    else if (/copy|all|uninitialized/i.test(event.dataTransfer.effectAllowed)) event.dataTransfer.dropEffect = "copy";
+    const drag = [format?.kindBit ?? 0, ...this.positionOf(event), modifiersOf(event)];
+    if (this.drag?.every((value, index) => value === drag[index])) return;
+    this.sink.dragOver(this.drag ? dragPhases.moved : dragPhases.entered, ...drag, event.timeStamp);
+    this.drag = drag;
+  }
+
+  dragLeft(event) {
+    if (this.drag) this.sink.dragOver(dragPhases.left, ...this.drag, event.timeStamp);
+    this.drag = null;
+  }
+
   key(event, down) {
     this.sink.key(down, event.key, event.code, modifiersOf(event), event.repeat, event.timeStamp);
   }
@@ -201,6 +240,10 @@ export class InputRecorder {
   errorName() {
     return this.cString(this.wasm.zuiWebErrorName());
   }
+}
+
+function droppedFormatOf(event) {
+  return droppedFormats.find(({ type }) => event.dataTransfer.types.includes(type));
 }
 
 // `MouseEvent.buttons` holds the secondary button in bit 1 and the middle

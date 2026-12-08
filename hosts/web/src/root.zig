@@ -244,7 +244,7 @@ test "a record goes back only with events, or when the canvas's size or scale ch
 
     const mouse: zui.Pointer = .{ .id = .mouse, .kind = .mouse, .position = .{ 40, 30 }, .at = at(30) };
     records.builder.append(.{ .pointer_down = .{ .pointer = mouse } });
-    records.builder.appendText("é");
+    records.builder.append(.{ .text = "é" });
     const pressed = try reader.read((try records.take(at(42))).?);
     try testing.expectEqual(at(42), pressed.params.now);
     try testing.expectEqualDeep(&[_]zui.Event{ .{ .pointer_down = .{ .pointer = mouse } }, .{ .text = "é" } }, pressed.events);
@@ -308,7 +308,7 @@ test "a record of every event the demo's records hold, each as large as it is wr
         .{ .composition = .{ .field = std.math.maxInt(u64), .text = "", .caret = 0, .replace = @splat(std.math.maxInt(u32)), .at = farthest } },
         .{ .text_edit = .{ .field = std.math.maxInt(u64), .revision = std.math.maxInt(u32), .replace = @splat(std.math.maxInt(u32)), .text = "", .selection = @splat(std.math.maxInt(u32)), .at = farthest } },
     };
-    records.builder.appendText("x" ** DemoUi.limits.max_text_input_bytes);
+    records.builder.append(.{ .text = "x" ** DemoUi.limits.max_text_input_bytes });
     while (records.builder.event_count < records.builder.event_buffer.len) {
         records.builder.append(largest[records.builder.event_count % largest.len]);
     }
@@ -332,7 +332,8 @@ test "a browser's key is the one its name or its place on the keyboard means" {
     try testing.expectEqual(zui.Key.numpad_1, browser_input.logicalKey("1", "Numpad1"));
     try testing.expectEqual(zui.Key.end, browser_input.logicalKey("End", "Numpad1"));
     try testing.expectEqual(zui.Key.numpad_add, browser_input.logicalKey("+", "NumpadAdd"));
-    try testing.expectEqual(zui.Key.enter, browser_input.logicalKey("Enter", "NumpadEnter"));
+    try testing.expectEqual(zui.Key.numpad_enter, browser_input.logicalKey("Enter", "NumpadEnter"));
+    try testing.expectEqual(zui.Key.enter, browser_input.logicalKey("Enter", "Enter"));
     try testing.expectEqual(zui.Key.unidentified, browser_input.logicalKey("LaunchMail", "LaunchMail"));
     try testing.expectEqual(0, browser_input.scancode(""));
     try testing.expect(browser_input.scancode("KeyA") != browser_input.scancode("KeyB"));

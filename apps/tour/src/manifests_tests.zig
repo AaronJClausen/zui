@@ -263,7 +263,7 @@ test "a manifest dropped on Import is parsed in a task with progress and lists t
     const zone = placed.rectOf(parts.drop_id) orelse return error.NoDropZone;
     fixture.harness.ui.release(placed);
     const at: zui.Instant = .fromNanoseconds(fixture.harness.frame_number * std.time.ns_per_s / 60);
-    fixture.harness.ui.release(fixture.harness.frameWith(window, &.{.{ .files_dropped = .{ .position = .{ zone.x + zone.width / 2, zone.y + zone.height / 2 }, .path_list = "/var/tmp/pre-arrival.csv\x00", .at = at } }}));
+    fixture.harness.ui.release(fixture.harness.frameWith(window, &.{.{ .data_dropped = .{ .position = .{ zone.x + zone.width / 2, zone.y + zone.height / 2 }, .items = "\x00/var/tmp/pre-arrival.csv\x00", .at = at } }}));
     for (0..3) |_| fixture.harness.ui.release(fixture.harness.frame(window));
     {
         const parsing = fixture.harness.frame(window);

@@ -1111,7 +1111,7 @@ lifts the card itself. A target asks `ui.dropped(id, Payload)` in the
 frame of the release, and `ui.draggedOver(id, Payload)` while a drag is
 over it: any element with a hit region, the list and the card under the
 pointer alike, receives it, and a payload of another type is `null`,
-never reinterpreted. Files dropped from the OS are `filesDropped`, not
+never reinterpreted. Files dropped from the OS are `dataDropped`, not
 this.
 
 `src/ui/board.zig`
@@ -1440,26 +1440,33 @@ pub fn declareStorageRow(ui: *Ui, messages: *const Messages, share: f64, checked
 
 ### Dropped files and lifecycle events · *shipped*
 
-Files dropped onto the window arrive with their drop position and paths.
-Lifecycle events cover suspend, resume, a termination request (Ctrl+C, a
-closing console, the session ending) and low memory. the native Windows
-host reports all of them; the native Linux host reports dropped files,
-SIGINT, SIGTERM and SIGHUP as termination requests, and the system
-sleeping and waking as suspend and resume; the terminal host reports
-Ctrl+C as the key and then a termination request, and puts the terminal
-back on SIGTERM, SIGHUP, SIGINT, SIGQUIT and, with
-`pub const panic = zui_terminal.panic;`, a panic; the web host reports
-the page hidden as suspend, and draws nothing until it is shown again,
-as resume.
+Files, links and text dropped onto the window arrive with their drop
+position as items, each a path, a link or text, and the host's
+`drag_over` events follow them while they are dragged over it. Lifecycle
+events cover suspend, resume, background, foreground, a termination
+request (Ctrl+C, a closing console, the session ending) and low memory.
+The native Windows host reports all of them, and dropped files, without
+`drag_over`; the native Linux host reports drops, SIGINT, SIGTERM and
+SIGHUP as termination requests, the system sleeping and waking as
+suspend and resume, and its windows hidden and seen again as background
+and foreground; the terminal host reports Ctrl+C as the key and then a
+termination request, and puts the terminal back on SIGTERM, SIGHUP,
+SIGINT, SIGQUIT and, with `pub const panic = zui_terminal.panic;`, a
+panic; the web host reports dropped links and text, and the page hidden
+as background, drawing nothing until it is shown again, as foreground.
 
 `src/ui/system.zig`
 
 ```zig
 fn handleSystemEvents(app: *App, ui: *Ui) void {
-    for (ui.filesDropped()) |drop| {
+    for (ui.dataDropped()) |drop| {
         const onto_album = app.albumAt(drop.position);
-        var paths = drop.paths();
-        while (paths.next()) |path| app.queueImport(path, onto_album);
+        var items = drop.iterator();
+        while (items.next()) |item| switch (item.kind) {
+            .path => app.queueImport(item.bytes, onto_album),
+            .uri => app.queueDownload(item.bytes, onto_album),
+            .grant, .text => {},
+        };
     }
 
     const lifecycle = ui.lifecycle();
@@ -1603,7 +1610,7 @@ element inside a title bar, a search field or a tab, stays yours as a
 buttons, so they show hover and press, but the host ends a press it
 works as `pointer_cancel`, so `clicked` comes only from the keyboard and
 Narrator: act on it through the host's `minimize`, `toggleMaximized` and
-`close`, and each button works once. `ui.environment().window_maximized`
+`close`, and each button works once. `ui.environment().window_state`
 picks the restore glyph. The native Windows host does all of it, keeping
 the system's border, rounded corners and shadow; there `zuiMenus.setBar`
 is `error.Unavailable`, so draw your menus in the title bar. The Wayland
@@ -1625,7 +1632,7 @@ fn titleBar(app: *App, ui: *Ui) void {
     defer ui.close();
     ui.text("Notes", .{ .size = 12 });
     _ = app.widgets.textField(ui, .of("search"), &app.search, .{ .label = "Search" }); // stays the application's
-    const maximized = ui.environment().window_maximized;
+    const maximized = ui.environment().window_state == .maximized;
     if (captionButton(ui, .of("maximize"), .maximize_button, if (maximized) "Restore" else "Maximize")) app.host.toggleMaximized();
     if (captionButton(ui, .of("close"), .close_button, "Close")) app.host.close();
 }

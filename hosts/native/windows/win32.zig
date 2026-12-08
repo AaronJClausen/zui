@@ -163,6 +163,7 @@ pub const SWP_NOZORDER = 0x0004;
 pub const SWP_NOACTIVATE = 0x0010;
 pub const SWP_FRAMECHANGED = 0x0020;
 pub const SIZE_RESTORED = 0;
+pub const SIZE_MINIMIZED = 1;
 pub const SIZE_MAXIMIZED = 2;
 pub const WM_SYSCOMMAND = 0x0112;
 pub const SC_MINIMIZE = 0xF020;
@@ -204,6 +205,7 @@ pub const NCCALCSIZE_PARAMS = extern struct {
 };
 pub const MK_LBUTTON = 0x0001;
 pub const MK_RBUTTON = 0x0002;
+pub const MK_MBUTTON = 0x0010;
 pub const USER_DEFAULT_SCREEN_DPI = 96;
 pub const DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2: isize = -4;
 

@@ -621,7 +621,6 @@ pub const Event = union(enum) {
     drag_over: DragOver,
     /// Files, granted files, text or links dropped from outside.
     data_dropped: DataDropped,
-    files_dropped: FilesDropped,
     /// Where the host put a popup surface.
     popup_placed: PopupPlaced,
     /// The host closed a popup surface, named by its element's id hash.
@@ -839,25 +838,6 @@ pub const PopupPlaced = struct { id: u64, origin: [2]f32, size: [2]f32 };
 /// platform has one; it may change when one is plugged in.
 pub const MonitorIndex = enum(u8) { first = 0, _ };
 
-/// Files the user dropped onto the surface.
-pub const FilesDropped = struct {
-    /// Where they were dropped, in layout units from the surface's top-left.
-    position: [2]f32,
-    /// Each path in UTF-8, followed by a 0 byte; `paths()` reads them.
-    path_list: []const u8,
-    at: Instant,
-
-    /// ```zig
-    /// for (ui.filesDropped()) |drop| {
-    ///     var paths = drop.paths();
-    ///     while (paths.next()) |path| open(path);
-    /// }
-    /// ```
-    pub fn paths(self: FilesDropped) std.mem.TokenIterator(u8, .scalar) {
-        return std.mem.tokenizeScalar(u8, self.path_list, 0);
-    }
-};
-
 /// What the OS tells an application about its life. A host reports each in
 /// the next record; one it cannot catch is not a value here.
 pub const Lifecycle = enum(u8) {
@@ -1067,10 +1047,6 @@ pub const Environment = struct {
     /// bar of its own, so the application draws one. False on a host
     /// without `custom_title_bar`, or where the system kept its own.
     custom_title_bar: bool = false,
-    /// The window fills its monitor's work area: a custom title bar shows
-    /// restore in place of maximize. Kept in step with `window_state`
-    /// until every host reports that.
-    window_maximized: bool = false,
     window_state: WindowState = .normal,
     /// The user's accent color, opaque, in sRGB. Null where the system has
     /// none, the user set none, or the host cannot read it.
@@ -1124,14 +1100,6 @@ pub const Environment = struct {
 
     pub fn apply(self: *Environment, change: EnvironmentChange) void {
         switch (change) {
-            .window_maximized => |maximized| {
-                self.window_maximized = maximized;
-                if (maximized) self.window_state = .maximized else if (self.window_state == .maximized) self.window_state = .normal;
-            },
-            .window_state => |window_state| {
-                self.window_state = window_state;
-                self.window_maximized = window_state == .maximized;
-            },
             .ui_font => |font| self.ui_font = font.keptFont(),
             inline else => |value, setting| @field(self, @tagName(setting)) = value,
         }
@@ -1159,7 +1127,6 @@ pub const EnvironmentChange = union(enum) {
     window_focused: bool,
     system_material: bool,
     custom_title_bar: bool,
-    window_maximized: bool,
     window_state: Environment.WindowState,
     accent: ?Color,
     ui_font: UiFontChange,

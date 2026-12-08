@@ -401,12 +401,28 @@ test "enter or space on the focused element counts as a click" {
     try testing.expect(ui.focused(b));
     try testing.expectEqual(zui.WidgetState.idle, ui.widgetState(b));
     try finish(&harness);
-    for ([_]zui.Key{ .enter, .space }) |key| {
+    for ([_]zui.Key{ .enter, .numpad_enter, .space }) |key| {
         ui = try step(&harness, .{ .keys_pressed = &.{key} }, .{});
         try testing.expect(ui.clicked(b));
         try testing.expectEqual(zui.WidgetState.focused, ui.widgetState(b));
         try finish(&harness);
     }
+}
+
+test "the keypad's Enter is also a press of Enter, alone and in a chord, and Enter is not a press of the keypad's" {
+    var harness: Harness = .{};
+    try harness.init();
+    defer harness.deinit();
+
+    var ui = harness.beginEvents(&.{.{ .key_down = .{ .key = .numpad_enter, .modifiers = .{ .control = true, .num_lock = true }, .at = .zero } }});
+    try testing.expect(ui.keyPressed(.enter) and ui.keyPressed(.numpad_enter));
+    try testing.expect(ui.chordPressed(.{ .key = .enter, .modifiers = .{ .control = true } }));
+    try testing.expect(!ui.chordPressed(.{ .key = .enter }));
+    _ = try harness.end();
+
+    ui = harness.beginEvents(&.{.{ .key_down = .{ .key = .enter, .at = .zero } }});
+    try testing.expect(ui.keyPressed(.enter) and !ui.keyPressed(.numpad_enter));
+    _ = try harness.end();
 }
 
 test "focus is dropped when its element disappears" {
@@ -955,18 +971,6 @@ test "environment events change only the settings they name, and the change last
     _ = try harness.end();
 }
 
-test "a window's state and whether it is maximized change together, whichever the host reports" {
-    var environment: zui.Environment = .{};
-    environment.apply(.{ .window_maximized = true });
-    try testing.expectEqual(zui.Environment.WindowState.maximized, environment.window_state);
-    environment.apply(.{ .window_state = .fullscreen });
-    try testing.expect(!environment.window_maximized);
-    environment.apply(.{ .window_maximized = false });
-    try testing.expectEqual(zui.Environment.WindowState.fullscreen, environment.window_state);
-    environment.apply(.{ .window_state = .maximized });
-    try testing.expect(environment.window_maximized);
-}
-
 test "lifecycle events are reported for the frame that carries them" {
     var harness: Harness = .{};
     try harness.init();
@@ -981,36 +985,6 @@ test "lifecycle events are reported for the frame that carries them" {
     _ = try harness.end();
 }
 
-test "dropped files are copied for the frame, and paths beyond the limit are dropped whole and reported" {
-    const SmallDropUi = zui.Context(.{ .limits = .{ .max_elements = 16, .max_dropped_path_bytes = 8 } });
-    var ui = try SmallDropUi.init(testing.allocator, testing.io);
-    defer ui.deinit(testing.allocator);
-
-    var host_paths = "a.txt\x00b\x00".*;
-    ui.beginFrame(&.{ .params = .{ .now = .zero, .viewport = .{ 10, 10 } }, .events = &.{
-        .{ .files_dropped = .{ .position = .{ 1, 2 }, .path_list = &host_paths, .at = .zero } },
-        .{ .files_dropped = .{ .position = .{ 3, 4 }, .path_list = "toolong\x00", .at = .zero } },
-    } });
-    host_paths = @splat('x');
-    const drops = ui.filesDropped();
-    try testing.expectEqual(@as(usize, 1), drops.len);
-    try testing.expectEqual([2]f32{ 1, 2 }, drops[0].position);
-    var paths = drops[0].paths();
-    try testing.expectEqualStrings("a.txt", paths.next().?);
-    try testing.expectEqualStrings("b", paths.next().?);
-    try testing.expectEqual(@as(?[]const u8, null), paths.next());
-    var frame = ui.endFrame();
-    try testing.expect(frame.diagnostics.exceeded.contains(.max_dropped_path_bytes));
-    try testing.expectEqual(@as(u32, 16), frame.diagnostics.needed.get(.max_dropped_path_bytes));
-    ui.release(frame);
-
-    ui.beginFrame(&.{ .params = .{ .now = .zero, .viewport = .{ 10, 10 } } });
-    try testing.expectEqual(@as(usize, 0), ui.filesDropped().len);
-    frame = ui.endFrame();
-    try testing.expect(frame.diagnostics.ok());
-    ui.release(frame);
-}
-
 test "dropped data is copied for the frame by kind, and items beyond the limit are dropped whole" {
     const SmallDropUi = zui.Context(.{ .limits = .{ .max_elements = 16, .max_dropped_path_bytes = 16 } });
     var ui = try SmallDropUi.init(testing.allocator, testing.io);
@@ -1023,6 +997,7 @@ test "dropped data is copied for the frame by kind, and items beyond the limit a
     host_items = @splat('x');
     const drops = ui.dataDropped();
     try testing.expectEqual(@as(usize, 1), drops.len);
+    try testing.expectEqual([2]f32{ 1, 2 }, drops[0].position);
     var items = drops[0].iterator();
     const path = items.next().?;
     try testing.expectEqual(zui.DataKind.path, path.kind);
@@ -1031,8 +1006,15 @@ test "dropped data is copied for the frame by kind, and items beyond the limit a
     try testing.expectEqual(zui.DataKind.text, note.kind);
     try testing.expectEqualStrings("note", note.bytes);
     try testing.expectEqual(@as(?zui.DataItem, null), items.next());
-    const frame = ui.endFrame();
+    var frame = ui.endFrame();
     try testing.expect(frame.diagnostics.exceeded.contains(.max_dropped_path_bytes));
+    try testing.expectEqual(@as(u32, host_items.len), frame.diagnostics.needed.get(.max_dropped_path_bytes));
+    ui.release(frame);
+
+    ui.beginFrame(&.{ .params = .{ .now = .zero, .viewport = .{ 10, 10 } } });
+    try testing.expectEqual(@as(usize, 0), ui.dataDropped().len);
+    frame = ui.endFrame();
+    try testing.expect(frame.diagnostics.ok());
     ui.release(frame);
 }
 
@@ -1159,7 +1141,6 @@ test "every environment setting has its default until a change, which applies be
         .{ .window_focused = false },
         .{ .system_material = true },
         .{ .custom_title_bar = true },
-        .{ .window_maximized = true },
         .{ .window_state = .fullscreen },
         .{ .accent = .rgb(0x3366ff) },
         .{ .ui_font = .{ .family = "Adwaita Sans", .size = 15 } },

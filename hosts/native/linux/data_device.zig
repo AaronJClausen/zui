@@ -26,13 +26,13 @@ pub const DataDevice = struct {
     clipboard_read: ?ClipboardRead = null,
     clipboard_text: [clipboard_text_capacity]u8 = undefined,
     repaired_clipboard_text: [clipboard_text_capacity]u8 = undefined,
-    drop_read: ?Transfer = null,
-    uri_list: [uri_list_capacity]u8 = undefined,
+    drop_read: ?DropRead = null,
+    dropped_bytes: [drop_capacity]u8 = undefined,
 
     /// UTF-8 bytes of text the clipboard is given, or a read answers
     /// with; a read counts the rest as left out.
     pub const clipboard_text_capacity = 64 * 1024;
-    pub const uri_list_capacity = 32 * 1024;
+    pub const drop_capacity = 32 * 1024;
     pub const send_capacity = 4;
     pub const transfer_timeout_ns = 2 * std.time.ns_per_s;
 
@@ -64,6 +64,18 @@ pub const DataDevice = struct {
         has_uri_list: bool = false,
         action: u32 = 0,
 
+        fn dropFormat(self: *const Offer) ?DropFormat {
+            if (self.has_uri_list) return .uri_list;
+            return if (self.text_mime != null) .text else null;
+        }
+
+        fn dropMime(self: *const Offer) ?[:0]const u8 {
+            return switch (self.dropFormat() orelse return null) {
+                .uri_list => uri_list_mime,
+                .text => self.text_mime.?.name(),
+            };
+        }
+
         fn learn(self: *Offer, mime: []const u8) void {
             if (TextMime.of(mime)) |text_mime| {
                 if (self.text_mime == null or @intFromEnum(text_mime) < @intFromEnum(self.text_mime.?)) self.text_mime = text_mime;
@@ -78,6 +90,8 @@ pub const DataDevice = struct {
         waker: zui.Waker,
         transfer: Transfer,
     };
+
+    const DropRead = struct { format: DropFormat, transfer: Transfer };
 
     const Transfer = struct {
         fd: i32,
@@ -125,7 +139,7 @@ pub const DataDevice = struct {
 
     pub fn deinit(self: *DataDevice) void {
         if (self.clipboard_read) |*read| read.transfer.close();
-        if (self.drop_read) |*read| read.close();
+        if (self.drop_read) |*read| read.transfer.close();
         for (&self.sends) |*send| if (send.fd >= 0) send.close();
         for ([_]?Offer{ self.introduced_offer, self.selection_offer, self.dragged_offer }) |offer| if (offer) |held| destroyOffer(held.proxy);
         if (self.dropped_offer) |offer| destroyOffer(offer.proxy);
@@ -198,16 +212,16 @@ pub const DataDevice = struct {
     }
 
     /// Takes ownership of `read_fd`.
-    pub fn receiveDropFrom(self: *DataDevice, read_fd: i32) void {
-        if (self.drop_read) |*read| read.close();
-        self.drop_read = .{ .fd = read_fd, .deadline = self.now().addNanoseconds(transfer_timeout_ns) };
+    pub fn receiveDropFrom(self: *DataDevice, format: DropFormat, read_fd: i32) void {
+        if (self.drop_read) |*read| read.transfer.close();
+        self.drop_read = .{ .format = format, .transfer = .{ .fd = read_fd, .deadline = self.now().addNanoseconds(transfer_timeout_ns) } };
     }
 
     /// An unused slot's descriptor is negative, which `poll` ignores.
     pub fn descriptors(self: *const DataDevice) [descriptor_count]linux.pollfd {
         var polled: [descriptor_count]linux.pollfd = undefined;
         polled[0] = .{ .fd = if (self.clipboard_read) |read| read.transfer.fd else -1, .events = linux.POLL.IN, .revents = 0 };
-        polled[1] = .{ .fd = if (self.drop_read) |read| read.fd else -1, .events = linux.POLL.IN, .revents = 0 };
+        polled[1] = .{ .fd = if (self.drop_read) |read| read.transfer.fd else -1, .events = linux.POLL.IN, .revents = 0 };
         for (self.sends, polled[2..]) |send, *descriptor| descriptor.* = .{ .fd = send.fd, .events = linux.POLL.OUT, .revents = 0 };
         return polled;
     }
@@ -215,17 +229,12 @@ pub const DataDevice = struct {
     pub fn nextDeadline(self: *const DataDevice) ?zui.Instant {
         var earliest: ?zui.Instant = null;
         if (self.clipboard_read) |read| earliest = earlier(earliest, read.transfer.deadline);
-        if (self.drop_read) |read| earliest = earlier(earliest, read.deadline);
+        if (self.drop_read) |read| earliest = earlier(earliest, read.transfer.deadline);
         for (self.sends) |send| if (send.fd >= 0) {
             earliest = earlier(earliest, send.deadline);
         };
         return earliest;
     }
-
-    pub const ReceivedDrop = struct {
-        uri_list: []const u8,
-        left_out_bytes: u32,
-    };
 
     /// `polled` is what `descriptors` returned, after a `poll`.
     pub fn transfer(self: *DataDevice, polled: []const linux.pollfd) ?ReceivedDrop {
@@ -246,11 +255,11 @@ pub const DataDevice = struct {
             if (descriptor.revents != 0) self.writeAvailable(send) else if (!now_instant.isBefore(send.deadline)) send.close();
         };
         const read = if (self.drop_read) |*read| read else return null;
-        if (!(polled[1].revents != 0 and read.readAvailable(&self.uri_list))) {
-            if (!now_instant.isBefore(read.deadline)) self.endDrop();
+        if (!(polled[1].revents != 0 and read.transfer.readAvailable(&self.dropped_bytes))) {
+            if (!now_instant.isBefore(read.transfer.deadline)) self.endDrop();
             return null;
         }
-        const received = wholeUriLines(self.uri_list[0..read.len], read.left_out_bytes);
+        const received: ReceivedDrop = .{ .format = read.format, .bytes = self.dropped_bytes[0..read.transfer.len], .left_out_bytes = read.transfer.left_out_bytes };
         self.endDrop();
         return received;
     }
@@ -271,7 +280,7 @@ pub const DataDevice = struct {
     }
 
     fn endDrop(self: *DataDevice) void {
-        if (self.drop_read) |*read| read.close();
+        if (self.drop_read) |*read| read.transfer.close();
         self.drop_read = null;
         if (self.dropped_offer) |offer| {
             // Finishing a drop no action was chosen for is a protocol error.
@@ -305,12 +314,17 @@ pub const DataDevice = struct {
         if (self.dragged_offer) |old| destroyOffer(old.proxy);
         self.dragged_offer = self.takeIntroduced(offer);
         const dragged = self.dragged_offer orelse return;
-        const accepted: ?[*:0]const u8 = if (dragged.has_uri_list) uri_list_mime else null;
+        const accepted: ?[*:0]const u8 = dragged.dropMime() orelse null;
         wayland.send(dragged.proxy, wayland.data_offer_accept, .{ serial, accepted });
-        if (dragged.has_uri_list and wayland.wl_proxy_get_version(dragged.proxy) >= 3) {
+        if (accepted != null and wayland.wl_proxy_get_version(dragged.proxy) >= 3) {
             const copy = wayland.data_device_manager_dnd_action_copy;
             wayland.send(dragged.proxy, wayland.data_offer_set_actions, .{ @as(u32, copy), @as(u32, copy) });
         }
+    }
+
+    pub fn draggedKinds(self: *const DataDevice) zui.DataKinds {
+        const dragged = self.dragged_offer orelse return .initEmpty();
+        return DropFormat.kindsOf(dragged.dropFormat());
     }
 
     pub fn onDragLeave(self: *DataDevice) void {
@@ -321,11 +335,11 @@ pub const DataDevice = struct {
     pub fn onDrop(self: *DataDevice) void {
         const dragged = self.dragged_offer orelse return;
         self.dragged_offer = null;
-        if (!dragged.has_uri_list) return destroyOffer(dragged.proxy);
-        const read_fd = receiveThroughPipe(dragged.proxy, uri_list_mime) orelse return destroyOffer(dragged.proxy);
+        const mime = dragged.dropMime() orelse return destroyOffer(dragged.proxy);
+        const read_fd = receiveThroughPipe(dragged.proxy, mime) orelse return destroyOffer(dragged.proxy);
         self.endDrop();
         self.dropped_offer = dragged;
-        self.receiveDropFrom(read_fd);
+        self.receiveDropFrom(dragged.dropFormat().?, read_fd);
     }
 
     fn onOfferAction(self: *DataDevice, offer: *Proxy, action: u32) void {
@@ -421,45 +435,106 @@ fn writeWithoutPipeSignal(fd: i32, bytes: []const u8) usize {
     return result;
 }
 
-pub fn pushReceivedDrop(inbox: *Inbox, position: [2]f32, received: DataDevice.ReceivedDrop, at: zui.Instant) void {
-    const decoded = pathsFromUriList(received.uri_list, inbox.unusedPathBytes());
-    inbox.dropped_bytes +|= received.left_out_bytes +| decoded.left_out_bytes;
-    inbox.pushFilesDropped(position, decoded.len, at);
-}
+/// What is asked of a drag's source, the first it offers.
+pub const DropFormat = enum {
+    uri_list,
+    text,
 
-pub const DecodedPaths = struct {
-    len: usize,
-    left_out_bytes: u32,
+    pub fn kindsOf(format: ?DropFormat) zui.DataKinds {
+        return switch (format orelse return .initEmpty()) {
+            .uri_list => .initMany(&.{ .path, .uri }),
+            .text => .initOne(.text),
+        };
+    }
 };
 
-/// `file:///home/user/My%20Theme.zon` -> `/home/user/My Theme.zon\x00`
-pub fn pathsFromUriList(uri_list: []const u8, buffer: []u8) DecodedPaths {
+pub const ReceivedDrop = struct {
+    format: DropFormat,
+    bytes: []const u8,
+    left_out_bytes: usize,
+};
+
+pub fn pushReceivedDrop(inbox: *Inbox, position: [2]f32, received: ReceivedDrop, at: zui.Instant) void {
+    const buffer = inbox.unusedItemBytes();
+    const written = switch (received.format) {
+        .uri_list => written: {
+            const uri_list = if (received.left_out_bytes == 0) received.bytes else wholeLines(received.bytes);
+            var items = itemsFromUriList(uri_list, buffer);
+            items.left_out_bytes += received.bytes.len - uri_list.len;
+            break :written items;
+        },
+        .text => itemFromText(received.bytes, received.left_out_bytes > 0, buffer),
+    };
+    inbox.dropped_bytes +|= std.math.lossyCast(u32, received.left_out_bytes + written.left_out_bytes);
+    inbox.pushDataDropped(position, written.len, at);
+}
+
+const WrittenItems = struct {
+    len: usize = 0,
+    left_out_bytes: usize = 0,
+};
+
+/// `plain\x00after` -> `\x02plain\x00`
+fn itemFromText(received: []const u8, is_cut_short: bool, buffer: []u8) WrittenItems {
+    const text = std.mem.sliceTo(received, 0);
+    if (text.len == 0) return .{};
+    const kind_and_end_len = 2;
+    if (buffer.len <= kind_and_end_len) return .{ .left_out_bytes = text.len };
+    const repaired = received_text.utf8Repaired(text, is_cut_short, buffer[1 .. buffer.len - 1]);
+    if (repaired.len == 0) return .{ .left_out_bytes = repaired.left_out_bytes };
+    buffer[0] = @intFromEnum(zui.DataKind.text);
+    buffer[1 + repaired.len] = 0;
+    return .{ .len = repaired.len + kind_and_end_len, .left_out_bytes = repaired.left_out_bytes };
+}
+
+/// `file:///home/user/My%20Theme.zon` -> `\x00/home/user/My Theme.zon\x00`
+/// `https://ziglang.org/` -> `\x03https://ziglang.org/\x00`
+fn itemsFromUriList(uri_list: []const u8, buffer: []u8) WrittenItems {
     var hostname_buffer: linux.utsname = undefined;
     const this_host: []const u8 = if (linux.errno(linux.uname(&hostname_buffer)) == .SUCCESS) std.mem.sliceTo(&hostname_buffer.nodename, 0) else "";
-    var decoded: DecodedPaths = .{ .len = 0, .left_out_bytes = 0 };
+    var written: WrittenItems = .{};
     var lines = std.mem.splitScalar(u8, uri_list, '\n');
     while (lines.next()) |line| {
         const uri = std.mem.trim(u8, line, " \t\r");
         if (uri.len == 0 or uri[0] == '#') continue;
-        const encoded_path = localFilePath(uri, this_host) orelse continue;
-        const room = buffer[decoded.len..];
-        const path_len = percentDecode(encoded_path, room) catch |err| switch (err) {
+        const kind: zui.DataKind = if (isFileUri(uri)) .path else .uri;
+        const source = if (kind == .path) localFilePath(uri, this_host) orelse continue else uri;
+        if (kind == .uri and std.mem.indexOfScalar(u8, uri, ':') == null) continue;
+        const room = buffer[written.len..];
+        const decoded = if (room.len == 0) error.NoRoom else if (kind == .path) percentDecode(source, room[1..]) else copyLink(source, room[1..]);
+        const item_len = decoded catch |err| switch (err) {
             error.HoldsZeroByte => continue,
             error.NoRoom, error.NotUtf8 => {
-                decoded.left_out_bytes +|= std.math.lossyCast(u32, encoded_path.len + 1);
+                written.left_out_bytes += source.len + 1;
                 continue;
             },
         };
-        room[path_len] = 0;
-        decoded.len += path_len + 1;
+        room[0] = @intFromEnum(kind);
+        room[1 + item_len] = 0;
+        written.len += item_len + 2;
     }
-    return decoded;
+    return written;
+}
+
+const ItemError = error{ NoRoom, HoldsZeroByte, NotUtf8 };
+
+fn copyLink(uri: []const u8, buffer: []u8) ItemError!usize {
+    // Leaves room for the 0 byte the caller appends.
+    if (uri.len + 1 > buffer.len) return error.NoRoom;
+    if (std.mem.indexOfScalar(u8, uri, 0) != null) return error.HoldsZeroByte;
+    if (!std.unicode.utf8ValidateSlice(uri)) return error.NotUtf8;
+    @memcpy(buffer[0..uri.len], uri);
+    return uri.len;
+}
+
+const file_scheme = "file:";
+
+fn isFileUri(uri: []const u8) bool {
+    return std.ascii.startsWithIgnoreCase(uri, file_scheme);
 }
 
 fn localFilePath(uri: []const u8, this_host: []const u8) ?[]const u8 {
-    const scheme = "file:";
-    if (uri.len < scheme.len or !std.ascii.eqlIgnoreCase(uri[0..scheme.len], scheme)) return null;
-    const after_scheme = uri[scheme.len..];
+    const after_scheme = uri[file_scheme.len..];
     if (!std.mem.startsWith(u8, after_scheme, "//")) return if (std.mem.startsWith(u8, after_scheme, "/")) after_scheme else null;
     const authority_and_path = after_scheme[2..];
     const path_start = std.mem.indexOfScalar(u8, authority_and_path, '/') orelse return null;
@@ -468,7 +543,7 @@ fn localFilePath(uri: []const u8, this_host: []const u8) ?[]const u8 {
     return if (local) authority_and_path[path_start..] else null;
 }
 
-fn percentDecode(encoded: []const u8, buffer: []u8) error{ NoRoom, HoldsZeroByte, NotUtf8 }!usize {
+fn percentDecode(encoded: []const u8, buffer: []u8) ItemError!usize {
     var len: usize = 0;
     var index: usize = 0;
     while (index < encoded.len) : (len += 1) {
@@ -489,57 +564,60 @@ fn percentDecode(encoded: []const u8, buffer: []u8) error{ NoRoom, HoldsZeroByte
     return len;
 }
 
-pub fn wholeUriLines(received: []const u8, left_out_bytes: usize) DataDevice.ReceivedDrop {
-    if (left_out_bytes == 0) return .{ .uri_list = received, .left_out_bytes = 0 };
-    const cut_line_start = if (std.mem.lastIndexOfScalar(u8, received, '\n')) |newline| newline + 1 else 0;
-    const left_out = left_out_bytes + received.len - cut_line_start;
-    return .{ .uri_list = received[0..cut_line_start], .left_out_bytes = std.math.lossyCast(u32, left_out) };
+fn wholeLines(received: []const u8) []const u8 {
+    return received[0..if (std.mem.lastIndexOfScalar(u8, received, '\n')) |newline| newline + 1 else 0];
 }
 
-fn pathsOf(buffer: []const u8) std.mem.TokenIterator(u8, .scalar) {
-    return std.mem.tokenizeScalar(u8, buffer, 0);
+fn expectItems(expected: []const u8, expected_left_out: usize, uri_list: []const u8, capacity: usize) !void {
+    var buffer: [256]u8 = undefined;
+    const written = itemsFromUriList(uri_list, buffer[0..capacity]);
+    try std.testing.expectEqualStrings(expected, buffer[0..written.len]);
+    try std.testing.expectEqual(expected_left_out, written.left_out_bytes);
 }
 
-test "a URI list's local file URIs become their paths, decoded, and the rest is skipped" {
+test "a URI list's local files become their paths, decoded, its links stay as they are, and the rest is skipped" {
     const uri_list = "# dragged from a file manager\r\n" ++
         "file:///home/user/My%20Theme.zon\r\n" ++
         "file:///tmp/with space.txt\r\n" ++
-        "https://ziglang.org/\r\n" ++
+        "https://ziglang.org/a%20b\r\n" ++
         "file://elsewhere.example/share/remote.txt\r\n" ++
         "file://localhost/etc/hosts\r\n" ++
+        "not a link\r\n" ++
         "file:/srv/one%2Fslash%zz\n" ++
         "file:///nul%00byte\r\n";
-    var buffer: [256]u8 = undefined;
-    const decoded = pathsFromUriList(uri_list, &buffer);
-    var paths = pathsOf(buffer[0..decoded.len]);
-    for ([_][]const u8{ "/home/user/My Theme.zon", "/tmp/with space.txt", "/etc/hosts", "/srv/one/slash%zz" }) |expected| {
-        try std.testing.expectEqualStrings(expected, paths.next().?);
-    }
-    try std.testing.expectEqual(@as(?[]const u8, null), paths.next());
-    try std.testing.expectEqual(@as(u32, 0), decoded.left_out_bytes);
+    try expectItems("\x00/home/user/My Theme.zon\x00" ++ "\x00/tmp/with space.txt\x00" ++ "\x03https://ziglang.org/a%20b\x00" ++ "\x00/etc/hosts\x00" ++ "\x00/srv/one/slash%zz\x00", 0, uri_list, 256);
 }
 
-test "a path that is not UTF-8, or has a signed escape, is left out when decoded, and the signed escape is kept as it is" {
-    var buffer: [64]u8 = undefined;
-    const decoded = pathsFromUriList("file:///not%ffutf8\r\nfile:///a/%C3%A9\r\nfile:///signed%+5\r\n", &buffer);
-    try std.testing.expectEqualStrings("/a/\u{E9}\x00/signed%+5\x00", buffer[0..decoded.len]);
-    try std.testing.expectEqual(@as(u32, "/not%ffutf8".len + 1), decoded.left_out_bytes);
+test "a path that is not UTF-8 is left out when decoded, and a signed escape is kept as it is" {
+    try expectItems("\x00/a/\u{E9}\x00\x00/signed%+5\x00", "/not%ffutf8".len + 1, "file:///not%ffutf8\r\nfile:///a/%C3%A9\r\nfile:///signed%+5\r\n", 64);
 }
 
-test "a path that does not fit whole is left out and counted, and those after it still fit" {
-    var buffer: [16]u8 = undefined;
-    const decoded = pathsFromUriList("file:///a/long/path/name\r\nfile:///short\r\n", &buffer);
-    try std.testing.expectEqualStrings("/short\x00", buffer[0..decoded.len]);
-    try std.testing.expectEqual(@as(u32, "/a/long/path/name".len + 1), decoded.left_out_bytes);
+test "an item that does not fit whole is left out and counted, and those after it still fit" {
+    try expectItems("\x00/short\x00", "/a/long/path/name".len + 1 + "zui://a/long/link".len + 1, "file:///a/long/path/name\r\nzui://a/long/link\r\nfile:///short\r\n", 16);
+    try expectItems("", "/short".len + 1, "file:///short\r\n", 0);
 }
 
-test "a received drop becomes one event of its local paths, what was left out is counted, and one that names none queues nothing" {
+test "a received drop becomes one event of its items, what was left out is counted, and one that names none queues nothing" {
     var inbox: Inbox = .{};
-    pushReceivedDrop(&inbox, .{ 3, 4 }, .{ .uri_list = "https://ziglang.org/\r\n", .left_out_bytes = 7 }, .zero);
+    pushReceivedDrop(&inbox, .{ 3, 4 }, .{ .format = .uri_list, .bytes = "# nothing\r\nfile:///cut", .left_out_bytes = 7 }, .zero);
+    pushReceivedDrop(&inbox, .{ 3, 4 }, .{ .format = .text, .bytes = "", .left_out_bytes = 0 }, .zero);
     try std.testing.expectEqual(@as(usize, 0), inbox.event_count);
-    pushReceivedDrop(&inbox, .{ 3, 4 }, .{ .uri_list = "file:///one\r\nfile:///two\r\n", .left_out_bytes = 0 }, .zero);
-    try std.testing.expectEqual(@as(usize, 1), inbox.event_count);
-    try std.testing.expectEqual([2]f32{ 3, 4 }, inbox.events[0].files_dropped.position);
-    try std.testing.expectEqualStrings("/one\x00/two\x00", inbox.events[0].files_dropped.path_list);
-    try std.testing.expectEqual(@as(u32, 7), inbox.dropped_bytes);
+    try std.testing.expectEqual(@as(u32, "file:///cut".len + 7), inbox.dropped_bytes);
+    pushReceivedDrop(&inbox, .{ 3, 4 }, .{ .format = .uri_list, .bytes = "file:///one\r\nfile:///two\r\n", .left_out_bytes = 0 }, .zero);
+    pushReceivedDrop(&inbox, .{ 5, 6 }, .{ .format = .text, .bytes = "caf\xe9\x00", .left_out_bytes = 0 }, .zero);
+    try std.testing.expectEqual(@as(usize, 2), inbox.event_count);
+    try std.testing.expectEqual([2]f32{ 3, 4 }, inbox.events[0].data_dropped.position);
+    try std.testing.expectEqualStrings("\x00/one\x00\x00/two\x00", inbox.events[0].data_dropped.items);
+    try std.testing.expectEqualStrings("\x02caf\u{FFFD}\x00", inbox.events[1].data_dropped.items);
+}
+
+test "a drag offers its URI list before its text, and nothing when it has neither" {
+    var offer: DataDevice.Offer = .{ .proxy = undefined };
+    offer.learn("image/png");
+    try std.testing.expectEqual(zui.DataKinds.initEmpty(), DropFormat.kindsOf(offer.dropFormat()));
+    offer.learn("text/plain");
+    try std.testing.expectEqual(zui.DataKinds.initOne(.text), DropFormat.kindsOf(offer.dropFormat()));
+    try std.testing.expectEqualStrings("text/plain", offer.dropMime().?);
+    offer.learn("text/uri-list");
+    try std.testing.expectEqual(zui.DataKinds.initMany(&.{ .path, .uri }), DropFormat.kindsOf(offer.dropFormat()));
 }

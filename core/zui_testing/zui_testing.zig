@@ -467,7 +467,6 @@ pub fn Recording(comptime Ui: type) type {
                 kept_event.* = event;
                 switch (kept_event.*) {
                     .text => |*text| text.* = self.copy(text.*),
-                    .files_dropped => |*drop| drop.path_list = self.copy(drop.path_list),
                     .data_dropped => |*drop| drop.items = self.copy(drop.items),
                     .composition => |*composition| composition.text = self.copy(composition.text),
                     .text_edit => |*edit| edit.text = self.copy(edit.text),

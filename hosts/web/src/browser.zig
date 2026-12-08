@@ -24,6 +24,9 @@ pub var last_error: ?anyerror = null;
 const key_name_bytes_most = 64;
 var key_names: [2 * key_name_bytes_most]u8 = undefined;
 var typed_text: [DemoUi.limits.max_text_input_bytes]u8 = undefined;
+/// Room is left for the kind and the 0 byte of a text's item.
+var dropped_data: [browser_input.DroppedData.bytes_most - 2]u8 = undefined;
+var dropped_items: [browser_input.DroppedData.bytes_most]u8 = undefined;
 var taken_record: []const u8 = &.{};
 var page_shown = true;
 var text_input_json: [PageTextInput.json_bytes_most]u8 = undefined;
@@ -246,6 +249,27 @@ export fn zuiWebCompose(field: u64, count: usize, caret: u32, replaces: bool, re
 /// The text is the first `count` bytes at `zuiWebTypedText`.
 export fn zuiWebEditText(field: u64, revision: u32, count: usize, replace_start: u32, replace_end: u32, selection_anchor: u32, selection_active: u32, at_milliseconds: f64) void {
     records.builder.append(.{ .text_edit = .{ .field = field, .revision = revision, .replace = .{ replace_start, replace_end }, .text = typed_text[0..@min(count, typed_text.len)], .selection = .{ selection_anchor, selection_active }, .at = browser_input.instant(at_milliseconds) } });
+}
+
+export fn zuiWebDragOver(browser_phase: u32, kind_bits: u32, x: f32, y: f32, modifier_bits: u32, at_milliseconds: f64) void {
+    const drag = browser_input.dragOver(browser_phase, kind_bits, .{ x, y }, modifier_bits, at_milliseconds) orelse return;
+    records.builder.append(.{ .drag_over = drag });
+}
+
+export fn zuiWebDroppedData() usize {
+    return @intFromPtr(&dropped_data);
+}
+
+export fn zuiWebDroppedDataBytesMost() usize {
+    return dropped_data.len;
+}
+
+/// The first `count` of the drop's `whole_bytes` are at `zuiWebDroppedData`.
+export fn zuiWebDropData(is_uri_list: bool, count: usize, whole_bytes: usize, x: f32, y: f32, at_milliseconds: f64) void {
+    const data: browser_input.DroppedData = .{ .format = if (is_uri_list) .uri_list else .text, .utf8 = dropped_data[0..@min(count, dropped_data.len)], .whole_bytes = whole_bytes };
+    const written = data.writeItems(&dropped_items);
+    records.builder.dropped_text_bytes +|= std.math.lossyCast(u32, written.left_out_bytes);
+    if (written.items.len != 0) records.builder.append(.{ .data_dropped = .{ .position = .{ x, y }, .items = written.items, .at = browser_input.instant(at_milliseconds) } });
 }
 
 export fn zuiWebPageShown(shown: bool) void {

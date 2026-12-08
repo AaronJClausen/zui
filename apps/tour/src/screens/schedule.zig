@@ -868,7 +868,7 @@ pub fn Using(comptime kit: type) type {
                             if (place.column.isPlanned()) page.advance(ui, shell, vessel);
                         } else page.focusBeside(ui, shell, place, 1),
                         .left => if (!control) page.focusBeside(ui, shell, place, -1),
-                        .enter => if (place.column.isPlanned()) page.planIn(ui, shell, vessel),
+                        .enter, .numpad_enter => if (place.column.isPlanned()) page.planIn(ui, shell, vessel),
                         else => continue,
                     }
                     return;

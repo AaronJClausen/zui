@@ -224,6 +224,8 @@ test "a text field edits at the caret" {
     _ = try driver.pressKeys(&form, Form.declare, &.{ .backspace, .enter });
     try testing.expectEqualStrings("Ada Lovelac", form.name.slice());
     try testing.expectEqual(@as(u32, 1), form.submitted);
+    _ = try driver.pressKeys(&form, Form.declare, &.{.numpad_enter});
+    try testing.expectEqual(@as(u32, 2), form.submitted);
 }
 
 test "a text field moves and deletes whole characters" {
@@ -476,6 +478,47 @@ test "a focused text field applies the host's edits of its revision, drops older
         .{ .text_edit = .{ .field = field, .revision = revision, .replace = .{ 0, 6 }, .text = "", .at = .zero } },
     })).requests().text_input.?;
     try testing.expectEqualStrings("Grace!", form.name.slice());
+}
+
+test "a text field applies an edit sent before a key or typed text, and drops one sent after either changed it" {
+    const second: zui.Instant = .fromNanoseconds(2);
+    for ([_]struct { events: []const zui.Event, name: []const u8 }{
+        .{ .events = &.{ editOfFirstLetter(.zero), .{ .text = "!" } }, .name = "Oda!" },
+        .{ .events = &.{ .{ .text = "!" }, editOfFirstLetter(.zero) }, .name = "Ada!" },
+        .{ .events = &.{ editOfFirstLetter(.zero), .{ .key_down = .{ .key = .home, .at = second } }, .{ .text = "!" } }, .name = "!Oda" },
+        .{ .events = &.{ .{ .key_down = .{ .key = .backspace, .at = .zero } }, editOfFirstLetter(second) }, .name = "Ad" },
+        .{ .events = &.{ .{ .key_down = .{ .key = .shift, .at = .zero } }, editOfFirstLetter(second) }, .name = "Oda" },
+    }) |sent| {
+        var fixture: Fixture = .{};
+        var form: Form = undefined;
+        try start(&fixture, &form, "Ada");
+        defer fixture.deinit();
+        const driver = &fixture.driver;
+        const focused = (try driver.focus(&form, Form.declare, Form.ids.name)).requests().text_input.?;
+        var events: [3]zui.Event = undefined;
+        for (sent.events, events[0..sent.events.len]) |event, *own_revision| {
+            own_revision.* = event;
+            if (own_revision.* == .text_edit) own_revision.text_edit.revision = focused.revision;
+        }
+        _ = try driver.frame(&form, Form.declare, events[0..sent.events.len]);
+        try testing.expectEqualStrings(sent.name, form.name.slice());
+    }
+}
+
+fn editOfFirstLetter(at: zui.Instant) zui.Event {
+    return .{ .text_edit = .{ .field = Form.ids.name.hash, .revision = 0, .replace = .{ 0, 1 }, .text = "O", .selection = .{ 3, 3 }, .at = at } };
+}
+
+test "a key that deletes and text of the same length typed after it advance a text field's revision" {
+    var fixture: Fixture = .{};
+    var form: Form = undefined;
+    try start(&fixture, &form, "Ada");
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    const focused = (try driver.focus(&form, Form.declare, Form.ids.name)).requests().text_input.?;
+    const retyped = (try driver.frame(&form, Form.declare, &.{ .{ .key_down = .{ .key = .backspace, .at = .zero } }, .{ .text = "o" } })).requests().text_input.?;
+    try testing.expectEqualStrings("Ado", form.name.slice());
+    try testing.expectEqual(focused.revision +% 1, retyped.revision);
 }
 
 test "a focused text field draws the text being composed at its caret, underlined, without changing its text" {

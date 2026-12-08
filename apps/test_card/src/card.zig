@@ -244,7 +244,7 @@ pub fn Card(comptime Ui: type) type {
                     .key_down, .key_up => |*key| key.at = at,
                     .wheel => |*wheel| wheel.at = at,
                     .text, .composition, .text_edit, .lifecycle, .pointer_cancel, .pointer_leave, .redraw => {},
-                    .environment, .files_dropped, .data_dropped, .drag_over, .os_gesture, .gamepad, .popup_placed, .popup_closed, .action => continue,
+                    .environment, .data_dropped, .drag_over, .os_gesture, .gamepad, .popup_placed, .popup_closed, .action => continue,
                 }
                 record.event_buffer[kept] = restamped;
                 kept += 1;
@@ -328,10 +328,7 @@ pub fn Card(comptime Ui: type) type {
         pub fn declareScriptedWithoutHost(card: *Self, ui: *Ui, builder: *zui.RecordBuilder, events: []const zui.Event) *const Ui.Frame {
             std.debug.assert(card.scripted);
             builder.begin(.{ .now = .zero, .viewport = size, .scale = card.scale_without_host });
-            for (events) |event| switch (event) {
-                .text => |typed| builder.appendText(typed),
-                else => builder.append(event),
-            };
+            for (events) |event| builder.append(event);
             card.prepareRecord(.rest, builder);
             ui.beginFrame(&builder.record());
             card.declare(ui, .rest, false);

@@ -251,7 +251,46 @@ test "the wheel scrolls toward the end when turned toward the user" {
     const toward_user: i16 = -120;
     window.send(win32.WM_MOUSEWHEEL, @as(usize, @as(u16, @bitCast(toward_user))) << 16, 0);
     _ = polled.poll(&window.window_host);
-    try testing.expectEqual([2]f32{ 0, Host.layout_units_per_wheel_notch }, polled.find(.wheel).?.delta);
+    const wheel = polled.find(.wheel).?;
+    try testing.expectEqual([2]f32{ 0, 1 }, wheel.delta);
+    try testing.expectEqual(zui.WheelUnit.steps, wheel.unit);
+}
+
+test "a key message names the key, where it is and the keypad's Enter, and a mouse message the buttons held" {
+    var window: HiddenWindow = .{};
+    try window.open(1);
+    defer window.close();
+    var polled: zui_testing.PolledRecord = .{};
+    polled.init();
+    _ = polled.poll(&window.window_host);
+
+    window.send(win32.WM_KEYDOWN, 0x0D, 0x11C << 16 | 1);
+    window.send(win32.WM_MOUSEMOVE, win32.MK_LBUTTON | win32.MK_MBUTTON, 0);
+    _ = polled.poll(&window.window_host);
+    const key = polled.find(.key_down).?;
+    try testing.expectEqual(zui.Key.numpad_enter, key.key);
+    try testing.expectEqual(zui.PhysicalKey.numpad_enter, key.physical);
+    try testing.expectEqual(zui.Buttons.of(&.{ .primary, .middle }), polled.find(.pointer_move).?.pointer.buttons);
+}
+
+test "minimizing the only window reports its state and the background, and restoring it the foreground" {
+    var window: HiddenWindow = .{};
+    try window.open(1);
+    defer window.close();
+    var polled: zui_testing.PolledRecord = .{};
+    polled.init();
+    _ = polled.poll(&window.window_host);
+
+    for ([_]struct { win32.WPARAM, zui.Environment.WindowState, zui.Lifecycle }{
+        .{ win32.SIZE_MINIMIZED, .minimized, .background },
+        .{ win32.SIZE_MAXIMIZED, .maximized, .foreground },
+    }) |case| {
+        const size_kind, const window_state, const lifecycle = case;
+        window.send(win32.WM_SIZE, size_kind, 0);
+        _ = polled.poll(&window.window_host);
+        try testing.expectEqual(zui.EnvironmentChange{ .window_state = window_state }, polled.find(.environment).?);
+        try testing.expectEqual(lifecycle, polled.find(.lifecycle).?);
+    }
 }
 
 test "dropped files arrive with their paths and where they were dropped" {
@@ -275,12 +314,9 @@ test "dropped files arrive with their paths and where they were dropped" {
     window.send(win32.WM_DROPFILES, @intFromPtr(memory), 0);
 
     _ = polled.poll(&window.window_host);
-    const drop = polled.find(.files_dropped).?;
+    const drop = polled.find(.data_dropped).?;
     try testing.expectEqual([2]f32{ 12, 34 }, drop.position);
-    var dropped = drop.paths();
-    try testing.expectEqualStrings("C:\\one.txt", dropped.next().?);
-    try testing.expectEqualStrings("C:\\twó.png", dropped.next().?);
-    try testing.expectEqual(@as(?[]const u8, null), dropped.next());
+    try testing.expectEqualStrings("\x00C:\\one.txt\x00" ++ "\x00C:\\twó.png\x00", drop.items);
 }
 
 test "the session ending is a terminate request, after which the window reports closed" {
@@ -1494,7 +1530,7 @@ test "a custom title bar leaves out the caption, keeps the client size asked for
     _ = polled.poll(&window.window_host);
     const environment = reportedEnvironment(&polled);
     try testing.expect(environment.custom_title_bar);
-    try testing.expect(!environment.window_maximized);
+    try testing.expectEqual(zui.Environment.WindowState.normal, environment.window_state);
 }
 
 test "a native title bar is reported as the system's, keeps no chrome, and its hit test is the system's" {

@@ -3864,34 +3864,37 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             };
 
             if (focused) {
-                for (ui.textEdits()) |edit| {
-                    if (edit.field != id.hash or edit.revision != caret.revision) continue;
-                    const start = boundaryAtOrBefore(text.slice(), @min(edit.replace[0], text.len));
-                    const end = boundaryAtOrBefore(text.slice(), std.math.clamp(edit.replace[1], start, text.len));
-                    text.remove(start, end);
-                    const inserted = text.insert(start, edit.text);
-                    position = if (edit.selection) |selection| boundaryAtOrBefore(text.slice(), @min(selection[1], text.len)) else start + inserted;
-                    result.changed = true;
+                const edits = ui.textEdits();
+                var edits_passed: usize = 0;
+                var changed_by_key = false;
+                for (ui.keyEvents()) |key_event| {
+                    while (!changed_by_key and edits_passed < edits.len and !key_event.at.isBefore(edits[edits_passed].at)) : (edits_passed += 1) {
+                        if (applyTextEdit(id, text, &position, caret.revision, edits[edits_passed])) result.changed = true;
+                    }
+                    const position_before_key = position;
+                    const len_before_key = text.len;
+                    switch (key_event.key) {
+                        .left => position = previousBoundary(text.slice(), position),
+                        .right => position = nextBoundary(text.slice(), position),
+                        .home => position = 0,
+                        .end => position = text.len,
+                        .backspace => if (position > 0) {
+                            const start = previousBoundary(text.slice(), position);
+                            text.remove(start, position);
+                            position = start;
+                            result.changed = true;
+                        },
+                        .delete => if (position < text.len) {
+                            text.remove(position, nextBoundary(text.slice(), position));
+                            result.changed = true;
+                        },
+                        .enter, .numpad_enter => result.submitted = true,
+                        else => {},
+                    }
+                    if (position != position_before_key or text.len != len_before_key) changed_by_key = true;
                 }
-                const position_before_keys = position;
-                const len_before_keys = text.len;
-                for (ui.keyEvents()) |key_event| switch (key_event.key) {
-                    .left => position = previousBoundary(text.slice(), position),
-                    .right => position = nextBoundary(text.slice(), position),
-                    .home => position = 0,
-                    .end => position = text.len,
-                    .backspace => if (position > 0) {
-                        const start = previousBoundary(text.slice(), position);
-                        text.remove(start, position);
-                        position = start;
-                        result.changed = true;
-                    },
-                    .delete => if (position < text.len) {
-                        text.remove(position, nextBoundary(text.slice(), position));
-                        result.changed = true;
-                    },
-                    .enter => result.submitted = true,
-                    else => {},
+                if (!changed_by_key) for (edits[edits_passed..]) |edit| {
+                    if (applyTextEdit(id, text, &position, caret.revision, edit)) result.changed = true;
                 };
 
                 var printable: [Ui.limits.max_text_input_bytes]u8 = undefined;
@@ -3904,7 +3907,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 const inserted = text.insert(position, printable[0..printable_len]);
                 position += inserted;
                 if (inserted != 0) result.changed = true;
-                if (position != position_before_keys or text.len != len_before_keys) moved_itself = true;
+                if (changed_by_key or inserted != 0) moved_itself = true;
             }
             caret.position = @intCast(position);
             if (moved_itself) caret.revision +%= 1;
@@ -3989,6 +3992,17 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 .purpose = options.purpose,
             });
             return result;
+        }
+
+        /// False for an edit made against another field or an older revision.
+        fn applyTextEdit(id: zui.Id, text: *EditableText, position: *usize, revision: u32, edit: zui.TextEdit) bool {
+            if (edit.field != id.hash or edit.revision != revision) return false;
+            const start = boundaryAtOrBefore(text.slice(), @min(edit.replace[0], text.len));
+            const end = boundaryAtOrBefore(text.slice(), std.math.clamp(edit.replace[1], start, text.len));
+            text.remove(start, end);
+            const inserted = text.insert(start, edit.text);
+            position.* = if (edit.selection) |selection| boundaryAtOrBefore(text.slice(), @min(selection[1], text.len)) else start + inserted;
+            return true;
         }
 
         const ShownAround = struct {
@@ -5174,7 +5188,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                             entry.typed_len -= 1;
                             edited = true;
                         },
-                        .enter, .escape => entry.typed_len = 0,
+                        .enter, .numpad_enter, .escape => entry.typed_len = 0,
                         else => {},
                     };
                     for (ui.typedText()) |byte| {

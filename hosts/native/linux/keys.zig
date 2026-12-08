@@ -7,8 +7,8 @@ pub fn keyFromKeysym(keysym: u32) zui.Key {
     return switch (keysym) {
         0xFF08 => .backspace,
         0xFF09, 0xFE20 => .tab,
-        // Nothing that takes Enter takes `numpad_enter`; `physical` tells them apart.
-        0xFF0D, 0xFF8D => .enter,
+        0xFF0D => .enter,
+        0xFF8D => .numpad_enter,
         0xFF1B => .escape,
         0x20 => .space,
         0xFF50, 0xFF95 => .home,
@@ -97,7 +97,8 @@ pub fn keyFromEvdev(code: u32) zui.Key {
         25 => .p,
         26 => .left_bracket,
         27 => .right_bracket,
-        28, 96 => .enter,
+        28 => .enter,
+        96 => .numpad_enter,
         29, 97 => .control,
         30 => .a,
         31 => .s,

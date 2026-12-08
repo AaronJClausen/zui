@@ -1319,7 +1319,43 @@ test "a clipboard holding no text is read as empty, and a second read while one 
     try testing.expectError(error.Busy, Host.zuiClipboard.read(window_host, .of("second"), .of(&replies)));
 }
 
-test "a drop's URI list, read from the wait, arrives as files_dropped at the drag's position in layout units" {
+fn expectDragPhases(expected: []const zui.DragOver.Phase, polled: *const zui_testing.PolledRecord, last_position: [2]f32) !void {
+    var count: usize = 0;
+    for (polled.builder.events()) |event| if (event == .drag_over) {
+        try testing.expect(count < expected.len);
+        try testing.expectEqual(expected[count], event.drag_over.phase);
+        count += 1;
+        if (count == expected.len) try testing.expectEqual(last_position, event.drag_over.position);
+    };
+    try testing.expectEqual(expected.len, count);
+}
+
+test "a drag from outside is reported as it enters, moves and leaves, and once as it drops, whether or not a leave follows" {
+    var window: UnshownWindow = .{};
+    try window.open(2);
+    defer window.close();
+    const window_host = window.host();
+    var polled: zui_testing.PolledRecord = .{};
+    polled.init();
+    _ = polled.poll(window_host);
+
+    window_host.onDragEnter(1, window.main().surface, null, .{ 100, 60 });
+    window_host.onDragMotion(.{ 110, 70 });
+    window_host.onDragMotion(.{ 120, 80 });
+    _ = polled.poll(window_host);
+    try expectDragPhases(&.{ .entered, .moved }, &polled, .{ 60, 40 });
+    window_host.onDragLeave();
+    _ = polled.poll(window_host);
+    try expectDragPhases(&.{.left}, &polled, .{ 60, 40 });
+
+    window_host.onDragEnter(2, window.main().surface, null, .{ 20, 10 });
+    window_host.onDrop();
+    window_host.onDragLeave();
+    _ = polled.poll(window_host);
+    try expectDragPhases(&.{ .entered, .left }, &polled, .{ 10, 5 });
+}
+
+test "a drop's URI list or text, read from the wait, arrives as data_dropped at the drag's position in layout units" {
     var window: UnshownWindow = .{};
     try window.open(2);
     defer window.close();
@@ -1330,21 +1366,28 @@ test "a drop's URI list, read from the wait, arrives as files_dropped at the dra
 
     window_host.onDragEnter(1, window.main().surface, null, .{ 100, 60 });
     window_host.onDragMotion(.{ 120, 80 });
-    const ends = try pipe();
-    window_host.receiveDropFrom(ends[0]);
-    writeAndClose(ends[1], "file:///home/user/My%20Theme.zon\r\nhttps://ziglang.org/\r\nfile:///tmp/notes.txt\r\n");
-    const deadline = window_host.now().addNanoseconds(transfer_bound_ns);
-    const drop = while (true) {
-        _ = polled.poll(window_host);
-        if (polled.find(.files_dropped)) |drop| break drop;
-        if (!window_host.now().isBefore(deadline)) return error.Timeout;
-        window_host.zuiWait(.{ .at = window_host.now().addSeconds(0.05) });
-    };
-    try testing.expectEqual([2]f32{ 60, 40 }, drop.position);
-    var paths = drop.paths();
-    try testing.expectEqualStrings("/home/user/My Theme.zon", paths.next().?);
-    try testing.expectEqualStrings("/tmp/notes.txt", paths.next().?);
-    try testing.expectEqual(@as(?[]const u8, null), paths.next());
+    const DropFormat = zui_host.linux.data_device.DropFormat;
+    for ([_]struct { format: DropFormat, sent: []const u8, items: []const u8 }{
+        .{
+            .format = .uri_list,
+            .sent = "file:///home/user/My%20Theme.zon\r\nhttps://ziglang.org/\r\nfile:///tmp/notes.txt\r\n",
+            .items = "\x00/home/user/My Theme.zon\x00" ++ "\x03https://ziglang.org/\x00" ++ "\x00/tmp/notes.txt\x00",
+        },
+        .{ .format = .text, .sent = "caf\u{E9}", .items = "\x02caf\u{E9}\x00" },
+    }) |case| {
+        const ends = try pipe();
+        window_host.receiveDropFrom(case.format, ends[0]);
+        writeAndClose(ends[1], case.sent);
+        const deadline = window_host.now().addNanoseconds(transfer_bound_ns);
+        const drop = while (true) {
+            _ = polled.poll(window_host);
+            if (polled.find(.data_dropped)) |drop| break drop;
+            if (!window_host.now().isBefore(deadline)) return error.Timeout;
+            window_host.zuiWait(.{ .at = window_host.now().addSeconds(0.05) });
+        };
+        try testing.expectEqual([2]f32{ 60, 40 }, drop.position);
+        try testing.expectEqualStrings(case.items, drop.items);
+    }
 }
 
 const FileChanges = struct {
@@ -2013,7 +2056,7 @@ test "a custom title bar is reported, and a native one is not and keeps no chrom
     defer titled.close();
     const environment = reportedEnvironment(&titled.polled);
     try testing.expect(environment.custom_title_bar);
-    try testing.expect(!environment.window_maximized);
+    try testing.expectEqual(zui.Environment.WindowState.normal, environment.window_state);
 
     var window: UnshownWindow = .{};
     try window.open(1);
@@ -2106,7 +2149,7 @@ test "a double click on the title bar maximizes the window, and once the composi
 
     titled.configureMaximized(true, 3);
     _ = titled.polled.poll(titled.host());
-    try testing.expect(titled.polled.find(.environment).?.window_maximized);
+    try testing.expectEqual(zui.EnvironmentChange{ .window_state = .maximized }, titled.polled.find(.environment).?);
 
     titled.click(point, 4);
     try testing.expectEqual(WindowManagerRequest{ .move = 4 }, titled.lastRequest().?);
@@ -2226,7 +2269,7 @@ test "the regions are kept in surface coordinates at a scale of 2, and at a frac
     try testing.expect(!fractional.polled.poll(fractional.host()));
 }
 
-test "the maximized state follows the compositor's configures, reported only when it changes" {
+test "the window's state follows the compositor's configures, fullscreen before maximized, reported only when it changes" {
     var titled: TitleBarWindow = .{};
     try titled.open(1);
     defer titled.close();
@@ -2240,7 +2283,7 @@ test "the maximized state follows the compositor's configures, reported only whe
     try testing.expectEqual(@as(?zui.EnvironmentChange, null), titled.polled.find(.environment));
     mainOf(titled.host()).onConfigure(2);
     _ = titled.polled.poll(titled.host());
-    try testing.expectEqual(zui.EnvironmentChange{ .window_maximized = true }, titled.polled.find(.environment).?);
+    try testing.expectEqual(zui.EnvironmentChange{ .window_state = .maximized }, titled.polled.find(.environment).?);
 
     titled.configureMaximized(true, 3);
     _ = titled.polled.poll(titled.host());
@@ -2248,7 +2291,16 @@ test "the maximized state follows the compositor's configures, reported only whe
 
     titled.configureMaximized(false, 4);
     _ = titled.polled.poll(titled.host());
-    try testing.expectEqual(zui.EnvironmentChange{ .window_maximized = false }, titled.polled.find(.environment).?);
+    try testing.expectEqual(zui.EnvironmentChange{ .window_state = .normal }, titled.polled.find(.environment).?);
+
+    const maximized_and_fullscreen: []const u32 = &.{ 1, 2 };
+    mainOf(titled.host()).onToplevelConfigure(0, 0, maximized_and_fullscreen);
+    mainOf(titled.host()).onConfigure(5);
+    _ = titled.polled.poll(titled.host());
+    try testing.expectEqual(zui.EnvironmentChange{ .window_state = .fullscreen }, titled.polled.find(.environment).?);
+    titled.configureMaximized(true, 6);
+    _ = titled.polled.poll(titled.host());
+    try testing.expectEqual(zui.EnvironmentChange{ .window_state = .maximized }, titled.polled.find(.environment).?);
 }
 
 test "a compositor that insists on drawing its own title bar gets it: the window reports none, and presses on the chrome reach zui" {

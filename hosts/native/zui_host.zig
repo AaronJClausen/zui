@@ -15,6 +15,7 @@ test {
     _ = @import("shared/environment_changes.zig");
     _ = @import("shared/field_defaults.zig");
     _ = @import("shared/inbox.zig");
+    _ = @import("shared/outside_drag.zig");
     _ = @import("shared/received_text.zig");
     _ = @import("shared/refresh_timing.zig");
     _ = @import("shared/text_session.zig");

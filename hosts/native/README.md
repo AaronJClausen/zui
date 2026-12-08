@@ -109,12 +109,17 @@ while the user drags its edges or moves it. It:
 - reports per-monitor scale (per-monitor DPI awareness v2), keeping the
   window's size in layout units when it moves to a monitor of another
   DPI;
-- reports the mouse, the wheel, keys with their modifiers and scan
-  codes, and typed text as UTF-8, surrogate pairs joined and consecutive
-  characters in one event; Alt with a character arrives as a key alone,
-  types nothing and does not beep in a window without a native menu bar,
-  and is left to the menu bar's mnemonics and to Alt+Space's system menu
-  otherwise;
+- reports the mouse, each event with the buttons held after it and the
+  modifiers, the wheel as `steps`, 120 of Windows' units each, keys with
+  their modifiers (AltGr, which Windows reports as the left Control and
+  the right Alt, as AltGr alone, and Caps Lock and Num Lock), their
+  place on the keyboard (`physical`), from the scan code and its
+  extended bit, and their scan codes, the keypad's Enter as
+  `numpad_enter`, and typed text as UTF-8, surrogate pairs joined and
+  consecutive characters in one event; Alt with a character arrives as a
+  key alone, types nothing and does not beep in a window without a
+  native menu bar, and is left to the menu bar's mnemonics and to
+  Alt+Space's system menu otherwise;
 - keeps every press and release however much arrives between polls: a
   move replaces the moves and leaves of its pointer queued just before
   it, a leave replaces a leave, a queued redraw is kept once, and a full
@@ -139,9 +144,13 @@ while the user drags its edges or moves it. It:
   console's closing, logging off and shutting down, after which Windows
   ends the process, are held until a poll has reported the request, or
   for `Host.default_session_end_wait_ms` (5 s, Windows' own wait) at
-  most; the system sleeping and waking are `.suspend` and `.resume`; low
-  memory is `.low_memory`;
-- reports files dropped onto the window, with their paths and where;
+  most; the system sleeping and waking are `.suspend` and `.resume`;
+  every window minimized is `.background`, and one restored
+  `.foreground`; low memory is `.low_memory`;
+- reports `window_state`: normal, maximized or minimized;
+- reports files dropped onto the window (`WM_DROPFILES`) as
+  `data_dropped`, with their paths and where; it takes no dragged text
+  or links, and sends no `drag_over`;
 - sets the cursor a frame asks for, and places the IME's composition and
   candidate windows at the caret of a frame's text-input request,
   turning the IME off while no editable asks for one;
@@ -210,7 +219,7 @@ while the user drags its edges or moves it. It:
   when `features.semantics` is on); see *Accessibility* below;
 - leaves the title bar to the application for a window opened with
   `WindowOptions.title_bar = .custom`, reporting
-  `Environment.custom_title_bar` and `.window_maximized`, and answers
+  `Environment.custom_title_bar` and `.window_state`, and answers
   Windows from the frame's chrome regions, which `zui_app` hands to
   `zuiChromeRegions`; see *A custom title bar* below.
 
@@ -273,12 +282,12 @@ loop to escape. So far it:
   keys through the compositor's keymap with their modifiers (AltGr, Caps
   Lock and Num Lock among them), their place on the keyboard
   (`physical`) and their evdev codes, a keypad key a digit or a
-  navigation key as Num Lock says, and the keypad's Enter as `enter`,
-  told apart by `physical`; typed text, and whether the window has
-  focus; typed text goes through the locale's compose sequences
-  (xkbcommon's, from `LC_ALL`, `LC_CTYPE` or `LANG`), so a dead acute
-  and `e` type "é" and `Multi_key` `o` `c` types "©", a key inside a
-  sequence typing nothing, as on X11;
+  navigation key as Num Lock says, and the keypad's Enter as
+  `numpad_enter`; typed text, and whether the window has focus; typed
+  text goes through the locale's compose sequences (xkbcommon's, from
+  `LC_ALL`, `LC_CTYPE` or `LANG`), so a dead acute and `e` type "é" and
+  `Multi_key` `o` `c` types "©", a key inside a sequence typing nothing,
+  as on X11;
 - repeats a held key at the rate and after the delay the compositor
   gives (`wl_keyboard.repeat_info`), each repeat a `key_down` with
   `repeat` set and its text typed again; a modifier pressed meanwhile
@@ -322,10 +331,15 @@ loop to escape. So far it:
 - keeps every press and release however much arrives between polls, by
   the same rule as on Windows: moves and leaves merge, a queued redraw
   is kept once, and a full inbox drops its oldest move or leave;
-- reports files dropped onto the window (`wl_data_device`, an offer of
-  `text/uri-list` accepted for copying), each `file://` URI on this
-  machine percent-decoded to its path, at the drop's position, and one
-  whose path is not UTF-8 left out and counted;
+- reports data dragged over the window (`wl_data_device`) as
+  `drag_over`, and dropped on it as `data_dropped`, at the drop's
+  position: an offer of `text/uri-list` is accepted for copying, or else
+  one of text. Each `file://` URI on this machine is percent-decoded to
+  its path, one whose path is not UTF-8 left out and counted, any other
+  scheme is a link as it stands, and text is one item, each byte
+  sequence that is not UTF-8 as U+FFFD;
+- reports `window_state`: fullscreen, maximized or normal, since Wayland
+  does not say that a window is minimized;
 - closes when its close button or the compositor asks;
 - shows what is behind a window opened with a `WindowOptions.material`
   other than `.none`, blurred, where the compositor blurs through
@@ -343,7 +357,7 @@ loop to escape. So far it:
 - leaves the title bar to the application for a window opened with
   `WindowOptions.title_bar = .custom`, asking the compositor for
   client-side decorations (xdg-decoration), and reports
-  `Environment.custom_title_bar` and `.window_maximized`; presses on the
+  `Environment.custom_title_bar` and `.window_state`; presses on the
   frame's chrome regions go to the compositor; see *A custom title bar*
   below;
 - gives a window with the native title bar the compositor's decorations
@@ -548,15 +562,15 @@ events on the thread that polls it. So far it:
   or its owner refuses, and `.failed` when the owner takes longer than 2
   s for it or a chunk of it. The `PRIMARY` selection is not read or
   written;
-- reports files dropped onto the window through XDND, version 5
-  (`XdndAware`): a drag that offers `text/uri-list`, among its first
-  three types or on its `XdndTypeList`, is accepted for copying in each
-  `XdndStatus`, and its drop's list is read from `XdndSelection` as the
-  clipboard's is, up to 32 KiB of whole lines, then finished with
-  `XdndFinished`; each `file://` URI on this machine is percent-decoded
-  to its path and reported at the drop's position, unless the path is
-  not UTF-8. Any other drag is refused, and its drop finished
-  unaccepted;
+- reports data dragged over the window and dropped on it through XDND,
+  version 5 (`XdndAware`), as `drag_over` and `data_dropped`: a drag
+  that offers `text/uri-list`, `text/plain;charset=utf-8` or
+  `UTF8_STRING`, the first of these among its first three types or on
+  its `XdndTypeList`, is accepted for copying in each `XdndStatus`, and
+  its drop's data is read from `XdndSelection` as the clipboard's is, up
+  to 32 KiB, then finished with `XdndFinished`; its files, links and
+  text are items as on Wayland. Any other drag is refused, and its drop
+  finished unaccepted;
 - leaves the title bar to the application for a window opened with
   `.title_bar = .custom`, asking the window manager for no decorations
   through `_MOTIF_WM_HINTS`, where the window manager moves windows
@@ -652,7 +666,7 @@ apart; its many-windows steps run in the host suite. Another client on a
 connection of its own reads the window's clipboard as each target, owns
 the clipboard and answers the window's reads whole, refused, never, and
 in `INCR`'s chunks within and past the bound, and drags and drops onto
-the window, with and without a URI list. With
+the window, with a URI list, with text and with neither. With
 `ZUI_HOST_TEST_SESSION_BUS` set, a test plays the input method on that
 bus under the portal's name and checks the context's creation, focus and
 the caret following the frames, a consumed key not reported and an
@@ -880,17 +894,17 @@ or grip is `xdg_toplevel.resize` from that edge. Each goes with the
 press's serial, and neither the press nor its release reaches zui. The
 caption buttons work as on Windows: the press reaches zui, its release
 on the same button arrives as `pointer_cancel`, and the host minimizes,
-maximizes or restores, or closes the window. `window_maximized` follows
-the `maximized` state of the toplevel's configures. A Wayland window has
-no border of the compositor's, so it resizes only from the edges and
-grips the application declares; the example declares a grip. A
-compositor that insists on drawing the decorations itself, as Hyprland
-does, gets them: `custom_title_bar` is then false, the example draws no
-title bar, and the host hands no press to the compositor. Its `--check`
-hit-tests each part through `Host.chromeKindAt` in a window the
-compositor never shows, expecting the title bar, the three buttons and
-the grip and nothing over the search field and the content, drawing each
-frame.
+maximizes or restores, or closes the window. `window_state` follows the
+`maximized` and `fullscreen` states of the toplevel's configures. A
+Wayland window has no border of the compositor's, so it resizes only
+from the edges and grips the application declares; the example declares
+a grip. A compositor that insists on drawing the decorations itself, as
+Hyprland does, gets them: `custom_title_bar` is then false, the example
+draws no title bar, and the host hands no press to the compositor. Its
+`--check` hit-tests each part through `Host.chromeKindAt` in a window
+the compositor never shows, expecting the title bar, the three buttons
+and the grip and nothing over the search field and the content, drawing
+each frame.
 
 On X11 the window asks for no decorations through `_MOTIF_WM_HINTS`
 (decorations only, none). It reports `custom_title_bar` only where the
@@ -909,9 +923,10 @@ secondary press on the title bar sends `_GTK_SHOW_WINDOW_MENU` where
 and restore are `_NET_WM_STATE` messages adding or removing
 `_NET_WM_STATE_MAXIMIZED_VERT` and `_HORZ`, minimize is
 `WM_CHANGE_STATE` with `IconicState`, as `XIconifyWindow` sends it, and
-`window_maximized` is true while the window's `_NET_WM_STATE` holds both
-maximized states. Without a window manager, as under a bare Xvfb, there
-is no custom title bar and `--check` fails saying so.
+`window_state` follows the window's `_NET_WM_STATE`: minimized while it
+holds `_NET_WM_STATE_HIDDEN`, then fullscreen, then maximized while it
+holds both maximized states. Without a window manager, as under a bare
+Xvfb, there is no custom title bar and `--check` fails saying so.
 
 ## Many windows
 

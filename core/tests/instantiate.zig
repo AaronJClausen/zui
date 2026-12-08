@@ -774,7 +774,7 @@ const OffscreenHost = struct {
     pub fn zuiPoll(self: *OffscreenHost, _: zui.WindowId, record: *zui.RecordBuilder) bool {
         self.polls += 1;
         record.begin(.{ .now = .fromNanoseconds(self.polls), .viewport = .{ 100, 100 } });
-        record.appendText("a");
+        record.append(.{ .text = "a" });
         return self.polls == 1;
     }
 

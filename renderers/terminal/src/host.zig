@@ -142,10 +142,7 @@ pub fn HostWith(comptime options: HostOptions) type {
             record.dropped_events +|= self.decoder.dropped_events;
             record.dropped_text_bytes +|= self.decoder.dropped_text_bytes;
             for (self.decoder.take()) |event| {
-                switch (event) {
-                    .text => |text| record.appendText(text),
-                    else => record.append(zoomedOut(event, zoom)),
-                }
+                record.append(zoomedOut(event, zoom));
                 if (endsTheRun(event)) self.closed = true;
             }
             return true;

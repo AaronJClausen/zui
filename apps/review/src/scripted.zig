@@ -189,10 +189,7 @@ pub fn HarnessOf(comptime App: type) type {
         /// released.
         pub fn frameSeen(harness: *Self, events: []const zui.Event, seer: anytype) void {
             harness.builder.begin(.{ .now = harness.at(), .viewport = .{ zui_review.window_size[0], zui_review.window_size[1] } });
-            for (events) |event| switch (event) {
-                .text => |typed| harness.builder.appendText(typed),
-                else => harness.builder.append(event),
-            };
+            for (events) |event| harness.builder.append(event);
             harness.review.zuiRecord(&harness.builder);
             harness.ui.beginFrame(&harness.builder.record());
             harness.review.zuiDeclare(&harness.ui);

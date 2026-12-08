@@ -13,6 +13,7 @@ pub const chrome = @import("chrome.zig");
 pub const regional = @import("regional.zig");
 pub const frame_clock = @import("frame_clock.zig");
 const Inbox = @import("../shared/inbox.zig").Inbox;
+const ApplicationVisibility = @import("../shared/application_visibility.zig").ApplicationVisibility;
 const field_defaults = @import("../shared/field_defaults.zig");
 const refresh_timing = @import("../shared/refresh_timing.zig");
 const environment_changes = @import("../shared/environment_changes.zig");
@@ -202,6 +203,7 @@ pub const Host = struct {
     dropped_path_utf16: [longest_path]u16,
     anchor_init_error: ?anyerror,
     closing: bool,
+    visibility: ApplicationVisibility,
     anchor_destroyed: bool,
 
     file_watches: file_watch.Watches,
@@ -237,7 +239,7 @@ pub const Host = struct {
         locale: zui.Locale,
         direction: zui.ReadingDirection,
         custom_title_bar: bool,
-        window_maximized: bool,
+        window_state: zui.Environment.WindowState,
 
         fn of(environment: zui.Environment) ReportedSettings {
             var settings: ReportedSettings = undefined;
@@ -359,7 +361,12 @@ pub const Host = struct {
                 },
                 win32.WM_SIZE => {
                     self.recordClientSize(hwnd, win32.GetDpiForWindow(hwnd));
-                    if (wparam == win32.SIZE_MAXIMIZED or wparam == win32.SIZE_RESTORED) self.reportMaximized(wparam == win32.SIZE_MAXIMIZED);
+                    switch (wparam) {
+                        win32.SIZE_RESTORED => self.reportState(.normal),
+                        win32.SIZE_MINIMIZED => self.reportState(.minimized),
+                        win32.SIZE_MAXIMIZED => self.reportState(.maximized),
+                        else => {},
+                    }
                 },
                 win32.WM_NCCALCSIZE => if (self.custom_title_bar and wparam != 0) return calculateClientWithoutCaption(hwnd, lparam),
                 win32.WM_NCHITTEST => if (self.custom_title_bar) return self.hitTestNonClient(hwnd, lparam),
@@ -380,7 +387,9 @@ pub const Host = struct {
                 },
                 win32.WM_NCLBUTTONDOWN, win32.WM_NCLBUTTONDBLCLK => if (self.custom_title_bar and chrome.isCaptionButtonCode(wparam)) {
                     state.pressed_caption_button = wparam;
-                    self.deliver(.{ .pointer_down = .{ .pointer = nonClientMouse(hwnd, lparam, at), .button = .primary } });
+                    var pressed = nonClientMouse(hwnd, lparam, at);
+                    pressed.buttons = pressed.buttons.with(.primary);
+                    self.deliver(.{ .pointer_down = .{ .pointer = pressed, .button = .primary } });
                     return 0;
                 },
                 // The host works the button, so the press ends as a cancel. A release would
@@ -418,7 +427,7 @@ pub const Host = struct {
                         var track: win32.TRACKMOUSEEVENT = .{ .dwFlags = win32.TME_LEAVE, .hwndTrack = hwnd };
                         state.tracking_mouse = win32.TrackMouseEvent(&track) != 0;
                     }
-                    self.deliver(.{ .pointer_move = .{ .pointer = mouse(lparam, at) } });
+                    self.deliver(.{ .pointer_move = .{ .pointer = mouse(wparam, lparam, at) } });
                     return 0;
                 },
                 win32.WM_MOUSELEAVE => {
@@ -429,13 +438,13 @@ pub const Host = struct {
                 win32.WM_LBUTTONDOWN, win32.WM_RBUTTONDOWN, win32.WM_MBUTTONDOWN => {
                     if (state.buttons_down == 0) _ = win32.SetCapture(hwnd);
                     state.buttons_down += 1;
-                    self.deliver(.{ .pointer_down = .{ .pointer = mouse(lparam, at), .button = buttonOf(message) } });
+                    self.deliver(.{ .pointer_down = .{ .pointer = mouse(wparam, lparam, at), .button = buttonOf(message) } });
                     return 0;
                 },
                 win32.WM_LBUTTONUP, win32.WM_RBUTTONUP, win32.WM_MBUTTONUP => {
                     state.buttons_down -|= 1;
                     if (state.buttons_down == 0) _ = win32.ReleaseCapture();
-                    self.deliver(.{ .pointer_up = .{ .pointer = mouse(lparam, at), .button = buttonOf(message) } });
+                    self.deliver(.{ .pointer_up = .{ .pointer = mouse(wparam, lparam, at), .button = buttonOf(message) } });
                     return 0;
                 },
                 // Another window took the capture, so the button's release will not arrive.
@@ -454,16 +463,18 @@ pub const Host = struct {
                     const notches = @as(f32, @floatFromInt(@as(i16, @bitCast(win32.hiword(wparam))))) / 120;
                     // Positive is away from the user on the vertical wheel, and to
                     // the right on the horizontal one.
-                    const delta: [2]f32 = if (message == win32.WM_MOUSEWHEEL) .{ 0, -notches * layout_units_per_wheel_notch } else .{ notches * layout_units_per_wheel_notch, 0 };
-                    self.deliver(.{ .wheel = .{ .position = .{ @floatFromInt(point.x), @floatFromInt(point.y) }, .delta = delta, .at = at } });
+                    const delta: [2]f32 = if (message == win32.WM_MOUSEWHEEL) .{ 0, -notches } else .{ notches, 0 };
+                    self.deliver(.{ .wheel = .{ .position = .{ @floatFromInt(point.x), @floatFromInt(point.y) }, .delta = delta, .unit = .steps, .modifiers = heldModifiers(), .at = at } });
                     return 0;
                 },
                 win32.WM_KEYDOWN, win32.WM_SYSKEYDOWN, win32.WM_KEYUP, win32.WM_SYSKEYUP => {
+                    const scancode: u9 = @truncate(@as(usize, @bitCast(lparam)) >> 16);
                     const key_event: zui.KeyEvent = .{
-                        .key = keys.keyFromVirtualKey(wparam),
+                        .key = keys.keyFromMessage(wparam, scancode),
+                        .physical = keys.physicalKey(scancode),
                         .modifiers = heldModifiers(),
                         .repeat = (message == win32.WM_KEYDOWN or message == win32.WM_SYSKEYDOWN) and lparam & (1 << 30) != 0,
-                        .scancode = @intCast((@as(usize, @bitCast(lparam)) >> 16) & 0x1FF),
+                        .scancode = scancode,
                         .at = at,
                     };
                     const down = message == win32.WM_KEYDOWN or message == win32.WM_SYSKEYDOWN;
@@ -574,11 +585,12 @@ pub const Host = struct {
             self.deliver(.{ .lifecycle = .terminate_requested });
         }
 
-        fn reportMaximized(self: *Window, maximized: bool) void {
+        fn reportState(self: *Window, window_state: zui.Environment.WindowState) void {
             const environment = &self.thread_state.environment;
-            if (maximized == environment.window_maximized) return;
-            environment.window_maximized = maximized;
-            self.deliver(.{ .environment = .{ .window_maximized = maximized } });
+            if (window_state == environment.window_state) return;
+            environment.window_state = window_state;
+            self.deliver(.{ .environment = .{ .window_state = window_state } });
+            self.host.reportVisibility();
         }
 
         fn typeCharacter(self: *Window, unit: u16) void {
@@ -610,22 +622,25 @@ pub const Host = struct {
             win32.AcquireSRWLockExclusive(&host.lock);
             defer win32.ReleaseSRWLockExclusive(&host.lock);
             const inbox = &self.inbox;
-            const path_list = inbox.unusedPathBytes();
-            var path_list_len: usize = 0;
+            const items = inbox.unusedItemBytes();
+            var items_len: usize = 0;
             for (0..count) |index| {
                 const path_utf16 = &host.dropped_path_utf16;
                 const len = win32.DragQueryFileW(drop, @intCast(index), path_utf16, path_utf16.len);
-                const needed = std.unicode.calcWtf8Len(path_utf16[0..len]) + 1;
-                if (len == 0 or needed > path_list.len - path_list_len) {
+                const kind_and_end_len = 2;
+                const needed = std.unicode.calcWtf8Len(path_utf16[0..len]) + kind_and_end_len;
+                if (len == 0 or needed > items.len - items_len) {
                     inbox.dropped_bytes +|= @intCast(needed);
                     continue;
                 }
-                path_list_len += std.unicode.wtf16LeToWtf8(path_list[path_list_len..], path_utf16[0..len]);
-                path_list[path_list_len] = 0;
-                path_list_len += 1;
+                items[items_len] = @intFromEnum(zui.DataKind.path);
+                items_len += 1;
+                items_len += std.unicode.wtf16LeToWtf8(items[items_len..], path_utf16[0..len]);
+                items[items_len] = 0;
+                items_len += 1;
             }
-            if (path_list_len == 0) return;
-            inbox.pushFilesDropped(.{ @floatFromInt(point.x), @floatFromInt(point.y) }, path_list_len, at);
+            if (items_len == 0) return;
+            inbox.pushDataDropped(.{ @floatFromInt(point.x), @floatFromInt(point.y) }, items_len, at);
             self.endWaitsUntilPolled();
         }
 
@@ -691,7 +706,7 @@ pub const Host = struct {
                 .locale = locale.locale,
                 .direction = locale.direction,
                 .custom_title_bar = if (first) self.custom_title_bar else reported.custom_title_bar,
-                .window_maximized = if (first) win32.IsZoomed(hwnd) != 0 else reported.window_maximized,
+                .window_state = if (!first) reported.window_state else if (win32.IsZoomed(hwnd) != 0) .maximized else .normal,
             };
             const theme_changed = first or current.theme != reported.theme;
             const previous: ?ReportedSettings = if (first) null else .of(reported.*);
@@ -781,6 +796,7 @@ pub const Host = struct {
             .dropped_path_utf16 = undefined,
             .anchor_init_error = null,
             .closing = false,
+            .visibility = .{},
             .anchor_destroyed = false,
             .file_watches = .{},
             .text_scale_watch = .{},
@@ -902,7 +918,7 @@ pub const Host = struct {
             .scale = @splat(scale),
             .predicted = if (timing) |compositor| compositor.nextRefreshAfter(polled_at) else null,
         });
-        if (window.inbox.drainInto(record, .{ .surface_coordinates_per_unit = pixels_per_unit, .wheel_deltas_in = .layout_units })) {
+        if (window.inbox.drainInto(record, pixels_per_unit)) {
             window.terminate_delivered = true;
             _ = win32.SetEvent(self.terminate_polled);
         }
@@ -1240,7 +1256,16 @@ pub const Host = struct {
         window.in_use = false;
         window.has_something_to_poll = false;
         win32.ReleaseSRWLockExclusive(&self.lock);
-        if (self.closing) self.destroyAnchorOnceEveryWindowIs();
+        if (self.closing) self.destroyAnchorOnceEveryWindowIs() else self.reportVisibility();
+    }
+
+    fn reportVisibility(self: *Host) void {
+        var windows: ApplicationVisibility.Windows = .{};
+        for (&self.windows) |*window| if (window.in_use) {
+            windows.open += 1;
+            windows.seen += @intFromBool(window.thread_state.environment.window_state != .minimized);
+        };
+        if (self.visibility.update(windows)) |change| self.deliverToEveryWindow(.{ .lifecycle = change });
     }
 
     fn destroyAnchorOnceEveryWindowIs(self: *Host) void {
@@ -1264,6 +1289,7 @@ pub const Host = struct {
         win32.AcquireSRWLockExclusive(&self.lock);
         window.in_use = true;
         win32.ReleaseSRWLockExclusive(&self.lock);
+        self.reportVisibility();
     }
 
     fn createWin32Window(window: *Window) !win32.HWND {
@@ -1333,16 +1359,38 @@ pub const Host = struct {
         return window.handleMessage(hwnd, message, wparam, lparam);
     }
 
-    fn mouse(lparam: win32.LPARAM, at: zui.Instant) zui.Pointer {
+    fn mouse(wparam: win32.WPARAM, lparam: win32.LPARAM, at: zui.Instant) zui.Pointer {
         const point = win32.pointFromLparam(lparam);
-        return .{ .id = .mouse, .kind = .mouse, .position = .{ @floatFromInt(point[0]), @floatFromInt(point[1]) }, .at = at };
+        return .{
+            .id = .mouse,
+            .kind = .mouse,
+            .position = .{ @floatFromInt(point[0]), @floatFromInt(point[1]) },
+            .buttons = buttonsHeld(wparam & win32.MK_LBUTTON != 0, wparam & win32.MK_RBUTTON != 0, wparam & win32.MK_MBUTTON != 0),
+            .modifiers = heldModifiers(),
+            .at = at,
+        };
     }
 
     fn nonClientMouse(hwnd: win32.HWND, lparam: win32.LPARAM, at: zui.Instant) zui.Pointer {
         const screen = win32.pointFromLparam(lparam);
         var point: win32.POINT = .{ .x = screen[0], .y = screen[1] };
         _ = win32.ScreenToClient(hwnd, &point);
-        return .{ .id = .mouse, .kind = .mouse, .position = .{ @floatFromInt(point.x), @floatFromInt(point.y) }, .at = at };
+        return .{
+            .id = .mouse,
+            .kind = .mouse,
+            .position = .{ @floatFromInt(point.x), @floatFromInt(point.y) },
+            .buttons = buttonsHeld(isHeld(0x01), isHeld(0x02), isHeld(0x04)),
+            .modifiers = heldModifiers(),
+            .at = at,
+        };
+    }
+
+    fn buttonsHeld(primary: bool, secondary: bool, middle: bool) zui.Buttons {
+        var held: zui.Buttons = .{};
+        if (primary) held = held.with(.primary);
+        if (secondary) held = held.with(.secondary);
+        if (middle) held = held.with(.middle);
+        return held;
     }
 
     /// Only the caption goes. The other sides keep the system's frame, so DWM
@@ -1377,13 +1425,30 @@ pub const Host = struct {
         };
     }
 
+    fn isHeld(virtual_key: c_int) bool {
+        return win32.GetKeyState(virtual_key) < 0;
+    }
+
+    fn isLockOn(virtual_key: c_int) bool {
+        return win32.GetKeyState(virtual_key) & 1 != 0;
+    }
+
+    /// Windows holds the left Control down with AltGr, which is the right Alt.
     fn heldModifiers() zui.Modifiers {
-        const held = struct {
-            fn key(virtual_key: c_int) bool {
-                return win32.GetKeyState(virtual_key) < 0;
-            }
-        }.key;
-        return .{ .shift = held(0x10), .control = held(0x11), .alt = held(0x12), .super = held(0x5B) or held(0x5C) };
+        const left_control = 0xA2;
+        const right_control = 0xA3;
+        const left_alt = 0xA4;
+        const right_alt = 0xA5;
+        const alt_graph = isHeld(left_control) and isHeld(right_alt);
+        return .{
+            .shift = isHeld(0x10),
+            .control = if (alt_graph) isHeld(right_control) else isHeld(0x11),
+            .alt = if (alt_graph) isHeld(left_alt) else isHeld(0x12),
+            .super = isHeld(0x5B) or isHeld(0x5C),
+            .alt_graph = alt_graph,
+            .caps_lock = isLockOn(0x14),
+            .num_lock = isLockOn(0x90),
+        };
     }
 
     fn readTransparencyEnabled() bool {

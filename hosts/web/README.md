@@ -134,20 +134,23 @@ twist, a touch's contact, and whether a pen erases. The wheel's
 scales; Control with it, as Chromium sends a touchpad's pinch, zooms. A
 key is the one its `key` names, or for a digit, a mark or the keypad,
 the one its `code` places, so Ctrl+2 is Ctrl+2 on any layout, and
-`physical` is its `code`. The keypad's Enter is `.enter`, which the core
-and the widgets act on, and only its `physical` is `.numpad_enter`.
-AltGr and the locks are modifiers; where a layout reports AltGr with
-Control and Alt, it is AltGr alone. A key that types a character also
-sends it as text. The page hidden and shown is `background` and
+`physical` is its `code`. The keypad's Enter is `.numpad_enter`, which
+the core and the widgets act on as Enter. AltGr and the locks are
+modifiers; where a layout reports AltGr with Control and Alt, it is
+AltGr alone. A key that types a character also sends it as text. Data
+dragged over the canvas is `drag_over`, and dropped on it
+`data_dropped`: its links (`text/uri-list`), or else its text, up to 4
+KiB. A file dragged in is refused, since a browser gives it no path, and
+does not replace the page. The page hidden and shown is `background` and
 `foreground`. The cursor each frame asks for is set on the canvas, and
 its text-input session given to the hidden text field, described below.
 `zig build test-input` gives the page a mouse, keys, the wheel, a touch,
-a composition, edits no key made, another tab in front and a resize
-through headless Chromium, runs the tour on the records the client
-wrote, checks that each holds what the page was given and that the tour
-moved between screens on the click and the shortcuts, and sends the
-tour's frames back to the page, which must show the pointer cursor over
-the rail.
+a composition, edits no key made, a dragged link and text, another tab
+in front and a resize through headless Chromium, runs the tour on the
+records the client wrote, checks that each holds what the page was given
+and that the tour moved between screens on the click and the shortcuts,
+and sends the tour's frames back to the page, which must show the
+pointer cursor over the rail.
 
 **The tour in a worker.** `zig build` also writes
 `zig-out/web/zui-web-tour.wasm`, the tour built for
@@ -196,35 +199,36 @@ event loop (`run(Turns)`, which returns, or is `noreturn` where the loop
 is the browser's); a platform missing one, or of another type, is a
 compile error naming it. From the page the platform hands the host the
 canvas, by the id the page gave it, with its size in CSS pixels and
-`devicePixelRatio` (`attachCanvas`, `resize`), its pointers, wheel, keys
-and text, read as `browser_input` maps the browser's events, and a lost
-or restored WebGL context (`loseContext`, `restoreContext`). Each turn
-steps the `Io` to the page's clock when it is a `SteppedIo`, polls and
-steps the application, and schedules the next as the step's `NextFrame`
-asks, folded with the `SteppedIo`'s next wake: an animation frame at
-once, a timer at an instant, or nothing until input; a wake from a task
-during the step, or input, makes it due at the next animation frame, or
-at a timer due before it. The driver starts on the first turn after the
-canvas arrives, its surface is `.web` with that id, a lost context
-suspends the surfaces on the next turn and its return resumes them, and
-the cursor goes to the platform only when it changes. The page's
-settings arrive as text, `changeSetting(name, value)`, each named as the
-field of `PageEnvironment` (theme, contrast, reduced motion and
-transparency, text scale, a finite decimal above 0, locale, direction,
-power, window focus and accent, a color as `#rrggbb` or `"none"`) and
-the `zui.EnvironmentChange` it becomes; until the page says otherwise
-each is `zui.Environment`'s default, the first record reports them all,
-and a record after reports only those that changed. A locale longer than
+`devicePixelRatio` (`attachCanvas`, `resize`), its pointers, wheel,
+keys, text, drags and drops, read as `browser_input` maps the browser's
+events, and a lost or restored WebGL context (`loseContext`,
+`restoreContext`). Each turn steps the `Io` to the page's clock when it
+is a `SteppedIo`, polls and steps the application, and schedules the
+next as the step's `NextFrame` asks, folded with the `SteppedIo`'s next
+wake: an animation frame at once, a timer at an instant, or nothing
+until input; a wake from a task during the step, or input, makes it due
+at the next animation frame, or at a timer due before it. The driver
+starts on the first turn after the canvas arrives, its surface is `.web`
+with that id, a lost context suspends the surfaces on the next turn and
+its return resumes them, and the cursor goes to the platform only when
+it changes. The page's settings arrive as text,
+`changeSetting(name, value)`, each named as the field of
+`PageEnvironment` (theme, contrast, reduced motion and transparency,
+text scale, a finite decimal above 0, locale, direction, power, window
+focus and accent, a color as `#rrggbb` or `"none"`) and the
+`zui.EnvironmentChange` it becomes; until the page says otherwise each
+is `zui.Environment`'s default, the first record reports them all, and a
+record after reports only those that changed. A locale longer than
 `zui.Locale` holds keeps the whole subtags that fit. `showPage(false)`,
 the page hidden, is `background` in the next record, after which the
 surfaces are suspended and nothing is drawn; `showPage(true)` is
 `foreground`, and the surfaces resume unless the context is lost. Input
-waits in an inbox of 256 events and 1,024 bytes of text, in CSS pixels
-until a poll converts them to layout units over the application's zoom;
-what does not fit is dropped and counted in the record. `zig build test`
-runs `zui_testing.expectPushedHostConforms` on it over a scripted
-platform whose loop waits on the real clock, and `check` compiles it for
-the browser as the tour target's host.
+waits in an inbox of 256 events, 1,024 bytes of text and 4 KiB of
+dropped items, in CSS pixels until a poll converts them to layout units
+over the application's zoom; what does not fit is dropped and counted in
+the record. `zig build test` runs `zui_testing.expectPushedHostConforms`
+on it over a scripted platform whose loop waits on the real clock, and
+`check` compiles it for the browser as the tour target's host.
 
 The host keeps a frame clock from the page's animation frames
 (`src/animation_frame_clock.zig`, `AnimationFrameClock`), declaring

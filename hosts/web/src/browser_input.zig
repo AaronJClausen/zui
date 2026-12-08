@@ -88,8 +88,76 @@ pub fn wheel(css_position: [2]f32, delta: [2]f32, browser_delta_mode: u32, modif
     };
 }
 
+/// `browser_phase` and `kind_bits` are the values of `zui.DragOver.Phase` and,
+/// each a bit, of `zui.DataKind`.
+pub fn dragOver(browser_phase: u32, kind_bits: u32, css_position: [2]f32, modifier_bits: u32, at_milliseconds: f64) ?zui.DragOver {
+    var kinds: zui.DataKinds = .initEmpty();
+    for (std.enums.values(zui.DataKind)) |kind| {
+        if (kind_bits >> @intCast(@intFromEnum(kind)) & 1 != 0) kinds.insert(kind);
+    }
+    return .{
+        .phase = std.enums.fromInt(zui.DragOver.Phase, browser_phase) orelse return null,
+        .position = css_position,
+        .kinds = kinds,
+        .modifiers = modifiers(modifier_bits),
+        .at = instant(at_milliseconds),
+    };
+}
+
+/// What a drop's `text/uri-list` or `text/plain` holds. `utf8` is what was
+/// kept of its `whole_bytes`.
+pub const DroppedData = struct {
+    format: Format,
+    utf8: []const u8,
+    whole_bytes: usize,
+
+    pub const Format = enum(u32) { text, uri_list };
+    pub const bytes_most = 4096;
+
+    pub const Written = struct {
+        items: []const u8,
+        left_out_bytes: usize,
+
+        fn append(self: *Written, buffer: []u8, kind: zui.DataKind, bytes: []const u8) void {
+            if (bytes.len == 0) return;
+            const start = self.items.len;
+            const kind_and_end_len = 2;
+            if (bytes.len + kind_and_end_len > buffer.len - start) {
+                self.left_out_bytes += bytes.len;
+                return;
+            }
+            buffer[start] = @intFromEnum(kind);
+            @memcpy(buffer[start + 1 ..][0..bytes.len], bytes);
+            buffer[start + 1 + bytes.len] = 0;
+            self.items = buffer[0 .. start + bytes.len + kind_and_end_len];
+        }
+    };
+
+    /// `"https://ziglang.org/" -> "\x03https://ziglang.org/\x00"`
+    pub fn writeItems(self: DroppedData, buffer: []u8) Written {
+        var written: Written = .{ .items = buffer[0..0], .left_out_bytes = self.whole_bytes -| self.utf8.len };
+        switch (self.format) {
+            .text => written.append(buffer, .text, std.mem.sliceTo(self.utf8, 0)),
+            .uri_list => {
+                const is_cut_short = written.left_out_bytes > 0;
+                var lines = std.mem.splitScalar(u8, self.utf8, '\n');
+                while (lines.next()) |line| {
+                    if (is_cut_short and lines.peek() == null) {
+                        written.left_out_bytes += line.len;
+                        break;
+                    }
+                    const uri = std.mem.trim(u8, line, " \t\r");
+                    if (uri.len == 0 or uri[0] == '#' or std.mem.indexOfScalar(u8, uri, 0) != null) continue;
+                    written.append(buffer, .uri, uri);
+                }
+            },
+        }
+        return written;
+    }
+};
+
 /// Converts the positions and distances of the events a page sends, its
-/// pointers and wheel, from CSS pixels.
+/// pointers, wheel, drags and drops, from CSS pixels.
 pub fn inLayoutUnits(in_css_pixels: zui.Event, css_pixels_per_unit: f32) zui.Event {
     var converted = in_css_pixels;
     switch (converted) {
@@ -99,6 +167,8 @@ pub fn inLayoutUnits(in_css_pixels: zui.Event, css_pixels_per_unit: f32) zui.Eve
             divideByZoom(&scroll.position, css_pixels_per_unit);
             if (scroll.unit == .units) divideByZoom(&scroll.delta, css_pixels_per_unit);
         },
+        .drag_over => |*drag| divideByZoom(&drag.position, css_pixels_per_unit),
+        .data_dropped => |*drop| divideByZoom(&drop.position, css_pixels_per_unit),
         else => {},
     }
     return converted;
@@ -137,10 +207,9 @@ pub fn keyEvent(key: []const u8, code: []const u8, modifier_bits: u32, repeat: b
 }
 
 /// Falls back to `code`, so Shift or another layout leaves a digit or a mark
-/// on its own key: `("!", "Digit1") -> .digit_1`. The keypad's Enter is
-/// `.enter`, which clicks and submits; its `physicalKey` tells it apart.
+/// on its own key: `("!", "Digit1") -> .digit_1`.
 pub fn logicalKey(key: []const u8, code: []const u8) zui.Key {
-    if (named_keys.get(key)) |named| return named;
+    if (named_keys.get(key)) |named| return if (named == .enter and std.mem.eql(u8, code, "NumpadEnter")) .numpad_enter else named;
     if (key.len == 1 and std.ascii.isAlphabetic(key[0])) {
         return @enumFromInt(@intFromEnum(zui.Key.a) + (std.ascii.toLower(key[0]) - 'a'));
     }

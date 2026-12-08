@@ -72,7 +72,6 @@ const every_event = [_]zui.Event{
     .{ .environment = .{ .window_focused = false } },
     .{ .environment = .{ .system_material = true } },
     .{ .environment = .{ .custom_title_bar = true } },
-    .{ .environment = .{ .window_maximized = true } },
     .{ .environment = .{ .window_state = .fullscreen } },
     .{ .environment = .{ .accent = .rgb(0x3366ff) } },
     .{ .environment = .{ .double_click_seconds = 0.5 } },
@@ -99,7 +98,6 @@ const every_event = [_]zui.Event{
     .{ .environment = .{ .key_repeat_delay_seconds = 0.25 } },
     .{ .environment = .{ .key_repeat_interval_seconds = 0.02 } },
     .{ .environment = .{ .scroll_bars = .overlay } },
-    .{ .files_dropped = .{ .position = .{ 30, 40 }, .path_list = "C:\\a.png\x00/b/c.txt\x00", .at = at(11) } },
     .{ .lifecycle = .terminate_requested },
     .{ .lifecycle = .background },
     .{ .action = .{ .target = 0x5a5a_0000_1234_abcd, .action = .{ .scroll = .{ 0, -40 } } } },
@@ -871,7 +869,7 @@ test "a stream carries the fingerprint of its fonts, and a reader with other fon
 
     var bytes: [32]u8 = undefined;
     @memcpy(bytes[0..stream.out.written().len], stream.out.written());
-    for ([_]u8{ 1, 2, zui_wire.version + 1 }) |other_version| {
+    for ([_]u8{ 1, 2, 3, zui_wire.version + 1 }) |other_version| {
         bytes[4] = other_version;
         var unsupported: std.Io.Reader = .fixed(bytes[0..stream.out.written().len]);
         try testing.expectError(error.UnsupportedVersion, zui_wire.readHeader(&unsupported, null));
