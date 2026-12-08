@@ -41,7 +41,7 @@ pub fn build(b: *std.Build) void {
             return;
         },
     }
-    const zui_sokol = declaring(zui.builder.dependency("zui_sokol", zui_arguments), "zui_sokol") orelse return;
+    const zui_gpu_renderer = zui.builder.dependency("zui_gpu_renderer", zui_arguments);
     const zui_host = zui.builder.dependency("zui_host", zui_arguments);
 
     const app = b.addExecutable(.{
@@ -57,7 +57,7 @@ pub fn build(b: *std.Build) void {
                 .{ .name = "zui_widgets", .module = zui.module("zui_widgets") },
                 .{ .name = "zui_fonts", .module = zui.module("zui_fonts") },
                 .{ .name = "zui_truetype", .module = zui.module("zui_truetype") },
-                .{ .name = "zui_sokol", .module = zui_sokol.module("zui_sokol") },
+                .{ .name = "zui_gpu_renderer", .module = zui_gpu_renderer.module("zui_gpu_renderer") },
                 .{ .name = "zui_host", .module = zui_host.module("zui_host") },
             },
         }),
@@ -72,12 +72,6 @@ pub fn build(b: *std.Build) void {
     smoke_app.has_side_effects = true;
     smoke_step.dependOn(&smoke_app.step);
     check_step.dependOn(&app.step);
-}
-
-/// A package whose own libraries are lazy declares its module only once
-/// they are fetched, and asking for a module it lacks panics.
-fn declaring(dependency: *std.Build.Dependency, module_name: []const u8) ?*std.Build.Dependency {
-    return if (dependency.builder.modules.contains(module_name)) dependency else null;
 }
 
 /// Zig 0.16's own ELF linker rejects the R_X86_64_PC64 relocations in the

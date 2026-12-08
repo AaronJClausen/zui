@@ -2,11 +2,11 @@ const std = @import("std");
 const zui = @import("zui");
 const zui_app = @import("zui_app");
 const zui_host = @import("zui_host");
-const zui_sokol = @import("zui_sokol");
+const zui_gpu_renderer = @import("zui_gpu_renderer");
 const zui_truetype = @import("zui_truetype");
 const Counter = @import("counter.zig").Counter;
 
-const Ui = zui.Context(zui_app.contextConfig(SokolRenderer, .{ .Text = zui_truetype.Text }));
+const Ui = zui.Context(zui_app.contextConfig(zui_gpu_renderer.Default, .{ .Text = zui_truetype.Text }));
 
 pub fn main(init: std.process.Init) !void {
     try zui_app.run(App, init, .{ .title = "zui template", .size = .{ 480, 320 } });
@@ -14,7 +14,7 @@ pub fn main(init: std.process.Init) !void {
 
 const App = struct {
     pub const Host = zui_host.Host;
-    pub const Renderer = SokolRenderer;
+    pub const Renderer = zui_gpu_renderer.Default;
     pub const Text = zui_truetype.Text;
 
     counter: Counter(Ui) = .{},
@@ -47,27 +47,3 @@ fn frameLimitFrom(process: std.process.Init) !?u32 {
     std.debug.print("expected no arguments, or --frames <count>\n", .{});
     return error.UnknownArgument;
 }
-
-/// The sokol renderer, opened on the host's window as `zui_app` opens a
-/// renderer.
-const SokolRenderer = struct {
-    pub const zui_surfaces: zui.SurfaceKinds = zui_host.Host.zui_surfaces;
-    pub const zui_commands = zui_sokol.Renderer.zui_commands;
-    pub const zui_corner_shapes = zui_sokol.Renderer.zui_corner_shapes;
-    pub const ImageHandle = zui_sokol.Renderer.ImageHandle;
-    pub const MaterialHandle = zui_sokol.Renderer.MaterialHandle;
-
-    sokol: zui_sokol.Renderer,
-
-    pub fn init(self: *SokolRenderer, setup: zui.RendererSetup, text: anytype) !void {
-        self.sokol = try .initForSurface(text, setup.surface orelse return error.SurfaceRequired);
-    }
-
-    pub fn deinit(self: *SokolRenderer) void {
-        self.sokol.deinit();
-    }
-
-    pub fn zuiSubmit(self: *SokolRenderer, surface: zui.Surface, frame: anytype) !void {
-        try self.sokol.zuiSubmit(surface, frame);
-    }
-};

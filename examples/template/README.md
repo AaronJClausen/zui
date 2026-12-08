@@ -4,8 +4,8 @@ A small zui app to copy out as the start of your own: a window with a
 title, a count, and two buttons that change it, styled by zui's default
 design in the system's light or dark theme. It runs on
 [`zui_app`](../../core/zui_app/zui_app.zig) over the native host
-(`zui_host`, Windows and Linux), drawn by the sokol renderer
-(`zui_sokol`), in the bundled Atkinson Hyperlegible fonts through
+(`zui_host`, Windows and Linux), drawn by the GPU renderer
+(`zui_gpu_renderer`), in the bundled Atkinson Hyperlegible fonts through
 `zui_truetype`.
 
 | File | What it holds |
@@ -42,18 +42,16 @@ design in the system's light or dark theme. It runs on
 
 Nothing else names this repository: `build.zig` reaches every package
 through the `zui` dependency, the renderer and the host as
-`zui.builder.dependency("zui_sokol", …)` and
+`zui.builder.dependency("zui_gpu_renderer", …)` and
 `zui.builder.dependency("zui_host", …)`.
 
 ## Build and run
 
-Zig 0.16.0. The first build fetches sokol and compiles it, which takes a
-minute or two. On Linux the host needs
+Zig 0.16.0. The build fetches nothing. On Linux the host needs
 `libwayland-dev libxkbcommon-dev libegl-dev` and
-`libx11-dev libx11-xcb-dev libxcb1-dev libxcb-xkb-dev libxcb-cursor-dev libxkbcommon-x11-dev`,
-and the sokol renderer
-`libx11-dev libxi-dev libxcursor-dev libgl1-mesa-dev libpulse-dev` (the
-names are Debian's and Ubuntu's).
+`libx11-dev libx11-xcb-dev libxcb1-dev libxcb-xkb-dev libxcb-cursor-dev libxkbcommon-x11-dev`
+(the names are Debian's and Ubuntu's); the GPU renderer loads Vulkan or
+OpenGL at run time and draws on the CPU where neither starts.
 
 | Command | What it does |
 |---|---|
@@ -72,17 +70,16 @@ unbalanced `open`/`close` panics with the element's name.
 
 `Counter` in `src/counter.zig` is the whole app. It is generic over the
 context, `Ui`, so the window and the test declare the same UI: the
-window's `Ui` is built for the sokol renderer, the test's for no
-renderer at all. Each frame, `declare` opens the window's column, writes
-the title and the count, and declares the two buttons, which return true
-in the frame they are clicked. The count is a field, so it lasts across
+window's `Ui` is built for the GPU renderer, the test's for no renderer
+at all. Each frame, `declare` opens the window's column, writes the
+title and the count, and declares the two buttons, which return true in
+the frame they are clicked. The count is a field, so it lasts across
 frames; zui keeps nothing of the app's. The design's tokens are resolved
 again only when the system's theme, contrast or text size changes.
 
 `src/main.zig` names the host, the renderer and the font system once, in
 `App`, which `zui_app.run` opens a window for and runs until the window
-closes. `SokolRenderer` opens the sokol renderer on the host's window,
-as `zui_app` opens a renderer.
+closes. `zui_app` opens the GPU renderer on the host's window.
 
 The test runs whole frames with `zui_testing.Driver`: `click` presses
 and releases the mouse on a button's center, using the layout of the
@@ -95,16 +92,14 @@ frame before, so each click follows a frame that declared the button.
 ## Another renderer
 
 `src/counter.zig` and the test do not change under another renderer.
-[renderers/](../../renderers/) holds the others: a terminal renderer and
-host, and WebGL for the browser.
+[renderers/](../../renderers/) holds the others: the CPU renderer, a
+terminal renderer and WebGL for the browser.
 
 ## Limits
 
 - The native host opens windows on Windows and Linux (Wayland or X11)
   only; on macOS `zig build run` fails with that message, and `test` and
   `check` still build, as macOS has no window host yet.
-- On Linux the link prints `warning(link): unexpected LLD stderr` and a
-  `failed command:` line for sokol's library and still succeeds.
 - The template has one window and no data from outside it; a source
   (`zui_async`) brings in data that arrives between frames, and
   `zui_app`'s `zuiLoader` starts the work that produces it.
