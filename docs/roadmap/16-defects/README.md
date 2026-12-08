@@ -55,5 +55,4 @@ slices it then.
 | `16-defects:35-host-settings-unset` Every native example and test sets the host settings `init` reads | waiting on Windows: built, its conformance suite to run there |
 | `16-defects:38-windows-host-leftovers` The Windows host's session end, handles, titles and watches | not started |
 | `16-defects:43-small-packages-time` The small packages' CI job fits its ten minutes cold | waiting on CI: the first run of a UTC day, whose cold cache must leave `themes: tests and checks` and the small packages' job under 10 minutes |
-| `16-defects:45-control-height-at-large-text` Whether controls should grow with the text scale | not started: investigate, then fix if it is a defect |
 | `16-defects:46-appearance-rows-narrow` Whether appearance settings should fit a narrow window | not started: investigate, then fix if it is a defect |

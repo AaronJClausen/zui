@@ -1,0 +1,164 @@
+const std = @import("std");
+const zui = @import("zui");
+const zui_testing = @import("zui_testing");
+const zui_widgets = @import("zui_widgets.zig");
+const zui_design = @import("zui_design");
+
+const testing = std.testing;
+const Text = zui_testing.FixedMetricsText(u16);
+const Ui = zui.Context(.{
+    .limits = .{
+        .max_elements = 512,
+        .max_text_bytes = 8192,
+        .max_depth = 24,
+        .max_render_commands = 1024,
+        .state_slots = 512,
+        .measure_cache_entries = 1024,
+    },
+    .Text = Text,
+});
+const Tokens = zui.design.Tokens(Ui, void);
+const Widgets = zui_widgets.Widgets(Ui, zui_widgets.DesignSkin(Ui));
+
+const Choice = enum { first, second };
+
+const Controls = struct {
+    const ids = zui.ids(.{
+        "small_button", "medium_button", "large_button", "checkbox", "radio",  "toggle", "segmented", "text_field", "errored_field", "search_field",
+        "dropdown",     "stepper",       "tabs",         "pills",    "places", "path",   "chip",      "link",       "disclosure",    "menu",
+    });
+
+    widgets: Widgets,
+    menu_open: bool = false,
+    checked: bool = true,
+    on: bool = true,
+    expanded: bool = false,
+    chosen: bool = false,
+    count: u8 = 7,
+    place: usize = 1,
+    choices: [4]Choice = @splat(.second),
+    quality: usize = 0,
+    bytes: [3][16]u8 = undefined,
+    texts: [3]zui_widgets.EditableText = undefined,
+
+    fn init(controls: *Controls, tokens: *const Tokens) void {
+        controls.* = .{ .widgets = .{ .skin = .{ .tokens = tokens } } };
+        for (&controls.texts, &controls.bytes, [_][]const u8{ "typed", "wrong", "sought" }) |*text, *bytes, initial| text.* = .init(bytes, initial);
+    }
+
+    fn declare(controls: *Controls, ui: *Ui) void {
+        const widgets = controls.widgets;
+        ui.open(.{ .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .fixed(1200) }, .child_gap = 10 } });
+        _ = widgets.button(ui, ids.small_button, "small", .{ .size = .small });
+        _ = widgets.button(ui, ids.medium_button, "medium", .{});
+        _ = widgets.button(ui, ids.large_button, "large", .{ .size = .large });
+        _ = widgets.checkbox(ui, ids.checkbox, "checkbox", &controls.checked, .{});
+        _ = widgets.radioGroup(ui, ids.radio, &controls.choices[0], .{ .labels = .{ .first = "radio", .second = "other radio" } });
+        _ = widgets.toggle(ui, ids.toggle, "toggle", &controls.on, .{});
+        _ = widgets.segmented(ui, ids.segmented, &controls.choices[1], .{ .labels = .{ .first = "segment", .second = "other segment" } });
+        _ = widgets.textField(ui, ids.text_field, &controls.texts[0], .{});
+        _ = widgets.textField(ui, ids.errored_field, &controls.texts[1], .{ .error_message = "message" });
+        _ = widgets.searchField(ui, ids.search_field, &controls.texts[2], .{});
+        _ = widgets.dropdown(ui, ids.dropdown, &controls.quality, &.{ "dropdown", "option" }, .{});
+        _ = widgets.numberStepper(ui, ids.stepper, &controls.count, .{ .max = 9 });
+        _ = widgets.tabs(ui, ids.tabs, &controls.choices[2], .{ .labels = .{ .first = "tab", .second = "other tab" } });
+        _ = widgets.tabs(ui, ids.pills, &controls.choices[3], .{ .style = .pill, .labels = .{ .first = "pill", .second = "other pill" } });
+        _ = widgets.navigationList(ui, ids.places, &.{ .{ .label = "place", .count = "12" }, .{ .label = "other place" } }, &controls.place, .{});
+        _ = widgets.breadcrumbs(ui, ids.path, &.{ "crumb", "current crumb" }, .{});
+        _ = widgets.chip(ui, ids.chip, "chip", .{ .selected = &controls.chosen });
+        _ = widgets.link(ui, ids.link, "link", "https://example.com");
+        _ = widgets.disclosure(ui, ids.disclosure, "disclosure", &controls.expanded);
+        if (widgets.menu(ui, ids.menu, ids.medium_button, &controls.menu_open, .{})) |menu| {
+            _ = menu.item(ui, "menu item", .{});
+            menu.end(ui);
+        }
+        ui.close();
+    }
+};
+
+const LabeledControl = struct { id: zui.Id, text: []const u8 };
+
+const closed_controls = [_]LabeledControl{
+    .{ .id = Controls.ids.small_button, .text = "small" },
+    .{ .id = Controls.ids.medium_button, .text = "medium" },
+    .{ .id = Controls.ids.large_button, .text = "large" },
+    .{ .id = Controls.ids.checkbox, .text = "checkbox" },
+    .{ .id = Controls.ids.radio.indexedChild("option", 0), .text = "radio" },
+    .{ .id = Controls.ids.toggle, .text = "toggle" },
+    .{ .id = Controls.ids.segmented.indexedChild("segment", 0), .text = "segment" },
+    .{ .id = Controls.ids.text_field, .text = "typed" },
+    .{ .id = Controls.ids.errored_field, .text = "wrong" },
+    .{ .id = Controls.ids.search_field, .text = "sought" },
+    .{ .id = Controls.ids.dropdown, .text = "dropdown" },
+    .{ .id = Controls.ids.stepper, .text = "7" },
+    .{ .id = Controls.ids.stepper.child("increment"), .text = "+" },
+    .{ .id = Controls.ids.tabs.indexedChild("tab", 0), .text = "tab" },
+    .{ .id = Controls.ids.pills.indexedChild("tab", 0), .text = "pill" },
+    .{ .id = Controls.ids.places.indexedChild("item", 0), .text = "place" },
+    .{ .id = Controls.ids.places.indexedChild("item", 0), .text = "12" },
+    .{ .id = Controls.ids.path.indexedChild("crumb", 0), .text = "crumb" },
+    .{ .id = Controls.ids.chip, .text = "chip" },
+    .{ .id = Controls.ids.link, .text = "link" },
+    .{ .id = Controls.ids.disclosure, .text = "disclosure" },
+};
+const menu_item: LabeledControl = .{ .id = Controls.ids.menu.indexedChild("item", 0), .text = "menu item" };
+const dropdown_option: LabeledControl = .{ .id = Controls.ids.dropdown.indexedChild("option", 1), .text = "option" };
+
+fn lineOf(frame: *const Ui.Frame, content: []const u8) !zui.Rect {
+    for (frame.commands()) |command| {
+        if (command.payload == .text and std.mem.eql(u8, command.payload.text.content, content)) return command.bounds;
+    }
+    return error.TextNotDrawn;
+}
+
+fn expectLineCentered(frame: *const Ui.Frame, control: LabeledControl) !void {
+    errdefer std.debug.print("in the control of \"{s}\"\n", .{control.text});
+    const line = try lineOf(frame, control.text);
+    const bounds = frame.rectOf(control.id) orelse return error.ControlNotDeclared;
+    try testing.expect(line.height <= bounds.height);
+    try testing.expectApproxEqAbs(bounds.y + bounds.height / 2, line.y + line.height / 2, 0.5);
+}
+
+fn spacedAt(spacing: zui.design.Spacing) zui.design.Factors {
+    var factors = zui_design.default.factors;
+    factors.spacing = spacing;
+    return factors;
+}
+
+test "every control holds its line of text, centered, at every spacing, text scale and pointer" {
+    for (std.enums.values(zui.design.Spacing)) |spacing| for ([_]f32{ 1, 1.25, 1.5, 2 }) |text_scale| for ([_]zui.design.Pointer{ .fine, .coarse }) |pointer| {
+        errdefer std.debug.print("at {t} spacing, a text scale of {d} and a {t} pointer\n", .{ spacing, text_scale, pointer });
+        var tokens: Tokens = .{};
+        _ = zui_design.resolve(zui_design.default, .{ .factors = spacedAt(spacing), .text_scale = text_scale, .pointer = pointer }, &tokens);
+        var text: Text = .{};
+        var ui: Ui = try .init(testing.allocator, testing.io, &text);
+        defer ui.deinit(testing.allocator);
+        var driver: zui_testing.Driver(Ui) = .{ .ui = &ui, .viewport = .{ 1280, 3000 } };
+        var controls: Controls = undefined;
+        controls.init(&tokens);
+
+        var frame = try driver.frame(&controls, Controls.declare, &.{});
+        for (closed_controls) |control| try expectLineCentered(frame, control);
+        controls.menu_open = true;
+        frame = try driver.frame(&controls, Controls.declare, &.{});
+        try expectLineCentered(frame, menu_item);
+        controls.menu_open = false;
+        _ = try driver.frame(&controls, Controls.declare, &.{});
+        _ = try driver.click(&controls, Controls.declare, Controls.ids.dropdown);
+        frame = try driver.frame(&controls, Controls.declare, &.{});
+        try expectLineCentered(frame, dropdown_option);
+    };
+}
+
+test "a check box, a switch, a badge and a scroll thumb keep their size at large text" {
+    const marks = [_]zui_widgets.Part{ .checkbox_box, .checkbox_mark, .radio_circle, .toggle_track, .toggle_thumb, .badge, .scroll_thumb };
+    for (std.enums.values(zui.design.Spacing)) |spacing| {
+        var regular: Tokens = .{};
+        var large: Tokens = .{};
+        _ = zui_design.resolve(zui_design.default, .{ .factors = spacedAt(spacing) }, &regular);
+        _ = zui_design.resolve(zui_design.default, .{ .factors = spacedAt(spacing), .text_scale = 2 }, &large);
+        const regular_skin: zui_widgets.DesignSkin(Ui) = .{ .tokens = &regular };
+        const large_skin: zui_widgets.DesignSkin(Ui) = .{ .tokens = &large };
+        for (marks) |mark| try testing.expectEqual(regular_skin.zuiStyle(mark, .idle, &.{}).size, large_skin.zuiStyle(mark, .idle, &.{}).size);
+    }
+}

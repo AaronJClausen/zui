@@ -1003,8 +1003,12 @@ pub fn Tokens(comptime Ui: type, comptime ExtraRoles: type) type {
         corner_shapes: std.EnumArray(ShapeRole, style.CornerShape) = .initFill(.round),
         /// The least width and height of a part with each target.
         target_floors: std.EnumArray(Target, f32) = .initFill(0),
-        /// A control's height at each size, at the spacing step.
+        /// A control's height at each size, at the spacing step, with room
+        /// for its line of text at the text scale.
         control_heights: std.EnumArray(ControlSize, f32) = .initFill(0),
+        /// How much of each of `control_heights` the text scale added, for
+        /// a mark in a control, such as a check box, that keeps its size.
+        control_height_growth: std.EnumArray(ControlSize, f32) = .initFill(0),
         /// The side of the icon a control of each size draws.
         icon_sizes: std.EnumArray(ControlSize, f32) = .initFill(0),
         /// The border width factor's: an `outline_muted` edge, a rim and a

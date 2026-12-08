@@ -271,7 +271,9 @@ pub const UncheckedPin = pins_file.UncheckedPin;
 ///
 /// Spacing, control heights and icon sizes are the design's
 /// `Design.spacing` at the spacing step, and a part that draws text pads
-/// by its tiers times half of `text_scale` past 1 added to 1. No spacing
+/// by its tiers times half of `text_scale` past 1 added to 1. Past a
+/// `text_scale` of 1 a control is as tall as its line of text and the room
+/// its height leaves around one at 1, scaled as that padding is. No spacing
 /// lowers the target floors, `pointer_floor` and `touch_floor`, or
 /// narrows `focus_ring_width`; the outlines and the ring are as wide as
 /// `borderWidthsOf` makes `border_width`. Every shape role moves from its size in
@@ -350,9 +352,15 @@ pub fn resolve(resolved_design: Design, preferences: Preferences, tokens: anytyp
         tokens.corner_shapes.set(role, factors.corner_shape);
     }
     tokens.target_floors = targetFloorsFor(preferences.pointer);
+    const control_line_at_one = tallestControlLine(resolved_design.type, factors, 1);
+    const control_line = tallestControlLine(resolved_design.type, factors, preferences.text_scale);
     for (std.enums.values(ControlSize)) |size| {
-        const height = lengths.control_heights.get(size);
-        tokens.control_heights.set(size, if (preferences.pointer == .coarse) @max(height, touch_floor) else height);
+        const spaced_height = lengths.control_heights.get(size);
+        const least_height = if (preferences.pointer == .coarse) @max(spaced_height, touch_floor) else spaced_height;
+        const room_around_line = @max(spaced_height - control_line_at_one, 0) * tokens.text_padding_scale;
+        const height = if (preferences.text_scale > 1) @max(least_height, @round(control_line + room_around_line)) else least_height;
+        tokens.control_heights.set(size, height);
+        tokens.control_height_growth.set(size, height - least_height);
         tokens.icon_sizes.set(size, lengths.icon_sizes.get(size));
     }
     const border_widths = borderWidthsOf(factors.border_width, placed_page.scheme.contrast);
@@ -1016,13 +1024,27 @@ fn writeTextStyles(design_scale: Design.TypeScale, factors: Factors, text_scale:
     const TextStyle = @TypeOf(tokens.text_styles).Value;
     const text_color = tokens.colors.get(.idle).get(.on_surface);
     const scale = typeScaleIn(design_scale, factors.face);
-    const text_size_factor = factors.text_size.factor();
     for (std.enums.values(TypeRole)) |role| {
-        const role_scale = std.math.pow(f32, scale.ratio, scaleStepOf(role)) * text_size_factor * std.math.pow(f32, text_scale, textScalePowerOf(role));
+        const role_scale = roleScaleOf(role, scale.ratio, factors.text_size, text_scale);
         const slot = fontSlotOf(role);
         tokens.text_styles.set(role, textStyleIn(TextStyle, scale, uprightFontOf(scale, slot), role_scale, text_color));
         tokens.italic_text_styles.set(role, textStyleIn(TextStyle, scale, italicFontOf(scale, slot), role_scale, text_color));
     }
+}
+
+fn roleScaleOf(role: TypeRole, ratio: f32, text_size: design.TextSize, text_scale: f32) f32 {
+    return std.math.pow(f32, ratio, scaleStepOf(role)) * text_size.factor() * std.math.pow(f32, text_scale, textScalePowerOf(role));
+}
+
+/// Of the roles controls are labelled in, whose fonts may differ in size.
+fn tallestControlLine(design_scale: Design.TypeScale, factors: Factors, text_scale: f32) f32 {
+    const scale = typeScaleIn(design_scale, factors.face);
+    var tallest: f32 = 0;
+    for ([_]TypeRole{ .label, .label_strong, .body, .body_strong, .numeric }) |role| {
+        const face = uprightFontOf(scale, fontSlotOf(role)).face;
+        tallest = @max(tallest, lineHeightFor(bodySizeIn(scale, face) * roleScaleOf(role, scale.ratio, factors.text_size, text_scale)));
+    }
+    return tallest;
 }
 
 fn textStyleIn(comptime TextStyle: type, scale: Design.TypeScale, font: FontAndFace, role_scale: f32, color: @FieldType(TextStyle, "color")) TextStyle {

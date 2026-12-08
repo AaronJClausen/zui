@@ -165,7 +165,6 @@ last package has landed.
 | `16-defects:35-host-settings-unset` | `hosts/native/` | | waiting on Windows: built, its conformance suite to run there |
 | `16-defects:38-windows-host-leftovers` | `hosts/native/windows/` | | waiting on Windows: its tests run only there |
 | `16-defects:43-small-packages-time` | `.github/workflows/ci.yml`, `docs/development.md` | | waiting on CI: the first run of a UTC day, whose cold cache must leave `themes: tests and checks` and the small packages' job under 10 minutes |
-| `16-defects:45-control-height-at-large-text` | `core/zui_widgets/`, `core/zui_design/` | | investigate, then fix if it is a defect |
 | `16-defects:46-appearance-rows-narrow` | `core/zui_appearance/`, `core/zui_widgets/`, `examples/template/` | | investigate, then fix if it is a defect |
 | `11-polish:72-surface-kinds` | `core/src/design.zig`, `core/zui_design/`, `core/zui_widgets/`, `core/zui_widgets_data/`, `apps/tour/` | `11-polish:66-colors-from-bases` | waiting on the owner's review of 16 permutations: Toolbar, StatusBar and Table/alternate_rows at `glance` |
 | `11-polish:73-translucent-surfaces` | `core/src/design.zig`, `core/zui_design/`, `core/zui_widgets/`, `apps/review/` | `11-polish:65-factors-and-presets`, `11-polish:72-surface-kinds` | waiting on the owner's review of `zui_themes.fluent`'s overlays, toolbars and status bars, now translucent |

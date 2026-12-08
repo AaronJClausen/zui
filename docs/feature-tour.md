@@ -3010,7 +3010,8 @@ survives a compact layout; corners come from the design's shape table,
 every role moved with the control's corner radius; target floors stay at
 24 units, 44 for a coarse pointer, and the focus ring at 2 wide and 2
 out from the part it rings, at every spacing; and a part that draws text
-pads by half of the user's text scale past 1, so large text has room.
+pads by half of the user's text scale past 1, so large text has room,
+and a control grows to hold its line of text with that room around it.
 Each type role is a step of the design's scale, sized by its font's
 x-height when the design is given the face's metrics
 (`.faces.regular = .of(text.fontMetrics(body).?)`), so two faces look

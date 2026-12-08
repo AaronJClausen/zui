@@ -297,6 +297,7 @@ In progress: [the group](../roadmap/16-defects/README.md).
 | [`16-defects:41-path-record-tails`](16-defects/41-path-record-tails.md) A fill band's record has no unwritten bytes | done: every primitive fills its record, so `draw`'s tests pass in ReleaseFast on wasm32-wasi |
 | [`16-defects:42-dialog-sheet-by-width`](16-defects/42-dialog-sheet-by-width.md) A narrow desktop window turns dialogs into sheets | done: a sheet only where a touch opened it in a window under 600 units, kept until it closes |
 | [`16-defects:44-square-radio-buttons`](16-defects/44-square-radio-buttons.md) Whether radio buttons should be round | done: a defect; a continuous corner at half the side is a squircle, so the ring and dot are drawn round |
+| [`16-defects:45-control-height-at-large-text`](16-defects/45-control-height-at-large-text.md) Whether controls should grow with the text scale | done: a defect; past a text scale of 1 a control grows with its line of text, 58 units tall at 2 for a medium one at comfortable spacing |
 
 ## 17-draw: Drawing
 

@@ -2022,6 +2022,67 @@ test "every part the data components draw reaches the skin" {
     }
 }
 
+fn ShownPreview(comptime Component: type) type {
+    return struct {
+        widgets: Widgets,
+        content: Component.Content,
+
+        fn declare(shown: *@This(), ui: *Ui) void {
+            Component.declare(shown.widgets, ui, shown.content);
+        }
+    };
+}
+
+fn expectLineCentered(frame: *const Ui.Frame, bounds: zui.Rect, content: []const u8) !void {
+    errdefer std.debug.print("in the control of \"{s}\"\n", .{content});
+    const line = (textWithin(frame, bounds, content) orelse return error.TextNotDrawn).bounds;
+    try testing.expect(line.height <= bounds.height);
+    try testing.expectApproxEqAbs(bounds.y + bounds.height / 2, line.y + line.height / 2, 0.5);
+}
+
+test "every row, day and segment holds its line of text, centered, at every spacing and text scale" {
+    const previews = zui_widgets_data.previews;
+    const Held = struct { text: []const u8, id: zui.Id };
+    const table: zui.Id = .of("preview.table");
+    const calendar: zui.Id = .of("preview.calendar");
+    const palette: zui.Id = .of("preview.command_palette");
+    const cases = .{
+        .{ previews.Table, previews.Table.zuiPreviews.plain, [_]Held{ .{ .text = "Name", .id = table.child("header") }, .{ .text = "release-notes.md", .id = table.indexedChild("row", 0) }, .{ .text = "12 KB", .id = table.indexedChild("row", 0) } } },
+        .{ previews.Toolbar, previews.Toolbar.zuiPreviews.roomy, [_]Held{.{ .text = "Undo", .id = .of("preview.toolbar.undo") }} },
+        .{ previews.StatusBar, previews.StatusBar.zuiPreviews.short, [_]Held{.{ .text = "Saved", .id = .of("preview.status_bar") }} },
+        .{ previews.CommandPalette, previews.CommandPalette.zuiPreviews.every_command, [_]Held{.{ .text = "Zoom to fit", .id = palette.indexedChild("result", 4) }} },
+        .{ previews.Calendar, previews.Calendar.zuiPreviews.single_day, [_]Held{.{ .text = "12", .id = calendar.indexedChild("day", 17) }} },
+        .{ previews.TimePicker, previews.TimePicker.zuiPreviews.quarter_hours, [_]Held{.{ .text = "09", .id = zui.Id.of("preview.time_picker").child("hour") }} },
+    };
+    for (std.enums.values(zui.design.Spacing)) |spacing| for ([_]f32{ 1, 1.5, 2 }) |text_scale| {
+        errdefer std.debug.print("at {t} spacing and a text scale of {d}\n", .{ spacing, text_scale });
+        var factors = zui_design.default.factors;
+        factors.spacing = spacing;
+        var resolved: zui.design.Tokens(Ui, void) = .{};
+        _ = zui_design.resolve(zui_design.default, .{ .factors = factors, .text_scale = text_scale }, &resolved);
+        inline for (cases) |case| {
+            const Shown = ShownPreview(case[0]);
+            var shown: Shown = .{ .content = case[1], .widgets = .{ .skin = .{ .tokens = &resolved } } };
+            var fixture: Fixture = .{};
+            try fixture.init();
+            defer fixture.deinit();
+            fixture.driver.viewport = .{ 1280, 1200 };
+            _ = try fixture.driver.frame(&shown, Shown.declare, &.{});
+            const frame = try fixture.driver.frame(&shown, Shown.declare, &.{});
+            for (case[2]) |held| try expectLineCentered(frame, frame.rectOf(held.id) orelse return error.NotDeclared, held.text);
+        }
+        {
+            const Shown = ShownPreview(previews.Tree);
+            var shown: Shown = .{ .content = previews.Tree.zuiPreviews.expanded, .widgets = .{ .skin = .{ .tokens = &resolved } } };
+            var fixture: Fixture = .{};
+            try fixture.init();
+            defer fixture.deinit();
+            const frame = try fixture.driver.frame(&shown, Shown.declare, &.{});
+            for (frame.semantics()) |node| if (node.role == .option) try expectLineCentered(frame, node.bounds, node.label);
+        }
+    };
+}
+
 const page_room = 16;
 
 fn auditGlance(comptime Component: type, permutation: zui_design.Permutation, preview: anytype) !void {

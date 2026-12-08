@@ -969,7 +969,7 @@ const StackedSteppers = struct {
     }
 };
 
-test "a number stepper grows to its value's height under large text, so stacked steppers never overlap" {
+test "a number stepper is as tall as its value under large text, so stacked steppers never overlap" {
     var fixture: Fixture(Ui) = .{};
     try fixture.init();
     defer fixture.deinit();
@@ -978,7 +978,7 @@ test "a number stepper grows to its value's height under large text, so stacked 
     for ([_]zui.Id{ StackedSteppers.first, StackedSteppers.second }) |stepper| {
         const outer = frame.rectOf(stepper).?;
         const value = frame.rectOf(stepper.child("value")).?;
-        try testing.expect(value.height > large_text_tokens.control_heights.get(.medium));
+        try testing.expect(value.height >= large_text_tokens.text_styles.get(.numeric).line_height);
         try testing.expect(value.y >= outer.y and value.y + value.height <= outer.y + outer.height);
     }
     const first = frame.rectOf(StackedSteppers.first.child("value")).?;

@@ -1379,7 +1379,7 @@ test "the Settings page's choices resolve the tour's tokens again, over the envi
     try testing.expectEqual(@as(f32, 1.5), after.text_scale);
     try testing.expectEqual(zui.Environment.Contrast.normal, harness.ui.environment().contrast);
     const tokens = &harness.tour.appearance.tokens;
-    try testing.expect(tokens.control_heights.get(.medium) < before.control_heights.get(.medium));
+    try testing.expect(tokens.space(.m) < before.space(.m));
     try testing.expect(!tokens.colors.get(.idle).get(.danger).eql(before.colors.get(.idle).get(.danger)));
     try testing.expect(!tokens.colors.get(.idle).get(.outline_muted).eql(before.colors.get(.idle).get(.outline_muted)));
 

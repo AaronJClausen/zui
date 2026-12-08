@@ -1493,12 +1493,12 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
                 .calendar_header => skin.styled(.calendar_header, state),
                 .calendar_previous => sized(withGlyph(skin.styled(.calendar_navigation, state), "<"), .{ small_icon, tokens.control_heights.get(.small) }),
                 .calendar_next => sized(withGlyph(skin.styled(.calendar_navigation, state), ">"), .{ small_icon, tokens.control_heights.get(.small) }),
-                .calendar_weekday => sized(skin.styled(.calendar_weekday, state), .{ medium_height, tokens.control_heights.get(.small) }),
-                .calendar_day => sized(skin.styled(.calendar_day, state), @splat(medium_height)),
-                .calendar_today => sized(skin.styled(.calendar_today, state), @splat(medium_height)),
-                .calendar_day_selected => sized(skin.styled(.calendar_day_selected, state), @splat(medium_height)),
-                .calendar_day_in_range => sized(skin.styled(.calendar_day_in_range, state), @splat(medium_height)),
-                .calendar_day_outside => sized(skin.styled(.calendar_day_outside, state), @splat(medium_height)),
+                .calendar_weekday => sized(skin.styled(.calendar_weekday, state), .{ skin.calendarDaySide(), tokens.control_heights.get(.small) }),
+                .calendar_day => sized(skin.styled(.calendar_day, state), @splat(skin.calendarDaySide())),
+                .calendar_today => sized(skin.styled(.calendar_today, state), @splat(skin.calendarDaySide())),
+                .calendar_day_selected => sized(skin.styled(.calendar_day_selected, state), @splat(skin.calendarDaySide())),
+                .calendar_day_in_range => sized(skin.styled(.calendar_day_in_range, state), @splat(skin.calendarDaySide())),
+                .calendar_day_outside => sized(skin.styled(.calendar_day_outside, state), @splat(skin.calendarDaySide())),
                 .time_field => sized(skin.styled(.time_field, state), .{ 0, medium_height }),
                 .time_segment => sized(skin.styled(.time_segment, state), @splat(tokens.target_floors.get(.pointer))),
                 .time_separator => skin.styled(.time_separator, state),
@@ -1618,7 +1618,7 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
         /// the hover's strength.
         fn tableRow(skin: *const Skin, designed: Designed.Part, state: zui.WidgetState) Style(Ui) {
             const tokens = skin.tokens;
-            const compact = tokens.control_heights.get(.small) == small_control_compact_height;
+            const compact = skin.heightBeforeTextScale(.small) == small_control_compact_height;
             var row = sized(skin.styled(designed, state), .{ 0, tokens.control_heights.get(if (compact) .medium else .large) });
             if (row.border) |*border| border.widths = .{ .bottom = tokens.outline_width };
             if (designed != .table_row_selected and state == .hovered) if (row.background) |color| {
@@ -1635,7 +1635,7 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
 
         /// A badge is 18, 20 and 22 tall at the three densities.
         fn badge(skin: *const Skin, designed: Designed.Part, state: zui.WidgetState) Style(Ui) {
-            return sized(skin.styled(designed, state), .{ 0, badge_least_height + (skin.tokens.control_heights.get(.small) - small_control_compact_height) / 2 });
+            return sized(skin.styled(designed, state), .{ 0, badge_least_height + (skin.heightBeforeTextScale(.small) - small_control_compact_height) / 2 });
         }
 
         /// An avatar without its image, in `category`'s container and the
@@ -1731,7 +1731,7 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
         }
 
         fn toggleTrackHeight(skin: *const Skin) f32 {
-            return skin.tokens.control_heights.get(.small) - 4;
+            return skin.heightBeforeTextScale(.small) - 4;
         }
 
         /// The groove's control corner, less its padding, for what sits in it.
@@ -1767,7 +1767,7 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
         /// densities, and 4 more while the pointer is over its track.
         fn scrollThumb(skin: *const Skin, state: zui.WidgetState) Style(Ui) {
             const tokens = skin.tokens;
-            const resting_thickness = (tokens.control_heights.get(.medium) - 4) / 4;
+            const resting_thickness = (skin.heightBeforeTextScale(.medium) - 4) / 4;
             const widened = state == .hovered or state == .pressed;
             const least_length = @max(scroll_thumb_least_length, tokens.target_floors.get(.pointer));
             var thumb = sized(skin.styled(.scroll_thumb, state), .{ if (widened) resting_thickness + scroll_thumb_widening else resting_thickness, least_length });
@@ -1780,6 +1780,17 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
             };
             if (thumb.background) |color| thumb.background = faded(color, share);
             return thumb;
+        }
+
+        fn heightBeforeTextScale(skin: *const Skin, size: zui.design.ControlSize) f32 {
+            return skin.tokens.control_heights.get(size) - skin.tokens.control_height_growth.get(size);
+        }
+
+        /// Large text widens a day only to its line, so a week still fits a
+        /// popover.
+        fn calendarDaySide(skin: *const Skin) f32 {
+            const line = skin.tokens.text_styles.get(.body).line_height;
+            return @min(skin.tokens.control_heights.get(.medium), @max(skin.heightBeforeTextScale(.medium), line));
         }
 
         fn controlOfSize(skin: *const Skin, designed: Designed.Part, size: zui.design.ControlSize, state: zui.WidgetState) Style(Ui) {
@@ -1800,7 +1811,7 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
 
         /// The approved checkbox is 16, 18 and 20 at the three densities.
         fn checkboxSide(skin: *const Skin) f32 {
-            return skin.tokens.control_heights.get(.small) / 2 + 4;
+            return skin.heightBeforeTextScale(.small) / 2 + 4;
         }
 
         fn checkboxBox(skin: *const Skin, designed: Designed.Part, state: zui.WidgetState) Style(Ui) {
@@ -7984,4 +7995,5 @@ test {
     _ = @import("inputs_tests.zig");
     _ = @import("overlays_tests.zig");
     _ = @import("feedback_tests.zig");
+    _ = @import("control_heights_tests.zig");
 }

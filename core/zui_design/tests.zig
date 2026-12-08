@@ -160,6 +160,47 @@ test "spacing, control heights and icon sizes are the design's spacing table at 
     try testing.expectEqual(3, tokens.space(.xl));
 }
 
+test "past a text scale of 1 a control is its line of text and the room around one at 1, scaled as padding is" {
+    const heights_at_two: std.EnumArray(design.Spacing, [3]f32) = .init(.{
+        .compact = .{ 40, 46, 58 },
+        .snug = .{ 43, 52, 64 },
+        .comfortable = .{ 46, 58, 70 },
+        .airy = .{ 49, 64, 76 },
+        .roomy = .{ 52, 70, 82 },
+    });
+    for (every_spacing) |spacing| {
+        const lengths = design.Design.default_spacing.get(spacing);
+        const factors = spacedAt(harbor.factors, spacing);
+        var tokens: Tokens = .{};
+        for ([_]f32{ 0.5, 1 }) |text_scale| {
+            _ = zui_design.resolve(harbor, .{ .factors = factors, .text_scale = text_scale }, &tokens);
+            try testing.expectEqual(lengths.control_heights, tokens.control_heights);
+            try testing.expectEqual(@TypeOf(tokens.control_height_growth).initFill(0), tokens.control_height_growth);
+        }
+        for ([_]design.Pointer{ .fine, .coarse }) |pointer| {
+            _ = zui_design.resolve(harbor, .{ .factors = factors, .text_scale = 2, .pointer = pointer }, &tokens);
+            for (std.enums.values(design.ControlSize), heights_at_two.get(spacing)) |size, height_at_two| {
+                const floor: f32 = if (pointer == .coarse) zui_design.touch_floor else 0;
+                const least = @max(lengths.control_heights.get(size), floor);
+                try testing.expectEqual(@max(height_at_two, floor), tokens.control_heights.get(size));
+                try testing.expectEqual(tokens.control_heights.get(size) - least, tokens.control_height_growth.get(size));
+            }
+        }
+    }
+}
+
+test "at every text size and text scale past 1 a control holds every line it is labelled in" {
+    for (every_spacing) |spacing| for (std.enums.values(design.TextSize)) |text_size| for ([_]f32{ 1.1, 1.5, 2 }) |text_scale| {
+        var factors = spacedAt(harbor.factors, spacing);
+        factors.text_size = text_size;
+        var tokens: Tokens = .{};
+        _ = zui_design.resolve(harbor, .{ .factors = factors, .text_scale = text_scale }, &tokens);
+        for ([_]design.TypeRole{ .label, .label_strong, .body, .body_strong, .numeric }) |role| for (tokens.control_heights.values) |height| {
+            try testing.expect(height >= tokens.text_styles.get(role).line_height);
+        };
+    };
+}
+
 test "a design's own spacing at the presets is what it resolves when no factors are chosen" {
     var roomy_by_default = harbor;
     roomy_by_default.factors.spacing = .roomy;

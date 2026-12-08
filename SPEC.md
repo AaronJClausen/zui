@@ -7073,6 +7073,25 @@ pub const SpacingTable = struct {
   the layout outgrowing the window. The text size factor does not reach
   it, since spacing is a factor of its own.
 
+- **A control holds its line of text.** Past a text scale of 1 a
+  control's height is the tallest line a control is labelled in, at that
+  scale, and the room its height leaves around that line at 1, scaled as
+  padding is, rounded to a whole unit; its label is centered. No height
+  falls below the table's, or a coarse pointer's 44. At 2, in the
+  default design:
+
+  | `ControlSize` | compact | snug | comfortable | airy | roomy |
+  |---|---|---|---|---|---|
+  | `small` | 40 | 43 | 46 | 49 | 52 |
+  | `medium` | 46 | 52 | 58 | 64 | 70 |
+  | `large` | 58 | 64 | 70 | 76 | 82 |
+
+  At 1 and below every height is the table's. `Tokens.control_heights`
+  holds the result and `Tokens.control_height_growth` what the text
+  scale added, which a check box, a radio's circle, a switch, a badge
+  and a scroll thumb do not grow by. A calendar's day, a square, grows
+  only to its line, so a week fits its popover.
+
 ### 18.6 Typography
 
 - **Sizes from a scale.** `Design.type` gives a ratio (1.2 by default),

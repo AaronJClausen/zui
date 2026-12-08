@@ -77,7 +77,7 @@ const shipped = design_checks.shipped;
 
 /// Fields of `Tokens` added after `recorded` was written, which its hashes
 /// leave out; the test checks each on its own.
-const fields_added_after_recording = .{ "state_outline_width", "kinds", "chrome_blur_radius", "overlay_blur_radius" };
+const fields_added_after_recording = .{ "state_outline_width", "kinds", "chrome_blur_radius", "overlay_blur_radius", "control_height_growth" };
 
 /// Roles added after `recorded` was written, which its hashes leave out of
 /// every color by role.
@@ -148,6 +148,7 @@ test "every shipped design's tokens at each named density, its surfaces opaque, 
                 _ = zui_design.resolve(language, design_checks.preferencesOf(language, scheme, density), &tokens);
                 try std.testing.expectEqual(1, tokens.state_outline_width);
                 try std.testing.expectEqual(0, tokens.chrome_blur_radius + tokens.overlay_blur_radius);
+                try std.testing.expectEqual(@TypeOf(tokens.control_height_growth).initFill(0), tokens.control_height_growth);
                 const idle = tokens.colors.get(.idle);
                 try std.testing.expectEqual(idle.get(.background), idle.get(.surface_chrome));
                 try std.testing.expectEqual(idle.get(.surface_raised), tokens.kind(.{ .depth = .raised }).surface);
