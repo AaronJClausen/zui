@@ -1,0 +1,60 @@
+# Which widget
+
+Reach for one of these before drawing anything. Each has its keyboard,
+focus, semantics and every state. The doc comment above each function
+has an example.
+
+## `kit.widgets`: `core/zui_widgets/zui_widgets.zig`
+
+| For | Use |
+|---|---|
+| text | `label`, `labelWith`, `mutedLabel` |
+| an action | `button` (`.variant`, `.leading_icon`), `iconButton`, `link` |
+| on or off | `toggle` for at once, `checkbox` for in a form |
+| one of a few | `segmented`, `radioGroup` |
+| one of many | `dropdown`, `dropdownEnum` |
+| a number | `slider`, `numberStepper` |
+| typed text | `textField`, `searchField`, on an `EditableText` |
+| places | `navigationList`, `tabs`, `breadcrumbs` |
+| grouping | `card`, `groupBox`, `labeledRow`, `disclosure`, `divider`, `scrollArea` |
+| a choice that interrupts | `dialog`, `popover`, `menu`, `contextMenu` |
+| news | `toasts` through `kit.notices`, `banner` for what stays |
+| waiting | `skeleton` for content, `progressBar` for known length, `spinner` |
+| nothing to show | `emptyState`, with the first step as its action |
+| a live number | `readout`, which never moves its neighbours |
+| small marks | `badge`, `badgeCount`, `chip`, `avatar`, `tooltip` |
+
+## `kit.data()`: `core/zui_widgets_data/zui_widgets_data.zig`
+
+`table` and `tree` (a million rows cost what a hundred do), `splitPane`,
+`toolbar`, `statusBar`, `commandPalette`, `propertyGrid`, `colorPicker`,
+`calendar`, `datePicker`, `timePicker`, `dropZone`.
+
+## `kit.views()`: `core/zui_widgets_views/zui_widgets_views.zig`
+
+`chart`, `sparkline`, `codeView`, `timeline`, `nodeGraph`, `minimap`.
+
+## Other modules
+
+Add a name to `zui_modules` in `build.zig` to import it.
+
+| Module | For |
+|---|---|
+| `zui_appearance` | theme, contrast, density and text size as settings |
+| `zui_async` | data from outside the frame |
+| `zui_locale` | translated text, plurals, numbers and dates |
+| `zui_reflect` | an editor made from any struct, for tools and debugging |
+| `zui_motion` | springs, and lists that move to their new order |
+| `zui_debug` | an inspector over the running app |
+| `zui_profile` | where a frame's time goes |
+
+## A list in a table
+
+```zig
+var selected_storage: [1]u64 = undefined;
+var selected: zui_widgets_data.KeySet = .init(&selected_storage);
+if (screen.selected) |key| _ = selected.insert(key);
+const list = kit.data().table(ui, .of("browse.list"), Item, screen.matching[0..screen.match_count], .{ .columns = &columns, .selection = &selected, .key = Item.keyOf, .label = title });
+if (list.selection_changed) screen.selected = if (selected.len == 1) selected.keys()[0] else null;
+if (list.activated != null) screen.reading_details = true;
+```

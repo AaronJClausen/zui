@@ -1,0 +1,16 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "zui",
+  "description": "Build excellent desktop applications with zui, the immediate-mode UI engine for Zig: skills and guides for agents.",
+  "author": {
+    "name": "Aaron J. Clausen"
+  },
+  "homepage": "https://github.com/AaronJClausen/zui",
+  "repository": "https://github.com/AaronJClausen/zui",
+  "license": "MIT",
+  "keywords": [
+    "zig",
+    "ui",
+    "desktop"
+  ]
+}

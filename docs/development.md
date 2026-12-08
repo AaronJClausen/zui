@@ -55,6 +55,7 @@ Run these from the root:
 | `zig build bench-install` | install the benchmark executable into `zig-out/bin`, as `bench-compare` does to run one scenario at a time; a base from before this step is compared one whole run at a time instead, which a scenario's position in the run can bias |
 | `zig build bench-compare -- --calibrate` | compare `HEAD` with itself and save each time's noise band for this machine's setup; run it once per machine, and again after changing the setup |
 | `zig build docs` | generate API documentation into `zig-out/docs` |
+| `zig build new -- <directory>` | make an app from the template (see [its README](../examples/template/README.md)); `--zui .` after the directory builds the app on this checkout |
 | `zig build test-all` | run `zig build test` in every package's directory, each as a process of its own, the packages side by side, each one's output shown when it ends; `-Dtarget`, `-Doptimize`, `-Dtest-filter`, core's options and the build's seed are passed on. `-Dpackages=<directory>[,<directory>…]`, given once with commas or more than once, runs it in those packages alone (`-Dpackages=apps/tour,draw`); a name that is no package fails the step, and `-Dpackages=` with none runs in no package. Each package builds with its own `.zig-cache`, whatever `ZIG_LOCAL_CACHE_DIR` says |
 | `zig build check-all` | run `zig build check` in every package's directory, the packages side by side, each one's output shown when it ends; `-Dtarget` and `-Doptimize` are passed on, and `-Dpackages` limits it as it does `test-all` |
 | `zig build fmt` | format every Zig source file |
@@ -155,9 +156,10 @@ each package's `build.zig.zon` and names the packages the change
 reaches: a package's jobs run when a file under it, or under a package
 it names by `.path`, directly or not, changed. A package that names the
 root, as the template does, is reached by a change to the root's build
-(`build.zig`, `build.zig.zon`, `tests/`) or to any package the root
-names, but not by one to `themes/` or `examples/samples/`, which the
-root does not name. A change to `ci.yml`, `.github/actions/` or
+(`build.zig`, `build.zig.zon`, `tests/`), to what it is made into apps
+with (`scaffold/`, `plugins/`, the marketplace files) or to any package
+the root names, but not by one to `examples/samples/`, which the root
+does not name. A change to `ci.yml`, `.github/actions/` or
 `.github/scripts/`, a new branch or a manual run reaches every package.
 Each job, from its package's directory or from the root, fits within 10
 minutes:
@@ -288,10 +290,12 @@ minutes:
   runs `test-host`, the tour and the appearance review on the web host,
   then `test-site`, the published page, both in headless Google Chrome;
 - `examples/template/`, in one job on Linux under a headless Weston
-  (`.github/actions/wayland-session`): its tests in Debug, its `check`
-  there, for x86-64 Windows and ARM64 macOS (on macOS, the test alone)
-  and with `-Dzui-tracy=true`, which links Tracy's client, and `smoke`,
-  which draws the counter's window and closes it.
+  (`.github/actions/wayland-session`): its tests in Debug, which also
+  test an app made with every part and check the guides and skills for
+  agents, its `check` there, for x86-64 Windows and ARM64 macOS (on
+  macOS, without the window) and with `-Dzui-tracy=true`, which links
+  Tracy's client, and `smoke`, which draws the app's window and closes
+  it.
 
 On Windows and on macOS, `apps/test_card/`'s and `apps/review/`'s tests
 and `renderers/terminal/`'s steps run in one job. Each step, and each

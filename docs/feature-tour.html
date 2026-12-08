@@ -2774,6 +2774,18 @@ fn loadBetweenFrames(app: *App, io: std.Io, waker: zui.Waker) void {
 </script>
       </article>
 
+      <article class="feature" id="new-app" data-title="zig build new and add">
+        <div class="feature-head"><h3><code>zig build new</code> and <code>add</code>: an app from tested parts</h3><span class="pill shipped">Shipped</span></div>
+        <p>From a clone of zui, <code>zig build new -- ../my-app</code> writes an app with a window, navigation, settings and tests. In the app, <code>zig build add</code> lists tested parts, screens, background work and a component, and <code>zig build add -- live power</code> adds one under your name. <code>zig build test</code> checks every screen in light, dark, high contrast, large text and narrow windows, and <code>zig build look</code> draws them all into PNGs without a window. <code>zig build guides</code> lists the guides for the zui you build on, and the app's <code>AGENTS.md</code> points coding agents at them.</p>
+<script type="text/x-zig" data-file="src/screens.zig">
+pub const Screens = struct {
+    home: @import("screens/home.zig").Screen = .{},
+    power: @import("screens/power.zig").Screen = .{},
+    settings: @import("screens/settings.zig").Screen = .{},
+};
+</script>
+      </article>
+
       <article class="feature" id="zui-app" data-title="zui_app">
         <div class="feature-head"><h3><code>zui_app</code>: the whole loop from one call</h3><span class="pill shipped">Shipped</span></div>
         <p>You name a host and a renderer and write <code class="z">zuiDeclare</code>, and <code class="z">zui_app.run</code> does the rest. It opens the window, builds records, submits on a render thread when the renderer allows it, paces frames, sleeps when idle, and reports once what it's running with and each limit exceeded. The optional hooks are <code class="z">init</code>, <code class="z">deinit</code>, <code class="z">zuiLoader</code> after each frame, <code class="z">zuiObserve</code> with each frame before it is submitted, for an inspector, and <code class="z">zuiRecord</code> for your own zoom and synthetic events. <code class="z">contextConfig</code> derives the <code class="z">Config</code> from the renderer's declarations.</p>
@@ -3543,7 +3555,7 @@ _ = try journal.takeBack(app, .{ .item = .{ .domain = .vessels, .key = harbour_l
             <li>Interactive elements take three steps: declare, query by id, then pick colors from the state yourself. Widgets hide it, but there is nothing in between.</li>
             <li><code class="z">labeledRow</code> leaves you to close the row, an asymmetry that's easy to get wrong.</li>
             <li>Only the GPU and CPU renderers draw gradients, shadows and transforms so far; the terminal renderer shows a gradient as one flat color and no shadow, and draws an element as laid out. Only the GPU renderers blur a backdrop or draw a material; the others draw its tint or its fallback background.</li>
-            <li>There are no samples yet. Start an app from the template project in <code>examples/template/</code>, a counter on the native host with a headless test; the tour, in <code>apps/tour/</code>, which every renderer and host runs, is the fullest reference.</li>
+            <li>There are no samples yet. Start an app with <code>zig build new</code>; the tour, in <code>apps/tour/</code>, which every renderer and host runs, is the fullest reference.</li>
           </ul>
         </div>
       </div>

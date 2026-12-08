@@ -37,6 +37,7 @@ queue, and how items are labelled and judged. What remains is in
 | [`docs/roadmap/31-compute/`](docs/roadmap/31-compute/README.md) | stage 31, sharing the GPU with a program's compute: a device the program made, no wait on work not zui's, zui's GPU time and each frame's budget, drawing into the program's frame, streams a compute kernel writes |
 | [`docs/roadmap/32-stats/`](docs/roadmap/32-stats/README.md) | stage 32, live frame statistics: `zui_stats`'s ring in shared memory, collected by `zui_app` only when declared, and the viewer `zui-stats` in another process; no readout in the application |
 | [`docs/roadmap/33-adaptive/`](docs/roadmap/33-adaptive/README.md) | stage 33, adaptive applications: `zui_adaptive`'s shell, which arranges an application declared once by idiom, strategy and space; the place of interaction held still; focus by direction; components that adapt; the device lab |
+| [`docs/roadmap/34-consumers/`](docs/roadmap/34-consumers/README.md) | stage 34, agents that build applications: the scaffold, guides and skills for coding agents outside this repository, their installs, their measured worth, and more parts |
 | [`docs/roadmap/decisions.md`](docs/roadmap/decisions.md) | the decisions made, and those still open |
 | [`docs/progress/PROGRESS.md`](docs/progress/PROGRESS.md) | every item done or retired, by group |
 | [`docs/progress/former-ids.md`](docs/progress/former-ids.md) | the letter IDs items had before, and labels since renamed, for commit messages and older reports |
@@ -65,7 +66,7 @@ An item is named `{group}:{item}`, each part a number and a name:
   to `11`, the stages built first; `12-font-system`, and `14-macos` to
   `25-audio`, the platform plan's stages, which §21 lists in the order
   of the plan's waves, so their numbers are not their order;
-  `26-profile` to `33-adaptive`, stages added after the plan; and
+  `26-profile` to `34-consumers`, stages added after the plan; and
   `13-later`, which is no stage. `14-macos` also holds macOS's work set
   aside. Its items live in `docs/roadmap/<group>/` until they are
   finished, then in `docs/progress/<group>/`.
@@ -112,6 +113,7 @@ An item is named `{group}:{item}`, each part a number and a name:
 | [31, sharing the GPU with a program's compute](docs/roadmap/31-compute/README.md) | added at the owner's request of 2026-12-01: zui on a device the program made, beside a compute library that places a game's simulations across every device, waiting on nothing that is not its own, reporting its GPU time, memory and each frame's budget, drawing into the program's frame, and showing streams a compute kernel writes | in progress: sharing the GPU is in the spec (SPEC.md §16.10, `31-compute:01-in-spec`) |
 | [32, live frame statistics](docs/roadmap/32-stats/README.md) | added at the owner's request of 2026-12-05: an application's frame statistics written, only when its build declares them, into a ring of shared memory that a viewer in another process finds, reads and draws on its own clock, on Linux, Windows and the web; no application draws a performance readout of its own | not started |
 | [33, adaptive applications](docs/roadmap/33-adaptive/README.md) | added at the owner's request of 2026-12-07: an application declared once and arranged well on a phone, a tablet, a foldable, a desktop window of any shape, a handheld and a TV, behaving as each one's users expect and never moving what they are using | not started |
+| [34, agents that build applications](docs/roadmap/34-consumers/README.md) | added at the owner's request of 2026-12-07: apps made from tested parts, guides that match the zui they are built on, and skills for every vendor's agent | in progress: the scaffold, eight guides and six skills are built; next, the first installs |
 
 No release is tagged; everything is on `main`. From here, work is
 tracked by stage rather than by release number. Each stage may be tagged
@@ -278,6 +280,12 @@ last package has landed.
 | `25-audio:01-audio` | `SPEC.md`, a package the item names | `15-charter:01-scope-in-spec` | |
 | `14-macos:05-metal` | `gpu/metal/` | `18-gpu:02-shaders`, `14-macos:01-macos-host` | waiting on `14-macos:01-macos-host`, set aside |
 | `24-mobile:02-ios` | `hosts/` | `14-macos:05-metal`, `21-windowing:03-touch-and-pen` | waiting on `14-macos:05-metal` |
+| `34-consumers:02-first-installs` | `plugins/zui/`, `examples/template/` | `34-consumers:01-scaffold-and-skills` | waiting on the owner's push, then on whether to tag a release |
+| `34-consumers:03-evals` | `plugins/zui/`, `examples/template/` | `34-consumers:02-first-installs` | waiting on `34-consumers:02-first-installs` |
+| `34-consumers:04-guides-on-web` | `hosts/web/`, `.github/workflows/` | | |
+| `34-consumers:06-more-parts` | `examples/template/`, `scaffold/`, `plugins/zui/` | `34-consumers:03-evals` | waiting on `34-consumers:03-evals` |
+| `34-consumers:05-directories` | `plugins/zui/` | `34-consumers:03-evals` | waiting on `34-consumers:03-evals` |
+| `34-consumers:07-later-skills` | `plugins/zui/`, `examples/template/` | | `zui-fast` can start; the rest waits on `33-adaptive:07-quality-bar` and stage 30 |
 
 The queue is in the platform plan's waves
 (`PLATFORM-AUDIT-2026-11-27-dbdf313.md` §7.1), as

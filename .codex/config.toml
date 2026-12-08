@@ -1,0 +1,3 @@
+# The zui plugin is for agents building applications with zui, not for work on zui.
+[plugins."zui@zui"]
+enabled = false

@@ -7,9 +7,12 @@ how.
 own (`examples/template/`); `zui-profile`'s JSON report and queries are
 written for an agent (`26-profile:05-analyzer`).
 
-**Plan.** `zui-agent mcp`, the protocol's requests as MCP tools; a
-Claude Code skill in the repository that runs, observes and scripts an
-application; the template's own agent instructions and its `agent` step.
+**Plan.** `zui-agent mcp`, the protocol's requests as MCP tools, named
+in `plugins/zui/`'s manifests; one more skill there, `zui-drive`, with
+its guide, that runs, observes and scripts an application; the
+template's `agent` step, and a line on it in `scaffold/app/agents.md`.
+The other skills and the instructions are
+`34-consumers:01-scaffold-and-skills`'s.
 
 **Done when.**
 

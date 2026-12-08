@@ -2,41 +2,57 @@ const std = @import("std");
 const zui = @import("zui");
 const zui_app = @import("zui_app");
 const zui_host = @import("zui_host");
-const zui_gpu_renderer = @import("zui_gpu_renderer");
-const zui_truetype = @import("zui_truetype");
-const Counter = @import("counter.zig").Counter;
+const ui_types = @import("ui.zig");
+const work_types = @import("work.zig");
+const App = @import("app.zig").App;
 
-const Ui = zui.Context(zui_app.contextConfig(zui_gpu_renderer.Default, .{ .Text = zui_truetype.Text }));
+const Ui = ui_types.Ui;
 
 pub fn main(init: std.process.Init) !void {
-    try zui_app.run(App, init, .{ .title = "zui template", .size = .{ 480, 320 } });
+    try zui_app.run(Program, init, .{ .title = "zui template", .size = .{ 1100, 720 } });
 }
 
-const App = struct {
+const Program = struct {
     pub const Host = zui_host.Host;
-    pub const Renderer = zui_gpu_renderer.Default;
-    pub const Text = zui_truetype.Text;
+    pub const Renderer = ui_types.Renderer;
+    pub const Text = ui_types.Text;
 
-    counter: Counter(Ui) = .{},
+    app: App = undefined,
+    sources: *work_types.Sources = undefined,
+    io: std.Io = undefined,
     host: *Host = undefined,
+    waker: zui.Waker = undefined,
     /// Set by `--frames <count>`, which closes the window after that many frames.
     frame_limit: ?u32 = null,
     frames_drawn: u32 = 0,
 
-    pub fn init(app: *App, start: zui_app.Start(App)) !void {
-        app.* = .{ .host = start.host };
-        try app.counter.addFonts(start.text);
-        if (start.process) |process| app.frame_limit = try frameLimitFrom(process);
+    pub fn init(program: *Program, start: zui_app.Start(Program)) !void {
+        program.* = .{ .io = start.io, .host = start.host, .waker = start.waker };
+        if (start.process) |process| program.frame_limit = try frameLimitFrom(process);
+        try program.app.init(start.text);
+        program.sources = &program.app.sources;
     }
 
-    pub fn zuiDeclare(app: *App, ui: *Ui) void {
-        app.counter.declare(ui);
+    pub fn deinit(program: *Program) void {
+        program.app.deinit(program.io);
     }
 
-    pub fn zuiLoader(app: *App, _: *const Ui, _: std.Io) void {
-        const limit = app.frame_limit orelse return;
-        app.frames_drawn += 1;
-        if (app.frames_drawn >= limit) app.host.close() else app.host.zuiWaker().wake();
+    pub fn zuiRecord(program: *Program, record: *zui.RecordBuilder) void {
+        const change = program.app.environment_change orelse return;
+        program.app.environment_change = null;
+        record.append(.{ .environment = change });
+    }
+
+    pub fn zuiDeclare(program: *Program, ui: *Ui) void {
+        program.app.declare(ui);
+    }
+
+    pub fn zuiLoader(program: *Program, _: *const Ui, io: std.Io) void {
+        program.app.startWork(io, program.waker);
+        if (program.app.environment_change != null) program.waker.wake();
+        const limit = program.frame_limit orelse return;
+        program.frames_drawn += 1;
+        if (program.frames_drawn >= limit) program.host.close() else program.waker.wake();
     }
 };
 

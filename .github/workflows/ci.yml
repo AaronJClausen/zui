@@ -627,7 +627,7 @@ jobs:
       - run: zig build check -Dtarget=aarch64-macos
       - name: Check with Tracy's client linked
         run: zig build check -Dzui-tracy=true
-      - name: Draw the counter's window, then close it
+      - name: Draw the app's window, then close it
         run: timeout -k 10 120 zig build smoke
 
   # What the browser runs compiles for wasm32-freestanding, so the tests run

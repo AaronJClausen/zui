@@ -1,7 +1,9 @@
 # Working on zui
 
 zui is an immediate-mode UI engine for Zig 0.16. Four documents govern
-it, and each has one job:
+it, and each has one job. The guides and skills in `plugins/zui/` are
+for agents that build applications with zui: do not follow them when
+working on zui itself.
 
 | Document | Its job | Changes when |
 |---|---|---|
@@ -94,7 +96,8 @@ Stop and ask the user instead of guessing when:
 | an OS design language | `themes/src/<design language>.zig`, exported from `themes/src/root.zig` (the `zui_themes` module), with its tests beside it. It is a `zui.design.Design`, data the widgets reach through `zui_widgets.DesignSkin`: it imports only `zui`, its tests also `zui_design`, and it holds no drawing or OS code. It re-creates the language from its values, never its vendor's assets (see *Rules the code keeps*) |
 | the review of a component's permutations, and the workbench | `apps/review/`, the `zui_review` module, an app like the tour, generic over host, renderer and font system |
 | appearance settings an application composes | `core/zui_appearance/`, the `zui_appearance` module, naming `zui_design`, `zui_widgets` and `zui_widgets_data`, its tests `zui_testing` too, and entered everywhere the row for a module lists: each setting `zui_design.settings` describes drawn as the control its kind deserves, alone, as a row or in a panel, its words a struct of English an application replaces. A setting's description goes in `zui_design.settings`, never in the module |
-| the template project | `examples/template/`, a package of its own, so it can be copied out as a new app |
+| the template project, and a part an app can be given | `examples/template/`, a package of its own, which `zig build new` and an app's `zig build add` copy from: a part is a screen, work or a component there, with every state and its tests, and a row in `scaffold/parts.zig` |
+| what agents that build applications with zui read | `plugins/zui/`: guides, whose Zig examples are the template's code as it stands, and skills, which only say when to read which; a new app's own instructions, `scaffold/app/agents.md`. Never an `AGENTS.md` or `CLAUDE.md` beside them, nor a skill in `.claude/skills/` or `.agents/skills/`: agents working here would load it. The plugin is off here, in `.claude/settings.json` and `.codex/config.toml` |
 | a sample | `examples/samples/<name>/`, built and tested from `examples/build.zig` and imported from the `test` block of `examples/samples/root.zig`. A sample uses only the public APIs of zui, its modules, and the renderers and hosts, as a user would |
 | a package | its own directory, with its `build.zig` and `build.zig.zon`, naming other packages by `.path`; in the root, a line in `packages` in `build.zig` and in `.paths` in `build.zig.zon`. A renderer or host package is also a `.path` entry in the root's `.dependencies`, so users reach it as `zui.builder.dependency("<name>", …)`; the root's `build()` never instantiates it |
 | the drawing stage *(planned: `17-draw:02-scene-builder`)*: the primitive format, the coverage mathematics, the scene builder | `draw/`, the `zui_draw` module, pure Zig that imports `zui` and compiles for `wasm32-freestanding`: the one consumer of a frame's commands for every output that draws pixels, its memory fixed at `init`, a shape that does not fit left out whole and counted, and each lowering it makes for a device reported in `Diagnostics` |
@@ -183,6 +186,13 @@ In every item's commit:
   in both, with an example in a consumer's own code; move a feature out
   of *Declared but not working yet* once it works. The two files carry
   the same content and change together.
+- [ ] **plugins/zui/, scaffold/app/ and examples/template/:** when an
+  item changes how an application is built (a widget, a module, a
+  contract, a step, a limit lifted, a planned feature shipped), the
+  guides, the skills and the template's parts change in the same commit,
+  and the item's Status says so. A new capability gets its line in the
+  guide that would send an agent to it. An item that changes none of
+  this leaves them alone.
 - [ ] **Doc comments:** one plain sentence on each new or changed
   declaration that an application or another package consumes. A `pub`
   used only inside its package needs none.
@@ -316,9 +326,9 @@ Zig 0.16's package manager behaves in ways that are easy to get wrong:
 - **A third-party library is lazy and reached with `lazyDependency`,**
   and a package declares its modules only once its libraries are
   fetched. A package that uses another's modules takes the dependency
-  only once it has declared the module it needs, as `declaring` in
-  `examples/template/build.zig` does, or it panics with "unable to find
-  module" in CI's empty cache while passing here.
+  only once it has declared the module it needs
+  (`dependency.builder.modules.contains(name)`), or it panics with
+  "unable to find module" in CI's empty cache while passing here.
 - **"Fetches nothing" is checked with an empty cache:**
   `zig build --help --global-cache-dir <empty dir>` after deleting any
   `zig-pkg/`. With the usual cache, Zig copies the lazy packages it

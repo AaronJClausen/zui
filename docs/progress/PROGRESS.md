@@ -419,3 +419,11 @@ In progress: [the group](../roadmap/33-adaptive/README.md).
 | Item | Status |
 |---|---|
 | [`33-adaptive:01-adaptive-in-spec`](33-adaptive/01-adaptive-in-spec.md) Adaptive applications, in the spec | done |
+
+## 34-consumers: Agents that build applications
+
+In progress: [the group](../roadmap/34-consumers/README.md).
+
+| Item | Status |
+|---|---|
+| [`34-consumers:01-scaffold-and-skills`](34-consumers/01-scaffold-and-skills.md) A scaffold, guides and skills for agents outside | done |

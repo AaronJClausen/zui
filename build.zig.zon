@@ -20,6 +20,7 @@
         .zui_webgl = .{ .path = "renderers/webgl" },
         .zui_host = .{ .path = "hosts/native" },
         .zui_web = .{ .path = "hosts/web" },
+        .zui_themes = .{ .path = "themes" },
     },
     .paths = .{
         "build.zig",
@@ -43,6 +44,8 @@
         "hosts/native",
         "hosts/web",
         "profile",
+        "scaffold",
+        "plugins",
         "tests",
         "LICENSE",
         "README.md",

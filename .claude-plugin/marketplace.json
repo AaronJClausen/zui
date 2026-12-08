@@ -1,0 +1,16 @@
+{
+  "name": "zui",
+  "owner": {
+    "name": "Aaron J. Clausen"
+  },
+  "metadata": {
+    "description": "Build excellent desktop applications with zui, the immediate-mode UI engine for Zig: skills and guides for agents."
+  },
+  "plugins": [
+    {
+      "name": "zui",
+      "source": "./plugins/zui",
+      "description": "Build excellent desktop applications with zui, the immediate-mode UI engine for Zig: skills and guides for agents."
+    }
+  ]
+}

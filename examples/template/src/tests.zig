@@ -1,33 +1,33 @@
 const std = @import("std");
-const zui = @import("zui");
-const zui_testing = @import("zui_testing");
-const zui_truetype = @import("zui_truetype");
-const Counter = @import("counter.zig").Counter;
+const zui_design = @import("zui_design");
+const App = @import("app.zig").App;
+const Harness = @import("harness.zig").Harness;
 
 const testing = std.testing;
-const Ui = zui.Context(.{ .Text = zui_truetype.Text });
-const App = Counter(Ui);
 
-fn drawsText(frame: *const Ui.Frame, content: []const u8) bool {
-    for (frame.commands()) |command| {
-        if (command.payload == .text and std.mem.eql(u8, command.payload.text.content, content)) return true;
+fn expectGoodInEveryView(shown: Harness.Shown) !void {
+    var harness: Harness = undefined;
+    try harness.initShowing(testing.allocator, testing.io, shown);
+    defer harness.deinit();
+    for (Harness.views) |view| {
+        errdefer std.debug.print("in the {s} view of {any}\n", .{ view.name, shown });
+        try harness.look(view);
+        try testing.expectEqual(null, harness.last_frame.sweep());
+        try testing.expectEqual(0, harness.last_frame.diagnostics.missing_icons);
+        var room: [16]zui_design.Finding = undefined;
+        const findings = harness.audit(&room);
+        for (findings.slice()) |finding| {
+            const rect = if (finding.element) |element| harness.last_frame.inspect(@intCast(element)).rect else null;
+            std.debug.print("{t} at {any}: {any}\n", .{ finding.check(), rect, finding.measured });
+        }
+        try testing.expect(findings.isEmpty());
     }
-    return false;
 }
 
-test "clicking the button counts the click, and Reset clears the count" {
-    var text: zui_truetype.Text = .{};
-    var app: App = .{};
-    try app.addFonts(&text);
-    var ui: Ui = try .init(testing.allocator, testing.io, &text);
-    defer ui.deinit(testing.allocator);
-    var driver: zui_testing.Driver(Ui) = .{ .ui = &ui };
+test "every screen is legible, fits, can be hit and goes idle in every view" {
+    for (std.enums.values(App.ScreenName)) |screen| try expectGoodInEveryView(.{ .screen = screen });
+}
 
-    try testing.expect(drawsText(try driver.frame(&app, App.declare, &.{}), "0 clicks"));
-    _ = try driver.click(&app, App.declare, App.increment_id);
-    try testing.expectEqual(1, app.count);
-    try testing.expect(drawsText(try driver.frame(&app, App.declare, &.{}), "1 click"));
-
-    _ = try driver.click(&app, App.declare, App.reset_id);
-    try testing.expectEqual(0, app.count);
+test "every component is legible, fits, can be hit and goes idle in every view" {
+    try expectGoodInEveryView(.components);
 }

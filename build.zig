@@ -1,4 +1,5 @@
 const std = @import("std");
+const scaffold_parts = @import("scaffold/parts.zig");
 
 /// Every package directory: `test-all` and `check-all` run in each, and
 /// `fmt` formats each.
@@ -85,6 +86,8 @@ pub fn build(b: *std.Build) void {
         b.modules.put(b.graph.arena, name, b.dependency(name, .{ .target = target, .optimize = optimize, .@"zui-sanitize-thread" = sanitize_thread, .@"zui-debug" = debug, .@"zui-tracy" = tracy, .@"zui-profile" = profile, .@"zui-profile-commit" = profile_commit }).module(name)) catch @panic("OOM");
     }
 
+    addScaffold(b);
+
     const test_filters = b.option([]const []const u8, "test-filter", "Compile and run only the tests whose names contain this text; given more than once, those that contain any");
     for ([_][]const u8{ "test", "test-unit", "test-unit-1", "test-unit-2", "test-unit-tracy", "test-compile-errors", "check-bench-tools", "check", "profile-zone-cost", "cldr" }) |name| {
         // Core given a filter would be a second `zui` module beside the one
@@ -151,7 +154,7 @@ pub fn build(b: *std.Build) void {
     warm.has_side_effects = true;
     b.step("warm", "Build what the gate builds in every package, a package at a time, so that a gate after clean starts warm; --ci also local CI's legs (`-- --help`)").dependOn(&warm.step);
 
-    const formatted_paths = [_][]const u8{ "build.zig", "build.zig.zon", "tests" } ++ packages;
+    const formatted_paths = [_][]const u8{ "build.zig", "build.zig.zon", "scaffold", "tests" } ++ packages;
     var excluded_paths: [2 * packages.len][]const u8 = undefined;
     for (packages, 0..) |package, index| {
         excluded_paths[2 * index] = b.pathJoin(&.{ package, "zig-out" });
@@ -161,6 +164,32 @@ pub fn build(b: *std.Build) void {
     b.step("fmt-check", "Fail if any Zig source is not formatted").dependOn(&b.addFmt(.{ .paths = &formatted_paths, .exclude_paths = &excluded_paths, .check = true }).step);
     b.step("fmt-md", "Format every Markdown file with mdformat, through uv").dependOn(&markdownFormatter(b, .format).step);
     b.step("fmt-md-check", "Fail if any Markdown file is not formatted").dependOn(&markdownFormatter(b, .check).step);
+}
+
+/// The tool that makes an app from the template and adds parts to one. An
+/// app's `add` step runs it as `zui.namedLazyPath("zui-scaffold")`.
+fn addScaffold(b: *std.Build) void {
+    const module = b.createModule(.{ .root_source_file = b.path("scaffold/scaffold.zig"), .target = b.graph.host, .optimize = .Debug });
+    for (scaffold_parts.shell_files) |path| embedFromTemplate(b, module, path);
+    inline for (scaffold_parts.parts) |part| {
+        inline for (part.kinds) |kind| embedFromTemplate(b, module, comptime kind.file(part.original));
+    }
+    for (scaffold_parts.app_documents) |document| module.addAnonymousImport(document.source, .{ .root_source_file = b.path(document.source) });
+    const scaffold = b.addExecutable(.{ .name = "zui-scaffold", .root_module = module });
+    b.addNamedLazyPath("zui-scaffold", scaffold.getEmittedBin());
+
+    const check_agent_docs = b.addExecutable(.{ .name = "zui-check-agent-docs", .root_module = b.createModule(.{ .root_source_file = b.path("scaffold/check_agent_docs.zig"), .target = b.graph.host, .optimize = .Debug }) });
+    b.addNamedLazyPath("zui-check-agent-docs", check_agent_docs.getEmittedBin());
+
+    const run = b.addRunArtifact(scaffold);
+    run.addArg("new");
+    if (b.args) |arguments| run.addArgs(arguments);
+    run.has_side_effects = true;
+    b.step("new", "Make an app from the template (`-- ~/my-app`; `--zui .` after it builds the app on this checkout)").dependOn(&run.step);
+}
+
+fn embedFromTemplate(b: *std.Build, module: *std.Build.Module, path: []const u8) void {
+    module.addAnonymousImport(b.fmt("template/{s}", .{path}), .{ .root_source_file = b.path(b.pathJoin(&.{ "examples/template", path })) });
 }
 
 /// Runs mdformat with the plugin and pinned versions in `tools/mdformat/`,

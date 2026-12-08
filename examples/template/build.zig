@@ -10,7 +10,8 @@ pub fn build(b: *std.Build) void {
 
     const run_step = b.step("run", "Open the app's window (`-- --frames 120` closes it after 120 frames)");
     const smoke_step = b.step("smoke", "Draw 120 frames of the app in a window, then close it (needs a display)");
-    const test_step = b.step("test", "Run the app's tests, headless");
+    const look_step = b.step("look", "Draw every screen in every view into zig-out/look, without a window (`-- browse dark` draws those whose names contain either word)");
+    const test_step = b.step("test", "Run the app's tests, and check every screen in every view, without a window");
     const check_step = b.step("check", "Compile the app and its tests without running them");
     const formatted_paths: []const []const u8 = &.{ "build.zig", "build.zig.zon", "src" };
     b.step("fmt", "Format all Zig sources").dependOn(&b.addFmt(.{ .paths = formatted_paths }).step);
@@ -18,21 +19,30 @@ pub fn build(b: *std.Build) void {
 
     const zui = b.dependency("zui", zui_arguments);
 
-    const tests = b.addTest(.{ .filters = test_filters, .root_module = b.createModule(.{
-        .root_source_file = b.path("src/tests.zig"),
-        .target = target,
-        .optimize = optimize,
-        .imports = &.{
-            .{ .name = "zui", .module = zui.module("zui") },
-            .{ .name = "zui_testing", .module = zui.module("zui_testing") },
-            .{ .name = "zui_design", .module = zui.module("zui_design") },
-            .{ .name = "zui_widgets", .module = zui.module("zui_widgets") },
-            .{ .name = "zui_fonts", .module = zui.module("zui_fonts") },
-            .{ .name = "zui_truetype", .module = zui.module("zui_truetype") },
-        },
-    }) });
+    addScaffoldSteps(b, zui);
+
+    const offscreen_renderer = b.createModule(.{ .root_source_file = b.path("src/renderers/offscreen.zig"), .target = target, .optimize = optimize });
+    offscreen_renderer.addImport("zui_draw", zui.module("zui_draw"));
+
+    const tests = b.addTest(.{ .filters = test_filters, .root_module = appModule(b, zui, "src/tests.zig", offscreen_renderer, target, optimize) });
     test_step.dependOn(&b.addRunArtifact(tests).step);
+    // scaffold:template-only
+    test_step.dependOn(generatedAppTest(b, zui));
+    const check_agent_docs = std.Build.Step.Run.create(b, "check the guides and skills for agents");
+    check_agent_docs.addFileArg(zui.namedLazyPath("zui-check-agent-docs"));
+    check_agent_docs.addDirectoryArg(zui.path("."));
+    check_agent_docs.has_side_effects = true;
+    test_step.dependOn(&check_agent_docs.step);
+    // scaffold:end
     check_step.dependOn(&tests.step);
+
+    const look = b.addExecutable(.{ .name = "look", .root_module = appModule(b, zui, "src/look.zig", offscreen_renderer, target, optimize) });
+    const run_look = b.addRunArtifact(look);
+    run_look.addArg(b.getInstallPath(.prefix, "look"));
+    if (b.args) |arguments| run_look.addArgs(arguments);
+    run_look.has_side_effects = true;
+    look_step.dependOn(&run_look.step);
+    check_step.dependOn(&look.step);
 
     switch (target.result.os.tag) {
         .windows, .linux => {},
@@ -41,27 +51,12 @@ pub fn build(b: *std.Build) void {
             return;
         },
     }
-    const zui_gpu_renderer = zui.builder.dependency("zui_gpu_renderer", zui_arguments);
-    const zui_host = zui.builder.dependency("zui_host", zui_arguments);
+    const window_renderer = b.createModule(.{ .root_source_file = b.path("src/renderers/window.zig"), .target = target, .optimize = optimize });
+    window_renderer.addImport("zui_gpu_renderer", zui.builder.dependency("zui_gpu_renderer", zui_arguments).module("zui_gpu_renderer"));
+    const app_module = appModule(b, zui, "src/main.zig", window_renderer, target, optimize);
+    app_module.addImport("zui_host", zui.builder.dependency("zui_host", zui_arguments).module("zui_host"));
 
-    const app = b.addExecutable(.{
-        .name = "zui-template",
-        .root_module = b.createModule(.{
-            .root_source_file = b.path("src/main.zig"),
-            .target = target,
-            .optimize = optimize,
-            .imports = &.{
-                .{ .name = "zui", .module = zui.module("zui") },
-                .{ .name = "zui_app", .module = zui.module("zui_app") },
-                .{ .name = "zui_design", .module = zui.module("zui_design") },
-                .{ .name = "zui_widgets", .module = zui.module("zui_widgets") },
-                .{ .name = "zui_fonts", .module = zui.module("zui_fonts") },
-                .{ .name = "zui_truetype", .module = zui.module("zui_truetype") },
-                .{ .name = "zui_gpu_renderer", .module = zui_gpu_renderer.module("zui_gpu_renderer") },
-                .{ .name = "zui_host", .module = zui_host.module("zui_host") },
-            },
-        }),
-    });
+    const app = b.addExecutable(.{ .name = "zui-template", .root_module = app_module });
     linkThroughLlvmOnLinux(app);
     b.installArtifact(app);
     const run_app = b.addRunArtifact(app);
@@ -72,6 +67,54 @@ pub fn build(b: *std.Build) void {
     smoke_app.has_side_effects = true;
     smoke_step.dependOn(&smoke_app.step);
     check_step.dependOn(&app.step);
+}
+
+fn addScaffoldSteps(b: *std.Build, zui: *std.Build.Dependency) void {
+    const add = std.Build.Step.Run.create(b, "add a part");
+    add.addFileArg(zui.namedLazyPath("zui-scaffold"));
+    add.addArg("add");
+    if (b.args) |arguments| add.addArgs(arguments);
+    add.setCwd(b.path("."));
+    add.has_side_effects = true;
+    b.step("add", "Add a tested screen, component or background work to the app (`-- browse port_calls`; alone, lists the parts)").dependOn(&add.step);
+
+    const guides = std.Build.Step.Run.create(b, "list zui's guides");
+    guides.addFileArg(zui.namedLazyPath("zui-scaffold"));
+    guides.addArg("guides");
+    guides.addDirectoryArg(zui.path("plugins/zui/guides"));
+    guides.has_side_effects = true;
+    b.step("guides", "List the guides of the zui this app is built on").dependOn(&guides.step);
+}
+
+// scaffold:template-only
+/// Tests an app made by the scaffold with every part added under another
+/// name, so that what an app is given always builds and passes.
+fn generatedAppTest(b: *std.Build, zui: *std.Build.Dependency) *std.Build.Step {
+    const make = std.Build.Step.Run.create(b, "make an app with every part");
+    make.addFileArg(zui.namedLazyPath("zui-scaffold"));
+    make.addArg("new");
+    const directory = make.addOutputDirectoryArg("every_part");
+    make.addArg("--zui");
+    make.addDirectoryArg(zui.path("."));
+    make.addArg("--with-every-part");
+    make.expectExitCode(0);
+
+    const test_app = b.addSystemCommand(&.{ b.graph.zig_exe, "build", "test", "fmt-check" });
+    test_app.setCwd(directory);
+    test_app.removeEnvironmentVariable("ZIG_LOCAL_CACHE_DIR");
+    test_app.has_side_effects = true;
+    test_app.expectExitCode(0);
+    return &test_app.step;
+}
+// scaffold:end
+
+const zui_modules = [_][]const u8{ "zui", "zui_app", "zui_appearance", "zui_async", "zui_design", "zui_draw", "zui_fonts", "zui_icons", "zui_testing", "zui_truetype", "zui_widgets", "zui_widgets_data", "zui_widgets_views" };
+
+fn appModule(b: *std.Build, zui: *std.Build.Dependency, root: []const u8, renderer: *std.Build.Module, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) *std.Build.Module {
+    const module = b.createModule(.{ .root_source_file = b.path(root), .target = target, .optimize = optimize });
+    for (zui_modules) |name| module.addImport(name, zui.module(name));
+    module.addImport("renderer", renderer);
+    return module;
 }
 
 /// Zig 0.16's own ELF linker rejects the R_X86_64_PC64 relocations in the

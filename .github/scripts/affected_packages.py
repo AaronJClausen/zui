@@ -20,6 +20,7 @@ import sys
 CHANGES_TO_EVERY_JOB = (".github/workflows/ci.yml", ".github/actions/", ".github/scripts/")
 ROOT = "."
 ROOT_BUILD_FILES = ("build.zig", "build.zig.zon", "tests")
+FILES_FOR_APPLICATIONS = ("scaffold", "plugins", ".claude-plugin", ".agents")
 PATH_DEPENDENCY = re.compile(r'\.path\s*=\s*"([^"]+)"')
 
 
@@ -69,7 +70,7 @@ def is_under(path, directory):
 
 def belongs_to(path, package):
     if package == ROOT:
-        return any(is_under(path, file) for file in ROOT_BUILD_FILES)
+        return any(is_under(path, file) for file in ROOT_BUILD_FILES + FILES_FOR_APPLICATIONS)
     return is_under(path, package)
 
 
@@ -94,7 +95,7 @@ def main():
         affected[package] = changes_everything or any(belongs_to(path, member) for path in changed for member in closure)
 
     outputs = {package.replace("/", "-"): affected[package] for package in packages}
-    outputs["root-build"] = changes_everything or any(belongs_to(path, ROOT) for path in changed)
+    outputs["root-build"] = changes_everything or any(is_under(path, file) for path in changed for file in ROOT_BUILD_FILES)
     for line in (f"{name}={'true' if value else 'false'}" for name, value in outputs.items()):
         print(line)
     print(f"affected={','.join(package for package in packages if affected[package])}")

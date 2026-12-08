@@ -121,6 +121,22 @@ while (to_release.next()) |released| if (released) |texture| unload(texture) els
 
 - Zig **0.16.0**
 
+## Start an app
+
+```sh
+git clone --depth 1 https://github.com/AaronJClausen/zui
+(cd zui && zig build new -- ../my-app)
+cd my-app && zig fetch --save=zui git+https://github.com/AaronJClausen/zui
+zig build run
+```
+
+`zig build add` then adds tested screens, background work and components
+to it, and `zig build look` draws every screen into images. The app
+comes with instructions for coding agents; in any other project, add the
+skills to Claude Code with
+`claude plugin install zui --marketplace AaronJClausen/zui`, and to
+other agents as [plugins/zui/](plugins/zui/README.md) says.
+
 ## Using zui in your project
 
 ```sh
@@ -215,7 +231,8 @@ API, what it draws or reports, its limits, and its build steps.
 | `zui_profile_viewer` | [apps/profile/](apps/profile/README.md) | the profile viewer: a run's findings, its timeline of threads with zones nested, I/O, waits and marks, each frame explained, the frame times against the display's frame, the tables of zones and functions, and the limits' high-water marks, from a trace and its `report.json` |
 | `zui_themes` | [themes/](themes/) | the design languages of Windows (Fluent), GNOME (libadwaita) and KDE (Breeze), and fifteen designs for kinds of software (professional, tooling, colourful, for children, nerdy, social, angular, boring, hobby, fun, maximalist, niche, futuristic, dystopian, alien), as `zui.design.Design`s |
 | `zui-profile` | [profile/](profile/README.md) | the profiler's program: `report` and `query`, which analyze a trace `zui_profile` wrote into `report.md`, `report.json` and answers, and `setup` and `restore`, which put the machine in a steady state for measuring and back |
-| `zui_template` | [examples/template/](examples/template/README.md) | the template project: a small app on `zui_app`, the native host and the GPU renderer, with a headless test, to copy out as the start of your own |
+| `zui_template` | [examples/template/](examples/template/README.md) | the template project: a small app of tested screens, background work and a component on `zui_app`, the native host and the GPU renderer, which `zig build new` makes new apps from |
+| — | [plugins/zui/](plugins/zui/README.md) | guides and skills for coding agents that build apps with zui |
 | — | [examples/](examples/) | samples; a skeleton today |
 
 ## Development

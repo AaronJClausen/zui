@@ -3855,6 +3855,29 @@ fn loadBetweenFrames(app: *App, io: std.Io, waker: zui.Waker) void {
 .{ .width = 420, .background = 0x101820e8, .heading = 0xffcc66ff }
 ```
 
+<a id="new-app"></a>
+
+### `zig build new` and `add`: an app from tested parts · *shipped*
+
+From a clone of zui, `zig build new -- ../my-app` writes an app with a
+window, navigation, settings and tests. In the app, `zig build add`
+lists tested parts, screens, background work and a component, and
+`zig build add -- live power` adds one under your name. `zig build test`
+checks every screen in light, dark, high contrast, large text and narrow
+windows, and `zig build look` draws them all into PNGs without a window.
+`zig build guides` lists the guides for the zui you build on, and the
+app's `AGENTS.md` points coding agents at them.
+
+`src/screens.zig`
+
+```zig
+pub const Screens = struct {
+    home: @import("screens/home.zig").Screen = .{},
+    power: @import("screens/power.zig").Screen = .{},
+    settings: @import("screens/settings.zig").Screen = .{},
+};
+```
+
 <a id="zui-app"></a>
 
 ### `zui_app`: the whole loop from one call · *shipped*
@@ -5005,7 +5028,6 @@ These names compile, but they don't do anything yet. This list is from
   no shadow, and draws an element as laid out. Only the GPU renderers
   blur a backdrop or draw a material; the others draw its tint or its
   fallback background.
-- There are no samples yet. Start an app from the template project in
-  `examples/template/`, a counter on the native host with a headless
-  test; the tour, in `apps/tour/`, which every renderer and host runs,
-  is the fullest reference.
+- There are no samples yet. Start an app with `zig build new`; the tour,
+  in `apps/tour/`, which every renderer and host runs, is the fullest
+  reference.
