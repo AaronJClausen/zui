@@ -24,13 +24,53 @@ run that passed, so each run needs to be made anew.
 
 **Done when.**
 
-- [ ] the cause is recorded with the timestamps that show it
+- [x] the cause is recorded with the timestamps that show it
 - [ ] `test-host` passes ten runs in ten with the machine idle and ten
   in ten with every core busy, none of them cached
-- [ ] a host made to present twice in one refresh still fails the check
+- [x] a host made to present twice in one refresh still fails the check
 
 **Waits for** nothing.
 
 **Spec.** §16.3, §19.4.
 
-**Status.** Not started. Opened 2026-12-07.
+**Status.** Built 2026-12-07; ten runs on an idle machine remain. Opened
+2026-12-07.
+
+The host was right and the check wrong. With each present logged beside
+its animation frame, no two presents shared one in five runs, two with
+the machine as it was and three with 20 busy loops; three of the five
+failed the old check. Each pair it failed on had animation frames one
+refresh apart, and a first frame that took longer to draw than the
+second (milliseconds on the worker's clock):
+
+| Load | Animation frames | Turns began | Presented | Presents apart |
+|---|---|---|---|---|
+| 13 | 34967.31, 34983.97 | 34967.44, 34984.48 | 34978.58, 34990.57 | 11.99 |
+| 14 to 29 | 52085.49, 52102.15 | 52085.82, 52102.53 | 52095.75, 52108.25 | 12.50 |
+| 34 | 48710.46, 48727.13 | 48711.32, 48727.52 | 48722.93, 48733.73 | 10.80 |
+
+The worker now records each present with the latest animation frame's
+timestamp (`zuiHost.presents`), and the check compares those timestamps,
+still against 0.75 of a refresh. Two presents on one animation frame are
+0 ms apart.
+
+Both commands `test-host` runs, repeated outside `zig build`, passed ten
+runs in ten with 20 busy loops (a load of 11 as the first run began, 24
+to 29 as the others did, and 25 to 32 as each ended), and ten in ten
+without them. Other work kept the machine at a load of 8 to 20 during
+the second ten, so they were not idle. The nearest animation frames were
+17 ms apart in all twenty.
+
+A worker broken by hand, which told the clock its frame was shown and
+took a second turn in the same animation frame, fails. Breaking it once,
+in the middle of the 4 s, failed three runs in three:
+
+```text
+check_host: the worker presented two frames on animation frames 0.0 ms apart on Sea state 9, faster than the display's 16.7 ms
+```
+
+Breaking it on every animation frame fails the count before it:
+
+```text
+check_host: the worker drew 98 frames in 4 s on Sea state 9, more than the 2 animation frames the display gave it
+```

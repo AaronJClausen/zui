@@ -376,9 +376,10 @@ async function wallMovement() {
   const windowStart = await inWorker("performance.now()");
   await pause(movingMilliseconds);
   const after = await wallCounts();
-  const presentIntervals = await inWorker(`((times) => times.slice(1).map((time, index) => time - times[index]))(zuiHost.presentedAt.filter((time) => time >= ${windowStart}))`);
+  const presentedAnimationFrames = await inWorker(`zuiHost.presents.filter(({ at }) => at >= ${windowStart}).map(({ animationFrameAt }) => animationFrameAt)`);
+  const animationFrameIntervals = presentedAnimationFrames.slice(1).map((time, index) => time - presentedAnimationFrames[index]);
   return {
-    shortestPresentInterval: Math.min(...presentIntervals),
+    shortestAnimationFrameInterval: Math.min(...animationFrameIntervals),
     turns: after.turns - before.turns,
     drawn: after.drawn - before.drawn,
     animationFrames: after.animationFrames - before.animationFrames,
@@ -391,8 +392,8 @@ async function expectWallMoving(when) {
   const seconds = movingMilliseconds / 1000;
   if (movement.drawn > movement.animationFrames + 1) await fail(`the worker drew ${movement.drawn} frames in ${seconds} s on Sea state 9${when}, more than the ${movement.animationFrames} animation frames the display gave it`);
   const presentedFasterThanTheDisplay = 0.75 * refreshMilliseconds;
-  if (movement.shortestPresentInterval < presentedFasterThanTheDisplay) {
-    await fail(`the worker presented two frames ${movement.shortestPresentInterval.toFixed(1)} ms apart on Sea state 9${when}, faster than the display's ${refreshMilliseconds.toFixed(1)} ms`);
+  if (movement.shortestAnimationFrameInterval < presentedFasterThanTheDisplay) {
+    await fail(`the worker presented two frames on animation frames ${movement.shortestAnimationFrameInterval.toFixed(1)} ms apart on Sea state 9${when}, faster than the display's ${refreshMilliseconds.toFixed(1)} ms`);
   }
   if (movement.shownAdvanced <= 0) await fail(`the host's clock reported no newer frame shown in ${seconds} s on Sea state 9${when}`);
   if (movement.turns < movingTurnsFewest) await fail(`the worker took ${movement.turns} turns in ${seconds} s on Sea state 9${when}, so its wall does not move`);
@@ -475,7 +476,7 @@ console.log(
     `the canvas's luminance went from ${darkLuminance.toFixed(0)} dark to ${lightLuminance.toFixed(0)} light, more contrast changed ${(contrastChange * 100).toFixed(1)}% of it ` +
     `and a right-to-left document ${(rightToLeftDocumentChange * 100).toFixed(2)}%; hidden, the worker drew no frame and took ${turnsWhileHidden} turns in ${hiddenMilliseconds / 1000} s; ` +
     `its clock measured a refresh of ${refreshMilliseconds.toFixed(2)} ms (${refreshHertz.toFixed(1)} Hz) against the page's ${displayHertz.toFixed(1)} animation frames a second; ` +
-    `on Sea state 9 it drew ${moving.drawn} frames, the nearest ${moving.shortestPresentInterval.toFixed(0)} ms apart, on ${moving.animationFrames} animation frames and took ${moving.turns} turns in ${movingMilliseconds / 1000} s, moving ${(moving.moved * 100).toFixed(0)}% of the canvas, ` +
+    `on Sea state 9 it drew ${moving.drawn} frames on ${moving.animationFrames} animation frames, the nearest ${moving.shortestAnimationFrameInterval.toFixed(0)} ms apart, and took ${moving.turns} turns in ${movingMilliseconds / 1000} s, moving ${(moving.moved * 100).toFixed(0)}% of the canvas, ` +
     `${reducedMotionIdle.turns} in ${idleMilliseconds / 1000} s with reduced motion, changing ${(stillWallChange * 100).toFixed(2)}% in ${quietMilliseconds / 1000} s, and ${movingAgain.turns} after; ` +
     `Settings' hidden text field took ${JSON.stringify(receivedText.slice(receivedBefore.length))} once, and the clipboard went both ways`,
 );

@@ -9,8 +9,8 @@ const scheduleKinds = { animationFrame: 0, timer: 1, input: 2, ended: 3 };
 const textDecoder = new TextDecoder();
 
 const canvases = new Map();
-const presentedAtKept = 1024;
-const progress = { turns: 0, animationFrames: 0, lastAnimationFrameAt: null, framesDrawn: 0, presentedAt: [], contextsLost: 0, contextsRestored: 0, measured: null, settings: {}, pageShown: true, canvases, module: null, memory: null, onSchedule: null };
+const presentsKept = 1024;
+const progress = { turns: 0, animationFrames: 0, lastAnimationFrameAt: null, framesDrawn: 0, presents: [], contextsLost: 0, contextsRestored: 0, measured: null, settings: {}, pageShown: true, canvases, module: null, memory: null, onSchedule: null };
 globalThis.zuiHost = progress;
 
 let wasm = null;
@@ -138,8 +138,8 @@ function drawingImports() {
   const present = imports.zui_webgl2.zuiWebgl2Present;
   imports.zui_webgl2.zuiWebgl2Present = (context) => {
     progress.framesDrawn += 1;
-    progress.presentedAt.push(performance.now());
-    if (progress.presentedAt.length > presentedAtKept) progress.presentedAt.shift();
+    progress.presents.push({ at: performance.now(), animationFrameAt: progress.lastAnimationFrameAt });
+    if (progress.presents.length > presentsKept) progress.presents.shift();
     return present(context);
   };
   return imports;
