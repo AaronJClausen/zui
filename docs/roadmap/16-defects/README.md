@@ -35,7 +35,8 @@ added on 2026-12-07 from the comment audit of `hosts/`, are done, but
 for `16-defects:35-host-settings-unset`, whose suite is to run on
 Windows, and `16-defects:38-windows-host-leftovers`, not started; and
 `16-defects:41-path-record-tails`, added on 2026-12-07 from CI run
-47958531169, is done.
+47958531169, is done; and `16-defects:42-dialog-sheet-by-width`, added
+on 2026-12-07 from the brainstorm of stage 33, is not started.
 
 Each item's Grounding is the audit's, at `dbdf313`; the session that
 takes an item confirms it, as CLAUDE.md says, and researches, plans and
@@ -49,3 +50,4 @@ slices it then.
 | `16-defects:30-windows-runner-exit` core's test runner exits on Windows in ReleaseFast | in progress: a hang of `zui_app` reproduced on Windows, its stacks taken and fixed; three full-matrix runs to pass |
 | `16-defects:35-host-settings-unset` Every native example and test sets the host settings `init` reads | waiting on Windows: built, its conformance suite to run there |
 | `16-defects:38-windows-host-leftovers` The Windows host's session end, handles, titles and watches | not started |
+| `16-defects:42-dialog-sheet-by-width` A narrow desktop window turns dialogs into sheets | not started |

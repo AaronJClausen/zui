@@ -36,6 +36,7 @@ queue, and how items are labelled and judged. What remains is in
 | [`docs/roadmap/30-assist/`](docs/roadmap/30-assist/README.md) | stage 30, agents for an application's users: `zui_assist`'s grants, plans approved and run as scripts, confirmations an agent cannot reach, the journal and its retention, models and an application's own actions |
 | [`docs/roadmap/31-compute/`](docs/roadmap/31-compute/README.md) | stage 31, sharing the GPU with a program's compute: a device the program made, no wait on work not zui's, zui's GPU time and each frame's budget, drawing into the program's frame, streams a compute kernel writes |
 | [`docs/roadmap/32-stats/`](docs/roadmap/32-stats/README.md) | stage 32, live frame statistics: `zui_stats`'s ring in shared memory, collected by `zui_app` only when declared, and the viewer `zui-stats` in another process; no readout in the application |
+| [`docs/roadmap/33-adaptive/`](docs/roadmap/33-adaptive/README.md) | stage 33, adaptive applications: `zui_adaptive`'s shell, which arranges an application declared once by idiom, strategy and space; the place of interaction held still; focus by direction; components that adapt; the device lab |
 | [`docs/roadmap/decisions.md`](docs/roadmap/decisions.md) | the decisions made, and those still open |
 | [`docs/progress/PROGRESS.md`](docs/progress/PROGRESS.md) | every item done or retired, by group |
 | [`docs/progress/former-ids.md`](docs/progress/former-ids.md) | the letter IDs items had before, and labels since renamed, for commit messages and older reports |
@@ -64,7 +65,7 @@ An item is named `{group}:{item}`, each part a number and a name:
   to `11`, the stages built first; `12-font-system`, and `14-macos` to
   `25-audio`, the platform plan's stages, which §21 lists in the order
   of the plan's waves, so their numbers are not their order;
-  `26-profile` to `32-stats`, stages added after the plan; and
+  `26-profile` to `33-adaptive`, stages added after the plan; and
   `13-later`, which is no stage. `14-macos` also holds macOS's work set
   aside. Its items live in `docs/roadmap/<group>/` until they are
   finished, then in `docs/progress/<group>/`.
@@ -110,6 +111,7 @@ An item is named `{group}:{item}`, each part a number and a name:
 | [29, agents in development](docs/roadmap/29-agents/README.md), [30, agents for users](docs/roadmap/30-assist/README.md) | added at the owner's request of 2026-11-29: a coding agent runs, sees, drives, debugs and audits an application on zui by default in development, with feedback made for it and scripts made from what it did; an application's users bring their own agent or use the application's own actions, through grants, plans approved and run unchanged, confirmations only a person answers, and a journal that undoes any run for days | in progress: `zui_agent` and `zui-agent` (SPEC.md §19.14) and `zui_assist` (§19.15) are in the spec |
 | [31, sharing the GPU with a program's compute](docs/roadmap/31-compute/README.md) | added at the owner's request of 2026-12-01: zui on a device the program made, beside a compute library that places a game's simulations across every device, waiting on nothing that is not its own, reporting its GPU time, memory and each frame's budget, drawing into the program's frame, and showing streams a compute kernel writes | in progress: sharing the GPU is in the spec (SPEC.md §16.10, `31-compute:01-in-spec`) |
 | [32, live frame statistics](docs/roadmap/32-stats/README.md) | added at the owner's request of 2026-12-05: an application's frame statistics written, only when its build declares them, into a ring of shared memory that a viewer in another process finds, reads and draws on its own clock, on Linux, Windows and the web; no application draws a performance readout of its own | not started |
+| [33, adaptive applications](docs/roadmap/33-adaptive/README.md) | added at the owner's request of 2026-12-07: an application declared once and arranged well on a phone, a tablet, a foldable, a desktop window of any shape, a handheld and a TV, behaving as each one's users expect and never moving what they are using | not started |
 
 No release is tagged; everything is on `main`. From here, work is
 tracked by stage rather than by release number. Each stage may be tagged
@@ -160,6 +162,7 @@ last package has landed.
 | `16-defects:30-windows-runner-exit` | `core/build.zig`, `.github/workflows/full.yml` | | waiting on CI: three nightly full-matrix runs that pass core's Windows shards; a `zui_app` hang was reproduced on Windows and fixed, CI's own "failed to respond" was not, and came back in `zui_motion` (run 47530953947) and `zui_async` (run 47958531169) |
 | `16-defects:35-host-settings-unset` | `hosts/native/` | | waiting on Windows: built, its conformance suite to run there |
 | `16-defects:38-windows-host-leftovers` | `hosts/native/windows/` | | waiting on Windows: its tests run only there |
+| `16-defects:42-dialog-sheet-by-width` | `core/zui_widgets/` | | |
 | `11-polish:72-surface-kinds` | `core/src/design.zig`, `core/zui_design/`, `core/zui_widgets/`, `core/zui_widgets_data/`, `apps/tour/` | `11-polish:66-colors-from-bases` | waiting on the owner's review of 16 permutations: Toolbar, StatusBar and Table/alternate_rows at `glance` |
 | `11-polish:73-translucent-surfaces` | `core/src/design.zig`, `core/zui_design/`, `core/zui_widgets/`, `apps/review/` | `11-polish:65-factors-and-presets`, `11-polish:72-surface-kinds` | waiting on the owner's review of `zui_themes.fluent`'s overlays, toolbars and status bars, now translucent |
 | `11-polish:74-automatic-colors` | `core/zui_design/`, `themes/` | `11-polish:66-colors-from-bases` | waiting on the owner's review of `zui_themes.boring`, `.breeze`, `.dystopian`, `.futuristic`, `.hobby`, `.professional` and `.tooling`: their status colors |
@@ -190,10 +193,12 @@ last package has landed.
 | `31-compute:02-adopt-a-device` | `gpu/`, `hosts/native/` | `31-compute:01-in-spec`, `18-gpu:03-direct3d`, `18-gpu:06-vulkan` | |
 | `31-compute:03-gpu-timing` | `gpu/`, `core/zui_profile/` | `31-compute:02-adopt-a-device` | |
 | `31-compute:05-record-into` | `gpu/`, `renderers/`, `core/zui_app/` | `31-compute:02-adopt-a-device` | |
+| `33-adaptive:01-adaptive-in-spec` | `SPEC.md` | | |
 | `20-input:02-core-modules-adopt` | `core/` | `20-input:01-contract` | in progress: slices 1 to 5 of 7, every pointer's buttons and modifiers, the wheel's unit scaled by the core, the physical key, `ui.click(id)`, each event's origin and `ui.inputOrigins(id)`, the new buttons, keys, modifiers and events, a pad navigating, the text-input session with `ui.composition()` and `ui.textEdits()`, a table's Ctrl- and Shift-click and a text field holding the session; next the wire, once the web host's work lands |
 | `20-input:03-frame-requests` | `core/src/`, `core/zui_app/` | `20-input:02-core-modules-adopt` | |
 | `20-input:04-hosts-adopt` | `hosts/`, `renderers/terminal/` | `20-input:02-core-modules-adopt` | |
 | `20-input:05-system-settings` | `core/src/`, `hosts/` | `20-input:04-hosts-adopt` | |
+| `21-windowing:10-fullscreen` | `core/src/`, `core/zui_app/`, `hosts/`, `apps/tour/` | `33-adaptive:01-adaptive-in-spec`, `20-input:04-hosts-adopt` | |
 | `26-profile:09-scripted-runs` | `core/zui_profile/`, `profile/` | `26-profile:05-analyzer`, `20-input:02-core-modules-adopt` | |
 | `26-profile:10-guided-runs` | `core/zui_profile/` | `26-profile:07-viewer`, `20-input:04-hosts-adopt` | |
 | `32-stats:01-stats-in-spec` | `SPEC.md` | | |
@@ -226,6 +231,20 @@ last package has landed.
 | `21-windowing:02-popup-surfaces` | `core/src/`, `hosts/native/` | `21-windowing:01-window-operations`, `19-present:03-hosts-keep-time` | |
 | `21-windowing:03-touch-and-pen` | `hosts/native/` | `20-input:04-hosts-adopt` | |
 | `21-windowing:09-games-input` | `core/src/`, `hosts/` | `20-input:04-hosts-adopt` | |
+| `33-adaptive:02-device-facts` | `core/src/`, `hosts/` | `33-adaptive:01-adaptive-in-spec`, `20-input:04-hosts-adopt` | |
+| `33-adaptive:03-steady-place` | `core/src/`, `core/zui_widgets/`, `core/zui_widgets_data/`, `core/zui_testing/` | `33-adaptive:01-adaptive-in-spec`, `20-input:02-core-modules-adopt` | |
+| `33-adaptive:04-kept-panes` | `core/src/`, `core/zui_adaptive/` | `33-adaptive:01-adaptive-in-spec` | |
+| `33-adaptive:05-shell` | `core/zui_adaptive/`, `core/build.zig`, `build.zig` | `33-adaptive:02-device-facts`, `33-adaptive:03-steady-place`, `33-adaptive:04-kept-panes` | |
+| `33-adaptive:06-device-lab` | `core/zui_testing/`, `core/zui_design/`, `apps/review/` | `33-adaptive:05-shell` | |
+| `33-adaptive:07-quality-bar` | `apps/tour/` | `33-adaptive:06-device-lab` | |
+| `33-adaptive:08-adaptive-components` | `core/zui_widgets/`, `core/zui_widgets_data/`, `core/zui_widgets_views/` | `33-adaptive:07-quality-bar`, `16-defects:42-dialog-sheet-by-width` | |
+| `33-adaptive:09-steady-route` | `core/src/`, `core/zui_adaptive/`, `core/zui_widgets/` | `33-adaptive:07-quality-bar`, `21-windowing:09-games-input` | |
+| `33-adaptive:10-page-strategies` | `core/zui_adaptive/`, `apps/tour/` | `33-adaptive:07-quality-bar` | |
+| `33-adaptive:11-short-windows` | `core/zui_adaptive/`, `core/zui_widgets/`, `apps/tour/` | `33-adaptive:08-adaptive-components`, `33-adaptive:10-page-strategies` | |
+| `33-adaptive:12-wide-windows` | `core/zui_adaptive/`, `apps/tour/` | `33-adaptive:08-adaptive-components`, `33-adaptive:10-page-strategies` | |
+| `33-adaptive:13-open-beside` | `core/zui_adaptive/`, `apps/tour/` | `33-adaptive:12-wide-windows` | |
+| `33-adaptive:14-folds` | `core/zui_adaptive/`, `hosts/web/` | `33-adaptive:08-adaptive-components` | |
+| `33-adaptive:15-tour-everywhere` | `apps/tour/`, `examples/template/`, `docs/` | `33-adaptive:09-steady-route`, `33-adaptive:11-short-windows`, `33-adaptive:13-open-beside`, `33-adaptive:14-folds` | |
 | `12-font-system:03-runs-and-atlas` | `core/src/`, `text/`, `draw/` | `12-font-system:01-contract`, `12-font-system:02-own-face`, `17-draw:05-renderers-on-draw` | |
 | `12-font-system:04-shaping` | `text/` | `12-font-system:03-runs-and-atlas` | |
 | `12-font-system:05-bidirectional-and-complex` | `text/` | `12-font-system:04-shaping` | |
@@ -329,6 +348,12 @@ audited" under *Made*:
   held back from wave 3, where it splits no group: after
   `20-input:02-core-modules-adopt`, which its key combination waits for,
   and beside the profiler, whose clock it shares.
+- **`33-adaptive`,** added on 2026-12-07 at the owner's request: its
+  spec ahead of `20-input:02-core-modules-adopt`, whose last slices take
+  what it adds to the record; `21-windowing:10-fullscreen` as soon as
+  the hosts adopt the new input; the rest as one block after touch, pen
+  and game input, which it adapts to, and ahead of wave 5.
+  `16-defects:42-dialog-sheet-by-width` waits for nothing.
 - **`29-agents`,** added on 2026-11-29 at the owner's request, after the
   second breaking change, which changes the record it drives, and ahead
   of what remains, since an agent that sees and drives an application

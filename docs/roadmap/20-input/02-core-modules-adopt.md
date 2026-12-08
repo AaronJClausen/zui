@@ -73,7 +73,8 @@ The slices, each a commit:
    surfaces, pointer lock, the UI font (a wheel's line), hour cycle,
    first weekday and the interaction settings, the gestures reading the
    drag threshold, long press and double tap from it; Control and the
-   wheel zooming, and the OS gestures applied.
+   wheel zooming, and the OS gestures applied. Slices 6 and 7 also take
+   what `33-adaptive:01-adaptive-in-spec` adds to the record.
 
 **Done when.**
 

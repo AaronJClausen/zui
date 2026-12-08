@@ -27,9 +27,10 @@ many as were declared.
 It carries D-07 (*How many windows a host holds*), under *Made* in
 `docs/roadmap/decisions.md`.
 
-**Plan.** Title, size and its limits, fullscreen, minimize, maximize,
-the icon and the application's id, as requests. A host's window count is
-a comptime parameter.
+**Plan.** Title, size and its limits, minimize, maximize, the icon and
+the application's id, as requests; fullscreen is
+`21-windowing:10-fullscreen`'s. A host's window count is a comptime
+parameter.
 
 **Done when.**
 

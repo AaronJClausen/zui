@@ -32,3 +32,4 @@ slices it then.
 | `21-windowing:07-terminal-cells` The terminal's cells | not started |
 | `21-windowing:08-data-transfer` Data in and out | not started |
 | `21-windowing:09-games-input` Input for games | not started |
+| `21-windowing:10-fullscreen` Fullscreen | not started |
