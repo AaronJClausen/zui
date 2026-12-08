@@ -1,6 +1,6 @@
 import { registerCanvas, webgl2Imports } from "./webgl2_backend.mjs";
 
-export async function startClient({ fonts = true, canvas = null, canvasId = 0 } = {}) {
+export async function startClient({ fonts = true, canvas = null, canvasId = 0, attachCanvas = "zuiWebAttachCanvas" } = {}) {
   let wasm = null;
   const imports = webgl2Imports(() => wasm.memory);
   ({ exports: wasm } = (await WebAssembly.instantiateStreaming(fetch("zui-web.wasm"), imports)).instance);
@@ -12,7 +12,7 @@ export async function startClient({ fonts = true, canvas = null, canvasId = 0 } 
   if (!wasm.zuiWebInit()) throw new Error("the client could not reserve its memory");
   if (canvas) {
     registerCanvas(canvasId, canvas);
-    if (!wasm.zuiWebAttachCanvas(canvasId)) throw new Error(`the client could not draw on its canvas: ${errorName()}`);
+    if (!wasm[attachCanvas](canvasId)) throw new Error(`the client could not draw on its canvas: ${errorName()}`);
   }
   if (!fonts) return { wasm, errorName };
 

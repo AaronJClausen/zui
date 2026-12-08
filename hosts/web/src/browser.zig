@@ -69,12 +69,18 @@ export fn zuiWebInit() bool {
 }
 
 export fn zuiWebAttachCanvas(canvas: u32) bool {
+    return attachCanvas(canvas, &text);
+}
+
+/// Starts the renderer on `canvas`, drawing the fonts of `frames_text`, which
+/// outlives it.
+pub fn attachCanvas(canvas: u32, frames_text: anytype) bool {
     if (renderer != null) {
         last_error = error.CanvasAlreadyAttached;
         return false;
     }
     renderer = @as(Renderer, .{});
-    renderer.?.init(.{ .gpa = std.heap.wasm_allocator, .io = .failing, .surface = canvasSurface(canvas, .{ 1, 1 }, 1) }, &text) catch |err| {
+    renderer.?.init(.{ .gpa = std.heap.wasm_allocator, .io = .failing, .surface = canvasSurface(canvas, .{ 1, 1 }, 1) }, frames_text) catch |err| {
         renderer = null;
         last_error = err;
         return false;

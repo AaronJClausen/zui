@@ -4,10 +4,9 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { openHeadlessPage } from "./headless_page.mjs";
 
-const notDrawn = 255;
 const watchdogMilliseconds = 300_000;
 
-const [chromiumPath, wasmPath, backendPath, layoutPath, streamPath, referenceWithTextPath, referenceWithoutTextPath, referenceOfImageFramePath, ...trueTypeFontPaths] = process.argv.slice(2);
+const [chromiumPath, wasmPath, backendPath, layoutPath, streamPath, referenceWithTextPath, referenceWithoutTextPath, referenceOfImageFramePath, referenceOfTestCardPath, ...trueTypeFontPaths] = process.argv.slice(2);
 const webDirectory = dirname(fileURLToPath(import.meta.url));
 
 const served = {
@@ -41,31 +40,41 @@ const watchdog = setTimeout(() => fail(`not done after ${watchdogMilliseconds / 
 
 function readReference(bytes) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const kinds = [];
-  let at = 1;
-  for (let kind = 0; kind < bytes[0]; kind += 1) {
-    const tolerance = bytes[at];
-    const nameLength = bytes[at + 1];
-    kinds.push({ name: Buffer.from(bytes.subarray(at + 2, at + 2 + nameLength)).toString("utf8"), tolerance });
-    at += 2 + nameLength;
-  }
+  let at = 0;
+  const readByte = () => bytes[at++];
+  const readName = () => {
+    const length = readByte();
+    at += length;
+    return bytes.toString("utf8", at - length, at);
+  };
+  const readUint32 = () => view.getUint32((at += 4) - 4, true);
+  const readFloat32 = () => view.getFloat32((at += 4) - 4, true);
+  const readBytes = (count) => bytes.subarray(at, (at += count));
+
+  const notDrawn = readByte();
+  const kinds = Array.from({ length: readByte() }, () => ({ tolerance: readByte(), name: readName() }));
   const frames = [];
   while (at < bytes.length) {
-    const number = Number(view.getBigUint64(at, true));
-    const width = view.getUint32(at + 8, true);
-    const height = view.getUint32(at + 12, true);
-    at += 16;
-    const pixels = bytes.subarray(at, at + width * height * 4);
-    at += width * height * 4;
-    const drawnBy = bytes.subarray(at, at + width * height * 2);
-    at += width * height * 2;
-    frames.push({ number, width, height, pixels, drawnBy });
+    const number = readUint32();
+    const name = readName();
+    const regionsInnermostFirst = Array.from({ length: readByte() }, () => ({ name: readName(), left: readFloat32(), top: readFloat32(), right: readFloat32(), bottom: readFloat32() }));
+    const width = readUint32();
+    const height = readUint32();
+    const pixels = readBytes(width * height * 4);
+    const drawnBy = readBytes(width * height * 2);
+    frames.push({ number, name, regionsInnermostFirst, width, height, pixels, drawnBy });
   }
-  return { kinds, frames };
+  return { notDrawn, kinds, frames };
 }
 
-function compare(drawn, expected, kinds) {
-  const { width, height, pixels, drawnBy } = expected;
+function regionHolding(regionsInnermostFirst, x, y) {
+  const [centerX, centerY] = [x + 0.5, y + 0.5];
+  return regionsInnermostFirst.find(({ left, top, right, bottom }) => centerX >= left && centerX < right && centerY >= top && centerY < bottom)?.name ?? "no region";
+}
+
+function compare(drawn, expected, { kinds, notDrawn }) {
+  const { width, height, pixels, drawnBy, regionsInnermostFirst } = expected;
+  const beyondByRegion = new Map();
   const byKind = kinds.map(() => ({ pixels: 0, largestDifference: 0, beyondTolerance: 0 }));
   let beyondTolerance = 0;
   let first = null;
@@ -83,11 +92,20 @@ function compare(drawn, expected, kinds) {
       if (difference <= tolerance) continue;
       measured.beyondTolerance += 1;
       beyondTolerance += 1;
-      // Rows are bottom first.
-      first ??= { x, y: height - 1 - y, kind: kinds[kind].name, tolerance, drawn: Array.from(drawn.subarray(index * 4, index * 4 + 3)), reference: Array.from(pixels.subarray(index * 4, index * 4 + 3)) };
+      const rowFromTop = height - 1 - y;
+      if (regionsInnermostFirst.length > 0) {
+        const region = regionHolding(regionsInnermostFirst, x, rowFromTop);
+        beyondByRegion.set(region, (beyondByRegion.get(region) ?? 0) + 1);
+      }
+      first ??= { x, y: rowFromTop, kind: kinds[kind].name, tolerance, drawn: Array.from(drawn.subarray(index * 4, index * 4 + 3)), reference: Array.from(pixels.subarray(index * 4, index * 4 + 3)) };
     }
   }
-  return { byKind, beyondTolerance, first };
+  return { byKind, beyondTolerance, first, beyondByRegion };
+}
+
+function describeRegions(beyondByRegion) {
+  if (beyondByRegion.size === 0) return "";
+  return `; in ${[...beyondByRegion].map(([region, count]) => `${region} (${count} pixels)`).join(", ")}`;
 }
 
 function describeKinds(byKind, kinds) {
@@ -127,16 +145,17 @@ const drawings = [
   { name: "withText", description: "with text", referencePath: referenceWithTextPath },
   { name: "withoutText", description: "without text", referencePath: referenceWithoutTextPath },
   { name: "imageFrame", description: "of images", referencePath: referenceOfImageFramePath },
+  { name: "testCard", description: "of the test card", referencePath: referenceOfTestCardPath },
 ];
 const failedFrameLines = [];
 let failedImages = null;
 let framesCompared = 0;
 for (const drawing of drawings) {
-  const { kinds, frames } = readReference(await readFile(drawing.referencePath));
+  const { notDrawn, kinds, frames } = readReference(await readFile(drawing.referencePath));
   const overall = kinds.map(() => ({ pixels: 0, largestDifference: 0, beyondTolerance: 0 }));
   const handed = { uploadedBytes: 0, mostUploadedBytes: 0, drawCalls: 0, mostDrawCalls: 0, frames: 0 };
   for (const expected of frames) {
-    const frame = `frame ${expected.number} ${drawing.description}`;
+    const frame = `${expected.name} ${drawing.description}`;
     const drawn = await evaluate(`drawFrame("${drawing.name}", ${expected.number})`).catch((error) => fail(`${frame}: ${error.message}`));
     if (drawn.width !== expected.width || drawn.height !== expected.height) {
       await fail(`${frame}: drawn ${drawn.width}×${drawn.height}, the reference is ${expected.width}×${expected.height}`);
@@ -149,14 +168,14 @@ for (const drawing of drawings) {
     handed.mostUploadedBytes = Math.max(handed.mostUploadedBytes, drawn.drawn.uploadedBytes);
     handed.drawCalls += drawn.drawn.drawCalls;
     handed.mostDrawCalls = Math.max(handed.mostDrawCalls, drawn.drawn.drawCalls);
-    const result = compare(pixels, expected, kinds);
+    const result = compare(pixels, expected, { kinds, notDrawn });
     result.byKind.forEach((measured, kind) => {
       overall[kind].pixels += measured.pixels;
       overall[kind].largestDifference = Math.max(overall[kind].largestDifference, measured.largestDifference);
       overall[kind].beyondTolerance += measured.beyondTolerance;
     });
     const firstBeyond = result.first ? `; first at (${result.first.x}, ${result.first.y}), the reference's ${result.first.kind} [${result.first.reference}] drawn [${result.first.drawn}], beyond ${result.first.tolerance}` : "";
-    const line = `check_draw: ${frame}: ${result.beyondTolerance} pixels beyond their kind's tolerance; largest difference by kind, over its tolerance: ${describeKinds(result.byKind, kinds)}${firstBeyond}`;
+    const line = `check_draw: ${frame}: ${result.beyondTolerance} pixels beyond their kind's tolerance; largest difference by kind, over its tolerance: ${describeKinds(result.byKind, kinds)}${describeRegions(result.beyondByRegion)}${firstBeyond}`;
     console.log(line);
     framesCompared += 1;
     if (result.beyondTolerance > 0) {

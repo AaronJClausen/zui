@@ -27,9 +27,44 @@ pub fn build(b: *std.Build) void {
     });
     browser_tests.entry = .disabled;
     browser_tests.rdynamic = true;
-    const check_step = b.step("check", "Compile the unit tests, natively and for wasm32-freestanding, without running them");
+    const check_step = b.step("check", "Compile the unit tests, natively and for wasm32-freestanding, and the conformance suite hosts/web's test-gpu runs in a browser, without running them");
     check_step.dependOn(&unit_tests.step);
     check_step.dependOn(&browser_tests.step);
+
+    const browser_conformance = browserConformance(b, browser_target, optimize, core_options, test_filters);
+    check_step.dependOn(&browser_conformance.step);
+    b.addNamedLazyPath("browser_conformance", browser_conformance.getEmittedBin());
+}
+
+/// The renderer suite a page runs, test by test, through the backend's test
+/// runner, with its executor's imports.
+fn browserConformance(b: *std.Build, browser_target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, core_options: CoreOptions, test_filters: []const []const u8) *std.Build.Step.Compile {
+    const core_dependency = b.dependency("zui_core", core_options.on(browser_target, optimize));
+    const backend_dependency = b.dependency("zui_gpu_webgl", core_options.on(browser_target, optimize));
+    const conformance = b.addTest(.{
+        .filters = test_filters,
+        .name = "zui-webgl-conformance",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("src/conformance.zig"),
+            .target = browser_target,
+            .optimize = optimize,
+            .imports = &.{
+                .{ .name = "zui", .module = core_dependency.module("zui") },
+                .{ .name = "zui_app", .module = core_dependency.module("zui_app") },
+                .{ .name = "zui_testing", .module = core_dependency.module("zui_testing") },
+                .{ .name = "zui_draw", .module = b.dependency("zui_draw", core_options.on(browser_target, optimize)).module("zui_draw") },
+                .{ .name = "zui_gpu", .module = b.dependency("zui_gpu", core_options.on(browser_target, optimize)).module("zui_gpu") },
+                .{ .name = "zui_gpu_webgl", .module = backend_dependency.module("zui_gpu_webgl") },
+                .{ .name = "zui_truetype", .module = b.dependency("zui_truetype", core_options.on(browser_target, optimize)).module("zui_truetype") },
+                .{ .name = "zui_webgl", .module = b.createModule(webglModuleOptions(b, browser_target, optimize, core_options)) },
+            },
+        }),
+        .test_runner = .{ .path = backend_dependency.path("src/browser_test_runner.zig"), .mode = .simple },
+    });
+    conformance.entry = .disabled;
+    conformance.rdynamic = true;
+    conformance.stack_size = 4 << 20;
+    return conformance;
 }
 
 /// Zig 0.16's own ELF linker rejects the R_X86_64_PC64 relocations in the

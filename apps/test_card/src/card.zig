@@ -45,7 +45,14 @@ pub const Region = enum {
 
     pub fn id(region: Region) zui.Id {
         return switch (region) {
-            inline else => |named| .of("test_card." ++ @tagName(named)),
+            inline else => |named| .of(comptime named.idName()),
+        };
+    }
+
+    /// What `id` is the id of, as a check names the region: `test_card.controls`.
+    pub fn idName(region: Region) []const u8 {
+        return switch (region) {
+            inline else => |named| "test_card." ++ @tagName(named),
         };
     }
 };

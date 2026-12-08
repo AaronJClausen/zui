@@ -6,6 +6,9 @@ const zui_glyphs = @import("zui_glyphs");
 const zui_testing = @import("zui_testing");
 const tour_session = @import("tour_session");
 const image_frame = @import("image_frame");
+const test_card = @import("zui_test_card");
+const test_card_headless = @import("test_card_headless");
+const zui_webgl = @import("zui_webgl");
 const kit = tour_session.kit;
 const Ui = kit.Ui;
 const Command = Ui.RenderCommand;
@@ -21,7 +24,22 @@ fn isDrawnInBrowser(command: Command, draws_text: bool) bool {
     };
 }
 
-const Drawn = enum { @"with-text", @"without-text", @"image-frame" };
+const Drawn = enum { @"with-text", @"without-text", @"image-frame", @"test-card" };
+
+const FrameHeading = struct {
+    number: u32,
+    name: []const u8,
+    regions_innermost_first: []const Region = &.{},
+
+    const Region = struct {
+        name: []const u8,
+        rect: zui.Rect,
+
+        fn isSmaller(_: void, region: Region, other: Region) bool {
+            return region.rect.width * region.rect.height < other.rect.width * other.rect.height;
+        }
+    };
+};
 
 const NoImages = struct {
     pub fn imageOf(_: NoImages, _: anytype) zui_draw.reference.Image {
@@ -53,15 +71,32 @@ const Drawing = struct {
     fn writeKinds(drawing: *Drawing) !void {
         const out = drawing.out;
         const pixel_kinds = comptime std.enums.values(zui_testing.PixelKind);
+        try out.writeByte(not_drawn);
         try out.writeByte(pixel_kinds.len);
         for (pixel_kinds) |kind| {
             try out.writeByte(zui_testing.reference_tolerances.get(kind));
-            try out.writeByte(@intCast(@tagName(kind).len));
-            try out.writeAll(@tagName(kind));
+            try drawing.writeName(@tagName(kind));
         }
     }
 
-    fn writeFrame(drawing: *Drawing, number: u64, scene: anytype, images: anytype) !void {
+    fn writeName(drawing: *Drawing, name: []const u8) !void {
+        try drawing.out.writeByte(@intCast(name.len));
+        try drawing.out.writeAll(name);
+    }
+
+    fn writeHeading(drawing: *Drawing, heading: FrameHeading) !void {
+        const out = drawing.out;
+        try out.writeInt(u32, heading.number, .little);
+        try drawing.writeName(heading.name);
+        try out.writeByte(@intCast(heading.regions_innermost_first.len));
+        for (heading.regions_innermost_first) |region| {
+            try drawing.writeName(region.name);
+            const rect = region.rect;
+            for ([_]f32{ rect.x, rect.y, rect.x + rect.width, rect.y + rect.height }) |edge| try out.writeInt(u32, @bitCast(edge), .little);
+        }
+    }
+
+    fn writeFrame(drawing: *Drawing, heading: FrameHeading, scene: anytype, images: anytype) !void {
         const gpa = drawing.gpa;
         const out = drawing.out;
         try scene.diagnostics.check();
@@ -77,7 +112,7 @@ const Drawing = struct {
         map.clear();
         zui_draw.reference.markKinds(scene, map, images);
 
-        try out.writeInt(u64, number, .little);
+        try drawing.writeHeading(heading);
         try out.writeInt(u32, size[0], .little);
         try out.writeInt(u32, size[1], .little);
         // WebGL reads the bottom row first.
@@ -105,7 +140,8 @@ pub fn main(init: std.process.Init) !void {
     const arguments = try init.minimal.args.toSlice(arena);
     if (arguments.len < 4) return usage();
     const drawn = std.meta.stringToEnum(Drawn, arguments[3]) orelse return usage();
-    if ((drawn == .@"image-frame") != (arguments.len == 4)) return usage();
+    const draws_stream = drawn == .@"with-text" or drawn == .@"without-text";
+    if (draws_stream != (arguments.len > 4)) return usage();
 
     const reference_file = try std.Io.Dir.cwd().createFile(io, arguments[2], .{});
     defer reference_file.close(io);
@@ -116,6 +152,7 @@ pub fn main(init: std.process.Init) !void {
     try drawing.writeKinds();
     switch (drawn) {
         .@"image-frame" => try drawImageFrame(gpa, &drawing),
+        .@"test-card" => try drawTestCard(gpa, &drawing),
         .@"with-text", .@"without-text" => {
             const frame_numbers = try arena.alloc(u64, arguments.len - 4);
             for (arguments[4..], frame_numbers) |argument, *number| number.* = try std.fmt.parseInt(u64, argument, 10);
@@ -128,9 +165,12 @@ pub fn main(init: std.process.Init) !void {
 }
 
 fn usage() error{UnknownArgument} {
-    std.debug.print("expected <stream path> <reference path> <with-text | without-text> <frame number>..., or <stream path> <reference path> image-frame\n", .{});
+    std.debug.print("expected <stream path> <reference path> <with-text | without-text> <frame number>..., or <stream path> <reference path> <image-frame | test-card>\n", .{});
     return error.UnknownArgument;
 }
+
+/// The reference draws a material as its fallback.
+const drawn_by_page: zui_draw.Device = .{ .extended_range = false, .materials = false, .backdrop_blurs = true };
 
 fn drawStreamFrames(gpa: std.mem.Allocator, drawing: *Drawing, stream: []const u8, frame_numbers: []const u64, draws_text: bool) !void {
     var text: kit.Text = undefined;
@@ -161,8 +201,9 @@ fn drawStreamFrames(gpa: std.mem.Allocator, drawing: *Drawing, stream: []const u
             kept[kept_count] = command;
             kept_count += 1;
         };
-        builder.build(kept[0..kept_count], frame.params, &fonts, .{ .extended_range = false, .materials = false, .backdrop_blurs = true });
-        try drawing.writeFrame(frame.number, builder.scene(), NoImages{});
+        builder.build(kept[0..kept_count], frame.params, &fonts, drawn_by_page);
+        var name_buffer: [32]u8 = undefined;
+        try drawing.writeFrame(.{ .number = @intCast(frame.number), .name = try std.fmt.bufPrint(&name_buffer, "frame {d}", .{frame.number}) }, builder.scene(), NoImages{});
     }
 }
 
@@ -175,7 +216,34 @@ fn drawImageFrame(gpa: std.mem.Allocator, drawing: *Drawing) !void {
     defer builder.deinit(gpa);
     var no_fonts: zui_glyphs.Fonts = .none;
     builder.build(frame.commands(), frame.params, &no_fonts, .{ .extended_range = false });
-    try drawing.writeFrame(0, builder.scene(), ImageFrameImages{});
+    try drawing.writeFrame(.{ .number = 0, .name = "the frame" }, builder.scene(), ImageFrameImages{});
+}
+
+fn drawTestCard(gpa: std.mem.Allocator, drawing: *Drawing) !void {
+    const Card = test_card_headless.Harness(zui_webgl.Renderer);
+    var card: Card = .{};
+    try card.init(gpa, .failing);
+    defer card.deinit();
+    var fonts: zui_glyphs.Fonts = .of(&card.text);
+    var builder: zui_draw.SceneBuilder(Card.Ui.RenderCommand) = try .init(gpa, .{});
+    defer builder.deinit(gpa);
+    for (std.enums.values(test_card.Scene)) |scene| {
+        const frame = card.heldFrame(scene);
+        defer card.ui.release(frame);
+        try frame.diagnostics.check();
+
+        const card_regions = comptime std.enums.values(test_card.Region);
+        var regions: [card_regions.len]FrameHeading.Region = undefined;
+        for (&regions, card_regions) |*region, card_region| {
+            region.* = .{ .name = card_region.idName(), .rect = frame.rectOf(card_region.id()) orelse return error.RegionMissing };
+        }
+        std.mem.sort(FrameHeading.Region, &regions, {}, FrameHeading.Region.isSmaller);
+
+        builder.build(frame.commands(), frame.params, &fonts, drawn_by_page);
+        var name_buffer: [32]u8 = undefined;
+        const name = try std.fmt.bufPrint(&name_buffer, "the {t} scene", .{scene});
+        try drawing.writeFrame(.{ .number = @intFromEnum(scene), .name = name, .regions_innermost_first = &regions }, builder.scene(), NoImages{});
+    }
 }
 
 fn toleranceAndTopmost(drawn: zui_draw.reference.PixelKinds) struct { u8, u8 } {

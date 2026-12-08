@@ -7,18 +7,18 @@ import { Inbox, startWorker } from "./worker_port.mjs";
 
 const watchdogMilliseconds = 300_000;
 const walked = ["Handbook", "Dashboard", "Vessels", "Inspections", "Cargo flow", "Telemetry", "Schedule", "Settings", "make waves", "Incidents", "Harbour", "Request a berth", "Manifests"];
-const screens = walked.length;
 const framesPerScreen = 24;
+const roundsOfScenes = 2;
 const canvas = [1440, 900];
 const mouse = { id: 1, kind: 0 };
 const control = 2;
 
-const [clientPath, tourPath, tourFramesPath] = process.argv.slice(2);
+const [application, clientPath, workerPath, nativeFramesPath] = process.argv.slice(2);
 let worker = null;
 let workDirectory = null;
 
 async function fail(message) {
-  console.error(`check_worker: ${message}`);
+  console.error(`check_worker: ${application}: ${message}`);
   await worker?.terminate();
   if (workDirectory) await rm(workDirectory, { recursive: true, force: true });
   process.exit(1);
@@ -68,6 +68,34 @@ function showScreen(index, step, now) {
   }
 }
 
+function walkScreens(tick, now) {
+  const step = (tick - 1) % framesPerScreen;
+  showScreen(Math.floor((tick - 1) / framesPerScreen), step, now);
+  const across = step / framesPerScreen;
+  client.zuiWebPointerMove(mouse.id, mouse.kind, across * canvas[0], across * canvas[1], 0, 0, 0, now);
+}
+
+const applications = {
+  "the tour": {
+    frameCount: () => walked.length * framesPerScreen,
+    giveInput: walkScreens,
+    describeFrame: () => "",
+    problem: ({ tasks, frameMicroseconds }) => {
+      if (tasks.finished === 0) return `${tasks.started} tasks started in the worker and none finished`;
+      if (!(frameMicroseconds > 0)) return `the strip timed its last frame at ${frameMicroseconds} µs`;
+      return null;
+    },
+  },
+  "the test card": {
+    frameCount: ({ sceneCount }) => sceneCount * roundsOfScenes,
+    // The card makes its scenes' input itself.
+    giveInput: () => {},
+    describeFrame: ({ sceneName }) => `, the ${sceneName} scene,`,
+    problem: ({ sceneCount, sceneNames }) => (sceneNames.size === sceneCount ? null : `the worker declared only the scenes ${[...sceneNames].join(", ")}, of ${sceneCount}`),
+  },
+};
+const { frameCount, giveInput, describeFrame, problem } = applications[application];
+
 function takeRecord(now) {
   client.zuiWebMeasure(canvas[0], canvas[1], 1);
   const count = client.zuiWebTakeRecord(now);
@@ -88,32 +116,28 @@ function decodeInClient(bytes) {
   return decoded;
 }
 
-worker = await startWorker(new URL("./tour_worker.mjs", import.meta.url));
+worker = await startWorker(new URL("./session_worker.mjs", import.meta.url));
 const inbox = new Inbox(worker);
 const ticks = [];
-const frames = [];
+const answers = [];
 let decodedFrames = 0;
-let tasks = null;
-let frameMicroseconds = 0;
+let expectedFrames = 0;
+let sceneCount = null;
 const startedAt = performance.now();
 try {
   // Real timings differ from run to run.
-  worker.post({ type: "start", wasm: await readFile(tourPath), steadyTimings: true });
-  await inbox.expect("ready");
-  for (let tick = 1; tick <= screens * framesPerScreen; tick += 1) {
+  worker.post({ type: "start", wasm: await readFile(workerPath), steadyTimings: true });
+  ({ sceneCount } = await inbox.expect("ready"));
+  expectedFrames = frameCount({ sceneCount });
+  for (let tick = 1; tick <= expectedFrames; tick += 1) {
     const now = (tick * 1000) / 60;
-    const step = (tick - 1) % framesPerScreen;
-    showScreen(Math.floor((tick - 1) / framesPerScreen), step, now);
-    const across = step / framesPerScreen;
-    client.zuiWebPointerMove(mouse.id, mouse.kind, across * canvas[0], across * canvas[1], 0, 0, 0, now);
+    giveInput(tick, now);
     const records = takeRecord(now);
     const previousDraw = (tick % 7) / 4;
     ticks.push({ now, previousDraw, records });
     worker.post({ type: "frame", now, previousDraw, records });
     const answer = await inbox.expect("frame");
-    frames.push(answer.bytes);
-    tasks = answer.tasks;
-    frameMicroseconds = answer.frameMicroseconds;
+    answers.push(answer);
     decodedFrames += decodeInClient(answer.bytes);
   }
 } catch (error) {
@@ -123,14 +147,14 @@ const workerMilliseconds = performance.now() - startedAt;
 await worker.terminate();
 worker = null;
 
-const expectedFrames = screens * framesPerScreen;
 if (decodedFrames !== expectedFrames) await fail(`the client decoded ${decodedFrames} frames of the ${expectedFrames} the worker drew`);
-if (tasks.finished === 0) await fail(`the tour started ${tasks.started} tasks in the worker and finished none`);
-if (!(frameMicroseconds > 0)) await fail(`the tour's strip timed its last frame at ${frameMicroseconds} µs`);
+const { tasks, frameMicroseconds } = answers.at(-1);
+const found = problem({ tasks, frameMicroseconds, sceneCount, sceneNames: new Set(answers.map(({ sceneName }) => sceneName)) });
+if (found) await fail(found);
 
 workDirectory = await mkdtemp(join(tmpdir(), "zui-web-worker-"));
-const ticksPath = join(workDirectory, "tour.ticks");
-const nativePath = join(workDirectory, "tour.zuiw");
+const ticksPath = join(workDirectory, "session.ticks");
+const nativePath = join(workDirectory, "session.zuiw");
 const tickBytes = Buffer.concat(
   ticks.flatMap(({ now, previousDraw, records }) => {
     const head = Buffer.alloc(20);
@@ -142,27 +166,28 @@ const tickBytes = Buffer.concat(
 );
 await writeFile(ticksPath, tickBytes);
 
-const native = spawn(tourFramesPath, [ticksPath, nativePath], { stdio: ["ignore", "inherit", "pipe"] });
+const native = spawn(nativeFramesPath, [ticksPath, nativePath], { stdio: ["ignore", "inherit", "pipe"] });
 let nativeOutput = "";
 native.stderr.on("data", (chunk) => (nativeOutput += chunk));
 const nativeExit = await new Promise((resolve) => native.on("exit", resolve));
-if (nativeExit !== 0) await fail(`tour-frames failed:\n${nativeOutput}`);
-const [nativeStarted, nativeFinished, nativeRefused] = nativeOutput.trim().split(/\s+/).map(Number);
+if (nativeExit !== 0) await fail(`${nativeFramesPath} failed:\n${nativeOutput}`);
+const [nativeStarted, nativeFinished, nativeRefused] = nativeOutput.split("\n", 1)[0].split(" ").map(Number);
 const nativeStream = await readFile(nativePath);
 
 let offset = 0;
-for (const [index, bytes] of frames.entries()) {
+for (const [index, answer] of answers.entries()) {
+  const { bytes } = answer;
   const nativeBytes = nativeStream.subarray(offset, offset + bytes.length);
-  if (Buffer.compare(nativeBytes, Buffer.from(bytes)) !== 0) await fail(`frame ${index + 1} differs from the one the tour drew natively on the same tick`);
+  if (Buffer.compare(nativeBytes, Buffer.from(bytes)) !== 0) await fail(`frame ${index + 1}${describeFrame(answer)} differs from the one drawn natively on the same tick`);
   offset += bytes.length;
 }
-if (offset !== nativeStream.length) await fail(`the tour wrote ${nativeStream.length} bytes natively, the worker ${offset}`);
+if (offset !== nativeStream.length) await fail(`${nativeStream.length} bytes were written natively, the worker ${offset}`);
 const nativeTasks = { started: nativeStarted, finished: nativeFinished, refused: nativeRefused };
-if (JSON.stringify(nativeTasks) !== JSON.stringify(tasks)) await fail(`the worker's tasks ${JSON.stringify(tasks)} are not the native tour's ${JSON.stringify(nativeTasks)}`);
+if (JSON.stringify(nativeTasks) !== JSON.stringify(tasks)) await fail(`the worker's tasks ${JSON.stringify(tasks)} are not the native ones ${JSON.stringify(nativeTasks)}`);
 
 clearTimeout(watchdog);
 await rm(workDirectory, { recursive: true, force: true });
 console.log(
-  `check_worker: ${expectedFrames} frames, ${offset} bytes, drawn in a worker in ${(workerMilliseconds / 1000).toFixed(1)} s as natively, ` +
+  `check_worker: ${application}: ${expectedFrames} frames, ${offset} bytes, drawn in a worker in ${(workerMilliseconds / 1000).toFixed(1)} s as natively, ` +
     `${tasks.started} tasks started, ${tasks.finished} finished, ${tasks.refused} refused`,
 );

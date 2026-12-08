@@ -10,6 +10,7 @@
         .zui_truetype = .{ .path = "../../text/truetype" },
         .zui_fonts = .{ .path = "../../text/fonts" },
         .zui_tour = .{ .path = "../../apps/tour" },
+        .zui_test_card = .{ .path = "../../apps/test_card" },
         .zui_review = .{ .path = "../../apps/review" },
         .zui_draw = .{ .path = "../../draw" },
         .zui_gpu_webgl = .{ .path = "../../gpu/webgl" },

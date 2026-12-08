@@ -208,6 +208,16 @@ compared with these. The card never names `draw/`, so the comparison and
 its step live there: `zig build approve`, run from `draw/`, writes each
 scene whose pixels changed and leaves the rest untouched.
 
+In a browser, the checks of
+[hosts/web/](../../hosts/web/README.md#development) store nothing.
+`test-draw` draws each scene, held until it settles, on a page's canvas
+through `zui_webgl.Renderer` and compares it with the CPU reference's
+drawing within `zui_testing.reference_tolerances`, naming a failing
+pixel by the region that holds it, from its rectangle in the frame and
+its `Region.idName`, such as `test_card.controls`. `test-demo` runs the
+card in a worker, its scenes in turn, and checks each frame, byte for
+byte, against the one the native build lays out.
+
 ## Development
 
 Run from `apps/test_card/`; the tests measure with `zui_truetype`:

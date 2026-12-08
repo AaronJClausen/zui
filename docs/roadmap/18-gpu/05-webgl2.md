@@ -43,14 +43,14 @@ places over the canvas (SPEC.md §16.9.6), and declares no `zui_sharing`.
 
 **Done when.**
 
-- [ ] the page's drawer passes
+- [x] the page's drawer passes
   `17-draw:04-conformance-on-the-reference`'s suite in a browser
-- [ ] no constant is written twice, in Zig and in JavaScript
-- [ ] an image declared in a frame is drawn on the page
-- [ ] the test card's scenes are drawn on the page and compared with the
+- [x] no constant is written twice, in Zig and in JavaScript
+- [x] an image declared in a frame is drawn on the page
+- [x] the test card's scenes are drawn on the page and compared with the
   reference's, a failing pixel named by the card's region that holds it,
   as `11-polish:44-test-card-on-the-web` planned
-- [ ] `test-demo` declares the test card's scenes in the worker and
+- [x] `test-demo` declares the test card's scenes in the worker and
   checks each against the scene the native build lays out, frame for
   frame
 
@@ -59,35 +59,35 @@ places over the canvas (SPEC.md §16.9.6), and declares no `zui_sharing`.
 **Spec.** §16.4, §20.1; the GPU contract, to be written by
 `18-gpu:01-contract`.
 
-**Status.** In progress. Slice 1 is done: `gpu/webgl/` (`zui_gpu_webgl`)
-holds `WebGl2`, the backend for WebAssembly in a page. Its Zig keeps the
-contract's tables, capacities, staging and lost device, and packs each
-execute into pass and draw records reserved at `zuiStart`; its executor,
-`web/webgl2_backend.mjs`, runs them on a context of its own on an
-`OffscreenCanvas`, compiling each pipeline from its `glsl_es` code, and
-reads every record's layout, status, enumeration and WebGL name from
-`webgl2_layout.mjs`, which `tools/write_layout.zig` writes from the Zig
-at build time, so no constant is written twice. `hosts/web`'s `test-gpu`
-runs its browser suite in headless Chromium (SwiftShader), 6 tests in
-about 2 s: `expectGpuConforms` with the primitive pipeline into
-`rgba8_unorm` and, extended color, into `rgba16_float`; `zui_gpu.Gpu`
-starting `.webgl2` with the drawing stage's pipelines and the sheen
-material; every pipeline made from GLSL ES; a broken stage refused with
-its log; a `.web` canvas refused with `SurfaceUnsupported` and an
-`offscreen` swapchain drawn and read; and the present pass copying SDR
-exactly and decoding into scRGB. Off WebAssembly `zuiStart` returns
-`DriverMissing`. Slice 2 is done: a `.web` canvas's swapchain. The
-executor keeps a registry of canvases, `registerCanvas(id, canvas)` and
-`unregisterCanvas(id)` exported from `webgl2_backend.mjs`, which the web
-host's worker calls with the `OffscreenCanvas` the page transfers to it,
-by the id its `.web` surface carries. WebGL 2 shares nothing between
-contexts and draws a canvas only from the context made on it, so the
-backend keeps one context and makes it on the canvas
-`StartOptions.surface` names, as SPEC.md §16.8's table has it ("the
-canvas's context", "the canvas"), and as OpenGL starts on its window's
-display: every texture, buffer and pipeline lives in the canvas's
-context, and a frame is drawn into its drawing buffer with no copy,
-where a second context fed by a copy would cost a read-back or an
+**Status.** Done, in five slices. Slice 1: `gpu/webgl/`
+(`zui_gpu_webgl`) holds `WebGl2`, the backend for WebAssembly in a page.
+Its Zig keeps the contract's tables, capacities, staging and lost
+device, and packs each execute into pass and draw records reserved at
+`zuiStart`; its executor, `web/webgl2_backend.mjs`, runs them on a
+context of its own on an `OffscreenCanvas`, compiling each pipeline from
+its `glsl_es` code, and reads every record's layout, status, enumeration
+and WebGL name from `webgl2_layout.mjs`, which `tools/write_layout.zig`
+writes from the Zig at build time, so no constant is written twice.
+`hosts/web`'s `test-gpu` runs its browser suite in headless Chromium
+(SwiftShader), 6 tests in about 2 s: `expectGpuConforms` with the
+primitive pipeline into `rgba8_unorm` and, extended color, into
+`rgba16_float`; `zui_gpu.Gpu` starting `.webgl2` with the drawing
+stage's pipelines and the sheen material; every pipeline made from GLSL
+ES; a broken stage refused with its log; a `.web` canvas refused with
+`SurfaceUnsupported` and an `offscreen` swapchain drawn and read; and
+the present pass copying SDR exactly and decoding into scRGB. Off
+WebAssembly `zuiStart` returns `DriverMissing`. Slice 2 is done: a
+`.web` canvas's swapchain. The executor keeps a registry of canvases,
+`registerCanvas(id, canvas)` and `unregisterCanvas(id)` exported from
+`webgl2_backend.mjs`, which the web host's worker calls with the
+`OffscreenCanvas` the page transfers to it, by the id its `.web` surface
+carries. WebGL 2 shares nothing between contexts and draws a canvas only
+from the context made on it, so the backend keeps one context and makes
+it on the canvas `StartOptions.surface` names, as SPEC.md §16.8's table
+has it ("the canvas's context", "the canvas"), and as OpenGL starts on
+its window's display: every texture, buffer and pipeline lives in the
+canvas's context, and a frame is drawn into its drawing buffer with no
+copy, where a second context fed by a copy would cost a read-back or an
 `ImageBitmap` a frame. A start for a canvas not registered, or held by
 another backend, makes a context of its own, and a swapchain for a
 canvas other than the one it started on is refused with
@@ -171,16 +171,30 @@ among them; with text, 91.8 draws a frame on average and 187 at most and
 2,175,620 bytes on average (2,240,848 at most); without text, 40.5 draws
 and 177,318 bytes, the rise the Harbour map's *Map* control the kit now
 offers. The image frame differs by 1 level at most at an image and 0 at
-an interior, in 4 draws and 2,097,984 bytes. Next, the test card's
-scenes on the page. `test-gpu`, `test-demo`, `test-input`, `test-draw`
-and `test-site` pass, and `test-host` passed 5 of 5 runs, each forced,
-on an idle machine. The tour's Harbour map draws its satellite sea only
-with a material handle that has patterns, as the sokol renderer's has;
-`zui_gpu.Material` has none and no `zui_gpu` material draws the tour's
-patterns, so the page shows the chart, as the native GPU renderer does:
-a pattern material for `zui_gpu`, in each shader language, and the
-tour's kit offering it through `zui_gpu.Material` remain. Next: images
-on the page (the renderer makes them, no check draws them), the tour's
-pattern material, the backdrop blur's pixels through `zui_draw` (its
-region is left out of `test-draw`), and the test card's scenes on the
-page and in `test-demo`.
+an interior, in 4 draws and 2,097,984 bytes. `test-gpu`, `test-demo`,
+`test-input`, `test-draw` and `test-site` pass, and `test-host` passed 5
+of 5 runs, each forced, on an idle machine.
+
+Slice 5 is done: the test card on the page. `test-draw` draws its six
+scenes on a fourth canvas, declared by the check's build of the client
+through the card's headless harness (`browser_draw_check.zig`), and
+compares each with the CPU reference's drawing of it; the reference file
+carries each region's id and rectangle from the card's own layout,
+smallest first, and the value that marks a pixel not drawn, which Zig
+and JavaScript had both written, the last such constant found on the
+drawing path. The largest difference is 1 level, at a glyph and at a
+rectangle's interior, and 0 at every other kind, in 105.5 draws a scene
+on average and 112 at most. A slider moved in the page's card alone
+fails all six scenes, each naming `test_card.controls`. `test-demo`
+steps the card in a worker of its own, on the tour's path made generic
+(`page_session.zig`, `session_worker.zig`, `session_worker.mjs`,
+`tools/session_frames.zig`): 12 frames, each scene twice, are byte for
+byte the native build's, and a scroll offset changed in the WebAssembly
+build alone fails naming the `scrolled` scene. Neither `test-draw`, at a
+scale of 1, nor `test-gpu`, the GPU contract's suite, ran
+`17-draw:04-conformance-on-the-reference`'s suite, so `test-gpu` now
+also runs `renderers/webgl/src/conformance.zig` with the backend's test
+runner and page, in about 5 s: `expectRendererConforms` on a registered
+canvas, read back from its drawing buffer, with backdrop blurs and a
+solid pattern material, and again compared with the reference at scales
+of 1, 1.25, 1.5 and 2.

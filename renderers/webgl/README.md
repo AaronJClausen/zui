@@ -58,10 +58,15 @@ renderer built with the GPU renderer's `Options`: the application's
 materials, made with GLSL ES code, as `.materials`, or other backends,
 as its tests run it on a recording one.
 
-`hosts/web`'s `test-draw` draws a frame of images through it and the
-tour's frames, backdrop blurs among them, and compares each with the CPU
-reference; the pattern material's pixels are compared with nothing yet,
-since the reference draws a material as its fallback.
+`hosts/web`'s `test-draw` draws a frame of images through it, the tour's
+frames, backdrop blurs among them, and the test card's six scenes, and
+compares each with the CPU reference. Its `test-gpu` runs
+`src/conformance.zig` in the same headless Chromium, zui's renderer
+suite on a page's canvas, read back from its drawing buffer: once with
+backdrop blurs and the pattern material's `solid`, and once compared
+with the CPU reference at scales of 1, 1.25, 1.5 and 2. The pixels of
+`sheen` and `aurora` are compared with nothing yet, since the reference
+draws a material as its fallback.
 
 Everything in it compiles for `wasm32-freestanding`; off WebAssembly the
 backend does not start.
@@ -74,8 +79,9 @@ app.root_module.addImport("zui_webgl", zui_webgl.module("zui_webgl"));
 ```
 
 The web host's `test-draw` checks its drawing in headless Chromium
-against the CPU reference's, pixel by pixel, and `test-host` a lost
-context coming back (see [hosts/web/](../../hosts/web/README.md)).
+against the CPU reference's, pixel by pixel, `test-gpu` its conformance,
+and `test-host` a lost context coming back (see
+[hosts/web/](../../hosts/web/README.md)).
 
 ## Development
 
@@ -84,4 +90,4 @@ Run from `renderers/webgl/`:
 | Command | What it does |
 |---|---|
 | `zig build test` | run the unit tests natively: the renderer contract, and on a recording backend a frame drawn, one on a lost device dropped, and the surface given back starting the backend again |
-| `zig build check` | compile the unit tests natively and for `wasm32-freestanding` without running them |
+| `zig build check` | compile the unit tests natively and for `wasm32-freestanding`, and the conformance suite for `wasm32-freestanding`, without running them |

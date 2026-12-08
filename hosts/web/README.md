@@ -24,10 +24,10 @@ display:
 |---|---|
 | `zig build test` | run the client's, the stepped `Io`'s, the tour session's and the web host's unit tests, the web host's conformance on a scripted page, and its compile errors |
 | `zig build` | write the client, `zig-out/web/zui-web.wasm`, and the tour for a worker, `zig-out/web/zui-web-tour.wasm` |
-| `zig build check` | compile without running: the client, the tour and the appearance review on the web host and the tour's worker for `wasm32-freestanding`, and the native tools that run or draw the tour |
-| `zig build test-demo` | stream the tour to the client under Node, and check every frame decodes to what was drawn; run the tour in a worker under Node, and check every frame is the one the tour draws natively |
-| `zig build test-draw` | draw a frame of each of the tour's screens in headless Chromium through the client's renderer on WebGL 2, with text and without, and a frame of images the check's module declares and makes the image of, and check each against the CPU reference's drawing of it, backdrop blurs blurred, failing on any pixel beyond its kind's tolerance and on a full scene or glyph atlas; it reports each kind's largest difference, and the bytes uploaded and draw calls a frame |
-| `zig build test-gpu` | run [`zui_gpu_webgl`](../../gpu/webgl/README.md)'s browser suite in headless Chromium, a test at a time, printing each test's outcome and what it printed: the WebGL 2 backend through the GPU contract's conformance suite, every pipeline of the drawing stage made from its GLSL ES, the present pass's pixels, a broken stage refused, and a canvas the page registers drawn, read back, resized and lost, and one not registered refused |
+| `zig build check` | compile without running: the client, the tour and the appearance review on the web host and the tour's and the test card's workers for `wasm32-freestanding`, and the native tools that run or draw them |
+| `zig build test-demo` | stream the tour to the client under Node, and check every frame decodes to what was drawn; run the tour, then the [test card](../../apps/test_card/README.md)'s scenes, in a worker under Node, and check every frame is the one drawn natively |
+| `zig build test-draw` | draw a frame of each of the tour's screens in headless Chromium through the client's renderer on WebGL 2, with text and without, a frame of images the check's module declares and makes the image of, and the test card's six scenes, and check each against the CPU reference's drawing of it, backdrop blurs blurred, failing on any pixel beyond its kind's tolerance, the test card's named by the region that holds it, and on a full scene or glyph atlas; it reports each kind's largest difference, and the bytes uploaded and draw calls a frame |
+| `zig build test-gpu` | run [`zui_gpu_webgl`](../../gpu/webgl/README.md)'s browser suite in headless Chromium, a test at a time, printing each test's outcome and what it printed: the WebGL 2 backend through the GPU contract's conformance suite, every pipeline of the drawing stage made from its GLSL ES, the present pass's pixels, a broken stage refused, and a canvas the page registers drawn, read back, resized and lost, and one not registered refused; then [`zui_webgl`](../../renderers/webgl/README.md)'s conformance the same way: zui's renderer suite on a canvas, compared with the CPU reference at scales of 1, 1.25, 1.5 and 2 |
 | `zig build test-input` | give the page input in headless Chromium, also through the hidden text field an IME composes in, run the tour on the records the client wrote of it, and check the tour took them and the page shows the cursor it asks for |
 | `zig build site` | write the published page, the tour on the web host, to `zig-out/site`: its page, the scripts of its page and worker, the WebGL 2 backend's executor, `zui-tour.wasm` and its fonts' licences; serve that directory over HTTP (or HTTPS, off `localhost`) to run the tour in a browser |
 | `zig build test-site` | serve the site without isolation headers, open it in headless Chromium, and check its service worker isolates it, the tour draws and times its frames, sleeps while idle, and its input wakes it and reaches the tour, whose tasks run without input |
@@ -36,15 +36,17 @@ display:
 | `zig build review` | write the [appearance review](../../apps/review/README.md) on the web host to `zig-out/review`: the published page's scripts with `web/review.html` as its page, the WebGL 2 backend's executor, `zui-review.wasm` and its fonts' licences; serve it cross-origin isolated, as the tour, to judge every `zui_widgets`, `zui_widgets_data` and `zui_widgets_views` permutation in a browser, whose verdicts last while the page is open |
 
 Each check covers what it exercises: `test-demo`, also with
-`-Doptimize=ReleaseSafe`, the client, `src/demo_ui.zig`, the tour's
-worker (`src/tour_*.zig`, `src/stepped_io.zig`, `web/tour_*.mjs`,
-`web/task_thread.mjs`), core, `text/` and `apps/tour/`; `test-draw` how
-the client's renderer draws frames (`renderers/webgl/`,
-`renderers/gpu/`, `gpu/`, `gpu/webgl/`), `text/` and `apps/tour/`;
-`test-gpu` the WebGL 2 backend and its executor (`gpu/webgl/`);
-`test-input` how the client writes records and the page reads input and
-applies host requests; `test-site`, and
-`zig build site -Doptimize=ReleaseSmall` with `test-site` in
+`-Doptimize=ReleaseSafe`, the client, `src/demo_ui.zig`, the tour's and
+the test card's workers (`src/tour_*.zig`, `src/test_card_*.zig`,
+`src/page_session.zig`, `src/session_worker.zig`, `src/stepped_io.zig`,
+`web/session_worker.mjs`, `web/task_thread.mjs`), core, `text/`,
+`apps/tour/` and `apps/test_card/`; `test-draw` how the client's
+renderer draws frames (`renderers/webgl/`, `renderers/gpu/`, `gpu/`,
+`gpu/webgl/`), `text/`, `apps/tour/` and `apps/test_card/`; `test-gpu`
+the WebGL 2 backend and its executor (`gpu/webgl/`) and the page's
+renderer on it (`renderers/webgl/`); `test-input` how the client writes
+records and the page reads input and applies host requests; `test-site`,
+and `zig build site -Doptimize=ReleaseSmall` with `test-site` in
 ReleaseSmall, the published page, its service worker, `web/page_*.mjs`,
 anything else it loads and `site_scripts`, which the Pages workflow runs
 before publishing; and `test-host` the web host (`src/host.zig`,
@@ -92,27 +94,33 @@ tour's screens with the CPU reference, `zui_draw.reference`, natively
 twice, on two canvases: with text, and without; and a frame of images
 (`src/image_frame.zig`), which a check's build of the client
 (`src/browser_draw_check.zig`) declares and makes the image of, on a
-third. The reference blurs what lies beneath a backdrop blur as the
-page's renderer does, along rows into half floats and then along
-columns, and draws a material as its fallback; the tour's frames name no
-image the client made, so their `image` commands are left out of both.
-The reference also says, for each pixel, the renderer suite's tolerance
-for the kinds of primitive that drew it
-(`zui_testing.reference_tolerances`) and the kind drawn last, a blurred
-backdrop's as its tint's rectangle, and each pixel the reference drew is
-compared with the page's. It reads each canvas back in the task that
-drew it. Its pixels are the same on every machine, so nothing depends on
-the machine's rasterizer. Any pixel beyond its kind's tolerance fails
-the frame, as does a frame whose scene or glyph atlas was full. Each
-kind is reported, per frame and over every frame, as its largest
-difference and how many pixels lie beyond its tolerance: through
-`zui_gpu`'s shaders on SwiftShader, the largest is 1 level, at a glyph
-and at an image, and 0 at every other kind, the Harbour map's blur among
-them. It also reports the bytes the renderer wrote to the GPU and the
-draws it made a frame: with text, 91.8 draws on average and 187 at most,
-and about 2.2 MB a frame, most of it the glyph atlas, written whole
-whenever the frame added a glyph; without text, 40.5 draws and about 177
-kB.
+third. That build also declares the test card's six scenes through the
+card's headless harness, each held until it settles, and draws them on a
+fourth canvas at 640 × 384, in the card's own fonts; the native tool
+declares the same scenes and writes each region's id and rectangle from
+the card's layout beside its reference, so a failing pixel is reported
+with the smallest region that holds it, such as `test_card.controls`.
+The reference blurs what lies beneath a backdrop blur as the page's
+renderer does, along rows into half floats and then along columns, and
+draws a material as its fallback; the tour's frames name no image the
+client made, so their `image` commands are left out of both. The
+reference also says, for each pixel, the renderer suite's tolerance for
+the kinds of primitive that drew it (`zui_testing.reference_tolerances`)
+and the kind drawn last, a blurred backdrop's as its tint's rectangle,
+and each pixel the reference drew is compared with the page's. It reads
+each canvas back in the task that drew it. Its pixels are the same on
+every machine, so nothing depends on the machine's rasterizer. Any pixel
+beyond its kind's tolerance fails the frame, as does a frame whose scene
+or glyph atlas was full. Each kind is reported, per frame and over every
+frame, as its largest difference and how many pixels lie beyond its
+tolerance: through `zui_gpu`'s shaders on SwiftShader, the largest is 1
+level, at a glyph, at an image and at a rectangle's interior on the test
+card, and 0 at every other kind, the Harbour map's blur among them. It
+also reports the bytes the renderer wrote to the GPU and the draws it
+made a frame: with text, 91.8 draws on average and 187 at most, and
+about 2.2 MB a frame, most of it the glyph atlas, written whole whenever
+the frame added a glyph; without text, 40.5 draws and about 177 kB; the
+test card, 105.5 draws on average and 112 at most.
 
 **Input** goes back the other way. `web/input_recorder.mjs` turns a
 canvas's pointer, wheel, key and text events, its size and
@@ -133,15 +141,16 @@ pointer cursor over the rail.
 **The tour in a worker.** `zig build` also writes
 `zig-out/web/zui-web-tour.wasm`, the tour built for
 `wasm32-freestanding` with shared memory, declared for
-`zui_webgl.Renderer` (about 49 MiB of memory once `zuiTourInit` reserves
-it). It is the tour's `zui_tour.App` stepped as a `zui_app.Session`, as
-any application whose loop is another's: its host hands the session the
+`zui_webgl.Renderer` (about 49 MiB of memory once `zuiSessionInit`
+reserves it). It is the tour's `zui_tour.App` stepped as a
+`zui_app.Session` by `PageSession` (`src/page_session.zig`), as any
+application whose loop is another's: its host hands the session the
 page's records and declares no loop of its own, and its renderer writes
-each frame as wire bytes. `web/tour_worker.mjs` takes the page's clock
-and records each frame, steps the session, which declares a frame only
-when one is due, and posts back the frame's wire bytes, or none, and
-when to step it next. The tour's status bar and performance panel time
-each frame's beginFrame, declaration and layout on the worker's
+each frame as wire bytes. `web/session_worker.mjs` takes the page's
+clock and records each frame, steps the session, which declares a frame
+only when one is due, and posts back the frame's wire bytes, or none,
+and when to step it next. The tour's status bar and performance panel
+time each frame's beginFrame, declaration and layout on the worker's
 `performance.now()`, and show the page's time to draw the frame before
 as its submit time. The tour's loaders, Inspections' loads and Log
 Tail's producers, run on an `Io` of the worker's own, `SteppedIo`: its
@@ -159,7 +168,12 @@ frames, 24 a screen, is, byte for byte, the frame the tour draws
 natively on the same ticks (`tools/tour_frames.zig`), that its tasks ran
 alike, and that the client decodes every frame. Real timings differ from
 run to run, so there both time frames on a steady stopwatch, 1 µs a
-reading.
+reading. The test card runs the same way in a module of its own
+(`src/test_card_worker.zig`), on the same exports
+(`src/session_worker.zig`) and script: it draws its six scenes in turn,
+twice, making their input itself, and each of the 12 frames must be the
+one `tools/test_card_frames.zig` lays out natively, a frame that differs
+named by its scene.
 
 **The web host** is `HostOn(Platform)` (`src/host.zig`), a pushed host
 whose loop is the page's event loop, with its logic apart from the

@@ -44,19 +44,19 @@ pub fn build(b: *std.Build) void {
     const browser_target = b.resolveTargetQuery(.{ .cpu_arch = .wasm32, .os_tag = .freestanding });
     const client = browserModule(b, "zui-web", "src/browser.zig", browser_target, optimize, core_options);
     b.getInstallStep().dependOn(&b.addInstallArtifact(client, .{ .dest_dir = .{ .override = .{ .custom = "web" } } }).step);
-    const check_step = b.step("check", "Compile the unit tests, the client, the tour and the appearance review on the web host and the tour's worker for the browser, and the native tools that run or draw the tour, without running them");
+    const check_step = b.step("check", "Compile the unit tests, the client, the tour and the appearance review on the web host and the tour's and the test card's workers for the browser, and the native tools that run or draw the tour, without running them");
     check_step.dependOn(&unit_tests.step);
     check_step.dependOn(&client.step);
 
-    const test_demo = b.step("test-demo", "Stream the tour, headless, to the browser's client under Node, and check every frame decodes to what was drawn; run the tour in a worker under Node, and check every frame is the one it draws natively");
-    const test_draw = b.step("test-draw", "Draw frames of the tour in headless Chromium through the client's renderer on WebGL 2, with text and without, and a frame of images, and check each against the CPU reference, backdrop blurs blurred, within the renderer suite's tolerance for each kind of primitive; needs no display");
+    const test_demo = b.step("test-demo", "Stream the tour, headless, to the browser's client under Node, and check every frame decodes to what was drawn; run the tour, then the test card's scenes, in a worker under Node, and check every frame is the one drawn natively");
+    const test_draw = b.step("test-draw", "Draw frames of the tour in headless Chromium through the client's renderer on WebGL 2, with text and without, a frame of images and the test card's scenes, and check each against the CPU reference, backdrop blurs blurred, within the renderer suite's tolerance for each kind of primitive; needs no display");
     const test_input = b.step("test-input", "Give the client input in headless Chromium, also through the hidden text field an IME composes in, run the tour on the records it writes, and check the tour took them and the page shows its cursor");
     const site_step = b.step("site", "Write the published page, the tour on the web host with its scripts, its module and its fonts' licences, to zig-out/site");
     const tour_step = b.step("tour", "Write the tour on the web host, its page, its worker's scripts and its module, to zig-out/tour");
     const review_step = b.step("review", "Write the appearance review on the web host, its page, its worker's scripts and its module, to zig-out/review");
     const test_host = b.step("test-host", "Open the tour on the web host in headless Chromium, and check it draws the tour, sleeps while idle, its input reaches the tour, it shows the cursor the tour asks for, a lost WebGL context comes back with the tour's screen kept, its frame clock measures the page's animation frames and it draws no more frames than they give, a resize, a restored context and a page shown again are each a redraw, the page's settings restyle it, a hidden page draws nothing, typed and composed text reaches the tour once, and the clipboard goes both ways; and open the appearance review on the web host, and check it draws");
     const test_site = b.step("test-site", "Serve the published page without isolation headers, open it in headless Chromium, and check its service worker isolates it, the tour on the web host draws and times its frames, sleeps while idle, and its input wakes it and reaches the tour, whose tasks run without input");
-    const test_gpu = b.step("test-gpu", "Run zui_gpu_webgl's suite in headless Chromium: the GPU contract's conformance suite, every pipeline of the drawing stage made from its GLSL ES, the present pass's pixels, a broken stage refused, and a registered canvas drawn and an unregistered one refused; needs no display");
+    const test_gpu = b.step("test-gpu", "Run zui_gpu_webgl's suite in headless Chromium: the GPU contract's conformance suite, every pipeline of the drawing stage made from its GLSL ES, the present pass's pixels, a broken stage refused, and a registered canvas drawn and an unregistered one refused; and zui_webgl's conformance: the renderer suite drawn on a canvas, its pixels the CPU reference's within its tolerances at every scale; needs no display");
     const browser = b.option([]const u8, "browser", "The Chromium that `test-draw`, `test-gpu`, `test-input`, `test-host` and `test-site` run headless (default: chromium)") orelse "chromium";
     const worker_target = b.resolveTargetQuery(.{
         .cpu_arch = .wasm32,
@@ -64,9 +64,11 @@ pub fn build(b: *std.Build) void {
         .cpu_features_add = std.Target.wasm.featureSet(&.{ .atomics, .bulk_memory }),
     });
     const worker_truetype_dependency = b.dependency("zui_truetype", core_options.on(worker_target, optimize));
-    const tour_worker = tourWorker(b, worker_truetype_dependency, worker_target, optimize, core_options);
+    const tour_worker = workerModule(b, "zui-web-tour", "src/tour_worker.zig", sessionImports(b, "zui_tour", worker_truetype_dependency, worker_target, optimize, core_options), worker_target, optimize);
     b.getInstallStep().dependOn(&b.addInstallArtifact(tour_worker, .{ .dest_dir = .{ .override = .{ .custom = "web" } } }).step);
     check_step.dependOn(&tour_worker.step);
+    const test_card_worker = workerModule(b, "zui-web-test-card", "src/test_card_worker.zig", sessionImports(b, "zui_test_card", worker_truetype_dependency, worker_target, optimize, core_options), worker_target, optimize);
+    check_step.dependOn(&test_card_worker.step);
 
     const webgl2 = b.dependency("zui_gpu_webgl", core_options.on(target, optimize));
     const tour_on_host = tourOnHost(b, worker_truetype_dependency, worker_target, optimize, core_options);
@@ -102,7 +104,9 @@ pub fn build(b: *std.Build) void {
     test_host.dependOn(&open_review.step);
 
     const core_dependency = b.dependency("zui_core", core_options.on(target, optimize));
-    const tour_session = b.createModule(.{ .root_source_file = b.path("src/tour_session.zig"), .target = target, .optimize = optimize, .imports = tourSessionImports(b, b.dependency("zui_truetype", core_options.on(target, optimize)), target, optimize, core_options) });
+    const truetype_dependency = b.dependency("zui_truetype", core_options.on(target, optimize));
+    const tour_session = b.createModule(.{ .root_source_file = b.path("src/tour_session.zig"), .target = target, .optimize = optimize, .imports = sessionImports(b, "zui_tour", truetype_dependency, target, optimize, core_options) });
+    const test_card_session = b.createModule(.{ .root_source_file = b.path("src/test_card_session.zig"), .target = target, .optimize = optimize, .imports = sessionImports(b, "zui_test_card", truetype_dependency, target, optimize, core_options) });
     const tour_session_tests = b.addTest(.{ .name = "zui-web-tour-session", .filters = test_filters, .root_module = tour_session });
     linkThroughLlvmOnLinux(tour_session_tests);
     test_step.dependOn(&b.addRunArtifact(tour_session_tests).step);
@@ -131,14 +135,10 @@ pub fn build(b: *std.Build) void {
 
     const tour_frames = tourTool(b, "tour-frames", "tools/tour_frames.zig", &.{.{ .name = "tour_session", .module = tour_session }}, target, optimize);
     check_step.dependOn(&tour_frames.step);
-    const run_in_worker = b.addSystemCommand(&.{"node"});
-    run_in_worker.addFileArg(b.path("web/check_worker.mjs"));
-    run_in_worker.addArtifactArg(client);
-    run_in_worker.addArtifactArg(tour_worker);
-    run_in_worker.addArtifactArg(tour_frames);
-    for ([_][]const u8{ "web/tour_worker.mjs", "web/task_thread.mjs", "web/worker_port.mjs", "web/shared_module.mjs", "web/imports_drawing_nothing.mjs" }) |worker_file| run_in_worker.addFileInput(b.path(worker_file));
-    run_in_worker.expectExitCode(0);
-    test_demo.dependOn(&run_in_worker.step);
+    const test_card_frames = tourTool(b, "test-card-frames", "tools/test_card_frames.zig", &.{.{ .name = "test_card_session", .module = test_card_session }}, target, optimize);
+    check_step.dependOn(&test_card_frames.step);
+    test_demo.dependOn(runInWorker(b, "the tour", client, tour_worker, tour_frames));
+    test_demo.dependOn(runInWorker(b, "the test card", client, test_card_worker, test_card_frames));
 
     const replay_input = tourTool(b, "replay-input", "tools/replay_input.zig", tour_imports, target, optimize);
     check_step.dependOn(&replay_input.step);
@@ -168,13 +168,19 @@ pub fn build(b: *std.Build) void {
         .{ .name = "zui_glyphs", .module = b.dependency("zui_glyphs", .{ .target = target, .optimize = optimize }).module("zui_glyphs") },
         .{ .name = "tour_session", .module = tour_session },
         .{ .name = "image_frame", .module = image_frame },
+        .{ .name = "zui_webgl", .module = webglDependency(b, target, optimize, core_options).module("zui_webgl") },
+        .{ .name = "zui_test_card", .module = testCardDependency(b, target, optimize, core_options).module("zui_test_card") },
+        .{ .name = "test_card_headless", .module = testCardHeadless(b, target, optimize, core_options) },
     }, target, optimize);
     check_step.dependOn(&draw_reference.step);
     const reference_with_text = drawReference(b, draw_reference, stream, "with-text");
     const reference_without_text = drawReference(b, draw_reference, stream, "without-text");
     const reference_of_image_frame = drawReference(b, draw_reference, stream, "image-frame");
+    const reference_of_test_card = drawReference(b, draw_reference, stream, "test-card");
 
     const draw_check = browserModule(b, "zui-web-draw-check", "src/browser_draw_check.zig", browser_target, optimize, core_options);
+    draw_check.root_module.addImport("zui_test_card", testCardDependency(b, browser_target, optimize, core_options).module("zui_test_card"));
+    draw_check.root_module.addImport("test_card_headless", testCardHeadless(b, browser_target, optimize, core_options));
     check_step.dependOn(&draw_check.step);
     const draw_in_browser = b.addSystemCommand(&.{"node"});
     draw_in_browser.addFileArg(b.path("web/check_draw.mjs"));
@@ -186,20 +192,23 @@ pub fn build(b: *std.Build) void {
     draw_in_browser.addFileArg(reference_with_text);
     draw_in_browser.addFileArg(reference_without_text);
     draw_in_browser.addFileArg(reference_of_image_frame);
+    draw_in_browser.addFileArg(reference_of_test_card);
     for (tour_fonts) |font| draw_in_browser.addFileArg(fontsDependency(b).path(font));
     for ([_][]const u8{ "web/check_draw.html", "web/client.mjs", "web/headless_page.mjs" }) |page_file| draw_in_browser.addFileInput(b.path(page_file));
     draw_in_browser.expectExitCode(0);
     test_draw.dependOn(&draw_in_browser.step);
 
-    const gpu_in_browser = b.addSystemCommand(&.{"node"});
-    gpu_in_browser.addFileArg(b.path("web/check_gpu.mjs"));
-    gpu_in_browser.addArg(browser);
-    gpu_in_browser.addFileArg(webgl2.namedLazyPath("browser_tests"));
-    gpu_in_browser.addFileArg(webgl2.path("web/webgl2_backend.mjs"));
-    gpu_in_browser.addFileArg(webgl2.namedLazyPath("webgl2_layout"));
-    for ([_][]const u8{ "web/check_gpu.html", "web/headless_page.mjs" }) |page_file| gpu_in_browser.addFileInput(b.path(page_file));
-    gpu_in_browser.expectExitCode(0);
-    test_gpu.dependOn(&gpu_in_browser.step);
+    for ([_]std.Build.LazyPath{ webgl2.namedLazyPath("browser_tests"), webglDependency(b, target, optimize, core_options).namedLazyPath("browser_conformance") }) |suite| {
+        const suite_in_browser = b.addSystemCommand(&.{"node"});
+        suite_in_browser.addFileArg(b.path("web/check_gpu.mjs"));
+        suite_in_browser.addArg(browser);
+        suite_in_browser.addFileArg(suite);
+        suite_in_browser.addFileArg(webgl2.path("web/webgl2_backend.mjs"));
+        suite_in_browser.addFileArg(webgl2.namedLazyPath("webgl2_layout"));
+        for ([_][]const u8{ "web/check_gpu.html", "web/headless_page.mjs" }) |page_file| suite_in_browser.addFileInput(b.path(page_file));
+        suite_in_browser.expectExitCode(0);
+        test_gpu.dependOn(&suite_in_browser.step);
+    }
 }
 
 fn webModule(b: *std.Build, root_source_file: []const u8, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, core_options: CoreOptions) *std.Build.Module {
@@ -228,12 +237,35 @@ fn webglDependency(b: *std.Build, target: std.Build.ResolvedTarget, optimize: st
     return b.dependency("zui_webgl", core_options.on(target, optimize));
 }
 
+fn testCardDependency(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, core_options: CoreOptions) *std.Build.Dependency {
+    return b.dependency("zui_test_card", core_options.on(target, optimize));
+}
+
+fn testCardHeadless(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, core_options: CoreOptions) *std.Build.Module {
+    const core_dependency = b.dependency("zui_core", core_options.on(target, optimize));
+    const test_card_dependency = testCardDependency(b, target, optimize, core_options);
+    return b.createModule(.{
+        .root_source_file = test_card_dependency.path("src/headless.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{
+            .{ .name = "zui", .module = core_dependency.module("zui") },
+            .{ .name = "zui_app", .module = core_dependency.module("zui_app") },
+            .{ .name = "zui_testing", .module = core_dependency.module("zui_testing") },
+            .{ .name = "zui_glyphs", .module = b.dependency("zui_glyphs", .{ .target = target, .optimize = optimize }).module("zui_glyphs") },
+            .{ .name = "zui_truetype", .module = b.dependency("zui_truetype", core_options.on(target, optimize)).module("zui_truetype") },
+            .{ .name = "zui_test_card", .module = test_card_dependency.module("zui_test_card") },
+        },
+    });
+}
+
 fn drawReference(b: *std.Build, draw_reference: *std.Build.Step.Compile, stream: std.Build.LazyPath, drawn: []const u8) std.Build.LazyPath {
     const write_reference = b.addRunArtifact(draw_reference);
     write_reference.addFileArg(stream);
-    const reference = write_reference.addOutputFileArg(b.fmt("tour-{s}.reference", .{drawn}));
+    const reference = write_reference.addOutputFileArg(b.fmt("{s}.reference", .{drawn}));
     write_reference.addArg(drawn);
-    if (!std.mem.eql(u8, drawn, "image-frame")) {
+    const draws_stream = std.mem.startsWith(u8, drawn, "with");
+    if (draws_stream) {
         for (compared_frames) |frame_number| write_reference.addArg(b.fmt("{d}", .{frame_number}));
     }
     return reference;
@@ -260,20 +292,31 @@ const tour_fonts = [_][]const u8{
 
 const tour_font_licences = [_][]const u8{ "OFL.txt", "LiberationMono-LICENSE.txt", "ComicNeue-OFL.txt" };
 
-fn tourSessionImports(b: *std.Build, truetype_dependency: *std.Build.Dependency, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, core_options: CoreOptions) []const std.Build.Module.Import {
+/// Checks that `worker`'s frames are the ones `native_frames` writes on the
+/// same ticks; `check_worker.mjs` knows `application`'s input by its name.
+fn runInWorker(b: *std.Build, application: []const u8, client: *std.Build.Step.Compile, worker: *std.Build.Step.Compile, native_frames: *std.Build.Step.Compile) *std.Build.Step {
+    const run_in_worker = b.addSystemCommand(&.{"node"});
+    run_in_worker.addFileArg(b.path("web/check_worker.mjs"));
+    run_in_worker.addArg(application);
+    run_in_worker.addArtifactArg(client);
+    run_in_worker.addArtifactArg(worker);
+    run_in_worker.addArtifactArg(native_frames);
+    for ([_][]const u8{ "web/session_worker.mjs", "web/task_thread.mjs", "web/worker_port.mjs", "web/shared_module.mjs", "web/imports_drawing_nothing.mjs" }) |worker_file| run_in_worker.addFileInput(b.path(worker_file));
+    run_in_worker.expectExitCode(0);
+    return &run_in_worker.step;
+}
+
+/// What a `PageSession` of the application `application` imports.
+fn sessionImports(b: *std.Build, application: []const u8, truetype_dependency: *std.Build.Dependency, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, core_options: CoreOptions) []const std.Build.Module.Import {
     const core_dependency = b.dependency("zui_core", core_options.on(target, optimize));
     return b.allocator.dupe(std.Build.Module.Import, &.{
         .{ .name = "zui", .module = core_dependency.module("zui") },
         .{ .name = "zui_app", .module = core_dependency.module("zui_app") },
         .{ .name = "zui_wire", .module = core_dependency.module("zui_wire") },
-        .{ .name = "zui_tour", .module = b.dependency("zui_tour", core_options.on(target, optimize)).module("zui_tour") },
+        .{ .name = application, .module = b.dependency(application, core_options.on(target, optimize)).module(application) },
         .{ .name = "zui_truetype", .module = truetype_dependency.module("zui_truetype") },
         .{ .name = "zui_webgl", .module = webglDependency(b, target, optimize, core_options).module("zui_webgl") },
     }) catch @panic("out of memory");
-}
-
-fn tourWorker(b: *std.Build, truetype_dependency: *std.Build.Dependency, worker_target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, core_options: CoreOptions) *std.Build.Step.Compile {
-    return workerModule(b, "zui-web-tour", "src/tour_worker.zig", tourSessionImports(b, truetype_dependency, worker_target, optimize, core_options), worker_target, optimize);
 }
 
 fn tourOnHost(b: *std.Build, truetype_dependency: *std.Build.Dependency, worker_target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, core_options: CoreOptions) *std.Build.Step.Compile {
