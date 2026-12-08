@@ -471,6 +471,10 @@ pub fn Recording(comptime Ui: type) type {
                     .data_dropped => |*drop| drop.items = self.copy(drop.items),
                     .composition => |*composition| composition.text = self.copy(composition.text),
                     .text_edit => |*edit| edit.text = self.copy(edit.text),
+                    .environment => |*change| switch (change.*) {
+                        .ui_font => |*font| font.family = self.copy(font.family),
+                        else => {},
+                    },
                     else => {},
                 }
             }

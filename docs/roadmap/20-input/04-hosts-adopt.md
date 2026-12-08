@@ -44,6 +44,13 @@ gamepads, is `21-windowing`'s. It takes IME composition on Linux from
 wheel as `steps`, `wheel_deltas_in` leaves their shared inbox
 (`hosts/native/shared/inbox.zig`).
 
+Once the hosts and apps send and read `data_dropped`, `dataDropped()`
+and `window_state`, this item removes `files_dropped`, `filesDropped()`
+and `Environment.window_maximized` from the core. The wire writes
+`Event`'s cases by value, so removing `files_dropped` either keeps its
+place among them or raises the wire's version; an environment setting is
+written by its name, so removing `window_maximized` changes no other.
+
 **Done when.**
 
 - [ ] each host's conformance checks every event it can report

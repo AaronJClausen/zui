@@ -239,6 +239,14 @@ pub const RecordBuilder = struct {
                 copy.text = self.copyText(edit.text);
                 self.keep(.{ .text_edit = copy });
             },
+            .environment => |change| switch (change) {
+                .ui_font => |font| {
+                    const family = font.keptFamily();
+                    self.dropped_text_bytes +|= saturatingCount(font.family.len - family.len);
+                    self.keep(.{ .environment = .{ .ui_font = .{ .family = self.copyText(family), .size = font.size } } });
+                },
+                else => self.keep(event),
+            },
             else => self.keep(event),
         }
     }
@@ -251,6 +259,10 @@ pub const RecordBuilder = struct {
             .data_dropped => |drop| drop.items,
             .composition => |composition| composition.text,
             .text_edit => |edit| edit.text,
+            .environment => |change| switch (change) {
+                .ui_font => |font| font.family,
+                else => &.{},
+            },
             else => &.{},
         };
     }

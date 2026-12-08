@@ -2,6 +2,7 @@ const std = @import("std");
 const Instant = @import("record.zig").Instant;
 const ActionEvent = @import("semantics.zig").ActionEvent;
 const Color = @import("style.zig").Color;
+const Rect = @import("style.zig").Rect;
 const Id = @import("id.zig").Id;
 
 /// Identifies one contact across its events: the mouse, one finger, one pen.
@@ -192,6 +193,25 @@ pub const Wheel = struct {
     /// The height of a line, in layout units, while the system reports no UI
     /// font: three lines a notch scroll 40.
     pub const line_units: f32 = 40.0 / 3.0;
+    /// How much a step, three lines or a page zooms with Control held.
+    pub const zoom_per_step: f32 = 1.2;
+    /// A browser writes a touchpad's pinch as Control and this many units
+    /// for each factor of e.
+    pub const zoom_units: f32 = 100;
+
+    /// What the wheel scales by with Control held. One event of `units` is
+    /// at most a step unless a touchpad made it, since a mouse's notch may
+    /// arrive as a hundred units or more.
+    pub fn zoomScale(self: Wheel) f32 {
+        const step_exponent = @log(zoom_per_step);
+        const delta = self.delta[1];
+        const exponent = switch (self.unit) {
+            .units => if (self.device == .touchpad or self.phase != .none) delta / zoom_units else std.math.clamp(delta / zoom_units, -step_exponent, step_exponent),
+            .lines => delta / 3 * step_exponent,
+            .pages, .steps => delta * step_exponent,
+        };
+        return @exp(-exponent);
+    }
 };
 
 pub const WheelUnit = enum(u8) {
@@ -873,6 +893,135 @@ pub const Locale = struct {
     }
 };
 
+pub const HourCycle = enum(u8) { h12, h23 };
+
+pub const Weekday = enum(u8) { monday, tuesday, wednesday, thursday, friday, saturday, sunday };
+
+/// The system's UI font, as the environment keeps it.
+pub const UiFont = struct {
+    family_bytes: [capacity]u8 = @splat(0),
+    family_len: u8 = 0,
+    /// Layout units; 0 while the system reports no UI font.
+    size: f32 = 0,
+
+    pub const capacity = 63;
+    /// Of the faces systems use, since the system's own is not measured.
+    const line_height_per_size = 4.0 / 3.0;
+
+    /// Empty for the skin's.
+    pub fn family(self: *const UiFont) []const u8 {
+        return self.family_bytes[0..self.family_len];
+    }
+
+    /// What a wheel's line scrolls, in layout units.
+    pub fn lineHeight(self: *const UiFont) f32 {
+        return if (self.size > 0) self.size * line_height_per_size else Wheel.line_units;
+    }
+};
+
+/// The system's UI font, as a host reports it:
+///
+/// ```zig
+/// record.append(.{ .environment = .{ .ui_font = .{ .family = "Adwaita Sans", .size = 14.7 } } });
+/// ```
+pub const UiFontChange = struct {
+    family: []const u8 = "",
+    size: f32 = 0,
+
+    /// As much of the family name as the environment keeps, cut at a
+    /// character.
+    pub fn keptFamily(self: UiFontChange) []const u8 {
+        if (self.family.len <= UiFont.capacity) return self.family;
+        var kept: usize = UiFont.capacity;
+        while (kept > 0 and self.family[kept] & 0b1100_0000 == 0b1000_0000) kept -= 1;
+        return self.family[0..kept];
+    }
+
+    fn keptFont(self: UiFontChange) UiFont {
+        const family = self.keptFamily();
+        var font: UiFont = .{ .family_len = @intCast(family.len), .size = self.size };
+        @memcpy(font.family_bytes[0..family.len], family);
+        return font;
+    }
+
+    pub fn zuiSerialize(self: *const UiFontChange, serializer: anytype) !void {
+        try serializer.write(self.keptFamily());
+        try serializer.write(self.size);
+    }
+
+    pub fn zuiDeserialize(deserializer: anytype) !UiFontChange {
+        const family = try deserializer.readBytesUpTo(UiFont.capacity);
+        return .{ .family = family, .size = try deserializer.read(f32) };
+    }
+};
+
+/// `locked` holds the pointer where it is and hides it, so only relative
+/// motion arrives; `confined` keeps it inside the window.
+pub const PointerLock = enum(u8) { none, locked, confined };
+
+/// From each edge, in layout units.
+pub const Insets = struct { top: f32 = 0, right: f32 = 0, bottom: f32 = 0, left: f32 = 0 };
+
+/// How the user points, as CSS's `pointer`, `hover`, `any-pointer` and
+/// `any-hover` say it.
+pub const Pointing = packed struct(u8) {
+    /// The primary pointer is a mouse, a touchpad or a pen; false for a
+    /// finger or none.
+    fine: bool = true,
+    /// The primary pointer can hover.
+    hover: bool = true,
+    any_fine: bool = true,
+    any_coarse: bool = false,
+    any_hover: bool = true,
+    _: u3 = 0,
+};
+
+/// The host's guess, which sets defaults and chooses no layout.
+pub const Device = enum(u8) { unknown = 0, computer = 1, phone = 2, tablet = 3, handheld = 4, television = 5 };
+
+/// How its user has set the device up.
+pub const DeviceMode = enum(u8) {
+    unknown = 0,
+    /// A keyboard attached, or docked.
+    desk = 1,
+    /// The keyboard detached or folded away.
+    slate = 2,
+    /// A mode driven by a controller or a remote.
+    console = 3,
+};
+
+/// What the application is arranged for.
+pub const Idiom = enum(u8) { desktop = 0, touch = 1, controller = 2 };
+
+/// `hand` for a phone, a tablet or a handheld in use, `room` for a
+/// television.
+pub const ViewingDistance = enum(u8) { hand = 0, desk = 1, room = 2 };
+
+/// The fold or hinge across the window.
+pub const Fold = struct {
+    /// What it covers, in the surface's layout units; zero across for a
+    /// crease that hides nothing.
+    area: Rect,
+    /// Bent, as a book or a laptop; false while flat.
+    half_open: bool = false,
+    /// The two sides read as two screens: a hinge between panels, or a
+    /// screen that is bent.
+    separates: bool = false,
+
+    pub const Parts = enum { side_by_side, above_and_below };
+
+    /// Where the two sides of it are.
+    pub fn parts(self: Fold) Parts {
+        return if (self.area.width > self.area.height) .above_and_below else .side_by_side;
+    }
+};
+
+/// How many monitors there are, and which the window is on.
+pub const Monitors = struct { count: u8 = 1, current: MonitorIndex = .first };
+
+/// `overlay` shows them while scrolling.
+pub const ScrollBars = enum(u8) { always, overlay };
+
 /// The user's and the system's settings, as last reported by the host.
 /// Skins, motion and widgets read it through `ui.environment()`.
 pub const Environment = struct {
@@ -884,6 +1033,10 @@ pub const Environment = struct {
     text_scale: f32 = 1,
     locale: Locale = .default,
     direction: ReadingDirection = .left_to_right,
+    /// Where the user chose one over the locale's.
+    hour_cycle: ?HourCycle = null,
+    /// Where the user chose one over the locale's.
+    first_weekday: ?Weekday = null,
     /// The display's peak over SDR white, e.g. 4; 1 is an SDR display.
     hdr_headroom: f32 = 1,
     power: Power = .plugged,
@@ -907,12 +1060,45 @@ pub const Environment = struct {
     /// The user's accent color, opaque, in sRGB. Null where the system has
     /// none, the user set none, or the host cannot read it.
     accent: ?Color = null,
-    /// The longest wait between two clicks or taps of one double click.
+    /// Its change is a `UiFontChange`.
+    ui_font: UiFont = .{},
+    /// The host makes a popup a surface of its own.
+    popup_surfaces: bool = false,
+    /// The lock the host holds now.
+    pointer_lock: PointerLock = .none,
+    /// What cutouts, rounded corners and the system's bars cover.
+    safe_area: Insets = .{},
+    /// What an on-screen keyboard covers, in the surface's layout units;
+    /// null while none shows.
+    keyboard_area: ?Rect = null,
+    pointing: Pointing = .{},
+    device: Device = .unknown,
+    device_mode: DeviceMode = .unknown,
+    /// The user's, sent by the application and never by a host.
+    idiom_choice: ?Idiom = null,
+    viewing_distance: ViewingDistance = .desk,
+    fold: ?Fold = null,
+    monitors: Monitors = .{},
+    /// A screen reader or another client of the accessibility API listens.
+    assistive_technology: bool = false,
+    /// The longest wait between two clicks or taps of one double click,
+    /// from the first's release to the second's.
     double_click_seconds: f32 = 0.3,
     /// Layout units the second click may land from the first.
     double_click_distance: f32 = 8,
+    /// Layout units a press moves before it drags or pans: a shorter move
+    /// is still a tap.
+    drag_threshold: f32 = 8,
+    /// How long a press is held still before it asks for the context menu.
+    long_press_seconds: f32 = 0.5,
+    /// Each half of a blink; 0 holds the caret steady.
+    caret_blink_seconds: f32 = 0,
     /// What a wheel's step scrolls.
     wheel_scroll: WheelScroll = .{ .lines = 3 },
+    /// For what the application repeats itself, as a held stepper.
+    key_repeat_delay_seconds: f32 = 0.5,
+    key_repeat_interval_seconds: f32 = 0.033,
+    scroll_bars: ScrollBars = .always,
 
     pub const Theme = enum(u8) { light, dark };
     pub const Contrast = enum(u8) { normal, high };
@@ -931,6 +1117,7 @@ pub const Environment = struct {
                 self.window_state = window_state;
                 self.window_maximized = window_state == .maximized;
             },
+            .ui_font => |font| self.ui_font = font.keptFont(),
             inline else => |value, setting| @field(self, @tagName(setting)) = value,
         }
     }
@@ -950,6 +1137,8 @@ pub const EnvironmentChange = union(enum) {
     text_scale: f32,
     locale: Locale,
     direction: ReadingDirection,
+    hour_cycle: ?HourCycle,
+    first_weekday: ?Weekday,
     hdr_headroom: f32,
     power: Environment.Power,
     window_focused: bool,
@@ -958,9 +1147,28 @@ pub const EnvironmentChange = union(enum) {
     window_maximized: bool,
     window_state: Environment.WindowState,
     accent: ?Color,
+    ui_font: UiFontChange,
+    popup_surfaces: bool,
+    pointer_lock: PointerLock,
+    safe_area: Insets,
+    keyboard_area: ?Rect,
+    pointing: Pointing,
+    device: Device,
+    device_mode: DeviceMode,
+    idiom_choice: ?Idiom,
+    viewing_distance: ViewingDistance,
+    fold: ?Fold,
+    monitors: Monitors,
+    assistive_technology: bool,
     double_click_seconds: f32,
     double_click_distance: f32,
+    drag_threshold: f32,
+    long_press_seconds: f32,
+    caret_blink_seconds: f32,
     wheel_scroll: WheelScroll,
+    key_repeat_delay_seconds: f32,
+    key_repeat_interval_seconds: f32,
+    scroll_bars: ScrollBars,
 };
 
 /// Turns the state a library reports once per frame (where the mouse is,
@@ -1085,6 +1293,36 @@ test "every environment setting has a change" {
     try std.testing.expectEqual(settings.len, changes.len);
     inline for (settings, changes) |setting, change| {
         try std.testing.expectEqualStrings(setting.name, change.name);
-        try std.testing.expectEqual(setting.type, change.type);
+        const ChangeOf = if (setting.type == UiFont) UiFontChange else setting.type;
+        try std.testing.expectEqual(ChangeOf, change.type);
     }
+}
+
+test "the environment keeps 63 bytes of a UI font's family, cut at a character" {
+    var environment: Environment = .{};
+    environment.apply(.{ .ui_font = .{ .family = "a" ** 62 ++ "é", .size = 12 } });
+    try std.testing.expectEqualStrings("a" ** 62, environment.ui_font.family());
+    try std.testing.expectEqual(@as(f32, 16), environment.ui_font.lineHeight());
+    environment.apply(.{ .ui_font = .{} });
+    try std.testing.expectEqualStrings("", environment.ui_font.family());
+    try std.testing.expectEqual(Wheel.line_units, environment.ui_font.lineHeight());
+}
+
+test "a fold's parts are on either side of its longer edge" {
+    try std.testing.expectEqual(Fold.Parts.side_by_side, (Fold{ .area = .{ .x = 400, .width = 0, .height = 600 } }).parts());
+    try std.testing.expectEqual(Fold.Parts.above_and_below, (Fold{ .area = .{ .y = 300, .width = 800, .height = 20 } }).parts());
+}
+
+test "Control and the wheel zoom by a step a notch, and by a pinch's own scale" {
+    const pinch: Wheel = .{ .position = .{ 0, 0 }, .delta = .{ 0, -100 }, .device = .touchpad, .modifiers = .{ .control = true }, .at = .zero };
+    try std.testing.expectApproxEqAbs(@as(f32, std.math.e), pinch.zoomScale(), 1e-5);
+    var notch = pinch;
+    notch.device = .unknown;
+    try std.testing.expectApproxEqAbs(Wheel.zoom_per_step, notch.zoomScale(), 1e-5);
+    notch.unit = .steps;
+    notch.delta[1] = 1;
+    try std.testing.expectApproxEqAbs(1 / Wheel.zoom_per_step, notch.zoomScale(), 1e-5);
+    notch.unit = .lines;
+    notch.delta[1] = 3;
+    try std.testing.expectApproxEqAbs(1 / Wheel.zoom_per_step, notch.zoomScale(), 1e-5);
 }

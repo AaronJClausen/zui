@@ -854,23 +854,24 @@ decorations to the client; where it is not, a window is already
 client-side. The host keeps a copy of up to 256 regions in surface
 coordinates and hit-tests each press against it, the last region on top:
 a primary press on the title bar is `xdg_toplevel.move`, a second within
-`zui.Gestures.double_tap_seconds` of the first maximizes or restores the
-window, and a secondary press opens the compositor's window menu
-(`show_window_menu`); a press on a resize edge or grip is
-`xdg_toplevel.resize` from that edge. Each goes with the press's serial,
-and neither the press nor its release reaches zui. The caption buttons
-work as on Windows: the press reaches zui, its release on the same
-button arrives as `pointer_cancel`, and the host minimizes, maximizes or
-restores, or closes the window. `window_maximized` follows the
-`maximized` state of the toplevel's configures. A Wayland window has no
-border of the compositor's, so it resizes only from the edges and grips
-the application declares; the example declares a grip. A compositor that
-insists on drawing the decorations itself, as Hyprland does, gets them:
-`custom_title_bar` is then false, the example draws no title bar, and
-the host hands no press to the compositor. Its `--check` hit-tests each
-part through `Host.chromeKindAt` in a window the compositor never shows,
-expecting the title bar, the three buttons and the grip and nothing over
-the search field and the content, drawing each frame.
+0.3 s, `zui.Environment.double_click_seconds`' default, of the first
+maximizes or restores the window, and a secondary press opens the
+compositor's window menu (`show_window_menu`); a press on a resize edge
+or grip is `xdg_toplevel.resize` from that edge. Each goes with the
+press's serial, and neither the press nor its release reaches zui. The
+caption buttons work as on Windows: the press reaches zui, its release
+on the same button arrives as `pointer_cancel`, and the host minimizes,
+maximizes or restores, or closes the window. `window_maximized` follows
+the `maximized` state of the toplevel's configures. A Wayland window has
+no border of the compositor's, so it resizes only from the edges and
+grips the application declares; the example declares a grip. A
+compositor that insists on drawing the decorations itself, as Hyprland
+does, gets them: `custom_title_bar` is then false, the example draws no
+title bar, and the host hands no press to the compositor. Its `--check`
+hit-tests each part through `Host.chromeKindAt` in a window the
+compositor never shows, expecting the title bar, the three buttons and
+the grip and nothing over the search field and the content, drawing each
+frame.
 
 On X11 the window asks for no decorations through `_MOTIF_WM_HINTS`
 (decorations only, none). It reports `custom_title_bar` only where the
@@ -1004,8 +1005,9 @@ added in the same order, so the stream's fingerprint matches, on
 `zui_wire`'s host and renderer, and draws it here: a `zui_wire.Client`
 joins this host and the GPU renderer to it over a loopback TCP
 connection, sending this window's input and drawing the frames that come
-back, each written as the changes from the one before. Closing the
-window ends the tour's process.
+back, each written as the changes from the one before. A frame's chrome
+regions come with it and are handed to this host, so a remote window can
+draw its own title bar. Closing the window ends the tour's process.
 
 ```sh
 zig build remote                         # the tour runs in a second process; this one draws it

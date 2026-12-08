@@ -336,6 +336,85 @@ test "two pointers turning about each other rotate the map clockwise" {
     _ = try atlasFrame(&harness, &.{ up(1, .{ 150, 170 }), up(2, .{ 150, 230 }) });
 }
 
+fn wheelAt(position: [2]f32, delta_y: f32, modifiers: zui.Modifiers) zui.Event {
+    return .{ .wheel = .{ .position = position, .delta = .{ 0, delta_y }, .unit = .steps, .modifiers = modifiers, .at = .zero } };
+}
+
+test "Control and the wheel zoom the map around a list about the wheel, and scroll what does not zoom" {
+    var harness: Harness = .{};
+    try harness.init();
+    defer harness.deinit();
+
+    _ = try atlasFrame(&harness, &.{});
+    var ui = try atlasFrame(&harness, &.{wheelAt(.{ 150, 200 }, 1, .{})});
+    try testing.expectEqual([2]f32{ 0, 40 }, ui.scrollOffset(places));
+    try testing.expectEqual(@as(?zui.Manipulation, null), ui.manipulation(atlas));
+
+    ui = try atlasFrame(&harness, &.{ wheelAt(.{ 150, 200 }, -1, .{ .control = true }), wheelAt(.{ 160, 210 }, -1, .{ .control = true }) });
+    try expectManipulation(.{ .scale = zui.Wheel.zoom_per_step * zui.Wheel.zoom_per_step, .pivot = .{ 160, 210 } }, ui.manipulation(atlas));
+    try testing.expectEqual([2]f32{ 0, 40 }, ui.scrollOffset(places));
+
+    var coasting = wheelAt(.{ 150, 200 }, 1, .{ .control = true });
+    coasting.wheel.phase = .momentum;
+    ui = try atlasFrame(&harness, &.{coasting});
+    try testing.expectEqual(@as(?zui.Manipulation, null), ui.manipulation(atlas));
+    try testing.expectEqual([2]f32{ 0, 80 }, ui.scrollOffset(places));
+
+    var plain: Harness = .{};
+    try plain.init();
+    defer plain.deinit();
+    _ = try frame(&plain, &.{});
+    ui = try frame(&plain, &.{wheelAt(.{ 100, 200 }, 1, .{ .control = true })});
+    try testing.expectEqual([2]f32{ 0, 40 }, ui.scrollOffset(list));
+}
+
+fn pinchAt(phase: zui.OsGesture.Phase, position: [2]f32, scale: f32, rotation: f32) zui.Event {
+    return .{ .os_gesture = .{ .kind = .pinch, .phase = phase, .position = position, .fingers = 2, .scale = scale, .rotation = rotation, .at = .zero } };
+}
+
+test "a touchpad's pinch zooms the map it began on by what changed since the last event, until it ends" {
+    var harness: Harness = .{};
+    try harness.init();
+    defer harness.deinit();
+
+    _ = try atlasFrame(&harness, &.{});
+    var ui = try atlasFrame(&harness, &.{ pinchAt(.began, .{ 150, 200 }, 1, 0), pinchAt(.changed, .{ 150, 200 }, 1.5, 0.25) });
+    try expectManipulation(.{ .scale = 1.5, .rotation = 0.25, .pivot = .{ 150, 200 } }, ui.manipulation(atlas));
+    try testing.expectEqual(@as(?zui.Manipulation, null), ui.manipulation(places));
+
+    var moved = pinchAt(.changed, .{ 600, 200 }, 3, 0.5);
+    moved.os_gesture.translation = .{ 7, -3 };
+    ui = try atlasFrame(&harness, &.{moved});
+    try expectManipulation(.{ .translation = .{ 7, -3 }, .scale = 2, .rotation = 0.25, .pivot = .{ 600, 200 } }, ui.manipulation(atlas));
+
+    ui = try atlasFrame(&harness, &.{pinchAt(.changed, .{ 150, 200 }, 0, 0.5)});
+    try testing.expectEqual(@as(f32, 1), ui.manipulation(atlas).?.scale);
+    ui = try atlasFrame(&harness, &.{ pinchAt(.ended, .{ 150, 200 }, 1, 0), pinchAt(.changed, .{ 150, 200 }, 5, 0) });
+    try testing.expectEqual(@as(?zui.Manipulation, null), ui.manipulation(atlas));
+    ui = try atlasFrame(&harness, &.{ pinchAt(.began, .{ 600, 200 }, 1, 0), pinchAt(.changed, .{ 150, 200 }, 2, 0) });
+    try testing.expectEqual(@as(?zui.Manipulation, null), ui.manipulation(atlas));
+    try testing.expectEqual(@as(usize, 2), ui.osGestures().len);
+}
+
+test "the environment sets how far a press moves before it pans" {
+    var harness: Harness = .{};
+    try harness.init();
+    defer harness.deinit();
+
+    _ = try frame(&harness, &.{});
+    var ui = try frame(&harness, &.{ .{ .environment = .{ .drag_threshold = 30 } }, down(1, .{ 100, 125 }), move(1, .{ 100, 100 }) });
+    try testing.expect(ui.pressed(button));
+    ui = try frame(&harness, &.{move(1, .{ 100, 90 })});
+    try testing.expect(!ui.pressed(button));
+    try testing.expectEqual([2]f32{ 0, 35 }, ui.scrollOffset(list));
+    ui = try frame(&harness, &.{up(1, .{ 100, 90 })});
+
+    ui = try frame(&harness, &.{ .{ .environment = .{ .drag_threshold = 0 } }, down(1, .{ 100, 90 }), move(1, .{ 100, 90 }) });
+    try testing.expect(ui.pressed(button));
+    ui = try frame(&harness, &.{move(1, .{ 100, 89 })});
+    try testing.expectEqual([2]f32{ 0, 36 }, ui.scrollOffset(list));
+}
+
 test "two pointers on an element that does not zoom each do what one would" {
     var harness: Harness = .{};
     try harness.init();
@@ -390,7 +469,7 @@ test "a press held still asks for the context menu once it is due, and is not a 
     _ = try actionsFrame(&harness, &.{});
     const pressed_at = harness.now;
     var ui = try actionsFrame(&harness, &.{.{ .pointer_down = .{ .pointer = fingerNow(&harness, .{ 50, 60 }) } }});
-    const due = pressed_at.addSeconds(zui.Gestures.long_press_seconds);
+    const due = pressed_at.addSeconds((zui.Environment{}).long_press_seconds);
     try testing.expectEqual(zui.NextFrame{ .at = due }, ui.nextFrame());
 
     var requests: u32 = 0;
@@ -446,7 +525,7 @@ test "a double tap next to a single tap: one clicks at once, the other waits for
     const tapped_at = harness.now;
     ui = try actionsFrame(&harness, &tapAt(&harness, .{ 150, 20 }));
     try testing.expect(!ui.clicked(double));
-    const due = tapped_at.addSeconds(zui.Gestures.double_tap_seconds);
+    const due = tapped_at.addSeconds((zui.Environment{}).double_click_seconds);
     try testing.expectEqual(zui.NextFrame{ .at = due }, ui.nextFrame());
     var clicks: u32 = 0;
     while (harness.now.isBefore(due.addSeconds(0.1))) {
@@ -473,6 +552,30 @@ test "a double tap next to a single tap: one clicks at once, the other waits for
     ui = try actionsFrame(&harness, &tapAt(&harness, .{ 150, 20 }));
     try testing.expect(ui.clicked(double));
     try testing.expect(!ui.doubleTapped(double));
+}
+
+test "the environment sets how long a long press and a double tap wait" {
+    var harness: Harness = .{};
+    try harness.init();
+    defer harness.deinit();
+
+    _ = try actionsFrame(&harness, &.{ .{ .environment = .{ .long_press_seconds = 2 } }, .{ .environment = .{ .double_click_seconds = 1 } } });
+    const pressed_at = harness.now;
+    var ui = try actionsFrame(&harness, &.{.{ .pointer_down = .{ .pointer = fingerNow(&harness, .{ 50, 60 }) } }});
+    try testing.expectEqual(zui.NextFrame{ .at = pressed_at.addSeconds(2) }, ui.nextFrame());
+    harness.now = pressed_at.addSeconds(1.9);
+    ui = try actionsFrame(&harness, &.{});
+    try testing.expect(!ui.contextRequested(held));
+    harness.now = pressed_at.addSeconds(2);
+    ui = try actionsFrame(&harness, &.{});
+    try testing.expect(ui.contextRequested(held));
+    _ = try actionsFrame(&harness, &.{.{ .pointer_up = .{ .pointer = fingerNow(&harness, .{ 50, 60 }) } }});
+
+    const tapped_at = harness.now;
+    _ = try actionsFrame(&harness, &tapAt(&harness, .{ 150, 20 }));
+    harness.now = tapped_at.addSeconds(0.9);
+    ui = try actionsFrame(&harness, &tapAt(&harness, .{ 150, 20 }));
+    try testing.expect(ui.doubleTapped(double));
 }
 
 test "a right click and the menu key ask for the context menu; Escape dismisses; arrows adjust and navigate" {

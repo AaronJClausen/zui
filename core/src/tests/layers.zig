@@ -155,6 +155,24 @@ test "the core scales a wheel's lines, pages and steps into layout units" {
     _ = try harness.end();
 }
 
+test "a wheel's line is the system's UI font's once the host reports one" {
+    var harness: support.Harness = .{};
+    try harness.init();
+    defer harness.deinit();
+
+    const wheeled_list: zui.Id = .of("wheeled list");
+    declareTallList(harness.begin(), wheeled_list);
+    _ = try harness.end();
+    const ui = harness.beginEvents(&.{
+        .{ .environment = .{ .ui_font = .{ .family = "Adwaita Sans", .size = 15 } } },
+        .{ .wheel = .{ .position = .{ 10, 10 }, .delta = .{ 0, 1 }, .unit = .lines, .at = .zero } },
+        .{ .wheel = .{ .position = .{ 10, 10 }, .delta = .{ 0, 1 }, .unit = .steps, .at = .zero } },
+    });
+    try testing.expectEqual(@as(f32, 20 + 3 * 20), ui.scrollOffset(wheeled_list)[1]);
+    declareTallList(ui, wheeled_list);
+    _ = try harness.end();
+}
+
 fn declareTallList(ui: *support.Ui, list_id: zui.Id) void {
     ui.open(.{ .id = list_id, .layout = fixedColumn(200, 100), .scroll = .{} });
     ui.box(.{ .layout = fixed(200, 1000) });

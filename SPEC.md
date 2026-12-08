@@ -881,17 +881,27 @@ The rules:
   `double_click_distance` as a double click; no host counts clicks.
 - **A wheel is scaled by the core.** `units` scroll as given; `steps`
   scroll `Environment.wheel_scroll` lines or a page each; `lines` are
-  the system's UI font's line height, 40/3 layout units while the host
-  reports no UI font, so three lines a step scroll 40 as before; `pages`
-  are the scroll container's viewport. A wheel that reports its phases
-  is not given the core's own momentum: the platform sends its own as
-  `momentum`. Control held over a region that accepts zoom zooms it, as
-  a touchpad's pinch arrives on a platform that sends it as a wheel.
+  the system's UI font's line height, taken as 4/3 of its size, since
+  the core does not measure the system's own face, and 40/3 layout units
+  while the host reports no UI font, so three lines a step scroll 40 as
+  before; `pages` are the scroll container's viewport. A wheel that
+  reports its phases is not given the core's own momentum: the platform
+  sends its own as `momentum`. Control held over a region that accepts
+  zoom scales the innermost one about the wheel, as a touchpad's pinch
+  arrives on a platform that sends it as a wheel: by 1.2
+  (`Wheel.zoom_per_step`) for a step, three lines or a page, and by a
+  factor of e for 100 `units`, as a browser writes a pinch. One event of
+  `units` is at most a step unless its device is a touchpad or it has a
+  phase, since a mouse's notch may arrive as a hundred units. Momentum
+  never zooms, and over nothing that zooms Control and the wheel scroll.
 - **An OS gesture is touchpad input.** A pinch zooms the innermost
-  region under its position that accepts zoom, as two touches would, and
-  a hold stops momentum; `osGestures()` gives every one for the
-  application's own use, a three-finger swipe among them. Touches the OS
-  did not recognize stay pointer events.
+  region under its position that accepts zoom, as two touches would: the
+  region it began on takes its scale, rotation and translation until it
+  ends, wherever its position goes. The event that ends or cancels it
+  changes nothing, since a platform may not repeat its scale there. A
+  hold or a pinch stops momentum under it; `osGestures()` gives every
+  one for the application's own use, a three-finger swipe among them.
+  Touches the OS did not recognize stay pointer events.
 - **Keys carry both names.** `key` is for shortcuts and text navigation,
   `physical` for games and bindings by position; `chordPressed` compares
   `key` and the four modifiers shift, control, alt and super, never the
@@ -1024,21 +1034,23 @@ pub fn environment(self: *const Self) *const Environment
 The environment is state the core keeps; `EnvironmentChange` events
 update it, one field each, so a record carries only what changed, and
 the change applies before the declaration of the frame that carries it.
-`ui_font`'s change carries the family name as a slice, which the record
-builder copies, so no event holds the name inline. Skins, motion and
-widgets read it, which is how a theme follows the system's dark mode and
-an animation honors reduced motion. `ReadingDirection` holds only left
-to right and right to left, so it is not `Layout`'s `Direction`, which
-also flows top to bottom. An application on `zui_locale` declares its
-root's `mirrored` from the language it shows, which need not be the
-system's (§19.13.5).
+`ui_font`'s change, a `UiFontChange` of `family` and `size`, carries the
+family name as a slice, which the record builder copies, so no event
+holds the name inline; a longer name is cut at a character. Skins,
+motion and widgets read the environment, which is how a theme follows
+the system's dark mode and an animation honors reduced motion.
+`ReadingDirection` holds only left to right and right to left, so it is
+not `Layout`'s `Direction`, which also flows top to bottom. An
+application on `zui_locale` declares its root's `mirrored` from the
+language it shows, which need not be the system's (§19.13.5).
 
 - **The settings are the user's.** The core's gestures read the double
   click, the drag threshold and the long press from here (§11.4), and
   the widgets the caret's blink, the wheel's step, key repeat, the
   scroll bars and the UI font, so an application follows the system
-  without code of its own. Each default is what zui used before the host
-  reported one, so a host that reports none changes nothing.
+  without code of its own. *(Planned for the widgets:
+  `20-input:05-system-settings`.)* Each default is what zui used before
+  the host reported one, so a host that reports none changes nothing.
   `11-polish:51-follow-the-system` lets the user fix any of them.
 - **Insets and the keyboard.** `safe_area` is what an application keeps
   its controls out of, as a phone's notch; `keyboard_area` is what an
@@ -1059,9 +1071,8 @@ system's (§19.13.5).
   first record, with `pointing`, so the first frame is right. An
   application that knows more than its host, as one that links a
   platform's SDK does, appends the fact itself (§7.5). The core resolves
-  the idiom from them (§19.19.2). *(Planned: the fields,
-  `20-input:02-core-modules-adopt`; the hosts' reports,
-  `33-adaptive:02-device-facts`.)*
+  the idiom from them (§19.19.2). *(Planned: the idiom and the hosts'
+  reports, `33-adaptive:02-device-facts`.)*
 - **The viewing distance** is `hand` for a phone, a tablet or a handheld
   in use, `room` for a television, and `desk` otherwise.
 - **The fold** is one: where a device has two, the host reports one that
@@ -2571,7 +2582,7 @@ container accepts pan on its scrolled axes by default, with touch and
 pen; the mouse scrolls it with the wheel, so a mouse drag in a list
 stays with what it pressed, unless the container declares `pan` itself.
 
-- **One rule decides.** Once a pointer passes the touch slop
+- **One rule decides.** Once a pointer passes the drag threshold
   (`Environment.drag_threshold`, 8 layout units unless the system says
   otherwise (§7.2), measured from where it pressed), its axis locks to
   the larger component of the motion, and the pointer goes to the
@@ -8606,8 +8617,10 @@ pub fn Decoder(comptime Ui: type) type    // init(gpa, .of(Ui)); next(reader): .
   `` "zui_wire: delivery of source `catalog` holds a pointer (*const Catalog); declare zuiSerialize on it to send it" ``.
   `zuiSerialize(self, serializer)` writes with
   `serializer.write(value)`, and `zuiDeserialize(deserializer)` reads
-  with `deserializer.read(T)`; both take the wire's own type as
-  `anytype`, so a source that is not sent never imports `zui_wire`.
+  with `deserializer.read(T)`, or `deserializer.readBytesUpTo(limit)`
+  for a slice of bytes whose length is refused past `limit`; both take
+  the wire's own type as `anytype`, so a source that is not sent never
+  imports `zui_wire`.
 - **The fonts.** A stream's header carries the text contract's
   fingerprint, and a renderer whose fonts differ rejects it rather than
   drawing overflowing text. When either side has no `zuiFingerprint`,

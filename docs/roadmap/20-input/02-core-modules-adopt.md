@@ -85,7 +85,7 @@ The slices, each a commit:
 - [x] a table adds to its selection with a modified click, and selects a
   range
 - [x] a text field draws the text being composed
-- [ ] the instruction counts of a frame without the new events do not
+- [x] the instruction counts of a frame without the new events do not
   grow past CI's gate
 - [x] a frame on the wire carries its chrome regions, and the wire host
   declares `zuiChromeRegions`, so a remote window can draw its own title
@@ -97,7 +97,7 @@ The slices, each a commit:
 **Spec.** §7, §11.1, §19.4, §19.6, as `20-input:01-contract` writes
 them.
 
-**Status.** In progress: slices 1 to 6 are done.
+**Status.** Done: slices 1 to 7.
 
 Slice 1: every pointer event carries the buttons held and the modifiers,
 a pen's twist and a touch's contact size, a move its relative motion,
@@ -135,7 +135,7 @@ the owner allowed. `files_dropped`, `filesDropped()` and
 `window_maximized` stay beside `data_dropped`, `dataDropped()` and
 `window_state`, which the core keeps in step with it, since the hosts
 and apps that make and read them beyond a switch are
-`20-input:04-hosts-adopt`'s; slice 7 removes them once those have moved.
+`20-input:04-hosts-adopt`'s, which removes them once those have moved.
 The core does not apply a composition, an edit, a drag over, a popup's
 placement or an OS gesture yet: slices 4 and 7, and
 `20-input:03-frame-requests`.
@@ -198,8 +198,25 @@ scenario's instructions changed (`zig build counts` against `c8daf597`),
 and the tour's 336 frames in `test-demo` are 608,050 bytes, 1,810 a
 frame, from 607,997.
 
-Next: slice 7, the environment. Removing `files_dropped` renumbers the
-`Event` cases after it, which the wire writes by value, so it needs the
-wire's next version or its place kept. A setting that holds a length of
-its own, as `ui_font` will, declares `zuiSerialize` and
-`zuiDeserialize`, which checks it.
+Slice 7: the environment has every field of SPEC.md §7.2 but
+`stream_layers`, which is `28-embed`'s, each with a change that applies
+before the declaration of the frame that carries it. `ui_font`'s change
+is a `UiFontChange`, whose family name `append` and `Recording` copy and
+whose length the wire refuses past 63 bytes; the wire's version stays 3.
+The gestures read `drag_threshold`, `long_press_seconds` and
+`double_click_seconds`, and `Gestures.touch_slop`, `long_press_seconds`
+and `double_tap_seconds` are gone. A wheel's line is 4/3 of the UI
+font's size. Control and the wheel zoom the innermost element that
+accepts it, 1.2 a step, and a touchpad's pinch zooms and a hold stops
+momentum. A composition cut to fit keeps its `target` inside what is
+left, as its caret.
+
+No widget adopted a setting, since none has the behavior with a
+constant: no caret blinks, no widget repeats a held key, the skin names
+the font, and the scrollbar's default fades as `overlay` does, where
+`Environment.scroll_bars` defaults to `always`, so following it would
+change every application. `20-input:05-system-settings` takes them, and
+settles that default.
+
+Counted (`zig build counts` against `1088d803`), no scenario's
+instructions grew.

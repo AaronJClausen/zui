@@ -8,7 +8,7 @@ const zui_wire = @import("zui_wire.zig");
 const testing = std.testing;
 
 const Text = zui_testing.FixedMetricsText(u16);
-const small_limits: zui.Limits = .{ .max_elements = 64, .max_text_bytes = 1024, .max_render_commands = 64, .measure_cache_entries = 64, .string_cache_entries = 64, .max_events_per_frame = 64 };
+const small_limits: zui.Limits = .{ .max_elements = 64, .max_text_bytes = 1024, .max_render_commands = 64, .measure_cache_entries = 64, .string_cache_entries = 64, .max_events_per_frame = every_event.len };
 
 /// Writes into memory a test reads back.
 const Stream = struct {
@@ -78,6 +78,27 @@ const every_event = [_]zui.Event{
     .{ .environment = .{ .double_click_seconds = 0.5 } },
     .{ .environment = .{ .double_click_distance = 4 } },
     .{ .environment = .{ .wheel_scroll = .page } },
+    .{ .environment = .{ .hour_cycle = .h23 } },
+    .{ .environment = .{ .first_weekday = .sunday } },
+    .{ .environment = .{ .ui_font = .{ .family = "Adwaita Sans", .size = 15 } } },
+    .{ .environment = .{ .popup_surfaces = true } },
+    .{ .environment = .{ .pointer_lock = .locked } },
+    .{ .environment = .{ .safe_area = .{ .top = 44, .right = 1, .bottom = 34, .left = 2 } } },
+    .{ .environment = .{ .keyboard_area = .{ .x = 0, .y = 400, .width = 800, .height = 200 } } },
+    .{ .environment = .{ .pointing = .{ .fine = false, .hover = false, .any_coarse = true } } },
+    .{ .environment = .{ .device = .handheld } },
+    .{ .environment = .{ .device_mode = .console } },
+    .{ .environment = .{ .idiom_choice = .controller } },
+    .{ .environment = .{ .viewing_distance = .room } },
+    .{ .environment = .{ .fold = .{ .area = .{ .x = 400, .width = 20, .height = 600 }, .half_open = true, .separates = true } } },
+    .{ .environment = .{ .monitors = .{ .count = 3, .current = @enumFromInt(2) } } },
+    .{ .environment = .{ .assistive_technology = true } },
+    .{ .environment = .{ .drag_threshold = 4 } },
+    .{ .environment = .{ .long_press_seconds = 0.6 } },
+    .{ .environment = .{ .caret_blink_seconds = 0.53 } },
+    .{ .environment = .{ .key_repeat_delay_seconds = 0.25 } },
+    .{ .environment = .{ .key_repeat_interval_seconds = 0.02 } },
+    .{ .environment = .{ .scroll_bars = .overlay } },
     .{ .files_dropped = .{ .position = .{ 30, 40 }, .path_list = "C:\\a.png\x00/b/c.txt\x00", .at = at(11) } },
     .{ .lifecycle = .terminate_requested },
     .{ .lifecycle = .background },
@@ -747,6 +768,7 @@ test "an event's value, length or offset out of range is malformed" {
     try expectCorruptEventRefused(.{ .environment = .{ .theme = .dark } }, 'm', 'n');
     try expectCorruptEventRefused(.{ .environment = .{ .theme = .dark } }, "theme".len, 0x7f);
     try expectCorruptEventRefused(.{ .environment = .{ .locale = zui.Locale.parse("fr-CA") catch unreachable } }, "fr-CA".len, zui.Locale.capacity + 1);
+    try expectCorruptEventRefused(.{ .environment = .{ .ui_font = .{ .family = "Inter" } } }, "Inter".len, zui.UiFont.capacity + 1);
     try expectCorruptEventRefused(.{ .composition = .{ .field = 1, .text = "abc", .caret = 2, .at = at(0) } }, 2, 4);
     try expectCorruptEventRefused(.{ .gamepad = .{ .pad = @enumFromInt(0), .change = .disconnected, .at = .fromNanoseconds(0x55) } }, 1, 0xee);
 }

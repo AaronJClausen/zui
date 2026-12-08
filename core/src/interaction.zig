@@ -58,18 +58,20 @@ pub const Gestures = packed struct(u8) {
     /// pans on its scrolled axes with touch and pen without it, and the
     /// mouse scrolls it with the wheel.
     pan: Pan = .none,
-    /// Scale and rotation by two pointers, and the pan of their centroid.
+    /// Scale and rotation by two pointers or a touchpad's pinch, the pan of
+    /// their centroid, and scale by Control and the wheel.
     zoom: bool = false,
-    /// Moves a drag-and-drop payload rather than the view: past the touch
-    /// slop, on the axes no element around it pans on for that pointer.
+    /// Moves a drag-and-drop payload rather than the view: past the drag
+    /// threshold, on the axes no element around it pans on for that pointer.
     /// A source in a list that scrolls vertically drags sideways, and with
     /// the mouse, which scrolls the list with the wheel, on both axes.
     drag: bool = false,
-    /// A press held still for `long_press_seconds` asks for its context
-    /// menu, `contextRequested`, instead of tapping.
+    /// A press held still for `Environment.long_press_seconds` asks for
+    /// its context menu, `contextRequested`, instead of tapping.
     long_press: bool = false,
-    /// A second tap within `double_tap_seconds` is `doubleTapped`; a single
-    /// tap is `clicked` only once that window has passed.
+    /// A second tap within `Environment.double_click_seconds` is
+    /// `doubleTapped`; a single tap is `clicked` only once that window has
+    /// passed.
     double_tap: bool = false,
     /// The application's recognizer reads the pointers pressed on it with
     /// `pointerEvents`, and holds every other gesture off each one until
@@ -89,12 +91,6 @@ pub const Gestures = packed struct(u8) {
         }
     };
 
-    /// How far, in layout units, a pointer moves from where it pressed
-    /// before it pans: a shorter move is still a tap.
-    pub const touch_slop: f32 = 8;
-    pub const long_press_seconds: f64 = 0.5;
-    /// From the first tap's release to the second's.
-    pub const double_tap_seconds: f64 = 0.3;
     /// A pan released faster than this, in layout units per second, coasts.
     pub const fling_speed: f32 = 50;
     /// Coasting slows by a factor of e in this time, so it travels about
@@ -472,7 +468,7 @@ pub const PointerGesture = struct {
     /// The axes the owner takes: the one the pointer locked to, or both
     /// when the owner pans on both.
     pan_axes: Gestures.Pan,
-    /// Past the touch slop, so the pan has been arbitrated, whether or not
+    /// Past the drag threshold, so the pan has been arbitrated, whether or not
     /// an element took it.
     past_slop: bool,
     /// One of two pointers zooming `pan_owner`.
@@ -524,8 +520,8 @@ pub const PointerGesture = struct {
         return .{ (latest.position[0] - earliest.position[0]) / elapsed, (latest.position[1] - earliest.position[1]) / elapsed };
     }
 
-    pub fn longPressDue(self: *const PointerGesture) Instant {
-        return self.pressed_at.addSeconds(Gestures.long_press_seconds);
+    pub fn longPressDue(self: *const PointerGesture, long_press_seconds: f32) Instant {
+        return self.pressed_at.addSeconds(long_press_seconds);
     }
 
     /// Whether this pointer has done anything but tap.
@@ -615,9 +611,17 @@ pub fn State(comptime max_contacts: u8, comptime max_chain: usize, comptime max_
             released_at: Instant,
             click: input.Click,
 
-            pub fn due(self: PendingTap) Instant {
-                return self.released_at.addSeconds(Gestures.double_tap_seconds);
+            pub fn due(self: PendingTap, double_click_seconds: f32) Instant {
+                return self.released_at.addSeconds(double_click_seconds);
             }
+        };
+
+        /// A touchpad's pinch under way, and how much of its scale and
+        /// rotation `owner` has been given.
+        pub const OsPinch = struct {
+            owner: u64,
+            scale: f32 = 1,
+            rotation: f32 = 0,
         };
 
         /// The keys a standard pad's buttons stand for.
@@ -687,6 +691,7 @@ pub fn State(comptime max_contacts: u8, comptime max_chain: usize, comptime max_
         gamepad_event_count: u16,
         os_gestures: [max_events]input.OsGesture,
         os_gesture_count: u16,
+        os_pinch: if (has_gestures) ?OsPinch else void,
         /// Pads that reported the standard layout when they connected.
         standard_pads: std.StaticBitSet(256),
         /// The keys each pad's D-pad, `south` and `east` hold down, so each
@@ -743,6 +748,7 @@ pub fn State(comptime max_contacts: u8, comptime max_chain: usize, comptime max_
             self.standard_pads = .initEmpty();
             self.pad_keys_held = @splat(.initEmpty());
             self.pending_taps = @splat(null);
+            if (has_gestures) self.os_pinch = null;
             self.timers_armed = false;
             self.coasting_count = 0;
             self.decisions_pending = false;
@@ -953,12 +959,12 @@ pub fn State(comptime max_contacts: u8, comptime max_chain: usize, comptime max_
         /// the window is a double tap, and a first waits to become a click.
         /// With every slot waiting, the one that has waited longest clicks
         /// now to make room.
-        pub fn tapDelayed(self: *Self, hash: u64, released_at: Instant, click: input.Click) void {
+        pub fn tapDelayed(self: *Self, hash: u64, released_at: Instant, click: input.Click, double_click_seconds: f32) void {
             for (&self.pending_taps) |*slot| {
                 const pending = slot.* orelse continue;
                 if (pending.hash != hash) continue;
                 slot.* = null;
-                if (!pending.due().isBefore(released_at)) {
+                if (!pending.due(double_click_seconds).isBefore(released_at)) {
                     if (!self.isDoubleTapped(hash)) {
                         self.double_tapped[self.double_tap_count] = hash;
                         self.double_tap_count += 1;

@@ -2401,7 +2401,7 @@ pub fn Context(comptime config: Config) type {
                         if (!contact.press_cancelled) input_state.focus_visible = false;
                         contact.press_cancelled = false;
                         if (features.gestures and contact.gesture.held()) input_state.recognize(contact.gesture.recognizer, event);
-                        if (features.gestures and !contact.gesture.held() and contact.gesture.long_press_owner != 0 and !up.pointer.at.isBefore(contact.gesture.longPressDue())) self.longPress(contact);
+                        if (features.gestures and !contact.gesture.held() and contact.gesture.long_press_owner != 0 and !up.pointer.at.isBefore(contact.gesture.longPressDue(self.current_environment.long_press_seconds))) self.longPress(contact);
                         const claimed = features.gestures and contact.gesture.claimed();
                         if (contact.press_target != 0 and !claimed) if (hot) |region| if (results.regions[region].hash == contact.press_target) self.tap(region, contact, up.pointer);
                         contact.press_target = 0;
@@ -2433,7 +2433,7 @@ pub fn Context(comptime config: Config) type {
                 .pointer_leave => |pointer_id| if (input_state.find(pointer_id)) |contact| {
                     if (contact.buttons.count() == 0) input_state.remove(contact) else contact.hover_count = 0;
                 },
-                .wheel => |wheel| self.applyWheel(wheel),
+                .wheel => |wheel| if (!(features.gestures and wheel.modifiers.control and self.zoomByWheel(wheel))) self.applyWheel(wheel),
                 .key_down => |key_event| self.applyKeyDown(key_event),
                 .key_up => {},
                 .environment => |change| self.current_environment.apply(change),
@@ -2443,6 +2443,7 @@ pub fn Context(comptime config: Config) type {
                 .os_gesture => |gesture| {
                     input_state.os_gestures[input_state.os_gesture_count] = gesture;
                     input_state.os_gesture_count += 1;
+                    if (features.gestures) self.applyOsGesture(gesture);
                 },
                 .gamepad => |pad_event| self.applyGamepad(pad_event),
                 .composition => |composed| keepComposition(frame, input_state, composed),
@@ -2497,6 +2498,7 @@ pub fn Context(comptime config: Config) type {
             var copy = preedit;
             copy.text = input_state.composition_text[0..kept];
             copy.caret = @min(preedit.caret, @as(u32, @intCast(kept)));
+            for (&copy.target) |*offset| offset.* = @min(offset.*, @as(u32, @intCast(kept)));
             input_state.composition = copy;
         }
 
@@ -2764,18 +2766,63 @@ pub fn Context(comptime config: Config) type {
         fn wheelUnits(self: *const Self, wheel: input.Wheel, axis: usize, scrolled_bounds: style.Rect) f32 {
             const page = if (axis == 0) scrolled_bounds.width else scrolled_bounds.height;
             const delta = wheel.delta[axis];
+            const line = self.current_environment.ui_font.lineHeight();
             return switch (wheel.unit) {
                 .units => delta,
-                .lines => delta * input.Wheel.line_units,
+                .lines => delta * line,
                 .pages => delta * page,
                 .steps => switch (self.current_environment.wheel_scroll) {
-                    .lines => |lines| delta * lines * input.Wheel.line_units,
+                    .lines => |lines| delta * lines * line,
                     .page => delta * page,
                 },
             };
         }
 
-        /// Past the touch slop, the pointer's axis locks, and the innermost
+        /// Control held, the innermost element under the wheel that zooms
+        /// scales about it. False when none does, or the wheel is coasting
+        /// after a scroll, so it scrolls as without Control.
+        noinline fn zoomByWheel(self: *Self, wheel: input.Wheel) bool {
+            if (wheel.delta[1] == 0 or wheel.phase == .momentum or wheel.phase == .momentum_ended) return false;
+            const owner = self.zoomOwner(self.topmostAt(wheel.position), wheel.position, wheel.position) orelse return false;
+            self.zoomAbout(owner.hash, wheel.position, wheel.zoomScale());
+            return true;
+        }
+
+        /// A touchpad's pinch zooms what two touches at its position would,
+        /// until it ends, and a hold or a pinch stops what coasts under it.
+        /// What ends a pinch changes nothing, since a platform may not say
+        /// its scale again.
+        noinline fn applyOsGesture(self: *Self, gesture: input.OsGesture) void {
+            const input_state = &self.memory.input;
+            if (gesture.kind == .swipe) return;
+            if (gesture.phase == .began) self.stopCoastingAt(gesture.position);
+            if (gesture.kind != .pinch) return;
+            switch (gesture.phase) {
+                .began => input_state.os_pinch = if (self.zoomOwner(self.topmostAt(gesture.position), gesture.position, gesture.position)) |owner| .{ .owner = owner.hash } else null,
+                .changed => {},
+                .ended, .cancelled => input_state.os_pinch = null,
+            }
+            const pinch = if (input_state.os_pinch) |*active| active else return;
+            self.zoomAbout(pinch.owner, gesture.position, gesture.scale / pinch.scale);
+            const manipulated = input_state.manipulate(pinch.owner);
+            manipulated.translation[0] += gesture.translation[0];
+            manipulated.translation[1] += gesture.translation[1];
+            manipulated.rotation += gesture.rotation - pinch.rotation;
+            pinch.rotation = gesture.rotation;
+            if (isZoom(gesture.scale)) pinch.scale = gesture.scale;
+        }
+
+        fn zoomAbout(self: *Self, owner_hash: u64, pivot: [2]f32, scale: f32) void {
+            const manipulated = self.memory.input.manipulate(owner_hash);
+            manipulated.pivot = pivot;
+            if (isZoom(scale)) manipulated.scale *= scale;
+        }
+
+        fn isZoom(scale: f32) bool {
+            return scale > 0 and std.math.isNormal(scale);
+        }
+
+        /// Past the drag threshold, the pointer's axis locks, and the innermost
         /// element under its press that pans on that axis and can still
         /// move that way takes it, so a list inside a list scrolls the
         /// outer one once the inner one is at its end. From then on each
@@ -2788,8 +2835,9 @@ pub fn Context(comptime config: Config) type {
             if (gesture.held()) return;
             if (!gesture.past_slop) {
                 const moved: [2]f32 = .{ position[0] - gesture.press_position[0], position[1] - gesture.press_position[1] };
-                const slop = interaction.Gestures.touch_slop;
-                if (moved[0] * moved[0] + moved[1] * moved[1] < slop * slop) return;
+                const distance_squared = moved[0] * moved[0] + moved[1] * moved[1];
+                const threshold = self.current_environment.drag_threshold;
+                if (distance_squared == 0 or distance_squared < threshold * threshold) return;
                 gesture.past_slop = true;
                 gesture.long_press_owner = 0;
                 const axis: usize = if (@abs(moved[0]) >= @abs(moved[1])) 0 else 1;
@@ -2929,7 +2977,7 @@ pub fn Context(comptime config: Config) type {
         fn tap(self: *Self, region_index: u32, contact: *const InputState.Slot, released: input.Pointer) void {
             const region = &self.memory.results.regions[region_index];
             const tapped: input.Click = .{ .modifiers = contact.press_modifiers, .kind = released.kind, .origin = self.memory.input.applying_origin };
-            if (features.gestures and region.gestures.double_tap) self.memory.input.tapDelayed(region.hash, released.at, tapped) else self.pointerClick(region.hash, tapped, released);
+            if (features.gestures and region.gestures.double_tap) self.memory.input.tapDelayed(region.hash, released.at, tapped, self.current_environment.double_click_seconds) else self.pointerClick(region.hash, tapped, released);
         }
 
         fn pointerClick(self: *Self, hash: u64, released_click: input.Click, released: input.Pointer) void {
@@ -2959,11 +3007,12 @@ pub fn Context(comptime config: Config) type {
         /// record's `now`, and asks for a frame when the next one is.
         fn runGestureTimers(self: *Self) void {
             const input_state = &self.memory.input;
+            const settings = &self.current_environment;
             input_state.timers_armed = false;
             for (&input_state.contacts) |*slot| {
                 const contact = &(slot.* orelse continue);
                 if (contact.gesture.long_press_owner == 0) continue;
-                const due = contact.gesture.longPressDue();
+                const due = contact.gesture.longPressDue(settings.long_press_seconds);
                 if (contact.gesture.held()) {
                     input_state.timers_armed = true;
                 } else if (self.now_instant.isBefore(due)) {
@@ -2973,8 +3022,9 @@ pub fn Context(comptime config: Config) type {
             }
             for (&input_state.pending_taps) |*slot| {
                 const pending = slot.* orelse continue;
-                if (self.now_instant.isBefore(pending.due())) {
-                    self.requestFrameAt(pending.due());
+                const due = pending.due(settings.double_click_seconds);
+                if (self.now_instant.isBefore(due)) {
+                    self.requestFrameAt(due);
                     input_state.timers_armed = true;
                 } else {
                     input_state.addClick(pending.hash, pending.click);
@@ -3226,8 +3276,9 @@ pub fn Context(comptime config: Config) type {
         /// summed, or null when nothing moved it. `translation` is how far
         /// the content should move: with a pointer that pans the element,
         /// with the centroid of two that zoom it, and against the wheel.
-        /// Two pointers zooming it also scale and rotate it, about `pivot`,
-        /// where their centroid ended. A scroll container scrolls itself
+        /// Two pointers or a touchpad's pinch zooming it also scale and
+        /// rotate it, about `pivot`, where their centroid ended, and
+        /// Control with the wheel scales it about the wheel. A scroll container scrolls itself
         /// and reports it here too.
         ///
         /// ```zig

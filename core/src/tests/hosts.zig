@@ -404,6 +404,21 @@ test "append copies a composition's, a text edit's and a data drop's bytes" {
     try testing.expectEqual(@as(u32, 0), builder.dropped_text_bytes);
 }
 
+test "append copies a UI font's family, and reports what the environment does not keep of it" {
+    var event_buffer: [2]zui.Event = undefined;
+    var text_buffer: [80]u8 = undefined;
+    var builder: zui.RecordBuilder = .init(&event_buffer, &text_buffer);
+    builder.begin(.{ .now = .zero, .viewport = .{ 100, 100 } });
+    var family = "Adwaita Sans".*;
+    builder.append(.{ .environment = .{ .ui_font = .{ .family = &family, .size = 15 } } });
+    family = @splat('x');
+    try testing.expectEqualStrings("Adwaita Sans", builder.events()[0].environment.ui_font.family);
+    try testing.expectEqual(@as(u32, 0), builder.dropped_text_bytes);
+    builder.append(.{ .environment = .{ .ui_font = .{ .family = "a" ** 70, .size = 15 } } });
+    try testing.expectEqualStrings("a" ** zui.UiFont.capacity, builder.events()[1].environment.ui_font.family);
+    try testing.expectEqual(@as(u32, 70 - zui.UiFont.capacity), builder.dropped_text_bytes);
+}
+
 test "a record builder is handed on from the host to the application to an agent, and its record says whose each event is" {
     var event_buffer: [8]zui.Event = undefined;
     var builder: zui.RecordBuilder = .init(&event_buffer, &.{});

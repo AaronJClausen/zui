@@ -81,7 +81,7 @@ pub const ChromePresses = struct {
 
     /// Between presses, because the host sees no release of a press handed to
     /// the window manager.
-    pub const double_click_seconds = zui.Gestures.double_tap_seconds;
+    pub const double_click_seconds: f64 = (zui.Environment{}).double_click_seconds;
 
     pub const Press = union(enum) {
         reaches_zui,

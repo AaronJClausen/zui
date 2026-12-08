@@ -985,7 +985,9 @@ fn viewerKeys(app: *App, ui: *Ui) void {
 `scroll` makes a container scroll with the wheel on the axes it names
 and clips them. `clip` clips without scrolling. Content outside a clip
 is culled, so it emits no render commands. The offset lives in the state
-table under the container's id, so you can read it and set it.
+table under the container's id, so you can read it and set it. A wheel's
+line is the system's UI font's, or 40/3 units where the host reports
+none.
 
 `src/ui/library.zig`
 
@@ -1022,24 +1024,28 @@ fn photoGrid(app: *App, ui: *Ui) void {
 ### Gestures and intents · *shipped*
 
 An element declares what it accepts from pointers with `gestures`. Once
-a pointer moves 8 units from where it pressed
-(`zui.Gestures.touch_slop`), its axis locks, and it goes to the
-innermost element under the press that pans on that axis and can still
-move that way. So a vertical swipe on a horizontal filmstrip scrolls the
-page around it, a swipe past the strip's end does too, and the button it
-started on loses the press: no click. Scroll containers pan by touch and
-pen on their scrolled axes; the mouse keeps the wheel, so a mouse drag
-in a list stays with what it pressed. `ui.manipulation(id)` reports what
-pans and the wheel did to an element this frame. Declaring a gesture
-makes the element interactive, and without `features.gestures` it is
-ignored, so widgets declare it for every context: `zui_widgets`' slider
-keeps a horizontal drag. Two pointers pressed inside an element with
-`.gestures.zoom` zoom the innermost one, even when the pinch starts on a
-list inside it, and `manipulation` adds their scale, rotation and pivot.
-An element with `.long_press` turns a press held still for half a second
-into `contextRequested`, as a right click and the menu key do, and one
-with `.double_tap` reports `doubleTapped`, delaying only its own single
-tap until the window passes. `dismissed`, `adjusted` and `navigated`
+a pointer moves 8 units from where it pressed, or as far as the system
+says (`drag_threshold` in the environment), its axis locks, and it goes
+to the innermost element under the press that pans on that axis and can
+still move that way. So a vertical swipe on a horizontal filmstrip
+scrolls the page around it, a swipe past the strip's end does too, and
+the button it started on loses the press: no click. Scroll containers
+pan by touch and pen on their scrolled axes; the mouse keeps the wheel,
+so a mouse drag in a list stays with what it pressed.
+`ui.manipulation(id)` reports what pans and the wheel did to an element
+this frame. Declaring a gesture makes the element interactive, and
+without `features.gestures` it is ignored, so widgets declare it for
+every context: `zui_widgets`' slider keeps a horizontal drag. Two
+pointers pressed inside an element with `.gestures.zoom` zoom the
+innermost one, even when the pinch starts on a list inside it, and
+`manipulation` adds their scale, rotation and pivot. A touchpad's pinch
+that the OS recognized does the same, and Control with the wheel scales
+by 1.2 a notch about the pointer, so the code below zooms with all
+three. An element with `.long_press` turns a press held still for half a
+second (`long_press_seconds`) into `contextRequested`, as a right click
+and the menu key do, and one with `.double_tap` reports `doubleTapped`,
+delaying only its own single tap until the window
+(`double_click_seconds`) passes. `dismissed`, `adjusted` and `navigated`
 read Escape and the arrows on the focused element. A flick coasts on
 after the finger lifts, slowing down, through the same `manipulation`
 and scrolling, with `nextFrame` asking for each frame until it stops. An
@@ -1088,8 +1094,8 @@ fn viewer(app: *App, ui: *Ui) void {
 ### Drag and drop · *shipped*
 
 A card that declares `.gestures.drag` is arbitrated with every other
-gesture: once the pointer passes the touch slop, the card takes it on
-the axes no element around it pans on, so in a list that scrolls
+gesture: once the pointer passes the drag threshold, the card takes it
+on the axes no element around it pans on, so in a list that scrolls
 vertically a sideways swipe drags the card and a vertical one scrolls
 the list, while the mouse, which scrolls lists with its wheel, drags on
 both. `ui.dragging(id)` reports the pointer and how far it has moved,
@@ -1294,8 +1300,16 @@ holds the current values: theme, contrast, reduced motion and
 transparency, text scale, locale, reading direction, HDR headroom,
 power, window focus, the user's accent color (`null` where the system
 has none), and whether the system material (Mica on Windows, a
-compositor's blur on Wayland or X11) shows behind the window. The native
-Windows host reads them from the system, the accent from
+compositor's blur on Wayland or X11) shows behind the window. It also
+holds the settings the hosts will report with
+`20-input:05-system-settings` and stages 21, 24 and 33, each at a
+default that changes nothing until then: the UI font, the clock and
+first weekday, safe-area insets and the on-screen keyboard's area, how
+the user points, the drag threshold, long press, caret blink, key repeat
+and scroll bars, and the device, its mode, its fold and its monitors. An
+application that knows one appends it itself, as
+`.{ .environment = .{ .drag_threshold = 4 } }`, and the gestures follow
+it. The native Windows host reads them from the system, the accent from
 `DwmGetColorizationColor`, and the native Linux host reads the theme,
 contrast, reduced motion, accent and text scale from the XDG desktop
 portal and power from UPower and power-profiles-daemon, over D-Bus, the
@@ -4618,7 +4632,9 @@ sending input one way and drawing frames that come back. the native
 hosts'`zig build remote` runs the tour this way. The wire renderer
 declares `Ui`'s commands, colors and payload types, so an application
 with images, custom payloads or materials runs over the wire unchanged.
-The wire host passes the host conformance suite.
+A frame carries its chrome regions, which the client hands to its own
+host, so a remote window can draw its own title bar. The wire host
+passes the host conformance suite.
 
 `tools/remote_viewer.zig`
 

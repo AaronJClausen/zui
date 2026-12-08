@@ -112,6 +112,15 @@ pub const Deserializer = struct {
     pub fn read(self: Deserializer, comptime T: type) ReadError!T {
         return decodeValue(T, self.reader, self.storage);
     }
+
+    /// Reads a written `[]const u8`, refusing one longer than `limit`.
+    pub fn readBytesUpTo(self: Deserializer, limit: usize) ReadError![]const u8 {
+        const length = try readLength(self.reader);
+        if (length > limit) return error.Malformed;
+        const bytes = try self.storage.take(u8, length);
+        try self.reader.readSliceAll(bytes);
+        return bytes;
+    }
 };
 
 /// Fixed memory that decoded slices are placed in.

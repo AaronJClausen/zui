@@ -1095,6 +1095,89 @@ test "a session sends the text around the selection, cut at characters, when the
     try testing.expectEqual(@as(u32, 0), long_selection[0]);
 }
 
+test "a composition cut to fit keeps its caret and its clause inside what is left" {
+    const SmallInputUi = zui.Context(.{ .limits = .{ .max_elements = 16, .max_events_per_frame = 4, .max_input_contacts = 1, .max_text_input_bytes = 4 } });
+    var ui: SmallInputUi = try .init(testing.allocator, testing.io);
+    defer ui.deinit(testing.allocator);
+    const viewport: [2]f32 = .{ 100, 100 };
+    ui.beginFrame(&.{ .params = .{ .now = .zero, .viewport = viewport } });
+    ui.box(.{ .id = session_field, .focusable = true, .layout = .{ .sizing = .{ .width = .fixed(40), .height = .fixed(20) } } });
+    ui.requestFocus(session_field);
+    ui.release(ui.endFrame());
+    ui.beginFrame(&.{ .params = .{ .now = .zero, .viewport = viewport }, .events = &.{.{ .composition = .{ .field = session_field.hash, .text = "かな", .caret = 6, .target = .{ 3, 6 }, .at = .zero } }} });
+    const composition = ui.composition().?;
+    try testing.expectEqualStrings("か", composition.text);
+    try testing.expectEqual(@as(u32, 3), composition.caret);
+    try testing.expectEqual([2]u32{ 3, 3 }, composition.target);
+    ui.release(ui.endFrame());
+}
+
+test "every environment setting has its default until a change, which applies before the declaration of the frame that carries it" {
+    var harness: Harness = .{};
+    try harness.init();
+    defer harness.deinit();
+
+    const fold: zui.Fold = .{ .area = .{ .x = 400, .width = 20, .height = 600 }, .half_open = true, .separates = true };
+    const changes = [_]zui.EnvironmentChange{
+        .{ .theme = .dark },
+        .{ .contrast = .high },
+        .{ .reduced_motion = true },
+        .{ .reduced_transparency = true },
+        .{ .text_scale = 1.25 },
+        .{ .locale = try .parse("fr-CA") },
+        .{ .direction = .right_to_left },
+        .{ .hour_cycle = .h23 },
+        .{ .first_weekday = .sunday },
+        .{ .hdr_headroom = 4 },
+        .{ .power = .saver },
+        .{ .window_focused = false },
+        .{ .system_material = true },
+        .{ .custom_title_bar = true },
+        .{ .window_maximized = true },
+        .{ .window_state = .fullscreen },
+        .{ .accent = .rgb(0x3366ff) },
+        .{ .ui_font = .{ .family = "Adwaita Sans", .size = 15 } },
+        .{ .popup_surfaces = true },
+        .{ .pointer_lock = .confined },
+        .{ .safe_area = .{ .top = 44, .bottom = 34 } },
+        .{ .keyboard_area = .{ .y = 400, .width = 800, .height = 200 } },
+        .{ .pointing = .{ .fine = false, .hover = false, .any_coarse = true } },
+        .{ .device = .tablet },
+        .{ .device_mode = .slate },
+        .{ .idiom_choice = .touch },
+        .{ .viewing_distance = .hand },
+        .{ .fold = fold },
+        .{ .monitors = .{ .count = 3, .current = @enumFromInt(2) } },
+        .{ .assistive_technology = true },
+        .{ .double_click_seconds = 0.4 },
+        .{ .double_click_distance = 4 },
+        .{ .drag_threshold = 4 },
+        .{ .long_press_seconds = 0.6 },
+        .{ .caret_blink_seconds = 0.53 },
+        .{ .wheel_scroll = .page },
+        .{ .key_repeat_delay_seconds = 0.25 },
+        .{ .key_repeat_interval_seconds = 0.02 },
+        .{ .scroll_bars = .overlay },
+    };
+    try testing.expectEqual(std.meta.tags(std.meta.Tag(zui.EnvironmentChange)).len, changes.len);
+    for (changes, std.meta.tags(std.meta.Tag(zui.EnvironmentChange))) |change, setting| {
+        try testing.expectEqual(setting, std.meta.activeTag(change));
+        const ui = harness.beginEvents(&.{.{ .environment = change }});
+        switch (change) {
+            .ui_font => |font| {
+                try testing.expectEqualStrings(font.family, ui.environment().ui_font.family());
+                try testing.expectEqual(font.size, ui.environment().ui_font.size);
+            },
+            inline else => |value, tag| {
+                const default = @field(zui.Environment{}, @tagName(tag));
+                try testing.expect(!std.meta.eql(default, value));
+                try testing.expectEqual(value, @field(ui.environment(), @tagName(tag)));
+            },
+        }
+        _ = try harness.end();
+    }
+}
+
 test "a composition lasts until it ends, is committed or focus moves, and a host's edits reach the focused field alone" {
     var harness: Harness = .{};
     try harness.init();
