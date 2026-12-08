@@ -22,7 +22,7 @@ which path each element took is reported in `Diagnostics`.
 
 | Item | Status |
 |---|---|
-| `28-embed:02-shared-textures` Textures shared on one device | not started |
+| `28-embed:02-shared-textures` Textures shared on one device | in progress: slice A done, streams in the core, the drawing stage and the CPU renderer; next slice B, the GPU backends, the GPU renderer and `zui_app` |
 | `28-embed:03-across-processes` GPU memory shared between processes | not started |
 | `28-embed:04-compositor-layers` Layers the system composites | not started |
 | `28-embed:05-minimap-sample` The minimap sample | not started |

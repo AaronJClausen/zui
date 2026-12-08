@@ -9,4 +9,7 @@ test "zui initializes a context in a buffer" {
 
 test {
     _ = @import("icons/icons.zig");
+    _ = @import("settings/tests.zig");
+    _ = @import("feed/tests.zig");
+    _ = @import("windows/tests.zig");
 }

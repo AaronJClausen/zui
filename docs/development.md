@@ -204,17 +204,17 @@ minutes:
   alone: on Linux, in four jobs from the root, `apps/tour/`; the test
   card, the review and `draw/`; `themes/`; and the small packages,
   `text/glyphs/`, `text/fonts/`, `text/truetype/`, `gpu/`, `gpu/webgl/`,
-  `examples/`, `renderers/webgl/`, `profile/` and `apps/profile/`, the
-  profile viewer. Each job takes the packages of its list that the
-  change reaches, from `changes`' `--list`, and runs `test-all` and
-  `check-all` with `-Dpackages` naming them, then `check-all` for x86-64
-  Windows and for ARM64 macOS. `themes/`' design tests take minutes to
-  compile on one thread for each target, so its job runs the tests and
-  the two cross-target checks side by side. `apps/test_card/`'s tests,
-  which compare its scenes' committed snapshots exactly, and
-  `apps/review/`'s, which compare a scripted review's verdicts and
-  report with its snapshots exactly, also run on Windows and macOS, as
-  `test-all` with `-Dpackages`;
+  `renderers/webgl/`, `profile/` and `apps/profile/`, the profile
+  viewer. Each job takes the packages of its list that the change
+  reaches, from `changes`' `--list`, and runs `test-all` and `check-all`
+  with `-Dpackages` naming them, then `check-all` for x86-64 Windows and
+  for ARM64 macOS. `themes/`' design tests take minutes to compile on
+  one thread for each target, so its job runs the tests and the two
+  cross-target checks side by side. `apps/test_card/`'s tests, which
+  compare its scenes' committed snapshots exactly, and `apps/review/`'s,
+  which compare a scripted review's verdicts and report with its
+  snapshots exactly, also run on Windows and macOS, as `test-all` with
+  `-Dpackages`;
 - `gpu/`'s shaders, when `gpu/` changes, in a job from `gpu/` with the
   Khronos tools and naga 30.0.2 (cached by its version) installed:
   `shaders-check-glsl`, which validates each GLSL and GLSL ES stage and
@@ -299,7 +299,13 @@ minutes:
   agents, its `check` there, for x86-64 Windows and ARM64 macOS (on
   macOS, without the window) and with `-Dzui-tracy=true`, which links
   Tracy's client, and `smoke`, which draws the app's window and closes
-  it.
+  it;
+- `examples/`, the samples, in one job on Linux under a headless Weston,
+  as the template's: its tests (each sample's screens audited in five
+  views, headless, and the remote sample's viewer and served application
+  joined over the loopback interface), `check` there, for x86-64 Windows
+  and for ARM64 macOS, and `smoke`, which draws each sample's window for
+  120 frames and closes it.
 
 On Windows and on macOS, `apps/test_card/`'s and `apps/review/`'s tests
 and `renderers/terminal/`'s steps run in one job. Each step, and each
@@ -332,8 +338,9 @@ the 32-bit x86 Linux shards in ReleaseFast; each pure package's tests,
 and `hosts/web/`'s, in ReleaseSafe and in ReleaseFast, and
 `hosts/web/`'s `test-demo` in ReleaseSafe; `hosts/native/`'s tests in
 ReleaseSafe on Windows and under a headless Weston, and
-`examples/template/`'s under Weston; and the CPU the tour uses while
-idle, under Weston on the GPU renderer, shown in the job summary.
+`examples/template/`'s and `examples/`'s under Weston; and the CPU the
+tour uses while idle, under Weston on the GPU renderer, shown in the job
+summary.
 
 The Cache cleanup workflow (`.github/workflows/cache-cleanup.yml`) runs
 after every CI run, daily, and by hand, where `dry-run` only prints what

@@ -233,7 +233,7 @@ API, what it draws or reports, its limits, and its build steps.
 | `zui-profile` | [profile/](profile/README.md) | the profiler's program: `report` and `query`, which analyze a trace `zui_profile` wrote into `report.md`, `report.json` and answers, and `setup` and `restore`, which put the machine in a steady state for measuring and back |
 | `zui_template` | [examples/template/](examples/template/README.md) | the template project: a small app of tested screens, background work and a component on `zui_app`, the native host and the GPU renderer, which `zig build new` makes new apps from |
 | — | [plugins/zui/](plugins/zui/README.md) | guides and skills for coding agents that build apps with zui |
-| — | [examples/](examples/) | samples; a skeleton today |
+| `zui_examples` | [examples/](examples/README.md) | four samples, each an app in a window of its own with headless tests: a settings screen in two designs, a live feed, an inspector in a second window, and an app drawn in another process |
 
 ## Development
 

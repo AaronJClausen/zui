@@ -175,6 +175,7 @@ In progress: [the group](../roadmap/11-polish/README.md).
 | [`11-polish:07-zui-icons`](11-polish/07-zui-icons.md) `zui_icons` | done |
 | [`11-polish:08-zui-themes`](11-polish/08-zui-themes.md) `zui_themes` | done |
 | [`11-polish:09-template-project`](11-polish/09-template-project.md) The template project | done |
+| [`11-polish:10-samples`](11-polish/10-samples.md) Samples | done: a settings screen in two designs, a live feed, an inspector in a second window, and an app drawn in another process, each with headless tests |
 | [`11-polish:11-profiling-guide`](11-polish/11-profiling-guide.md) A profiling guide | done |
 | [`11-polish:13-design-vocabulary`](11-polish/13-design-vocabulary.md) The design vocabulary and the appearance contract | done |
 | [`11-polish:14-zui-design`](11-polish/14-zui-design.md) `zui_design`: tokens from seeds and preferences | done |

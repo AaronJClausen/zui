@@ -5,8 +5,11 @@
     .minimum_zig_version = "0.16.0",
     .dependencies = .{
         .zui_core = .{ .path = "../core" },
+        .zui_draw = .{ .path = "../draw" },
         .zui_fonts = .{ .path = "../text/fonts" },
         .zui_truetype = .{ .path = "../text/truetype" },
+        .zui_gpu_renderer = .{ .path = "../renderers/gpu" },
+        .zui_host = .{ .path = "../hosts/native" },
     },
-    .paths = .{ "build.zig", "build.zig.zon", "samples" },
+    .paths = .{ "build.zig", "build.zig.zon", "samples", "README.md" },
 }

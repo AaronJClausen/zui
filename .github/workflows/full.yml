@@ -112,7 +112,6 @@ jobs:
           - gpu/webgl
           - gpu/vulkan
           - themes
-          - examples
           - renderers/webgl
           - renderers/cpu
           - renderers/gpu
@@ -210,6 +209,25 @@ jobs:
     defaults:
       run:
         working-directory: examples/template
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-zig
+        with:
+          use-cache: false
+      - uses: ./.github/actions/wayland-session
+      - run: zig build test -Doptimize=ReleaseSafe
+
+  samples:
+    name: "examples: test ReleaseSafe (ubuntu-latest, Weston)"
+    needs: fresh
+    if: needs.fresh.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      LIBGL_ALWAYS_SOFTWARE: "1"
+    defaults:
+      run:
+        working-directory: examples
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup-zig

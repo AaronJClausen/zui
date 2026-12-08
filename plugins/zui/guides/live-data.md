@@ -12,7 +12,10 @@ and the app wakes to draw what arrived. A screen never waits.
 
 `zig build add -- loaded <name>` writes a `Task` with its screen, and
 `live` a `Latest`. The other two are explained above their declarations
-in `core/zui_async/zui_async.zig`.
+in `core/zui_async/zui_async.zig`. The zui repository's
+`examples/samples/feed/` puts a `Stream` behind a paused, filtered list,
+and `examples/samples/remote/` draws an app that runs in another
+process.
 
 ## Work
 

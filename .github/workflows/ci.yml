@@ -52,6 +52,7 @@ jobs:
       renderers-terminal: ${{ steps.affected.outputs.renderers-terminal }}
       hosts-native: ${{ steps.affected.outputs.hosts-native }}
       hosts-web: ${{ steps.affected.outputs.hosts-web }}
+      examples: ${{ steps.affected.outputs.examples }}
       examples-template: ${{ steps.affected.outputs.examples-template }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -78,7 +79,7 @@ jobs:
           python3 .github/scripts/affected_packages.py "$BASE" \
             --list packages-tour=apps/tour \
             --list packages-drawn=apps/test_card,apps/review,draw \
-            --list packages-small=text/glyphs,text/fonts,text/truetype,gpu,gpu/webgl,examples,renderers/webgl,profile,apps/profile \
+            --list packages-small=text/glyphs,text/fonts,text/truetype,gpu,gpu/webgl,renderers/webgl,profile,apps/profile \
             --list packages-themes=themes \
             --list packages-snapshots=apps/test_card,apps/review \
             | tee -a "$GITHUB_OUTPUT"
@@ -646,6 +647,31 @@ jobs:
       - name: Check with Tracy's client linked
         run: zig build check -Dzui-tracy=true
       - name: Draw the app's window, then close it
+        run: timeout -k 10 120 zig build smoke
+
+  # The samples build the native host and the GPU renderer, as the template
+  # does, so they run under a headless Weston, and Windows and macOS are
+  # cross-checked.
+  samples:
+    name: "examples: test, check, cross-check and run (ubuntu-latest, Weston)"
+    needs: changes
+    if: needs.changes.outputs.examples == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      LIBGL_ALWAYS_SOFTWARE: "1"
+    defaults:
+      run:
+        working-directory: examples
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-zig
+      - uses: ./.github/actions/wayland-session
+      - run: zig build test
+      - run: zig build check
+      - run: zig build check -Dtarget=x86_64-windows
+      - run: zig build check -Dtarget=aarch64-macos
+      - name: Draw each sample's window, then close it
         run: timeout -k 10 120 zig build smoke
 
   # What the browser runs compiles for wasm32-freestanding, so the tests run
