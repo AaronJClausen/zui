@@ -274,12 +274,15 @@ minutes:
   the `theme` example's `--check`, the `tour` target's visit of every
   screen, which fails on a layer or glyph atlas overflow or diagnostics
   that are not clean, the `test-card` target's drawing of every scene,
-  held to the same, its script through the Wayland host's event
-  handlers, and the `review` target's drawing of 30 frames, held to the
-  same; and the test card's `--script` again under `xvfb-run` with
-  `ZUI_HOST_BACKEND=x11`, through the X11 host's. A headless Weston has
-  no seat, so no clipboard, and the `services` example's `--check` runs
-  on a desktop, as the Windows examples do;
+  held to the same and its pixels, offscreen at every scale and in its
+  window, compared with the CPU reference's (the images of a scene that
+  differs are uploaded from `ZUI_TEST_CARD_FAILURES`), its script
+  through the Wayland host's event handlers, and the `review` target's
+  drawing of 30 frames, held to the same; and the test card's `--script`
+  again under `xvfb-run` with `ZUI_HOST_BACKEND=x11`, through the X11
+  host's. A headless Weston has no seat, so no clipboard, and the
+  `services` example's `--check` runs on a desktop, as the Windows
+  examples do;
 - `hosts/web/`: on Linux, three jobs. One runs its tests in Debug with
   `check` there and for x86-64 Windows and ARM64 macOS. One runs, one
   after another, `test-demo` in Node, `test-input` in headless Google

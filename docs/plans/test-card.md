@@ -12,7 +12,7 @@ in `docs/roadmap/11-polish/README.md`, where their progress is recorded:
 | T1 | `11-polish:38-test-card` | the app, its scenes and its `test-card` targets |
 | T2 | `11-polish:39-frame-snapshots` | each scene's frame as committed text, compared exactly on every OS |
 | T3 | `11-polish:40-terminal-snapshots` | the terminal's cells of each scene, committed and compared exactly |
-| T4 | `11-polish:41-pixel-hashes` | each scene's pixels hashed per rasterizer, with the approved image rebuilt on a mismatch |
+| T4 | `11-polish:41-pixel-hashes` | each scene's pixels compared with the CPU reference's, within the tolerance of each kind of primitive, at every scale |
 | T5 | `11-polish:42-scripted-input` | input through each host's own event path, its effects checked |
 | T6 | `11-polish:43-test-card-review` | the test card's review mode: approve a scene by looking at it |
 | T7 | `11-polish:44-test-card-on-the-web` | the card in the web checks: WebAssembly lays it out as native does, and WebGL draws it as sokol does |

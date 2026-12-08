@@ -71,6 +71,12 @@ const GpuRenderer = struct {
         self.gpu.zuiDetachSurface(surface);
     }
 
+    /// The last frame drawn for the surface of `window`, read back whole into
+    /// `into`, 4 bytes a pixel, rows from the top, premultiplied.
+    pub fn readFrame(self: *GpuRenderer, window: zui.WindowId, into: []u8) !void {
+        return self.gpu.readFrame(window, into);
+    }
+
     pub fn glyphOverflows(self: *const GpuRenderer) u32 {
         return self.gpu.glyphOverflows();
     }

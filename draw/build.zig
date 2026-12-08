@@ -95,6 +95,11 @@ pub fn build(b: *std.Build) void {
 
     const truetype_dependency = b.dependency("zui_truetype", core_options.on(target, optimize));
     const card = testCardModules(b, target, optimize, core_options, truetype_dependency);
+    b.modules.put(b.allocator, b.dupe("test_card_headless"), card.headless) catch @panic("out of memory");
+    _ = b.addModule("zui_card_check", cardCheckModuleOptions(b, card, draw_module, core_options));
+    const card_check_tests = b.addTest(.{ .filters = test_filters, .name = "zui-draw-card-check", .root_module = b.createModule(cardCheckModuleOptions(b, card, draw_module, core_options)) });
+    test_step.dependOn(&b.addRunArtifact(card_check_tests).step);
+    check_step.dependOn(&card_check_tests.step);
     const frame_tests = b.addTest(.{ .filters = test_filters, .name = "zui-draw-frames", .root_module = frameTestsModule(b, target, optimize, core_options, draw_module, card) });
     test_step.dependOn(&b.addRunArtifact(frame_tests).step);
     check_step.dependOn(&frame_tests.step);
@@ -238,20 +243,38 @@ fn approvedImagesModule(b: *std.Build, card: TestCardModules, draw_module: *std.
             .{ .name = "test_card_headless", .module = card.headless },
         },
     });
-    if (is_test) {
-        const approved_images = b.addWriteFiles();
-        _ = approved_images.addCopyDirectory(card.snapshots, "", .{ .include_extensions = &.{".reference.png"} });
-        const approved_root = approved_images.add("approved.zig",
-            \\/// The image `zig build approve` wrote of the test card's scene
-            \\/// named `scene`.
-            \\pub fn of(comptime scene: []const u8) []const u8 {
-            \\    return @embedFile(scene ++ ".reference.png");
-            \\}
-            \\
-        );
-        module.addImport("test_card_approved_images", b.createModule(.{ .root_source_file = approved_root }));
-    }
+    if (is_test) module.addImport("test_card_approved_images", embeddedApprovedImages(b, card));
     return module;
+}
+
+/// The module with each scene's approved image embedded, from the card's
+/// snapshots.
+fn embeddedApprovedImages(b: *std.Build, card: TestCardModules) *std.Build.Module {
+    const approved_images = b.addWriteFiles();
+    _ = approved_images.addCopyDirectory(card.snapshots, "", .{ .include_extensions = &.{".reference.png"} });
+    const approved_root = approved_images.add("approved.zig",
+        \\/// The image `zig build approve` wrote of the test card's scene
+        \\/// named `scene`.
+        \\pub fn of(comptime scene: []const u8) []const u8 {
+        \\    return @embedFile(scene ++ ".reference.png");
+        \\}
+        \\
+    );
+    return b.createModule(.{ .root_source_file = approved_root });
+}
+
+/// `zui_card_check`: the card's scenes drawn by a renderer and compared
+/// with the reference's, for the packages of renderers and hosts.
+fn cardCheckModuleOptions(b: *std.Build, card: TestCardModules, draw_module: *std.Build.Module, core_options: CoreOptions) std.Build.Module.CreateOptions {
+    const imports = b.allocator.dupe(std.Build.Module.Import, &.{
+        .{ .name = "zui", .module = coreModule(b, card.target, card.optimize, core_options, "zui") },
+        .{ .name = "zui_testing", .module = coreModule(b, card.target, card.optimize, core_options, "zui_testing") },
+        .{ .name = "zui_draw", .module = draw_module },
+        .{ .name = "zui_test_card", .module = card.test_card },
+        .{ .name = "test_card_headless", .module = card.headless },
+        .{ .name = "test_card_approved_images", .module = embeddedApprovedImages(b, card) },
+    }) catch @panic("out of memory");
+    return .{ .root_source_file = b.path("src/card_check.zig"), .target = card.target, .optimize = card.optimize, .imports = imports };
 }
 
 /// The benchmarks always measure ReleaseFast, on the core's own scenes.

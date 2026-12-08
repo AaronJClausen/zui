@@ -195,6 +195,23 @@ target reads and writes them at run time, in the directory its build
 step passes, so a missing or stale one fails the check rather than the
 build.
 
+A renderer's pixels are compared with the reference's rather than
+approved for each rasterizer. `zig build test-card -- --check` in
+[hosts/native/](../../hosts/native/README.md) holds every scene until it
+settles, reads its frame back from an offscreen surface of the GPU
+renderer at each scale of `zui_testing.reference_scales` (1, 1.25, 1.5
+and 2) and from the window at its own scale, has the CPU reference draw
+the same frame, and compares each pixel within the tolerance of the kind
+of primitive that drew it, `zui_testing.reference_tolerances`; a pixel
+the reference left to the background must match exactly. At a scale of 1
+it compares with `<scene>.reference.png` as well. The CPU renderer's
+`zig build conformance` runs the same comparison. With
+`ZUI_TEST_CARD_FAILURES` set to a directory, a scene that differs writes
+`<scene>-<scale>.drawn.png`, the reference's or approved image beside it
+and their `-diff.png` there; every differing region is printed with the
+card's region, its kind, its pixel count, its largest difference and its
+bounds, and the process exits with an error.
+
 And `<scene>.reference.png` is each scene's approved image: the scene
 held until it settles and drawn by the CPU reference
 (`zui_draw.CpuRenderer`,

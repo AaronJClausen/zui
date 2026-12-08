@@ -47,12 +47,32 @@ and, for the GPU renderers to pass, `17-draw:05-renderers-on-draw`.
 
 **Spec.** §20.1.
 
-**Status.** Not started. `17-draw:04-conformance-on-the-reference` built
-what it compares with: the per-kind tolerances and scales in
-`zui_testing`, the reference's kind map in `zui_draw`, and `test-draw`
-on the reference. What remains is the test card's `--check` in each
-renderer and host target, a kind map for each approved image or the
-reference drawn beside the renderer, the diff images, and CI. Until
-`17-draw:05-renderers-on-draw`, the GPU renderers differ from the
-reference by far more than the tolerances at edges, borders, gradients
-and shadows (`17-draw:04`'s Status), so this item waits for it.
+**Status.** Built and passing here; CI has yet to run it. The comparison
+is `zui_testing.compareImages`
+(`core/zui_testing/image_comparison.zig`): two images by the kind map of
+the reference's drawing, within `reference_tolerances`, the differing
+pixels gathered by the card's region and kind with their count, largest
+difference and bounds, and a diff image. `zui_card_check`
+(`draw/src/card_check.zig`, a module of `zui_draw`) holds every scene
+until it settles, at each scale of `reference_scales`, has the reference
+draw it, compares it with what a renderer drew and, at a scale of 1,
+with the approved PNG too, and writes the drawn, reference (or approved)
+and diff images to `ZUI_TEST_CARD_FAILURES` when it is set. The three
+GPU backends' card tests and the GPU renderer's test now compare through
+`compareImages`, accepting what they did.
+`zig build test-card -- --check` in `hosts/native/` draws every scene
+offscreen at the four scales and in its window, and `zig build smoke`
+there runs it, with `ZUI_TEST_CARD_FAILURES` and an upload of the images
+set in the `native-linux` job of `ci.yml`; the CPU renderer's
+`zig build conformance` draws every scene offscreen at the four scales
+through the same check. It passed on Vulkan and on OpenGL, on Wayland
+and on X11, with no tolerance changed and no approved image. A window is
+compared at the pixel size the host gave it (640 by 385 on this
+machine's Xwayland), after the run, since the X11 host holds its next
+frame for 100 ms of an unanswered one and the reference's drawing is
+slow. The faults: a card drawn with rounder corners than the reference
+fails naming a rectangle's edge and writes the three images
+(`draw/src/card_check.zig`), and a corner a level off passes the
+tolerance and fails the exact check against the approved image. Left to
+the orchestrator: the row in `ROADMAP.md`, and moving this item once CI
+has run `native-linux`.

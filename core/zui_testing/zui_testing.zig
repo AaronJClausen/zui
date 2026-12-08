@@ -39,6 +39,14 @@ pub const kindsOf = reference_comparison.kindsOf;
 pub const encodedLevels = reference_comparison.encodedLevels;
 pub const levelDifference = reference_comparison.levelDifference;
 
+const image_comparison = @import("image_comparison.zig");
+pub const ImageComparison = image_comparison.ImageComparison;
+pub const DifferingRegion = image_comparison.DifferingRegion;
+pub const PixelBounds = image_comparison.PixelBounds;
+pub const max_differing_regions = image_comparison.max_differing_regions;
+pub const diff_colors = image_comparison.diff_colors;
+pub const compareImages = image_comparison.compareImages;
+
 const host_conformance = @import("host_conformance.zig");
 pub const HostConformance = host_conformance.HostConformance;
 pub const HostError = host_conformance.HostError;

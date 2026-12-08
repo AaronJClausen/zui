@@ -4,6 +4,7 @@ const zui = @import("zui");
 const zui_glyphs = @import("zui_glyphs");
 const zui_testing = @import("zui_testing");
 const zui_draw = @import("zui_draw");
+const zui_card_check = @import("zui_card_check");
 const zui_cpu_renderer = @import("zui_cpu_renderer");
 const test_card = @import("zui_test_card");
 const headless = @import("test_card_headless");
@@ -290,6 +291,32 @@ test "every scene of the test card, presented into a window, is its approved ima
         }
     }
     if (failed) return error.TestUnexpectedResult;
+}
+
+const ScaledCardRenderer = zui_cpu_renderer.RendererWith(.{ .target_size_limit = zui_card_check.largest_target });
+
+const ScaledCardDrawing = struct {
+    renderer: *ScaledCardRenderer,
+
+    pub fn drawInto(drawing: ScaledCardDrawing, size: [2]u32, frame: anytype, texels: [][4]u8) !void {
+        try drawing.renderer.zuiSubmit(.offscreen(.{ .pixel_size = size }), frame);
+        try testing.expectEqual(size, drawing.renderer.drawnSize());
+        @memcpy(texels, drawing.renderer.drawnTexels());
+    }
+};
+
+test "every scene of the test card, drawn offscreen through the renderer at every scale, is the CPU reference's drawing, and at a scale of 1 its approved image" {
+    var environment = try testing.environ.createMap(testing.allocator);
+    defer environment.deinit();
+    const check = try testing.allocator.create(zui_card_check.CardCheck(ScaledCardRenderer));
+    defer testing.allocator.destroy(check);
+    try check.init(testing.allocator, testing.io, try zui_card_check.openFailures(testing.io, environment.get(zui_card_check.failures_environment_variable)));
+    defer check.deinit();
+    var renderer: ScaledCardRenderer = undefined;
+    try renderer.init(.{ .gpa = testing.allocator, .io = testing.io, .surface = null }, &check.harness.text);
+    defer renderer.deinit();
+    renderer.clear_color = check.harness.card.background();
+    try testing.expectEqual(0, try check.checkEveryScene(ScaledCardDrawing{ .renderer = &renderer }));
 }
 
 test "a window resized, past the size reserved and back, is drawn at each size the host gives, allocating nothing after init" {

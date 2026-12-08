@@ -57,7 +57,10 @@ pub fn build(b: *std.Build) void {
 
     const examples: Examples = .{ .b = b, .target = target, .optimize = optimize, .host_module = host_module, .core = core, .check_step = check_step, .core_options = core_options };
     const tour = if (has_host) examples.add("zui-host-tour", "examples/tour.zig", &.{.{ .name = "zui_tour", .module = b.dependency("zui_tour", core_options.dependencyArguments(target, optimize)).module("zui_tour") }}, .{}, "tour", "Run zui's tour on this host (`-- --visit-every-screen 30` visits every screen and quits; `-- --measure-idle` reports its idle CPU time)") else null;
-    const test_card = if (has_host) examples.add("zui-host-test-card", "examples/test_card.zig", &.{.{ .name = "zui_test_card", .module = b.dependency("zui_test_card", core_options.dependencyArguments(target, optimize)).module("zui_test_card") }}, .{}, "test-card", "Run zui's test card on this host (`-- --frames 6` draws every scene once and quits)") else null;
+    const test_card = if (has_host) examples.add("zui-host-test-card", "examples/test_card.zig", &.{
+        .{ .name = "zui_test_card", .module = b.dependency("zui_test_card", core_options.dependencyArguments(target, optimize)).module("zui_test_card") },
+        .{ .name = "zui_card_check", .module = b.dependency("zui_draw", core_options.dependencyArguments(target, optimize)).module("zui_card_check") },
+    }, .{}, "test-card", "Run zui's test card on this host (`-- --frames 6` draws every scene once and quits; `-- --check` compares every scene with the CPU reference's, offscreen at every scale and in the window)") else null;
     const review = if (has_host) examples.add("zui-host-review", "examples/review.zig", &.{
         .{ .name = "zui_draw", .module = b.dependency("zui_draw", core_options.dependencyArguments(target, optimize)).module("zui_draw") },
         .{ .name = "zui_review", .module = b.dependency("zui_review", core_options.dependencyArguments(target, optimize)).module("zui_review") },
@@ -169,12 +172,13 @@ const ProfileViewerWithFixture = struct {
 
 /// Every run has side effects, because its result depends on the display.
 fn addSmoke(b: *std.Build, linux: bool, theme: ?*std.Build.Step.Compile, tour: ?*std.Build.Step.Compile, test_card: ?*std.Build.Step.Compile, review: ?*std.Build.Step.Compile, profile_viewer: ?ProfileViewerWithFixture) void {
-    const smoke_step = b.step("smoke", "Run the theme's check, the tour through every screen, the test card's scenes and script, the review and the profile viewer through every screen, each in a window (needs a display)");
+    const smoke_step = b.step("smoke", "Run the theme's check, the tour through every screen, the test card's scenes, their pixels against the reference's, and script, the review and the profile viewer through every screen, each in a window (needs a display)");
     const Run = struct { executable: ?*std.Build.Step.Compile, arguments: []const []const u8, linux_only: bool };
     const runs = [_]Run{
         .{ .executable = theme, .arguments = &.{"--check"}, .linux_only = false },
         .{ .executable = tour, .arguments = &.{ "--visit-every-screen", "30" }, .linux_only = false },
         .{ .executable = test_card, .arguments = &.{ "--frames", "6" }, .linux_only = false },
+        .{ .executable = test_card, .arguments = &.{"--check"}, .linux_only = false },
         .{ .executable = test_card, .arguments = &.{"--script"}, .linux_only = true },
         .{ .executable = review, .arguments = &.{ "--frames", "30" }, .linux_only = false },
     };

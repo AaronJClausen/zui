@@ -26,7 +26,7 @@ pub fn build(b: *std.Build) void {
 
     const conformance_tests = b.addTest(.{ .filters = test_filters, .name = "zui-cpu-renderer-conformance", .root_module = conformanceModule(b, target, optimize, core_options, renderer_module) });
     linkThroughLlvmOnLinux(conformance_tests);
-    const conformance_step = b.step("conformance", "Present every scene of the test card into a window never shown, through GDI on Windows, wl_shm on Wayland, or MIT-SHM and PutImage on X11 with ZUI_HOST_BACKEND=x11, each read back identical to its approved image; run zui's renderer suite through the window against the CPU reference; resize, add and destroy windows, with an allocator that fails after init; skipped without a display server");
+    const conformance_step = b.step("conformance", "Present every scene of the test card into a window never shown, through GDI on Windows, wl_shm on Wayland, or MIT-SHM and PutImage on X11 with ZUI_HOST_BACKEND=x11, each read back identical to its approved image; draw every scene offscreen at every scale, compared with the CPU reference; run zui's renderer suite through the window against the CPU reference; resize, add and destroy windows, with an allocator that fails after init; skipped without a display server");
     const conformance_run = b.addRunArtifact(conformance_tests);
     // Its outcome is the display server's, which ZUI_HOST_BACKEND names and the cache does not see.
     conformance_run.has_side_effects = true;
@@ -70,25 +70,12 @@ fn glyphsModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     return b.dependency("zui_glyphs", .{ .target = target, .optimize = optimize }).module("zui_glyphs");
 }
 
-/// The window tests' module: the test card's headless harness, and each
-/// scene's `<scene>.reference.png` embedded.
+/// The window tests' module: the test card's headless harness, which
+/// `zui_draw` builds, and each scene's `<scene>.reference.png` embedded.
 fn conformanceModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, core_options: CoreOptions, renderer_module: *std.Build.Module) *std.Build.Module {
     const test_card_dependency = b.dependency("zui_test_card", core_options.on(target, optimize));
     const test_card_module = test_card_dependency.module("zui_test_card");
-    const zui_truetype = b.dependency("zui_truetype", core_options.on(target, optimize)).module("zui_truetype");
-    const headless = b.createModule(.{
-        .root_source_file = test_card_dependency.path("src/headless.zig"),
-        .target = target,
-        .optimize = optimize,
-        .imports = &.{
-            .{ .name = "zui", .module = coreModule(b, target, optimize, core_options, "zui") },
-            .{ .name = "zui_app", .module = coreModule(b, target, optimize, core_options, "zui_app") },
-            .{ .name = "zui_testing", .module = coreModule(b, target, optimize, core_options, "zui_testing") },
-            .{ .name = "zui_glyphs", .module = glyphsModule(b, target, optimize) },
-            .{ .name = "zui_truetype", .module = zui_truetype },
-            .{ .name = "zui_test_card", .module = test_card_module },
-        },
-    });
+    const draw_dependency = b.dependency("zui_draw", core_options.on(target, optimize));
     const approved_images = b.addWriteFiles();
     _ = approved_images.addCopyDirectory(test_card_dependency.path("snapshots"), "", .{ .include_extensions = &.{".reference.png"} });
     const approved_root = approved_images.add("approved.zig",
@@ -109,10 +96,11 @@ fn conformanceModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
             .{ .name = "zui_testing", .module = coreModule(b, target, optimize, core_options, "zui_testing") },
             .{ .name = "zui_glyphs", .module = glyphsModule(b, target, optimize) },
             .{ .name = "zui_gpu", .module = b.dependency("zui_gpu", core_options.on(target, optimize)).module("zui_gpu") },
-            .{ .name = "zui_draw", .module = b.dependency("zui_draw", core_options.on(target, optimize)).module("zui_draw") },
+            .{ .name = "zui_draw", .module = draw_dependency.module("zui_draw") },
+            .{ .name = "zui_card_check", .module = draw_dependency.module("zui_card_check") },
             .{ .name = "zui_cpu_renderer", .module = renderer_module },
             .{ .name = "zui_test_card", .module = test_card_module },
-            .{ .name = "test_card_headless", .module = headless },
+            .{ .name = "test_card_headless", .module = draw_dependency.module("test_card_headless") },
             .{ .name = "test_card_approved_images", .module = b.createModule(.{ .root_source_file = approved_root }) },
         },
     });

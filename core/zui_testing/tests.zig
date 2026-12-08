@@ -723,3 +723,117 @@ test "a recording keeps a UI font's family after the host reuses its bytes" {
     try testing.expectEqualStrings("Adwaita Sans", replayed_ui.environment().ui_font.family());
     try testing.expectEqual(ui.environment().*, replayed_ui.environment().*);
 }
+
+const FakeKinds = struct {
+    rectangle_interior: bool = false,
+    rectangle_edge: bool = false,
+    border: bool = false,
+    gradient: bool = false,
+    glyph: bool = false,
+    image: bool = false,
+    shadow: bool = false,
+    topmost: zui_testing.PixelKind = .rectangle_interior,
+};
+
+/// A reference that drew an interior everywhere but on its right column,
+/// which an edge drew, and on its bottom row, which nothing drew.
+const FakeReference = struct {
+    size: [2]u32,
+
+    pub fn kindsAt(reference: FakeReference, x: u32, y: u32) FakeKinds {
+        if (y == reference.size[1] - 1) return .{};
+        if (x == reference.size[0] - 1) return .{ .rectangle_edge = true, .topmost = .rectangle_edge };
+        return .{ .rectangle_interior = true };
+    }
+};
+
+const compared_size: [2]u32 = .{ 8, 4 };
+const compared_texels = compared_size[0] * compared_size[1];
+const grey: [4]u8 = .{ 100, 100, 100, 255 };
+
+fn comparedAreas() [2]zui_testing.SnapshotRegion {
+    return .{
+        .{ .name = "left", .rect = .{ .x = 0, .y = 0, .width = 2, .height = 4 } },
+        .{ .name = "right", .rect = .{ .x = 2, .y = 0, .width = 6, .height = 4 } },
+    };
+}
+
+test "an image within each kind's tolerance passes, its largest difference known" {
+    var expected: [compared_texels][4]u8 = @splat(grey);
+    var drawn = expected;
+    drawn[0] = .{ 101, 100, 100, 255 };
+    drawn[7] = .{ 100, 100, 104, 255 };
+    const comparison = zui_testing.compareImages(FakeReference{ .size = compared_size }, compared_size, &drawn, &expected, &comparedAreas(), .{ 1, 1 }, null);
+    try testing.expect(comparison.passes());
+    try testing.expectEqual(4, comparison.largest_difference);
+    try testing.expectEqual([2]u32{ 7, 0 }, comparison.largest_difference_at);
+    try testing.expectEqual(zui_testing.PixelKind.rectangle_edge, comparison.largest_difference_kind);
+    try testing.expectEqual(0, comparison.differingRegions().len);
+}
+
+test "pixels beyond their tolerance are gathered by the area and kind they fall in, with their bounds" {
+    var expected: [compared_texels][4]u8 = @splat(grey);
+    var drawn = expected;
+    drawn[1 * 8 + 1] = .{ 100, 100, 101, 255 };
+    drawn[2 * 8 + 3] = .{ 120, 100, 100, 255 };
+    drawn[1 * 8 + 4] = .{ 100, 90, 100, 255 };
+    drawn[2 * 8 + 7] = .{ 100, 100, 110, 255 };
+    drawn[3 * 8 + 5] = .{ 0, 0, 0, 255 };
+    var diff: [compared_texels][4]u8 = undefined;
+    const comparison = zui_testing.compareImages(FakeReference{ .size = compared_size }, compared_size, &drawn, &expected, &comparedAreas(), .{ 1, 1 }, &diff);
+    try testing.expect(!comparison.passes());
+    try testing.expectEqual(3, comparison.beyond_tolerance);
+    try testing.expectEqual(1, comparison.background_changed);
+    try testing.expectEqual([2]u32{ 4, 1 }, comparison.first_beyond.?);
+    try testing.expectEqual(20, comparison.largest_difference);
+    const regions = comparison.differingRegions();
+    try testing.expectEqual(3, regions.len);
+    try testing.expectEqualStrings("right", regions[0].area);
+    try testing.expectEqual(zui_testing.PixelKind.rectangle_interior, regions[0].kind.?);
+    try testing.expectEqual(2, regions[0].count);
+    try testing.expectEqual(20, regions[0].largest_difference);
+    try testing.expectEqual(zui_testing.PixelBounds{ .left = 3, .top = 1, .right = 4, .bottom = 2 }, regions[0].bounds);
+    try testing.expectEqual(zui_testing.PixelKind.rectangle_edge, regions[1].kind.?);
+    try testing.expectEqual(zui_testing.PixelBounds{ .left = 7, .top = 2, .right = 7, .bottom = 2 }, regions[1].bounds);
+    try testing.expectEqual(null, regions[2].kind);
+
+    try testing.expectEqual(zui_testing.diff_colors.beyond_tolerance, diff[2 * 8 + 3]);
+    try testing.expectEqual(zui_testing.diff_colors.within_tolerance, diff[1 * 8 + 1]);
+    try testing.expectEqual(zui_testing.diff_colors.background_changed, diff[3 * 8 + 5]);
+    try testing.expectEqual([4]u8{ 25, 25, 25, 255 }, diff[0]);
+
+    var text: [512]u8 = undefined;
+    const written = try std.fmt.bufPrint(&text, "{f}", .{comparison});
+    try testing.expect(std.mem.indexOf(u8, written, "\n  right, rectangle's edge: 1 pixels, largest difference 10, x 7 to 7, y 2 to 2") != null);
+}
+
+test "a pixel the reference drew nothing on is its own when exactly the same, and a region named only when it is not" {
+    const expected: [compared_texels][4]u8 = @splat(grey);
+    const comparison = zui_testing.compareImages(FakeReference{ .size = compared_size }, compared_size, &expected, &expected, &.{}, .{ 1, 1 }, null);
+    try testing.expect(comparison.passes());
+    try testing.expectEqual(0, comparison.largest_difference);
+
+    var drawn = expected;
+    drawn[3 * 8] = .{ 99, 100, 100, 255 };
+    const changed = zui_testing.compareImages(FakeReference{ .size = compared_size }, compared_size, &drawn, &expected, &.{}, .{ 1, 1 }, null);
+    try testing.expect(!changed.passes());
+    try testing.expectEqualStrings("", changed.differingRegions()[0].area);
+}
+
+test "regions past the most are counted, not named" {
+    const count = zui_testing.max_differing_regions + 2;
+    const size: [2]u32 = .{ count + 1, 2 };
+    var names: [count][3]u8 = undefined;
+    var areas: [count]zui_testing.SnapshotRegion = undefined;
+    const expected: [size[0] * size[1]][4]u8 = @splat(grey);
+    var drawn = expected;
+    for (&areas, &names, 0..) |*area, *name, index| {
+        _ = try std.fmt.bufPrint(name, "{d:0>3}", .{index});
+        area.* = .{ .name = name, .rect = .{ .x = @floatFromInt(index), .y = 0, .width = 1, .height = 2 } };
+        drawn[index] = .{ 200, 100, 100, 255 };
+    }
+    const comparison = zui_testing.compareImages(FakeReference{ .size = size }, size, &drawn, &expected, &areas, .{ 1, 1 }, null);
+    try testing.expectEqual(count, comparison.beyond_tolerance);
+    try testing.expectEqual(zui_testing.max_differing_regions, comparison.differingRegions().len);
+    try testing.expectEqual(2, comparison.regions_left_out);
+}

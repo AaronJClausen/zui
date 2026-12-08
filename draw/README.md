@@ -179,9 +179,19 @@ and draw every scene of the test card and compare it with its approved
 image, `apps/test_card/snapshots/<scene>.reference.png`, pixel for
 pixel. They pass in every optimize mode and on x86-64, 32-bit x86, ARM64
 and `wasm32`; `zig build approve` writes the approved images again where
-a scene's pixels changed. `pow` is `std.math.pow`, as `zui.Color` mixes
-with, which reaches the platform's `expf` and `logf` when a C library is
-linked; the tests link none.
+a scene's pixels changed.
+
+The module `zui_card_check` compares a renderer's drawing of the test
+card with the reference's: every scene at each scale of
+`zui_testing.reference_scales`, within the tolerance of the kinds that
+drew each pixel, and at a scale of 1 with the approved image. A mismatch
+prints each differing region and, when `ZUI_TEST_CARD_FAILURES` names a
+directory, writes the drawn, reference and difference images there. The
+CPU and GPU renderers' targets and `hosts/native/`'s
+`test-card -- --check` run it; its tests show a corner a level off
+passing and rounder corners failing. `pow` is `std.math.pow`, as
+`zui.Color` mixes with, which reaches the platform's `expf` and `logf`
+when a C library is linked; the tests link none.
 
 ## What it reports
 

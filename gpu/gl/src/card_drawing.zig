@@ -64,6 +64,7 @@ pub fn CardOn(comptime Backend: type) type {
         backend: Backend = .{},
         target: Target = .texture,
         drawn: [][4]u8 = &.{},
+        areas: [std.enums.values(test_card.Region).len]zui_testing.SnapshotRegion = undefined,
 
         /// Skips the test where EGL has no device to draw a texture with.
         pub fn init(card: *CardOnBackend, gpa: std.mem.Allocator, io: std.Io, target: Target) !void {
@@ -116,6 +117,7 @@ pub fn CardOn(comptime Backend: type) type {
             defer card.harness.ui.release(frame);
             try frame.diagnostics.check();
             try card.reference.draw(frame, card_size, .sdr);
+            card.areas = headless.regionsOf(frame);
             const builder = card.memory.builder(Builder);
             builder.build(frame.commands(), frame.params, &card.harness.text, .{ .extended_range = false, .materials = false });
             const built = builder.scene();
@@ -188,7 +190,7 @@ pub fn CardOn(comptime Backend: type) type {
         pub fn distanceFromApproved(card: *CardOnBackend, gpa: std.mem.Allocator, approved_png: []const u8) !Distance {
             const decoded = try zui_draw.png.read(gpa, approved_png);
             defer decoded.deinit(gpa);
-            return distanceFrom(&card.reference, card.drawn, decoded.pixels());
+            return .{ .comparison = zui_testing.compareImages(&card.reference, card_size, card.drawn, decoded.texels, &card.areas, .{ 1, 1 }, null) };
         }
 
         fn imageTexture(scene_texture: usize) zui_gpu.Texture {
@@ -234,60 +236,16 @@ fn startOrSkip(backend: anytype, gpa: std.mem.Allocator, target: Target) !void {
     };
 }
 
-/// How far a drawing of a scene is from its approved image: the largest
-/// difference among the pixels the reference drew, in levels of the sRGB
-/// encoding, where it is, and the pixels beyond their kinds' tolerance.
+/// How far a drawing of a scene is from its approved image, within the
+/// reference's tolerance for each kind.
 pub const Distance = struct {
-    largest: f32 = 0,
-    at: [2]u32 = .{ 0, 0 },
-    kind: zui_testing.PixelKind = .rectangle_interior,
-    beyond_tolerance: usize = 0,
-    first_beyond: ?[2]u32 = null,
-    /// Pixels the reference drew nothing on that are not the background.
-    background_changed: usize = 0,
+    comparison: zui_testing.ImageComparison,
 
     pub fn passes(distance: Distance) bool {
-        return distance.beyond_tolerance == 0 and distance.background_changed == 0;
+        return distance.comparison.passes();
     }
 
     pub fn report(distance: Distance, scene: Scene, capabilities: zui_gpu.Capabilities) void {
-        std.debug.print("{t} on {t}, {s}: largest difference {d} at ({d}, {d}), the reference's {s}; {d} pixels beyond their tolerance, first at {any}; {d} pixels of the background changed\n", .{
-            scene,          capabilities.api,            capabilities.adapter,      distance.largest,      distance.at[0],
-            distance.at[1], distance.kind.description(), distance.beyond_tolerance, distance.first_beyond, distance.background_changed,
-        });
+        std.debug.print("{t} on {t}, {s}: {f}\n", .{ scene, capabilities.api, capabilities.adapter, distance.comparison });
     }
 };
-
-fn distanceFrom(reference: *const zui_draw.ConformanceReference, drawn: []const [4]u8, expected: zui_draw.png.Pixels) Distance {
-    var distance: Distance = .{};
-    for (0..card_size[1]) |row| for (0..card_size[0]) |column| {
-        const x: u32 = @intCast(column);
-        const y: u32 = @intCast(row);
-        const index = row * card_size[0] + column;
-        const found = drawn[index];
-        const wanted = expected.texels[index];
-        const kinds, const topmost = zui_testing.kindsOf(reference.kindsAt(x, y));
-        if (kinds.count() == 0) {
-            if (!std.mem.eql(u8, &found, &wanted)) distance.background_changed += 1;
-            continue;
-        }
-        const difference = zui_testing.levelDifference(zui_testing.encodedLevels(colorOf(found)), zui_testing.encodedLevels(colorOf(wanted)));
-        if (difference > distance.largest) distance = .{
-            .largest = difference,
-            .at = .{ x, y },
-            .kind = topmost,
-            .beyond_tolerance = distance.beyond_tolerance,
-            .first_beyond = distance.first_beyond,
-            .background_changed = distance.background_changed,
-        };
-        if (difference > @as(f32, @floatFromInt(zui_testing.toleranceOf(kinds)))) {
-            distance.beyond_tolerance += 1;
-            if (distance.first_beyond == null) distance.first_beyond = .{ x, y };
-        }
-    };
-    return distance;
-}
-
-fn colorOf(texel: [4]u8) zui.Color {
-    return .{ .r = texel[0], .g = texel[1], .b = texel[2], .a = texel[3] };
-}
