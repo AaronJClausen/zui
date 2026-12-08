@@ -40,6 +40,7 @@ jobs:
       packages-tour: ${{ steps.affected.outputs.packages-tour }}
       packages-drawn: ${{ steps.affected.outputs.packages-drawn }}
       packages-small: ${{ steps.affected.outputs.packages-small }}
+      packages-themes: ${{ steps.affected.outputs.packages-themes }}
       packages-snapshots: ${{ steps.affected.outputs.packages-snapshots }}
       draw: ${{ steps.affected.outputs.draw }}
       gpu: ${{ steps.affected.outputs.gpu }}
@@ -78,7 +79,8 @@ jobs:
           python3 .github/scripts/affected_packages.py "$BASE" \
             --list packages-tour=apps/tour \
             --list packages-drawn=apps/test_card,apps/review,draw \
-            --list packages-small=text/glyphs,text/fonts,text/truetype,gpu,gpu/webgl,themes,examples,renderers/webgl,profile,apps/profile \
+            --list packages-small=text/glyphs,text/fonts,text/truetype,gpu,gpu/webgl,examples,renderers/webgl,profile,apps/profile \
+            --list packages-themes=themes \
             --list packages-snapshots=apps/test_card,apps/review \
             | tee -a "$GITHUB_OUTPUT"
 
@@ -317,6 +319,29 @@ jobs:
       - run: zig build check-all "-Dpackages=${{ needs.changes.outputs.packages-small }}"
       - run: zig build check-all -Dtarget=x86_64-windows "-Dpackages=${{ needs.changes.outputs.packages-small }}"
       - run: zig build check-all -Dtarget=aarch64-macos "-Dpackages=${{ needs.changes.outputs.packages-small }}"
+
+  packages-themes:
+    name: "themes: tests and checks"
+    needs: changes
+    if: needs.changes.outputs.packages-themes != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-zig
+      - name: Test, and check for Windows and macOS, side by side
+        env:
+          PACKAGES: ${{ needs.changes.outputs.packages-themes }}
+        run: |
+          # Each compiles the design tests, one thread for minutes, so one after another they outlast the job.
+          pids=()
+          zig build test-all "-Dpackages=$PACKAGES" & pids+=($!)
+          zig build check-all -Dtarget=x86_64-windows "-Dpackages=$PACKAGES" & pids+=($!)
+          zig build check-all -Dtarget=aarch64-macos "-Dpackages=$PACKAGES" & pids+=($!)
+          failed=0
+          for pid in "${pids[@]}"; do wait "$pid" || failed=1; done
+          exit "$failed"
+      - run: zig build check-all "-Dpackages=${{ needs.changes.outputs.packages-themes }}"
 
   # The SPIR-V is compiled offline and committed, so a shader changed
   # without `zig build shaders` is caught here, where the tools are.

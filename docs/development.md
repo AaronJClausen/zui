@@ -200,18 +200,20 @@ minutes:
   and the others together in one;
 - the pure packages, which compile for `wasm32-freestanding`, and
   `profile/`, `zui-profile`, a native program of the standard library
-  alone: on Linux, in three jobs from the root, `apps/tour/`; the test
-  card, the review and `draw/`; and the small packages, `text/glyphs/`,
-  `text/fonts/`, `text/truetype/`, `gpu/`, `gpu/webgl/`, `themes/`,
+  alone: on Linux, in four jobs from the root, `apps/tour/`; the test
+  card, the review and `draw/`; `themes/`; and the small packages,
+  `text/glyphs/`, `text/fonts/`, `text/truetype/`, `gpu/`, `gpu/webgl/`,
   `examples/`, `renderers/webgl/`, `profile/` and `apps/profile/`, the
   profile viewer. Each job takes the packages of its list that the
   change reaches, from `changes`' `--list`, and runs `test-all` and
   `check-all` with `-Dpackages` naming them, then `check-all` for x86-64
-  Windows and for ARM64 macOS. `apps/test_card/`'s tests, which compare
-  its scenes' committed snapshots exactly, and `apps/review/`'s, which
-  compare a scripted review's verdicts and report with its snapshots
-  exactly, also run on Windows and macOS, as `test-all` with
-  `-Dpackages`;
+  Windows and for ARM64 macOS. `themes/`' design tests take minutes to
+  compile on one thread for each target, so its job runs the tests and
+  the two cross-target checks side by side. `apps/test_card/`'s tests,
+  which compare its scenes' committed snapshots exactly, and
+  `apps/review/`'s, which compare a scripted review's verdicts and
+  report with its snapshots exactly, also run on Windows and macOS, as
+  `test-all` with `-Dpackages`;
 - `gpu/`'s shaders, when `gpu/` changes, in a job from `gpu/` with the
   Khronos tools installed: `shaders-check-glsl`, which validates each
   GLSL and GLSL ES stage and each committed SPIR-V file, then
