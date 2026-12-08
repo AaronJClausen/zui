@@ -24,7 +24,7 @@ runs on Windows and Linux; on other systems the tests and the checks
 still build.
 
 ```sh
-zig build settings   # -- --file <path> names the ZON file
+zig build settings   # -- --file <path> names the ZON file, .zig-cache/settings.zon by default
 zig build feed
 zig build windows
 zig build remote     # -- --serve <port> or -- --connect <port> runs one end

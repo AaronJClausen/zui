@@ -57,6 +57,8 @@ pub fn build(b: *std.Build) void {
         b.installArtifact(executable);
         const run = b.addRunArtifact(executable);
         if (b.args) |arguments| run.addArgs(arguments);
+        // The first `--file` is the one read, so this is only the default.
+        if (std.mem.eql(u8, sample.name, "settings")) run.addArgs(&.{ "--file", b.cache_root.join(b.allocator, &.{"settings.zon"}) catch @panic("out of memory") });
         b.step(sample.name, sample.description).dependOn(&run.step);
         const smoke = b.addRunArtifact(executable);
         smoke.addArgs(&.{ "--frames", "120" });
@@ -69,7 +71,7 @@ pub fn build(b: *std.Build) void {
 const Sample = struct { name: []const u8, description: []const u8 };
 
 const samples = [_]Sample{
-    .{ .name = "settings", .description = "Open the settings sample's window (`-- --file <path>` names the ZON file, `-- --frames 120` closes the window after 120 frames)" },
+    .{ .name = "settings", .description = "Open the settings sample's window (`-- --file <path>` names the ZON file, `.zig-cache/settings.zon` by default; `-- --frames 120` closes the window after 120 frames)" },
     .{ .name = "feed", .description = "Open the feed sample's window (`-- --frames 120` closes it after 120 frames)" },
     .{ .name = "windows", .description = "Open the windows sample's main window, from which its inspector opens (`-- --frames 120` closes them after 120 frames)" },
     .{ .name = "remote", .description = "Run the remote sample's application in a process of its own and draw it here (`-- --serve <port>` or `-- --connect <port>` runs one end; `-- --frames 120` closes the window after 120 frames)" },
