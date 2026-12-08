@@ -143,7 +143,7 @@ pub const checkHost = contracts.checkHost;
 /// composition root calls it, as it is the one place naming both:
 ///
 /// ```zig
-/// comptime zui.checkHostAndRenderer(zui_host.Host, zui_sokol.Renderer);
+/// comptime zui.checkHostAndRenderer(zui_host.Host, zui_gpu_renderer.Default);
 /// ```
 pub const checkHostAndRenderer = contracts.checkHostAndRenderer;
 

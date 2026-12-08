@@ -193,8 +193,8 @@ class EveryPackageHasAJob(unittest.TestCase):
             "core: ${{ steps.affected.outputs.core }}\n"
             'run: python3 affected_packages.py "$BASE" --list some=text/glyphs,themes --list more=gpu\n'
         )
-        directories = ["core", "draw", "text/glyphs", "themes", "gpu", "renderers/sokol"]
-        self.assertEqual(packages_without_a_job(workflow_text, directories), ["draw", "renderers/sokol"])
+        directories = ["core", "draw", "text/glyphs", "themes", "gpu", "renderers/cpu"]
+        self.assertEqual(packages_without_a_job(workflow_text, directories), ["draw", "renderers/cpu"])
 
 
 class PushListsAndFullMatrixAgree(unittest.TestCase):
@@ -210,7 +210,7 @@ class PushListsAndFullMatrixAgree(unittest.TestCase):
             'run: python3 affected_packages.py "$BASE" \\\n'
             "  --list packages-tour=apps/tour \\\n"
             "  --list packages-small=gpu,themes \\\n"
-            "  --list other=renderers/sokol\n"
+            "  --list other=renderers/cpu\n"
         )
         full_workflow_text = "      matrix:\n        package:\n          - apps/tour\n          - gpu\n        leg: [tests]\n"
         missing = packages_of_push_lists(push_workflow_text) - packages_of_full_matrix(full_workflow_text)

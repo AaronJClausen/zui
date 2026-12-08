@@ -25,9 +25,6 @@ from exclusive_lock import hold_exclusive_lock
 
 AFFECTED_PACKAGES = pathlib.Path(".github/scripts/affected_packages.py")
 CORE = "core"
-PACKAGES_NOT_CHECKED_FOR_MACOS_FROM_HERE = {
-    "renderers/sokol": "sokol compiles Objective-C against Metal and AppKit, whose headers only macOS's SDK has",
-}
 
 
 def git(*arguments, cwd=None):
@@ -100,9 +97,7 @@ def package_commands(reached, every_package_reached):
         ["zig", "build", "check-all", *in_packages(reached)],
         ["zig", "build", "check-all", *in_packages(reached), "-Dtarget=x86_64-windows"],
     ]
-    checked_for_macos = [package for package in reached if package not in PACKAGES_NOT_CHECKED_FOR_MACOS_FROM_HERE]
-    if checked_for_macos:
-        commands.append(["zig", "build", "check-all", *in_packages(checked_for_macos), "-Dtarget=aarch64-macos"])
+    commands.append(["zig", "build", "check-all", *in_packages(reached), "-Dtarget=aarch64-macos"])
     commands.append(["zig", "build", "test-all", *in_packages(reached)])
     return commands
 
@@ -139,9 +134,6 @@ def main():
         print("gate: the change reaches no package and not the root's build, so there is nothing to check", flush=True)
         return 0
     print(f"gate: checking {'every package' if every_package_reached else ', '.join(reached) or 'the root build alone'} in {directory}", flush=True)
-    skipped_for_macos = [package for package in reached if package in PACKAGES_NOT_CHECKED_FOR_MACOS_FROM_HERE]
-    for package in skipped_for_macos:
-        print(f"gate: {package} is not checked for macOS: {PACKAGES_NOT_CHECKED_FOR_MACOS_FROM_HERE[package]}", flush=True)
 
     for command in gate_commands(reached, every_package_reached):
         print(f"gate: {shlex.join(command)}", flush=True)

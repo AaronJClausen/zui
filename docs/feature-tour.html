@@ -618,7 +618,7 @@ fn photoCard(app: *App, ui: *Ui, photo: *const Photo, index: usize) void {
 
       <article class="feature" id="effects" data-title="Gradients, shadows, glow and backdrop blur">
         <div class="feature-head"><h3>Gradients, shadows, glow and backdrop blur</h3><span class="pill shipped">Shipped</span></div>
-        <p><code class="z">effects</code> points at a <code class="z">zui.Effects</code>: a linear <code class="z">gradient</code>, interpolated in OKLab, and a <code class="z">shadow</code>, which with no offset is a glow. They take the shape of the element's decoration and its corner radius, and paint from the bottom up as shadow, background, gradient, then the element's content. A <code class="z">backdrop_blur</code> is frosted glass: it blurs what zui drew beneath the element, within its rounded box, and lays its <code class="z">tint</code> over it, painted between the shadow and the background. A renderer that does not declare <code class="z">.backdrop_blur</code> draws the tint alone, so pick a tint that reads well unblurred. The sokol renderer blurs it; the terminal renderer draws the tint. The effects are copied when the element is declared, so a pointer to a local works, and an element without effects pays nothing for them, nor does a frame without any. Up to <code class="z">limits.max_effects</code> elements a frame keep their effects, 256 by default; past it, an element is drawn without them and the diagnostics name the limit. A renderer that declares <code class="z">.gradient</code> and <code class="z">.shadow</code> in <code class="z">zui_commands</code> gets those commands. For any other renderer, a gradient is lowered to a rectangle in its middle color and a shadow to nothing, and <code class="z">frame.diagnostics.lowered</code> names what was lowered. The sokol renderer draws both and the backdrop blur, and its tour shows them on its Light &amp; Depth screen; the terminal renderer draws the lowered forms.</p>
+        <p><code class="z">effects</code> points at a <code class="z">zui.Effects</code>: a linear <code class="z">gradient</code>, interpolated in OKLab, and a <code class="z">shadow</code>, which with no offset is a glow. They take the shape of the element's decoration and its corner radius, and paint from the bottom up as shadow, background, gradient, then the element's content. A <code class="z">backdrop_blur</code> is frosted glass: it blurs what zui drew beneath the element, within its rounded box, and lays its <code class="z">tint</code> over it, painted between the shadow and the background. A renderer that does not declare <code class="z">.backdrop_blur</code> draws the tint alone, so pick a tint that reads well unblurred. The GPU renderer blurs it; the terminal renderer draws the tint. The effects are copied when the element is declared, so a pointer to a local works, and an element without effects pays nothing for them, nor does a frame without any. Up to <code class="z">limits.max_effects</code> elements a frame keep their effects, 256 by default; past it, an element is drawn without them and the diagnostics name the limit. A renderer that declares <code class="z">.gradient</code> and <code class="z">.shadow</code> in <code class="z">zui_commands</code> gets those commands. For any other renderer, a gradient is lowered to a rectangle in its middle color and a shadow to nothing, and <code class="z">frame.diagnostics.lowered</code> names what was lowered. The GPU renderer draws both and the backdrop blur, and the tour shows them on its Light &amp; Depth screen; the terminal renderer draws the lowered forms.</p>
 <script type="text/x-zig" data-file="src/ui/viewer.zig">
 const std = @import("std");
 const zui = @import("zui");
@@ -659,7 +659,7 @@ fn photoCard(ui: *Ui, photo: *const Photo) void {
 
       <article class="feature" id="transforms" data-title="Transforms">
         <div class="feature-head"><h3>Transforms</h3><span class="pill shipped">Shipped</span></div>
-        <p><code class="z">effects</code> can also hold a <code class="z">transform</code>: a translation, a scale and a rotation about an <code class="z">origin</code> inside the element's box, applied to the element, its other effects and everything inside it as they are painted. Layout ignores it, so <code class="z">rectOf</code> is still the box the element was laid out in and its neighbours stay put, which suits animation: a dialog that grows in, a card that tilts while dragged. A pointer hits a transformed element where it is drawn, through nested transforms and the clips around them. A renderer that declares <code class="z">.transform</code> gets <code class="z">transform_begin</code> and <code class="z">transform_end</code> around the element's commands, and <code class="z">affine(bounds)</code> maps its units to its parent's; for any other, the element is drawn and hit as laid out, and <code class="z">frame.diagnostics.lowered</code> names <code class="z">.transform</code>. The sokol renderer draws transforms, on its tour's Transforms screen; the terminal renderer draws the element as laid out.</p>
+        <p><code class="z">effects</code> can also hold a <code class="z">transform</code>: a translation, a scale and a rotation about an <code class="z">origin</code> inside the element's box, applied to the element, its other effects and everything inside it as they are painted. Layout ignores it, so <code class="z">rectOf</code> is still the box the element was laid out in and its neighbours stay put, which suits animation: a dialog that grows in, a card that tilts while dragged. A pointer hits a transformed element where it is drawn, through nested transforms and the clips around them. A renderer that declares <code class="z">.transform</code> gets <code class="z">transform_begin</code> and <code class="z">transform_end</code> around the element's commands, and <code class="z">affine(bounds)</code> maps its units to its parent's; for any other, the element is drawn and hit as laid out, and <code class="z">frame.diagnostics.lowered</code> names <code class="z">.transform</code>. The GPU renderer draws transforms, on the tour's Transforms screen; the terminal renderer draws the element as laid out.</p>
 <script type="text/x-zig" data-file="src/ui/import.zig">
 const std = @import("std");
 const zui = @import("zui");
@@ -683,7 +683,7 @@ fn draggedCard(ui: *Ui, photo: *const Photo, drag: zui.Drag) void {
 
       <article class="feature" id="materials" data-title="Materials">
         <div class="feature-head"><h3>Materials</h3><span class="pill shipped">Shipped</span></div>
-        <p>A renderer with shaders of its own names them in <code class="z">MaterialHandle</code>, an enum or an id, and the context's decoration gains a <code class="z">material</code>: drawn over the element's box, in its corners, in place of its <code class="z">background</code>. The background is the material's fallback, so a renderer that does not declare <code class="z">.material</code> draws the background instead and <code class="z">frame.diagnostics.lowered</code> names <code class="z">.material</code>. A material sits under the gradient and over the shadow and backdrop blur, and a static style can carry one. Without a <code class="z">MaterialHandle</code> the field is <code class="z">void</code> and <code class="z">Ui.Element</code>, <code class="z">Ui.Decoration</code> and <code class="z">Ui.Style</code> are <code class="z">zui.Element</code>, <code class="z">zui.Decoration</code> and <code class="z">zui.Style</code>; with one they are the context's own, so a helper that returns an element names <code class="z">Ui.Element</code>. The sokol renderer draws its own, <code class="z">zui_sokol.Material</code>: a pattern between two colors (<code class="z">solid</code>, <code class="z">sheen</code>, <code class="z">aurora</code>) drawn by its shader and moved by a phase the application turns, as on the tour's Harbour map under <em>Satellite</em>. The GPU renderers, <code class="z">zui_gpu_renderer.Default</code> natively and <code class="z">zui_webgl.Renderer</code> on the page, draw the same three patterns as <code class="z">zui_gpu.Material</code>s, through <code class="z">zui_gpu.Material.PatternMaterial</code>'s <code class="z">material()</code>; Direct3D 12 still draws its fallback. The terminal renderer draws the fallback.</p>
+        <p>A renderer with shaders of its own names them in <code class="z">MaterialHandle</code>, an enum or an id, and the context's decoration gains a <code class="z">material</code>: drawn over the element's box, in its corners, in place of its <code class="z">background</code>. The background is the material's fallback, so a renderer that does not declare <code class="z">.material</code> draws the background instead and <code class="z">frame.diagnostics.lowered</code> names <code class="z">.material</code>. A material sits under the gradient and over the shadow and backdrop blur, and a static style can carry one. Without a <code class="z">MaterialHandle</code> the field is <code class="z">void</code> and <code class="z">Ui.Element</code>, <code class="z">Ui.Decoration</code> and <code class="z">Ui.Style</code> are <code class="z">zui.Element</code>, <code class="z">zui.Decoration</code> and <code class="z">zui.Style</code>; with one they are the context's own, so a helper that returns an element names <code class="z">Ui.Element</code>. The GPU renderers, <code class="z">zui_gpu_renderer.Default</code> natively and <code class="z">zui_webgl.Renderer</code> on the page, draw a pattern between two colors (<code class="z">solid</code>, <code class="z">sheen</code>, <code class="z">aurora</code>) moved by a phase the application turns, as on the tour's Harbour map under <em>Satellite</em>, as <code class="z">zui_gpu.Material</code>s, through <code class="z">zui_gpu.Material.PatternMaterial</code>'s <code class="z">material()</code>; Direct3D 12 still draws its fallback. The terminal renderer draws the fallback.</p>
 <script type="text/x-zig" data-file="src/ui/panels.zig">
 const Ui = zui.Context(zui_app.contextConfig(Renderer, .{}));
 
@@ -706,7 +706,7 @@ fn panelFor(id: zui.Id) Ui.Element {
 
       <article class="feature" id="corner-shapes" data-title="Corner shapes">
         <div class="feature-head"><h3>Corner shapes</h3><span class="pill shipped">Shipped</span></div>
-        <p>Every corner is round by default. <code class="z">Decoration.corner_shape</code> makes an element's four corners <code class="z">.continuous</code>, a superellipse that meets its sides with no break in curvature, or <code class="z">.chamfer</code>, a 45° cut; an image takes <code class="z">corner_shape</code> beside its <code class="z">corner_radius</code>. Emission clamps each radius to half the element's shorter side, so <code class="z">.all(1000)</code> makes a pill of any box. A renderer names the shapes it draws in <code class="z">zui_corner_shapes</code>, always with <code class="z">.round</code>, and <code class="z">zui_app.contextConfig</code> carries them into <code class="z">Config.corner_shapes</code>; only then do its commands carry <code class="z">corner_shape</code>, so a context whose renderer draws round corners alone emits the same commands as before. A shape the renderer does not draw is drawn round, and <code class="z">frame.diagnostics.lowered_corner_shapes</code> names it. <code class="z">zui.cornerShapeOf(payload)</code> reads a command's shape either way. <code class="z">Tokens.look</code> gives each part its shape role's shape with its radius. The sokol and WebGL renderers trace all three, point for point alike; the terminal renderer draws them round. The renderer suite reads pixels near each shape's corners, where the three differ.</p>
+        <p>Every corner is round by default. <code class="z">Decoration.corner_shape</code> makes an element's four corners <code class="z">.continuous</code>, a superellipse that meets its sides with no break in curvature, or <code class="z">.chamfer</code>, a 45° cut; an image takes <code class="z">corner_shape</code> beside its <code class="z">corner_radius</code>. Emission clamps each radius to half the element's shorter side, so <code class="z">.all(1000)</code> makes a pill of any box. A renderer names the shapes it draws in <code class="z">zui_corner_shapes</code>, always with <code class="z">.round</code>, and <code class="z">zui_app.contextConfig</code> carries them into <code class="z">Config.corner_shapes</code>; only then do its commands carry <code class="z">corner_shape</code>, so a context whose renderer draws round corners alone emits the same commands as before. A shape the renderer does not draw is drawn round, and <code class="z">frame.diagnostics.lowered_corner_shapes</code> names it. <code class="z">zui.cornerShapeOf(payload)</code> reads a command's shape either way. <code class="z">Tokens.look</code> gives each part its shape role's shape with its radius. The GPU renderers, native and the page's, trace all three, point for point alike; the terminal renderer draws them round. The renderer suite reads pixels near each shape's corners, where the three differ.</p>
 <script type="text/x-zig" data-file="src/ui/albums.zig">
 const Ui = zui.Context(zui_app.contextConfig(Renderer, .{}));
 
@@ -740,7 +740,7 @@ fn albumCard(ui: *Ui, album: *const Album) void {
 
       <article class="feature" id="extended-color" data-title="HDR and wide-gamut color">
         <div class="feature-head"><h3>HDR and wide-gamut color</h3><span class="pill shipped">Shipped</span></div>
-        <p><code class="z">Config.Color = zui.ExtendedColor</code> declares colors in linear scRGB, where 1.0 is SDR white: above it for HDR, outside 0 to 1 for wide gamut, written <code class="z">.linear(4, 4, 4, 1)</code> or with <code class="z">Color</code>'s own <code class="z">.rgb(0x3366ff)</code>. Every type that holds a color follows it: <code class="z">Ui.Decoration</code>, <code class="z">Ui.Border</code>, <code class="z">Ui.Effects</code>, <code class="z">Ui.TextStyle</code>. For a renderer that draws only <code class="z">zui.Color</code>, each is clamped as it is emitted, and <code class="z">frame.diagnostics.clamped_colors</code> says when that changed one; <code class="z">zui_wire</code> carries them unclamped when its context's renderer draws them. A host and a renderer that both declare <code class="z">.scrgb_fp16</code> in <code class="z">zui_output_formats</code> open the window with it in <code class="z">WindowOptions.output_formats</code>, and the host picks it while its display shows HDR; <code class="z">surface.format</code> says which it chose. the native Windows host picks it on a monitor in HDR and reports <code class="z">ui.environment().hdr_headroom</code>, the monitor's peak over SDR white (1 in SDR), so a theme can tell how bright a highlight may go. The sokol renderer draws that window into a half-float scRGB swapchain, with SDR white where other windows show theirs, and the native hosts'<code class="z">zig build hdr</code> shows two and four times SDR white beside it, measured off the desktop at 2.00× and 4.00×. The renderer suite reads an FP16 target back and expects HDR white there at four times SDR white.</p>
+        <p><code class="z">Config.Color = zui.ExtendedColor</code> declares colors in linear scRGB, where 1.0 is SDR white: above it for HDR, outside 0 to 1 for wide gamut, written <code class="z">.linear(4, 4, 4, 1)</code> or with <code class="z">Color</code>'s own <code class="z">.rgb(0x3366ff)</code>. Every type that holds a color follows it: <code class="z">Ui.Decoration</code>, <code class="z">Ui.Border</code>, <code class="z">Ui.Effects</code>, <code class="z">Ui.TextStyle</code>. For a renderer that draws only <code class="z">zui.Color</code>, each is clamped as it is emitted, and <code class="z">frame.diagnostics.clamped_colors</code> says when that changed one; <code class="z">zui_wire</code> carries them unclamped when its context's renderer draws them. A host and a renderer that both declare <code class="z">.scrgb_fp16</code> in <code class="z">zui_output_formats</code> open the window with it in <code class="z">WindowOptions.output_formats</code>, and the host picks it while its display shows HDR; <code class="z">surface.format</code> says which it chose. the native Windows host picks it on a monitor in HDR and reports <code class="z">ui.environment().hdr_headroom</code>, the monitor's peak over SDR white (1 in SDR), so a theme can tell how bright a highlight may go. The GPU renderer draws that window into a half-float scRGB swapchain, with SDR white where other windows show theirs, and the native hosts'<code class="z">zig build hdr</code> shows two and four times SDR white beside it, measured off the desktop at 2.00× and 4.00×. The renderer suite reads an FP16 target back and expects HDR white there at four times SDR white.</p>
 <script type="text/x-zig" data-file="src/ui/exposure.zig">
 const Ui = zui.Context(zui_app.contextConfig(Renderer, .{ .Color = zui.ExtendedColor }));
 
@@ -849,14 +849,14 @@ pub const Fonts = struct {
 
       <article class="feature" id="fonts" data-title="Fonts out of the box">
         <div class="feature-head"><h3>Fonts out of the box</h3><span class="pill shipped">Shipped</span></div>
-        <p><code class="z">zui_truetype.Text</code> is a text contract you do not write: TrueType fonts read and rasterized in Zig, laid out through <code class="z">zui_glyphs</code>, whose one layout both measures a run and tells every renderer where to draw each glyph, so text is drawn where it was measured. Given no fonts it draws in Atkinson Hyperlegible Regular as font 0; <code class="z">zui_fonts</code> bundles that, its bold, italic and bold italic, and Liberation Mono, and only the ones you reference are embedded. Each renderer declares how it places glyphs, on the pixel grid or one per terminal cell, and the text lays out for it; a renderer has no fonts of its own, so the same typefaces draw on sokol, the browser and the terminal, and text in a font the text lacks is not drawn. Its fingerprint covers its fonts and placement, so a remote renderer with other fonts refuses your stream. The <code class="z">zui</code> dependency re-exports it: <code class="z">zui.module("zui_truetype")</code>. Every face of a collection loads: <code class="z">Face.countIn(bytes)</code> says how many a <code class="z">.ttc</code> holds and <code class="z">text.addFontInCollection(bytes, 1)</code> adds its second. Bytes that are not a font are refused with <code class="z">error.InvalidFont</code>, and a malformed glyph is drawn blank, never read past the font&#8217;s end.</p>
+        <p><code class="z">zui_truetype.Text</code> is a text contract you do not write: TrueType fonts read and rasterized in Zig, laid out through <code class="z">zui_glyphs</code>, whose one layout both measures a run and tells every renderer where to draw each glyph, so text is drawn where it was measured. Given no fonts it draws in Atkinson Hyperlegible Regular as font 0; <code class="z">zui_fonts</code> bundles that, its bold, italic and bold italic, and Liberation Mono, and only the ones you reference are embedded. Each renderer declares how it places glyphs, on the pixel grid or one per terminal cell, and the text lays out for it; a renderer has no fonts of its own, so the same typefaces draw on the GPU and CPU renderers, the browser and the terminal, and text in a font the text lacks is not drawn. Its fingerprint covers its fonts and placement, so a remote renderer with other fonts refuses your stream. The <code class="z">zui</code> dependency re-exports it: <code class="z">zui.module("zui_truetype")</code>. Every face of a collection loads: <code class="z">Face.countIn(bytes)</code> says how many a <code class="z">.ttc</code> holds and <code class="z">text.addFontInCollection(bytes, 1)</code> adds its second. Bytes that are not a font are refused with <code class="z">error.InvalidFont</code>, and a malformed glyph is drawn blank, never read past the font&#8217;s end.</p>
 <script type="text/x-zig" data-file="src/typefaces.zig">
 const std = @import("std");
 const zui = @import("zui");
 const zui_glyphs = @import("zui_glyphs");
 const zui_truetype = @import("zui_truetype");
 const zui_fonts = @import("zui_fonts");
-const zui_sokol = @import("zui_sokol");
+const zui_gpu_renderer = @import("zui_gpu_renderer");
 
 pub const Ui = zui.Context(.{ .Text = zui_truetype.Text });
 
@@ -866,7 +866,7 @@ pub const Typefaces = struct {
 
     /// Before the first frame: measuring may run on other threads.
     pub fn add(text: *zui_truetype.Text) !Typefaces {
-        text.placement = zui_glyphs.placementOf(zui_sokol.Renderer);
+        text.placement = zui_glyphs.placementOf(zui_gpu_renderer.Default);
         return .{
             .body = try text.addFont(zui_fonts.atkinson_hyperlegible_regular),
             .code = try text.addFont(zui_fonts.liberation_mono_regular),
@@ -883,7 +883,7 @@ fn snippet(ui: *Ui, typefaces: Typefaces) void {
 
       <article class="feature" id="images" data-title="Images and custom elements">
         <div class="feature-head"><h3>Images and self-drawn elements</h3><span class="pill shipped">Shipped</span></div>
-        <p><code class="z">ui.image</code> places the renderer's own image handle. <code class="z">ui.custom</code> places a payload your renderer draws itself, such as a 3D viewport or a histogram. Both are leaves that take an <code class="z">Element</code>, so they size, clip and hit-test like any box. Give an image its <code class="z">natural_size</code> and a <code class="z">fit</code> image takes it, keeping its proportions when its width grows or is squeezed. Its <code class="z">tint</code> is multiplied into its pixels and its <code class="z">corner_radius</code> rounds each corner; both reach the renderer in the <code class="z">image</code> command, and the sokol renderer draws them.</p>
+        <p><code class="z">ui.image</code> places the renderer's own image handle. <code class="z">ui.custom</code> places a payload your renderer draws itself, such as a 3D viewport or a histogram. Both are leaves that take an <code class="z">Element</code>, so they size, clip and hit-test like any box. Give an image its <code class="z">natural_size</code> and a <code class="z">fit</code> image takes it, keeping its proportions when its width grows or is squeezed. Its <code class="z">tint</code> is multiplied into its pixels and its <code class="z">corner_radius</code> rounds each corner; both reach the renderer in the <code class="z">image</code> command, and the GPU renderer draws them.</p>
 <script type="text/x-zig" data-file="src/ui/viewer.zig">
 const HistogramPayload = struct { photo_id: u64, channel: Channel };
 
@@ -2631,9 +2631,9 @@ pub fn reviewAlbumChip(app: *App, ui: *Ui) !void {
 <script type="text/x-zig" data-file="src/review_main.zig">
 const Review = zui_review.App(.{
     .Host = zui_host.Host,
-    .Renderer = zui_sokol.Renderer,
+    .Renderer = zui_gpu_renderer.Default,
     .Text = zui_truetype.Text,
-    .renderer_name = "sokol",
+    .renderer_name = "gpu",
     .components = zui_review.typesOf(.{ AlbumChip, ExposureSlider }),
     .design = darkroom,
 });
@@ -2719,11 +2719,11 @@ fn debugPanel(app: *App, ui: *Ui) void {
 const zui_debug = @import("zui_debug");
 
 const ZoneTimer = zui_debug.ZoneTimer(zui_tracy.Tracer);
-const Ui = zui.Context(zui_app.contextConfig(zui_sokol.Renderer, .{ .Text = Fonts, .features = .{ .Tracer = ZoneTimer } }));
+const Ui = zui.Context(zui_app.contextConfig(zui_gpu_renderer.Default, .{ .Text = Fonts, .features = .{ .Tracer = ZoneTimer } }));
 
 const App = struct {
     pub const Host = zui_host.Host;
-    pub const Renderer = zui_sokol.Renderer;
+    pub const Renderer = zui_gpu_renderer.Default;
     pub const Text = Fonts;
 
     inspector: zui_debug.Inspector(Ui) = .{},
@@ -2781,12 +2781,12 @@ fn loadBetweenFrames(app: *App, io: std.Io, waker: zui.Waker) void {
 const std = @import("std");
 const zui = @import("zui");
 const zui_app = @import("zui_app");
-const zui_sokol = @import("zui_sokol");
+const zui_gpu_renderer = @import("zui_gpu_renderer");
 const zui_host = @import("zui_host");
 
 pub const App = struct {
     pub const Host = zui_host.Host;
-    pub const Renderer = zui_sokol.Renderer;
+    pub const Renderer = zui_gpu_renderer.Default;
     pub const Text = Fonts;
     pub const Ui = zui.Context(zui_app.contextConfig(Renderer, .{ .Text = Fonts, .Sources = AppSources }));
 
@@ -2837,14 +2837,14 @@ const std = @import("std");
 const zui = @import("zui");
 const zui_app = @import("zui_app");
 const zui_async = @import("zui_async");
-const zui_sokol = @import("zui_sokol");
+const zui_gpu_renderer = @import("zui_gpu_renderer");
 const zui_host = @import("zui_host");
 
 const WindowSources = struct { selection: zui_async.Latest(PhotoId) = .{} };
 
 pub const App = struct {
     pub const Host = zui_host.Host;
-    pub const Renderer = zui_sokol.Renderer;
+    pub const Renderer = zui_gpu_renderer.Default;
     pub const Text = Fonts;
     pub const Ui = zui.Context(zui_app.contextConfig(Renderer, .{ .Text = Fonts, .Sources = WindowSources }));
 
@@ -2887,7 +2887,7 @@ pub const App = struct {
     }
 };
 </script>
-        <p>On the native Windows and Linux hosts, Wayland and X11 alike, up to four windows open at once, and the sokol renderer draws each through its own swapchain on one Direct3D 11 device, or its own EGL surface on one OpenGL context: two windows animating at once each draw at the rate one alone does, a 144 Hz display's on Windows, and two idle windows use next to no CPU.</p>
+        <p>On the native Windows and Linux hosts, Wayland and X11 alike, up to four windows open at once, and the GPU renderer draws each through its own swapchain on one device: two windows animating at once each draw at the rate one alone does, a 144 Hz display's on Windows, and two idle windows use next to no CPU.</p>
       </article>
       <article class="feature" id="own-loop" data-title="Your own loop">
         <div class="feature-head"><h3>Your own loop: stepping a <code class="z">Session</code></h3><span class="pill shipped">Shipped</span></div>
@@ -2918,7 +2918,7 @@ if (threads.render) |render_thread| scheduler.keepOff(render_thread);
 
     <section class="group" id="contracts" data-title="Backend contracts">
       <div class="group-head"><span class="group-index">06</span><h2>The backend contracts</h2></div>
-      <p class="group-intro">zui draws nothing and opens no windows itself. Renderers and hosts are plain types checked at compile time, with conformance suites each runs in its package's CI job. Today there are the sokol renderer in <code>renderers/sokol/</code>, the terminal renderer and host in <code>renderers/terminal/</code> (keys, the mouse's three buttons and wheel, focus and bracketed paste), and, in <code>hosts/native/</code>, the native Windows host (message loop on its own thread, per-monitor DPI, Mica, IME, clipboard, opening URLs, dropped files, file watching), and the native Linux host, which connects to Wayland where a compositor answers and to X11 otherwise (<code>ZUI_HOST_BACKEND=x11</code> or <code>wayland</code> forces one); on Wayland (many windows, fractional and buffer scale, pointer, wheel, keys through the compositor's keymap with their repeats, typed text, focus, cursor shapes or built-in cursor images, a title bar of its own where the compositor draws none, clipboard, dropped files, file watching through inotify, notifications, the portal's file dialogs and opening URLs, the environment from the desktop portal and UPower over D-Bus, and signals, sleep and waking as lifecycle events), and on X11 many windows with the same pointer, wheel, keys, repeats, focus, cursor, scale from <code>Xft.dpi</code>, clipboard through <code>CLIPBOARD</code>, files dropped through XDND, environment, services and watching, drawn by the sokol renderer through EGL; and, in <code>hosts/web/</code>, the web host, which runs an application in a dedicated Web Worker drawing on the page's canvas through the WebGL renderer in <code>renderers/webgl/</code> (pointer, wheel, keys, text through a hidden field the IME composes in, cursor, the page's environment, visibility as lifecycle, a lost WebGL context, the clipboard and opening URLs).</p>
+      <p class="group-intro">zui draws nothing and opens no windows itself. Renderers and hosts are plain types checked at compile time, with conformance suites each runs in its package's CI job. Today there are the GPU renderer in <code>renderers/gpu/</code>, the CPU renderer in <code>renderers/cpu/</code>, the terminal renderer and host in <code>renderers/terminal/</code> (keys, the mouse's three buttons and wheel, focus and bracketed paste), and, in <code>hosts/native/</code>, the native Windows host (message loop on its own thread, per-monitor DPI, Mica, IME, clipboard, opening URLs, dropped files, file watching), and the native Linux host, which connects to Wayland where a compositor answers and to X11 otherwise (<code>ZUI_HOST_BACKEND=x11</code> or <code>wayland</code> forces one); on Wayland (many windows, fractional and buffer scale, pointer, wheel, keys through the compositor's keymap with their repeats, typed text, focus, cursor shapes or built-in cursor images, a title bar of its own where the compositor draws none, clipboard, dropped files, file watching through inotify, notifications, the portal's file dialogs and opening URLs, the environment from the desktop portal and UPower over D-Bus, and signals, sleep and waking as lifecycle events), and on X11 many windows with the same pointer, wheel, keys, repeats, focus, cursor, scale from <code>Xft.dpi</code>, clipboard through <code>CLIPBOARD</code>, files dropped through XDND, environment, services and watching, drawn by the GPU renderer through Vulkan or EGL; and, in <code>hosts/web/</code>, the web host, which runs an application in a dedicated Web Worker drawing on the page's canvas through the WebGL renderer in <code>renderers/webgl/</code> (pointer, wheel, keys, text through a hidden field the IME composes in, cursor, the page's environment, visibility as lifecycle, a lost WebGL context, the clipboard and opening URLs).</p>
 
       <article class="feature" id="renderer" data-title="Writing a renderer">
         <div class="feature-head"><h3>Writing a renderer</h3><span class="pill shipped">Shipped</span></div>
@@ -3059,7 +3059,7 @@ test "the D3D11 renderer passes zui's renderer suite" {
     try zui_testing.expectRendererConforms(Renderer, &harness, .{ .gpa = std.testing.allocator, .io = std.testing.io });
 }
 </script>
-        <p>The harness method signatures above are simplified. The exact set of declarations a harness needs is listed in the doc comments of <code class="z">expectRendererConforms</code> and <code class="z">expectHostConforms</code>. <code>renderers/sokol/</code> and <code>renderers/terminal/</code> each have a <code>src/conformance.zig</code> you can copy.</p>
+        <p>The harness method signatures above are simplified. The exact set of declarations a harness needs is listed in the doc comments of <code class="z">expectRendererConforms</code> and <code class="z">expectHostConforms</code>. <code>renderers/terminal/</code> and <code>renderers/gpu/</code> each have a <code>src/conformance.zig</code> you can copy.</p>
         <p>A harness may also hand the renderer suite a reference, <code class="z">zui_draw.ConformanceReference</code>, the CPU reference drawing the same frames. Then each scene is drawn at scales of 1, 1.25, 1.5 and 2, text included, and every pixel is compared with the reference's within <code class="z">zui_testing.reference_tolerances</code>: 1 level for a rectangle's interior, 4 for an edge or a border, 2 for a gradient, a glyph, an image or a shadow. A violation names the kind of primitive, the scale, the pixel and both colors. <code class="z">zui_draw.CpuRenderer</code> passes this way; the GPU renderers adopt it as they move onto <code class="z">zui_draw</code>.</p>
 <script type="text/x-zig" data-file="src/conformance.zig">
 pub fn reference(harness: *Harness) *zui_draw.ConformanceReference {
@@ -3226,7 +3226,7 @@ test "the settings screen draws its approved pixels" {
 
       <article class="feature" id="replay" data-title="Record and replay">
         <div class="feature-head"><h3>Record and replay</h3><span class="pill shipped">Shipped</span></div>
-        <p><code class="z">ui.relayTo(listener)</code> hands a listener each record as it is applied, together with what each source delivered. <code class="z">Recording</code> keeps them, and <code class="z">driver.replay</code> runs them again with no loader. A recorded session of the sokol renderer's tour replays to identical commands without starting any work. This makes a bug report a file you can step through.</p>
+        <p><code class="z">ui.relayTo(listener)</code> hands a listener each record as it is applied, together with what each source delivered. <code class="z">Recording</code> keeps them, and <code class="z">driver.replay</code> runs them again with no loader. A recorded session of the tour replays to identical commands without starting any work. This makes a bug report a file you can step through.</p>
 <script type="text/x-zig" data-file="tests/replay.zig">
 test "a recorded import session replays to the same frames" {
     const gpa = std.testing.allocator;
@@ -3257,7 +3257,7 @@ test "a recorded import session replays to the same frames" {
 
       <article class="feature" id="wire" data-title="zui_wire">
         <div class="feature-head"><h3><code>zui_wire</code>: sessions as bytes</h3><span class="pill shipped">Shipped</span></div>
-        <p><code class="z">zui_wire</code> writes records in and frames out as bytes, with each frame encoded as the changes from the one before. The sokol renderer's tour averages 240 bytes a frame against 24 KB for full frames. The header carries a fingerprint of the fonts, so a reader that measures with other fonts refuses the stream instead of drawing misplaced text.</p>
+        <p><code class="z">zui_wire</code> writes records in and frames out as bytes, with each frame encoded as the changes from the one before. The tour averages 240 bytes a frame against 24 KB for full frames. The header carries a fingerprint of the fonts, so a reader that measures with other fonts refuses the stream instead of drawing misplaced text.</p>
 <script type="text/x-zig" data-file="src/session_recorder.zig">
 const zui_wire = @import("zui_wire");
 
@@ -3293,7 +3293,7 @@ fn playBack(gpa: std.mem.Allocator, reader: *std.Io.Reader, renderer: *Renderer,
 
       <article class="feature" id="remote" data-title="Remote rendering">
         <div class="feature-head"><h3>Running in one process, drawing in another</h3><span class="pill shipped">Shipped</span></div>
-        <p><code class="z">zui_wire.Host(Ui)</code> is a host whose surface is a socket, and <code class="z">zui_wire.Renderer(Ui)</code> writes frames into it. On the other end, <code class="z">zui_wire.Client(Ui)</code> joins any real host and renderer to the socket, sending input one way and drawing frames that come back. the native hosts'<code class="z">zig build remote</code> runs the sokol renderer's tour this way. The wire renderer declares <code class="z">Ui</code>'s commands, colors and payload types, so an application with images, custom payloads or materials runs over the wire unchanged. The wire host passes the host conformance suite.</p>
+        <p><code class="z">zui_wire.Host(Ui)</code> is a host whose surface is a socket, and <code class="z">zui_wire.Renderer(Ui)</code> writes frames into it. On the other end, <code class="z">zui_wire.Client(Ui)</code> joins any real host and renderer to the socket, sending input one way and drawing frames that come back. the native hosts'<code class="z">zig build remote</code> runs the tour this way. The wire renderer declares <code class="z">Ui</code>'s commands, colors and payload types, so an application with images, custom payloads or materials runs over the wire unchanged. The wire host passes the host conformance suite.</p>
 <script type="text/x-zig" data-file="tools/remote_viewer.zig">
 pub fn main(init: std.process.Init) !void {
     var host: NativeHost = undefined;
@@ -3542,7 +3542,7 @@ _ = try journal.takeBack(app, .{ .item = .{ .domain = .vessels, .key = harbour_l
             <li>Writing UI by hand in core is verbose. Nested <code class="z">.layout = .{ .sizing = .{ .width = ... } }</code> literals pile up, and static styles are the main relief today.</li>
             <li>Interactive elements take three steps: declare, query by id, then pick colors from the state yourself. Widgets hide it, but there is nothing in between.</li>
             <li><code class="z">labeledRow</code> leaves you to close the row, an asymmetry that's easy to get wrong.</li>
-            <li>Only the sokol renderer draws gradients and shadows so far; the terminal renderer shows a gradient as one flat color and no shadow. Only the sokol renderer blurs a backdrop; the others draw its tint. Only the sokol renderer draws a transform; the others draw the element as laid out. Only the sokol renderer and the GPU renderers draw a material; the others draw its fallback background.</li>
+            <li>Only the GPU and CPU renderers draw gradients, shadows and transforms so far; the terminal renderer shows a gradient as one flat color and no shadow, and draws an element as laid out. Only the GPU renderers blur a backdrop or draw a material; the others draw its tint or its fallback background.</li>
             <li>There are no samples yet. Start an app from the template project in <code>examples/template/</code>, a counter on the native host with a headless test; the tour, in <code>apps/tour/</code>, which every renderer and host runs, is the fullest reference.</li>
           </ul>
         </div>

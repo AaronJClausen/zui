@@ -188,7 +188,7 @@ pub const turned_size: [2]f32 = .{ 48, 16 };
 /// test "the renderer conforms" {
 ///     var harness: OffscreenHarness = try .init();
 ///     defer harness.deinit();
-///     try zui_testing.expectRendererConforms(zui_sokol.Renderer, &harness, .{ .gpa = std.testing.allocator, .io = std.testing.io });
+///     try zui_testing.expectRendererConforms(zui_gpu_renderer.Default, &harness, .{ .gpa = std.testing.allocator, .io = std.testing.io });
 /// }
 /// ```
 pub fn expectRendererConforms(comptime Renderer: type, harness: anytype, conformance: RendererConformance) !void {

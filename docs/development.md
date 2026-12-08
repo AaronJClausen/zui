@@ -11,7 +11,7 @@ place.
 Each package has its own `test` and `check`, run from its directory, and
 the root's `test-all` and `check-all` run them all. A package's own
 README lists its steps and what they need:
-[sokol](../renderers/sokol/README.md#development),
+[the GPU renderer](../renderers/gpu/README.md#development),
 [terminal](../renderers/terminal/README.md#development),
 [WebGL](../renderers/webgl/README.md#development),
 [the native hosts](../hosts/native/README.md#development),
@@ -124,8 +124,7 @@ commands, which refuses `--no-verify`, `git commit -n` and any change to
   which needs uv. It also fails when a change leaves out a file that
   must come with it: a new case in `core/tests/compile_errors/` or
   `apps/tour/tests/compile_errors/` without that package's `build.zig`;
-  a changed `.glsl` in `renderers/sokol/src/` without its `.glsl.zig`; a
-  new `core/zui_<name>/zui_<name>.zig` without `core/build.zig`,
+  a new `core/zui_<name>/zui_<name>.zig` without `core/build.zig`,
   `core/build.zig.zon` and the root's `build.zig`. When `core/`,
   `tests/` or the root's build files are staged, it runs
   `zig build check` on the working tree, 2 to 4 s. It warns, without
@@ -255,11 +254,6 @@ minutes:
   reference offscreen and in a Win32 window never shown, with a second
   window attached, resized and detached, then `check-all` natively, for
   x86-64 Linux and for ARM64 macOS;
-- `renderers/sokol/`: its tests and `check` on Windows and macOS, and
-  its `check` with `-Dgl=true` on Windows; and in one job on Linux, its
-  tests, its `check` there, for `wasm32-freestanding` and with
-  `-Dzui-tracy=true`, and its conformance, which reads back through
-  OpenGL, under `xvfb-run`;
 - `renderers/terminal/`: its tests, its conformance, its `check`, and
   `smoke`, on Linux, Windows and macOS: the `tour` target's dump of
   every screen, which fails when a screen cuts a line of text short at
@@ -286,23 +280,23 @@ minutes:
 - `hosts/web/`: on Linux, three jobs. One runs its tests in Debug with
   `check` there and for x86-64 Windows and ARM64 macOS. One runs, one
   after another, `test-demo` in Node, `test-input` in headless Google
-  Chrome, `test-gpu`, `gpu/webgl/`'s suite in headless Google Chrome,
-  and `test-draw`, in headless Google Chrome with no display, its
-  reference drawn by the CPU reference and compared at every pixel
-  within each kind's tolerance, keeping the frames that do not match as
-  the run's artifacts. And one runs `test-host`, the tour and the
-  appearance review on the web host, then `test-site`, the published
-  page, both in headless Google Chrome;
+  Chrome, `test-gpu`, `gpu/webgl/`'s suite and then `renderers/webgl/`'s
+  conformance in headless Google Chrome, and `test-draw`, in headless
+  Google Chrome with no display, its reference drawn by the CPU
+  reference and compared at every pixel within each kind's tolerance,
+  keeping the frames that do not match as the run's artifacts. And one
+  runs `test-host`, the tour and the appearance review on the web host,
+  then `test-site`, the published page, both in headless Google Chrome;
 - `examples/template/`, in one job on Linux under a headless Weston
   (`.github/actions/wayland-session`): its tests in Debug, its `check`
-  there and for x86-64 Windows and ARM64 macOS (on macOS, the test
-  alone), and `smoke`, which draws the counter's window and closes it.
+  there, for x86-64 Windows and ARM64 macOS (on macOS, the test alone)
+  and with `-Dzui-tracy=true`, which links Tracy's client, and `smoke`,
+  which draws the counter's window and closes it.
 
 On Windows and on macOS, `apps/test_card/`'s and `apps/review/`'s tests
-and `renderers/terminal/`'s steps run in one job, and
-`renderers/sokol/`'s in another. Each step, and each package of a list,
-runs when its own package is reached, so a change to one package runs
-that package's steps alone.
+and `renderers/terminal/`'s steps run in one job. Each step, and each
+package of a list, runs when its own package is reached, so a change to
+one package runs that package's steps alone.
 
 Every job sets Zig up through `.github/actions/setup-zig`, which turns
 off Windows Defender's real-time scanning on Windows, where it slows
@@ -331,7 +325,7 @@ and `hosts/web/`'s, in ReleaseSafe and in ReleaseFast, and
 `hosts/web/`'s `test-demo` in ReleaseSafe; `hosts/native/`'s tests in
 ReleaseSafe on Windows and under a headless Weston, and
 `examples/template/`'s under Weston; and the CPU the tour uses while
-idle, under Weston on the sokol renderer, shown in the job summary.
+idle, under Weston on the GPU renderer, shown in the job summary.
 
 The Cache cleanup workflow (`.github/workflows/cache-cleanup.yml`) runs
 after every CI run, daily, and by hand, where `dry-run` only prints what
@@ -362,8 +356,7 @@ first that fails:
 3. when core is reached, `check` for `wasm32-freestanding` and
    `powerpc-linux`;
 4. `check-all` in the packages reached, for this machine, for
-   `x86_64-windows` and for `aarch64-macos`, leaving out of the last the
-   packages the script names as needing macOS's SDK (sokol);
+   `x86_64-windows` and for `aarch64-macos`;
 5. `test-all` in the packages reached.
 
 Each command is printed before it runs and timed after. A change that
@@ -412,7 +405,7 @@ affected jobs, expands each job's matrix and runs its legs side by side
   leg's other `-D` options, run here. A cross-check analyses the code
   without linking it, and catches what only that target rejects, but
   runs no test, so a Windows-only timing or a macOS-only crash is still
-  CI's to find. sokol's macOS check needs macOS's SDK, and is skipped.
+  CI's to find.
 
 It tests a commit, never the working tree, in a worktree of its own at
 `.git/local-ci/worktree`, kept between runs so its caches stay warm, and
@@ -480,7 +473,7 @@ The recipe the backends follow:
 `zui_testing.findRendererViolation` and `findHostViolation` return the
 first violation instead of failing, and the doc comments of
 `expectRendererConforms` and `expectHostConforms` list what a harness
-declares. `renderers/sokol/` and `renderers/terminal/` each have a
+declares. `renderers/terminal/` and `renderers/gpu/` each have a
 `src/conformance.zig` to copy.
 
 ## Line endings

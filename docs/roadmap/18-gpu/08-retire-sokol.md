@@ -31,13 +31,13 @@ Look again at the Linux link workaround, LLVM and LLD for the system's
 
 **Done when.**
 
-- [ ] `renderers/sokol/` and every mention of sokol in a `build.zig.zon`
+- [x] `renderers/sokol/` and every mention of sokol in a `build.zig.zon`
   are gone
-- [ ] `zui.Surface` has no `library`
-- [ ] `composition.c` is gone, and the repository's only C is what
+- [x] `zui.Surface` has no `library`
+- [x] `composition.c` is gone, and the repository's only C is what
   `12-font-system:02-own-face` removes
-- [ ] an empty-cache build of every package fetches nothing of sokol's
-- [ ] README.md, ARCHITECTURE.md §8 and `docs/development.md` describe
+- [x] an empty-cache build of every package fetches nothing of sokol's
+- [x] README.md, ARCHITECTURE.md §8 and `docs/development.md` describe
   the renderers that exist
 
 **Waits for** `18-gpu:03-direct3d`, `18-gpu:04-opengl`,
@@ -45,8 +45,19 @@ Look again at the Linux link workaround, LLVM and LLD for the system's
 
 **Spec.** §3.2, §16.4.
 
-**Status.** Not started. `hosts/native/` already names no `zui_sokol`
-(`18-gpu:09-gpu-renderer`'s slice 4): its `sokolDeclaring` and its
-`build.zig.zon` entry are gone, and
-`hosts/native/examples/sokol_renderer.zig` is unused and left for this
-item to delete.
+**Status.** Done. The template, the last user of `zui_sokol`, opens
+`zui_gpu_renderer.Default` directly through `zui_app`, with no wrapper,
+and its `smoke` and `test` pass on this machine's Vulkan device.
+`renderers/sokol/`, `composition.c`,
+`hosts/native/examples/sokol_renderer.zig`, the root's `zui_sokol`
+dependency and generated-file exclusions, sokol's CI jobs and the
+pre-commit check of its shaders are gone. The check of Tracy's client
+linked, which sokol's Linux job ran, is a step of the template's job.
+The gate and local CI no longer skip a package for macOS, since none
+needs its SDK. `zui.Surface` had no `library` already, and `embedded`
+stays as a stepped host's target. The link workaround (`use_llvm`,
+`use_lld`) is still needed in `examples/template`, `gpu/gl`,
+`gpu/vulkan`, `hosts/native`, `hosts/web`, `renderers/cpu`,
+`renderers/gpu` and `renderers/webgl`: without it each fails on GCC 16's
+`crt1.o` (`R_X86_64_PC64` in `.sframe`), whatever links libc, so none of
+it was sokol's.

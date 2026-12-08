@@ -6,7 +6,7 @@
 
     uv run --script tools/ci/local_ci.py                   # HEAD against its upstream
     uv run --script tools/ci/local_ci.py --base origin/main --head HEAD~2
-    uv run --script tools/ci/local_ci.py --all --only 'sokol|web'
+    uv run --script tools/ci/local_ci.py --all --only 'native|web'
     uv run --script tools/ci/local_ci.py --list
 
 Linux legs run in an Ubuntu container built from `tools/ci/Dockerfile`,
@@ -45,9 +45,6 @@ PACKAGE_INSTALL = re.compile(r"apt-get install([^\n&|;]*)")
 ONLY_INSTALLS_PACKAGES = re.compile(r"^\s*sudo apt-get update && sudo apt-get install [^\n&|;]*$")
 # The container cannot change the host's ASLR entropy; the kernel's own setting stands.
 HOST_SYSCTL = re.compile(r"sudo sysctl \S+ && ")
-CROSS_CHECKS_NEEDING_AN_SDK = {
-    ("renderers/sokol", "aarch64-macos"): "sokol compiles Objective-C against Metal and AppKit, whose headers only macOS's SDK has",
-}
 FAILED_LOG_LINES = 40
 RUNS_KEPT = 5
 IMAGE = "zui-local-ci"
@@ -234,7 +231,6 @@ class Leg:
     in_container: bool
     env: dict
     timeout_seconds: int
-    skipped_because: str | None = None
 
     def slug(self):
         return re.sub(r"[^A-Za-z0-9]+", "-", self.name).strip("-").lower()[:100]
@@ -308,8 +304,7 @@ def legs_of(workflow, outputs_of_changes, repository):
     for (directory, check_step, target, flags), runners in sorted(cross_checks.items()):
         command = shlex.join(["zig", "build", check_step, f"-Dtarget={target}", *flags])
         name = f"{directory if directory != '.' else 'root'}: {check_step} {target}{''.join(' ' + flag for flag in flags)} (for {', '.join(sorted(runners))})"
-        skipped_because = CROSS_CHECKS_NEEDING_AN_SDK.get((directory, target))
-        legs.append(Leg(name, [Step(command, command, directory, "bash -e", {})], False, {}, 600, skipped_because))
+        legs.append(Leg(name, [Step(command, command, directory, "bash -e", {})], False, {}, 600))
     return legs
 
 
@@ -553,13 +548,9 @@ def main():
         legs = [leg for leg in legs if re.search(arguments.only, leg.name)]
     if arguments.list:
         for leg in legs:
-            where = "skipped" if leg.skipped_because else "container" if leg.in_container else "here"
+            where = "container" if leg.in_container else "here"
             print(f"{where:9}  {leg.name}")
         return 0
-    for leg in legs:
-        if leg.skipped_because:
-            print(f"local CI: skipping {leg.name}: {leg.skipped_because}; CI alone checks it", flush=True)
-    legs = [leg for leg in legs if not leg.skipped_because]
     if not legs:
         print("local CI: no job is affected", flush=True)
         return 0

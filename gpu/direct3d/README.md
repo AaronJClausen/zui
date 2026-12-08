@@ -77,25 +77,24 @@ waits for the oldest, at most 5 s before the device is taken as lost; so
 does a removed device. `zuiReadTexture` copies into the readback buffer
 as many rows at a time as it holds and waits for each band.
 
-A `win32` window's swapchain is `composition.c`'s of the sokol renderer,
-ported: a flip-model swapchain of two buffers on the backend's queue,
-made for composition and shown through a DirectComposition device,
-target and visual of its own, so the window's system backdrop shows
-through its alpha where `SwapchainDescription.transparent` asks for it
-(premultiplied), and its alpha is ignored otherwise. An `sdr` swapchain
-is `rgba8_unorm`, a `scrgb_fp16` one `rgba16_float` in scRGB's color
-space; each buffer's render target view is in the heap reserved at
-start, two for each of `Capacities.swapchains`. A pass draws into the
-current buffer, and `readSwapchain` reads it before it is presented.
-`zuiPresent` returns the buffer to the present state, presents it with
-the display's refresh and signals the fence after it; then a window
-whose client size differs from its size when the swapchain was made or
-last resized is `error.OutOfDate`, and a window that is gone is
-`error.SurfaceLost`, nothing presented. `zuiResizeSwapchain` waits only
-for its own buffers' last executes and presents, and a resize DXGI
-refuses keeps the old size, still drawn into, saying why in
-`failureMessage()`. A removed device, from a present or a resize, is
-`DeviceLost`.
+A `win32` window's swapchain is a flip-model swapchain of two buffers on
+the backend's queue, made for composition and shown through a
+DirectComposition device, target and visual of its own, so the window's
+system backdrop shows through its alpha where
+`SwapchainDescription.transparent` asks for it (premultiplied), and its
+alpha is ignored otherwise. An `sdr` swapchain is `rgba8_unorm`, a
+`scrgb_fp16` one `rgba16_float` in scRGB's color space; each buffer's
+render target view is in the heap reserved at start, two for each of
+`Capacities.swapchains`. A pass draws into the current buffer, and
+`readSwapchain` reads it before it is presented. `zuiPresent` returns
+the buffer to the present state, presents it with the display's refresh
+and signals the fence after it; then a window whose client size differs
+from its size when the swapchain was made or last resized is
+`error.OutOfDate`, and a window that is gone is `error.SurfaceLost`,
+nothing presented. `zuiResizeSwapchain` waits only for its own buffers'
+last executes and presents, and a resize DXGI refuses keeps the old
+size, still drawn into, saying why in `failureMessage()`. A removed
+device, from a present or a resize, is `DeviceLost`.
 
 | | |
 |---|---|
@@ -107,9 +106,6 @@ refuses keeps the old size, still drawn into, saying why in
 - A `win32` surface carries no transparency, so
   `SwapchainDescription.of` makes an opaque swapchain for it; a
   transparent one is asked for in the description itself.
-- No renderer drives the backend yet: the Windows host still draws
-  through the sokol renderer and `composition.c` until the GPU renderer,
-  `18-gpu:09-gpu-renderer`.
 - A removed device is reported as `DeviceLost`, with its reason in
   `failureMessage()`; recovering from it is not done yet.
 - No `zui_sharing`: content drawn elsewhere (SPEC.md §16.9) waits for

@@ -4,10 +4,10 @@
 //! and font system, and `zui_app` runs it:
 //!
 //! ```zig
-//! const App = zui_review.App(.{ .Host = zui_host.Host, .Renderer = zui_sokol.Renderer, .Text = zui_truetype.Text, .renderer_name = "sokol" });
+//! const App = zui_review.App(.{ .Host = zui_host.Host, .Renderer = zui_gpu_renderer.Default, .Text = zui_truetype.Text, .renderer_name = "gpu" });
 //!
 //! pub fn main(init: std.process.Init) !void {
-//!     try zui_app.run(App, init, .{ .title = "zui review (sokol)", .size = zui_review.window_size });
+//!     try zui_app.run(App, init, .{ .title = "zui review (gpu)", .size = zui_review.window_size });
 //! }
 //! ```
 //!
@@ -89,7 +89,7 @@ pub const Config = struct {
     /// A font system, such as `zui_truetype.Text`: it declares
     /// `addFont(bytes) !FontId`, `zuiMeasure` and `zuiFingerprint`.
     Text: type,
-    /// The renderer as the review names it, such as "sokol".
+    /// The renderer as the review names it, such as "gpu".
     renderer_name: []const u8,
     /// Each a type with `declare`, and `zuiPreviews` when it has
     /// content to show, as `Catalog` takes.
@@ -800,7 +800,7 @@ fn ComponentNames(comptime Reviewed: type) type {
 ///
 /// ```zig
 /// pub fn main(init: std.process.Init) !void {
-///     try zui_review.run(ReviewOnHost, init, .{ .title = "zui review (sokol)", .size = zui_review.window_size });
+///     try zui_review.run(ReviewOnHost, init, .{ .title = "zui review (gpu)", .size = zui_review.window_size });
 /// }
 /// ```
 pub fn run(comptime Target: type, init: std.process.Init, options: zui_app.Options) !void {

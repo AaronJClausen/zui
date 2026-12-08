@@ -939,12 +939,11 @@ answered the window's last frame, which the host suite checks.
 `zig build tour` runs [the tour](../../apps/tour/README.md) on this
 host, and `zig build test-card` runs the test card the same way
 (`hosts/native/examples/test_card.zig`). The GPU renderer draws them, as
-it does every example here, and none has `zui_sokol` in its build: on
-Windows it presents to a `win32` window through a Direct3D 12 swapchain
-that DirectComposition composes; on Linux to a `wayland` surface or an
-`x11` window through Vulkan, or through OpenGL, then OpenGL ES, on the
-window's EGL display where Vulkan does not start.
-`examples/window_renderer.zig` names the renderer, and
+it does every example here: on Windows it presents to a `win32` window
+through a Direct3D 12 swapchain that DirectComposition composes; on
+Linux to a `wayland` surface or an `x11` window through Vulkan, or
+through OpenGL, then OpenGL ES, on the window's EGL display where Vulkan
+does not start. `examples/window_renderer.zig` names the renderer, and
 `gpuRendererImport` in `build.zig` adds its package.
 `hosts/native/examples/tour.zig` is the target: it names the tour, this
 host, that renderer and the font system, and adds the screenshot this

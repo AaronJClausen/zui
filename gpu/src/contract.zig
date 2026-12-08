@@ -1,8 +1,7 @@
 const std = @import("std");
 const zui = @import("zui");
 
-/// The graphics API a backend drives. Direct3D 12 is Windows' own; the
-/// sokol renderer's Direct3D 11 is the bridge until it passes.
+/// The graphics API a backend drives.
 pub const Api = enum { direct3d12, vulkan, metal, webgpu, opengl, opengl_es, webgl2, recording };
 
 /// A texture, by its index below `Capacities.textures`, chosen by the

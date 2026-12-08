@@ -6,10 +6,10 @@ receiver can be compared against it and its faults show
 ([docs/plans/test-card.md](../../docs/plans/test-card.md)).
 
 ```zig
-const App = zui_test_card.App(.{ .Host = zui_host.Host, .Renderer = zui_sokol.Renderer, .Text = zui_truetype.Text, .renderer_name = "sokol" });
+const App = zui_test_card.App(.{ .Host = zui_host.Host, .Renderer = zui_gpu_renderer.Default, .Text = zui_truetype.Text, .renderer_name = "gpu" });
 
 pub fn main(init: std.process.Init) !void {
-    try zui_app.run(App, init, .{ .title = "zui test card (sokol)", .size = zui_test_card.window_size });
+    try zui_app.run(App, init, .{ .title = "zui test card (gpu)", .size = zui_test_card.window_size });
 }
 ```
 
@@ -96,7 +96,7 @@ runs it as `zui_app.run` does and then reports how `--script` ended:
 
 | Target | Run from |
 |---|---|
-| a native window, drawn by the sokol renderer | [hosts/native/](../../hosts/native/README.md#the-tour-on-a-native-host) |
+| a native window, drawn by the GPU renderer | [hosts/native/](../../hosts/native/README.md#the-tour-on-a-native-host) |
 | the terminal, and its `--dump` without one | [renderers/terminal/](../../renderers/terminal/README.md#development) |
 
 ## The script

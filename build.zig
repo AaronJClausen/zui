@@ -23,7 +23,6 @@ const packages = [_][]const u8{
     "renderers/cpu",
     "renderers/gpu",
     "renderers/terminal",
-    "renderers/sokol",
     "renderers/webgl",
     "hosts/native",
     "hosts/web",
@@ -35,13 +34,6 @@ const packages_without_core = [_][]const u8{ "text/glyphs", "text/fonts" };
 
 /// Core's options that every package on core declares and passes on.
 const core_options = [_][]const u8{ "zui-debug", "zui-sanitize-thread", "zui-tracy", "zui-profile", "zui-profile-commit" };
-
-const generated_sources = generated: {
-    const sokol_generated_paths = @import("zui_sokol").generated_paths;
-    var paths: [sokol_generated_paths.len][]const u8 = undefined;
-    for (sokol_generated_paths, &paths) |generated, *path| path.* = "renderers/sokol/" ++ generated;
-    break :generated paths;
-};
 
 const core_modules = [_][]const u8{ "zui", "zui_testing", "zui_widgets", "zui_widgets_data", "zui_widgets_views", "zui_appearance", "zui_async", "zui_tracy", "zui_profile", "zui_locale", "zui_assist", "zui_reflect", "zui_app", "zui_wire", "zui_debug", "zui_motion", "zui_color", "zui_design", "zui_icons", "zui_curves" };
 
@@ -160,12 +152,11 @@ pub fn build(b: *std.Build) void {
     b.step("warm", "Build what the gate builds in every package, a package at a time, so that a gate after clean starts warm; --ci also local CI's legs (`-- --help`)").dependOn(&warm.step);
 
     const formatted_paths = [_][]const u8{ "build.zig", "build.zig.zon", "tests" } ++ packages;
-    var excluded_paths: [2 * packages.len + generated_sources.len][]const u8 = undefined;
+    var excluded_paths: [2 * packages.len][]const u8 = undefined;
     for (packages, 0..) |package, index| {
         excluded_paths[2 * index] = b.pathJoin(&.{ package, "zig-out" });
         excluded_paths[2 * index + 1] = b.pathJoin(&.{ package, "zig-pkg" });
     }
-    @memcpy(excluded_paths[2 * packages.len ..], &generated_sources);
     b.step("fmt", "Format all Zig sources").dependOn(&b.addFmt(.{ .paths = &formatted_paths, .exclude_paths = &excluded_paths }).step);
     b.step("fmt-check", "Fail if any Zig source is not formatted").dependOn(&b.addFmt(.{ .paths = &formatted_paths, .exclude_paths = &excluded_paths, .check = true }).step);
     b.step("fmt-md", "Format every Markdown file with mdformat, through uv").dependOn(&markdownFormatter(b, .format).step);

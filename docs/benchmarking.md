@@ -29,7 +29,7 @@ const tracy = b.option(bool, "zui-tracy", "Trace zui's zones into Tracy");
 const zui = b.dependency("zui", .{ .target = target, .optimize = optimize, .@"zui-tracy" = tracy });
 exe.root_module.addImport("zui", zui.module("zui"));
 exe.root_module.addImport("zui_tracy", zui.module("zui_tracy"));
-const zui_sokol = zui.builder.dependency("zui_sokol", .{ .target = target, .optimize = optimize, .@"zui-tracy" = tracy });
+const zui_gpu_renderer = zui.builder.dependency("zui_gpu_renderer", .{ .target = target, .optimize = optimize, .@"zui-tracy" = tracy });
 ```
 
 Name `zui_tracy.Tracer` in the `Config`, and mark each frame once it is

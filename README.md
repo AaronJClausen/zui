@@ -37,8 +37,8 @@ Implemented so far:
 - **Stage 10:** the Linux host on Wayland and X11, the web host, host
   services, custom title bars, many windows, and who owns the loop.
 - **Planned, stages 12 and 14 to 25:** zui's own drawing stage, GPU
-  backends, presentation, input, windowing and text, in place of sokol;
-  then the web, accessibility on every host, mobile and audio.
+  backends, presentation, input, windowing and text; then the web,
+  accessibility on every host, mobile and audio.
 
 [docs/feature-tour.html](docs/feature-tour.html) walks through every
 shipped feature in the code a consumer writes, with semantic
@@ -196,16 +196,15 @@ API, what it draws or reports, its limits, and its build steps.
 | Package | Directory | What it is |
 |---|---|---|
 | `zui` and its modules | `core/`, re-exported by the root | the engine, `zui_async`, `zui_widgets`, `zui_widgets_data`, `zui_widgets_views`, `zui_reflect`, `zui_app`, `zui_wire`, `zui_debug`, `zui_motion`, `zui_color`, `zui_design`, `zui_appearance`, `zui_icons`, `zui_curves`, `zui_testing`, `zui_tracy`, `zui_profile`, `zui_locale` and `zui_assist` |
-| `zui_draw` | [draw/](draw/README.md) | the drawing stage: a frame's commands built into primitives and batches for every output that draws pixels, with run-time lowering reported; no renderer draws through it yet |
+| `zui_draw` | [draw/](draw/README.md) | the drawing stage: a frame's commands built into primitives and batches for every output that draws pixels, with run-time lowering reported; the CPU and GPU renderers draw through it |
 | `zui_gpu` | [gpu/](gpu/README.md) | the GPU contract: a set of backends of which the first to start is kept, images and materials as zui's handles, its conformance suite, and a recording backend with no GPU |
-| `zui_gpu_gl` | [gpu/gl/](gpu/gl/README.md) | zui's GPU backends on OpenGL 3.3 core and OpenGL ES 3.0, through EGL opened at run time, drawing the drawing stage's pipelines into textures of its own and into Wayland and X11 windows; no renderer drives it yet |
-| `zui_gpu_direct3d` | [gpu/direct3d/](gpu/direct3d/README.md) | zui's GPU backend on Direct3D 12, through `d3d12.dll` opened at run time, drawing the drawing stage's pipelines into textures of its own on a GPU or WARP and into Win32 windows through DirectComposition; the GPU renderer drives it offscreen |
-| `zui_gpu_vulkan` | [gpu/vulkan/](gpu/vulkan/README.md) | zui's GPU backend on Vulkan 1.3, through `libvulkan.so.1` opened at run time, drawing the drawing stage's pipelines into textures of its own; windows and the GPU renderer come next |
+| `zui_gpu_gl` | [gpu/gl/](gpu/gl/README.md) | zui's GPU backends on OpenGL 3.3 core and OpenGL ES 3.0, through EGL opened at run time, drawing the drawing stage's pipelines into textures of its own and into Wayland and X11 windows; the GPU renderer drives it |
+| `zui_gpu_direct3d` | [gpu/direct3d/](gpu/direct3d/README.md) | zui's GPU backend on Direct3D 12, through `d3d12.dll` opened at run time, drawing the drawing stage's pipelines into textures of its own on a GPU or WARP and into Win32 windows through DirectComposition; the GPU renderer drives it |
+| `zui_gpu_vulkan` | [gpu/vulkan/](gpu/vulkan/README.md) | zui's GPU backend on Vulkan 1.3, through `libvulkan.so.1` opened at run time, drawing the drawing stage's pipelines into textures of its own and presenting copies of them to Wayland and X11 windows; the GPU renderer drives it |
 | `zui_glyphs`, `zui_truetype`, `zui_fonts` | [text/](text/README.md) | the layout that font systems and renderers share, the default font system, reading and rasterizing TrueType fonts in Zig, and the bundled typefaces |
-| `zui_gpu_webgl` | [gpu/webgl/](gpu/webgl/README.md) | zui's GPU backend on WebGL 2, for WebAssembly in a page, through a thin executor in JavaScript whose layouts are written from Zig, drawing the drawing stage's pipelines into textures of its own; no renderer drives it yet |
+| `zui_gpu_webgl` | [gpu/webgl/](gpu/webgl/README.md) | zui's GPU backend on WebGL 2, for WebAssembly in a page, through a thin executor in JavaScript whose layouts are written from Zig, drawing the drawing stage's pipelines into textures of its own; the browser's renderer, `zui_webgl`, drives it |
 | `zui_cpu_renderer` | [renderers/cpu/](renderers/cpu/README.md) | the CPU renderer: zui's CPU reference presenting every frame into a Win32 window through GDI, a Wayland window through `wl_shm` and an X11 window through MIT-SHM or `PutImage`, with `zui_gpu.Image`s for images |
 | `zui_gpu_renderer` | [renderers/gpu/](renderers/gpu/README.md) | the GPU renderer: each frame built by `zui_draw` and drawn through a set of `zui_gpu` backends, the first that starts, Direct3D 12 on Windows and Vulkan, then OpenGL, then OpenGL ES on Linux, `ZUI_GPU_BACKENDS` switching any off; offscreen surfaces and Win32, Wayland and X11 windows, with images, materials and backdrop blurs |
-| `zui_sokol` | [renderers/sokol/](renderers/sokol/README.md) | a sokol renderer on D3D11, Metal or OpenGL, drawing every optional command and extended colors, until zui's own GPU backends replace it |
 | `zui_terminal` | [renderers/terminal/](renderers/terminal/README.md) | a renderer and host on the terminal, in 24-bit-color cells |
 | `zui_webgl` | [renderers/webgl/](renderers/webgl/README.md) | the browser's drawing of a frame through WebGL 2 |
 | `zui_host` | [hosts/native/](hosts/native/README.md) | the native hosts, for Windows and for Linux on Wayland or X11 |
@@ -216,7 +215,7 @@ API, what it draws or reports, its limits, and its build steps.
 | `zui_profile_viewer` | [apps/profile/](apps/profile/README.md) | the profile viewer: a run's findings, its timeline of threads with zones nested, I/O, waits and marks, each frame explained, the frame times against the display's frame, the tables of zones and functions, and the limits' high-water marks, from a trace and its `report.json` |
 | `zui_themes` | [themes/](themes/) | the design languages of Windows (Fluent), GNOME (libadwaita) and KDE (Breeze), and fifteen designs for kinds of software (professional, tooling, colourful, for children, nerdy, social, angular, boring, hobby, fun, maximalist, niche, futuristic, dystopian, alien), as `zui.design.Design`s |
 | `zui-profile` | [profile/](profile/README.md) | the profiler's program: `report` and `query`, which analyze a trace `zui_profile` wrote into `report.md`, `report.json` and answers, and `setup` and `restore`, which put the machine in a steady state for measuring and back |
-| `zui_template` | [examples/template/](examples/template/README.md) | the template project: a small app on `zui_app`, the native host and the sokol renderer, with a headless test, to copy out as the start of your own |
+| `zui_template` | [examples/template/](examples/template/README.md) | the template project: a small app on `zui_app`, the native host and the GPU renderer, with a headless test, to copy out as the start of your own |
 | — | [examples/](examples/) | samples; a skeleton today |
 
 ## Development

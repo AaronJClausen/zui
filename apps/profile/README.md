@@ -4,7 +4,7 @@
 the `report.json` `zui-profile report` wrote from it (SPEC.md §19.12).
 
 ```zig
-const Viewer = zui_profile_viewer.App(.{ .Host = zui_host.Host, .Renderer = SokolRenderer, .Text = zui_truetype.Text, .renderer_name = "sokol" });
+const Viewer = zui_profile_viewer.App(.{ .Host = zui_host.Host, .Renderer = zui_gpu_renderer.Default, .Text = zui_truetype.Text, .renderer_name = "gpu" });
 ```
 
 is an application `zui_app` runs, on any host, renderer and font system.

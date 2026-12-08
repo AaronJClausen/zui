@@ -37,7 +37,7 @@ pub fn CpuRendererWith(comptime draw_options: reference.DrawOptions) type {
 ///
 /// ```zig
 /// const SolidImages = struct {
-///     pub const Handle = zui_sokol.Image;
+///     pub const Handle = zui_gpu.Image;
 ///     texels: *const [16 * 16][4]u8,
 ///     pub fn imageOf(images: SolidImages, _: Handle) zui_draw.reference.Image {
 ///         return .{ .width = 16, .height = 16, .texels = images.texels };

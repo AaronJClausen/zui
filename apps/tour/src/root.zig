@@ -3,10 +3,10 @@
 //! three, and `run` runs it through `zui_app`:
 //!
 //! ```zig
-//! const App = zui_tour.App(.{ .Host = zui_host.Host, .Renderer = zui_sokol.Renderer, .Text = zui_truetype.Text, .renderer_name = "sokol" });
+//! const App = zui_tour.App(.{ .Host = zui_host.Host, .Renderer = zui_gpu_renderer.Default, .Text = zui_truetype.Text, .renderer_name = "gpu" });
 //!
 //! pub fn main(init: std.process.Init) !void {
-//!     try zui_tour.run(App, init, .{ .title = "zui tour (sokol)", .size = .{ 1440, 900 } });
+//!     try zui_tour.run(App, init, .{ .title = "zui tour (gpu)", .size = .{ 1440, 900 } });
 //! }
 //! ```
 //!
@@ -108,7 +108,7 @@ pub const Config = struct {
     /// which passes each zone on to Tracy when zui is built with
     /// `-Dzui-tracy`. Off, neither is compiled in.
     inspector: bool = true,
-    /// The renderer as the tour names it on its screens, such as "sokol".
+    /// The renderer as the tour names it on its screens, such as "gpu".
     renderer_name: []const u8,
 };
 
@@ -600,7 +600,7 @@ fn timevalNanoseconds(time: anytype) u64 {
 ///
 /// ```zig
 /// pub fn main(init: std.process.Init) !void {
-///     try zui_tour.run(App, init, .{ .title = "zui tour (sokol)", .size = .{ 1440, 900 } });
+///     try zui_tour.run(App, init, .{ .title = "zui tour (gpu)", .size = .{ 1440, 900 } });
 /// }
 /// ```
 pub fn run(comptime Target: type, init: std.process.Init, options: zui_app.Options) !void {

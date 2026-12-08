@@ -9,10 +9,10 @@ the permutation is asked again: an approved look is a golden for free
 (SPEC.md §18.8).
 
 ```zig
-const App = zui_review.App(.{ .Host = zui_host.Host, .Renderer = zui_sokol.Renderer, .Text = zui_truetype.Text, .renderer_name = "sokol" });
+const App = zui_review.App(.{ .Host = zui_host.Host, .Renderer = zui_gpu_renderer.Default, .Text = zui_truetype.Text, .renderer_name = "gpu" });
 
 pub fn main(init: std.process.Init) !void {
-    try zui_review.run(App, init, .{ .title = "zui review (sokol)", .size = zui_review.window_size });
+    try zui_review.run(App, init, .{ .title = "zui review (gpu)", .size = zui_review.window_size });
 }
 ```
 
@@ -43,7 +43,7 @@ pub const Badge = struct {
     }
 };
 
-const App = zui_review.App(.{ .Host = Host, .Renderer = Renderer, .Text = zui_truetype.Text, .renderer_name = "sokol", .components = zui_review.typesOf(.{ Badge, AlbumChip }), .design = darkroom });
+const App = zui_review.App(.{ .Host = Host, .Renderer = Renderer, .Text = zui_truetype.Text, .renderer_name = "gpu", .components = zui_review.typesOf(.{ Badge, AlbumChip }), .design = darkroom });
 ```
 
 A component without `declare` is a compile error:
@@ -210,7 +210,7 @@ Its flags, which `zui_review.Options.parse` reads:
 
 | Target | Run from |
 |---|---|
-| a native window, drawn by the sokol renderer, with the verdict file, the report and the images, and the workbench with its design file | [hosts/native/](../../hosts/native/README.md#development), `zig build review` |
+| a native window, drawn by the GPU renderer, with the verdict file, the report and the images, and the workbench with its design file | [hosts/native/](../../hosts/native/README.md#development), `zig build review` |
 | the web host, in a browser; a page keeps no file, so its verdicts last while it is open | [hosts/web/](../../hosts/web/README.md#development), `zig build review` |
 
 ## Development

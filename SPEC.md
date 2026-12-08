@@ -92,7 +92,7 @@ packages.
 | Not in zui | Why | Where it goes instead |
 |---|---|---|
 | drawing, OS calls or threads of its own in the core | the core behaves the same on every target, and a frame stays data | hosts, the drawing stage, GPU backends and text, behind contracts (§3.1, §16) |
-| a third-party layer between zui and the system: a windowing, graphics or font library | each ties zui to its stack and its limits, and stands between a target and the best it can do | zui's own hosts, GPU backends, drawing stage and text (§3.1); raylib has left (stage 17); sokol and stb_truetype leave by stages 18 and 12 (§21) |
+| a third-party layer between zui and the system: a windowing, graphics or font library | each ties zui to its stack and its limits, and stands between a target and the best it can do | zui's own hosts, GPU backends, drawing stage and text (§3.1); raylib, sokol and stb_truetype have left (stages 17, 18 and 12, §21) |
 | a Linux build without libc | the vendors' GPU drivers need its loader | libc stays; the rest of the system's libraries are loaded at run time |
 | a general-purpose graphics library | zui's GPU contract is only as wide as its drawing stage needs | applications that need more use the GPU contract's materials, or their own renderer |
 | a retained widget tree | immediate mode is the model | the keyed state table (§12) |
@@ -133,7 +133,7 @@ packages.
 | **Draw** (`zui_draw`) *(planned: stage 17)* | a frame's commands turned into primitives and batches for every output that draws pixels, and the CPU reference renderer that executes them exactly (§13.6) | pure Zig, for every target the core builds for; memory fixed at `init`; one implementation, which every pixel output uses |
 | **GPU** (`zui_gpu`) | the GPU contract (§16.8): devices, swapchains, buffers, textures, a fixed list of pipelines, passes, read-back, and what this device can do; images and materials as zui's handles; a recording backend with no GPU; *(planned: stage 18)* a backend for each API: Direct3D 12, OpenGL and OpenGL ES, WebGL 2, Vulkan, WebGPU and Metal | implement the GPU contract; only the backends a build names compile, and the first that starts at run time is used; the system's drivers are loaded at run time |
 | **Text** | faces, shaping, rasterizing and the glyph atlas; typefaces; the layout of a run that font systems and renderers share | implement the text contract; never import a renderer. Today zui's own face and a per-codepoint pen; zui's runs and shaper replace the pen (stage 12) |
-| **Renderers** | one for each output family: GPU (`zui_draw` over a set of backends), CPU (the reference), the terminal's cells and the wire. Today one for each library: sokol, WebGL and the terminal, each drawing by itself | implement the renderer contract, and may implement the text contract; never import a host |
+| **Renderers** | one for each output family: GPU (`zui_draw` over a set of backends), CPU (the reference), the terminal's cells and the wire. Today the GPU and CPU renderers, the browser's on the GPU renderer, and the terminal's | implement the renderer contract, and may implement the text contract; never import a host |
 | **Hosts** | windows and surfaces, the frame clock, the event loop, input and text input, OS events and services, the accessibility bridge: Windows, Wayland, X11, the terminal and the web; later macOS, Android and iOS | implement the host contract; never import a renderer; each speaks the system's own ABI or wire, with no adapter hosts |
 | **Audio** *(planned: stage 25)* | an output device that asks for buffers on its own thread, and a mixer | implement the audio contract; nothing on the audio thread allocates or waits |
 | **Theme packs** | design languages as `zui.design.Design`s (§18) | data only; import only `zui` |
@@ -161,11 +161,10 @@ packages.
           (Windows, Wayland, X11, terminal, web; later macOS, mobile)
 ```
 
-The diagram is the plan's (§21, stages 12 and 14 to 25). Today the
-drawing stage builds primitives and the GPU contract is written, but no
-renderer draws through either and no backend but the recording one
-exists: each renderer turns the commands into its library's calls by
-itself, and sokol_gfx and the page's JavaScript own the GPU.
+The diagram is the plan's (§21, stages 12 and 14 to 25). Today the CPU
+and GPU renderers draw through the drawing stage, the GPU renderer on
+backends for Direct3D 12, Vulkan, OpenGL, OpenGL ES and WebGL 2, and the
+terminal's renderer draws its cells by itself.
 
 - **The core depends on nothing,** and owns the vocabulary every layer
   speaks: `FrameRecord`, `Event`, `RenderCommand`, `Color`, `Rect`,
@@ -191,7 +190,7 @@ does not exist yet; the stage that adds it is named.
 | `apps/` | the tour (`zui_tour`) and the test card (`zui_test_card`), which every renderer and host runs; *(planned: `32-stats:06-viewer`)* `stats/`, the viewer of live frame statistics and its panel, `zui_perf` (§19.18) |
 | `themes/` | the OS design languages as `Design`s (`zui_themes`) |
 | `examples/` | samples and the template project |
-| `renderers/` | renderers, one package each: today `cpu/` (`zui_cpu_renderer`, the CPU reference presenting into a window), `sokol/` (`zui_sokol`), `terminal/` (`zui_terminal`), `webgl/` (`zui_webgl`, the browser's drawing: the GPU renderer on the WebGL 2 backend, `gpu/webgl/`) and `gpu/` (`zui_gpu_renderer`, the GPU renderer). `sokol/` leaves with `18-gpu:08-retire-sokol` |
+| `renderers/` | renderers, one package each: today `cpu/` (`zui_cpu_renderer`, the CPU reference presenting into a window), `terminal/` (`zui_terminal`), `webgl/` (`zui_webgl`, the browser's drawing: the GPU renderer on the WebGL 2 backend, `gpu/webgl/`) and `gpu/` (`zui_gpu_renderer`, the GPU renderer) |
 | `profile/` *(planned: stage 26)* | `zui-profile`, the profiler's analyzer, a native program; the collector it reads is the module `zui_profile`, in `core/zui_profile/` (§19.12) |
 | `agent/` *(planned: stage 29)* | `zui-agent`, the agents' program, which starts and attaches to applications, sends them requests, runs and exports scripts, audits and serves MCP tools, and the headless targets of zui's apps; the side inside the application is the module `zui_agent`, in `core/zui_agent/` (§19.14) |
 | `hosts/` | hosts, one package each: native hosts in `native/` (`zui_host`), one directory per OS, and the web host in `web/` (`zui_web`). `native/` gains its own Wayland and X11 wire clients (`21-windowing:04-wayland-wire`, `21-windowing:05-x11-wire`), and the mobile hosts join it (stage 24) |
@@ -3992,8 +3991,8 @@ encoding**, extended past SDR white for HDR, with premultiplied alpha.
 
 This is today's SDR appearance, kept exactly, and it makes an HDR frame
 the same frame with only its brightness above SDR white added. **What
-changes on screen from today's drawing** (the sokol renderer's, which
-the WebGL renderer copies):
+changes on screen from today's drawing** (that of the renderers the
+drawing stage replaced):
 
 | Today | With the drawing stage |
 |---|---|
@@ -4292,7 +4291,7 @@ payload types, `u16` for `FontId`).
 
 - **A missing required declaration** is a compile error naming the type,
   the contract and the declaration:
-  `` "zui: SokolRenderer does not implement zui.Renderer: missing `zuiSubmit`" ``.
+  `` "zui: GpuRenderer does not implement zui.Renderer: missing `zuiSubmit`" ``.
 - **A wrong signature** is reported by name, with the expected type.
 - **An unknown `zui`-prefixed declaration** (one that belongs to no zui
   contract) is a compile error, so a misspelled optional one is never
@@ -4304,7 +4303,7 @@ payload types, `u16` for `FontId`).
 ### 16.2 Renderer
 
 ```zig
-const SokolRenderer = struct {
+const GpuRenderer = struct {
     pub const zui_commands: zui.CommandSet = .initMany(&.{ .gradient, .shadow });              // optional commands it draws
     pub const zui_corner_shapes: zui.CornerShapeSet = .initFull();                             // corner shapes it draws; always .round
     pub const zui_surfaces: zui.SurfaceKinds = .initMany(&.{ .win32, .cocoa, .wayland, .x11 }); // native windows it can draw into
@@ -4316,8 +4315,8 @@ const SokolRenderer = struct {
     pub const MaterialHandle = void;
     pub const FontId = u16;
 
-    pub fn zuiSubmit(self: *SokolRenderer, surface: zui.Surface, frame: anytype) !void { ... }   // frame: *const Ui.Frame
-    pub fn zuiMeasure(self: *SokolRenderer, run: []const u8, key: zui.MeasureKey(FontId)) [2]f32 { ... }
+    pub fn zuiSubmit(self: *GpuRenderer, surface: zui.Surface, frame: anytype) !void { ... }   // frame: *const Ui.Frame
+    pub fn zuiMeasure(self: *GpuRenderer, run: []const u8, key: zui.MeasureKey(FontId)) [2]f32 { ... }
 };
 ```
 
@@ -4330,8 +4329,7 @@ the renderer did not declare is a compile error at that `switch`.
 `zui_render_thread` (default `false`) says that `zuiSubmit` may be
 called on a thread other than the one that made the renderer and its
 surface, so `zui_app` may submit from a render thread of its own. A
-renderer bound to its thread's graphics context, as sokol's is, leaves
-it out.
+renderer bound to its thread's graphics context leaves it out.
 
 `init` (optional) starts a renderer before its first frame. `zui_app`
 calls it once, after the host has opened its first window, as
@@ -4357,8 +4355,8 @@ pub const RendererPreferences = struct {
 };
 pub const PowerPreference = enum { default, low_power, high_performance };
 
-pub fn init(self: *SokolRenderer, setup: zui.RendererSetup, text: anytype) !void {
-    self.sokol = try .initForSurface(text, setup.surface orelse return error.SurfaceRequired);
+pub fn init(self: *GpuRenderer, setup: zui.RendererSetup, text: anytype) !void {
+    self.backend = try .start(text, setup.surface orelse return error.SurfaceRequired);
 }
 ```
 
@@ -4369,11 +4367,11 @@ A renderer started with `surface` null is given its first window by
 backend. `zui_app` passes its allocator and `Io`, the main window's
 surface and `Options.renderer_preferences` (§19.5). A renderer whose
 `init` takes another shape is a compile error naming it:
-`"zui_app: SokolRenderer.init must be fn (*SokolRenderer, zui.RendererSetup) !void, found fn (*SokolRenderer, surface.Surface) !void"`;
+`"zui_app: GpuRenderer.init must be fn (*GpuRenderer, zui.RendererSetup) !void, found fn (*GpuRenderer, surface.Surface) !void"`;
 with the application's text,
-`"zui_app: SokolRenderer.init must be fn (*SokolRenderer, zui.RendererSetup, *const Text) !void, found ..."`,
+`"zui_app: GpuRenderer.init must be fn (*GpuRenderer, zui.RendererSetup, *const Text) !void, found ..."`,
 or, when it takes its text as `anytype` after another parameter,
-`` "zui_app: SokolRenderer.init must be fn (*SokolRenderer, zui.RendererSetup, *const Text) !void, or take its text as `anytype`" ``.
+`` "zui_app: GpuRenderer.init must be fn (*GpuRenderer, zui.RendererSetup, *const Text) !void, or take its text as `anytype`" ``.
 
 `zuiAttachSurface(self, surface) !void` and
 `zuiDetachSurface(self, surface) void` (optional, declared together)
@@ -4385,7 +4383,7 @@ platform takes it away and attached again, as the host then names it,
 when it returns. A renderer that keeps a swapchain per window makes and
 frees it there. Without them a renderer draws any surface it is given as
 it is. One without the other is a compile error:
-`` "zui: SokolRenderer declares `zuiAttachSurface` without `zuiDetachSurface`; a renderer that keeps something per window declares both" ``.
+`` "zui: GpuRenderer declares `zuiAttachSurface` without `zuiDetachSurface`; a renderer that keeps something per window declares both" ``.
 
 `zuiReadBack(self, surface, origin, size, into) error{Unavailable}!void`
 (optional, *planned: stage 29*) copies the pixels of the last frame
@@ -4768,7 +4766,7 @@ pub fn checkHostAndRenderer(comptime Host: type, comptime Renderer: type) void  
 
 - **The composition root checks the pair.** `checkHostAndRenderer` is
   called by the application or `zui_app`, the one place naming both:
-  `"zui: TerminalHost and SokolRenderer share no present path: the host offers .cells, the renderer accepts .native_window, .target"`.
+  `"zui: TerminalHost and GpuRenderer share no present path: the host offers .cells, the renderer accepts .native_window, .target"`.
   Two that share a path but no surface kind on it are a compile error
   too:
   `"zui: X11Host and Win32Renderer share no surface kind: the host gives .x11, the renderer draws into .win32"`.
@@ -5364,13 +5362,12 @@ time with `replace` blending (§13.6.5).
 | a fence | a fence, shared by handle | a timeline semaphore, exported as a sync file or a handle | a shared event | none: the queue's order | a sync object, and `EXT_semaphore` |
 | a shared texture | a shared handle | external memory, a dma-buf on Linux | an `IOSurface` | none | `EXT_memory_object` |
 
-Direct3D 12 is the Windows backend (`18-gpu:03-direct3d`); the sokol
-renderer's Direct3D 11 stays as the bridge until it passes, and leaves
-with sokol (`18-gpu:08-retire-sokol`). `zui_gpu.Recording` is a backend
-with no GPU: it records each call, keeps textures, buffers and swapchain
-images in memory reserved at start, answers read-back from what was
-written and cleared (it rasterizes nothing), and can be made to fail at
-start, to refuse a pipeline by name or to lose its device. It passes
+Direct3D 12 is the Windows backend (`18-gpu:03-direct3d`).
+`zui_gpu.Recording` is a backend with no GPU: it records each call,
+keeps textures, buffers and swapchain images in memory reserved at
+start, answers read-back from what was written and cleared (it
+rasterizes nothing), and can be made to fail at start, to refuse a
+pipeline by name or to lose its device. It passes
 `zui_gpu.expectGpuConforms`, the contract's conformance suite, which
 every backend runs.
 
@@ -8372,7 +8369,7 @@ while (editor.running()) {
 ```zig
 const App = struct {
     pub const Host = zui_host.Host;
-    pub const Renderer = zui_sokol.Renderer;
+    pub const Renderer = zui_gpu_renderer.Default;
     pub const Ui = zui.Context(zui_app.contextConfig(Renderer, .{ .Sources = AppSources }));
 
     sources: AppSources = .{},
@@ -10842,7 +10839,7 @@ An application declares `zui_assist` by a type and a field:
 ```zig
 const App = struct {
     pub const Host = zui_host.Host;
-    pub const Renderer = zui_sokol.Renderer;
+    pub const Renderer = zui_gpu_renderer.Default;
     pub const Ui = zui.Context(zui_app.contextConfig(Renderer, .{ .Sources = AppSources }));
 
     pub const Area = enum { vessels, schedule, accounts };
@@ -12224,7 +12221,7 @@ pub const RendererStats = struct {                   // in zui
     glyph_atlas_overflows: u32 = 0,                  // glyphs the atlas had no room for, since it started
     layer_overflows: u32 = 0,                        // frames or layers left out for want of room, since it started
 };
-pub fn zuiStats(self: *const SokolRenderer) zui.RendererStats { ... }   // optional, on a renderer
+pub fn zuiStats(self: *const GpuRenderer) zui.RendererStats { ... }   // optional, on a renderer
 ```
 
 `zuiStats` is a declaration of the renderer contract (§16.2) in every
@@ -12561,7 +12558,7 @@ allocated after it.
 The first two are checked in every build, with statistics off too.
 
 - A renderer's `zuiStats` of another type:
-  `"zui: SokolRenderer.zuiStats must be fn (*const SokolRenderer) zui.RendererStats, found fn (*SokolRenderer) u32"`.
+  `"zui: GpuRenderer.zuiStats must be fn (*const GpuRenderer) zui.RendererStats, found fn (*GpuRenderer) u32"`.
 - A host's `zuiStatsRings` that is not a struct, lacks a function, or
   has one of another type:
   `"zui: demo.Host.zuiStatsRings must be a struct type, got u8"`;

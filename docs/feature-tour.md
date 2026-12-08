@@ -337,7 +337,7 @@ content. A `backdrop_blur` is frosted glass: it blurs what zui drew
 beneath the element, within its rounded box, and lays its `tint` over
 it, painted between the shadow and the background. A renderer that does
 not declare `.backdrop_blur` draws the tint alone, so pick a tint that
-reads well unblurred. The sokol renderer blurs it; the terminal renderer
+reads well unblurred. The GPU renderer blurs it; the terminal renderer
 draws the tint. The effects are copied when the element is declared, so
 a pointer to a local works, and an element without effects pays nothing
 for them, nor does a frame without any. Up to `limits.max_effects`
@@ -346,8 +346,8 @@ is drawn without them and the diagnostics name the limit. A renderer
 that declares `.gradient` and `.shadow` in `zui_commands` gets those
 commands. For any other renderer, a gradient is lowered to a rectangle
 in its middle color and a shadow to nothing, and
-`frame.diagnostics.lowered` names what was lowered. The sokol renderer
-draws both and the backdrop blur, and its tour shows them on its Light &
+`frame.diagnostics.lowered` names what was lowered. The GPU renderer
+draws both and the backdrop blur, and the tour shows them on its Light &
 Depth screen; the terminal renderer draws the lowered forms.
 
 `src/ui/viewer.zig`
@@ -404,7 +404,7 @@ around them. A renderer that declares `.transform` gets
 `transform_begin` and `transform_end` around the element's commands, and
 `affine(bounds)` maps its units to its parent's; for any other, the
 element is drawn and hit as laid out, and `frame.diagnostics.lowered`
-names `.transform`. The sokol renderer draws transforms, on its tour's
+names `.transform`. The GPU renderer draws transforms, on the tour's
 Transforms screen; the terminal renderer draws the element as laid out.
 
 `src/ui/import.zig`
@@ -443,15 +443,13 @@ gradient and over the shadow and backdrop blur, and a static style can
 carry one. Without a `MaterialHandle` the field is `void` and
 `Ui.Element`, `Ui.Decoration` and `Ui.Style` are `zui.Element`,
 `zui.Decoration` and `zui.Style`; with one they are the context's own,
-so a helper that returns an element names `Ui.Element`. The sokol
-renderer draws its own, `zui_sokol.Material`: a pattern between two
-colors (`solid`, `sheen`, `aurora`) drawn by its shader and moved by a
-phase the application turns, as on the tour's Harbour map under
-*Satellite*. The GPU renderers, `zui_gpu_renderer.Default` natively and
-`zui_webgl.Renderer` on the page, draw the same three patterns as
-`zui_gpu.Material`s, through `zui_gpu.Material.PatternMaterial`'s
-`material()`; Direct3D 12 still draws its fallback. The terminal
-renderer draws the fallback.
+so a helper that returns an element names `Ui.Element`. The GPU
+renderers, `zui_gpu_renderer.Default` natively and `zui_webgl.Renderer`
+on the page, draw a pattern between two colors (`solid`, `sheen`,
+`aurora`) moved by a phase the application turns, as on the tour's
+Harbour map under *Satellite*, as `zui_gpu.Material`s, through
+`zui_gpu.Material.PatternMaterial`'s `material()`; Direct3D 12 still
+draws its fallback. The terminal renderer draws the fallback.
 
 `src/ui/panels.zig`
 
@@ -491,9 +489,9 @@ commands as before. A shape the renderer does not draw is drawn round,
 and `frame.diagnostics.lowered_corner_shapes` names it.
 `zui.cornerShapeOf(payload)` reads a command's shape either way.
 `Tokens.look` gives each part its shape role's shape with its radius.
-The sokol and WebGL renderers trace all three, point for point alike;
-the terminal renderer draws them round. The renderer suite reads pixels
-near each shape's corners, where the three differ.
+The GPU renderers, native and the page's, trace all three, point for
+point alike; the terminal renderer draws them round. The renderer suite
+reads pixels near each shape's corners, where the three differ.
 
 `src/ui/albums.zig`
 
@@ -569,7 +567,7 @@ them. A host and a renderer that both declare `.scrgb_fp16` in
 shows HDR; `surface.format` says which it chose. the native Windows host
 picks it on a monitor in HDR and reports
 `ui.environment().hdr_headroom`, the monitor's peak over SDR white (1 in
-SDR), so a theme can tell how bright a highlight may go. The sokol
+SDR), so a theme can tell how bright a highlight may go. The GPU
 renderer draws that window into a half-float scRGB swapchain, with SDR
 white where other windows show theirs, and the native
 hosts'`zig build hdr` shows two and four times SDR white beside it,
@@ -733,14 +731,14 @@ its bold, italic and bold italic, and Liberation Mono, and only the ones
 you reference are embedded. Each renderer declares how it places glyphs,
 on the pixel grid or one per terminal cell, and the text lays out for
 it; a renderer has no fonts of its own, so the same typefaces draw on
-sokol, the browser and the terminal, and text in a font the text lacks
-is not drawn. Its fingerprint covers its fonts and placement, so a
-remote renderer with other fonts refuses your stream. The `zui`
-dependency re-exports it: `zui.module("zui_truetype")`. Every face of a
-collection loads: `Face.countIn(bytes)` says how many a `.ttc` holds and
-`text.addFontInCollection(bytes, 1)` adds its second. Bytes that are not
-a font are refused with `error.InvalidFont`, and a malformed glyph is
-drawn blank, never read past the font's end.
+the GPU and CPU renderers, the browser and the terminal, and text in a
+font the text lacks is not drawn. Its fingerprint covers its fonts and
+placement, so a remote renderer with other fonts refuses your stream.
+The `zui` dependency re-exports it: `zui.module("zui_truetype")`. Every
+face of a collection loads: `Face.countIn(bytes)` says how many a `.ttc`
+holds and `text.addFontInCollection(bytes, 1)` adds its second. Bytes
+that are not a font are refused with `error.InvalidFont`, and a
+malformed glyph is drawn blank, never read past the font's end.
 
 `src/typefaces.zig`
 
@@ -750,7 +748,7 @@ const zui = @import("zui");
 const zui_glyphs = @import("zui_glyphs");
 const zui_truetype = @import("zui_truetype");
 const zui_fonts = @import("zui_fonts");
-const zui_sokol = @import("zui_sokol");
+const zui_gpu_renderer = @import("zui_gpu_renderer");
 
 pub const Ui = zui.Context(.{ .Text = zui_truetype.Text });
 
@@ -760,7 +758,7 @@ pub const Typefaces = struct {
 
     /// Before the first frame: measuring may run on other threads.
     pub fn add(text: *zui_truetype.Text) !Typefaces {
-        text.placement = zui_glyphs.placementOf(zui_sokol.Renderer);
+        text.placement = zui_glyphs.placementOf(zui_gpu_renderer.Default);
         return .{
             .body = try text.addFont(zui_fonts.atkinson_hyperlegible_regular),
             .code = try text.addFont(zui_fonts.liberation_mono_regular),
@@ -785,7 +783,7 @@ and hit-test like any box. Give an image its `natural_size` and a `fit`
 image takes it, keeping its proportions when its width grows or is
 squeezed. Its `tint` is multiplied into its pixels and its
 `corner_radius` rounds each corner; both reach the renderer in the
-`image` command, and the sokol renderer draws them.
+`image` command, and the GPU renderer draws them.
 
 `src/ui/viewer.zig`
 
@@ -3638,9 +3636,9 @@ the audit. Run it with `zig build review` from `hosts/native/` or
 ```zig
 const Review = zui_review.App(.{
     .Host = zui_host.Host,
-    .Renderer = zui_sokol.Renderer,
+    .Renderer = zui_gpu_renderer.Default,
     .Text = zui_truetype.Text,
-    .renderer_name = "sokol",
+    .renderer_name = "gpu",
     .components = zui_review.typesOf(.{ AlbumChip, ExposureSlider }),
     .design = darkroom,
 });
@@ -3783,11 +3781,11 @@ before it is submitted; in a loop of your own, call `observe` after
 const zui_debug = @import("zui_debug");
 
 const ZoneTimer = zui_debug.ZoneTimer(zui_tracy.Tracer);
-const Ui = zui.Context(zui_app.contextConfig(zui_sokol.Renderer, .{ .Text = Fonts, .features = .{ .Tracer = ZoneTimer } }));
+const Ui = zui.Context(zui_app.contextConfig(zui_gpu_renderer.Default, .{ .Text = Fonts, .features = .{ .Tracer = ZoneTimer } }));
 
 const App = struct {
     pub const Host = zui_host.Host;
-    pub const Renderer = zui_sokol.Renderer;
+    pub const Renderer = zui_gpu_renderer.Default;
     pub const Text = Fonts;
 
     inspector: zui_debug.Inspector(Ui) = .{},
@@ -3876,12 +3874,12 @@ derives the `Config` from the renderer's declarations.
 const std = @import("std");
 const zui = @import("zui");
 const zui_app = @import("zui_app");
-const zui_sokol = @import("zui_sokol");
+const zui_gpu_renderer = @import("zui_gpu_renderer");
 const zui_host = @import("zui_host");
 
 pub const App = struct {
     pub const Host = zui_host.Host;
-    pub const Renderer = zui_sokol.Renderer;
+    pub const Renderer = zui_gpu_renderer.Default;
     pub const Text = Fonts;
     pub const Ui = zui.Context(zui_app.contextConfig(Renderer, .{ .Text = Fonts, .Sources = AppSources }));
 
@@ -3947,14 +3945,14 @@ const std = @import("std");
 const zui = @import("zui");
 const zui_app = @import("zui_app");
 const zui_async = @import("zui_async");
-const zui_sokol = @import("zui_sokol");
+const zui_gpu_renderer = @import("zui_gpu_renderer");
 const zui_host = @import("zui_host");
 
 const WindowSources = struct { selection: zui_async.Latest(PhotoId) = .{} };
 
 pub const App = struct {
     pub const Host = zui_host.Host;
-    pub const Renderer = zui_sokol.Renderer;
+    pub const Renderer = zui_gpu_renderer.Default;
     pub const Text = Fonts;
     pub const Ui = zui.Context(zui_app.contextConfig(Renderer, .{ .Text = Fonts, .Sources = WindowSources }));
 
@@ -3999,11 +3997,10 @@ pub const App = struct {
 ```
 
 On the native Windows and Linux hosts, Wayland and X11 alike, up to four
-windows open at once, and the sokol renderer draws each through its own
-swapchain on one Direct3D 11 device, or its own EGL surface on one
-OpenGL context: two windows animating at once each draw at the rate one
-alone does, a 144 Hz display's on Windows, and two idle windows use next
-to no CPU.
+windows open at once, and the GPU renderer draws each through its own
+swapchain on one device: two windows animating at once each draw at the
+rate one alone does, a 144 Hz display's on Windows, and two idle windows
+use next to no CPU.
 
 <a id="own-loop"></a>
 
@@ -4062,29 +4059,30 @@ if (threads.render) |render_thread| scheduler.keepOff(render_thread);
 
 zui draws nothing and opens no windows itself. Renderers and hosts are
 plain types checked at compile time, with conformance suites each runs
-in its package's CI job. Today there are the sokol renderer in
-`renderers/sokol/`, the terminal renderer and host in
-`renderers/terminal/` (keys, the mouse's three buttons and wheel, focus
-and bracketed paste), and, in `hosts/native/`, the native Windows host
-(message loop on its own thread, per-monitor DPI, Mica, IME, clipboard,
-opening URLs, dropped files, file watching), and the native Linux host,
-which connects to Wayland where a compositor answers and to X11
-otherwise (`ZUI_HOST_BACKEND=x11` or `wayland` forces one); on Wayland
-(many windows, fractional and buffer scale, pointer, wheel, keys through
-the compositor's keymap with their repeats, typed text, focus, cursor
-shapes or built-in cursor images, a title bar of its own where the
-compositor draws none, clipboard, dropped files, file watching through
-inotify, notifications, the portal's file dialogs and opening URLs, the
-environment from the desktop portal and UPower over D-Bus, and signals,
-sleep and waking as lifecycle events), and on X11 many windows with the
-same pointer, wheel, keys, repeats, focus, cursor, scale from `Xft.dpi`,
-clipboard through `CLIPBOARD`, files dropped through XDND, environment,
-services and watching, drawn by the sokol renderer through EGL; and, in
-`hosts/web/`, the web host, which runs an application in a dedicated Web
-Worker drawing on the page's canvas through the WebGL renderer in
-`renderers/webgl/` (pointer, wheel, keys, text through a hidden field
-the IME composes in, cursor, the page's environment, visibility as
-lifecycle, a lost WebGL context, the clipboard and opening URLs).
+in its package's CI job. Today there are the GPU renderer in
+`renderers/gpu/`, the CPU renderer in `renderers/cpu/`, the terminal
+renderer and host in `renderers/terminal/` (keys, the mouse's three
+buttons and wheel, focus and bracketed paste), and, in `hosts/native/`,
+the native Windows host (message loop on its own thread, per-monitor
+DPI, Mica, IME, clipboard, opening URLs, dropped files, file watching),
+and the native Linux host, which connects to Wayland where a compositor
+answers and to X11 otherwise (`ZUI_HOST_BACKEND=x11` or `wayland` forces
+one); on Wayland (many windows, fractional and buffer scale, pointer,
+wheel, keys through the compositor's keymap with their repeats, typed
+text, focus, cursor shapes or built-in cursor images, a title bar of its
+own where the compositor draws none, clipboard, dropped files, file
+watching through inotify, notifications, the portal's file dialogs and
+opening URLs, the environment from the desktop portal and UPower over
+D-Bus, and signals, sleep and waking as lifecycle events), and on X11
+many windows with the same pointer, wheel, keys, repeats, focus, cursor,
+scale from `Xft.dpi`, clipboard through `CLIPBOARD`, files dropped
+through XDND, environment, services and watching, drawn by the GPU
+renderer through Vulkan or EGL; and, in `hosts/web/`, the web host,
+which runs an application in a dedicated Web Worker drawing on the
+page's canvas through the WebGL renderer in `renderers/webgl/` (pointer,
+wheel, keys, text through a hidden field the IME composes in, cursor,
+the page's environment, visibility as lifecycle, a lost WebGL context,
+the clipboard and opening URLs).
 
 <a id="renderer"></a>
 
@@ -4275,9 +4273,8 @@ test "the D3D11 renderer passes zui's renderer suite" {
 
 The harness method signatures above are simplified. The exact set of
 declarations a harness needs is listed in the doc comments of
-`expectRendererConforms` and `expectHostConforms`. `renderers/sokol/`
-and `renderers/terminal/` each have a `src/conformance.zig` you can
-copy.
+`expectRendererConforms` and `expectHostConforms`. `renderers/terminal/`
+and `renderers/gpu/` each have a `src/conformance.zig` you can copy.
 
 A harness may also hand the renderer suite a reference,
 `zui_draw.ConformanceReference`, the CPU reference drawing the same
@@ -4511,8 +4508,8 @@ test "the settings screen draws its approved pixels" {
 `ui.relayTo(listener)` hands a listener each record as it is applied,
 together with what each source delivered. `Recording` keeps them, and
 `driver.replay` runs them again with no loader. A recorded session of
-the sokol renderer's tour replays to identical commands without starting
-any work. This makes a bug report a file you can step through.
+the tour replays to identical commands without starting any work. This
+makes a bug report a file you can step through.
 
 `tests/replay.zig`
 
@@ -4548,10 +4545,10 @@ test "a recorded import session replays to the same frames" {
 ### `zui_wire`: sessions as bytes · *shipped*
 
 `zui_wire` writes records in and frames out as bytes, with each frame
-encoded as the changes from the one before. The sokol renderer's tour
-averages 240 bytes a frame against 24 KB for full frames. The header
-carries a fingerprint of the fonts, so a reader that measures with other
-fonts refuses the stream instead of drawing misplaced text.
+encoded as the changes from the one before. The tour averages 240 bytes
+a frame against 24 KB for full frames. The header carries a fingerprint
+of the fonts, so a reader that measures with other fonts refuses the
+stream instead of drawing misplaced text.
 
 `src/session_recorder.zig`
 
@@ -4595,10 +4592,10 @@ fn playBack(gpa: std.mem.Allocator, reader: *std.Io.Reader, renderer: *Renderer,
 `zui_wire.Renderer(Ui)` writes frames into it. On the other end,
 `zui_wire.Client(Ui)` joins any real host and renderer to the socket,
 sending input one way and drawing frames that come back. the native
-hosts'`zig build remote` runs the sokol renderer's tour this way. The
-wire renderer declares `Ui`'s commands, colors and payload types, so an
-application with images, custom payloads or materials runs over the wire
-unchanged. The wire host passes the host conformance suite.
+hosts'`zig build remote` runs the tour this way. The wire renderer
+declares `Ui`'s commands, colors and payload types, so an application
+with images, custom payloads or materials runs over the wire unchanged.
+The wire host passes the host conformance suite.
 
 `tools/remote_viewer.zig`
 
@@ -5003,12 +5000,11 @@ These names compile, but they don't do anything yet. This list is from
   in between.
 - `labeledRow` leaves you to close the row, an asymmetry that's easy to
   get wrong.
-- Only the sokol renderer draws gradients and shadows so far; the
-  terminal renderer shows a gradient as one flat color and no shadow.
-  Only the sokol renderer blurs a backdrop; the others draw its tint.
-  Only the sokol renderer draws a transform; the others draw the element
-  as laid out. Only the sokol renderer and the GPU renderers draw a
-  material; the others draw its fallback background.
+- Only the GPU and CPU renderers draw gradients, shadows and transforms
+  so far; the terminal renderer shows a gradient as one flat color and
+  no shadow, and draws an element as laid out. Only the GPU renderers
+  blur a backdrop or draw a material; the others draw its tint or its
+  fallback background.
 - There are no samples yet. Start an app from the template project in
   `examples/template/`, a counter on the native host with a headless
   test; the tour, in `apps/tour/`, which every renderer and host runs,

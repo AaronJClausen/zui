@@ -50,7 +50,6 @@ jobs:
       renderers-cpu: ${{ steps.affected.outputs.renderers-cpu }}
       renderers-gpu: ${{ steps.affected.outputs.renderers-gpu }}
       renderers-terminal: ${{ steps.affected.outputs.renderers-terminal }}
-      renderers-sokol: ${{ steps.affected.outputs.renderers-sokol }}
       hosts-native: ${{ steps.affected.outputs.hosts-native }}
       hosts-web: ${{ steps.affected.outputs.hosts-web }}
       examples-template: ${{ steps.affected.outputs.examples-template }}
@@ -553,53 +552,6 @@ jobs:
       - name: Dump every screen of the tour and every scene of the test card, against its snapshots, and run its script
         run: zig build smoke
 
-  renderers-windows-macos:
-    name: "renderers/sokol: test and check (${{ matrix.os }})"
-    needs: changes
-    if: needs.changes.outputs.renderers-sokol == 'true'
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, macos-latest]
-    defaults:
-      run:
-        working-directory: renderers/sokol
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: ./.github/actions/setup-zig
-      - run: zig build test
-      - run: zig build check
-      - name: Check the sokol renderer for a native host's win32 window, with OpenGL
-        if: runner.os == 'Windows'
-        run: zig build check -Dgl=true
-
-  # The suite reads frames back through OpenGL, which only Linux runners
-  # offer, through Xvfb and Mesa.
-  sokol-linux:
-    name: "renderers/sokol: test, check and conformance (ubuntu-latest, Xvfb)"
-    needs: changes
-    if: needs.changes.outputs.renderers-sokol == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    defaults:
-      run:
-        working-directory: renderers/sokol
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: ./.github/actions/setup-zig
-      - name: Install sokol's X11, OpenGL and PulseAudio dependencies, EGL and Wayland's, and Xvfb
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libx11-dev libxi-dev libxcursor-dev libgl1-mesa-dev libpulse-dev libegl-dev libwayland-dev xvfb xauth
-      - run: zig build test
-      - run: zig build check
-      - name: Check for wasm32-freestanding
-        run: zig build check -Dtarget=wasm32-freestanding
-      - name: Check with Tracy's client linked
-        run: zig build check -Dzui-tracy=true
-      - name: Run zui's renderer suite, with OpenGL under Xvfb
-        run: xvfb-run --auto-servernum zig build conformance
-
   # Windows runners have a desktop session, but its examples need one that
   # shows windows, so they are compiled here and run on a desktop.
   native-windows:
@@ -651,7 +603,7 @@ jobs:
           LIBGL_ALWAYS_SOFTWARE: "1"
         run: xvfb-run --auto-servernum env ZUI_HOST_BACKEND=x11 timeout 120 zig build test-card -- --script
 
-  # The template builds the native host and the sokol renderer, so it is not
+  # The template builds the native host and the GPU renderer, so it is not
   # a pure package: it runs under a headless Weston, and Windows and macOS
   # are cross-checked, macOS's being its test alone.
   template:
@@ -673,6 +625,8 @@ jobs:
       - run: zig build check
       - run: zig build check -Dtarget=x86_64-windows
       - run: zig build check -Dtarget=aarch64-macos
+      - name: Check with Tracy's client linked
+        run: zig build check -Dzui-tracy=true
       - name: Draw the counter's window, then close it
         run: timeout -k 10 120 zig build smoke
 

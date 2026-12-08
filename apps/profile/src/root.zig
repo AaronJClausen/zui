@@ -5,7 +5,7 @@
 //! writes no file.
 //!
 //! ```zig
-//! const Viewer = zui_profile_viewer.App(.{ .Host = zui_host.Host, .Renderer = SokolRenderer, .Text = zui_truetype.Text, .renderer_name = "sokol" });
+//! const Viewer = zui_profile_viewer.App(.{ .Host = zui_host.Host, .Renderer = zui_gpu_renderer.Default, .Text = zui_truetype.Text, .renderer_name = "gpu" });
 //!
 //! pub fn init(app: *ViewerOnHost, start: zui_app.Start(ViewerOnHost)) !void {
 //!     const input: zui_profile_viewer.Input = .{ .trace = trace_bytes, .report = report_bytes, .trace_name = "zui-profile.trace" };
@@ -56,7 +56,7 @@ pub const Config = struct {
     /// A font system, such as `zui_truetype.Text`: it declares
     /// `addFont(bytes) !FontId`, `zuiMeasure` and `zuiFingerprint`.
     Text: type,
-    /// The renderer as the viewer names it, such as "sokol".
+    /// The renderer as the viewer names it, such as "gpu".
     renderer_name: []const u8,
 };
 

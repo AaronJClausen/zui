@@ -1,7 +1,7 @@
 //! ```zig
 //! const App = struct {
 //!     pub const Host = zui_host.Host;
-//!     pub const Renderer = zui_sokol.Renderer;
+//!     pub const Renderer = zui_gpu_renderer.Default;
 //!     pub const Ui = zui.Context(zui_app.contextConfig(Renderer, .{}));
 //!
 //!     clicks: u32 = 0,
@@ -26,7 +26,7 @@ const zui_profile = @import("zui_profile");
 /// `overrides` names no `Text`. Every other field comes from `overrides`, `Color` among them.
 ///
 /// ```zig
-/// const Ui = zui.Context(zui_app.contextConfig(zui_sokol.Renderer, .{ .Sources = AppSources }));
+/// const Ui = zui.Context(zui_app.contextConfig(zui_gpu_renderer.Default, .{ .Sources = AppSources }));
 /// // Fonts that are not the renderer, which the application also names as `pub const Text`:
 /// const Ui = zui.Context(zui_app.contextConfig(MyRenderer, .{ .Text = MyFonts }));
 /// ```
