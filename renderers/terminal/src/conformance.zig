@@ -195,6 +195,30 @@ test "a frame flushed is reported shown at the instant it was flushed" {
     try std.testing.expect(!host.terminal.now().isBefore(shown.at));
 }
 
+test "pointer and wheel reports with their modifiers and buttons reach the record through the host" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    var harness: PipedHost = undefined;
+    try harness.init(std.testing.io);
+    defer harness.deinit();
+    var events: [8]zui.Event = undefined;
+    var text: [8]u8 = undefined;
+    var builder: zui.RecordBuilder = .init(&events, &text);
+
+    harness.typeBytes("\x1b[<16;3;2M\x1b[<36;4;2M\x1b[<16;4;2m\x1b[<68;4;2M\x1b[<129;4;2M");
+    try std.testing.expect(harness.terminal_host.zuiPoll(.main, &builder));
+    const recorded = builder.events();
+    try std.testing.expectEqual(@as(usize, 5), recorded.len);
+    try std.testing.expectEqual(zui.Modifiers{ .control = true }, recorded[0].pointer_down.pointer.modifiers);
+    try std.testing.expectEqual(zui.Buttons.of(&.{.primary}), recorded[0].pointer_down.pointer.buttons);
+    try std.testing.expectEqual(zui.Modifiers{ .shift = true }, recorded[1].pointer_move.pointer.modifiers);
+    try std.testing.expectEqual(zui.Buttons.of(&.{.primary}), recorded[1].pointer_move.pointer.buttons);
+    try std.testing.expect(recorded[2].pointer_up.pointer.buttons.isEmpty());
+    try std.testing.expectEqual(zui.WheelUnit.steps, recorded[3].wheel.unit);
+    try std.testing.expectEqual([2]f32{ 0, -1 }, recorded[3].wheel.delta);
+    try std.testing.expectEqual(zui.Modifiers{ .shift = true }, recorded[3].wheel.modifiers);
+    try std.testing.expectEqual(zui.Button.forward, recorded[4].pointer_down.button);
+}
+
 test "a resize appends one redraw to the next record" {
     if (builtin.os.tag == .windows) return error.SkipZigTest;
     var harness: PipedHost = undefined;

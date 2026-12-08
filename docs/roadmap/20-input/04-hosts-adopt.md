@@ -62,4 +62,14 @@ written by its name, so removing `window_maximized` changes no other.
 
 **Spec.** §7, §16.3, as `20-input:01-contract` writes them.
 
-**Status.** Not started.
+**Status.** In progress: the terminal.
+
+The terminal's decoder reports the modifiers and the buttons held on
+pointer events, buttons 8 to 11 as back, forward and two numbered ones,
+the wheel as steps with its modifiers (`wheel_step` is gone), F5 to F20
+where a sequence names them, the menu key, the keypad in application
+mode and Super. The renderer puts the terminal's hidden cursor at the
+session's caret, beside which a terminal shows an IME's window. A
+terminal sends no composition, edit, physical key, lock or lifecycle
+event but `terminate_requested`; the Windows console's records are units
+of the same sequences, so its scan codes, AltGr and locks stay unread.

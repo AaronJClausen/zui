@@ -127,7 +127,7 @@ pub fn HostWith(comptime options: HostOptions) type {
             return self.terminal.surface(self.output.writer());
         }
 
-        /// A terminal has no cursor shapes and no IME window to place.
+        /// A terminal has no cursor shapes, and the renderer puts its cursor at the text input's caret.
         pub fn zuiApply(_: *Self, window: zui.WindowId, _: zui.HostRequests) void {
             std.debug.assert(window == .main);
         }
@@ -256,6 +256,20 @@ test "text the decoder could not hold is counted in the record" {
     host.decoder.feed("\x1b[201~", .zero);
     try std.testing.expect(host.recordDecoded(.zero, .{ 10, 3 }, &builder));
     try std.testing.expectEqual(@as(u32, 5 + InputDecoder.text_capacity - text.len), builder.dropped_text_bytes);
+}
+
+test "at a zoom, a wheel notch stays one step and only its position shrinks" {
+    var host = testHost(.{});
+    var events: [8]zui.Event = undefined;
+    var text: [8]u8 = undefined;
+    var builder: zui.RecordBuilder = .init(&events, &text);
+    builder.params.zoom = 2;
+    host.decoder.feed("\x1b[<65;3;2M", .zero);
+    try std.testing.expect(host.recordDecoded(.zero, .{ 10, 3 }, &builder));
+    const wheel = builder.events()[0].wheel;
+    try std.testing.expectEqual([2]f32{ 10, 12 }, wheel.position);
+    try std.testing.expectEqual([2]f32{ 0, 1 }, wheel.delta);
+    try std.testing.expectEqual(zui.WheelUnit.steps, wheel.unit);
 }
 
 test "at a zoom, the viewport and the pointer shrink by it, over the same cells" {

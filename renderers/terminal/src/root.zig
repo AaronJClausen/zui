@@ -90,8 +90,14 @@ pub const Renderer = struct {
             .cells => |cells_path| cells_path,
             else => return error.UnsupportedSurface,
         };
-        render(try self.screen.begin(self.gpa, gridOf(surface), self.background), cellsPerUnit(frame.params), frame.commands());
+        const cells_per_unit = cellsPerUnit(frame.params);
+        render(try self.screen.begin(self.gpa, gridOf(surface), self.background), cells_per_unit, frame.commands());
+        self.screen.caret = if (frame.requests().text_input) |session| cellOf(session.caret, cells_per_unit) else null;
         try self.screen.present(grid.output);
+    }
+
+    fn cellOf(caret: zui.Rect, cells_per_unit: [2]f32) [2]u16 {
+        return .{ std.math.lossyCast(u16, caret.x * cells_per_unit[0]), std.math.lossyCast(u16, caret.y * cells_per_unit[1]) };
     }
 
     fn gridOf(surface: zui.Surface) [2]u16 {
@@ -144,6 +150,44 @@ test "the renderer draws the base commands only, into a terminal" {
     try std.testing.expectError(error.UnsupportedSurface, renderer.zuiSubmit(.offscreen(.{ .pixel_size = .{ 1, 1 } }), frame));
     try renderer.zuiSubmit(.cells(.main, 4, 1, &output), frame);
     try std.testing.expect(std.mem.indexOf(u8, output.buffered(), "zui") != null);
+}
+
+test "the renderer places the terminal's hidden cursor at the caret of the focused field, and keeps it there" {
+    const Ui = zui.Context(config(.{ .limits = .{ .max_elements = 8 } }));
+    var text: Text = .{};
+    var ui = try Ui.init(std.testing.allocator, std.testing.io, &text);
+    defer ui.deinit(std.testing.allocator);
+    var written: [512]u8 = undefined;
+    var output: std.Io.Writer = .fixed(&written);
+    var renderer: Renderer = .{ .gpa = std.testing.allocator };
+    defer renderer.deinit();
+    const field: zui.Id = .of("field");
+
+    for (0..4) |frame_number| {
+        ui.beginFrame(&.{ .params = .{ .now = .zero, .viewport = .{ 80, 64 }, .scale = scale } });
+        if (frame_number == 1) ui.requestFocus(field);
+        ui.open(.{ .id = field, .focusable = true, .layout = .{ .sizing = .{ .width = .fixed(80), .height = .fixed(64) }, .padding = .{ .left = 24, .top = 32 } } });
+        ui.box(.{ .id = field.child("caret"), .layout = .{ .sizing = .{ .width = .fixed(2), .height = .fixed(16) } } });
+        ui.close();
+        ui.requestTextInput(.{ .editable = field, .caret = field.child("caret") });
+        const frame = ui.endFrame();
+        defer ui.release(frame);
+
+        output.end = 0;
+        try renderer.zuiSubmit(.cells(.main, 10, 4, &output), frame);
+        const written_frame = output.buffered();
+        switch (frame_number) {
+            0, 1 => try std.testing.expectEqual(@as(?[2]u16, null), renderer.screen.caret),
+            2 => {
+                try std.testing.expectEqual(@as(?[2]u16, .{ 3, 2 }), renderer.screen.caret);
+                try std.testing.expect(std.mem.indexOf(u8, written_frame, "\x1b[3;4H\x1b[?2026l") != null);
+            },
+            else => {
+                try std.testing.expectEqual(@as(?[2]u16, .{ 3, 2 }), renderer.screen.caret);
+                try std.testing.expectEqualStrings("\x1b[?2026h\x1b[?2026l", written_frame);
+            },
+        }
+    }
 }
 
 test "init sizes the screen to its surface from the allocator it is given, and needs a surface" {

@@ -8,7 +8,11 @@ const units_per_cell = @import("cells.zig").units_per_cell;
 /// stay in order, so zui sees a click. Ctrl+C is a key and a
 /// `.terminate_requested` lifecycle event; Ctrl+Q is a key. A pointer is
 /// at the center of the cell reported, in layout units at
-/// `zui_terminal.scale` and a zoom of 1.
+/// `zui_terminal.scale` and a zoom of 1, with the modifiers the report
+/// names and every button held after it. A wheel notch is one step of
+/// `zui.WheelUnit.steps`, so `Environment.wheel_scroll` decides how far
+/// it scrolls. A terminal composes text itself and sends only what it
+/// commits, so no composition is reported.
 ///
 /// ```zig
 /// decoder.feed(terminal.readAvailable(&read_buffer), terminal.now());
@@ -17,9 +21,6 @@ const units_per_cell = @import("cells.zig").units_per_cell;
 pub const InputDecoder = struct {
     pub const event_capacity = 512;
     pub const text_capacity = 1024;
-
-    /// Layout units scrolled per wheel notch.
-    wheel_step: f32 = 48,
 
     /// Events that did not fit since the last `take`.
     dropped_events: u32 = 0,
@@ -33,6 +34,7 @@ pub const InputDecoder = struct {
     text_length: usize = 0,
     /// When the bytes being fed arrived.
     arrived_at: zui.Instant = .zero,
+    held_buttons: zui.Buttons = .{},
     /// ESC before a key: the next key is pressed with Alt.
     alt_pending: bool = false,
     incomplete_sequence: [32]u8 = undefined,
@@ -117,7 +119,12 @@ pub const InputDecoder = struct {
             '[' => return self.decodeControlSequence(bytes),
             'O' => {
                 if (bytes.len < 3) return null;
-                if (keyForFinalByte(bytes[2])) |key| self.pushKey(key, .{});
+                if (keypadKeyForFinalByte(bytes[2])) |keypad| {
+                    self.pushKey(keypad.key, .{});
+                    if (keypad.character != 0) self.pushText(&.{keypad.character});
+                } else if (keyForFinalByte(bytes[2])) |key| {
+                    self.pushKey(key, .{});
+                }
                 return 3;
             },
             0x1B => {
@@ -157,16 +164,7 @@ pub const InputDecoder = struct {
         } else if (final_byte == '~' and numbers[0] == paste_start_parameter) {
             self.pasting = true;
         } else if (final_byte == '~') {
-            const key: ?zui.Key = switch (numbers[0]) {
-                1, 7 => .home,
-                2 => .insert,
-                3 => .delete,
-                4, 8 => .end,
-                5 => .page_up,
-                6 => .page_down,
-                else => null,
-            };
-            if (key) |pressed| self.pushKey(pressed, modifiers);
+            if (keyForTildeParameter(numbers[0])) |pressed| self.pushKey(pressed, modifiers);
         } else if (keyForFinalByte(final_byte)) |key| {
             self.pushKey(key, modifiers);
         }
@@ -213,47 +211,70 @@ pub const InputDecoder = struct {
         self.pasted_carriage_return_last = false;
     }
 
-    /// SGR mouse reports: `ESC [ < button ; column ; row M` for a press or
-    /// motion, `m` for a release. Columns and rows count from 1. The button
-    /// code's low two bits pick the button within its group: 64 adds the
-    /// wheel's four directions (buttons 4 to 7) and 128 buttons 8 to 11,
-    /// which zui has no name for, so they are dropped.
+    /// SGR mouse reports: `ESC [ < code ; column ; row M` for a press or
+    /// motion, `m` for a release. Columns and rows count from 1. The
+    /// code's low two bits pick the button within its group, 32 marks
+    /// motion, 4, 8 and 16 the Shift, Alt and Control held, 64 the wheel's
+    /// four directions (buttons 4 to 7) and 128 buttons 8 to 11, which are
+    /// back, forward and two numbered ones.
     fn decodeMouseReport(self: *InputDecoder, parameters: []const u8, final_byte: u8) void {
         var numbers: [3]u32 = @splat(0);
         if (parseParameters(parameters, &numbers) < 3) return;
-        const button_code = numbers[0];
+        const code = numbers[0];
         const position: [2]f32 = .{
             (@as(f32, @floatFromInt(numbers[1] -| 1)) + 0.5) * units_per_cell[0],
             (@as(f32, @floatFromInt(numbers[2] -| 1)) + 0.5) * units_per_cell[1],
         };
-        const pointer: zui.Pointer = .{ .id = .mouse, .kind = .mouse, .position = position, .at = self.arrived_at };
+        const modifiers: zui.Modifiers = .{
+            .shift = code & mouse_shift != 0,
+            .alt = code & mouse_alt != 0,
+            .control = code & mouse_control != 0,
+        };
+        const is_motion = code & mouse_motion != 0;
 
-        const is_motion = button_code & 32 != 0;
-        const is_extra_button = button_code & 128 != 0;
-        const is_wheel = button_code & 64 != 0;
+        if (code & mouse_wheel != 0) {
+            if (!is_motion and final_byte == 'M') self.pushWheelNotch(code, position, modifiers);
+            return;
+        }
+
+        const reported_button = mouseButtonOf(code);
+        if (is_motion) {
+            self.held_buttons = if (reported_button) |button| self.held_buttons.with(button) else .{};
+        } else {
+            const button = reported_button orelse return;
+            self.held_buttons = if (final_byte == 'M') self.held_buttons.with(button) else self.held_buttons.without(button);
+        }
+        const pointer: zui.Pointer = .{
+            .id = .mouse,
+            .kind = .mouse,
+            .position = position,
+            .at = self.arrived_at,
+            .buttons = self.held_buttons,
+            .modifiers = modifiers,
+        };
         if (is_motion) {
             self.push(.{ .pointer_move = .{ .pointer = pointer } });
-            return;
+        } else {
+            const press: zui.PointerButton = .{ .pointer = pointer, .button = reported_button.? };
+            self.push(if (final_byte == 'M') .{ .pointer_down = press } else .{ .pointer_up = press });
         }
-        if (is_extra_button) return;
-        if (is_wheel) {
-            const delta: [2]f32 = switch (button_code & 3) {
-                0 => .{ 0, -self.wheel_step },
-                1 => .{ 0, self.wheel_step },
-                2 => .{ -self.wheel_step, 0 },
-                else => .{ self.wheel_step, 0 },
-            };
-            self.push(.{ .wheel = .{ .position = position, .delta = delta, .at = self.arrived_at } });
-            return;
-        }
-        const button: zui.Button = switch (button_code & 3) {
-            0 => .primary,
-            1 => .middle,
-            2 => .secondary,
-            else => return,
+    }
+
+    fn pushWheelNotch(self: *InputDecoder, code: u32, position: [2]f32, modifiers: zui.Modifiers) void {
+        const delta: [2]f32 = switch (code & 3) {
+            0 => .{ 0, -1 },
+            1 => .{ 0, 1 },
+            2 => .{ -1, 0 },
+            else => .{ 1, 0 },
         };
-        const press: zui.PointerButton = .{ .pointer = pointer, .button = button };
-        self.push(if (final_byte == 'M') .{ .pointer_down = press } else .{ .pointer_up = press });
+        self.push(.{ .wheel = .{
+            .position = position,
+            .delta = delta,
+            .unit = .steps,
+            .device = .wheel,
+            .modifiers = modifiers,
+            .at = self.arrived_at,
+        } });
     }
 
     fn pushKey(self: *InputDecoder, key: zui.Key, modifiers: zui.Modifiers) void {
@@ -311,6 +332,12 @@ pub const InputDecoder = struct {
 };
 
 const control_c = 0x03;
+const mouse_shift = 4;
+const mouse_alt = 8;
+const mouse_control = 16;
+const mouse_motion = 32;
+const mouse_wheel = 64;
+const mouse_extra_buttons = 128;
 const paste_start_parameter = 200;
 const paste_end = "\x1b[201~";
 
@@ -365,10 +392,79 @@ fn keyForFinalByte(final_byte: u8) ?zui.Key {
     };
 }
 
-/// xterm encodes held modifiers as `1 + bits`: 1 shift, 2 alt, 4 control.
+/// The button a mouse report's code names, or null for 3, which motion
+/// with no button held and an X10-style release both use.
+fn mouseButtonOf(code: u32) ?zui.Button {
+    const within_group = code & 3;
+    if (code & mouse_extra_buttons != 0) return switch (within_group) {
+        0 => .back,
+        1 => .forward,
+        else => @enumFromInt(@intFromEnum(zui.Button.forward) + within_group - 1),
+    };
+    return switch (within_group) {
+        0 => .primary,
+        1 => .middle,
+        2 => .secondary,
+        else => null,
+    };
+}
+
+/// xterm encodes held modifiers as `1 + bits`: 1 shift, 2 alt, 4 control, 8 super.
 fn modifiersFromParameter(parameter: u32) zui.Modifiers {
     const bits = parameter -| 1;
-    return .{ .shift = bits & 1 != 0, .alt = bits & 2 != 0, .control = bits & 4 != 0 };
+    return .{ .shift = bits & 1 != 0, .alt = bits & 2 != 0, .control = bits & 4 != 0, .super = bits & 8 != 0 };
+}
+
+/// The key of `CSI number ~`. 29 is the menu key, as in xterm, so a
+/// terminal's sixteenth function key has no sequence of its own here.
+fn keyForTildeParameter(number: u32) ?zui.Key {
+    return switch (number) {
+        1, 7 => .home,
+        2 => .insert,
+        3 => .delete,
+        4, 8 => .end,
+        5 => .page_up,
+        6 => .page_down,
+        11 => .f1,
+        12 => .f2,
+        13 => .f3,
+        14 => .f4,
+        15 => .f5,
+        17 => .f6,
+        18 => .f7,
+        19 => .f8,
+        20 => .f9,
+        21 => .f10,
+        23 => .f11,
+        24 => .f12,
+        25 => .f13,
+        26 => .f14,
+        28 => .f15,
+        29 => .menu,
+        31 => .f17,
+        32 => .f18,
+        33 => .f19,
+        34 => .f20,
+        else => null,
+    };
+}
+
+/// A key of the numeric keypad in application mode, with the character it
+/// types in numeric mode, which is zero for Enter.
+const KeypadKey = struct { key: zui.Key, character: u8 };
+
+fn keypadKeyForFinalByte(final_byte: u8) ?KeypadKey {
+    return switch (final_byte) {
+        'p'...'y' => .{ .key = @enumFromInt(@intFromEnum(zui.Key.numpad_0) + (final_byte - 'p')), .character = '0' + (final_byte - 'p') },
+        'j' => .{ .key = .numpad_multiply, .character = '*' },
+        'k' => .{ .key = .numpad_add, .character = '+' },
+        'm' => .{ .key = .numpad_subtract, .character = '-' },
+        'n' => .{ .key = .numpad_decimal, .character = '.' },
+        'o' => .{ .key = .numpad_divide, .character = '/' },
+        'X' => .{ .key = .numpad_equals, .character = '=' },
+        'M' => .{ .key = .numpad_enter, .character = 0 },
+        else => null,
+    };
 }
 
 /// Parses `12;34;5` into `numbers` and returns how many were present.
@@ -490,25 +586,131 @@ test "a click that arrives whole stays a press and a release in order" {
     try expectTags(&.{ .pointer_move, .pointer_down, .pointer_up }, decoder.take());
 }
 
-test "the wheel scrolls toward the end when rolled down" {
+test "presses, releases and moves carry the modifiers the report names" {
     var decoder: InputDecoder = .{};
-    decoder.feed("\x1b[<65;1;1M", .zero);
-    try testing.expectEqual([2]f32{ 0, 48 }, decoder.take()[0].wheel.delta);
+    decoder.feed("\x1b[<4;1;1M\x1b[<8;1;1m\x1b[<16;1;1M\x1b[<28;1;1m\x1b[<39;1;1M", .zero);
+    const events = decoder.take();
+    try expectTags(&.{ .pointer_down, .pointer_up, .pointer_down, .pointer_up, .pointer_move }, events);
+    try testing.expectEqual(zui.Modifiers{ .shift = true }, events[0].pointer_down.pointer.modifiers);
+    try testing.expectEqual(zui.Modifiers{ .alt = true }, events[1].pointer_up.pointer.modifiers);
+    try testing.expectEqual(zui.Modifiers{ .control = true }, events[2].pointer_down.pointer.modifiers);
+    try testing.expectEqual(zui.Modifiers{ .shift = true, .alt = true, .control = true }, events[3].pointer_up.pointer.modifiers);
+    try testing.expectEqual(zui.Modifiers{ .shift = true }, events[4].pointer_move.pointer.modifiers);
+    decoder.feed("\x1b[<0;1;1M", .zero);
+    try testing.expectEqual(zui.Modifiers{}, decoder.take()[0].pointer_down.pointer.modifiers);
 }
 
-test "buttons 4 to 7 scroll and buttons 8 to 11 are dropped, not taken for the first three" {
+test "buttons are the ones held once the event has applied" {
     var decoder: InputDecoder = .{};
-    decoder.feed("\x1b[<64;1;1M\x1b[<65;1;1M\x1b[<66;1;1M\x1b[<67;1;1M", .zero);
+    decoder.feed("\x1b[<0;1;1M\x1b[<2;1;1M\x1b[<32;2;1M\x1b[<0;2;1m\x1b[<2;2;1m\x1b[<35;3;1M", .zero);
+    const events = decoder.take();
+    try expectTags(&.{ .pointer_down, .pointer_down, .pointer_move, .pointer_up, .pointer_up, .pointer_move }, events);
+    try testing.expectEqual(zui.Buttons.of(&.{.primary}), events[0].pointer_down.pointer.buttons);
+    try testing.expectEqual(zui.Buttons.of(&.{ .primary, .secondary }), events[1].pointer_down.pointer.buttons);
+    try testing.expectEqual(zui.Buttons.of(&.{ .primary, .secondary }), events[2].pointer_move.pointer.buttons);
+    try testing.expectEqual(zui.Buttons.of(&.{.secondary}), events[3].pointer_up.pointer.buttons);
+    try testing.expectEqual(zui.Button.primary, events[3].pointer_up.button);
+    try testing.expect(events[4].pointer_up.pointer.buttons.isEmpty());
+    try testing.expect(events[5].pointer_move.pointer.buttons.isEmpty());
+}
+
+test "motion with no button held ends a press whose release was lost" {
+    var decoder: InputDecoder = .{};
+    decoder.feed("\x1b[<1;1;1M\x1b[<35;2;1M", .zero);
+    const events = decoder.take();
+    try testing.expectEqual(zui.Buttons.of(&.{.middle}), events[0].pointer_down.pointer.buttons);
+    try testing.expect(events[1].pointer_move.pointer.buttons.isEmpty());
+}
+
+test "the buttons past the third are back, forward and two numbered ones" {
+    var decoder: InputDecoder = .{};
+    decoder.feed("\x1b[<128;1;1M\x1b[<129;1;1M\x1b[<130;1;1M\x1b[<131;1;1M\x1b[<128;1;1m\x1b[<160;3;1M", .zero);
+    const events = decoder.take();
+    try expectTags(&.{ .pointer_down, .pointer_down, .pointer_down, .pointer_down, .pointer_up, .pointer_move }, events);
+    try testing.expectEqual(zui.Button.back, events[0].pointer_down.button);
+    try testing.expectEqual(zui.Button.forward, events[1].pointer_down.button);
+    try testing.expectEqual(@as(zui.Button, @enumFromInt(5)), events[2].pointer_down.button);
+    try testing.expectEqual(@as(zui.Button, @enumFromInt(6)), events[3].pointer_down.button);
+    try testing.expectEqual(zui.Buttons.of(&.{ .forward, @as(zui.Button, @enumFromInt(5)), @as(zui.Button, @enumFromInt(6)) }), events[4].pointer_up.pointer.buttons);
+    try testing.expectEqual(zui.Button.back, events[4].pointer_up.button);
+    try testing.expect(events[5].pointer_move.pointer.buttons.contains(.back));
+}
+
+test "a wheel notch is one step in each of four directions, with the modifiers held" {
+    var decoder: InputDecoder = .{};
+    decoder.feed("\x1b[<64;1;1M\x1b[<65;1;1M\x1b[<66;1;1M\x1b[<67;1;1M\x1b[<85;3;2M", .zero);
     const wheels = decoder.take();
-    try expectTags(&.{ .wheel, .wheel, .wheel, .wheel }, wheels);
-    try testing.expectEqual([2]f32{ 0, -48 }, wheels[0].wheel.delta);
-    try testing.expectEqual([2]f32{ 48, 0 }, wheels[3].wheel.delta);
-    decoder.feed("\x1b[<128;1;1M\x1b[<129;1;1M\x1b[<130;1;1m\x1b[<131;1;1M", .zero);
-    try expectTags(&.{}, decoder.take());
-    decoder.feed("\x1b[<160;3;1M\x1b[<2;1;1M", .zero);
-    const after = decoder.take();
-    try expectTags(&.{ .pointer_move, .pointer_down }, after);
-    try testing.expectEqual(zui.Button.secondary, after[1].pointer_down.button);
+    try expectTags(&.{ .wheel, .wheel, .wheel, .wheel, .wheel }, wheels);
+    const expected_deltas = [_][2]f32{ .{ 0, -1 }, .{ 0, 1 }, .{ -1, 0 }, .{ 1, 0 }, .{ 0, 1 } };
+    for (expected_deltas, wheels) |delta, event| {
+        try testing.expectEqual(delta, event.wheel.delta);
+        try testing.expectEqual(zui.WheelUnit.steps, event.wheel.unit);
+        try testing.expectEqual(zui.WheelDevice.wheel, event.wheel.device);
+        try testing.expectEqual(zui.WheelPhase.none, event.wheel.phase);
+    }
+    try testing.expectEqual(zui.Modifiers{}, wheels[0].wheel.modifiers);
+    try testing.expectEqual(zui.Modifiers{ .shift = true, .control = true }, wheels[4].wheel.modifiers);
+    try testing.expectEqual([2]f32{ 2.5 * 8, 1.5 * 16 }, wheels[4].wheel.position);
+}
+
+test "function keys past F12, the menu key and a modifier of super" {
+    var decoder: InputDecoder = .{};
+    decoder.feed("\x1b[15~\x1b[17~\x1b[24~\x1b[25~\x1b[26~\x1b[28~\x1b[31~\x1b[32~\x1b[33~\x1b[34~\x1b[29~", .zero);
+    const events = decoder.take();
+    const expected = [_]zui.Key{ .f5, .f6, .f12, .f13, .f14, .f15, .f17, .f18, .f19, .f20, .menu };
+    try testing.expectEqual(expected.len, events.len);
+    for (expected, events) |key, event| try testing.expectEqual(key, event.key_down.key);
+    decoder.feed("\x1b[3;9~\x1b[1;13A\x1b[25;2~", .zero);
+    const chorded = decoder.take();
+    try testing.expectEqual(zui.Chord{ .key = .delete, .modifiers = .{ .super = true } }, chordOf(chorded[0]));
+    try testing.expectEqual(zui.Chord{ .key = .up, .modifiers = .{ .super = true, .control = true } }, chordOf(chorded[1]));
+    try testing.expectEqual(zui.Chord{ .key = .f13, .modifiers = .{ .shift = true } }, chordOf(chorded[2]));
+}
+
+test "the keypad in application mode is keys, and text where it types" {
+    var decoder: InputDecoder = .{};
+    decoder.feed("\x1bOp\x1bOy\x1bOM", .zero);
+    var events = decoder.take();
+    try expectTags(&.{ .key_down, .text, .key_down, .text, .key_down }, events);
+    try testing.expectEqual(zui.Key.numpad_0, events[0].key_down.key);
+    try testing.expectEqualStrings("0", events[1].text);
+    try testing.expectEqualStrings("9", events[3].text);
+    try testing.expectEqual(zui.Key.numpad_9, events[2].key_down.key);
+    try testing.expectEqual(zui.Key.numpad_enter, events[4].key_down.key);
+
+    const operators = [_]struct { byte: u8, key: zui.Key, text: []const u8 }{
+        .{ .byte = 'j', .key = .numpad_multiply, .text = "*" },
+        .{ .byte = 'k', .key = .numpad_add, .text = "+" },
+        .{ .byte = 'm', .key = .numpad_subtract, .text = "-" },
+        .{ .byte = 'n', .key = .numpad_decimal, .text = "." },
+        .{ .byte = 'o', .key = .numpad_divide, .text = "/" },
+        .{ .byte = 'X', .key = .numpad_equals, .text = "=" },
+    };
+    for (operators) |operator| {
+        decoder.feed(&.{ 0x1b, 'O', operator.byte }, .zero);
+        events = decoder.take();
+        try expectTags(&.{ .key_down, .text }, events);
+        try testing.expectEqual(operator.key, events[0].key_down.key);
+        try testing.expectEqualStrings(operator.text, events[1].text);
+    }
+}
+
+test "arrows and function keys in SS3 form stay what they were" {
+    var decoder: InputDecoder = .{};
+    decoder.feed("\x1bOA\x1bOP\x1bOH", .zero);
+    const events = decoder.take();
+    try expectTags(&.{ .key_down, .key_down, .key_down }, events);
+    try testing.expectEqual(zui.Key.up, events[0].key_down.key);
+    try testing.expectEqual(zui.Key.f1, events[1].key_down.key);
+    try testing.expectEqual(zui.Key.home, events[2].key_down.key);
+}
+
+test "a key from a terminal names no physical key" {
+    var decoder: InputDecoder = .{};
+    decoder.feed("a\x1b[A\x1bOp", .zero);
+    for (decoder.take()) |event| {
+        if (event == .key_down) try testing.expectEqual(zui.PhysicalKey.unidentified, event.key_down.physical);
+    }
 }
 
 test "focus reports change the environment" {

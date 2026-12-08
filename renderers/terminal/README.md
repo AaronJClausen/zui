@@ -130,9 +130,11 @@ host's viewport and the pointer shrink by it, over the same cells.
 | `border` | box drawing (`┌─┐`, or `╭─╮` with a corner radius, of any corner shape, since zui draws the others round here); `[` `]` on a one-row box |
 | `text` | one glyph per code point, one line per command, in the cell where `zui_glyphs`' cell placement puts it; letter spacing moves each glyph to the nearest cell; C0, DEL and C1 control characters are painted as spaces, so none reaches the terminal |
 | `clip_begin` / `clip_end` | a stack of cell rectangles |
-| pointer | SGR mouse reports as `pointer_move`, `pointer_down` and `pointer_up`, in the order they arrived; buttons 8 to 11, which zui has no name for, are dropped |
-| wheel | SGR wheel reports (buttons 4 to 7), `InputDecoder.wheel_step` units per notch |
-| keys | navigation, function and editing keys; letters and digits also as keys, so Ctrl+S and Alt+S are chords; every Ctrl+letter, Ctrl+C and Ctrl+Q among them, reaches the application |
+| pointer | SGR mouse reports as `pointer_move`, `pointer_down` and `pointer_up`, in the order they arrived, with the Shift, Alt and Control the report names as `modifiers` and every button held after the event as `buttons`; buttons 8 to 11 are `back`, `forward` and two numbered buttons; a move that names no button, as a terminal sends once a button is let go outside the window, ends every press |
+| wheel | SGR wheel reports (buttons 4 to 7) as one step of `.steps` each, `device = .wheel`, with the modifiers held, in four directions, so `Environment.wheel_scroll` decides how far a notch scrolls |
+| keys | navigation, function and editing keys, F1 to F15 and F17 to F20 where a terminal's sequence names them, and `menu`, which takes xterm's `CSI 29~` that rxvt calls F16; letters and digits also as keys, so Ctrl+S and Alt+S are chords; every Ctrl+letter, Ctrl+C and Ctrl+Q among them, reaches the application; Shift, Alt, Control and Super (bit 8 of xterm's modifier parameter) on the sequences that carry them |
+| keypad | the keypad in application mode (`ESC O p` to `ESC O y`, `j` to `o`, `X` and `M`) as `numpad_*` keys, each also typing its character as text, as the keypad does in numeric mode, except Enter; the host does not turn application mode on |
+| text input | none is reported: a terminal composes by itself and sends only the text it commits. The renderer moves the terminal's cursor, which stays hidden, to the cell of the focused field's caret after each frame's cells, since terminals put an input method's window at the cursor |
 | Ctrl+C | the key, then a `.terminate_requested` lifecycle event; the host ends the run after the record that carries it |
 | paste | bracketed paste (`CSI 200~` … `CSI 201~`) as one text event, held until the paste ends, its line breaks as `\n` and its keys and sequences as text; what does not fit `InputDecoder.text_capacity` is dropped from the first code point that does not, and counted in the record's `dropped_text_bytes` |
 | focus | focus reports (`CSI I` / `CSI O`) as the environment's `window_focused` |
@@ -145,8 +147,17 @@ What a terminal cannot do:
   cells on screen but are measured as one.
 - **Borders never overwrite glyphs.** zui draws borders after their
   children, so a border cell that already holds text keeps it.
-- **No cursor shapes or IME window.** The frame's host requests are not
-  applied.
+- **No cursor shapes.** The frame's cursor request is not applied.
+- **No composition, text edits or physical keys.** An input method
+  composes inside the terminal and hands over its text when it commits;
+  the surrounding text and purpose of a field's session go nowhere, so a
+  terminal sends no `composition` or `text_edit`; a Unix terminal names
+  no physical key, so every key's `physical` is `unidentified`; and a
+  terminal reports no lock state, no key releases, no touch, pen,
+  gamepad or gesture, and no sleep, background or memory report: its one
+  lifecycle event is Ctrl+C's `terminate_requested`. The console on
+  Windows hands its key records over as the UTF-16 units of the same
+  sequences, so it reports no scan code, AltGr or lock either.
 
 Only Ctrl+C ends the host's run. `HostWith(.{ .closing_chords = ... })`
 is a host that also ends it after any of those chords, which still reach
