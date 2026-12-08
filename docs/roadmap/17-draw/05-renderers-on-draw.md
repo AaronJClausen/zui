@@ -37,7 +37,7 @@ with their package, CI legs and documents. Every target keeps running.
 **Done when.**
 
 - [x] no file calls sokol_gl, and `renderers/raylib/` is gone
-- [ ] one outline, one gradient, one shadow and one set of blur taps
+- [x] one outline, one gradient, one shadow and one set of blur taps
   exist in the repository
 - [ ] the tour and the test card run on Windows, Wayland, X11 and the
   web, and pass `17-draw:04-conformance-on-the-reference`'s suite
@@ -169,5 +169,40 @@ which now calls `edgeCoverage` once, last, with the same arguments as
 before. The shaders were regenerated.
 
 Since then sokol has left (`18-gpu:08-retire-sokol`), and the GPU
-renderer draws the tour and the test card. Next: the two open boxes,
-checked against it.
+renderer draws the tour and the test card. Checked against it on
+2026-12-08, at `794b92ae`:
+
+One outline, gradient, shadow and set of blur taps: a search of `draw/`,
+`gpu/`, `renderers/`, `hosts/` and `apps/` (Zig, shaders, `.mjs`) finds
+the coverage, gradient and shadow in `draw/src/reference.zig` and, once
+per language, in `gpu/src/shaders/`, and the taps in
+`draw/src/blur_taps.zig`, which `reference.zig` and the GPU renderer's
+blur both read. `renderers/gpu/src/solid_material.frag.*` repeat the
+coverage but are generated from the shader set by
+`pipelines.materialHlslSource` and `materialVulkanSource`, and a test
+compares them with the committed files. `renderers/webgl/` and
+`gpu/webgl/` hold no copy. Nothing was removed.
+
+The tour and the test card on the four targets, still open. On this
+machine, Debug: `zig build test` in `renderers/gpu/` and
+`renderers/cpu/` pass; `zig build conformance` passes in both on Wayland
+and with `ZUI_HOST_BACKEND=x11`, the GPU renderer's largest difference
+from the reference 2 levels at scales of 1, 1.25, 1.5 and 2;
+`zig build smoke` in `hosts/native/` passes on Wayland and on X11, the
+GPU renderer drawing 70 frames of the viewer with diagnostics ok;
+`zig build test-draw` and `zig build test-gpu` in `hosts/web/` pass. On
+Windows, CI run 47981155978 (`45761270`) passed
+`renderers/gpu: the GPU renderer on Direct3D 12 on WARP, tests, suite and checks`
+(job 147190586670), `hosts/native: test and check (windows-latest)`
+(147190586409) and `renderers/cpu: the CPU renderer through GDI`
+(147190586171); run 47985666461 (`794b92ae`) skipped them as nothing
+they cover changed, and `full.yml`'s Windows jobs (run 47278699133) are
+`hosts/native`'s and core's unit tests. No CI job runs the tour or the
+test card in a window on Windows, and the last run by hand there was on
+sokol (slice 4). To close the box, on a Windows desktop run, in
+`hosts/native/`, the tour's `--frames 300 --cycle 30`, its
+`--visit-every-screen 30` and the test card's `--frames 6` (the `smoke`
+step runs them) on the GPU renderer's Direct3D 12, and
+`zig build conformance` in `renderers/gpu/` with
+`ZUI_DIRECT3D12_ADAPTER=warp` and without it, each ending with 0
+overflows and diagnostics ok.

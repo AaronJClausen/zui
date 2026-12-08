@@ -17,7 +17,7 @@ and each is given its Grounding, Plan and Done when as it is taken.
 | `11-polish:10-samples` Samples | not started |
 | `11-polish:12-developer-experience-audit` A developer-experience audit | not started; waits on `11-polish:10-samples` |
 | `11-polish:31-rich-text-reordering` Rich text and the reorderable list | not started; waits on `12-font-system:03-runs-and-atlas` and `11-polish:06-text-editing` |
-| `11-polish:41-pixel-hashes` The test card's pixels against the reference | not started; waits for `17-draw:05-renderers-on-draw` |
+| `11-polish:41-pixel-hashes` The test card's pixels against the reference | not started |
 | `11-polish:43-test-card-review` The test card's review mode | not started; redone on `17-draw:03-cpu-reference` |
 | `11-polish:50-decorated-designs` Designs that need more than tokens | not started |
 | `11-polish:72-surface-kinds` Surfaces by depth, tint, strength and material | waiting on the owner's review of 16 permutations: the kinds, chrome, alternate rows and `zuiKinds` built, every role of today unchanged |
