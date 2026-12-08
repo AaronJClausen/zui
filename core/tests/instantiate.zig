@@ -110,6 +110,7 @@ export fn zuiCheckFrame(width: f32, height: f32, pointer_x: f32, pointer_y: f32)
     ui.requestFrameAt(ui.now().addSeconds(ui.dt() + ui.expectedOnScreen().secondsSince(ui.now()) + 0.5));
     _ = ui.pointerLocal(save);
     _ = ui.primaryPointer();
+    _ = ui.lastPressDevice();
     _ = ui.measureText("measured", .{});
     _ = ui.rectOf(list);
     _ = ui.stateIfPresent(list, Expanded);

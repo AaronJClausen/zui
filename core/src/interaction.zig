@@ -660,6 +660,8 @@ pub fn State(comptime max_contacts: u8, comptime max_chain: usize, comptime max_
         /// element asks look at those alone.
         occupied: std.bit_set.StaticBitSet(max_contacts),
         presses_begun: u64,
+        /// What made the last press of any button or key, kept across frames.
+        last_press_device: ?input.PressDevice,
 
         key_events: [max_events]input.KeyEvent,
         key_event_count: u16,
@@ -743,6 +745,7 @@ pub fn State(comptime max_contacts: u8, comptime max_chain: usize, comptime max_
             self.contacts = @splat(null);
             self.occupied = .initEmpty();
             self.presses_begun = 0;
+            self.last_press_device = null;
             self.last_click = null;
             self.composition = null;
             self.standard_pads = .initEmpty();

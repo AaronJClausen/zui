@@ -791,18 +791,107 @@ test "a dismissible dialog closes by Escape, its scrim, its close button and a d
     try testing.expect(frame.rectOf(Booking.id.child("panel")) != null);
 }
 
-test "a dialog in a narrow window is a sheet along its bottom" {
+const Opener = enum { nothing, mouse, key, touch };
+
+fn openBooking(driver: anytype, app: *Booking, opener: Opener) !void {
+    switch (opener) {
+        .nothing => app.open = true,
+        .mouse => _ = try driver.click(app, Booking.declare, Booking.book),
+        .key => {
+            _ = try driver.focus(app, Booking.declare, Booking.book);
+            _ = try driver.pressKeys(app, Booking.declare, &.{.enter});
+        },
+        .touch => _ = try driver.tap(app, Booking.declare, Booking.book),
+    }
+    try testing.expect(app.open);
+}
+
+fn expectCentredAndFitting(frame: anytype, window: [2]f32) !void {
+    const panel = frame.rectOf(Booking.id.child("panel")).?;
+    try testing.expectEqual(@min(480, window[0] - 2 * tokens.space(.xl)), panel.width);
+    try testing.expectApproxEqAbs(window[0] / 2, panel.x + panel.width / 2, 0.5);
+    try testing.expectApproxEqAbs(window[1] / 2, panel.y + panel.height / 2, 0.5);
+}
+
+fn expectSheet(frame: anytype, window: [2]f32) !void {
+    const panel = frame.rectOf(Booking.id.child("panel")).?;
+    try testing.expectEqual(window[0], panel.width);
+    try testing.expectEqual(window[1], panel.y + panel.height);
+}
+
+test "a dialog in a 360 unit window is centred and fits when a mouse, a key or nothing opened it, and a sheet when a touch did" {
+    for ([_]Opener{ .nothing, .mouse, .key, .touch }) |opener| {
+        var fixture: Fixture(Ui) = .{};
+        try fixture.init();
+        defer fixture.deinit();
+        const driver = &fixture.driver;
+        driver.viewport = .{ 360, 640 };
+        var app: Booking = .{};
+        try reducedMotion(driver, &app, Booking.declare);
+        try openBooking(driver, &app, opener);
+        const frame = try driver.frame(&app, Booking.declare, &.{});
+        if (opener == .touch) try expectSheet(frame, driver.viewport) else try expectCentredAndFitting(frame, driver.viewport);
+    }
+}
+
+test "a touch in a wide window opens a centred dialog, and the next one opens by the window it finds" {
+    var fixture: Fixture(Ui) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    var app: Booking = .{};
+    try reducedMotion(driver, &app, Booking.declare);
+    try openBooking(driver, &app, .touch);
+    try expectCentredAndFitting(try driver.frame(&app, Booking.declare, &.{}), driver.viewport);
+
+    _ = try driver.pressKeys(&app, Booking.declare, &.{.escape});
+    try testing.expect(!app.open);
+    _ = try driver.frame(&app, Booking.declare, &.{});
+    driver.viewport = .{ 360, 640 };
+    try openBooking(driver, &app, .touch);
+    try expectSheet(try driver.frame(&app, Booking.declare, &.{}), driver.viewport);
+}
+
+test "a dialog keeps its form while its window is resized across 600 units, in both directions" {
+    const crossings = [_]struct { opener: Opener, opened_at: f32, crosses_to: f32 }{
+        .{ .opener = .touch, .opened_at = 360, .crosses_to = 800 },
+        .{ .opener = .mouse, .opened_at = 800, .crosses_to = 360 },
+        .{ .opener = .mouse, .opened_at = 360, .crosses_to = 800 },
+        .{ .opener = .touch, .opened_at = 800, .crosses_to = 360 },
+    };
+    for (crossings) |crossing| {
+        var fixture: Fixture(Ui) = .{};
+        try fixture.init();
+        defer fixture.deinit();
+        const driver = &fixture.driver;
+        const is_sheet = crossing.opener == .touch and crossing.opened_at < 600;
+        driver.viewport = .{ crossing.opened_at, 640 };
+        var app: Booking = .{};
+        try reducedMotion(driver, &app, Booking.declare);
+        try openBooking(driver, &app, crossing.opener);
+        for ([_]f32{ crossing.opened_at, crossing.crosses_to, crossing.opened_at, crossing.crosses_to }) |width| {
+            driver.viewport = .{ width, 640 };
+            _ = try driver.frame(&app, Booking.declare, &.{});
+            const frame = try driver.frame(&app, Booking.declare, &.{});
+            if (is_sheet) try expectSheet(frame, driver.viewport) else try expectCentredAndFitting(frame, driver.viewport);
+        }
+    }
+}
+
+test "a dismissed dialog fades out in the form it had, even where the window was resized as it closed" {
     var fixture: Fixture(Ui) = .{};
     try fixture.init();
     defer fixture.deinit();
     const driver = &fixture.driver;
     driver.viewport = .{ 360, 640 };
-    var app: Booking = .{ .open = true };
+    var app: Booking = .{};
     try reducedMotion(driver, &app, Booking.declare);
-    const frame = try driver.frame(&app, Booking.declare, &.{});
-    const panel = frame.rectOf(Booking.id.child("panel")).?;
-    try testing.expectEqual(@as(f32, 360), panel.width);
-    try testing.expectEqual(@as(f32, 640), panel.y + panel.height);
+    try openBooking(driver, &app, .touch);
+    _ = try driver.frame(&app, Booking.declare, &.{});
+    driver.viewport = .{ 800, 640 };
+    const closing = try driver.action(&app, Booking.declare, Booking.id.child("panel"), .dismiss);
+    try testing.expect(!app.open);
+    try expectSheet(closing, driver.viewport);
 }
 
 test "a dialog's scrim fades in through dialog_enter, and at once under reduced motion" {

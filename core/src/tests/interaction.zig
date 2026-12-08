@@ -579,6 +579,32 @@ test "two pointers press two buttons at once" {
     try finish(&harness);
 }
 
+test "the last press is what pressed last, a key or a pointer of its kind, until the next" {
+    var harness: Harness = .{};
+    try harness.init();
+    defer harness.deinit();
+
+    var pen = support.touch(3, .{ 10, 10 });
+    pen.kind = .pen;
+    const presses = [_]struct { event: zui.Event, device: zui.PressDevice }{
+        .{ .event = .{ .pointer_down = .{ .pointer = support.touch(1, .{ 10, 10 }) } }, .device = .touch },
+        .{ .event = .{ .key_down = .{ .key = .enter, .at = .zero } }, .device = .keyboard },
+        .{ .event = .{ .pointer_down = .{ .pointer = support.mouse(.{ 10, 10 }), .button = .secondary } }, .device = .mouse },
+        .{ .event = .{ .pointer_down = .{ .pointer = pen } }, .device = .pen },
+    };
+    var ui = try declareButtons(&harness, &.{});
+    try testing.expectEqual(@as(?zui.PressDevice, null), ui.lastPressDevice());
+    try finish(&harness);
+    for (presses) |press| {
+        ui = try declareButtons(&harness, &.{press.event});
+        try testing.expectEqual(@as(?zui.PressDevice, press.device), ui.lastPressDevice());
+        try finish(&harness);
+        ui = try declareButtons(&harness, &.{});
+        try testing.expectEqual(@as(?zui.PressDevice, press.device), ui.lastPressDevice());
+        try finish(&harness);
+    }
+}
+
 test "touch never hovers" {
     var harness: Harness = .{};
     try harness.init();

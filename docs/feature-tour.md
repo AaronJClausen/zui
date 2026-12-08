@@ -960,7 +960,10 @@ element, say whether the user, the application or an agent did it. A key
 also says where it is, `physical`, by its USB HID usage, so a binding by
 position holds on any layout. The hosts report pointer modifiers and
 physical keys with `20-input:04-hosts-adopt`; `zui_testing.Driver` makes
-them today.
+them today. `lastPressDevice()` says what made the last press, a key or
+a pointer of one kind, until the next: `dialog` asks it as it opens, and
+is a sheet along the bottom only in a window under 600 units that a
+touch opened it in, whatever the window does while it is open.
 
 `src/ui/library.zig`
 

@@ -14,6 +14,21 @@ pub const PointerId = enum(u32) {
 /// `eraser` is a pen's other end.
 pub const PointerKind = enum { mouse, touch, pen, eraser };
 
+/// What made a press: a key, or a pointer of one kind.
+pub const PressDevice = enum {
+    keyboard,
+    mouse,
+    touch,
+    pen,
+    eraser,
+
+    pub fn ofPointer(kind: PointerKind) PressDevice {
+        return switch (kind) {
+            inline else => |pointer_kind| @field(PressDevice, @tagName(pointer_kind)),
+        };
+    }
+};
+
 pub const Pointer = struct {
     id: PointerId,
     kind: PointerKind,

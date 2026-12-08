@@ -246,6 +246,7 @@ pub const Event = input.Event;
 pub const Pointer = input.Pointer;
 pub const PointerId = input.PointerId;
 pub const PointerKind = input.PointerKind;
+pub const PressDevice = input.PressDevice;
 pub const PointerButton = input.PointerButton;
 pub const PointerMove = input.PointerMove;
 pub const Button = input.Button;

@@ -2371,6 +2371,7 @@ pub fn Context(comptime config: Config) type {
                     const pressed_region = self.topmostAt(down.pointer.position);
                     const hot = self.refreshHoverFrom(contact, pressed_region);
                     contact.buttons.insert(down.button);
+                    input_state.last_press_device = .ofPointer(down.pointer.kind);
                     if (down.button == .primary) {
                         contact.press_modifiers = down.pointer.modifiers;
                         self.press(contact, hot);
@@ -2470,6 +2471,7 @@ pub fn Context(comptime config: Config) type {
             defer input_state.actOn(input_state.focus, input_state.applying_origin);
             input_state.key_events[input_state.key_event_count] = key_event;
             input_state.key_event_count += 1;
+            input_state.last_press_device = .keyboard;
             if (showsFocus(key_event)) input_state.focus_visible = true;
             switch (key_event.key) {
                 .tab => input_state.focus = self.memory.results.nextFocus(input_state.focus, !key_event.modifiers.shift),
@@ -3565,6 +3567,17 @@ pub fn Context(comptime config: Config) type {
         /// ```
         pub fn focusVisible(self: *const Self) bool {
             return self.memory.input.focus_visible;
+        }
+
+        /// What made the last press, of a pointer's button or of a key, which
+        /// stays until the next one; null before any. A dialog asks it as it
+        /// opens, to be a sheet only for a touch.
+        ///
+        /// ```zig
+        /// const by_touch = ui.lastPressDevice() == .touch;
+        /// ```
+        pub fn lastPressDevice(self: *const Self) ?input.PressDevice {
+            return self.memory.input.last_press_device;
         }
 
         /// The element's rectangle in the previous frame.

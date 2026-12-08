@@ -6030,15 +6030,18 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             }
         };
 
-        const DialogState = struct { was_open: bool, opener: u64 };
+        const DialogState = struct { was_open: bool, opener: u64, sheet: bool };
 
         /// A panel at the window's center while `open` is true, over a scrim
         /// that takes the pointer from the page, at the `modal` elevation. It
         /// keeps Tab inside it, focuses `initial_focus` as it opens, and when
         /// it closes, by the application or as it is dismissed, gives focus
-        /// back to what had it before. In a window narrower than 600 units
-        /// it is a sheet along the window's bottom. Returns the dialog to
-        /// declare content in while it is open, and in the frame it is
+        /// back to what had it before. It is centred, no wider than the
+        /// window less its margins, unless the window is narrower than 600
+        /// units as it opens and a touch made the last press before: then it
+        /// is a sheet along the window's bottom, and stays whichever it is
+        /// until it closes, however the window is resized. Returns the dialog
+        /// to declare content in while it is open, and in the frame it is
         /// dismissed, so it fades out from where it was.
         ///
         /// ```zig
@@ -6063,13 +6066,14 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 state.was_open = false;
                 if (!dismissed) return null;
             }
+            const viewport = ui.viewport();
             const opening = open.* and !state.was_open;
             if (opening) {
-                state.* = .{ .was_open = true, .opener = ui.focusedId().hash };
+                const narrow_window = viewport[0] < bottom_sheet_below_width;
+                state.* = .{ .was_open = true, .opener = ui.focusedId().hash, .sheet = narrow_window and ui.lastPressDevice() == .touch };
                 ui.requestFocus(if (!options.initial_focus.isNone()) options.initial_focus else if (options.dismissible) close_id else .none);
             }
 
-            const viewport = ui.viewport();
             const scrim = self.style(ui, .dialog_scrim, .idle);
             const look = self.style(ui, .dialog, .idle);
             const scrim_layer = scrim.layer;
@@ -6083,7 +6087,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 .exit = scrim.exit,
                 .layout = .{ .sizing = .{ .width = .fixed(viewport[0]), .height = .fixed(viewport[1]) } },
             });
-            const sheet = viewport[0] < bottom_sheet_below_width;
+            const sheet = state.sheet;
             const margin = look.padding.left;
             var decoration = overlayDecorationOf(look);
             if (sheet) decoration.corner_radius = .{ .top_left = look.corner_radius.top_left, .top_right = look.corner_radius.top_right };
