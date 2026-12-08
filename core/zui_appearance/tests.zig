@@ -624,3 +624,82 @@ test "a slider's system checkbox goes above it under its label, and a color's sw
     const last_swatch = frame.rectOf(settingId(.accent).indexedChild("swatch", zui_appearance.default_accent_swatches.len - 1)).?;
     try testing.expect(last_swatch.y > first_swatch.y);
 }
+
+test "a row judges its room again when the text scale changes, and returns beside once it is back" {
+    const Density = App(.panel, &.{.density});
+    var fixture: Fixture = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    var app: Density = .{};
+    const density_id = settingId(.density);
+    const row_id = density_id.child("row");
+    fixture.driver.viewport = .{ 600, 800 };
+
+    var frame = try settleFrames(&fixture, &app, Density.declare, &.{.{ .environment = .{ .text_scale = 1 } }});
+    const beside_at_first = frame.rectOf(density_id).?.x > frame.rectOf(row_id).?.x + 100;
+    try testing.expect(beside_at_first);
+
+    frame = try settleFrames(&fixture, &app, Density.declare, &.{.{ .environment = .{ .text_scale = 2 } }});
+    try testing.expect(frame.rectOf(density_id).?.x <= frame.rectOf(row_id).?.x + 100);
+
+    frame = try settleFrames(&fixture, &app, Density.declare, &.{.{ .environment = .{ .text_scale = 1 } }});
+    try testing.expect(frame.rectOf(density_id).?.x > frame.rectOf(row_id).?.x + 100);
+}
+
+test "a settled narrow panel asks for no more frames" {
+    const Everything = App(.panel, zui_appearance.all);
+    var fixture: Fixture = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    var app: Everything = .{};
+    app.state.design_labels = &.{ "zui", "Compact" };
+    fixture.driver.viewport = .{ narrow_window_width, 4000 };
+    _ = try settleFrames(&fixture, &app, Everything.declare, &.{ .{ .environment = .{ .text_scale = 2 } }, .{ .environment = .{ .reduced_motion = true } } });
+    try testing.expectEqual(zui.NextFrame.on_event, fixture.ui.nextFrame());
+}
+
+test "a slider being dragged stays where it is while its changes alter the row's inputs, and the panel settles after the release" {
+    const Everything = App(.panel, zui_appearance.all);
+    var fixture: Fixture = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    var app: Everything = .{};
+    app.state.design_labels = &.{ "zui", "Compact" };
+    const driver = &fixture.driver;
+    driver.viewport = .{ narrow_window_width, 4000 };
+    var frame = try settleFrames(&fixture, &app, Everything.declare, &.{.{ .environment = .{ .reduced_motion = true } }});
+    const slider_id = settingId(.text_scale);
+    const slider_before = frame.rectOf(slider_id).?;
+    const thumb = frame.rectOf(slider_id.child("thumb")).?;
+    const row_before = frame.rectOf(slider_id.child("row")).?;
+    try testing.expect(slider_before.x == row_before.x);
+
+    const steps = 5;
+    const step_distance = 10;
+    var pointer: zui.Pointer = .{ .id = .mouse, .kind = .mouse, .position = .{ thumb.x + thumb.width / 2, thumb.y + thumb.height / 2 }, .at = driver.now };
+    _ = try driver.frame(&app, Everything.declare, &.{.{ .pointer_move = .{ .pointer = pointer } }});
+    pointer.buttons = .of(&.{.primary});
+    _ = try driver.frame(&app, Everything.declare, &.{.{ .pointer_down = .{ .pointer = pointer } }});
+    var last_scale: f32 = app.state.choices.text_scale orelse 1;
+    for (0..steps) |_| {
+        pointer.position[0] += step_distance;
+        _ = try driver.frame(&app, Everything.declare, &.{.{ .pointer_move = .{ .pointer = pointer } }});
+        frame = try driver.frame(&app, Everything.declare, &.{.{ .pointer_move = .{ .pointer = pointer } }});
+        const dragged = frame.rectOf(slider_id).?;
+        try testing.expectEqual(slider_before.x, dragged.x);
+        try testing.expectEqual(frame.rectOf(slider_id.child("row")).?.x, dragged.x);
+        const scale = app.state.choices.text_scale orelse return error.ValueNotChosen;
+        try testing.expect(scale > last_scale);
+        last_scale = scale;
+    }
+    pointer.buttons = .{};
+    _ = try driver.frame(&app, Everything.declare, &.{.{ .pointer_up = .{ .pointer = pointer } }});
+    for (0..frames_to_settle) |_| frame = try driver.frame(&app, Everything.declare, &.{});
+
+    const options: zui_design.AuditOptions = .fromTokensAt(&app.state.tokens, 0);
+    var room: [page_room]zui_design.Finding = undefined;
+    const findings = zui_design.audit(frame, options, &room);
+    for (findings.slice()) |finding| std.debug.print("{any}\n", .{finding});
+    try testing.expectEqual(0, findings.slice().len + findings.dropped);
+    try testing.expectEqual(zui.NextFrame.on_event, fixture.ui.nextFrame());
+}

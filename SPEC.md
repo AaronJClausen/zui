@@ -12086,18 +12086,21 @@ _ = appearance.setting(ui, .of("toolbar.theme"), .theme, &app.appearance);
   few is a dropdown whose label wraps, and a color's buttons and
   swatches go in lines of the room's width. It learns the room from its
   own width and its container's in the previous frame, so the first
-  frame at a new width shows the old arrangement and the next the new,
-  and keeps every command it drew while the control fits beside the
-  label. A slider's value is as wide as its widest text, at least 96
-  units. A dropdown is as wide as its widest word, so a label of one
-  long word still overflows a window narrower than it. **A panel** is
-  rows of the settings listed, in zui's order and
-  `zui_design.SettingGroup`'s groups whatever the list's order, with a
-  reset that writes each listed setting back: a factor to the design's
-  preset, a need to null, the page to null. A row's control is
-  `id.child("<setting>")`, a group's box `id.child("look")` or
-  `id.child("needs")`, the reset `id.child("reset")`, disabled while
-  nothing listed would change.
+  frame at a new width shows the old arrangement and the next the new. A
+  change of the text scale, spacing, text size, face, pointer, design or
+  the row's words makes it forget what it learned and start again beside
+  the label, but not while a pointer is held, so a slider being dragged
+  stays where it is, and the change is judged once the press ends. It
+  keeps every command it drew while the control fits beside the label. A
+  slider's value is as wide as its widest text, at least 96 units. A
+  dropdown is as wide as its widest word, so a label of one long word
+  still overflows a window narrower than it. **A panel** is rows of the
+  settings listed, in zui's order and `zui_design.SettingGroup`'s groups
+  whatever the list's order, with a reset that writes each listed
+  setting back: a factor to the design's preset, a need to null, the
+  page to null. A row's control is `id.child("<setting>")`, a group's
+  box `id.child("look")` or `id.child("needs")`, the reset
+  `id.child("reset")`, disabled while nothing listed would change.
 - **Its words** are `Words`, a struct of English: `system`, `custom` and
   `reset`, each setting's label and description, and each value's label,
   a setting described later taking its label from its name until it is

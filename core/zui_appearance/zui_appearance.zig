@@ -435,7 +435,10 @@ pub fn Appearance(comptime WidgetsType: type) type {
             const word = wordOf(state, which);
             const row_id = id.child("row");
             const fit = ui.state(id.child("arrangement"), RowFit);
-            if (fit.rearrange(room, if (ui.rectOf(row_id)) |rect| rect.width else null)) ui.requestFrame();
+            const pointer_held = if (ui.primaryPointer()) |pointer| !pointer.buttons.isEmpty() else false;
+            const row_width = if (ui.rectOf(row_id)) |rect| rect.width else null;
+            const rearranged = (!pointer_held and fit.forgetIfChanged(.of(state, which))) or fit.rearrange(room, row_width, !pointer_held);
+            if (rearranged) ui.requestFrame();
             self.widgets.labeledRowWith(ui, word.label, .{ .description = word.description, .divider_above = divider_above, .id = row_id, .control_below = fit.arrangement != .beside });
             defer ui.close();
             return self.control(ui, id, which, state, fit.arrangement != .beside, if (fit.arrangement == .compact) room else null);
@@ -523,7 +526,7 @@ pub fn Appearance(comptime WidgetsType: type) type {
                 var listed: [last_segment + 1][]const u8 = undefined;
                 inline for (@typeInfo(Segment).@"enum".fields, 0..) |segment, index| listed[index] = @field(labels, segment.name);
                 var dropdown_index: usize = @intFromEnum(selected);
-                if (!self.widgets.dropdown(ui, id, &dropdown_index, &listed, self.dropdownOptions(which, state, true))) return false;
+                if (!self.widgets.dropdown(ui, id, &dropdown_index, &listed, dropdownOptions(which, state, true))) return false;
                 selected = @enumFromInt(dropdown_index);
             } else if (!self.widgets.segmented(ui, id, &selected, .{ .label = wordOf(state, which).label, .labels = labels })) return false;
             const chosen_index: usize = @intFromEnum(selected);
@@ -556,15 +559,14 @@ pub fn Appearance(comptime WidgetsType: type) type {
                 count += 1;
             }
             var selected: usize = if (shown) |value| first_value + manyIndexOf(which, value) else if (has_system) 0 else count - 1;
-            if (!self.widgets.dropdown(ui, id, &selected, labels[0..count], self.dropdownOptions(which, state, compact))) return false;
+            if (!self.widgets.dropdown(ui, id, &selected, labels[0..count], dropdownOptions(which, state, compact))) return false;
             if (has_system and selected == 0) return writeSystem(state, which);
             if (selected >= value_count + first_value) return false;
             state.write(which, manyValueAt(which, selected - first_value));
             return true;
         }
 
-        fn dropdownOptions(self: Self, comptime which: Setting, state: anytype, compact: bool) Widgets.DropdownOptions {
-            _ = self;
+        fn dropdownOptions(comptime which: Setting, state: anytype, compact: bool) Widgets.DropdownOptions {
             return .{ .label = wordOf(state, which).label, .width = if (compact) .grow else .fit, .wraps_label = compact };
         }
 
@@ -759,17 +761,58 @@ const Arrangement = enum(u8) {
     compact,
 };
 
+/// What sets the width of a row's parts: a change of any of it makes a row
+/// forget the widths it learned.
+const RowInputs = struct {
+    text_scale: f32,
+    spacing: u8,
+    text_size: u8,
+    face: u8,
+    pointer: u8,
+    design: usize,
+    words: u64,
+
+    fn of(state: anytype, comptime which: Setting) RowInputs {
+        const factors = state.factors();
+        const preferences: zui_design.Preferences = state.preferences orelse .{};
+        const word = wordOf(state, which);
+        var words: std.hash.Wyhash = .init(0);
+        words.update(word.label);
+        words.update(word.description);
+        return .{
+            .text_scale = preferences.text_scale,
+            .spacing = @intFromEnum(factors.spacing),
+            .text_size = @intFromEnum(factors.text_size),
+            .face = @intFromEnum(factors.face),
+            .pointer = @intFromEnum(preferences.pointer),
+            .design = state.designIndex(),
+            .words = words.final(),
+        };
+    }
+};
+
 /// What a row learns of the room it has from its width in the previous
 /// frame: a row wider than its room is held in a narrower arrangement, and
 /// goes back to a roomier one once the room reaches the width that
-/// arrangement needed.
+/// arrangement needed, learned under the same `inputs`. While a pointer
+/// is held it neither forgets nor goes roomier, so a control being dragged
+/// stays where it is.
 const RowFit = struct {
     arrangement: Arrangement,
     beside_needs: f32,
     below_needs: f32,
+    inputs: RowInputs,
+
+    /// Whether `inputs` differ from the ones the row learned under, in
+    /// which case it starts again from beside.
+    fn forgetIfChanged(fit: *RowFit, inputs: RowInputs) bool {
+        if (std.meta.eql(fit.inputs, inputs)) return false;
+        fit.* = .{ .arrangement = .beside, .beside_needs = 0, .below_needs = 0, .inputs = inputs };
+        return true;
+    }
 
     /// Whether the arrangement changed.
-    fn rearrange(fit: *RowFit, room: ?f32, row_width: ?f32) bool {
+    fn rearrange(fit: *RowFit, room: ?f32, row_width: ?f32, may_widen: bool) bool {
         const available = room orelse return false;
         const width = row_width orelse return false;
         const overflows = width > available + overflow_tolerance;
@@ -782,10 +825,10 @@ const RowFit = struct {
             .below => if (overflows) {
                 fit.below_needs = width;
                 fit.arrangement = .compact;
-            } else if (fit.beside_needs != 0 and available >= fit.beside_needs) {
+            } else if (may_widen and fit.beside_needs != 0 and available >= fit.beside_needs) {
                 fit.arrangement = .beside;
             },
-            .compact => if (fit.below_needs != 0 and available >= fit.below_needs) {
+            .compact => if (may_widen and fit.below_needs != 0 and available >= fit.below_needs) {
                 fit.arrangement = .below;
             },
         }
