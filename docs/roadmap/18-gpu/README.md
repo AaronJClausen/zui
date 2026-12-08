@@ -16,9 +16,9 @@ in GLSL, GLSL ES, SPIR-V, HLSL (DXBC), WGSL and MSL; OpenGL 3.3 and
 OpenGL ES 3.0 draw them offscreen and in windows (`18-gpu:04-opengl`)
 and Direct3D 12 offscreen and in Win32 windows through DirectComposition
 (`18-gpu:03-direct3d`, done); WebGL 2 draws them offscreen and into the
-page's canvas, drawing the page (`18-gpu:05-webgl2`, slice 3), and
-Vulkan 1.3 offscreen and in Wayland, X11 and Win32 windows, first in the
-GPU renderer's backends on Linux and after Direct3D 12 on Windows
+page's canvas, drawing the page (`18-gpu:05-webgl2`, done), and Vulkan
+1.3 offscreen and in Wayland, X11 and Win32 windows, first in the GPU
+renderer's backends on Linux and after Direct3D 12 on Windows
 (`18-gpu:06-vulkan`, slice 4); the other backends are next.
 
 Each item's Grounding is the audit's, at `dbdf313`; the session that
@@ -30,7 +30,6 @@ slices it then.
 | Item | Status |
 |---|---|
 | `18-gpu:02-shaders` The shaders | in progress: every language compiled in CI; sokol-shdc leaves with `18-gpu:08-retire-sokol` |
-| `18-gpu:05-webgl2` WebGL 2 | in progress: slices 1 to 4, the backend offscreen in a page and on a `.web` canvas's swapchain, passing the contract's suite in headless Chromium, the page drawn through it by `zui_gpu`'s shaders, and images, the pattern material and the blur on the page, compared with the CPU reference; the pattern material's DXBC compiled and in `Variant.all`, Direct3D 12 drawing it; next the test card on the page |
 | `18-gpu:06-vulkan` Vulkan | in progress: slices 1 to 4, offscreen and in Wayland, X11 and Win32 windows, passing the contract and the test card on Linux and Windows, first in the GPU renderer's backends on Linux and after Direct3D 12 on Windows; waiting on `19-present:04-loss-and-resize` for a lost device recovered |
 | `18-gpu:07-webgpu` WebGPU | not started |
 | `18-gpu:08-retire-sokol` sokol, retired | not started |
