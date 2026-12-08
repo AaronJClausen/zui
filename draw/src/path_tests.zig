@@ -267,6 +267,59 @@ test "an open subpath of curves read from its points makes the records the flatt
     };
 }
 
+test "a line longer than is read at once makes the records the flattening's walk makes, wherever points are dropped, and at any room for them" {
+    var random: std.Random.DefaultPrng = .init(18);
+    var points: [241][2]f32 = undefined;
+    for (&points, 0..) |*point, index| point.* = if (index > 0 and random.random().uintLessThan(u8, 24) == 0)
+        .{ points[index - 1][0] + 0.0002, points[index - 1][1] }
+    else
+        .{ 20 + 80 * random.random().float(f32), 20 + 60 * random.random().float(f32) };
+    const lines = [_]zui.PathVerb{.line} ** 240;
+    const curves = [_]zui.PathVerb{ .cubic, .line, .quadratic } ** 40;
+    for ([_][]const zui.PathVerb{ &lines, &curves }) |verbs| for ([_]f32{ 0.75, 1 }) |scale| for ([_]Paint.Trail{ .none, .widths, .colors, .widths_and_colors }) |trail| for ([_]zui.Join{ .round, .mitre }) |join| {
+        var paint = strokeOf(3, half_white, join, .square);
+        paint.trail = trail;
+        var read: Paths = .{ .scale = scale };
+        for (&read.widths, &read.colors, 0..) |*width, *color, index| {
+            width.* = switch (index % 37) {
+                0, 1 => 0,
+                9 => std.math.nan(f32),
+                17 => std.math.inf(f32),
+                26 => -2,
+                else => 0.3 * @as(f32, @floatFromInt(1 + index % 11)),
+            };
+            color.* = if (index % 23 < 3) .transparent else .rgba(0x10203040 +% 0x01030507 *% @as(u32, @intCast(index)));
+        }
+        var walked = read;
+        read.add(&points, &[_]zui.PathVerb{.move}, &.{}, .{ .stroke = paint });
+        @memcpy(read.verbs[1..][0..verbs.len], verbs);
+        read.commands[0].payload.path.verb_count += @intCast(verbs.len);
+        read.verb_count += @intCast(verbs.len);
+        walked.add(&(points ++ [_][2]f32{.{ -100, -100 }}), read.verbs[0..read.verb_count], &.{}, .{ .stroke = paint });
+        walked.verbs[walked.verb_count] = .move;
+        walked.verb_count += 1;
+        walked.commands[0].payload.path.verb_count += 1;
+
+        var made: usize = 0;
+        for ([_]?u32{ null, 0, 1, 100, 126, 200 }) |room| {
+            var read_drawing: Drawing(.sdr) = try .init(.{ 100, 80 }, .{ .primitives = room orelse 4096 });
+            defer read_drawing.deinit();
+            var walked_drawing: Drawing(.sdr) = try .init(.{ 100, 80 }, .{ .primitives = room orelse 4096 });
+            defer walked_drawing.deinit();
+            const made_reading = try read_drawing.draw(&read, on_device);
+            const made_walking = try walked_drawing.draw(&walked, on_device);
+            if (room == null) made = made_reading.primitives.len;
+            try testing.expect(made > 150);
+            try testing.expectEqual(made_walking.diagnostics.segments, made_reading.diagnostics.segments);
+            try testing.expectEqual(made_walking.diagnostics.culled, made_reading.diagnostics.culled);
+            try testing.expectEqual(made_walking.diagnostics.needed, made_reading.diagnostics.needed);
+            try testing.expectEqual(made_walking.diagnostics.left_out, made_reading.diagnostics.left_out);
+            try testing.expectEqual(made_walking.batches.len, made_reading.batches.len);
+            try testing.expectEqualSlices(u8, std.mem.sliceAsBytes(made_walking.primitives), std.mem.sliceAsBytes(made_reading.primitives));
+        }
+    };
+}
+
 test "a stroke's pieces are segments, each holding its neighbours, the two records of a joint the same there" {
     var paths: Paths = .{};
     paths.stroke(&.{ .{ 2, 10 }, .{ 10, 10 }, .{ 10, 2 }, .{ 20, 2 } }, false, strokeOf(2, white, .mitre, .square));
@@ -719,6 +772,53 @@ test "a straight fill read from its points makes the edges and bands the flatten
         try testing.expectEqual(made_walking.primitives.len, made_reading.primitives.len);
         for (made_reading.primitives, made_walking.primitives) |a, b| try testing.expectEqual(std.mem.toBytes(a), std.mem.toBytes(b));
         try testing.expectEqualSlices([4]u8, walked_drawing.texels, read_drawing.texels);
+    };
+}
+
+test "a fill longer than is read at once makes the edges and bands the flattening's walk makes, wherever points are dropped, at any room in the edge table" {
+    var random: std.Random.DefaultPrng = .init(18);
+    var points: [200][2]f32 = undefined;
+    for (&points, 0..) |*point, index| point.* = if (index > 0 and random.random().uintLessThan(u8, 24) == 0)
+        .{ points[index - 1][0] + 0.0002, points[index - 1][1] }
+    else if (index > 0 and index % 13 == 0)
+        .{ 60 * random.random().float(f32), points[index - 1][1] }
+    else
+        .{ 60 * random.random().float(f32), 90 * random.random().float(f32) - 10 };
+    const one_subpath = [_]zui.PathVerb{.move} ++ [_]zui.PathVerb{.line} ** (points.len - 1);
+    const four_subpaths = ([_]zui.PathVerb{.move} ++ [_]zui.PathVerb{.line} ** 49) ** 4;
+    for ([_][]const zui.PathVerb{ &one_subpath, &four_subpaths }) |verbs| for ([_]f32{ 0.75, 1 }) |scale| for ([_]bool{ false, true }) |transformed| {
+        var read: Paths = .{ .scale = scale };
+        var walked: Paths = .{ .scale = scale };
+        for ([_]*Paths{ &read, &walked }, [_]usize{ 0, 1 }) |paths, lone_moves| {
+            if (transformed) {
+                paths.command(.{ .transform_begin = .{ .rotation = 0.3, .scale = .{ 1.1, 0.9 } } });
+                paths.commands[0].bounds = rect(4, 4, 32, 26);
+            }
+            const with_lone = points ++ [_][2]f32{.{ -100, -100 }};
+            var with_move: [points.len + 1]zui.PathVerb = undefined;
+            @memcpy(with_move[0..verbs.len], verbs);
+            with_move[verbs.len] = .move;
+            paths.add(with_lone[0 .. points.len + lone_moves], with_move[0 .. verbs.len + lone_moves], &.{}, .{ .fill = .{ .color = half_white, .rule = .even_odd } });
+            if (transformed) paths.command(.transform_end);
+        }
+        var roomy_drawing: Drawing(.sdr) = try .init(.{ 56, 60 }, .{});
+        defer roomy_drawing.deinit();
+        const edge_count = (try roomy_drawing.draw(&walked, on_device)).edges.len;
+        try testing.expect(edge_count > 400);
+        var walked_drawing: Drawing(.sdr) = try .init(.{ 56, 60 }, .{ .edges = @intCast(edge_count) });
+        defer walked_drawing.deinit();
+        const made_walking = try walked_drawing.draw(&walked, on_device);
+        try made_walking.diagnostics.check();
+        for ([_]usize{ 0, 60, 120, 150, 170, 190, 210, 1000 }) |spare| {
+            var read_drawing: Drawing(.sdr) = try .init(.{ 56, 60 }, .{ .edges = @intCast(edge_count + spare) });
+            defer read_drawing.deinit();
+            const made_reading = try read_drawing.draw(&read, on_device);
+            try testing.expectEqual(made_walking.diagnostics.bands, made_reading.diagnostics.bands);
+            try testing.expectEqual(made_walking.diagnostics.needed, made_reading.diagnostics.needed);
+            try testing.expectEqualSlices(u8, std.mem.sliceAsBytes(made_walking.edges), std.mem.sliceAsBytes(made_reading.edges));
+            try testing.expectEqualSlices(u8, std.mem.sliceAsBytes(made_walking.primitives), std.mem.sliceAsBytes(made_reading.primitives));
+            try testing.expectEqualSlices([4]u8, walked_drawing.texels, read_drawing.texels);
+        }
     };
 }
 

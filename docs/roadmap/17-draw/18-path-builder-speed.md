@@ -88,6 +88,27 @@ further step on 2026-12-04:
     pass, kept beside the piece, and the cut edges placed by a counting
     sort that reads them, rather than each pass finding them again.
 
+Further steps, worked from a profile of each scene, the edges, bands,
+records and pixels the same:
+
+14. An open subpath's points read eight at a time into a run on the
+    stack, and its segments' records written whole from every four
+    consecutive points of the run.
+15. A fill's outline kept as a chain of points with each eight pieces'
+    highest and lowest rows, and each band cut from the eights that
+    cross it, in place of step 13's kept bands and counting sort.
+16. The edges of eight cut pieces placed by a table of which of them
+    cross the band, and a path's verbs counted 32 at a time through the
+    last ones.
+17. A fill's points kept by axis, a cut made by moving each end's row
+    into the band, and a line's points clearly apart in pixels kept
+    without measuring them in layout units too.
+18. A trail's widths and colors at its own points read eight at a time.
+19. A path's flattening, paint and columns passed by pointer, and its
+    bounds tested against the clip before its area is found.
+20. The eights of a fill's points that need a look at each point read
+    outside the vector loop.
+
 **Done when.**
 
 - [ ] the chart, the sparklines, the node graph, the trail and the
@@ -179,22 +200,81 @@ The bands' two passes went from about 80 instructions a piece to about
 55, the sparklines from 6.00 M instructions to 4.76 M, the shapes
 between elements from 0.585 M to 0.580 M, the chart, the node graph and
 the trail unchanged; `counts` against `525d876` is unchanged for frames
-without paths.
+without paths. Step 14 done: an open subpath's points are read eight at
+a time into a run of pixels on the stack, dropped and kept as before,
+and its records written whole from every four consecutive points, which
+a test holds to the walk's wherever points are dropped and at any room
+for them; the chart from 1.731 M instructions to 0.696 M, the sparklines
+from 4.770 M to 4.169 M, the node graph from 2.665 M to 1.313 M, the
+trail from 0.184 M to 0.0886 M, the shapes between elements from 0.580 M
+to 0.457 M. Step 15 done: a fill's outline is kept as a chain of points,
+with each eight pieces' highest and lowest rows, and each band cuts the
+eights that reach it in one vector pass, in place of step 13's kept
+bands and counting sort; the chart from 0.696 M instructions to 0.696 M,
+the sparklines from 4.169 M to 1.881 M, the node graph from 1.313 M to
+1.315 M, the trail from 0.0886 M to 0.0875 M, the shapes between
+elements from 0.457 M to 0.439 M. Step 16 done: the edges of eight cut
+pieces are placed by a table of which of them cross the band, and a
+path's verbs are counted 32 at a time through the last ones; the chart
+from 0.696 M instructions to 0.688 M, the sparklines from 1.881 M to
+1.707 M, the node graph from 1.315 M to 1.290 M, the trail from 0.0875 M
+to 0.0883 M, the shapes between elements from 0.439 M to 0.424 M. Step
+17 done: a fill's points are kept by axis, a cut moves each end's row
+into the band, a straight path's bounds are found without a compare for
+each point's reach, and a line's points clearly apart in pixels are kept
+without measuring them in layout units too; a test holds a long fill's
+edges, bands, records and pixels to the walk's, with points dropped,
+several subpaths, a transform and little room in the edge table; the
+chart from 0.688 M instructions to 0.574 M, the sparklines from 1.707 M
+to 1.533 M, the node graph from 1.290 M to 1.232 M, the trail from
+0.0883 M to 0.0847 M, the shapes between elements from 0.424 M to 0.410
+M. Step 18 done: a trail's widths, and its colors where they are
+`zui.Color`, are read eight at a time at its own points; the chart from
+0.574 M instructions to 0.574 M, the sparklines from 1.533 M to 1.533 M,
+the node graph from 1.232 M to 1.232 M, the trail from 0.0847 M to
+0.0642 M, the shapes between elements from 0.410 M to 0.410 M. Step 19
+done: a path's flattening, paint and columns are passed by pointer, not
+copied at each call, and a path surely touching the clip skips finding
+its area; the chart from 0.574 M instructions to 0.572 M, the sparklines
+from 1.533 M to 1.532 M, the node graph from 1.232 M to 1.185 M, the
+trail from 0.0642 M to 0.0639 M, the shapes between elements from 0.410
+M to 0.393 M. Step 20 done: the eights of a fill's points with one
+dropped, far out or transformed are read by a function of their own, so
+the vector loop keeps no single points; the chart from 0.572 M
+instructions to 0.572 M, the sparklines from 1.532 M to 1.503 M, the
+node graph from 1.185 M to 1.186 M, the trail from 0.0639 M to 0.0639 M,
+the shapes between elements from 0.393 M to 0.394 M. Tried and not kept:
+a record written in two stores of a vector each, which LLVM split again,
+the chart from 0.688 M to 0.802 M, and to 0.736 M out of line; the
+bounds of step 17 eight points at a time rather than four, the node
+graph 1.279 M to 1.317 M; each piece's slope kept beside the points
+rather than divided again in each band, the sparklines 1.5029 M to
+1.5035 M and the shapes 0.3938 M to 0.3947 M, though six alternated runs
+at turbo timed the sparklines' build about 2.5% shorter with it; and
+step 20's function called for a fill's last points too, the shapes from
+0.394 M to 0.397 M. Every step's primitives and edges are byte for byte
+those before step 14, in all six scenes at scales of 1, 1.25, 1.5 and 2,
+and `draw/`'s `counts` are unchanged for frames without paths.
 
 What remains, per build at a scale of 1 against roughly 10.3 G
-instructions a second: the chart 1.73 M instructions (its budget about
-1.5 M), the sparklines 4.76 M (about 1.5 M), the node graph 2.66 M
-(about 2.6 M), the trail 0.18 M (about 0.10 M), the shapes between
-elements 0.58 M (about 0.41 M). In the sparklines, the strokes are about
-1 M and the fills about 130 instructions a piece over about 20,000
-pieces, of which placing each piece's cut edges into its bands is about
-40\. Measured at `07307e4` in benchmarking mode, `bench-vector`'s median
-builds as paths at a scale of 1, each in one batch: the chart 122.4 µs
-(budget 150, met; 2,430 at the start), the sparklines 560.9 µs (150;
-4,810; 808.3 before step 13), the node graph 266.3 µs (250; 2,043), the
-trail 13.9 µs (10; 483) and the shapes between elements 55.8 µs (40;
-273), and the icons 380.5 µs (15, `17-draw:15-outline-icons`').
-`bench-compare` against `98d89ec` calls no slowdown for frames without
-paths; the scenarios it calls faster are `20-input:02`'s, which landed
-between. Next: what remains of the sparklines' cost, and what remains of
-the node graph's, the trail's and the shapes' strokes.
+instructions a second: the chart 0.57 M instructions (its budget about
+1.5 M), the sparklines 1.50 M (about 1.5 M), the node graph 1.19 M
+(about 2.6 M), the trail 0.064 M (about 0.10 M) and the shapes between
+elements 0.39 M (about 0.41 M), each at or within its budget in
+instructions. The steps from 14 on run fewer instructions a second,
+being vectors, so the instructions alone do not show the times met.
+Median builds at turbo over 9 runs, with other work on the machine, so
+only an indication: the chart 76.6 to 120.9 µs, the sparklines 147.8 to
+239.3, the node graph 128.5 to 200.9, the trail 4.4 to 7.1 and the
+shapes 33.1 to 56.5. Next: `bench-vector` and core's `bench-compare` in
+benchmarking mode, where the sparklines may still be over their 150 µs.
+
+Measured at `07307e4` in benchmarking mode, before step 14,
+`bench-vector`'s median builds as paths at a scale of 1, each in one
+batch: the chart 122.4 µs (budget 150, met; 2,430 at the start), the
+sparklines 560.9 µs (150; 4,810; 808.3 before step 13), the node graph
+266.3 µs (250; 2,043), the trail 13.9 µs (10; 483) and the shapes
+between elements 55.8 µs (40; 273), and the icons 380.5 µs (15,
+`17-draw:15-outline-icons`'). `bench-compare` against `98d89ec` calls no
+slowdown for frames without paths; the scenarios it calls faster are
+`20-input:02`'s, which landed between.

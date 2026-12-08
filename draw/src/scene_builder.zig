@@ -394,7 +394,7 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
             widths: []const f32 = &.{},
             colors: []const Color = &.{},
 
-            fn of(data: PathData, path: anytype, trail: PathPaint.Trail) Trail {
+            fn of(data: *const PathData, path: anytype, trail: PathPaint.Trail) Trail {
                 const has_widths = trail == .widths or trail == .widths_and_colors;
                 const has_colors = trail == .colors or trail == .widths_and_colors;
                 return .{
@@ -406,11 +406,11 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
 
         /// The path's points, verbs and weights, flattened at
         /// `pixels_per_unit`; null when its ranges pass its columns.
-        fn pathFlattening(data: PathData, path: anytype, pixels_per_unit: f32, closes_subpaths: bool) ?zui.paths.Flattening {
+        fn pathFlattening(data: *const PathData, path: anytype, pixels_per_unit: f32, closes_subpaths: bool) ?zui.paths.Flattening {
             if (path.first_point > data.points.len or path.point_count > data.points.len - path.first_point) return null;
             if (path.first_verb > data.verbs.len or path.verb_count > data.verbs.len - path.first_verb) return null;
             const verbs = data.verbs[path.first_verb..][0..path.verb_count];
-            const weight_count = verbCount(verbs, .conic) + 2 * verbCount(verbs, .rational_cubic);
+            const weight_count = verbWeightCount(verbs);
             if (path.first_weight > data.weights.len or weight_count > data.weights.len - path.first_weight) return null;
             return .init(data.points[path.first_point..][0..path.point_count], verbs, data.weights[path.first_weight..][0..weight_count], .{
                 .origin = path.origin,
@@ -460,6 +460,19 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
                 return &writer.records[writer.made];
             }
 
+            /// The next `count` records, for `commit` to count those
+            /// written, or null when fewer are free.
+            fn reserve(writer: *const SegmentWriter, count: usize) ?[]Primitive {
+                if (count > writer.records.len - writer.made) return null;
+                return writer.records[writer.made..][0..count];
+            }
+
+            fn commit(writer: *SegmentWriter, pass: *Pass, count: usize) Full!void {
+                if (count == 0) return;
+                if (writer.batch == null) writer.batch = try pass.openBatch();
+                writer.made += @intCast(count);
+            }
+
             fn finish(writer: *const SegmentWriter, pass: *Pass) void {
                 const batch = writer.batch orelse return;
                 const builder = pass.builder;
@@ -476,7 +489,7 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
         /// paths, dots.
         const StrokeRun = struct {
             pass: *Pass,
-            paint: PathPaint.Stroke,
+            paint: *const PathPaint.Stroke,
             trail: Trail,
             dashes: ?DashPattern,
             clamped: *bool,
@@ -506,7 +519,7 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
             /// flattening's reach, read from its points as `subpath` reads
             /// it through the flattening; false, having made nothing, for
             /// any other.
-            fn openSubpath(run: *StrokeRun, flattening: zui.paths.Flattening) Full!bool {
+            fn openSubpath(run: *StrokeRun, flattening: *const zui.paths.Flattening) Full!bool {
                 const points = flattening.points;
                 const verbs = flattening.verbs;
                 if (points.len == 0 or verbs.len == 0 or verbs[0] != .move) return false;
@@ -526,11 +539,14 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
                 const start: zui.paths.FlatPoint = .{ .point = .{ origin[0] + points[0][0], origin[1] + points[0][1] }, .from = 0, .to = 0, .amount = 0 };
                 if (run.pass.device.paths) {
                     const trailed = run.trail.widths.len != 0 or run.trail.colors.len != 0;
+                    const scale = run.pass.pixels_per_unit;
+                    const farthest_pixel = scale * @max(@abs(low[0]), @abs(low[1]), @abs(high[0]), @abs(high[1]));
+                    const pixels_tell_kept = farthest_pixel <= 8192 and scale >= 0x1p-20 and scale <= 0x1p20;
                     switch (@as(u2, @intFromBool(trailed)) << 1 | @intFromBool(curved)) {
-                        0b00 => try run.straightSegments(.{ .trailed = false, .curved = false }, flattening, start),
-                        0b01 => try run.straightSegments(.{ .trailed = false, .curved = true }, flattening, start),
-                        0b10 => try run.straightSegments(.{ .trailed = true, .curved = false }, flattening, start),
-                        0b11 => try run.straightSegments(.{ .trailed = true, .curved = true }, flattening, start),
+                        0b00 => try run.straightSegments(.{ .trailed = false, .curved = false }, flattening, start, pixels_tell_kept),
+                        0b01 => try run.straightSegments(.{ .trailed = false, .curved = true }, flattening, start, pixels_tell_kept),
+                        0b10 => try run.straightSegments(.{ .trailed = true, .curved = false }, flattening, start, pixels_tell_kept),
+                        0b11 => try run.straightSegments(.{ .trailed = true, .curved = true }, flattening, start, pixels_tell_kept),
                     }
                     return true;
                 }
@@ -554,74 +570,150 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
 
             /// `openSubpath`'s segments on a device that draws paths:
             /// its points kept and dropped, and each segment made, as
-            /// `push`, `end` and `piece` make them, its records written one
-            /// after another into the open batch, which is found once, and
-            /// counted once the line is done.
-            fn straightSegments(run: *StrokeRun, comptime shape: SubpathShape, flattening: zui.paths.Flattening, start: zui.paths.FlatPoint) Full!void {
+            /// `push`, `end` and `piece` make them, a run of points at a
+            /// time, the records written one after another into the open
+            /// batch and counted once the line is done.
+            fn straightSegments(run: *StrokeRun, comptime shape: SubpathShape, flattening: *const zui.paths.Flattening, start: zui.paths.FlatPoint, pixels_tell_kept: bool) Full!void {
                 const pass = run.pass;
                 var writer: SegmentWriter = .of(pass.builder);
                 const ends: StraightEnds = .{ .cap = run.cap(), .joint = run.fixedJoint() };
+                const first = run.vertexAt(start);
                 var reader: SubpathReader(shape) = .{
                     .run = run,
                     .points = flattening.points,
                     .verbs = flattening.verbs,
                     .origin = flattening.options.origin,
                     .tolerance = flattening.options.tolerance,
-                    .scale = pass.pixels_per_unit,
                     .shortest_squared = flattening.shortest_squared,
-                    .half_width = halfWidth(run.paint.width, pass.pixels_per_unit),
                     .last_kept = start.point,
                     .current = start.point,
-                    .last = undefined,
+                    .last = first.point,
+                    .pixels_tell_kept = pixels_tell_kept,
                 };
-                const first = run.vertexAt(start);
-                reader.last = first.point;
-                var from = first;
-                var to = reader.next() orelse {
-                    if (run.paint.cap == .round) try run.dot(first);
-                    return;
-                };
-                var before = from;
-                if (reader.next()) |after| {
-                    try run.straightSegment(shape.trailed, &writer, ends, null, &from, &to, &after);
-                    from = to;
-                    to = after;
-                    if (!shape.trailed and run.within_clip and from.half_width != 0) {
-                        if (ends.joint) |joint| try run.straightJoints(shape.curved, &writer, &reader, joint, &before, &from, &to);
+                var line: LineRun(shape.trailed) = .startingAt(first);
+                var starts_line = true;
+                while (true) {
+                    const ends_line = reader.fill(&line);
+                    if (ends_line) {
+                        if (starts_line and line.count == 2) {
+                            if (run.paint.cap == .round) try run.dot(first);
+                            return;
+                        }
+                        line.endWithNoPoint();
                     }
-                    while (reader.next()) |later| {
-                        try run.straightSegment(shape.trailed, &writer, ends, &before, &from, &to, &later);
-                        before = from;
-                        from = to;
-                        to = later;
-                    }
-                    try run.straightSegment(shape.trailed, &writer, ends, &before, &from, &to, null);
-                } else {
-                    try run.straightSegment(shape.trailed, &writer, ends, null, &from, &to, null);
+                    try run.lineSegments(shape.trailed, &writer, ends, &line, starts_line, ends_line);
+                    if (ends_line) break;
+                    line.keepLastThree();
+                    starts_line = false;
                 }
                 writer.finish(pass);
                 run.segments += writer.made;
             }
 
-            /// The segments between two joints of a line without a trail,
-            /// its joints all `joint`, each within the clip: as
-            /// `straightSegment` makes them, from the line's points kept
-            /// four at a time in one vector. `before`, `from` and `to`
-            /// are left at the last three points.
-            fn straightJoints(run: *StrokeRun, comptime curved: bool, writer: *SegmentWriter, reader: *SubpathReader(.{ .trailed = false, .curved = curved }), joint: primitives.End, before: *StrokeVertex, from: *StrokeVertex, to: *StrokeVertex) Full!void {
+            /// Consecutive points of a line in pixels, every four of them
+            /// a segment's: before, from, to and after. A slot of zeros
+            /// stands before the line's first point and after its last.
+            fn LineRun(comptime trailed: bool) type {
+                return struct {
+                    points: [capacity][2]f32,
+                    half_widths: if (trailed) [capacity]f32 else f32,
+                    colors: if (trailed) [capacity]Color else Color,
+                    count: usize,
+
+                    const Line = @This();
+                    const capacity = 128;
+
+                    fn startingAt(first: StrokeVertex) Line {
+                        var line: Line = undefined;
+                        line.points[0] = .{ 0, 0 };
+                        if (trailed) line.half_widths[0] = 0 else line.half_widths = first.half_width;
+                        if (trailed) line.colors[0] = first.color else line.colors = first.color;
+                        line.count = 1;
+                        line.append(first);
+                        return line;
+                    }
+
+                    inline fn append(line: *Line, vertex: StrokeVertex) void {
+                        line.points[line.count] = vertex.point;
+                        if (trailed) {
+                            line.half_widths[line.count] = vertex.half_width;
+                            line.colors[line.count] = vertex.color;
+                        }
+                        line.count += 1;
+                    }
+
+                    fn endWithNoPoint(line: *Line) void {
+                        line.append(.{ .point = .{ 0, 0 }, .half_width = 0, .color = line.at(line.count - 1).color });
+                    }
+
+                    inline fn at(line: *const Line, index: usize) StrokeVertex {
+                        return .{
+                            .point = line.points[index],
+                            .half_width = if (trailed) line.half_widths[index] else line.half_widths,
+                            .color = if (trailed) line.colors[index] else line.colors,
+                        };
+                    }
+
+                    fn keepLastThree(line: *Line) void {
+                        const first_kept = line.count - 3;
+                        line.points[0..3].* = line.points[first_kept..][0..3].*;
+                        if (trailed) {
+                            line.half_widths[0..3].* = line.half_widths[first_kept..][0..3].*;
+                            line.colors[0..3].* = line.colors[first_kept..][0..3].*;
+                        }
+                        line.count = 3;
+                    }
+                };
+            }
+
+            /// Every segment `line` holds the four points of. Those
+            /// between two joints that are all alike, within the clip, are
+            /// written whole without a test of each.
+            fn lineSegments(run: *StrokeRun, comptime trailed: bool, writer: *SegmentWriter, ends: StraightEnds, line: *const LineRun(trailed), starts_line: bool, ends_line: bool) Full!void {
                 const pass = run.pass;
-                const header: primitives.SegmentHeader = .{ .start = joint, .finish = joint, .clip = pass.clip, .transform = pass.transform };
-                const half_widths: [4]f32 = @splat(from.half_width);
-                const color = pass.deviceColor(from.color, run.clamped);
-                var window: @Vector(8, f32) = .{ before.point[0], before.point[1], from.point[0], from.point[1], to.point[0], to.point[1], 0, 0 };
-                while (reader.nextPoint()) |after| {
-                    const points = @shuffle(f32, window, @as(@Vector(2, f32), after), @Vector(8, i32){ 0, 1, 2, 3, 4, 5, -1, -2 });
-                    (try writer.next(pass)).segment = .{ .header = header, .points = @bitCast(points), .half_widths = half_widths, .from_color = color, .to_color = color };
-                    window = @shuffle(f32, points, undefined, @Vector(8, i32){ 2, 3, 4, 5, 6, 7, 6, 7 });
+                const segment_count = line.count - 3;
+                var index: usize = 0;
+                if (starts_line) {
+                    try run.straightSegment(trailed, writer, ends, line, 0, true, ends_line and segment_count == 1);
+                    index = 1;
                 }
-                before.point = .{ window[0], window[1] };
-                from.point = .{ window[2], window[3] };
-                to.point = .{ window[4], window[5] };
+                const jointed_end = segment_count - @intFromBool(ends_line);
+                if (index < jointed_end and run.within_clip and (trailed or line.half_widths != 0)) if (ends.joint) |joint| {
+                    if (writer.reserve(jointed_end - index)) |records| {
+                        const header: primitives.SegmentHeader = .{ .start = joint, .finish = joint, .clip = pass.clip, .transform = pass.transform };
+                        if (trailed) {
+                            var made: usize = 0;
+                            for (index..jointed_end) |before| {
+                                const half_widths = line.half_widths[before..][0..4].*;
+                                const colors = line.colors[before + 1 ..][0..2].*;
+                                if ((half_widths[1] == 0 and half_widths[2] == 0) or (isTransparent(colors[0]) and isTransparent(colors[1]))) {
+                                    pass.cull();
+                                    continue;
+                                }
+                                records[made].segment = .{
+                                    .header = header,
+                                    .points = line.points[before..][0..4].*,
+                                    .half_widths = half_widths,
+                                    .from_color = pass.deviceColor(colors[0], run.clamped),
+                                    .to_color = pass.deviceColor(colors[1], run.clamped),
+                                };
+                                made += 1;
+                            }
+                            try writer.commit(pass, made);
+                        } else {
+                            const color = pass.deviceColor(line.colors, run.clamped);
+                            const half_widths: [4]f32 = @splat(line.half_widths);
+                            for (records, index..) |*record, before| {
+                                record.segment = .{ .header = header, .points = line.points[before..][0..4].*, .half_widths = half_widths, .from_color = color, .to_color = color };
+                            }
+                            try writer.commit(pass, records.len);
+                        }
+                        index = jointed_end;
+                    }
+                };
+                while (index < segment_count) : (index += 1) {
+                    try run.straightSegment(trailed, writer, ends, line, index, false, ends_line and index + 1 == segment_count);
+                }
             }
 
             /// An open subpath's points in turn, each kept as the
@@ -633,9 +725,7 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
                     verbs: []const zui.PathVerb,
                     origin: [2]f32,
                     tolerance: f32,
-                    scale: f32,
                     shortest_squared: f32,
-                    half_width: f32,
                     next_point: u32 = 1,
                     next_verb: u32 = 1,
                     last_kept: [2]f32,
@@ -645,137 +735,172 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
                     curve: Curve = .{},
                     /// The last point pushed, in pixels.
                     last: [2]f32,
+                    /// Points `clearly_apart` in pixels are also far enough
+                    /// apart in layout units to be kept: within 8192 pixels
+                    /// of the origin, rounding moves two points by less
+                    /// than `shortest_piece` against each other, and the
+                    /// last point kept but not pushed is that near `last`.
+                    pixels_tell_kept: bool,
+
+                    const Reader = @This();
+                    const Line = LineRun(shape.trailed);
 
                     const Curve = struct {
                         controls: [4][2]f32 = undefined,
                         control_count: u8 = 0,
                         piece_count: u32 = 0,
-                        /// The first piece not yet in `batch`, or 0 once
-                        /// the curve is spent.
+                        /// The first piece whose end is not yet read, or 0
+                        /// once the curve is spent.
                         next_piece: u32 = 0,
                         from: u32 = 0,
                         to: u32 = 0,
-                        batch: PieceBatch = .{},
-                    };
-
-                    const batch_lanes = 8;
-                    const Lanes = @Vector(batch_lanes, f32);
-
-                    /// The points of up to `batch_lanes` pieces found at once.
-                    const PieceBatch = struct {
-                        xs: [batch_lanes]f32 = undefined,
-                        ys: [batch_lanes]f32 = undefined,
-                        amounts: [batch_lanes]f32 = undefined,
-                        count: u8 = 0,
-                        next: u8 = 0,
                     };
 
                     const unit_weights: [4]f32 = @splat(1);
 
-                    /// The next point pushed, in pixels, for a stroke without
-                    /// a trail, whose points all take its width and color.
-                    inline fn nextPoint(reader: *@This()) ?[2]f32 {
-                        comptime std.debug.assert(!shape.trailed);
-                        while (reader.nextKept()) |kept| {
-                            const pixels: [2]f32 = .{ kept.point[0] * reader.scale, kept.point[1] * reader.scale };
-                            if (distanceSquared(pixels, reader.last) < shortest_piece * shortest_piece) continue;
-                            reader.last = pixels;
-                            return pixels;
-                        }
-                        return null;
-                    }
-
-                    inline fn next(reader: *@This()) ?StrokeVertex {
-                        if (!shape.trailed) return .{ .point = reader.nextPoint() orelse return null, .half_width = reader.half_width, .color = reader.run.paint.color };
-                        while (reader.nextKept()) |kept| {
-                            const vertex = reader.run.vertexAt(kept);
-                            if (distanceSquared(vertex.point, reader.last) < shortest_piece * shortest_piece) continue;
-                            reader.last = vertex.point;
-                            return vertex;
-                        }
-                        return null;
-                    }
-
-                    /// The next point the flattening keeps, in layout units.
-                    inline fn nextKept(reader: *@This()) ?zui.paths.FlatPoint {
-                        if (!shape.curved) {
-                            while (reader.next_point < reader.points.len) {
-                                const index = reader.next_point;
-                                reader.next_point += 1;
-                                const reached = reader.placed(index);
-                                if (!reader.keeps(reached)) continue;
-                                return .{ .point = reached, .from = index - 1, .to = index, .amount = 1 };
-                            }
-                            return null;
-                        }
-                        while (true) {
-                            const curve = &reader.curve;
-                            if (curve.next_piece != 0) {
-                                const batch = &curve.batch;
-                                if (batch.next == batch.count) {
-                                    if (curve.next_piece == curve.piece_count) {
-                                        curve.next_piece = 0;
-                                        const curve_end = curve.controls[curve.control_count - 1];
-                                        if (reader.keeps(curve_end)) return .{ .point = curve_end, .from = curve.from, .to = curve.to, .amount = 1 };
-                                        continue;
-                                    }
-                                    reader.findBatch();
-                                }
-                                const lane = batch.next;
-                                batch.next += 1;
-                                const point: [2]f32 = .{ batch.xs[lane], batch.ys[lane] };
-                                if (reader.keeps(point)) return .{ .point = point, .from = curve.from, .to = curve.to, .amount = batch.amounts[lane] };
+                    /// Reads points into `line` until it has no room for
+                    /// `point_lanes` more and the slot past the line's end;
+                    /// true once the subpath is read whole.
+                    fn fill(reader: *Reader, line: *Line) bool {
+                        while (line.count + point_lanes < Line.capacity) {
+                            if (shape.curved) {
+                                if (reader.curve.next_piece != 0) reader.readCurvePoints(line) else if (reader.next_verb < reader.verbs.len) reader.readVerb(line) else return true;
                                 continue;
                             }
-                            if (reader.next_verb == reader.verbs.len) return null;
-                            const verb = reader.verbs[reader.next_verb];
-                            reader.next_verb += 1;
                             const first = reader.next_point;
-                            if (verb == .line) {
-                                reader.next_point += 1;
-                                const reached = reader.placed(first);
-                                const kept: zui.paths.FlatPoint = .{ .point = reached, .from = reader.current_index, .to = first, .amount = 1 };
-                                reader.current = reached;
-                                reader.current_index = first;
-                                if (reader.keeps(reached)) return kept;
+                            const left = reader.points.len - first;
+                            if (left == 0) return true;
+                            if (left >= point_lanes) {
+                                reader.next_point += point_lanes;
+                                const placed_points = placedPoints(reader.points[first..][0..point_lanes], reader.origin);
+                                if (reader.readsWhole(line, placed_points, point_lanes)) {
+                                    if (shape.trailed) reader.readTrail(line, first);
+                                    line.count += point_lanes;
+                                } else for (@as([point_lanes][2]f32, @bitCast(placed_points)), first..) |point, index| {
+                                    reader.read(line, .{ .point = point, .from = @intCast(index - 1), .to = @intCast(index), .amount = 1 });
+                                }
                                 continue;
                             }
-                            const control_count: u8 = if (verb == .quadratic) 3 else 4;
-                            curve.control_count = control_count;
-                            curve.controls[0] = reader.current;
-                            for (curve.controls[1..control_count], first..) |*control, index| control.* = reader.placed(@intCast(index));
-                            reader.next_point += control_count - 1;
-                            curve.piece_count = zui.paths.pieceCount(curve.controls[0..control_count], unit_weights[0..control_count], reader.tolerance);
-                            curve.next_piece = 1;
-                            curve.batch = .{};
-                            curve.from = reader.current_index;
-                            curve.to = reader.next_point - 1;
-                            reader.current = curve.controls[control_count - 1];
-                            reader.current_index = curve.to;
+                            for (first..reader.points.len) |index| {
+                                reader.read(line, .{ .point = reader.placed(@intCast(index)), .from = @intCast(index - 1), .to = @intCast(index), .amount = 1 });
+                            }
+                            reader.next_point = @intCast(reader.points.len);
+                        }
+                        return false;
+                    }
+
+                    /// Writes the pixels of `placed_points` after the
+                    /// line's last point, for the caller to count, when none
+                    /// of the first `count` is dropped; false, having read
+                    /// nothing, when one is.
+                    inline fn readsWhole(reader: *Reader, line: *Line, placed_points: PointLanes, count: u32) bool {
+                        const pixels = placed_points * @as(PointLanes, @splat(reader.run.pass.pixels_per_unit));
+                        const counted = (@as(u32, 1) << @intCast(2 * count)) - 1;
+                        if (!reader.pixels_tell_kept or fallsShort(reader.last, pixels, clearly_apart * clearly_apart) & counted != 0) {
+                            if (fallsShort(reader.last_kept, placed_points, reader.shortest_squared) & counted != 0) return false;
+                            if (fallsShort(reader.last, pixels, shortest_piece * shortest_piece) & counted != 0) return false;
+                        }
+                        const placed_pairs: [point_lanes][2]f32 = @bitCast(placed_points);
+                        const pixel_pairs: [point_lanes][2]f32 = @bitCast(pixels);
+                        line.points[line.count..][0..point_lanes].* = pixel_pairs;
+                        reader.last_kept = placed_pairs[count - 1];
+                        reader.last = pixel_pairs[count - 1];
+                        return true;
+                    }
+
+                    inline fn read(reader: *Reader, line: *Line, point: zui.paths.FlatPoint) void {
+                        if (distanceSquared(reader.last_kept, point.point) < reader.shortest_squared) return;
+                        reader.last_kept = point.point;
+                        const scale = reader.run.pass.pixels_per_unit;
+                        const pixels: [2]f32 = .{ point.point[0] * scale, point.point[1] * scale };
+                        if (distanceSquared(pixels, reader.last) < shortest_piece * shortest_piece) return;
+                        reader.last = pixels;
+                        line.append(if (shape.trailed) reader.run.vertexAt(point) else .{ .point = pixels, .half_width = undefined, .color = undefined });
+                    }
+
+                    /// The trail's widths and colors at the `point_lanes`
+                    /// points from `first`, each as `vertexAt` finds it.
+                    inline fn readTrail(reader: *const Reader, line: *Line, first: u32) void {
+                        const run = reader.run;
+                        const half_widths = line.half_widths[line.count..][0..point_lanes];
+                        const colors = line.colors[line.count..][0..point_lanes];
+                        const has_widths = first + point_lanes <= run.trail.widths.len;
+                        const has_colors = Color == zui.Color and first + point_lanes <= run.trail.colors.len;
+                        if (has_widths) {
+                            const Lanes = @Vector(point_lanes, f32);
+                            const from: Lanes = run.trail.widths[first - 1 ..][0..point_lanes].*;
+                            const to: Lanes = run.trail.widths[first..][0..point_lanes].*;
+                            half_widths.* = halfWidths(from + (to - from), run.pass.pixels_per_unit);
+                        }
+                        if (has_colors) colors.* = run.trail.colors[first..][0..point_lanes].*;
+                        if (has_widths and has_colors) return;
+                        for (half_widths, colors, first..) |*half_width, *color, index| {
+                            const at: zui.paths.FlatPoint = .{ .point = undefined, .from = @intCast(index - 1), .to = @intCast(index), .amount = 1 };
+                            if (!has_widths) half_width.* = halfWidth(run.widthAt(at), run.pass.pixels_per_unit);
+                            if (!has_colors) color.* = run.colorAt(at);
                         }
                     }
 
-                    /// The curve's next pieces' points, as `curvePoint` finds
-                    /// each, short of its last.
-                    fn findBatch(reader: *@This()) void {
+                    fn readVerb(reader: *Reader, line: *Line) void {
+                        const verb = reader.verbs[reader.next_verb];
+                        reader.next_verb += 1;
+                        const first = reader.next_point;
+                        if (verb == .line) {
+                            reader.next_point += 1;
+                            const reached = reader.placed(first);
+                            reader.read(line, .{ .point = reached, .from = reader.current_index, .to = first, .amount = 1 });
+                            reader.current = reached;
+                            reader.current_index = first;
+                            return;
+                        }
                         const curve = &reader.curve;
-                        const pieces: @Vector(batch_lanes, u32) = @as(@Vector(batch_lanes, u32), @splat(curve.next_piece)) + std.simd.iota(u32, batch_lanes);
-                        const amounts = @as(Lanes, @floatFromInt(pieces)) / @as(Lanes, @splat(@floatFromInt(curve.piece_count)));
-                        const xs, const ys = zui.paths.curvePoints(Lanes, curve.controls[0..curve.control_count], unit_weights[0..curve.control_count], amounts);
-                        const count: u8 = @intCast(@min(batch_lanes, curve.piece_count - curve.next_piece));
-                        curve.batch = .{ .xs = xs, .ys = ys, .amounts = amounts, .count = count };
-                        curve.next_piece += count;
+                        const control_count: u8 = if (verb == .quadratic) 3 else 4;
+                        curve.control_count = control_count;
+                        curve.controls[0] = reader.current;
+                        for (curve.controls[1..control_count], first..) |*control, index| control.* = reader.placed(@intCast(index));
+                        reader.next_point += control_count - 1;
+                        curve.piece_count = zui.paths.pieceCount(curve.controls[0..control_count], unit_weights[0..control_count], reader.tolerance);
+                        curve.next_piece = 1;
+                        curve.from = reader.current_index;
+                        curve.to = reader.next_point - 1;
+                        reader.current = curve.controls[control_count - 1];
+                        reader.current_index = curve.to;
                     }
 
-                    inline fn placed(reader: *const @This(), index: u32) [2]f32 {
+                    /// The ends of the curve's next pieces, each as
+                    /// `curvePoint` finds it, and the curve's own end its
+                    /// last control.
+                    fn readCurvePoints(reader: *Reader, line: *Line) void {
+                        const Lanes = @Vector(point_lanes, f32);
+                        const curve = &reader.curve;
+                        const pieces = @as(@Vector(point_lanes, u32), @splat(curve.next_piece)) + std.simd.iota(u32, point_lanes);
+                        const amounts = @as(Lanes, @floatFromInt(pieces)) / @as(Lanes, @splat(@floatFromInt(curve.piece_count)));
+                        const xs, const ys = switch (curve.control_count) {
+                            inline 3, 4 => |control_count| zui.paths.curvePoints(Lanes, curve.controls[0..control_count], unit_weights[0..control_count], amounts),
+                            else => unreachable,
+                        };
+                        const curve_end = curve.controls[curve.control_count - 1];
+                        const is_end = pieces == @as(@Vector(point_lanes, u32), @splat(curve.piece_count));
+                        const placed_points = std.simd.interlace([2]Lanes{
+                            @select(f32, is_end, @as(Lanes, @splat(curve_end[0])), xs),
+                            @select(f32, is_end, @as(Lanes, @splat(curve_end[1])), ys),
+                        });
+                        const count = @min(point_lanes, curve.piece_count + 1 - curve.next_piece);
+                        curve.next_piece = if (curve.next_piece + count > curve.piece_count) 0 else curve.next_piece + count;
+                        if (!shape.trailed and reader.readsWhole(line, placed_points, count)) {
+                            line.count += count;
+                            return;
+                        }
+                        const placed_pairs: [point_lanes][2]f32 = @bitCast(placed_points);
+                        const each_amount: [point_lanes]f32 = amounts;
+                        for (placed_pairs[0..count], each_amount[0..count]) |point, amount| {
+                            reader.read(line, .{ .point = point, .from = curve.from, .to = curve.to, .amount = amount });
+                        }
+                    }
+
+                    inline fn placed(reader: *const Reader, index: u32) [2]f32 {
                         const point = reader.points[index];
                         return .{ reader.origin[0] + point[0], reader.origin[1] + point[1] };
-                    }
-
-                    inline fn keeps(reader: *@This(), point: [2]f32) bool {
-                        if (distanceSquared(reader.last_kept, point) < reader.shortest_squared) return false;
-                        reader.last_kept = point;
-                        return true;
                     }
                 };
             }
@@ -795,24 +920,27 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
                 };
             }
 
-            /// `piece` on a device that draws paths, for a straight line,
-            /// its record from `writer`.
-            inline fn straightSegment(run: *StrokeRun, comptime trailed: bool, writer: *SegmentWriter, ends: StraightEnds, before: ?*const StrokeVertex, from: *const StrokeVertex, to: *const StrokeVertex, after: ?*const StrokeVertex) Full!void {
+            /// `piece` on a device that draws paths, for the segment of
+            /// `line` whose four points start at `before`, its record from
+            /// `writer`.
+            fn straightSegment(run: *StrokeRun, comptime trailed: bool, writer: *SegmentWriter, ends: StraightEnds, line: *const LineRun(trailed), before: usize, starts_line: bool, ends_line: bool) Full!void {
                 const pass = run.pass;
+                const from = line.at(before + 1);
+                const to = line.at(before + 2);
                 if (from.half_width == 0 and to.half_width == 0) return pass.cull();
                 if (trailed and isTransparent(from.color) and isTransparent(to.color)) return pass.cull();
-                const start = if (before) |earlier| ends.joint orelse run.joinAt(earlier.point, from.point, to.point) else ends.cap;
-                const finish = if (after) |later| ends.joint orelse run.joinAt(from.point, to.point, later.point) else ends.cap;
-                const zero: [2]f32 = .{ 0, 0 };
-                const points: [4][2]f32 = .{ if (before) |earlier| earlier.point else zero, from.point, to.point, if (after) |later| later.point else zero };
-                const half_widths: [4]f32 = .{ if (before) |earlier| earlier.half_width else 0, from.half_width, to.half_width, if (after) |later| later.half_width else 0 };
+                const points = line.points[before..][0..4].*;
+                const start = if (starts_line) ends.cap else ends.joint orelse run.joinAt(points[0], points[1], points[2]);
+                const finish = if (ends_line) ends.cap else ends.joint orelse run.joinAt(points[1], points[2], points[3]);
+                const half_widths: [4]f32 = .{ if (starts_line) 0 else line.at(before).half_width, from.half_width, to.half_width, if (ends_line) 0 else line.at(before + 3).half_width };
                 if (!run.within_clip and !pass.touchesAnyPixel(finiteBox(scene_.segmentPaintedArea(points, half_widths, start, finish)))) return pass.cull();
-                const segment = &(try writer.next(pass)).segment;
-                segment.header = .{ .start = start, .finish = finish, .clip = pass.clip, .transform = pass.transform };
-                segment.points = points;
-                segment.half_widths = half_widths;
-                segment.from_color = pass.deviceColor(from.color, run.clamped);
-                segment.to_color = pass.deviceColor(to.color, run.clamped);
+                (try writer.next(pass)).segment = .{
+                    .header = .{ .start = start, .finish = finish, .clip = pass.clip, .transform = pass.transform },
+                    .points = points,
+                    .half_widths = half_widths,
+                    .from_color = pass.deviceColor(from.color, run.clamped),
+                    .to_color = pass.deviceColor(to.color, run.clamped),
+                };
             }
 
             /// Whether every segment between points from `low` to `high`,
@@ -1264,22 +1392,24 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
             }
 
             fn drawPath(pass: *Pass, bounds: zui.Rect, path: anytype) Full!void {
-                const area = pass.pixelBounds(bounds) orelse return pass.cull();
-                if (!pass.touchesAnyPixel(area)) return pass.cull();
-                const data = pass.path_data;
+                if (!pass.surelyTouchesAnyPixel(pass.pixelBox(bounds))) {
+                    const area = pass.pixelBounds(bounds) orelse return pass.cull();
+                    if (!pass.touchesAnyPixel(area)) return pass.cull();
+                }
+                const data = &pass.path_data;
                 if (path.paint >= data.paints.len) return pass.cull();
-                const paint = data.paints[path.paint];
-                const flattening = pathFlattening(data, path, pass.pixels_per_unit, paint == .fill) orelse return pass.cull();
+                const paint = &data.paints[path.paint];
+                const flattening = pathFlattening(data, path, pass.pixels_per_unit, paint.* == .fill) orelse return pass.cull();
                 if (!pass.device.paths) pass.builder.diagnostics.lower(.path);
                 var clamped = false;
-                switch (paint) {
-                    .fill => |fill| try pass.fillPath(flattening, fill, &clamped),
-                    .stroke => |stroke| try pass.strokePath(flattening, stroke, .of(data, path, stroke.trail), &clamped),
+                switch (paint.*) {
+                    .fill => |fill| try pass.fillPath(&flattening, fill, &clamped),
+                    .stroke => |*stroke| try pass.strokePath(&flattening, stroke, .of(data, path, stroke.trail), &clamped),
                 }
                 pass.countClamped(clamped);
             }
 
-            fn strokePath(pass: *Pass, template: zui.paths.Flattening, paint: PathPaint.Stroke, trail: Trail, clamped: *bool) Full!void {
+            fn strokePath(pass: *Pass, template: *const zui.paths.Flattening, paint: *const PathPaint.Stroke, trail: Trail, clamped: *bool) Full!void {
                 if (trail.colors.len == 0 and isTransparent(paint.color)) return pass.cull();
                 var run: StrokeRun = .{
                     .pass = pass,
@@ -1289,7 +1419,7 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
                     .clamped = clamped,
                 };
                 if (!(run.dashes == null and try run.openSubpath(template))) {
-                    var flattening = template;
+                    var flattening = template.*;
                     while (flattening.next()) |step| switch (step) {
                         .start => |start| try run.subpath(&flattening, start),
                         .line, .end => {},
@@ -1303,135 +1433,80 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
             /// its rows, each cut to them, so a band adds no winding to
             /// the rows of the next that its touched pixels reach.
             ///
-            /// The outline is flattened once, its pieces kept at the free
-            /// end of the edge table; where they and the bands' edges do
-            /// not fit there together, each band walks the outline again.
-            fn fillPath(pass: *Pass, template: zui.paths.Flattening, fill: PathPaint.Fill, clamped: *bool) Full!void {
+            /// The outline is flattened once, its points kept at the free
+            /// end of the edge table; once they and the bands' edges no
+            /// longer fit there together, each band left walks the outline
+            /// again.
+            fn fillPath(pass: *Pass, template: *const zui.paths.Flattening, fill: PathPaint.Fill, clamped: *bool) Full!void {
                 if (isTransparent(fill.color)) return pass.cull();
                 if (!pass.device.paths) return pass.lowerFill(template, fill, clamped);
                 const builder = pass.builder;
-                const to_device: ?primitives.AffineMap = if (pass.transform == 0) null else builder.transform_storage[pass.transform].to_device;
-                var top: f32 = std.math.inf(f32);
-                var bottom: f32 = -std.math.inf(f32);
-                const free_edges = builder.edge_storage.len - builder.edge_count;
-                var outline: Outline = .{ .flattening = template, .scale = pass.pixels_per_unit, .to_device = to_device };
-                const piece_count = straightOutline(builder.edge_storage, free_edges, outline, &top, &bottom) orelse walked: {
-                    var piece_count: usize = 0;
-                    while (outline.next()) |piece| : (piece_count += 1) {
-                        top = @min(top, piece[0][1], piece[1][1]);
-                        bottom = @max(bottom, piece[0][1], piece[1][1]);
-                        if (piece_count < free_edges) builder.edge_storage[builder.edge_storage.len - 1 - piece_count] = .{ piece[0][0], piece[0][1], piece[1][0], piece[1][1] };
-                    }
-                    break :walked piece_count;
-                };
+                const pixels: PixelPlacement = .{ .scale = pass.pixels_per_unit, .to_device = if (pass.transform == 0) null else &builder.transform_storage[pass.transform].to_device };
+                const free_edges = builder.edge_storage[builder.edge_count..];
+                const kept = keptOutline(free_edges, template, pixels);
+                const top, const bottom = if (kept) |pieces| pieces.rows() else Outline.rows(.{ .flattening = template.*, .pixels = pixels });
                 if (!(top < bottom)) return pass.cull();
                 const clip = pass.clip_box;
-                const first_band = bandIndex(@floor(@max(top, clip[1] - 1) / band_rows));
+                var band = bandIndex(@floor(@max(top, clip[1] - 1) / band_rows));
                 const last_band = bandIndex(@ceil(@min(bottom, clip[3] + 1) / band_rows));
                 const color = pass.deviceColor(fill.color, clamped);
-                const kept_pieces: ?[]const primitives.FillEdge = if (piece_count <= free_edges) builder.edge_storage[builder.edge_storage.len - piece_count ..] else null;
-                const banded: ?u32 = if (kept_pieces) |pieces| try pass.fillBandsOfPieces(pieces, fill.rule, color, first_band, last_band, top, bottom) else null;
-                const bands = banded orelse bands: {
-                    var bands: u32 = 0;
-                    var band = first_band;
-                    while (band < last_band) : (band += 1) {
-                        if (try pass.fillBand(template, to_device, fill.rule, color, band, top, bottom)) bands += 1;
-                    }
-                    break :bands bands;
+                var bands: u32 = 0;
+                if (kept) |pieces| while (band < last_band) : (band += 1) {
+                    if (try pass.fillBandOfPieces(pieces, fill.rule, color, band, top, bottom) orelse break) bands += 1;
                 };
+                while (band < last_band) : (band += 1) {
+                    if (try pass.fillBand(template, pixels, fill.rule, color, band, top, bottom)) bands += 1;
+                }
                 if (bands == 0) pass.cull();
                 builder.diagnostics.bands += bands;
             }
 
-            /// The bands from `first_band` to `last_band` cut from
-            /// `pieces`, the outline's, kept last to first at the end of
-            /// the edge table: each piece's bands found once and kept just
-            /// below the pieces, counted, and its edges placed by a
-            /// counting sort, band after band and in the outline's order
-            /// within each, as `fillBand` makes them. Null when the edges
-            /// would reach the kept bands, or there are more bands than it
-            /// counts.
-            fn fillBandsOfPieces(pass: *Pass, pieces: []const primitives.FillEdge, rule: zui.FillRule, color: Color, first_band: i32, last_band: i32, top: f32, bottom: f32) Full!?u32 {
+            /// `fillBand` from the kept outline's `pieces`, eight at a
+            /// time; null, having made nothing, when its edges may reach
+            /// them.
+            fn fillBandOfPieces(pass: *Pass, pieces: KeptPieces, rule: zui.FillRule, color: Color, band: i32, top: f32, bottom: f32) Full!?bool {
                 const builder = pass.builder;
-                if (last_band - first_band > most_bands) return null;
-                if (last_band <= first_band) return 0;
-                const band_count: usize = @intCast(last_band - first_band);
+                const row_top = @as(f32, @floatFromInt(band)) * band_rows;
                 const first_edge = builder.edge_count;
-                const free_below_pieces = builder.edge_storage.len - pieces.len - first_edge;
-                const band_range_slots = edgeSlotsHoldingBandRanges(pieces.len);
-                if (band_range_slots > free_below_pieces) return null;
-                const band_range_storage: []BandRange = @ptrCast(builder.edge_storage[builder.edge_storage.len - pieces.len - band_range_slots ..][0..band_range_slots]);
-                const band_ranges = band_range_storage[0..pieces.len];
-                var band_storage: [most_bands + 1]u32 = undefined;
-                const band_changes = band_storage[0 .. band_count + 1];
-                @memset(band_changes, 0);
-                const edge_total = findPieceBands(pieces, band_ranges, band_changes, first_band, last_band);
-                if (edge_total > free_below_pieces - band_range_slots) return null;
-                builder.diagnostics.needed.getPtr(.edges).* += @intCast(edge_total);
-                const band_ends = band_storage[0..band_count];
-                var edges_in_band: u32 = 0;
-                var band_start = first_edge;
-                for (band_ends) |*end| {
-                    edges_in_band +%= end.*;
-                    end.* = band_start;
-                    band_start += edges_in_band;
-                }
-                var index = pieces.len;
-                while (index > 0) {
-                    index -= 1;
-                    const range = band_ranges[index];
-                    if (range[0] == range[1]) continue;
-                    const piece = pieces[index];
-                    for (band_ends[range[0]..range[1]], range[0]..) |*end, band_offset| {
-                        const row_top = @as(f32, @floatFromInt(first_band + @as(i32, @intCast(band_offset)))) * band_rows;
-                        builder.edge_storage[end.*] = cutEdge(piece, row_top, row_top + band_rows);
-                        end.* += 1;
-                    }
-                }
-                var kept_end = first_edge;
-                var start = first_edge;
-                var bands: u32 = 0;
-                for (band_ends, 0..) |end, band_offset| {
-                    defer start = end;
-                    if (end == start) continue;
-                    const edges = builder.edge_storage[start..end];
-                    var lowest: @Vector(4, f32) = @splat(std.math.inf(f32));
-                    var highest: @Vector(4, f32) = @splat(-std.math.inf(f32));
-                    for (edges) |edge| {
-                        lowest = @min(lowest, @as(@Vector(4, f32), edge));
-                        highest = @max(highest, @as(@Vector(4, f32), edge));
-                    }
-                    const left = @min(lowest[0], lowest[2]);
-                    const right = @max(highest[0], highest[2]);
-                    const row_top = @as(f32, @floatFromInt(first_band + @as(i32, @intCast(band_offset)))) * band_rows;
-                    const bounds: [4]f32 = .{ @floor(left), @max(row_top, @floor(top)), @ceil(right), @min(row_top + band_rows, @ceil(bottom)) };
-                    const record = if (bounds[0] < bounds[2] and pass.touchesAnyDevicePixel(bounds)) try pass.addTouchingPrimitive() else null;
-                    const made = record orelse continue;
-                    if (kept_end != start) std.mem.copyForwards(primitives.FillEdge, builder.edge_storage[kept_end..][0..edges.len], edges);
-                    made.fill = .{
-                        .header = .{ .rule = rule, .clip = pass.clip },
-                        .bounds = bounds,
-                        .first_edge = kept_end,
-                        .edge_count = @intCast(edges.len),
-                        .color = color,
-                    };
-                    kept_end += @intCast(edges.len);
-                    bands += 1;
-                }
-                builder.edge_count = kept_end;
-                return bands;
+                const free_edges = builder.edge_storage[first_edge .. builder.edge_storage.len - pieces.edge_slots];
+                var cut: CutEdges = .{ .free = free_edges };
+                if (!pieces.cutInto(&cut, row_top, row_top + band_rows)) return null;
+                builder.diagnostics.needed.getPtr(.edges).* += cut.count;
+                return try pass.addBand(rule, color, row_top, top, bottom, cut.sides(), first_edge, cut.count);
+            }
+
+            /// The band from `row_top` with `edge_count` edges from
+            /// `first_edge`, which reach from the left to the right of
+            /// `sides`; false, its edges free again, when it would touch no
+            /// pixel.
+            fn addBand(pass: *Pass, rule: zui.FillRule, color: Color, row_top: f32, top: f32, bottom: f32, sides: [2]f32, first_edge: u32, edge_count: u32) Full!bool {
+                const builder = pass.builder;
+                builder.edge_count = first_edge;
+                if (edge_count == 0) return false;
+                const bounds: [4]f32 = .{ @floor(sides[0]), @max(row_top, @floor(top)), @ceil(sides[1]), @min(row_top + band_rows, @ceil(bottom)) };
+                const record = if (bounds[0] < bounds[2] and pass.touchesAnyDevicePixel(bounds)) try pass.addTouchingPrimitive() else null;
+                const made = record orelse return false;
+                made.fill = .{
+                    .header = .{ .rule = rule, .clip = pass.clip },
+                    .bounds = bounds,
+                    .first_edge = first_edge,
+                    .edge_count = edge_count,
+                    .color = color,
+                };
+                builder.edge_count = first_edge + edge_count;
+                return true;
             }
 
             /// Whether the band of rows `8 × band` to `8 × band + 8` was
             /// made.
-            fn fillBand(pass: *Pass, template: zui.paths.Flattening, to_device: ?primitives.AffineMap, rule: zui.FillRule, color: Color, band: i32, top: f32, bottom: f32) Full!bool {
+            fn fillBand(pass: *Pass, template: *const zui.paths.Flattening, pixels: PixelPlacement, rule: zui.FillRule, color: Color, band: i32, top: f32, bottom: f32) Full!bool {
                 const builder = pass.builder;
                 const row_top = @as(f32, @floatFromInt(band)) * band_rows;
                 const row_bottom = row_top + band_rows;
                 const first_edge = builder.edge_count;
                 var left: f32 = std.math.inf(f32);
                 var right: f32 = -std.math.inf(f32);
-                var outline: Outline = .{ .flattening = template, .scale = pass.pixels_per_unit, .to_device = to_device };
+                var outline: Outline = .{ .flattening = template.*, .pixels = pixels };
                 while (outline.next()) |ends| {
                     const piece: primitives.FillEdge = .{ ends[0][0], ends[0][1], ends[1][0], ends[1][1] };
                     if (piece[1] == piece[3]) continue;
@@ -1441,21 +1516,7 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
                     left = @min(left, edge[0], edge[2]);
                     right = @max(right, edge[0], edge[2]);
                 }
-                if (builder.edge_count == first_edge) return false;
-                const bounds: [4]f32 = .{ @floor(left), @max(row_top, @floor(top)), @ceil(right), @min(row_bottom, @ceil(bottom)) };
-                const record = if (bounds[0] < bounds[2] and pass.touchesAnyDevicePixel(bounds)) try pass.addTouchingPrimitive() else null;
-                const made = record orelse {
-                    builder.edge_count = first_edge;
-                    return false;
-                };
-                made.fill = .{
-                    .header = .{ .rule = rule, .clip = pass.clip },
-                    .bounds = bounds,
-                    .first_edge = first_edge,
-                    .edge_count = builder.edge_count - first_edge,
-                    .color = color,
-                };
-                return true;
+                return pass.addBand(rule, color, row_top, top, bottom, .{ left, right }, first_edge, builder.edge_count - first_edge);
             }
 
             fn appendEdge(pass: *Pass, edge: primitives.FillEdge) Full!void {
@@ -1470,14 +1531,9 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
             /// each row where the rule finds the winding inside, the
             /// crossings found in order of x by walking the outline again
             /// for each.
-            fn lowerFill(pass: *Pass, template: zui.paths.Flattening, fill: PathPaint.Fill, clamped: *bool) Full!void {
-                var top: f32 = std.math.inf(f32);
-                var bottom: f32 = -std.math.inf(f32);
-                var outline: Outline = .{ .flattening = template, .scale = pass.pixels_per_unit, .to_device = null };
-                while (outline.next()) |piece| {
-                    top = @min(top, piece[0][1], piece[1][1]);
-                    bottom = @max(bottom, piece[0][1], piece[1][1]);
-                }
+            fn lowerFill(pass: *Pass, template: *const zui.paths.Flattening, fill: PathPaint.Fill, clamped: *bool) Full!void {
+                const outline: Outline = .{ .flattening = template.*, .pixels = .{ .scale = pass.pixels_per_unit } };
+                const top, const bottom = outline.rows();
                 const visible = pass.clipInOwnPixels();
                 const first_row = @floor(@max(top, visible[1]));
                 const end_row = @ceil(@min(bottom, visible[3]));
@@ -1488,7 +1544,7 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
                     var winding: i32 = 0;
                     var run_start: f32 = 0;
                     var previous: ?Crossing = null;
-                    while (Crossing.next(template, pass.pixels_per_unit, middle, previous)) |crossing| {
+                    while (Crossing.next(template.*, pass.pixels_per_unit, middle, previous)) |crossing| {
                         const was_inside = isInsideWinding(winding, fill.rule);
                         winding += crossing.direction;
                         const is_inside = isInsideWinding(winding, fill.rule);
@@ -2160,20 +2216,212 @@ const band_rows: f32 = 8;
 /// The shortest piece of a path, in pixels: a point nearer the one before
 /// it is dropped.
 const shortest_piece: f32 = 1.0 / 1024.0;
+const clearly_apart = 4 * shortest_piece;
 
-/// The most bands a fill's rows within a clip, grown by a row each way,
-/// reach.
-const most_bands = target_side_limit / 8 + 2;
+/// A flattened outline kept at the end of the edge table: its points in
+/// pixels, their x and then their y, each two in turn a piece, and a point
+/// that is not a number between one subpath and the next and after the
+/// last, so that the pieces are whole groups of `point_lanes`.
+const KeptPieces = struct {
+    xs: [*]const f32,
+    ys: [*]const f32,
+    /// The highest and the lowest row of each group's points, in groups of
+    /// `point_lanes` themselves, those past the last group crossing none.
+    tops: []const RowBlock,
+    bottoms: []const RowBlock,
+    /// What the points and the rows take of the end of the edge table.
+    edge_slots: usize,
 
-/// The pieces of `outline`'s path, when it is one subpath of `line`s, a
-/// `move` and then only `line`s, perhaps ending in a `close`, every point
-/// within the flattening's reach: read from its points as `Outline.next`
-/// reads them through the flattening, and kept last to first at the end
-/// of `edges`, as many as `free_edges` hold; null, having kept nothing,
-/// for any other path. `top` and `bottom` are widened to the pieces'
-/// rows.
-fn straightOutline(edges: []primitives.FillEdge, free_edges: usize, outline: Outline, top: *f32, bottom: *f32) ?usize {
-    const flattening = outline.flattening;
+    const no_point: [2]f32 = @splat(std.math.nan(f32));
+
+    /// Where an outline's points are written, in the room for them.
+    const Writer = struct {
+        edges: []primitives.FillEdge,
+        room: Room,
+        xs: []f32,
+        ys: []f32,
+        count: usize = 0,
+
+        /// Null when `edges` has no room for `most_points`.
+        fn of(edges: []primitives.FillEdge, most_points: usize) ?Writer {
+            const room: Room = .of(most_points);
+            if (room.edge_slots > edges.len) return null;
+            const coordinates: []f32 = @ptrCast(edges[edges.len - room.edge_slots ..]);
+            return .{ .edges = edges, .room = room, .xs = coordinates[0..room.point_count], .ys = coordinates[room.point_count..][0..room.point_count] };
+        }
+
+        inline fn append(writer: *Writer, point: [2]f32) void {
+            writer.xs[writer.count] = point[0];
+            writer.ys[writer.count] = point[1];
+            writer.count += 1;
+        }
+    };
+
+    const Room = struct {
+        point_count: usize,
+        group_blocks: usize,
+        edge_slots: usize,
+
+        fn of(most_points: usize) Room {
+            const groups = most_points / point_lanes + 1;
+            const group_blocks = groups / point_lanes + 1;
+            const point_count = groups * point_lanes + 1;
+            return .{
+                .point_count = point_count,
+                .group_blocks = group_blocks,
+                .edge_slots = (point_count + 1) / 2 + 2 * group_blocks * (@sizeOf(RowBlock) / @sizeOf(primitives.FillEdge)),
+            };
+        }
+    };
+
+    /// The points `writer` wrote, with those that are none after them and
+    /// the groups' rows.
+    fn finish(writer: Writer) KeptPieces {
+        const room = writer.room;
+        const row_slots = room.group_blocks * (@sizeOf(RowBlock) / @sizeOf(primitives.FillEdge));
+        const row_storage = writer.edges[writer.edges.len - 2 * row_slots ..];
+        const tops: []RowBlock = @ptrCast(row_storage[0..row_slots]);
+        const bottoms: []RowBlock = @ptrCast(row_storage[row_slots..]);
+        const groups = (writer.count + point_lanes - 2) / point_lanes;
+        const used_blocks = (groups + point_lanes - 1) / point_lanes;
+        for (writer.count..groups * point_lanes + 1) |index| {
+            writer.xs[index] = no_point[0];
+            writer.ys[index] = no_point[1];
+        }
+        @memset(tops[0..used_blocks], @splat(std.math.inf(f32)));
+        @memset(bottoms[0..used_blocks], @splat(-std.math.inf(f32)));
+        const group_tops: []f32 = @ptrCast(tops);
+        const group_bottoms: []f32 = @ptrCast(bottoms);
+        for (group_tops[0..groups], group_bottoms[0..groups], 0..) |*group_top, *group_bottom, group| {
+            const first = group * point_lanes;
+            const from_rows: RowLanes = writer.ys[first..][0..point_lanes].*;
+            const to_rows: RowLanes = writer.ys[first + 1 ..][0..point_lanes].*;
+            group_top.* = leastLane(lesser(to_rows, lesser(from_rows, @as(RowLanes, @splat(std.math.inf(f32))))));
+            group_bottom.* = greatestLane(greater(to_rows, greater(from_rows, @as(RowLanes, @splat(-std.math.inf(f32))))));
+        }
+        return .{ .xs = writer.xs.ptr, .ys = writer.ys.ptr, .tops = tops[0..used_blocks], .bottoms = bottoms[0..used_blocks], .edge_slots = room.edge_slots };
+    }
+
+    /// The pieces' first row and their last.
+    fn rows(pieces: KeptPieces) [2]f32 {
+        var top: RowLanes = @splat(std.math.inf(f32));
+        var bottom: RowLanes = @splat(-std.math.inf(f32));
+        for (pieces.tops, pieces.bottoms) |tops, bottoms| {
+            top = lesser(@as(RowLanes, tops), top);
+            bottom = greater(@as(RowLanes, bottoms), bottom);
+        }
+        return .{ leastLane(top), greatestLane(bottom) };
+    }
+
+    /// Cuts every piece that crosses the rows from `row_top` to
+    /// `row_bottom` to them, in the outline's order; false when they may
+    /// not fit.
+    fn cutInto(pieces: KeptPieces, cut: *CutEdges, row_top: f32, row_bottom: f32) bool {
+        for (pieces.tops, pieces.bottoms, 0..) |tops, bottoms, block| {
+            const starts_above: LaneBits = @bitCast(@as(RowLanes, tops) < @as(RowLanes, @splat(row_bottom)));
+            const ends_below: LaneBits = @bitCast(@as(RowLanes, bottoms) > @as(RowLanes, @splat(row_top)));
+            var groups = starts_above & ends_below;
+            while (groups != 0) : (groups &= groups - 1) {
+                if (cut.count + point_lanes > cut.free.len) return false;
+                const group = block * point_lanes + @ctz(groups);
+                const first = group * point_lanes;
+                cut.add(pieces.xs[first..][0..point_lanes].*, pieces.ys[first..][0..point_lanes].*, pieces.xs[first + 1 ..][0..point_lanes].*, pieces.ys[first + 1 ..][0..point_lanes].*, row_top, row_bottom);
+            }
+        }
+        return true;
+    }
+};
+
+const RowLanes = @Vector(point_lanes, f32);
+const RowBlock = [point_lanes]f32;
+const LaneBits = std.meta.Int(.unsigned, point_lanes);
+
+/// The edges of one band, cut from an outline's pieces a group at a time.
+const CutEdges = struct {
+    free: []primitives.FillEdge,
+    count: u32 = 0,
+    left: RowLanes = @splat(std.math.inf(f32)),
+    right: RowLanes = @splat(-std.math.inf(f32)),
+
+    /// Each of eight pieces that crosses the rows, as `cutEdge` cuts it.
+    /// Writes past `count`, within `point_lanes`.
+    inline fn add(cut: *CutEdges, from_xs: RowLanes, from_ys: RowLanes, to_xs: RowLanes, to_ys: RowLanes, row_top: f32, row_bottom: f32) void {
+        const runs = (to_xs - from_xs) / (to_ys - from_ys);
+        const cut_from_ys = withinRows(from_ys, row_top, row_bottom);
+        const cut_to_ys = withinRows(to_ys, row_top, row_bottom);
+        const cut_from_xs = from_xs + (cut_from_ys - from_ys) * runs;
+        const cut_to_xs = from_xs + (cut_to_ys - from_ys) * runs;
+        const crosses = @select(bool, cut_from_ys < cut_to_ys, @as(@Vector(point_lanes, bool), @splat(true)), cut_from_ys > cut_to_ys);
+        cut.left = @select(f32, crosses, lesser(cut_to_xs, lesser(cut_from_xs, cut.left)), cut.left);
+        cut.right = @select(f32, crosses, greater(cut_to_xs, greater(cut_from_xs, cut.right)), cut.right);
+        const edges: [point_lanes]primitives.FillEdge = @bitCast(std.simd.interlace([4]RowLanes{ cut_from_xs, cut_from_ys, cut_to_xs, cut_to_ys }));
+        const free = cut.free[cut.count..][0..point_lanes];
+        const crossing: LaneBits = @bitCast(crosses);
+        const free_bytes: [*]u8 = @ptrCast(free);
+        inline for (edges, byte_places[crossing]) |edge, place| {
+            const slot: *primitives.FillEdge = @ptrCast(@alignCast(free_bytes + place));
+            slot.* = edge;
+        }
+        cut.count += @popCount(crossing);
+    }
+
+    /// For each group's crossing pieces, the bytes the edges of those
+    /// before each piece take.
+    const byte_places: [1 << point_lanes][point_lanes]u8 = places: {
+        @setEvalBranchQuota(1 << point_lanes + 5);
+        var places: [1 << point_lanes][point_lanes]u8 = undefined;
+        for (&places, 0..) |*of_group, crossing| {
+            for (of_group, 0..) |*place, lane| place.* = @sizeOf(primitives.FillEdge) * @as(u8, @popCount(crossing & ((1 << lane) - 1)));
+        }
+        break :places places;
+    };
+
+    fn sides(cut: *const CutEdges) [2]f32 {
+        return .{ leastLane(cut.left), greatestLane(cut.right) };
+    }
+};
+
+/// `rows` moved to the nearest from `row_top` to `row_bottom`; one that is
+/// not a number stays so.
+inline fn withinRows(rows: RowLanes, row_top: f32, row_bottom: f32) RowLanes {
+    return lesser(@as(RowLanes, @splat(row_bottom)), greater(@as(RowLanes, @splat(row_top)), rows));
+}
+
+/// The lesser of `a` and `b` in each lane, or `b`'s where either is not a
+/// number.
+inline fn lesser(a: anytype, b: @TypeOf(a)) @TypeOf(a) {
+    return @select(f32, a < b, a, b);
+}
+
+/// The greater of `a` and `b` in each lane, or `b`'s where either is not
+/// a number.
+inline fn greater(a: anytype, b: @TypeOf(a)) @TypeOf(a) {
+    return @select(f32, a > b, a, b);
+}
+
+inline fn leastLane(lanes: RowLanes) f32 {
+    const four = lesser(std.simd.extract(lanes, 0, 4), std.simd.extract(lanes, 4, 4));
+    const two = lesser(std.simd.extract(four, 0, 2), std.simd.extract(four, 2, 2));
+    return if (two[0] < two[1]) two[0] else two[1];
+}
+
+inline fn greatestLane(lanes: RowLanes) f32 {
+    const four = greater(std.simd.extract(lanes, 0, 4), std.simd.extract(lanes, 4, 4));
+    const two = greater(std.simd.extract(four, 0, 2), std.simd.extract(four, 2, 2));
+    return if (two[0] > two[1]) two[0] else two[1];
+}
+
+/// The pieces of the outline `flattening` gives, kept at the end of
+/// `edges`; null when they do not fit.
+fn keptOutline(edges: []primitives.FillEdge, flattening: *const zui.paths.Flattening, pixels: PixelPlacement) ?KeptPieces {
+    return straightOutline(edges, flattening, pixels) orelse walkedOutline(edges, .{ .flattening = flattening.*, .pixels = pixels });
+}
+
+/// `walkedOutline` for a path that is one subpath of `line`s, a `move`
+/// and then only `line`s, perhaps ending in a `close`, every point within
+/// the flattening's reach: read from its points as `Outline.next` reads
+/// them through the flattening. Null for any other path.
+fn straightOutline(edges: []primitives.FillEdge, flattening: *const zui.paths.Flattening, pixels: PixelPlacement) ?KeptPieces {
     const points = flattening.points;
     const verbs = flattening.verbs;
     if (points.len == 0 or verbs.len == 0 or verbs[0] != .move) return null;
@@ -2181,165 +2429,184 @@ fn straightOutline(edges: []primitives.FillEdge, free_edges: usize, outline: Out
     const line_verbs = verbs[1 .. verbs.len - @intFromBool(closes)];
     if (line_verbs.len != points.len - 1 or verbCount(line_verbs, .line) != line_verbs.len) return null;
     if (!(closes or flattening.options.closes_subpaths)) return null;
+    var kept = KeptPieces.Writer.of(edges, points.len + 1) orelse return null;
     const origin = flattening.options.origin;
-    _ = placedBounds(points, origin, flattening.farthest) orelse return null;
     const start: [2]f32 = .{ origin[0] + points[0][0], origin[1] + points[0][1] };
+    if (!(@abs(start[0]) <= flattening.farthest and @abs(start[1]) <= flattening.farthest)) return null;
     var last_kept = start;
-    var previous = outline.placed(start);
-    var piece_count: usize = 0;
-    for (points[1..]) |point| {
-        const reached: [2]f32 = .{ origin[0] + point[0], origin[1] + point[1] };
-        if (distanceSquared(last_kept, reached) < flattening.shortest_squared) continue;
-        last_kept = reached;
-        const pixels = outline.placed(reached);
-        keepPiece(edges, free_edges, piece_count, previous, pixels, top, bottom);
-        piece_count += 1;
-        previous = pixels;
+    kept.append(pixels.of(start));
+    var index: usize = 1;
+    while (index + point_lanes <= points.len) : (index += point_lanes) {
+        const placed_points = placedPoints(points[index..][0..point_lanes], origin);
+        const placed_pixels = placed_points * @as(PointLanes, @splat(pixels.scale));
+        // Half the limit in pixels is within the flattening's reach however
+        // either is rounded.
+        const well_within_reach = @reduce(.And, @abs(placed_pixels) <= @as(PointLanes, @splat(coordinate_limit / 2)));
+        if (well_within_reach and pixels.to_device == null and fallsShort(last_kept, placed_points, flattening.shortest_squared) == 0) {
+            const xs, const ys = std.simd.deinterlace(2, placed_pixels);
+            kept.xs[kept.count..][0..point_lanes].* = xs;
+            kept.ys[kept.count..][0..point_lanes].* = ys;
+            kept.count += point_lanes;
+            last_kept = std.simd.extract(placed_points, 2 * point_lanes - 2, 2);
+        } else last_kept = @call(.never_inline, keepEach, .{ &kept, last_kept, points[index..][0..point_lanes], flattening, pixels }) orelse return null;
     }
+    last_kept = @call(.always_inline, keepEach, .{ &kept, last_kept, points[index..], flattening, pixels }) orelse return null;
     if (!(distanceSquared(last_kept, start) < flattening.shortest_squared)) {
-        keepPiece(edges, free_edges, piece_count, previous, outline.placed(start), top, bottom);
-        piece_count += 1;
+        kept.append(.{ kept.xs[0], kept.ys[0] });
     }
-    return piece_count;
+    return .finish(kept);
 }
 
-/// The lowest and highest coordinates of `points` moved by `origin`,
-/// four points at a time; null when any is past `farthest` or not a
-/// number.
+/// Each of `points` the flattening keeps after `last_kept`, one at a time;
+/// the last kept, or null when one is past the flattening's reach.
+fn keepEach(kept: *KeptPieces.Writer, last_kept: [2]f32, points: []const [2]f32, flattening: *const zui.paths.Flattening, pixels: PixelPlacement) ?[2]f32 {
+    const origin = flattening.options.origin;
+    var last = last_kept;
+    for (points) |point| {
+        const reached: [2]f32 = .{ origin[0] + point[0], origin[1] + point[1] };
+        if (!(@abs(reached[0]) <= flattening.farthest and @abs(reached[1]) <= flattening.farthest)) return null;
+        if (distanceSquared(last, reached) < flattening.shortest_squared) continue;
+        last = reached;
+        kept.append(pixels.of(reached));
+    }
+    return last;
+}
+
+/// The pieces of `outline` through its flattening, kept at the end of
+/// `edges`; null when they do not fit.
+fn walkedOutline(edges: []primitives.FillEdge, outline: Outline) ?KeptPieces {
+    const free_points: [][2]f32 = @ptrCast(edges);
+    var walk = outline;
+    var count: usize = 0;
+    while (walk.next()) |piece| {
+        if (count + 3 > free_points.len) return null;
+        if (walk.starts_subpath) {
+            if (count > 0) {
+                free_points[count] = KeptPieces.no_point;
+                count += 1;
+            }
+            free_points[count] = piece[0];
+            count += 1;
+        }
+        free_points[count] = piece[1];
+        count += 1;
+    }
+    var kept = KeptPieces.Writer.of(edges, @max(count, 1)) orelse return null;
+    if ((count + 1) / 2 > edges.len - kept.room.edge_slots) return null;
+    if (count == 0) kept.append(KeptPieces.no_point);
+    for (free_points[0..count]) |point| kept.append(point);
+    return .finish(kept);
+}
+
+/// How many points of a line are read at once.
+const point_lanes = 8;
+
+/// `point_lanes` points, each its x and then its y.
+const PointLanes = @Vector(2 * point_lanes, f32);
+
+inline fn placedPoints(points: *const [point_lanes][2]f32, origin: [2]f32) PointLanes {
+    return std.simd.repeat(2 * point_lanes, origin) + @as(PointLanes, @bitCast(points.*));
+}
+
+/// For each of `points`, two bits at twice its index, set when its
+/// distance squared from the point before it, the first's `before`, is
+/// less than `shortest_squared`.
+inline fn fallsShort(before: [2]f32, points: PointLanes, shortest_squared: f32) u32 {
+    const befores = std.simd.mergeShift(std.simd.repeat(2 * point_lanes, before), points, 2 * point_lanes - 2);
+    const offsets = points - befores;
+    const squares = offsets * offsets;
+    const other_axis = comptime swapped: {
+        var mask: [2 * point_lanes]i32 = undefined;
+        for (&mask, 0..) |*lane, index| lane.* = index ^ 1;
+        break :swapped mask;
+    };
+    const is_short = squares + @shuffle(f32, squares, undefined, other_axis) < @as(PointLanes, @splat(shortest_squared));
+    return @as(std.meta.Int(.unsigned, 2 * point_lanes), @bitCast(is_short));
+}
+
+/// The lowest and highest coordinates of `points` moved by `origin`, four
+/// points at a time; null when any is past `farthest` or not a number.
 fn placedBounds(points: []const [2]f32, origin: [2]f32, farthest: f32) ?[2][2]f32 {
     const lanes = 8;
     const Lanes = @Vector(lanes, f32);
     const coordinates: []const f32 = @ptrCast(points);
     const origins: Lanes = std.simd.repeat(lanes, origin);
-    const reach: Lanes = @splat(farthest);
-    var low: Lanes = @splat(std.math.inf(f32));
-    var high: Lanes = @splat(-std.math.inf(f32));
-    var within: @Vector(lanes, bool) = @splat(true);
+    var lows: Lanes = @splat(std.math.inf(f32));
+    var highs: Lanes = @splat(-std.math.inf(f32));
+    // A coordinate that is not a number leaves its lane's sum so, where
+    // the comparisons pass over it.
+    var sums: Lanes = @splat(0);
     var index: usize = 0;
     while (index + lanes <= coordinates.len) : (index += lanes) {
         const placed = origins + @as(Lanes, coordinates[index..][0..lanes].*);
-        within = @select(bool, within, @abs(placed) <= reach, within);
-        low = @select(f32, placed < low, placed, low);
-        high = @select(f32, placed > high, placed, high);
+        lows = lesser(placed, lows);
+        highs = greater(placed, highs);
+        sums += placed;
     }
-    if (!@reduce(.And, within)) return null;
-    const pair_low: [lanes]f32 = low;
-    const pair_high: [lanes]f32 = high;
-    var lowest: [2]f32 = .{ pair_low[0], pair_low[1] };
-    var highest: [2]f32 = .{ pair_high[0], pair_high[1] };
-    for (1..lanes / 2) |pair| for (0..2) |axis| {
-        lowest[axis] = @min(lowest[axis], pair_low[2 * pair + axis]);
-        highest[axis] = @max(highest[axis], pair_high[2 * pair + axis]);
-    };
-    for (points[index / 2 ..]) |point| for (0..2) |axis| {
-        const placed = origin[axis] + point[axis];
-        if (!(@abs(placed) <= farthest)) return null;
-        lowest[axis] = @min(lowest[axis], placed);
-        highest[axis] = @max(highest[axis], placed);
-    };
+    if (!@reduce(.And, sums == sums)) return null;
+    const two_lows = lesser(std.simd.extract(lows, 0, 4), std.simd.extract(lows, 4, 4));
+    const two_highs = greater(std.simd.extract(highs, 0, 4), std.simd.extract(highs, 4, 4));
+    var lowest: @Vector(2, f32) = lesser(std.simd.extract(two_lows, 0, 2), std.simd.extract(two_lows, 2, 2));
+    var highest: @Vector(2, f32) = greater(std.simd.extract(two_highs, 0, 2), std.simd.extract(two_highs, 2, 2));
+    for (points[index / 2 ..]) |point| {
+        const placed = @as(@Vector(2, f32), origin) + @as(@Vector(2, f32), point);
+        if (!@reduce(.And, placed == placed)) return null;
+        lowest = lesser(placed, lowest);
+        highest = greater(placed, highest);
+    }
+    const reach: @Vector(2, f32) = @splat(farthest);
+    if (!@reduce(.And, -reach <= lowest) or !@reduce(.And, highest <= reach)) return null;
     return .{ lowest, highest };
 }
 
-inline fn keepPiece(edges: []primitives.FillEdge, free_edges: usize, piece_index: usize, from: [2]f32, to: [2]f32, top: *f32, bottom: *f32) void {
-    top.* = @min(top.*, from[1], to[1]);
-    bottom.* = @max(bottom.*, from[1], to[1]);
-    if (piece_index < free_edges) edges[edges.len - 1 - piece_index] = .{ from[0], from[1], to[0], to[1] };
-}
-
-/// The first band a piece crosses and the band past its last, as offsets
-/// from a fill's first band; equal for a piece that crosses none.
-const BandRange = [2]u16;
-
-comptime {
-    std.debug.assert(most_bands <= std.math.maxInt(u16));
-}
-
-fn edgeSlotsHoldingBandRanges(piece_count: usize) usize {
-    return std.math.divCeil(usize, piece_count * @sizeOf(BandRange), @sizeOf(primitives.FillEdge)) catch unreachable;
-}
-
-/// Into `band_ranges`, the bands from `first_band` to below `last_band`
-/// whose rows each of `pieces` crosses, eight pieces at a time; none for a
-/// horizontal piece. Each range adds one at its first band of
-/// `band_changes` and takes one away at its end, wrapping, so the running
-/// sum of `band_changes` is each band's count of edges. Returns how many
-/// edges the ranges hold.
-fn findPieceBands(pieces: []const primitives.FillEdge, band_ranges: []BandRange, band_changes: []u32, first_band: i32, last_band: i32) usize {
-    const lanes = 8;
-    const coordinates: []const f32 = @ptrCast(pieces);
-    var edge_counts: @Vector(lanes, u32) = @splat(0);
-    var index: usize = 0;
-    while (index + lanes <= pieces.len) : (index += lanes) {
-        const chunk: @Vector(4 * lanes, f32) = coordinates[4 * index ..][0 .. 4 * lanes].*;
-        const firsts, const ends = bandRangesOf(lanes, @shuffle(f32, chunk, undefined, everyFourth(lanes, 1)), @shuffle(f32, chunk, undefined, everyFourth(lanes, 3)), first_band, last_band);
-        edge_counts += ends - firsts;
-        const first_offsets: [lanes]u16 = @as(@Vector(lanes, u16), @intCast(firsts));
-        const end_offsets: [lanes]u16 = @as(@Vector(lanes, u16), @intCast(ends));
-        for (band_ranges[index..][0..lanes], first_offsets, end_offsets) |*range, first, end| {
-            range.* = .{ first, end };
-            band_changes[first] +%= 1;
-            band_changes[end] -%= 1;
-        }
-    }
-    var edge_total: usize = @reduce(.Add, edge_counts);
-    for (pieces[index..], band_ranges[index..]) |piece, *range| {
-        const firsts, const ends = bandRangesOf(1, @splat(piece[1]), @splat(piece[3]), first_band, last_band);
-        range.* = .{ @intCast(firsts[0]), @intCast(ends[0]) };
-        band_changes[range[0]] +%= 1;
-        band_changes[range[1]] -%= 1;
-        edge_total += range[1] - range[0];
-    }
-    return edge_total;
-}
-
-/// The band offsets of pieces whose ends lie on `from_rows` and `to_rows`:
-/// from the band of the upper end's row to the band past the lower's,
-/// within `first_band` and `last_band`, and empty for a horizontal piece.
-inline fn bandRangesOf(comptime lanes: comptime_int, from_rows: @Vector(lanes, f32), to_rows: @Vector(lanes, f32), first_band: i32, last_band: i32) [2]@Vector(lanes, u32) {
-    const Rows = @Vector(lanes, f32);
-    const lowest: Rows = @splat(@floatFromInt(first_band));
-    const highest: Rows = @splat(@floatFromInt(last_band));
-    const rows_per_band: Rows = @splat(band_rows);
-    const first = @min(@max(@floor(@min(from_rows, to_rows) / rows_per_band), lowest), highest);
-    const below_last = @min(@max(@ceil(@max(from_rows, to_rows) / rows_per_band), lowest), highest);
-    const end = @select(f32, from_rows == to_rows, first, below_last);
-    const offset: @Vector(lanes, i32) = @splat(first_band);
-    return .{ @intCast(@as(@Vector(lanes, i32), @intFromFloat(first)) - offset), @intCast(@as(@Vector(lanes, i32), @intFromFloat(end)) - offset) };
-}
-
-fn everyFourth(comptime lanes: comptime_int, comptime start: i32) [lanes]i32 {
-    var mask: [lanes]i32 = undefined;
-    for (&mask, 0..) |*lane, index| lane.* = start + 4 * @as(i32, @intCast(index));
-    return mask;
-}
-
 /// The part of `piece`, which is not horizontal, from `row_top` to
-/// `row_bottom`, which it crosses, from its upper end to its lower.
+/// `row_bottom`, which it crosses.
 fn cutEdge(piece: primitives.FillEdge, row_top: f32, row_bottom: f32) primitives.FillEdge {
-    const from: [2]f32 = .{ piece[0], piece[1] };
-    const to: [2]f32 = .{ piece[2], piece[3] };
-    const upper = @max(@min(from[1], to[1]), row_top);
-    const lower = @min(@max(from[1], to[1]), row_bottom);
-    const run = (to[0] - from[0]) / (to[1] - from[1]);
-    const at_upper = from[0] + (upper - from[1]) * run;
-    const at_lower = from[0] + (lower - from[1]) * run;
-    return if (from[1] < to[1]) .{ at_upper, upper, at_lower, lower } else .{ at_lower, lower, at_upper, upper };
+    const from_x, const from_y, const to_x, const to_y = piece;
+    const run = (to_x - from_x) / (to_y - from_y);
+    const cut_from_y = @min(@max(from_y, row_top), row_bottom);
+    const cut_to_y = @min(@max(to_y, row_top), row_bottom);
+    return .{ from_x + (cut_from_y - from_y) * run, cut_from_y, from_x + (cut_to_y - from_y) * run, cut_to_y };
 }
 
-/// How many of `verbs` are `counted`, read 32 at a time.
-fn verbCount(verbs: []const zui.PathVerb, counted: zui.PathVerb) usize {
+/// How many of `verbs` are `counted`.
+fn verbCount(verbs: []const zui.PathVerb, comptime counted: zui.PathVerb) usize {
+    return verbSum(verbs, &.{.{ counted, 1 }});
+}
+
+/// How many weights `verbs` take.
+fn verbWeightCount(verbs: []const zui.PathVerb) usize {
+    return verbSum(verbs, &.{ .{ .conic, 1 }, .{ .rational_cubic, 2 } });
+}
+
+const VerbValue = struct { zui.PathVerb, usize };
+
+/// The sum over `verbs` of what `values` gives each, or 0, read 32 at a
+/// time, the last 32 overlapping those before.
+inline fn verbSum(verbs: []const zui.PathVerb, comptime values: []const VerbValue) usize {
     const lanes = 32;
-    const Lanes = @Vector(lanes, u8);
     const bytes: []const u8 = @ptrCast(verbs);
-    const wanted: Lanes = @splat(@intFromEnum(counted));
-    var count: usize = 0;
-    var index: usize = 0;
-    while (index + lanes <= bytes.len) : (index += lanes) {
-        const chunk: Lanes = bytes[index..][0..lanes].*;
-        count += @reduce(.Add, @as(@Vector(lanes, u16), @intFromBool(chunk == wanted)));
+    var sum: usize = 0;
+    if (bytes.len < lanes) {
+        for (verbs) |verb| inline for (values) |value| {
+            sum += if (verb == value[0]) value[1] else 0;
+        };
+        return sum;
     }
-    for (bytes[index..]) |byte| count += @intFromBool(byte == @intFromEnum(counted));
-    return count;
+    var index: usize = 0;
+    while (index + lanes <= bytes.len) : (index += lanes) sum += chunkSum(bytes[index..][0..lanes].*, 0, values);
+    if (index < bytes.len) sum += chunkSum(bytes[bytes.len - lanes ..][0..lanes].*, @intCast(index + lanes - bytes.len), values);
+    return sum;
+}
+
+/// `verbSum` of the verbs in `chunk` past the first `skipped`.
+inline fn chunkSum(chunk: @Vector(32, u8), skipped: u5, comptime values: []const VerbValue) usize {
+    var sum: usize = 0;
+    inline for (values) |value| {
+        const found: u32 = @bitCast(chunk == @as(@Vector(32, u8), @splat(@intFromEnum(value[0]))));
+        sum += value[1] * @as(usize, @popCount(found >> skipped));
+    }
+    return sum;
 }
 
 fn bandIndex(row_over_band_rows: f32) i32 {
@@ -2359,6 +2626,15 @@ fn halfWidth(width: f32, pixels_per_unit: f32) f32 {
     return @min((width * 0.5) * pixels_per_unit, radius_limit);
 }
 
+/// `halfWidth` of each of `widths`.
+inline fn halfWidths(widths: @Vector(point_lanes, f32), pixels_per_unit: f32) @Vector(point_lanes, f32) {
+    const Lanes = @Vector(point_lanes, f32);
+    const halves = lesser(widths * @as(Lanes, @splat(0.5)) * @as(Lanes, @splat(pixels_per_unit)), @as(Lanes, @splat(radius_limit)));
+    const none: Lanes = @splat(0);
+    const at_least_none = @select(f32, widths >= none, halves, none);
+    return @select(f32, widths <= @as(Lanes, @splat(std.math.floatMax(f32))), at_least_none, none);
+}
+
 fn pointColumn(comptime T: type, column: []const T, path: anytype) []const T {
     if (path.first_point >= column.len) return &.{};
     return column[path.first_point..][0..@min(path.point_count, column.len - path.first_point)];
@@ -2373,31 +2649,56 @@ fn distance(a: [2]f32, b: [2]f32) f32 {
     return @sqrt(distanceSquared(a, b));
 }
 
-/// A flattened path's pieces, each point in the primitive's own pixels,
-/// or on the device through `to_device`.
+/// From a path's layout units to the primitive's own pixels, or to the
+/// device through `to_device`.
+const PixelPlacement = struct {
+    scale: f32,
+    to_device: ?*const primitives.AffineMap = null,
+
+    fn of(pixels: PixelPlacement, point: [2]f32) [2]f32 {
+        const own: [2]f32 = .{ point[0] * pixels.scale, point[1] * pixels.scale };
+        const mapped = if (pixels.to_device) |map| Transform.apply(map.*, own) else own;
+        return .{ finite(mapped[0]), finite(mapped[1]) };
+    }
+};
+
+/// A flattened path's pieces, each point where `pixels` places it.
 const Outline = struct {
     flattening: zui.paths.Flattening,
-    scale: f32,
-    to_device: ?primitives.AffineMap,
+    pixels: PixelPlacement,
     previous: [2]f32 = .{ 0, 0 },
+    at_start: bool = false,
+    /// Whether the piece last returned is its subpath's first.
+    starts_subpath: bool = false,
+
+    /// The first row of the outline's pieces and their last.
+    fn rows(outline: Outline) [2]f32 {
+        var walk = outline;
+        var top: f32 = std.math.inf(f32);
+        var bottom: f32 = -std.math.inf(f32);
+        while (walk.next()) |piece| {
+            top = @min(top, piece[0][1], piece[1][1]);
+            bottom = @max(bottom, piece[0][1], piece[1][1]);
+        }
+        return .{ top, bottom };
+    }
 
     fn next(outline: *Outline) ?[2][2]f32 {
         while (outline.flattening.next()) |step| switch (step) {
-            .start => |start| outline.previous = outline.placed(start.point),
+            .start => |start| {
+                outline.previous = outline.pixels.of(start.point);
+                outline.at_start = true;
+            },
             .line => |line| {
+                outline.starts_subpath = outline.at_start;
+                outline.at_start = false;
                 const from = outline.previous;
-                outline.previous = outline.placed(line.point);
+                outline.previous = outline.pixels.of(line.point);
                 return .{ from, outline.previous };
             },
             .end => {},
         };
         return null;
-    }
-
-    fn placed(outline: *const Outline, point: [2]f32) [2]f32 {
-        const own: [2]f32 = .{ point[0] * outline.scale, point[1] * outline.scale };
-        const mapped = if (outline.to_device) |map| Transform.apply(map, own) else own;
-        return .{ finite(mapped[0]), finite(mapped[1]) };
     }
 };
 
@@ -2417,7 +2718,7 @@ const Crossing = struct {
     /// The first crossing of `y = middle` after `previous`, each piece
     /// counted from its lower end up to but not including its upper one.
     fn next(template: zui.paths.Flattening, scale: f32, middle: f32, previous: ?Crossing) ?Crossing {
-        var outline: Outline = .{ .flattening = template, .scale = scale, .to_device = null };
+        var outline: Outline = .{ .flattening = template, .pixels = .{ .scale = scale } };
         var piece: u32 = 0;
         var best: ?Crossing = null;
         while (outline.next()) |ends| : (piece += 1) {
