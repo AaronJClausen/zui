@@ -63,8 +63,15 @@ switch (ui.source(.loaded).status()) {
   waits for it.
 - Publish at the rate people read, a few times a second, not the rate
   data arrives.
-- Files, dialogs, the clipboard and notifications are work too, through
-  `zui_app.ServicesOf(Host)`.
+- The clipboard, links, dialogs, menus and notifications need no work of
+  yours: ask in `declare`, with
+  `_ = ui.call(.{ .write_clipboard = text }, null)` or
+  `.{ .open_url = url }`. First add
+  `.limits = .{ .max_service_calls = 4 }` to `Ui` in `src/ui.zig`. For
+  an answer, name a source that is a
+  `zui_async.Stream(zui.ServiceReply(n), options)` in place of `null`,
+  keep the request `ui.call` returns, and compare it with each reply's
+  `request`; handle `.failed`.
 
 ## Test it without threads
 

@@ -348,6 +348,7 @@ In progress: [the group](../roadmap/20-input/README.md).
 |---|---|
 | [`20-input:01-contract`](20-input/01-contract.md) The larger vocabulary, in the spec | done |
 | [`20-input:02-core-modules-adopt`](20-input/02-core-modules-adopt.md) The core, the modules and the wire adopt it | done: every event, origin, setting and the text-input session in the core, the widgets on them, and the wire at version 3 |
+| [`20-input:03-frame-requests`](20-input/03-frame-requests.md) Requests declaration can make | done: `ui.call` asks for a host's service in declaration, `zui_app` carries it out after the frame and a replay does not; `limits.max_service_calls` is 0 by default, which compiles it out |
 
 ## 26-profile: Profiling
 

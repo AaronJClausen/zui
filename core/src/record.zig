@@ -1,6 +1,7 @@
 const std = @import("std");
 const input = @import("input.zig");
 const Rect = @import("style.zig").Rect;
+const RecordedServiceCall = @import("services.zig").RecordedServiceCall;
 
 /// A reading of the host's monotonic clock. Only differences between two
 /// instants from the same host mean anything.
@@ -434,6 +435,9 @@ pub const HostRequests = struct {
     /// Null when no editable is focused: the host hides its text input.
     text_input: ?TextInputSession = null,
     window: WindowRequests = .{},
+    /// What `ui.call` asked for, in order, for whoever runs the application
+    /// to carry out once, after `zuiApply`; a host ignores them.
+    services: []const RecordedServiceCall = &.{},
 };
 
 /// When the loop next turns. Declared soonest first, which `sooner` relies

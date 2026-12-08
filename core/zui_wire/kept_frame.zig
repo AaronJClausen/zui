@@ -59,7 +59,7 @@ pub fn KeptFrame(comptime Ui: type) type {
         }
 
         pub fn keepRequests(self: *Self, requests: zui.HostRequests) wire.ReadError!void {
-            self.host_requests = requests;
+            self.host_requests = wire.withoutServiceCalls(requests);
             if (self.host_requests.text_input) |*session| session.surrounding = try copyInto(&self.request_storage, session.surrounding);
         }
 

@@ -219,14 +219,14 @@ pub fn Encoder(comptime Ui: type) type {
             try writer.writeByte(@intFromEnum(MessageKind.frame));
             try writer.writeUleb128(frame.number - last.number);
             try writeParams(writer, last.params, frame.params);
-            const requests = frame.requests();
+            const requests = withoutServiceCalls(frame.requests());
             const chrome_regions = chromeRegionsOf(Ui, frame);
             const changed: FrameChanged = .{
                 .requests = !deepEqual(requests, self.last_frame.host_requests),
                 .chrome_regions = !deepEqual(chrome_regions, self.last_frame.chrome_regions),
             };
             try writer.writeByte(@bitCast(changed));
-            if (changed.requests) try encodeValue(writer, requests);
+            if (changed.requests) try encodeRequests(writer, requests);
             if (changed.chrome_regions) try encodeValue(writer, chrome_regions);
             try writeCommands(Ui.RenderCommand, writer, self.last_frame.items(), frame.commands());
             self.remember(frame);
@@ -237,7 +237,7 @@ pub fn Encoder(comptime Ui: type) type {
             try writer.writeByte(@intFromEnum(MessageKind.key_frame));
             try writer.writeUleb128(frame.number);
             try writeParams(writer, null, frame.params);
-            try encodeValue(writer, frame.requests());
+            try encodeRequests(writer, frame.requests());
             try encodeValue(writer, chromeRegionsOf(Ui, frame));
             try writeCommands(Ui.RenderCommand, writer, &.{}, frame.commands());
             self.remember(frame);
@@ -365,7 +365,7 @@ pub fn Decoder(comptime Ui: type) type {
             const changed: FrameChanged = if (whole) .{ .requests = true, .chrome_regions = true } else @bitCast(try reader.takeByte());
             if (changed.reserved != 0) return error.Malformed;
             if (changed.requests) {
-                decoded.host_requests = try decodeValue(zui.HostRequests, reader, &decoded.request_storage);
+                decoded.host_requests = try decodeRequests(reader, &decoded.request_storage);
             } else try decoded.keepRequests(last.host_requests);
             if (changed.chrome_regions) {
                 for (try decoded.roomForChromeRegions(try readLength(reader))) |*region| region.* = try decodeValue(zui.ChromeRegion, reader, undefined);
@@ -380,6 +380,32 @@ pub fn Decoder(comptime Ui: type) type {
             return &self.frame;
         }
     };
+}
+
+/// Service calls are carried out where the application runs, so they are
+/// never sent.
+pub fn withoutServiceCalls(requests: zui.HostRequests) zui.HostRequests {
+    var sent = requests;
+    sent.services = &.{};
+    return sent;
+}
+
+fn isSentRequest(comptime field_name: []const u8) bool {
+    return !std.mem.eql(u8, field_name, "services");
+}
+
+fn encodeRequests(writer: *std.Io.Writer, requests: zui.HostRequests) WriteError!void {
+    inline for (@typeInfo(zui.HostRequests).@"struct".fields) |field| {
+        if (comptime isSentRequest(field.name)) try encodeValue(writer, @field(requests, field.name));
+    }
+}
+
+fn decodeRequests(reader: *std.Io.Reader, storage: *Storage) ReadError!zui.HostRequests {
+    var requests: zui.HostRequests = .{};
+    inline for (@typeInfo(zui.HostRequests).@"struct".fields) |field| {
+        if (comptime isSentRequest(field.name)) try decodeInto(field.type, &@field(requests, field.name), reader, storage);
+    }
+    return requests;
 }
 
 const FrameHeading = struct {

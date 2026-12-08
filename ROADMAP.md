@@ -192,7 +192,6 @@ last package has landed.
 | `31-compute:02-adopt-a-device` | `gpu/`, `hosts/native/` | `31-compute:01-in-spec`, `18-gpu:03-direct3d`, `18-gpu:06-vulkan` | |
 | `31-compute:03-gpu-timing` | `gpu/`, `core/zui_profile/` | `31-compute:02-adopt-a-device` | |
 | `31-compute:05-record-into` | `gpu/`, `renderers/`, `core/zui_app/` | `31-compute:02-adopt-a-device` | |
-| `20-input:03-frame-requests` | `core/src/`, `core/zui_app/` | `20-input:02-core-modules-adopt` | |
 | `20-input:04-hosts-adopt` | `hosts/`, `renderers/terminal/` | `20-input:02-core-modules-adopt` | in progress: every host moved and the old names gone; next the Windows IME, on Windows |
 | `20-input:05-system-settings` | `core/src/`, `hosts/` | `20-input:04-hosts-adopt` | |
 | `21-windowing:10-fullscreen` | `core/src/`, `core/zui_app/`, `hosts/`, `apps/tour/` | `33-adaptive:01-adaptive-in-spec`, `20-input:04-hosts-adopt` | |

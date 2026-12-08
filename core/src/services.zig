@@ -4,7 +4,7 @@ const WindowId = @import("host.zig").WindowId;
 const Chord = @import("input.zig").Chord;
 
 /// Names one call to a host service, so its answer can be told from
-/// others'. The application chooses it.
+/// others'. The application chooses it, or `ui.call` makes it.
 ///
 /// ```zig
 /// const open_theme: zui.ServiceRequest = .of("open theme");
@@ -140,6 +140,14 @@ fn isContinuationByte(byte: u8) bool {
     return byte & 0xC0 == 0x80;
 }
 
+/// Whether `ServiceSink.of` takes a pointer to `Source`.
+pub fn takesServiceReplies(comptime Source: type) bool {
+    if (@typeInfo(Source) != .@"struct" or !@hasDecl(Source, "publish")) return false;
+    const publish = @typeInfo(@TypeOf(Source.publish));
+    if (publish != .@"fn" or publish.@"fn".params.len != 2) return false;
+    return isServiceReply(publish.@"fn".params[1].type orelse return false);
+}
+
 fn isServiceReply(comptime T: type) bool {
     return @typeInfo(T) == .@"struct" and @hasDecl(T, "capacity") and @TypeOf(T.capacity) == u32 and T == ServiceReply(T.capacity);
 }
@@ -175,6 +183,95 @@ pub const ServiceSink = struct {
             }
         };
         return .{ .context = source, .publishFn = adapter.publish };
+    }
+};
+
+/// A host's service as declaration asks for it with `ui.call`.
+///
+/// ```zig
+/// if (widgets.button(ui, .of("copy"), "Copy link", .{})) _ = ui.call(.{ .write_clipboard = link }, null);
+/// if (widgets.button(ui, .of("open"), "Open", .{})) app.opening = ui.call(.{ .show_file_dialog = .{} }, .replies);
+/// ```
+pub const ServiceCall = union(enum) {
+    /// UTF-8. Answered only when it fails.
+    write_clipboard: []const u8,
+    read_clipboard,
+    show_notification: Notification,
+    show_file_dialog: FileDialog,
+    /// A URL `isOpenableUrl` takes. Answered only when it fails.
+    open_url: []const u8,
+    show_popup_menu: PopupMenu,
+    /// The window's menu bar; empty removes it. Answered once for each
+    /// choice.
+    set_menu_bar: []const MenuItem,
+
+    pub const Kind = std.meta.Tag(ServiceCall);
+};
+
+pub const PopupMenu = struct {
+    items: []const MenuItem,
+    /// In layout units, from the window's top-left.
+    position: [2]f32,
+};
+
+/// A `ServiceCall` as its frame holds it, what it points to included.
+pub const RecordedServiceCall = struct {
+    request: ServiceRequest,
+    /// The index in `Config.Sources` of the field its answer is published
+    /// into; null drops the answer.
+    answer_source: ?u16,
+    call: ServiceCall,
+};
+
+/// Copies values and all they point to into `bytes`, counting in `used`
+/// what they need even past its end. A copy is whole only while `fits`.
+pub const DeepCopy = struct {
+    bytes: []u8,
+    used: usize,
+
+    pub fn fits(self: *const DeepCopy) bool {
+        return self.used <= self.bytes.len;
+    }
+
+    pub fn copy(self: *DeepCopy, comptime T: type, value: T) T {
+        switch (@typeInfo(T)) {
+            .@"struct" => |info| {
+                if (info.layout == .@"packed") return value;
+                var copied: T = undefined;
+                inline for (info.fields) |field| @field(copied, field.name) = self.copy(field.type, @field(value, field.name));
+                return copied;
+            },
+            .@"union" => switch (value) {
+                inline else => |payload, tag| return @unionInit(T, @tagName(tag), self.copy(@TypeOf(payload), payload)),
+            },
+            .optional => |optional| return if (value) |payload| self.copy(optional.child, payload) else null,
+            .pointer => |pointer| {
+                comptime std.debug.assert(pointer.size == .slice);
+                return self.copySlice(pointer.child, value);
+            },
+            else => return value,
+        }
+    }
+
+    fn copySlice(self: *DeepCopy, comptime Item: type, items: []const Item) []const Item {
+        if (items.len == 0) return &.{};
+        const room = self.take(Item, items.len);
+        if (Item == u8) {
+            if (room) |copied| @memcpy(copied, items);
+        } else for (items, 0..) |item, index| {
+            const copied_item = self.copy(Item, item);
+            if (room) |copied| copied[index] = copied_item;
+        }
+        return room orelse &.{};
+    }
+
+    fn take(self: *DeepCopy, comptime Item: type, count: usize) ?[]Item {
+        const base = @intFromPtr(self.bytes.ptr);
+        const start = std.mem.alignForward(usize, base + self.used, @alignOf(Item)) - base;
+        self.used = start + count * @sizeOf(Item);
+        if (!self.fits()) return null;
+        const items: [*]Item = @ptrCast(@alignCast(self.bytes.ptr + start));
+        return items[0..count];
     }
 };
 

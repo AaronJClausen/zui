@@ -19,6 +19,7 @@ const chrome_module = @import("chrome.zig");
 const exit_module = @import("exit.zig");
 const sweeps = @import("sweeps.zig");
 const paths_module = @import("paths.zig");
+const services_module = @import("services.zig");
 
 const Id = id_module.Id;
 const Instant = record_types.Instant;
@@ -104,7 +105,8 @@ pub const Limits = struct {
     max_elements: u32 = 4096,
     /// Nesting of `open` inside `open`, including zui's root.
     max_depth: u16 = 64,
-    /// UTF-8 bytes of all `text` content per frame.
+    /// UTF-8 bytes of all `text` content per frame, and of semantic labels
+    /// and values, the text around a caret and service calls.
     max_text_bytes: u32 = 64 * 1024,
     /// Per frame. Each wrapped line of text is one.
     max_render_commands: u32 = 8192,
@@ -144,6 +146,9 @@ pub const Limits = struct {
     max_path_points: u32 = 0,
     /// Paths per frame; ignored while `max_path_points` is 0.
     max_paths: u32 = 256,
+    /// Service calls per frame, what they point to counted in
+    /// `max_text_bytes`. 0 compiles `call` out.
+    max_service_calls: u16 = 0,
 };
 
 /// Names a limit by its `Limits` field, so a diagnostic can never name a
@@ -481,8 +486,10 @@ pub fn Context(comptime config: Config) type {
         pub const max_spaces = if (draws_transforms) limits.max_effects else 0;
         pub const Results = interaction.Results(limits.max_elements, id_table_slots, features.gestures, max_spaces, limits.max_path_points, if (has_paths) limits.max_paths else 0);
         const InputState = interaction.State(limits.max_input_contacts, limits.max_depth + 1, limits.max_events_per_frame, limits.max_text_input_bytes, limits.max_dropped_path_bytes, features.gestures, features.semantics);
-        /// Semantic labels and text values share the text bytes.
-        const keeps_text_bytes = has_text or features.semantics;
+        const takes_service_calls = limits.max_service_calls != 0;
+        /// Semantic labels, text values and service calls share the text
+        /// bytes.
+        const keeps_text_bytes = has_text or features.semantics or takes_service_calls;
         /// Elements that declare `exit` keep drawing after they leave.
         pub const keeps_exit_ghosts = limits.exit_ghost_commands != 0;
         /// Decorations may declare `nested_corners`.
@@ -725,7 +732,7 @@ pub fn Context(comptime config: Config) type {
             }
 
             /// What the host should apply with this frame: the cursor and
-            /// where text input goes.
+            /// where text input goes, and the service calls it makes.
             pub fn requests(self: *const Frame) HostRequests {
                 return self.host_requests;
             }
@@ -905,6 +912,7 @@ pub fn Context(comptime config: Config) type {
             chrome_list: ChromeList,
             exit_list: ExitList,
             path_list: PathList,
+            service_calls: [limits.max_service_calls]services_module.RecordedServiceCall,
         };
 
         /// Each element's paths are chained in declaration order from
@@ -1050,6 +1058,7 @@ pub fn Context(comptime config: Config) type {
         sources_in_frame: if (has_sources) ?*Sources else void = if (has_sources) null else {},
         /// `frames_begun` when each source was last read; 0 for one never read.
         frames_begun_at_last_read: [source_count]u64 = @splat(0),
+        service_calls_made: u32 = 0,
 
         const no_cursor = std.math.maxInt(usize);
 
@@ -1520,6 +1529,56 @@ pub fn Context(comptime config: Config) type {
                 .hints = hints,
                 .enter = request.enter,
             } };
+        }
+
+        /// Asks for a host's service, which `zui_app` carries out once the
+        /// frame has ended; a replay carries out nothing. What the call
+        /// points to is copied into the frame against `max_text_bytes`, and
+        /// one that does not fit, or is past `max_service_calls`, is left
+        /// out whole and never answered. The answer, a failure when the host
+        /// refuses or lacks the service, is published into the source
+        /// `answer`, a source of `zui.ServiceReply(n)`, under the request
+        /// returned; null drops it.
+        ///
+        /// ```zig
+        /// if (widgets.button(ui, .of("copy"), "Copy link", .{})) _ = ui.call(.{ .write_clipboard = link }, null);
+        /// if (widgets.button(ui, .of("open"), "Open", .{})) app.opening = ui.call(.{ .show_file_dialog = .{} }, .replies);
+        /// var replies = ui.source(.replies).items();
+        /// while (replies.next()) |reply| if (reply.request == app.opening) app.open(reply);
+        /// ```
+        pub fn call(self: *Self, service_call: services_module.ServiceCall, comptime answer: ?SourceField) services_module.ServiceRequest {
+            if (!takes_service_calls) @compileError("zui: call() needs Config.limits.max_service_calls above 0");
+            const answer_source: ?u16 = comptime if (answer) |field| answerSourceIndex(field) else null;
+            const frame = self.declaring();
+            // Counted from 1, where a name's hash seldom falls.
+            self.service_calls_made +%= 1;
+            const request: services_module.ServiceRequest = @enumFromInt(self.service_calls_made);
+
+            const needed = &frame.diagnostics.needed;
+            needed.set(.max_service_calls, needed.get(.max_service_calls) + 1);
+            const recorded = &frame.mutableFrameSlot().service_calls;
+            const count = frame.host_requests.services.len;
+            if (count == recorded.len) {
+                self.recordOverflow(frame, .max_service_calls, 0);
+                return request;
+            }
+            var frame_copy: services_module.DeepCopy = .{ .bytes = &frame.text_bytes, .used = frame.text_bytes_used };
+            const kept_call = frame_copy.copy(services_module.ServiceCall, service_call);
+            if (!frame_copy.fits()) {
+                self.countDroppedTextBytes(frame, frame_copy.used - frame.text_bytes_used);
+                self.recordOverflow(frame, .max_text_bytes, 0);
+                return request;
+            }
+            frame.text_bytes_used = @intCast(frame_copy.used);
+            recorded[count] = .{ .request = request, .answer_source = answer_source, .call = kept_call };
+            frame.host_requests.services = recorded[0 .. count + 1];
+            return request;
+        }
+
+        fn answerSourceIndex(comptime field: SourceField) u16 {
+            const Source = @FieldType(Sources, @tagName(field));
+            if (!services_module.takesServiceReplies(Source)) @compileError("zui: call() answers into a source whose publish takes a zui.ServiceReply(n), but `" ++ @tagName(field) ++ "` is " ++ @typeName(Source));
+            return @intFromEnum(field);
         }
 
         /// The current record's `now`: when it was polled, which timers,

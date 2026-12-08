@@ -288,7 +288,7 @@ pub const Config = struct {
 pub const Limits = struct {
     max_elements: u32 = 4096,               // declared per frame
     max_depth: u16 = 64,                    // nesting of `open` inside `open`
-    max_text_bytes: u32 = 64 * 1024,        // UTF-8 bytes of all `text` content, and of semantic labels and values, per frame
+    max_text_bytes: u32 = 64 * 1024,        // UTF-8 bytes of all `text` content, and of semantic labels and values and service calls, per frame
     max_render_commands: u32 = 8192,        // per frame
     max_effects: u32 = 256,                 // elements with effects per frame; past it, drawn without them
     state_slots: u32 = 1024,                // persistent `(id, type)` entries (§12); a power of two
@@ -306,6 +306,7 @@ pub const Limits = struct {
     max_streams: u8 = 8,                    // content streams placed per frame (§16.9); ignored without stream_paths
     max_path_points: u32 = 0,               // points of all paths per frame, with as many verbs and weights, and kept for hit testing (§10.4); 0 compiles paths out
     max_paths: u32 = 256,                   // paths per frame (§10.4); ignored without max_path_points
+    max_service_calls: u16 = 0,             // service calls per frame (§7.3), what they point to counted in max_text_bytes; 0 compiles `call` out
     max_glyphs: u32 = 64 * 1024,            // glyphs of one frame's text commands and `textRun`s (§9.4)
     run_cache_entries: u32 = 1024,          // the run cache (§9.3, §9.4); a power of two
     run_cache_glyphs: u32 = 64 * 1024,      // glyphs of the runs the run cache keeps
@@ -334,7 +335,7 @@ pub const Features = struct {
 | memory plan | every limit, every payload type | the offset of every array in the reservation, and `required_bytes`, as constants (§5) |
 | `RenderCommand` | `commands`, `ImageHandle`, `CustomData`, `MaterialHandle`, `Color`, `stream_paths` | a union with exactly the variants this renderer draws (§13.1) |
 | `FrameRecord`, `Deliveries`, `SourceField` | `Sources` | one delivery field per source, and a `FieldEnum` for `ui.source` (§14) |
-| API surface | payload types, `Text`, `stream_paths`, `max_path_points`, features | `image`, `custom`, `stream`, `streamInput`, `path`, `beginPath`, `text`, `semantics`, `chromeRegions`, `wrapChildren` and the gesture queries exist only when their type, paths, limit or feature is set; calling one that does not is a compile error naming the field to set |
+| API surface | payload types, `Text`, `stream_paths`, `max_path_points`, `max_service_calls`, features | `image`, `custom`, `stream`, `streamInput`, `path`, `beginPath`, `call`, `text`, `semantics`, `chromeRegions`, `wrapChildren` and the gesture queries exist only when their type, paths, limit or feature is set; calling one that does not is a compile error naming the field to set |
 | `Ui.Idiom`, `Ui.ViewingDistance` | `idioms`, `distances` | enums of exactly the tags included, so a `switch` over `ui.idiom()` names each and no other; with one tag, `ui.idiom()` is a constant and nothing resolves it (§19.19.2) |
 | contract checks | `Text`, `Sources`, `Tracer` | run once, at instantiation, with exact messages (§16.1) |
 
@@ -355,6 +356,7 @@ compile-error test:
   inside Zig's error for the struct initialization (§18.7);
 - `"zui: path() needs Config.limits.max_path_points above 0"`, likewise
   `beginPath()` (§10.4);
+- `"zui: call() needs Config.limits.max_service_calls above 0"` (§7.3);
 - `"zui: Stroke.widths needs Config.features.trails = true"`, likewise
   `Stroke.colors`, inside Zig's error for the struct initialization
   (§10.4);
@@ -1136,7 +1138,7 @@ pub const HostRequests = struct {
     drop: DropAnswer = .refuse,                // what a drop where data is dragged over would do: refuse, copy, move or link
     rumble: []const Rumble = &.{},             // .{ .pad, .low, .high, .seconds }: a pad's two motors, 0 to 1
     haptic: ?Haptic = null,                    // selection, light, medium, heavy, success, warning or failure
-    services: []const ServiceCall = &.{},      // calls declaration made, carried out after the frame (planned: 20-input:03)
+    services: []const RecordedServiceCall = &.{},   // calls declaration made, carried out after the frame
     streams: []const StreamPlacement = &.{},   // each content stream's placement, in paint order (§16.9.3)
 };
 pub const Cursor = enum { default, none, pointer, text, vertical_text, crosshair, cell, move, all_scroll, grab, grabbing,
@@ -1172,7 +1174,23 @@ pub fn requestPointerLock(self: *Self, lock: PointerLock) void
 pub fn requestDrop(self: *Self, answer: DropAnswer) void      // while drag_over reports data over a target
 pub fn rumble(self: *Self, rumble: Rumble) void
 pub fn haptic(self: *Self, haptic: Haptic) void
-pub fn call(self: *Self, call: ServiceCall, answer: SourceField) ServiceRequest   // planned: 20-input:03
+pub fn call(self: *Self, service_call: ServiceCall, comptime answer: ?SourceField) ServiceRequest   // limits.max_service_calls > 0
+
+pub const ServiceCall = union(enum) {
+    write_clipboard: []const u8,          // answered only when it fails, as open_url
+    read_clipboard,
+    show_notification: Notification,
+    show_file_dialog: FileDialog,
+    open_url: []const u8,
+    show_popup_menu: PopupMenu,           // .{ .items, .position }
+    set_menu_bar: []const MenuItem,       // empty removes it
+};
+/// A call as its frame holds it.
+pub const RecordedServiceCall = struct {
+    request: ServiceRequest,
+    answer_source: ?u16,                  // the index of the field in Config.Sources; null drops the answer
+    call: ServiceCall,
+};
 ```
 
 - **The cursor** is that of the innermost element under the hovering
@@ -1242,11 +1260,23 @@ pub fn call(self: *Self, call: ServiceCall, answer: SourceField) ServiceRequest 
 - **Service calls in the frame.** `ui.call` records a call to a host
   service (§16.3) with an id the core makes at run time, the same in a
   replay, and names the source field its answer is published into, as
-  `ServiceSink.of` would. `zui_app` carries the frame's calls out after
-  `zuiApply`, so declaration does no work, and two calls of one kind
-  have answers of their own. An answer the source refuses is reported as
-  any refusal is (§14.7). A replay carries none out: the answers arrive
-  as the recorded deliveries. *(Planned: `20-input:03-frame-requests`.)*
+  `ServiceSink.of` would. A null field drops the answer, as copying text
+  or opening a link needs none, so an application without sources can
+  call too. A field that takes no `zui.ServiceReply(n)` is a compile
+  error:
+  `` "zui: call() answers into a source whose publish takes a zui.ServiceReply(n), but `quotes` is zui_async.Stream(u64,.{ .capacity = 4, .producers = .one })" ``.
+  What a call points to, its strings, filters and menu items, is copied
+  into the frame against `max_text_bytes`. A call that does not fit
+  there, or is past `max_service_calls`, is left out whole, reported
+  (§17.2) and never answered. `zui_app` carries the frame's calls out
+  after `zuiApply`, in order, on the UI thread and for the frame's
+  window, so declaration does no work, and two calls of one kind have
+  answers of their own. A call the host refuses, or has no service for,
+  is answered `failed` with `unavailable`, and each kind's first is
+  reported. An answer the source refuses is reported as any refusal is
+  (§14.7). A replay carries none out: the answers arrive as the recorded
+  deliveries. The wire sends none, since they are carried out where the
+  application runs.
 
 | Request | Windows | Wayland | X11 | The web | Android | iOS |
 |---|---|---|---|---|---|---|
@@ -4817,9 +4847,10 @@ pub fn checkHostAndRenderer(comptime Host: type, comptime Renderer: type) void  
 
 - **Services** are optional nested declarations, each a struct of
   functions taking the host first. They are work, so declaration never
-  calls one (§14.1): declaration records that the application wants one,
-  and the application calls it between frames, usually from `zuiLoader`,
-  through `zui_app.ServicesOf(Host)` and its `has_*` guards (§16.6).
+  calls one (§14.1): it records the call in the frame with `ui.call`,
+  which `zui_app` carries out after `zuiApply` (§7.3), or the
+  application calls it between frames, usually from `zuiLoader`, through
+  `zui_app.ServicesOf(Host)` and its `has_*` guards (§16.6).
 
 - **Every call returns at once.** One that may take the user's time (a
   dialog, a menu, a notification) or the OS's (reading the clipboard,
@@ -6195,16 +6226,16 @@ With `-Dzui-debug`, ids keep their names, so messages read
 
 ### 17.2 Limits
 
-Elements, depth, text bytes, commands, path points and paths, state
-slots, cache entries, events, pointers, ghost commands and source
-capacities all fail the same way:
+Elements, depth, text bytes, commands, path points and paths, service
+calls, state slots, cache entries, events, pointers, ghost commands and
+source capacities all fail the same way:
 
 1. The part that fits is kept. Overflowing elements are dropped, their
    subtrees skipped cheaply with depth still tracked, so `close` pairs
    up. Past the command limit, the last commands kept make way for the
    end of every clip and transform still open, so each one that begins
    ends. A path is kept whole or left out whole, and so are the points
-   kept for hit testing it.
+   kept for hit testing it, and a service call.
 2. `frame.diagnostics` records which limit, by how much, the peak
    needed, and the id where it first happened.
 3. `frame.diagnostics.check()` returns `error.CapacityExceeded` for
@@ -8532,9 +8563,10 @@ const App = struct {
   submitted and why, the optional commands lowered and the services the
   host lacks; then the first time input is dropped by the record
   builder, each limit is exceeded, a source refuses, ids repeat or the
-  tree is unbalanced, the renderer fails a frame (`.frame_failed`), or
-  the render thread does not answer in time
-  (`.render_thread_unanswered`).
+  tree is unbalanced, the renderer fails a frame (`.frame_failed`), the
+  host refuses or lacks each kind of service call a frame makes
+  (`.service_call_refused`), or the render thread does not answer in
+  time (`.render_thread_unanswered`).
 
 - **Live frame statistics** *(planned: `32-stats:05-collection`)*. In a
   build with `-Dzui-stats`, it times each phase of a frame, writes one
@@ -8544,9 +8576,13 @@ const App = struct {
   `.stats_unpublished`. In any other build none of this is compiled, and
   naming `Options.stats` is a compile error.
 
-- **The host's services** are reached through `ServicesOf(App.Host)`,
-  with the host `init` was given (`start.host`), from `zuiLoader` or
-  other code outside declaration (§16.3).
+- **The host's services** are asked for in declaration with `ui.call`
+  (§7.3), or reached through `ServicesOf(App.Host)`, with the host
+  `init` was given (`start.host`), from `zuiLoader` or other code
+  outside declaration (§16.3). `zui_app` publishes the answers to a
+  frame's calls one at a time, though a host may answer on a thread of
+  its own. A source that takes answers from both ways needs
+  `.producers = .many`.
 
 - **Many windows.** An application whose `zuiDeclare` takes a
   `zui.WindowId` declares each of its windows, and every hook takes the

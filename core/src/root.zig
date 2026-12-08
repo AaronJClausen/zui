@@ -113,6 +113,10 @@ pub const ServiceFailure = services.ServiceFailure;
 pub const ServiceAnswer = services.ServiceAnswer;
 pub const ServiceReply = services.ServiceReply;
 pub const ServiceSink = services.ServiceSink;
+pub const takesServiceReplies = services.takesServiceReplies;
+pub const ServiceCall = services.ServiceCall;
+pub const RecordedServiceCall = services.RecordedServiceCall;
+pub const PopupMenu = services.PopupMenu;
 pub const Notification = services.Notification;
 pub const FileDialog = services.FileDialog;
 pub const FileFilter = services.FileFilter;
@@ -400,5 +404,6 @@ test {
     _ = @import("tests/borders.zig");
     _ = @import("tests/focus_ring.zig");
     _ = @import("tests/paths.zig");
+    _ = @import("tests/service_calls.zig");
     _ = @import("tests/flattening.zig");
 }

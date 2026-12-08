@@ -23,15 +23,27 @@ repeats no work.
 
 **Done when.**
 
-- [ ] a button copies text and opens a link from declaration, with no
+- [x] a button copies text and opens a link from declaration, with no
   loader
-- [ ] two requests of one kind in flight get their own answers
-- [ ] a replayed session carries out no request
-- [ ] an answer a full sink refuses is reported
+- [x] two requests of one kind in flight get their own answers
+- [x] a replayed session carries out no request
+- [x] an answer a full sink refuses is reported
 
 **Waits for** `20-input:02-core-modules-adopt`.
 
 **Spec.** §7.3, §14; requests in the frame are to be written by
 `20-input:01-contract`.
 
-**Status.** Not started.
+**Status.** Done. `ui.call` records a `zui.ServiceCall` in
+`HostRequests.services`, with a request counted from 1 and what it
+points to copied against `max_text_bytes`, up to the new
+`limits.max_service_calls`, 0 by default, which compiles it out.
+`zui_app` carries the calls out after `zuiApply`, answers a refusal or a
+missing service as `unavailable`, reports each kind's first as
+`.service_call_refused`, and publishes answers one at a time, since the
+Windows host answers on its window's thread. The wire leaves the calls
+out, and its version is unchanged. `plugins/zui/` tells agents to ask in
+declaration. `hosts/native/`'s services example still calls from its
+loader: moving only copying and opening a link would leave it two ways
+to match an answer. The most any scenario of `zig build counts` grew is
+1.18%, 4,096 static-styled boxes' declaration.

@@ -1616,9 +1616,18 @@ const ServicesHost = struct {
     copied: [32]u8 = undefined,
     copied_len: usize = 0,
     opened: usize = 0,
+    polled: bool = false,
 
-    pub fn zuiPoll(_: *ServicesHost, _: zui.WindowId, _: *zui.RecordBuilder) bool {
-        return false;
+    pub fn init(self: *ServicesHost, _: std.Io, _: zui.WindowOptions) !void {
+        self.* = .{};
+    }
+
+    pub fn deinit(_: *ServicesHost) void {}
+
+    pub fn zuiPoll(self: *ServicesHost, _: zui.WindowId, record: *zui.RecordBuilder) bool {
+        record.begin(.{ .now = .zero, .viewport = .{ 100, 100 } });
+        defer self.polled = true;
+        return !self.polled;
     }
 
     pub fn zuiWaker(self: *ServicesHost) zui.Waker {
@@ -1697,6 +1706,41 @@ export fn zuiCheckServices(text_len: usize) usize {
     var total: usize = host.opened;
     while (replies.next()) |reply| total += reply.len + @intFromEnum(reply.kind) + @intFromEnum(reply.menu_item) + reply.left_out_bytes;
     return total;
+}
+
+const ServiceCallsApp = struct {
+    pub const Host = ServicesHost;
+    pub const Renderer = EveryCommandRenderer;
+    const Sources = struct { replies: zui_async.Stream(zui.ServiceReply(16), .{ .capacity = 8 }) = .{} };
+    const AppUi = zui.Context(zui_app.contextConfig(EveryCommandRenderer, .{ .limits = .{ .max_elements = 16, .max_service_calls = 8 }, .Sources = Sources }));
+
+    sources: Sources = .{},
+    last_request: zui.ServiceRequest = .of("none"),
+
+    pub fn zuiDeclare(app: *ServiceCallsApp, ui: *AppUi) void {
+        const items = [_]zui.MenuItem{ .separator, .{ .label = "More", .submenu = &.{.{ .id = @enumFromInt(2), .label = "Wrap" }} } };
+        const calls = [_]zui.ServiceCall{
+            .{ .write_clipboard = "copied" },
+            .read_clipboard,
+            .{ .show_notification = .{ .title = "Saved" } },
+            .{ .show_file_dialog = .{ .filters = &.{.{ .name = "Themes", .extensions = &.{"zon"} }} } },
+            .{ .open_url = "https://ziglang.org/" },
+            .{ .show_popup_menu = .{ .items = &items, .position = .{ 10, 20 } } },
+            .{ .set_menu_bar = &items },
+        };
+        for (calls) |service_call| app.last_request = ui.call(service_call, .replies);
+    }
+};
+
+var service_calls_session: zui_app.Session(ServiceCallsApp) = undefined;
+var service_calls_memory: [ServiceCallsApp.AppUi.required_bytes + 4096]u8 = undefined;
+
+export fn zuiCheckServiceCalls(io: *const std.Io) usize {
+    var fixed: std.heap.FixedBufferAllocator = .init(&service_calls_memory);
+    service_calls_session.start(.{ .gpa = fixed.allocator(), .io = io.* }, .{ .notify = ignoreNotice }) catch return 0;
+    defer service_calls_session.stop();
+    _ = service_calls_session.step() catch return 0;
+    return @intFromEnum(service_calls_session.app.last_request);
 }
 
 const WireSources = struct {

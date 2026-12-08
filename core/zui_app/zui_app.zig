@@ -118,6 +118,10 @@ pub const Notice = union(enum) {
     /// not drawn that turn, or a detach or the stop left what that thread
     /// may still use unfreed.
     render_thread_unanswered: RenderThreadRequest,
+    /// The first call of its kind a frame made that the host refused, or
+    /// has no service for, where `refusal` is null. It was answered as
+    /// failed.
+    service_call_refused: struct { call: zui.ServiceCall.Kind, refusal: ?zui.ServiceError },
 
     pub fn format(self: Notice, writer: *std.Io.Writer) std.Io.Writer.Error!void {
         switch (self) {
@@ -129,6 +133,10 @@ pub const Notice = union(enum) {
             .unbalanced_tree => try writer.writeAll("open and close were unbalanced; the frame closed what was left open"),
             .semantics_dropped => |dropped| try writer.print("the host's accessibility bridge had no room for {d} semantic nodes and {d} bytes of their text; an assistive technology sees the rest", .{ dropped.nodes, dropped.text_bytes }),
             .frame_failed => |failed| try writer.print("the renderer failed a frame of window {d} with error.{s}; its surface was attached again and the frame drawn again, and {d} failures in a row end the run", .{ @intFromEnum(failed.window), failed.error_name, max_frame_retries + 1 }),
+            .service_call_refused => |refused| if (refused.refusal) |refusal|
+                try writer.print("the host refused a frame's {t} call with error.{t}, so it was answered as failed", .{ refused.call, refusal })
+            else
+                try writer.print("the host has no service for a frame's {t} call, so it was answered as failed", .{refused.call}),
             .render_thread_unanswered => |request| switch (request) {
                 .attach => try writer.writeAll("the render thread did not attach a surface in time, so attaching it failed with error.RenderThreadUnanswered"),
                 .detach => try writer.writeAll("the render thread did not detach a surface in time, so the window's context is kept until it does"),
@@ -258,7 +266,9 @@ pub const Services = std.EnumSet(Service);
 /// The host's services, each behind a guard known at compile time, so a
 /// call inside it is not compiled for a host without the service, and a
 /// call outside it is a compile error naming the guard. Services are work:
-/// call them between frames, as from `zuiLoader`, never from declaration.
+/// call them between frames, as from `zuiLoader`, never from declaration,
+/// which asks with `ui.call`. A source that takes answers from both needs
+/// more than one producer, as `zui_async.Stream`'s `.producers = .many`.
 ///
 /// ```zig
 /// const services = zui_app.ServicesOf(App.Host);
@@ -305,6 +315,33 @@ fn serviceDeclaration(service: Service) []const u8 {
         .menus => "zuiMenus",
         .file_watch => "zuiFileWatch",
     };
+}
+
+/// Publishes a frame's answers one at a time: a host may answer one call on
+/// a thread of its own while the UI thread answers another it refused, and
+/// a source may take one producer. The lock is static because a host may
+/// answer after the window, or the session, that asked has gone.
+const AnswersInTurn = struct {
+    var publishing: std.atomic.Value(bool) = .init(false);
+
+    fn sinkInto(source: anytype) zui.ServiceSink {
+        const Source = @typeInfo(@TypeOf(source)).pointer.child;
+        const in_turn = struct {
+            fn publish(context: *anyopaque, answer: *const zui.ServiceAnswer) zui.Wake {
+                const target: *Source = @ptrCast(@alignCast(context));
+                while (publishing.swap(true, .acquire)) std.atomic.spinLoopHint();
+                defer publishing.store(false, .release);
+                return zui.ServiceSink.of(target).publish(answer);
+            }
+        };
+        return .{ .context = source, .publishFn = in_turn.publish };
+    }
+};
+
+const dropped_answers: zui.ServiceSink = .{ .context = undefined, .publishFn = dropAnswer };
+
+fn dropAnswer(_: *anyopaque, _: *const zui.ServiceAnswer) zui.Wake {
+    return .already_pending;
 }
 
 /// What an application's `init` receives.
@@ -738,6 +775,7 @@ pub fn Session(comptime App: type) type {
             semantics_dropped: bool = false,
             frame_failed: bool = false,
             render_thread_unanswered: bool = false,
+            service_calls_refused: std.EnumSet(zui.ServiceCall.Kind) = .initEmpty(),
         };
 
         /// Opens the host's window, then makes the text, the renderer, the
@@ -1177,10 +1215,12 @@ pub fn Session(comptime App: type) type {
             const surface = self.host.zuiSurface(window);
             if (self.render_thread_started) {
                 self.host.zuiApply(window, drawn.requests());
+                self.carryOutServiceCalls(window, drawn);
                 self.pending.putOneUncancelable(self.io, .{ .frame = .{ .frame = drawn, .surface = surface, .ui = ui, .window = window, .recovery = recovery } }) catch unreachable;
             } else {
                 _ = self.submit(window, surface, drawn, recovery);
                 self.host.zuiApply(window, drawn.requests());
+                self.carryOutServiceCalls(window, drawn);
                 ui.release(drawn);
             }
 
@@ -1188,6 +1228,49 @@ pub fn Session(comptime App: type) type {
                 const io = zui_profile.Io(self.io);
                 if (windowed) self.app.zuiLoader(ui, window, io) else self.app.zuiLoader(ui, io);
             }
+        }
+
+        fn carryOutServiceCalls(self: *Self, window: zui.WindowId, drawn: *const Ui.Frame) void {
+            if (Ui.limits.max_service_calls == 0) return;
+            for (drawn.requests().services) |recorded| {
+                const sink = self.answerSink(window, recorded.answer_source);
+                const refusal: ?zui.ServiceError = if (self.carryOut(window, recorded, sink)) |outcome| switch (outcome) {
+                    .called => continue,
+                    .no_service => null,
+                } else |refused| refused;
+                self.waker.wakeIf(sink.publish(&.{ .request = recorded.request, .window = window, .outcome = .{ .failed = .unavailable } }));
+                if (self.noticed.service_calls_refused.contains(recorded.call)) continue;
+                self.noticed.service_calls_refused.insert(recorded.call);
+                self.notify(.{ .service_call_refused = .{ .call = recorded.call, .refusal = refusal } });
+            }
+        }
+
+        fn carryOut(self: *Self, window: zui.WindowId, recorded: zui.RecordedServiceCall, sink: zui.ServiceSink) zui.ServiceError!enum { called, no_service } {
+            const services = ServicesOf(Host);
+            const host = &self.host;
+            const request = recorded.request;
+            switch (recorded.call) {
+                .write_clipboard => |text| if (services.has_clipboard) try services.clipboard.write(host, text) else return .no_service,
+                .read_clipboard => if (services.has_clipboard) try services.clipboard.read(host, request, sink) else return .no_service,
+                .show_notification => |notification| if (services.has_notifications) try services.notifications.show(host, request, notification, sink) else return .no_service,
+                .show_file_dialog => |dialog| if (services.has_file_dialogs) try services.file_dialogs.show(host, window, request, dialog, sink) else return .no_service,
+                .open_url => |url| if (services.has_open_url) try services.open_url.open(host, url) else return .no_service,
+                .show_popup_menu => |menu| if (services.has_menus) try services.menus.popup(host, window, request, menu.items, menu.position, sink) else return .no_service,
+                .set_menu_bar => |items| if (services.has_menu_bar) try services.menus.setBar(host, window, request, items, sink) else return .no_service,
+            }
+            return .called;
+        }
+
+        fn answerSink(self: *Self, window: zui.WindowId, answer_source: ?u16) zui.ServiceSink {
+            if (Ui.has_sources) if (answer_source) |source_index| {
+                const sources = self.sourcesOf(window);
+                inline for (@typeInfo(Ui.Sources).@"struct".fields, 0..) |field, index| {
+                    if (comptime zui.takesServiceReplies(field.type)) {
+                        if (index == source_index) return AnswersInTurn.sinkInto(&@field(sources, field.name));
+                    }
+                }
+            };
+            return dropped_answers;
         }
 
         fn nextFrameOf(self: *Self, ui: *const Ui, window: zui.WindowId) zui.NextFrame {

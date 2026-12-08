@@ -1,6 +1,7 @@
 const std = @import("std");
 const zui = @import("zui");
 const zui_app = @import("zui_app.zig");
+const zui_testing = @import("zui_testing");
 
 const testing = std.testing;
 const frame_interval_ns = 16 * std.time.ns_per_ms;
@@ -1558,6 +1559,299 @@ test "ServicesOf guards each service the host has, and reaches it" {
     try testing.expectEqual(paste, last.reply.?.request);
     try testing.expectEqualStrings("copied", last.reply.?.text());
     if (Services.has_notifications) try Services.notifications.show(&host, paste, .{ .title = "never compiled" }, .of(&last));
+}
+
+/// `TestHost`, opening URLs, and showing notifications it answers as
+/// activated when polled, the last shown first. It has no file dialogs.
+const ServiceCallsHost = struct {
+    const Self = @This();
+    pub const zui_surfaces = TestHost.zui_surfaces;
+
+    pub const zuiClipboard = struct {
+        pub fn write(host: *Self, text: []const u8) zui.ServiceError!void {
+            host.log(.write_clipboard);
+            return TestHost.zuiClipboard.write(&host.base, text);
+        }
+
+        pub fn read(host: *Self, request: zui.ServiceRequest, sink: zui.ServiceSink) zui.ServiceError!void {
+            host.log(.read_clipboard);
+            return TestHost.zuiClipboard.read(&host.base, request, sink);
+        }
+    };
+
+    pub const zuiOpenUrl = struct {
+        pub fn open(host: *Self, url: []const u8) zui.ServiceError!void {
+            host.log(.open_url);
+            if (!zui.isOpenableUrl(url)) return error.InvalidUrl;
+            @memcpy(host.opened[0..url.len], url);
+            host.opened_len = url.len;
+        }
+    };
+
+    pub const zuiNotifications = struct {
+        pub fn show(host: *Self, request: zui.ServiceRequest, _: zui.Notification, sink: zui.ServiceSink) zui.ServiceError!void {
+            host.log(.show_notification);
+            if (host.shown_count == host.shown.len) return error.Busy;
+            host.shown[host.shown_count] = .{ .request = request, .sink = sink };
+            host.shown_count += 1;
+        }
+    };
+
+    base: TestHost,
+    opened: [64]u8 = undefined,
+    opened_len: usize = 0,
+    shown: [2]struct { request: zui.ServiceRequest, sink: zui.ServiceSink } = undefined,
+    shown_count: usize = 0,
+    applied_frames: u32 = 0,
+    calls: [16]zui.ServiceCall.Kind = undefined,
+    applied_when_called: [16]u32 = undefined,
+    call_count: usize = 0,
+
+    pub fn init(self: *Self, io: std.Io, window: zui.WindowOptions) !void {
+        self.* = .{ .base = undefined };
+        self.base.scale = 1;
+        try self.base.init(io, window);
+    }
+
+    pub fn deinit(self: *Self) void {
+        self.base.deinit();
+    }
+
+    pub fn zuiPoll(self: *Self, window: zui.WindowId, record: *zui.RecordBuilder) bool {
+        while (self.shown_count > 0) {
+            self.shown_count -= 1;
+            const answered = self.shown[self.shown_count];
+            self.zuiWaker().wakeIf(answered.sink.publish(&.{ .request = answered.request, .outcome = .notification_activated }));
+        }
+        return self.base.zuiPoll(window, record);
+    }
+
+    pub fn zuiWaker(self: *Self) zui.Waker {
+        return self.base.zuiWaker();
+    }
+
+    pub fn zuiWait(self: *Self, next: zui.NextFrame) void {
+        self.base.zuiWait(next);
+    }
+
+    pub fn zuiSurface(self: *Self, window: zui.WindowId) zui.Surface {
+        return self.base.zuiSurface(window);
+    }
+
+    pub fn zuiApply(self: *Self, window: zui.WindowId, requests: zui.HostRequests) void {
+        self.applied_frames += 1;
+        self.base.zuiApply(window, requests);
+    }
+
+    fn log(self: *Self, kind: zui.ServiceCall.Kind) void {
+        self.calls[self.call_count] = kind;
+        self.applied_when_called[self.call_count] = self.applied_frames;
+        self.call_count += 1;
+    }
+};
+
+fn ReplyQueue(comptime capacity: usize) type {
+    return struct {
+        const Self = @This();
+        pub const Reply = zui.ServiceReply(32);
+        pub const Delivery = struct {
+            replies: [capacity]Reply = undefined,
+            len: usize = 0,
+        };
+        pub const View = []const Reply;
+
+        published: Delivery = .{},
+        readable: Delivery = .{},
+        refused: u32 = 0,
+
+        pub fn publish(self: *Self, reply: Reply) error{Full}!zui.Wake {
+            if (self.published.len == capacity) {
+                self.refused += 1;
+                return error.Full;
+            }
+            self.published.replies[self.published.len] = reply;
+            self.published.len += 1;
+            return if (self.published.len == 1) .needed else .already_pending;
+        }
+
+        pub fn zuiSwap(self: *Self) void {
+            self.readable = self.published;
+            self.published.len = 0;
+        }
+
+        pub fn zuiView(self: *Self) View {
+            return self.readable.replies[0..self.readable.len];
+        }
+
+        pub fn zuiDelivery(self: *const Self, delivery: *Delivery) void {
+            delivery.* = self.readable;
+        }
+
+        pub fn zuiInject(self: *Self, delivery: *const Delivery) void {
+            self.readable = delivery.*;
+        }
+
+        pub fn zuiPending(self: *const Self) bool {
+            return self.published.len != 0;
+        }
+
+        pub fn zuiRefusedCount(self: *Self) u32 {
+            defer self.refused = 0;
+            return self.refused;
+        }
+    };
+}
+
+const open_link: zui.Id = .of("open link");
+const pointer_at_open_link: zui.Pointer = .{ .id = .mouse, .kind = .mouse, .position = .{ 10, 50 }, .at = .fromNanoseconds(2 * frame_interval_ns) };
+const click_open_link = [_]zui.Event{
+    .{ .pointer_move = .{ .pointer = pointer_at_open_link } },
+    .{ .pointer_down = .{ .pointer = pointer_at_open_link } },
+    .{ .pointer_up = .{ .pointer = pointer_at_open_link } },
+};
+
+fn LinkApp(comptime Renderer_: type) type {
+    return struct {
+        const Self = @This();
+        pub const Host = ServiceCallsHost;
+        pub const Renderer = Renderer_;
+        pub const Ui = zui.Context(zui_app.contextConfig(Renderer, .{ .limits = .{ .max_elements = 8, .max_service_calls = 2 }, .frames_in_flight = 2 }));
+
+        pub fn init(_: *Self, start: zui_app.Start(Self)) !void {
+            start.host.base.closes_after_polls = 4;
+            start.host.base.script = &.{ &.{}, click_and_typing[0..3], &click_open_link };
+        }
+
+        pub fn zuiDeclare(_: *Self, ui: *Ui) void {
+            var link_bytes: [32]u8 = undefined;
+            const link = std.fmt.bufPrint(&link_bytes, "https://ziglang.org/{d}", .{16}) catch unreachable;
+            for ([_]zui.Id{ save, open_link }) |id| ui.box(.{ .id = id, .interactive = true, .layout = .{ .sizing = .{ .width = .fixed(100), .height = .fixed(40) } } });
+            if (ui.clicked(save)) _ = ui.call(.{ .write_clipboard = link }, null);
+            if (ui.clicked(open_link)) _ = ui.call(.{ .open_url = link }, null);
+            @memset(&link_bytes, 'x');
+        }
+    };
+}
+
+test "a button copies text and opens a link from declaration, carried out once each after zuiApply" {
+    inline for (.{ TestRenderer(false), TestRenderer(true) }) |Renderer| {
+        Notices.clear();
+        var session: zui_app.Session(LinkApp(Renderer)) = undefined;
+        try session.start(.{ .gpa = testing.allocator, .io = testing.io }, .{ .notify = Notices.record });
+        errdefer stopRenderThreadAfterFailure(&session);
+        try testing.expectEqual(4, try runToClose(&session));
+        session.stop();
+
+        const host = &session.host;
+        try testing.expectEqualSlices(zui.ServiceCall.Kind, &.{ .write_clipboard, .open_url }, host.calls[0..host.call_count]);
+        try testing.expectEqualSlices(u32, &.{ 2, 3 }, host.applied_when_called[0..host.call_count]);
+        try testing.expectEqualStrings("https://ziglang.org/16", host.base.clipboard[0..host.base.clipboard_len]);
+        try testing.expectEqualStrings("https://ziglang.org/16", host.opened[0..host.opened_len]);
+        try testing.expectEqual(0, Notices.countOf(.service_call_refused));
+    }
+}
+
+/// Makes `first_frame_calls` in its first frame, all answered into one
+/// source, and keeps each answer.
+fn AskingApp(comptime first_frame_calls: []const zui.ServiceCall, comptime reply_capacity: usize) type {
+    return struct {
+        const Self = @This();
+        pub const Host = ServiceCallsHost;
+        pub const Renderer = TestRenderer(false);
+        pub const Sources = struct { counter: Counter = .{}, replies: ReplyQueue(reply_capacity) = .{} };
+        pub const Ui = zui.Context(zui_app.contextConfig(Renderer, .{ .limits = .{ .max_elements = 8, .max_service_calls = first_frame_calls.len }, .Sources = Sources }));
+
+        sources: Sources = .{},
+        asked: bool = false,
+        requests: [first_frame_calls.len]zui.ServiceRequest = undefined,
+        answers: [first_frame_calls.len]ReplyQueue(reply_capacity).Reply = undefined,
+        answer_count: usize = 0,
+
+        pub fn init(app: *Self, start: zui_app.Start(Self)) !void {
+            app.* = .{};
+            start.host.base.closes_after_polls = 3;
+        }
+
+        pub fn zuiDeclare(app: *Self, ui: *Ui) void {
+            if (!app.asked) for (first_frame_calls, &app.requests) |service_call, *request| {
+                request.* = ui.call(service_call, .replies);
+            };
+            app.asked = true;
+            for (ui.source(.replies)) |reply| {
+                app.answers[app.answer_count] = reply;
+                app.answer_count += 1;
+            }
+        }
+    };
+}
+
+const two_notifications = [_]zui.ServiceCall{ .{ .show_notification = .{ .title = "first" } }, .{ .show_notification = .{ .title = "second" } } };
+
+test "two calls of one kind in flight get their own answers, and a replay gets them while carrying out no call" {
+    const App = AskingApp(&two_notifications, 4);
+    var session: zui_app.Session(App) = undefined;
+    try session.start(.{ .gpa = testing.allocator, .io = testing.io }, .{ .notify = Notices.record });
+    defer session.stop();
+    var recording: zui_testing.Recording(App.Ui) = try .init(testing.allocator, .{ .records = 4 });
+    defer recording.deinit(testing.allocator);
+    session.ui.relayTo(recording.listener());
+    try testing.expectEqual(3, try runToClose(&session));
+    session.ui.relayTo(null);
+
+    try testing.expect(session.app.requests[0] != session.app.requests[1]);
+    try testing.expectEqual(2, session.app.answer_count);
+    try testing.expectEqual(session.app.requests[1], session.app.answers[0].request);
+    try testing.expectEqual(session.app.requests[0], session.app.answers[1].request);
+    try testing.expectEqual(2, session.host.call_count);
+
+    var replayed_ui: App.Ui = try .init(testing.allocator, testing.io, &session.renderer);
+    defer replayed_ui.deinit(testing.allocator);
+    var replayed: App = .{};
+    var replayer: zui_testing.Driver(App.Ui) = .{ .ui = &replayed_ui, .sources = &replayed.sources };
+    for (recording.records()) |*record| _ = try replayer.replay(&replayed, App.zuiDeclare, record);
+    try testing.expectEqual(session.app.requests, replayed.requests);
+    try testing.expectEqual(2, replayed.answer_count);
+    for (session.app.answers, replayed.answers) |answered, replayed_answer| {
+        try testing.expectEqual(answered.request, replayed_answer.request);
+        try testing.expectEqual(.notification_activated, replayed_answer.kind);
+    }
+    try testing.expectEqual(2, session.host.call_count);
+}
+
+test "an answer a full source refuses is reported, naming the source" {
+    Notices.clear();
+    var session: zui_app.Session(AskingApp(&two_notifications, 1)) = undefined;
+    try session.start(.{ .gpa = testing.allocator, .io = testing.io }, .{ .notify = Notices.record });
+    defer session.stop();
+    try testing.expectEqual(3, try runToClose(&session));
+
+    try testing.expectEqual(1, session.app.answer_count);
+    const refused = Notices.first(.publishes_refused).publishes_refused;
+    try testing.expectEqualStrings("replies", refused.source);
+    try testing.expectEqual(1, refused.count);
+}
+
+test "a call the host refuses or has no service for is answered as failed, and each kind is reported once" {
+    Notices.clear();
+    const calls = [_]zui.ServiceCall{ .{ .open_url = "file:///etc" }, .{ .open_url = "/etc" }, .{ .show_file_dialog = .{} } };
+    var session: zui_app.Session(AskingApp(&calls, 4)) = undefined;
+    try session.start(.{ .gpa = testing.allocator, .io = testing.io }, .{ .notify = Notices.record });
+    defer session.stop();
+    try testing.expectEqual(3, try runToClose(&session));
+
+    try testing.expectEqual(3, session.app.answer_count);
+    for (session.app.requests, session.app.answers) |request, answer| {
+        try testing.expectEqual(request, answer.request);
+        try testing.expectEqual(.failed, answer.kind);
+        try testing.expectEqual(zui.ServiceFailure.unavailable, answer.failure);
+    }
+    try testing.expectEqual(2, Notices.countOf(.service_call_refused));
+    const refused = Notices.first(.service_call_refused);
+    try testing.expectEqual(zui.ServiceCall.Kind.open_url, refused.service_call_refused.call);
+    try testing.expectEqual(error.InvalidUrl, refused.service_call_refused.refusal.?);
+    const described = try std.fmt.allocPrint(testing.allocator, "{f}", .{refused});
+    defer testing.allocator.free(described);
+    try testing.expectEqualStrings("the host refused a frame's open_url call with error.InvalidUrl, so it was answered as failed", described);
 }
 
 /// Offscreen windows, each with its own script of events, one list per

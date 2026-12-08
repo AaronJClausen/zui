@@ -530,6 +530,24 @@ test "every window operation round-trips, beside a text-input session and chrome
     }
 }
 
+test "a frame's service calls stay where the application runs, and change nothing else that is sent" {
+    const calls = [_]zui.RecordedServiceCall{.{ .request = .of("copy"), .answer_source = null, .call = .{ .write_clipboard = "copied" } }};
+    const params: zui.FrameParams = .{ .now = at(16), .viewport = .{ 100, 50 } };
+    var written: [2]Stream = .{ .init(), .init() };
+    defer for (&written) |*stream| stream.deinit();
+    for (&written, [_][]const zui.RecordedServiceCall{ &.{}, &calls }) |*stream, services| {
+        var encoder: zui_wire.Encoder(EveryCommandUi) = try .init(testing.allocator);
+        defer encoder.deinit(testing.allocator);
+        for (0..3) |number| try encoder.writeFrame(stream.writer(), &ListedCommands{
+            .number = number,
+            .params = params,
+            .host_requests = .{ .cursor = .text, .services = if (number == 2) &.{} else services },
+            .list = &every_command,
+        });
+    }
+    try testing.expectEqualSlices(u8, written[0].out.written(), written[1].out.written());
+}
+
 test "a full surrounding text fits beside a frame's whole text" {
     const limits = EveryCommandUi.limits;
     const longest_text: [limits.max_text_bytes]u8 = @splat('t');
