@@ -47,8 +47,8 @@ one source per stage beside them as well, a variant's defines given as
 **Spec.** the shader set, to be written by
 `17-draw:01-primitives-in-spec` and `18-gpu:01-contract`.
 
-**Status.** Done but for its first run on GitHub. Slice 1 is done: the
-drawing stage's primitive pipeline,
+**Status.** Done. Slice 1 is done: the drawing stage's primitive
+pipeline,
 `zui_gpu.pipelines.primitives(.{ .colors, .target_format, .blend })`, in
 GLSL 3.30 core, GLSL ES 3.00 and SPIR-V, ported from the sokol and WebGL
 renderers' coverage and checked against SPEC.md §13.6: every kind,
@@ -191,4 +191,4 @@ on by default. CI's `gpu-shaders-msl` compiles every stage (run
 `18-gpu:08-retire-sokol`. `gpu-shaders` also runs `shaders-check-wgsl`
 with naga 30.0.2, installed by `cargo install naga-cli --locked` and
 cached by version, the whole job taking 40 s in local CI with nothing
-cached. Its first run on GitHub is awaited.
+cached. Run 48011212030 validates every stage on GitHub, in 86 s.

@@ -97,8 +97,9 @@ mouse event, AltGr and the locks, the wheel as `steps`, the physical key
 from the scan code and its extended bit, the new logical keys,
 `window_state`, `background` and `foreground` as its windows are
 minimized and restored, and dropped files as `data_dropped`. It was
-compiled on Linux; its tests run on CI. `drag_over`, text and links need
-an `IDropTarget`, left to `21-windowing:08-data-transfer`.
+written on Linux, and its tests pass on CI (run 48011212030).
+`drag_over`, text and links need an `IDropTarget`, left to
+`21-windowing:08-data-transfer`.
 
 Every host sends the keypad's Enter as `numpad_enter`, which the core
 and the widgets take wherever they take Enter. An edit that follows

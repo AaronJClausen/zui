@@ -322,6 +322,7 @@ In progress: [the group](../roadmap/18-gpu/README.md).
 | Item | Status |
 |---|---|
 | [`18-gpu:01-contract`](18-gpu/01-contract.md) The GPU contract | done |
+| [`18-gpu:02-shaders`](18-gpu/02-shaders.md) The shaders | done: every stage by hand in GLSL, GLSL ES, SPIR-V, HLSL, WGSL and MSL, each compiled or validated in CI |
 | [`18-gpu:03-direct3d`](18-gpu/03-direct3d.md) Direct3D | done: Direct3D 12 loaded at run time, offscreen and in Win32 windows through DirectComposition, passing the renderer suite in SDR and scRGB on a GPU and, in CI, on WARP |
 | [`18-gpu:04-opengl`](18-gpu/04-opengl.md) OpenGL and OpenGL ES | done: OpenGL 3.3 and OpenGL ES 3 through EGL loaded at run time, offscreen and in Wayland and X11 windows, every test-card scene within 2 levels of the reference on NVIDIA and llvmpipe; without EGL the GPU renderer falls back to the CPU renderer; content streams moved to `28-embed:02-shared-textures` |
 | [`18-gpu:05-webgl2`](18-gpu/05-webgl2.md) WebGL 2 | done: the page drawn by `zui_gpu`'s shaders on zui's own WebGL 2 backend, passing the GPU and renderer suites in headless Chromium, the tour and the test card within 1 level of the reference |
