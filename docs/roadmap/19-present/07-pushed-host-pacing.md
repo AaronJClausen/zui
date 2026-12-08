@@ -40,13 +40,13 @@ it at 60 and 144 Hz.
 
 **Done when.**
 
-- [ ] `expectPushedHostConforms` checks a pushed host's frame clock when
+- [x] `expectPushedHostConforms` checks a pushed host's frame clock when
   its harness asks, and a host that holds a frame past its display's
   next, or declares one the clock is not ready for, fails with a named
   violation
-- [ ] the web host passes it, and the wrapper in
+- [x] the web host passes it, and the wrapper in
   `hosts/web/src/host.zig` is gone
-- [ ] SPEC.md §19.4 says the pushed host's suite checks the clock, and
+- [x] SPEC.md §19.4 says the pushed host's suite checks the clock, and
   the row of ARCHITECTURE.md §7 about it is closed
 
 **Waits for** nothing open: the wrapper it replaces was written by
@@ -54,4 +54,14 @@ it at 60 and 144 Hz.
 
 **Spec.** §16.3, §19.4.
 
-**Status.** Not started.
+**Status.** Done. With `.pacing = true`, `findPushedHostViolation`
+checks the frame clock after its scheduling checks, sharing
+`findPacingViolation`'s checks and messages. A host that measures its
+display is given frames to learn it, for at most `event_arrival_ns`. A
+frame held past the display's next is `DisplayFrameWaitedLong`. The
+suite declares a frame only when the clock is ready, so a host fails for
+the steps it takes too soon: when as many steps as there are paced
+frames find the clock not ready, it is `SteppedBeforeClockReady`, a new
+violation, and fewer, as a stray wake makes, pass. The watchdog quits a
+platform that stops stepping during the check. The web host passes at 60
+and 144 Hz, and its wrapper is gone.

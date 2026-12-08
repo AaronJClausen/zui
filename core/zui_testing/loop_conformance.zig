@@ -20,11 +20,24 @@ const empty_polls = 3;
 /// as the one before asked, reports the lost surface and its return,
 /// stops the driver, and steps no more once a step has ended the run.
 ///
+/// With `pacing`, before it ends the run, it checks the host's frame clock.
+/// Each step that finds the clock ready polls and presents a frame, and each
+/// step asks for `.next_display_frame`:
+/// - within `event_arrival_ns`, in which a host may measure its display from
+///   the frames presented, a polled record predicts when its frame will be
+///   shown, not before it was polled, and the clock knows the refresh;
+/// - `paced_frames` frames then take at least half a refresh each, and none
+///   waits longer than a refresh and `prompt_ns`;
+/// - fewer steps than frames find the clock not ready, so a stray wake
+///   passes;
+/// - the last frame is reported shown within `event_arrival_ns`.
+///
 /// The harness declares `host()`, the host before `zuiRun`, and
 /// `takeSurfaceAway()`, `giveSurfaceBack()` and `quit()`, which make the
 /// platform do each on a later callback. The suite calls `quit()` from
 /// another thread when the platform has stopped stepping, so no run waits
-/// without a bound.
+/// without a bound. With `pacing` the harness also declares `present`, as
+/// for `findPacingViolation`, and its platform has a display.
 ///
 /// ```zig
 /// test "the Android host conforms" {
@@ -86,8 +99,16 @@ fn PushedRun(comptime Host: type, comptime HarnessPointer: type) type {
         event_buffer: [16]zui.Event = undefined,
         text_buffer: [64]u8 = undefined,
         builder: ?zui.RecordBuilder = null,
+        last_frame: u64 = 0,
+        last_presented_at: zui.Instant = .zero,
+        pacing_started_at: zui.Instant = .zero,
+        paced_frames_left: u32 = 0,
+        paced_steps_before_ready: u64 = 0,
 
-        const Turn = enum { first, after_immediately, after_at, after_on_event, awaiting_suspend, awaiting_resume, resumed, ended };
+        const Turn = enum { first, after_immediately, after_at, after_on_event, awaiting_suspend, awaiting_resume, resumed, learning_refresh, pacing, awaiting_shown, ended };
+
+        const harness_presents = @hasDecl(@typeInfo(HarnessPointer).pointer.child, "present");
+        const keeps_frame_clock = @hasDecl(Host, "zuiFrameClock");
 
         const calls: zui.Driver.Calls = .{
             .start = start,
@@ -128,6 +149,10 @@ fn PushedRun(comptime Host: type, comptime HarnessPointer: type) type {
                 self.fail(.init(error.SteppedBeforeStart, "called Driver.step before Driver.start", .{}));
                 return self.end();
             }
+            if (comptime harness_presents and keeps_frame_clock) switch (self.turn) {
+                .learning_refresh, .pacing, .awaiting_shown => return self.stepOnDisplay(),
+                else => {},
+            };
             self.watchdog.stop(io);
             const polled = self.poll() orelse return self.end();
             if (self.violation != null) return self.end();
@@ -181,9 +206,97 @@ fn PushedRun(comptime Host: type, comptime HarnessPointer: type) type {
                     }
                     return .immediately;
                 },
-                .resumed => return self.end(),
-                .ended => unreachable,
+                .resumed => {
+                    if (!self.conformance.pacing) return self.end();
+                    if (!harness_presents or !keeps_frame_clock) {
+                        self.fail(if (harness_presents) host_conformance.no_frame_clock else host_conformance.no_presentation);
+                        return self.end();
+                    }
+                    self.turn = .learning_refresh;
+                    self.deadline = now(io).addNanoseconds(self.conformance.event_arrival_ns);
+                    try self.watchdog.start(self, null);
+                    return .next_display_frame;
+                },
+                .learning_refresh, .pacing, .awaiting_shown, .ended => unreachable,
             }
+        }
+
+        fn stepOnDisplay(self: *Self) ?zui.NextFrame {
+            self.watchdog.noteStep();
+            const clock = self.host.zuiFrameClock(.main);
+            if (clock.ready and self.poll() == null) return self.end();
+            const found = switch (self.turn) {
+                .learning_refresh => self.learnRefresh(clock),
+                .pacing => self.pace(clock),
+                .awaiting_shown => self.awaitShown(clock),
+                else => unreachable,
+            };
+            if (found) |violation| self.fail(violation);
+            if (self.violation != null or self.turn == .ended) return self.end();
+            return .next_display_frame;
+        }
+
+        fn learnRefresh(self: *Self, clock: zui.FrameClock) ?HostViolation {
+            const polled = self.builder.?.params;
+            const unknown = host_conformance.findPredictionViolation(polled) orelse host_conformance.findRefreshViolation(clock.refresh_ns);
+            if (clock.ready and unknown == null) {
+                self.turn = .pacing;
+                self.paced_frames_left = self.conformance.paced_frames;
+                self.pacing_started_at = now(self.conformance.io);
+                self.presentPacedFrame();
+                return null;
+            }
+            const predicted_the_past = if (polled.predicted) |predicted| predicted.isBefore(polled.now) else false;
+            if (predicted_the_past) return unknown;
+            if (!now(self.conformance.io).isBefore(self.deadline)) {
+                return unknown orelse .init(error.DisplayFrameWaitedLong, "kept its frame clock from being ready for {d} ms", .{milliseconds(self.conformance.event_arrival_ns)});
+            }
+            if (clock.ready) self.presentNextFrame();
+            return null;
+        }
+
+        fn pace(self: *Self, clock: zui.FrameClock) ?HostViolation {
+            const stepped_at = now(self.conformance.io);
+            if (host_conformance.findRefreshViolation(clock.refresh_ns)) |violation| return violation;
+            const waited = stepped_at.nanoseconds -| self.last_presented_at.nanoseconds;
+            if (host_conformance.findLongDisplayFrameWait(waited, clock.refresh_ns, self.conformance)) |violation| return violation;
+            if (!clock.ready) {
+                self.paced_steps_before_ready += 1;
+                return null;
+            }
+            if (self.paced_frames_left > 0) {
+                self.presentPacedFrame();
+                return null;
+            }
+            const elapsed = stepped_at.nanoseconds -| self.pacing_started_at.nanoseconds;
+            if (host_conformance.findFramesOutrunningDisplay(elapsed, clock.refresh_ns, self.conformance)) |violation| return violation;
+            if (self.paced_steps_before_ready >= @max(1, self.conformance.paced_frames)) {
+                return .init(error.SteppedBeforeClockReady, "stepped {d} times for .next_display_frame while its frame clock was not ready, over {d} frames", .{ self.paced_steps_before_ready, self.conformance.paced_frames });
+            }
+            self.turn = .awaiting_shown;
+            self.deadline = stepped_at.addNanoseconds(self.conformance.event_arrival_ns);
+            return self.awaitShown(clock);
+        }
+
+        fn awaitShown(self: *Self, clock: zui.FrameClock) ?HostViolation {
+            const last_shown = if (clock.shown) |shown| shown.frame else 0;
+            if (last_shown >= self.last_frame) {
+                self.turn = .ended;
+                return null;
+            }
+            if (now(self.conformance.io).isBefore(self.deadline)) return null;
+            return host_conformance.frameNotShown(self.last_frame, self.conformance);
+        }
+
+        fn presentPacedFrame(self: *Self) void {
+            self.paced_frames_left -|= 1;
+            self.presentNextFrame();
+        }
+
+        fn presentNextFrame(self: *Self) void {
+            self.last_frame += 1;
+            host_conformance.presentFrame(self.host, self.harness, .main, .{ .frame = self.last_frame, .pixel_size = host_conformance.pixelSize(self.builder.?.params) });
+            self.last_presented_at = now(self.conformance.io);
         }
 
         fn end(self: *Self) ?zui.NextFrame {
@@ -232,17 +345,18 @@ fn PushedRun(comptime Host: type, comptime HarnessPointer: type) type {
     };
 }
 
-/// Wakes the host from another thread, once after a delay and then again
-/// and again once it has waited `lost_wake_ns`, and quits the platform
-/// once it has waited twice that, until the next step stops it.
+/// Wakes the host from another thread, once after `wake_after_ns` and then
+/// again and again once no step has come for `lost_wake_ns`, and quits the
+/// platform once none has come for twice that, until it is stopped.
 const Watchdog = struct {
     group: std.Io.Group = .init,
     running: bool = false,
-    stepped: std.atomic.Value(bool) = .init(false),
+    stopping: std.atomic.Value(bool) = .init(false),
+    steps: std.atomic.Value(u32) = .init(0),
     quit_platform: std.atomic.Value(bool) = .init(false),
     waker: zui.Waker = undefined,
     io: std.Io = undefined,
-    wake_after_ns: u64 = 0,
+    wake_after_ns: ?u64 = null,
     lost_wake_ns: u64 = 0,
     run_context: *anyopaque = undefined,
     quitFn: *const fn (*anyopaque) void = undefined,
@@ -250,8 +364,8 @@ const Watchdog = struct {
     const rescue_interval_ns = 50 * std.time.ns_per_ms;
     const poll_interval_ns = 2 * std.time.ns_per_ms;
 
-    fn start(self: *Watchdog, run: anytype, wake_after_ns: u64) !void {
-        self.stepped.store(false, .release);
+    fn start(self: *Watchdog, run: anytype, wake_after_ns: ?u64) !void {
+        self.stopping.store(false, .release);
         self.waker = run.host.zuiWaker();
         self.io = run.conformance.io;
         self.wake_after_ns = wake_after_ns;
@@ -265,36 +379,48 @@ const Watchdog = struct {
 
     fn stop(self: *Watchdog, io: std.Io) void {
         if (!self.running) return;
-        self.stepped.store(true, .release);
+        self.stopping.store(true, .release);
         self.group.await(io) catch {};
         self.running = false;
     }
 
+    fn noteStep(self: *Watchdog) void {
+        _ = self.steps.fetchAdd(1, .release);
+    }
+
     fn watch(self: *Watchdog) void {
-        const started = now(self.io);
-        if (!self.sleepUntil(started.addNanoseconds(self.wake_after_ns))) return;
-        self.waker.wake();
-        if (!self.sleepUntil(started.addNanoseconds(self.lost_wake_ns))) return;
-        const quit_at = started.addNanoseconds(2 * self.lost_wake_ns);
-        while (!self.stepped.load(.acquire)) {
-            if (!now(self.io).isBefore(quit_at)) {
+        var waiting_since = now(self.io);
+        if (self.wake_after_ns) |wake_after_ns| {
+            if (!self.sleepUntil(waiting_since.addNanoseconds(wake_after_ns))) return;
+            self.waker.wake();
+        }
+        var steps_seen = self.steps.load(.acquire);
+        while (!self.stopping.load(.acquire)) {
+            const steps = self.steps.load(.acquire);
+            if (steps != steps_seen) {
+                steps_seen = steps;
+                waiting_since = now(self.io);
+            }
+            const waited = now(self.io).nanoseconds -| waiting_since.nanoseconds;
+            if (waited >= 2 * self.lost_wake_ns) {
                 self.quit_platform.store(true, .release);
                 self.quitFn(self.run_context);
                 self.waker.wake();
                 return;
             }
-            self.waker.wake();
-            self.io.sleep(.fromNanoseconds(rescue_interval_ns), .awake) catch return;
+            const wake_was_lost = waited >= self.lost_wake_ns;
+            if (wake_was_lost) self.waker.wake();
+            self.io.sleep(.fromNanoseconds(if (wake_was_lost) rescue_interval_ns else poll_interval_ns), .awake) catch return;
         }
     }
 
-    /// False when a step came first.
+    /// False when it was stopped first.
     fn sleepUntil(self: *Watchdog, instant: zui.Instant) bool {
         while (now(self.io).isBefore(instant)) {
-            if (self.stepped.load(.acquire)) return false;
+            if (self.stopping.load(.acquire)) return false;
             self.io.sleep(.fromNanoseconds(poll_interval_ns), .awake) catch return false;
         }
-        return !self.stepped.load(.acquire);
+        return !self.stopping.load(.acquire);
     }
 };
 

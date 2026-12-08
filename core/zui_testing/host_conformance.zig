@@ -22,9 +22,8 @@ pub const HostConformance = struct {
     flood_moves: u32 = 2048,
     /// Also checks the host's frame clock: it predicts when a frame will be
     /// shown, reports each frame shown, waits for the next display frame and
-    /// no longer, and acknowledges a resize with the frame drawn for it. Off
-    /// by default, as no host keeps a frame clock yet; the harness then also
-    /// declares `present`.
+    /// no longer, and, on a pulled host, acknowledges a resize with the frame
+    /// drawn for it. The harness then also declares `present`.
     pacing: bool = false,
     /// Frames the pacing checks present, waiting for the display frame after
     /// each.
@@ -64,6 +63,7 @@ pub const HostError = error{
     ImmediateNotStepped,
     SteppedBeforeInstant,
     SteppedPastInstant,
+    SteppedBeforeClockReady,
     SurfaceLossNotReported,
     SurfaceNotGivenBack,
     NotStopped,
@@ -256,7 +256,7 @@ pub fn findHostViolation(comptime Host: type, harness: anytype, conformance: Hos
     }
     if (conformance.pacing) {
         if (comptime !@hasDecl(Harness, "present")) {
-            return .init(error.NoPresentation, "was checked for pacing by a harness that declares no `present`", .{});
+            return no_presentation;
         } else if (try findPacingViolation(Host, harness, conformance)) |violation| return violation;
     }
     if (@hasDecl(Harness, "close")) {
@@ -289,7 +289,7 @@ pub fn findHostViolation(comptime Host: type, harness: anytype, conformance: Hos
 pub fn findPacingViolation(comptime Host: type, harness: anytype, conformance: HostConformance) !?HostViolation {
     comptime zui.checkHost(Host);
     if (comptime !@hasDecl(Host, "zuiFrameClock")) {
-        return .init(error.NoFrameClock, "keeps no frame clock: it declares no `zuiFrameClock` or `zuiPresenting`", .{});
+        return no_frame_clock;
     } else {
         const host: *Host = harness.host();
         const window = conformance.window;
@@ -299,12 +299,9 @@ pub fn findPacingViolation(comptime Host: type, harness: anytype, conformance: H
         var builder: zui.RecordBuilder = .init(&event_buffer, &text_buffer);
 
         if (!host.zuiPoll(window, &builder)) return .init(error.WindowClosed, "closed its window before the pacing checks", .{});
-        const predicted = builder.params.predicted orelse return .init(error.NoPrediction, "polled a record with no predicted instant", .{});
-        if (predicted.isBefore(builder.params.now)) {
-            return .init(error.NoPrediction, "predicted its frame on screen {d} ms before the record was polled", .{milliseconds(builder.params.now.nanoseconds - predicted.nanoseconds)});
-        }
+        if (findPredictionViolation(builder.params)) |violation| return violation;
         const refresh_ns = host.zuiFrameClock(window).refresh_ns;
-        if (refresh_ns == 0) return .init(error.NoRefreshInterval, "reported no refresh interval for its display", .{});
+        if (findRefreshViolation(refresh_ns)) |violation| return violation;
 
         var frame_number: u64 = 0;
         const started = now(io);
@@ -315,17 +312,13 @@ pub fn findPacingViolation(comptime Host: type, harness: anytype, conformance: H
             const wait_started = now(io);
             host.zuiWait(.next_display_frame);
             const waited = now(io).nanoseconds -| wait_started.nanoseconds;
-            if (waited > refresh_ns + conformance.prompt_ns) {
-                return .init(error.DisplayFrameWaitedLong, "took {d} ms to wait for the next display frame, which comes every {d} ms", .{ milliseconds(waited), milliseconds(refresh_ns) });
-            }
+            if (findLongDisplayFrameWait(waited, refresh_ns, conformance)) |violation| return violation;
         }
         const elapsed = now(io).nanoseconds -| started.nanoseconds;
-        if (elapsed < conformance.paced_frames * refresh_ns / 2) {
-            return .init(error.DisplayFrameNotWaited, "presented {d} frames in {d} ms at a refresh of {d} ms: its wait for the next display frame did not wait", .{ conformance.paced_frames, milliseconds(elapsed), milliseconds(refresh_ns) });
-        }
+        if (findFramesOutrunningDisplay(elapsed, refresh_ns, conformance)) |violation| return violation;
 
         if (frame_number != 0 and !try awaitShown(host, &builder, frame_number, conformance)) {
-            return .init(error.FrameShownNotReported, "did not report frame {d} shown within {d} ms", .{ frame_number, milliseconds(conformance.event_arrival_ns) });
+            return frameNotShown(frame_number, conformance);
         }
         if (comptime @hasDecl(@typeInfo(@TypeOf(harness)).pointer.child, "resize")) {
             if (try expectResizeAcknowledged(host, harness, &builder, &frame_number, conformance)) |violation| return violation;
@@ -334,12 +327,40 @@ pub fn findPacingViolation(comptime Host: type, harness: anytype, conformance: H
     }
 }
 
-fn presentFrame(host: anytype, harness: anytype, window: zui.WindowId, frame: zui.PresentedFrame) void {
+pub const no_presentation: HostViolation = .init(error.NoPresentation, "was checked for pacing by a harness that declares no `present`", .{});
+pub const no_frame_clock: HostViolation = .init(error.NoFrameClock, "keeps no frame clock: it declares no `zuiFrameClock` or `zuiPresenting`", .{});
+
+pub fn findPredictionViolation(polled: zui.FrameParams) ?HostViolation {
+    const predicted = polled.predicted orelse return .init(error.NoPrediction, "polled a record with no predicted instant", .{});
+    if (!predicted.isBefore(polled.now)) return null;
+    return .init(error.NoPrediction, "predicted its frame on screen {d} ms before the record was polled", .{milliseconds(polled.now.nanoseconds - predicted.nanoseconds)});
+}
+
+pub fn findRefreshViolation(refresh_ns: u64) ?HostViolation {
+    if (refresh_ns != 0) return null;
+    return .init(error.NoRefreshInterval, "reported no refresh interval for its display", .{});
+}
+
+pub fn findLongDisplayFrameWait(waited_ns: u64, refresh_ns: u64, conformance: HostConformance) ?HostViolation {
+    if (waited_ns <= refresh_ns + conformance.prompt_ns) return null;
+    return .init(error.DisplayFrameWaitedLong, "took {d} ms to wait for the next display frame, which comes every {d} ms", .{ milliseconds(waited_ns), milliseconds(refresh_ns) });
+}
+
+pub fn findFramesOutrunningDisplay(elapsed_ns: u64, refresh_ns: u64, conformance: HostConformance) ?HostViolation {
+    if (elapsed_ns >= conformance.paced_frames * refresh_ns / 2) return null;
+    return .init(error.DisplayFrameNotWaited, "presented {d} frames in {d} ms at a refresh of {d} ms: its wait for the next display frame did not wait", .{ conformance.paced_frames, milliseconds(elapsed_ns), milliseconds(refresh_ns) });
+}
+
+pub fn frameNotShown(frame: u64, conformance: HostConformance) HostViolation {
+    return .init(error.FrameShownNotReported, "did not report frame {d} shown within {d} ms", .{ frame, milliseconds(conformance.event_arrival_ns) });
+}
+
+pub fn presentFrame(host: anytype, harness: anytype, window: zui.WindowId, frame: zui.PresentedFrame) void {
     host.zuiPresenting(window, frame);
     harness.present(window, frame);
 }
 
-fn pixelSize(params: zui.FrameParams) [2]u32 {
+pub fn pixelSize(params: zui.FrameParams) [2]u32 {
     return .{
         @intFromFloat(@round(params.viewport[0] * params.scale[0])),
         @intFromFloat(@round(params.viewport[1] * params.scale[1])),

@@ -8039,11 +8039,21 @@ changed from its default.
     and steps no more once a step has ended the run; that harness
     declares `takeSurfaceAway`, `giveSurfaceBack` and `quit`, which the
     suite calls from another thread for a platform that stopped
-    stepping. A stepped host's, `expectSteppedHostConforms`, checks that
-    a poll never blocks, with nothing to report or after a wake from
-    another thread, that the surface is one the host declares, and that
-    posted events arrive in order. Each is a compile error for a host of
-    another loop half.
+    stepping. With `.pacing = true` it then checks the frame clock
+    before it ends the run: each step that finds the clock ready polls
+    and presents a frame, and each asks for `.next_display_frame`. It
+    checks that, within `event_arrival_ns` of frames from which a host
+    may measure its display, a record predicts when its frame is shown
+    and the clock knows the refresh; that `paced_frames` frames then
+    take at least half a refresh each and none waits a refresh and a
+    moment more; that fewer steps than frames find the clock not ready,
+    so a stray wake passes; and that the last frame is reported shown.
+    That harness also declares `present(window, frame)`, and its
+    platform has a display. A stepped host's,
+    `expectSteppedHostConforms`, checks that a poll never blocks, with
+    nothing to report or after a wake from another thread, that the
+    surface is one the host declares, and that posted events arrive in
+    order. Each is a compile error for a host of another loop half.
 
   - `expectSourceConforms(Source, harness, .{ .io })` stresses publish,
     swap, inject and refusal under many producers, on any `Io`, with a

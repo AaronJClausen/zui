@@ -810,6 +810,8 @@ const ConformanceHarness = struct {
     pub fn quit(self: *ConformanceHarness) void {
         self.web_host.platform.quit();
     }
+
+    pub fn present(_: *ConformanceHarness, _: zui.WindowId, _: zui.PresentedFrame) void {}
 };
 
 test "the web host's logic, on a scripted page, keeps the pushed host's contract" {
@@ -1651,83 +1653,25 @@ test "an animation draws one frame for each animation frame of the display, and 
     try testing.expectEqual(30, clock.shown.?.frame);
 }
 
-const PulledScriptedHost = struct {
-    web_host: ScriptedHost,
-
-    pub const zui_surfaces = ScriptedHost.zui_surfaces;
-
-    pub fn zuiPoll(self: *PulledScriptedHost, window: zui.WindowId, record: *zui.RecordBuilder) bool {
-        return self.web_host.zuiPoll(window, record);
-    }
-
-    pub fn zuiWaker(self: *PulledScriptedHost) zui.Waker {
-        return self.web_host.zuiWaker();
-    }
-
-    pub fn zuiSurface(self: *PulledScriptedHost, window: zui.WindowId) zui.Surface {
-        return self.web_host.zuiSurface(window);
-    }
-
-    pub fn zuiApply(self: *PulledScriptedHost, window: zui.WindowId, requests: zui.HostRequests) void {
-        self.web_host.zuiApply(window, requests);
-    }
-
-    pub fn zuiFrameClock(self: *PulledScriptedHost, window: zui.WindowId) zui.FrameClock {
-        return self.web_host.zuiFrameClock(window);
-    }
-
-    pub fn zuiPresenting(self: *PulledScriptedHost, window: zui.WindowId, frame: zui.PresentedFrame) void {
-        self.web_host.zuiPresenting(window, frame);
-    }
-
-    pub fn zuiWait(self: *PulledScriptedHost, next: zui.NextFrame) void {
-        const schedule = self.web_host.scheduleAfter(next, null);
-        self.web_host.platform.awaitSchedule(&self.web_host, schedule);
-        self.web_host.platform.woken.reset();
-    }
-};
-
-const PacingHarness = struct {
-    pulled_host: PulledScriptedHost,
-
-    pub fn host(self: *PacingHarness) *PulledScriptedHost {
-        return &self.pulled_host;
-    }
-
-    pub fn present(_: *PacingHarness, _: zui.WindowId, _: zui.PresentedFrame) void {}
-};
-
-fn pacingHarnessOnADisplay(refresh_ns: u64) PacingHarness {
-    var harness: PacingHarness = .{ .pulled_host = .{ .web_host = .{ .platform = .{ .io = testing.io, .display_refresh_ns = refresh_ns } } } };
-    harness.pulled_host.web_host.platform.display_origin = harness.pulled_host.web_host.platform.now();
-    harness.pulled_host.web_host.attachCanvas(1, .{ 800, 600 }, 1);
+fn conformanceHarnessOnADisplay(refresh_ns: ?u64) ConformanceHarness {
+    var harness: ConformanceHarness = .{ .web_host = .{ .platform = .{ .io = testing.io, .display_refresh_ns = refresh_ns } }, .surface_taken_by = .losing_the_context };
+    harness.web_host.platform.display_origin = harness.web_host.platform.now();
+    harness.web_host.attachCanvas(1, .{ 800, 600 }, 1);
     return harness;
 }
 
 test "the web host's frame clock passes the pacing checks on a display of 60 Hz" {
-    var harness = pacingHarnessOnADisplay(16_666_667);
-    const web_host = &harness.pulled_host.web_host;
-    for (0..3) |_| web_host.platform.awaitAnimationFrame(web_host);
-    const violation = try zui_testing.findPacingViolation(PulledScriptedHost, &harness, .{ .io = testing.io, .paced_frames = 12 });
-    if (violation) |found| {
-        std.debug.print("{s}\n", .{found.description()});
-        return found.kind;
-    }
+    var harness = conformanceHarnessOnADisplay(16_666_667);
+    try zui_testing.expectPushedHostConforms(ScriptedHost, &harness, .{ .io = testing.io, .pacing = true, .paced_frames = 12 });
 }
 
 test "the web host's frame clock passes the pacing checks on a display of 144 Hz" {
-    var harness = pacingHarnessOnADisplay(6_944_444);
-    const web_host = &harness.pulled_host.web_host;
-    for (0..3) |_| web_host.platform.awaitAnimationFrame(web_host);
-    const violation = try zui_testing.findPacingViolation(PulledScriptedHost, &harness, .{ .io = testing.io, .paced_frames = 24 });
-    if (violation) |found| {
-        std.debug.print("{s}\n", .{found.description()});
-        return found.kind;
-    }
+    var harness = conformanceHarnessOnADisplay(6_944_444);
+    try zui_testing.expectPushedHostConforms(ScriptedHost, &harness, .{ .io = testing.io, .pacing = true, .paced_frames = 24 });
 }
 
 test "a web host that has seen no animation frame predicts nothing, and fails the pacing checks for it" {
-    var harness = pacingHarnessOnADisplay(16_666_667);
-    const violation = (try zui_testing.findPacingViolation(PulledScriptedHost, &harness, .{ .io = testing.io })).?;
+    var harness = conformanceHarnessOnADisplay(null);
+    const violation = (try zui_testing.findPushedHostViolation(ScriptedHost, &harness, .{ .io = testing.io, .pacing = true, .event_arrival_ns = 200 * std.time.ns_per_ms })).?;
     try testing.expectEqual(error.NoPrediction, violation.kind);
 }

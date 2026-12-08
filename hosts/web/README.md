@@ -244,10 +244,9 @@ hears its last frame shown and takes no turn for it. A hidden page
 forgets its unanswered frame and watches for none. One `.redraw` is
 appended to the next record when the canvas changes size or
 `devicePixelRatio`, the page becomes visible again, or a lost context is
-restored. `zui_testing.findPacingViolation` passes on the host over the
-scripted platform at 60 and 144 Hz, through a wrapper that gives the
-pushed host the `zuiWait` the check calls, which waits for the animation
-frame the host scheduled.
+restored. `zui_testing.expectPushedHostConforms` passes with
+`.pacing = true` on the host over the scripted platform, on displays of
+60 and 144 Hz.
 
 **The browser's host** is `Host` (`src/browser_host.zig`), `HostOn` the
 imports of the dedicated worker it runs in, `web/host_worker.mjs`. The
