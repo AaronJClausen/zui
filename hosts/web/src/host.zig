@@ -1,6 +1,7 @@
 const std = @import("std");
 const zui = @import("zui");
 const browser_input = @import("browser_input.zig");
+const PageTextInput = @import("page_text_input.zig").PageTextInput;
 const SteppedIo = @import("stepped_io.zig").SteppedIo;
 const AnimationFrameClock = @import("animation_frame_clock.zig").AnimationFrameClock;
 
@@ -24,14 +25,15 @@ pub const Turns = struct {
     }
 };
 
-/// A `PointerEvent`. `kind` is 0 for a mouse, 1 for touch and 2 for a pen.
-/// `position` is in CSS pixels from the canvas's top-left.
-pub const BrowserPointer = struct {
-    id: u32,
-    kind: u32,
-    position: [2]f32,
-    pressure: f32 = 1,
-    tilt_degrees: [2]f32 = .{ 0, 0 },
+pub const BrowserPointer = browser_input.BrowserPointer;
+
+/// The page's change to the field of its text-input session, a `zui.TextEdit`
+/// that always says where the selection goes.
+pub const BrowserTextEdit = struct {
+    field: u64,
+    revision: u32,
+    replace: [2]u32,
+    selection: [2]u32,
     at_milliseconds: f64,
 };
 
@@ -118,8 +120,8 @@ pub const PageEnvironment = struct {
 ///   that takes the turns.
 /// - `showCursor`: the canvas's cursor.
 /// - `run`: the event loop, which takes each turn as scheduled until `.ended`.
-/// - `showTextInput`: the caret's x, y, width and height in CSS pixels from
-///   the canvas's top-left, or null to hide the text field.
+/// - `showTextInput`: the text-input session, a `zui_web.PageTextInput` in
+///   JSON, or null to hide the text field.
 /// - `writeClipboard`: valid UTF-8 to copy.
 /// - `readClipboard`: call `answerClipboardRead` or `failClipboardRead` with
 ///   the same id later.
@@ -157,7 +159,8 @@ pub fn HostOn(comptime Platform: type) type {
         device_pixel_ratio: f32 = 1,
         inbox: Inbox = .{},
         shown_cursor: ?zui.Cursor = null,
-        shown_text_input: ?[4]f32 = null,
+        text_input_json: [2][PageTextInput.json_bytes_most]u8 = undefined,
+        shown_text_input: ?[]const u8 = null,
         css_pixels_per_unit: f32 = 1,
         pending_clipboard_read: ?PendingClipboardRead = null,
         clipboard_reads: u32 = 0,
@@ -266,7 +269,17 @@ pub fn HostOn(comptime Platform: type) type {
                 return true;
             }
 
-            fn pushText(self: *Inbox, utf8: []const u8) void {
+            /// Copies the text `event` points to. A composition replaces the one just
+            /// before it.
+            fn pushWithText(self: *Inbox, event: zui.Event) void {
+                if (event == .composition and self.event_count > 0) {
+                    const last = self.events_in_css_pixels[self.event_count - 1];
+                    if (last == .composition and last.composition.field == event.composition.field) {
+                        self.event_count -= 1;
+                        self.text_len -= last.composition.text.len;
+                    }
+                }
+                const utf8 = zui.RecordBuilder.borrowedBytes(event);
                 const fits = utf8.len <= inbox_text_capacity - self.text_len and self.makeRoom();
                 if (!fits) {
                     self.dropped_text_bytes +|= std.math.lossyCast(u32, utf8.len);
@@ -275,7 +288,14 @@ pub fn HostOn(comptime Platform: type) type {
                 const start = self.text_len;
                 @memcpy(self.text[start..][0..utf8.len], utf8);
                 self.text_len += utf8.len;
-                self.push(.{ .text = self.text[start..self.text_len] });
+                var kept = event;
+                switch (kept) {
+                    .text => |*text| text.* = self.text[start..self.text_len],
+                    .composition => |*composition| composition.text = self.text[start..self.text_len],
+                    .text_edit => |*edit| edit.text = self.text[start..self.text_len],
+                    else => unreachable,
+                }
+                self.push(kept);
             }
 
             fn clear(self: *Inbox) void {
@@ -331,7 +351,7 @@ pub fn HostOn(comptime Platform: type) type {
             if (!self.context_lost and self.page_shown) try self.resumeSurfaces();
             if (self.context_lost) self.suspendSurfaces();
             const next = try self.driver.step() orelse return self.end();
-            // After the step, so the application polled the `suspend` first.
+            // After the step, so the application polled the `background` first.
             if (!self.page_shown) self.suspendSurfaces();
             self.scheduleTurn(self.scheduleAfter(next, stepped));
         }
@@ -454,21 +474,21 @@ pub fn HostOn(comptime Platform: type) type {
             if (shown == self.page_shown) return;
             self.page_shown = shown;
             if (shown) self.redraw_requested = true else self.frame_clock.forgetUnansweredFrame();
-            self.deliver(.{ .lifecycle = if (shown) .@"resume" else .@"suspend" });
+            self.deliver(.{ .lifecycle = if (shown) .foreground else .background });
         }
 
         pub fn pointerDown(self: *Self, pointer: BrowserPointer, browser_button: u32) void {
             const pressed = browser_input.button(browser_button) orelse return;
-            self.deliver(.{ .pointer_down = .{ .pointer = pointerOf(pointer), .button = pressed } });
+            self.deliver(.{ .pointer_down = .{ .pointer = browser_input.pointer(pointer), .button = pressed } });
         }
 
         pub fn pointerUp(self: *Self, pointer: BrowserPointer, browser_button: u32) void {
             const released = browser_input.button(browser_button) orelse return;
-            self.deliver(.{ .pointer_up = .{ .pointer = pointerOf(pointer), .button = released } });
+            self.deliver(.{ .pointer_up = .{ .pointer = browser_input.pointer(pointer), .button = released } });
         }
 
         pub fn pointerMove(self: *Self, pointer: BrowserPointer) void {
-            self.deliver(.{ .pointer_move = .{ .pointer = pointerOf(pointer) } });
+            self.deliver(.{ .pointer_move = .{ .pointer = browser_input.pointer(pointer) } });
         }
 
         pub fn pointerCancel(self: *Self, browser_pointer_id: u32, browser_kind: u32) void {
@@ -479,47 +499,36 @@ pub fn HostOn(comptime Platform: type) type {
             self.deliver(.{ .pointer_leave = browser_input.pointerId(browser_input.pointerKind(browser_kind), browser_pointer_id) });
         }
 
-        pub fn wheel(self: *Self, css_position: [2]f32, delta: [2]f32, browser_delta_mode: u32, at_milliseconds: f64) void {
-            self.deliver(.{ .wheel = .{
-                .position = css_position,
-                .delta = browser_input.wheelDeltaInCssPixels(delta, browser_delta_mode, self.canvas_css_size),
-                .at = browser_input.instant(at_milliseconds),
-            } });
+        pub fn wheel(self: *Self, css_position: [2]f32, delta: [2]f32, browser_delta_mode: u32, modifier_bits: u32, at_milliseconds: f64) void {
+            self.deliver(.{ .wheel = browser_input.wheel(css_position, delta, browser_delta_mode, modifier_bits, at_milliseconds) });
         }
 
-        /// `browser_modifier_bits` are `shiftKey`, `ctrlKey`, `altKey` and `metaKey`,
-        /// from the lowest bit.
-        pub fn key(self: *Self, down: bool, browser_key: []const u8, code: []const u8, browser_modifier_bits: u32, repeat: bool, at_milliseconds: f64) void {
-            const event: zui.KeyEvent = .{
-                .key = browser_input.logicalKey(browser_key, code),
-                .modifiers = browser_input.modifiers(browser_modifier_bits),
-                .repeat = repeat,
-                .scancode = browser_input.scancode(code),
-                .at = browser_input.instant(at_milliseconds),
-            };
+        /// `modifier_bits` are Shift, Control, Alt, Meta, AltGraph, CapsLock and
+        /// NumLock, from the lowest bit.
+        pub fn key(self: *Self, down: bool, browser_key: []const u8, code: []const u8, modifier_bits: u32, repeat: bool, at_milliseconds: f64) void {
+            const event = browser_input.keyEvent(browser_key, code, modifier_bits, repeat, at_milliseconds);
             self.deliver(if (down) .{ .key_down = event } else .{ .key_up = event });
         }
 
         pub fn typed(self: *Self, utf8: []const u8) void {
-            self.inbox.pushText(utf8);
+            self.inbox.pushWithText(.{ .text = utf8 });
+            self.needTurn();
+        }
+
+        /// Offsets are UTF-8 bytes: `caret` in `utf8`, `replace` in the field's text.
+        pub fn compose(self: *Self, field: u64, utf8: []const u8, caret: u32, replace: ?[2]u32, at_milliseconds: f64) void {
+            self.inbox.pushWithText(.{ .composition = .{ .field = field, .text = utf8, .caret = caret, .replace = replace, .at = browser_input.instant(at_milliseconds) } });
+            self.needTurn();
+        }
+
+        pub fn editText(self: *Self, edit: BrowserTextEdit, utf8: []const u8) void {
+            self.inbox.pushWithText(.{ .text_edit = .{ .field = edit.field, .revision = edit.revision, .replace = edit.replace, .text = utf8, .selection = edit.selection, .at = browser_input.instant(edit.at_milliseconds) } });
             self.needTurn();
         }
 
         fn deliver(self: *Self, event: zui.Event) void {
             self.inbox.push(event);
             self.needTurn();
-        }
-
-        fn pointerOf(pointer: BrowserPointer) zui.Pointer {
-            const kind = browser_input.pointerKind(pointer.kind);
-            return .{
-                .id = browser_input.pointerId(kind, pointer.id),
-                .kind = kind,
-                .position = pointer.position,
-                .at = browser_input.instant(pointer.at_milliseconds),
-                .pressure = if (kind == .mouse) 1 else pointer.pressure,
-                .tilt = .{ std.math.degreesToRadians(pointer.tilt_degrees[0]), std.math.degreesToRadians(pointer.tilt_degrees[1]) },
-            };
         }
 
         pub fn zuiPoll(self: *Self, window: zui.WindowId, record: *zui.RecordBuilder) bool {
@@ -535,11 +544,7 @@ pub fn HostOn(comptime Platform: type) type {
             });
             self.reportEnvironment(record);
             for (self.inbox.events_in_css_pixels[0..self.inbox.event_count]) |queued| {
-                const converted = browser_input.inLayoutUnits(queued, css_pixels_per_unit);
-                switch (converted) {
-                    .text => |text| record.appendText(text),
-                    else => record.append(converted),
-                }
+                record.append(browser_input.inLayoutUnits(queued, css_pixels_per_unit));
             }
             record.dropped_events +|= self.inbox.dropped_events;
             record.dropped_text_bytes +|= self.inbox.dropped_text_bytes;
@@ -607,16 +612,20 @@ pub fn HostOn(comptime Platform: type) type {
                 self.shown_cursor = requests.cursor;
                 self.platform.showCursor(requests.cursor);
             }
-            const text_input: ?[4]f32 = if (requests.text_input) |area| .{
-                area.caret.x * self.css_pixels_per_unit,
-                area.caret.y * self.css_pixels_per_unit,
-                area.caret.width * self.css_pixels_per_unit,
-                area.caret.height * self.css_pixels_per_unit,
-            } else null;
-            if (!std.meta.eql(self.shown_text_input, text_input)) {
-                self.shown_text_input = text_input;
-                self.platform.showTextInput(text_input);
-            }
+            self.showTextInput(requests.text_input);
+        }
+
+        fn showTextInput(self: *Self, requested: ?zui.TextInputSession) void {
+            const session = requested orelse {
+                if (self.shown_text_input != null) self.platform.showTextInput(null);
+                self.shown_text_input = null;
+                return;
+            };
+            const first_is_shown = if (self.shown_text_input) |shown| shown.ptr == &self.text_input_json[0] else false;
+            const json = PageTextInput.writeJson(&self.text_input_json[@intFromBool(first_is_shown)], session, self.css_pixels_per_unit);
+            if (self.shown_text_input) |shown| if (std.mem.eql(u8, shown, json)) return;
+            self.shown_text_input = json;
+            self.platform.showTextInput(json);
         }
     };
 }
@@ -643,7 +652,7 @@ fn checkPlatform(comptime Platform: type) void {
     };
     if (!runs_turns) @compileError("zui_web: " ++ name ++ ".run must be " ++ run_name ++ ", found " ++ @typeName(@TypeOf(Platform.run)));
     const page_calls = [_]struct { name: []const u8, Expected: type, expected_name: []const u8 }{
-        .{ .name = "showTextInput", .Expected = fn (*Platform, ?[4]f32) void, .expected_name = "fn (*" ++ name ++ ", ?[4]f32) void" },
+        .{ .name = "showTextInput", .Expected = fn (*Platform, ?[]const u8) void, .expected_name = "fn (*" ++ name ++ ", ?[]const u8) void" },
         .{ .name = "writeClipboard", .Expected = fn (*Platform, []const u8) void, .expected_name = "fn (*" ++ name ++ ", []const u8) void" },
         .{ .name = "readClipboard", .Expected = fn (*Platform, u32) void, .expected_name = "fn (*" ++ name ++ ", u32) void" },
         .{ .name = "openUrl", .Expected = fn (*Platform, []const u8) void, .expected_name = "fn (*" ++ name ++ ", []const u8) void" },
@@ -665,7 +674,7 @@ const ScriptedPlatform = struct {
     schedules: u32 = 0,
     cursors: [8]zui.Cursor = undefined,
     cursor_count: usize = 0,
-    text_inputs: [8]?[4]f32 = undefined,
+    shown_text_input: ?[]const u8 = null,
     text_input_count: usize = 0,
     clipboard: [64 * 1024]u8 = undefined,
     clipboard_len: usize = 0,
@@ -702,8 +711,8 @@ const ScriptedPlatform = struct {
         self.cursor_count += 1;
     }
 
-    pub fn showTextInput(self: *ScriptedPlatform, caret: ?[4]f32) void {
-        self.text_inputs[self.text_input_count] = caret;
+    pub fn showTextInput(self: *ScriptedPlatform, json: ?[]const u8) void {
+        self.shown_text_input = json;
         self.text_input_count += 1;
     }
 
@@ -926,9 +935,9 @@ test "an input batch becomes the next record's events in layout units at the pag
     host.begin(testing.io, driver.driver());
     try host.turns().take();
     host.pointerMove(.{ .id = 1, .kind = 0, .position = .{ 30, 60 }, .at_milliseconds = 10 });
-    host.pointerDown(.{ .id = 4, .kind = 1, .position = .{ 15, 15 }, .pressure = 0.5, .at_milliseconds = 11 }, 0);
-    host.pointerDown(.{ .id = 1, .kind = 0, .position = .{ 30, 60 }, .at_milliseconds = 11 }, 3);
-    host.wheel(.{ 30, 60 }, .{ 0, 3 }, @intFromEnum(browser_input.WheelDeltaMode.line), 12);
+    host.pointerDown(.{ .id = 4, .kind = 1, .position = .{ 15, 15 }, .buttons = 1, .modifier_bits = 0b10, .pressure = 0.5, .contact_css_pixels = .{ 30, 15 }, .at_milliseconds = 11 }, 0);
+    host.pointerDown(.{ .id = 1, .kind = 0, .position = .{ 30, 60 }, .at_milliseconds = 11 }, 9);
+    host.wheel(.{ 30, 60 }, .{ 0, 3 }, @intFromEnum(browser_input.WheelDeltaMode.line), 0b10, 12);
     host.key(true, "a", "KeyA", 0b0001, false, 13);
     host.typed("hé");
     try host.turns().take();
@@ -945,10 +954,45 @@ test "an input batch becomes the next record's events in layout units at the pag
     try testing.expectEqual(zui.PointerKind.touch, events[1].pointer_down.pointer.kind);
     try testing.expectEqualDeep([2]f32{ 10, 10 }, events[1].pointer_down.pointer.position);
     try testing.expectEqual(0.5, events[1].pointer_down.pointer.pressure);
-    try testing.expectEqualDeep([2]f32{ 0, 3 * browser_input.wheel_line_css_pixels / 1.5 }, events[2].wheel.delta);
+    try testing.expectEqualDeep([2]f32{ 20, 10 }, events[1].pointer_down.pointer.contact);
+    try testing.expectEqual(zui.Buttons.of(&.{.primary}), events[1].pointer_down.pointer.buttons);
+    try testing.expectEqual(zui.Modifiers{ .control = true }, events[1].pointer_down.pointer.modifiers);
+    try testing.expectEqualDeep(zui.Wheel{ .position = .{ 20, 40 }, .delta = .{ 0, 3 }, .unit = .lines, .modifiers = .{ .control = true }, .at = at(12) }, events[2].wheel);
     try testing.expectEqual(zui.Key.a, events[3].key_down.key);
+    try testing.expectEqual(zui.PhysicalKey.key_a, events[3].key_down.physical);
     try testing.expect(events[3].key_down.modifiers.shift);
     try testing.expectEqualStrings("hé", events[4].text);
+}
+
+test "a wheel's pixels become layout units, and its lines and pages are the core's to scale" {
+    var host = scriptedHost();
+    var driver: ScriptedDriver = .{ .host = &host, .zoom = 2 };
+    try startedHost(&driver);
+    for ([_]browser_input.WheelDeltaMode{ .pixel, .line, .page }) |mode| host.wheel(.{ 4, 4 }, .{ 0, 8 }, @intFromEnum(mode), 0, 1);
+    try host.turns().take();
+    for (driver.events(), [_]zui.WheelUnit{ .units, .lines, .pages }, [_]f32{ 4, 8, 8 }) |event, unit, delta| {
+        try testing.expectEqual(unit, event.wheel.unit);
+        try testing.expectEqual(delta, event.wheel.delta[1]);
+    }
+}
+
+test "compositions between two polls become the last of them, before the text they commit" {
+    var host = scriptedHost();
+    var driver: ScriptedDriver = .{ .host = &host };
+    try startedHost(&driver);
+    for (0..ScriptedHost.inbox_text_capacity) |_| host.compose(7, "に", 3, null, 1);
+    host.compose(7, "日本", 3, .{ 2, 5 }, 2);
+    host.typed("日本語");
+    host.compose(7, "", 0, null, 3);
+    host.editText(.{ .field = 7, .revision = 4, .replace = .{ 2, 5 }, .selection = .{ 4, 4 }, .at_milliseconds = 4 }, "é");
+    try host.turns().take();
+    try testing.expectEqualDeep(@as([]const zui.Event, &.{
+        .{ .composition = .{ .field = 7, .text = "日本", .caret = 3, .replace = .{ 2, 5 }, .at = at(2) } },
+        .{ .text = "日本語" },
+        .{ .composition = .{ .field = 7, .text = "", .caret = 0, .at = at(3) } },
+        .{ .text_edit = .{ .field = 7, .revision = 4, .replace = .{ 2, 5 }, .text = "é", .selection = .{ 4, 4 }, .at = at(4) } },
+    }), driver.events());
+    try testing.expectEqual(0, driver.builder.?.dropped_text_bytes);
 }
 
 test "a resize changes the viewport and scale, and asks for a turn" {
@@ -1234,7 +1278,7 @@ test "a language tag longer than a locale holds keeps the whole subtags that fit
     try testing.expectEqualStrings("en-US-x-twain-and-tom", environment.locale.tag());
 }
 
-test "a hidden page is suspend in the next record, then draws nothing, and shown again is resume" {
+test "a hidden page is background in the next record, then draws nothing, and shown again is foreground" {
     var host = scriptedHost();
     var driver: ScriptedDriver = .{ .host = &host };
     try startedHost(&driver);
@@ -1243,7 +1287,7 @@ test "a hidden page is suspend in the next record, then draws nothing, and shown
     try testing.expectEqual(Schedule.animation_frame, host.platform.scheduled);
     try host.turns().take();
     try testing.expectEqual(1, driver.events().len);
-    try testing.expectEqual(zui.Lifecycle.@"suspend", driver.events()[0].lifecycle);
+    try testing.expectEqual(zui.Lifecycle.background, driver.events()[0].lifecycle);
     try testing.expectEqual(1, driver.suspends);
     try testing.expectEqual(Schedule.input, host.platform.scheduled);
 
@@ -1259,7 +1303,7 @@ test "a hidden page is suspend in the next record, then draws nothing, and shown
     const events = driver.events();
     try testing.expectEqual(3, events.len);
     try testing.expectEqual(zui.PointerId.mouse, events[0].pointer_move.pointer.id);
-    try testing.expectEqual(zui.Lifecycle.@"resume", events[1].lifecycle);
+    try testing.expectEqual(zui.Lifecycle.foreground, events[1].lifecycle);
     try testing.expectEqual(zui.Event.redraw, events[2]);
 }
 
@@ -1355,18 +1399,45 @@ test "a URL is handed to the page, and one zui.isOpenableUrl refuses is not" {
     try testing.expectEqualStrings("https://ziglang.org/", host.platform.opened_url[0..host.platform.opened_url_len]);
 }
 
-test "a frame asking for text input places the field at its caret in CSS pixels, and one that stops takes it away" {
+test "a frame's text-input session reaches the page once for each change, its caret in CSS pixels, and one without takes it away" {
     var host = scriptedHost();
     var driver: ScriptedDriver = .{ .host = &host, .zoom = 1.5 };
     try startedHost(&driver);
-    const caret: zui.TextInputArea = .{ .caret = .{ .x = 10, .y = 20, .width = 2, .height = 16 } };
-    host.zuiApply(.main, .{ .text_input = caret });
-    host.zuiApply(.main, .{ .text_input = caret });
+    var session: zui.TextInputSession = .{
+        .field = std.math.maxInt(u64),
+        .caret = .{ .x = 10, .y = 20, .width = 2, .height = 16 },
+        .surrounding = "caf\"é",
+        .surrounding_start = 100,
+        .selection = .{ 103, 106 },
+        .revision = 3,
+        .purpose = .email,
+    };
+    host.zuiApply(.main, .{ .text_input = session });
+    host.zuiApply(.main, .{ .text_input = session });
+    try testing.expectEqual(1, host.platform.text_input_count);
+    const shown = try std.json.parseFromSlice(PageTextInput, testing.allocator, host.platform.shown_text_input.?, .{});
+    defer shown.deinit();
+    try testing.expectEqualDeep(PageTextInput{
+        .field = "18446744073709551615",
+        .revision = 3,
+        .caret = .{ 15, 30, 3, 24 },
+        .text = "caf\"é",
+        .text_start = 100,
+        .selection = .{ 103, 106 },
+        .concealed = false,
+        .attributes = .of(.email, .{}, .default),
+    }, shown.value);
+
+    for (4..7) |revision| {
+        session.revision = @intCast(revision);
+        host.zuiApply(.main, .{ .text_input = session });
+        host.zuiApply(.main, .{ .text_input = session });
+    }
+    try testing.expectEqual(4, host.platform.text_input_count);
     host.zuiApply(.main, .{});
     host.zuiApply(.main, .{});
-    try testing.expectEqual(2, host.platform.text_input_count);
-    try testing.expectEqualDeep(@as(?[4]f32, .{ 15, 30, 3, 24 }), host.platform.text_inputs[0]);
-    try testing.expectEqual(@as(?[4]f32, null), host.platform.text_inputs[1]);
+    try testing.expectEqual(5, host.platform.text_input_count);
+    try testing.expectEqual(null, host.platform.shown_text_input);
 }
 
 fn presentFrame(host: *ScriptedHost, number: u64) void {
@@ -1569,12 +1640,12 @@ test "each request of the platform to redraw is one .redraw in the next record" 
 
     host.showPage(false);
     try host.turns().take();
-    try testing.expectEqual(zui.Event{ .lifecycle = .@"suspend" }, driver.events()[0]);
+    try testing.expectEqual(zui.Event{ .lifecycle = .background }, driver.events()[0]);
     try testing.expectEqual(0, redrawsIn(&driver));
     host.showPage(true);
     try host.turns().take();
     try testing.expectEqual(2, driver.events().len);
-    try testing.expectEqual(zui.Event{ .lifecycle = .@"resume" }, driver.events()[0]);
+    try testing.expectEqual(zui.Event{ .lifecycle = .foreground }, driver.events()[0]);
     try testing.expectEqual(zui.Event.redraw, driver.events()[1]);
 
     host.loseContext();

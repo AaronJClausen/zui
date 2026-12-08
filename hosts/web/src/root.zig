@@ -12,6 +12,8 @@ pub const Schedule = host.Schedule;
 pub const Turns = host.Turns;
 pub const AnimationFrameClock = @import("animation_frame_clock.zig").AnimationFrameClock;
 pub const BrowserPointer = host.BrowserPointer;
+pub const BrowserTextEdit = host.BrowserTextEdit;
+pub const PageTextInput = @import("page_text_input.zig").PageTextInput;
 pub const PageEnvironment = host.PageEnvironment;
 const browser_host = @import("browser_host.zig");
 pub const Host = browser_host.Host;
@@ -297,12 +299,14 @@ test "a record of every event the demo's records hold, each as large as it is wr
     var records: RecordStream(DemoUi) = try .init(testing.allocator, .{ .fingerprint = std.math.maxInt(u64) });
     defer records.deinit(testing.allocator);
     const farthest: zui.Instant = .fromNanoseconds(std.math.maxInt(u64));
-    const widest: zui.Pointer = .{ .id = @enumFromInt(std.math.maxInt(u32)), .kind = .pen, .position = .{ -1e30, 1e30 }, .at = farthest, .pressure = 0.5, .tilt = .{ 1, -1 } };
+    const widest: zui.Pointer = .{ .id = @enumFromInt(std.math.maxInt(u32)), .kind = .pen, .position = .{ -1e30, 1e30 }, .at = farthest, .buttons = .{ .mask = std.math.maxInt(u32) }, .modifiers = .{ .shift = true, .num_lock = true }, .pressure = 0.5, .tilt = .{ 1, -1 }, .twist = 3, .contact = .{ 1e30, 1e30 } };
     const largest = [_]zui.Event{
         .{ .pointer_down = .{ .pointer = widest, .button = .middle } },
-        .{ .key_down = .{ .key = .unidentified, .modifiers = .{ .shift = true, .super = true }, .repeat = true, .scancode = std.math.maxInt(u32), .at = farthest } },
+        .{ .key_down = .{ .key = .unidentified, .physical = .meta_right, .modifiers = .{ .shift = true, .super = true }, .repeat = true, .scancode = std.math.maxInt(u32), .at = farthest } },
         .{ .environment = .{ .locale = comptime zui.Locale.parse("x" ** zui.Locale.capacity) catch unreachable } },
-        .{ .wheel = .{ .position = .{ 1, 2 }, .delta = .{ 3, 4 }, .at = farthest } },
+        .{ .wheel = .{ .position = .{ 1, 2 }, .delta = .{ 3, 4 }, .unit = .pages, .modifiers = .{ .control = true }, .at = farthest } },
+        .{ .composition = .{ .field = std.math.maxInt(u64), .text = "", .caret = 0, .replace = @splat(std.math.maxInt(u32)), .at = farthest } },
+        .{ .text_edit = .{ .field = std.math.maxInt(u64), .revision = std.math.maxInt(u32), .replace = @splat(std.math.maxInt(u32)), .text = "", .selection = @splat(std.math.maxInt(u32)), .at = farthest } },
     };
     records.builder.appendText("x" ** DemoUi.limits.max_text_input_bytes);
     while (records.builder.event_count < records.builder.event_buffer.len) {
@@ -323,10 +327,42 @@ test "a browser's key is the one its name or its place on the keyboard means" {
     try testing.expectEqual(zui.Key.page_down, browser_input.logicalKey("PageDown", "PageDown"));
     try testing.expectEqual(zui.Key.space, browser_input.logicalKey(" ", "Space"));
     try testing.expectEqual(zui.Key.super, browser_input.logicalKey("Meta", "MetaLeft"));
-    try testing.expectEqual(zui.Key.unidentified, browser_input.logicalKey("AudioVolumeUp", "AudioVolumeUp"));
+    try testing.expectEqual(zui.Key.volume_up, browser_input.logicalKey("AudioVolumeUp", "AudioVolumeUp"));
+    try testing.expectEqual(zui.Key.f24, browser_input.logicalKey("F24", "F24"));
+    try testing.expectEqual(zui.Key.numpad_1, browser_input.logicalKey("1", "Numpad1"));
+    try testing.expectEqual(zui.Key.end, browser_input.logicalKey("End", "Numpad1"));
+    try testing.expectEqual(zui.Key.numpad_add, browser_input.logicalKey("+", "NumpadAdd"));
+    try testing.expectEqual(zui.Key.enter, browser_input.logicalKey("Enter", "NumpadEnter"));
+    try testing.expectEqual(zui.Key.unidentified, browser_input.logicalKey("LaunchMail", "LaunchMail"));
     try testing.expectEqual(0, browser_input.scancode(""));
     try testing.expect(browser_input.scancode("KeyA") != browser_input.scancode("KeyB"));
     try testing.expectEqual(zui.Modifiers{ .control = true, .super = true }, browser_input.modifiers(0b1010));
+    try testing.expectEqual(zui.Modifiers{ .shift = true, .caps_lock = true, .num_lock = true }, browser_input.modifiers(0b110_0001));
+}
+
+test "AltGr, which a Windows layout reports with Control and Alt, is AltGr alone" {
+    try testing.expectEqual(zui.Modifiers{ .alt_graph = true, .shift = true }, browser_input.modifiers(0b1_0111));
+    try testing.expectEqual(zui.Modifiers{ .alt_graph = true, .control = true }, browser_input.modifiers(0b1_0010));
+}
+
+test "a browser's code is the physical key of its name, whatever the layout" {
+    for ([_]struct { []const u8, zui.PhysicalKey }{
+        .{ "KeyW", .key_w },
+        .{ "Digit1", .digit_1 },
+        .{ "F13", .f13 },
+        .{ "ShiftLeft", .shift_left },
+        .{ "Numpad0", .numpad_0 },
+        .{ "NumpadEnter", .numpad_enter },
+        .{ "IntlBackslash", .intl_backslash },
+        .{ "Lang1", .lang1 },
+        .{ "AudioVolumeUp", .audio_volume_up },
+        .{ "", .unidentified },
+        .{ "LaunchMail", .unidentified },
+    }) |case| try testing.expectEqual(case[1], browser_input.physicalKey(case[0]));
+    const z_on_a_french_layout = browser_input.keyEvent("z", "KeyW", 0, true, 5);
+    try testing.expectEqual(zui.Key.z, z_on_a_french_layout.key);
+    try testing.expectEqual(zui.PhysicalKey.key_w, z_on_a_french_layout.physical);
+    try testing.expect(z_on_a_french_layout.repeat);
 }
 
 test "a browser's pointers, buttons and wheel are zui's" {
@@ -335,10 +371,23 @@ test "a browser's pointers, buttons and wheel are zui's" {
     try testing.expect(browser_input.pointerId(.pen, std.math.maxInt(u32)) != .mouse);
     try testing.expectEqual(zui.PointerKind.touch, browser_input.pointerKind(1));
     try testing.expectEqual(zui.Button.secondary, browser_input.button(2));
-    try testing.expectEqual(null, browser_input.button(3));
-    try testing.expectEqualDeep([2]f32{ 0, 40 }, browser_input.wheelDeltaInCssPixels(.{ 0, 3 }, 1, .{ 800, 600 }));
-    try testing.expectEqualDeep([2]f32{ -800, 600 }, browser_input.wheelDeltaInCssPixels(.{ -1, 1 }, 2, .{ 800, 600 }));
-    try testing.expectEqualDeep([2]f32{ 2.5, 120 }, browser_input.wheelDeltaInCssPixels(.{ 2.5, 120 }, 0, .{ 800, 600 }));
+    try testing.expectEqual(zui.Button.back, browser_input.button(3));
+    try testing.expectEqual(null, browser_input.button(6));
+    try testing.expectEqual(zui.Buttons.of(&.{ .secondary, .middle, .forward }), browser_input.buttons(0b1_0110));
+    try testing.expectEqual(zui.WheelUnit.units, browser_input.wheel(.{ 0, 0 }, .{ 0, 1 }, 0, 0, 0).unit);
+    try testing.expectEqual(zui.WheelUnit.lines, browser_input.wheel(.{ 0, 0 }, .{ 0, 1 }, 1, 0, 0).unit);
+    try testing.expectEqual(zui.WheelUnit.pages, browser_input.wheel(.{ 0, 0 }, .{ 0, 1 }, 2, 0, 0).unit);
+}
+
+test "a pen carries its twist, its eraser presses as the primary button, and only a touch has a contact" {
+    const erasing = browser_input.pointer(.{ .id = 3, .kind = 3, .position = .{ 1, 2 }, .buttons = 32, .twist_degrees = 180, .contact_css_pixels = .{ 1, 1 }, .at_milliseconds = 1 });
+    try testing.expectEqual(zui.PointerKind.eraser, erasing.kind);
+    try testing.expectEqual(browser_input.pointerId(.pen, 3), erasing.id);
+    try testing.expectEqual(zui.Buttons.of(&.{.primary}), erasing.buttons);
+    try testing.expectEqual(zui.Button.primary, browser_input.button(5));
+    try testing.expectApproxEqAbs(std.math.pi, erasing.twist, 1e-6);
+    try testing.expectEqualDeep([2]f32{ 0, 0 }, erasing.contact);
+    try testing.expectEqualDeep([2]f32{ 20, 24 }, browser_input.pointer(.{ .id = 4, .kind = 1, .position = .{ 1, 2 }, .contact_css_pixels = .{ 20, 24 }, .at_milliseconds = 1 }).contact);
 }
 
 test "every cursor has a CSS name of its own" {
@@ -392,6 +441,7 @@ test "TrueType text is a glyph primitive for each inked glyph, where the layout 
 test {
     _ = host;
     _ = browser_host;
+    _ = @import("page_text_input.zig");
     _ = @import("stepped_io.zig");
     _ = @import("text.zig");
 }

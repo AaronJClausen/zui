@@ -36,6 +36,35 @@ export fn zuiTourTextReceivedBytesForCheck() usize {
     return text_received_len;
 }
 
+var composition_shown: [256]u8 = undefined;
+var composition_shown_len: usize = 0;
+
+/// The focused field's composition, as the newest frame declared it.
+export fn zuiTourCompositionForCheck() usize {
+    return @intFromPtr(&composition_shown);
+}
+
+export fn zuiTourCompositionBytesForCheck() usize {
+    return composition_shown_len;
+}
+
+fn keepCompositionShown(ui: *const Tour.Ui) void {
+    const composed = if (ui.composition()) |composition| composition.text else "";
+    composition_shown_len = @min(composed.len, composition_shown.len);
+    @memcpy(composition_shown[0..composition_shown_len], composed[0..composition_shown_len]);
+}
+
+var backgrounds_received: u32 = 0;
+var foregrounds_received: u32 = 0;
+
+export fn zuiTourBackgroundsReceivedForCheck() u32 {
+    return backgrounds_received;
+}
+
+export fn zuiTourForegroundsReceivedForCheck() u32 {
+    return foregrounds_received;
+}
+
 var redraws_received: u32 = 0;
 
 export fn zuiTourRedrawsReceivedForCheck() u32 {
@@ -53,9 +82,14 @@ export fn zuiTourLastShownFrameNumberForCheck() f64 {
     return @floatFromInt(shown.frame);
 }
 
-fn keepTextReceived(record: *const zui.RecordBuilder) void {
+fn keepEventsReceived(record: *const zui.RecordBuilder) void {
     for (record.events()) |event| switch (event) {
         .redraw => redraws_received += 1,
+        .lifecycle => |change| switch (change) {
+            .background => backgrounds_received += 1,
+            .foreground => foregrounds_received += 1,
+            else => {},
+        },
         .text => |typed| {
             const kept = @min(typed.len, text_received.len - text_received_len);
             @memcpy(text_received[text_received_len..][0..kept], typed[0..kept]);
@@ -125,11 +159,12 @@ const TourInWorker = struct {
     }
 
     pub fn zuiRecord(app: *TourInWorker, record: *zui.RecordBuilder) void {
-        keepTextReceived(record);
+        keepEventsReceived(record);
         app.tour.zuiRecord(record);
     }
 
     pub fn zuiDeclare(app: *TourInWorker, ui: *Tour.Ui) void {
+        keepCompositionShown(ui);
         app.tour.zuiDeclare(ui);
     }
 

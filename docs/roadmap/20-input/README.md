@@ -28,5 +28,5 @@ slices it then.
 | Item | Status |
 |---|---|
 | `20-input:03-frame-requests` Requests declaration can make | not started |
-| `20-input:04-hosts-adopt` The hosts report it | in progress: the terminal done |
+| `20-input:04-hosts-adopt` The hosts report it | in progress: the terminal and the web done |
 | `20-input:05-system-settings` The interaction settings the system gives | not started |

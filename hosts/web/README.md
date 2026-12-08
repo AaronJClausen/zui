@@ -127,16 +127,27 @@ canvas's pointer, wheel, key and text events, its size and
 `devicePixelRatio` into calls the client makes records of, as
 `zui_wire.Client` does: a record is written only when it holds events or
 the canvas's size or scale changed, the stream's header before the
-first, and the application's host counts the time between them. A key is
-the one its `key` names, or for a digit or a mark, the one its `code`
-places, so Ctrl+2 is Ctrl+2 on any layout; a key that types a character
-also sends it as text. The cursor each frame asks for is set on the
-canvas. `zig build test-input` gives the page a mouse, keys, the wheel,
-a touch and a resize through headless Chromium, runs the tour on the
-records the client wrote, checks that each holds what the page was given
-and that the tour moved between screens on the click and the shortcuts,
-and sends the tour's frames back to the page, which must show the
-pointer cursor over the rail.
+first, and the application's host counts the time between them. A
+pointer carries every button held, the modifiers, a pen's tilt and
+twist, a touch's contact, and whether a pen erases. The wheel's
+`deltaMode` is its unit, `units`, `lines` or `pages`, which the core
+scales; Control with it, as Chromium sends a touchpad's pinch, zooms. A
+key is the one its `key` names, or for a digit, a mark or the keypad,
+the one its `code` places, so Ctrl+2 is Ctrl+2 on any layout, and
+`physical` is its `code`. The keypad's Enter is `.enter`, which the core
+and the widgets act on, and only its `physical` is `.numpad_enter`.
+AltGr and the locks are modifiers; where a layout reports AltGr with
+Control and Alt, it is AltGr alone. A key that types a character also
+sends it as text. The page hidden and shown is `background` and
+`foreground`. The cursor each frame asks for is set on the canvas, and
+its text-input session given to the hidden text field, described below.
+`zig build test-input` gives the page a mouse, keys, the wheel, a touch,
+a composition, edits no key made, another tab in front and a resize
+through headless Chromium, runs the tour on the records the client
+wrote, checks that each holds what the page was given and that the tour
+moved between screens on the click and the shortcuts, and sends the
+tour's frames back to the page, which must show the pointer cursor over
+the rail.
 
 **The tour in a worker.** `zig build` also writes
 `zig-out/web/zui-web-tour.wasm`, the tour built for
@@ -205,9 +216,9 @@ the `zui.EnvironmentChange` it becomes; until the page says otherwise
 each is `zui.Environment`'s default, the first record reports them all,
 and a record after reports only those that changed. A locale longer than
 `zui.Locale` holds keeps the whole subtags that fit. `showPage(false)`,
-the page hidden, is `suspend` in the next record, after which the
+the page hidden, is `background` in the next record, after which the
 surfaces are suspended and nothing is drawn; `showPage(true)` is
-`resume`, and the surfaces resume unless the context is lost. Input
+`foreground`, and the surfaces resume unless the context is lost. Input
 waits in an inbox of 256 events and 1,024 bytes of text, in CSS pixels
 until a poll converts them to layout units over the application's zoom;
 what does not fit is dropped and counted in the record. `zig build test`
@@ -362,16 +373,36 @@ serves it as it serves the tour, and the worker must draw it, in at
 least 16 colors, within 30 s (`web/check_review.mjs`).
 
 **Text input and services.** While a frame asks for text input, the host
-posts the caret, in CSS pixels, to the page, which places a hidden text
-field there (`web/page_text_field.mjs`, `HiddenTextField`), transparent
-rather than hidden from layout, so it keeps the focus and the browser's
-IME composes in it; a frame that stops asking takes it away and gives
-the canvas the focus back. While the field has the focus the canvas
-hears no keys: the field sends each key as the canvas would, but a key's
-text comes only from what the field took, its `input` or, for an IME,
-`compositionend`, so a printable key's text reaches the record once. The
-record has no place for a composition in progress, so only committed
-text is sent. `zuiClipboard` copies through the page's
+posts its text-input session to the page as JSON (`PageTextInput`,
+`src/page_text_input.zig`) whenever it changes. The page places a hidden
+text field at the session's caret (`web/page_text_field.mjs`,
+`HiddenTextField`), transparent rather than hidden from layout, so it
+keeps the focus and the browser's IME composes in it; a frame that stops
+asking takes it away and gives the canvas the focus back. The field
+holds the session's surrounding text and selection, or nothing for a
+concealed field, and the session's purpose, hints and Enter key choose
+its `inputmode`, `enterkeyhint`, `autocapitalize`, `autocorrect`,
+`spellcheck` and `autocomplete`. `web/text_changes.mjs` converts between
+the page's UTF-16 offsets and the session's UTF-8 bytes.
+
+While the field has the focus the canvas hears no keys: the field sends
+each key as the canvas would, and keeps the browser from acting on those
+that move the caret or delete, which the application acts on. Text comes
+only from what changed in the field, so it reaches the record once. Text
+typed or committed at the caret is `text`; a composition in progress is
+`composition`, with its caret and the text it is shown in place of; any
+other change, a deletion or a correction that no key made, is a
+`text_edit` naming the session's revision. Enter without a key, or a
+deletion where the field holds nothing to delete, is sent as that key. A
+session that may be older than what the page has sent does not replace
+the field's text, and none does during a composition.
+
+Limits: a browser does not say which clause of a composition is being
+converted, so `target` stays empty; a caret an on-screen keyboard moves
+by itself is not reported; and a concealed field is not a password field
+to the browser.
+
+`zuiClipboard` copies through the page's
 `navigator.clipboard.writeText`, refusing more than 64 KiB or text that
 is not UTF-8, and reads through `readText`, one read at a time (another
 is `Busy`): the page answers with a sink call, the text or the failure
@@ -379,12 +410,15 @@ is `Busy`): the page answers with a sink call, the text or the failure
 host publishes it into the read's sink, with what did not fit its 64 KiB
 counted as left out. `zuiOpenUrl` refuses what `zui.isOpenableUrl`
 refuses and hands the rest to the page, which opens it in a new tab
-(`window.open(url, "_blank", "noopener")`). `test-input` places the
-field and checks that a key typed into it and an IME's composition
-(`Input.imeSetComposition`, `Input.insertText`) each reach the records
-once; `test-host` clicks Settings' Port field, checks the field is
-placed at its caret, that a typed key's and a composition's text reach
-the tour once each, and, with the clipboard's permission granted
+(`window.open(url, "_blank", "noopener")`). `test-input` gives the field
+sessions and checks what it holds, that a key typed into it and an IME's
+composition (`Input.imeSetComposition`, `Input.insertText`) each reach
+the records once, the composition first as `composition`, and that a
+deletion and a replacement without keys are edits; `test-host` clicks
+Settings' Port field, checks the field is placed at its caret, that a
+composition is shown in it before its text arrives, that a typed key's
+and a composition's text reach the tour once each, that a deletion
+without a key changes it, and, with the clipboard's permission granted
 (`Browser.grantPermissions`), that what the module copies reaches the
 page's clipboard and what the page copies answers the module's read. The
 tour does not use the clipboard, so the tour target exports calls for

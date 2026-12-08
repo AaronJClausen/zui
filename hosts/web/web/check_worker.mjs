@@ -72,7 +72,7 @@ function walkScreens(tick, now) {
   const step = (tick - 1) % framesPerScreen;
   showScreen(Math.floor((tick - 1) / framesPerScreen), step, now);
   const across = step / framesPerScreen;
-  client.zuiWebPointerMove(mouse.id, mouse.kind, across * canvas[0], across * canvas[1], 0, 0, 0, now);
+  client.zuiWebPointerMove(mouse.id, mouse.kind, across * canvas[0], across * canvas[1], 0, 0, 0, 0, 0, 0, 0, 0, now);
 }
 
 const applications = {

@@ -350,6 +350,7 @@ await pause(300);
 await inWorker("keepPixels('before hidden')");
 const { targetId: otherTab } = await send("Target.createTarget", { url: "about:blank" });
 await waitUntil(() => inWorker(`zuiHost.pageShown === false && zuiHost.settings.window_focused === "false"`), "the worker did not hear the page was hidden and lost the focus");
+await waitUntil(() => inWorker("zuiHost.module.zuiTourBackgroundsReceivedForCheck() === 1"), "the tour's records carried no .background once the page was hidden");
 await pause(animationSettleMilliseconds);
 const hiddenMilliseconds = 1_500;
 const beforeHidden = await inWorker("({ turns: zuiHost.turns, drawn: zuiHost.framesDrawn })");
@@ -362,6 +363,7 @@ const redrawsWhileHidden = await redrawsReceived();
 await send("Page.bringToFront");
 await waitUntil(() => inWorker(`zuiHost.pageShown === true && zuiHost.settings.window_focused === "true"`), "the worker did not hear the page was shown and had the focus");
 await waitUntil(async () => (await redrawsReceived()) > redrawsWhileHidden, "the tour's records carried no .redraw once the page was shown again");
+if ((await inWorker("zuiHost.module.zuiTourForegroundsReceivedForCheck()")) !== 1) await fail("the tour's records carried no .foreground once the page was shown again");
 await waitUntil(async () => (await inWorker("zuiHost.framesDrawn")) > afterHidden.drawn, "the worker drew no frame once the page was shown again");
 await pause(500);
 const shownChange = await inWorker("differingFrom('before hidden')");
@@ -440,19 +442,40 @@ const placedField = await placedTextField();
 const fieldReach = 200;
 if (Math.abs(placedField[0] - fieldPoint.x) > fieldReach || Math.abs(placedField[1] - fieldPoint.y) > 20) await fail(`the hidden text field is at ${placedField}, not at the field's caret near ${[fieldPoint.x, fieldPoint.y]}`);
 
-const textReceived = () =>
-  inWorker(`new TextDecoder().decode(new Uint8Array(zuiHost.memory.buffer, zuiHost.module.zuiTourTextReceivedForCheck() >>> 0, zuiHost.module.zuiTourTextReceivedBytesForCheck() >>> 0).slice())`);
+const textInModule = (start, byteCount) => inWorker(`new TextDecoder().decode(new Uint8Array(zuiHost.memory.buffer, zuiHost.module.${start}() >>> 0, zuiHost.module.${byteCount}() >>> 0).slice())`);
+const textReceived = () => textInModule("zuiTourTextReceivedForCheck", "zuiTourTextReceivedBytesForCheck");
+const compositionShown = () => textInModule("zuiTourCompositionForCheck", "zuiTourCompositionBytesForCheck");
+const textInput = async () => JSON.parse(await inWorker("zuiHost.textInput"));
+const fieldTextBefore = (await textInput()).text;
 const receivedBefore = await textReceived();
 await send("Input.dispatchKeyEvent", { type: "keyDown", key: "7", code: "Digit7", windowsVirtualKeyCode: 55, text: "7" });
 await send("Input.dispatchKeyEvent", { type: "keyUp", key: "7", code: "Digit7", windowsVirtualKeyCode: 55 });
 const composed = "日本語";
 await send("Input.imeSetComposition", { text: "日本", selectionStart: 2, selectionEnd: 2 });
+await waitUntil(async () => (await compositionShown()) === "日本", "the focused field was not given the composition");
+const receivedWhileComposing = await textReceived();
+if (receivedWhileComposing !== `${receivedBefore}7`) await fail(`while composing, the tour had received the text ${JSON.stringify(receivedWhileComposing)}, not only the typed key's`);
 await send("Input.insertText", { text: composed });
 const expectedText = `${receivedBefore}7${composed}`;
 await waitUntil(async () => (await textReceived()).length >= expectedText.length, "the tour did not receive the typed key's and the composition's text");
 await pause(500);
 const receivedText = await textReceived();
 if (receivedText !== expectedText) await fail(`the tour received the text ${JSON.stringify(receivedText)}, not ${JSON.stringify(expectedText)}, once each`);
+
+if ((await compositionShown()) !== "") await fail("the focused field still shows a composition after its text was committed");
+const fieldHolds = async (text) => {
+  const { text: sessionText } = await textInput();
+  return sessionText === text && (await evaluate("document.activeElement.value")) === text;
+};
+const [beforeTheClick, afterTheClick] = await (async () => {
+  const { text } = await textInput();
+  const typedAt = text.indexOf(`7${composed}`);
+  return [text.slice(0, typedAt), text.slice(typedAt + 1 + composed.length)];
+})();
+if (beforeTheClick + afterTheClick !== fieldTextBefore) await fail(`the field's text-input session holds ${JSON.stringify((await textInput()).text)}, not ${JSON.stringify(fieldTextBefore)} with the typed text in it`);
+await waitUntil(() => fieldHolds(`${beforeTheClick}7${composed}${afterTheClick}`), "the hidden text field did not hold the text of the field's session");
+await evaluate("document.execCommand('delete')");
+await waitUntil(() => fieldHolds(`${beforeTheClick}7日本${afterTheClick}`), "a deletion that no key made did not change the tour's field");
 
 await sendToBrowserOrFail("Browser.grantPermissions", { origin: new URL(page.pageUrl).origin, permissions: ["clipboardReadWrite", "clipboardSanitizedWrite"] });
 const copiedByTheWorker = "zui \u2713 copied from the worker";
@@ -485,5 +508,5 @@ console.log(
     `its clock measured a refresh of ${refreshMilliseconds.toFixed(2)} ms (${refreshHertz.toFixed(1)} Hz) against the ${displayHertz.toFixed(1)} Hz of the page's animation frames, ${handbookIdle.animation} in ${idleMilliseconds / 1000} s; ` +
     `on Sea state 9 it drew ${moving.drawn} frames on ${moving.animationFrames} animation frames, the nearest ${moving.shortestAnimationFrameInterval.toFixed(0)} ms apart, and took ${moving.turns} turns in ${movingMilliseconds / 1000} s, moving ${(moving.moved * 100).toFixed(0)}% of the canvas, ` +
     `${reducedMotionIdle.turns} in ${idleMilliseconds / 1000} s with reduced motion, changing ${(stillWallChange * 100).toFixed(2)}% in ${quietMilliseconds / 1000} s, and ${movingAgain.turns} after; ` +
-    `Settings' hidden text field took ${JSON.stringify(receivedText.slice(receivedBefore.length))} once, and the clipboard went both ways`,
+    `Settings' hidden text field took ${JSON.stringify(receivedText.slice(receivedBefore.length))} once, its composition shown first, and a deletion no key made, and the clipboard went both ways`,
 );

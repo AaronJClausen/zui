@@ -62,7 +62,17 @@ written by its name, so removing `window_maximized` changes no other.
 
 **Spec.** §7, §16.3, as `20-input:01-contract` writes them.
 
-**Status.** In progress: the terminal.
+**Status.** In progress: the terminal and the web.
+
+The web host and the wire client send every button held, the modifiers
+with AltGr and the locks, a pen's twist and eraser, a touch's contact,
+the wheel's unit, physical and new logical keys, `background` and
+`foreground` in place of suspend and resume, `composition` and
+`text_edit`. The page's hidden field holds the session's text and
+selection at its caret, with the attributes its purpose, hints and Enter
+key choose. In headless Chromium a composition reaches the tour's
+focused field before its text, which arrives once. Not tried: Firefox,
+Safari and a phone's keyboard.
 
 The terminal's decoder reports the modifiers and the buttons held on
 pointer events, buttons 8 to 11 as back, forward and two numbered ones,

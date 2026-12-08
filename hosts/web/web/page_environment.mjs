@@ -129,6 +129,20 @@ const pageSettings = [
   fromMedia("accent", ["(prefers-color-scheme: dark)", "(forced-colors: active)"], readAccent),
 ];
 
+export function followPageVisibility(sink, onChanged = () => {}) {
+  const shown = () => document.visibilityState === "visible";
+  let reportedShown = shown();
+  sink.pageShown(reportedShown);
+  const visibilityChanged = () => {
+    if (shown() === reportedShown) return;
+    reportedShown = shown();
+    sink.pageShown(reportedShown);
+    onChanged();
+  };
+  document.addEventListener("visibilitychange", visibilityChanged);
+  return () => document.removeEventListener("visibilitychange", visibilityChanged);
+}
+
 export function followPageEnvironment(sink, onChanged = () => {}) {
   const unwatches = [];
   for (const { name, read, watch } of pageSettings) {
@@ -145,17 +159,7 @@ export function followPageEnvironment(sink, onChanged = () => {}) {
     );
   }
 
-  const shown = () => document.visibilityState === "visible";
-  let reportedShown = shown();
-  sink.pageShown(reportedShown);
-  const visibilityChanged = () => {
-    if (shown() === reportedShown) return;
-    reportedShown = shown();
-    sink.pageShown(reportedShown);
-    onChanged();
-  };
-  document.addEventListener("visibilitychange", visibilityChanged);
-  unwatches.push(() => document.removeEventListener("visibilitychange", visibilityChanged));
+  unwatches.push(followPageVisibility(sink, onChanged));
 
   return {
     stop() {

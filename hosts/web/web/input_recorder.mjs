@@ -1,12 +1,13 @@
-const pointerKinds = { mouse: 0, touch: 1, pen: 2 };
-const modifierBits = { shiftKey: 1, ctrlKey: 2, altKey: 4, metaKey: 8 };
+const pointerKinds = { mouse: 0, touch: 1, pen: 2, eraser: 3 };
+const eraserButton = 5;
+const modifierStatesFromLowestBit = ["Shift", "Control", "Alt", "Meta", "AltGraph", "CapsLock", "NumLock"];
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder();
 
 export const serviceFailures = { unavailable: 0, denied: 1 };
 
-export const sinkCalls = ["pointerDown", "pointerUp", "pointerMove", "pointerCancel", "pointerLeave", "wheel", "key", "typed", "setting", "pageShown", "clipboardText", "clipboardFailed"];
-export const sinkCallsEndingInATimeStamp = ["pointerDown", "pointerUp", "pointerMove", "wheel", "key"];
+export const sinkCalls = ["pointerDown", "pointerUp", "pointerMove", "pointerCancel", "pointerLeave", "wheel", "key", "typed", "compose", "editText", "setting", "pageShown", "clipboardText", "clipboardFailed"];
+export const sinkCallsEndingInATimeStamp = ["pointerDown", "pointerUp", "pointerMove", "wheel", "key", "compose", "editText"];
 
 export function exportsSink(wasm, memoryOf = () => wasm.memory) {
   const encodeInto = (text, at, most) => {
@@ -16,6 +17,7 @@ export function exportsSink(wasm, memoryOf = () => wasm.memory) {
     new Uint8Array(memoryOf().buffer, at, most).set(encoded.subarray(0, written));
     return written;
   };
+  const encodeTyped = (text) => encodeInto(text, wasm.zuiWebTypedText() >>> 0, wasm.zuiWebTypedTextBytesMost() >>> 0);
   return {
     pointerDown: (...call) => wasm.zuiWebPointerDown(...call),
     pointerUp: (...call) => wasm.zuiWebPointerUp(...call),
@@ -28,8 +30,13 @@ export function exportsSink(wasm, memoryOf = () => wasm.memory) {
       const most = wasm.zuiWebKeyNameBytesMost() >>> 0;
       wasm.zuiWebKey(down, encodeInto(key, names, most), encodeInto(code, names + most, most), modifiers, repeat, timeStamp);
     },
-    typed(text) {
-      wasm.zuiWebTyped(encodeInto(text, wasm.zuiWebTypedText() >>> 0, wasm.zuiWebTypedTextBytesMost() >>> 0));
+    typed: (text) => wasm.zuiWebTyped(encodeTyped(text)),
+    // `replaced` is a range of the field's text, or null.
+    compose(field, text, caret, replaced, timeStamp) {
+      wasm.zuiWebCompose(field, encodeTyped(text), caret, replaced !== null, ...(replaced ?? [0, 0]), timeStamp);
+    },
+    editText(field, revision, text, replaced, selection, timeStamp) {
+      wasm.zuiWebEditText(field, revision, encodeTyped(text), ...replaced, ...selection, timeStamp);
     },
     setting(name, value) {
       const words = wasm.zuiWebSettingWords() >>> 0;
@@ -61,13 +68,16 @@ export function messageSink(send) {
 }
 
 export function modifiersOf(event) {
-  let bits = 0;
-  for (const [held, bit] of Object.entries(modifierBits)) if (event[held]) bits |= bit;
-  return bits;
+  return modifierStatesFromLowestBit.reduce((bits, state, bit) => (event.getModifierState(state) ? bits | (1 << bit) : bits), 0);
+}
+
+// A Windows layout may report AltGr, which types characters, with Control.
+export function isShortcut(event) {
+  return (event.ctrlKey || event.metaKey) && !event.getModifierState("AltGraph");
 }
 
 function typedCharacter(event) {
-  if (event.ctrlKey || event.metaKey || event.isComposing) return null;
+  if (isShortcut(event) || event.isComposing) return null;
   // Named keys, such as "Enter" and "Dead", are longer.
   return [...event.key].length === 1 ? event.key : null;
 }
@@ -91,7 +101,7 @@ export class InputRecorder {
     this.listen("wheel", (event) => {
       event.preventDefault();
       const [x, y] = this.positionOf(event);
-      this.sink.wheel(x, y, event.deltaX, event.deltaY, event.deltaMode, event.timeStamp);
+      this.sink.wheel(x, y, event.deltaX, event.deltaY, event.deltaMode, modifiersOf(event), event.timeStamp);
     });
     this.listen("keydown", (event) => {
       event.preventDefault();
@@ -130,9 +140,16 @@ export class InputRecorder {
     return new Uint8Array(this.wasm.memory.buffer, this.wasm.zuiWebRecordBytes() >>> 0, count).slice();
   }
 
-  applyHostRequests() {
+  applyHostRequests(textField = null) {
     const cursor = this.cString(this.wasm.zuiWebCursorName());
     if (this.canvas.style.cursor !== cursor) this.canvas.style.cursor = cursor;
+    textField?.show(this.textInput());
+  }
+
+  textInput() {
+    const count = this.wasm.zuiWebTextInput();
+    if (count === 0) return null;
+    return textDecoder.decode(new Uint8Array(this.wasm.memory.buffer, this.wasm.zuiWebTextInputJson() >>> 0, count));
   }
 
   pointerButton(event, down) {
@@ -141,8 +158,7 @@ export class InputRecorder {
       this.canvas.setPointerCapture(event.pointerId);
     }
     const report = down ? this.sink.pointerDown : this.sink.pointerUp;
-    const [x, y] = this.positionOf(event);
-    report(event.pointerId, this.kindOf(event), event.button, x, y, event.pressure, event.tiltX, event.tiltY, event.timeStamp);
+    report(event.pointerId, this.kindOf(event), event.button, ...this.pointerState(event));
   }
 
   // A second mouse button, while one is held, arrives as a move.
@@ -154,9 +170,12 @@ export class InputRecorder {
     }
     const coalesced = event.getCoalescedEvents?.() ?? [];
     for (const moved of coalesced.length > 0 ? coalesced : [event]) {
-      const [x, y] = this.positionOf(moved);
-      this.sink.pointerMove(moved.pointerId, this.kindOf(moved), x, y, moved.pressure, moved.tiltX, moved.tiltY, moved.timeStamp);
+      this.sink.pointerMove(moved.pointerId, this.kindOf(moved), ...this.pointerState(moved));
     }
+  }
+
+  pointerState(event) {
+    return [...this.positionOf(event), event.buttons, modifiersOf(event), event.pressure, event.tiltX, event.tiltY, event.twist, event.width, event.height, event.timeStamp];
   }
 
   key(event, down) {
@@ -164,7 +183,8 @@ export class InputRecorder {
   }
 
   kindOf(event) {
-    return pointerKinds[event.pointerType] ?? pointerKinds.mouse;
+    const erases = event.pointerType === "pen" && (event.button === eraserButton || (event.buttons & buttonsBit(eraserButton)) !== 0);
+    return erases ? pointerKinds.eraser : (pointerKinds[event.pointerType] ?? pointerKinds.mouse);
   }
 
   positionOf(event) {
@@ -186,5 +206,5 @@ export class InputRecorder {
 // `MouseEvent.buttons` holds the secondary button in bit 1 and the middle
 // in bit 2, the other way round from `MouseEvent.button`.
 function buttonsBit(button) {
-  return [1, 4, 2, 8, 16][button] ?? 0;
+  return [1, 4, 2, 8, 16, 32][button] ?? 0;
 }

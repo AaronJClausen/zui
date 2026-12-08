@@ -147,7 +147,7 @@ pub fn build(b: *std.Build) void {
     input_in_browser.addArg(browser);
     input_in_browser.addArtifactArg(client);
     input_in_browser.addArtifactArg(replay_input);
-    for ([_][]const u8{ "web/check_input.html", "web/input_recorder.mjs", "web/page_text_field.mjs", "web/imports_drawing_nothing.mjs", "web/headless_page.mjs" }) |page_file| input_in_browser.addFileInput(b.path(page_file));
+    for ([_][]const u8{ "web/check_input.html", "web/input_recorder.mjs", "web/page_text_field.mjs", "web/page_environment.mjs", "web/text_changes.mjs", "web/imports_drawing_nothing.mjs", "web/headless_page.mjs" }) |page_file| input_in_browser.addFileInput(b.path(page_file));
     input_in_browser.expectExitCode(0);
     test_input.dependOn(&input_in_browser.step);
 
@@ -366,6 +366,7 @@ const site_scripts = [_][]const u8{
     "input_recorder.mjs",
     "page_environment.mjs",
     "page_text_field.mjs",
+    "text_changes.mjs",
     "worker_port.mjs",
     "shared_module.mjs",
     "task_thread.mjs",

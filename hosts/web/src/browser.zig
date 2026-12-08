@@ -5,6 +5,7 @@ const DemoUi = @import("demo_ui.zig").DemoUi;
 const Renderer = @import("zui_webgl").Renderer;
 const Text = @import("text.zig").Text;
 const browser_input = @import("browser_input.zig");
+const PageTextInput = @import("page_text_input.zig").PageTextInput;
 
 pub const std_options: std.Options = .{ .logFn = dropLog };
 
@@ -24,6 +25,8 @@ const key_name_bytes_most = 64;
 var key_names: [2 * key_name_bytes_most]u8 = undefined;
 var typed_text: [DemoUi.limits.max_text_input_bytes]u8 = undefined;
 var taken_record: []const u8 = &.{};
+var page_shown = true;
+var text_input_json: [PageTextInput.json_bytes_most]u8 = undefined;
 
 /// Hand over the stream's fonts before its first frame.
 ///
@@ -176,18 +179,18 @@ export fn zuiWebMeasure(width: f32, height: f32, scale: f32) void {
     records.measure(.{ width, height }, scale);
 }
 
-export fn zuiWebPointerDown(browser_pointer_id: u32, browser_kind: u32, browser_button: u32, x: f32, y: f32, pressure: f32, tilt_x: f32, tilt_y: f32, at_milliseconds: f64) void {
+export fn zuiWebPointerDown(browser_pointer_id: u32, browser_kind: u32, browser_button: u32, x: f32, y: f32, browser_buttons: u32, modifier_bits: u32, pressure: f32, tilt_x: f32, tilt_y: f32, twist: f32, contact_width: f32, contact_height: f32, at_milliseconds: f64) void {
     const pressed = browser_input.button(browser_button) orelse return;
-    records.builder.append(.{ .pointer_down = .{ .pointer = pointer(browser_pointer_id, browser_kind, x, y, pressure, tilt_x, tilt_y, at_milliseconds), .button = pressed } });
+    records.builder.append(.{ .pointer_down = .{ .pointer = pointer(browser_pointer_id, browser_kind, x, y, browser_buttons, modifier_bits, pressure, tilt_x, tilt_y, twist, contact_width, contact_height, at_milliseconds), .button = pressed } });
 }
 
-export fn zuiWebPointerUp(browser_pointer_id: u32, browser_kind: u32, browser_button: u32, x: f32, y: f32, pressure: f32, tilt_x: f32, tilt_y: f32, at_milliseconds: f64) void {
+export fn zuiWebPointerUp(browser_pointer_id: u32, browser_kind: u32, browser_button: u32, x: f32, y: f32, browser_buttons: u32, modifier_bits: u32, pressure: f32, tilt_x: f32, tilt_y: f32, twist: f32, contact_width: f32, contact_height: f32, at_milliseconds: f64) void {
     const released = browser_input.button(browser_button) orelse return;
-    records.builder.append(.{ .pointer_up = .{ .pointer = pointer(browser_pointer_id, browser_kind, x, y, pressure, tilt_x, tilt_y, at_milliseconds), .button = released } });
+    records.builder.append(.{ .pointer_up = .{ .pointer = pointer(browser_pointer_id, browser_kind, x, y, browser_buttons, modifier_bits, pressure, tilt_x, tilt_y, twist, contact_width, contact_height, at_milliseconds), .button = released } });
 }
 
-export fn zuiWebPointerMove(browser_pointer_id: u32, browser_kind: u32, x: f32, y: f32, pressure: f32, tilt_x: f32, tilt_y: f32, at_milliseconds: f64) void {
-    records.builder.append(.{ .pointer_move = .{ .pointer = pointer(browser_pointer_id, browser_kind, x, y, pressure, tilt_x, tilt_y, at_milliseconds) } });
+export fn zuiWebPointerMove(browser_pointer_id: u32, browser_kind: u32, x: f32, y: f32, browser_buttons: u32, modifier_bits: u32, pressure: f32, tilt_x: f32, tilt_y: f32, twist: f32, contact_width: f32, contact_height: f32, at_milliseconds: f64) void {
+    records.builder.append(.{ .pointer_move = .{ .pointer = pointer(browser_pointer_id, browser_kind, x, y, browser_buttons, modifier_bits, pressure, tilt_x, tilt_y, twist, contact_width, contact_height, at_milliseconds) } });
 }
 
 export fn zuiWebPointerCancel(browser_pointer_id: u32, browser_kind: u32) void {
@@ -198,24 +201,12 @@ export fn zuiWebPointerLeave(browser_pointer_id: u32, browser_kind: u32) void {
     records.builder.append(.{ .pointer_leave = browser_input.pointerId(browser_input.pointerKind(browser_kind), browser_pointer_id) });
 }
 
-fn pointer(browser_pointer_id: u32, browser_kind: u32, x: f32, y: f32, pressure: f32, tilt_x: f32, tilt_y: f32, at_milliseconds: f64) zui.Pointer {
-    const kind = browser_input.pointerKind(browser_kind);
-    return .{
-        .id = browser_input.pointerId(kind, browser_pointer_id),
-        .kind = kind,
-        .position = .{ x, y },
-        .at = browser_input.instant(at_milliseconds),
-        .pressure = if (kind == .mouse) 1 else pressure,
-        .tilt = .{ std.math.degreesToRadians(tilt_x), std.math.degreesToRadians(tilt_y) },
-    };
+fn pointer(browser_pointer_id: u32, browser_kind: u32, x: f32, y: f32, browser_buttons: u32, modifier_bits: u32, pressure: f32, tilt_x: f32, tilt_y: f32, twist: f32, contact_width: f32, contact_height: f32, at_milliseconds: f64) zui.Pointer {
+    return browser_input.pointer(.{ .id = browser_pointer_id, .kind = browser_kind, .position = .{ x, y }, .buttons = browser_buttons, .modifier_bits = modifier_bits, .pressure = pressure, .tilt_degrees = .{ tilt_x, tilt_y }, .twist_degrees = twist, .contact_css_pixels = .{ contact_width, contact_height }, .at_milliseconds = at_milliseconds });
 }
 
-export fn zuiWebWheel(x: f32, y: f32, delta_x: f32, delta_y: f32, browser_delta_mode: u32, at_milliseconds: f64) void {
-    records.builder.append(.{ .wheel = .{
-        .position = .{ x, y },
-        .delta = browser_input.wheelDeltaInCssPixels(.{ delta_x, delta_y }, browser_delta_mode, records.builder.params.viewport),
-        .at = browser_input.instant(at_milliseconds),
-    } });
+export fn zuiWebWheel(x: f32, y: f32, delta_x: f32, delta_y: f32, browser_delta_mode: u32, modifier_bits: u32, at_milliseconds: f64) void {
+    records.builder.append(.{ .wheel = browser_input.wheel(.{ x, y }, .{ delta_x, delta_y }, browser_delta_mode, modifier_bits, at_milliseconds) });
 }
 
 /// `key`, then `code` at `zuiWebKeyNameBytesMost`.
@@ -227,16 +218,10 @@ export fn zuiWebKeyNameBytesMost() usize {
     return key_name_bytes_most;
 }
 
-export fn zuiWebKey(down: bool, key_bytes: usize, code_bytes: usize, browser_modifier_bits: u32, repeat: bool, at_milliseconds: f64) void {
+export fn zuiWebKey(down: bool, key_bytes: usize, code_bytes: usize, modifier_bits: u32, repeat: bool, at_milliseconds: f64) void {
     const key = key_names[0..@min(key_bytes, key_name_bytes_most)];
     const code = key_names[key_name_bytes_most..][0..@min(code_bytes, key_name_bytes_most)];
-    const event: zui.KeyEvent = .{
-        .key = browser_input.logicalKey(key, code),
-        .modifiers = browser_input.modifiers(browser_modifier_bits),
-        .repeat = repeat,
-        .scancode = browser_input.scancode(code),
-        .at = browser_input.instant(at_milliseconds),
-    };
+    const event = browser_input.keyEvent(key, code, modifier_bits, repeat, at_milliseconds);
     records.builder.append(if (down) .{ .key_down = event } else .{ .key_up = event });
 }
 
@@ -249,7 +234,24 @@ export fn zuiWebTypedTextBytesMost() usize {
 }
 
 export fn zuiWebTyped(count: usize) void {
-    records.builder.appendText(typed_text[0..@min(count, typed_text.len)]);
+    records.builder.append(.{ .text = typed_text[0..@min(count, typed_text.len)] });
+}
+
+/// The text is the first `count` bytes at `zuiWebTypedText`.
+export fn zuiWebCompose(field: u64, count: usize, caret: u32, replaces: bool, replace_start: u32, replace_end: u32, at_milliseconds: f64) void {
+    const replace: ?[2]u32 = if (replaces) .{ replace_start, replace_end } else null;
+    records.builder.append(.{ .composition = .{ .field = field, .text = typed_text[0..@min(count, typed_text.len)], .caret = caret, .replace = replace, .at = browser_input.instant(at_milliseconds) } });
+}
+
+/// The text is the first `count` bytes at `zuiWebTypedText`.
+export fn zuiWebEditText(field: u64, revision: u32, count: usize, replace_start: u32, replace_end: u32, selection_anchor: u32, selection_active: u32, at_milliseconds: f64) void {
+    records.builder.append(.{ .text_edit = .{ .field = field, .revision = revision, .replace = .{ replace_start, replace_end }, .text = typed_text[0..@min(count, typed_text.len)], .selection = .{ selection_anchor, selection_active }, .at = browser_input.instant(at_milliseconds) } });
+}
+
+export fn zuiWebPageShown(shown: bool) void {
+    if (shown == page_shown) return;
+    page_shown = shown;
+    records.builder.append(.{ .lifecycle = if (shown) .foreground else .background });
 }
 
 export fn zuiWebTakeRecord(now_milliseconds: f64) i32 {
@@ -273,4 +275,16 @@ export fn zuiWebDroppedEvents() u32 {
 export fn zuiWebCursorName() [*:0]const u8 {
     const requests = if (newest_frame) |frame| frame.requests() else zui.HostRequests{};
     return browser_input.cursorName(requests.cursor);
+}
+
+/// Writes the newest frame's text-input session at `zuiWebTextInputJson`, and
+/// returns its bytes, or 0 when the frame asks for no text input.
+export fn zuiWebTextInput() usize {
+    const frame = newest_frame orelse return 0;
+    const session = frame.requests().text_input orelse return 0;
+    return PageTextInput.writeJson(&text_input_json, session, 1).len;
+}
+
+export fn zuiWebTextInputJson() usize {
+    return @intFromPtr(&text_input_json);
 }

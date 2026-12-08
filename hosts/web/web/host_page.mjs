@@ -89,7 +89,7 @@ export async function runOnHost(canvas, moduleUrl, stopped) {
     for (;;) {
       const message = await inbox.take();
       if (message.type === "cursor") canvas.style.cursor = message.cursor;
-      else if (message.type === "textInput") textField.place(message.caret);
+      else if (message.type === "textInput") textField.show(message.session);
       else if (message.type === "clipboardWrite") navigator.clipboard?.writeText(message.text).catch(() => {});
       else if (message.type === "clipboardRead") readClipboard(message.id);
       else if (message.type === "openUrl") window.open(message.url, "_blank", "noopener");

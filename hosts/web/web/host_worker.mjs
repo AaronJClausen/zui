@@ -10,7 +10,7 @@ const textDecoder = new TextDecoder();
 
 const canvases = new Map();
 const presentsKept = 1024;
-const progress = { turns: 0, animationFrames: 0, lastAnimationFrameAt: null, framesDrawn: 0, presents: [], contextsLost: 0, contextsRestored: 0, measured: null, settings: {}, pageShown: true, canvases, module: null, memory: null, onSchedule: null };
+const progress = { turns: 0, animationFrames: 0, lastAnimationFrameAt: null, framesDrawn: 0, presents: [], contextsLost: 0, contextsRestored: 0, measured: null, settings: {}, pageShown: true, textInput: null, canvases, module: null, memory: null, onSchedule: null };
 globalThis.zuiHost = progress;
 
 let wasm = null;
@@ -125,7 +125,10 @@ function hostImports() {
       // Unwinds `zuiWebRun` to the event loop.
       throw yieldedToEventLoop;
     },
-    zuiWebHostShowTextInput: (shown, x, y, width, height) => parent.post({ type: "textInput", caret: shown ? [x, y, width, height] : null }),
+    zuiWebHostShowTextInput: (json, length) => {
+      progress.textInput = length === 0 ? null : stringAt(json, length);
+      parent.post({ type: "textInput", session: progress.textInput });
+    },
     zuiWebHostWriteClipboard: (text, length) => parent.post({ type: "clipboardWrite", text: stringAt(text, length) }),
     zuiWebHostReadClipboard: (id) => parent.post({ type: "clipboardRead", id }),
     zuiWebHostOpenUrl: (url, length) => parent.post({ type: "openUrl", url: stringAt(url, length) }),

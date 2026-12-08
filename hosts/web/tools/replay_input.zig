@@ -22,9 +22,20 @@ fn mouse(position: [2]f32) zui.Pointer {
     return .{ .id = .mouse, .kind = .mouse, .position = position, .at = .zero };
 }
 
-fn key(logical: zui.Key, held: zui.Modifiers) zui.KeyEvent {
-    return .{ .key = logical, .modifiers = held, .at = .zero };
+fn key(logical: zui.Key, physical: zui.PhysicalKey, held: zui.Modifiers) zui.KeyEvent {
+    return .{ .key = logical, .physical = physical, .modifiers = held, .at = .zero };
 }
+
+fn pressedMouse(position: [2]f32) zui.Pointer {
+    var pressed = mouse(position);
+    pressed.buttons = .of(&.{.primary});
+    return pressed;
+}
+
+const field = 12345678901234567890;
+const keyless_backspace: zui.KeyEvent = .{ .key = .backspace, .at = .zero };
+const keyless_enter: zui.KeyEvent = .{ .key = .enter, .at = .zero };
+const b_typed = [_]zui.Event{ .{ .key_down = key(.b, .key_b, .{}) }, .{ .text = "b" }, .{ .key_up = key(.b, .key_b, .{}) } };
 
 const control: zui.Modifiers = .{ .control = true };
 const wheeled_at: [2]f32 = .{ 640, 400 };
@@ -34,28 +45,48 @@ const expected_records = [_]ExpectedRecord{
     .{ .cursor_after = .default },
     .{ .events = &.{.{ .pointer_move = .{ .pointer = mouse(rail_entry) } }}, .cursor_after = .pointer },
     .{
-        .events = &.{ .{ .pointer_down = .{ .pointer = mouse(rail_entry) } }, .{ .pointer_up = .{ .pointer = mouse(rail_entry) } } },
+        .events = &.{ .{ .pointer_down = .{ .pointer = pressedMouse(rail_entry) } }, .{ .pointer_up = .{ .pointer = mouse(rail_entry) } } },
         .screen_after = rail_entry_screen,
     },
     .{
-        .events = &.{ .{ .key_down = key(.control, control) }, .{ .key_down = key(.digit_3, control) }, .{ .key_up = key(.digit_3, control) }, .{ .key_up = key(.control, .{}) } },
+        .events = &.{ .{ .key_down = key(.control, .control_left, control) }, .{ .key_down = key(.digit_3, .digit_3, control) }, .{ .key_up = key(.digit_3, .digit_3, control) }, .{ .key_up = key(.control, .control_left, .{}) } },
         .screen_after = .harbour_map,
     },
     .{
-        .events = &.{ .{ .key_down = key(.control, control) }, .{ .key_down = key(.page_down, control) }, .{ .key_up = key(.page_down, control) }, .{ .key_up = key(.control, .{}) } },
+        .events = &.{ .{ .key_down = key(.control, .control_left, control) }, .{ .key_down = key(.page_down, .page_down, control) }, .{ .key_up = key(.page_down, .page_down, control) }, .{ .key_up = key(.control, .control_left, .{}) } },
         .screen_after = .vessels,
     },
-    .{ .events = &.{ .{ .key_down = key(.a, .{}) }, .{ .text = "a" }, .{ .key_up = key(.a, .{}) }, .{ .key_down = key(.digit_2, .{}) }, .{ .text = "é" }, .{ .key_up = key(.digit_2, .{}) } } },
-    .{ .events = &.{ .{ .key_down = key(.b, .{}) }, .{ .text = "b" }, .{ .key_up = key(.b, .{}) } } },
-    .{ .events = &.{.{ .text = "日本語" }} },
+    .{ .events = &.{ .{ .key_down = key(.a, .key_a, .{}) }, .{ .text = "a" }, .{ .key_up = key(.a, .key_a, .{}) }, .{ .key_down = key(.digit_2, .digit_2, .{}) }, .{ .text = "é" }, .{ .key_up = key(.digit_2, .digit_2, .{}) } } },
+    .{ .events = &b_typed },
+    .{ .events = &.{ .{ .key_down = key(.backspace, .backspace, .{}) }, .{ .key_up = key(.backspace, .backspace, .{}) } } },
+    .{ .events = &.{.{ .composition = .{ .field = field, .text = "日本", .caret = 3, .at = .zero } }} },
+    .{ .events = &.{ .{ .composition = .{ .field = field, .text = "日本語", .caret = 9, .at = .zero } }, .{ .text = "日本語" } } },
+    .{ .events = &.{.{ .text_edit = .{ .field = field, .revision = 9, .replace = .{ 19, 20 }, .text = "", .selection = .{ 19, 19 }, .at = .zero } }} },
+    .{ .events = &.{.{ .text_edit = .{ .field = field, .revision = 9, .replace = .{ 10, 12 }, .text = "he", .selection = .{ 13, 13 }, .at = .zero } }} },
+    .{ .events = &.{.{ .composition = .{ .field = field, .text = "hello", .caret = 5, .replace = .{ 14, 20 }, .at = .zero } }} },
+    .{ .events = &.{ .{ .composition = .{ .field = field, .text = "", .caret = 0, .at = .zero } }, .{ .text_edit = .{ .field = field, .revision = 10, .replace = .{ 14, 20 }, .text = "", .selection = .{ 14, 14 }, .at = .zero } } } },
+    .{ .events = &(b_typed ++ [_]zui.Event{ .{ .key_down = keyless_backspace }, .{ .key_up = keyless_backspace }, .{ .key_down = keyless_enter }, .{ .key_up = keyless_enter } }) },
     .{ .events = &.{.{ .wheel = .{ .position = wheeled_at, .delta = .{ 0, 120 }, .at = .zero } }} },
+    .{ .events = &.{.{ .wheel = .{ .position = wheeled_at, .delta = .{ 0, -5 }, .modifiers = control, .at = .zero } }} },
     .{ .events = &.{ .{ .pointer_down = .{ .pointer = touch(tapped_at, 1) } }, .{ .pointer_up = .{ .pointer = touch(tapped_at, 0) } } } },
     .{ .viewport = .{ 1024, 768 }, .scale = @splat(2) },
+    .{ .viewport = .{ 1024, 768 }, .scale = @splat(2), .events = &.{.{ .lifecycle = .background }} },
+    .{ .viewport = .{ 1024, 768 }, .scale = @splat(2), .events = &.{.{ .lifecycle = .foreground }} },
+    .{
+        .viewport = .{ 1024, 768 },
+        .scale = @splat(2),
+        .events = &.{ .{ .key_down = key(.control, .control_left, control) }, .{ .key_down = key(.k, .key_k, control) }, .{ .key_up = key(.k, .key_k, control) }, .{ .key_up = key(.control, .control_left, .{}) } },
+    },
+    .{
+        .viewport = .{ 1024, 768 },
+        .scale = @splat(2),
+        .events = &.{ .{ .key_down = .{ .key = .numpad_1, .physical = .numpad_1, .modifiers = .{ .alt_graph = true, .caps_lock = true }, .repeat = true, .at = .zero } }, .{ .text = "1" } },
+    },
 };
 
 /// A touch lifted has no pressure.
 fn touch(position: [2]f32, pressure: f32) zui.Pointer {
-    return .{ .id = touch_id, .kind = .touch, .position = position, .at = .zero, .pressure = pressure };
+    return .{ .id = touch_id, .kind = .touch, .position = position, .at = .zero, .buttons = if (pressure > 0) .of(&.{.primary}) else .{}, .pressure = pressure };
 }
 
 pub fn main(init: std.process.Init) !void {
@@ -154,7 +185,7 @@ fn expectRecord(index: usize, expected: *const ExpectedRecord, sent: *const Ui.F
     };
     if (matches) return;
     std.debug.print("record {d} holds:\n", .{index});
-    for (sent.events) |event| std.debug.print("  {any}\n", .{withoutBrowserChosenValues(event)});
+    for (sent.events) |event| std.debug.print("  {any} \"{s}\"\n", .{ withoutBrowserChosenValues(event), zui.RecordBuilder.borrowedBytes(event) });
     std.debug.print("but the browser was given:\n", .{});
     for (expected.events) |event| std.debug.print("  {any}\n", .{event});
     return error.RecordDiffers;
@@ -164,12 +195,15 @@ fn sameEvent(sent: zui.Event, wanted: zui.Event) bool {
     if (std.meta.activeTag(sent) != std.meta.activeTag(wanted)) return false;
     return switch (sent) {
         .text => |typed| std.mem.eql(u8, typed, wanted.text),
-        .key_down, .key_up => |sent_key| sent_key.scancode != 0 and std.meta.eql(withoutBrowserChosenValues(sent), wanted),
-        .pointer_down, .pointer_up => |pressed| (pressed.pointer.kind == .mouse or pressed.pointer.id != .mouse) and std.meta.eql(withoutBrowserChosenValues(sent), wanted),
+        .composition => |composition| std.mem.eql(u8, composition.text, wanted.composition.text) and std.meta.eql(withoutBrowserChosenValues(sent), withoutBrowserChosenValues(wanted)),
+        .text_edit => |edit| std.mem.eql(u8, edit.text, wanted.text_edit.text) and std.meta.eql(withoutBrowserChosenValues(sent), withoutBrowserChosenValues(wanted)),
+        .key_down, .key_up => |sent_key| (sent_key.scancode != 0) == (sent_key.physical != .unidentified) and std.meta.eql(withoutBrowserChosenValues(sent), wanted),
+        .pointer_down, .pointer_up => |pressed| (pressed.pointer.kind == .mouse or (pressed.pointer.id != .mouse and pressed.pointer.contact[0] > 0)) and std.meta.eql(withoutBrowserChosenValues(sent), wanted),
         else => std.meta.eql(withoutBrowserChosenValues(sent), wanted),
     };
 }
 
+const no_text: []const u8 = "";
 const touch_id: zui.PointerId = @enumFromInt(1);
 
 fn withoutBrowserChosenValues(event: zui.Event) zui.Event {
@@ -177,10 +211,21 @@ fn withoutBrowserChosenValues(event: zui.Event) zui.Event {
     switch (copy) {
         .pointer_down, .pointer_up => |*pressed| {
             pressed.pointer.at = .zero;
-            if (pressed.pointer.kind == .touch) pressed.pointer.id = touch_id;
+            if (pressed.pointer.kind == .touch) {
+                pressed.pointer.id = touch_id;
+                pressed.pointer.contact = .{ 0, 0 };
+            }
         },
         .pointer_move => |*moved| moved.pointer.at = .zero,
         .wheel => |*wheel| wheel.at = .zero,
+        .composition => |*composition| {
+            composition.at = .zero;
+            composition.text = no_text;
+        },
+        .text_edit => |*edit| {
+            edit.at = .zero;
+            edit.text = no_text;
+        },
         .key_down, .key_up => |*pressed| {
             pressed.at = .zero;
             pressed.scancode = 0;
@@ -195,6 +240,8 @@ fn instantOf(event: zui.Event) ?zui.Instant {
         .pointer_down, .pointer_up => |pressed| pressed.pointer.at,
         .pointer_move => |moved| moved.pointer.at,
         .wheel => |wheel| wheel.at,
+        .composition => |composition| composition.at,
+        .text_edit => |edit| edit.at,
         .key_down, .key_up => |pressed| pressed.at,
         else => null,
     };

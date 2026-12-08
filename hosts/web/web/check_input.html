@@ -7,6 +7,7 @@
 </style>
 <canvas id="frame"></canvas>
 <script type="module">
+  import { followPageVisibility } from "./page_environment.mjs";
   import { InputRecorder } from "./input_recorder.mjs";
   import { HiddenTextField } from "./page_text_field.mjs";
   import { importsDrawingNothing } from "./imports_drawing_nothing.mjs";
@@ -17,6 +18,7 @@
   const canvas = document.getElementById("frame");
   const recorder = new InputRecorder(canvas, wasm);
   window.textField = new HiddenTextField(canvas, recorder.sink);
+  followPageVisibility(recorder.sink);
   canvas.focus();
 
   window.takeRecord = () => recorder.takeRecord()?.toBase64() ?? null;
@@ -30,7 +32,7 @@
     const cursors = [];
     for (let status = wasm.zuiWebNextFrame(); status !== 0; status = wasm.zuiWebNextFrame()) {
       if (status < 0) throw new Error(recorder.errorName());
-      recorder.applyHostRequests();
+      recorder.applyHostRequests(textField);
       cursors.push(canvas.style.cursor);
     }
     return cursors;
