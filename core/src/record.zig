@@ -425,12 +425,36 @@ pub const TextInputSession = struct {
 /// Hosts that construct a request from a caret alone still name it so.
 pub const TextInputArea = TextInputSession;
 
+/// The monitor a window fills in fullscreen: the one it is on, or one by its
+/// index.
+pub const FullscreenOn = union(enum) { own_monitor, monitor: input.MonitorIndex };
+
+/// What a frame asks the host to do to its window, once. What the window
+/// becomes is reported back in `Environment.window_state` and the viewport.
+pub const WindowOperation = union(enum) {
+    minimize,
+    maximize,
+    restore,
+    enter_fullscreen: FullscreenOn,
+    leave_fullscreen,
+    activate,
+    request_attention,
+    /// Width and height, in layout units.
+    resize: [2]f32,
+};
+
+/// What a frame asks of its window.
+pub const WindowRequests = struct {
+    operation: ?WindowOperation = null,
+};
+
 /// What a frame asks of the host rather than the renderer.
 pub const HostRequests = struct {
     /// The shape for the hot element under the hovering pointer.
     cursor: Cursor = .default,
     /// Null when no editable is focused: the host hides its text input.
     text_input: ?TextInputSession = null,
+    window: WindowRequests = .{},
 };
 
 /// When the loop next turns. Declared soonest first, which `sooner` relies

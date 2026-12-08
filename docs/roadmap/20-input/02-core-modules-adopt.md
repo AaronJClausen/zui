@@ -78,23 +78,26 @@ The slices, each a commit:
 
 **Done when.**
 
-- [ ] every suite passes on the new record, and a recorded session
-  replays to the same commands
+- [x] every suite passes on the new record, and a recorded session
+  replays to the same commands: `core/zui_wire/tests.zig`, "a live
+  session's records, with an application's and an agent's events, …
+  replay to the same commands"
 - [x] a table adds to its selection with a modified click, and selects a
   range
 - [x] a text field draws the text being composed
 - [ ] the instruction counts of a frame without the new events do not
   grow past CI's gate
-- [ ] a frame on the wire carries its chrome regions, and the wire host
+- [x] a frame on the wire carries its chrome regions, and the wire host
   declares `zuiChromeRegions`, so a remote window can draw its own title
-  bar
+  bar: `core/zui_wire/remote_tests.zig`, "an application runs in one
+  place and draws in another, with input going back"
 
 **Waits for** `20-input:01-contract`.
 
 **Spec.** §7, §11.1, §19.4, §19.6, as `20-input:01-contract` writes
 them.
 
-**Status.** In progress: slices 1 to 5 are done.
+**Status.** In progress: slices 1 to 6 are done.
 
 Slice 1: every pointer event carries the buttons held and the modifiers,
 a pen's twist and a touch's contact size, a move its relative motion,
@@ -175,6 +178,28 @@ one parent's declare, then 1.15%, 3,000 cells' endFrame, about one
 instruction an element in code the slice did not touch; both under the
 gate's 2%.
 
-Next: slice 6, the wire, once the web host's work lands, then slice 7,
-the environment. The wire, slice 6, waits for the web host's work to
-land.
+Slice 6: `zui_wire` is version 3, and refuses 1 and 2. A record carries
+where the application's and an agent's events begin, at no cost to one
+whose events are all the host's, and an environment setting is written
+by its name, so slice 7 adds and removes settings without another
+version. A frame carries its whole text-input session, its chrome
+regions and the window operation, whose types the core now has
+(`HostRequests.window`, `WindowOperation`, `FullscreenOn`,
+`MonitorIndex`) and nothing yet requests or carries out
+(`21-windowing:10-fullscreen`). The wire host declares
+`zuiChromeRegions`, and the client hands the regions to its own host,
+keeps the window operation of a frame it skips, and the moves the wire
+host joins sum their relative motion. The surrounding text is copied on
+both ends, which before was left pointing into a released frame or
+overwritten by the commands' text, and a record cut short in its
+deliveries no longer advances the decoder's clock. A locale's length, a
+composition's offsets and a packed payload's enums are checked. No
+scenario's instructions changed (`zig build counts` against `c8daf597`),
+and the tour's 336 frames in `test-demo` are 608,050 bytes, 1,810 a
+frame, from 607,997.
+
+Next: slice 7, the environment. Removing `files_dropped` renumbers the
+`Event` cases after it, which the wire writes by value, so it needs the
+wire's next version or its place kept. A setting that holds a length of
+its own, as `ui_font` will, declares `zuiSerialize` and
+`zuiDeserialize`, which checks it.

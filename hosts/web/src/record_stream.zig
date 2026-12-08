@@ -33,11 +33,11 @@ pub fn RecordStream(comptime Ui: type) type {
         last_sent: ?zui.RecordBuilder.HostParams = null,
 
         const header_bytes_most = 16;
-        const kind_params_and_count_bytes_most = 48;
+        const kind_params_count_and_origins_bytes_most = 64;
 
         /// An event is written in at most twice its size in memory.
         pub fn messageBytes() usize {
-            return header_bytes_most + kind_params_and_count_bytes_most + 2 * @sizeOf(zui.Event) * @as(usize, Ui.limits.max_events_per_frame) + recordTextBytes();
+            return header_bytes_most + kind_params_count_and_origins_bytes_most + 2 * @sizeOf(zui.Event) * @as(usize, Ui.limits.max_events_per_frame) + recordTextBytes();
         }
 
         fn recordTextBytes() usize {
@@ -81,7 +81,7 @@ pub fn RecordStream(comptime Ui: type) type {
             const resized = if (self.last_sent) |last| !std.meta.eql(last.viewport, measured.viewport) or !std.meta.eql(last.scale, measured.scale) else true;
             if (!resized and self.builder.event_count == 0) return null;
 
-            const record: Ui.FrameRecord = .{ .params = params, .events = self.builder.events() };
+            const record: Ui.FrameRecord = .{ .params = params, .events = self.builder.events(), .origin_starts = self.builder.origin_starts };
             const params_before = self.encoder.last_record_params;
             var writer: std.Io.Writer = .fixed(self.message);
             const written = written: {

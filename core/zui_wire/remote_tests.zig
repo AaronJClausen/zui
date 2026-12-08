@@ -12,6 +12,7 @@ const Text = zui_testing.FixedMetricsText(u16);
 const Ui = zui.Context(.{
     .limits = .{ .max_elements = 64, .max_text_bytes = 1024, .max_render_commands = 64, .measure_cache_entries = 64, .string_cache_entries = 64, .max_events_per_frame = 32 },
     .Text = Text,
+    .features = .{ .chrome_regions = true },
 });
 
 /// The longest any test here waits for the other end of a connection.
@@ -115,6 +116,40 @@ test "the wire host closes on bytes that are not a record, and says why" {
     try testing.expectEqual(error.Malformed, harness.wire_host.failure().?);
 }
 
+test "every event the wire host reads is the host's, and moves become one with their relative motion summed" {
+    const io = testing.io;
+    const pair = try connect(io);
+    var harness: HostHarness = .{ .io = io, .client = pair.client, .encoder = try .init(testing.allocator) };
+    defer harness.deinit();
+    try harness.wire_host.init(io, .{});
+    harness.client_writer = harness.client.writer(io, &harness.write_buffer);
+    try zui_wire.writeHeader(&harness.client_writer.interface, null);
+    const mouse: zui.Pointer = .{ .id = .mouse, .kind = .mouse, .position = .{ 5, 5 }, .at = .zero };
+    try harness.encoder.writeRecord(&harness.client_writer.interface, &.{
+        .params = .{ .now = awakeNow(io), .viewport = .{ 800, 600 } },
+        .events = &.{
+            .{ .pointer_move = .{ .pointer = mouse, .relative = .{ .delta = .{ 1, 2 }, .accelerated = false } } },
+            .{ .pointer_move = .{ .pointer = mouse, .relative = .{ .delta = .{ 3, -1 }, .accelerated = false } } },
+            .{ .pointer_move = .{ .pointer = mouse, .relative = .{ .delta = .{ 9, 9 }, .accelerated = true } } },
+            .{ .composition = .{ .field = 1, .text = "かな", .caret = 3, .at = .zero } },
+        },
+        .origin_starts = .{ .application = 0, .agent = 1 },
+    });
+    try harness.client_writer.interface.flush();
+    try harness.wire_host.attach(testing.allocator, pair.application);
+
+    var events: [4]zui.Event = undefined;
+    var text: [16]u8 = undefined;
+    var builder: zui.RecordBuilder = .init(&events, &text);
+    try testing.expect(harness.wire_host.zuiPoll(.main, &builder));
+    const record = builder.record();
+    try testing.expectEqual(@as(usize, 3), record.events.len);
+    for (0..record.events.len) |index| try testing.expectEqual(zui.EventOrigin.host, record.originOf(index));
+    try testing.expectEqual(zui.RelativeMotion{ .delta = .{ 4, 1 }, .accelerated = false }, record.events[0].pointer_move.relative.?);
+    try testing.expectEqual(zui.RelativeMotion{ .delta = .{ 9, 9 }, .accelerated = true }, record.events[1].pointer_move.relative.?);
+    try testing.expectEqualStrings("かな", record.events[2].composition.text);
+}
+
 const more: zui.Id = .of("more");
 
 /// Counts clicks on a button and shows the count.
@@ -128,7 +163,7 @@ const CounterApp = struct {
 
     pub fn zuiDeclare(app: *CounterApp, ui: *Ui) void {
         if (ui.clicked(more)) app.clicks += 1;
-        ui.open(.{ .id = more, .interactive = true, .cursor = .pointer, .decoration = .{ .background = .black }, .layout = .{ .sizing = .{ .width = .fixed(100), .height = .fixed(40) } } });
+        ui.open(.{ .id = more, .interactive = true, .chrome = .title_bar, .cursor = .pointer, .decoration = .{ .background = .black }, .layout = .{ .sizing = .{ .width = .fixed(100), .height = .fixed(40) } } });
         ui.text(std.fmt.bufPrint(&app.label, "clicks: {d}", .{app.clicks}) catch unreachable, .{});
         ui.close();
     }
@@ -144,6 +179,8 @@ const ViewerHost = struct {
     posted: [8]zui.Event = undefined,
     posted_count: usize = 0,
     applied: zui.HostRequests = .{},
+    chrome_region_count: usize = 0,
+    first_chrome_region: ?zui.ChromeRegion = null,
 
     const longest_wait_ns = 20 * std.time.ns_per_ms;
 
@@ -175,6 +212,11 @@ const ViewerHost = struct {
 
     pub fn zuiApply(self: *ViewerHost, _: zui.WindowId, requests: zui.HostRequests) void {
         self.applied = requests;
+    }
+
+    pub fn zuiChromeRegions(self: *ViewerHost, _: zui.WindowId, regions: []const zui.ChromeRegion) void {
+        self.chrome_region_count = regions.len;
+        self.first_chrome_region = if (regions.len == 0) null else regions[0];
     }
 
     fn wake(context: *anyopaque) void {
@@ -248,6 +290,8 @@ test "an application runs in one place and draws in another, with input going ba
 
     try presentUntil(&client, &viewer_host, &viewer_renderer, "clicks: 0");
     try testing.expectEqual(zui.Cursor.default, viewer_host.applied.cursor);
+    try testing.expectEqual(@as(usize, 1), viewer_host.chrome_region_count);
+    try testing.expectEqual(zui.ChromeRegion{ .id = more.hash, .bounds = .{ .width = 100, .height = 40 }, .kind = .title_bar }, viewer_host.first_chrome_region.?);
 
     const over_button: zui.Pointer = .{ .id = .mouse, .kind = .mouse, .position = .{ 50, 20 }, .at = awakeNow(io) };
     viewer_host.post(&.{.{ .pointer_move = .{ .pointer = over_button } }});
@@ -272,6 +316,60 @@ test "an application runs in one place and draws in another, with input going ba
     try testing.expectEqual(null, session.host.failure());
     session.stop();
     app_stopped = true;
+}
+
+const AskingFrame = struct {
+    number: u64,
+    params: zui.FrameParams = .{ .now = .zero, .viewport = .{ 400, 300 } },
+    operation: ?zui.WindowOperation = null,
+
+    pub fn commands(_: *const AskingFrame) []const Ui.RenderCommand {
+        return &.{};
+    }
+
+    pub fn requests(self: *const AskingFrame) zui.HostRequests {
+        return .{ .window = .{ .operation = self.operation } };
+    }
+
+    pub fn chromeRegions(_: *const AskingFrame) []const zui.ChromeRegion {
+        return &.{};
+    }
+};
+
+test "a window operation in a frame the client skipped is applied once, with the frame shown instead" {
+    const io = testing.io;
+    const pair = try connect(io);
+    var wire_host: zui_wire.Host(Ui) = .{};
+    try wire_host.init(io, .{});
+    defer wire_host.deinit();
+    var viewer_host: ViewerHost = .{ .io = io };
+    var viewer_renderer: ViewerRenderer = .{};
+    var client: zui_wire.Client(Ui) = undefined;
+    try client.init(testing.allocator, io, pair.client, .{ .waker = viewer_host.zuiWaker() });
+    defer client.deinit();
+    try testing.expect(client.poll(&viewer_host));
+    client.send();
+    try wire_host.attach(testing.allocator, pair.application);
+
+    wire_host.sendFrame(&AskingFrame{ .number = 1, .operation = .minimize });
+    wire_host.sendFrame(&AskingFrame{ .number = 2 });
+    try waitForFrames(&client, 2);
+    try testing.expect(try client.present(&viewer_host, &viewer_renderer));
+    try testing.expectEqual(@as(u64, 2), viewer_renderer.last_number);
+    try testing.expectEqual(zui.WindowOperation.minimize, viewer_host.applied.window.operation.?);
+
+    wire_host.sendFrame(&AskingFrame{ .number = 3 });
+    try waitForFrames(&client, 3);
+    try testing.expect(try client.present(&viewer_host, &viewer_renderer));
+    try testing.expectEqual(null, viewer_host.applied.window.operation);
+}
+
+fn waitForFrames(client: *zui_wire.Client(Ui), count: u64) !void {
+    const started = awakeNow(client.io);
+    while (client.framesReceived() < count) {
+        if (awakeNow(client.io).nanoseconds -| started.nanoseconds > patience_ns) return error.FrameNeverArrived;
+        try client.io.sleep(.fromMilliseconds(1), .awake);
+    }
 }
 
 test "a client refuses a stream measured with other fonts" {

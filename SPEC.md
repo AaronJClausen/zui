@@ -1386,7 +1386,7 @@ pub fn inputOrigins(self: *const Self, id: Id) EventOrigins    // the origins of
 ### 7.6 Moving to it
 
 The second breaking change lands in one release
-(`20-input:02-core-modules-adopt`, with the wire's version 2). An
+(`20-input:02-core-modules-adopt`, with the wire's version 3). An
 application changes:
 
 - `ui.requestTextInput(editable, caret)` to
@@ -8575,9 +8575,9 @@ const App = struct {
 
 A versioned, little-endian encoding of both sides of the frame boundary:
 records in, frames out, as deltas from the previous frame. Its version
-is 2, the second breaking change's (§7), and changes with nothing else:
-a stream of version 1 is refused with `error.UnsupportedVersion`.
-*(Version 2 is planned: `20-input:02-core-modules-adopt`.)*
+is 3: 2 gave the scale an axis each, and 3 is the second breaking
+change's (§7). A stream of any other version is refused with
+`error.UnsupportedVersion`.
 
 ```zig
 pub fn writeHeader(writer: *std.Io.Writer, fingerprint: ?u64) !void   // fingerprintOf(&fonts)
@@ -8592,7 +8592,8 @@ pub fn Decoder(comptime Ui: type) type    // init(gpa, .of(Ui)); next(reader): .
   when it has them, so a decoded record replays with each event's
   origin. Every event of §7.1 is encoded, the bytes it points to with
   it; enums are written by their values, so a physical key is its HID
-  usage on every platform.
+  usage on every platform, and an environment setting by its name, so a
+  setting added or removed changes no other's encoding.
 - **A frame** is what a renderer and a host take: its number,
   parameters, host requests (§7.3, the text-input session's surrounding
   text, the popups and each content stream's placement among them),
@@ -8662,11 +8663,14 @@ while (try client.frame(&host, &renderer)) {}
 - **The client** polls its own host, sends a record when it holds events
   or the viewport or scale changed (not for time passing alone), and
   presents the newest frame that arrived with its own renderer, applying
-  its host requests; frames that arrive faster are skipped. Frames are
-  read on a task of the `Io`, which wakes the client's host. Closing the
-  client closes the application's window: it stops sending, and reads
-  until the application has closed its end, so no frame is written into
-  a closed connection.
+  its host requests; frames that arrive faster are skipped, but a
+  skipped frame's window operation is kept for the next one presented
+  unless that asks for its own. It hands the frame's chrome regions to
+  its host where that declares `zuiChromeRegions`. Frames are read on a
+  task of the `Io`, which wakes the client's host. Closing the client
+  closes the application's window: it stops sending, and reads until the
+  application has closed its end, so no frame is written into a closed
+  connection.
 
 ### 19.7 `zui_debug`
 

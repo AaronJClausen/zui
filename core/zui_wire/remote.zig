@@ -1,6 +1,7 @@
 const std = @import("std");
 const zui = @import("zui");
 const wire = @import("zui_wire.zig");
+const KeptFrame = @import("kept_frame.zig").KeptFrame;
 
 const Io = std.Io;
 const Stream = Io.net.Stream;
@@ -112,7 +113,7 @@ pub fn Host(comptime Ui: type) type {
             errdefer gpa.free(event_buffer);
             const text_buffer = try gpa.alloc(u8, recordTextBytes());
             errdefer gpa.free(text_buffer);
-            var decoder: wire.Decoder(Ui) = try .init(gpa, .{ .events = Ui.limits.max_events_per_frame, .record_bytes = recordTextBytes(), .commands = 0, .frame_bytes = 0 });
+            var decoder: wire.Decoder(Ui) = try .init(gpa, .{ .events = Ui.limits.max_events_per_frame, .record_bytes = recordTextBytes(), .commands = 0, .chrome_regions = 0, .frame_bytes = 0 });
             errdefer decoder.deinit(gpa);
             var encoder: wire.Encoder(Ui) = try .init(gpa);
             errdefer encoder.deinit(gpa);
@@ -179,7 +180,7 @@ pub fn Host(comptime Ui: type) type {
             const polled_at = self.remoteNow(link);
             link.last_polled_at = polled_at;
             record.begin(.{ .now = polled_at, .viewport = inbox.params.viewport, .scale = inbox.params.scale });
-            for (inbox.events()) |event| appendCopy(record, event);
+            for (inbox.events()) |event| record.append(event);
             record.dropped_events +|= inbox.dropped_events;
             record.dropped_text_bytes +|= inbox.dropped_text_bytes;
             inbox.begin(.{ .now = inbox.params.now, .viewport = inbox.params.viewport, .scale = inbox.params.scale });
@@ -218,6 +219,12 @@ pub fn Host(comptime Ui: type) type {
         /// Host requests travel with the frame, for the client's host to
         /// apply.
         pub fn zuiApply(_: *Self, window: zui.WindowId, _: zui.HostRequests) void {
+            std.debug.assert(window == .main);
+        }
+
+        /// Chrome regions travel with the frame, for the client's host to
+        /// answer its window manager from.
+        pub fn zuiChromeRegions(_: *Self, window: zui.WindowId, _: []const zui.ChromeRegion) void {
             std.debug.assert(window == .main);
         }
 
@@ -402,7 +409,6 @@ pub fn Renderer(comptime Ui: type) type {
 pub fn Client(comptime Ui: type) type {
     return struct {
         const Self = @This();
-        const Command = Ui.RenderCommand;
 
         /// A frame as the client's renderer and host take it.
         pub const Frame = wire.Decoder(Ui).Frame;
@@ -442,39 +448,27 @@ pub fn Client(comptime Ui: type) type {
         failure: ?anyerror = null,
 
         const Slot = struct {
-            commands: []Command,
-            text: []u8,
-            frame: Frame = .{ .number = 0, .params = .{ .now = .zero, .viewport = .{ 0, 0 } }, .host_requests = .{}, .command_list = &.{} },
+            kept: KeptFrame(Ui),
+            frame: Frame = .none,
 
             fn init(gpa: std.mem.Allocator) std.mem.Allocator.Error!Slot {
-                const commands = try gpa.alloc(Command, Ui.limits.max_render_commands);
-                errdefer gpa.free(commands);
-                return .{ .commands = commands, .text = try gpa.alloc(u8, Ui.limits.max_text_bytes) };
+                return .{ .kept = try .init(gpa, .of(Ui)) };
             }
 
             fn deinit(self: *Slot, gpa: std.mem.Allocator) void {
-                gpa.free(self.text);
-                gpa.free(self.commands);
+                self.kept.deinit(gpa);
             }
 
-            /// `decoded`'s commands, with their text in this slot's memory.
-            /// The decoder checked them against the same capacities.
+            /// The decoder checked `decoded` against the same capacities.
             fn copy(self: *Slot, decoded: *const Frame) void {
-                var text_used: usize = 0;
-                for (decoded.commands(), self.commands[0..decoded.commands().len]) |command, *kept| {
-                    kept.* = command;
-                    switch (kept.payload) {
-                        .text => |*text| {
-                            const content = self.text[text_used..][0..text.content.len];
-                            @memcpy(content, text.content);
-                            text.content = content;
-                            text_used += content.len;
-                        },
-                        else => {},
-                    }
-                }
-                self.frame = decoded.*;
-                self.frame.command_list = self.commands[0..decoded.commands().len];
+                self.kept.keep(decoded) catch unreachable;
+                self.frame = .{
+                    .number = decoded.number,
+                    .params = decoded.params,
+                    .host_requests = self.kept.host_requests,
+                    .chrome_region_list = self.kept.chrome_regions,
+                    .command_list = self.kept.items(),
+                };
             }
         };
 
@@ -568,7 +562,7 @@ pub fn Client(comptime Ui: type) type {
             const measured: zui.RecordBuilder.HostParams = .{ .now = params.now, .viewport = params.viewport, .scale = params.scale };
             const resized = if (self.last_sent) |last| !std.meta.eql(last.viewport, measured.viewport) or !std.meta.eql(last.scale, measured.scale) else true;
             if (!resized and self.builder.event_count == 0) return;
-            const record: Ui.FrameRecord = .{ .params = params, .events = self.builder.events() };
+            const record: Ui.FrameRecord = .{ .params = params, .events = self.builder.events(), .origin_starts = self.builder.origin_starts };
             const writer = &self.stream_writer.interface;
             const sent = sent: {
                 self.encoder.writeRecord(writer, &record) catch break :sent false;
@@ -581,7 +575,8 @@ pub fn Client(comptime Ui: type) type {
         }
 
         /// Draws the newest frame that arrived, if one did since the last,
-        /// and applies its host requests. False when there was none.
+        /// applies its host requests, and hands its chrome regions to a host
+        /// that declares `zuiChromeRegions`. False when there was none.
         pub fn present(self: *Self, host: anytype, renderer: anytype) !bool {
             {
                 self.mutex.lockUncancelable(self.io);
@@ -590,6 +585,9 @@ pub fn Client(comptime Ui: type) type {
                 if (!self.ready_is_new) return false;
                 std.mem.swap(Slot, &self.shown, &self.ready);
                 self.ready_is_new = false;
+            }
+            if (Ui.features.chrome_regions and @hasDecl(@typeInfo(@TypeOf(host)).pointer.child, "zuiChromeRegions")) {
+                host.zuiChromeRegions(.main, self.shown.frame.chromeRegions());
             }
             try renderer.zuiSubmit(host.zuiSurface(.main), &self.shown.frame);
             host.zuiApply(.main, self.shown.frame.host_requests);
@@ -629,7 +627,10 @@ pub fn Client(comptime Ui: type) type {
                         {
                             self.mutex.lockUncancelable(self.io);
                             defer self.mutex.unlock(self.io);
+                            const skipped_operation = if (self.ready_is_new) self.ready.frame.host_requests.window.operation else null;
                             self.ready.copy(decoded);
+                            const window = &self.ready.frame.host_requests.window;
+                            window.operation = window.operation orelse skipped_operation;
                             self.ready_is_new = true;
                             self.frames_received += 1;
                         }
@@ -658,15 +659,15 @@ fn protocolFailure(err: anyerror) ?anyerror {
     return if (err == error.ReadFailed or err == error.EndOfStream) null else err;
 }
 
-/// As `appendCopy`, but a move following a move of the same pointer
-/// replaces it, and a full inbox makes room by dropping its oldest move, so
-/// no press or release is lost to a flood of moves.
+/// As `append`, but a move following a move of the same pointer replaces it
+/// and takes on its relative motion, and a full inbox makes room by dropping
+/// its oldest move, so no press or release is lost to a flood of moves.
 fn appendKeepingButtons(inbox: *zui.RecordBuilder, event: zui.Event) void {
     const queued = inbox.event_buffer[0..inbox.event_count];
     if (event == .pointer_move and queued.len > 0) {
         const last = &queued[queued.len - 1];
-        if (last.* == .pointer_move and last.pointer_move.pointer.id == event.pointer_move.pointer.id) {
-            last.* = event;
+        if (last.* == .pointer_move and last.pointer_move.pointer.id == event.pointer_move.pointer.id and accelerationAgrees(last.pointer_move.relative, event.pointer_move.relative)) {
+            last.* = .{ .pointer_move = .{ .pointer = event.pointer_move.pointer, .relative = summedMotion(last.pointer_move.relative, event.pointer_move.relative) } };
             return;
         }
     }
@@ -677,13 +678,17 @@ fn appendKeepingButtons(inbox: *zui.RecordBuilder, event: zui.Event) void {
             break;
         };
     }
-    appendCopy(inbox, event);
+    inbox.append(event);
 }
 
-fn appendCopy(builder: *zui.RecordBuilder, event: zui.Event) void {
-    switch (event) {
-        .text => |text| builder.appendText(text),
-        .files_dropped => |drop| builder.appendFilesDropped(drop),
-        else => builder.append(event),
-    }
+fn accelerationAgrees(earlier: ?zui.RelativeMotion, later: ?zui.RelativeMotion) bool {
+    const first = earlier orelse return true;
+    const second = later orelse return true;
+    return first.accelerated == second.accelerated;
+}
+
+fn summedMotion(earlier: ?zui.RelativeMotion, later: ?zui.RelativeMotion) ?zui.RelativeMotion {
+    const first = earlier orelse return later;
+    const second = later orelse return first;
+    return .{ .delta = .{ first.delta[0] + second.delta[0], first.delta[1] + second.delta[1] }, .accelerated = second.accelerated };
 }

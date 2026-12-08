@@ -98,9 +98,9 @@ test "every kind of event round-trips, with each record's parameters written as 
     }
 
     const records = [_]EventsUi.FrameRecord{
-        .{ .params = .{ .now = at(16), .viewport = .{ 800, 600 }, .scale = @splat(1.5), .zoom = 1.25, .predicted = at(24) }, .events = &every_event },
+        .{ .params = .{ .now = at(16), .viewport = .{ 800, 600 }, .scale = @splat(1.5), .zoom = 1.25, .predicted = at(24) }, .events = &every_event, .origin_starts = .{ .application = 3, .agent = 9 } },
         .{ .params = .{ .now = at(32), .viewport = .{ 800, 600 }, .scale = @splat(1.5), .zoom = 1.25 } },
-        .{ .params = .{ .now = at(48), .viewport = .{ 640, 480 }, .scale = @splat(2), .zoom = 1 }, .events = every_event[10..11] },
+        .{ .params = .{ .now = at(48), .viewport = .{ 640, 480 }, .scale = @splat(2), .zoom = 1 }, .events = every_event[10..11], .origin_starts = .{ .application = 0 } },
         .{ .params = .{ .now = at(1), .viewport = .{ 640, 480 }, .scale = @splat(2), .zoom = 1 } },
     };
     var stream: Stream = .init();
@@ -323,6 +323,7 @@ fn EveryCommandUiIn(comptime Color: type) type {
         .commands = .initFull(),
         .Color = Color,
         .extended_color = Color == zui.ExtendedColor,
+        .features = .{ .chrome_regions = true },
     });
 }
 const EveryCommandUi = EveryCommandUiIn(zui.Color);
@@ -333,6 +334,7 @@ fn ListedFrame(comptime ListedCommand: type) type {
         number: u64,
         params: zui.FrameParams,
         host_requests: zui.HostRequests = .{},
+        chrome_region_list: []const zui.ChromeRegion = &.{},
         list: []const ListedCommand,
 
         pub fn commands(self: *const @This()) []const ListedCommand {
@@ -342,8 +344,31 @@ fn ListedFrame(comptime ListedCommand: type) type {
         pub fn requests(self: *const @This()) zui.HostRequests {
             return self.host_requests;
         }
+
+        pub fn chromeRegions(self: *const @This()) []const zui.ChromeRegion {
+            return self.chrome_region_list;
+        }
     };
 }
+
+const typing_session: zui.TextInputSession = .{
+    .field = 0xfeed_0000_1234_abcd,
+    .caret = .{ .x = 4, .y = 8, .width = 1, .height = 14 },
+    .bounds = .{ .x = 2, .y = 4, .width = 90, .height = 22 },
+    .surrounding = "dear héloïse,",
+    .surrounding_start = 40,
+    .selection = .{ 45, 52 },
+    .composing = .{ 45, 48 },
+    .revision = 7,
+    .purpose = .email,
+    .hints = .{ .autocorrect = false, .capitalize = .words },
+    .enter = .send,
+};
+
+const title_bar_regions = [_]zui.ChromeRegion{
+    .{ .id = 5, .bounds = .{ .width = 100, .height = 20 }, .kind = .title_bar },
+    .{ .id = 0xffff_0000_1234_abcd, .bounds = .{ .x = 80, .width = 20, .height = 20 }, .kind = .close_button },
+};
 
 const rounded: zui.CornerRadius = .all(4);
 
@@ -402,11 +427,11 @@ fn expectCommandsRoundTrip(comptime Ui: type) !void {
     }
 
     const params: zui.FrameParams = .{ .now = at(16), .viewport = .{ 100, 50 }, .scale = @splat(2) };
-    const typing: zui.HostRequests = .{ .cursor = .text, .text_input = .{ .caret = .{ .x = 4, .y = 8, .width = 1, .height = 14 } } };
+    const typing: zui.HostRequests = .{ .cursor = .text, .text_input = typing_session };
     const frames = [_]ListedFrame(fixtures.RenderCommand){
         .{ .number = 10, .params = params, .list = &fixtures.every },
-        .{ .number = 11, .params = params, .list = fixtures.changed, .host_requests = typing },
-        .{ .number = 12, .params = params, .list = fixtures.changed, .host_requests = typing },
+        .{ .number = 11, .params = params, .list = fixtures.changed, .host_requests = typing, .chrome_region_list = &title_bar_regions },
+        .{ .number = 12, .params = params, .list = fixtures.changed, .host_requests = typing, .chrome_region_list = &title_bar_regions },
         .{ .number = 14, .params = .{ .now = at(48), .viewport = .{ 120, 50 }, .scale = @splat(2) }, .list = &fixtures.every },
         .{ .number = 15, .params = params, .list = &.{} },
         .{ .number = 3, .params = params, .list = fixtures.every[0..3] },
@@ -421,7 +446,7 @@ fn expectCommandsRoundTrip(comptime Ui: type) !void {
         try encoder.writeFrame(stream.writer(), frame);
         size.* = stream.out.written().len - before;
     }
-    try testing.expect(sizes[1] < sizes[0] / 2);
+    try testing.expect(sizes[1] < sizes[0]);
     try testing.expect(sizes[2] <= 7);
     try testing.expect(sizes[3] < sizes[0] / 2);
 
@@ -433,8 +458,78 @@ fn expectCommandsRoundTrip(comptime Ui: type) !void {
         try testing.expectEqual(frame.number, decoded.number);
         try testing.expectEqualDeep(frame.params, decoded.params);
         try testing.expectEqualDeep(frame.requests(), decoded.requests());
+        try testing.expectEqualDeep(frame.chromeRegions(), decoded.chromeRegions());
         try testing.expectEqualDeep(frame.commands(), decoded.commands());
     }
+}
+
+test "every window operation round-trips, beside a text-input session and chrome regions that stay" {
+    const operations = [_]?zui.WindowOperation{
+        .minimize,
+        .maximize,
+        .restore,
+        .{ .enter_fullscreen = .own_monitor },
+        .{ .enter_fullscreen = .{ .monitor = @enumFromInt(2) } },
+        .leave_fullscreen,
+        .activate,
+        .request_attention,
+        .{ .resize = .{ 640, 480 } },
+        null,
+        null,
+        null,
+    };
+    for (std.meta.tags(std.meta.Tag(zui.WindowOperation))) |kind| {
+        for (operations) |operation| {
+            if (operation != null and std.meta.activeTag(operation.?) == kind) break;
+        } else return error.WindowOperationNotCovered;
+    }
+    var stream: Stream = .init();
+    defer stream.deinit();
+    var encoder: zui_wire.Encoder(EveryCommandUi) = try .init(testing.allocator);
+    defer encoder.deinit(testing.allocator);
+    var decoder: zui_wire.Decoder(EveryCommandUi) = try .init(testing.allocator, .of(EveryCommandUi));
+    defer decoder.deinit(testing.allocator);
+    for (operations, 0..) |operation, index| {
+        var frame_surrounding = typing_session.surrounding[0..typing_session.surrounding.len].*;
+        var frame_regions = title_bar_regions;
+        var session = typing_session;
+        session.surrounding = &frame_surrounding;
+        const written = stream.out.written().len;
+        try encoder.writeFrame(stream.writer(), &ListedCommands{
+            .number = index,
+            .params = .{ .now = at(index), .viewport = .{ 100, 50 } },
+            .host_requests = .{ .text_input = session, .window = .{ .operation = operation } },
+            .chrome_region_list = &frame_regions,
+            .list = if (index % 2 == 0) &every_command else changed_commands,
+        });
+        @memset(&frame_surrounding, 0xaa);
+        @memset(&frame_regions, .{ .id = 0, .bounds = .{}, .kind = .client });
+        var reader: std.Io.Reader = .fixed(stream.out.written()[written..]);
+        const decoded = (try decoder.next(&reader)).?.frame;
+        try testing.expectEqualDeep(zui.HostRequests{ .text_input = typing_session, .window = .{ .operation = operation } }, decoded.requests());
+        try testing.expectEqualDeep(@as([]const zui.ChromeRegion, &title_bar_regions), decoded.chromeRegions());
+    }
+}
+
+test "a full surrounding text fits beside a frame's whole text" {
+    const limits = EveryCommandUi.limits;
+    const longest_text: [limits.max_text_bytes]u8 = @splat('t');
+    const longest_surrounding: [zui.TextInputSession.surrounding_capacity]u8 = @splat('s');
+    var command = every_command[2];
+    command.payload.text.content = &longest_text;
+    var session = typing_session;
+    session.surrounding = &longest_surrounding;
+    var stream: Stream = .init();
+    defer stream.deinit();
+    var encoder: zui_wire.Encoder(EveryCommandUi) = try .init(testing.allocator);
+    defer encoder.deinit(testing.allocator);
+    try encoder.writeFrame(stream.writer(), &ListedCommands{ .number = 0, .params = .{ .now = at(0), .viewport = .{ 1, 1 } }, .host_requests = .{ .text_input = session }, .list = &.{command} });
+    var decoder: zui_wire.Decoder(EveryCommandUi) = try .init(testing.allocator, .of(EveryCommandUi));
+    defer decoder.deinit(testing.allocator);
+    var reader = stream.reader();
+    const decoded = (try decoder.next(&reader)).?.frame;
+    try testing.expectEqualStrings(&longest_surrounding, decoded.requests().text_input.?.surrounding);
+    try testing.expectEqualStrings(&longest_text, decoded.commands()[0].payload.text.content);
 }
 
 test "the wire's renderer declares the colors its context's commands carry" {
@@ -445,7 +540,7 @@ test "the wire's renderer declares the colors its context's commands carry" {
 test "the wire's renderer declares its context's payload types, so zui_app gives them back" {
     const WireRenderer = zui_wire.Renderer(EveryCommandUi);
     comptime zui.checkRenderer(WireRenderer);
-    const config = zui_app.contextConfig(WireRenderer, .{ .limits = small_limits, .Text = Text });
+    const config = zui_app.contextConfig(WireRenderer, .{ .limits = small_limits, .Text = Text, .features = .{ .chrome_regions = true } });
     try testing.expectEqual(u32, config.ImageHandle);
     try testing.expectEqual(CameraLayer, config.CustomData);
     try testing.expectEqual(GlassMaterial, config.MaterialHandle);
@@ -503,6 +598,22 @@ test "a message beyond the decoder's capacity fails instead of overrunning it" {
     reader = stream.reader();
     try testing.expectError(error.CapacityExceeded, short_of_text.next(&reader));
 
+    const too_long_surrounding: [zui.TextInputSession.surrounding_capacity + 1]u8 = @splat('s');
+    var overlong_session: Stream = .init();
+    defer overlong_session.deinit();
+    try encoder.writeKeyFrame(overlong_session.writer(), &ListedCommands{ .number = 0, .params = .{ .now = at(0), .viewport = .{ 1, 1 } }, .host_requests = .{ .text_input = .{ .caret = .{}, .surrounding = &too_long_surrounding } }, .list = &.{} });
+    var without_regions: zui_wire.Capacity = .of(EveryCommandUi);
+    without_regions.chrome_regions = 0;
+    var too_many_regions: Stream = .init();
+    defer too_many_regions.deinit();
+    try encoder.writeKeyFrame(too_many_regions.writer(), &ListedCommands{ .number = 0, .params = .{ .now = at(0), .viewport = .{ 1, 1 } }, .chrome_region_list = &title_bar_regions, .list = &.{} });
+    inline for (.{ &overlong_session, &too_many_regions }) |overfull| {
+        var short_of_room: zui_wire.Decoder(EveryCommandUi) = try .init(testing.allocator, without_regions);
+        defer short_of_room.deinit(testing.allocator);
+        reader = overfull.reader();
+        try testing.expectError(error.CapacityExceeded, short_of_room.next(&reader));
+    }
+
     var truncated: std.Io.Reader = .fixed(stream.out.written()[0 .. stream.out.written().len - 1]);
     var reading_truncated: zui_wire.Decoder(EveryCommandUi) = try .init(testing.allocator, .of(EveryCommandUi));
     defer reading_truncated.deinit(testing.allocator);
@@ -518,7 +629,7 @@ test "a message cut short at any byte leaves the decoder as it was, to be read a
     const params: zui.FrameParams = .{ .now = at(16), .viewport = .{ 100, 50 } };
     const frames = [_]ListedCommands{
         .{ .number = 1, .params = params, .list = &every_command },
-        .{ .number = 2, .params = .{ .now = at(32), .viewport = .{ 100, 50 } }, .list = changed_commands },
+        .{ .number = 2, .params = .{ .now = at(32), .viewport = .{ 100, 50 } }, .list = changed_commands, .host_requests = .{ .text_input = typing_session, .window = .{ .operation = .maximize } }, .chrome_region_list = &title_bar_regions },
         .{ .number = 3, .params = .{ .now = at(48), .viewport = .{ 100, 50 } }, .list = &every_command },
     };
     var message_ends: [frames.len]usize = undefined;
@@ -540,8 +651,173 @@ test "a message cut short at any byte leaves the decoder as it was, to be read a
         const decoded = (try decoder.next(&whole)).?.frame;
         try testing.expectEqual(frame.number, decoded.number);
         try testing.expectEqualDeep(frame.params, decoded.params);
+        try testing.expectEqualDeep(frame.requests(), decoded.requests());
+        try testing.expectEqualDeep(frame.chromeRegions(), decoded.chromeRegions());
         try testing.expectEqualDeep(frame.commands(), decoded.commands());
         message_start = message_end;
+    }
+}
+
+test "a record cut short at any byte, its deliveries included, leaves the decoder as it was" {
+    const deliveries: SessionUi.Deliveries = .{ .battery = 0.5 };
+    const records = [_]SessionUi.FrameRecord{
+        .{ .params = .{ .now = at(16), .viewport = .{ 100, 50 } }, .events = &every_event, .origin_starts = .{ .application = 2, .agent = 4 }, .deliveries = &deliveries },
+        .{ .params = .{ .now = at(32), .viewport = .{ 100, 50 } }, .events = every_event[10..14], .origin_starts = .{ .application = 1, .agent = 1 }, .deliveries = &deliveries },
+    };
+    var encoder: zui_wire.Encoder(SessionUi) = try .init(testing.allocator);
+    defer encoder.deinit(testing.allocator);
+    var decoder: zui_wire.Decoder(SessionUi) = try .init(testing.allocator, .of(SessionUi));
+    defer decoder.deinit(testing.allocator);
+    for (&records) |*record| {
+        var stream: Stream = .init();
+        defer stream.deinit();
+        try encoder.writeRecord(stream.writer(), record);
+        for (1..stream.out.written().len) |cut| {
+            var cut_short: std.Io.Reader = .fixed(stream.out.written()[0..cut]);
+            try testing.expectError(error.EndOfStream, decoder.next(&cut_short));
+        }
+        var whole = stream.reader();
+        try testing.expectEqualDeep(record.*, (try decoder.next(&whole)).?.record.*);
+    }
+}
+
+test "an origin that made no events decodes as none, whatever start it was given" {
+    const none = zui.OriginStarts.no_events;
+    const cases = [_]struct { given: zui.OriginStarts, decoded: zui.OriginStarts }{
+        .{ .given = .{}, .decoded = .{} },
+        .{ .given = .{ .application = 3, .agent = 3 }, .decoded = .{} },
+        .{ .given = .{ .application = 1, .agent = 3 }, .decoded = .{ .application = 1, .agent = none } },
+        .{ .given = .{ .agent = 2 }, .decoded = .{ .application = 2, .agent = 2 } },
+        .{ .given = .{ .application = 0, .agent = 0 }, .decoded = .{ .application = 0, .agent = 0 } },
+    };
+    for (cases) |case| {
+        const record: EventsUi.FrameRecord = .{ .params = .{ .now = at(0), .viewport = .{ 1, 1 } }, .events = every_event[0..3], .origin_starts = case.given };
+        var stream: Stream = .init();
+        defer stream.deinit();
+        var encoder: zui_wire.Encoder(EventsUi) = try .init(testing.allocator);
+        defer encoder.deinit(testing.allocator);
+        try encoder.writeRecord(stream.writer(), &record);
+        var decoder: zui_wire.Decoder(EventsUi) = try .init(testing.allocator, .of(EventsUi));
+        defer decoder.deinit(testing.allocator);
+        var reader = stream.reader();
+        const decoded = (try decoder.next(&reader)).?.record;
+        try testing.expectEqual(case.decoded, decoded.origin_starts);
+        for (0..record.events.len) |index| try testing.expectEqual(record.originOf(index), decoded.originOf(index));
+    }
+}
+
+test "a composition whose text was cut is sent with its offsets inside what is left" {
+    var events: [1]zui.Event = undefined;
+    var text: [3]u8 = undefined;
+    var builder: zui.RecordBuilder = .init(&events, &text);
+    builder.append(.{ .composition = .{ .field = 1, .text = "かな", .caret = 6, .target = .{ 3, 6 }, .at = at(0) } });
+    var stream: Stream = .init();
+    defer stream.deinit();
+    var encoder: zui_wire.Encoder(EventsUi) = try .init(testing.allocator);
+    defer encoder.deinit(testing.allocator);
+    try encoder.writeRecord(stream.writer(), &builder.record());
+    var decoder: zui_wire.Decoder(EventsUi) = try .init(testing.allocator, .of(EventsUi));
+    defer decoder.deinit(testing.allocator);
+    var reader = stream.reader();
+    const composition = (try decoder.next(&reader)).?.record.events[0].composition;
+    try testing.expectEqualStrings("か", composition.text);
+    try testing.expectEqual(@as(u32, 3), composition.caret);
+    try testing.expectEqual([2]u32{ 3, 3 }, composition.target);
+}
+
+/// A record of `event` alone, with the last byte of it that is `original`
+/// replaced.
+fn expectCorruptEventRefused(event: zui.Event, original: u8, corrupt: u8) !void {
+    var stream: Stream = .init();
+    defer stream.deinit();
+    var encoder: zui_wire.Encoder(EventsUi) = try .init(testing.allocator);
+    defer encoder.deinit(testing.allocator);
+    try encoder.writeRecord(stream.writer(), &.{ .params = .{ .now = at(0), .viewport = .{ 1, 1 } }, .events = &.{event} });
+    const written = stream.out.written();
+    written[std.mem.lastIndexOfScalar(u8, written, original).?] = corrupt;
+    var decoder: zui_wire.Decoder(EventsUi) = try .init(testing.allocator, .of(EventsUi));
+    defer decoder.deinit(testing.allocator);
+    var reader = stream.reader();
+    try testing.expectError(error.Malformed, decoder.next(&reader));
+}
+
+test "an event's value, length or offset out of range is malformed" {
+    try expectCorruptEventRefused(.{ .lifecycle = .low_memory }, @intFromEnum(zui.Lifecycle.low_memory), 0xee);
+    try expectCorruptEventRefused(.{ .environment = .{ .theme = .dark } }, @intFromEnum(zui.Environment.Theme.dark), 2);
+    try expectCorruptEventRefused(.{ .environment = .{ .theme = .dark } }, 'm', 'n');
+    try expectCorruptEventRefused(.{ .environment = .{ .theme = .dark } }, "theme".len, 0x7f);
+    try expectCorruptEventRefused(.{ .environment = .{ .locale = zui.Locale.parse("fr-CA") catch unreachable } }, "fr-CA".len, zui.Locale.capacity + 1);
+    try expectCorruptEventRefused(.{ .composition = .{ .field = 1, .text = "abc", .caret = 2, .at = at(0) } }, 2, 4);
+    try expectCorruptEventRefused(.{ .gamepad = .{ .pad = @enumFromInt(0), .change = .disconnected, .at = .fromNanoseconds(0x55) } }, 1, 0xee);
+}
+
+test "origins past a record's events are malformed" {
+    var stream: Stream = .init();
+    defer stream.deinit();
+    var encoder: zui_wire.Encoder(EventsUi) = try .init(testing.allocator);
+    defer encoder.deinit(testing.allocator);
+    try encoder.writeRecord(stream.writer(), &.{ .params = .{ .now = at(0), .viewport = .{ 1, 1 } }, .events = &.{ .redraw, .redraw }, .origin_starts = .{ .application = 0, .agent = 1 } });
+    const written = stream.out.written();
+    const redraw_bytes = 2;
+    const application_start = written.len - redraw_bytes - 2;
+    for ([_][2]u8{ .{ 2, 0 }, .{ 0, 3 }, .{ 1, 2 } }) |corrupt| {
+        written[application_start..][0..2].* = corrupt;
+        var decoder: zui_wire.Decoder(EventsUi) = try .init(testing.allocator, .of(EventsUi));
+        defer decoder.deinit(testing.allocator);
+        var reader = stream.reader();
+        try testing.expectError(error.Malformed, decoder.next(&reader));
+    }
+}
+
+test "a packed payload's enum out of range is malformed" {
+    const Filter = packed struct(u8) { amount: u6, kind: enum(u2) { blur, sharpen } };
+    const FilterUi = zui.Context(.{ .limits = small_limits, .CustomData = Filter });
+    var stream: Stream = .init();
+    defer stream.deinit();
+    var encoder: zui_wire.Encoder(FilterUi) = try .init(testing.allocator);
+    defer encoder.deinit(testing.allocator);
+    const command: FilterUi.RenderCommand = .{ .bounds = .{}, .id = 1, .payload = .{ .custom = .{ .amount = 9, .kind = .sharpen } } };
+    try encoder.writeFrame(stream.writer(), &ListedFrame(FilterUi.RenderCommand){ .number = 0, .params = .{ .now = at(0), .viewport = .{ 1, 1 } }, .list = &.{command} });
+    var decoder: zui_wire.Decoder(FilterUi) = try .init(testing.allocator, .of(FilterUi));
+    defer decoder.deinit(testing.allocator);
+    var reader = stream.reader();
+    try testing.expectEqualDeep(command, (try decoder.next(&reader)).?.frame.commands()[0]);
+    const written = stream.out.written();
+    written[written.len - 1] = 0b11 << 6;
+    reader = stream.reader();
+    try testing.expectError(error.Malformed, decoder.next(&reader));
+}
+
+test "no corrupt byte makes the decoder read or give out anything past what arrived" {
+    const requests: zui.HostRequests = .{ .cursor = .text, .text_input = typing_session, .window = .{ .operation = .{ .enter_fullscreen = .{ .monitor = .first } } } };
+    const frames = [_]ListedCommands{
+        .{ .number = 1, .params = .{ .now = at(16), .viewport = .{ 100, 50 } }, .list = &every_command, .host_requests = requests, .chrome_region_list = &title_bar_regions },
+        .{ .number = 2, .params = .{ .now = at(32), .viewport = .{ 100, 50 } }, .list = changed_commands, .chrome_region_list = title_bar_regions[0..1] },
+    };
+    var stream: Stream = .init();
+    defer stream.deinit();
+    var encoder: zui_wire.Encoder(EveryCommandUi) = try .init(testing.allocator);
+    defer encoder.deinit(testing.allocator);
+    try encoder.writeRecord(stream.writer(), &.{ .params = .{ .now = at(0), .viewport = .{ 1, 1 } }, .events = &every_event, .origin_starts = .{ .application = 2, .agent = 5 } });
+    for (&frames) |*frame| try encoder.writeFrame(stream.writer(), frame);
+
+    var decoder: zui_wire.Decoder(EveryCommandUi) = try .init(testing.allocator, .of(EveryCommandUi));
+    defer decoder.deinit(testing.allocator);
+    var rewriting: zui_wire.Encoder(EveryCommandUi) = try .init(testing.allocator);
+    defer rewriting.deinit(testing.allocator);
+    var discarded_buffer: [256]u8 = undefined;
+    for (stream.out.written()) |*byte| {
+        const original = byte.*;
+        defer byte.* = original;
+        for ([_]u8{ 0, original +% 1, original ^ 0x80, 0x7f, 0xff }) |corrupt| {
+            byte.* = corrupt;
+            var discarding: std.Io.Writer.Discarding = .init(&discarded_buffer);
+            var reader = stream.reader();
+            while (decoder.next(&reader) catch null) |message| switch (message) {
+                .record => |record| try rewriting.writeRecord(&discarding.writer, record),
+                .frame => |frame| try rewriting.writeKeyFrame(&discarding.writer, frame),
+            };
+        }
     }
 }
 
@@ -573,9 +849,11 @@ test "a stream carries the fingerprint of its fonts, and a reader with other fon
 
     var bytes: [32]u8 = undefined;
     @memcpy(bytes[0..stream.out.written().len], stream.out.written());
-    bytes[4] +%= 1;
-    var future: std.Io.Reader = .fixed(bytes[0..stream.out.written().len]);
-    try testing.expectError(error.UnsupportedVersion, zui_wire.readHeader(&future, null));
+    for ([_]u8{ 1, 2, zui_wire.version + 1 }) |other_version| {
+        bytes[4] = other_version;
+        var unsupported: std.Io.Reader = .fixed(bytes[0..stream.out.written().len]);
+        try testing.expectError(error.UnsupportedVersion, zui_wire.readHeader(&unsupported, null));
+    }
     var not_wire: std.Io.Reader = .fixed("GIF89a....");
     try testing.expectError(error.NotAWireStream, zui_wire.readHeader(&not_wire, null));
 }
@@ -598,6 +876,7 @@ const Recorder = struct {
 };
 
 const list_id: zui.Id = .of("list");
+const field_id: zui.Id = .of("field");
 
 fn declareSession(ui: *SessionUi) void {
     ui.open(.{ .id = .of("root"), .layout = .{ .sizing = .grow_both, .direction = .top_to_bottom, .padding = .all(4), .child_gap = 2 }, .decoration = .{ .background = .white } });
@@ -606,6 +885,9 @@ fn declareSession(ui: *SessionUi) void {
         ui.text(std.fmt.bufPrint(&buffer, "battery {d:.0}%", .{level * 100}) catch unreachable, .{});
     }
     ui.text(ui.typedText(), .{});
+    var origins = ui.inputOrigins(field_id).iterator();
+    while (origins.next()) |origin| ui.text(@tagName(origin), .{});
+    ui.box(.{ .id = field_id, .focusable = true, .interactive = true, .layout = .{ .sizing = .{ .width = .grow, .height = .fixed(8) } } });
     ui.open(.{ .id = list_id, .scroll = .{}, .layout = .{ .sizing = .{ .width = .grow, .height = .fixed(60) }, .direction = .top_to_bottom } });
     for (0..12) |row| {
         const row_id: zui.Id = .indexed("row", @intCast(row));
@@ -617,7 +899,7 @@ fn declareSession(ui: *SessionUi) void {
     ui.close();
 }
 
-test "a live session's records and frames decode to what was applied and drawn, and the records replay to the same commands" {
+test "a live session's records, with an application's and an agent's events, and its frames decode to what was applied and drawn, and the records replay to the same commands" {
     var text: Text = .{};
     var ui: SessionUi = try .init(testing.allocator, testing.io, &text);
     defer ui.deinit(testing.allocator);
@@ -639,19 +921,22 @@ test "a live session's records and frames decode to what was applied and drawn, 
             return .{ .pointer_move = .{ .pointer = .{ .id = .mouse, .kind = .mouse, .position = position, .at = at(frame * 16) } } };
         }
     };
-    const session = [_][]const zui.Event{
-        &.{},
-        &.{mouse.moveTo(.{ 20, 40 }, 1)},
-        &.{ mouse.moveTo(.{ 20, 52 }, 2), .{ .text = "typed" } },
-        &.{.{ .wheel = .{ .position = .{ 20, 52 }, .delta = .{ 0, 9 }, .at = at(48) } }},
-        &.{},
-        &.{.{ .environment = .{ .theme = .dark } }},
+    const Step = struct { events: []const zui.Event = &.{}, origin_starts: zui.OriginStarts = .{}, acting_on_field: zui.EventOrigins = .initEmpty() };
+    const session = [_]Step{
+        .{},
+        .{ .events = &.{mouse.moveTo(.{ 20, 40 }, 1)} },
+        .{ .events = &.{ .{ .key_down = .{ .key = .tab, .at = at(32) } }, mouse.moveTo(.{ 20, 52 }, 2) } },
+        .{ .events = &.{.{ .wheel = .{ .position = .{ 20, 52 }, .delta = .{ 0, 9 }, .at = at(48) } }} },
+        .{ .events = &.{ .{ .text = "person, " }, .{ .text = "app, " }, .{ .text = "agent" } }, .origin_starts = .{ .application = 1, .agent = 2 }, .acting_on_field = .initFull() },
+        .{ .events = &.{.{ .text = "agent alone" }}, .origin_starts = .{ .application = 0, .agent = 0 }, .acting_on_field = .initOne(.agent) },
+        .{ .events = &.{.{ .environment = .{ .theme = .dark } }} },
     };
     var frame_decoder: zui_wire.Decoder(SessionUi) = try .init(testing.allocator, .of(SessionUi));
     defer frame_decoder.deinit(testing.allocator);
-    for (session, 0..) |events, index| {
+    for (session, 0..) |step, index| {
         if (index == 3) _ = sources.battery.publish(0.5);
-        ui.beginFrame(&.{ .params = .{ .now = at(index * 16), .viewport = .{ 200, 120 } }, .events = events }, &sources);
+        ui.beginFrame(&.{ .params = .{ .now = at(index * 16), .viewport = .{ 200, 120 } }, .events = step.events, .origin_starts = step.origin_starts }, &sources);
+        if (step.acting_on_field.count() != 0) try testing.expectEqual(step.acting_on_field, ui.inputOrigins(field_id));
         declareSession(&ui);
         const frame = ui.endFrame();
         defer ui.release(frame);
@@ -675,9 +960,10 @@ test "a live session's records and frames decode to what was applied and drawn, 
     defer replayed_frame_decoder.deinit(testing.allocator);
     var record_reader = records.reader();
     var frame_reader = frames.reader();
-    for (session) |_| {
+    for (session) |step| {
         const record = (try record_decoder.next(&record_reader)).?.record;
         try testing.expect(record.deliveries != null);
+        for (0..step.events.len) |index| try testing.expectEqual(step.origin_starts.originOf(index), record.originOf(index));
         replayed.beginFrame(record, &replayed_sources);
         declareSession(&replayed);
         const frame = replayed.endFrame();

@@ -800,6 +800,10 @@ pub const DataItems = struct {
 /// Where the host put a popup surface, in the window's layout units.
 pub const PopupPlaced = struct { id: u64, origin: [2]f32, size: [2]f32 };
 
+/// A monitor by its place in the host's order, the primary first where the
+/// platform has one; it may change when one is plugged in.
+pub const MonitorIndex = enum(u8) { first = 0, _ };
+
 /// Files the user dropped onto the surface.
 pub const FilesDropped = struct {
     /// Where they were dropped, in layout units from the surface's top-left.

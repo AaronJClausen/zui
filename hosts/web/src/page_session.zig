@@ -149,11 +149,7 @@ pub fn PageSession(comptime Application: type) type {
             const measured = self.measured.?;
             const zoom = record.params.zoom;
             record.begin(.{ .now = self.received.params.now, .viewport = .{ measured.viewport[0] / zoom, measured.viewport[1] / zoom }, .scale = measured.scale });
-            for (self.received.events()) |event| switch (event) {
-                .text => |text| record.appendText(text),
-                .files_dropped => |drop| record.appendFilesDropped(drop),
-                else => record.append(browser_input.inLayoutUnits(event, zoom)),
-            };
+            for (self.received.events()) |event| record.append(browser_input.inLayoutUnits(event, zoom));
             record.dropped_events +|= self.received.dropped_events;
             record.dropped_text_bytes +|= self.received.dropped_text_bytes;
         }
@@ -190,11 +186,7 @@ pub fn PageSession(comptime Application: type) type {
                     .frame => return error.UnexpectedFrame,
                 };
                 self.measured = .{ .viewport = record.params.viewport, .scale = record.params.scale };
-                for (record.events) |event| switch (event) {
-                    .text => |text| self.received.appendText(text),
-                    .files_dropped => |drop| self.received.appendFilesDropped(drop),
-                    else => self.received.append(event),
-                };
+                for (record.events) |event| self.received.append(event);
             }
         }
 
