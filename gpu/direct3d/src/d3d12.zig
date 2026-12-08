@@ -721,6 +721,7 @@ pub const CommandQueue = extern struct {
         ExecuteCommandLists: *const fn (*CommandQueue, u32, [*]const *GraphicsCommandList) callconv(winapi) void,
         markers: [3]Placeholder,
         Signal: *const fn (*CommandQueue, *Fence, u64) callconv(winapi) HRESULT,
+        Wait: *const fn (*CommandQueue, *Fence, u64) callconv(winapi) HRESULT,
     };
 
     pub fn execute(queue: *CommandQueue, list: *GraphicsCommandList) void {
@@ -730,6 +731,10 @@ pub const CommandQueue = extern struct {
 
     pub fn signal(queue: *CommandQueue, fence: *Fence, value: u64) HRESULT {
         return queue.vtable.Signal(queue, fence, value);
+    }
+
+    pub fn wait(queue: *CommandQueue, fence: *Fence, value: u64) HRESULT {
+        return queue.vtable.Wait(queue, fence, value);
     }
 };
 

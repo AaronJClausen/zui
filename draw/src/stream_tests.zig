@@ -151,6 +151,31 @@ test "a stream's frame is held from its producer while it is sampled" {
     try testing.expect(producer.acquire() != null);
 }
 
+test "a frame copied into a texture repeats its last column and row, and keeps its ordinal until a newer one is finished" {
+    var streams: zui_draw.PixelStreams = try .init(testing.allocator, .{ .count = 1, .texels = 512 });
+    defer streams.deinit(testing.allocator);
+    var ui: StreamUi = try .init(testing.allocator, unused_io);
+    defer ui.deinit(testing.allocator);
+    const stream = try streams.make(.{ .producer = .cpu, .max_pixel_size = .{ 8, 8 } });
+    const texels = testTexels(7);
+    const frame = declare(&ui, .{ .stream = stream });
+    defer ui.release(frame);
+    for ([_]usize{ 1, 2 }) |ordinal| {
+        try produce(streams.producer(stream.id), &texels);
+        for (0..2) |_| {
+            streams.beginFrame(.main, frame.commands(), frame.params);
+            defer streams.endFrame();
+            const rows = streams.rowsToCopy(stream.id).?;
+            try testing.expectEqual(ordinal, rows.ordinal);
+            try testing.expectEqual(image_size, rows.drawn);
+            try testing.expectEqual(image_size[1] + 1, rows.row_count);
+            const last = texels[texels.len - 1];
+            try testing.expectEqualSlices([4]u8, &.{ last, last }, rows.texels[8 * 2 + 4 ..][0..2]);
+            try testing.expectEqualSlices([4]u8, &.{ last, last }, rows.texels[8 * 3 + 4 ..][0..2]);
+        }
+    }
+}
+
 const CountedWakes = struct {
     count: u32 = 0,
 

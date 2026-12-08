@@ -10,6 +10,7 @@
 
 pub const OpenGl = @import("open_gl.zig").OpenGl;
 pub const OpenGlEs = @import("open_gl.zig").OpenGlEs;
+pub const PictureProducer = @import("picture_producer.zig").PictureProducer;
 /// Where an `OpenGl`'s or `OpenGlEs`'s context was made.
 pub const Platform = @import("egl.zig").Platform;
 

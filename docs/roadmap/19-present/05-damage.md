@@ -22,7 +22,7 @@ one's and gives the region that changed; a backend redraws and presents
 that region where its swapchain allows. A content stream whose newest
 finished frame changed damages its element's clip, and one that is a
 layer damages nothing of zui's, so a minimap over an idle UI redraws
-only its element (SPEC.md §16.9, §22).
+only its element (SPEC.md §16.9).
 
 **Done when.**
 

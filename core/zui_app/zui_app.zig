@@ -21,8 +21,8 @@ const zui = @import("zui");
 const zui_profile = @import("zui_profile");
 
 /// A `zui.Config` for `Renderer`: its optional commands and corner shapes,
-/// whether it draws `zui.ExtendedColor`, its payload types, and the
-/// renderer itself as the text contract when it declares `zuiMeasure` and
+/// whether it draws `zui.ExtendedColor`, its payload types, how it shows
+/// content streams, and the renderer itself as the text contract when it declares `zuiMeasure` and
 /// `overrides` names no `Text`. Every other field comes from `overrides`, `Color` among them.
 ///
 /// ```zig
@@ -39,6 +39,7 @@ pub fn contextConfig(comptime Renderer: type, comptime overrides: zui.Config) zu
     result.ImageHandle = rendererType(Renderer, "ImageHandle", void);
     result.CustomData = rendererType(Renderer, "CustomData", void);
     result.MaterialHandle = rendererType(Renderer, "MaterialHandle", void);
+    result.stream_paths = if (@hasDecl(Renderer, "zui_stream_paths")) Renderer.zui_stream_paths else .initEmpty();
     result.FontId = rendererType(Renderer, "FontId", u16);
     if (overrides.Text == void and @hasDecl(Renderer, "zuiMeasure")) result.Text = Renderer;
     return result;
@@ -71,7 +72,7 @@ pub const Options = struct {
     /// flight.
     render_thread: bool = true,
     /// How long the UI thread waits for the render thread to attach or
-    /// detach a surface, to release a frame when it holds every one, or to
+    /// detach a surface, to make or destroy a stream, to release a frame when it holds every one, or to
     /// finish its queue when the run stops.
     render_thread_answer_ns: u64 = default_render_thread_answer_ns,
     /// Passed to the renderer's `init` in its `zui.RendererSetup`.
@@ -92,9 +93,10 @@ pub const default_render_thread_answer_ns: u64 = 2 * std.time.ns_per_s;
 pub const max_frame_retries = 3;
 
 /// What `zui_app` asks of the render thread and waits for.
-pub const RenderThreadRequest = enum { attach, detach, release, stop };
+pub const RenderThreadRequest = enum { attach, detach, make_stream, destroy_stream, release, stop };
 
-/// What `zui_app` tells the developer, each at most once a run.
+/// What `zui_app` tells the developer, each at most once a run but a
+/// stream's path, which is told each time it changes.
 pub const Notice = union(enum) {
     started: Report,
     /// The host's record had no room: raise `limits.max_events_per_frame`,
@@ -122,6 +124,19 @@ pub const Notice = union(enum) {
     /// has no service for, where `refusal` is null. It was answered as
     /// failed.
     service_call_refused: struct { call: zui.ServiceCall.Kind, refusal: ?zui.ServiceError },
+    /// How a frame first showed a content stream, or shows it now that it
+    /// changed.
+    stream_path: ShownStream,
+
+    /// How a content stream is shown, and why not otherwise.
+    pub const ShownStream = struct {
+        stream: zui.StreamId,
+        path: zui.StreamPath,
+        /// Why it is not a layer.
+        not_layer: zui.StreamNotLayer,
+        /// Why its texture path is not an earlier one.
+        reason: zui.StreamPathReason,
+    };
 
     pub fn format(self: Notice, writer: *std.Io.Writer) std.Io.Writer.Error!void {
         switch (self) {
@@ -137,9 +152,17 @@ pub const Notice = union(enum) {
                 try writer.print("the host refused a frame's {t} call with error.{t}, so it was answered as failed", .{ refused.call, refusal })
             else
                 try writer.print("the host has no service for a frame's {t} call, so it was answered as failed", .{refused.call}),
+            .stream_path => |shown| {
+                try writer.print("stream {d} is shown by {t}", .{ @intFromEnum(shown.stream), shown.path });
+                if (shown.path == .layer) return;
+                if (shown.reason != .first) try writer.print(" ({t})", .{shown.reason});
+                if (shown.not_layer != .none and shown.not_layer != .not_asked) try writer.print(", not as the layer it asked for ({t})", .{shown.not_layer});
+            },
             .render_thread_unanswered => |request| switch (request) {
                 .attach => try writer.writeAll("the render thread did not attach a surface in time, so attaching it failed with error.RenderThreadUnanswered"),
                 .detach => try writer.writeAll("the render thread did not detach a surface in time, so the window's context is kept until it does"),
+                .make_stream => try writer.writeAll("the render thread did not make a content stream in time, so making it failed with error.RenderThreadUnanswered, and it is destroyed if it is made later"),
+                .destroy_stream => try writer.writeAll("the render thread did not destroy a content stream in time; it does when it reaches it, or when the renderer stops"),
                 .release => try writer.writeAll("the render thread held every frame of a window past the time it is given, so the window was not drawn that turn and is tried again the next"),
                 .stop => try writer.writeAll("the render thread did not finish in time, so stop freed nothing it may still use; call stop again to finish"),
             },
@@ -150,7 +173,7 @@ pub const Notice = union(enum) {
 pub fn logNotice(notice: Notice) void {
     const log = std.log.scoped(.zui_app);
     switch (notice) {
-        .started => log.info("{f}", .{notice}),
+        .started, .stream_path => log.info("{f}", .{notice}),
         else => log.warn("{f}", .{notice}),
     }
 }
@@ -366,7 +389,79 @@ pub fn Start(comptime App: type) type {
         /// Opens and closes windows, for an application whose `zuiDeclare`
         /// takes a `zui.WindowId`; `void` for one with one window.
         windows: if (declaresWindows(App)) Windows(App) else void,
+        /// Makes and destroys content streams; `void` when the renderer
+        /// shows none.
+        streams: if (showsStreams(App.Renderer)) Streams(App) else void = if (showsStreams(App.Renderer)) .none else {},
     };
+}
+
+/// The content streams of an application whose renderer shows them, from
+/// `Start(App).streams`. Keep it to make and destroy streams from `init`,
+/// `zuiLoader`, `zuiWindowClosed` or `deinit`: either call during
+/// `zuiDeclare` panics, since declaration does no I/O. Both run on the
+/// thread that submits: with a render thread the caller waits for it, for
+/// at most `Options.render_thread_answer_ns`.
+///
+/// ```zig
+/// pub fn init(app: *App, start: zui_app.Start(App)) !void {
+///     app.streams = start.streams;
+///     app.minimap = try start.streams.make(.{ .producer = .cpu, .max_pixel_size = .{ 512, 512 } });
+///     app.drawing = try start.io.concurrent(drawMinimap, .{app.minimap.producer});
+/// }
+///
+/// pub fn deinit(app: *App) void {
+///     app.drawing.cancel(app.io);
+///     app.streams.destroy(app.minimap.handle.id);
+/// }
+/// ```
+pub fn Streams(comptime App: type) type {
+    return struct {
+        const Self = @This();
+
+        /// The graphics API's device a `.gpu` producer draws with, as the
+        /// renderer's `nativeDevice` gives it; `void` when it declares none.
+        pub const Device = if (@hasDecl(App.Renderer, "nativeDevice")) @typeInfo(@TypeOf(App.Renderer.nativeDevice)).@"fn".return_type.? else void;
+
+        pub const Made = struct {
+            /// What `ui.stream` declares.
+            handle: zui.StreamHandle,
+            /// The producer's side, for one thread of its own.
+            producer: zui.StreamProducer,
+            /// Null for a producer that is not `.gpu`.
+            device: Device,
+        };
+
+        pub const MakeError = zui.StreamError || error{RenderThreadUnanswered};
+
+        /// Makes no stream: `make` fails with `error.Unsupported`.
+        pub const none: Self = .{ .session = undefined, .makeFn = makeNone, .destroyFn = destroyNone };
+
+        session: *anyopaque,
+        makeFn: *const fn (*anyopaque, zui.StreamOptions) MakeError!Made,
+        destroyFn: *const fn (*anyopaque, zui.StreamId) void,
+
+        /// `options.waker` is `zui_app`'s: a finished frame is drawn at the
+        /// next display frame. After `error.RenderThreadUnanswered` a
+        /// stream made late is destroyed.
+        pub fn make(self: Self, options: zui.StreamOptions) MakeError!Made {
+            return self.makeFn(self.session, options);
+        }
+
+        /// Called once the stream's producer has made its last call.
+        pub fn destroy(self: Self, stream: zui.StreamId) void {
+            self.destroyFn(self.session, stream);
+        }
+
+        fn makeNone(_: *anyopaque, _: zui.StreamOptions) MakeError!Made {
+            return error.Unsupported;
+        }
+
+        fn destroyNone(_: *anyopaque, _: zui.StreamId) void {}
+    };
+}
+
+fn showsStreams(comptime Renderer: type) bool {
+    return @hasDecl(Renderer, "zui_stream_paths") and Renderer.zui_stream_paths.count() > 0;
 }
 
 /// How many windows `zui_app` runs at once: opening one more fails with
@@ -658,6 +753,10 @@ pub fn Session(comptime App: type) type {
         const host_opens_many_windows = hostOpensManyWindows(Host);
         const renderer_keeps_surfaces = @hasDecl(Renderer, "zuiAttachSurface");
         const host_keeps_frame_clock = @hasDecl(Host, "zuiFrameClock");
+        const makes_streams = showsStreams(Renderer);
+        const declares_streams = makes_streams and @hasField(Ui.RenderCommand.Payload, "stream");
+        /// The host places layers that the renderer lends to producers.
+        const hands_over_layers = declares_streams and @hasDecl(Host, "zuiStreamSurface") and @hasDecl(Renderer, "zuiStreamSurface");
         const EventBuffer = [Ui.limits.max_events_per_frame]zui.Event;
         const TextBuffer = [Ui.limits.max_text_input_bytes + Ui.limits.max_dropped_path_bytes]u8;
 
@@ -695,12 +794,64 @@ pub fn Session(comptime App: type) type {
             closing: bool = false,
             /// Its frame clock was not ready this turn, so it was not polled.
             waiting_for_clock: bool = false,
+            stream_frame: StreamFrame = .{},
             recovery: Recovery = .{},
             /// A detach of a closing window that the render thread did not
             /// answer in time: the window and its context are kept until it
             /// is done.
             unanswered_detach: ?*SurfaceChange = null,
         };
+
+        /// The frame a window owes to a stream's finished one.
+        const StreamFrame = struct {
+            /// The window's last frame shows a stream.
+            shows_stream: bool = false,
+            /// Drawn by the turn after the wait for a display frame.
+            waits_for_display: bool = false,
+        };
+
+        /// The streams `Streams(App).make` made, for `.stream_path`
+        /// notices; those past it are made and shown without one.
+        const KnownStream = struct {
+            id: zui.StreamId,
+            report: zui.StreamReport,
+            noticed: ?struct { path: zui.StreamPath, not_layer: zui.StreamNotLayer } = null,
+        };
+        const known_stream_capacity = 32;
+
+        /// What the UI thread asks of the render thread for a stream. It
+        /// lives in the session, as `SurfaceChange` does.
+        const StreamChange = struct {
+            request: union(enum) { make: zui.StreamOptions, destroy: zui.StreamId },
+            made: StreamsOfApp.MakeError!MadeOnThread = error.RenderThreadUnanswered,
+            /// Whichever thread moves it from `asked` first decides whether
+            /// the caller has the stream made.
+            answer: std.atomic.Value(enum(u8) { asked, answered, given_up }) = .init(.asked),
+            done: std.Io.Event = .unset,
+        };
+        const MadeOnThread = struct { stream: StreamsOfApp.Made, report: zui.StreamReport };
+        const StreamsOfApp = if (makes_streams) Streams(App) else struct {
+            const MakeError = error{RenderThreadUnanswered};
+            const Made = void;
+        };
+        const stream_change_capacity = if (makes_streams) 4 else 0;
+
+        /// Layers the host placed or removed, for the renderer to be handed
+        /// on the thread that submits.
+        const LayerChanges = struct {
+            const capacity = if (hands_over_layers) 2 * @as(usize, Ui.limits.max_streams) else 0;
+
+            changes: [capacity]struct { stream: zui.StreamId, surface: ?zui.Surface } = undefined,
+            count: usize = 0,
+
+            fn add(self: *LayerChanges, stream: zui.StreamId, surface: ?zui.Surface) void {
+                self.changes[self.count] = .{ .stream = stream, .surface = surface };
+                self.count += 1;
+            }
+        };
+        /// A layer the renderer has.
+        const HandedLayer = struct { stream: zui.StreamId, window: zui.WindowId, surface: zui.Surface };
+        const handed_layer_capacity = if (hands_over_layers) @as(usize, Ui.limits.max_streams) * (if (windowed) max_windows else 1) else 0;
 
         /// What the UI thread asks of the render thread for a window, which
         /// it waits for, so the renderer is used by one thread at a time.
@@ -709,6 +860,8 @@ pub fn Session(comptime App: type) type {
         /// after the wait has given up.
         const SurfaceChange = struct {
             surface: zui.Surface = undefined,
+            /// Handed over before a detach.
+            layers: LayerChanges = .{},
             done: std.Io.Event = .unset,
             error_code: u16 = 0,
             /// Queued, and not yet seen done by the UI thread.
@@ -720,13 +873,14 @@ pub fn Session(comptime App: type) type {
         };
         const surface_change_capacity = (if (windowed) max_windows else 1) + 1;
         const Pending = union(enum) {
-            frame: struct { frame: *const Ui.Frame, surface: zui.Surface, ui: *Ui, window: zui.WindowId, recovery: *Recovery },
+            frame: struct { frame: *const Ui.Frame, surface: zui.Surface, ui: *Ui, window: zui.WindowId, recovery: *Recovery, layers: LayerChanges },
             attach: *SurfaceChange,
             /// Comes after the window's last frame, so when it is done every
             /// frame of the window has been released.
             detach: *SurfaceChange,
+            stream: *StreamChange,
         };
-        const pending_capacity = Ui.frames_in_flight * (if (windowed) max_windows else 1) + surface_change_capacity;
+        const pending_capacity = Ui.frames_in_flight * (if (windowed) max_windows else 1) + surface_change_capacity + stream_change_capacity;
 
         app: App,
         host: Host,
@@ -742,13 +896,20 @@ pub fn Session(comptime App: type) type {
         builder: if (windowed) void else zui.RecordBuilder,
         drawn: if (windowed) void else ?Drawn,
         recovery: if (windowed) void else Recovery,
+        stream_frame: if (windowed) void else StreamFrame,
         /// Set by `wait`, so the next turn of an application with one
         /// window is due.
         host_waited: bool,
         surfaces_suspended: bool,
         windows: if (windowed) [max_windows]?*Window else void,
-        /// Set while `zuiDeclare` runs, when opening a window panics.
+        /// Set while `zuiDeclare` runs, when opening a window or making a
+        /// stream panics.
         declaring: bool,
+        /// Set by a stream's finished frame, on its producer's thread.
+        stream_finished_frame: std.atomic.Value(bool),
+        known_streams: [if (makes_streams) known_stream_capacity else 0]?KnownStream,
+        stream_changes: [stream_change_capacity]?StreamChange,
+        handed_layers: [handed_layer_capacity]?HandedLayer,
         /// Ends the host's wait when a frame fails on the render thread.
         waker: zui.Waker,
         pending_buffer: [pending_capacity]Pending,
@@ -810,6 +971,10 @@ pub fn Session(comptime App: type) type {
             self.render_thread_released_frame = .unset;
             self.render_thread_answer_ns = options.render_thread_answer_ns;
             self.declaring = false;
+            self.stream_finished_frame = .init(false);
+            self.known_streams = @splat(null);
+            self.stream_changes = @splat(null);
+            self.handed_layers = @splat(null);
             self.host_waited = false;
             self.surfaces_suspended = false;
             self.waker = self.host.zuiWaker();
@@ -844,6 +1009,7 @@ pub fn Session(comptime App: type) type {
                 self.ui = try self.initUi();
                 self.drawn = null;
                 self.recovery = .{};
+                self.stream_frame = .{};
                 self.builder = .init(&self.event_buffer, &self.text_buffer);
                 self.builder.params.zoom = options.zoom;
             }
@@ -858,6 +1024,7 @@ pub fn Session(comptime App: type) type {
                     .text = if (Text != void) &self.text else {},
                     .waker = self.waker,
                     .windows = if (windowed) .{ .session = self, .openFn = openWindow, .closeFn = closeWindow } else {},
+                    .streams = if (makes_streams) .{ .session = self, .makeFn = makeStream, .destroyFn = destroyStream } else {},
                 });
             } else {
                 self.app = .{};
@@ -965,7 +1132,10 @@ pub fn Session(comptime App: type) type {
         /// viewport, scale, zoom or output format, a `nextFrame` that has
         /// come, or no frame yet, and every window is due on every turn
         /// when a source lacks `zuiPending`. An application with one
-        /// window is also due on the turn after `wait`. While the surfaces
+        /// window is also due on the turn after `wait`. A stream's finished
+        /// frame alone makes a window that shows one due at the next
+        /// display frame: the turn it wakes returns `.next_display_frame`,
+        /// and the turn after draws. While the surfaces
         /// are suspended a turn polls nothing and returns `.on_event`.
         /// When the render thread holds every frame of a window, a turn on a
         /// host that is waited on waits for it to release one, for at most
@@ -990,8 +1160,10 @@ pub fn Session(comptime App: type) type {
 
             if (!try self.recoverFromFailedFrame(&self.recovery, .main, &self.drawn)) return .immediately;
             if (!self.hasFrameToBegin(&self.ui, true)) return .immediately;
+            const draws_stream_frame = self.stream_frame.waits_for_display;
+            const woken_by_stream = self.noteFinishedStreamFrames();
             if (!self.frameClockReady(.main)) return .next_display_frame;
-            const waited = self.host_waited;
+            const waited = self.host_waited and !woken_by_stream;
             self.host_waited = false;
             if (!self.host.zuiPoll(.main, &self.builder)) return null;
             if (@hasDecl(App, "zuiRecord")) {
@@ -1000,12 +1172,38 @@ pub fn Session(comptime App: type) type {
             }
             self.noticeDroppedInput(&self.builder);
             const format = self.host.zuiSurface(.main).format;
-            if (waited or self.isDue(&self.ui, .main, &self.builder, self.drawn, format)) {
+            if (waited or draws_stream_frame or self.isDue(&self.ui, .main, &self.builder, self.drawn, format)) {
                 self.drawn = .{ .params = self.builder.params, .format = format };
-                self.frameWindow(&self.ui, &self.builder, .main, &self.recovery);
+                self.frameWindow(&self.ui, &self.builder, .main, &self.recovery, &self.stream_frame);
             }
             if (self.recovery.isRecovering()) return .immediately;
-            return self.nextFrameOf(&self.ui, .main);
+            const next = self.nextFrameOf(&self.ui, .main);
+            return if (self.stream_frame.waits_for_display) next.sooner(.next_display_frame) else next;
+        }
+
+        /// Whether a stream finished a frame since the last turn, which each
+        /// window showing a stream then owes one for.
+        fn noteFinishedStreamFrames(self: *Self) bool {
+            if (!declares_streams or !self.stream_finished_frame.swap(false, .acq_rel)) return false;
+            if (!windowed) {
+                self.stream_frame.waits_for_display = self.stream_frame.shows_stream;
+                return true;
+            }
+            for (self.windows) |slot| if (slot) |window| {
+                window.stream_frame.waits_for_display = window.stream_frame.shows_stream;
+            };
+            return true;
+        }
+
+        fn streamWaker(self: *Self) zui.Waker {
+            const waking = struct {
+                fn wake(context: *anyopaque) void {
+                    const session: *Self = @ptrCast(@alignCast(context));
+                    session.stream_finished_frame.store(true, .release);
+                    session.waker.wake();
+                }
+            };
+            return .{ .context = self, .wakeFn = waking.wake };
         }
 
         fn frameClockReady(self: *Self, window: zui.WindowId) bool {
@@ -1081,7 +1279,12 @@ pub fn Session(comptime App: type) type {
 
         fn stepEveryWindow(self: *Self) !?zui.NextFrame {
             var held_back = false;
-            for (&self.windows) |*slot| {
+            var draws_stream_frame: [max_windows]bool = @splat(false);
+            for (&draws_stream_frame, self.windows) |*draws, slot| if (slot) |window| {
+                draws.* = window.stream_frame.waits_for_display;
+            };
+            _ = self.noteFinishedStreamFrames();
+            for (&self.windows, draws_stream_frame) |*slot, draws_now| {
                 const window = slot.* orelse continue;
                 window.waiting_for_clock = false;
                 if (window.closing) continue;
@@ -1104,9 +1307,9 @@ pub fn Session(comptime App: type) type {
                 }
                 self.noticeDroppedInput(&window.builder);
                 const format = self.host.zuiSurface(window.id).format;
-                if (!self.isDue(&window.ui, window.id, &window.builder, window.drawn, format)) continue;
+                if (!draws_now and !self.isDue(&window.ui, window.id, &window.builder, window.drawn, format)) continue;
                 window.drawn = .{ .params = window.builder.params, .format = format };
-                self.frameWindow(&window.ui, &window.builder, window.id, &window.recovery);
+                self.frameWindow(&window.ui, &window.builder, window.id, &window.recovery, &window.stream_frame);
             }
             while (self.closeOneClosingWindow()) {}
             const next = self.earliestNextFrame() orelse return null;
@@ -1137,7 +1340,7 @@ pub fn Session(comptime App: type) type {
                 if (window.closing) continue;
                 const next: zui.NextFrame = if (window.recovery.isRecovering())
                     .immediately
-                else if (window.waiting_for_clock)
+                else if (window.waiting_for_clock or (window.drawn != null and window.stream_frame.waits_for_display))
                     .next_display_frame
                 else if (window.drawn == null)
                     .immediately
@@ -1190,19 +1393,15 @@ pub fn Session(comptime App: type) type {
 
         /// Begins, declares and ends one frame of `ui`, hands it to the host
         /// and the renderer, and runs the loader.
-        fn frameWindow(self: *Self, ui: *Ui, builder: *zui.RecordBuilder, window: zui.WindowId, recovery: *Recovery) void {
+        fn frameWindow(self: *Self, ui: *Ui, builder: *zui.RecordBuilder, window: zui.WindowId, recovery: *Recovery, stream_frame: *StreamFrame) void {
             if (Ui.has_sources) {
                 ui.beginFrame(&builder.recordWith(Ui.Deliveries), self.sourcesOf(window));
             } else {
                 ui.beginFrame(&builder.record());
             }
-            if (windowed) {
-                self.declaring = true;
-                self.app.zuiDeclare(ui, window);
-                self.declaring = false;
-            } else {
-                self.app.zuiDeclare(ui);
-            }
+            self.declaring = true;
+            if (windowed) self.app.zuiDeclare(ui, window) else self.app.zuiDeclare(ui);
+            self.declaring = false;
             const drawn = ui.endFrame();
             zui_profile.observe(Ui, &drawn.diagnostics);
             self.noticeDiagnostics(drawn.diagnostics);
@@ -1213,13 +1412,19 @@ pub fn Session(comptime App: type) type {
             if (hands_over_chrome) self.host.zuiChromeRegions(window, drawn.chromeRegions());
 
             const surface = self.host.zuiSurface(window);
+            if (declares_streams) stream_frame.* = .{ .shows_stream = self.noticeShownStreams(drawn) };
             if (self.render_thread_started) {
                 self.host.zuiApply(window, drawn.requests());
                 self.carryOutServiceCalls(window, drawn);
-                self.pending.putOneUncancelable(self.io, .{ .frame = .{ .frame = drawn, .surface = surface, .ui = ui, .window = window, .recovery = recovery } }) catch unreachable;
+                const layers = self.layersChangedBy(window, drawn);
+                self.pending.putOneUncancelable(self.io, .{ .frame = .{ .frame = drawn, .surface = surface, .ui = ui, .window = window, .recovery = recovery, .layers = layers } }) catch unreachable;
             } else {
+                if (hands_over_layers) {
+                    self.host.zuiApply(window, drawn.requests());
+                    self.handOverLayers(&self.layersChangedBy(window, drawn));
+                }
                 _ = self.submit(window, surface, drawn, recovery);
-                self.host.zuiApply(window, drawn.requests());
+                if (!hands_over_layers) self.host.zuiApply(window, drawn.requests());
                 self.carryOutServiceCalls(window, drawn);
                 ui.release(drawn);
             }
@@ -1280,6 +1485,164 @@ pub fn Session(comptime App: type) type {
         fn sourcesOf(self: *Self, window: zui.WindowId) *Ui.Sources {
             if (windowed) return self.app.zuiSources(window);
             return if (@FieldType(App, "sources") == Ui.Sources) &self.app.sources else self.app.sources;
+        }
+
+        /// Tells of each stream of `drawn` shown another way than it was;
+        /// false when it shows none.
+        fn noticeShownStreams(self: *Self, drawn: *const Ui.Frame) bool {
+            const any_made = for (self.known_streams) |known| {
+                if (known != null) break true;
+            } else false;
+            if (!any_made) return false;
+            var shows_any = false;
+            for (drawn.commands()) |*command| {
+                if (command.payload != .stream) continue;
+                const stream = command.payload.stream;
+                shows_any = true;
+                if (stream.not_layer == .second_element) continue;
+                const known = for (&self.known_streams) |*slot| {
+                    if (slot.*) |*known| if (known.id == stream.id) break known;
+                } else continue;
+                const path: zui.StreamPath = if (stream.path == .texture) known.report.path else .layer;
+                if (known.noticed) |noticed| if (noticed.path == path and noticed.not_layer == stream.not_layer) continue;
+                known.noticed = .{ .path = path, .not_layer = stream.not_layer };
+                self.notify(.{ .stream_path = .{ .stream = stream.id, .path = path, .not_layer = stream.not_layer, .reason = known.report.reason } });
+            }
+            return shows_any;
+        }
+
+        /// The layers the host placed or removed as it applied `drawn`.
+        fn layersChangedBy(self: *Self, window: zui.WindowId, drawn: *const Ui.Frame) LayerChanges {
+            var changed: LayerChanges = .{};
+            if (!hands_over_layers) return changed;
+            var layer_count: usize = 0;
+            for (&self.handed_layers) |*slot| if (slot.*) |*handed| {
+                if (handed.window != window) continue;
+                const placed = self.host.zuiStreamSurface(window, handed.stream);
+                if (placed) |surface| {
+                    layer_count += 1;
+                    if (std.meta.eql(surface, handed.surface)) continue;
+                    handed.surface = surface;
+                }
+                changed.add(handed.stream, placed);
+                if (placed == null) slot.* = null;
+            };
+            for (drawn.commands()) |*command| {
+                if (command.payload != .stream) continue;
+                const stream = command.payload.stream.id;
+                if (layer_count == Ui.limits.max_streams) break;
+                if (self.hasLayer(window, stream)) continue;
+                const surface = self.host.zuiStreamSurface(window, stream) orelse continue;
+                const free = for (&self.handed_layers) |*slot| {
+                    if (slot.* == null) break slot;
+                } else break;
+                free.* = .{ .stream = stream, .window = window, .surface = surface };
+                changed.add(stream, surface);
+                layer_count += 1;
+            }
+            return changed;
+        }
+
+        fn hasLayer(self: *const Self, window: zui.WindowId, stream: zui.StreamId) bool {
+            for (self.handed_layers) |slot| if (slot) |handed| {
+                if (handed.window == window and handed.stream == stream) return true;
+            };
+            return false;
+        }
+
+        fn layersTakenFrom(self: *const Self, window: zui.WindowId) LayerChanges {
+            var removed: LayerChanges = .{};
+            for (self.handed_layers) |slot| if (slot) |handed| if (handed.window == window) removed.add(handed.stream, null);
+            return removed;
+        }
+
+        fn forgetLayersOf(self: *Self, window: zui.WindowId) void {
+            for (&self.handed_layers) |*slot| if (slot.*) |handed| if (handed.window == window) {
+                slot.* = null;
+            };
+        }
+
+        /// On the thread that submits.
+        fn handOverLayers(self: *Self, layers: *const LayerChanges) void {
+            if (!hands_over_layers) return;
+            for (layers.changes[0..layers.count]) |change| self.renderer.zuiStreamSurface(change.stream, change.surface);
+        }
+
+        fn makeStream(context: *anyopaque, options: zui.StreamOptions) StreamsOfApp.MakeError!StreamsOfApp.Made {
+            const self: *Self = @ptrCast(@alignCast(context));
+            if (self.declaring) @panic("zui_app: a stream was made during zuiDeclare; declaration does no I/O, so make it from init, zuiLoader or zuiWindowClosed");
+            var woken_options = options;
+            woken_options.waker = self.streamWaker();
+            const made = try self.makeOnSubmittingThread(woken_options);
+            for (&self.known_streams) |*slot| if (slot.* == null) {
+                slot.* = .{ .id = made.stream.handle.id, .report = made.report };
+                break;
+            };
+            return made.stream;
+        }
+
+        fn makeOnSubmittingThread(self: *Self, options: zui.StreamOptions) StreamsOfApp.MakeError!MadeOnThread {
+            if (!self.render_thread_started) return self.makeStreamHere(options);
+            const change = self.queueStreamChange(.{ .request = .{ .make = options } }) orelse {
+                self.noticeUnanswered(.make_stream);
+                return error.RenderThreadUnanswered;
+            };
+            if (!self.renderThreadAnswered(&change.done) and change.answer.cmpxchgStrong(.asked, .given_up, .acq_rel, .acquire) == null) {
+                self.noticeUnanswered(.make_stream);
+                return error.RenderThreadUnanswered;
+            }
+            return change.made;
+        }
+
+        fn makeStreamHere(self: *Self, options: zui.StreamOptions) StreamsOfApp.MakeError!MadeOnThread {
+            const handle = try self.renderer.zuiMakeStream(options);
+            return .{
+                .stream = .{
+                    .handle = handle,
+                    .producer = self.renderer.zuiStreamProducer(handle.id),
+                    .device = if (StreamsOfApp.Device == void) {} else if (options.producer == .gpu) self.renderer.nativeDevice() else null,
+                },
+                .report = self.renderer.zuiStreamReport(handle.id),
+            };
+        }
+
+        fn destroyStream(context: *anyopaque, stream: zui.StreamId) void {
+            const self: *Self = @ptrCast(@alignCast(context));
+            if (self.declaring) @panic("zui_app: a stream was destroyed during zuiDeclare; declaration does no I/O, so destroy it from zuiLoader, zuiWindowClosed or deinit");
+            for (&self.known_streams) |*slot| if (slot.*) |known| if (known.id == stream) {
+                slot.* = null;
+            };
+            if (!self.render_thread_started) return self.renderer.zuiDestroyStream(stream);
+            const change = self.queueStreamChange(.{ .request = .{ .destroy = stream } });
+            if (change == null or !self.renderThreadAnswered(&change.?.done)) self.noticeUnanswered(.destroy_stream);
+        }
+
+        /// Null, with nothing queued, when every change or the queue is
+        /// still held by a render thread that did not answer.
+        fn queueStreamChange(self: *Self, requested: StreamChange) ?*StreamChange {
+            const slot = for (&self.stream_changes) |*slot| {
+                if (slot.* == null or slot.*.?.done.isSet()) break slot;
+            } else return null;
+            slot.* = requested;
+            const change = &slot.*.?;
+            const queued = self.pending.putUncancelable(self.io, &.{.{ .stream = change }}, 0) catch 0;
+            if (queued == 1) return change;
+            slot.* = null;
+            return null;
+        }
+
+        /// On the render thread.
+        fn changeStream(self: *Self, change: *StreamChange) void {
+            if (!makes_streams) unreachable;
+            switch (change.request) {
+                .destroy => |stream| self.renderer.zuiDestroyStream(stream),
+                .make => |options| {
+                    change.made = self.makeStreamHere(options);
+                    const given_up = change.answer.cmpxchgStrong(.asked, .answered, .acq_rel, .acquire) != null;
+                    if (given_up) if (change.made) |made| self.renderer.zuiDestroyStream(made.stream.handle.id) else |_| {};
+                },
+            }
+            change.done.set(self.io);
         }
 
         fn openWindow(context: *anyopaque, options: zui.WindowOptions) anyerror!zui.WindowId {
@@ -1372,6 +1735,8 @@ pub fn Session(comptime App: type) type {
         /// frame queued before.
         fn detachSurface(self: *Self, surface: zui.Surface) Detach {
             if (!self.render_thread_started) {
+                self.handOverLayers(&self.layersTakenFrom(surface.window));
+                self.forgetLayersOf(surface.window);
                 if (renderer_keeps_surfaces) self.renderer.zuiDetachSurface(surface);
                 return .detached;
             }
@@ -1391,6 +1756,7 @@ pub fn Session(comptime App: type) type {
                 return null;
             };
             change.* = .{ .surface = surface, .queued = true };
+            if (request == .detach) change.layers = self.layersTakenFrom(surface.window);
             const pending = @unionInit(Pending, @tagName(request), change);
             const queued = self.pending.putUncancelable(self.io, &.{pending}, 0) catch 0;
             if (queued == 0) {
@@ -1398,6 +1764,7 @@ pub fn Session(comptime App: type) type {
                 self.noticeUnanswered(@field(RenderThreadRequest, @tagName(request)));
                 return null;
             }
+            if (request == .detach) self.forgetLayersOf(surface.window);
             return change;
         }
 
@@ -1492,6 +1859,7 @@ pub fn Session(comptime App: type) type {
             while (self.pending.getOneUncancelable(self.io)) |pending| {
                 switch (pending) {
                     .frame => |queued| {
+                        self.handOverLayers(&queued.layers);
                         if (self.submit(queued.window, queued.surface, queued.frame, queued.recovery) == .failed) self.waker.wake();
                         queued.ui.release(queued.frame);
                         self.render_thread_released_frame.set(self.io);
@@ -1502,7 +1870,9 @@ pub fn Session(comptime App: type) type {
                         };
                         change.done.set(self.io);
                     },
+                    .stream => |change| self.changeStream(change),
                     .detach => |change| {
+                        self.handOverLayers(&change.layers);
                         if (renderer_keeps_surfaces) self.renderer.zuiDetachSurface(change.surface);
                         change.done.set(self.io);
                     },

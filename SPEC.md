@@ -5367,32 +5367,64 @@ pipelines at all, as the CPU reference, builds with
 `zui_draw.Device.materials` false, and the scene builder lowers every
 material as before.
 
-**Content drawn elsewhere** (§16.9) is expressed in the contract and
-implemented by no backend yet. A backend that declares `zui_sharing`
-with `.within_device` also declares
+**Content drawn elsewhere** (§16.9). OpenGL, OpenGL ES, Vulkan, Direct3D
+12 and the recording backend share `.within_device`, and only where
+`StartOptions.sharing` asks: a start that does not makes no queue,
+context or fence for a producer, and `Capabilities.sharing` says what
+was asked for and given. WebGL 2 shares nothing, and no backend shares
+`.across_processes` yet. A backend that declares `zui_sharing` with
+`.within_device` also declares
 `zuiCreateFence(self, Fence) ResourceError!void`,
 `zuiDestroyFence(self, Fence) void` and
 `zuiFenceCompleted(self, Fence) u64`, the highest value the GPU has
 reached; a `Pass` then `waits` for and `signals` `FenceValue`s, so a
 producer on another thread draws into a `zui_gpu.TextureRing` and
 signals each texture finished, and the renderer samples the newest
-finished one without waiting. Since a backend is called on one thread at
-a time, a producer draws with the API itself: `.within_device` also
-declares `zuiNativeDevice(self) NativeDevice`, the API's device and a
-queue the producer may submit to from its own thread (Direct3D 12's
-device and a direct queue of its own; Vulkan's instance, physical
-device, device and a queue the backend reserved at start, or its own
-with a lock it shares where the family has one queue; an EGL context in
-the backend's share group, made for the producer's thread; Metal's
-device), and `zuiNativeTexture(self, Texture) NativeTexture`, a ring's
-texture and its fence as the API's objects (`ID3D12Resource` and
-`ID3D12Fence`, `VkImage` and a timeline `VkSemaphore`, a texture name
-and the sync object the producer hands back, `MTLTexture` and
-`MTLSharedEvent`). The renderer signals a fence of its own in each
-frame's last pass, by which a ring knows when a texture it lent a frame
-is free again: `TextureRing.acquire` never hands the producer a texture
-a frame in flight still samples, and returns null when every one is
-held. With `.across_processes`, which needs `.within_device`, it also
+finished one without waiting. A value waited for is signalled by no pass
+of the same execute, and each value of a fence is more than the last.
+Since a backend is called on one thread at a time, a producer draws with
+the API itself: `.within_device` also declares these, whose objects are
+the API's own as integers, pointers or handles:
+
+```zig
+pub fn zuiNativeDevice(self: *VulkanBackend) zui_gpu.NativeDevice { ... }
+pub fn zuiNativeTexture(self: *VulkanBackend, texture: zui_gpu.Texture) zui_gpu.NativeTexture { ... }
+pub fn zuiNativeFence(self: *VulkanBackend, fence: zui_gpu.Fence) u64 { ... }   // 0 on OpenGL, whose producer makes a sync object for each frame
+pub fn zuiProducerFinished(self: *VulkanBackend, signal: zui_gpu.FenceValue, producer_fence: u64) bool { ... } // never waits
+
+pub const NativeDevice = union(enum) {
+    direct3d12: struct { device: u64, queue: u64 },   // a direct queue of the producers' own
+    vulkan: struct {
+        get_instance_proc_addr: u64,
+        instance: u64,
+        physical_device: u64,
+        device: u64,
+        queue_family: u32,
+        queue: u64,                                    // a second queue of the family, or zui's own
+        queue_lock: ?QueueLock = null,                 // held around each submission where the family has one queue
+    },
+    egl: struct { get_proc_address: u64, display: u64, config: u64, context: u64, surface: u64 }, // a context in zui's share group, for one thread
+    recording,
+};
+pub const QueueLock = struct {
+    context: *anyopaque,
+    lock: *const fn (context: *anyopaque) void,
+    unlock: *const fn (context: *anyopaque) void,
+};
+pub const NativeTexture = struct { texture: u64 };     // an ID3D12Resource, a VkImage or an OpenGL name
+```
+
+`zuiNativeFence` is an `ID3D12Fence` or a timeline `VkSemaphore`.
+`zuiProducerFinished` says whether a producer's work for a fence's value
+is done, given what the producer signalled it with: OpenGL asks that
+sync object and deletes it once it has passed; every other API asks the
+fence. A texture of the ring is made with `.sampled` and `.drawn_into`,
+which no pass targets. Metal's backend, when built, adds its device,
+textures and `MTLSharedEvent`s. The renderer signals a fence of its own
+in each frame's last pass, by which a ring knows when a texture it lent
+a frame is free again: `TextureRing.acquire` never hands the producer a
+texture a frame in flight still samples, and returns null when every one
+is held. With `.across_processes`, which needs `.within_device`, it also
 declares `zuiExport(self, Shareable) ShareError!SharedHandle` and
 `zuiImport(self, Shareable, SharedHandle) ShareError!void`, a
 `Shareable` being a texture with its description or a fence, and a
@@ -5450,7 +5482,7 @@ and so for each call `.within_device` and `.across_processes` need;
 `` "zui: VulkanBackend declares `zuiCreateFence`, but its zui_sharing does not include .within_device" ``,
 and so for each.
 
-### 16.9 Content streams *(planned: stage 28)*
+### 16.9 Content streams
 
 A **content stream** is pixels another thread, another process or
 another GPU queue draws on its own schedule, which an element of zui's
@@ -5458,8 +5490,12 @@ layout shows, as a game's minimap drawn at 20 frames a second beside a
 HUD drawn at the display's rate. zui never waits for the producer and
 the producer never waits for zui: each frame shows the newest frame the
 producer has finished, or the system's compositor combines the
-producer's surface with zui's. The application makes a stream with its
-renderer, declares the element that shows it each frame, and reads each
+producer's surface with zui's. Streams of a producer in this process are
+shown, on the CPU and the GPU renderers; a producer in another process
+(`28-embed:03-across-processes`) and a layer the system composites
+(`28-embed:04-compositor-layers`) are planned. The application makes a
+stream with its renderer, or with `zui_app`'s `Start(App).streams`
+(§19.5), declares the element that shows it each frame, and reads each
 frame's placement of it, which the producer draws by.
 
 #### 16.9.1 The stream
@@ -5470,7 +5506,7 @@ pub const StreamId = enum(u32) { _ };   // given by the renderer that made it; n
 pub const StreamOptions = struct {
     producer: StreamProducerKind,       // gpu, cpu, other_process_gpu or other_process_cpu
     max_pixel_size: [2]u32,             // the largest frame it draws, which its textures are made for
-    ring: u8 = 4,                       // frames kept: one shown, the rest finished or being drawn; 2 to 16
+    ring: u8 = 4,                       // frames kept: one shown, the rest finished or being drawn; 2 to 16, and 3 more than a GPU producer keeps queued
     layer: StreamLayer = .none,         // none, below or above: asks for a layer the system composites (§16.9.6)
     opaque_pixels: bool = false,        // every pixel it draws has alpha 1; a layer below needs it
     format: OutputFormat = .sdr,
@@ -5511,8 +5547,12 @@ const minimap = try renderer.zuiMakeStream(.{ .producer = .gpu, .max_pixel_size 
 - **Waking.** A finished frame wakes `waker` at most once between two
   frames zui draws with the stream in them, so a producer faster than
   the display costs zui no more frames than the display shows, and an
-  idle UI still shows the producer's frames. A stream that is a layer
-  does not wake it: the compositor shows the producer's frames itself.
+  idle UI still shows the producer's frames. A frame that finds a newer
+  texture still being drawn by the GPU, or every texture of a ring held,
+  wakes it again, so zui draws at the display's rate until that texture
+  is done; so does, once, a copy refused for lack of staging. A stream
+  that is a layer does not wake it: the compositor shows the producer's
+  frames itself.
 
 #### 16.9.2 The element
 
@@ -5643,12 +5683,34 @@ pub const OsHandle = union(enum) { fd: i32, windows: usize };   // a file descri
   held, `acquire` returns null and the producer skips a frame or waits
   on its own side, which the report counts. `zui.StreamRing` is that
   order, by index and without a lock, for pixels and textures alike.
+
 - **A producer on the GPU** draws with the graphics API itself, on the
   device and a queue the renderer's backend gives it (§16.8), into the
   texture `acquire` names, and signals its fence at the value given in
-  its last submission. It needs no type of zui's beyond these.
+  its last submission. It submits in the order it acquired, and finishes
+  its GPU work before its stream is destroyed or the renderer stops. It
+  needs no type of zui's beyond these and the device's.
+
+- **What a GPU producer leaves in its texture** is what pixels are:
+  sRGB-encoded values in `rgba8_unorm`, straight alpha, the top row at
+  texel row 0, so on OpenGL the top row is drawn at y = 0. Each API's
+  state on both sides of the hand-over:
+
+  | API | The texture, when acquired and when finished | What marks it finished |
+  |---|---|---|
+  | Vulkan | `SHADER_READ_ONLY_OPTIMAL` | the timeline semaphore `frame.texture.fence`, signalled at `value` |
+  | Direct3D 12 | `COMMON` | the `ID3D12Fence` `fence`, signalled at `value` |
+  | OpenGL, OpenGL ES | no state | a sync object the producer makes after its last draw, flushes, and puts in `fence` before `finish`; one that `acquire` hands back there, not 0, was never used, and the producer deletes it |
+
+- **A frame smaller than its texture, scaled up,** blends half a texel
+  at its right and bottom edges with the texels beyond what was drawn.
+  For pixels the renderer copies the edge texels outward; a GPU producer
+  that draws less than `max_pixel_size` draws one row and one column
+  more than it passes to `finish`.
+
 - **A producer on the CPU** writes pixels, which the renderer copies
   into a texture when it next draws, once for each finished frame.
+
 - **A producer in another process** is handed the stream by the
   application: `zuiExportStream` gives the handles of its ring, its
   fence and a shared region holding the ring's state and the newest
@@ -5659,9 +5721,11 @@ pub const OsHandle = union(enum) { fd: i32, windows: usize };   // a file descri
   adapter is not the renderer's, it draws into pixels in the shared
   region instead, reported. A producer process that exits or closes the
   connection is reported lost; the element keeps its last frame.
+
 - **A stalled producer** costs nothing: the element shows its last
   finished frame for as long as the producer takes, and the UI's frames
   are drawn as if it had none.
+
 - **On a layer,** `acquire` gives the child surface the host placed
   (§16.4), and the producer presents to it with its own API and its own
   frame clock, at its own rate. In a frame whose placement is not a
@@ -5768,36 +5832,36 @@ pixels there are cleared and the compositor shows the layer through
 them. `zuiStreamSurface` gives the renderer the child surface a host
 placed for a stream, or null when the host took it away, which the
 producer's next `acquire` hands on. The CPU renderer, executing the
-reference, takes `pixels_copied` and draws a layer's hole; a GPU
-renderer takes every path its backend and its host allow. `zui_app`
-calls `zuiStreamSurface` with each layer `zuiApply` placed or removed,
-before the frame that shows it is submitted.
+reference, takes `pixels_copied` and draws a layer's hole; the GPU
+renderer takes `pixels_copied` and, as its `Options.streams` asks,
+`texture_on_device` (`on_device` above 0, on a backend that shares) and
+a layer's hole (`layers_below`), so a program that shows no such stream
+makes no queue, context or pipeline for one; its `nativeDevice()` is
+what a `.gpu` producer draws with. When its device is lost and made
+again, a stream of pixels goes on, and one on the device is closed and
+reported `producer_lost`, to be destroyed and made again. Its producer
+stops before the device is made again. `zui_app` calls
+`zuiStreamSurface` with each layer `zuiApply` placed or removed, before
+the frame that shows it is submitted.
 
 **The GPU contract** (§16.8), for each path:
 
 - `texture_on_device`: `.within_device`, its fences and a pass's `waits`
   and `signals`; textures made with `.sampled` and `.drawn_into` for the
-  ring; and, for a producer on another thread,
-  `zuiNativeDevice(self) zui_gpu.NativeDevice`, the API's device and a
-  queue the producer may submit to from its own thread (Direct3D 12's
-  device and a direct queue of its own; Vulkan's instance, physical
-  device, device and a queue the backend reserved, or the backend's with
-  a lock it shares; an EGL context in the backend's share group; Metal's
-  device), and `zuiNativeTexture(self, Texture) zui_gpu.NativeTexture`
-  with the fence the producer signals (Direct3D 12's `ID3D12Fence`, a
-  Vulkan timeline semaphore, a `MTLSharedEvent`, or, on OpenGL, the sync
-  object the producer hands to `finish`). The renderer signals a fence
-  of its own in each frame's last pass, by which the ring knows when a
-  frame it held is done.
+  ring; and, for a producer on another thread, `zuiNativeDevice`,
+  `zuiNativeTexture`, `zuiNativeFence` and `zuiProducerFinished`
+  (§16.8). The renderer signals a fence of its own in each frame's last
+  pass, by which the ring knows when a frame it held is done.
 - `texture_across_processes`: `.across_processes`, its `zuiExport` and
   `zuiImport`, and `Capabilities.adapter`, the adapter's identity (a
   LUID on Direct3D 12, Vulkan's `deviceUUID`, OpenGL's
   `GL_DEVICE_UUID_EXT`, Metal's `registryID`), which the two processes
   compare before they share.
 - `pixels_copied`: `zuiWriteTexture`, with `staging_bytes` to hold one
-  finished frame of each stream that copies; a copy that does not fit
-  leaves the element on its last frame and is counted, never drawn in
-  part.
+  finished frame of each stream that copies; a stream whose frame could
+  never fit beside a scene's own uploads is `error.TooLarge` when made;
+  a copy that does not fit leaves the element on its last frame and is
+  counted, never drawn in part.
 - `layer`: a swapchain for a surface whose `child` is set (§16.4): a
   swapchain for composition on Direct3D, bound to the visual the host
   made; a Wayland subsurface's `wl_surface` on Vulkan and EGL; a
@@ -5847,9 +5911,9 @@ Each is pinned by a compile-error test:
   and so for each;
 - `` "zui: Win32Host.zui_capabilities.stream_layers is not zero but Win32Host does not declare `zuiStreamSurface`, which must be fn (*Win32Host, zui.WindowId, zui.StreamId) ?zui.Surface" ``;
 - `` "zui: Win32Host declares `zuiStreamSurface`, but its zui_capabilities.stream_layers is zero" ``;
-- for the GPU contract, `.within_device` adds `zuiNativeDevice` and
-  `zuiNativeTexture` to the calls it requires, each with §16.8's
-  messages.
+- for the GPU contract, `.within_device` adds `zuiNativeDevice`,
+  `zuiNativeTexture`, `zuiNativeFence` and `zuiProducerFinished` to the
+  calls it requires, each with §16.8's messages.
 
 ### 16.10 Sharing the GPU *(planned: stage 31)*
 
@@ -8490,10 +8554,10 @@ const App = struct {
 };
 ```
 
-- **What it builds.** `contextConfig` takes the renderer's commands and
-  payload types, and the renderer itself as `Text` when it declares
-  `zuiMeasure`, so `zui_app` hands the context the renderer to measure
-  with. `Ui` is read from `zuiDeclare`'s parameter.
+- **What it builds.** `contextConfig` takes the renderer's commands,
+  stream paths and payload types, and the renderer itself as `Text` when
+  it declares `zuiMeasure`, so `zui_app` hands the context the renderer
+  to measure with. `Ui` is read from `zuiDeclare`'s parameter.
 
 - **A text contract of its own.** When the renderer does not measure,
   the application builds its `Config` with `.Text = Fonts` and declares
@@ -8588,6 +8652,29 @@ const App = struct {
   host refuses or lacks each kind of service call a frame makes
   (`.service_call_refused`), or the render thread does not answer in
   time (`.render_thread_unanswered`).
+
+- **Content streams** (§16.9). `Start(App).streams`, a
+  `zui_app.Streams(App)`, `void` when the renderer shows none, makes and
+  destroys streams on the thread that submits:
+
+  ```zig
+  app.minimap = try start.streams.make(.{ .producer = .cpu, .max_pixel_size = .{ 512, 512 } }); // .handle, .producer, .device
+  app.drawing = try start.io.concurrent(drawMinimap, .{app.minimap.producer});
+  ```
+
+  It is called from `init`, `zuiLoader`, `zuiWindowClosed` and `deinit`;
+  during `zuiDeclare` it panics. With a render thread, `make` waits for
+  it at most `Options.render_thread_answer_ns`, then fails with
+  `error.RenderThreadUnanswered`, and a stream made after that is
+  destroyed. The waker is `zui_app`'s: a finished frame wakes the host
+  and is drawn at the next display frame, by the windows that show a
+  stream, by declaring, laying out and drawing a whole frame. On a host
+  that places layers, each layer `zuiApply` placed or removed is handed
+  to the renderer before the frame that shows it is submitted, so there
+  `zuiApply` runs before `zuiSubmit` on the UI thread too. Until
+  `Environment.stream_layers` is filled, the host is asked about each
+  stream a frame shows. A stream's path is told once when it changes, as
+  `.stream_path`, for up to 32 streams at once.
 
 - **Live frame statistics** *(planned: `32-stats:05-collection`)*. In a
   build with `-Dzui-stats`, it times each phase of a frame, writes one
@@ -13497,14 +13584,3 @@ settled, and its outcome is recorded in `docs/roadmap/decisions.md`.
    which a host divides further, at a cost in every frame with the
    feature on, and is taken by `23-accessibility:01-semantics` if a
    screen reader's checks need it (`docs/roadmap/decisions.md`, *Open*).
-
-3. **A frame for a stream's new frame alone.** A producer that finishes
-   a frame wakes the host, and zui declares, lays out and draws a whole
-   frame to show it (§16.9.1), so a minimap at 30 frames a second over
-   an idle UI costs 30 declarations a second. Planned: that is the cost,
-   since a declaration of an unchanged UI is within its budget and
-   damage (`19-present:05-damage`) draws only the stream's element. The
-   other option has the renderer draw its last scene again with the
-   stream's newer frame, declaring nothing, which saves the declaration
-   but makes a frame that no record made and that a replay cannot
-   reproduce (`docs/roadmap/decisions.md`, *Open*).

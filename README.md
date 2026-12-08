@@ -36,6 +36,9 @@ Implemented so far:
   safety sweeps, and the tour in a browser.
 - **Stage 10:** the Linux host on Wayland and X11, the web host, host
   services, custom title bars, many windows, and who owns the loop.
+- **Content streams:** pixels another thread draws on its own schedule,
+  on the processor or on zui's GPU device, shown by an element that
+  never waits for them.
 - **Planned, stages 12 and 14 to 25:** zui's own drawing stage, GPU
   backends, presentation, input, windowing and text; then the web,
   accessibility on every host, mobile and audio.

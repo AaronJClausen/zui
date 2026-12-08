@@ -234,23 +234,30 @@ test "a swapchain is drawn into, presented, and resized" {
     try testing.expectError(error.SurfaceUnsupported, gpu.createSwapchain(.{ .window = .main, .pixel_size = .{ 16, 16 }, .scale = 1, .path = .{ .native_window = .{ .web = .{ .canvas = 1 } } } }, .{ .size = .{ 2, 2 } }));
 }
 
-test "a stream's ring of textures and its fence: the newest finished texture is shown" {
-    var ring: zui_gpu.TextureRing(3) = .init(.{ @enumFromInt(10), @enumFromInt(11), @enumFromInt(12) }, @enumFromInt(0));
-    try testing.expectEqual(null, ring.newestFinished(0));
-    const first = ring.acquire();
-    const second = ring.acquire();
-    try testing.expectEqual(zui_gpu.FenceValue{ .fence = @enumFromInt(0), .value = 1 }, first.signal);
-    try testing.expectEqual(null, ring.newestFinished(0));
-    try testing.expectEqual(first.texture, ring.newestFinished(1).?);
-    try testing.expectEqual(second.texture, ring.newestFinished(2).?);
-    const third = ring.acquire();
-    const fourth = ring.acquire();
-    try testing.expectEqual(first.texture, fourth.texture);
-    try testing.expectEqual(second.texture, ring.newestFinished(2).?);
-    try testing.expectEqual(third.texture, ring.newestFinished(3).?);
+test "a backend makes nothing to share unless it is asked to" {
+    var gpu: zui_gpu.Gpu(.{zui_gpu.Recording(.{})}) = .{};
+    try gpu.start(testing.allocator, .{});
+    try testing.expectEqual(null, gpu.nativeDevice());
+    try testing.expectError(error.Unsupported, gpu.createFence());
+    try testing.expectError(error.Unsupported, gpu.createTexture(.{ .size = .{ 4, 4 }, .format = .rgba8_unorm, .uses = .initMany(&.{ .sampled, .drawn_into }) }));
+    gpu.stop();
 
-    const pass: zui_gpu.Pass = .{ .target = .{ .texture = fourth.texture }, .waits = &.{first.signal}, .signals = &.{fourth.signal} };
-    try testing.expectEqual(4, pass.signals[0].value);
+    try gpu.start(testing.allocator, .{ .start = .{ .sharing = .initOne(.within_device) } });
+    defer gpu.stop();
+    try testing.expectEqual(zui_gpu.NativeDevice.recording, gpu.nativeDevice().?);
+    const fence = try gpu.createFence();
+    const texture = try gpu.createTexture(.{ .size = .{ 4, 4 }, .format = .rgba8_unorm, .uses = .initMany(&.{ .sampled, .render_target }) });
+    try gpu.execute(&.{.{ .target = .{ .texture = texture }, .signals = &.{.{ .fence = fence, .value = 7 }} }});
+    try testing.expectEqual(7, gpu.fenceCompleted(fence));
+    gpu.destroyFence(fence);
+}
+
+test "a producer's pictures reach the recording backend from another thread" {
+    if (@import("builtin").single_threaded or @import("builtin").os.tag == .freestanding) return error.SkipZigTest;
+    var backend: zui_gpu.Recording(.{}) = .{};
+    try backend.zuiStart(testing.allocator, &zui_gpu.producer_start_options);
+    defer backend.zuiStop();
+    try zui_gpu.expectProducerConforms(&backend, zui_gpu.RecordingPictureProducer, testing.allocator, testing.io);
 }
 
 /// Declares what content drawn in another process needs, implemented by
@@ -284,6 +291,18 @@ const SharingBackend = struct {
     pub fn zuiDestroyFence(_: *SharingBackend, _: zui_gpu.Fence) void {}
     pub fn zuiFenceCompleted(_: *SharingBackend, _: zui_gpu.Fence) u64 {
         return 0;
+    }
+    pub fn zuiNativeDevice(_: *SharingBackend) zui_gpu.NativeDevice {
+        return .recording;
+    }
+    pub fn zuiNativeTexture(_: *SharingBackend, _: zui_gpu.Texture) zui_gpu.NativeTexture {
+        return .{ .texture = 0 };
+    }
+    pub fn zuiNativeFence(_: *SharingBackend, _: zui_gpu.Fence) u64 {
+        return 0;
+    }
+    pub fn zuiProducerFinished(_: *SharingBackend, _: zui_gpu.FenceValue, _: u64) bool {
+        return false;
     }
     pub fn zuiExport(_: *SharingBackend, _: zui_gpu.Shareable) zui_gpu.ShareError!zui_gpu.SharedHandle {
         return error.Unsupported;

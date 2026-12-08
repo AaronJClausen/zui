@@ -13,8 +13,8 @@ const Int = i32;
 
 const NONE = 0x3038;
 const EXTENSIONS = 0x3055;
-const OPENGL_API = 0x30A2;
-const OPENGL_ES_API = 0x30A0;
+pub const OPENGL_API = 0x30A2;
+pub const OPENGL_ES_API = 0x30A0;
 const SURFACE_TYPE = 0x3033;
 const PBUFFER_BIT = 0x0001;
 const WINDOW_BIT = 0x0004;
@@ -53,6 +53,9 @@ const wayland_egl_library_name = "libwayland-egl.so.1";
 /// `std.DynLib` where there is a library to open; it does not compile
 /// elsewhere.
 const Library = if (library_name != null) std.DynLib else void;
+
+const context_attribute_count = 9;
+const one_pixel_attributes = [_]Int{ WIDTH, 1, HEIGHT, 1, NONE };
 
 const max_devices = 16;
 const max_window_configs = 64;
@@ -165,6 +168,12 @@ pub const WindowSurface = struct {
     holds_alpha: bool,
 };
 
+pub const SharedContext = struct {
+    context: EglContext,
+    /// Null where the display makes a context current without a surface.
+    pbuffer: ?Surface,
+};
+
 pub const WindowError = error{ SurfaceUnsupported, SurfaceLost, DeviceLost };
 pub const SwapError = error{ SurfaceLost, DeviceLost };
 
@@ -187,6 +196,8 @@ pub const Context = struct {
     /// Null where the context was made with `EGL_KHR_no_config_context`,
     /// so it draws into a window surface of any configuration.
     config: ?Config = null,
+    pbuffer_config: Config,
+    attributes: [context_attribute_count]Int,
     create_window_surface: ?CreatePlatformWindowSurface = null,
     /// Opened when a Wayland window's surface is first made.
     wayland_egl: ?WaylandEgl = null,
@@ -223,6 +234,23 @@ pub const Context = struct {
             return kept;
         }
         return made.failure;
+    }
+
+    /// A context in this one's share group, for another thread, current on
+    /// none; null where the display makes none.
+    pub fn createShared(self: *const Context) ?SharedContext {
+        const context = self.egl.eglCreateContext(self.display, self.config, self.context, &self.attributes) orelse return null;
+        if (self.pbuffer == null) return .{ .context = context, .pbuffer = null };
+        const pbuffer = self.egl.eglCreatePbufferSurface(self.display, self.pbuffer_config, &one_pixel_attributes) orelse {
+            _ = self.egl.eglDestroyContext(self.display, context);
+            return null;
+        };
+        return .{ .context = context, .pbuffer = pbuffer };
+    }
+
+    pub fn destroyShared(self: *const Context, shared: SharedContext) void {
+        if (shared.pbuffer) |pbuffer| _ = self.egl.eglDestroySurface(self.display, pbuffer);
+        _ = self.egl.eglDestroyContext(self.display, shared.context);
     }
 
     pub fn destroy(self: *Context) void {
@@ -543,7 +571,7 @@ const Made = struct {
         const context_config: ?Config = if (for_windows and hasExtension(display_extensions, "EGL_KHR_no_config_context")) null else config[0];
         // EGL 1.4's EGL_KHR_create_context refuses CONTEXT_OPENGL_DEBUG, so it is named only when asked for.
         const debug_or_end: Int = if (made.debug) CONTEXT_OPENGL_DEBUG else NONE;
-        const context_attributes: [9]Int = switch (made.api) {
+        const context_attributes: [context_attribute_count]Int = switch (made.api) {
             .opengl => .{
                 CONTEXT_MAJOR_VERSION,       3,
                 CONTEXT_MINOR_VERSION,       3,
@@ -565,8 +593,7 @@ const Made = struct {
         };
         var pbuffer: ?Surface = null;
         if (!surfaceless) {
-            const pbuffer_attributes = [_]Int{ WIDTH, 1, HEIGHT, 1, NONE };
-            pbuffer = egl.eglCreatePbufferSurface(display, config[0], &pbuffer_attributes) orelse {
+            pbuffer = egl.eglCreatePbufferSurface(display, config[0], &one_pixel_attributes) orelse {
                 made.fail(error.NoSuitableAdapter, "the {t} display makes no pbuffer to make its context current on", .{platform});
                 _ = egl.eglDestroyContext(display, context);
                 return null;
@@ -579,7 +606,7 @@ const Made = struct {
             return null;
         }
         context_made = true;
-        return .{ .library = undefined, .egl = egl, .display = display, .context = context, .pbuffer = pbuffer, .platform = platform, .api = made.api, .config = context_config };
+        return .{ .library = undefined, .egl = egl, .display = display, .context = context, .pbuffer = pbuffer, .platform = platform, .api = made.api, .config = context_config, .pbuffer_config = config[0], .attributes = context_attributes };
     }
 };
 

@@ -1,6 +1,6 @@
 const std = @import("std");
 const zui = @import("zui");
-const zui_async = @import("zui_async");
+const ProducerLink = @import("producer_link.zig").ProducerLink;
 const reference = @import("reference.zig");
 const target_side_limit = @import("scene_builder.zig").target_side_limit;
 
@@ -35,14 +35,9 @@ pub const PixelStreams = struct {
         texels: [][4]u8 = &.{},
         /// The pixels of each frame its producer drew, from the top-left.
         drawn: [zui.StreamRing.max_length][2]u32 = @splat(.{ 0, 0 }),
-        waker: ?zui.Waker = null,
-        wake_is_pending: std.atomic.Value(bool) = .init(false),
-        closed: std.atomic.Value(bool) = .init(false),
-        frames_finished: std.atomic.Value(usize) = .init(0),
-        acquires_refused: std.atomic.Value(u32) = .init(0),
-        placement: zui_async.Latest(?zui.StreamPlacement) = .{},
-        /// The window whose last frame placed it.
-        placed_in: ?zui.WindowId = null,
+        /// Which of the producer's frames each holds, counted from 1.
+        ordinals: [zui.StreamRing.max_length]usize = @splat(0),
+        link: ProducerLink = .{},
         held_frame: ?u8 = null,
 
         fn frameTexels(slot: *const Slot, index: u8) [][4]u8 {
@@ -55,10 +50,6 @@ pub const PixelStreams = struct {
                 if (@intFromPtr(slot.frameTexels(@intCast(index)).ptr) == @intFromPtr(bytes.ptr)) return @intCast(index);
             }
             return null;
-        }
-
-        fn publish(slot: *Slot, placement: ?zui.StreamPlacement) void {
-            _ = slot.placement.publish(placement);
         }
     };
 
@@ -97,7 +88,7 @@ pub const PixelStreams = struct {
             .ring = .init(options.ring),
             .max_pixel_size = options.max_pixel_size,
             .texels = texels,
-            .waker = options.waker,
+            .link = .{ .waker = options.waker },
         };
         return .{ .id = id, .layer = .none };
     }
@@ -116,32 +107,17 @@ pub const PixelStreams = struct {
     }
 
     pub fn report(streams: *const PixelStreams, id: zui.StreamId) zui.StreamReport {
-        const without_counts: zui.StreamReport = .{ .path = .pixels_copied, .reason = .cpu_producer };
-        const slot = streams.slotOf(id) orelse return without_counts;
-        var counted = without_counts;
-        counted.frames_finished = slot.frames_finished.load(.monotonic);
-        counted.acquires_refused = slot.acquires_refused.load(.monotonic);
-        return counted;
+        const slot = streams.slotOf(id) orelse return .{ .path = .pixels_copied, .reason = .cpu_producer };
+        return slot.link.report(.pixels_copied, .cpu_producer);
     }
 
     /// Publishes to each producer where `commands`, the frame about to be
     /// drawn into `window`, shows its stream, and holds the newest frame of
     /// each stream shown until `endFrame`.
     pub fn beginFrame(streams: *PixelStreams, window: zui.WindowId, commands: anytype, params: zui.FrameParams) void {
-        const Command = @typeInfo(@TypeOf(commands)).pointer.child;
         for (streams.slots) |*slot| {
-            if (slot.id == null) continue;
-            const placement = if (@hasField(Command.Payload, "stream")) placementIn(commands, params, slot.id.?) else null;
-            if (placement) |placed| {
-                slot.publish(placed);
-                slot.placed_in = window;
-                // Before the newest frame is held, so one finished after that wakes again.
-                _ = slot.wake_is_pending.swap(false, .acq_rel);
-                slot.held_frame = slot.ring.holdNewest({}, zui.StreamRing.everyFrame);
-            } else if (slot.placed_in == window) {
-                slot.publish(null);
-                slot.placed_in = null;
-            }
+            const id = slot.id orelse continue;
+            if (slot.link.placeIn(window, id, commands, params)) slot.held_frame = slot.ring.holdNewest({}, zui.StreamRing.everyFrame);
         }
     }
 
@@ -162,12 +138,42 @@ pub const PixelStreams = struct {
         return .{ .width = width, .height = height, .texels = slot.frameTexels(index), .texels_per_row = slot.max_pixel_size[0] };
     }
 
-    fn placementIn(commands: anytype, params: zui.FrameParams, id: zui.StreamId) ?zui.StreamPlacement {
-        for (commands) |*command| {
-            if (command.payload != .stream or command.payload.stream.id != id) continue;
-            if (zui.streamPlacementOf(command, params)) |placement| return placement;
-        }
-        return null;
+    /// Rows of a held frame to copy into a texture of the stream's
+    /// `max_pixel_size`.
+    pub const RowsToCopy = struct {
+        /// The producer's frames counted from 1: a frame already copied has
+        /// the ordinal it had.
+        ordinal: usize,
+        drawn: [2]u32,
+        row_count: u32,
+        /// Whole rows of `max_pixel_size[0]`, packed.
+        texels: []const [4]u8,
+    };
+
+    /// The frame held for the stream, its last column and row repeated once
+    /// past it where there is room, so a texture sampled between texels up
+    /// to the frame's edge blends with nothing else; null before its first
+    /// is finished.
+    pub fn rowsToCopy(streams: *PixelStreams, id: zui.StreamId) ?RowsToCopy {
+        const slot = streams.slotOf(id) orelse return null;
+        const index = slot.held_frame orelse return null;
+        const width, const height = slot.drawn[index];
+        if (width == 0 or height == 0) return null;
+        const stride = slot.max_pixel_size[0];
+        const texels = slot.frameTexels(index);
+        if (width < stride) for (0..height) |row| {
+            texels[row * stride + width] = texels[row * stride + width - 1];
+        };
+        const repeats_last_row = height < slot.max_pixel_size[1];
+        if (repeats_last_row) @memcpy(texels[height * stride ..][0..stride], texels[(height - 1) * stride ..][0..stride]);
+        const row_count = height + @intFromBool(repeats_last_row);
+        return .{ .ordinal = slot.ordinals[index], .drawn = .{ width, height }, .row_count = row_count, .texels = texels[0 .. row_count * stride] };
+    }
+
+    /// Its producer's link; null for a stream destroyed or never made.
+    pub fn linkOf(streams: *PixelStreams, id: zui.StreamId) ?*ProducerLink {
+        const slot = streams.slotOf(id) orelse return null;
+        return &slot.link;
     }
 
     fn slotOf(streams: *const PixelStreams, id: zui.StreamId) ?*Slot {
@@ -207,15 +213,14 @@ pub const PixelStreams = struct {
 
     fn newestPlacement(context: *anyopaque) ?zui.StreamPlacement {
         const slot: *Slot = @ptrCast(@alignCast(context));
-        slot.placement.zuiSwap();
-        return slot.placement.zuiView().get() orelse null;
+        return slot.link.newestPlacement();
     }
 
     fn acquire(context: *anyopaque) ?zui.StreamFrame {
         const slot: *Slot = @ptrCast(@alignCast(context));
-        if (slot.closed.load(.monotonic)) return null;
+        if (slot.link.isClosed()) return null;
         const index = slot.ring.acquire() orelse {
-            _ = slot.acquires_refused.fetchAdd(1, .monotonic);
+            slot.link.acquireRefused();
             return null;
         };
         return .{ .pixels = .{ .bytes = std.mem.sliceAsBytes(slot.frameTexels(index)), .stride = slot.max_pixel_size[0] * @sizeOf([4]u8) } };
@@ -223,18 +228,17 @@ pub const PixelStreams = struct {
 
     fn finish(context: *anyopaque, frame: zui.StreamFrame, drawn: [2]u32) void {
         const slot: *Slot = @ptrCast(@alignCast(context));
-        if (frame != .pixels or slot.closed.load(.monotonic)) return;
+        if (frame != .pixels or slot.link.isClosed()) return;
         const index = slot.indexOf(frame.pixels.bytes) orelse return;
         if (!slot.ring.isDrawing(index)) return;
         slot.drawn[index] = .{ @min(drawn[0], slot.max_pixel_size[0]), @min(drawn[1], slot.max_pixel_size[1]) };
+        slot.ordinals[index] = slot.link.frames_finished.load(.monotonic) + 1;
         _ = slot.ring.finish(index);
-        _ = slot.frames_finished.fetchAdd(1, .monotonic);
-        const waker = slot.waker orelse return;
-        if (!slot.wake_is_pending.swap(true, .acq_rel)) waker.wake();
+        slot.link.frameFinished();
     }
 
     fn close(context: *anyopaque) void {
         const slot: *Slot = @ptrCast(@alignCast(context));
-        slot.closed.store(true, .monotonic);
+        slot.link.close();
     }
 };

@@ -17,6 +17,11 @@ in `core/zui_async/zui_async.zig`. The zui repository's
 and `examples/samples/remote/` draws an app that runs in another
 process.
 
+Pixels another thread draws at its own rate, such as video, a game's
+view or a live plot, are no source: make a content stream with
+`start.streams.make` and show it with `ui.stream`, as the example above
+`Streams` in `core/zui_app/zui_app.zig` does.
+
 ## Work
 
 ```zig

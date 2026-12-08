@@ -48,6 +48,7 @@ pub fn RendererWith(comptime options: zui_gpu_renderer.Options) type {
         pub const zui_extended_color = Drawing.zui_extended_color;
         /// A canvas's drawing buffer holds SDR alone.
         pub const zui_output_formats: zui.OutputFormats = .initOne(.sdr);
+        pub const zui_stream_paths = Drawing.zui_stream_paths;
         pub const ImageHandle = Drawing.ImageHandle;
         pub const ImagePixels = Drawing.ImagePixels;
         pub const MaterialHandle = Drawing.MaterialHandle;
@@ -121,6 +122,30 @@ pub fn RendererWith(comptime options: zui_gpu_renderer.Options) type {
             self.drawing.destroyImage(image);
         }
 
+        /// A content stream whose `.cpu` producer's pixels are copied into a
+        /// texture.
+        pub fn zuiMakeStream(self: *Self, stream_options: zui.StreamOptions) zui.StreamError!zui.StreamHandle {
+            return self.drawing.zuiMakeStream(stream_options);
+        }
+
+        /// Frees the stream's memory, once its producer has made its last
+        /// call.
+        pub fn zuiDestroyStream(self: *Self, stream: zui.StreamId) void {
+            self.drawing.zuiDestroyStream(stream);
+        }
+
+        pub fn zuiStreamProducer(self: *Self, stream: zui.StreamId) zui.StreamProducer {
+            return self.drawing.zuiStreamProducer(stream);
+        }
+
+        pub fn zuiExportStream(self: *Self, stream: zui.StreamId) zui.StreamError!zui.StreamExport {
+            return self.drawing.zuiExportStream(stream);
+        }
+
+        pub fn zuiStreamReport(self: *const Self, stream: zui.StreamId) zui.StreamReport {
+            return self.drawing.zuiStreamReport(stream);
+        }
+
         /// Since `init`, the frames whose scene left a command out because
         /// a capacity was full, and the backdrop blurs drawn as their tint
         /// alone because the frame's blurs were.
@@ -166,6 +191,7 @@ test "the renderer keeps the renderer contract, and draws the page's canvas" {
     comptime zui.checkRenderer(Renderer);
     comptime zui.checkRenderer(OnRecording);
     try testing.expect(Renderer.zui_surfaces.contains(.web));
+    try testing.expect(Renderer.zui_stream_paths.eql(.initOne(.pixels_copied)));
 }
 
 test "a frame on a lost device is dropped, and the surface given back starts the backend again in the memory init reserved" {

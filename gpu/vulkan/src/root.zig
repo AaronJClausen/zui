@@ -8,6 +8,7 @@
 //! ```
 
 pub const Vulkan = @import("vulkan.zig").Vulkan;
+pub const PictureProducer = @import("picture_producer.zig").PictureProducer;
 
 test {
     _ = @import("vk.zig");

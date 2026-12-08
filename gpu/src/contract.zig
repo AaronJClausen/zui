@@ -41,6 +41,10 @@ pub const StartOptions = struct {
     /// The window presented to first, so an adapter that can present to
     /// it is chosen.
     surface: ?zui.Surface = null,
+    /// What the renderer will share, of the backend's `zui_sharing`. Not
+    /// asked for, nothing of it is made: no producer's queue or context.
+    /// `Capabilities.sharing` says what the device gave.
+    sharing: SharingKinds = .initEmpty(),
 };
 
 pub const StartError = error{
@@ -74,7 +78,14 @@ pub const TextureFormat = enum {
 };
 pub const TextureFormats = std.EnumSet(TextureFormat);
 
-pub const TextureUse = enum { sampled, render_target, read_back };
+pub const TextureUse = enum {
+    sampled,
+    render_target,
+    read_back,
+    /// Drawn into by a content stream's producer with the API itself, on
+    /// the `NativeDevice`, and by no pass; needs `.within_device`.
+    drawn_into,
+};
 pub const TextureUses = std.EnumSet(TextureUse);
 
 pub const TextureDescription = struct {
@@ -238,14 +249,17 @@ pub const FenceValue = struct {
 };
 
 /// A texture drawn into by one pass and sampled by a later one is read as
-/// it was left; a pass never samples its own target.
+/// it was left; a pass never samples its own target. A value waited for is
+/// signalled by no pass of the same execute, and each value of a fence is
+/// more than the last.
 pub const Pass = struct {
     target: Target,
     load: Load = .keep,
     draws: []const Draw = &.{},
     /// Waited for before the pass runs, with `zui_sharing`.
     waits: []const FenceValue = &.{},
-    /// Reached once the pass has run, with `zui_sharing`.
+    /// Reached once the pass has run, at the latest when its execute has,
+    /// with `zui_sharing`.
     signals: []const FenceValue = &.{},
 };
 
@@ -310,6 +324,61 @@ pub const Shareable = union(enum) {
     fence: Fence,
 };
 
+/// The device a content stream's producer draws on with the API itself, on
+/// its own thread, its objects as integers: pointers or handles.
+pub const NativeDevice = union(enum) {
+    direct3d12: struct {
+        /// An `ID3D12Device`.
+        device: u64,
+        /// An `ID3D12CommandQueue` of the direct kind, the producers' own.
+        queue: u64,
+    },
+    vulkan: struct {
+        /// The `PFN_vkGetInstanceProcAddr` zui calls through.
+        get_instance_proc_addr: u64,
+        instance: u64,
+        physical_device: u64,
+        device: u64,
+        queue_family: u32,
+        /// A `VkQueue`, which the producers take turns to submit to.
+        queue: u64,
+        /// Held around each submission where the family has one queue,
+        /// which is then zui's too.
+        queue_lock: ?QueueLock = null,
+    },
+    /// OpenGL and OpenGL ES.
+    egl: struct {
+        /// `eglGetProcAddress`.
+        get_proc_address: u64,
+        display: u64,
+        /// An `EGLConfig`, or 0 for a context made with none.
+        config: u64,
+        /// An `EGLContext` in zui's share group, current on no thread. One
+        /// thread uses it; a second producer's makes another that shares
+        /// with it.
+        context: u64,
+        /// The `EGLSurface` to make it current on, or 0 for none.
+        surface: u64,
+    },
+    recording,
+};
+
+/// Held around each submission to a queue two threads share:
+///
+/// ```zig
+/// if (device.queue_lock) |queue_lock| queue_lock.lock(queue_lock.context);
+/// defer if (device.queue_lock) |queue_lock| queue_lock.unlock(queue_lock.context);
+/// ```
+pub const QueueLock = struct {
+    context: *anyopaque,
+    lock: *const fn (context: *anyopaque) void,
+    unlock: *const fn (context: *anyopaque) void,
+};
+
+/// A texture as the API's object: an `ID3D12Resource`, a `VkImage` or an
+/// OpenGL name.
+pub const NativeTexture = struct { texture: u64 };
+
 pub const SharedTexture = struct {
     texture: Texture,
     description: TextureDescription,
@@ -349,6 +418,7 @@ pub const Capabilities = struct {
     /// The corner shapes its drawing pipelines draw.
     corner_shapes: zui.CornerShapeSet = .initFull(),
     read_back: bool,
+    /// What `StartOptions.sharing` asked for and the device gave.
     sharing: SharingKinds = .initEmpty(),
     /// The device runs every branch of a program at every pixel, taken or
     /// not, so it draws faster through narrow programs, each for one kind
@@ -368,6 +438,9 @@ pub const Capabilities = struct {
         if (description.size[0] == 0 or description.size[1] == 0 or description.size[0] > side or description.size[1] > side) return false;
         if (description.uses.contains(.sampled) and !capabilities.sampled_formats.contains(description.format)) return false;
         if (description.uses.contains(.render_target) and !capabilities.render_target_formats.contains(description.format)) return false;
+        if (description.uses.contains(.drawn_into)) {
+            if (!capabilities.sharing.contains(.within_device) or !capabilities.render_target_formats.contains(description.format)) return false;
+        }
         return !description.uses.contains(.read_back) or capabilities.read_back;
     }
 };

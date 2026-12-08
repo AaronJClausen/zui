@@ -40,7 +40,7 @@ next display frame, not at once.
   UI's frame times unchanged, and the element shows its last frame
 - [ ] the reference renderer and each backend draw a stream with a clip,
   a rounded corner and a transform as they draw an image
-- [ ] `zui_app` makes and destroys a renderer's streams on the thread
+- [x] `zui_app` makes and destroys a renderer's streams on the thread
   that submits, hands each placed layer to the renderer before the frame
   that shows it, and draws a stream's wake at the next display frame
 
@@ -49,8 +49,8 @@ next display frame, not at once.
 
 **Spec.** The content stream's section, §16.
 
-**Status.** In progress. Slice A is done: streams in the core, the
-drawing stage and the CPU renderer. The core has the vocabulary of
+**Status.** Built, waiting on CI. Slice A is done: streams in the core,
+the drawing stage and the CPU renderer. The core has the vocabulary of
 §16.9, `ui.stream` and its command, `ui.streamInput`,
 `Limits.max_streams`, `zui.streamPlacementOf` and the renderer's rules
 of §16.9.8; `zui_draw` draws a stream's texture entry and the hole of a
@@ -61,9 +61,46 @@ that stalls leaves the element on its last frame. No scenario of core's
 `zig build counts` changed; in `draw/`, building 4,096 boxes takes 1.47%
 more instructions and 1,000 texts 0.51%.
 
-Slice B is next: `contextConfig` copying `zui_stream_paths`, the rest of
-`zui_app`'s part, `zuiNativeDevice`, `zuiNativeTexture` and the ring of
-textures on every backend, ordered by `zui.StreamRing`, whose
-`holdNewest` asks whether a frame's fence has passed, and the GPU
-renderer's streams, whose `pixels_copied` can take its frames from
-`zui_draw.PixelStreams`.
+Slice B is built: streams on the GPU and in the application loop. The
+recording backend, OpenGL, OpenGL ES, Vulkan and Direct3D 12 share
+textures with a producer on another thread; the GPU renderer shows them
+and pixels copied from the processor; and `zui_app` makes and destroys
+streams on the thread that submits, hands over layers and draws a
+stream's wake at the next display frame. On OpenGL, OpenGL ES and Vulkan
+a stream under a clip, a rounded corner and a transform is drawn as the
+same image, within `zui_testing.reference_tolerances`, and there and on
+the recording backend a producer that stalls for a second leaves the
+frame times unchanged and the element on its last frame.
+
+The first two boxes wait for Direct3D 12, whose tests are written but
+run only on Windows: in CI's WARP jobs, check `gpu/direct3d`'s producer
+suite and `renderers/gpu`'s stream tests.
+
+**What a stream's new frame costs an idle window,** for *A frame for a
+stream's new frame alone* in `docs/roadmap/decisions.md`: processor
+time, medians of 300 frames of the test card's first scene, in
+ReleaseFast on an RTX 2060 SUPER, outside benchmarking mode, so
+indications only. The GPU's own time was not measured.
+
+| | Declaring and laying out | `zuiSubmit` | Besides, copying a 512 × 512 frame of pixels |
+|---|---|---|---|
+| Vulkan | 26 µs | 49 µs | 59 µs |
+| OpenGL | 27 µs | 89 µs | 78 µs |
+
+Drawing the last scene again would save only the first column, under
+0.1% of a processor at 30 frames a second, so the planned option is
+taken: a whole frame.
+
+**Choices the owner may want to change.** Four were taken by the run's
+orchestrator while the owner was away: `Start(App).streams` with its
+bounded wait for a render thread; `zui_gpu.NativeDevice`, a union of
+each API's objects as integers, made only when `StartOptions.sharing`
+asks; what a GPU producer leaves in its texture, with the half-texel
+limit (SPEC.md §16.9.4); and `zui.StreamLayers` with
+`HostCapabilities.stream_layers` here, ahead of `28-embed:04`. Building
+them added `zuiNativeFence` and `zuiProducerFinished` to the GPU
+contract, for OpenGL's sync object a frame; `TextureUse.drawn_into`;
+`zui_gpu_renderer.Options.streams`, whose default shows `.cpu` producers
+alone, `on_device` and `layers_below` asking for the rest; and
+`zui_app`'s `.stream_path` notice. When the device is made again, a
+stream on it is closed and must be made again.

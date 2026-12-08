@@ -8,6 +8,7 @@ const BackendMemory = @import("backend_memory.zig").BackendMemory;
 const backend_switch = @import("backend_switch.zig");
 const drawing_pipelines = @import("drawing_pipelines.zig");
 const SdrWhite = @import("sdr_white.zig").SdrWhite;
+const streams_module = @import("streams.zig");
 
 const pipelines = zui_gpu.pipelines;
 const Colors = pipelines.Colors;
@@ -51,6 +52,7 @@ pub const Options = struct {
     /// Bytes written to the GPU between two frames, images included.
     staging_bytes: u32 = 16 << 20,
     frames_in_flight: u8 = 2,
+    streams: streams_module.StreamCapacities = .{},
 };
 
 /// What draws a renderer's frames, decided at `init`.
@@ -76,7 +78,10 @@ pub const FrameCounts = struct {
 /// the CPU reference's within `zui_testing.reference_tolerances`. It
 /// draws every corner shape the device draws, gradients, shadows,
 /// transforms, images, backdrop blurs in two passes, materials by their
-/// pipelines, and colors past SDR white into a `.scrgb_fp16` target.
+/// pipelines, and colors past SDR white into a `.scrgb_fp16` target. A
+/// content stream is drawn as an image of its producer's newest finished
+/// frame, pixels copied or a texture drawn on the device, and no frame
+/// waits for a producer.
 /// Every surface's frame is drawn into a texture of its own, which
 /// `readFrame` reads back; a native window's is then presented through
 /// its swapchain, made for the window given to `init` and for each
@@ -111,6 +116,7 @@ pub fn Renderer(comptime options: Options) type {
         pub const zui_corner_shapes: zui.CornerShapeSet = .initFull();
         pub const zui_extended_color = true;
         pub const zui_output_formats: zui.OutputFormats = .initMany(&.{ .sdr, .scrgb_fp16 });
+        pub const zui_stream_paths: zui.StreamPaths = Streams.paths;
         pub const zui_render_thread = everyBackendDeclaresRenderThread(options.backends);
         pub const ImageHandle = zui_gpu.Image;
         pub const ImagePixels = zui_gpu.ImagePixels;
@@ -122,7 +128,9 @@ pub fn Renderer(comptime options: Options) type {
         pub const CpuRenderer = zui_cpu_renderer.RendererWith(.{
             .capacities = options.scene_capacities,
             .images = .{ .count = @min(options.max_images, std.math.maxInt(u16)) },
+            .streams = .{ .count = options.streams.copied, .texels = options.streams.copied_texels },
         });
+        const Streams = streams_module.Streams(Gpu, options.streams);
         pub const scene_capacities = options.scene_capacities;
 
         const uniform_alignment = zui_gpu.uniform_alignment;
@@ -135,16 +143,18 @@ pub fn Renderer(comptime options: Options) type {
         const pass_capacity = 2 + 2 * @as(u16, options.max_backdrop_blurs);
         const variant_runs = options.variant_runs orelse defaultVariantRuns(options.backends);
         const narrow_pipelines: []const zui_gpu.PipelineDescription = if (variant_runs > 0) &drawing_pipelines.narrow else &.{};
+        const made_by_every_backend: []const zui_gpu.PipelineDescription = if (options.streams.layers_below) &(drawing_pipelines.all ++ drawing_pipelines.holes) else &drawing_pipelines.all;
         const draw_capacity_without_runs = scene_capacities.batches + 2 * @as(u32, options.max_backdrop_blurs) + 1;
         const draw_capacity = draw_capacity_without_runs + variant_runs;
         const largest_primitive = @sizeOf(zui_draw.Primitives(zui.ExtendedColor).Primitive);
         const glyph_atlas_side = zui_draw.GlyphAtlas.side;
 
         const gpu_capacities: zui_gpu.Capacities = .{
-            .textures = 3 + 2 * max_surfaces + options.max_images,
+            .textures = 3 + 2 * max_surfaces + options.max_images + Streams.texture_count,
             .buffers = 2,
-            .pipelines = drawing_pipelines.all.len + narrow_pipelines.len + options.materials.len,
+            .pipelines = made_by_every_backend.len + narrow_pipelines.len + options.materials.len,
             .swapchains = max_surfaces,
+            .fences = Streams.fence_count,
             .passes = pass_capacity,
             .draws = draw_capacity,
             .staging_bytes = options.staging_bytes,
@@ -204,6 +214,7 @@ pub fn Renderer(comptime options: Options) type {
         preferences: zui.RendererPreferences = .{},
         scene_memory: ?zui_draw.SceneMemory(zui_gpu.Image) = null,
         tables: ?Tables = null,
+        streams: ?Streams = null,
         uniform_bytes: []align(16) u8 = &.{},
         passes: []zui_gpu.Pass = &.{},
         draws: []zui_gpu.Draw = &.{},
@@ -260,6 +271,12 @@ pub fn Renderer(comptime options: Options) type {
             self.draws_runs = self.gpu.narrow_pipelines_made;
             self.draws = try gpa.alloc(zui_gpu.Draw, if (self.draws_runs) draw_capacity else draw_capacity_without_runs);
             self.tables = try self.makeTables();
+            self.streams = @as(Streams, undefined);
+            self.streams.?.init(gpa) catch |err| {
+                self.streams = null;
+                return err;
+            };
+            try self.streams.?.deviceStarted(&self.gpu);
             if (setup.surface) |surface| if (presentsTo(surface)) try self.zuiAttachSurface(surface);
         }
 
@@ -272,8 +289,9 @@ pub fn Renderer(comptime options: Options) type {
                     },
                     .validation = self.preferences.validation,
                     .surface = surface,
+                    .sharing = Streams.sharing,
                 },
-                .pipelines = &drawing_pipelines.all,
+                .pipelines = made_by_every_backend,
                 .narrow_pipelines = narrow_pipelines,
                 .materials = options.materials,
                 .material_target = .{
@@ -290,7 +308,10 @@ pub fn Renderer(comptime options: Options) type {
         /// context restored. Every surface,
         /// swapchain and image went with the old device; `surface`'s
         /// swapchain is made again, other windows at their next
-        /// `zuiAttachSurface` or frame, and images by `makeImage`. The
+        /// `zuiAttachSurface` or frame, and images by `makeImage`. A
+        /// stream of pixels goes on; a `.gpu` producer stops drawing before
+        /// the restart, is given no frame after it, and its stream is
+        /// destroyed and made again. The
         /// first restart allocates what a backend that fails before the one
         /// that starts needs, and no other allocates.
         ///
@@ -303,12 +324,14 @@ pub fn Renderer(comptime options: Options) type {
         pub fn restartBackend(self: *Self, surface: ?zui.Surface) !void {
             if (self.drawing_through != .gpu_backend) return error.RendererNotStarted;
             self.gpu.stop();
+            self.streams.?.deviceGone();
             self.surfaces = @splat(null);
             self.tables = null;
             self.glyph_atlas_written = false;
             try self.startGpu(surface);
             self.draws_runs = self.gpu.narrow_pipelines_made and self.draws.len >= draw_capacity;
             self.tables = try self.makeTables();
+            try self.streams.?.deviceStarted(&self.gpu);
             if (surface) |window| if (presentsTo(window)) try self.zuiAttachSurface(window);
         }
 
@@ -340,6 +363,7 @@ pub fn Renderer(comptime options: Options) type {
             if (self.drawing_through == .cpu_renderer) self.cpu_renderer.deinit();
             self.gpu.stop();
             self.backend_memory.?.releaseUnused();
+            if (self.streams) |*streams| streams.deinit(gpa);
             if (self.scene_memory) |*memory| memory.deinit(gpa);
             gpa.free(self.draws);
             gpa.free(self.passes);
@@ -388,6 +412,63 @@ pub fn Renderer(comptime options: Options) type {
         pub fn destroyImage(self: *Self, image: zui_gpu.Image) void {
             if (self.drawing_through == .cpu_renderer) return self.cpu_renderer.destroyImage(image);
             self.gpu.destroyImage(image);
+        }
+
+        /// The most bytes of one stream's frame copied with a scene's own.
+        const largest_stream_copy = options.staging_bytes -| (uniform_bytes_capacity + glyph_atlas_bytes);
+        const glyph_atlas_bytes = @sizeOf(@FieldType(zui_draw.GlyphAtlas, "texels"));
+
+        /// A content stream of `stream_options.format` `.sdr`: of a
+        /// `.cpu` producer, whose pixels are copied into a texture, or of a
+        /// `.gpu` producer, which draws on `nativeDevice`.
+        /// `error.Unsupported` for a `.gpu` one where
+        /// `Options.streams.on_device` is 0 or the CPU renderer draws.
+        pub fn zuiMakeStream(self: *Self, stream_options: zui.StreamOptions) zui.StreamError!zui.StreamHandle {
+            if (self.drawing_through == .cpu_renderer) return self.cpu_renderer.zuiMakeStream(stream_options);
+            const streams = if (self.streams) |*held| held else return error.Unsupported;
+            return streams.make(&self.gpu, stream_options, largest_stream_copy);
+        }
+
+        /// Frees the stream's memory, once its producer has made its last
+        /// call and the GPU has finished what it submitted.
+        pub fn zuiDestroyStream(self: *Self, stream: zui.StreamId) void {
+            if (self.drawing_through == .cpu_renderer) return self.cpu_renderer.zuiDestroyStream(stream);
+            if (self.streams) |*streams| streams.destroy(&self.gpu, stream);
+        }
+
+        pub fn zuiStreamProducer(self: *Self, stream: zui.StreamId) zui.StreamProducer {
+            if (self.drawing_through == .cpu_renderer) return self.cpu_renderer.zuiStreamProducer(stream);
+            return if (self.streams) |*streams| streams.producer(stream) else .none;
+        }
+
+        /// Always `error.Unsupported`: no stream is another process's yet.
+        pub fn zuiExportStream(_: *Self, _: zui.StreamId) zui.StreamError!zui.StreamExport {
+            return error.Unsupported;
+        }
+
+        pub fn zuiStreamReport(self: *const Self, stream: zui.StreamId) zui.StreamReport {
+            if (self.drawing_through == .cpu_renderer) return self.cpu_renderer.zuiStreamReport(stream);
+            return if (self.streams) |*streams| streams.report(stream) else .{ .path = .pixels_copied, .reason = .cpu_producer };
+        }
+
+        /// The graphics API's device and queue that a `.gpu` stream's
+        /// producer draws with on its own thread; null where
+        /// `Options.streams.on_device` is 0 or the device shares nothing.
+        ///
+        /// ```zig
+        /// const minimap = try renderer.zuiMakeStream(.{ .producer = .gpu, .max_pixel_size = .{ 512, 512 } });
+        /// try game.drawMinimapWith(renderer.nativeDevice().?.vulkan, renderer.zuiStreamProducer(minimap.id));
+        /// ```
+        pub fn nativeDevice(self: *Self) ?zui_gpu.NativeDevice {
+            if (comptime !Streams.shares_textures) return null;
+            if (self.drawing_through != .gpu_backend) return null;
+            return self.gpu.nativeDevice();
+        }
+
+        /// Copies of streams' pixels that did not fit `staging_bytes` beside
+        /// the scene's own, each leaving its element on its last frame.
+        pub fn streamCopiesRefused(self: *const Self) u32 {
+            return if (self.streams) |*streams| streams.copies_refused else 0;
         }
 
         /// Makes the swapchain of another native window, so `zuiSubmit` can
@@ -479,6 +560,9 @@ pub fn Renderer(comptime options: Options) type {
             const Builder = zui_draw.SceneBuilder(@typeInfo(@TypeOf(commands)).pointer.child);
             const colors: Colors = if (Builder.Color == zui.ExtendedColor) .extended_color else .color;
             const capabilities = self.gpu.capabilities();
+            const streams = &self.streams.?;
+            streams.beginFrame(&self.gpu, surface.window, commands, frame.params);
+            defer streams.endFrame();
             const builder = self.scene_memory.?.builder(Builder);
             builder.build(commands, frame.params, &self.fonts, .{
                 .corner_shapes = capabilities.corner_shapes,
@@ -488,13 +572,19 @@ pub fn Renderer(comptime options: Options) type {
             });
             const scene = builder.scene();
             self.diagnostics = scene.diagnostics;
+            self.diagnostics.streams.addReportsOf(self);
             if (scene.diagnostics.exceeded.count() > 0) self.frames_left_out += 1;
 
             var counts: FrameCounts = .{};
+            if (scene.diagnostics.streams.count > 0) {
+                counts.bytes_uploaded += try streams.copyNewestPixels(&self.gpu, options.staging_bytes -| (self.gpu.staged_bytes + self.sceneBytes(scene)));
+                self.sampleDrawnPartOfStreams(scene, builder.primitive_storage);
+            }
             try self.writeScene(scene, &counts);
             const presented_to: ?PresentedTo = if (swapchain) |held| .{ .swapchain = held, .window = surface.nativeWindow().?, .rows_count_up = windowRowsCountUp(capabilities.api) } else null;
             const recorded = try self.recordPasses(scene, commands, target, colors, presented_to, &counts);
             const passes = self.passes[0..recorded.passes];
+            streams.fencePasses(passes);
             try self.gpu.execute(passes);
             counts.passes = recorded.passes;
             counts.draws = recorded.draws;
@@ -544,6 +634,7 @@ pub fn Renderer(comptime options: Options) type {
                 error.OutOfDate => {
                     self.presents_out_of_date += 1;
                     try self.gpu.resizeSwapchain(swapchain.handle, swapchain.size);
+                    self.streams.?.executingAgain();
                     try self.gpu.execute(passes);
                     self.gpu.present(swapchain.handle) catch |again| switch (again) {
                         error.OutOfDate => swapchain.resize_due = true,
@@ -579,6 +670,29 @@ pub fn Renderer(comptime options: Options) type {
             const made = try self.gpu.createTexture(.{ .size = target.size, .format = .rgba16_float, .uses = .initMany(&.{ .render_target, .sampled }) });
             target.blurred_rows = made;
             return made;
+        }
+
+        /// At least what `writeScene` and `recordPasses` write.
+        fn sceneBytes(self: *const Self, scene: anytype) u64 {
+            const atlas_bytes: u64 = if (scene.glyph_atlas.changed or !self.glyph_atlas_written) glyph_atlas_bytes else 0;
+            return atlas_bytes + std.mem.sliceAsBytes(scene.clips).len + std.mem.sliceAsBytes(scene.transforms).len + std.mem.sliceAsBytes(scene.primitives).len + uniform_bytes_capacity;
+        }
+
+        /// Narrows each primitive that samples a stream to the part of its
+        /// texture the producer drew, and hides one with nothing to show.
+        fn sampleDrawnPartOfStreams(self: *const Self, scene: anytype, primitive_storage: anytype) void {
+            for (scene.batches) |*batch| for (batch.textures()) |scene_texture| {
+                if (scene.textures[scene_texture] != .stream) continue;
+                const shown = self.streams.?.shownFrame(scene.textures[scene_texture].stream);
+                for (primitive_storage[batch.first_primitive..][0..batch.primitive_count]) |*primitive| {
+                    if (primitive.kind() != .image or primitive.image.texture != scene_texture) continue;
+                    if (shown) |frame| {
+                        primitive.image.source = .{ 0, 0, frame.drawn_part[0], frame.drawn_part[1] };
+                    } else {
+                        primitive.image.tint = .transparent;
+                    }
+                }
+            };
         }
 
         fn writeScene(self: *Self, scene: anytype, counts: *FrameCounts) !void {
@@ -635,7 +749,7 @@ pub fn Renderer(comptime options: Options) type {
                     batch_draw.textures[pipelines.texture_slots.first_scene_texture + slot] = switch (scene.textures[scene_texture]) {
                         .glyph_atlas_page => tables.glyph_atlas,
                         .image => |image| if (@TypeOf(image) == void) unreachable else image.texture,
-                        .stream => unreachable,
+                        .stream => |stream| if (self.streams.?.shownFrame(stream)) |shown| shown.texture else tables.glyph_atlas,
                     };
                 }
                 const draw_uniforms = uniforms.writeBatch(index, batch_uniforms);
@@ -675,6 +789,12 @@ pub fn Renderer(comptime options: Options) type {
                         continue;
                     }
                 };
+                if (batch.replaces) {
+                    if (comptime !options.streams.layers_below) continue;
+                    batch_draw.pipeline = drawing_pipelines.hole(colors, target.format);
+                    recorder.add(batch_draw);
+                    continue;
+                }
                 if (!self.draws_runs) {
                     recorder.add(batch_draw);
                     continue;
@@ -694,9 +814,9 @@ pub fn Renderer(comptime options: Options) type {
         /// batch drawn by the program that draws every primitive.
         fn recordRuns(recorder: *PassRecorder, batch_draw: zui_gpu.Draw, primitives: anytype, colors: Colors, output: zui.OutputFormat, variant_runs_left: *u32) bool {
             var run_start: u32 = 0;
-            var run_pipeline = drawing_pipelines.primitivesBy(colors, output, variantOf(&primitives[0]));
+            var run_pipeline = drawing_pipelines.primitivesBy(made_by_every_backend.len, colors, output, variantOf(&primitives[0]));
             for (primitives[1..], 1..) |*primitive, index| {
-                const pipeline = drawing_pipelines.primitivesBy(colors, output, variantOf(primitive));
+                const pipeline = drawing_pipelines.primitivesBy(made_by_every_backend.len, colors, output, variantOf(primitive));
                 if (pipeline == run_pipeline) continue;
                 if (variant_runs_left.* == 0) {
                     recorder.add(runOf(batch_draw, primitives, run_start, @intCast(primitives.len), drawing_pipelines.primitives(colors, output)));

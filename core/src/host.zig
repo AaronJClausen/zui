@@ -24,8 +24,22 @@ pub const HostCapabilities = struct {
     /// `WindowOptions.title_bar = .custom`, and declares
     /// `zuiChromeRegions`, so the OS still moves, resizes and snaps it.
     custom_title_bar: bool = false,
+    /// The content streams' layers a window holds; with any, the host
+    /// declares `zuiStreamSurface`.
+    stream_layers: StreamLayers = .{},
 
     pub const Windows = enum { one, many };
+};
+
+/// How many content streams the system composites above zui's pixels, and
+/// how many below.
+pub const StreamLayers = struct {
+    above: u8 = 0,
+    below: u8 = 0,
+
+    pub fn any(layers: StreamLayers) bool {
+        return layers.above != 0 or layers.below != 0;
+    }
 };
 
 /// What a host opens a window with: `zui_app` passes it to the host's

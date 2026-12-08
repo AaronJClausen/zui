@@ -62,6 +62,7 @@ fn OpenGlOn(comptime client_api: egl.ClientApi) type {
             .opengl_es => .opengl_es,
         };
         pub const zui_surfaces: zui.SurfaceKinds = .initMany(&.{ .offscreen, .wayland, .x11 });
+        pub const zui_sharing: zui_gpu.SharingKinds = .initOne(.within_device);
 
         const backend_name = switch (client_api) {
             .opengl => "zui_gpu_gl.OpenGl",
@@ -101,6 +102,12 @@ fn OpenGlOn(comptime client_api: egl.ClientApi) type {
         /// `next_frame`.
         frames: []?gl.Sync = &.{},
         next_frame: usize = 0,
+        /// What a stream's producer draws with on its own thread; null
+        /// unless the start asked to share.
+        producer_context: ?egl.SharedContext = null,
+        fences: []?FenceState = &.{},
+        /// For each fence, the value each of `frames` signals, or 0.
+        signalled_by_frame: []u64 = &.{},
         staged_bytes: u32 = 0,
         vertex_array: gl.Uint = 0,
         bound: Bound = .{},
@@ -115,6 +122,8 @@ fn OpenGlOn(comptime client_api: egl.ClientApi) type {
             /// sampled.
             framebuffer: gl.Uint,
         };
+
+        const FenceState = struct { completed: u64 = 0 };
 
         const BufferObject = struct {
             description: zui_gpu.BufferDescription,
@@ -178,6 +187,12 @@ fn OpenGlOn(comptime client_api: egl.ClientApi) type {
             self.programs = try reserveTable(Program, gpa, capacities.pipelines);
             self.swapchains = try reserveTable(SwapchainImage, gpa, capacities.swapchains);
             self.frames = try reserveTable(gl.Sync, gpa, @max(1, capacities.frames_in_flight));
+            if (options.sharing.contains(.within_device)) {
+                self.fences = try reserveTable(FenceState, gpa, capacities.fences);
+                self.signalled_by_frame = try gpa.alloc(u64, self.fences.len * self.frames.len);
+                @memset(self.signalled_by_frame, 0);
+                self.producer_context = self.context.?.createShared();
+            }
 
             const f = &self.functions;
             f.glGenVertexArrays(1, @ptrCast(&self.vertex_array));
@@ -277,6 +292,7 @@ fn OpenGlOn(comptime client_api: egl.ClientApi) type {
             const gpa = self.gpa orelse return;
             if (self.context) |*context| {
                 if (self.device != .lost and context.makeCurrent()) self.deleteObjects();
+                if (self.producer_context) |shared| context.destroyShared(shared);
                 for (self.swapchains) |*held| if (held.*) |*swapchain| switch (swapchain.image) {
                     .texture => {},
                     .window => |*window| context.destroyWindowSurface(window),
@@ -289,6 +305,8 @@ fn OpenGlOn(comptime client_api: egl.ClientApi) type {
             gpa.free(self.programs);
             gpa.free(self.swapchains);
             gpa.free(self.frames);
+            gpa.free(self.fences);
+            gpa.free(self.signalled_by_frame);
         }
 
         fn deleteObjects(self: *Self) void {
@@ -324,7 +342,92 @@ fn OpenGlOn(comptime client_api: egl.ClientApi) type {
                 .render_target_formats = self.render_target_formats,
                 .output_formats = if (self.render_target_formats.contains(.rgba16_float)) .initFull() else .initOne(.sdr),
                 .read_back = true,
+                .sharing = if (self.producer_context != null) .initOne(.within_device) else .initEmpty(),
             };
+        }
+
+        pub fn zuiCreateFence(self: *Self, fence: zui_gpu.Fence) zui_gpu.ResourceError!void {
+            try self.expectRunning();
+            if (self.producer_context == null) return error.Unsupported;
+            const slot = self.fenceSlot(fence);
+            if (slot.* != null) violation("fence {d} is made twice", .{@intFromEnum(fence)});
+            slot.* = .{};
+            @memset(self.signalledBy(fence), 0);
+        }
+
+        pub fn zuiDestroyFence(self: *Self, fence: zui_gpu.Fence) void {
+            self.fenceSlot(fence).* = null;
+        }
+
+        pub fn zuiFenceCompleted(self: *Self, fence: zui_gpu.Fence) u64 {
+            if (self.fenceSlot(fence).* == null) violation("fence {d} was not made", .{@intFromEnum(fence)});
+            self.expectRunning() catch return self.fenceSlot(fence).*.?.completed;
+            for (0..self.frames.len) |age| {
+                const frame = (self.next_frame + age) % self.frames.len;
+                const sync = self.frames[frame] orelse continue;
+                if (!hasPassed(self.functions.glClientWaitSync(sync, 0, 0))) break;
+                self.functions.glDeleteSync(sync);
+                self.completeFrame(frame);
+            }
+            return self.fenceSlot(fence).*.?.completed;
+        }
+
+        /// The context is current on no thread until one producer's thread
+        /// makes it so, with the EGL API of the backend bound.
+        pub fn zuiNativeDevice(self: *Self) zui_gpu.NativeDevice {
+            const context = &self.context.?;
+            const shared = self.producer_context.?;
+            return .{ .egl = .{
+                .get_proc_address = @intFromPtr(context.egl.eglGetProcAddress),
+                .display = @intFromPtr(context.display),
+                .config = if (context.config) |config| @intFromPtr(config) else 0,
+                .context = @intFromPtr(shared.context),
+                .surface = if (shared.pbuffer) |pbuffer| @intFromPtr(pbuffer) else 0,
+            } };
+        }
+
+        pub fn zuiNativeTexture(self: *Self, texture: Texture) zui_gpu.NativeTexture {
+            return .{ .texture = self.textureAt(texture).name };
+        }
+
+        /// Always 0: a producer makes a sync object for each frame instead.
+        pub fn zuiNativeFence(_: *Self, _: zui_gpu.Fence) u64 {
+            return 0;
+        }
+
+        /// A producer that hands over no sync object waited for its drawing
+        /// itself.
+        pub fn zuiProducerFinished(self: *Self, _: zui_gpu.FenceValue, producer_fence: u64) bool {
+            if (producer_fence == 0) return true;
+            self.expectRunning() catch return false;
+            const sync: gl.Sync = @ptrFromInt(@as(usize, @intCast(producer_fence)));
+            const passed = hasPassed(self.functions.glClientWaitSync(sync, 0, 0));
+            if (passed) self.functions.glDeleteSync(sync);
+            _ = self.takeError();
+            return passed;
+        }
+
+        fn hasPassed(wait_result: gl.Enum) bool {
+            return wait_result == gl.ALREADY_SIGNALED or wait_result == gl.CONDITION_SATISFIED;
+        }
+
+        fn fenceSlot(self: *const Self, fence: zui_gpu.Fence) *?FenceState {
+            const index = @intFromEnum(fence);
+            if (index >= self.fences.len) violation("fence {d} is past its capacity of {d}", .{ index, self.fences.len });
+            return &self.fences[index];
+        }
+
+        fn signalledBy(self: *const Self, fence: zui_gpu.Fence) []u64 {
+            return self.signalled_by_frame[@intFromEnum(fence) * self.frames.len ..][0..self.frames.len];
+        }
+
+        fn completeFrame(self: *Self, frame: usize) void {
+            self.frames[frame] = null;
+            for (self.fences, 0..) |*slot, index| {
+                const signalled = &self.signalledBy(@enumFromInt(index))[frame];
+                if (slot.*) |*fence| fence.completed = @max(fence.completed, signalled.*);
+                signalled.* = 0;
+            }
         }
 
         pub fn zuiCreatePipeline(self: *Self, pipeline: Pipeline, description: *const zui_gpu.PipelineDescription) zui_gpu.PipelineError!void {
@@ -732,7 +835,11 @@ fn OpenGlOn(comptime client_api: egl.ClientApi) type {
             try self.waitForOldestFrame();
             const f = &self.functions;
             for (passes) |*pass| {
-                if (pass.waits.len != 0 or pass.signals.len != 0) violation("a pass waits for or signals a fence, which a backend without zui_sharing has none of", .{});
+                for (pass.waits) |wait| if (self.fenceSlot(wait.fence).* == null) violation("a pass waits for fence {d}, which was not made", .{@intFromEnum(wait.fence)});
+                for (pass.signals) |signal| {
+                    if (self.fenceSlot(signal.fence).* == null) violation("a pass signals fence {d}, which was not made", .{@intFromEnum(signal.fence)});
+                    self.signalledBy(signal.fence)[self.next_frame] = signal.value;
+                }
                 const target = self.targetOf(pass.target);
                 if (target.window) |window| try self.makeCurrentOn(window);
                 f.glBindFramebuffer(gl.DRAW_FRAMEBUFFER, target.framebuffer);
@@ -763,17 +870,13 @@ fn OpenGlOn(comptime client_api: egl.ClientApi) type {
 
         fn waitForOldestFrame(self: *Self) error{DeviceLost}!void {
             const oldest = self.frames[self.next_frame] orelse return;
-            self.frames[self.next_frame] = null;
             const result = self.functions.glClientWaitSync(oldest, gl.SYNC_FLUSH_COMMANDS_BIT, frame_wait_nanoseconds);
             self.functions.glDeleteSync(oldest);
-            switch (result) {
-                gl.ALREADY_SIGNALED, gl.CONDITION_SATISFIED => {},
-                else => {
-                    self.message.set("an execute did not finish within {d} s", .{frame_wait_nanoseconds / std.time.ns_per_s});
-                    self.device = .lost;
-                    return error.DeviceLost;
-                },
-            }
+            if (hasPassed(result)) return self.completeFrame(self.next_frame);
+            self.frames[self.next_frame] = null;
+            self.message.set("an execute did not finish within {d} s", .{frame_wait_nanoseconds / std.time.ns_per_s});
+            self.device = .lost;
+            return error.DeviceLost;
         }
 
         fn drawOne(self: *Self, draw: *const zui_gpu.Draw, target: *const RenderTarget) void {
@@ -805,13 +908,16 @@ fn OpenGlOn(comptime client_api: egl.ClientApi) type {
                 f.glBindBufferRange(gl.UNIFORM_BUFFER, @intCast(binding), held.name, range.offset, range.size);
             }
             for (draw.textures, 0..) |bound_texture, unit| {
+                // What another context drew into a texture is seen only once it is bound again.
+                var drawn_elsewhere = false;
                 const name: gl.Uint = if (bound_texture) |texture| name: {
                     const held = self.textureAt(texture);
                     if (!held.description.uses.contains(.sampled)) violation("texture {d} is sampled without .sampled", .{@intFromEnum(texture)});
                     if (held.name == target.texture_name) violation("texture {d} is sampled by the pass that draws into it", .{@intFromEnum(texture)});
+                    drawn_elsewhere = held.description.uses.contains(.drawn_into);
                     break :name held.name;
                 } else 0;
-                if (self.bound.textures[unit] == name) continue;
+                if (self.bound.textures[unit] == name and !drawn_elsewhere) continue;
                 f.glActiveTexture(gl.TEXTURE0 + @as(gl.Enum, @intCast(unit)));
                 f.glBindTexture(gl.TEXTURE_2D, name);
                 self.bound.textures[unit] = name;

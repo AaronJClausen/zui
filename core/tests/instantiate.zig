@@ -1101,6 +1101,38 @@ export fn zuiCheckAppWithWindows(io: *const std.Io) usize {
     return windows_app_runner.renderer.drawn + windows_app_runner.app.closed;
 }
 
+const StreamCheckApp = struct {
+    pub const Host = OffscreenHost;
+    pub const Renderer = StreamRenderer;
+    const AppUi = zui.Context(zui_app.contextConfig(StreamRenderer, .{ .limits = .{ .max_elements = 8 } }));
+
+    streams: zui_app.Streams(StreamCheckApp) = .none,
+    minimap: ?zui_app.Streams(StreamCheckApp).Made = null,
+
+    pub fn init(app: *StreamCheckApp, start: zui_app.Start(StreamCheckApp)) !void {
+        app.* = .{ .streams = start.streams, .minimap = try start.streams.make(.{ .producer = .cpu, .max_pixel_size = .{ 8, 8 } }) };
+    }
+
+    pub fn deinit(app: *StreamCheckApp) void {
+        if (app.minimap) |minimap| app.streams.destroy(minimap.handle.id);
+    }
+
+    pub fn zuiDeclare(app: *StreamCheckApp, ui: *AppUi) void {
+        if (app.minimap) |minimap| ui.stream(.{ .handle = minimap.handle }, .{});
+    }
+};
+
+var stream_app_runner: zui_app.Session(StreamCheckApp) = undefined;
+var stream_app_memory: [StreamCheckApp.AppUi.required_bytes + 4 * 1024]u8 = undefined;
+
+export fn zuiCheckAppWithStreams(io: *const std.Io) usize {
+    var fixed: std.heap.FixedBufferAllocator = .init(&stream_app_memory);
+    stream_app_runner.start(.{ .gpa = fixed.allocator(), .io = io.* }, .{ .notify = ignoreNotice }) catch return 0;
+    defer stream_app_runner.stop();
+    while (stream_app_runner.frame() catch return 0) {}
+    return 1;
+}
+
 const EveryCommandHarness = struct {
     pub const config: zui.Config = every_command_config;
 

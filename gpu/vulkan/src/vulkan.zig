@@ -40,6 +40,8 @@ const max_surface_formats = 64;
 const max_present_modes = 16;
 /// Windows whose acquired images one submit may wait for.
 const max_pending_acquires = 4;
+/// The backend's timeline, and a window's image made presentable.
+const own_signal_count = 2;
 const spirv_magic = 0x07230203;
 const texture_set = pipelines.vulkan_bindings.texture_set;
 const uniform_set = pipelines.vulkan_bindings.uniform_set;
@@ -111,6 +113,8 @@ pub const Vulkan = struct {
     pub const zui_api: zui_gpu.Api = .vulkan;
     pub const zui_surfaces: zui.SurfaceKinds = if (is_windows) .initMany(&.{ .offscreen, .win32 }) else .initMany(&.{ .offscreen, .wayland, .x11 });
 
+    pub const zui_sharing: zui_gpu.SharingKinds = .initOne(.within_device);
+
     gpa: ?Allocator = null,
     device_state: enum { stopped, running, lost } = .stopped,
     loader: ?Loader = null,
@@ -134,6 +138,18 @@ pub const Vulkan = struct {
     functions: vk.DeviceFunctions = undefined,
     queue: ?vk.Queue = null,
     queue_family: u32 = 0,
+    /// What streams' producers submit to: a second queue of the family, or
+    /// the backend's own, guarded, where the family has one. Null unless
+    /// the start asked to share.
+    producer_queue: ?vk.Queue = null,
+    /// Its address stays put while a producer holds the lock it is.
+    queue_guard: ?*QueueGuard = null,
+    fences: []?FenceObject = &.{},
+    /// The fences the next submit waits for and signals.
+    fence_waits: []vk.SemaphoreSubmitInfo = &.{},
+    fence_wait_count: usize = 0,
+    fence_signals: []vk.SemaphoreSubmitInfo = &.{},
+    fence_signal_count: usize = 0,
     memory_properties: vk.PhysicalDeviceMemoryProperties = undefined,
     /// Signalled with each execute's value, so a value reached is an
     /// execute finished.
@@ -185,6 +201,27 @@ pub const Vulkan = struct {
     const ValidationLog = struct {
         error_count: u64 = 0,
         message: Message = .{},
+    };
+
+    const FenceObject = struct {
+        semaphore: vk.Semaphore,
+        /// The timeline value of the last submit that uses it.
+        last_use: u64 = 0,
+    };
+
+    /// Held only around a submit or a present.
+    const QueueGuard = struct {
+        locked: std.atomic.Value(bool) = .init(false),
+
+        fn lock(context: *anyopaque) void {
+            const guard: *QueueGuard = @ptrCast(@alignCast(context));
+            while (guard.locked.swap(true, .acquire)) std.Thread.yield() catch std.atomic.spinLoopHint();
+        }
+
+        fn unlock(context: *anyopaque) void {
+            const guard: *QueueGuard = @ptrCast(@alignCast(context));
+            guard.locked.store(false, .release);
+        }
     };
 
     const Frame = struct {
@@ -283,6 +320,7 @@ pub const Vulkan = struct {
     const Retired = struct {
         image: ?ImageState = null,
         buffer: ?BufferMemory = null,
+        semaphore: vk.Semaphore = .null_handle,
         last_use: u64,
     };
 
@@ -363,8 +401,9 @@ pub const Vulkan = struct {
         try self.openLoader();
         try self.makeInstance(gpa, options.validation);
         try self.pickPhysicalDevice(options.power);
-        try self.makeDevice(gpa);
-        try self.reserveTables(gpa);
+        const shares = options.sharing.contains(.within_device);
+        try self.makeDevice(gpa, shares);
+        try self.reserveTables(gpa, shares);
         try startStep(self.makeFrames());
         try startStep(self.makeLayouts());
         try startStep(self.makeStagingBuffers());
@@ -605,6 +644,13 @@ pub const Vulkan = struct {
         return null;
     }
 
+    fn queueCount(functions: *const vk.InstanceFunctions, device: vk.PhysicalDevice, family: u32) u32 {
+        var families: [max_queue_families]vk.QueueFamilyProperties = undefined;
+        var count: u32 = families.len;
+        functions.vkGetPhysicalDeviceQueueFamilyProperties(device, &count, &families);
+        return families[family].queueCount;
+    }
+
     /// Lower is chosen first; devices of one rank keep the order the
     /// loader lists them in.
     fn rank(kind: vk.PhysicalDeviceType, power: zui_gpu.PowerPreference) u8 {
@@ -627,15 +673,16 @@ pub const Vulkan = struct {
         };
     }
 
-    fn makeDevice(self: *Self, gpa: Allocator) zui_gpu.StartError!void {
+    fn makeDevice(self: *Self, gpa: Allocator, shares: bool) zui_gpu.StartError!void {
         const physical_device = self.physical_device.?;
         const presents = self.surface_functions != null and try self.deviceOffers(gpa, physical_device, swapchain_extension);
         const device_extensions = [_][*:0]const u8{swapchain_extension};
         const family = graphicsQueueFamily(&self.instance_functions, physical_device).?;
         var vulkan13: vk.PhysicalDeviceVulkan13Features = .{ .synchronization2 = 1, .dynamicRendering = 1 };
         var vulkan12: vk.PhysicalDeviceVulkan12Features = .{ .pNext = &vulkan13, .timelineSemaphore = 1 };
-        const priority = [_]f32{1};
-        const queues = [_]vk.DeviceQueueCreateInfo{.{ .queueFamilyIndex = family, .queueCount = 1, .pQueuePriorities = &priority }};
+        const has_producer_queue = shares and queueCount(&self.instance_functions, physical_device, family) > 1;
+        const own_and_producer_priorities = [_]f32{ 1, 0.5 };
+        const queues = [_]vk.DeviceQueueCreateInfo{.{ .queueFamilyIndex = family, .queueCount = if (has_producer_queue) 2 else 1, .pQueuePriorities = &own_and_producer_priorities }};
         var device: ?vk.Device = null;
         const result = self.instance_functions.vkCreateDevice(physical_device, &.{
             .pNext = &vulkan12,
@@ -664,6 +711,13 @@ pub const Vulkan = struct {
         var queue: ?vk.Queue = null;
         self.functions.vkGetDeviceQueue(device.?, family, 0, &queue);
         self.queue = queue;
+        if (has_producer_queue) {
+            self.functions.vkGetDeviceQueue(device.?, family, 1, &self.producer_queue);
+        } else if (shares) {
+            self.queue_guard = try gpa.create(QueueGuard);
+            self.queue_guard.?.* = .{};
+            self.producer_queue = queue;
+        }
         try startStep(self.check(self.functions.vkCreateSemaphore(device.?, &.{
             .pNext = &vk.SemaphoreTypeCreateInfo{ .semaphoreType = .timeline },
         }, null, &self.timeline), "making the timeline semaphore"));
@@ -681,7 +735,7 @@ pub const Vulkan = struct {
         return hasExtension(extensions[0..@min(count, extensions.len)], name);
     }
 
-    fn reserveTables(self: *Self, gpa: Allocator) Allocator.Error!void {
+    fn reserveTables(self: *Self, gpa: Allocator, shares: bool) Allocator.Error!void {
         const capacities = self.capacities;
         self.textures = try reserveTable(TextureObject, gpa, capacities.textures);
         self.buffers = try reserveTable(BufferObject, gpa, capacities.buffers);
@@ -689,7 +743,11 @@ pub const Vulkan = struct {
         self.swapchains = try reserveTable(SwapchainObject, gpa, capacities.swapchains);
         self.frames = try gpa.alloc(Frame, @max(1, capacities.frames_in_flight));
         @memset(self.frames, .{});
-        self.retired = try gpa.alloc(Retired, @as(usize, capacities.textures) + capacities.buffers + capacities.swapchains + 1);
+        const fence_count = if (shares) capacities.fences else 0;
+        self.fences = try reserveTable(FenceObject, gpa, fence_count);
+        self.fence_waits = try gpa.alloc(vk.SemaphoreSubmitInfo, if (shares) fence_count + max_pending_acquires else 0);
+        self.fence_signals = try gpa.alloc(vk.SemaphoreSubmitInfo, if (shares) fence_count + own_signal_count else 0);
+        self.retired = try gpa.alloc(Retired, @as(usize, capacities.textures) + capacities.buffers + capacities.swapchains + fence_count + 1);
     }
 
     fn reserveTable(comptime Entry: type, gpa: Allocator, capacity: u32) Allocator.Error![]?Entry {
@@ -806,6 +864,7 @@ pub const Vulkan = struct {
                 self.destroyImage(swapchain.image);
             };
             for (self.buffers) |held| if (held) |buffer| self.destroyBuffer(buffer.allocation);
+            for (self.fences) |held| if (held) |fence| functions.vkDestroySemaphore(device, fence.semaphore, null);
             for (self.pipeline_objects) |held| if (held) |pipeline| functions.vkDestroyPipeline(device, pipeline.pipeline, null);
             if (self.unbound_texture) |image| self.destroyImage(image);
             if (self.unbound_uniforms) |allocation| self.destroyBuffer(allocation);
@@ -837,6 +896,10 @@ pub const Vulkan = struct {
         gpa.free(self.swapchains);
         gpa.free(self.frames);
         gpa.free(self.retired);
+        gpa.free(self.fences);
+        gpa.free(self.fence_waits);
+        gpa.free(self.fence_signals);
+        if (self.queue_guard) |guard| gpa.destroy(guard);
     }
 
     /// Why the last call that failed did: start's reason, a pipeline the
@@ -865,7 +928,92 @@ pub const Vulkan = struct {
             .render_target_formats = self.render_target_formats,
             .output_formats = output_formats,
             .read_back = true,
+            .sharing = if (self.producer_queue != null) .initOne(.within_device) else .initEmpty(),
         };
+    }
+
+    pub fn zuiCreateFence(self: *Self, fence: zui_gpu.Fence) zui_gpu.ResourceError!void {
+        try self.expectRunning();
+        if (self.producer_queue == null) return error.Unsupported;
+        const slot = self.fenceSlot(fence);
+        if (slot.* != null) violation("fence {d} is made twice", .{@intFromEnum(fence)});
+        var semaphore: vk.Semaphore = .null_handle;
+        self.check(self.functions.vkCreateSemaphore(self.device.?, &.{
+            .pNext = &vk.SemaphoreTypeCreateInfo{ .semaphoreType = .timeline },
+        }, null, &semaphore), "making a fence's timeline semaphore") catch |err| return switch (err) {
+            error.OutOfMemory => error.OutOfMemory,
+            error.DeviceLost => error.DeviceLost,
+            error.Refused => error.Unsupported,
+        };
+        slot.* = .{ .semaphore = semaphore };
+    }
+
+    pub fn zuiDestroyFence(self: *Self, fence: zui_gpu.Fence) void {
+        const held = self.fenceAt(fence).*;
+        self.fenceSlot(fence).* = null;
+        self.retire(.{ .semaphore = held.semaphore, .last_use = held.last_use });
+    }
+
+    pub fn zuiFenceCompleted(self: *Self, fence: zui_gpu.Fence) u64 {
+        var value: u64 = 0;
+        const result = self.functions.vkGetSemaphoreCounterValue(self.device.?, self.fenceAt(fence).semaphore, &value);
+        return if (result.succeeded()) value else 0;
+    }
+
+    pub fn zuiNativeDevice(self: *Self) zui_gpu.NativeDevice {
+        return .{ .vulkan = .{
+            .get_instance_proc_addr = @intFromPtr(self.loader.?.get_instance_proc_addr),
+            .instance = @intFromPtr(self.instance.?),
+            .physical_device = @intFromPtr(self.physical_device.?),
+            .device = @intFromPtr(self.device.?),
+            .queue_family = self.queue_family,
+            .queue = @intFromPtr(self.producer_queue.?),
+            .queue_lock = if (self.queue_guard) |guard| .{ .context = guard, .lock = QueueGuard.lock, .unlock = QueueGuard.unlock } else null,
+        } };
+    }
+
+    pub fn zuiNativeTexture(self: *Self, texture: Texture) zui_gpu.NativeTexture {
+        return .{ .texture = @intFromEnum(self.textureAt(texture).state.image) };
+    }
+
+    pub fn zuiNativeFence(self: *Self, fence: zui_gpu.Fence) u64 {
+        return @intFromEnum(self.fenceAt(fence).semaphore);
+    }
+
+    pub fn zuiProducerFinished(self: *Self, signal: zui_gpu.FenceValue, _: u64) bool {
+        return self.zuiFenceCompleted(signal.fence) >= signal.value;
+    }
+
+    fn fenceSlot(self: *const Self, fence: zui_gpu.Fence) *?FenceObject {
+        const index = @intFromEnum(fence);
+        if (index >= self.fences.len) violation("fence {d} is past its capacity of {d}", .{ index, self.fences.len });
+        return &self.fences[index];
+    }
+
+    fn fenceAt(self: *const Self, fence: zui_gpu.Fence) *FenceObject {
+        if (self.fenceSlot(fence).*) |*held| return held;
+        violation("fence {d} was not made", .{@intFromEnum(fence)});
+    }
+
+    /// Adds `value` to what the next submit waits for or signals, the
+    /// highest of each fence kept.
+    fn gatherFence(self: *Self, gathered: []vk.SemaphoreSubmitInfo, count: *usize, value: zui_gpu.FenceValue) void {
+        const held = self.fenceAt(value.fence);
+        held.last_use = self.pendingValue();
+        for (gathered[0..count.*]) |*info| if (info.semaphore == held.semaphore) {
+            info.value = @max(info.value, value.value);
+            return;
+        };
+        gathered[count.*] = .{ .semaphore = held.semaphore, .value = value.value, .stageMask = vk.pipeline_stage_2.all_commands };
+        count.* += 1;
+    }
+
+    fn lockQueue(self: *Self) void {
+        if (self.queue_guard) |guard| QueueGuard.lock(guard);
+    }
+
+    fn unlockQueue(self: *Self) void {
+        if (self.queue_guard) |guard| QueueGuard.unlock(guard);
     }
 
     /// Each stage's SPIR-V is checked to be SPIR-V, 4-byte words starting
@@ -955,13 +1103,28 @@ pub const Vulkan = struct {
         if (!self.zuiCapabilities().allows(description)) return error.Unsupported;
         var usage: vk.Flags = vk.image_usage.transfer_src | vk.image_usage.transfer_dst;
         if (description.uses.contains(.sampled)) usage |= vk.image_usage.sampled;
-        if (description.uses.contains(.render_target)) usage |= vk.image_usage.color_attachment;
+        if (description.uses.contains(.render_target) or description.uses.contains(.drawn_into)) usage |= vk.image_usage.color_attachment;
         const state = self.makeImage(description.size, description.format, usage) catch |err| return switch (err) {
             error.OutOfMemory => error.OutOfMemory,
             error.DeviceLost => error.DeviceLost,
             error.Refused => error.Unsupported,
         };
         slot.* = .{ .description = description, .state = state };
+        if (description.uses.contains(.drawn_into)) self.makeSampleableNow(&slot.*.?.state) catch |err| {
+            self.destroyImage(state);
+            slot.* = null;
+            return err;
+        };
+    }
+
+    /// A producer on another queue is lent the image in the layout it must
+    /// leave it in, so the change is over before it may start.
+    fn makeSampleableNow(self: *Self, state: *ImageState) error{DeviceLost}!void {
+        var barriers: Barriers = .{ .backend = self, .command_buffer = try self.record() };
+        barriers.transition(state, .shader_read_only_optimal, self.pendingValue());
+        barriers.flush();
+        try self.submit();
+        try self.waitFor(self.last_signaled);
     }
 
     /// The texels reach the texture in order with the executes around the
@@ -1433,6 +1596,7 @@ pub const Vulkan = struct {
         barriers.flush();
         try self.submitSignalling(window.presentable[index]);
         window.acquired = null;
+        self.lockQueue();
         const result = self.swapchain_functions.?.vkQueuePresentKHR(self.queue.?, &.{
             .waitSemaphoreCount = 1,
             .pWaitSemaphores = (&window.presentable[index])[0..1],
@@ -1440,6 +1604,7 @@ pub const Vulkan = struct {
             .pSwapchains = (&window.swapchain)[0..1],
             .pImageIndices = (&index)[0..1],
         });
+        self.unlockQueue();
         switch (result) {
             .success, .suboptimal_khr => {},
             .error_out_of_date_khr => {
@@ -1539,14 +1704,17 @@ pub const Vulkan = struct {
         if (passes.len > self.capacities.passes) violation("an execute of {d} passes, past its capacity of {d}", .{ passes.len, self.capacities.passes });
         var draw_count: usize = 0;
         for (passes) |*pass| {
-            if (pass.waits.len != 0 or pass.signals.len != 0) violation("a pass waits for or signals a fence, which a backend without zui_sharing has none of", .{});
             draw_count += pass.draws.len;
         }
         if (draw_count > self.capacities.draws) violation("an execute of {d} draws, past its capacity of {d}", .{ draw_count, self.capacities.draws });
         self.staged_bytes = 0;
         if (passes.len == 0 and self.recording == null) return;
         const command_buffer = try self.record();
-        for (passes) |*pass| try self.recordPass(command_buffer, pass);
+        for (passes) |*pass| {
+            try self.recordPass(command_buffer, pass);
+            for (pass.waits) |wait| self.gatherFence(self.fence_waits, &self.fence_wait_count, wait);
+            for (pass.signals) |signal| self.gatherFence(self.fence_signals, &self.fence_signal_count, signal);
+        }
         try self.submit();
     }
 
@@ -1696,21 +1864,28 @@ pub const Vulkan = struct {
         const value = self.pendingValue();
         const command_buffers = [1]vk.CommandBufferSubmitInfo{.{ .commandBuffer = frame.command_buffer.? }};
         const acquires = self.pending_acquires[0..self.pending_acquire_count];
-        var waits: [max_pending_acquires]vk.SemaphoreSubmitInfo = undefined;
-        for (acquires, waits[0..acquires.len]) |acquire, *wait| wait.* = .{ .semaphore = acquire.semaphore, .value = 0, .stageMask = vk.pipeline_stage_2.all_commands };
-        const signals = [2]vk.SemaphoreSubmitInfo{
-            .{ .semaphore = self.timeline, .value = value, .stageMask = vk.pipeline_stage_2.all_commands },
-            .{ .semaphore = presentable orelse .null_handle, .value = 0, .stageMask = vk.pipeline_stage_2.all_commands },
-        };
+        const own_signals: usize = if (presentable != null) own_signal_count else own_signal_count - 1;
+        var waits_without_fences: [max_pending_acquires]vk.SemaphoreSubmitInfo = undefined;
+        const waits: []vk.SemaphoreSubmitInfo = if (self.fence_wait_count == 0) &waits_without_fences else self.fence_waits;
+        for (acquires, waits[self.fence_wait_count..][0..acquires.len]) |acquire, *wait| wait.* = .{ .semaphore = acquire.semaphore, .value = 0, .stageMask = vk.pipeline_stage_2.all_commands };
+        var signals_without_fences: [own_signal_count]vk.SemaphoreSubmitInfo = undefined;
+        const signals: []vk.SemaphoreSubmitInfo = if (self.fence_signal_count == 0) &signals_without_fences else self.fence_signals;
+        signals[self.fence_signal_count] = .{ .semaphore = self.timeline, .value = value, .stageMask = vk.pipeline_stage_2.all_commands };
+        if (presentable) |semaphore| signals[self.fence_signal_count + 1] = .{ .semaphore = semaphore, .value = 0, .stageMask = vk.pipeline_stage_2.all_commands };
         const submits = [1]vk.SubmitInfo2{.{
-            .waitSemaphoreInfoCount = @intCast(acquires.len),
-            .pWaitSemaphoreInfos = &waits,
+            .waitSemaphoreInfoCount = @intCast(self.fence_wait_count + acquires.len),
+            .pWaitSemaphoreInfos = waits.ptr,
             .commandBufferInfoCount = command_buffers.len,
             .pCommandBufferInfos = &command_buffers,
-            .signalSemaphoreInfoCount = if (presentable != null) 2 else 1,
-            .pSignalSemaphoreInfos = &signals,
+            .signalSemaphoreInfoCount = @intCast(self.fence_signal_count + own_signals),
+            .pSignalSemaphoreInfos = signals.ptr,
         }};
-        try self.lostOnFailure(self.functions.vkQueueSubmit2(self.queue.?, submits.len, &submits, .null_handle), "submitting the commands");
+        self.fence_wait_count = 0;
+        self.fence_signal_count = 0;
+        self.lockQueue();
+        const submitted = self.functions.vkQueueSubmit2(self.queue.?, submits.len, &submits, .null_handle);
+        self.unlockQueue();
+        try self.lostOnFailure(submitted, "submitting the commands");
         for (acquires) |acquire| acquire.waited_by = value;
         self.pending_acquire_count = 0;
         self.last_signaled = value;
@@ -1777,6 +1952,7 @@ pub const Vulkan = struct {
     fn destroyRetired(self: *Self, retired: Retired) void {
         if (retired.image) |image| self.destroyImage(image);
         if (retired.buffer) |allocation| self.destroyBuffer(allocation);
+        if (retired.semaphore != .null_handle) self.functions.vkDestroySemaphore(self.device.?, retired.semaphore, null);
     }
 
     fn makeImage(self: *Self, size: [2]u32, format: TextureFormat, usage: vk.Flags) DeviceError!ImageState {
@@ -1954,7 +2130,7 @@ pub const Vulkan = struct {
 
 /// Each field of `Table` found by `get` under its own name, or null with
 /// `missing` naming the first that is not there.
-fn loadFunctions(comptime Table: type, comptime Handle: type, get: anytype, handle: Handle, missing: *[]const u8) ?Table {
+pub fn loadFunctions(comptime Table: type, comptime Handle: type, get: anytype, handle: Handle, missing: *[]const u8) ?Table {
     var table: Table = undefined;
     inline for (@typeInfo(Table).@"struct".fields) |field| {
         const found = get(handle, field.name) orelse {

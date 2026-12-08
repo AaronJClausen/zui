@@ -84,6 +84,34 @@ transforms, extended colors, backdrop blurs and materials.
   `makeImage`, changed by `updateImage` and freed by `destroyImage`, up
   to `Options.max_images`; `MaterialHandle` is `zui_gpu.Material`.
 
+## Content streams
+
+`Options.streams` reserves at `init` what an application's streams need
+(SPEC.md §16.9). By default that is 8 streams of `.cpu` producers and 4
+MiB of their pixels; each newer frame is copied into a texture within
+`staging_bytes`, and a copy that does not fit keeps the last frame,
+counted in `streamCopiesRefused()`.
+
+```zig
+const Renderer = zui_gpu_renderer.Renderer(.{ .backends = zui_gpu_renderer.default_backends, .streams = .{ .on_device = 2 } });
+
+const minimap = try renderer.zuiMakeStream(.{ .producer = .gpu, .max_pixel_size = .{ 512, 512 } });
+try game.drawMinimapWith(renderer.nativeDevice().?.vulkan, renderer.zuiStreamProducer(minimap.id)); // on a thread of the game's
+```
+
+- **`on_device`** above 0 adds `.gpu` producers, which draw into a
+  stream's textures with Vulkan, OpenGL, OpenGL ES or Direct3D 12 on
+  `nativeDevice()`; with 0 no queue or context is made for them. What a
+  producer leaves in its texture is in SPEC.md §16.9.4. One that keeps
+  `k` frames queued on the GPU needs a `ring` of at least `k + 3`.
+- **`layers_below`** makes the pipelines that clear the window over a
+  layer below it; without them a hole draws nothing.
+- **After `restartBackend`** a stream of pixels goes on; one on the
+  device is closed and reported `producer_lost`, to be destroyed and
+  made again. Its producer stops before the restart.
+- Streams are SDR. Through the CPU renderer, a `.gpu` producer is
+  `error.Unsupported`.
+
 ## Windows
 
 `zui_surfaces` holds `offscreen` and the native windows the backends

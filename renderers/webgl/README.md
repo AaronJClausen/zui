@@ -53,10 +53,12 @@ one material is zui's pattern material,
 `zui_gpu.pipelines.patternMaterial`, the first, which
 `zui_gpu.Material.PatternMaterial` names: a pattern between two colors
 (`solid`, `sheen`, `aurora`) moved by its phase, as the tour's Harbour
-map draws its sea under *Satellite*. `RendererWith(options)` is the same
-renderer built with the GPU renderer's `Options`: the application's
-materials, made with GLSL ES code, as `.materials`, or other backends,
-as its tests run it on a recording one.
+map draws its sea under *Satellite*. It shows content streams of `.cpu`
+producers, whose pixels it copies into a texture (SPEC.md §16.9).
+`RendererWith(options)` is the same renderer built with the GPU
+renderer's `Options`: the application's materials, made with GLSL ES
+code, as `.materials`, or other backends, as its tests run it on a
+recording one.
 
 `hosts/web`'s `test-draw` draws a frame of images through it, the tour's
 frames, backdrop blurs among them, and the test card's six scenes, and

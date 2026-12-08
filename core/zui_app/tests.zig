@@ -1112,6 +1112,8 @@ test "contextConfig takes the renderer's commands, payload types and text contra
     try testing.expect(config.FontId == Renderer.FontId and config.Text == Renderer);
     try testing.expectEqual(@as(u32, 32), config.limits.max_elements);
     try testing.expect(!config.extended_color);
+    try testing.expectEqual(0, config.stream_paths.count());
+    try testing.expect(zui_app.contextConfig(StreamsRenderer(false), .{}).stream_paths.eql(StreamsRenderer(false).zui_stream_paths));
 }
 
 test "contextConfig takes the renderer's extended color, and keeps the colors the overrides declare in" {
@@ -2578,4 +2580,275 @@ test "a requested frame waits for the next display frame, which a host without a
     try testing.expectEqualSlices(zui.NextFrame, &.{ .next_display_frame, .next_display_frame, .on_event, .on_event, .on_event, .on_event }, nexts[0..turns]);
     try testing.expectEqualSlices(u32, &.{ 1, 2, 3, 5 }, session.app.declared_at_polls[0..session.app.declarations]);
     try testing.expectEqual(@as(usize, 4), session.renderer.submitted);
+}
+
+/// A window that places every stream shown as a layer, between two polls a
+/// test sets.
+const LayersHost = struct {
+    pub const zui_surfaces = TestHost.zui_surfaces;
+    pub const zui_capabilities: zui.HostCapabilities = .{ .stream_layers = .{ .above = 1 } };
+
+    base: TestHost = .{ .window = undefined, .scale = 1 },
+    wakes: std.atomic.Value(u32) = .init(0),
+    places_from_poll: u32 = std.math.maxInt(u32),
+    removes_from_poll: u32 = std.math.maxInt(u32),
+    applied_at_poll: u32 = 0,
+
+    pub fn init(self: *LayersHost, io: std.Io, window: zui.WindowOptions) !void {
+        self.* = .{};
+        try self.base.init(io, window);
+    }
+
+    pub fn deinit(self: *LayersHost) void {
+        self.base.deinit();
+    }
+
+    pub fn zuiPoll(self: *LayersHost, window: zui.WindowId, record: *zui.RecordBuilder) bool {
+        return self.base.zuiPoll(window, record);
+    }
+
+    pub fn zuiWaker(self: *LayersHost) zui.Waker {
+        return .{ .context = self, .wakeFn = countWake };
+    }
+
+    fn countWake(context: *anyopaque) void {
+        const self: *LayersHost = @ptrCast(@alignCast(context));
+        _ = self.wakes.fetchAdd(1, .monotonic);
+    }
+
+    pub fn zuiWait(self: *LayersHost, next: zui.NextFrame) void {
+        self.base.zuiWait(next);
+    }
+
+    pub fn zuiSurface(self: *LayersHost, window: zui.WindowId) zui.Surface {
+        return self.base.zuiSurface(window);
+    }
+
+    pub fn zuiApply(self: *LayersHost, _: zui.WindowId, _: zui.HostRequests) void {
+        self.applied_at_poll = self.base.polls;
+    }
+
+    pub fn zuiStreamSurface(self: *LayersHost, _: zui.WindowId, _: zui.StreamId) ?zui.Surface {
+        if (self.applied_at_poll < self.places_from_poll or self.applied_at_poll >= self.removes_from_poll) return null;
+        return .offscreen(.{ .pixel_size = .{ 16, 16 } });
+    }
+};
+
+/// Records every call for a stream and the thread it came on, and holds up
+/// making one until `making_let_go` is set when `holds_making` is.
+fn StreamsRenderer(comptime submits_on_any_thread: bool) type {
+    return struct {
+        const Self = @This();
+        pub const zui_surfaces: zui.SurfaceKinds = .initOne(.offscreen);
+        pub const zui_render_thread = submits_on_any_thread;
+        pub const zui_stream_paths: zui.StreamPaths = .initMany(&.{ .layer, .pixels_copied });
+        const Call = enum { make, destroy, submit, surface_given, surface_taken };
+
+        calls: [64]Call = undefined,
+        threads: [64]std.Thread.Id = undefined,
+        call_count: std.atomic.Value(usize) = .init(0),
+        waker: ?zui.Waker = null,
+        alive: std.atomic.Value(u32) = .init(0),
+        io: std.Io = undefined,
+        holds_making: bool = false,
+        making_let_go: std.Io.Event = .unset,
+
+        fn record(self: *Self, call: Call) void {
+            const index = self.call_count.load(.monotonic);
+            self.calls[index] = call;
+            self.threads[index] = std.Thread.getCurrentId();
+            self.call_count.store(index + 1, .release);
+        }
+
+        fn recorded(self: *const Self) []const Call {
+            return self.calls[0..self.call_count.load(.acquire)];
+        }
+
+        pub fn zuiSubmit(self: *Self, _: zui.Surface, _: anytype) !void {
+            self.record(.submit);
+        }
+
+        pub fn zuiMakeStream(self: *Self, options: zui.StreamOptions) zui.StreamError!zui.StreamHandle {
+            if (self.holds_making) waitBounded(&self.making_let_go, self.io);
+            self.record(.make);
+            self.waker = options.waker;
+            return .{ .id = @enumFromInt(self.alive.fetchAdd(1, .monotonic) + 1), .layer = .above };
+        }
+
+        pub fn zuiDestroyStream(self: *Self, _: zui.StreamId) void {
+            self.record(.destroy);
+            _ = self.alive.fetchSub(1, .monotonic);
+        }
+
+        pub fn zuiStreamProducer(_: *Self, _: zui.StreamId) zui.StreamProducer {
+            return .none;
+        }
+
+        pub fn zuiExportStream(_: *Self, _: zui.StreamId) zui.StreamError!zui.StreamExport {
+            return error.Unsupported;
+        }
+
+        pub fn zuiStreamReport(_: *const Self, _: zui.StreamId) zui.StreamReport {
+            return .{ .path = .pixels_copied, .reason = .cpu_producer };
+        }
+
+        pub fn zuiStreamSurface(self: *Self, _: zui.StreamId, surface: ?zui.Surface) void {
+            self.record(if (surface == null) .surface_taken else .surface_given);
+        }
+    };
+}
+
+fn StreamsApp(comptime Renderer_: type) type {
+    return struct {
+        const Self = @This();
+        pub const Host = LayersHost;
+        pub const Renderer = Renderer_;
+        pub const Ui = zui.Context(zui_app.contextConfig(Renderer, .{ .limits = .{ .max_elements = 8 }, .frames_in_flight = 2 }));
+
+        streams: zui_app.Streams(Self) = .none,
+        shown: ?zui.StreamHandle = null,
+        declarations: u32 = 0,
+
+        pub fn init(app: *Self, start: zui_app.Start(Self)) !void {
+            app.* = .{ .streams = start.streams };
+            start.host.base.closes_after_polls = 100;
+        }
+
+        pub fn zuiDeclare(app: *Self, ui: *Ui) void {
+            app.declarations += 1;
+            if (app.shown) |handle| ui.stream(.{ .handle = handle }, .{ .layout = .{ .sizing = .{ .width = .fixed(16), .height = .fixed(16) } } });
+        }
+    };
+}
+
+const small_stream: zui.StreamOptions = .{ .producer = .cpu, .max_pixel_size = .{ 16, 16 } };
+
+test "streams are made and destroyed on the thread that submits, and each stream's path is told when it changes" {
+    inline for (.{ false, true }) |submits_on_any_thread| {
+        Notices.clear();
+        const Renderer = StreamsRenderer(submits_on_any_thread);
+        var session: zui_app.Session(StreamsApp(Renderer)) = undefined;
+        try session.start(.{ .gpa = testing.allocator, .io = testing.io }, .{ .notify = Notices.record });
+        errdefer stopRenderThreadAfterFailure(&session);
+        const app = &session.app;
+        const made = try app.streams.make(small_stream);
+        app.shown = made.handle;
+        for (0..3) |_| {
+            if (submits_on_any_thread) waitForAFreeFrameOfEveryWindow(&session);
+            try testing.expect(try session.frame());
+        }
+        app.shown = null;
+        if (submits_on_any_thread) waitForAFreeFrameOfEveryWindow(&session);
+        try testing.expect(try session.frame());
+        app.streams.destroy(made.handle.id);
+        session.stop();
+
+        try testing.expectEqualSlices(Renderer.Call, &.{ .make, .submit, .submit, .submit, .submit, .destroy }, session.renderer.recorded());
+        for (session.renderer.threads[0..6]) |thread| try testing.expectEqual(!submits_on_any_thread, thread == std.Thread.getCurrentId());
+        try testing.expectEqual(1, Notices.countOf(.stream_path));
+        const expected: zui_app.Notice.ShownStream = .{ .stream = made.handle.id, .path = .pixels_copied, .not_layer = Notices.first(.stream_path).stream_path.not_layer, .reason = .cpu_producer };
+        try testing.expectEqual(expected, Notices.first(.stream_path).stream_path);
+    }
+}
+
+test "a stream the render thread makes after its caller gave up is destroyed" {
+    Notices.clear();
+    var session: zui_app.Session(StreamsApp(StreamsRenderer(true))) = undefined;
+    try session.start(.{ .gpa = testing.allocator, .io = testing.io }, .{ .notify = Notices.record, .render_thread_answer_ns = 20 * std.time.ns_per_ms });
+    errdefer stopRenderThreadAfterFailure(&session);
+    session.renderer.io = testing.io;
+    session.renderer.holds_making = true;
+    for (0..6) |_| try testing.expectError(error.RenderThreadUnanswered, session.app.streams.make(small_stream));
+    try testing.expectEqual(zui_app.Notice{ .render_thread_unanswered = .make_stream }, Notices.first(.render_thread_unanswered));
+    session.renderer.making_let_go.set(testing.io);
+    waitForRenderThreadToFinish(&session);
+    session.stop();
+    try testing.expectEqual(0, session.renderer.alive.raw);
+    try testing.expectEqual(4, std.mem.count(StreamsRenderer(true).Call, session.renderer.recorded(), &.{.make}));
+}
+
+test "each layer the host places or removes is handed to the renderer before the frame that shows it" {
+    inline for (.{ false, true }) |submits_on_any_thread| {
+        const Renderer = StreamsRenderer(submits_on_any_thread);
+        var session: zui_app.Session(StreamsApp(Renderer)) = undefined;
+        try session.start(.{ .gpa = testing.allocator, .io = testing.io }, .{ .notify = Notices.record });
+        errdefer stopRenderThreadAfterFailure(&session);
+        session.host.places_from_poll = 2;
+        session.host.removes_from_poll = 4;
+        session.app.shown = (try session.app.streams.make(small_stream)).handle;
+        for (0..5) |_| {
+            if (submits_on_any_thread) waitForAFreeFrameOfEveryWindow(&session);
+            try testing.expect(try session.frame());
+        }
+        session.stop();
+        try testing.expectEqualSlices(Renderer.Call, &.{ .make, .submit, .surface_given, .submit, .submit, .surface_taken, .submit, .submit }, session.renderer.recorded());
+    }
+}
+
+test "a stream's finished frame is drawn at the next display frame, not at once, and only by a window that shows a stream" {
+    var session: zui_app.Session(StreamsApp(StreamsRenderer(false))) = undefined;
+    try session.start(.{ .gpa = testing.allocator, .io = testing.io }, .{ .notify = Notices.record });
+    defer session.stop();
+    const app = &session.app;
+    app.shown = (try app.streams.make(small_stream)).handle;
+    const finished = session.renderer.waker.?;
+    try testing.expectEqual(zui.NextFrame.on_event, (try session.step()).?);
+    for (2..5) |declarations| {
+        session.wait(.on_event);
+        finished.wake();
+        try testing.expectEqual(zui.NextFrame.next_display_frame, (try session.step()).?);
+        try testing.expectEqual(declarations - 1, app.declarations);
+        session.wait(.next_display_frame);
+        try testing.expectEqual(zui.NextFrame.on_event, (try session.step()).?);
+        try testing.expectEqual(declarations, app.declarations);
+    }
+    try testing.expectEqual(3, session.host.wakes.raw);
+
+    app.shown = null;
+    session.wait(.on_event);
+    try testing.expectEqual(zui.NextFrame.on_event, (try session.step()).?);
+    try testing.expectEqual(5, app.declarations);
+    session.wait(.on_event);
+    finished.wake();
+    try testing.expectEqual(zui.NextFrame.on_event, (try session.step()).?);
+    try testing.expectEqual(5, app.declarations);
+}
+
+const StreamWindowsApp = struct {
+    pub const Host = WindowsHost;
+    pub const Renderer = StreamsRenderer(false);
+    pub const Ui = zui.Context(zui_app.contextConfig(Renderer, .{ .limits = .{ .max_elements = 8 } }));
+
+    shown: zui.StreamHandle = undefined,
+    declarations: [2]u32 = .{ 0, 0 },
+
+    pub fn init(app: *StreamWindowsApp, start: zui_app.Start(StreamWindowsApp)) !void {
+        app.* = .{ .shown = (try start.streams.make(small_stream)).handle };
+        _ = try start.windows.open(.{});
+    }
+
+    pub fn zuiDeclare(app: *StreamWindowsApp, ui: *Ui, window: zui.WindowId) void {
+        app.declarations[@intFromEnum(window)] += 1;
+        if (window != .main) ui.stream(.{ .handle = app.shown }, .{ .layout = .{ .sizing = .{ .width = .fixed(16), .height = .fixed(16) } } });
+    }
+};
+
+test "of many windows, only the one showing a stream draws its finished frame, at the next display frame" {
+    var session: zui_app.Session(StreamWindowsApp) = undefined;
+    try session.start(.{ .gpa = testing.allocator, .io = testing.io }, .{ .notify = Notices.record });
+    defer session.stop();
+    try testing.expectEqual(zui.NextFrame.on_event, (try session.step()).?);
+    session.renderer.waker.?.wake();
+    try testing.expectEqual(zui.NextFrame.next_display_frame, (try session.step()).?);
+    try testing.expectEqual([2]u32{ 1, 1 }, session.app.declarations);
+    try testing.expectEqual(zui.NextFrame.on_event, (try session.step()).?);
+    try testing.expectEqual([2]u32{ 1, 2 }, session.app.declarations);
+}
+
+test "a stream's path is told in a line" {
+    var buffer: [160]u8 = undefined;
+    const copied: zui_app.Notice = .{ .stream_path = .{ .stream = @enumFromInt(3), .path = .pixels_copied, .not_layer = .corners, .reason = .cpu_producer } };
+    try testing.expectEqualStrings("stream 3 is shown by pixels_copied (cpu_producer), not as the layer it asked for (corners)", try std.fmt.bufPrint(&buffer, "{f}", .{copied}));
+    const layer: zui_app.Notice = .{ .stream_path = .{ .stream = @enumFromInt(3), .path = .layer, .not_layer = .none, .reason = .cpu_producer } };
+    try testing.expectEqualStrings("stream 3 is shown by layer", try std.fmt.bufPrint(&buffer, "{f}", .{layer}));
 }

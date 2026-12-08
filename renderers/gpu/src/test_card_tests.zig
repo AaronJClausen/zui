@@ -16,6 +16,7 @@ const testing = std.testing;
 
 test {
     _ = @import("switched_backends_tests.zig");
+    _ = @import("stream_tests.zig");
 }
 const card_size = test_card.window_size;
 

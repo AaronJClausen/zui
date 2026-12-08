@@ -52,6 +52,8 @@ pub const Direct3D12 = struct {
     pub const zui_api: zui_gpu.Api = .direct3d12;
     pub const zui_surfaces: zui.SurfaceKinds = .initMany(&.{ .offscreen, .win32 });
 
+    pub const zui_sharing: zui_gpu.SharingKinds = .initOne(.within_device);
+
     gpa: ?Allocator = null,
     device_state: enum { stopped, running, lost } = .stopped,
     library: ?d3d12.Library = null,
@@ -60,6 +62,10 @@ pub const Direct3D12 = struct {
     device: ?*d3d12.Device = null,
     info_queue: ?*d3d12.InfoQueue = null,
     queue: ?*d3d12.CommandQueue = null,
+    /// A direct queue for streams' producers; null unless the start asked
+    /// to share.
+    producer_queue: ?*d3d12.CommandQueue = null,
+    shared_fences: []?FenceObject = &.{},
     fence: ?*d3d12.Fence = null,
     fence_event: ?d3d12.Event = null,
     command_list: ?*d3d12.GraphicsCommandList = null,
@@ -92,6 +98,12 @@ pub const Direct3D12 = struct {
     /// Why the last call that failed did, with the debug layer's messages
     /// where validation found it installed.
     message: Message = .{},
+
+    const FenceObject = struct {
+        fence: *d3d12.Fence,
+        /// The backend's fence value of the last execute that uses it.
+        last_use: u64 = 0,
+    };
 
     const Frame = struct {
         allocator: ?*d3d12.CommandAllocator = null,
@@ -292,8 +304,10 @@ pub const Direct3D12 = struct {
             var info_queue: ?*d3d12.InfoQueue = null;
             if (d3d12.succeeded(self.device.?.queryInfoQueue(&info_queue))) self.info_queue = info_queue;
         }
-        try self.reserveTables(gpa);
+        const shares = options.sharing.contains(.within_device);
+        try self.reserveTables(gpa, shares);
         try self.makeQueue();
+        if (shares) try self.startCheck(self.device.?.createCommandQueue(.{}, &self.producer_queue), "making the producers' command queue");
         try self.makeRootSignature();
         try self.makeDescriptorHeaps();
         try self.makeStagingBuffers();
@@ -351,7 +365,7 @@ pub const Direct3D12 = struct {
         return true;
     }
 
-    fn reserveTables(self: *Self, gpa: Allocator) Allocator.Error!void {
+    fn reserveTables(self: *Self, gpa: Allocator, shares: bool) Allocator.Error!void {
         const capacities = self.capacities;
         self.textures = try reserveTable(TextureObject, gpa, capacities.textures);
         self.buffers = try reserveTable(BufferObject, gpa, capacities.buffers);
@@ -359,7 +373,8 @@ pub const Direct3D12 = struct {
         self.swapchains = try reserveTable(SwapchainObject, gpa, capacities.swapchains);
         self.frames = try gpa.alloc(Frame, @max(1, capacities.frames_in_flight));
         @memset(self.frames, .{});
-        self.retired = try gpa.alloc(Retired, @as(usize, capacities.textures) + capacities.buffers + @as(usize, capacities.swapchains) * (window_buffer_count + 1) + 1);
+        self.shared_fences = try reserveTable(FenceObject, gpa, if (shares) capacities.fences else 0);
+        self.retired = try gpa.alloc(Retired, @as(usize, capacities.textures) + capacities.buffers + self.shared_fences.len + @as(usize, capacities.swapchains) * (window_buffer_count + 1) + 1);
     }
 
     fn reserveTable(comptime Entry: type, gpa: Allocator, capacity: u32) Allocator.Error![]?Entry {
@@ -499,8 +514,10 @@ pub const Direct3D12 = struct {
         if (self.root_signature) |signature| d3d12.release(signature);
         if (self.command_list) |list| d3d12.release(list);
         for (self.frames) |frame| if (frame.allocator) |allocator| d3d12.release(allocator);
+        for (self.shared_fences) |held| if (held) |shared| d3d12.release(shared.fence);
         if (self.fence) |fence| d3d12.release(fence);
         if (self.fence_event) |event| event.destroy();
+        if (self.producer_queue) |queue| d3d12.release(queue);
         if (self.queue) |queue| d3d12.release(queue);
         if (self.info_queue) |info_queue| d3d12.release(info_queue);
         if (self.device) |device| d3d12.release(device);
@@ -513,6 +530,7 @@ pub const Direct3D12 = struct {
         gpa.free(self.swapchains);
         gpa.free(self.frames);
         gpa.free(self.retired);
+        gpa.free(self.shared_fences);
     }
 
     /// Why the last call that failed did: start's reason, a pipeline the
@@ -545,7 +563,55 @@ pub const Direct3D12 = struct {
             .render_target_formats = .initFull(),
             .output_formats = .initFull(),
             .read_back = true,
+            .sharing = if (self.producer_queue != null) .initOne(.within_device) else .initEmpty(),
         };
+    }
+
+    pub fn zuiCreateFence(self: *Self, fence: zui_gpu.Fence) zui_gpu.ResourceError!void {
+        try self.expectRunning();
+        if (self.producer_queue == null) return error.Unsupported;
+        const slot = self.fenceSlot(fence);
+        if (slot.* != null) violation("fence {d} is made twice", .{@intFromEnum(fence)});
+        var made: ?*d3d12.Fence = null;
+        try self.resourceCheck(self.device.?.createFence(&made));
+        slot.* = .{ .fence = made.? };
+    }
+
+    pub fn zuiDestroyFence(self: *Self, fence: zui_gpu.Fence) void {
+        const held = self.fenceAt(fence).*;
+        self.fenceSlot(fence).* = null;
+        self.retireObject(d3d12.Unknown.of(held.fence), held.last_use);
+    }
+
+    pub fn zuiFenceCompleted(self: *Self, fence: zui_gpu.Fence) u64 {
+        return self.fenceAt(fence).fence.completedValue();
+    }
+
+    pub fn zuiNativeDevice(self: *Self) zui_gpu.NativeDevice {
+        return .{ .direct3d12 = .{ .device = @intFromPtr(self.device.?), .queue = @intFromPtr(self.producer_queue.?) } };
+    }
+
+    pub fn zuiNativeTexture(self: *Self, texture: Texture) zui_gpu.NativeTexture {
+        return .{ .texture = @intFromPtr(self.textureAt(texture).tracked.resource) };
+    }
+
+    pub fn zuiNativeFence(self: *Self, fence: zui_gpu.Fence) u64 {
+        return @intFromPtr(self.fenceAt(fence).fence);
+    }
+
+    pub fn zuiProducerFinished(self: *Self, signal: zui_gpu.FenceValue, _: u64) bool {
+        return self.zuiFenceCompleted(signal.fence) >= signal.value;
+    }
+
+    fn fenceSlot(self: *const Self, fence: zui_gpu.Fence) *?FenceObject {
+        const index = @intFromEnum(fence);
+        if (index >= self.shared_fences.len) violation("fence {d} is past its capacity of {d}", .{ index, self.shared_fences.len });
+        return &self.shared_fences[index];
+    }
+
+    fn fenceAt(self: *const Self, fence: zui_gpu.Fence) *FenceObject {
+        if (self.fenceSlot(fence).*) |*held| return held;
+        violation("fence {d} was not made", .{@intFromEnum(fence)});
     }
 
     pub fn zuiCreatePipeline(self: *Self, pipeline: Pipeline, description: *const zui_gpu.PipelineDescription) zui_gpu.PipelineError!void {
@@ -601,7 +667,8 @@ pub const Direct3D12 = struct {
 
     fn makeTexture(self: *Self, description: zui_gpu.TextureDescription, descriptor: u32) zui_gpu.ResourceError!TextureObject {
         const device = self.device.?;
-        const flags: u32 = if (description.uses.contains(.render_target)) d3d12.resource_flag_allow_render_target else 0;
+        const is_drawn_into = description.uses.contains(.render_target) or description.uses.contains(.drawn_into);
+        const flags: u32 = if (is_drawn_into) d3d12.resource_flag_allow_render_target else 0;
         var resource: ?*d3d12.Resource = null;
         try self.resourceCheck(device.createCommittedResource(.default, .texture(description.size, dxgiFormat(description.format), flags), resource_state.common, &resource));
         if (description.uses.contains(.sampled)) device.createShaderResourceView(resource.?, null, self.heaps.view(descriptor));
@@ -1004,7 +1071,6 @@ pub const Direct3D12 = struct {
         if (passes.len > self.capacities.passes) violation("an execute of {d} passes, past its capacity of {d}", .{ passes.len, self.capacities.passes });
         var draw_count: usize = 0;
         for (passes) |*pass| {
-            if (pass.waits.len != 0 or pass.signals.len != 0) violation("a pass waits for or signals a fence, which a backend without zui_sharing has none of", .{});
             draw_count += pass.draws.len;
         }
         if (draw_count > self.capacities.draws) violation("an execute of {d} draws, past its capacity of {d}", .{ draw_count, self.capacities.draws });
@@ -1012,7 +1078,20 @@ pub const Direct3D12 = struct {
         if (passes.len == 0 and self.recording == null) return;
         const list = try self.record();
         for (passes) |*pass| self.recordPass(list, pass);
-        try self.submit();
+        self.returnToProducers(list, passes);
+        try self.submitPasses(passes);
+    }
+
+    /// A producer on another queue takes each texture it draws into from
+    /// the common state.
+    fn returnToProducers(self: *Self, list: *d3d12.GraphicsCommandList, passes: []const zui_gpu.Pass) void {
+        if (self.producer_queue == null) return;
+        var barriers: Barriers = .{ .list = list };
+        for (passes) |*pass| for (pass.draws) |*draw| for (draw.textures) |bound| {
+            const held = self.textureAt(bound orelse continue);
+            if (held.description.uses.contains(.drawn_into)) barriers.transition(&held.tracked, resource_state.common, self.pendingValue());
+        };
+        barriers.flush();
     }
 
     fn recordPass(self: *Self, list: *d3d12.GraphicsCommandList, pass: *const zui_gpu.Pass) void {
@@ -1111,11 +1190,28 @@ pub const Direct3D12 = struct {
     /// to the next frame. Buffers return to the common state at the end
     /// of an execute.
     fn submit(self: *Self) error{DeviceLost}!void {
+        return self.submitPasses(&.{});
+    }
+
+    /// `submit`, after the fence values `passes` wait for, and signalling
+    /// theirs.
+    fn submitPasses(self: *Self, passes: []const zui_gpu.Pass) error{DeviceLost}!void {
         const list = self.command_list.?;
+        const queue = self.queue.?;
         self.recording = null;
         try self.check(list.close(), "recording the commands");
-        self.queue.?.execute(list);
         const value = self.pendingValue();
+        for (passes) |*pass| for (pass.waits) |wait| {
+            const held = self.fenceAt(wait.fence);
+            held.last_use = value;
+            try self.check(queue.wait(held.fence, wait.value), "waiting for a fence");
+        };
+        queue.execute(list);
+        for (passes) |*pass| for (pass.signals) |signal| {
+            const held = self.fenceAt(signal.fence);
+            held.last_use = value;
+            try self.check(queue.signal(held.fence, signal.value), "signalling a shared fence");
+        };
         try self.check(self.queue.?.signal(self.fence.?, value), "signalling the fence");
         self.last_signaled = value;
         self.frames[self.current_frame].submitted_value = value;

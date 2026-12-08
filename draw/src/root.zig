@@ -57,6 +57,7 @@ pub const DrawnStream = diagnostics.DrawnStream;
 pub const DrawnStreams = diagnostics.DrawnStreams;
 
 pub const PixelStreams = @import("pixel_streams.zig").PixelStreams;
+pub const ProducerLink = @import("producer_link.zig").ProducerLink;
 pub const StreamCapacities = @import("pixel_streams.zig").StreamCapacities;
 
 /// The CPU reference: a scene's primitives executed into pixels that are

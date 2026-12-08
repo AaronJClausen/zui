@@ -23,7 +23,11 @@ const capacities: zui_gpu.Capacities = .{
 /// Started with the debug layer where it is installed, or the test
 /// skipped, saying why, where no adapter, WARP among them, starts.
 fn startOrSkip(backend: *Direct3D12, gpa: std.mem.Allocator, start_capacities: zui_gpu.Capacities) !void {
-    backend.zuiStart(gpa, &.{ .capacities = start_capacities, .validation = true }) catch |err| {
+    return startWithOrSkip(backend, gpa, &.{ .capacities = start_capacities, .validation = true });
+}
+
+fn startWithOrSkip(backend: *Direct3D12, gpa: std.mem.Allocator, options: *const zui_gpu.StartOptions) !void {
+    backend.zuiStart(gpa, options) catch |err| {
         const skipped = err == error.DriverMissing or err == error.NoSuitableAdapter;
         std.debug.print("{s}Direct3D 12 did not start ({t}): {s}\n", .{ if (skipped) "skipped, as " else "", err, backend.failureMessage() });
         return if (skipped) error.SkipZigTest else err;
@@ -47,6 +51,14 @@ test "the backend keeps the GPU contract, drawing primitives of either color int
     try skipWithoutAdapter();
     try zui_gpu.expectGpuConforms(Direct3D12, testing.allocator, .{ .pipeline = pipelines.primitives(.{}), .surface = offscreen });
     try zui_gpu.expectGpuConforms(Direct3D12, testing.allocator, .{ .pipeline = pipelines.primitives(.{ .colors = .extended_color, .target_format = .rgba16_float }), .surface = offscreen });
+}
+
+test "a producer drawing with Direct3D 12 on its own thread reaches the backend's passes, every frame whole and in order" {
+    var backend: Direct3D12 = .{};
+    try startWithOrSkip(&backend, testing.allocator, &zui_gpu.producer_start_options);
+    defer backend.zuiStop();
+    try zui_gpu.expectProducerConforms(&backend, @import("picture_producer.zig").PictureProducer, testing.allocator, testing.io);
+    try expectNoValidationErrors(&backend);
 }
 
 test "zui_gpu.Gpu starts the backend before the next, with the drawing stage's pipelines and a material" {

@@ -23,6 +23,9 @@ pub const RecordingBehaviour = struct {
     call_capacity: u32 = 1024,
     /// What `Capabilities.prefers_narrow_programs` reports.
     prefers_narrow_programs: bool = false,
+    /// Values a pass signals are reached only at `completeExecutes`, as a
+    /// GPU still drawing reaches them later.
+    executes_stay_in_flight: bool = false,
 };
 
 /// What a recording backend was asked to do, in order.
@@ -58,6 +61,7 @@ pub fn Recording(comptime behaviour: RecordingBehaviour) type {
         pub const zui_api: contract.Api = behaviour.api;
         pub const zui_surfaces: zui.SurfaceKinds = .initOne(.offscreen);
         pub const zui_render_thread = true;
+        pub const zui_sharing: contract.SharingKinds = .initOne(.within_device);
 
         const block_bytes = 256;
 
@@ -75,6 +79,14 @@ pub fn Recording(comptime behaviour: RecordingBehaviour) type {
         calls_dropped: u32 = 0,
         staged_bytes: u32 = 0,
         executes: u64 = 0,
+        shares: bool = false,
+        fences: []?FenceState = &.{},
+
+        const FenceState = struct {
+            /// What a producer's thread stores to signal it.
+            reached: std.atomic.Value(usize) = .init(0),
+            signalled_in_flight: u64 = 0,
+        };
 
         const Image = struct {
             description: contract.TextureDescription,
@@ -103,7 +115,9 @@ pub fn Recording(comptime behaviour: RecordingBehaviour) type {
             self.buffers = try reserveTable(Bytes, gpa, capacities.buffers);
             self.swapchains = try reserveTable(SwapchainImage, gpa, capacities.swapchains);
             self.pipelines = try reserveTable(contract.TextureFormat, gpa, capacities.pipelines);
+            self.fences = try reserveTable(FenceState, gpa, capacities.fences);
             self.call_storage = try gpa.alloc(Call, behaviour.call_capacity);
+            self.shares = options.sharing.contains(.within_device);
             self.device = .running;
             self.record(.start);
         }
@@ -127,6 +141,7 @@ pub fn Recording(comptime behaviour: RecordingBehaviour) type {
             gpa.free(self.buffers);
             gpa.free(self.swapchains);
             gpa.free(self.pipelines);
+            gpa.free(self.fences);
             gpa.free(self.call_storage);
         }
 
@@ -163,7 +178,59 @@ pub fn Recording(comptime behaviour: RecordingBehaviour) type {
                 .output_formats = .initFull(),
                 .read_back = true,
                 .prefers_narrow_programs = behaviour.prefers_narrow_programs,
+                .sharing = if (self.shares) .initOne(.within_device) else .initEmpty(),
             };
+        }
+
+        pub fn zuiCreateFence(self: *Self, fence: contract.Fence) contract.ResourceError!void {
+            try self.expectRunning();
+            if (!self.shares) return error.Unsupported;
+            const slot = &self.fences[@intFromEnum(fence)];
+            if (slot.* != null) violation("fence {d} is made twice", .{@intFromEnum(fence)});
+            slot.* = .{};
+        }
+
+        pub fn zuiDestroyFence(self: *Self, fence: contract.Fence) void {
+            if (self.device == .lost) return;
+            _ = self.fenceAt(fence);
+            self.fences[@intFromEnum(fence)] = null;
+        }
+
+        pub fn zuiFenceCompleted(self: *Self, fence: contract.Fence) u64 {
+            return self.fenceAt(fence).reached.load(.acquire);
+        }
+
+        pub fn zuiNativeDevice(_: *Self) contract.NativeDevice {
+            return .recording;
+        }
+
+        /// The address of its texels, in rows from the top, packed.
+        pub fn zuiNativeTexture(self: *Self, texture: Texture) contract.NativeTexture {
+            return .{ .texture = @intFromPtr(self.textureAt(texture).texels.ptr) };
+        }
+
+        /// The address of a `std.atomic.Value(usize)`, which a producer
+        /// stores the value it signals in.
+        pub fn zuiNativeFence(self: *Self, fence: contract.Fence) u64 {
+            return @intFromPtr(&self.fenceAt(fence).reached);
+        }
+
+        pub fn zuiProducerFinished(self: *Self, signal: contract.FenceValue, _: u64) bool {
+            return self.zuiFenceCompleted(signal.fence) >= signal.value;
+        }
+
+        /// Every value signalled so far is reached.
+        pub fn completeExecutes(self: *Self) void {
+            for (self.fences) |*slot| if (slot.*) |*fence| {
+                if (fence.signalled_in_flight > fence.reached.load(.monotonic)) fence.reached.store(@intCast(fence.signalled_in_flight), .release);
+            };
+        }
+
+        fn fenceAt(self: *const Self, fence: contract.Fence) *FenceState {
+            const index = @intFromEnum(fence);
+            if (index >= self.fences.len) violation("fence {d} is past its capacity of {d}", .{ index, self.fences.len });
+            if (self.fences[index]) |*held| return held;
+            violation("fence {d} was not made", .{index});
         }
 
         pub fn zuiCreatePipeline(self: *Self, pipeline: Pipeline, description: *const contract.PipelineDescription) contract.PipelineError!void {
@@ -267,6 +334,14 @@ pub fn Recording(comptime behaviour: RecordingBehaviour) type {
             var draws: u32 = 0;
             for (passes) |*pass| {
                 const target = self.targetOf(pass.target);
+                for (pass.waits) |wait| {
+                    if (self.zuiFenceCompleted(wait.fence) < wait.value) violation("a pass waits for value {d} of fence {d}, which nothing has reached", .{ wait.value, @intFromEnum(wait.fence) });
+                }
+                for (pass.signals) |signal| {
+                    const fence = self.fenceAt(signal.fence);
+                    if (signal.value <= fence.signalled_in_flight) violation("fence {d} is signalled at {d} after {d}", .{ @intFromEnum(signal.fence), signal.value, fence.signalled_in_flight });
+                    fence.signalled_in_flight = signal.value;
+                }
                 for (pass.draws) |*draw| self.expectDrawable(draw, target);
                 draws += @intCast(pass.draws.len);
                 switch (pass.load) {
@@ -275,6 +350,7 @@ pub fn Recording(comptime behaviour: RecordingBehaviour) type {
                 }
             }
             if (draws > self.capacities.draws) violation("an execute of {d} draws, past its capacity of {d}", .{ draws, self.capacities.draws });
+            if (!behaviour.executes_stay_in_flight) self.completeExecutes();
             self.staged_bytes = 0;
             self.executes += 1;
             self.record(.{ .execute = .{ .passes = @intCast(passes.len), .draws = draws } });

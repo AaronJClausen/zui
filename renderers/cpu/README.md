@@ -88,13 +88,13 @@ It shows content streams (SPEC.md §16.9) by `pixels_copied` alone: a
 producer on any one thread of this process writes SDR pixels into a ring
 reserved at `init`, and each frame draws the newest it finished, without
 either waiting for the other. `zuiMakeStream`, `zuiDestroyStream` and
-`zuiStreamReport` are called on the thread that submits. Until
-`zui_app.contextConfig` sets it, a context names the paths itself:
+`zuiStreamReport` are called on the thread that submits. Under
+`zui_app`, `Start(App).streams` calls them there:
 
 ```zig
-const Ui = zui.Context(zui_app.contextConfig(zui_cpu_renderer.Renderer, .{ .Text = MyText, .stream_paths = zui_cpu_renderer.Renderer.zui_stream_paths }));
-const meter = try renderer.zuiMakeStream(.{ .producer = .cpu, .max_pixel_size = .{ 256, 64 }, .waker = host.zuiWaker() });
-const producer = renderer.zuiStreamProducer(meter.id); // for the thread that draws it
+const Ui = zui.Context(zui_app.contextConfig(zui_cpu_renderer.Renderer, .{ .Text = MyText }));
+const meter = try start.streams.make(.{ .producer = .cpu, .max_pixel_size = .{ 256, 64 } });
+// meter.handle for ui.stream, meter.producer for the thread that draws it
 ```
 
 ## What it needs at run time

@@ -16,6 +16,7 @@ const gpu = @import("gpu.zig");
 const recording = @import("recording.zig");
 const embedding = @import("embedding.zig");
 const conformance = @import("conformance.zig");
+const producer_conformance = @import("producer_conformance.zig");
 
 /// The drawing stage's pipelines, in GLSL, GLSL ES and SPIR-V, and the
 /// binding layout they share.
@@ -70,6 +71,9 @@ pub const SharedTexture = contract.SharedTexture;
 pub const SharedHandle = contract.SharedHandle;
 pub const DmaBuf = contract.DmaBuf;
 pub const ShareError = contract.ShareError;
+pub const NativeDevice = contract.NativeDevice;
+pub const NativeTexture = contract.NativeTexture;
+pub const QueueLock = contract.QueueLock;
 pub const Capabilities = contract.Capabilities;
 
 pub const Gpu = gpu.Gpu;
@@ -96,6 +100,9 @@ pub const Call = recording.Call;
 
 pub const expectGpuConforms = conformance.expectGpuConforms;
 pub const ConformanceOptions = conformance.ConformanceOptions;
+pub const expectProducerConforms = producer_conformance.expectProducerConforms;
+pub const producer_start_options = producer_conformance.producer_start_options;
+pub const RecordingPictureProducer = @import("recording_picture_producer.zig").RecordingPictureProducer;
 
 /// `zui.checkGpu` with this vocabulary: fails to compile, naming the
 /// declaration, unless `Backend` implements the GPU contract.

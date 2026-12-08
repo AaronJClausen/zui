@@ -1,6 +1,7 @@
 const std = @import("std");
 const zui = @import("zui");
 const contract = @import("contract.zig");
+const embedding = @import("embedding.zig");
 
 const testing = std.testing;
 const Allocator = std.mem.Allocator;
@@ -22,7 +23,7 @@ const capacities: contract.Capacities = .{
     .buffers = 4,
     .pipelines = 2,
     .swapchains = 1,
-    .fences = 1,
+    .fences = 2,
     .passes = 4,
     .draws = 8,
     .staging_bytes = 1 << 16,
@@ -33,10 +34,11 @@ const empty_pipeline: contract.PipelineDescription = .{ .name = "no code", .shad
 /// Fails unless `Backend` keeps the GPU contract: it starts, for
 /// `options.surface` where there is one, reports what it can do, updates
 /// textures in part, clears and keeps targets, refuses what it cannot
-/// hold with the contract's errors, makes pipelines and draws with them,
-/// makes, resizes and presents a swapchain, allocates nothing after
-/// `zuiStart`, and starts again after it stops. Pixels a draw computes
-/// are checked against the CPU reference elsewhere.
+/// hold with the contract's errors, shares a ring of textures in order
+/// where the device shares, and nothing unless asked, makes pipelines and
+/// draws with them, makes, resizes and presents a swapchain, allocates
+/// nothing after `zuiStart`, and starts again after it stops. Pixels a
+/// draw computes are checked against the CPU reference elsewhere.
 ///
 /// ```zig
 /// test "the Vulkan backend keeps the GPU contract" {
@@ -47,7 +49,7 @@ pub fn expectGpuConforms(comptime Backend: type, gpa: Allocator, options: Confor
     comptime zui.checkGpu(Backend, contract);
     var counting: std.testing.FailingAllocator = .init(gpa, .{});
     var backend: Backend = .{};
-    try backend.zuiStart(counting.allocator(), &.{ .capacities = capacities, .surface = options.surface });
+    try backend.zuiStart(counting.allocator(), &.{ .capacities = capacities, .surface = options.surface, .sharing = .initOne(.within_device) });
     {
         errdefer backend.zuiStop();
         const allocations_at_start = counting.allocations;
@@ -57,6 +59,9 @@ pub fn expectGpuConforms(comptime Backend: type, gpa: Allocator, options: Confor
         try expectRefusals(&backend, capabilities);
         try expectClearsAndKeeps(&backend, capabilities);
         try expectPipelinesAndDraws(&backend, options.pipeline);
+        if (comptime declaredSharing(Backend).contains(.within_device)) {
+            if (capabilities.sharing.contains(.within_device)) try expectTextureRing(&backend, capabilities);
+        }
         if (options.surface) |surface| try expectSwapchain(&backend, surface);
         try testing.expectEqual(allocations_at_start, counting.allocations);
     }
@@ -65,6 +70,7 @@ pub fn expectGpuConforms(comptime Backend: type, gpa: Allocator, options: Confor
 
     try backend.zuiStart(counting.allocator(), &.{ .capacities = capacities, .surface = options.surface });
     defer backend.zuiStop();
+    try testing.expectEqual(0, backend.zuiCapabilities().sharing.count());
     try backend.zuiCreateTexture(texture(0), .{ .size = .{ 4, 4 }, .format = .rgba8_unorm });
 }
 
@@ -84,8 +90,11 @@ fn expectCapabilities(comptime Backend: type, capabilities: contract.Capabilitie
     try testing.expect(capabilities.render_target_formats.contains(.rgba8_unorm));
     try testing.expect(capabilities.output_formats.contains(.sdr));
     try testing.expect(capabilities.corner_shapes.contains(.round));
-    const declared: contract.SharingKinds = if (@hasDecl(Backend, "zui_sharing")) Backend.zui_sharing else .initEmpty();
-    try testing.expect(capabilities.sharing.eql(declared));
+    try testing.expect(capabilities.sharing.subsetOf(declaredSharing(Backend)));
+}
+
+fn declaredSharing(comptime Backend: type) contract.SharingKinds {
+    return if (@hasDecl(Backend, "zui_sharing")) Backend.zui_sharing else .initEmpty();
 }
 
 fn expectTexturesUpdateInPart(backend: anytype, capabilities: contract.Capabilities) !void {
@@ -188,6 +197,78 @@ fn expectPipelinesAndDraws(backend: anytype, maybe_pipeline: ?contract.PipelineD
         .{ .target = .{ .texture = texture(3) }, .load = .{ .clear = .{ 0, 0, 0, 1 } }, .draws = &.{draw} },
         .{ .target = .{ .texture = texture(3) }, .draws = &.{ draw, draw } },
     });
+}
+
+const ring_length = 3;
+
+/// The suite's own passes stand for the producer, whose drawing with the
+/// API itself each backend's tests check.
+fn expectTextureRing(backend: anytype, capabilities: contract.Capabilities) !void {
+    const Backend = @TypeOf(backend.*);
+    const size: [2]u32 = .{ 4, 4 };
+    const drawn_fence: contract.Fence = @enumFromInt(0);
+    const shown_fence: contract.Fence = @enumFromInt(1);
+    try backend.zuiCreateFence(drawn_fence);
+    defer backend.zuiDestroyFence(drawn_fence);
+    try backend.zuiCreateFence(shown_fence);
+    defer backend.zuiDestroyFence(shown_fence);
+    try testing.expectEqual(0, backend.zuiFenceCompleted(drawn_fence));
+    const uses: contract.TextureUses = if (capabilities.read_back) .initMany(&.{ .sampled, .render_target, .read_back }) else .initMany(&.{ .sampled, .render_target });
+    var textures: [ring_length]contract.Texture = undefined;
+    for (&textures, 0..) |*made, index| {
+        made.* = texture(@intCast(index));
+        try backend.zuiCreateTexture(made.*, .{ .size = size, .format = .rgba8_unorm, .uses = uses });
+    }
+    defer for (textures) |made| backend.zuiDestroyTexture(made);
+    const target = texture(ring_length);
+    try backend.zuiCreateTexture(target, .{ .size = size, .format = .rgba8_unorm, .uses = uses });
+    defer backend.zuiDestroyTexture(target);
+    const for_producer = texture(ring_length + 1);
+    try backend.zuiCreateTexture(for_producer, .{ .size = size, .format = .rgba8_unorm, .uses = .initMany(&.{ .sampled, .drawn_into }) });
+    defer backend.zuiDestroyTexture(for_producer);
+    if (Backend.zui_api != .recording) try testing.expect(backend.zuiNativeDevice() != .recording);
+    try testing.expect(backend.zuiNativeTexture(for_producer).texture != 0);
+
+    const Reached = struct {
+        fn isFinished(asked: @TypeOf(backend), signal: contract.FenceValue, _: u64) bool {
+            return asked.zuiFenceCompleted(signal.fence) >= signal.value;
+        }
+    };
+    var ring: embedding.TextureRing = .init(&textures, drawn_fence);
+    try testing.expectEqual(null, ring.holdNewest(backend, Reached.isFinished, 1));
+    var last_shown: ?u8 = null;
+    for (1..8) |frame| {
+        const lent = ring.acquire() orelse return error.RingLentNothing;
+        const index = ring.indexBeingDrawn(lent.value).?;
+        try testing.expect(index != last_shown);
+        const level: f32 = @as(f32, @floatFromInt(frame * 20)) / 255.0;
+        try backend.zuiExecute(&.{.{
+            .target = .{ .texture = textures[index] },
+            .load = .{ .clear = .{ level, 0, 0, 1 } },
+            .signals = &.{.{ .fence = drawn_fence, .value = lent.value }},
+        }});
+        _ = ring.finish(lent);
+        if (capabilities.read_back) {
+            var read: [4 * 4 * 4]u8 = undefined;
+            try backend.zuiReadTexture(textures[index], .whole(size), &read);
+            try testing.expectEqualSlices(u8, &.{ @intCast(frame * 20), 0, 0, 255 }, read[0..4]);
+            try testing.expect(backend.zuiFenceCompleted(drawn_fence) >= lent.value);
+        }
+        const shown = ring.holdNewest(backend, Reached.isFinished, frame) orelse continue;
+        if (capabilities.read_back) try testing.expectEqual(index, shown);
+        try backend.zuiExecute(&.{.{
+            .target = .{ .texture = target },
+            .load = .{ .clear = @splat(0) },
+            .waits = &.{.{ .fence = drawn_fence, .value = ring.finished_at[shown] }},
+            .signals = &.{.{ .fence = shown_fence, .value = frame }},
+        }});
+        last_shown = shown;
+        if (capabilities.read_back) {
+            var read: [4 * 4 * 4]u8 = undefined;
+            try backend.zuiReadTexture(target, .whole(size), &read);
+        }
+        ring.releaseThrough(backend.zuiFenceCompleted(shown_fence));
+    }
 }
 
 fn expectSwapchain(backend: anytype, surface: zui.Surface) !void {

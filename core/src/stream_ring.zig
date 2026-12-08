@@ -82,19 +82,27 @@ pub const StreamRing = struct {
     }
 
     /// The newest finished frame that `isReady` accepts, held from the
-    /// producer until `release`; null when there is none. A texture is
-    /// ready once its producer's fence has passed, and a pixel buffer at
-    /// once, as `everyFrame` says.
+    /// producer until `release`; null when there is none. Each frame is
+    /// held while `isReady` is asked of it, and one held before is not
+    /// asked of again. A texture is ready once its producer's fence has
+    /// passed, and a pixel buffer at once, as `everyFrame` says.
     pub fn holdNewest(ring: *StreamRing, context: anytype, comptime isReady: fn (@TypeOf(context), u8) bool) ?u8 {
+        var not_ready: u16 = 0;
         var seen = ring.shared.load(.acquire);
         while (true) {
-            var shared: Shared = @bitCast(seen);
-            var candidates = shared.finished;
-            const index = while (ring.newestOf(candidates)) |newest| : (candidates &= ~bit(newest)) {
-                if (isReady(context, newest)) break newest;
-            } else return null;
-            shared.held |= bit(index);
-            seen = ring.shared.cmpxchgWeak(seen, @bitCast(shared), .acq_rel, .acquire) orelse return index;
+            const shared: Shared = @bitCast(seen);
+            const index = ring.newestOf(shared.finished & ~not_ready) orelse return null;
+            var holding = shared;
+            holding.held |= bit(index);
+            if (ring.shared.cmpxchgWeak(seen, @bitCast(holding), .acq_rel, .acquire)) |changed| {
+                seen = changed;
+                continue;
+            }
+            const was_held = shared.held & bit(index) != 0;
+            if (was_held or isReady(context, index)) return index;
+            ring.release(index);
+            not_ready |= bit(index);
+            seen = ring.shared.load(.acquire);
         }
     }
 

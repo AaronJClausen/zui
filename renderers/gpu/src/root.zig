@@ -20,6 +20,7 @@ const renderer = @import("renderer.zig");
 pub const Renderer = renderer.Renderer;
 pub const Options = renderer.Options;
 pub const MaterialTarget = renderer.MaterialTarget;
+pub const StreamCapacities = @import("streams.zig").StreamCapacities;
 pub const FrameCounts = renderer.FrameCounts;
 pub const DrawingThrough = renderer.DrawingThrough;
 pub const ReportText = renderer.ReportText;
@@ -41,6 +42,7 @@ pub const Default = Renderer(.{ .backends = default_backends, .materials = &.{zu
 test {
     _ = renderer;
     _ = @import("drawing_pipelines.zig");
+    _ = @import("streams.zig");
     _ = @import("sdr_white.zig");
     _ = @import("backend_switch.zig");
     _ = @import("backend_memory.zig");

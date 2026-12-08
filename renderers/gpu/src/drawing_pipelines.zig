@@ -36,8 +36,19 @@ pub const all: [2 * target_count + 1 + outputs.len]zui_gpu.PipelineDescription =
     break :made descriptions;
 };
 
+/// What clears the window over a content stream's layer below it, in
+/// either color for either target, made after `all`.
+pub const holes: [target_count]zui_gpu.PipelineDescription = made: {
+    @setEvalBranchQuota(100_000);
+    var descriptions: [target_count]zui_gpu.PipelineDescription = undefined;
+    for (outputs) |output| for (color_types) |colors| {
+        descriptions[targetOf(colors, output)] = pipelines.primitives(.{ .colors = colors, .target_format = textureFormatOf(output), .blend = .replace });
+    };
+    break :made descriptions;
+};
+
 /// Each variant of the primitive program in either color for either
-/// target, made after `all` by a backend that prefers narrow programs.
+/// target, made after the rest by a backend that prefers narrow programs.
 pub const narrow: [target_count * PrimitiveVariant.all.len]zui_gpu.PipelineDescription = made: {
     @setEvalBranchQuota(1_000_000);
     var descriptions: [target_count * PrimitiveVariant.all.len]zui_gpu.PipelineDescription = undefined;
@@ -60,11 +71,17 @@ pub fn primitives(colors: Colors, output: zui.OutputFormat) zui_gpu.Pipeline {
     return @enumFromInt(targetOf(colors, output));
 }
 
+/// Only for a renderer that makes `holes`.
+pub fn hole(colors: Colors, output: zui.OutputFormat) zui_gpu.Pipeline {
+    return @enumFromInt(all.len + targetOf(colors, output));
+}
+
 /// The narrow program that draws `variant`'s primitives, or the one that
-/// draws every primitive for null. Only for a backend that made `narrow`.
-pub fn primitivesBy(colors: Colors, output: zui.OutputFormat, variant: ?PrimitiveVariant) zui_gpu.Pipeline {
+/// draws every primitive for null. Only for a backend that made `narrow`,
+/// from the handle `first_narrow`.
+pub fn primitivesBy(first_narrow: usize, colors: Colors, output: zui.OutputFormat, variant: ?PrimitiveVariant) zui_gpu.Pipeline {
     const drawn = variant orelse return primitives(colors, output);
-    return @enumFromInt(all.len + narrowIndexOf(colors, output, drawn));
+    return @enumFromInt(first_narrow + narrowIndexOf(colors, output, drawn));
 }
 
 pub fn blurredBackdrop(colors: Colors, output: zui.OutputFormat) zui_gpu.Pipeline {
@@ -82,9 +99,13 @@ test "each pipeline is found where the lists hold it" {
         const drawn = all[@intFromEnum(primitives(colors, output))];
         try std.testing.expectEqual(textureFormatOf(output), drawn.target_format);
         try std.testing.expectEqual(pipelines.instanceStride(colors), drawn.instance_stride);
-        try std.testing.expectEqual(primitives(colors, output), primitivesBy(colors, output, null));
+        try std.testing.expectEqual(primitives(colors, output), primitivesBy(all.len, colors, output, null));
+        const cleared = holes[@intFromEnum(hole(colors, output)) - all.len];
+        try std.testing.expectEqual(zui_gpu.Blend.replace, cleared.blend);
+        try std.testing.expectEqual(textureFormatOf(output), cleared.target_format);
+        try std.testing.expectEqual(pipelines.instanceStride(colors), cleared.instance_stride);
         inline for (PrimitiveVariant.all) |variant| {
-            const variant_pipeline = narrow[@intFromEnum(primitivesBy(colors, output, variant)) - all.len];
+            const variant_pipeline = narrow[@intFromEnum(primitivesBy(all.len, colors, output, variant)) - all.len];
             try std.testing.expectEqual(textureFormatOf(output), variant_pipeline.target_format);
             try std.testing.expectEqual(pipelines.instanceStride(colors), variant_pipeline.instance_stride);
             try std.testing.expect(std.mem.indexOf(u8, variant_pipeline.name, ", " ++ comptime variant.name() ++ ", ") != null);

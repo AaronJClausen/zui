@@ -91,7 +91,7 @@ memory running out where a call has no other way to say so.
 
 | | |
 |---|---|
-| `Capabilities` | `api` `.opengl` or `.opengl_es`; `adapter` the driver's `GL_RENDERER`; every format sampled; on OpenGL every format drawn into and `scrgb_fp16` output; on OpenGL ES `rgba8_unorm` and `rg8_unorm` drawn into, `rgba16_float` and `scrgb_fp16` output with `GL_EXT_color_buffer_float` or `GL_EXT_color_buffer_half_float`, and `rgba32_float` with `GL_EXT_color_buffer_float` and `GL_EXT_float_blend`; `read_back`; every corner shape; no `sharing` |
+| `Capabilities` | `api` `.opengl` or `.opengl_es`; `adapter` the driver's `GL_RENDERER`; every format sampled; on OpenGL every format drawn into and `scrgb_fp16` output; on OpenGL ES `rgba8_unorm` and `rg8_unorm` drawn into, `rgba16_float` and `scrgb_fp16` output with `GL_EXT_color_buffer_float` or `GL_EXT_color_buffer_half_float`, and `rgba32_float` with `GL_EXT_color_buffer_float` and `GL_EXT_float_blend`; `read_back`; every corner shape; `sharing` `.within_device` when `StartOptions.sharing` asks |
 | surfaces | `offscreen`: a swapchain is a texture of its own, `rgba8_unorm` or `rgba16_float` as its output format says, read with `readSwapchain`; presenting it counts it. `wayland` and `x11`: a swapchain is the window's EGL surface, made with `eglCreatePlatformWindowSurfaceEXT` in an 8-bit RGB configuration without multisampling, with alpha first for a `transparent` window and last otherwise (on X11 the first whose visual the window takes); a pass targeting it draws into its default framebuffer, whose rows count up from the bottom, so a draw's `DrawUniforms.rows_count_up` is 1 and its scissor is flipped by the backend; `readSwapchain` reads its back buffer, rows from the top, before it is presented; presenting swaps its buffers (`eglSwapBuffers`), a Wayland window's without waiting, paced by its host, an X11 window's with vsync. Resizing sizes a Wayland window's buffers (`wl_egl_window_resize`); an X11 window's follow the window |
 
 ## Limits
@@ -108,8 +108,10 @@ memory running out where a call has no other way to say so.
   time, narrowed into their bytes.
 - A machine without EGL falling back to the CPU renderer is
   `18-gpu:04-opengl`'s next slice.
-- No `zui_sharing`: content drawn elsewhere (SPEC.md §16.9) waits for
-  stage 28.
+- With `StartOptions.sharing`, a content stream's producer draws from
+  its own thread in an EGL context of the backend's share group, and
+  makes a sync object for each frame. A producer in another process
+  (SPEC.md §16.9) waits for `28-embed:03-across-processes`.
 - `StartOptions.power` is not read: the first EGL device that makes a
   context is kept. `StartOptions.validation` asks for a debug context,
   and nothing reads its messages yet.

@@ -89,8 +89,14 @@ waits for each band.
 
 | | |
 |---|---|
-| `Capabilities` | `api` `.vulkan`; `adapter` the device's name; textures to 16,384 on a side, or the device's largest; the formats the device samples, and draws into with blending, in optimal tiling, as `vkGetPhysicalDeviceFormatProperties` reports them, `rgba8_unorm` and `rg8_unorm` required; `scrgb_fp16` output where it draws into `rgba16_float`; `read_back`; every corner shape; no `sharing` |
+| `Capabilities` | `api` `.vulkan`; `adapter` the device's name; textures to 16,384 on a side, or the device's largest; the formats the device samples, and draws into with blending, in optimal tiling, as `vkGetPhysicalDeviceFormatProperties` reports them, `rgba8_unorm` and `rg8_unorm` required; `scrgb_fp16` output where it draws into `rgba16_float`; `read_back`; every corner shape; `sharing` `.within_device` when `StartOptions.sharing` asks |
 | surfaces | `offscreen`: a swapchain is a texture of its own, `rgba8_unorm` or `rgba16_float` as its output format says, read with `readSwapchain`; presenting it counts it. `wayland` and `x11` off Windows, `win32` on it: a swapchain of the window's, below. Any other surface is `error.SurfaceUnsupported`, saying so |
+
+With `StartOptions.sharing`, a content stream's producer draws on the
+same device from its own thread: `zuiNativeDevice` gives it a second
+queue of the family, or, where the family has one, zui's own with a lock
+both hold around each submission. A shared texture is lent and returned
+in `SHADER_READ_ONLY_OPTIMAL`, finished by a timeline semaphore.
 
 ## Presenting to windows
 
@@ -147,9 +153,9 @@ swapchain again from the one before it.
 - A lost device is reported as `DeviceLost`, with its reason in
   `failureMessage()`; recovering from it is
   `19-present:04-loss-and-resize`'s.
-- No `zui_sharing`: content drawn elsewhere (SPEC.md §16.9) waits for
-  stage 28, and adopting a program's device (SPEC.md §16.10) for
-  `31-compute:02-adopt-a-device`.
+- A content stream's producer in another process (SPEC.md §16.9) waits
+  for `28-embed:03-across-processes`, and adopting a program's device
+  (SPEC.md §16.10) for `31-compute:02-adopt-a-device`.
 - Every barrier covers every command before and after it, which is
   correct and not the narrowest.
 - `src/card_drawing.zig` repeats `gpu/gl/`'s and `gpu/direct3d/`'s, and

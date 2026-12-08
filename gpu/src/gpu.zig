@@ -235,6 +235,11 @@ pub fn Gpu(comptime backends: anytype) type {
         const Self = @This();
         pub const backend_count = Backends.len;
         const Active = ActiveBackend(Backends);
+        /// Whether any backend named shares textures with a producer on
+        /// another thread.
+        pub const can_share_within_device = for (Backends) |Backend| {
+            if (sharesWithinDevice(Backend)) break true;
+        } else false;
 
         active: Active = .none,
         attempts: [backend_count]Attempt = initialAttempts(Backends),
@@ -243,6 +248,9 @@ pub fn Gpu(comptime backends: anytype) type {
         textures: HandleSet = .{},
         buffers: HandleSet = .{},
         swapchains: HandleSet = .{},
+        fences: HandleSet = .{},
+        /// Bytes written since the last execute.
+        staged_bytes: u64 = 0,
         drawing_pipeline_count: u16 = 0,
         /// Whether the backend that started made `Options.narrow_pipelines`.
         narrow_pipelines_made: bool = false,
@@ -289,6 +297,7 @@ pub fn Gpu(comptime backends: anytype) type {
             try self.textures.reserve(gpa, capacities.textures);
             try self.buffers.reserve(gpa, capacities.buffers);
             try self.swapchains.reserve(gpa, capacities.swapchains);
+            try self.fences.reserve(gpa, capacities.fences);
             self.material_pipelines = try gpa.alloc(?Pipeline, options.materials.len);
             @memset(self.material_pipelines, null);
         }
@@ -298,6 +307,7 @@ pub fn Gpu(comptime backends: anytype) type {
             self.textures.release(gpa);
             self.buffers.release(gpa);
             self.swapchains.release(gpa);
+            self.fences.release(gpa);
             gpa.free(self.material_pipelines);
             self.material_pipelines = &.{};
             self.gpa = null;
@@ -389,7 +399,8 @@ pub fn Gpu(comptime backends: anytype) type {
         }
 
         pub fn writeTexture(self: *Self, texture: Texture, region: PixelRegion, texels: []const u8) contract.WriteError!void {
-            return self.noteLoss(self.call("zuiWriteTexture", .{ texture, region, texels }));
+            try self.noteLoss(self.call("zuiWriteTexture", .{ texture, region, texels }));
+            self.staged_bytes += texels.len;
         }
 
         pub fn destroyTexture(self: *Self, texture: Texture) void {
@@ -405,7 +416,8 @@ pub fn Gpu(comptime backends: anytype) type {
         }
 
         pub fn writeBuffer(self: *Self, buffer: Buffer, offset: u32, bytes: []const u8) contract.WriteError!void {
-            return self.noteLoss(self.call("zuiWriteBuffer", .{ buffer, offset, bytes }));
+            try self.noteLoss(self.call("zuiWriteBuffer", .{ buffer, offset, bytes }));
+            self.staged_bytes += bytes.len;
         }
 
         pub fn destroyBuffer(self: *Self, buffer: Buffer) void {
@@ -436,7 +448,52 @@ pub fn Gpu(comptime backends: anytype) type {
             const draws_fit = self.diagnostics.need(.draws, draws, self.capacities.draws);
             try passes_fit;
             try draws_fit;
+            self.staged_bytes = 0;
             return self.noteLoss(self.call("zuiExecute", .{passes}));
+        }
+
+        /// `error.Unsupported` where the device shares nothing, as
+        /// `Capabilities.sharing` says.
+        pub fn createFence(self: *Self) (contract.ResourceError || error{CapacityExceeded})!contract.Fence {
+            if (!self.capabilities().sharing.contains(.within_device)) return error.Unsupported;
+            const fence: contract.Fence = @enumFromInt(try self.fences.take(&self.diagnostics, .fences));
+            errdefer self.fences.give(@intFromEnum(fence));
+            try self.noteLoss(self.sharingCall("zuiCreateFence", .{fence}));
+            return fence;
+        }
+
+        pub fn destroyFence(self: *Self, fence: contract.Fence) void {
+            self.sharingCall("zuiDestroyFence", .{fence});
+            self.fences.give(@intFromEnum(fence));
+        }
+
+        /// The highest value the GPU has reached.
+        pub fn fenceCompleted(self: *Self, fence: contract.Fence) u64 {
+            return self.sharingCall("zuiFenceCompleted", .{fence});
+        }
+
+        /// What a content stream's producer draws on; null where the device
+        /// shares nothing.
+        pub fn nativeDevice(self: *Self) ?contract.NativeDevice {
+            if (!self.isStarted() or !self.capabilities().sharing.contains(.within_device)) return null;
+            return self.sharingCall("zuiNativeDevice", .{});
+        }
+
+        pub fn nativeTexture(self: *Self, texture: Texture) contract.NativeTexture {
+            return self.sharingCall("zuiNativeTexture", .{texture});
+        }
+
+        /// The fence as the API's object, or 0 on OpenGL, whose producer
+        /// makes a sync object for each frame.
+        pub fn nativeFence(self: *Self, fence: contract.Fence) u64 {
+            return self.sharingCall("zuiNativeFence", .{fence});
+        }
+
+        /// Whether a producer's work has reached `signal`, which it
+        /// signalled with `producer_fence`: on OpenGL a sync object, deleted
+        /// once it has passed.
+        pub fn producerFinished(self: *Self, signal: contract.FenceValue, producer_fence: u64) bool {
+            return self.sharingCall("zuiProducerFinished", .{ signal, producer_fence });
         }
 
         pub fn present(self: *Self, swapchain: Swapchain) contract.PresentError!void {
@@ -477,6 +534,25 @@ pub fn Gpu(comptime backends: anytype) type {
             return @typeInfo(@TypeOf(@field(Backends[0], declaration))).@"fn".return_type.?;
         }
 
+        /// For a device whose capabilities say it shares, whose backend
+        /// therefore declares the call.
+        fn sharingCall(self: *Self, comptime declaration: []const u8, arguments: anytype) SharingResult(declaration) {
+            switch (self.active) {
+                .none => unreachable,
+                inline else => |*backend| {
+                    if (comptime !sharesWithinDevice(@TypeOf(backend.*))) unreachable;
+                    return @call(.auto, @field(@TypeOf(backend.*), declaration), .{backend} ++ arguments);
+                },
+            }
+        }
+
+        fn SharingResult(comptime declaration: []const u8) type {
+            for (Backends) |Backend| {
+                if (sharesWithinDevice(Backend)) return @typeInfo(@TypeOf(@field(Backend, declaration))).@"fn".return_type.?;
+            }
+            return noreturn;
+        }
+
         fn noteLoss(self: *Self, result: anytype) @TypeOf(result) {
             _ = result catch |err| {
                 if (err == error.DeviceLost) self.device_lost = true;
@@ -496,6 +572,10 @@ fn backendTypes(comptime backends: anytype) []const type {
     }
     const result = types;
     return &result;
+}
+
+fn sharesWithinDevice(comptime Backend: type) bool {
+    return @hasDecl(Backend, "zui_sharing") and Backend.zui_sharing.contains(.within_device);
 }
 
 fn backendField(comptime index: usize) [:0]const u8 {

@@ -58,7 +58,7 @@ const gpu_required_calls = [_][]const u8{
     "zuiDestroySwapchain", "zuiExecute",       "zuiPresent",         "zuiReadTexture",
 };
 /// Declared exactly when `zui_sharing` includes `.within_device`.
-const gpu_fence_calls = [_][]const u8{ "zuiCreateFence", "zuiDestroyFence", "zuiFenceCompleted" };
+const gpu_fence_calls = [_][]const u8{ "zuiCreateFence", "zuiDestroyFence", "zuiFenceCompleted", "zuiNativeDevice", "zuiNativeTexture", "zuiNativeFence", "zuiProducerFinished" };
 /// Declared exactly when `zui_sharing` includes `.across_processes`.
 const gpu_process_calls = [_][]const u8{ "zuiExport", "zuiImport" };
 /// A model's, which `zui_assist` runs its drafted actions on.
@@ -71,7 +71,7 @@ const gpu_vocabulary_declarations = [_][]const u8{
     "PipelineError", "Texture",           "TextureDescription", "PixelRegion",          "ResourceError",  "WriteError",
     "Buffer",        "BufferDescription", "Swapchain",          "SwapchainDescription", "SwapchainError", "Pass",
     "ExecuteError",  "PresentError",      "ReadError",          "SharingKinds",         "Fence",          "Shareable",
-    "SharedHandle",  "ShareError",
+    "SharedHandle",  "ShareError",        "FenceValue",         "NativeDevice",         "NativeTexture",
 };
 
 pub fn checkText(comptime Text: type, comptime FontId: type) void {
@@ -224,6 +224,7 @@ pub fn checkHost(comptime Host: type) void {
     expectHostCall(Host, "zuiSurface", fn (*Host, host.WindowId) surface.Surface, "fn (" ++ host_pointer ++ ", zui.WindowId) zui.Surface");
     expectHostCall(Host, "zuiApply", fn (*Host, host.WindowId, record.HostRequests) void, "fn (" ++ host_pointer ++ ", zui.WindowId, zui.HostRequests) void");
     checkWindowCalls(Host);
+    checkStreamSurface(Host);
     checkClockCalls(Host);
     inline for (hostFrameCalls(Host)) |call| {
         if (@hasDecl(Host, call.declaration)) expectHostCall(Host, call.declaration, call.Expected, call.expected_name);
@@ -348,6 +349,18 @@ fn checkWindowCalls(comptime Host: type) void {
         if (!many_windows and declared) @compileError("zui: " ++ name ++ " declares `" ++ call.declaration ++ "`, but its zui_capabilities.windows is .one");
         if (declared) expectHostCall(Host, call.declaration, call.Expected, call.expected_name);
     }
+}
+
+fn checkStreamSurface(comptime Host: type) void {
+    const name = @typeName(Host);
+    const expected_name = "fn (*" ++ name ++ ", zui.WindowId, zui.StreamId) ?zui.Surface";
+    const places_layers = @hasDecl(Host, "zui_capabilities") and Host.zui_capabilities.stream_layers.any();
+    const declared = @hasDecl(Host, stream_surface_call);
+    if (places_layers and !declared) {
+        @compileError("zui: " ++ name ++ ".zui_capabilities.stream_layers is not zero but " ++ name ++ " does not declare `" ++ stream_surface_call ++ "`, which must be " ++ expected_name);
+    }
+    if (!places_layers and declared) @compileError("zui: " ++ name ++ " declares `" ++ stream_surface_call ++ "`, but its zui_capabilities.stream_layers is zero");
+    if (declared) expectHostCall(Host, stream_surface_call, fn (*Host, host.WindowId, streams.StreamId) ?surface.Surface, expected_name);
 }
 
 const HostCall = struct {
@@ -532,6 +545,10 @@ fn gpuCalls(comptime Backend: type, comptime gpu: type) []const HostCall {
         .{ .declaration = "zuiCreateFence", .Expected = fn (*Backend, gpu.Fence) gpu.ResourceError!void, .expected_name = "fn (" ++ self ++ ", zui_gpu.Fence) zui_gpu.ResourceError!void" },
         .{ .declaration = "zuiDestroyFence", .Expected = fn (*Backend, gpu.Fence) void, .expected_name = "fn (" ++ self ++ ", zui_gpu.Fence) void" },
         .{ .declaration = "zuiFenceCompleted", .Expected = fn (*Backend, gpu.Fence) u64, .expected_name = "fn (" ++ self ++ ", zui_gpu.Fence) u64" },
+        .{ .declaration = "zuiNativeDevice", .Expected = fn (*Backend) gpu.NativeDevice, .expected_name = "fn (" ++ self ++ ") zui_gpu.NativeDevice" },
+        .{ .declaration = "zuiNativeTexture", .Expected = fn (*Backend, gpu.Texture) gpu.NativeTexture, .expected_name = "fn (" ++ self ++ ", zui_gpu.Texture) zui_gpu.NativeTexture" },
+        .{ .declaration = "zuiNativeFence", .Expected = fn (*Backend, gpu.Fence) u64, .expected_name = "fn (" ++ self ++ ", zui_gpu.Fence) u64" },
+        .{ .declaration = "zuiProducerFinished", .Expected = fn (*Backend, gpu.FenceValue, u64) bool, .expected_name = "fn (" ++ self ++ ", zui_gpu.FenceValue, u64) bool" },
         .{ .declaration = "zuiExport", .Expected = fn (*Backend, gpu.Shareable) gpu.ShareError!gpu.SharedHandle, .expected_name = "fn (" ++ self ++ ", zui_gpu.Shareable) zui_gpu.ShareError!zui_gpu.SharedHandle" },
         .{ .declaration = "zuiImport", .Expected = fn (*Backend, gpu.Shareable, gpu.SharedHandle) gpu.ShareError!void, .expected_name = "fn (" ++ self ++ ", zui_gpu.Shareable, zui_gpu.SharedHandle) zui_gpu.ShareError!void" },
     };

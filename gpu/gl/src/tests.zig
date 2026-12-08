@@ -27,8 +27,12 @@ pub const on_opengl_es = Suite(OpenGlEs);
 /// Started, or the test skipped, saying why, on a machine where EGL has
 /// no device to draw with, as a container's, or no OpenGL ES context.
 fn startOrSkip(backend: anytype, gpa: std.mem.Allocator, start_capacities: zui_gpu.Capacities) !void {
+    return startWithOrSkip(backend, gpa, &.{ .capacities = start_capacities });
+}
+
+fn startWithOrSkip(backend: anytype, gpa: std.mem.Allocator, options: *const zui_gpu.StartOptions) !void {
     const Backend = @TypeOf(backend.*);
-    backend.zuiStart(gpa, &.{ .capacities = start_capacities }) catch |err| {
+    backend.zuiStart(gpa, options) catch |err| {
         const skipped = err == error.DriverMissing or err == error.NoSuitableAdapter or (Backend.zui_api == .opengl_es and err == error.FeatureMissing);
         std.debug.print("{s}{t} did not start ({t}): {s}\n", .{ if (skipped) "skipped, as " else "", Backend.zui_api, err, backend.failureMessage() });
         return if (skipped) error.SkipZigTest else err;
@@ -258,6 +262,13 @@ fn Suite(comptime Backend: type) type {
                     }
                 }
             }
+        }
+
+        test "a producer drawing with OpenGL on its own thread reaches the backend's passes, every frame whole and in order" {
+            var backend: Backend = .{};
+            try startWithOrSkip(&backend, testing.allocator, &zui_gpu.producer_start_options);
+            defer backend.zuiStop();
+            try zui_gpu.expectProducerConforms(&backend, @import("picture_producer.zig").PictureProducer, testing.allocator, testing.io);
         }
 
         test "the sheen material draws its rectangle with no error" {

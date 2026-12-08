@@ -98,7 +98,7 @@ device, from a present or a resize, is `DeviceLost`.
 
 | | |
 |---|---|
-| `Capabilities` | `api` `.direct3d12`; `adapter` the adapter's description; textures to 16,384 on a side; every format sampled and drawn into; `sdr` and `scrgb_fp16` output; `read_back`; every corner shape; no `sharing` |
+| `Capabilities` | `api` `.direct3d12`; `adapter` the adapter's description; textures to 16,384 on a side; every format sampled and drawn into; `sdr` and `scrgb_fp16` output; `read_back`; every corner shape; `sharing` `.within_device` when `StartOptions.sharing` asks |
 | surfaces | `offscreen`: a swapchain is a texture of its own, `rgba8_unorm` or `rgba16_float` as its output format says, read with `readSwapchain`; presenting it counts it. `win32`: a DirectComposition swapchain of the window, `sdr` or `scrgb_fp16`, opaque or transparent |
 
 ## Limits
@@ -108,9 +108,12 @@ device, from a present or a resize, is `DeviceLost`.
   transparent one is asked for in the description itself.
 - A removed device is reported as `DeviceLost`, with its reason in
   `failureMessage()`; recovering from it is not done yet.
-- No `zui_sharing`: content drawn elsewhere (SPEC.md §16.9) waits for
-  stage 28, and adopting a program's device (SPEC.md §16.10) for
-  `31-compute:02-adopt-a-device`.
+- With `StartOptions.sharing`, a content stream's producer draws on the
+  same device from its own thread, on a direct queue made for producers;
+  a shared texture is lent and returned in `COMMON`, finished by an
+  `ID3D12Fence`. A producer in another process (SPEC.md §16.9) waits for
+  `28-embed:03-across-processes`, and adopting a program's device
+  (SPEC.md §16.10) for `31-compute:02-adopt-a-device`.
 - `src/card_drawing.zig` repeats `gpu/gl/`'s; the two should be merged.
 
 ## Development

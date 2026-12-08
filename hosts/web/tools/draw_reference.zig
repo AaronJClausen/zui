@@ -19,8 +19,8 @@ fn isDrawnInBrowser(command: Command, draws_text: bool) bool {
     return switch (command.payload) {
         .rectangle, .border, .gradient, .shadow, .backdrop_blur, .material, .clip_begin, .clip_end, .transform_begin, .transform_end => true,
         .text => draws_text,
-        // The tour made the textures its images name, and the client has none of them.
-        .image => false,
+        // The tour made the textures its images and streams name, and the client has none of them.
+        .image, .stream => false,
     };
 }
 

@@ -23,7 +23,11 @@ const capacities: zui_gpu.Capacities = .{
 /// Started with the validation layer where it is installed, or the test
 /// skipped, saying why, where no loader or physical device starts.
 fn startOrSkip(backend: *Vulkan, gpa: std.mem.Allocator, start_capacities: zui_gpu.Capacities) !void {
-    backend.zuiStart(gpa, &.{ .capacities = start_capacities, .validation = true }) catch |err| {
+    return startWithOrSkip(backend, gpa, &.{ .capacities = start_capacities, .validation = true });
+}
+
+fn startWithOrSkip(backend: *Vulkan, gpa: std.mem.Allocator, options: *const zui_gpu.StartOptions) !void {
+    backend.zuiStart(gpa, options) catch |err| {
         const skipped = err == error.DriverMissing or err == error.NoSuitableAdapter;
         std.debug.print("{s}Vulkan did not start ({t}): {s}\n", .{ if (skipped) "skipped, as " else "", err, backend.failureMessage() });
         return if (skipped) error.SkipZigTest else err;
@@ -73,6 +77,14 @@ test "a backend that fails to start is skipped, with its reason, for the next" {
     const report = gpu.report();
     try testing.expectEqual(zui_gpu.Api.vulkan, report.startedApi().?);
     try testing.expectEqual(zui_gpu.Outcome{ .failed = error.DriverMissing }, report.attempts[0].outcome);
+}
+
+test "a producer drawing with Vulkan on its own thread reaches the backend's passes, every frame whole and in order" {
+    var backend: Vulkan = .{};
+    try startWithOrSkip(&backend, testing.allocator, &zui_gpu.producer_start_options);
+    defer backend.zuiStop();
+    try zui_gpu.expectProducerConforms(&backend, @import("picture_producer.zig").PictureProducer, testing.allocator, testing.io);
+    try expectNoValidationErrors(&backend);
 }
 
 test "a swapchain for a window Vulkan does not present to is refused with a reason, and an offscreen one is a texture of its own" {

@@ -812,6 +812,66 @@ fn viewer(app: *App, ui: *Ui, photo: *const Photo, texture: Texture) void {
 }
 ```
 
+<a id="content-streams"></a>
+
+### Content streams: pixels another thread draws · *shipped*
+
+`ui.stream` shows pixels another thread draws on its own schedule, such
+as a game's minimap, clipped, rounded and transformed as an image is,
+and `ui.streamInput` gives that thread's input in the element's own
+units. Neither side waits: the element keeps the producer's last
+finished frame, and a new one wakes an idle UI, which draws it at the
+next display frame. The GPU, CPU and WebGL renderers show pixels written
+on the processor. With `.streams = .{ .on_device = 1 }` in the GPU
+renderer's options, a `.gpu` producer draws straight into the stream's
+textures with Vulkan, OpenGL or Direct3D 12, on the device `make`
+returns.
+
+`src/minimap.zig`
+
+```zig
+pub const App = struct {
+    pub const Renderer = zui_gpu_renderer.Default;
+    pub const Ui = zui.Context(zui_app.contextConfig(Renderer, .{ .Text = Fonts }));
+
+    io: std.Io = undefined,
+    streams: zui_app.Streams(App) = .none,
+    minimap: zui_app.Streams(App).Made = undefined,
+    drawing: std.Io.Future(void) = undefined,
+
+    pub fn init(app: *App, start: zui_app.Start(App)) !void {
+        app.io = start.io;
+        app.streams = start.streams;
+        app.minimap = try start.streams.make(.{ .producer = .cpu, .max_pixel_size = .{ 512, 512 } });
+        errdefer app.streams.destroy(app.minimap.handle.id);
+        app.drawing = try start.io.concurrent(drawMinimap, .{ start.io, app.minimap.producer });
+    }
+
+    pub fn zuiDeclare(app: *App, ui: *Ui) void {
+        var events = ui.streamInput(.of("minimap"));
+        while (events.next()) |event| game.minimap_input.push(event);
+        ui.stream(.{ .handle = app.minimap.handle, .natural_size = .{ 192, 192 }, .corner_radius = .all(12) }, .{ .id = .of("minimap"), .interactive = true });
+    }
+
+    pub fn deinit(app: *App) void {
+        app.drawing.cancel(app.io);
+        app.streams.destroy(app.minimap.handle.id);
+    }
+};
+
+// On a thread of its own, 20 times a second:
+fn drawMinimap(io: std.Io, producer: zui.StreamProducer) void {
+    while (true) {
+        io.sleep(.fromMilliseconds(50), .awake) catch return;
+        const placement = producer.placement() orelse continue;
+        const target = producer.acquire() orelse continue;
+        const drawn: [2]u32 = .{ @min(placement.pixel_size[0], 512), @min(placement.pixel_size[1], 512) };
+        game.paintMinimap(target.pixels.bytes, target.pixels.stride, drawn);
+        producer.finish(target, drawn);
+    }
+}
+```
+
 <a id="input"></a>
 
 ## 02. Input, interaction and state
@@ -4931,32 +4991,9 @@ These names compile, but they don't do anything yet. This list is from
   ui.close();
   ```
 
-- **Content streams**: `ui.stream` shows pixels another thread draws on
-  its own schedule, clipped, rounded and transformed as an image is, and
-  `ui.streamInput` gives that thread's input in the element's own units.
-  Neither side waits: the element keeps the producer's last finished
-  frame. Only the CPU renderer shows streams yet, from pixels written on
-  the processor, and `zui_app` does not yet make them or set
-  `stream_paths` for you; textures, other processes and layers the
-  system composites are to come.
-
-  ```zig
-  const StreamUi = zui.Context(.{ .stream_paths = zui_cpu_renderer.Renderer.zui_stream_paths });
-
-  const minimap = try renderer.zuiMakeStream(.{ .producer = .cpu, .max_pixel_size = .{ 256, 256 }, .waker = host.zuiWaker() });
-  const producer = renderer.zuiStreamProducer(minimap.id);
-
-  // Each frame:
-  var events = ui.streamInput(.of("minimap"));
-  while (events.next()) |event| game.minimap_input.push(event);
-  ui.stream(.{ .handle = minimap, .natural_size = .{ 192, 192 }, .corner_radius = .all(12) }, .{ .id = .of("minimap"), .interactive = true });
-
-  // On the producer's own thread, at its own rate:
-  const placement = producer.placement() orelse return;
-  const target = producer.acquire() orelse return;
-  drawMinimap(target.pixels.bytes, target.pixels.stride, placement.pixel_size);
-  producer.finish(target, placement.pixel_size);
-  ```
+- **Content streams from elsewhere**: a producer in another process, and
+  a stream the system composites as a layer of its own, are to come. A
+  stream drawn in your own process [works now](#content-streams).
 
 - **The GPU contract, `zui_gpu`**: a backend for each graphics API is
   checked by `zui.checkGpu`; `Gpu(.{ ... })` names a set of them and

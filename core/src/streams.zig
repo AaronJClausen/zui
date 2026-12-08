@@ -25,7 +25,9 @@ pub const StreamOptions = struct {
     producer: StreamProducerKind,
     /// The largest frame it draws, which its memory is reserved for.
     max_pixel_size: [2]u32,
-    /// Frames kept: one shown, the rest finished or being drawn.
+    /// Frames kept: one shown, the rest finished or being drawn. A producer
+    /// on the GPU needs three more than the frames it leaves queued there,
+    /// or it draws over each before it is finished and shown.
     ring: u8 = 4,
     /// Asks for a layer the system composites.
     layer: StreamLayer = .none,
