@@ -188,7 +188,7 @@ does not exist yet; the stage that adds it is named.
 | `draw/` *(planned: `17-draw:02-scene-builder`)* | `zui_draw`: the primitive format, the coverage mathematics and the blending model (§13.6), the scene builder and the CPU reference |
 | `gpu/` *(planned: `18-gpu:01-contract`)* | `zui_gpu`: the GPU contract and its checks, and a backend in each directory: `direct3d/`, `gl/`, `vulkan/`, `webgpu/` and `metal/` |
 | `text/` | text, one package each: `glyphs/` (`zui_glyphs`, what font systems and renderers share), `truetype/` (`zui_truetype`, the default font system) and `fonts/` (`zui_fonts`, the bundled typefaces). `truetype/` reads fonts with zui's own face (`12-font-system:02-own-face`); its shaper and atlas (`12-font-system:03-runs-and-atlas`) replace `glyphs/`' pen |
-| `apps/` | the tour (`zui_tour`) and the test card (`zui_test_card`), which every renderer and host runs |
+| `apps/` | the tour (`zui_tour`) and the test card (`zui_test_card`), which every renderer and host runs; *(planned: `32-stats:06-viewer`)* `stats/`, the viewer of live frame statistics and its panel, `zui_perf` (§19.18) |
 | `themes/` | the OS design languages as `Design`s (`zui_themes`) |
 | `examples/` | samples and the template project |
 | `renderers/` | renderers, one package each: today `cpu/` (`zui_cpu_renderer`, the CPU reference presenting into a window), `sokol/` (`zui_sokol`), `terminal/` (`zui_terminal`), `webgl/` (`zui_webgl`, the browser's drawing: the GPU renderer on the WebGL 2 backend, `gpu/webgl/`) and `gpu/` (`zui_gpu_renderer`, the GPU renderer). `sokol/` leaves with `18-gpu:08-retire-sokol` |
@@ -219,9 +219,11 @@ refuses a graph with a cycle or a name it does not declare. So
 `zui_assist`, which names `zui_agent`, `zui_widgets` and
 `zui_widgets_data` (§19.15), and `zui_appearance`, which names
 `zui_design`, `zui_widgets` and `zui_widgets_data`, its tests
-`zui_testing` too (§19.17). A module may also import its own build
-options (`zui_tracy_options`, `zui_profile_options`) and a third-party
-library it binds, never another part of zui.
+`zui_testing` too (§19.17), and *(planned: stage 32)* `zui_profile` and
+`zui_stats` name `zui_clock`, which names no module, and `zui_app` names
+`zui_stats` (§19.18). A module may also import its own build options
+(`zui_tracy_options`, `zui_profile_options`, `zui_stats_options`) and a
+third-party library it binds, never another part of zui.
 
 ### 3.4 Build options
 
@@ -230,6 +232,7 @@ library it binds, never another part of zui.
 | `-Dzui-debug=bool` | `false` | `Id.of` keeps its name, so panics and diagnostics name elements. Off, those paths are never analyzed. It is a build option, not a `Config` field, because ids are created outside any `Context`. |
 | `-Dzui-profile=bool` | `false` | `zui_profile` collects (§19.12): its `Tracer` records zones, `zone(@src())` and `mark` record the application's, and `zui_app` writes a trace. Off, `zui_profile.Tracer` is `void` and every call compiles to nothing. |
 | `-Dzui-agent=bool` *(planned: stage 29)* | `true` in Debug, `false` in the release modes | `zui_agent` builds (§19.14): `zui_app` attaches an agent when the run asks (`--agent`, `ZUI_AGENT`), and ids keep their names as with `-Dzui-debug`. Off, nothing of `zui_agent` is analyzed and `zui_app` opens no channel, so a release build reaches agents only through `zui_assist`'s grants. |
+| `-Dzui-stats=off\|basic\|detailed` *(planned: `32-stats:05-collection`)* | `off` | `zui_app` writes each frame's statistics into a ring of shared memory that the viewer `zui-stats` reads (§19.18): `basic` what `zui_app` knows of the frame, `detailed` also each zone's time and the renderer's statistics. Off, nothing of them is compiled. |
 
 Everything else is per-`Context` configuration (§4).
 
@@ -4178,6 +4181,13 @@ after that frame is drawn. `zui_agent`'s `picture` reads it (§19.14.3);
 a renderer without it draws as before, and a picture of its frames is
 unsupported.
 
+`zuiStats(self: *const Renderer) zui.RendererStats` (optional, *planned:
+`32-stats:05-collection`*) gives what the renderer counts and times of
+its own: the ticks its last frame took to draw, when it times them, and
+how often its glyph atlas and its layers ran out of room. It is called
+on the thread that submits, or once nothing is being submitted
+(§19.18.3). A renderer without it counts nothing.
+
 `zui_stream_paths` (optional, *planned: stage 28*, default none) names
 the paths by which the renderer shows a content stream; with any, it
 declares the calls that make and serve streams, `zuiMakeStream`,
@@ -4238,6 +4248,7 @@ const Win32Host = struct {
     pub const zuiFileWatch = struct { ... };       // watch(host, directory, sink): file changes into a source
     pub const zuiStorage = struct { ... };         // read, write, remove: named bytes kept between runs (planned: stage 30)
     pub const zuiActivity = struct { ... };        // show(host, window, request, text, items, sink); clear: an agent at work (planned: stage 30)
+    pub const zuiStatsRings = struct { ... };      // publish, withdraw, find, attach, isPublished, detach: statistics' shared memory (planned: stage 32)
 };
 ```
 
@@ -4286,6 +4297,7 @@ pub fn isOpenableUrl(url: []const u8) bool   // a scheme of two letters or more,
 | | `remove` | `fn (*Host, zui.ServiceRequest, []const u8, zui.ServiceSink) zui.ServiceError!void` |
 | `zuiActivity` *(planned: `30-assist:03-a-person-first`)* | `show` | `fn (*Host, zui.WindowId, zui.ServiceRequest, []const u8, []const zui.MenuItem, zui.ServiceSink) zui.ServiceError!void` |
 | | `clear` | `fn (*Host, zui.WindowId) void` |
+| `zuiStatsRings` *(planned: `32-stats:04-shared-memory`)* | `publish`, `withdraw`, `find`, `attach`, `isPublished`, `detach` | in §19.18.6 |
 
 A service that is not a struct, a function missing or of another type,
 is a compile error:
@@ -4767,9 +4779,10 @@ inspector lists them, so none is silent to a developer who looks.
 
 The guards are `zui_app.ServicesOf(Host)`'s `has_clipboard`,
 `has_notifications`, `has_file_dialogs`, `has_open_url`, `has_menus`,
-`has_menu_bar` and `has_file_watch`, each known at compile time, so a
-call inside one is not compiled for a host without the service; a call
-outside its guard on such a host fails naming the guard:
+`has_menu_bar`, `has_file_watch` and *(planned: stage 32)*
+`has_stats_rings`, each known at compile time, so a call inside one is
+not compiled for a host without the service; a call outside its guard on
+such a host fails naming the guard:
 `` "zui_app: zui_terminal.Host has no `zuiNotifications`; guard the call with `if (zui_app.ServicesOf(zui_terminal.Host).has_notifications)`" ``.
 `zui_app.Windows(App).has_many_windows` guards opening a window:
 `"zui_app: zui_terminal.Host opens one window (its zui_capabilities.windows is .one), so demo.App cannot open another"`.
@@ -8176,6 +8189,14 @@ const App = struct {
   the render thread does not answer in time
   (`.render_thread_unanswered`).
 
+- **Live frame statistics** *(planned: `32-stats:05-collection`)*. In a
+  build with `-Dzui-stats`, it times each phase of a frame, writes one
+  sample of the frame into a ring the host publishes, and keeps
+  `Options.stats.viewer_key` from the application to open the viewer
+  (§19.18.7). It reports a ring it could not publish once, as
+  `.stats_unpublished`. In any other build none of this is compiled, and
+  naming `Options.stats` is a compile error.
+
 - **The host's services** are reached through `ServicesOf(App.Host)`,
   with the host `init` was given (`start.host`), from `zuiLoader` or
   other code outside declaration (§16.3).
@@ -8353,11 +8374,11 @@ while (try client.frame(&host, &renderer)) {}
 ### 19.7 `zui_debug`
 
 An inspector over `Frame.inspect`: the element tree, the hovered element
-and its configs, the frame's diagnostics, lowerings and fallbacks in
-effect, and a performance overlay from the tracer. Over the wire it runs
-in another process. An application on `zui_app` hands it each frame from
-`zuiObserve`. Its overlay reads `zui_profile`'s zone times when the
-profiler is on, and `ZoneTimer`'s otherwise (§19.12.1).
+and its configs, and the frame's diagnostics, lowerings and fallbacks in
+effect. Over the wire it runs in another process. An application on
+`zui_app` hands it each frame from `zuiObserve`. It shows no times: each
+zone's time, with every other cost of a frame, is seen in the viewer of
+`zui_stats`, in another process (§19.18.8).
 
 ### 19.8 `zui_color`, `zui_icons`
 
@@ -8473,8 +8494,9 @@ native program in `profile/`, reads the trace after the run, writes a
 report for a person and one for an agent, answers queries over the
 trace, and puts the machine into a steady state and back. The viewer,
 `apps/profile/`, is an application on zui like the tour. `zui_profile`
-imports only `zui` and its own build options, `zui_profile_options`;
-`zui_debug` names it in the module graph (§3.3), to read its zone times.
+imports only `zui`, *(planned: `32-stats:03-ring-and-format`)*
+`zui_clock`, whose clock it shares with `zui_stats` (§19.18.4), and its
+own build options, `zui_profile_options`.
 
 #### 19.12.1 Turning it on
 
@@ -8496,7 +8518,8 @@ value. It starts at `init` and ends at `deinit`:
 pub fn init(gpa: std.mem.Allocator, io: std.Io, output: zui_profile.Output, comptime config: zui_profile.Config) zui_profile.InitError!void
 pub fn deinit() void
 pub fn flush() void
-pub fn frameTimes() std.EnumArray(zui.TraceZone, u64)
+pub fn frameTimes() std.EnumArray(zui.TraceZone, u64)   // nanoseconds
+pub fn frameTicks() std.EnumArray(zui.TraceZone, u64)   // the same, in the clock's ticks (planned: 32-stats:05-collection)
 
 pub const Config = struct {
     name: []const u8 = "",                  // the application's name, in the trace and both reports; empty takes the executable's
@@ -8562,8 +8585,8 @@ pub fn main(init: std.process.Init) !void {
   application that profiles only on request calls `init` when its own
   flag says so.
 
-It combines with the other tracers by wrapping, as `zui_debug.ZoneTimer`
-does. `zui_profile.Tracer` is `TracerOver(void)`, and
+It combines with the other tracers by wrapping, as `zui_stats.ZoneTimer`
+does (§19.18.1). `zui_profile.Tracer` is `TracerOver(void)`, and
 `TracerOver(Inner)` records each zone and passes it on to `Inner`:
 
 ```zig
@@ -8571,12 +8594,13 @@ const Tracer = zui_profile.TracerOver(zui_tracy.Tracer);  // into the trace and 
 const Ui = zui.Context(.{ .Text = Fonts, .features = .{ .Tracer = Tracer } });
 ```
 
-With the profiler on, `ZoneTimer` in the chain is not needed: the
-inspector reads `zui_profile.frameTimes()` in place of
-`ZoneTimer.frameTimes()` (§19.7), the nanoseconds the calling thread's
-last frame spent in each `zui.TraceZone`, converted by the calibration
-so far. A `ZoneTimer` kept in the chain still works, and its own clock
-readings are recorded as part of each zone.
+`frameTimes()` is the nanoseconds the calling thread's last frame spent
+in each `zui.TraceZone`, converted by the calibration so far, and
+`frameTicks()` the same before conversion. With the profiler on,
+`ZoneTimer` is not needed: a build with `-Dzui-stats=detailed` takes its
+zones from `frameTicks()` and puts no `ZoneTimer` in the chain. One the
+application puts there still works, and its own clock readings are
+recorded as part of each zone.
 
 #### 19.12.2 The application's zones
 
@@ -11734,6 +11758,552 @@ _ = appearance.setting(ui, .of("toolbar.theme"), .theme, &app.appearance);
   `"zui_appearance: State needs a zui.design.Tokens(Ui, ExtraRoles), got u32"`;
   `` "zui_appearance: the panel lists `spacing` twice" ``;
   `"zui_appearance: a panel lists no settings"`.
+
+### 19.18 `zui_stats` *(planned: stage 32)*
+
+An application's frame statistics, watched live from another process and
+never drawn in the application. A build that declares them writes one
+sample of each frame into a ring of shared memory, and does nothing
+else: it draws nothing, requests no frame, waits for no reader and
+converts no time. `zui-stats`, the viewer, finds the rings published,
+attaches to one and draws it on its own clock, so it stays current while
+the application sleeps. `zui_profile` (§19.12) records a run to be
+analyzed after it; `zui_stats` shows one while it runs.
+
+| Part | Holds |
+|---|---|
+| `zui_clock`, in `core/zui_clock/` | the processor's counter and its calibration (§19.18.4); imports only `std` |
+| `zui_stats`, in `core/zui_stats/` | the sample, the ring, its writer and its reader, and `ZoneTimer`; imports `zui`, `zui_clock` and its own build options, `zui_stats_options`, makes no OS call, and compiles for `wasm32-freestanding` |
+| `zui_app` | collects (§19.18.2), publishes the ring, and opens the viewer on its key |
+| each host | the ring's memory and its announcement, the service `zuiStatsRings` (§19.18.6) |
+| `apps/stats/` | the viewer, an application on zui like the tour, and its panel, the module `zui_perf` (§19.18.8) |
+
+#### 19.18.1 What a build contains
+
+`-Dzui-stats=off|basic|detailed`, `off` by default in every optimize
+mode. Zig's build refuses any other value, `true` among them.
+
+```zig
+pub const StatsLevel = enum(u32) { off = 0, basic = 1, detailed = 2, _ };  // in zui
+pub const level: zui.StatsLevel = ...;                                     // in zui_stats: the build's
+pub const enabled = level != .off;
+```
+
+- **`off`:** `zui_app` has no field, clock read, branch or call for
+  statistics, `contextConfig` leaves the tracer as it was given, and the
+  instruction counts are those of a build without this section. The
+  types of the format, `Writer` and `Reader` exist in every build and
+  cost nothing until used, so the viewer reads others' rings while it
+  publishes none.
+- **`basic`:** what `zui_app` knows of a frame: when each phase ended,
+  the submit's ticks from the thread that submits, why the frame ran and
+  the next one it asked for, elements, commands, texts measured, events
+  and those dropped, wakes, `Diagnostics` and each limit's need.
+- **`detailed`:** also each `zui.TraceZone`'s ticks and the renderer's
+  statistics (§19.18.3).
+
+At `detailed`, zones come from the profiler when it is on, by
+`zui_profile.frameTicks()` (§19.12.1). Otherwise `contextConfig` puts
+`zui_stats.ZoneTimer(Inner)` around the `Tracer` its overrides name,
+`void` included, so an application writes nothing:
+
+```zig
+pub fn ZoneTimer(comptime Inner: type) type   // a tracer (§16.5); passes each zone on to Inner, a tracer or void
+pub fn useClock(clock: Clock) void            // on ZoneTimer(Inner): zui_app's, before the first frame
+pub fn frameTicks() std.EnumArray(zui.TraceZone, u64)   // on ZoneTimer(Inner): the calling thread's, since its last begin_frame
+```
+
+Zones are not timed, and `Flags.zones_timed` is false, in a context
+whose `Config` was not made by `contextConfig` and, with the profiler
+on, in one whose tracer is not `zui_profile`'s, or when
+`StatsOptions.clock` replaces the clock, which the profiler does not
+read.
+
+#### 19.18.2 The sample
+
+One sample for each frame of each window, written on the UI thread after
+the frame's `zuiLoader` and its `nextFrame`. Times are raw readings of
+the clock, one at each phase's edge; a phase is the difference between
+two, which the viewer takes.
+
+```zig
+pub const limit_room = 25;   // at least the fields of zui.Limit, checked at comptime
+pub const zone_room = 28;    // at least the fields of zui.TraceZone, checked at comptime
+
+pub const BasicSample = extern struct {   // 248 bytes
+    frame: u64,                // Frame.number
+    began: u64,                // before beginFrame
+    begun: u64,                // after beginFrame
+    declared: u64,             // after zuiDeclare
+    ended: u64,                // after endFrame
+    observed: u64,             // after zuiObserve
+    handed_over: u64,          // after semantics, chrome regions, requests, and the submit or the render thread's queue
+    loaded: u64,               // after zuiLoader
+    now_ns: u64,               // the record's now
+    next_at_ns: u64,           // the instant of NextFrame.at, else 0
+    first_dropped_id: u64,     // Diagnostics'
+    window: u32,               // zui.WindowId
+    refresh_ns: u32,           // FrameClock.refresh_ns, saturating; 0 when unknown
+    submit_ticks: u32,         // the window's last finished zuiSubmit, saturating; 0 before one
+    wakes: u32,                // Control.wakes at this frame
+    elements: u32,
+    commands: u32,
+    texts_measured: u32,       // the window's calls of the text contract so far, wrapping
+    events: u32,               // in the record
+    dropped_events: u32,       // what its builder refused
+    dropped_text_bytes: u32,
+    exceeded: u32,             // Diagnostics.exceeded, a bit for each zui.Limit by its position
+    refused_publishes: u32,
+    duplicate_ids: u32,
+    reason: FrameReason,
+    next: NextKind,
+    flags: Flags,
+    missing_icons: u8,
+    lowered: u16,              // Diagnostics.lowered, a bit for each zui.OptionalCommand
+    lowered_corner_shapes: u16,
+    needed: [limit_room]u32,   // Diagnostics.needed, by a zui.Limit's position; 0 past the last
+};
+
+pub const DetailedSample = extern struct {   // 376 bytes
+    basic: BasicSample,
+    zone_ticks: [zone_room]u32,              // by a zui.TraceZone's position, saturating; 0 for one that did not run
+    renderer_submit_ticks: u32,              // zui.RendererStats (§19.18.3)
+    renderer_submit_ticks_per_second: u32,
+    glyph_atlas_overflows: u32,
+    layer_overflows: u32,
+};
+
+pub const FrameReason = enum(u8) {   // the first that holds, in this order
+    first,           // the window has drawn no frame
+    redrawn,         // its surface came back, or is attached again after a failed frame
+    input,           // the record has events
+    resized,         // a new viewport, scale or zoom
+    output_format,   // a new output format
+    source,          // nextFrame was .immediately: a source had something not yet swapped
+    requested,       // .next_display_frame
+    timer,           // .at, come due
+    host,            // the turn after a wait that ended for none of these, with one window
+    unjudged,        // a source lacks zuiPending, so every turn draws
+    _,
+};
+pub const NextKind = enum(u8) { immediately, next_display_frame, at, on_event, _ };
+pub const Flags = packed struct(u8) {
+    unbalanced: bool = false,           // these four are Diagnostics'
+    clamped_colors: bool = false,
+    sorted_whole_frame: bool = false,
+    unordered_contexts: bool = false,
+    zones_timed: bool = false,
+    submits_on_render_thread: bool = false,
+    _: u2 = 0,
+};
+pub fn Sample(comptime at: zui.StatsLevel) type   // BasicSample or DetailedSample
+```
+
+- **The submit is timed by the thread that submits,** which reads the
+  clock before and after `zuiSubmit` and stores the difference in one
+  word of the window's, relaxed. One word cannot be read torn; this and
+  a zone's sum are the only subtractions made in the application. With
+  `submits_on_render_thread`, the last finished submit is usually an
+  earlier frame's; without it, it is this frame's, and also inside
+  `handed_over`.
+- **Counts that a lost sample would hide are totals:** `wakes`,
+  `texts_measured` and the renderer's overflows. The rest are the
+  frame's.
+- **A refusing source's name is not in the sample;** `zui_app`'s notice
+  gives it (§19.5).
+
+#### 19.18.3 The renderer's statistics
+
+```zig
+pub const RendererStats = struct {                   // in zui
+    submit_ticks: u32 = 0,                           // the last frame's drawing, timed by the renderer; 0: it does not time it
+    submit_ticks_per_second: u32 = 1_000_000_000,    // the rate of the clock it timed it by
+    glyph_atlas_overflows: u32 = 0,                  // glyphs the atlas had no room for, since it started
+    layer_overflows: u32 = 0,                        // frames or layers left out for want of room, since it started
+};
+pub fn zuiStats(self: *const SokolRenderer) zui.RendererStats { ... }   // optional, on a renderer
+```
+
+`zuiStats` is a declaration of the renderer contract (§16.2) in every
+build, in place of the names the apps look for today,
+`submitMicroseconds`, `glyphOverflows` and `layer_overflows`. It is
+called on the thread that submits, or once nothing is being submitted,
+as in an application's `deinit`, so it needs no atomics. `zui_app` calls
+it at `detailed` alone, after each `zuiSubmit`, and stores each field in
+a relaxed word of the window's. A renderer that draws elsewhere, as one
+that sends frames to a page does, reports the drawing's time by that
+place's clock and its rate; the viewer shows it in place of the submit's
+own ticks. One without `zuiStats` gives zeros.
+
+#### 19.18.4 The clock
+
+The clock is `zui_profile`'s (§19.12.3): the processor's counter where
+it runs at a constant rate, and the monotonic clock through the `Io`
+elsewhere. It lives in a module of its own, `zui_clock`, beneath both in
+the module graph, so neither copies it nor imports the other:
+
+```zig
+// zui_clock
+pub const Source = enum(u8) { rdtsc = 0, cntvct_el0 = 1, monotonic = 2 };   // the raw trace's values too (§19.12.5)
+pub const Pair = extern struct { ticks: u64, nanoseconds: u64 };            // read together
+pub fn detect() Source
+pub inline fn read(source: Source, io: std.Io) u64
+pub fn monotonicNanoseconds(io: std.Io) u64
+pub fn calibrate(source: Source, io: std.Io) Pair                           // the closest of five
+pub fn ticksPerNanosecond(first: Pair, second: Pair) f64
+
+// zui_stats
+pub const Clock = union(enum) {
+    machine: struct { source: zui_clock.Source, io: std.Io },
+    replaced: *const fn () u64,                                             // nanoseconds, never decreasing
+    pub inline fn read(self: Clock) u64
+};
+pub const ClockKind = enum(u32) { rdtsc = 0, cntvct_el0 = 1, monotonic = 2, replaced = 3, _ };
+```
+
+`StatsOptions.clock` replaces it: a page gives its `performance.now()`
+in nanoseconds, since its `Io` holds one instant for all of a frame, and
+a test a clock that moves by a fixed step.
+
+The application calibrates once, at `start`, into `Header.calibration`.
+The viewer, on the same machine, takes a second pair from the same
+counter and the same monotonic clock when it wants a rate, so the
+application never reads the clock for it. For `monotonic` and `replaced`
+a tick is a nanosecond.
+
+#### 19.18.5 The ring
+
+```zig
+pub const format_version: u32 = 1;
+pub const ready_magic: u32 = 0x7a75_6973;
+pub const ring_alignment = 64;
+
+pub const Header = extern struct {        // 256 bytes, written once
+    magic: u32,                           // ready_magic, stored last; 0 until then
+    version: u32,
+    level: zui.StatsLevel,
+    clock: ClockKind,
+    capacity: u32,                        // slots, a power of two
+    slot_bytes: u32,                      // 256 at basic, 384 at detailed
+    process: u32,                         // as the host numbers it
+    name_bytes: u32,
+    calibration: zui_clock.Pair,
+    started_unix_ns: i64,
+    reserved: u64 = 0,
+    name: [64]u8,                         // the application's, UTF-8 cut at a character
+    limits: [limit_room]u32,              // the main context's value of each zui.Limit
+    reserved_limits: [7]u32 = @splat(0),
+};
+pub const Control = extern struct {       // 64 bytes: a cache line of its own
+    head: u32,                            // the number of the newest sample; 0 before the first
+    wakes: u32,                           // the heartbeat: turns of the loop so far, those that drew nothing too
+    state: State,
+    reserved: [13]u32 = @splat(0),
+};
+pub const State = enum(u32) { open = 0, closed = 1, _ };
+pub fn Slot(comptime at: zui.StatsLevel) type {   // 256 or 384 bytes: whole cache lines
+    return extern struct { sequence: u32, reserved: u32 = 0, sample: Sample(at) };
+}
+pub const RingFrames = enum(u32) { frames_128 = 128, frames_512 = 512, frames_2048 = 2048, frames_8192 = 8192 };
+pub fn ringBytes(at: zui.StatsLevel, frames: RingFrames) usize   // Header, Control, then the slots
+
+pub fn Writer(comptime at: zui.StatsLevel) type {
+    return struct {
+        pub const Start = struct { name: []const u8, process: u32, clock: ClockKind, calibration: zui_clock.Pair, started_unix_ns: i64, limits: [limit_room]u32, frames: RingFrames };
+        pub fn init(ring: []align(ring_alignment) u8, start: Start) error{RingTooSmall}!@This()   // zeroes the ring first
+        pub fn woke(self: *@This()) void                               // once a turn
+        pub fn write(self: *@This(), sample: *const Sample(at)) void   // once a frame
+        pub fn close(self: *@This()) void
+    };
+}
+
+pub const Reader = struct {
+    header: Header,                       // copied at open
+    lost: u64 = 0,                        // samples overwritten before they were read
+    pub const OpenError = error{ NotReady, NotARing, UnsupportedVersion, Malformed };
+    pub fn open(ring: []align(ring_alignment) const u8) OpenError!Reader   // begins at the oldest sample kept
+    pub fn next(self: *Reader) ?DetailedSample                             // the next, oldest first; at basic, the rest is zero
+    pub fn wakes(self: *const Reader) u32
+    pub fn state(self: *const Reader) State
+    pub fn nanoseconds(self: *const Reader, ticks: u64, now: zui_clock.Pair) u64   // by the rate from the header's pair to the viewer's
+};
+```
+
+A ring has one writer, the UI thread, and any number of readers, which
+write nothing to it. Everything after the header is read and written as
+aligned 32-bit words, each atomically, so it compiles on every target, a
+32-bit application and a 64-bit viewer agree, and ThreadSanitizer finds
+no race. Samples are numbered from 1, wrapping; number `n` goes in slot
+`n % capacity`.
+
+| | The writer, for number `n` | The reader, for number `n` |
+|---|---|---|
+| 1 | stores `n ^ 0x8000_0000` in the slot's `sequence`, relaxed: being written | loads `head`, acquire; there is nothing new when it is the last number read |
+| 2 | stores each word of the sample, release | loads the slot's `sequence`, acquire, and goes on only if it is `n` |
+| 3 | stores `n` in `sequence`, release | loads each word of the sample, acquire |
+| 4 | stores `n` in `head`, release | loads `sequence` again, relaxed, and keeps the sample only if it is still `n` |
+
+A reader that loaded any word of a later sample has, by that acquire,
+also seen step 1 of the later write, so step 4 refuses the slot: a torn
+sample is never returned. The release stores are plain moves on x86.
+`wakes` and `state` are relaxed and release stores of their own.
+
+- **The writer never waits.** It overwrites the oldest slot, whoever is
+  reading it.
+- **A reader that falls behind counts what it lost.** More than
+  `capacity - 1` behind `head`, it skips to the oldest slot not about to
+  be overwritten and adds the numbers skipped to `lost`, as it adds each
+  slot refused at step 2 or 4.
+- **`open` trusts nothing.** `magic`, loaded with acquire, is 0 in a
+  ring not ready yet, `error.NotReady`, and any other value but
+  `ready_magic`, as from a machine of the other byte order, is
+  `error.NotARing`. Another version is `error.UnsupportedVersion`. A
+  level that is `off` or unknown, a capacity that is not one of
+  `RingFrames`, a `slot_bytes` that is not its level's, a `name_bytes`
+  past 64 or fewer bytes than `ringBytes` are `error.Malformed`.
+- **The version rises** with any change to these structs, or to the
+  order of `zui.Limit`, `zui.TraceZone`, `zui.OptionalCommand`,
+  `zui.CornerShape`, `FrameReason` or `NextKind`; a test pins each
+  struct's layout and each enum's order.
+- **The heartbeat is not a sign of life.** An idle application turns no
+  loop, so `wakes` stands still while it is well; whether it still runs
+  is the host's to say (§19.18.6). `wakes` rising while `head` stands
+  still shows a loop woken for nothing.
+
+#### 19.18.6 The transport
+
+The ring's memory, its announcement and finding it are a host service,
+`zuiStatsRings`, optional as every service is (§16.3). Its types are the
+core's, and know nothing of what a ring holds:
+
+```zig
+pub const StatsRingId = struct { process: u32, number: u32 };   // number: the process's rings, from 0
+pub const StatsRingRequest = struct {
+    name: []const u8,
+    level: StatsLevel,
+    bytes: usize,
+    viewer_key: ?Chord,                                         // for a host whose own key handler opens the viewer
+};
+pub const StatsRing = struct { id: StatsRingId, bytes: []align(64) u8 };
+pub const AttachedStatsRing = struct { id: StatsRingId, bytes: []align(64) const u8 };
+pub const FoundStatsRing = struct {
+    id: StatsRingId,
+    level: StatsLevel,
+    name_bytes: u8,
+    name: [64]u8,
+};
+pub const StatsRingError = error{ Unavailable, TooManyRings, NotFound };
+```
+
+| Function | Type (`Host` is the host) |
+|---|---|
+| `publish` | `fn (*Host, zui.StatsRingRequest) zui.StatsRingError!zui.StatsRing` |
+| `withdraw` | `fn (*Host, zui.StatsRing) void` |
+| `find` | `fn (*Host, []zui.FoundStatsRing) usize` |
+| `attach` | `fn (*Host, zui.StatsRingId) zui.StatsRingError!zui.AttachedStatsRing` |
+| `isPublished` | `fn (*Host, zui.StatsRingId) bool` |
+| `detach` | `fn (*Host, zui.AttachedStatsRing) void` |
+
+`publish` makes zeroed memory and announces it. `find` fills the slice
+with the rings whose process still runs, the caller's own left out, and
+returns how many there are, which may be more than fit. `attach` maps a
+ring for reading; its bytes stay readable after its process has exited,
+until `detach`, and `isPublished` then says false. All are called on the
+thread that polls, outside declaration, and none waits.
+
+- **Linux.** The ring is a file in `$XDG_RUNTIME_DIR/zui-stats/`, the
+  directory of mode 0700 and the file 0600, named
+  `<name>.<process>.<number>.<level>`, as `tour.48121.0.detailed`, and
+  mapped by both sides, the viewer's read-only. The name keeps ASCII
+  letters, digits, `-` and `_`, any other byte becoming `_`. The file is
+  made unnamed (`O_TMPFILE`), sized, locked with `flock` and only then
+  linked to its name, and is never resized. The kernel drops the lock
+  when its process ends, however it ends, so `find` removes a file it
+  can lock. Without `XDG_RUNTIME_DIR`, `publish` fails with
+  `error.Unavailable`.
+- **Windows.** The ring is a named file mapping,
+  `Local\zui-stats-<process>-<number>`, announced by an empty file in
+  `%LOCALAPPDATA%\zui\stats\` of the same name as on Linux, made after
+  the mapping and opened to be deleted on close, so the system removes
+  it when its process ends. `find` deletes a file whose process is gone,
+  as a loss of power leaves one.
+- **The terminal's host** publishes as the native host of its OS does.
+- **The web, cross-origin isolated.** The ring is a range of the
+  application's own shared memory, which is a `SharedArrayBuffer`. A
+  relay worker of the page's, never the application's, reads it there at
+  the viewer's rate and posts batches on the `BroadcastChannel`
+  `zui-stats`, which a viewer opened with `noopener`, a browsing context
+  of its own, receives when it is of the same origin. The relay
+  announces the ring on the channel each second, and posts samples only
+  while a viewer is attached; `find` lists what was announced in the
+  last three seconds, so here the relay's announcements are the sign of
+  life. `process` is a random number the page makes. `attach` gives the
+  viewer a ring of its own memory in the same format, which its host
+  fills from the batches, so one `Reader` serves every target. The
+  application's worker only stores. *(Settled by
+  `32-stats:02-web-transport`: the cost to the application's worker, the
+  delay to the viewer, and whether the batches disturb the application's
+  frames, each measured, and the rates above.)*
+- **The web without cross-origin isolation**
+  (`22-web:02-single-threaded`) has no `SharedArrayBuffer`. Its
+  transport, or that it has none, is settled by
+  `32-stats:02-web-transport`; until then `publish` fails there with
+  `error.Unavailable`.
+- **Later:** a socket to a viewer on another machine, not queued.
+
+#### 19.18.7 Collecting, and the key
+
+```zig
+pub const Options = struct {
+    ...
+    stats: StatsOptions = .{},   // in a build with statistics; naming it in any other is a compile error
+};
+pub const StatsOptions = struct {
+    name: []const u8 = "",                              // in the viewer's list; empty takes Options.title
+    frames: zui_stats.RingFrames = .frames_512,         // the ring's length: 8.5 s at 60 Hz
+    clock: ?*const fn () u64 = null,                    // replaces the clock (§19.18.4)
+    viewer_key: ?zui.Chord = .{ .key = .f12, .modifiers = .{ .control = true, .shift = true } },   // null: none
+    ring: ?[]align(zui_stats.ring_alignment) u8 = null, // memory to write in place of the host's, as a test gives; announced nowhere
+};
+```
+
+An application that sets one for both kinds of build chooses at
+comptime:
+
+```zig
+var options: zui_app.Options = .{ .title = "Harbor" };
+if (zui_stats.enabled) options.stats = .{ .frames = .frames_2048 };
+```
+
+- **`start`** calibrates the clock and publishes one ring for the
+  session, whose samples name their windows, before the first frame.
+  `stop` closes and withdraws it, unless the render thread does not
+  finish (§19.5).
+- **No ring, no collecting.** On a host without `zuiStatsRings`, when
+  `publish` fails, or when `StatsOptions.ring` is too small, the
+  application runs as it would without statistics, and `Options.notify`
+  is told once:
+  `.stats_unpublished: enum { host_has_no_service, unavailable, too_many_rings, ring_too_small }`.
+- **The key is kept from the application.** Before `zuiRecord`,
+  `zui_app` takes the combination's presses, repeats and release out of
+  the host's events, so the application, its relay and its recordings
+  never hold them. An event of another origin (§7.5) is left alone, so
+  no agent or application opens a viewer. The combination is taken also
+  where no ring was published, and then opens nothing.
+- **Native hosts and the terminal:** `zui_app` starts
+  `zui-stats --attach <process>` through the `Io`, in a task that then
+  waits for it to exit, so neither holds a turn up; while that viewer
+  runs, the key does nothing. `stop` leaves the viewer running. When it
+  cannot be started, the command is printed: "zui-stats is not on the
+  PATH; to see this run, build it with zig build stats in hosts/native/
+  and run: zui-stats --attach 48121". An `Io` that runs no task
+  concurrently prints the command too.
+- **The web:** the page's own handler of the key, which `publish` gave
+  `viewer_key`, opens `stats.html#<process>` with `noopener` while it
+  handles the press, which is the gesture a browser asks for.
+
+#### 19.18.8 The viewer
+
+`zui-stats` is `apps/stats/` on the native host, the target
+`hosts/native/examples/stats.zig`, and `stats.html` on the web host,
+written beside a site's `index.html` only when the site is built with
+statistics.
+
+- **It lists** the rings found, by application, process and level, and
+  looks again each second. It attaches to the one chosen, or at once to
+  the highest-numbered ring of the process `--attach`, or the page's
+  fragment, names. A ring of another version is listed as one it cannot
+  read, with both versions.
+- **It draws on its own clock:** each sample within a display frame of
+  its arrival, and between samples the time since the last, "no frame
+  for 12 s". Natively that time is from the sample's `loaded` to the
+  viewer's reading of the same counter; with a replaced clock, from the
+  sample's arrival.
+- **It says what it misses:** the samples lost, and that the application
+  has exited, its last frames kept, when `state` is `closed` or
+  `isPublished` is false.
+- **`zui_perf`** is its panel, a module of `apps/stats/` that draws what
+  a `zui_stats.Reader` gives, for the viewer and for anyone's tool that
+  watches another process. Every average, percentile and chart is
+  computed there. It holds the zone times `zui_debug`'s Performance
+  section showed.
+
+**No application shows its own performance.** No app or module of zui
+draws its own process's frame times or rates: a readout asks for frames
+of its own and then counts them. The tour says only, in a notice that is
+not a control, that a frame could not show everything; the details are
+the viewer's.
+
+#### 19.18.9 Limits
+
+Every capacity is fixed at comptime or at `start`, and fails as §17.2
+says.
+
+| Capacity | Set by | Past it |
+|---|---|---|
+| samples kept | `StatsOptions.frames`, 512 | the oldest is overwritten; a reader counts it in `lost` |
+| an application's name | 64 bytes | cut at a character |
+| a duration of one word | 2³² − 1 ticks, 1.1 s at 3.7 GHz | it saturates |
+| rings a host publishes | 4 | `error.TooManyRings`; that session is not collected |
+| rings a host attaches to | 4; 1 on the web | `error.TooManyRings`; the viewer says so |
+| rings the viewer lists | 64 | the rest are counted in the list |
+| `zui.Limit` and `zui.TraceZone` | 25 and 28 fields | a compile error in `zui_stats`; widening a room raises `format_version` |
+
+With the defaults a ring is 128 KiB of slots at `basic` and 192 KiB at
+`detailed`, and 320 bytes before them, made at `start`; nothing is
+allocated after it.
+
+#### 19.18.10 Compile errors
+
+The first two are checked in every build, with statistics off too.
+
+- A renderer's `zuiStats` of another type:
+  `"zui: SokolRenderer.zuiStats must be fn (*const SokolRenderer) zui.RendererStats, found fn (*SokolRenderer) u32"`.
+- A host's `zuiStatsRings` that is not a struct, lacks a function, or
+  has one of another type:
+  `"zui: demo.Host.zuiStatsRings must be a struct type, got u8"`;
+  `` "zui: demo.Host.zuiStatsRings is missing `find`, which must be fn (*demo.Host, []zui.FoundStatsRing) usize" ``;
+  `"zui: demo.Host.zuiStatsRings.find must be fn (*demo.Host, []zui.FoundStatsRing) usize, found fn (*demo.Host) usize"`;
+  and in the same words for each function of §19.18.6.
+- A key combination, or any other field of `StatsOptions`, in a build
+  without statistics:
+  `"zui_app: Options.stats needs -Dzui-stats=basic or -Dzui-stats=detailed"`,
+  inside Zig's error for the struct initialization.
+- The service called outside its guard on a host without it:
+  `` "zui_app: demo.Host has no `zuiStatsRings`; guard the call with `if (zui_app.ServicesOf(demo.Host).has_stats_rings)`" ``.
+- `ZoneTimer` given what is not a tracer:
+  `"zui_stats: ZoneTimer passes its zones on to a tracer or to void, got demo.Fonts"`.
+- `Sample`, `Slot` or `Writer` at no level:
+  `"zui_stats: Writer takes .basic or .detailed, got .off"`, and the
+  same with `Sample` and `Slot`.
+- A `zui.Limit` or `zui.TraceZone` that outgrew its room, for whoever
+  adds the field:
+  `"zui_stats: a sample has room for 25 limits, but zui.Limit has 26; raise limit_room and format_version"`;
+  `"zui_stats: a sample has room for 28 zones, but zui.TraceZone has 29; raise zone_room and format_version"`.
+
+#### 19.18.11 What it costs
+
+Off, nothing: the instruction counts are identical. On, the budget for
+each frame of a window, on the machine of §20.2 with `rdtsc`, is **under
+0.5 µs at `basic` and under 1 µs at `detailed`**, summed from what is
+known before it is built:
+
+| Part | `basic` | `detailed` |
+|---|---|---|
+| clock readings: 7 at the phases' edges and 2 around the submit, at most 7 ns each, half a zone of `zui_profile` (about 14 ns, two readings and two records) | 63 ns | 63 ns |
+| 16 zones, at most 14 ns each | none | 224 ns |
+| one slot, taking each of its cache lines as a miss to memory of about 80 ns: 4 lines, or 6 | 320 ns | 480 ns |
+| the sum | 383 ns | 767 ns |
+| left for gathering the counts, `nextFrame` and `zuiStats` | 117 ns | 233 ns |
+
+The budget is provisional: `32-stats:05-collection` judges it, by
+`bench-compare` in benchmarking mode. It covers the collecting on both
+threads. A turn that draws nothing adds one store, `wakes`. Where the
+clock is the monotonic clock or replaced, each reading costs what that
+clock does, outside this budget; a page's is measured by
+`32-stats:02-web-transport`. With the profiler on, the zones are the
+profiler's cost. The viewer costs the application nothing but the cache
+lines both touch: it runs in another process and never wakes it.
 
 ---
 

@@ -4,7 +4,7 @@ SPEC.md states what an application publishes of its frames, how it
 leaves the process, and how the viewer finds and reads it, before any of
 it is built.
 
-**Grounding** (at `7c29140`).
+**Grounding** (at `14311a04`).
 
 - The tour measures its own frames in four of `zui_app`'s hooks
   (`apps/tour/src/root.zig:344`, `:359`, `:384`, `:393`, recorded by
@@ -27,7 +27,7 @@ it is built.
   (`core/zui_profile/collector.zig:483`).
 - A page's `Io` holds one instant for all of a frame, which is why the
   tour has a `Stopwatch` of the page's clock
-  (`hosts/web/examples/tour.zig:147`).
+  (`hosts/web/examples/tour.zig:118`).
 - `zui_wire` encodes records and frames for another process, through any
   writer, and rejects a message kind it does not know
   (`core/zui_wire/zui_wire.zig:303`); no statistics travel on it.
@@ -87,8 +87,8 @@ is settled there.
 
 **Done when.**
 
-- [ ] SPEC.md states each of the above, with each compile-error message
-- [ ] §3.2, §3.3, §3.4, §19.5 and §19.7 follow it, and ARCHITECTURE.md
+- [x] SPEC.md states each of the above, with each compile-error message
+- [x] §3.2, §3.3, §3.4, §19.5 and §19.7 follow it, and ARCHITECTURE.md
   §7 lists what the code does not yet do
 
 **Waits for** nothing.
@@ -96,4 +96,11 @@ is settled there.
 **Spec.** §3.2, §3.3, §3.4, §19.5, §19.7, §19.12; the section on
 `zui_stats`, written by this item.
 
-**Status.** Not started.
+**Status.** Done. SPEC.md §19.18 states each bullet of the Plan, with
+the structs, the memory ordering, the host service and each
+compile-error message; §3.2, §3.3, §3.4, §16.2, §16.3, §16.6, §19.5,
+§19.7 and §19.12 follow it. The cost, under 0.5 µs a frame at `basic`
+and 1 µs at `detailed`, is summed from known costs, not measured:
+`32-stats:05-collection` judges it. The web's measurements, and its
+transport without cross-origin isolation, are
+`32-stats:02-web-transport`'s.
