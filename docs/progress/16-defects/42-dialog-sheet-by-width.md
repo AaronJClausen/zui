@@ -50,6 +50,4 @@ forms; and a dismissed sheet fading out as a sheet after the window
 grew. SPEC.md §19.2 and `dialog`'s doc comment are in the present tense,
 and `docs/feature-tour.md` and `.html` say so beside the clicks' entry.
 `33-adaptive:08-adaptive-components` replaces the last press with the
-idiom, and ARCHITECTURE.md §7's row for this difference, which still
-says a dialog is a sheet whatever opened it and that no query exists, is
-the orchestrator's to close.
+idiom.

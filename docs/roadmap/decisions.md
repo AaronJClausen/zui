@@ -257,3 +257,12 @@ the spec.
    scene again with the newer frame, declaring nothing, which a replay
    cannot reproduce. `28-embed:02-shared-textures` measures it and takes
    the planned option unless the cost of a declaration says otherwise.
+
+5. **Round parts in a continuous design.** Where a design's corners are
+   `continuous`, as the default's are, a part with a full radius is a
+   squircle. `16-defects:44-square-radio-buttons` made a radio's ring
+   and dot circles; the slider's and scrollbar's thumbs, round icon
+   buttons, avatars, swatches and the other `indicator` parts remain
+   squircles. Planned: they stay. The other option makes every full
+   radius a circle by one rule in `zui_design.resolve`, changing the
+   look of each. No item is queued until the owner chooses.

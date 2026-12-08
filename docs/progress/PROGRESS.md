@@ -295,6 +295,8 @@ In progress: [the group](../roadmap/16-defects/README.md).
 | [`16-defects:39-web-host-leftovers`](16-defects/39-web-host-leftovers.md) The web host's memory, zoom, refresh and limits | done: ten lost contexts leave the tour's memory as it was, from 7.9 MB more |
 | [`16-defects:40-sea-state-pacing`](16-defects/40-sea-state-pacing.md) `test-host` holds while Sea state 9 moves | done: the check compares animation frames, and passes 10 runs in 10 idle and 10 in 10 with every core busy |
 | [`16-defects:41-path-record-tails`](16-defects/41-path-record-tails.md) A fill band's record has no unwritten bytes | done: every primitive fills its record, so `draw`'s tests pass in ReleaseFast on wasm32-wasi |
+| [`16-defects:42-dialog-sheet-by-width`](16-defects/42-dialog-sheet-by-width.md) A narrow desktop window turns dialogs into sheets | done: a sheet only where a touch opened it in a window under 600 units, kept until it closes |
+| [`16-defects:44-square-radio-buttons`](16-defects/44-square-radio-buttons.md) Whether radio buttons should be round | done: a defect; a continuous corner at half the side is a squircle, so the ring and dot are drawn round |
 
 ## 17-draw: Drawing
 

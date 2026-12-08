@@ -22,8 +22,8 @@ shape, and look at what else uses `.indicator`.
 
 **Done when.**
 
-- [ ] the Status says whether it is a defect, and on what evidence
-- [ ] if it is, a test pins the corner of both circles in the default
+- [x] the Status says whether it is a defect, and on what evidence
+- [x] if it is, a test pins the corner of both circles in the default
   design, and the approved images that change are approved again by the
   owner
 

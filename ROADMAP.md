@@ -164,9 +164,7 @@ last package has landed.
 | `16-defects:30-windows-runner-exit` | `core/build.zig`, `.github/workflows/full.yml` | | waiting on CI: three nightly full-matrix runs that pass core's Windows shards; a `zui_app` hang was reproduced on Windows and fixed, CI's own "failed to respond" was not, and came back in `zui_motion` (run 47530953947) and `zui_async` (run 47958531169) |
 | `16-defects:35-host-settings-unset` | `hosts/native/` | | waiting on Windows: built, its conformance suite to run there |
 | `16-defects:38-windows-host-leftovers` | `hosts/native/windows/` | | waiting on Windows: its tests run only there |
-| `16-defects:42-dialog-sheet-by-width` | `core/zui_widgets/` | | |
 | `16-defects:43-small-packages-time` | `.github/workflows/ci.yml`, `docs/development.md` | | waiting on CI: the first run of a UTC day, whose cold cache must leave `themes: tests and checks` and the small packages' job under 10 minutes |
-| `16-defects:44-square-radio-buttons` | `core/zui_widgets/`, `core/zui_design/` | | investigate, then fix if it is a defect |
 | `16-defects:45-control-height-at-large-text` | `core/zui_widgets/`, `core/zui_design/` | | investigate, then fix if it is a defect |
 | `16-defects:46-appearance-rows-narrow` | `core/zui_appearance/`, `core/zui_widgets/`, `examples/template/` | | investigate, then fix if it is a defect |
 | `11-polish:72-surface-kinds` | `core/src/design.zig`, `core/zui_design/`, `core/zui_widgets/`, `core/zui_widgets_data/`, `apps/tour/` | `11-polish:66-colors-from-bases` | waiting on the owner's review of 16 permutations: Toolbar, StatusBar and Table/alternate_rows at `glance` |
