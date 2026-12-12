@@ -115,7 +115,7 @@ pub const Harness = struct {
 
     /// One frame in which each source named receives what background work
     /// would have sent it.
-    pub fn deliver(harness: *Harness, deliveries: Driver.SomeDeliveries) !void {
+    pub fn deliver(harness: *Harness, deliveries: Driver.OptionalDeliveries) !void {
         harness.last_frame = try harness.driver.frameDelivering(harness, declare, deliveries);
     }
 

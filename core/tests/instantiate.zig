@@ -1224,7 +1224,7 @@ var recording_memory: [8 * 1024]u8 = undefined;
 
 fn replayDriven() u32 {
     var fixed: std.heap.FixedBufferAllocator = .init(&recording_memory);
-    var recording = zui_testing.Recording(WireUi).init(fixed.allocator(), .{ .records = 2, .events = 4, .bytes = 16 }) catch return 0;
+    var recording = zui_testing.Recording(WireUi).init(fixed.allocator(), .{ .records = 2, .events = 4, .borrowed_bytes = 16 }) catch return 0;
     var ui = WireUi.initBuffer(&wire_ui_memory, undefined, &check_text) catch return 0;
     var driver: zui_testing.Driver(WireUi) = .{ .ui = &ui, .sources = &wire_sources };
     ui.relayTo(recording.listener());

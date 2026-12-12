@@ -108,9 +108,8 @@ pub fn Driver(comptime Ui: type) type {
         const Self = @This();
         const SourcesPointer = if (Ui.has_sources) ?*Ui.Sources else void;
 
-        /// For `frameDelivering`: each source's delivery, or null for one
-        /// that receives nothing.
-        pub const SomeDeliveries = if (Ui.has_sources) someDeliveries(Ui.Deliveries) else void;
+        /// For `frameDelivering`: null for a source that receives nothing.
+        pub const OptionalDeliveries = if (Ui.has_sources) optionalDeliveries(Ui.Deliveries) else void;
 
         ui: *Ui,
         sources: SourcesPointer = if (Ui.has_sources) null else {},
@@ -140,7 +139,7 @@ pub fn Driver(comptime Ui: type) type {
         /// ```zig
         /// _ = try driver.frameDelivering(&app, App.declare, .{ .catalog = .{ .ready = &catalog } });
         /// ```
-        pub fn frameDelivering(self: *Self, app: anytype, comptime declare: anytype, deliveries: SomeDeliveries) !*const Ui.Frame {
+        pub fn frameDelivering(self: *Self, app: anytype, comptime declare: anytype, deliveries: OptionalDeliveries) !*const Ui.Frame {
             if (!Ui.has_sources) @compileError("zui_testing: frameDelivering needs a context with Config.Sources");
             var all: Ui.Deliveries = undefined;
             inline for (@typeInfo(Ui.Deliveries).@"struct".fields) |field| {
@@ -420,17 +419,16 @@ pub fn Recording(comptime Ui: type) type {
         pub const Capacity = struct {
             records: u32,
             events: u32 = 4096,
-            /// Typed text and dropped paths.
-            bytes: u32 = 64 * 1024,
+            borrowed_bytes: u32 = 64 * 1024,
         };
 
         kept: []Ui.FrameRecord,
         deliveries: DeliveriesSlice,
         events: []zui.Event,
-        bytes: []u8,
+        borrowed_bytes: []u8,
         record_count: usize = 0,
         event_count: usize = 0,
-        byte_count: usize = 0,
+        borrowed_byte_count: usize = 0,
         dropped: u32 = 0,
 
         pub fn init(gpa: std.mem.Allocator, capacity: Capacity) std.mem.Allocator.Error!Self {
@@ -440,11 +438,11 @@ pub fn Recording(comptime Ui: type) type {
             errdefer if (Ui.has_sources) gpa.free(deliveries);
             const events = try gpa.alloc(zui.Event, capacity.events);
             errdefer gpa.free(events);
-            return .{ .kept = kept, .deliveries = deliveries, .events = events, .bytes = try gpa.alloc(u8, capacity.bytes) };
+            return .{ .kept = kept, .deliveries = deliveries, .events = events, .borrowed_bytes = try gpa.alloc(u8, capacity.borrowed_bytes) };
         }
 
         pub fn deinit(self: *Self, gpa: std.mem.Allocator) void {
-            gpa.free(self.bytes);
+            gpa.free(self.borrowed_bytes);
             gpa.free(self.events);
             if (Ui.has_sources) gpa.free(self.deliveries);
             gpa.free(self.kept);
@@ -465,7 +463,7 @@ pub fn Recording(comptime Ui: type) type {
             for (record.events) |event| bytes_needed += zui.RecordBuilder.borrowedBytes(event).len;
             const fits = self.record_count < self.kept.len and
                 record.events.len <= self.events.len - self.event_count and
-                bytes_needed <= self.bytes.len - self.byte_count;
+                bytes_needed <= self.borrowed_bytes.len - self.borrowed_byte_count;
             if (!fits) {
                 self.dropped +|= 1;
                 return;
@@ -496,15 +494,15 @@ pub fn Recording(comptime Ui: type) type {
         }
 
         fn copy(self: *Self, bytes: []const u8) []const u8 {
-            const kept = self.bytes[self.byte_count..][0..bytes.len];
+            const kept = self.borrowed_bytes[self.borrowed_byte_count..][0..bytes.len];
             @memcpy(kept, bytes);
-            self.byte_count += bytes.len;
+            self.borrowed_byte_count += bytes.len;
             return kept;
         }
     };
 }
 
-fn someDeliveries(comptime Deliveries: type) type {
+fn optionalDeliveries(comptime Deliveries: type) type {
     const fields = @typeInfo(Deliveries).@"struct".fields;
     var names: [fields.len][]const u8 = undefined;
     var types: [fields.len]type = undefined;
@@ -1481,7 +1479,7 @@ test "a recording drops a record that does not fit, whole" {
     var ui = try initTestUi(&text_contract);
     defer ui.deinit(std.testing.allocator);
     var driver: Driver(TestUi) = .{ .ui = &ui };
-    var recording: Recording(TestUi) = try .init(std.testing.allocator, .{ .records = 4, .bytes = 4 });
+    var recording: Recording(TestUi) = try .init(std.testing.allocator, .{ .records = 4, .borrowed_bytes = 4 });
     defer recording.deinit(std.testing.allocator);
     ui.relayTo(recording.listener());
     var counter: Counter = .{};

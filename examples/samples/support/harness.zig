@@ -91,7 +91,7 @@ pub fn Harness(comptime App: type) type {
 
         /// One frame in which each source named receives what background
         /// work would have sent it.
-        pub fn deliver(harness: *Self, deliveries: Driver.SomeDeliveries) !void {
+        pub fn deliver(harness: *Self, deliveries: Driver.OptionalDeliveries) !void {
             harness.last_frame = try harness.driver.frameDelivering(harness, declare, deliveries);
             harness.afterFrame();
         }
