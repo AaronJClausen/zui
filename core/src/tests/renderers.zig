@@ -4,8 +4,6 @@ const support = @import("support.zig");
 
 const testing = std.testing;
 
-/// Declares nothing optional and no payload types, so its exhaustive
-/// `switch` names the five base commands and nothing else.
 const BaseRenderer = struct {
     pub const zui_surfaces: zui.SurfaceKinds = .initOne(.offscreen);
 

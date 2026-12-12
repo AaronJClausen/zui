@@ -461,8 +461,7 @@ const HitScene = struct {
     clips: bool = false,
 };
 
-/// Declares the scene twice with the pointer at `pointer`, and answers
-/// whether the second frame finds the edge hovered, as the first drew it.
+/// The second frame hit-tests against the first's drawing.
 fn hoversEdge(scene: HitScene, pointer: [2]f32) !bool {
     var ui: HitUi = try .init(testing.allocator, testing.io);
     defer ui.deinit(testing.allocator);

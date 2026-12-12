@@ -32,8 +32,6 @@ fn endChecked(ui: anytype) !@TypeOf(ui.endFrame()) {
     return frame;
 }
 
-/// Begins each frame with the pointer as sampled, a frame interval after
-/// the last.
 fn Pointing(comptime Ui: type) type {
     return struct {
         ui: Ui = undefined,
@@ -47,8 +45,6 @@ fn Pointing(comptime Ui: type) type {
             return &self.ui;
         }
 
-        /// Presses and releases at `point` over three frames of `declare`,
-        /// and says whether `id` was clicked.
         fn clicks(self: *@This(), comptime declare: anytype, id: zui.Id, point: [2]f32) !bool {
             for ([_]zui.InputSampler.Sample{
                 .{ .pointer = point },
@@ -183,8 +179,7 @@ test "a floating element on another layer begins the transforms around it again 
     try testing.expectEqual(@as(i16, 1), commands[4].z);
 }
 
-/// A 100×20 button turned a quarter about its center at (60, 20), so it
-/// is drawn standing from (50, -30) to (70, 70).
+/// Drawn standing, from (50, -30) to (70, 70).
 fn declareTurnedButton(ui: anytype) void {
     ui.open(.{ .layout = .{ .padding = .all(10) } });
     ui.box(.{ .id = button, .interactive = true, .layout = .{ .sizing = fixedSize(100, 20) }, .effects = &.{ .transform = quarter_turn } });
@@ -214,8 +209,6 @@ test "for a renderer that does not transform, a rotated button is clicked where 
     try testing.expect(try pointing.clicks(declareTurnedButton, button, .{ 20, 20 }));
 }
 
-/// A 50×50 button in a panel moved 80 right, inside a 100×100 clip, so
-/// the clip cuts it off at x = 100.
 fn declareMovedButton(ui: anytype) void {
     ui.open(.{ .clip = .both, .layout = .{ .sizing = fixedSize(100, 100) } });
     ui.open(.{ .id = panel, .layout = .{ .sizing = fixedSize(50, 50) }, .effects = &.{ .transform = .{ .translation = .{ 40, 0 } } } });

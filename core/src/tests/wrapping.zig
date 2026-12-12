@@ -1,5 +1,3 @@
-//! Rows that wrap their children onto new lines. The viewport is 800 wide.
-
 const std = @import("std");
 const zui = @import("../root.zig");
 const support = @import("support.zig");
@@ -14,8 +12,8 @@ fn fixed(width: f32, height: f32) zui.Sizing2 {
 const child_ids = [_]zui.Id{ .of("a"), .of("b"), .of("c"), .of("d") };
 const child_sizes = [_][2]f32{ .{ 60, 20 }, .{ 70, 30 }, .{ 50, 10 }, .{ 100, 16 } };
 
-/// A content box of 170 × 140: "a" and "b" fill 134 of the first line,
-/// "c" does not fit after them, and "c" and "d" fill 154 of the second.
+/// A 170×140 content box: "a" and "b" fill 134 of the first line, and "c"
+/// and "d" fill 154 of the second.
 fn alignmentScene(harness: *support.Harness, alignment: zui.Alignment2, mirrored: zui.Mirrored) !*const support.Ui.Frame {
     const ui = harness.begin();
     ui.open(.{ .id = .of("row"), .layout = .{

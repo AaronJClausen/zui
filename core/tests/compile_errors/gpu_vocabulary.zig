@@ -1,5 +1,4 @@
-//! A stand-in for `zui_gpu`'s vocabulary, as `zui.checkGpu` reads it,
-//! since the core's compile errors cannot import `gpu/`.
+//! A stand-in for `zui_gpu`'s vocabulary: core's compile errors cannot import `gpu/`.
 
 const std = @import("std");
 

@@ -4,8 +4,6 @@ const support = @import("support.zig");
 
 const testing = std.testing;
 
-/// The same metrics as `support.FixedMetricsText`, safe to call from
-/// several threads at once, counting its calls.
 const ThreadSafeText = struct {
     pub const zui_thread_safe = true;
 
@@ -27,8 +25,6 @@ const limits: zui.Limits = .{
 const ParallelUi = zui.Context(.{ .limits = limits, .Text = ThreadSafeText });
 const SerialUi = zui.Context(.{ .limits = limits, .Text = support.FixedMetricsText });
 
-/// `paragraph_count` paragraphs of distinct made-up words, wrapped in
-/// 120-unit columns.
 fn declareParagraphs(ui: anytype, paragraph_count: usize, word_seed: u64) void {
     var prng: std.Random.DefaultPrng = .init(word_seed);
     const random = prng.random();

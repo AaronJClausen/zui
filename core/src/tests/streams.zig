@@ -39,8 +39,6 @@ const Fixture = struct {
         return &self.ui;
     }
 
-    /// The frame ended and released, readable until the next begins on its
-    /// memory.
     fn end(self: *Fixture) *const StreamUi.Frame {
         const frame = self.ui.endFrame();
         self.ui.release(frame);

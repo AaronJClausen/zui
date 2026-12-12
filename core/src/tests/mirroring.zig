@@ -1,6 +1,5 @@
-//! Right-to-left layout. Each mirrored layout is checked against the same
-//! scene laid out left to right, reflected across the box it mirrors in,
-//! and a few against hand-computed positions. The viewport is 800 wide.
+//! Each mirrored layout is compared with the left-to-right layout reflected
+//! across its box. The viewport is 800 wide.
 
 const std = @import("std");
 const zui = @import("../root.zig");
@@ -12,8 +11,6 @@ const testing = std.testing;
 const right_to_left_environment = [_]zui.Event{.{ .environment = .{ .direction = .right_to_left } }};
 const left_to_right_environment = [_]zui.Event{.{ .environment = .{ .direction = .left_to_right } }};
 
-/// How a scene is mirrored: not at all, by the environment, by an
-/// ancestor's `mirrored`, or by the parent's own `right_to_left`.
 const Mode = enum { none, environment, mirrored_ancestor, right_to_left_parent };
 
 fn beginIn(harness: *support.Harness, mode: Mode) *support.Ui {

@@ -1,5 +1,4 @@
-//! Interaction queries answer for the previous frame's layout, so each test
-//! declares a frame, then begins the next one with the input under test.
+//! Queries answer for the previous frame's layout, so each test declares a frame first.
 
 const std = @import("std");
 const zui = @import("../root.zig");
@@ -14,7 +13,6 @@ const b: zui.Id = .of("b");
 
 const ButtonOptions = struct { disabled_a: bool = false, focusable: bool = true };
 
-/// Two 100×40 buttons side by side: `a` at (0,0) and `b` at (100,0).
 fn buttons(ui: *Ui, options: ButtonOptions) void {
     ui.open(.{});
     ui.box(.{ .id = a, .interactive = true, .focusable = options.focusable, .disabled = options.disabled_a, .layout = .{ .sizing = .{ .width = .fixed(100), .height = .fixed(40) } } });
@@ -38,7 +36,7 @@ test "hover follows the pointer, one frame late" {
     defer harness.deinit();
 
     var ui = try step(&harness, .{ .pointer = .{ 10, 10 } }, .{});
-    try testing.expect(!ui.hovered(a)); // nothing was on screen yet
+    try testing.expect(!ui.hovered(a));
     try finish(&harness);
 
     ui = try step(&harness, .{ .pointer = .{ 10, 10 } }, .{});
@@ -76,7 +74,7 @@ test "a click is a press and a release on the same element" {
     try finish(&harness);
 
     ui = try step(&harness, .{ .pointer = .{ 10, 10 } }, .{});
-    try testing.expect(!ui.clicked(a)); // a click lasts one frame
+    try testing.expect(!ui.clicked(a));
     try finish(&harness);
 }
 
@@ -91,7 +89,7 @@ test "releasing over a different element is not a click" {
     try finish(&harness);
 
     var ui = try step(&harness, .{ .pointer = .{ 150, 10 }, .buttons = support.primaryDown() }, .{});
-    try testing.expect(ui.pressed(a)); // the press stays with where it began
+    try testing.expect(ui.pressed(a));
     try testing.expect(ui.hovered(b));
     try finish(&harness);
 
@@ -229,11 +227,11 @@ test "a floating element that does not capture lets the pointer through" {
         const pointer: [2]f32 = if (frame_number == 2) .{ 10, 10 } else .{ 40, 30 };
         const ui = harness.beginWith(.{ .pointer = pointer });
         if (frame_number == 1) {
-            try testing.expect(ui.hovered(a)); // through the tooltip's empty part
+            try testing.expect(ui.hovered(a));
             try testing.expect(!ui.hovered(.of("chip")));
         }
         if (frame_number == 2) {
-            try testing.expect(ui.hovered(.of("chip"))); // interactive inside it
+            try testing.expect(ui.hovered(.of("chip")));
             try testing.expect(!ui.hovered(a));
         }
         buttons(ui, .{});
@@ -254,7 +252,7 @@ test "a floating element clipped to its target takes the pointer only inside the
     for (pointers, 0..) |pointer, frame_number| {
         const ui = harness.beginWith(.{ .pointer = pointer });
         if (frame_number == 1) {
-            try testing.expect(ui.hovered(b)); // the flyout is cut off at x 100
+            try testing.expect(ui.hovered(b));
             try testing.expect(!ui.hovered(flyout));
         }
         if (frame_number == 2) {
@@ -304,11 +302,11 @@ test "a floating descendant covers its siblings but keeps its ancestor hovered" 
     for (pointers, 0..) |pointer, frame_number| {
         const ui = harness.beginWith(.{ .pointer = pointer });
         if (frame_number == 1) {
-            try testing.expect(!ui.hovered(b)); // covered by the tooltip
-            try testing.expect(!ui.hovered(a)); // the pointer is outside `a`
+            try testing.expect(!ui.hovered(b));
+            try testing.expect(!ui.hovered(a));
         }
         if (frame_number == 2) {
-            try testing.expect(ui.hovered(a)); // inside `a`, through its own tooltip
+            try testing.expect(ui.hovered(a));
             try testing.expect(!ui.hovered(b));
         }
         ui.open(.{});
@@ -525,8 +523,6 @@ test "a full state table hands out scratch memory and reports it" {
     try testing.expect(frame.diagnostics.exceeded.contains(.state_slots));
 }
 
-/// Declares `buttons` and returns the frame, so the next frame's events are
-/// hit-tested against it.
 fn declareButtons(harness: *Harness, events: []const zui.Event) !*Ui {
     const ui = harness.beginEvents(events);
     buttons(ui, .{});
@@ -582,7 +578,7 @@ test "two pointers press two buttons at once" {
     });
     try testing.expect(ui.pressed(a));
     try testing.expect(ui.pressed(b));
-    try testing.expectEqual([2]f32{ 10, 10 }, ui.primaryPointer().?.position); // the first touch still down
+    try testing.expectEqual([2]f32{ 10, 10 }, ui.primaryPointer().?.position);
     try finish(&harness);
 
     ui = try declareButtons(&harness, &.{
@@ -910,9 +906,6 @@ test "events and contacts beyond their limits are dropped and reported" {
     ui.release(frame);
 }
 
-/// A 200×40 `toolbar` with the `move` cursor, holding `a` (pointer) at
-/// (0,0) and `b` (no cursor of its own) at (100,0), each 100×40; and a
-/// `label` below, at (0,40), that sets `text` but is not interactive.
 fn cursorScene(ui: *Ui) void {
     ui.open(.{ .id = .of("toolbar"), .interactive = true, .cursor = .move });
     ui.box(.{ .id = a, .interactive = true, .cursor = .pointer, .layout = .{ .sizing = .{ .width = .fixed(100), .height = .fixed(40) } } });
@@ -931,7 +924,7 @@ test "the cursor request follows hover to the innermost element that sets one" {
     try harness.init();
     defer harness.deinit();
 
-    try testing.expectEqual(zui.Cursor.default, try cursorAt(&harness, .{ 10, 10 })); // nothing was on screen yet
+    try testing.expectEqual(zui.Cursor.default, try cursorAt(&harness, .{ 10, 10 }));
     try testing.expectEqual(zui.Cursor.pointer, try cursorAt(&harness, .{ 10, 10 }));
     try testing.expectEqual(zui.Cursor.move, try cursorAt(&harness, .{ 150, 10 }));
     try testing.expectEqual(zui.Cursor.default, try cursorAt(&harness, .{ 10, 50 }));
@@ -1018,7 +1011,6 @@ test "dropped data is copied for the frame by kind, and items beyond the limit a
     ui.release(frame);
 }
 
-/// A focusable 100×40 `field` at (0,0) whose 2×16 caret sits at (30,12).
 fn editable(ui: *Ui) void {
     const field: zui.Id = .of("field");
     ui.open(.{ .id = field, .focusable = true, .layout = .{ .sizing = .{ .width = .fixed(100), .height = .fixed(40) }, .padding = .{ .left = 30, .top = 12 } } });

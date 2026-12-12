@@ -10,8 +10,6 @@ fn swapped() []const u8 {
     return swap_order[0..swap_count];
 }
 
-/// Holds one published value until the next swap, and refuses another
-/// publish meanwhile: enough of a source to test the core against.
 const Slot = struct {
     pub const Delivery = ?u32;
     pub const View = struct {
@@ -77,7 +75,6 @@ const Slot = struct {
     }
 };
 
-/// Only the required declarations: never pending, never refusing.
 const Constant = struct {
     pub const Delivery = void;
     pub const View = u32;

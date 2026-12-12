@@ -1,5 +1,3 @@
-//! Randomized trees, swept for the properties every layout must have.
-
 const std = @import("std");
 const zui = @import("../root.zig");
 const support = @import("support.zig");
@@ -13,8 +11,6 @@ const words = [_][]const u8{ "a", "zui", "layout", "immediate", "mode", "x", "fr
 const Generator = struct {
     random: std.Random,
     remaining: u32,
-    /// Off, every element follows the environment's direction, so the whole
-    /// tree mirrors with it.
     overrides_mirroring: bool = true,
     next_scroll_id: u32 = 0,
     text_buffer: [64]u8 = undefined,
@@ -50,7 +46,6 @@ const Generator = struct {
         };
     }
 
-    /// Containers sometimes clip, scroll, float, or take part in interaction.
     fn container(self: *Generator) zui.Element {
         var element: zui.Element = .{
             .layout = self.layout(),
@@ -134,8 +129,7 @@ test "random trees satisfy the layout invariants" {
     defer harness.deinit();
 
     comptime std.debug.assert(Ui.features.safety_sweeps);
-    // A seed that breaks an invariant panics in `endFrame`, naming the
-    // frame, whose number is the seed.
+    // A failing seed panics in `endFrame`, naming the frame, whose number is the seed.
     for (0..2000) |seed| {
         buildRandomFrame(&harness.ui, seed, @intCast(seed % 200 + 1));
         harness.ui.release(harness.ui.endFrame());

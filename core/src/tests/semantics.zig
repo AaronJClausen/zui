@@ -16,8 +16,7 @@ const Dialog = struct {
     text_contract: support.FixedMetricsText = .{},
     ui: Ui = undefined,
     now: zui.Instant = .zero,
-    /// The label is copied as it is declared, so the declaration reuses it.
-    scratch: [16]u8 = undefined,
+    label_buffer: [16]u8 = undefined,
 
     fn init(dialog: *Dialog) !void {
         dialog.ui = try .init(testing.allocator, testing.io, &dialog.text_contract);
@@ -36,7 +35,7 @@ const Dialog = struct {
         ui.box(.{ .id = ids.locked, .focusable = true, .disabled = true, .layout = .{ .sizing = .{ .width = .fixed(80), .height = .fixed(30) } }, .semantics = .{ .role = .button, .label = "Locked" } });
         ui.box(.{ .id = ids.volume, .focusable = true, .semantics = .{ .role = .slider, .value = .{ .range = .{ .value = 0.5, .step = 0.1 } }, .actions = .initOne(.adjust) } });
         ui.open(.{ .id = ids.list, .scroll = .{ .vertical = true }, .layout = .{ .direction = .top_to_bottom, .sizing = .{ .height = .fixed(40) } }, .semantics = .{ .role = .list_box } });
-        for (0..4) |row| ui.box(.{ .layout = .{ .sizing = .{ .width = .fixed(60), .height = .fixed(20) } }, .semantics = .{ .role = .option, .label = std.fmt.bufPrint(&dialog.scratch, "Row {d}", .{row}) catch unreachable } });
+        for (0..4) |row| ui.box(.{ .layout = .{ .sizing = .{ .width = .fixed(60), .height = .fixed(20) } }, .semantics = .{ .role = .option, .label = std.fmt.bufPrint(&dialog.label_buffer, "Row {d}", .{row}) catch unreachable } });
         ui.close();
         ui.box(.{ .id = ids.name, .focusable = true, .semantics = .{ .role = .text_field, .label = "Name", .value = .{ .text = "Ada" } } });
         ui.close();

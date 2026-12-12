@@ -24,9 +24,6 @@ fn spacer(ui: *Ui, height: f32) void {
     ui.box(.{ .layout = .{ .sizing = .{ .width = .grow, .height = .fixed(height) } } });
 }
 
-/// A page of a title, a table and a footer, its table a header above a
-/// body that declares only the rows its scroll offset shows, between
-/// spacers as tall as the rows it leaves out.
 fn declareVirtualTablePage(ui: *Ui) void {
     const first_shown: u32 = @intFromFloat(@min(@floor(ui.scrollOffset(ids.body)[1] / row_height), row_count - rows_declared));
     ui.open(.{ .id = ids.page, .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .grow, .height = .grow }, .padding = .all(page_padding), .child_gap = page_gap } });

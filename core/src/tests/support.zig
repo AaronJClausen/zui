@@ -1,9 +1,7 @@
 const std = @import("std");
 const zui = @import("../root.zig");
 
-/// Deterministic metrics: every byte is `size / 2` wide plus the letter
-/// spacing after it, and `size` tall, so at the default size of 16 an
-/// unspaced character is 8×16.
+/// Every byte is `size / 2` wide plus letter spacing, and `size` tall: 8×16 by default.
 pub const FixedMetricsText = struct {
     pub fn zuiMeasure(_: *FixedMetricsText, text: []const u8, key: zui.MeasureKey(u16)) [2]f32 {
         return .{ @as(f32, @floatFromInt(text.len)) * (key.size / 2 + key.letter_spacing), key.size };
@@ -24,7 +22,6 @@ pub const Ui = zui.Context(.{
 
 pub const frame_interval_ns = 16 * std.time.ns_per_ms;
 
-/// A record for one frame of an 800×600 viewport.
 pub fn record(now: zui.Instant, events: []const zui.Event) zui.FrameRecord {
     return .{ .params = .{ .now = now, .viewport = .{ 800, 600 } }, .events = events };
 }
@@ -32,7 +29,6 @@ pub fn record(now: zui.Instant, events: []const zui.Event) zui.FrameRecord {
 pub const Harness = struct {
     text_contract: FixedMetricsText = .{},
     ui: Ui = undefined,
-    /// Turns the sampled state the tests describe into the record's events.
     sampler: zui.InputSampler = .{},
     now: zui.Instant = .zero,
     events: [64]zui.Event = undefined,
@@ -49,7 +45,6 @@ pub const Harness = struct {
         return self.beginWith(.{});
     }
 
-    /// Begins a frame with the events between the previous sample and this one.
     pub fn beginWith(self: *Harness, sample: zui.InputSampler.Sample) *Ui {
         return self.beginEvents(self.sampler.sample(self.now, sample, &self.events));
     }
@@ -60,8 +55,7 @@ pub const Harness = struct {
         return &self.ui;
     }
 
-    /// Ends the frame, expects no limit was exceeded, and releases it so
-    /// the next frame can start. The returned frame stays readable until
+    /// Fails if a limit was exceeded. The returned frame stays readable until
     /// two more frames have begun.
     pub fn end(self: *Harness) !*const Ui.Frame {
         const frame = self.ui.endFrame();
@@ -108,7 +102,6 @@ pub fn snapshot(frame: anytype, buffer: []u8) ![]const u8 {
     return writer.buffered();
 }
 
-/// A tracer that records each zone's beginning and end, in order.
 pub const RecordingTracer = struct {
     pub const Mark = struct { zone: zui.TraceZone, edge: enum { begin, end } };
 
@@ -145,7 +138,6 @@ pub const RecordingTracer = struct {
     }
 };
 
-/// A source that never receives anything: the cost of a source alone.
 pub const IdleSource = struct {
     pub const Delivery = void;
     pub const View = void;

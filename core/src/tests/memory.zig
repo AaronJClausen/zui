@@ -337,8 +337,7 @@ test "a full frame keeps the commands that fit from every layer, and reports the
     for (commands[0..3]) |command| try testing.expectEqual(@as(i16, 0), command.z);
 }
 
-// In safe builds the two mistakes below panic with the element's id.
-// Release builds recover and report, which these test.
+// Safe builds panic on the mistakes below; release builds recover and report, which these test.
 
 test "release builds close an unbalanced tree and report it" {
     if (std.debug.runtime_safety) return error.SkipZigTest;

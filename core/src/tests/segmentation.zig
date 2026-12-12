@@ -1,6 +1,4 @@
-//! Wrapping at a text contract's own break opportunities. A byte is 8
-//! wide and 16 tall, so each of these CJK characters, three bytes in
-//! UTF-8, is 24 wide.
+//! A byte is 8×16, so each of these CJK characters, three bytes in UTF-8, is 24 wide.
 
 const std = @import("std");
 const zui = @import("../root.zig");
@@ -8,8 +6,6 @@ const support = @import("support.zig");
 
 const testing = std.testing;
 
-/// Breaks before every character that starts with a three-byte sequence,
-/// and after a run of spaces, as a line breaker for CJK does.
 const CharacterBreakingText = struct {
     saw_newline: bool = false,
 

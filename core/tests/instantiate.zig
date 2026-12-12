@@ -1,6 +1,4 @@
-//! `zig build check` compiles this for the selected target. zui's code is
-//! generic, and generic code is only type-checked once instantiated, so
-//! this drives one full frame through every declaration function.
+//! Generic code is only type-checked once instantiated; `zig build check` compiles this for the selected target.
 
 const std = @import("std");
 const zui = @import("zui");
@@ -22,8 +20,7 @@ const zui_design = @import("zui_design");
 const zui_curves = @import("zui_curves");
 const zui_appearance = @import("zui_appearance");
 
-/// A freestanding target has no default log output, so an application there
-/// brings its own, as this one does.
+/// A freestanding target has no default log output.
 pub const std_options: std.Options = .{ .logFn = discardLog };
 
 fn discardLog(comptime _: std.log.Level, comptime _: @EnumLiteral(), comptime _: []const u8, _: anytype) void {}
@@ -946,7 +943,6 @@ export fn zuiCheckSessionSteps(io: *const std.Io) usize {
     return turns + stepped_app_session.app.frames;
 }
 
-/// Runs its own loop, as a page's animation frames would.
 const PushCheckHost = struct {
     pub const zui_surfaces: zui.SurfaceKinds = .initOne(.offscreen);
 
@@ -1284,7 +1280,6 @@ fn checkProfiledZones() void {
     ProfilingCollector.mark("checked");
 }
 
-/// `zui_profile` as built, and its collector built whatever the build says.
 export fn zuiCheckProfile(io: *const std.Io, writer: *std.Io.Writer) usize {
     zui_profile.init(std.heap.page_allocator, zui_profile.Io(io.*), .{ .writer = writer }, .{ .name = "check" }) catch return 0;
     defer zui_profile.deinit();
@@ -1498,8 +1493,7 @@ const ThemedUi = zui.Context(.{ .limits = .{ .max_elements = 64 }, .Text = Check
 var themed_memory: [ThemedUi.required_bytes]u8 align(ThemedUi.buffer_alignment) = undefined;
 var themed_inspector: zui_debug.Inspector(ThemedUi) = .{};
 var panel_theme_sources: PanelThemeSources = .{};
-/// A freestanding target has no current directory, so the check reads from
-/// a directory it never opens.
+/// A freestanding target has no current directory, so this one is never opened.
 var panel_theme_directory: std.Io.Dir = undefined;
 
 export fn zuiCheckPanelThemeReload() u32 {
@@ -1704,8 +1698,7 @@ export fn zuiCheckFileWatch(path_len: usize) usize {
     return total;
 }
 
-/// Answers each service at once, as a host whose system answers before the
-/// call returns would.
+/// Answers each service before its call returns.
 const ServicesHost = struct {
     pub const zui_surfaces: zui.SurfaceKinds = .initOne(.offscreen);
 
@@ -1882,8 +1875,6 @@ export fn zuiCheckWire(published: u64) usize {
 
 const has_network = @import("builtin").os.tag != .freestanding;
 
-/// The remote host, renderer and client, on every target with a network;
-/// they read and write their connection on a task of the `Io`'s own.
 export fn zuiCheckRemote(port: u16) usize {
     if (!has_network) return 0;
     const io = std.Io.failing;
@@ -1916,7 +1907,6 @@ const zui_icons = @import("zui_icons");
 var icon_tokens: zui.design.Tokens(Ui, void) = .{};
 var icon_name: zui_icons.Name = .settings;
 
-/// An application's icon font in its design, resolved and drawn as text.
 export fn zuiCheckIcons(font: u32) usize {
     var design_with_icons = zui_design.default;
     design_with_icons.icons = zui_icons.tabler;
@@ -1946,7 +1936,6 @@ const CheckMessages = zui_locale.Catalog(.{
     .runtime = .{ .locales = .{.de}, .bytes_per_locale = 1024 },
 });
 
-/// `zui_locale`'s lookup, formatting, fallback, pseudo-locales and run-time catalogs.
 export fn zuiCheckLocale(count: i32, bytes: [*]const u8, len: usize) usize {
     var messages = CheckMessages.init(std.heap.page_allocator) catch return 0;
     defer messages.deinit(std.heap.page_allocator);

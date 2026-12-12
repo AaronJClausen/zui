@@ -4,7 +4,6 @@ const support = @import("support.zig");
 
 const testing = std.testing;
 
-/// The newest number published, swapped at `beginFrame`.
 const Counter = struct {
     pub const Delivery = ?u32;
     pub const View = ?u32;
@@ -41,9 +40,8 @@ const RelayedUi = zui.Context(.{
     .Sources = Sources,
 });
 
-/// Copies each record it is handed into memory of its own, since a relayed
-/// record lives only for the call.
-const Recorder = struct {
+/// A relayed record lives only for the call.
+const CopyingRecorder = struct {
     const capacity = 8;
 
     params: [capacity]zui.FrameParams = undefined,
@@ -54,12 +52,12 @@ const Recorder = struct {
     text_len: usize = 0,
     count: usize = 0,
 
-    fn listener(self: *Recorder) RelayedUi.Relay {
+    fn listener(self: *CopyingRecorder) RelayedUi.Relay {
         return .{ .context = self, .relayFn = keep };
     }
 
     fn keep(context: *anyopaque, record: *const RelayedUi.FrameRecord) void {
-        const self: *Recorder = @ptrCast(@alignCast(context));
+        const self: *CopyingRecorder = @ptrCast(@alignCast(context));
         const index = self.count;
         self.count += 1;
         self.params[index] = record.params;
@@ -73,14 +71,14 @@ const Recorder = struct {
         self.deliveries[index] = record.deliveries.?.*;
     }
 
-    fn copyText(self: *Recorder, typed: []const u8) []const u8 {
+    fn copyText(self: *CopyingRecorder, typed: []const u8) []const u8 {
         const copy = self.text_bytes[self.text_len..][0..typed.len];
         @memcpy(copy, typed);
         self.text_len += typed.len;
         return copy;
     }
 
-    fn recordAt(self: *const Recorder, index: usize) RelayedUi.FrameRecord {
+    fn recordAt(self: *const CopyingRecorder, index: usize) RelayedUi.FrameRecord {
         return .{ .params = self.params[index], .events = self.events[index][0..self.event_counts[index]], .deliveries = &self.deliveries[index] };
     }
 };
@@ -105,13 +103,12 @@ const click_and_typing = [_]zui.Event{
     .{ .pointer_up = .{ .pointer = mouse_at_save } },
     .{ .text = "hi" },
 };
-/// Six events where the context keeps four.
+/// Two more events than the context keeps.
 const overflowing = [_]zui.Event{
     .{ .text = "a" }, .{ .text = "b" }, .{ .text = "c" }, .{ .text = "d" }, .{ .text = "e" }, .{ .text = "f" },
 };
 const session = [_][]const zui.Event{ &.{}, &click_and_typing, &overflowing, &.{} };
 
-/// Each frame's commands, as `expectEqualDeep` compares them.
 const Drawn = struct {
     commands: [session.len][32]RelayedUi.RenderCommand = undefined,
     counts: [session.len]usize = undefined,
@@ -132,7 +129,7 @@ test "a relayed session is the records applied, with each source's delivery, and
     var ui: RelayedUi = try .init(testing.allocator, testing.io, &text_contract);
     defer ui.deinit(testing.allocator);
     var sources: Sources = .{};
-    var recorder: Recorder = .{};
+    var recorder: CopyingRecorder = .{};
     ui.relayTo(recorder.listener());
 
     var clicks: u32 = 0;
@@ -164,7 +161,7 @@ test "a relayed session is the records applied, with each source's delivery, and
     var replayed_ui: RelayedUi = try .init(testing.allocator, testing.io, &text_contract);
     defer replayed_ui.deinit(testing.allocator);
     var replayed_sources: Sources = .{};
-    var replay_recorder: Recorder = .{};
+    var replay_recorder: CopyingRecorder = .{};
     replayed_ui.relayTo(replay_recorder.listener());
     var replayed_clicks: u32 = 0;
     for (0..session.len) |index| {

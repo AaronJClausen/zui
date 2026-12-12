@@ -68,8 +68,7 @@ test "clipping one axis leaves the other to the enclosing clip" {
 
 const list: zui.Id = .of("list");
 
-/// A 100×50 vertical scroll container holding five 20-high rows: content
-/// 100 high, so the largest offset is 50.
+/// Content 100 high in a 50-high container, so the largest offset is 50.
 fn scrollList(ui: *Ui) void {
     ui.open(.{ .id = list, .layout = fixedColumn(100, 50), .scroll = .{} });
     for (0..5) |row| ui.box(.{ .id = .indexed("row", row), .layout = fixed(100, 20), .decoration = .{ .background = .white } });
@@ -473,9 +472,6 @@ const dialog: zui.Id = .of("dialog");
 const dialog_part: zui.Id = .of("dialog part");
 const dialog_button: zui.Id = .of("dialog button");
 
-/// A page, a dialog over it with a part floating at `z = 1` in its corner
-/// and a button filling it declared after the part, and a badge at
-/// `z = 10` declared after the dialog.
 fn declareDialog(ui: *Ui) void {
     ui.box(.{ .layout = fixed(200, 200), .decoration = .{ .background = .rgb(0x000000) } });
     ui.open(.{ .id = dialog, .layout = fixed(100, 100), .decoration = .{ .background = .rgb(0x000032) }, .floating = .{ .attach_to = .root, .z = 50, .stack = .frame } });
@@ -511,8 +507,6 @@ test "a floating element with z = 1 inside a dialog paints and is hit above the 
 const tooltip: zui.Id = .of("tooltip");
 const card_sibling: zui.Id = .of("card sibling");
 
-/// An isolated card holding a part at `z = 1` and a tooltip that leaves
-/// for the root's context, which reaches over the card's sibling below it.
 fn declareIsolatedCard(ui: *Ui) void {
     ui.open(.{ .isolate = true, .layout = fixedColumn(100, 100), .decoration = .{ .background = .rgb(0x000010) } });
     ui.box(.{ .layout = fixed(30, 30), .decoration = .{ .background = .rgb(0x000011) }, .floating = .{} });
