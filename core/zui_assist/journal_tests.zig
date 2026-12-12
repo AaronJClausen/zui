@@ -39,8 +39,8 @@ const VesselTable = struct {
     }
 };
 
-/// A domain the journal cannot take by itself: its slots live behind a
-/// slice, so it writes and restores them by its own pair, keyed by slot.
+/// Its slots live behind a slice, so it takes and restores them by its own
+/// pair, keyed by slot.
 const Schedule = struct {
     week: u16 = 0,
     slots: []u8,
@@ -110,8 +110,6 @@ fn berths(harbour: *Harbour) [4]u8 {
     return result;
 }
 
-/// Runs an agent that moves vessels 1, 2 and 3 to berths 11, 12 and 13,
-/// and copies the run's bytes, as storage would keep them, into `stored`.
 fn runThatMovesThreeVessels(journal: *HarbourJournal, harbour: *Harbour, stored: []u8) ![]const u8 {
     _ = try journal.beginRun(agent);
     journal.touch(harbour, .vessels);
@@ -408,7 +406,7 @@ test "a run whose state does not fit run_bytes runs as one that cannot be undone
     var journal: zui_assist.Journal(Survey, .{ .run_bytes = 64 * 1024 }) = try .init(testing.allocator);
     defer journal.deinit(testing.allocator);
 
-    try testing.expect(journal.measure(survey, .chart) > 64 * 1024);
+    try testing.expect(journal.bytesNeededToTake(survey, .chart) > 64 * 1024);
     _ = try journal.beginRun(agent);
     journal.touch(survey, .chart);
     try testing.expect(!journal.runIsUndoable());

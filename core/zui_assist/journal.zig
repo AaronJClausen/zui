@@ -10,8 +10,8 @@ const Half = snapshot.Half;
 
 /// The limits of the journal in memory, each fixed at `init`.
 pub const JournalConfig = struct {
-    /// One run's journal; the journal holds two, the run being made and
-    /// the run read back. 64 KiB to 1 << 30.
+    /// One run's bytes; the journal holds two runs, one made and one read
+    /// back. 64 KiB to 1 << 30.
     run_bytes: u32 = 4 << 20,
     /// Steps of one run; 1 to 65535.
     max_run_steps: u16 = 1024,
@@ -31,13 +31,10 @@ pub const person_agent_id: u32 = 0;
 /// at a character's boundary.
 pub const max_text_bytes = 1024;
 
-/// The most changed-since conflicts a taking back lists; past it they are
-/// counted.
+/// The most conflicts `conflicts` lists; the rest are only counted.
 pub const max_conflicts_listed = 64;
 
-/// How a run ended: its steps all done, halted by a step that failed,
-/// stopped by the person, or cut short by a disconnect or the end of its
-/// grant.
+/// How a run ended; `cut_short` is a disconnect or the end of its grant.
 pub const Outcome = enum(u8) { done, halted, stopped, cut_short };
 
 /// Who ran what.
@@ -85,9 +82,8 @@ pub const RecordedStep = struct {
     step: Step,
 };
 
-/// Whether a step must ask the person before it runs: an irreversible one
-/// asks on every run, whatever was answered before and whatever is
-/// granted.
+/// Whether a step asks the person before it runs: an irreversible one asks
+/// on every run, whatever was answered or granted before.
 pub fn needsConfirmation(effect: StepEffect) bool {
     return effect == .irreversible;
 }
@@ -105,29 +101,25 @@ pub const Compensator = struct {
 
 /// What did not fit, counted since `init`.
 pub const JournalDiagnostics = struct {
-    /// Runs whose before halves or compensable steps did not fit
-    /// `run_bytes`, which cannot be undone.
+    /// Runs whose before halves or compensable steps did not fit `run_bytes`.
     runs_not_undoable: u32 = 0,
-    /// After halves left out: those runs are undone from their before
-    /// halves, and what they changed is not known item by item.
+    /// Their runs are undone from their before halves, and what they
+    /// changed is not known item by item.
     afters_left_out: u32 = 0,
-    /// Steps past `max_run_steps` or `run_bytes`, left out of the run.
+    /// Steps past `max_run_steps` or `run_bytes`.
     steps_left_out: u32 = 0,
-    /// Halves with more than `max_run_items` items, which were not compared
-    /// item by item.
+    /// Halves compared, or items restored, past `max_run_items`.
     items_past_capacity: u32 = 0,
     /// Stored schemas past `max_schema_entries`, whose domains were not
     /// restored.
     schemas_past_capacity: u32 = 0,
     /// Takings back the opened run had no room to record.
     takings_back_unrecorded: u32 = 0,
-    /// Domains whose restore refused the bytes.
     restores_refused: u32 = 0,
 };
 
 /// Why `open` could not read a run back.
 pub const OpenError = error{
-    /// The bytes do not start with the journal's magic.
     NotAJournal,
     UnsupportedVersion,
     Corrupt,
@@ -140,11 +132,9 @@ pub const TakeBackError = error{
     NoRunOpen,
     /// A run is being made; a taking back is a run of its own.
     RunInProgress,
-    /// The run's before halves did not fit, so it was run as one that
-    /// cannot be undone.
+    /// The run's before halves did not fit.
     NotUndoable,
-    /// The run has compensable steps, whose inverses only the caller can
-    /// call.
+    /// The run has compensable steps, and no `compensator` was given.
     NeedsCompensator,
 };
 
@@ -274,7 +264,6 @@ fn sameItem(a: ?[]const u8, b: ?[]const u8) bool {
     return std.mem.eql(u8, a.?, b.?);
 }
 
-/// Walks the keys of two sorted indexes together, each key once.
 const KeyMerge = struct {
     left: []const IndexEntry,
     right: []const IndexEntry,
@@ -291,11 +280,10 @@ const KeyMerge = struct {
     }
 };
 
-/// One piece of a domain the run changed: the part that is not an item
-/// when `key` is null, or the item keyed `key`. Bytes are as the domain's
-/// snapshot wrote them, and valid until the journal is next used.
+/// A piece the run changed: the item keyed `key`, or the domain's whole
+/// part when `key` is null. Its bytes are valid until the journal is next
+/// used.
 pub const Change = struct {
-    /// Whether the run added the piece, removed it, or changed it.
     pub const Kind = enum { added, removed, changed };
 
     key: ?u64,
@@ -304,8 +292,7 @@ pub const Change = struct {
     after: ?[]const u8,
 };
 
-/// The difference between a domain's before and after halves, item by
-/// item, the whole part first.
+/// A domain's changes, the whole part first, then item by item.
 pub const ChangeIterator = struct {
     before_whole: []const u8,
     after_whole: []const u8,
@@ -314,7 +301,7 @@ pub const ChangeIterator = struct {
     after: []const IndexEntry,
     merge: KeyMerge,
 
-    /// The next piece the run changed, or null after the last.
+    /// The next change, or null after the last.
     pub fn next(self: *ChangeIterator) ?Change {
         if (!self.whole_done) {
             self.whole_done = true;
@@ -333,11 +320,8 @@ pub const ChangeIterator = struct {
     }
 };
 
-/// The journal of an application's runs: it takes each domain a run may
-/// change before the run's first step that changes it, and again after the
-/// run's last, keeps the run's steps, and undoes the run whole, or takes
-/// back one domain or one item of one, in this session or another. Its
-/// memory is fixed at `init`.
+/// The journal of an application's runs, which undoes a run whole or takes
+/// back one domain or item of it, in this session or another.
 ///
 /// ```zig
 /// const HarbourJournal = zui_assist.Journal(App, .{ .application_name = "Harbour" });
@@ -377,21 +361,19 @@ pub fn Journal(comptime App: type, comptime config: JournalConfig) type {
             item: struct { domain: Domain, key: u64 },
         };
 
-        /// How `takeBack` treats what changed since the run, how it calls
-        /// inverses, and the wall clock it journals.
+        /// How `takeBack` treats later changes and calls inverses.
         pub const TakeBackOptions = struct {
-            /// Takes back what changed since the run too, which the person
-            /// confirmed having seen all three values of.
+            /// Takes back what changed since the run too, once the person has
+            /// seen all three values.
             confirm_changed_since: bool = false,
             compensator: ?Compensator = null,
             started_ns: i64 = 0,
             ended_ns: i64 = 0,
         };
 
-        /// An item, or a domain's whole part when `key` is null, changed
-        /// since the run, which was not taken back: as before the run, as
-        /// the run left it (null when the run's after halves were left out
-        /// or the item did not exist), and as it is now.
+        /// A piece changed since the run, so not taken back; a null `key` is
+        /// the domain's whole part. `after` is null when the run's after
+        /// halves were left out or the run left no such item.
         pub const Conflict = struct {
             domain: Domain,
             key: ?u64,
@@ -402,24 +384,19 @@ pub fn Journal(comptime App: type, comptime config: JournalConfig) type {
 
         /// What a taking back did, and what it left.
         pub const TakeBackReport = struct {
-            /// The person's run that journaled the taking back, which can be
-            /// undone in turn.
+            /// The person's run that journaled this, which can be undone in turn.
             person_run: u64,
             /// That run's bytes, valid until the next `beginRun`.
             person_run_bytes: []const u8 = &.{},
             wholes_restored: u32 = 0,
             items_restored: u32 = 0,
-            /// Pieces changed since the run and not taken back, listed by
-            /// `conflicts`.
+            /// Pieces not taken back, listed by `conflicts`.
             changed_since: u32 = 0,
             compensated_steps: u32 = 0,
-            /// Steps listed as done, which nothing undoes.
             irreversible_steps: u32 = 0,
-            /// Domains whose restore refused their bytes, or whose bytes were
-            /// past a capacity.
+            /// Domains whose restore refused their bytes, or past a capacity.
             domains_refused: u32 = 0,
-            /// Domains not taken back because the person's run had no room
-            /// to take them first.
+            /// Domains the person's run had no room to take first.
             domains_left_out: u32 = 0,
             rows_without_room: u32 = 0,
             restore: std.EnumArray(Domain, RestoreReport) = .initFill(.{}),
@@ -435,8 +412,7 @@ pub fn Journal(comptime App: type, comptime config: JournalConfig) type {
             started_ns: i64,
             ended_ns: i64,
             undoable: bool,
-            /// Its after halves were kept, so what it changed is known
-            /// item by item.
+            /// Its after halves were kept, so its changes are known item by item.
             afters_known: bool,
             step_count: u32,
         };
@@ -479,12 +455,10 @@ pub fn Journal(comptime App: type, comptime config: JournalConfig) type {
         making: Making = .{},
         opened: ?Opened = null,
         diagnostics: JournalDiagnostics = .{},
-        /// The number the next run takes; storage sets it past the runs it
-        /// keeps.
+        /// Storage sets it past the runs it keeps.
         next_run_number: u64 = 1,
 
-        /// Reserves every store of the journal from `gpa`; nothing is allocated
-        /// after.
+        /// Allocates every buffer from `gpa`; nothing is allocated after.
         pub fn init(gpa: std.mem.Allocator) std.mem.Allocator.Error!Self {
             const making_buffer = try gpa.alloc(u8, config.run_bytes);
             errdefer gpa.free(making_buffer);
@@ -588,10 +562,9 @@ pub fn Journal(comptime App: type, comptime config: JournalConfig) type {
             return .{ .buffer = self.making_buffer[0 .. self.making_buffer.len - end_section_bytes], .len = self.making_len };
         }
 
-        /// Takes `domain` before the first step of the running run that may
-        /// change it; again in the same run, it does nothing. A domain
-        /// whose state does not fit leaves the run one that cannot be
-        /// undone, which `JournalDiagnostics` counts.
+        /// Takes `domain` before the running run first changes it; later
+        /// calls in the run do nothing. A domain that does not fit makes the
+        /// run not undoable.
         pub fn touch(self: *Self, app: *App, domain: Domain) void {
             const index = @intFromEnum(domain);
             if (!self.making.active or self.making.taken[index]) return;
@@ -609,9 +582,8 @@ pub fn Journal(comptime App: type, comptime config: JournalConfig) type {
             self.diagnostics.runs_not_undoable += 1;
         }
 
-        /// The bytes taking `domain` now would need, which a runner
-        /// compares with `run_bytes` before a run starts.
-        pub fn measure(self: *const Self, app: *App, domain: Domain) usize {
+        /// A runner compares it with `run_bytes` before a run starts.
+        pub fn bytesNeededToTake(self: *const Self, app: *App, domain: Domain) usize {
             _ = self;
             var writer: SnapshotWriter = .counter();
             switch (domain) {
@@ -675,9 +647,8 @@ pub fn Journal(comptime App: type, comptime config: JournalConfig) type {
             try appender.endSection(section);
         }
 
-        /// Ends the running run: takes every domain it took before again,
-        /// and returns the run's bytes, which storage keeps and `open`
-        /// reads back, valid until the next `beginRun`.
+        /// Ends the running run, takes its domains again, and returns its
+        /// bytes for storage, valid until the next `beginRun`.
         pub fn endRun(self: *Self, app: *App, outcome: Outcome, ended_ns: i64) []const u8 {
             if (!self.making.active) return &.{};
             if (self.making.undoable) {
@@ -706,8 +677,7 @@ pub fn Journal(comptime App: type, comptime config: JournalConfig) type {
             return self.making.active and self.making.undoable;
         }
 
-        /// Reads a run back, from this session or one before it, for
-        /// `changes`, `steps` and `takeBack`.
+        /// Reads a run back, from this session or one before it.
         pub fn open(self: *Self, bytes: []const u8) OpenError!void {
             self.opened = null;
             if (bytes.len > self.reading_buffer.len) return error.TooLarge;
@@ -865,9 +835,8 @@ pub fn Journal(comptime App: type, comptime config: JournalConfig) type {
             return parseStep(self.reading_buffer[payload_start..][0..@intCast(length)]) catch unreachable;
         }
 
-        /// Why `changes` could not compare a domain's halves: no run is
-        /// open, a half is not what its snapshot writes, or a half holds more
-        /// than `max_run_items` items.
+        /// Why `changes` could not compare a domain's halves; `TooManyItems`
+        /// is a half past `max_run_items`.
         pub const ChangesError = error{ NoRunOpen, Corrupt, TooManyItems };
 
         /// What the opened run changed in `domain`, item by item; null when
@@ -902,19 +871,18 @@ pub fn Journal(comptime App: type, comptime config: JournalConfig) type {
             };
         }
 
-        /// The pieces the last `takeBack` found changed since the run and
-        /// did not take back, each with all three values.
+        /// The pieces the last `takeBack` left because they changed since
+        /// the run.
         pub fn conflicts(self: *const Self) []const Conflict {
             return self.conflict_list[0..@min(self.conflict_count, max_conflicts_listed)];
         }
 
-        /// Undoes the opened run whole, or takes back one domain or one item
-        /// of one. An item still as the run left it gets its value from
-        /// before the run; one changed since is listed by `conflicts` and
-        /// taken back only with `confirm_changed_since`. Undoing the run
-        /// whole first calls its compensable steps' inverses, newest first.
-        /// What it does is journaled as a run of the person's, whose bytes
-        /// the report holds, so it can be undone in turn.
+        /// Undoes the opened run whole, or takes back one domain or item.
+        /// A piece still as the run left it gets its value from before the run.
+        /// A piece changed since is listed by `conflicts`, and taken back only
+        /// with `confirm_changed_since`. Undoing the whole run first calls
+        /// its compensable steps' inverses, newest first. It is journaled as
+        /// a person's run, which can be undone in turn.
         pub fn takeBack(self: *Self, app: *App, selection: Selection, options: TakeBackOptions) TakeBackError!TakeBackReport {
             const opened: *Opened = if (self.opened) |*known| known else return error.NoRunOpen;
             if (self.making.active) return error.RunInProgress;

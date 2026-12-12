@@ -55,7 +55,7 @@ export fn zuiAssistJournalCheck(memory_bytes: [*]u8, memory_len: usize, slot_byt
     var journal = CheckJournal.init(memory.allocator()) catch return 0;
     defer journal.deinit(memory.allocator());
     var harbour: CheckHarbour = .{ .schedule = .{ .slots = slot_bytes[0..slot_len] } };
-    var total = journal.measure(&harbour, .vessels);
+    var total = journal.bytesNeededToTake(&harbour, .vessels);
     _ = journal.beginRun(.{ .agent_id = 1, .agent_name = "check", .what = "check" }) catch return 0;
     journal.touch(&harbour, .vessels);
     journal.touch(&harbour, .schedule);
