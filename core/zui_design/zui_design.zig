@@ -569,7 +569,11 @@ pub const builtInRoleOf = palette.builtInRoleOf;
 /// How an extra role is colored: as a built-in role, a kind, or the text
 /// on one.
 pub const ExtraColoring = palette.ExtraColoring;
-/// An extra role's coloring, from its `zuiKinds` and `zuiPairs`.
+/// An extra role's coloring, from its `zuiKinds` and `zuiPairs`. A role
+/// paired with a built-in role takes that role's partner, as `chart_line`
+/// paired with `surface` is drawn as `on_surface`. In a cycle of extra
+/// roles, as `.brand = .on_brand, .on_brand = .brand`, the one declared
+/// first is `accent` and the rest alternate `on_accent` and `accent`.
 pub const extraColoringOf = palette.extraColoringOf;
 /// The role each built-in role is checked against.
 pub const partnerOf = palette.partnerOf;

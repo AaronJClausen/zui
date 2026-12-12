@@ -1,5 +1,3 @@
-//! `zui.design.Oklch` through `zui_color`'s conversions.
-
 const zui = @import("zui");
 const zui_color = @import("zui_color");
 
@@ -9,14 +7,13 @@ pub fn oklchOfColor(color: zui.Color) Oklch {
     return designOklch(zui_color.Oklch.fromColor(color));
 }
 
-/// `color` in linear sRGB, its chroma reduced until sRGB can show it,
-/// keeping its lightness and hue.
+/// Reduces chroma until sRGB can show the color, keeping lightness and hue.
 pub fn gamutMappedLinear(color: Oklch) [3]f32 {
     return colorOklch(color).toLinearInGamut();
 }
 
-/// The most chroma sRGB can show at `lightness` and `hue`, to within
-/// 1/4096 of 0.4: none at black and at white.
+/// The most chroma sRGB can show at `lightness` and `hue`, to within 1/4096
+/// of 0.4: none at black and at white.
 pub fn mostChromaInSrgb(lightness: f32, hue: f32) f32 {
     if (lightness <= 0 or lightness >= 1) return 0;
     var shown: f32 = 0;
@@ -31,7 +28,7 @@ pub fn mostChromaInSrgb(lightness: f32, hue: f32) f32 {
 
 const chroma_search_steps = 12;
 
-/// `amount` 0 is `from`, 1 is `to`, mixed in OKLab.
+/// `amount` 0 is `from`, 1 is `to`.
 pub fn mix(from: Oklch, to: Oklch, amount: f32) Oklch {
     return designOklch(colorOklch(from).toOklab().mix(colorOklch(to).toOklab(), amount).toOklch());
 }

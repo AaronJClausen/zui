@@ -6,7 +6,6 @@ const ColorRole = zui.design.ColorRole;
 const Elevation = zui.design.Elevation;
 const Scheme = palette.Scheme;
 
-/// One elevation's shadow and rim in one scheme.
 pub const Level = struct {
     surface: ColorRole,
     rim: bool,
@@ -19,8 +18,7 @@ pub const Level = struct {
 
 pub const Levels = std.EnumArray(Elevation, Level);
 
-/// Dark's shadows are denser, since a shadow on a dark page shows less;
-/// its height reads mostly from the lighter surface and the lit rim.
+/// Dark's shadows are denser, since a shadow on a dark page shows less.
 pub const levels: std.EnumArray(Scheme, Levels) = .init(.{
     .light = light,
     .dark = dark,
@@ -42,7 +40,6 @@ const dark: Levels = .init(.{
     .topmost = .{ .surface = .surface_overlay, .rim = true, .offset = .{ 0, 20 }, .blur = 48, .spread = -6, .alpha = 0.58 },
 });
 
-/// Each level of `scheme` in the context's types, from the idle palette.
 pub fn write(idle: palette.Palette, scheme: palette.DialedScheme, tokens: anytype) void {
     const Color = @TypeOf(tokens.colors).Value.Value;
     for (std.enums.values(Elevation)) |elevation| {
@@ -57,9 +54,8 @@ pub fn write(idle: palette.Palette, scheme: palette.DialedScheme, tokens: anytyp
     }
 }
 
-/// `elevation`'s level at `scheme`'s position of the dial: its shadow's
-/// measures in proportion between the ends, its surface and rim the
-/// nearer end's.
+/// The shadow's measures lie between the dial's ends; the surface and rim come
+/// from the nearer end.
 fn levelAt(scheme: palette.DialedScheme, elevation: Elevation) Level {
     const at_normal = levels.get(.of(scheme.side, .normal)).get(elevation);
     const at_high = levels.get(.of(scheme.side, .high)).get(elevation);
