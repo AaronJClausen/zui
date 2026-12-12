@@ -16,13 +16,8 @@ const Output = configuration.Output;
 const InitError = configuration.InitError;
 const Record = format.Record;
 
-/// The collector's own zones, after the core's in the zone table.
 pub const CollectorZone = enum { profile_calibration, profile_writer, profile_flush };
 
-/// Where each kind of zone starts in the zone table: the core's, the
-/// collector's, each field of `std.Io.VTable`, `task` and
-/// `wait_for_events`, each `zui.Limit`, then the application's in the
-/// order of their first call.
 pub const zone_ids = struct {
     const operations_of_no_vtable_field = [_][:0]const u8{ "task", "wait_for_events" };
     pub const io_names = std.meta.fieldNames(std.Io.VTable).* ++ operations_of_no_vtable_field;
@@ -43,8 +38,6 @@ pub const zone_ids = struct {
         return @intCast(first_limit + @intFromEnum(of));
     }
 
-    /// The id of the `std.Io.VTable` field `field`, of `task` or of
-    /// `wait_for_events`.
     pub fn io(comptime field: []const u8) u16 {
         const index = comptime for (io_names, 0..) |name, index| {
             if (std.mem.eql(u8, name, field)) break index;
@@ -53,7 +46,6 @@ pub const zone_ids = struct {
     }
 };
 
-/// The most `Io`s `Io(inner)` wraps in a process, over every run.
 const most_wrapped_ios = std.math.maxInt(u8);
 
 const assigning: u16 = 0xFFFD;
@@ -79,11 +71,9 @@ const SiteInfo = struct {
     column: u32 = 0,
 };
 
-/// One call site's entry: its id in this run's zone table, beside the
-/// run it was given in.
 const Site = struct {
     info: SiteInfo,
-    /// The run's generation in the high half, the id in the low.
+    /// The run's generation in the high half, the zone id in the low.
     state: std.atomic.Value(u32) = .init(0),
 };
 
@@ -93,11 +83,8 @@ fn SiteOf(comptime info: SiteInfo) type {
     };
 }
 
-/// The collector, built whether `-Dzui-profile` is given or not, so its
-/// tests run in every build: `zui_profile`'s API is `Collector(enabled)`.
 pub fn Collector(comptime enabled: bool) type {
     return struct {
-        /// A zone begun by `zone`; `end` ends it.
         pub const Zone = if (enabled) RecordedZone else EmptyZone;
 
         const RecordedZone = struct {
@@ -112,7 +99,6 @@ pub fn Collector(comptime enabled: bool) type {
             pub inline fn end(_: EmptyZone) void {}
         };
 
-        /// Begins a zone named by its call site, `source` being `@src()`.
         pub inline fn zone(comptime source: anytype) Zone {
             comptime checks.zoneSource(@TypeOf(source));
             if (!enabled) return .{};
@@ -120,7 +106,6 @@ pub fn Collector(comptime enabled: bool) type {
             return beginSite(&Static.site);
         }
 
-        /// Records an instant labelled `label`, a comptime-known string.
         pub inline fn mark(comptime label: anytype) void {
             comptime checks.label("mark", @TypeOf(label));
             if (!enabled) return;
@@ -128,7 +113,6 @@ pub fn Collector(comptime enabled: bool) type {
             recordSite(&Static.site, .mark);
         }
 
-        /// Labels the memory `bytes` spans as `label`.
         pub inline fn region(comptime label: anytype, bytes: []const u8) void {
             comptime checks.label("region", @TypeOf(label));
             if (!enabled) return;
@@ -136,8 +120,6 @@ pub fn Collector(comptime enabled: bool) type {
             recordRegion(&Static.site, bytes);
         }
 
-        /// The host's wait begun by `waitForEvents`; `end` ends it.
-        /// Zero-sized when not enabled.
         pub const EventWait = if (enabled) RecordedEventWait else EmptyEventWait;
 
         const RecordedEventWait = struct {
@@ -150,10 +132,6 @@ pub fn Collector(comptime enabled: bool) type {
             pub inline fn end(_: EmptyEventWait) void {}
         };
 
-        /// Begins the host's wait for events, a system call of its own that
-        /// no `Io` sees, recorded as the operation `wait_for_events`, so the
-        /// analyzer leaves it out of the frame's work.
-        ///
         /// ```zig
         /// const waiting = zui_profile.waitForEvents();
         /// host.zuiWait(next);
@@ -165,8 +143,6 @@ pub fn Collector(comptime enabled: bool) type {
             return .{};
         }
 
-        /// Keeps, for each `zui.Limit`, the most a frame of a `Ui` has
-        /// needed beside its value in `Ui.limits`, recorded as it rises.
         pub fn observe(comptime Ui: type, diagnostics: *const zui.Diagnostics) void {
             comptime checks.context(Ui);
             if (!enabled) return;
@@ -184,16 +160,12 @@ pub fn Collector(comptime enabled: bool) type {
             }
         }
 
-        /// A tracer that records each of the core's zones and passes it on
-        /// to `Inner`, a tracer or `void`.
         pub fn TracerOver(comptime Inner: type) type {
             comptime checks.tracerOver(Inner);
             if (!enabled) return Inner;
             return struct {
                 const InnerSpan = if (Inner == void) void else @TypeOf(Inner.zuiBegin(zui.TraceZone.begin_frame));
 
-                /// A zone begun, and the ticks it began at; 0 when it was
-                /// not recorded.
                 pub const Span = struct {
                     zone: zui.TraceZone,
                     began: u64,
@@ -214,14 +186,10 @@ pub fn Collector(comptime enabled: bool) type {
             };
         }
 
-        /// `TracerOver(void)`.
         pub const Tracer = TracerOver(void);
 
-        /// An `Io` that records each of `inner`'s operations, its tasks and
-        /// its awaits, for the application to pass where it passed `inner`.
-        /// `inner` itself when not enabled, while no run is going, or past
-        /// `max_wrapped_ios`; wrapping the same `inner` again gives the
-        /// same `Io`.
+        /// Returns `inner` itself while no run is going or once every wrap
+        /// slot is used, and the same `Io` for the same `inner`.
         pub fn Io(inner: anytype) std.Io {
             comptime checks.io(@TypeOf(inner));
             if (!enabled) return inner;
@@ -232,8 +200,7 @@ pub fn Collector(comptime enabled: bool) type {
 
         const WrappedSlot = struct {
             slot: wrapped_io.Slot,
-            /// The generation of the last run it was counted in.
-            counted_in: u32 = 0,
+            counted_in_generation: u32 = 0,
         };
 
         var wrapped_slots: [most_wrapped_ios]WrappedSlot = undefined;
@@ -250,13 +217,13 @@ pub fn Collector(comptime enabled: bool) type {
                 run.wraps_past_max += 1;
                 return inner;
             };
-            if (wrapped.counted_in != generation) {
+            if (wrapped.counted_in_generation != generation) {
                 if (run.ios_wrapped >= run.config.max_wrapped_ios) {
                     run.wraps_past_max += 1;
                     return inner;
                 }
                 run.ios_wrapped += 1;
-                wrapped.counted_in = generation;
+                wrapped.counted_in_generation = generation;
             }
             return .{ .userdata = &wrapped.slot, .vtable = &Wrapper.vtable };
         }
@@ -272,12 +239,10 @@ pub fn Collector(comptime enabled: bool) type {
             return wrapped;
         }
 
-        /// The task the calling thread runs, 0 for none.
         threadlocal var current_task: u32 = 0;
 
-        /// Windows on x86-64 keeps a frame pointer at an offset into its
-        /// frame rather than at the saved one, so its frames do not chain;
-        /// Windows unwinds them for the collector instead.
+        /// Windows on x86-64 keeps its frame pointer at an offset into the
+        /// frame, so frames do not chain; ntdll unwinds them instead.
         const unwinds_through_ntdll = builtin.os.tag == .windows and switch (builtin.cpu.arch) {
             .x86_64, .aarch64 => true,
             else => false,
@@ -286,15 +251,12 @@ pub fn Collector(comptime enabled: bool) type {
             .x86, .x86_64, .aarch64 => true,
             else => false,
         };
-        /// Whether a wait's call stack is recorded. Where it is not, a
-        /// wait records no addresses, and none is counted as cut short.
+        /// Whether a wait records its call stack.
         pub const can_walk_frames = unwinds_through_ntdll or chains_frame_pointers;
         const most_wait_frames = 32;
-        /// The frames of the collector between the capture of a stack and
-        /// the wrapped function that began the wait.
+        /// The collector's own frames between the stack capture and the wrapped call.
         const most_recorder_frames = 8;
-        /// A frame further than this from the one inside it is taken for
-        /// the end of the stack.
+        /// A frame further than this from the one inside it ends the stack.
         const most_frame_bytes = 1 << 20;
 
         const PendingTask = struct {
@@ -304,7 +266,6 @@ pub fn Collector(comptime enabled: bool) type {
         const no_future: usize = 0;
         const taken_future: usize = 1;
 
-        /// What `Io(inner)` records, into the calling thread's ring.
         const IoRecorder = struct {
             pub fn operationId(comptime field: []const u8) u16 {
                 return zone_ids.io(field);
@@ -450,10 +411,6 @@ pub fn Collector(comptime enabled: bool) type {
             }
         };
 
-        /// Starts a run: allocates every ring and table from `gpa`, once,
-        /// calibrates the clock, measures its own cost, reads the machine,
-        /// writes the trace's first sections to `output`, starts the
-        /// writer on `io`'s concurrency, and turns recording on.
         pub fn init(gpa: std.mem.Allocator, io: std.Io, output: Output, comptime config: Config) InitError!void {
             comptime checks.config(config);
             if (!enabled) return;
@@ -462,13 +419,8 @@ pub fn Collector(comptime enabled: bool) type {
             try start(gpa, io, output, config);
         }
 
-        /// Ends the run: turns recording off, stops the writer, copies what
-        /// the rings hold, writes the closing sections and frees what
-        /// `init` allocated. Call it once the other threads that record
-        /// have stopped. A trace written to a file is then opened with
-        /// `zui-profile view`, which writes its reports and starts the
-        /// viewer, without waiting for it; without `zui-profile` on the
-        /// `PATH`, the command is printed instead.
+        /// Call it once the other threads that record have stopped. It then
+        /// spawns `zui-profile view` on a trace file, without waiting for it.
         pub fn deinit() void {
             if (!enabled) return;
             if (!started.load(.acquire)) return;
@@ -488,16 +440,12 @@ pub fn Collector(comptime enabled: bool) type {
             }
         }
 
-        /// Copies the rings to the trace on the calling thread, for an `Io`
-        /// that runs no work concurrently; recorded as `profile_flush`.
         pub fn flush() void {
             if (!enabled) return;
             if (generation_in_use.load(.acquire) == 0) return;
             copyAsZone(.profile_flush);
         }
 
-        /// The nanoseconds the calling thread's frame, from its last
-        /// `begin_frame`, spent in each zone, by the calibration so far.
         pub fn frameTimes() std.EnumArray(zui.TraceZone, u64) {
             var times: std.EnumArray(zui.TraceZone, u64) = .initFill(0);
             if (!enabled) return times;
@@ -511,12 +459,10 @@ pub fn Collector(comptime enabled: bool) type {
             return times;
         }
 
-        /// What one zone costs, its begin and end recorded: the median of
-        /// the batches `init` timed, as the analyzer takes it.
+        /// What recording one zone's begin and end costs: the median of the batches `init` timed.
         pub const OwnCost = struct {
             ticks_per_zone: f64 = 0,
-            /// With the counters read at both boundaries; 0 when the run
-            /// reads none.
+            /// 0 when the run reads no counters.
             ticks_per_zone_with_counters: f64 = 0,
             ticks_per_nanosecond: f64 = 1,
             clock_source: format.ClockSource = .monotonic,
@@ -536,8 +482,6 @@ pub fn Collector(comptime enabled: bool) type {
             return @as(f64, @floatFromInt(sorted[cost_batches / 2])) / zones_per_cost_batch;
         }
 
-        /// The running run's `OwnCost`, by the calibration so far; zero
-        /// while no run is.
         pub fn ownCost() OwnCost {
             if (!enabled or !started.load(.acquire)) return .{};
             return .{
@@ -553,38 +497,29 @@ pub fn Collector(comptime enabled: bool) type {
             mask: u32,
             /// Who records into it, in `Lease`'s bits.
             lease: std.atomic.Value(u32) = .init(Lease.unclaimed),
-            /// Whether each zone's boundaries read the thread's counters.
-            counting: bool = false,
-            /// The calls of each id in the zone table on this ring's thread,
-            /// which only it adds to, so a call costs no atomic operation.
+            reads_counters_at_boundaries: bool = false,
+            /// Only the ring's thread adds to it, so a call costs no atomic operation.
             calls: []u64,
             producer: Producer align(std.atomic.cache_line) = .{},
             consumer: Consumer align(std.atomic.cache_line) = .{},
-            /// The scheduler's switches of the ring's thread, which it opens
-            /// as it claims the ring and the writer reads.
             switches: ?perf_events.Stream = null,
             samples_switch_out: bool = false,
-            /// The thread's counters, and its cycles and loads sampled,
-            /// which it opens as it claims the ring.
             events: perf_events.ThreadEvents = .{},
-            /// The writer's own thread, whose loads are the collector's.
             writes_the_trace: bool = false,
 
             const Producer = struct {
                 head: std.atomic.Value(u32) = .init(0),
-                /// The writer's tail as last read, which can only lag.
                 cached_tail: u32 = 0,
-                /// Records dropped since the ring filled; 0 while it records.
+                /// Records dropped since the ring filled; 0 while recording.
                 dropping: u32 = 0,
                 dropping_since: u64 = 0,
                 high_water: u32 = 0,
                 dropped: std.atomic.Value(usize) = .init(0),
                 thread_id: u64 = 0,
-                /// Each recorded counter's high half as last written.
                 counter_highs: [perf_events.max_counters]u64 = @splat(unknown_high),
             };
 
-            /// A high half no counter has, so the next is written.
+            /// No counter has this high half, so the next one is always written.
             const unknown_high = std.math.maxInt(u64);
 
             const Consumer = struct {
@@ -644,16 +579,13 @@ pub fn Collector(comptime enabled: bool) type {
                 ring.producer.counter_highs = @splat(unknown_high);
             }
 
-            /// Pushes a zone's begin or end, with the thread's counters
-            /// after it when it reads them.
             inline fn pushBoundary(ring: *Ring, record: Record) void {
-                if (ring.counting) return ring.pushBoundaryWithCounters(record);
+                if (ring.reads_counters_at_boundaries) return ring.pushBoundaryWithCounters(record);
                 ring.push(record);
             }
 
-            /// The counters are read after a begin is pushed and before an
-            /// end is, so neither push is counted in the zone; their records
-            /// follow the boundary's either way.
+            /// Counters are read after a begin's push and before an end's, so
+            /// neither push counts in the zone.
             noinline fn pushBoundaryWithCounters(ring: *Ring, record: Record) void {
                 var values: perf_events.Counters.Values = undefined;
                 const counters = &ring.events.counters;
@@ -678,9 +610,8 @@ pub fn Collector(comptime enabled: bool) type {
             }
         };
 
-        /// A ring's state in its low two bits, and above them how many times
-        /// another thread has taken it over, so a thread taking back the ring
-        /// it gave back finds whether it is still the one it left.
+        /// The state in the low two bits, the takeover count above them. A
+        /// thread taking back its ring sees whether another took it over.
         const Lease = struct {
             const State = enum(u2) { unclaimed, recording, given_back, _ };
             const unclaimed: u32 = 0;
@@ -707,24 +638,20 @@ pub fn Collector(comptime enabled: bool) type {
             cost_batches: [cost_batches]u64,
             record_storage: []Record,
             rings: []Ring,
-            /// Rings a thread has claimed at least once, from the first.
+            /// `rings[0..rings_claimed]` have each been claimed at least once.
             rings_claimed: std.atomic.Value(u32),
             rings_given_back: std.atomic.Value(u32),
             threads_holding_rings: std.atomic.Value(u32),
             most_threads_holding_rings: std.atomic.Value(u32),
-            /// The loads of the threads whose rings others took over.
-            loads_of_threads_gone: perf_events.LoadsTally,
+            loads_of_rings_taken_over: perf_events.LoadsTally,
             sites: []*Site,
             sites_assigned: std.atomic.Value(u32),
             call_storage: []u64,
-            /// The calls of threads past `max_threads`, which have no ring.
             calls_without_ring: []std.atomic.Value(usize),
             output: *std.Io.Writer,
             output_file: ?std.Io.File,
             file_writer: std.Io.File.Writer,
             output_buffer: []u8,
-            /// The file the trace went to, which `deinit` opens the viewer
-            /// on; null for a writer.
             output_path: ?[]const u8,
             output_failed: bool,
             output_mutex: std.Io.Mutex,
@@ -739,8 +666,7 @@ pub fn Collector(comptime enabled: bool) type {
             ios_wrapped: u32,
             wraps_past_max: usize,
             next_task: std.atomic.Value(u32),
-            /// From the inner `Io`'s future to the task it runs, open
-            /// addressed in twice `max_pending_tasks` slots or more.
+            /// Open-addressed map from the inner `Io`'s future to its task.
             pending: []PendingTask,
             pending_mask: usize,
             pending_count: std.atomic.Value(u32),
@@ -754,14 +680,10 @@ pub fn Collector(comptime enabled: bool) type {
             samples_lost: u64,
             sample_stacks_cut_short: u64,
             deepest_sample_stack: u8,
-            /// What each thread opens as it claims its ring, as `init`
-            /// found the kernel and the processor allow.
             event_plan: perf_events.Plan,
             counters_missing: ?Missing,
             sampling_missing: ?Missing,
             loads_missing: ?Missing,
-            /// What the run had is not what `init` wrote, so `deinit`
-            /// writes it again.
             capabilities_changed: bool,
             machine_state_known: bool,
             counters_read_by: format.CounterReading,
@@ -769,8 +691,6 @@ pub fn Collector(comptime enabled: bool) type {
             modules: modules.Table,
         };
 
-        /// Why the run lacks its counters, its sampling or its precise
-        /// loads.
         const Missing = union(enum) {
             not_asked,
             not_sampling,
@@ -783,15 +703,9 @@ pub fn Collector(comptime enabled: bool) type {
         };
 
         const ThisThread = struct {
-            /// The run `ring` is of; while it is not the running run's, the
-            /// next record claims a ring.
             generation: u32 = 0,
             ring: ?*Ring = null,
-            /// Whether the thread claimed `ring` inside a task, and gives
-            /// it back when its outermost task ends.
             gives_ring_back: bool = false,
-            /// The ring the thread gave back, under the lease it left, of
-            /// the run `given_back_in`: the first it tries to take back.
             given_back: ?*Ring = null,
             given_back_lease: u32 = 0,
             given_back_in: u32 = 0,
@@ -800,7 +714,6 @@ pub fn Collector(comptime enabled: bool) type {
 
         var run: Run = undefined;
         var started: std.atomic.Value(bool) = .init(false);
-        /// The running run's generation, 1 to 65535; 0 while not recording.
         var generation_in_use: std.atomic.Value(u32) = .init(0);
         var last_generation: u16 = 0;
         threadlocal var this_thread: ThisThread = .{};
@@ -831,9 +744,7 @@ pub fn Collector(comptime enabled: bool) type {
             return calls;
         }
 
-        /// Takes back the ring the thread gave back, or claims one no thread
-        /// has, or takes over one another thread gave back; with none, the
-        /// thread records nothing and tries again at its next record.
+        /// With no ring free, the thread records nothing and tries again at its next record.
         noinline fn claimRing(generation: u32) void {
             this_thread.ring = null;
             this_thread.generation = 0;
@@ -892,15 +803,12 @@ pub fn Collector(comptime enabled: bool) type {
             return null;
         }
 
-        /// Copies what the ring's last thread recorded, and its samples, to
-        /// the trace, closes that thread's events, and writes a `THRD` naming
-        /// the calling thread, whose records follow it.
         fn handOver(ring: *Ring, index: usize) void {
             run.output_mutex.lockUncancelable(run.io);
             defer run.output_mutex.unlock(run.io);
             copyRing(ring, index);
             if (!ring.writes_the_trace) {
-                if (ring.events.readLoads()) |reading| run.loads_of_threads_gone.add(reading);
+                if (ring.events.readLoads()) |reading| run.loads_of_rings_taken_over.add(reading);
             }
             closeRingEvents(ring);
             ring.producer.thread_id = machine.threadId();
@@ -913,9 +821,8 @@ pub fn Collector(comptime enabled: bool) type {
             }
         }
 
-        /// A thread of an `Io`'s pool runs a task now and then, so a ring
-        /// claimed in a task is given back as the outermost task ends, to be
-        /// taken back by this thread or taken over by another.
+        /// A pool thread runs tasks only now and then, so a ring claimed in a
+        /// task goes back when the outermost task ends.
         fn giveBackRingTakenInTask() void {
             if (!this_thread.gives_ring_back) return;
             const ring = this_thread.ring orelse return;
@@ -945,12 +852,12 @@ pub fn Collector(comptime enabled: bool) type {
         fn openEvents(ring: *Ring) void {
             var refusals: perf_events.Refusals = .{};
             ring.events = perf_events.ThreadEvents.open(run.event_plan, &refusals);
-            ring.counting = ring.events.counters.recorded_count > 0;
+            ring.reads_counters_at_boundaries = ring.events.counters.recorded_count > 0;
         }
 
         fn noteLoadsCountedNone() void {
             if (run.loads_missing != null) return;
-            var tally = run.loads_of_threads_gone;
+            var tally = run.loads_of_rings_taken_over;
             for (run.rings) |*ring| {
                 if (ring.writes_the_trace) continue;
                 if (ring.events.readLoads()) |reading| tally.add(reading);
@@ -965,7 +872,7 @@ pub fn Collector(comptime enabled: bool) type {
         }
 
         fn closeRingEvents(ring: *Ring) void {
-            ring.counting = false;
+            ring.reads_counters_at_boundaries = false;
             if (ring.switches) |*stream| stream.close();
             ring.switches = null;
             ring.events.close();
@@ -1050,8 +957,7 @@ pub fn Collector(comptime enabled: bool) type {
             recording.push(.{ .ticks = start_address + bytes.len, .zone = id, .kind = .region, .detail = format.region_end });
         }
 
-        /// Records a zone of the core's or the collector's, and returns
-        /// the ticks it read; 0 when it recorded nothing.
+        /// Returns the ticks read, or 0 when nothing was recorded.
         inline fn recordFixed(id: u16, kind: format.Kind) u64 {
             const generation = generation_in_use.load(.acquire);
             if (generation == 0) return 0;
@@ -1077,7 +983,7 @@ pub fn Collector(comptime enabled: bool) type {
                 .rings_given_back = .init(0),
                 .threads_holding_rings = .init(0),
                 .most_threads_holding_rings = .init(0),
-                .loads_of_threads_gone = .{},
+                .loads_of_rings_taken_over = .{},
                 .sites = &.{},
                 .sites_assigned = .init(0),
                 .call_storage = &.{},
@@ -1189,10 +1095,6 @@ pub fn Collector(comptime enabled: bool) type {
             };
         }
 
-        /// Decides what each thread opens as it claims its ring: what the
-        /// `Config` asks for, less what the kernel refuses the calling
-        /// thread, and the counters if the processor cannot count them all
-        /// at once.
         fn decideEvents(io: std.Io) void {
             const config = run.config;
             const sampling = config.sampling;
@@ -1219,9 +1121,8 @@ pub fn Collector(comptime enabled: bool) type {
             var refusals: perf_events.Refusals = .{};
             var probed = perf_events.ThreadEvents.open(plan.*, &refusals);
             defer probed.close();
-            // A switch off the processor and back brings each event's page
-            // up to date, and the spin after it gives each its time on the
-            // processor, or shows it got none.
+            // Switching off the processor and back updates each event's page;
+            // the spin gives each event processor time, or shows it got none.
             io.sleep(.fromMilliseconds(1), .awake) catch {};
             spin(io, std.time.ns_per_ms);
             if (refusals.sampling) |refusal| {
@@ -1262,11 +1163,11 @@ pub fn Collector(comptime enabled: bool) type {
             calibration_site.state.store(generation << 16 | id, .release);
             const head = ring.producer.head.raw;
             const began = now();
-            const counting = ring.counting;
-            ring.counting = false;
+            const reads_counters_at_boundaries = ring.reads_counters_at_boundaries;
+            ring.reads_counters_at_boundaries = false;
             timeCalibrationZones(ring, head, &run.cost_batches);
-            ring.counting = counting;
-            if (counting) {
+            ring.reads_counters_at_boundaries = reads_counters_at_boundaries;
+            if (reads_counters_at_boundaries) {
                 var with_counters: [cost_batches]u64 = undefined;
                 timeCalibrationZones(ring, head, &with_counters);
                 run.cost_batches_with_counters = with_counters;
@@ -1363,8 +1264,7 @@ pub fn Collector(comptime enabled: bool) type {
             }
         }
 
-        /// Copies a claimed ring's records and samples; the caller holds the
-        /// output, or the run has stopped.
+        /// The caller holds `output_mutex`, or the run has stopped.
         fn copyRing(ring: *Ring, index: usize) void {
             if (!ring.consumer.announced) {
                 ring.consumer.announced = true;
@@ -1387,21 +1287,17 @@ pub fn Collector(comptime enabled: bool) type {
             }
         }
 
-        /// The kernel's stream a `SAMP` is copied from.
         const SampleSource = union(enum) {
             switches: struct { samples_switch_out: bool },
             cycles,
             loads,
         };
 
-        /// What a record of a stream is in `SAMP`, or null for one it leaves
-        /// out.
         const StreamSample = struct {
             kind: format.SampleKind,
             nanoseconds: u64,
-            /// The word of the record its call stack starts at.
             stack_word: usize = 0,
-            /// Return addresses in the record, context markers included.
+            /// Context markers included.
             stack_entries: u64 = 0,
             user_frames: u64 = 0,
             depth: u8 = 0,
@@ -1463,8 +1359,6 @@ pub fn Collector(comptime enabled: bool) type {
             }
         };
 
-        /// Copies what the kernel wrote to one of ring `ring_index`'s streams
-        /// into a `SAMP`, their times in the clock's ticks.
         fn writeSamples(ring_index: usize, stream: *perf_events.Stream, source: SampleSource) WriteError!void {
             var records = stream.pending();
             defer stream.release(records);
@@ -1505,7 +1399,6 @@ pub fn Collector(comptime enabled: bool) type {
             try format.writePadding(out, 8 + length);
         }
 
-        /// The clock's reading at `nanoseconds` of the monotonic clock.
         fn ticksAt(nanoseconds: u64, at: clock.Pair, rate: f64) u64 {
             if (run.clock_source == .monotonic) return nanoseconds;
             const offset: f64 = (@as(f64, @floatFromInt(nanoseconds)) - @as(f64, @floatFromInt(at.nanoseconds))) * rate;
@@ -1607,7 +1500,7 @@ pub fn Collector(comptime enabled: bool) type {
             try out.flush();
         }
 
-        /// A value `RUN` names, and where it came from, or why it is empty.
+        /// `source` says where `value` came from, or why it is empty.
         const Named = struct { value: []const u8, source: []const u8 };
 
         fn nameOf(configured: []const u8, executable_path: []const u8) Named {
@@ -1712,7 +1605,6 @@ pub fn Collector(comptime enabled: bool) type {
             off_linux: []const u8,
         };
 
-        /// Why the run lacks what `words` names, in `CAPS`; empty for what it had.
         fn missingReason(buffer: []u8, words: MissingWords, missing: ?Missing) []const u8 {
             var said: Writer = .fixed(buffer);
             sayMissing(&said, words, missing orelse return "") catch {};
@@ -1787,7 +1679,6 @@ pub fn Collector(comptime enabled: bool) type {
             }
         };
 
-        /// Calls `visit` with each entry of the zone table, in id order.
         fn eachZoneTableEntry(context: anytype, comptime visit: fn (@TypeOf(context), ZoneTableEntry) WriteError!void) WriteError!void {
             for (std.enums.values(zui.TraceZone)) |traced| {
                 try visit(context, .{ .id = zone_ids.core(traced), .info = .{ .kind = .core, .name = @tagName(traced), .module = "zui" } });
