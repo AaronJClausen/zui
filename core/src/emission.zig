@@ -253,7 +253,7 @@ fn emitGhosts(comptime Ui: type, ui: *Ui, emitter: *Emitter(Ui)) void {
             switch (ghost.exit.fade) {
                 .none => {
                     emitter.pushGhost(copied, false, 1);
-                    ui.requestFrameAt(ui.now().addNanoseconds(ghost.since.addSeconds(ghost.exit.seconds).nanoseconds -| on_screen.nanoseconds));
+                    ui.requestFrameAt(ui.now().addNanoseconds(ghost.last_declared_on_screen.addSeconds(ghost.exit.seconds).nanoseconds -| on_screen.nanoseconds));
                 },
                 else => |curve| {
                     emitter.pushGhost(copied, true, curve.opacityAt(progress));
@@ -894,7 +894,7 @@ fn Emitter(comptime Ui: type) type {
                 .id = element_id,
                 .enclosing_id = track.enclosing_id,
                 .exit = Ui.exitListOf(frame).exits[track.candidate],
-                .since = self.on_screen,
+                .last_declared_on_screen = self.on_screen,
                 .first_command = 0,
                 .command_count = 0,
                 .exited = false,
