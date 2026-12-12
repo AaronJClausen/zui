@@ -28,13 +28,12 @@ const collector = @import("collector.zig");
 const configuration = @import("config.zig");
 const perf_events = @import("perf_events.zig");
 
-/// The trace's format, which `zui-profile` reads with the same definitions.
+/// The trace's format.
 pub const format = @import("trace_format.zig");
 
 pub const enabled = build_options.enabled;
 
-/// The collector whether or not `-Dzui-profile` is given; the rest of this
-/// module is `Collector(enabled)`.
+/// The collector whether or not `-Dzui-profile` is given.
 pub const Collector = collector.Collector;
 /// The ids of the zone table's parts.
 pub const zone_ids = collector.zone_ids;
@@ -68,11 +67,10 @@ pub const zone = active.zone;
 pub const mark = active.mark;
 /// Labels a range of memory: `region("thumbnail cache", cache.bytes())`.
 pub const region = active.region;
-/// The host's wait begun by `waitForEvents`. Zero-sized when not enabled.
+/// A wait begun by `waitForEvents`. Zero-sized when not enabled.
 pub const EventWait = active.EventWait;
 /// Records the host's wait for events, which no `Io` sees, so the
-/// analyzer leaves it out of the frame's work; `zui_app` calls it around
-/// `zuiWait`.
+/// analyzer leaves it out of the frame's work.
 pub const waitForEvents = active.waitForEvents;
 /// Keeps each limit's high-water mark: `observe(Ui, &frame.diagnostics)`.
 pub const observe = active.observe;
@@ -99,8 +97,7 @@ pub const Io = active.Io;
 /// counters and with them.
 pub const ownCost = active.ownCost;
 /// Makes every event `perf_event_open` would open fail, or the counters
-/// be read by a system call in place of `rdpmc`, from the next `init`:
-/// for the collector's tests and the measure of its cost.
+/// be read by a system call in place of `rdpmc`, from the next `init`.
 pub const testing_hooks: *perf_events.Hooks = &perf_events.hooks;
 
 test {

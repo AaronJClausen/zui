@@ -10,7 +10,6 @@ const Off = zui_profile.Collector(false);
 const ids = zui_profile.zone_ids;
 const Trace = tests.Trace;
 
-/// One ring's records, in the order its thread wrote them.
 const RingRecords = struct {
     records: [8192]format.Record = undefined,
     count: usize = 0,
@@ -45,7 +44,6 @@ const RingRecords = struct {
     }
 };
 
-/// The records of every ring, wherever a thread wrote them.
 fn findAnywhere(trace: *const Trace, kind: format.Kind, zone: ?u16, value: ?u32) ?format.Record {
     for (trace.all()) |section| {
         if (section.known() != .chunk) continue;

@@ -3,8 +3,7 @@ const builtin = @import("builtin");
 const format = @import("trace_format.zig");
 const clock = @import("clock.zig");
 
-/// What `MACH` says of the machine; every field left at its default is
-/// unknown.
+/// Every field left at its default is unknown.
 pub const Machine = struct {
     model: Text(64) = .{},
     logical_cores: u16 = 0,
@@ -20,8 +19,6 @@ pub const Machine = struct {
     boost_mode: u8 = format.unknown_u8,
     power_source: format.PowerSource = .unknown,
     throttle_events: u64 = format.unknown_throttle_events,
-    /// Whether any of the machine's state (Turbo Boost, the governor, the
-    /// power source) could be read.
     state_known: bool = false,
 
     pub fn payloadLength(machine: *const Machine) u64 {
@@ -44,7 +41,6 @@ pub const Machine = struct {
     }
 };
 
-/// A string of at most `capacity` bytes, kept in place.
 pub fn Text(comptime capacity: usize) type {
     return struct {
         const Self = @This();
@@ -221,7 +217,6 @@ fn readNumber(io: std.Io, path: []const u8) ?u32 {
     return std.fmt.parseInt(u32, readTrimmed(io, path, &contents) orelse return null, 10) catch null;
 }
 
-/// The OS and its version, as `RUN` names them.
 pub fn writeOperatingSystem(buffer: []u8) []const u8 {
     if (builtin.os.tag == .linux) {
         var uts: std.os.linux.utsname = undefined;

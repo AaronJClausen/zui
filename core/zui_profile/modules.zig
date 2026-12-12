@@ -2,8 +2,7 @@ const std = @import("std");
 const builtin = @import("builtin");
 const format = @import("trace_format.zig");
 
-/// The bytes of paths each module may take on average; a module whose
-/// path does not fit beside the others is left out and counted.
+/// A module whose path does not fit beside the others is left out and counted.
 const path_bytes_per_module = 256;
 pub const most_build_id_bytes = 64;
 const most_path_bytes = 4096;
@@ -17,16 +16,12 @@ const Entry = struct {
     path_length: u16,
 };
 
-/// The executables and libraries loaded, as `MODS` names them, in storage
-/// made at `init`.
 pub const Table = struct {
     entries: []Entry,
     paths: []u8,
     count: usize = 0,
     paths_used: usize = 0,
-    /// The modules the last `read` found and could not keep.
     left_out: usize = 0,
-    /// The most modules a `read` found, and the most it left out.
     most_found: usize = 0,
     most_left_out: usize = 0,
 
@@ -43,8 +38,6 @@ pub const Table = struct {
         table.* = undefined;
     }
 
-    /// Reads the modules mapped executable now, from `/proc/self/maps` and each
-    /// one's ELF build id; finds none off Linux.
     pub fn read(table: *Table, io: std.Io) void {
         table.count = 0;
         table.paths_used = 0;
@@ -77,8 +70,7 @@ pub const Table = struct {
         }
     }
 
-    /// Keeps a module built from its mappings when it is executable;
-    /// 1 when it was, whether it fitted or not.
+    /// Returns 1 for an executable module, whether it fitted or was left out.
     fn keep(table: *Table, built: *const Building) usize {
         if (!built.executable) return 0;
         const path = built.path();
@@ -149,9 +141,7 @@ const Mapping = struct {
     }
 };
 
-/// The build id of the ELF at `path`, from the GNU note among its program
-/// headers' notes, copied into `into`; empty for a file that has none or
-/// cannot be read.
+/// Empty for a file that has no GNU build id or cannot be read.
 pub fn readBuildId(io: std.Io, path: []const u8, into: *[most_build_id_bytes]u8) []const u8 {
     const file = std.Io.Dir.openFileAbsolute(io, path, .{}) catch return "";
     defer file.close(io);

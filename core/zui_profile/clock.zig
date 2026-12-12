@@ -5,16 +5,13 @@ const format = @import("trace_format.zig");
 const is_x86 = builtin.cpu.arch == .x86 or builtin.cpu.arch == .x86_64;
 const is_aarch64 = builtin.cpu.arch == .aarch64 or builtin.cpu.arch == .aarch64_be;
 
-/// The processor's counter when it runs at a constant rate, the monotonic
-/// clock otherwise.
 pub fn detect() format.ClockSource {
     if (is_x86) return if (hasInvariantTimestampCounter()) .rdtsc else .monotonic;
     if (is_aarch64) return .cntvct_el0;
     return .monotonic;
 }
 
-/// A reading of `source`; the monotonic clock is read through `io`, in
-/// nanoseconds.
+/// The monotonic clock is read through `io`, in nanoseconds.
 pub inline fn read(source: format.ClockSource, io: std.Io) u64 {
     if (is_x86) {
         if (source == .rdtsc) return readTimestampCounter();
@@ -32,14 +29,11 @@ pub fn wallClockNanoseconds(io: std.Io) i64 {
     return std.math.lossyCast(i64, std.Io.Timestamp.now(io, .real).toNanoseconds());
 }
 
-/// A reading of the clock and of the monotonic clock taken together.
 pub const Pair = struct {
     ticks: u64,
     nanoseconds: u64,
 };
 
-/// Of five readings of the clock, each between two of the monotonic clock,
-/// the one whose monotonic readings were closest.
 pub fn calibrate(source: format.ClockSource, io: std.Io) Pair {
     var best: Pair = undefined;
     var narrowest: u64 = std.math.maxInt(u64);
@@ -56,8 +50,6 @@ pub fn calibrate(source: format.ClockSource, io: std.Io) Pair {
     return best;
 }
 
-/// The clock's ticks per nanosecond between two calibrations; 1 when they
-/// are too close to tell.
 pub fn ticksPerNanosecond(first: Pair, second: Pair) f64 {
     const nanoseconds = second.nanoseconds -| first.nanoseconds;
     const ticks = second.ticks -| first.ticks;

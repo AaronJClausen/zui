@@ -6,7 +6,6 @@ const AnyFuture = std.Io.AnyFuture;
 const Alignment = std.mem.Alignment;
 const Outcome = format.IoOutcome;
 
-/// What an `Io` wrapped holds: the `Io` it passes each operation on to.
 pub const Slot = struct {
     inner: std.Io,
 };
@@ -31,8 +30,6 @@ pub const Slot = struct {
 /// ```
 pub fn Wrapper(comptime Recorder: type) type {
     return struct {
-        /// Each field forwards to the slot's `Io`; those that start, await
-        /// or batch tasks also record what they start or wait for.
         pub const vtable: VTable = built: {
             var built: VTable = undefined;
             for (std.meta.fields(VTable)) |field| {
@@ -41,7 +38,6 @@ pub fn Wrapper(comptime Recorder: type) type {
             break :built built;
         };
 
-        /// Whether `io` is already one of this wrapper's.
         pub fn isWrapped(io: std.Io) bool {
             return io.vtable == &vtable;
         }
@@ -138,7 +134,6 @@ pub fn Wrapper(comptime Recorder: type) type {
             return if (err == error.Canceled) .canceled else .failed;
         }
 
-        /// The bytes an operation that reads or writes moved; 0 for the rest.
         fn bytesOf(comptime field: []const u8, result: anytype) u64 {
             if (comptime std.mem.eql(u8, field, "dirRead")) return 0;
             const Result = @TypeOf(result);
@@ -166,9 +161,8 @@ pub fn Wrapper(comptime Recorder: type) type {
                     return @ptrFromInt(@intFromPtr(header) + header.context_offset);
                 }
 
-                /// Calls `spawner.spawn` with a context whose start records
-                /// the task's begin and end, or with the task's own when it
-                /// cannot be copied behind a header.
+                /// Falls back to the task's own context when it cannot be copied
+                /// behind a header.
                 fn spawn(task: u32, start: Start, context: []const u8, context_alignment: Alignment, trampoline: Start, spawner: anytype) @TypeOf(spawner).Result {
                     if (context_alignment.compare(.lte, most_context_alignment)) {
                         const alignment = context_alignment.max(.of(Header));

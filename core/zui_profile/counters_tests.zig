@@ -36,17 +36,14 @@ fn has(trace: *const Trace, capability: format.Capability) bool {
     return trace.capabilities() & (@as(u32, 1) << @intFromEnum(capability)) != 0;
 }
 
-/// Skips a test whose capability the kernel or the processor refused,
-/// saying why.
 fn requireOrSkip(trace: *const Trace, capability: format.Capability) !void {
     if (has(trace, capability)) return;
     std.debug.print("skipped: {s}\n", .{lacking(trace, capability) orelse "no reason given"});
     return error.SkipZigTest;
 }
 
-/// The counts read at a zone's begin and at its end, by counter number,
-/// from ring 0's records: each counter record belongs to the boundary
-/// before it, its high half to the last `counter_high` of its counter.
+/// Each counter record belongs to the boundary before it; its high half is
+/// the last `counter_high` of its counter.
 const ZoneCounts = struct {
     began: [7]?u64 = @splat(null),
     ended: [7]?u64 = @splat(null),
@@ -103,8 +100,6 @@ fn countSamplesOfKind(trace: *const Trace, kind: format.SampleKind) usize {
     return found;
 }
 
-/// The loads sampled in each array's region, and the slowest of those in
-/// the large one, in cycles.
 const SampledLoads = struct {
     in_large: usize = 0,
     in_small: usize = 0,
@@ -136,9 +131,6 @@ const SampledLoads = struct {
 /// this has passed.
 const longest_wait_for_sampled_loads_ns = std.time.ns_per_s;
 
-/// Records `loadFromBothArrays` under a collector of `config`, again while
-/// no load was sampled in either array, whether the trace has precise loads
-/// or lacks them because the processor counted none.
 fn recordUntilLoadsSampled(
     trace_bytes: *std.Io.Writer.Allocating,
     comptime config: zui_profile.Config,
@@ -189,8 +181,6 @@ const packed_bytes = 16 * 1024;
 const stride = 4096 + 64;
 const loads_per_zone = 1 << 19;
 
-/// The same loads over either array: each a line on from the one before,
-/// wrapping within the array.
 fn loadEvery(bytes: []const u8, step: usize) u64 {
     var sum: u64 = 0;
     var at: usize = 0;
@@ -288,8 +278,6 @@ test "a loop striding across a large array misses the last-level cache far more 
     try expectLoadsInTheLargeArray(&trace, large);
 }
 
-/// Checks that the loads sampled fall in the large array's region, slow,
-/// and more often than in the packed one's.
 fn expectLoadsInTheLargeArray(trace: *const Trace, large: []const u8) !void {
     try testing.expectEqual(@as(u64, @intFromPtr(large.ptr)), regionOf(trace, "the large array").?[0]);
     const loads: SampledLoads = .of(trace);
@@ -336,7 +324,6 @@ test "precise loads that ran on some thread and counted no load on any are lacki
     try testing.expect(!empty.ranButCountedNone());
 }
 
-/// Busy for `nanoseconds` in a loop of its own, under no zone.
 noinline fn spinUnmarked(io: std.Io, nanoseconds: u64) u64 {
     const began = std.Io.Timestamp.now(io, .awake).toNanoseconds();
     var hash: u64 = 0x9E37_79B9_7F4A_7C15;
@@ -353,8 +340,7 @@ noinline fn callTheUnmarked(io: std.Io) u64 {
     return spinUnmarked(io, 50 * std.time.ns_per_ms) +% 1;
 }
 
-/// Whether `address` falls within 4 KiB after the start of the function
-/// at `start`, which holds each function here and little else.
+/// The 4 KiB after `start` hold each function here and little else.
 fn inFunction(address: u64, start: usize) bool {
     return address >= start and address - start < 4096;
 }

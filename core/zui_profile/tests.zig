@@ -34,7 +34,6 @@ fn runFrames(ui: *Ui, count: usize) void {
     }
 }
 
-/// A trace read back: its sections in order.
 pub const Trace = struct {
     sections: [512]format.Section = undefined,
     count: usize = 0,
@@ -59,8 +58,8 @@ pub const Trace = struct {
         return null;
     }
 
-    /// The last section of `tag`: `CAPS` is written again at `deinit` when
-    /// what the run had changed.
+    /// `CAPS` is written again at `deinit` when the run changed it, so the
+    /// last one counts.
     pub fn last(trace: *const Trace, tag: format.Tag) ?format.Section {
         var found: ?format.Section = null;
         for (trace.all()) |section| {
@@ -113,14 +112,12 @@ pub const Trace = struct {
     }
 };
 
-/// An `Io` like the tests' own that runs no work concurrently.
 pub fn ioWithoutConcurrency(vtable: *std.Io.VTable) std.Io {
     vtable.* = testing.io.vtable.*;
     vtable.concurrent = std.Io.failingConcurrent;
     return .{ .userdata = testing.io.userdata, .vtable = vtable };
 }
 
-/// A trace's destination that holds its writes back while closed.
 const GatedWriter = struct {
     interface: std.Io.Writer = .{ .vtable = &.{ .drain = drain }, .buffer = &.{} },
     inner: *std.Io.Writer,
