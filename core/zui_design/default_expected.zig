@@ -2,12 +2,9 @@ const std = @import("std");
 const zui = @import("zui");
 const design = zui.design;
 
-/// Each role's resolved color in idle, hovered, focused, pressed and
-/// disabled, as `0xRRGGBBAA`.
+/// Idle, hovered, focused, pressed and disabled, as `0xRRGGBBAA`.
 pub const ByRole = std.EnumArray(ApprovedRole, [5]u32);
 
-/// The roles the showcase approved colors of: every `ColorRole` but those
-/// the surface kinds added.
 pub const ApprovedRole = approved: {
     const added_with_the_kinds = [_][]const u8{ "surface_chrome", "surface_alternate" };
     var names: []const []const u8 = &.{};
@@ -19,7 +16,6 @@ pub const ApprovedRole = approved: {
     break :approved @Enum(u8, .exhaustive, names, &std.simd.iota(u8, names.len));
 };
 
-/// The `ColorRole` of the same name.
 pub fn colorRoleOf(role: ApprovedRole) design.ColorRole {
     return std.meta.stringToEnum(design.ColorRole, @tagName(role)).?;
 }
@@ -206,8 +202,7 @@ pub const text_styles_at_1_5: std.EnumArray(design.TypeRole, TextStyle) = .init(
     .display = .{ .size = 40.63, .line_height = 48, .letter_spacing = -0.813 },
 });
 
-/// Each category's resolved fill, the text on it, its container and the
-/// text on that, as `0xRRGGBBAA`.
+/// Fill, text on it, container and text on that, as `0xRRGGBBAA`.
 pub const ByCategory = std.EnumArray(design.Category, [4]u32);
 
 pub const categories = struct {

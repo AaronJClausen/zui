@@ -6,7 +6,6 @@ const Density = zui.design.Density;
 const Factors = zui.design.Factors;
 const WidgetState = zui.WidgetState;
 
-/// The text scales a component is seen at.
 pub const TextScale = enum {
     @"100%",
     @"150%",
@@ -21,21 +20,16 @@ pub const TextScale = enum {
     }
 };
 
-/// The control's corner radius one step either side of a design's preset,
-/// held at `square` and `bubble`.
 pub const CornerStep = enum {
     sharper,
     as_designed,
     rounder,
 
-    /// The corner radius this step makes of `preset`.
     pub fn of(self: CornerStep, preset: zui.design.CornerSize) zui.design.CornerSize {
         return zui_design.cornerSizeMovedBy(preset, @as(i8, @intFromEnum(self)) - 1);
     }
 };
 
-/// The border widths a component is seen at: none, the default and the
-/// widest.
 pub const BorderWidthStep = enum {
     none,
     thin,
@@ -50,12 +44,10 @@ pub const BorderWidthStep = enum {
     }
 };
 
-/// The transparency dial's ends.
 pub const TransparencyEnd = enum {
     translucent,
     @"opaque",
 
-    /// Where on the dial this end is.
     pub fn dial(self: TransparencyEnd) f32 {
         return switch (self) {
             .translucent => 1,
@@ -64,11 +56,8 @@ pub const TransparencyEnd = enum {
     }
 };
 
-/// One value of every axis a component is seen under but its content; the
-/// defaults are what a user who changed nothing sees.
 pub const Axes = struct {
     theme: zui.Environment.Theme = .light,
-    /// The contrast dial's ends: `.normal` at 0, `.high` at 1.
     contrast: zui.Environment.Contrast = .normal,
     /// The spacing step each density names.
     spacing: Density = .comfortable,
@@ -80,9 +69,8 @@ pub const Axes = struct {
     transparency: TransparencyEnd = .translucent,
     state: WidgetState = .idle,
 
-    /// `base`, the user's other preferences, under these axes, the
-    /// factors moved from `base.factors`, or from `presets`, the design's,
-    /// where it is null.
+    /// `base` under these axes, its factors moved from `base.factors`, or
+    /// from `presets` where that is null.
     ///
     /// ```zig
     /// _ = zui_design.resolve(app.design, permutation.axes.preferences(app.design.factors, .{}), &tokens);
@@ -121,7 +109,6 @@ pub const Axes = struct {
     pub const environment_change_count = 5;
 };
 
-/// An axis of `Axes`, or the component's `preview`.
 pub const Axis = enum {
     theme,
     contrast,
@@ -144,7 +131,6 @@ comptime {
     std.debug.assert(axes_fields.len + 1 == axis_count);
 }
 
-/// One way a component is seen: its axes and the index of its preview.
 pub const Permutation = struct {
     axes: Axes = .{},
     /// Into the component's `zuiPreviews`, in declaration order; 0 for one
@@ -152,7 +138,6 @@ pub const Permutation = struct {
     preview: u16 = 0,
 };
 
-/// How many permutations a review steps through.
 pub const Level = enum {
     /// The defaults and the extremes that break things together.
     glance,
@@ -164,7 +149,6 @@ pub const Level = enum {
     full,
 };
 
-/// What a component without `zuiPreviews` is shown with.
 pub const as_declared = "as_declared";
 
 fn valueCountOf(comptime field_type: type) usize {
@@ -182,7 +166,6 @@ fn indexOfValue(value: anytype) usize {
     unreachable;
 }
 
-/// The values of `axis` a component with `preview_count` previews has.
 pub fn valueCount(axis: Axis, preview_count: usize) usize {
     inline for (axes_fields, 0..) |field, index| {
         if (@intFromEnum(axis) == index) return valueCountOf(field.type);
@@ -190,7 +173,6 @@ pub fn valueCount(axis: Axis, preview_count: usize) usize {
     return preview_count;
 }
 
-/// The index of `permutation`'s value of `axis`.
 pub fn valueIndex(permutation: Permutation, axis: Axis) usize {
     inline for (axes_fields, 0..) |field, index| {
         if (@intFromEnum(axis) == index) return indexOfValue(@field(permutation.axes, field.name));
@@ -217,26 +199,12 @@ fn valueCounts(comptime preview_count: usize) [axis_count]usize {
     return counts;
 }
 
-/// The number of previews `Component` declares, 1 for none.
 pub fn previewCountOf(comptime Component: type) usize {
     if (!@hasDecl(Component, "zuiPreviews")) return 1;
     comptime zui.checkPreviews(Component);
     return std.meta.fields(@TypeOf(Component.zuiPreviews)).len;
 }
 
-/// Every permutation of `Component` at `level`, with its previews from its
-/// `zuiPreviews` as the content axis. `glance`, `sweep` and `pairs` are made
-/// at comptime; `full` is counted and decoded by index, since it runs to
-/// tens of thousands.
-///
-/// ```zig
-/// const Glance = zui_design.Permutations(Chip, .glance);
-/// for (0..Glance.count) |index| {
-///     const permutation = Glance.at(index);
-///     _ = zui_design.resolve(app.design, permutation.axes.preferences(app.design.factors, .{}), &tokens);
-///     declareChip(&ui, Glance.preview(permutation), tokens.look(Chip, .container, permutation.axes.state));
-/// }
-/// ```
 pub fn Permutations(comptime Component: type, comptime level: Level) type {
     return struct {
         pub const preview_count = previewCountOf(Component);
@@ -267,7 +235,6 @@ pub fn Permutations(comptime Component: type, comptime level: Level) type {
             return permutation;
         }
 
-        /// The name of the preview `permutation` shows.
         pub fn previewName(permutation: Permutation) []const u8 {
             if (comptime !@hasDecl(Component, "zuiPreviews")) return as_declared;
             return preview_names[permutation.preview];
@@ -275,7 +242,6 @@ pub fn Permutations(comptime Component: type, comptime level: Level) type {
 
         const preview_names: [preview_count][]const u8 = if (@hasDecl(Component, "zuiPreviews")) std.meta.fieldNames(@TypeOf(Component.zuiPreviews)).* else .{as_declared};
 
-        /// The content `permutation` shows, one of `Component.zuiPreviews`.
         pub fn preview(permutation: Permutation) PreviewType() {
             return previews[permutation.preview];
         }
@@ -298,9 +264,6 @@ pub fn Permutations(comptime Component: type, comptime level: Level) type {
     };
 }
 
-/// The defaults, dark, dark at high contrast, compact at 200%, and every
-/// extreme together, right to left; each further preview at the defaults
-/// and at every extreme together.
 fn glanceOf(comptime preview_count: usize) [5 + 2 * (preview_count - 1)]Permutation {
     const extremes: Axes = .{ .theme = .dark, .contrast = .high, .spacing = .compact, .text_scale = .@"200%", .direction = .right_to_left };
     var result: [5 + 2 * (preview_count - 1)]Permutation = undefined;
@@ -323,7 +286,6 @@ fn sweepCount(comptime preview_count: usize) usize {
     return total;
 }
 
-/// The defaults once, then each axis's other values in turn.
 fn sweepOf(comptime preview_count: usize) [sweepCount(preview_count)]Permutation {
     @setEvalBranchQuota(100_000);
     var result: [sweepCount(preview_count)]Permutation = undefined;
@@ -414,10 +376,6 @@ fn firstUncovered(covered: *const Covered, counts: [axis_count]usize) ?[4]usize 
     return null;
 }
 
-/// What names a permutation from one build to the next: its component, its
-/// preview and every axis value. It formats as
-/// `component/preview/theme=dark,contrast=high,…`, every axis in `Axis`
-/// order, and parses back from that, so a review keeps its verdicts by it.
 pub const PermutationKey = struct {
     component: []const u8,
     preview: []const u8 = as_declared,
@@ -477,17 +435,6 @@ pub const PermutationKey = struct {
     }
 };
 
-/// A hash of `commands`, a frame's render commands, that is the same in
-/// every build mode and on every target: each command's fields in their
-/// declared order, integers little-endian at fixed widths, floats by their
-/// bits with `-0` taken as `0` and every NaN as one, enums and union tags by
-/// name, a non-exhaustive enum, such as a handle, by its integer, and text
-/// by its bytes; never padding or a pointer. It runs at comptime too.
-///
-/// ```zig
-/// const frame = ui.endFrame();
-/// const hash = zui_design.hashCommands(frame.commands());
-/// ```
 pub fn hashCommands(commands: anytype) u64 {
     var hasher: std.hash.Wyhash = .init(0);
     for (commands) |command| hashValue(&hasher, command);
