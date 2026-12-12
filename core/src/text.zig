@@ -76,8 +76,7 @@ pub const BreakSink = struct {
     }
 };
 
-/// Whether `Text` reports its own break opportunities.
-pub fn segments(comptime Text: type) bool {
+pub fn reportsBreaks(comptime Text: type) bool {
     return Text != void and @hasDecl(Text, "zuiSegment");
 }
 
@@ -85,7 +84,7 @@ pub fn segments(comptime Text: type) bool {
 /// newlines, or, when the text contract has `zuiSegment`, at newlines and
 /// where it reports, through `breaks`, which holds one paragraph's breaks.
 pub fn Segmenter(comptime Text: type) type {
-    if (!segments(Text)) return struct {
+    if (!reportsBreaks(Text)) return struct {
         pub const Words = WordIterator;
 
         pub fn words(_: @This(), text: []const u8) Words {
@@ -575,7 +574,7 @@ pub fn measureMetrics(
             metrics.min_width = widest;
             metrics.has_paragraph_break = run_count.* - metrics.first_run > 1;
         },
-        .words => if (comptime segments(@TypeOf(measurer.text_contract.*))) {
+        .words => if (comptime reportsBreaks(@TypeOf(measurer.text_contract.*))) {
             measureSegments(measurer, text, space[0], runs, &metrics);
         } else {
             // Negative until a paragraph ends, so the loop carries no flag for it.

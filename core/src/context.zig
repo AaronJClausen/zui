@@ -485,7 +485,7 @@ pub fn Context(comptime config: Config) type {
         const reports_occupancy = config.features.Tracer != void;
         pub const measures_in_parallel = has_text and @hasDecl(TextContract, "zui_thread_safe") and TextContract.zui_thread_safe;
         /// Whether the text contract reports break opportunities (`zuiSegment`).
-        pub const segments_text = has_text and text_layout.segments(TextContract);
+        pub const segments_text = has_text and text_layout.reportsBreaks(TextContract);
         /// What `segmenter` returns: empty unless `segments_text`.
         pub const Segmenter = text_layout.Segmenter(TextContract);
         const MeasureBatch = if (measures_in_parallel) parallel_measure.MeasureBatch(MeasureKey, TextContract, limits.parallel_measure_capacity) else void;
