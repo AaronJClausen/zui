@@ -343,14 +343,14 @@ pub fn Using(comptime kit: type) type {
                 const labels = &page.port_labels;
                 for (&page.nodes, &page.title_bytes, 0..) |*node, *title_bytes, index| {
                     if (index < port.berth_count) {
-                        node.title = messages.format(.cargo_flow_berth_title, .{ .berth = berth_names[index] }, title_bytes[0..berth_title_capacity]);
+                        node.title = messages.textInto(.cargo_flow_berth_title, .{ .berth = berth_names[index] }, title_bytes[0..berth_title_capacity]);
                         node.outputs = labels[0..1];
                     } else if (index < yardNode(0)) {
-                        node.title = messages.format(.cargo_flow_crane_title, .{ .number = @as(u32, @intCast(index - port.berth_count + 1)) }, title_bytes[0..crane_title_capacity]);
+                        node.title = messages.textInto(.cargo_flow_crane_title, .{ .number = @as(u32, @intCast(index - port.berth_count + 1)) }, title_bytes[0..crane_title_capacity]);
                         node.inputs = labels[1..2];
                         node.outputs = labels[2..3];
                     } else if (index < reefer_node) {
-                        node.title = messages.format(.cargo_flow_yard_title, .{ .block = port.yard_block_names[index - yardNode(0)] }, title_bytes[0..yard_title_capacity]);
+                        node.title = messages.textInto(.cargo_flow_yard_title, .{ .block = port.yard_block_names[index - yardNode(0)] }, title_bytes[0..yard_title_capacity]);
                         node.inputs = labels[3..4];
                         node.outputs = labels[4..6];
                     } else switch (index) {

@@ -975,7 +975,7 @@ pub fn Using(comptime kit: type) type {
                 var labels: [port.berth_count][]const u8 = undefined;
                 for (approach.berths(), 0..) |berth, choice| {
                     const berth_plan = port.berth_plans[berth];
-                    labels[choice] = shell.messages.format(.schedule_berth_label, .{ .berth = berth_plan.name, .length = berth_plan.length_metres, .depth = @as(f32, @floatFromInt(berth_plan.depth_decimetres)) / 10 }, &label_bytes[choice]);
+                    labels[choice] = shell.messages.textInto(.schedule_berth_label, .{ .berth = berth_plan.name, .length = berth_plan.length_metres, .depth = @as(f32, @floatFromInt(berth_plan.depth_decimetres)) / 10 }, &label_bytes[choice]);
                 }
                 page.clearing.berth_choice = @min(page.clearing.berth_choice, approach.fitting_count - 1);
                 widgets.labeledRow(ui, shell.message(.schedule_berth, .{}));

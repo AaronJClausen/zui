@@ -54,13 +54,13 @@ test "a message without placeholders is its catalog's bytes" {
     try testing.expectEqual(title.ptr, messages.text(.window_title, .{}).ptr);
 }
 
-test "results of different keys are held together, and format writes into the caller's buffer" {
+test "results of different keys are held together, and textInto writes into the caller's buffer" {
     var messages = try initMessages(Messages);
     defer messages.deinit(testing.allocator);
     const greeting = messages.text(.greeting, .{ .name = "Ada" });
     const unread = messages.text(.unread_messages, .{ .count = 2 });
     var other_buffer: [Messages.capacity(.greeting)]u8 = undefined;
-    const other = messages.format(.greeting, .{ .name = "Grace" }, &other_buffer);
+    const other = messages.textInto(.greeting, .{ .name = "Grace" }, &other_buffer);
     try testing.expectEqualStrings("Welcome back, Ada", greeting);
     try testing.expectEqualStrings("2 unread messages", unread);
     try testing.expectEqualStrings("Welcome back, Grace", other);

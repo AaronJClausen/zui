@@ -959,7 +959,7 @@ pub fn Using(comptime kit: type) type {
         /// The longest of the readout's three sayings, to reserve its width.
         fn runningWidest(messages: *const Messages, behind_bytes: *[Messages.capacity(.captain_minutes_behind)]u8, ahead_bytes: *[Messages.capacity(.captain_minutes_ahead)]u8) []const u8 {
             var widest = messages_module.plainText(messages, .captain_on_schedule);
-            for ([_][]const u8{ messages.format(.captain_minutes_behind, .{ .minutes = 888 }, behind_bytes), messages.format(.captain_minutes_ahead, .{ .minutes = 888 }, ahead_bytes) }) |candidate| {
+            for ([_][]const u8{ messages.textInto(.captain_minutes_behind, .{ .minutes = 888 }, behind_bytes), messages.textInto(.captain_minutes_ahead, .{ .minutes = 888 }, ahead_bytes) }) |candidate| {
                 if (candidate.len > widest.len) widest = candidate;
             }
             return widest;

@@ -932,12 +932,12 @@ pub fn Using(comptime kit: type) type {
 
             fn buildTree(page: *Manifests, snapshot: *const port_feed.Snapshot, messages: *Messages) void {
                 for (&page.hold_titles, &page.hold_title_bytes, 1..) |*title, *title_bytes, number| {
-                    title.* = messages.format(.manifests_hold_title, .{ .number = @as(u32, @intCast(number)) }, title_bytes);
+                    title.* = messages.textInto(.manifests_hold_title, .{ .number = @as(u32, @intCast(number)) }, title_bytes);
                 }
                 for (&page.bay_titles, &page.bay_title_bytes, 0..) |*title, *title_bytes, index| {
                     var number_bytes: [4]u8 = undefined;
                     const number = std.fmt.bufPrint(&number_bytes, "{d:0>2}", .{index * 2 + 2}) catch "";
-                    title.* = messages.format(.manifests_bay_title, .{ .number = number }, title_bytes);
+                    title.* = messages.textInto(.manifests_bay_title, .{ .number = number }, title_bytes);
                 }
                 page.vessel_node_count = 0;
                 for (snapshot.vesselList()) |*vessel| {
@@ -950,7 +950,7 @@ pub fn Using(comptime kit: type) type {
                     }
                     var name_bytes: [messages_module.name_bytes]u8 = undefined;
                     const name = messages_module.textOf(vessel.name, &name_bytes);
-                    const title = if (inPort(vessel)) std.fmt.bufPrint(&page.vessel_titles[slot], "{s}", .{name}) catch "" else messages.format(.manifests_vessel_inbound, .{ .vessel = name }, &page.vessel_titles[slot]);
+                    const title = if (inPort(vessel)) std.fmt.bufPrint(&page.vessel_titles[slot], "{s}", .{name}) catch "" else messages.textInto(.manifests_vessel_inbound, .{ .vessel = name }, &page.vessel_titles[slot]);
                     page.vessel_nodes[slot] = .{ .title = title, .key = (Scope{ .serial = vessel.serial }).key(), .children = &page.hold_nodes[slot] };
                     if (page.expanded.len == 0 and slot == 0) _ = page.expanded.insert(page.vessel_nodes[slot].key);
                     page.vessel_node_count += 1;
@@ -1063,7 +1063,7 @@ pub fn Using(comptime kit: type) type {
                     shell.widgets.labelWith(ui, shell.message(.manifests_reefer_caption, .{ .stack = port.reefer_stack_names[stack] }), .{ .role = .caption, .tone = .muted, .wrap = .words });
                 } else {
                     const class = container.hazmatClass();
-                    const hazmat = if (class == 0) "—" else shell.messages.format(.manifests_hazmat_class, .{ .class = class, .name = messages_module.plainText(shell.messages, hazmat_names[class - 1]) }, &texts.hazmat_class);
+                    const hazmat = if (class == 0) "—" else shell.messages.textInto(.manifests_hazmat_class, .{ .class = class, .name = messages_module.plainText(shell.messages, hazmat_names[class - 1]) }, &texts.hazmat_class);
                     page.papers = .{ .id = id, .size = size_code, .gross_weight = weight, .contents = contents, .hazmat_class = hazmat, .customs = customs, .sealed = sealed };
                     if (data.propertyGrid(ui, properties_id, &page.papers)) {
                         page.changeCustoms(shell, container, customs, page.papers.customs);

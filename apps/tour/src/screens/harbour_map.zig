@@ -1091,7 +1091,7 @@ pub fn Using(comptime kit: type) type {
                     legendRow(ui, shell, shell.message(.harbour_map_tide, .{}));
                     var flood_bytes: [Messages.capacity(.harbour_map_flood)]u8 = undefined;
                     var ebb_bytes: [Messages.capacity(.harbour_map_ebb)]u8 = undefined;
-                    const widest_tide = longerOf(shell.messages.format(.harbour_map_flood, .{ .height = -88.8 }, &flood_bytes), shell.messages.format(.harbour_map_ebb, .{ .height = -88.8 }, &ebb_bytes));
+                    const widest_tide = longerOf(shell.messages.textInto(.harbour_map_flood, .{ .height = -88.8 }, &flood_bytes), shell.messages.textInto(.harbour_map_ebb, .{ .height = -88.8 }, &ebb_bytes));
                     widgets.readout(ui, .of("harbour_map.tide"), .{ .widest = widest_tide, .label = shell.message(.harbour_map_tide, .{}) }, "{s}", .{if (snapshot.tide_rising) shell.message(.harbour_map_flood, .{ .height = depthIn(units, metres) }) else shell.message(.harbour_map_ebb, .{ .height = depthIn(units, metres) })});
                     legendLabel(ui, shell, depthUnit(units));
                     ui.close();

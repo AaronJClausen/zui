@@ -24,12 +24,11 @@ pub const LoadError = error{ Malformed, Mismatch, NoRoom };
 
 /// The names of a locale's months and weekdays, for a date picker.
 pub const DateNames = struct {
-    /// Stand-alone and wide, as a calendar's title shows them.
+    /// Stand-alone and wide.
     months: [12][]const u8,
     months_abbreviated: [12][]const u8,
     /// From Monday.
     weekdays: [7][]const u8,
-    /// Above a calendar's columns.
     weekdays_short: [7][]const u8,
     first_weekday: locale_data.Weekday,
 };
@@ -45,8 +44,6 @@ const Chooser = struct {
     placeholder: u8 = 0,
 };
 
-/// A message a count may choose the form of: every form, its `other` where
-/// its catalog gives none.
 const PluralEntry = struct {
     forms: [category_count][]const u8,
     chooser: Chooser,
@@ -98,7 +95,6 @@ fn isString(comptime T: type) bool {
     };
 }
 
-/// Tags match without regard to case, and `_` reads as `-`.
 fn tagsMatch(declared: []const u8, wanted: []const u8) bool {
     if (declared.len != wanted.len) return false;
     for (declared, wanted) |mine, theirs| {
@@ -164,16 +160,12 @@ fn settingsOf(comptime config: anytype) Settings {
     return settings;
 }
 
-/// What a pseudo-locale takes from the base: its plurals, numbers and dates,
-/// and the reading direction its tag names.
 fn pseudoData(comptime base: []const u8, comptime tag: []const u8) LocaleData {
     var data = locale_data.forTag(base);
     data.direction = if (std.mem.eql(u8, tag, pseudo.mirrored_tag)) .right_to_left else .left_to_right;
     return data;
 }
 
-/// A catalog's message before its placeholders are checked: its forms'
-/// sources, by `Category`, a string's as `other`.
 const Forms = struct {
     sources: [category_count]?[]const u8 = @splat(null),
     chooser: ?[]const u8 = null,
@@ -204,8 +196,7 @@ fn formsOf(comptime context: Context, comptime value: anytype) Forms {
     return forms;
 }
 
-/// Fails on a form that `data`'s rules choose for an integer and `present`
-/// lacks, or one they never choose but `other`, which every rule set has.
+/// Rejects a form the rules choose but `present` lacks, and a given form they never choose.
 fn checkForms(present: [category_count]bool, rule: Problem.Rule, data: *const LocaleData, problem: *Problem) template.Rejected!void {
     const first_samples = if (rule == .cardinal) data.cardinal_first_samples else data.ordinal_first_samples;
     if (!present[other_form]) {
@@ -219,9 +210,6 @@ fn checkForms(present: [category_count]bool, rule: Problem.Rule, data: *const Lo
     }
 }
 
-/// The form a count takes when its category has none of its own: `other`,
-/// or, in a language whose rules never choose `other` for an integer, the
-/// first given.
 fn fallbackForm(forms: [category_count]?[]const u8) []const u8 {
     if (forms[other_form]) |other| return other;
     for (forms) |form| {
@@ -286,8 +274,6 @@ fn encodeMessage(comptime context: Context, comptime forms: Forms, comptime expe
     return .{ .string = fallback, .plural = entry };
 }
 
-/// Whether a catalog between `language` and the base in its chain has
-/// `key`, so that `language` may leave it out.
 fn anIntermediateHas(comptime settings: Settings, comptime languages: anytype, comptime language: []const u8, comptime key: []const u8) bool {
     var prefix = withoutLastSubtag(language);
     while (prefix) |tag| : (prefix = withoutLastSubtag(tag)) {
@@ -299,7 +285,7 @@ fn anIntermediateHas(comptime settings: Settings, comptime languages: anytype, c
     return false;
 }
 
-/// How a compile error names what a placeholder takes: briefly, then in full.
+/// Brief and full wording for a compile error.
 fn argumentWords(comptime kind: template.Kind) struct { []const u8, []const u8 } {
     return switch (kind) {
         .text => .{ "a text", "a text, a []const u8" },
@@ -332,8 +318,6 @@ fn accepts(comptime kind: template.Kind, comptime T: type) bool {
     };
 }
 
-/// The longest prefix of `bytes`, at most `most` long, that ends on a
-/// whole codepoint.
 fn wholeCodepoints(bytes: []const u8, most: usize) usize {
     if (bytes.len <= most) return bytes.len;
     var end = most;
@@ -341,8 +325,7 @@ fn wholeCodepoints(bytes: []const u8, most: usize) usize {
     return end;
 }
 
-/// The type of an application's messages, made from its catalogs, each a
-/// struct of messages named by its BCP 47 tag:
+/// The type of an application's messages, made from catalogs named by BCP 47 tag:
 ///
 /// ```zig
 /// const Messages = zui_locale.Catalog(.{
@@ -355,14 +338,6 @@ fn wholeCodepoints(bytes: []const u8, most: usize) usize {
 ///     .runtime = .{ .locales = .{ .de, .ja }, .bytes_per_locale = 32 * 1024 },
 /// });
 /// ```
-///
-/// The base's messages, in their order, are `Key`. Every other catalog
-/// has the same keys and placeholders, but for those a catalog between it
-/// and the base has; any other difference is a compile error.
-///
-/// With `.pseudo = true` it also declares `en-XA`, the base accented,
-/// lengthened by 40% and bracketed, and `ar-XB`, the same text read right to
-/// left, to show where a layout fails before a translation exists.
 pub fn Catalog(comptime config: anytype) type {
     @setEvalBranchQuota(10_000_000);
     const settings = settingsOf(config);
@@ -528,7 +503,6 @@ pub fn Catalog(comptime config: anytype) type {
         const base_name = settings.base;
         const length_factor = settings.length_factor;
 
-        /// The room of one catalog loaded at run time.
         const Loaded = struct {
             room: []u8,
             strings: []?[]const u8,
@@ -565,9 +539,7 @@ pub fn Catalog(comptime config: anytype) type {
         data: *const LocaleData = &final_data_of_tag[base_index],
         followed: zui.Locale = .default,
 
-        /// Allocates, once, a result buffer for each key with placeholders,
-        /// the room of the run-time catalogs and the table the chain
-        /// resolves into, and selects the base. Nothing is allocated after it.
+        /// Allocates all the catalog's memory, once, and selects the base.
         pub fn init(gpa: std.mem.Allocator) std.mem.Allocator.Error!Self {
             const strings = try gpa.create([key_count][]const u8);
             errdefer gpa.destroy(strings);
@@ -632,10 +604,8 @@ pub fn Catalog(comptime config: anytype) type {
             }
         }
 
-        /// `key`'s message in the selected locale. One without placeholders
-        /// is its catalog's bytes; one with them is written into the key's
-        /// own buffer, valid until the next `text` of the same key, the next
-        /// `load` of the catalog it came from, or `deinit`.
+        /// `key`'s message in the selected locale, valid until the next `text` of
+        /// the same key, the next `load` of its catalog, or `deinit`.
         ///
         /// ```zig
         /// ui.text(messages.text(.unread_messages, .{ .count = inbox.unread }), body_style);
@@ -647,9 +617,8 @@ pub fn Catalog(comptime config: anytype) type {
             return self.render(key, arguments, self.results[info.result_offset..][0..info.capacity]);
         }
 
-        /// As `text`, into the caller's buffer, for two results of one key
-        /// held at once.
-        pub fn format(self: *const Self, comptime key: Key, arguments: anytype, buffer: *[capacity(key)]u8) []const u8 {
+        /// `text` into the caller's buffer, for two results of one key held at once.
+        pub fn textInto(self: *const Self, comptime key: Key, arguments: anytype, buffer: *[capacity(key)]u8) []const u8 {
             comptime checkArguments(key, @TypeOf(arguments));
             if (comptime final_key_infos[@intFromEnum(key)].placeholders.len == 0) return self.strings[@intFromEnum(key)];
             return self.render(key, arguments, buffer);
@@ -722,8 +691,7 @@ pub fn Catalog(comptime config: anytype) type {
             return clamped.time;
         }
 
-        /// Selects `environment.locale` when it differs from the one it
-        /// followed last; a host that reports none leaves the base.
+        /// Selects `environment.locale` when it changes; a host that reports none gives the base.
         ///
         /// ```zig
         /// messages.follow(ui.environment());
@@ -764,8 +732,6 @@ pub fn Catalog(comptime config: anytype) type {
             return self.loaded[slot].present;
         }
 
-        /// Writes each key's message from the most specific catalog of the
-        /// chain that has it.
         fn resolve(self: *Self) void {
             self.shown = for (self.chain[0..self.chain_len]) |tag| {
                 if (self.hasCatalog(tag)) break tag;
@@ -814,7 +780,6 @@ pub fn Catalog(comptime config: anytype) type {
             return tag_names[self.shown];
         }
 
-        /// The reading direction of the language shown.
         pub fn direction(self: *const Self) zui.ReadingDirection {
             return final_data_of_tag[self.shown].direction;
         }
@@ -828,11 +793,10 @@ pub fn Catalog(comptime config: anytype) type {
             return self.diagnostics_state;
         }
 
-        /// Loads a catalog for one of `runtime.locales`, between frames,
-        /// from bytes in the same ZON as a compiled catalog. One that fails
-        /// the compile-time check is refused whole and the one it would have
-        /// replaced kept; a key it lacks, or whose message is too long, falls
-        /// back along the chain alone. Both are reported in `diagnostics`.
+        /// Loads a catalog for one of `runtime.locales` from ZON bytes, between frames.
+        /// A catalog that fails the compile-time checks is refused whole; a key it
+        /// lacks, or whose message is too long, falls back along the chain.
+        /// Both are reported in `diagnostics`.
         pub fn load(self: *Self, comptime tag: @TypeOf(.enum_literal), bytes: []const u8) LoadError!void {
             comptime checkDeclared("load", @tagName(tag), settings.runtime, "runtime.locales");
             const slot = comptime for (settings.runtime, 0..) |runtime, index| {
@@ -885,8 +849,7 @@ pub fn Catalog(comptime config: anytype) type {
             return template.reject(problem, .{ .malformed_catalog = reader.index });
         }
 
-        /// Checks `bytes` whole and writes them into `into`, which no
-        /// selected chain reads.
+        /// `into` is not read by the chain, so a refused catalog changes nothing.
         fn parseInto(into: *Loaded, data: *const LocaleData, capacities: *const Capacities, bytes: []const u8, problem: *Problem, key: *?usize) template.Rejected!Parsed {
             if (bytes.len > into.room.len) return template.reject(problem, .{ .catalog_too_large = .{ .bytes = bytes.len, .room = into.room.len } });
             if (!std.unicode.utf8ValidateSlice(bytes)) return template.reject(problem, .catalog_not_utf8);
@@ -973,8 +936,7 @@ pub fn Catalog(comptime config: anytype) type {
             return .{ .string = fallback, .plural = entry, .longest = longest };
         }
 
-        /// Decodes a string into `room` at `cursor` and encodes it where it
-        /// lies, which never writes past what it reads.
+        /// Encodes in place, which never writes past what it reads.
         fn encodeForm(reader: *zon_reader.Reader, expected: []const Placeholder, seen: *template.Seen, room: []u8, cursor: *usize, problem: *Problem) template.Rejected![]const u8 {
             const start = cursor.*;
             const len = reader.string(room[start..]) catch return malformedAt(problem, reader);
@@ -995,9 +957,8 @@ pub fn Catalog(comptime config: anytype) type {
             return self.data.ordinal(@abs(place));
         }
 
-        /// `value`, an integer or a float, in the selected locale's digits
-        /// and symbols, rounded half to even: for text outside a message,
-        /// such as a table's cells.
+        /// `value` in the selected locale's digits and symbols, rounded half to even,
+        /// for text outside a message.
         pub fn number(self: *const Self, value: anytype, comptime fraction_digits: u3, buffer: *[number_capacity]u8) []const u8 {
             return self.writeDecimal(value, fraction_digits, false, buffer);
         }

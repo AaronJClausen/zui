@@ -1136,7 +1136,7 @@ pub fn Tour(comptime kit: type) type {
             const arrival_label = frame_shell.message(.watch_arrival_label, .{});
             watchRow(ui, frame_shell, arrival_label);
             var widest_arrival_bytes: [Messages.capacity(.watch_arrival)]u8 = undefined;
-            const widest_arrival = frame_shell.messages.format(.watch_arrival, .{ .hours = @as(u32, 88), .minutes = "88" }, &widest_arrival_bytes);
+            const widest_arrival = frame_shell.messages.textInto(.watch_arrival, .{ .hours = @as(u32, 88), .minutes = "88" }, &widest_arrival_bytes);
             if (nextArrival(snapshot)) |arriving| {
                 const minutes = (arriving.estimated_eta -| snapshot.now) / std.time.s_per_min;
                 var minutes_bytes: [2]u8 = undefined;

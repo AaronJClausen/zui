@@ -1953,7 +1953,7 @@ export fn zuiCheckLocale(count: i32, bytes: [*]const u8, len: usize) usize {
     const day: zui_locale.Date = .{ .year = 2026, .month = 11, .day = 28 };
     const hour: zui_locale.Time = .{ .hour = 14, .minute = 5 };
     var total = messages.text(.title, .{}).len + messages.text(.unread, .{ .count = count }).len;
-    total += messages.format(.greeting, .{ .name = "Ada" }, &greeting).len;
+    total += messages.textInto(.greeting, .{ .name = "Ada" }, &greeting).len;
     total += messages.text(.opens, .{ .day = day, .hour = hour, .share = 0.5, .depth = count, .when = zui_locale.DateTime{ .date = day, .time = hour } }).len;
     total += messages.number(count, 2, &numbers).len + messages.percent(@as(f32, 0.25), 0, &numbers).len;
     total += messages.date(day, .medium, &dates).len + messages.time(hour, .short, &dates).len + messages.dateTime(.{ .date = day, .time = hour }, .medium, &dates).len;

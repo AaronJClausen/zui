@@ -9813,7 +9813,7 @@ pub const DateTime = struct { date: Date, time: Time };      // no time zone: th
 pub fn init(gpa: std.mem.Allocator) std.mem.Allocator.Error!Messages
 pub fn deinit(self: *Messages, gpa: std.mem.Allocator) void
 pub fn text(self: *Messages, comptime key: Key, args: anytype) []const u8
-pub fn format(self: *const Messages, comptime key: Key, args: anytype, buffer: *[capacity(key)]u8) []const u8
+pub fn textInto(self: *const Messages, comptime key: Key, args: anytype, buffer: *[capacity(key)]u8) []const u8
 pub fn capacity(comptime key: Key) usize
 ```
 
@@ -9838,7 +9838,7 @@ ui.text(messages.text(.last_sync, .{ .when = sync.finished }), caption_style);
   from, or `deinit`. `ui.text` copies what it is given (§9.1), and
   results of different keys can be held together, as a dialog's title
   and buttons are.
-- **`format`** writes into the caller's buffer, for two results of one
+- **`textInto`** writes into the caller's buffer, for two results of one
   key held at once.
 - **`capacity(key)`** is the longest result the key can have in any
   language the catalog declares, computed at comptime: its literal bytes
