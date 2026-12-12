@@ -83,7 +83,6 @@ fn textColor(frame: anytype, content: []const u8) ?zui.Color {
     return null;
 }
 
-/// Equal but for snapping to whole pixels.
 fn expectNear(expected: zui.Rect, actual: zui.Rect) !void {
     inline for (.{ "x", "y", "width", "height" }) |field| try testing.expectApproxEqAbs(@field(expected, field), @field(actual, field), 0.5);
 }
@@ -97,7 +96,6 @@ fn expectShadow(declared: anytype, drawn: anytype) !void {
     try testing.expect(sameShadow(declared, shadow));
 }
 
-/// The `.vertical` scrollbar's thumb, as the box drawn inside its hit area.
 fn thumbRectangle(frame: anytype, area: zui.Id) !zui.Rect {
     const thumb = area.child("vertical_track").child("thumb");
     const hit = frame.rectOf(thumb) orelse return error.NoThumb;
@@ -116,10 +114,6 @@ fn thumbAlpha(frame: anytype, area: zui.Id) !u8 {
     }
     return error.NoThumb;
 }
-
-// =============================================================
-// Card
-// =============================================================
 
 const Cards = struct {
     const ids = zui.ids(.{ "plain", "open" });
@@ -216,10 +210,6 @@ test "a pressed card scales down through the press motion, and at once under red
     try testing.expectApproxEqAbs(@as(f32, 0.985), PressedCard.scale(frame).?, 1e-4);
 }
 
-// =============================================================
-// Divider
-// =============================================================
-
 const Dividers = struct {
     const ids = zui.ids(.{ "plain", "inset", "both", "labeled", "column" });
     fn declare(_: *Dividers, ui: *Ui) void {
@@ -279,10 +269,6 @@ test "a divider is a one-unit line in outline_muted, inset at its leading edge o
     try testing.expectEqual(1, upright.width);
     try testing.expectEqual(50, upright.height);
 }
-
-// =============================================================
-// Scroll area
-// =============================================================
 
 const Inbox = struct {
     const area: zui.Id = .of("inbox");
@@ -567,10 +553,6 @@ test "an edge with more content beyond it fades into the surface beneath the are
     try testing.expectEqual(0, FadingInbox.fades(try driver.frame(&app, FadingInbox.declare, &.{}), &room).len);
 }
 
-// =============================================================
-// Group box
-// =============================================================
-
 const Account = struct {
     const id: zui.Id = .of("account");
     fn declare(_: *Account, ui: *Ui) void {
@@ -608,10 +590,6 @@ test "a group box titles a raised box of rows, with its description below" {
     try testing.expectEqual(zui.SemanticRole.group, node.role);
     try testing.expectEqualStrings("Account", node.label);
 }
-
-// =============================================================
-// Tabs
-// =============================================================
 
 const Project = struct {
     const Tab = enum { overview, activity, settings };
@@ -754,10 +732,6 @@ test "pill tabs sit in a groove, the raised thumb behind the selected one" {
     try testing.expect(drew_shadow);
 }
 
-// =============================================================
-// Navigation list
-// =============================================================
-
 const Mail = struct {
     const id: zui.Id = .of("places");
     const items = [_]zui_widgets.NavigationItem{
@@ -891,10 +865,6 @@ test "a navigation row shows its shortcut at its end, after its count" {
     try testing.expectEqual(tokens.colors.get(.idle).get(.on_surface_muted), textColor(frame, "Ctrl+2").?);
 }
 
-// =============================================================
-// Breadcrumbs
-// =============================================================
-
 const Path = struct {
     const id: zui.Id = .of("path");
 
@@ -973,10 +943,6 @@ test "past four crumbs the middle ones fold into a menu of them" {
     try testing.expect(fixture.ui.focused(more));
 }
 
-// =============================================================
-// Every component, under review
-// =============================================================
-
 const page_room = 16;
 
 fn auditGlance(comptime Component: type, permutation: zui_design.Permutation, preview: anytype) !void {
@@ -1040,9 +1006,6 @@ test "every container and navigation component audits clean in every scheme and 
     }
 }
 
-/// Declares every part of the containers and navigation a skin styles,
-/// once the second frame has the rectangles their scrollbar and
-/// indicators are placed from.
 pub fn EveryContainer(comptime SkinnedWidgets: type) type {
     return struct {
         const Self = @This();

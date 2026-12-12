@@ -879,9 +879,6 @@ test "a lasso written as a module function draws with a pen and leaves fingers t
     try testing.expectEqual(@as(u32, 1), map.lassos);
 }
 
-/// Declares every part a skin styles: both disclosure indicators, a
-/// checked and an unchecked box, an empty field's placeholder and a
-/// focused one's caret, and an open dropdown's selected and other options.
 fn EveryWidget(comptime SkinnedWidgets: type) type {
     return struct {
         const Self = @This();
@@ -956,8 +953,6 @@ fn EveryWidget(comptime SkinnedWidgets: type) type {
     };
 }
 
-/// Plain data: one style for every part, whatever the state or the
-/// environment.
 const UniformSkin = struct {
     look: zui_widgets.Style(Ui),
 

@@ -109,10 +109,6 @@ fn mouse(driver: anytype, position: [2]f32) zui.Pointer {
     return .{ .id = .mouse, .kind = .mouse, .position = position, .at = driver.now };
 }
 
-// =============================================================
-// Label and labeled row
-// =============================================================
-
 const Labels = struct {
     fn declare(_: *Labels, ui: *Ui) void {
         ui.open(.{ .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .fixed(400) } } });
@@ -209,10 +205,6 @@ test "a labeled row with its control below puts it under the label and descripti
     try testing.expectApproxEqAbs(400, frame.rectOf(BelowRow.row).?.width, 0.01);
 }
 
-// =============================================================
-// Disclosure
-// =============================================================
-
 const Section = struct {
     const id: zui.Id = .of("advanced");
     expanded: bool = false,
@@ -266,10 +258,6 @@ test "where the context draws no transforms, a disclosure's chevron points down 
     _ = try fixture.driver.pressKeys(&app, Section.declareFlat, &.{.space});
     try testing.expect(!app.expanded);
 }
-
-// =============================================================
-// Button
-// =============================================================
 
 const Buttons = struct {
     const ids = zui.ids(.{ "small", "medium", "large", "fixed", "export" });
@@ -360,10 +348,6 @@ test "a pressed button shrinks to the press scale through the press motion, and 
     try testing.expectApproxEqAbs(drawing_tokens.motion.press_scale, transformOf(frame).?.scale[0], 1e-4);
 }
 
-// =============================================================
-// Checkbox
-// =============================================================
-
 const Agreement = struct {
     const id: zui.Id = .of("agree");
     agreed: bool = false,
@@ -409,10 +393,6 @@ test "a checkbox's mark grows in through the check motion, and at once under red
     try testing.expect(app.agreed);
     try testing.expectApproxEqAbs(full, Agreement.markSide(frame).?, 0.5);
 }
-
-// =============================================================
-// Slider
-// =============================================================
 
 const Volume = struct {
     const id: zui.Id = .of("volume");
@@ -469,10 +449,6 @@ test "a dragged slider shows its value in a bubble above the thumb, until it is 
     frame = try driver.frame(&app, Volume.declare, &.{});
     try testing.expectEqual(null, textCommand(frame, "8"));
 }
-
-// =============================================================
-// Text field
-// =============================================================
 
 const Signup = struct {
     const email: zui.Id = .of("email");
@@ -555,10 +531,6 @@ test "a text field draws its leading icon before the text and its trailing text 
     try testing.expectApproxEqAbs(weight_field.x + weight_field.width - icon_tokens.space(.m), unit.bounds.x + unit.bounds.width, 0.5);
 }
 
-// =============================================================
-// Dropdown
-// =============================================================
-
 const Frequency = struct {
     const id: zui.Id = .of("frequency");
     choice: usize = 1,
@@ -621,10 +593,6 @@ test "a dropdown that wraps its label fits a narrow room by growing taller, and 
     try testing.expectApproxEqAbs(220, wrapped.width, 0.01);
     try testing.expect(wrapped.height > unwrapped.height);
 }
-
-// =============================================================
-// Radio group
-// =============================================================
 
 const Rooms = struct {
     const Room = enum { single, double, family_suite };
@@ -692,10 +660,6 @@ test "only the chosen option is in the Tab order, and each says whether it is ch
     try testing.expectEqual(1, rings);
 }
 
-// =============================================================
-// Segmented control
-// =============================================================
-
 const Views = struct {
     const View = enum { list, grid, map };
     const id: zui.Id = .of("view");
@@ -756,10 +720,6 @@ test "a segmented control slides its thumb to the chosen segment through the tog
     frame = try driver.frame(&app, Views.declare, &.{});
     try testing.expectApproxEqAbs(frame.rectOf(Views.segment(2)).?.x, Views.thumbX(frame).?, 0.5);
 }
-
-// =============================================================
-// Number stepper
-// =============================================================
 
 const Nights = struct {
     const id: zui.Id = .of("nights");
@@ -927,10 +887,6 @@ test "dragging a number stepper's value sideways scrubs a step for every four un
     _ = try driver.frame(&app, Nights.declare, &.{.{ .pointer_up = .{ .pointer = mouse(driver, .{ start[0] + 100, start[1] }) } }});
 }
 
-// =============================================================
-// Search field
-// =============================================================
-
 const Search = struct {
     const id: zui.Id = .of("search");
     bytes: [32]u8 = undefined,
@@ -987,10 +943,6 @@ test "Escape clears a search field, and a second Escape leaves it" {
     _ = try driver.frame(&app, Search.declare, &.{});
     try testing.expect(!fixture.ui.focused(Search.id));
 }
-
-// =============================================================
-// Icon button and link
-// =============================================================
 
 const Toolbar = struct {
     const close: zui.Id = .of("close");
@@ -1130,10 +1082,6 @@ test "a number stepper is as tall as its value under large text, so stacked step
     try testing.expect(first.y + first.height <= frame.rectOf(StackedSteppers.second).?.y);
 }
 
-// =============================================================
-// Chip
-// =============================================================
-
 const Filters = struct {
     const sea: zui.Id = .of("sea");
     const city: zui.Id = .of("city");
@@ -1215,10 +1163,6 @@ test "a closable chip lists the dismiss action" {
     try testing.expectEqual(@as(u32, 1), app.closes);
 }
 
-// =============================================================
-// Toggle
-// =============================================================
-
 const Breakfast = struct {
     const id: zui.Id = .of("breakfast");
     on: bool = false,
@@ -1296,10 +1240,6 @@ test "a pressed toggle's thumb widens toward its travel, and the switch reports 
     try testing.expectEqual(resting.x, pressed.x);
     try testing.expectEqual(resting.width + 4, pressed.width);
 }
-
-// =============================================================
-// When the focus ring shows
-// =============================================================
 
 const Ringed = struct {
     const save: zui.Id = .of("save");
@@ -1446,10 +1386,6 @@ test "a text field shows its ring however it was focused, a click too" {
     try testing.expectEqual(zui.WidgetState.idle, fixture.ui.widgetState(Ringed.note));
 }
 
-// =============================================================
-// Every component, under review
-// =============================================================
-
 const page_room = 16;
 
 fn auditGlance(comptime Component: type, permutation: zui_design.Permutation, preview: anytype) !void {
@@ -1513,8 +1449,6 @@ test "every input audits clean in every scheme and density" {
     }
 }
 
-/// Declares every part of the inputs that `tests.zig`'s form does not, once
-/// the second frame has the rectangles the segmented thumb is placed from.
 pub fn EveryInput(comptime SkinnedWidgets: type) type {
     return struct {
         const Self = @This();

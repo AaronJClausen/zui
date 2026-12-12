@@ -124,10 +124,6 @@ fn expectFrameAt(ui: anytype, instant: zui.Instant) !void {
     }
 }
 
-// =============================================================
-// Tooltip
-// =============================================================
-
 const Toolbar = struct {
     const share: zui.Id = .of("share");
     const pin: zui.Id = .of("pin");
@@ -257,10 +253,6 @@ test "a tooltip flips above an anchor at the window's bottom and stays inside it
         try testing.expect(bubble.width <= 240);
     }
 }
-
-// =============================================================
-// Menu
-// =============================================================
 
 const FileMenu = struct {
     const anchor: zui.Id = .of("file");
@@ -557,10 +549,6 @@ test "a menu slides and grows in through popover_enter, and at once under reduce
     try testing.expectEqual(@as(?f32, null), scaleOf(frame));
 }
 
-// =============================================================
-// Popover
-// =============================================================
-
 const Pinnable = struct {
     const anchor: zui.Id = .of("filters");
     const id: zui.Id = .of("filters.panel");
@@ -684,10 +672,6 @@ test "a pinned popover stays open while the page beneath it takes clicks, and it
     _ = try driver.click(&app, Pinnable.declare, Pinnable.anchor);
     try testing.expect(!app.open);
 }
-
-// =============================================================
-// Dialog
-// =============================================================
 
 const Booking = struct {
     const book: zui.Id = .of("book");
@@ -916,10 +900,6 @@ test "a dialog's scrim fades in through dialog_enter, and at once under reduced 
     try testing.expectEqual(1, rectangles(frame, scrim));
 }
 
-// =============================================================
-// Toasts
-// =============================================================
-
 const Notices = struct {
     const id: zui.Id = .of("notices");
     storage: [4]zui_widgets.ToastEntry = undefined,
@@ -1063,10 +1043,6 @@ test "a toast that leaves fades out through toast_exit where the context keeps g
     try testing.expectEqual(0, frame.commands().len);
 }
 
-// =============================================================
-// An overlay opened inside another
-// =============================================================
-
 const Preferences = struct {
     const Inner = enum { dropdowns, menu, context_menu, popover, tooltip, dialog, slider, controls };
     const anchor: zui.Id = .of("preferences");
@@ -1140,7 +1116,6 @@ const Preferences = struct {
     }
 };
 
-/// Where the element's first command is painted.
 fn firstPaintOf(frame: anytype, element_id: zui.Id) ?usize {
     for (frame.commands(), 0..) |command, index| {
         if (command.id == element_id.hash) return index;
@@ -1148,7 +1123,6 @@ fn firstPaintOf(frame: anytype, element_id: zui.Id) ?usize {
     return null;
 }
 
-/// Where the element's last command is painted.
 fn lastPaintOf(frame: anytype, element_id: zui.Id) ?usize {
     var last: ?usize = null;
     for (frame.commands(), 0..) |command, index| {
@@ -1370,17 +1344,12 @@ test "a dialog's close button sits at its trailing top corner, the left one righ
     }
 }
 
-// =============================================================
-// Every component, under review
-// =============================================================
-
 const page_room = 16;
 
 fn auditGlance(comptime Component: type, permutation: zui_design.Permutation, preview: anytype) !void {
     _ = try auditGlanceIn(Ui, &zui_design.default, Component, permutation, preview);
 }
 
-/// How one audited frame drew the blurs its parts declared.
 const DrawnBlurs = struct { commands: usize, lowered: bool };
 
 fn auditGlanceIn(comptime ContextType: type, audited_design: *const zui.design.Design, comptime Component: type, permutation: zui_design.Permutation, preview: anytype) !DrawnBlurs {
@@ -1493,9 +1462,6 @@ test "every overlay audits clean in every scheme and density" {
     }
 }
 
-/// Declares every part of the overlays a skin styles: a tooltip on an
-/// anchor focused from the keyboard, a menu of every kind of item, a
-/// popover, a dialog and a toast of each tone, once `open` is set.
 pub fn EveryOverlay(comptime SkinnedWidgets: type) type {
     return struct {
         const Self = @This();

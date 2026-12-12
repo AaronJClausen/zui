@@ -112,10 +112,6 @@ fn centerOf(rect: zui.Rect) [2]f32 {
     return .{ rect.x + rect.width / 2, rect.y + rect.height / 2 };
 }
 
-// =============================================================
-// Banner
-// =============================================================
-
 const Notice = struct {
     const id: zui.Id = .of("offline");
     const action = id.child("action");
@@ -198,10 +194,6 @@ test "a dismissible banner is dismissed by its close button, Escape on a button 
     try testing.expectEqual(3, app.dismissed);
 }
 
-// =============================================================
-// Badge
-// =============================================================
-
 const Badges = struct {
     const pill: zui.Id = .of("plan");
     const dot: zui.Id = .of("unread");
@@ -259,10 +251,6 @@ test "a count past 99 shows 99+, and its label names what is counted" {
     const numerals = widgets.skin.zuiStyle(.label_numeric, .idle, &.{}).text.font;
     try testing.expectEqual(numerals, textCommand(frame, "7").?.payload.text.style.font);
 }
-
-// =============================================================
-// Readout
-// =============================================================
 
 const Gauges = struct {
     const before: zui.Id = .of("gauge.before");
@@ -362,10 +350,6 @@ test "a readout's value is in the numeric role and its unit beside it, muted" {
     try testing.expect(unit.bounds.x >= value.bounds.x + value.bounds.width);
 }
 
-// =============================================================
-// Spinner
-// =============================================================
-
 const Waiting = struct {
     const id: zui.Id = .of("saving");
 
@@ -419,10 +403,6 @@ test "under reduced motion a spinner holds its arc at the top and asks for no fr
     const again = try middleArcDot(try waitFor(driver, &app, Waiting.declare, 0.3));
     try testing.expectEqual(top, again);
 }
-
-// =============================================================
-// Skeleton
-// =============================================================
 
 const Placeholder = struct {
     const lines: zui.Id = .of("profile.bio");
@@ -489,10 +469,6 @@ test "under reduced motion a skeleton holds still and asks for no frame" {
     try testing.expectEqual(0, rectangles(frame, skinColor(.skeleton_shimmer)));
     try testing.expectEqual(skinColor(.skeleton_circle), rectangleAt(frame, frame.rectOf(Placeholder.circle).?).?);
 }
-
-// =============================================================
-// Progress bar
-// =============================================================
 
 const Upload = struct {
     const id: zui.Id = .of("upload");
@@ -566,10 +542,6 @@ test "an indeterminate progress bar slides a third of its track, or holds it at 
     try testing.expectApproxEqAbs(centerOf(track)[0], centerOf(middle.?)[0], 0.5);
 }
 
-// =============================================================
-// Empty state
-// =============================================================
-
 const NoResults = struct {
     const id: zui.Id = .of("no_results");
 
@@ -605,10 +577,6 @@ test "an empty state centers its icon, title, message and action, and reports it
     frame = try driver.frame(&app, NoResults.declare, &.{});
     try testing.expectEqual(@as(?zui.Rect, null), frame.rectOf(NoResults.id.child("action")));
 }
-
-// =============================================================
-// Avatar
-// =============================================================
 
 const People = struct {
     const author: zui.Id = .of("author");
@@ -729,10 +697,6 @@ test "a name always takes the same category, and the eight are all taken" {
     try testing.expectEqual(8, taken.count());
 }
 
-// =============================================================
-// Async image
-// =============================================================
-
 const ImageStatus = zui.Status(error{NotFound}!u32);
 
 const Cover = struct {
@@ -831,10 +795,6 @@ test "an async image takes a value with a status, and a context without images d
     try testing.expectEqual(100, box.height);
 }
 
-// =============================================================
-// Every component, under review
-// =============================================================
-
 const page_room = 16;
 
 fn auditGlance(comptime Component: type, permutation: zui_design.Permutation, preview: anytype) !void {
@@ -928,7 +888,6 @@ test "an avatar of every category meets its text's contrast in every scheme" {
     }
 }
 
-/// A name of two words that falls in `category`.
 pub fn nameIn(comptime category: zui.design.Category) []const u8 {
     @setEvalBranchQuota(100_000);
     var index: usize = 0;
@@ -938,11 +897,6 @@ pub fn nameIn(comptime category: zui.design.Category) []const u8 {
     }
 }
 
-/// Declares every part of the feedback and media components a skin
-/// styles: a banner and a badge of each tone, a dot and a count, a spinner,
-/// a skeleton of each shape, both kinds of progress bar, an empty state, an
-/// avatar of each size, category and presence, a stack with its count, and
-/// an image loading and failed.
 pub fn EveryFeedback(comptime SkinnedWidgets: type) type {
     return struct {
         const Self = @This();
