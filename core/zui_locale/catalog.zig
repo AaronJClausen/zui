@@ -196,7 +196,8 @@ fn formsOf(comptime context: Context, comptime value: anytype) Forms {
     return forms;
 }
 
-/// Rejects a form the rules choose but `present` lacks, and a given form they never choose.
+/// Rejects a form the rules choose but `present` lacks, and a given form they
+/// never choose.
 fn checkForms(present: [category_count]bool, rule: Problem.Rule, data: *const LocaleData, problem: *Problem) template.Rejected!void {
     const first_samples = if (rule == .cardinal) data.cardinal_first_samples else data.ordinal_first_samples;
     if (!present[other_form]) {
@@ -325,7 +326,8 @@ fn wholeCodepoints(bytes: []const u8, most: usize) usize {
     return end;
 }
 
-/// The type of an application's messages, made from catalogs named by BCP 47 tag:
+/// The type of an application's messages, made from catalogs named by BCP 47
+/// tag:
 ///
 /// ```zig
 /// const Messages = zui_locale.Catalog(.{
@@ -604,8 +606,8 @@ pub fn Catalog(comptime config: anytype) type {
             }
         }
 
-        /// `key`'s message in the selected locale, valid until the next `text` of
-        /// the same key, the next `load` of its catalog, or `deinit`.
+        /// `key`'s message in the selected locale, valid until the next `text`
+        /// of the same key, the next `load` of its catalog, or `deinit`.
         ///
         /// ```zig
         /// ui.text(messages.text(.unread_messages, .{ .count = inbox.unread }), body_style);
@@ -617,7 +619,8 @@ pub fn Catalog(comptime config: anytype) type {
             return self.render(key, arguments, self.results[info.result_offset..][0..info.capacity]);
         }
 
-        /// `text` into the caller's buffer, for two results of one key held at once.
+        /// `text` into the caller's buffer, for two results of one key held at
+        /// once.
         pub fn textInto(self: *const Self, comptime key: Key, arguments: anytype, buffer: *[capacity(key)]u8) []const u8 {
             comptime checkArguments(key, @TypeOf(arguments));
             if (comptime final_key_infos[@intFromEnum(key)].placeholders.len == 0) return self.strings[@intFromEnum(key)];
@@ -691,7 +694,8 @@ pub fn Catalog(comptime config: anytype) type {
             return clamped.time;
         }
 
-        /// Selects `environment.locale` when it changes; a host that reports none gives the base.
+        /// Selects `environment.locale` when it changes; a host that reports
+        /// none gives the base.
         ///
         /// ```zig
         /// messages.follow(ui.environment());
@@ -793,10 +797,10 @@ pub fn Catalog(comptime config: anytype) type {
             return self.diagnostics_state;
         }
 
-        /// Loads a catalog for one of `runtime.locales` from ZON bytes, between frames.
-        /// A catalog that fails the compile-time checks is refused whole; a key it
-        /// lacks, or whose message is too long, falls back along the chain.
-        /// Both are reported in `diagnostics`.
+        /// Loads a catalog for one of `runtime.locales` from ZON bytes, between
+        /// frames. A catalog that fails the compile-time checks is refused
+        /// whole; a key it lacks, or whose message is too long, falls back
+        /// along the chain. Both are reported in `diagnostics`.
         pub fn load(self: *Self, comptime tag: @TypeOf(.enum_literal), bytes: []const u8) LoadError!void {
             comptime checkDeclared("load", @tagName(tag), settings.runtime, "runtime.locales");
             const slot = comptime for (settings.runtime, 0..) |runtime, index| {
@@ -849,7 +853,8 @@ pub fn Catalog(comptime config: anytype) type {
             return template.reject(problem, .{ .malformed_catalog = reader.index });
         }
 
-        /// `into` is not read by the chain, so a refused catalog changes nothing.
+        /// `into` is not read by the chain, so a refused catalog changes
+        /// nothing.
         fn parseInto(into: *Loaded, data: *const LocaleData, capacities: *const Capacities, bytes: []const u8, problem: *Problem, key: *?usize) template.Rejected!Parsed {
             if (bytes.len > into.room.len) return template.reject(problem, .{ .catalog_too_large = .{ .bytes = bytes.len, .room = into.room.len } });
             if (!std.unicode.utf8ValidateSlice(bytes)) return template.reject(problem, .catalog_not_utf8);
@@ -957,8 +962,8 @@ pub fn Catalog(comptime config: anytype) type {
             return self.data.ordinal(@abs(place));
         }
 
-        /// `value` in the selected locale's digits and symbols, rounded half to even,
-        /// for text outside a message.
+        /// `value` in the selected locale's digits and symbols, rounded half to
+        /// even, for text outside a message.
         pub fn number(self: *const Self, value: anytype, comptime fraction_digits: u3, buffer: *[number_capacity]u8) []const u8 {
             return self.writeDecimal(value, fraction_digits, false, buffer);
         }

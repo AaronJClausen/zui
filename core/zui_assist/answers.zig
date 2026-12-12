@@ -56,7 +56,8 @@ pub fn Answers(comptime answer_bytes: u32) type {
         pub const View = struct {
             answers: *const Self,
 
-            /// This frame's pieces in publish order; slices stay valid until the next swap.
+            /// This frame's pieces in publish order; slices stay valid until
+            /// the next swap.
             pub fn pieces(self: View) PieceIterator {
                 return .{ .bytes = self.answers.taken[0..self.answers.taken_len] };
             }
@@ -83,8 +84,8 @@ pub fn Answers(comptime answer_bytes: u32) type {
             refused: std.atomic.Value(u32) = .init(0),
         } = .{},
 
-        /// Opens `turn`, ending any turn before it, and returns the sink for its
-        /// model. UI thread, before `zuiTurn`.
+        /// Opens `turn`, ending any turn before it, and returns the sink for
+        /// its model. UI thread, before `zuiTurn`.
         pub fn sink(self: *Self, turn: TurnId, waker: zui.Waker) AnswerSink {
             self.producer.turn = turn;
             self.producer.open = true;
@@ -130,7 +131,8 @@ pub fn Answers(comptime answer_bytes: u32) type {
             return answer_bytes - (self.producer.head -% self.shared.swapped_up_to.load(.acquire));
         }
 
-        /// The `.cut_short` ending is lost, not written over unread pieces, when the ring has no room.
+        /// The `.cut_short` ending is lost, not written over unread pieces,
+        /// when the ring has no room.
         fn cutShort(self: *Self) AnswerSink.PublishError {
             if (self.freeBytes() >= ended_bytes) self.writeEnded(.cut_short);
             self.producer.open = false;

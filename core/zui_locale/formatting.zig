@@ -85,7 +85,8 @@ pub fn writeInt(out: *Output, data: *const LocaleData, value: i64) void {
     writeDigits(out, data, @abs(value), 1, data.decimal_grouping);
 }
 
-/// A number's digits as an integer: its value times ten to its fraction digits, rounded half to even.
+/// A number's digits as an integer: its value times ten to its fraction digits,
+/// rounded half to even.
 pub const Decimal = struct {
     negative: bool = false,
     form: enum { finite, not_a_number, infinite } = .finite,
@@ -291,7 +292,8 @@ fn writeField(out: *Output, data: *const LocaleData, letter: u8, count: usize, t
     }
 }
 
-/// A period that names exactly this minute (midnight) wins over the period containing it.
+/// A period that names exactly this minute (midnight) wins over the period
+/// containing it.
 fn flexibleDayPeriod(data: *const LocaleData, clock: Time) []const u8 {
     const minute = @as(u16, clock.hour) * 60 + clock.minute;
     for (data.flexible_day_periods) |period| {
@@ -413,7 +415,8 @@ const Measured = struct {
     }
 };
 
-/// The longest result of each placeholder kind in one locale; `text` has its option instead.
+/// The longest result of each placeholder kind in one locale; `text` has its
+/// option instead.
 pub const Capacities = struct {
     int: usize,
     number: [max_fraction_digits + 1]usize,

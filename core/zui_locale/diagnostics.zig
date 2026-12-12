@@ -26,7 +26,8 @@ pub const Diagnostics = struct {
         }
     };
 
-    /// Fails with `CatalogRefused` on a refused catalog or message, and with `CapacityExceeded` on an argument cut or out of range.
+    /// Fails with `CatalogRefused` on a refused catalog or message, and with
+    /// `CapacityExceeded` on an argument cut or out of range.
     pub fn check(self: *const Diagnostics) error{ CatalogRefused, CapacityExceeded }!void {
         if (self.refused_catalogs != 0 or self.messages_too_long != 0) return error.CatalogRefused;
         if (self.cut_arguments != 0 or self.out_of_range != 0) return error.CapacityExceeded;

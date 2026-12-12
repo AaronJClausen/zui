@@ -384,7 +384,8 @@ pub fn Journal(comptime App: type, comptime config: JournalConfig) type {
 
         /// What a taking back did, and what it left.
         pub const TakeBackReport = struct {
-            /// The person's run that journaled this, which can be undone in turn.
+            /// The person's run that journaled this, which can be undone in
+            /// turn.
             person_run: u64,
             /// That run's bytes, valid until the next `beginRun`.
             person_run_bytes: []const u8 = &.{},
@@ -412,7 +413,8 @@ pub fn Journal(comptime App: type, comptime config: JournalConfig) type {
             started_ns: i64,
             ended_ns: i64,
             undoable: bool,
-            /// Its after halves were kept, so its changes are known item by item.
+            /// Its after halves were kept, so its changes are known item by
+            /// item.
             afters_known: bool,
             step_count: u32,
         };

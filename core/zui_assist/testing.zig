@@ -49,10 +49,11 @@ pub const ModelViolation = error{
     NotCancelled,
 };
 
-/// Asks `Model` two turns of `conformance_conversation` and fails with the first
-/// `ModelViolation` found. From inside the second turn's first piece it asks a
-/// third, which must fail `Busy`, and cancels the second, so a model takes
-/// `zuiTurn` and `zuiCancel` while it publishes, on its publishing thread.
+/// Asks `Model` two turns of `conformance_conversation` and fails with the
+/// first `ModelViolation` found. From inside the second turn's first piece it
+/// asks a third, which must fail `Busy`, and cancels the second, so a model
+/// takes `zuiTurn` and `zuiCancel` while it publishes, on its publishing
+/// thread.
 ///
 /// ```zig
 /// var harbour_model: HarbourModel = .init(.{ .endpoint = test_server.url() });

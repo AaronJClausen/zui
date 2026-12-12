@@ -22,8 +22,8 @@ const closing_patience_ns = std.time.ns_per_s;
 /// }
 /// ```
 ///
-/// Time is the client's clock, counted on locally between records.
-/// It must not move after `init`: the renderer and the reading task point to it.
+/// Time is the client's clock, counted on locally between records. It must not
+/// move after `init`: the renderer and the reading task point to it.
 pub fn Host(comptime Ui: type) type {
     return struct {
         const Self = @This();
@@ -31,7 +31,8 @@ pub fn Host(comptime Ui: type) type {
         pub const zui_surfaces: zui.SurfaceKinds = .initOne(.wire);
 
         io: Io = undefined,
-        /// Written in the stream's header, so a client with other fonts refuses it.
+        /// Written in the stream's header, so a client with other fonts refuses
+        /// it.
         fingerprint: ?u64 = null,
         link: ?*Link = null,
         /// Set after each of `woken`, a record arriving and the connection
@@ -142,7 +143,8 @@ pub fn Host(comptime Ui: type) type {
             return !link.closed;
         }
 
-        /// Why the connection ended; null when it closed or was lost rather than failed.
+        /// Why the connection ended; null when it closed or was lost rather
+        /// than failed.
         pub fn failure(self: *Self) ?anyerror {
             const link = self.link orelse return null;
             link.mutex.lockUncancelable(self.io);
@@ -310,7 +312,8 @@ pub fn Host(comptime Ui: type) type {
     };
 }
 
-/// The renderer for a `Host(Ui)`: it writes each frame to the client, whose renderer draws it.
+/// The renderer for a `Host(Ui)`: it writes each frame to the client, whose
+/// renderer draws it.
 pub fn Renderer(comptime Ui: type) type {
     return struct {
         const Self = @This();
@@ -350,7 +353,8 @@ pub fn Renderer(comptime Ui: type) type {
     };
 }
 
-/// The other end of a `Host(Ui)`: it joins a local host and renderer to the remote application.
+/// The other end of a `Host(Ui)`: it joins a local host and renderer to the
+/// remote application.
 ///
 /// ```zig
 /// var client: zui_wire.Client(Ui) = undefined;
@@ -362,9 +366,9 @@ pub fn Renderer(comptime Ui: type) type {
 /// while (try client.frame(&host, &renderer)) {}
 /// ```
 ///
-/// To add events of its own, call `poll`, append to `builder`, then `send`, `present` and `wait`.
-/// A reading task wakes the host on each frame; frames not yet presented are skipped.
-/// It must not move after `init`.
+/// To add events of its own, call `poll`, append to `builder`, then `send`,
+/// `present` and `wait`. A reading task wakes the host on each frame; frames
+/// not yet presented are skipped. It must not move after `init`.
 pub fn Client(comptime Ui: type) type {
     return struct {
         const Self = @This();
@@ -373,7 +377,8 @@ pub fn Client(comptime Ui: type) type {
 
         pub const Options = struct {
             waker: zui.Waker,
-            /// A stream measured with other fonts is refused with `error.FontsDiffer`.
+            /// A stream measured with other fonts is refused with
+            /// `error.FontsDiffer`.
             fingerprint: ?u64 = null,
         };
 
@@ -425,8 +430,8 @@ pub fn Client(comptime Ui: type) type {
             }
         };
 
-        /// Takes `stream`, a connection to a `Host(Ui)`, and starts the reading task.
-        /// Allocates only here.
+        /// Takes `stream`, a connection to a `Host(Ui)`, and starts the reading
+        /// task. Allocates only here.
         pub fn init(self: *Self, gpa: std.mem.Allocator, io: Io, stream: Stream, options: Options) !void {
             errdefer stream.close(io);
             const buffers = try gpa.alloc(u8, 2 * socket_buffer_bytes);
@@ -465,8 +470,8 @@ pub fn Client(comptime Ui: type) type {
             self.reading = try io.concurrent(readFrames, .{self});
         }
 
-        /// Waits up to `closing_patience_ns` for the application to close its end,
-        /// so it never writes a frame into a closed connection.
+        /// Waits up to `closing_patience_ns` for the application to close its
+        /// end, so it never writes a frame into a closed connection.
         pub fn deinit(self: *Self) void {
             // Shutting down a connection the application already ended is an
             // unexpected error on Windows, which a debug build reports.
@@ -520,7 +525,8 @@ pub fn Client(comptime Ui: type) type {
             } else self.close(null);
         }
 
-        /// Draws and applies the newest unpresented frame; false when there was none.
+        /// Draws and applies the newest unpresented frame; false when there was
+        /// none.
         pub fn present(self: *Self, host: anytype, renderer: anytype) !bool {
             {
                 self.mutex.lockUncancelable(self.io);

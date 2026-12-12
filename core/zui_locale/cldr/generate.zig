@@ -102,7 +102,8 @@ fn writeStrings(w: *Io.Writer, texts: []const []const u8) !void {
 
 const Range = [2]u64;
 
-/// A plural rule's condition for an integer, whose operands v, w, f, t, c and e are 0, so each relation on them is known.
+/// A plural rule's condition for an integer, whose operands v, w, f, t, c and e
+/// are 0, so each relation on them is known.
 const Condition = union(enum) {
     known: bool,
     code: []const u8,
@@ -217,7 +218,8 @@ fn conditionCode(arena: std.mem.Allocator, rule: []const u8) !Condition {
     return .{ .code = try std.mem.join(arena, " or ", parts.items) };
 }
 
-/// Ranges of a rule's `@integer` samples, without those written with an exponent.
+/// Ranges of a rule's `@integer` samples, without those written with an
+/// exponent.
 fn integerSamples(arena: std.mem.Allocator, rule: []const u8) ![]const Range {
     const start = std.mem.indexOf(u8, rule, "@integer") orelse return &.{};
     const after = rule[start + "@integer".len ..];

@@ -322,8 +322,8 @@ pub fn Inspector(comptime Ui: type) type {
             return self.row_storage[0..self.row_count];
         }
 
-        /// Lists `report`, formatted with `{f}`, under the fallbacks, a line for
-        /// each part that `; ` separates. What does not fit is cut.
+        /// Lists `report`, formatted with `{f}`, under the fallbacks, a line
+        /// for each part that `; ` separates. What does not fit is cut.
         ///
         /// ```zig
         /// app.inspector.setRunReport(session.report); // zui_app's Report
@@ -469,7 +469,8 @@ pub fn Inspector(comptime Ui: type) type {
 
         /// `declare` in the theme last published into `sources.theme`, which a
         /// replay delivers as the live run did. A change to `theme_file` in
-        /// `sources.file_changes`, or a `.rescan`, makes `loadTheme` read it again.
+        /// `sources.file_changes`, or a `.rescan`, makes `loadTheme` read it
+        /// again.
         ///
         /// ```zig
         /// const Sources = struct {

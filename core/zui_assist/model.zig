@@ -122,7 +122,8 @@ pub const AnswerSink = struct {
     publishFn: *const fn (context: *anyopaque, turn: TurnId, piece: Piece) PublishError!void,
     turn: TurnId,
 
-    /// The turn has ended, so the piece, or its part past what fitted, was refused.
+    /// The turn has ended, so the piece, or its part past what fitted, was
+    /// refused.
     pub const PublishError = error{TurnEnded};
 
     /// Copies `piece`, so its bytes are the model's again when this returns.

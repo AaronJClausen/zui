@@ -901,7 +901,8 @@ fn lengthsAreInRange(value: anytype) bool {
     };
 }
 
-/// A record builder that cuts a composition's text leaves its offsets past the end.
+/// A record builder that cuts a composition's text leaves its offsets past the
+/// end.
 fn withOffsetsInText(composition: zui.Composition) zui.Composition {
     const text_len = std.math.lossyCast(u32, composition.text.len);
     var within = composition;

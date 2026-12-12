@@ -2,7 +2,8 @@ const std = @import("std");
 
 pub const Error = error{Malformed};
 
-/// Reads the ZON a catalog uses (structs, strings, line comments) without allocating.
+/// Reads the ZON a catalog uses (structs, strings, line comments) without
+/// allocating.
 pub const Reader = struct {
     bytes: []const u8,
     index: usize = 0,
@@ -80,7 +81,8 @@ pub const Reader = struct {
         return next == '"' or std.mem.startsWith(u8, self.bytes[self.index..], "\\\\");
     }
 
-    /// Decodes a string literal into `out`, which must hold the unread bytes, and returns its length.
+    /// Decodes a string literal into `out`, which must hold the unread bytes,
+    /// and returns its length.
     pub fn string(self: *Reader, out: []u8) Error!usize {
         self.skipSpace();
         if (std.mem.startsWith(u8, self.bytes[self.index..], "\\\\")) return self.multilineString(out);

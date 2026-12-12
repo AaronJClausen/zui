@@ -8,10 +8,12 @@ pub const category_count = @typeInfo(Category).@"enum".fields.len;
 
 pub const Weekday = enum(u3) { monday, tuesday, wednesday, thursday, friday, saturday, sunday };
 
-/// A date's or time's pattern length: `short` is numeric (`11/28/26`, `2:05 PM` in English), `medium` adds a month's name and seconds.
+/// A date's or time's pattern length: `short` is numeric (`11/28/26`, `2:05 PM`
+/// in English), `medium` adds a month's name and seconds.
 pub const Length = enum(u1) { short, medium };
 
-/// By `Category`, the first integer sample its rule chooses it for; null if none.
+/// By `Category`, the first integer sample its rule chooses it for; null if
+/// none.
 pub const FirstSamples = [category_count]?u32;
 
 /// By `Category`, CLDR's integer samples, each an inclusive range.
@@ -28,7 +30,8 @@ pub const Grouping = struct {
 /// the day to before `before`, or minute `from` alone when they are equal.
 pub const DayPeriod = struct { from: u16, before: u16, name: []const u8 };
 
-/// What a locale writes its plurals, numbers and dates with, generated from CLDR.
+/// What a locale writes its plurals, numbers and dates with, generated from
+/// CLDR.
 pub const LocaleData = struct {
     /// The default numbering system's.
     digits: [10][]const u8,

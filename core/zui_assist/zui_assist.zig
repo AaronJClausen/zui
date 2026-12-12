@@ -70,7 +70,8 @@ pub fn checkJournal(comptime App: type) void {
 /// The model contract's conformance suite, `expectModelConforms`.
 pub const testing = @import("testing.zig");
 
-/// Fails to compile, naming the declaration, unless `Model` implements the model contract.
+/// Fails to compile, naming the declaration, unless `Model` implements the
+/// model contract.
 ///
 /// ```zig
 /// const HarbourModel = struct {

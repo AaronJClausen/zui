@@ -22,7 +22,8 @@ fn boundOf(comptime encoded: []const u8) usize {
     return encoded.len * 2 + fortyPercentRoundedUp(encoded.len) + 2;
 }
 
-/// Accents, lengthens and brackets `encoded`, leaving its placeholders as they are.
+/// Accents, lengthens and brackets `encoded`, leaving its placeholders as they
+/// are.
 pub fn message(comptime encoded: []const u8) []const u8 {
     var buffer: [boundOf(encoded)]u8 = undefined;
     var len: usize = 0;

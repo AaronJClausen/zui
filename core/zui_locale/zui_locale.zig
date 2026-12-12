@@ -1,4 +1,5 @@
-//! Localized messages, plurals, numbers and dates, from catalogs checked at comptime and CLDR tables.
+//! Localized messages, plurals, numbers and dates, from catalogs checked at
+//! comptime and CLDR tables.
 
 const catalog = @import("catalog.zig");
 const diagnostics = @import("diagnostics.zig");
