@@ -1,7 +1,6 @@
 const Rect = @import("style.zig").Rect;
 
-/// What part of a custom title bar an element is to the window manager:
-/// where a press moves the window, resizes it, or works a caption button.
+/// What part of a custom title bar an element is to the window manager.
 /// `Element.chrome` declares it; `Frame.chromeRegions()` lists it.
 ///
 /// ```zig
@@ -13,13 +12,11 @@ pub const ChromeKind = enum(u8) {
     /// A press drags the window, a double click maximizes or restores it,
     /// and a secondary click opens the system's window menu.
     title_bar,
-    /// The host minimizes the window when a press and its release land on it.
+    /// Minimizes the window when a press and its release land on it.
     minimize_button,
-    /// The host maximizes or restores the window when a press and its
-    /// release land on it. Hovering it shows Windows 11's snap layouts.
+    /// Maximizes or restores the window when a press and its release land on it.
     maximize_button,
-    /// The host closes the window when a press and its release land on it,
-    /// as the system's close button does.
+    /// Closes the window when a press and its release land on it.
     close_button,
     resize_top,
     resize_bottom,
@@ -29,16 +26,16 @@ pub const ChromeKind = enum(u8) {
     resize_top_right,
     resize_bottom_left,
     resize_bottom_right,
-    /// The application's own, inside a title bar: the pointer reaches zui
-    /// here as anywhere else. Every interactive element inside a title bar
-    /// that declares no chrome is listed as one.
+    /// The application's own area inside a title bar, where the pointer
+    /// reaches zui as anywhere else. Every interactive, disabled or scrolling
+    /// element inside a title bar that declares no chrome is listed as one.
     client,
 };
 
 /// One part of a frame's window chrome.
 pub const ChromeRegion = struct {
-    /// The declaring element's id hash; for a `.client` region, the
-    /// interactive element's.
+    /// The declaring element's id hash; for a `.client` region, the hash of
+    /// the element listed.
     id: u64,
     /// As laid out, in layout units from the surface's top-left, neither
     /// clipped nor transformed.

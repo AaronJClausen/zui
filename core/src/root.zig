@@ -18,8 +18,7 @@ const chrome = @import("chrome.zig");
 const exit = @import("exit.zig");
 const sweeps = @import("sweeps.zig");
 const streams = @import("streams.zig");
-/// The core's flattening of paths, which its hit test and its lowering to
-/// rectangles use, and the scene builder draws through.
+/// Path flattening.
 pub const paths = @import("paths.zig");
 
 pub const Context = context.Context;
@@ -100,16 +99,9 @@ pub const StreamReport = streams.StreamReport;
 pub const StreamInput = streams.StreamInput;
 pub const StreamRing = @import("stream_ring.zig").StreamRing;
 
-/// Fails to compile, with a message naming the declaration, unless
-/// `Renderer` implements the renderer contract: `zuiSubmit` and
-/// `zui_surfaces`, and optionally `zui_commands`, `zui_extended_color`,
-/// `zui_render_thread` (`zuiSubmit` may run on a thread other than the
-/// one that made the renderer), `zui_output_formats` (with `.sdr`, and
-/// `.scrgb_fp16` only beside `zui_extended_color`), `zui_present_paths`
-/// (with the path of each of its surface kinds), `zui_stream_paths` with
-/// the stream calls from `zuiMakeStream` to `zuiStreamReport` (and with
-/// `.layer` also `zuiStreamSurface`), and the payload types
-/// `ImageHandle`, `MaterialHandle`, `CustomData` and `FontId`.
+/// Fails to compile, naming the declaration, unless `Renderer` implements
+/// the renderer contract. With `zui_render_thread`, `zuiSubmit` may run on
+/// a thread other than the one that made the renderer.
 ///
 /// ```zig
 /// pub fn config(overrides: zui.Config) zui.Config {
@@ -152,53 +144,28 @@ pub const MenuItemId = services.MenuItemId;
 pub const MenuItem = services.MenuItem;
 pub const isOpenableUrl = services.isOpenableUrl;
 
-/// Fails to compile, with a message naming the declaration, unless `Host`
-/// implements the host contract: its window half, `zuiPoll`, `zuiWaker`,
-/// `zuiSurface`, `zuiApply` and `zui_surfaces`; at most one loop half,
-/// `zuiWait` for a loop zui pulls or `zuiRun` for one the platform
-/// pushes, neither for a host only the application's own loop steps; and
-/// optionally
-/// `zui_capabilities` (with `custom_title_bar` only beside
-/// `zuiChromeRegions`), `zui_output_formats` (with `.sdr`),
-/// `zui_present_paths` (with the path of each of its surface kinds), the
-/// frame calls `zuiSemantics` and `zuiChromeRegions`, the frame clock
-/// `zuiFrameClock` and `zuiPresenting` (both or neither), and the services
-/// (`zuiClipboard`, `zuiNotifications`, `zuiFileDialogs`, `zuiOpenUrl`,
-/// `zuiMenus`, `zuiFileWatch`), each a struct of functions taking the host
-/// first, whose types it checks. A host's `zuiWaker` must be sticky: a wake
-/// that arrives while the loop is not waiting ends its next wait.
+/// Fails to compile, naming the declaration, unless `Host` implements the
+/// host contract.
 pub const checkHost = contracts.checkHost;
 
-/// `checkHost` and `checkRenderer`, and fails to compile, naming both,
-/// unless the host offers a present path the renderer accepts and gives a
-/// surface kind the renderer draws into. The
-/// composition root calls it, as it is the one place naming both:
+/// `checkHost` and `checkRenderer`, and fails to compile unless the host
+/// offers a present path and a surface kind the renderer takes.
 ///
 /// ```zig
 /// comptime zui.checkHostAndRenderer(zui_host.Host, zui_gpu_renderer.Default);
 /// ```
 pub const checkHostAndRenderer = contracts.checkHostAndRenderer;
 
-/// Fails to compile, with a message naming the declaration, unless
-/// `Backend` implements the GPU contract: `zui_api`, `zui_surfaces` and
-/// every call from `zuiStart` to `zuiReadTexture`, each of exactly its
-/// type in `gpu`'s vocabulary; and optionally `zui_render_thread` and
-/// `zui_sharing`, with the fence calls, `zuiNativeDevice` and
-/// `zuiNativeTexture` among them, exactly when it includes
-/// `.within_device`, and `zuiExport` and `zuiImport` exactly when it
-/// includes `.across_processes`. `gpu` is `zui_gpu`, which the core cannot
-/// import:
+/// Fails to compile, naming the declaration, unless `Backend` implements
+/// the GPU contract. `gpu` is `zui_gpu`, which the core cannot import.
 ///
 /// ```zig
 /// comptime zui.checkGpu(VulkanBackend, zui_gpu);
 /// ```
 pub const checkGpu = contracts.checkGpu;
 
-/// Fails to compile, with a message naming the declaration, unless
-/// `Model` implements the model contract: `zuiTurn` and `zuiCancel`, each
-/// of exactly its type in `assist`'s vocabulary. `assist` is
-/// `zui_assist`, which the core cannot import, and
-/// `zui_assist.checkModel(Model)` passes it:
+/// Fails to compile, naming the declaration, unless `Model` implements the
+/// model contract. `assist` is `zui_assist`, which the core cannot import.
 ///
 /// ```zig
 /// comptime zui.checkModel(HarbourModel, zui_assist);
@@ -252,9 +219,8 @@ pub const SemanticsDropped = semantics.SemanticsDropped;
 pub const ChromeKind = chrome.ChromeKind;
 pub const ChromeRegion = chrome.ChromeRegion;
 
-/// The design vocabulary: the roles, tiers and appearance contract a
-/// component declares its look in, `Design`, what an application or a
-/// theme pack declares, and `Tokens`, the resolved values a frame reads.
+/// The design vocabulary: roles, tiers, the appearance contract, `Design`
+/// and `Tokens`.
 ///
 /// ```zig
 /// const look = app.tokens.look(Chip, .container, ui.widgetState(id));
@@ -262,8 +228,8 @@ pub const ChromeRegion = chrome.ChromeRegion;
 /// ```
 pub const design = @import("design.zig");
 
-/// Tweens and springs over `ui.state`, which ask for frames only while
-/// they move and land at once when the user asks for reduced motion.
+/// Tweens and springs over `ui.state` that request frames only while they
+/// move.
 ///
 /// ```zig
 /// const opacity = zui.motion.tween(ui, .of("toast"), f32, if (app.importing) 1 else 0, app.tokens.motion.toast_exit);

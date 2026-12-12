@@ -19,8 +19,7 @@ pub const OptionalCommand = enum {
 /// `.initMany(&.{ .gradient, .shadow })`
 pub const CommandSet = std.EnumSet(OptionalCommand);
 
-/// The shape of a payload's corners: its `corner_shape`, or `round` for a
-/// command that carries none, so one renderer draws frames of either.
+/// The payload's `corner_shape`, or `round` for a payload that carries none.
 ///
 /// ```zig
 /// .rectangle => |rectangle| fillRectangle(bounds, rectangle.corner_radius, zui.cornerShapeOf(rectangle), rectangle.color),
@@ -29,7 +28,6 @@ pub fn cornerShapeOf(payload: anytype) style.CornerShape {
     return if (@TypeOf(payload.corner_shape) == style.CornerShape) payload.corner_shape else .round;
 }
 
-/// What a `RenderCommand`'s payload union is generated from.
 pub const CommandOptions = struct {
     TextStyle: type,
     /// `zui.Color`, or `zui.ExtendedColor` for a renderer that draws HDR.
@@ -43,17 +41,16 @@ pub const CommandOptions = struct {
     /// With more than `round`, every payload with corners carries a
     /// `corner_shape`.
     corner_shapes: style.CornerShapeSet = .initOne(.round),
-    /// The context declares paths, so `.path` in `commands` adds the
-    /// variant; without them it would be a variant no frame ever holds.
+    /// Lets `.path` in `commands` add the `path` variant.
     paths: bool = false,
-    /// The renderer shows content streams, which adds the `stream` command.
+    /// Adds the `stream` command.
     streams: bool = false,
 };
 
 pub fn RenderCommand(comptime options: CommandOptions) type {
     return struct {
         bounds: style.Rect,
-        /// The element's id hash (internal for elements declared without an id).
+        /// The element's id hash, or an internal hash for an element declared without an id.
         id: u64,
         z: i16 = 0,
         payload: Payload,
@@ -132,10 +129,8 @@ pub fn RenderCommand(comptime options: CommandOptions) type {
             corner_shape: CornerShape = round_corners,
         };
 
-        /// A linear gradient across the bounds, as `zui.Gradient` describes
-        /// it, interpolated in OKLab; lowered to a rectangle in its mean
-        /// color. A renderer that interpolates in sRGB draws it in strips,
-        /// each its `colorAt`.
+        /// A linear gradient across the bounds, interpolated in OKLab; lowered
+        /// to a rectangle in its mean color.
         pub const Gradient = struct {
             from: options.Color,
             to: options.Color,
@@ -150,9 +145,8 @@ pub fn RenderCommand(comptime options: CommandOptions) type {
             }
         };
 
-        /// A shadow, or a glow when its offset is zero, of the rounded box
-        /// at the bounds, as `zui.Shadow` describes it; lowered to nothing.
-        /// It paints outside the bounds, by its offset, spread and blur.
+        /// A shadow of the rounded bounds, or a glow when its offset is zero.
+        /// It paints outside the bounds; lowered to nothing.
         pub const Shadow = struct {
             color: options.Color,
             offset: [2]f32 = .{ 0, 0 },
@@ -162,9 +156,8 @@ pub fn RenderCommand(comptime options: CommandOptions) type {
             corner_shape: CornerShape = round_corners,
         };
 
-        /// Blurs what zui drew below within the rounded bounds, as
-        /// `zui.BackdropBlur` describes it, averaging the pixels as stored,
-        /// then draws `tint` over it; lowered to a rectangle in `tint`.
+        /// Blurs what zui drew below, within the rounded bounds and in stored
+        /// values, then draws `tint` over it. Lowered to a rectangle in `tint`.
         pub const BackdropBlur = struct {
             radius: f32,
             tint: options.Color,
@@ -186,10 +179,9 @@ pub fn RenderCommand(comptime options: CommandOptions) type {
             corner_shape: CornerShape = round_corners,
         };
 
-        /// One paint of a path, its fill or its stroke, whose data is in
-        /// the frame's columns, `Frame.paths()`. Its bounds hold its points
-        /// and controls grown by the stroke's reach, in layout units, not
-        /// snapped.
+        /// One paint of a path, its fill or its stroke. Its data is in
+        /// `Frame.paths()`. Its bounds hold its points and controls grown by
+        /// the stroke's reach, not snapped.
         ///
         /// ```zig
         /// .path => |path| {
@@ -214,9 +206,8 @@ pub fn RenderCommand(comptime options: CommandOptions) type {
         };
 
         /// A content stream's newest finished frame, drawn as an untinted
-        /// image is; a hole through zui's own pixels for a layer below, and
-        /// nothing for one above. `zui.streamPlacementOf` makes of the
-        /// command what its producer draws by.
+        /// image is. It cuts a hole through zui's pixels for a layer below,
+        /// and draws nothing for a layer above.
         pub const Stream = struct {
             id: streams.StreamId,
             corner_radius: style.CornerRadius = .zero,

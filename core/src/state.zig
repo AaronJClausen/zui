@@ -8,7 +8,6 @@ pub fn typeHash(comptime T: type) u64 {
     return comptime id.fnv1a(@typeName(T));
 }
 
-/// Checks the limits a state type must meet to fit a slot.
 pub fn checkStateType(comptime T: type) void {
     if (@sizeOf(T) > max_state_bytes) {
         @compileError(std.fmt.comptimePrint("zui: state type {s} is {d} bytes, but a state slot holds at most {d}; store an index into your own storage instead", .{ @typeName(T), @sizeOf(T), max_state_bytes }));
@@ -35,8 +34,7 @@ pub fn StateTable(comptime slot_count: u32) type {
         };
 
         slots: [slot_count]Slot,
-        /// Handed out when the table is full, so callers always get valid memory.
-        overflow_scratch: [max_state_bytes]u8 align(max_state_alignment),
+        scratch_when_full: [max_state_bytes]u8 align(max_state_alignment),
         used: u32,
 
         pub fn reset(self: *Self) void {
@@ -46,9 +44,9 @@ pub fn StateTable(comptime slot_count: u32) type {
 
         pub const Lookup = enum { create, existing_only };
 
-        /// The slot for (`element_id`, `T`), touched for `frame_number`.
-        /// Returns null if the slot does not exist and `mode` is
-        /// `.existing_only`, or if the table is full.
+        /// The slot for (`element_id`, `T`), touched for `frame_number`. Null
+        /// when the slot is missing under `.existing_only`, or when the table
+        /// is full.
         pub fn get(self: *Self, element_id: u64, comptime T: type, frame_number: u32, mode: Lookup) ?*T {
             checkStateType(T);
             const type_hash = typeHash(T);
@@ -71,8 +69,7 @@ pub fn StateTable(comptime slot_count: u32) type {
             return null;
         }
 
-        /// Touches the slot for `element_id` whose type has `type_hash`, if
-        /// there is one, so that it survives eviction.
+        /// Touches the slot for `element_id` and `type_hash`, if there is one.
         pub fn touch(self: *Self, element_id: u64, type_hash: u64, frame_number: u32) void {
             const key = keyFor(element_id, type_hash);
             var index: usize = @as(usize, @truncate(key)) & mask;
@@ -89,8 +86,8 @@ pub fn StateTable(comptime slot_count: u32) type {
 
         pub fn scratch(self: *Self, comptime T: type) *T {
             checkStateType(T);
-            self.overflow_scratch = @splat(0);
-            return @ptrCast(@alignCast(&self.overflow_scratch));
+            self.scratch_when_full = @splat(0);
+            return @ptrCast(@alignCast(&self.scratch_when_full));
         }
 
         /// Frees every slot not touched in the last `ttl_frames` frames.

@@ -13,8 +13,7 @@ pub const Waker = struct {
         self.wakeFn(self.context);
     }
 
-    /// Wakes only for the publish that made the source fresh, so a hundred
-    /// loads finishing between two frames cost one wake.
+    /// Wakes only for the publish that made the source fresh.
     ///
     /// ```zig
     /// waker.wakeIf(source.publish(value));
@@ -24,8 +23,6 @@ pub const Waker = struct {
     }
 };
 
-/// What a publish reports, so only the publish that made a source fresh
-/// wakes the host.
 pub const Wake = enum {
     /// This publish moved the source from swapped to fresh: call `wake`.
     needed,
@@ -45,10 +42,9 @@ pub fn Status(comptime Result: type) type {
     return StatusWithProgress(Result, void);
 }
 
-/// `Status` with a payload while `.running`, e.g. an `f32` fraction done.
-/// `.failed` exists only when `Result` is an error union with an error
-/// other than `Canceled`, so an infallible result has no prong for it.
-/// `error.Canceled` is always `.canceled`, never `.failed`.
+/// `Status` with a payload while `.running`. `.failed` exists only when
+/// `Result` can fail with an error other than `Canceled`. `error.Canceled` is
+/// always `.canceled`.
 pub fn StatusWithProgress(comptime Result: type, comptime Progress: type) type {
     const Value = switch (@typeInfo(Result)) {
         .error_union => |error_union| error_union.payload,

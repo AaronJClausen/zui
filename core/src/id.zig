@@ -38,14 +38,12 @@ pub const Id = struct {
         return .{ .hash = nonZero(mix(parent.hash, comptime fnv1a(name))), .debug_name = debugName(name) };
     }
 
-    /// `parent.child(name)` for each item of a list, e.g. the options of
-    /// one dropdown, which must not collide with another dropdown's.
+    /// `parent.child(name)` for each item of a list.
     pub fn indexedChild(parent: Id, comptime name: []const u8, index: usize) Id {
         return parent.keyedChild(name, index);
     }
 
-    /// `indexedChild` for a 64-bit key, such as a database row's, whose id
-    /// is the same on every target, however wide its `usize`.
+    /// `indexedChild` for a 64-bit key, giving the same id on every target.
     ///
     /// ```zig
     /// ui.open(.{ .id = vessels_id.keyedChild("vessel", vessel.registry_number) });
@@ -77,8 +75,8 @@ pub fn fnv1a(bytes: []const u8) u64 {
     return hash;
 }
 
-/// Combines two hashes; the splitmix64 finalizer spreads small inputs such
-/// as loop indices across all 64 bits.
+/// Combines two hashes; the splitmix64 finalizer spreads small inputs over
+/// all 64 bits.
 pub fn mix(seed: u64, value: u64) u64 {
     var combined = seed ^ (value +% 0x9e3779b97f4a7c15 +% (seed << 6) +% (seed >> 2));
     combined = (combined ^ (combined >> 30)) *% 0xbf58476d1ce4e5b9;
@@ -86,8 +84,8 @@ pub fn mix(seed: u64, value: u64) u64 {
     return combined ^ (combined >> 31);
 }
 
-/// The id of an element declared without one. Such ids are never looked
-/// up or stored, only reported in commands, so one multiply mixes enough.
+/// The id of an element declared without one. It never enters the frame's
+/// id table, so one multiply mixes enough.
 pub fn internal(parent_hash: u64, sibling_index: u64) u64 {
     const product = (parent_hash +% sibling_index +% 1) *% 0x9e3779b97f4a7c15;
     return product ^ (product >> 32);

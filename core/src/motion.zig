@@ -43,19 +43,14 @@ pub const TweenOptions = struct {
     delay: f32 = 0,
 };
 
-/// Eases the value for `element_id` toward `target` over
-/// `options.duration`, returning this frame's value. The first target a
-/// tween sees is where it starts, without moving; a later one starts a new
-/// tween from the current value, so changing the target mid-flight keeps
-/// the value continuous. While it moves it asks for the next frame, and at
-/// rest it asks for none, so an application that uses it still idles.
-/// Under `reduced_motion` it lands on the target in the frame it changes.
+/// Eases the value for `element_id` toward `target` and returns this frame's
+/// value. The first target is where it starts. A new target starts from the
+/// current value. It requests frames only while moving. Under
+/// `reduced_motion` it lands at once.
 ///
-/// `T` is `f32`, `[N]f32`, `zui.Color`, `zui.ExtendedColor`, or a struct of
-/// them. A `zui.Color` is interpolated per sRGB channel, as `Color.mix`
-/// and CSS transitions do; a `zui.ExtendedColor`, per linear channel.
-/// Its state takes one of `limits.state_slots`; when the table is full the
-/// tween reports `.state_slots` and returns `target`.
+/// `T` is `f32`, `[N]f32`, `zui.Color` (per sRGB channel),
+/// `zui.ExtendedColor` (per linear channel) or a struct of them. When the
+/// state table is full, it reports `.state_slots` and returns `target`.
 ///
 /// ```zig
 /// const card_offset = zui.motion.tween(ui, card_id, [2]f32, if (app.expanded) .{ 0, 0 } else .{ 0, 40 }, .{ .duration = 0.3, .easing = .ease_in_out });
@@ -97,15 +92,13 @@ pub const SpringOptions = struct {
     rest_distance: f32 = 0.001,
 };
 
-/// Follows `target` with a critically damped spring, which never
-/// overshoots a target it starts toward at rest, and keeps its velocity
-/// when the target moves, so a value chasing a pointer or a drag stays
-/// smooth. It returns this frame's value, asks for the next frame while it
-/// moves and for none at rest. The first target it sees is where it starts.
-/// Under `reduced_motion` it lands on the target in the frame it changes.
+/// Follows `target` with a critically damped spring, which keeps its
+/// velocity when the target moves. The first target is where it starts. It
+/// requests frames only while moving. Under `reduced_motion` it lands at
+/// once.
 ///
-/// `T` is as `tween` takes, though its state holds a position and a
-/// velocity for each number in `T`, so fewer of them fit a state slot.
+/// `T` is as `tween` takes; its state holds a position and a velocity for
+/// each number, so fewer fit a slot.
 ///
 /// ```zig
 /// const thumb_x = zui.motion.spring(ui, thumb_id, f32, app.volume * track_width, .{ .angular_frequency = 30 });
@@ -120,7 +113,7 @@ pub fn spring(ui: anytype, element_id: Id, comptime T: type, target: T, options:
     if (!std.meta.eql(motion.target, target)) {
         motion.target = target;
         if (motion.phase == .at_rest) {
-            // The time since the previous frame was spent at rest, not moving.
+            // No `dt` step: the time since the last frame was spent at rest.
             motion.phase = .moving;
             ui.requestFrame();
             return fromComponents(T, &motion.position);

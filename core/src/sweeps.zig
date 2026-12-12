@@ -28,8 +28,7 @@ pub const Invariant = enum {
     line_too_wide,
     /// A line of a wrapping row starts above the bottom of the line before it.
     overlapping_lines,
-    /// A command's `z`, that of the context it paints in among the root's,
-    /// is below the one before it.
+    /// A command's `z` is below the one before it.
     decreasing_layer,
     /// A layer's clips do not begin and end in pairs.
     unbalanced_clip,
@@ -101,9 +100,7 @@ fn isReversed(comptime Ui: type, frame: *const Ui.Frame, parent: Ui.Index) bool 
     return frame.may_mirror and frame.flags[parent].reversed;
 }
 
-/// Whether the child starts inside the parent's content box on each axis
-/// that does not scroll; a scrolled axis is offset by state the frame does
-/// not keep.
+/// Scrolled axes are skipped: their offset is state the frame does not keep.
 fn startsInContentBox(comptime Ui: type, frame: *const Ui.Frame, parent: Ui.Index, child: Ui.Index) bool {
     const parent_layout = frame.layoutOf(parent);
     const flags = frame.flags[parent];

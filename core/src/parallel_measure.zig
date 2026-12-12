@@ -1,16 +1,13 @@
 const std = @import("std");
 const text = @import("text.zig");
 
-/// Measures a frame's cache misses on several threads before layout, for
-/// text contracts that declare `pub const zui_thread_safe = true`. Layout
-/// then finds every measurement in the cache.
+/// Measures a frame's cache misses on several threads before layout, for a
+/// text contract with `zui_thread_safe = true`.
 pub fn MeasureBatch(comptime Key: type, comptime Text: type, comptime capacity: u32) type {
     return struct {
         const Self = @This();
         const seen_slots = std.math.ceilPowerOfTwoAssert(u32, capacity * 2);
-        /// Keys per task: large enough that spawning a task costs less
-        /// than the measurements it runs.
-        pub const chunk_size = 64;
+        pub const keys_per_task = 64;
 
         pub const Pending = struct {
             hash: u64,
@@ -23,8 +20,8 @@ pub fn MeasureBatch(comptime Key: type, comptime Text: type, comptime capacity: 
 
         pending: [capacity]Pending,
         pending_count: u32,
-        /// Indexes into `pending` plus one, by hash, so a word that repeats
-        /// in the frame is measured once. Zero is empty.
+        /// By hash, an index into `pending` plus one; 0 is empty. A repeated
+        /// word is measured once.
         seen: [seen_slots]u32,
 
         pub fn clearAll(self: *Self) void {
@@ -52,15 +49,13 @@ pub fn MeasureBatch(comptime Key: type, comptime Text: type, comptime capacity: 
             return true;
         }
 
-        /// Measures everything pending across `io`, `chunk_size` keys per
-        /// task, and waits for the tasks. If the calling task is canceled,
-        /// the measurements already made are kept and the rest are left to
-        /// layout.
+        /// Measures everything pending on `io` and waits. If the caller is
+        /// canceled, it keeps what is done and leaves the rest to layout.
         pub fn measureAll(self: *Self, io: std.Io, text_contract: *Text) void {
             var group: std.Io.Group = .init;
             var start: u32 = 0;
-            while (start < self.pending_count) : (start += chunk_size) {
-                const end = @min(start + chunk_size, self.pending_count);
+            while (start < self.pending_count) : (start += keys_per_task) {
+                const end = @min(start + keys_per_task, self.pending_count);
                 group.async(io, measureChunk, .{ text_contract, self.pending[start..end] });
             }
             group.await(io) catch |err| switch (err) {
@@ -80,10 +75,8 @@ pub fn MeasureBatch(comptime Key: type, comptime Text: type, comptime capacity: 
     };
 }
 
-/// Collects the distinct cache misses of `texts` and, if there are at
-/// least `threshold`, measures them in parallel and stores them in the
-/// cache. Below the threshold, spawning tasks would cost more than it
-/// saves, and layout measures the misses itself.
+/// Measures the distinct cache misses of `texts` in parallel, and caches
+/// them, when there are at least `threshold`.
 pub fn prefetch(comptime Ui: type, ui: *Ui, texts: []const Ui.TextRecord, text_bytes: []const u8, zoom: f32, threshold: u32) void {
     const cache = &ui.memory.cache;
     const batch = &ui.memory.measure_batch;

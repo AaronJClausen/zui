@@ -3,10 +3,9 @@ const style = @import("style.zig");
 const Instant = @import("record.zig").Instant;
 
 /// How an element leaves once it is no longer declared: its last commands
-/// keep drawing for `seconds`, taking no space and no hits, as its fade
-/// says. Needs an id, and `Config.limits.exit_ghost_commands` above 0;
-/// without that limit it is ignored, so a widget can declare it for every
-/// context.
+/// keep drawing for `seconds`, taking no space and no hits. It needs an id,
+/// and `Config.limits.exit_ghost_commands` above 0; without that limit it is
+/// ignored.
 ///
 /// ```zig
 /// if (app.toast) |message| {
@@ -20,10 +19,9 @@ pub const Exit = struct {
     fade: ExitFade = .linear,
 };
 
-/// The opacity of a ghost over its seconds. Every color its commands draw
-/// is multiplied in alpha by `opacityAt`.
+/// How a ghost's opacity falls over its seconds.
 pub const ExitFade = enum(u8) {
-    /// Held unchanged, then gone: no alpha is touched.
+    /// Full opacity until it is gone.
     none,
     linear,
     /// Fades slowly at first: cubic.
@@ -50,9 +48,8 @@ pub const ExitFade = enum(u8) {
     }
 };
 
-/// One element's commands in a `GhostStore`: the snapshot of a candidate
-/// declared in the frame the store was written for, or a ghost that has
-/// exited.
+/// One element's commands in a `GhostStore`: a candidate's snapshot, or a
+/// ghost that has exited.
 pub const Ghost = struct {
     id: u64,
     /// The nearest enclosing element that also declares `exit`, whose own
@@ -69,9 +66,8 @@ pub const Ghost = struct {
     }
 };
 
-/// The commands kept for exit animations in one frame, with the bytes of
-/// the text they draw. A ghost is written whole or not at all, so a ghost's
-/// clips always end.
+/// One frame's commands for exit animations, with their text. A ghost is
+/// written whole or not at all, so its clips always end.
 pub fn GhostStore(comptime RenderCommand: type, comptime command_capacity: u32, comptime text_capacity: u32) type {
     return struct {
         const Self = @This();
@@ -85,9 +81,7 @@ pub fn GhostStore(comptime RenderCommand: type, comptime command_capacity: u32, 
         ghost_count: u32,
         pending_first_command: u32,
         pending_text_start: u32,
-        /// Set once a command or its text did not fit; the pending ghost is
-        /// then abandoned.
-        pending_overflowed: bool,
+        pending_ghost_abandoned: bool,
 
         pub fn reset(self: *Self) void {
             self.command_count = 0;
@@ -98,21 +92,21 @@ pub fn GhostStore(comptime RenderCommand: type, comptime command_capacity: u32, 
         pub fn begin(self: *Self) void {
             self.pending_first_command = self.command_count;
             self.pending_text_start = self.text_count;
-            self.pending_overflowed = false;
+            self.pending_ghost_abandoned = false;
         }
 
         /// Copies `command` and the text it draws.
         pub fn append(self: *Self, command: RenderCommand) void {
-            if (self.pending_overflowed) return;
+            if (self.pending_ghost_abandoned) return;
             if (self.command_count == command_capacity) {
-                self.pending_overflowed = true;
+                self.pending_ghost_abandoned = true;
                 return;
             }
             var kept = command;
             if (kept.payload == .text) {
                 const content = kept.payload.text.content;
                 if (text_capacity - self.text_count < content.len) {
-                    self.pending_overflowed = true;
+                    self.pending_ghost_abandoned = true;
                     return;
                 }
                 const copy = self.text[self.text_count..][0..content.len];
@@ -127,7 +121,7 @@ pub fn GhostStore(comptime RenderCommand: type, comptime command_capacity: u32, 
         /// Keeps what was appended since `begin` as one ghost, or drops it
         /// all and returns false if any of it did not fit.
         pub fn finish(self: *Self, ghost: Ghost) bool {
-            if (self.pending_overflowed) {
+            if (self.pending_ghost_abandoned) {
                 self.command_count = self.pending_first_command;
                 self.text_count = self.pending_text_start;
                 return false;
@@ -182,8 +176,6 @@ pub fn Ghosts(comptime RenderCommand: type, comptime command_capacity: u32, comp
     };
 }
 
-/// `color` with its alpha multiplied by `opacity`, for `Color` or
-/// `ExtendedColor`.
 pub inline fn faded(color: anytype, opacity: f32) @TypeOf(color) {
     var result = color;
     if (@TypeOf(color) == style.Color) {
@@ -194,7 +186,6 @@ pub inline fn faded(color: anytype, opacity: f32) @TypeOf(color) {
     return result;
 }
 
-/// Multiplies the alpha of every color `command` draws by `opacity`.
 pub fn fadeCommand(comptime RenderCommand: type, command: *RenderCommand, opacity: f32) void {
     switch (command.payload) {
         .rectangle => |*rectangle| rectangle.color = faded(rectangle.color, opacity),

@@ -59,7 +59,7 @@ pub const State = struct {
     selected: bool = false,
     /// Also set by the element's own `disabled`.
     disabled: bool = false,
-    /// Set by zui, from the focus the frame was declared with.
+    /// Set by zui from the current focus.
     focused: bool = false,
 };
 
@@ -71,7 +71,7 @@ pub const ActionKind = enum(u8) {
     focus,
     /// Answered by `adjusted`.
     adjust,
-    /// Scrolls a scroll container, and is answered by `manipulation`.
+    /// Answered by `manipulation`.
     scroll,
     /// Answered by `contextRequested`.
     show_menu,
@@ -129,13 +129,13 @@ pub const Semantics = struct {
 /// Where a scroll container's view lies over its content, in layout units,
 /// as its last layout placed it.
 pub const SemanticScroll = struct {
-    /// How far the view has moved from the content's start, per axis.
+    /// How far the view has moved from the content's start.
     offset: [2]f32,
-    /// The size of everything it scrolls over, per axis.
+    /// The size of everything it scrolls over.
     content: [2]f32,
-    /// The size of the part it shows, per axis.
+    /// The size of the part it shows.
     viewport: [2]f32,
-    /// Whether it scrolls horizontally, then vertically.
+    /// Horizontal, then vertical.
     axes: [2]bool,
 };
 
@@ -154,16 +154,13 @@ pub const SemanticNode = struct {
     state: State,
     /// Empty while it is disabled.
     actions: Actions,
-    /// As `Semantics.level` declares it.
     level: u8 = 0,
-    /// For an element that scrolls; null for one that does not.
+    /// Null for an element that does not scroll.
     scroll: ?SemanticScroll = null,
 };
 
-/// How much of `Frame.semantics()` a window's accessibility bridge holds.
-/// `zui_app` opens the window with `Config.limits`' `max_elements` and
-/// `max_text_bytes` when `features.semantics` is on; zero nodes, the
-/// default, opens it with no bridge.
+/// How much of `Frame.semantics()` a window's accessibility bridge holds;
+/// zero nodes opens no bridge.
 pub const SemanticsCapacity = struct {
     nodes: u32 = 0,
     text_bytes: u32 = 0,
