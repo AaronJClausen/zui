@@ -221,8 +221,8 @@ test "a sibling declared after a focused control, hovered, draws under its ring"
     try testing.expectEqual(1, rings);
 }
 
-/// The neighbours inside a panel floating at `z = 1`, with a badge
-/// floating at `z = 1` inside the panel, and a box at the root after it.
+/// The neighbours inside a floating panel, with a floating badge inside it
+/// and a box at the root after it.
 const InPanel = struct {
     const badge: zui.Id = .of("badge");
     const after: zui.Id = .of("after");

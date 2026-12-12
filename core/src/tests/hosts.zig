@@ -4,8 +4,6 @@ const support = @import("support.zig");
 
 const testing = std.testing;
 
-/// Reports what the test queues as the OS's events, waits on an `Io.Event`
-/// for the real awake clock, and keeps the requests it was asked to apply.
 const TestHost = struct {
     pub const zui_surfaces: zui.SurfaceKinds = .initMany(&.{ .offscreen, .terminal });
     pub const zui_capabilities: zui.HostCapabilities = .{};
@@ -19,8 +17,7 @@ const TestHost = struct {
     applied: zui.HostRequests = .{},
     file_sink: ?zui.FileChangeSink = null,
 
-    /// An `.on_event` wait gives up after this long, so a lost wake fails a
-    /// test instead of hanging it.
+    /// Bounds an `.on_event` wait, so a lost wake fails the test.
     const longest_wait_ns = 5 * std.time.ns_per_s;
     const surface_size: [2]u32 = .{ 1600, 1200 };
 
@@ -39,9 +36,9 @@ const TestHost = struct {
         return .{ .context = self, .wakeFn = wake };
     }
 
-    /// Resets the flag after waiting, never before: a wake that arrives
-    /// between `nextFrame` and the wait must end it, and one that arrives
-    /// after the reset is for a publish the next swap will see anyway.
+    /// Resets the flag after waiting, never before: a wake between `nextFrame`
+    /// and the wait must end it, and a wake after the reset is for a publish
+    /// the next swap sees anyway.
     pub fn zuiWait(self: *TestHost, next: zui.NextFrame) void {
         const deadline: zui.Instant = switch (next) {
             .immediately, .next_display_frame => self.now(),
@@ -70,8 +67,6 @@ const TestHost = struct {
         self.woken.set(self.io);
     }
 
-    /// Watches one directory, named "themes"; the test reports its changes
-    /// as the OS would, with `fileChanged`.
     pub const zuiFileWatch = struct {
         pub fn watch(host: *TestHost, directory: []const u8, sink: zui.FileChangeSink) zui.FileWatchError!void {
             if (host.file_sink != null) return error.TooManyWatches;
@@ -171,8 +166,6 @@ test "the loop runs on a host: its record in, its surface drawn, its requests ap
     try testing.expectEqual(TestHost.surface_size, renderer.surface_size);
 }
 
-/// Keeps up to two changes, refusing the rest, and reports `.needed` only
-/// for the first change since `take`.
 const TwoFileChanges = struct {
     changes: [2]zui.FileChange = undefined,
     len: usize = 0,

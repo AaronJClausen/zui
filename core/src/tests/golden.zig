@@ -1,6 +1,6 @@
 //! Hand-computed layouts. An unspaced character is 8×16, letter spacing
-//! adds its width after every character, the viewport is 800×600, and
-//! zui's root stacks children top to bottom.
+//! adds its width after every character, the viewport is 800×600 and the root
+//! stacks top to bottom.
 
 const std = @import("std");
 const zui = @import("../root.zig");

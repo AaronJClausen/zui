@@ -21,8 +21,7 @@ const Collected = struct {
         return self.steps[0..self.count];
     }
 
-    /// The points the steps reach, in order, starts included.
-    fn points(self: *const Collected, buffer: [][2]f32) [][2]f32 {
+    fn reachedPoints(self: *const Collected, buffer: [][2]f32) [][2]f32 {
         var count: usize = 0;
         for (self.all()) |step| switch (step) {
             .start, .line => |reached| {
@@ -46,9 +45,7 @@ fn distanceToPolyline(point: [2]f32, polyline: []const [2]f32) f32 {
     return @sqrt(nearest);
 }
 
-/// Samples the exact curve densely, in f64, and returns how far it strays
-/// from the flattened polyline at most.
-fn largestStray(controls: []const [2]f32, weights: []const f32, polyline: []const [2]f32) f32 {
+fn largestExactCurveDistanceToPolyline(controls: []const [2]f32, weights: []const f32, polyline: []const [2]f32) f32 {
     var largest: f32 = 0;
     const samples = 4000;
     for (0..samples + 1) |sample| {
@@ -88,11 +85,11 @@ test "every kind of curve stays within its tolerance of its pieces, at every sca
         @memcpy(all_weights[1..][0..curve.weights.len], curve.weights);
         const collected = flatten(curve.controls, &verbs, curve.weights, .{ .tolerance = tolerance, .pixels_per_unit = scale });
         var buffer: [2048][2]f32 = undefined;
-        const polyline = collected.points(&buffer);
+        const polyline = collected.reachedPoints(&buffer);
         const expected_pieces = paths.pieceCount(curve.controls, all_weights[0..curve.controls.len], tolerance);
         try testing.expect(expected_pieces < paths.most_pieces);
         try testing.expectEqual(expected_pieces + 1, polyline.len);
-        const stray = largestStray(curve.controls, all_weights[0..curve.controls.len], polyline);
+        const stray = largestExactCurveDistanceToPolyline(curve.controls, all_weights[0..curve.controls.len], polyline);
         try testing.expect(stray <= tolerance * 1.001);
         try testing.expectEqual(curve.controls[curve.controls.len - 1], polyline[polyline.len - 1]);
     };
@@ -157,8 +154,8 @@ test "an arc's conics stay within the tolerance of its circle" {
     const tolerance = 0.125;
     const collected = flatten(points[0 .. 1 + 2 * arc.conic_count], verbs[0 .. 1 + arc.conic_count], weights[0..arc.conic_count], .{ .tolerance = tolerance, .pixels_per_unit = 2 });
     var buffer: [2048][2]f32 = undefined;
-    for (collected.points(&buffer)) |point| try testing.expectApproxEqAbs(40, @sqrt(point[0] * point[0] + point[1] * point[1]), 1e-3);
-    const polyline = collected.points(&buffer);
+    for (collected.reachedPoints(&buffer)) |point| try testing.expectApproxEqAbs(40, @sqrt(point[0] * point[0] + point[1] * point[1]), 1e-3);
+    const polyline = collected.reachedPoints(&buffer);
     for (0..1000) |sample| {
         const angle = 0.3 + 5 * @as(f32, @floatFromInt(sample)) / 1000;
         try testing.expect(distanceToPolyline(.{ 40 * @cos(angle), 40 * @sin(angle) }, polyline) <= tolerance * 1.01);
@@ -263,7 +260,7 @@ test "a point that is not finite, or past 2^24 pixels, ends its subpath, and the
         .{ .tolerance = 0.125, .pixels_per_unit = 2 },
     );
     var buffer: [16][2]f32 = undefined;
-    try testing.expectEqualSlices([2]f32, &.{ .{ 0, 0 }, .{ 10, 0 }, .{ 20, 0 }, .{ 30, 0 }, .{ 40, 0 }, .{ 50, 0 } }, collected.points(&buffer));
+    try testing.expectEqualSlices([2]f32, &.{ .{ 0, 0 }, .{ 10, 0 }, .{ 20, 0 }, .{ 30, 0 }, .{ 40, 0 }, .{ 50, 0 } }, collected.reachedPoints(&buffer));
     try testing.expectEqual(9, collected.count);
     try testing.expect(collected.steps[2] == .end);
     try testing.expect(collected.steps[3] == .start);
@@ -275,7 +272,7 @@ test "a weight that is not finite and above 0 ends its subpath before the curve"
     for ([_]f32{ 0, -1, std.math.inf(f32), std.math.nan(f32) }) |weight| {
         const collected = flatten(&.{ .{ 0, 0 }, .{ 10, 0 }, .{ 15, 5 }, .{ 20, 0 }, .{ 30, 0 }, .{ 40, 0 } }, &.{ .move, .line, .conic, .line, .line }, &.{weight}, .{ .tolerance = 0.25, .pixels_per_unit = 1 });
         var buffer: [16][2]f32 = undefined;
-        try testing.expectEqualSlices([2]f32, &.{ .{ 0, 0 }, .{ 10, 0 }, .{ 30, 0 }, .{ 40, 0 } }, collected.points(&buffer));
+        try testing.expectEqualSlices([2]f32, &.{ .{ 0, 0 }, .{ 10, 0 }, .{ 30, 0 }, .{ 40, 0 } }, collected.reachedPoints(&buffer));
         try testing.expectEqual(6, collected.count);
         try testing.expect(collected.steps[2] == .end);
     }

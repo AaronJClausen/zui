@@ -28,7 +28,7 @@ const ids = zui.ids(.{ "toast", "below", "backdrop", "list", "outer", "inner", "
 const red: zui.Color = .rgb(0xff0000);
 const blue: zui.Color = .rgb(0x0000ff);
 
-/// Each frame 16 ms after the last, so an exit of 0.064 s lasts four frames.
+/// Frames are 16 ms apart, so an exit of 0.064 s lasts four frames.
 fn Fixture(comptime Ui: type) type {
     return struct {
         const Self = @This();
@@ -55,8 +55,7 @@ fn Fixture(comptime Ui: type) type {
             return &self.ui;
         }
 
-        /// Ends the frame and releases it; it stays readable until another
-        /// frame begins on its memory.
+        /// The released frame stays readable until another frame reuses its memory.
         fn end(self: *Self) *const Ui.Frame {
             const frame = self.ui.endFrame();
             self.ui.release(frame);

@@ -1,5 +1,4 @@
-//! Gestures are arbitrated against the previous frame's hit regions, so each
-//! test declares a frame before the one whose input it checks.
+//! Each test declares a frame first: input is checked against the previous frame's hit regions.
 
 const std = @import("std");
 const zui = @import("../root.zig");
@@ -111,11 +110,11 @@ test "a slider in a drag-scrolled list keeps a horizontal drag and gives up a ve
     try testing.expect(ui.pressed(slider));
     try testing.expectEqual(zui.Manipulation{ .translation = .{ 30, 0 } }, ui.manipulation(slider).?);
     ui = try frame(&harness, &.{move(1, .{ 90, 140 })});
-    try testing.expect(ui.pressed(slider)); // the axis stays locked
+    try testing.expect(ui.pressed(slider));
     try testing.expectEqual(zui.Manipulation{ .translation = .{ 10, 0 } }, ui.manipulation(slider).?);
     try testing.expectEqual([2]f32{ 0, 0 }, ui.scrollOffset(list));
     ui = try frame(&harness, &.{up(1, .{ 90, 140 })});
-    try testing.expect(!ui.clicked(slider)); // a pan is not a tap
+    try testing.expect(!ui.clicked(slider));
 
     ui = try frame(&harness, &.{ down(1, .{ 50, 175 }), move(1, .{ 52, 150 }) });
     try testing.expect(!ui.pressed(slider));
@@ -312,12 +311,11 @@ test "a pinch that starts on a list goes to the map around it" {
 
     _ = try atlasFrame(&harness, &.{});
     var ui = try atlasFrame(&harness, &.{ down(1, .{ 150, 200 }), move(1, .{ 150, 170 }) });
-    try testing.expectEqual([2]f32{ 0, 30 }, ui.scrollOffset(places)); // one finger scrolls the list
+    try testing.expectEqual([2]f32{ 0, 30 }, ui.scrollOffset(places));
     ui = try atlasFrame(&harness, &.{ down(2, .{ 150, 260 }), move(1, .{ 150, 150 }), move(2, .{ 150, 280 }) });
     try testing.expectEqual([2]f32{ 0, 30 }, ui.scrollOffset(places));
     try expectManipulation(.{ .translation = .{ 0, 0 }, .scale = 130.0 / 90.0, .pivot = .{ 150, 215 } }, ui.manipulation(atlas));
 
-    // Lifting one finger leaves the other panning the map.
     ui = try atlasFrame(&harness, &.{ up(1, .{ 150, 150 }), move(2, .{ 170, 290 }) });
     try expectManipulation(.{ .translation = .{ 20, 10 } }, ui.manipulation(atlas));
     try testing.expectEqual([2]f32{ 0, 30 }, ui.scrollOffset(places));
@@ -452,7 +450,6 @@ fn actionsFrame(harness: *Harness, events: []const zui.Event) !*Ui {
     return ui;
 }
 
-/// A finger at `position` when the harness's last frame began.
 fn fingerNow(harness: *const Harness, position: [2]f32) zui.Pointer {
     return .{ .id = @enumFromInt(1), .kind = .touch, .position = position, .at = harness.now };
 }
@@ -620,8 +617,6 @@ test "a right click and the menu key ask for the context menu; Escape dismisses;
     try testing.expect(!ui.dismissed(double));
 }
 
-/// Touch events of one finger at instants `step_ms` apart from `start`:
-/// down at the first point, moves through the rest, and up at the last.
 fn flick(start: zui.Instant, step_ms: u64, points: []const [2]f32, buffer: []zui.Event) []const zui.Event {
     for (points, 0..) |point, index| {
         const pointer: zui.Pointer = .{ .id = @enumFromInt(1), .kind = .touch, .position = point, .at = start.addNanoseconds(index * step_ms * std.time.ns_per_ms) };

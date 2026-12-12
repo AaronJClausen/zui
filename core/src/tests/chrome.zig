@@ -16,9 +16,8 @@ fn fixed(width: f32, height: f32) zui.Layout {
     return .{ .sizing = .{ .width = .fixed(width), .height = .fixed(height) } };
 }
 
-/// A title bar holding a search field, an interactive tab strip with a
-/// caption button inside it, a label, and a close button; then content with
-/// a resize grip in its corner.
+/// A title bar with a search field, an interactive tab strip holding a
+/// caption button, a label and a close button; then content with a resize grip.
 fn declareWindow(ui: anytype) void {
     ui.open(.{ .id = .of("window"), .layout = .{ .direction = .top_to_bottom, .sizing = .grow_both } });
     {

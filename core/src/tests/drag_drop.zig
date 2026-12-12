@@ -1,5 +1,4 @@
-//! Drags are arbitrated against the previous frame's hit regions, so each
-//! test declares a frame before the one whose input it checks.
+//! Each test declares a frame first: input is checked against the previous frame's hit regions.
 
 const std = @import("std");
 const zui = @import("../root.zig");
@@ -29,12 +28,9 @@ fn cardId(number: u8) zui.Id {
 const Board = struct {
     columns: [2][8]u8 = .{ .{ 1, 2, 3, 4, 5, 6, 0, 0 }, .{ 7, 0, 0, 0, 0, 0, 0, 0 } },
     counts: [2]usize = .{ 6, 1 },
-    /// Cards start dragging only by `startDrag` after a long press.
     lift_on_long_press: bool = false,
-    /// `startDrag` once per drag rather than every frame.
     payload_given: bool = false,
     give_payload_once: bool = false,
-    /// A dragged card leaves its column until it is dropped.
     hide_dragged: bool = false,
     moved: ?struct { card: Card, to: usize } = null,
 
