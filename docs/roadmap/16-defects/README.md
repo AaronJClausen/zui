@@ -40,7 +40,9 @@ on 2026-12-07 from the brainstorm of stage 33, is done; and
 `16-defects:44-square-radio-buttons` to
 `16-defects:46-appearance-rows-narrow`, added on 2026-12-07 from the
 template's images, each to find out first whether it is a defect, are
-done.
+done; and `16-defects:47-diagnostics-check-duplicates` and
+`16-defects:48-driver-stop-twice`, added on 2026-12-11 from the comment
+audit of `core/src`, are not started.
 
 Each item's Grounding is the audit's, at `dbdf313`; the session that
 takes an item confirms it, as CLAUDE.md says, and researches, plans and
@@ -55,3 +57,5 @@ slices it then.
 | `16-defects:35-host-settings-unset` Every native example and test sets the host settings `init` reads | waiting on Windows: built, its conformance suite to run there |
 | `16-defects:38-windows-host-leftovers` The Windows host's session end, handles, titles and watches | not started |
 | `16-defects:43-small-packages-time` The small packages' CI job fits its ten minutes cold | waiting on CI: the first run of a UTC day, whose cold cache must leave `themes: tests and checks` and the small packages' job under 10 minutes |
+| `16-defects:47-diagnostics-check-duplicates` `Diagnostics.check` fails on a duplicate id | not started |
+| `16-defects:48-driver-stop-twice` A second `Driver.stop` after one that did not finish | not started |
