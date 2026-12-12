@@ -9,29 +9,22 @@ const ColorRole = zui.design.ColorRole;
 const Oklch = zui.design.Oklch;
 const Theme = zui.Environment.Theme;
 
-/// The side of the turn a page of `page_lightness` is drawn by: light's
-/// rules at the turn or above, dark's below.
 pub fn sideOf(page_lightness: f32) Theme {
     return if (page_lightness >= palette.turn_lightness) .light else .dark;
 }
 
-/// Where a page is placed on the contrast dial, and which of the rules'
-/// ways it is placed by.
 pub const Placing = struct {
     contrast: f32,
     depth_spacing: palette.DepthSpacing = .offsets,
     role_chroma: palette.RoleChroma = .shares,
 };
 
-/// The page a palette is placed from, its side of the turn at the contrast
-/// dial's position, and its lightness once that contrast moves it.
 pub const PlacedPage = struct {
     page: Oklch,
     scheme: palette.DialedScheme,
+    /// `page`'s lightness once the contrast dial moves it.
     lightness: f32,
 
-    /// `page` on its own side of the turn as `placing` says, already held
-    /// between 0 and 1.
     pub fn of(page: Oklch, placing: Placing) PlacedPage {
         const scheme: palette.DialedScheme = .{
             .side = sideOf(page.lightness),
@@ -43,12 +36,10 @@ pub const PlacedPage = struct {
     }
 };
 
-/// A page the user chose, placed as `placing` says by the rules of its own
-/// side of the turn, its depths `.even_contrast` apart. Where the text on
-/// one of the surfaces it gives meets its target at no lightness, the page
-/// moves away from that text, keeping its side, to the nearest lightness
-/// where every such surface can carry it, and the move is recorded in
-/// `repairs` as a `.page` repair.
+/// Places `chosen` by its own side's rules, depths `.even_contrast` apart.
+/// When no lightness of `on_surface` passes on one of its surfaces, the
+/// page moves away from the text, within its side, to the nearest lightness
+/// where all pass, recorded as a `.page` repair.
 pub fn placeChosen(chosen: zui.Color, placing: Placing, repairs: *repairs_file.Repairs) PlacedPage {
     var evenly = placing;
     evenly.depth_spacing = .even_contrast;
@@ -73,9 +64,8 @@ pub fn placeChosen(chosen: zui.Color, placing: Placing, repairs: *repairs_file.R
     return .of(repaired, evenly);
 }
 
-/// The text at the end of its side, black on a light page and white on a
-/// dark one, measured on every surface `on_surface` is checked on, each
-/// placed from a page of a given lightness.
+/// Black text on a light page, white on a dark one, measured on every
+/// surface `on_surface` is checked on.
 const TextOnSurfaces = struct {
     page: Oklch,
     scheme: palette.DialedScheme,
@@ -101,8 +91,6 @@ const TextOnSurfaces = struct {
         };
     }
 
-    /// The first surface whose text falls short when the page is at
-    /// `page_lightness`, or null when the text meets its target on all.
     fn firstShortAt(self: TextOnSurfaces, page_lightness: f32) ?Short {
         const placed_page_lightness = palette.pageLightnessIn(page_lightness, self.scheme);
         for (contrast.checked_pairs) |pair| {
@@ -114,22 +102,15 @@ const TextOnSurfaces = struct {
         return null;
     }
 
-    /// The lightness nearest `failing_lightness`, away from the text, at
-    /// which no surface falls short; the end of the page's side when even
-    /// that falls short.
     fn nearestPassingLightness(self: TextOnSurfaces, failing_lightness: f32) f32 {
         const farthest = 1 - self.text.lightness;
         if (self.firstShortAt(farthest) != null) return farthest;
         var failing = failing_lightness;
         var passing = farthest;
-        for (0..lightness_search_steps) |_| {
+        for (0..contrast.lightness_search_steps) |_| {
             const middle = (failing + passing) / 2;
             if (self.firstShortAt(middle) == null) passing = middle else failing = middle;
         }
         return passing;
     }
 };
-
-/// A search halves the lightness between failing and passing this many
-/// times, to within 1/16384 of the distance it covers.
-const lightness_search_steps = 14;

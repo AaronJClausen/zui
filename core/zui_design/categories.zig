@@ -9,7 +9,6 @@ const ColorRole = zui.design.ColorRole;
 const Oklch = zui.design.Oklch;
 const Shade = palette.Shade;
 
-/// A category's colors before they are encoded.
 pub const CategoryShades = struct {
     fill: Shade,
     on_fill: Shade,
@@ -17,10 +16,8 @@ pub const CategoryShades = struct {
     on_container: Shade,
 };
 
-/// `category`'s colors in `scheme` from a page at `placed_page_lightness`:
-/// the accent's rules on `seed`'s hue and chroma, each text moved, as a
-/// role's is, until it meets its target on its fill or its container,
-/// and each move recorded in `repairs`.
+/// The accent's rules on `seed`'s hue and chroma, each text moved as
+/// `moveUntilMet` does and recorded in `repairs`.
 pub fn shadesOf(category: Category, seed: Oklch, placed_page_lightness: f32, scheme: palette.DialedScheme, repairs: *repairs_file.Repairs) CategoryShades {
     var shades: CategoryShades = .{
         .fill = palette.shadeOnSeed(.accent, seed, placed_page_lightness, scheme),
@@ -33,8 +30,6 @@ pub fn shadesOf(category: Category, seed: Oklch, placed_page_lightness: f32, sch
     return shades;
 }
 
-/// The name of the category's color that takes its tone from `role`, as
-/// a message names it.
 pub fn colorNameOf(role: ColorRole) []const u8 {
     return switch (role) {
         .accent => "fill",

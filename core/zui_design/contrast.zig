@@ -11,7 +11,6 @@ const ColorRole = zui.design.ColorRole;
 const Oklch = zui.design.Oklch;
 const Repairs = repairs_file.Repairs;
 
-/// A pair's contrast in both of the measures every target names.
 pub const Contrast = struct {
     /// APCA's lightness contrast, Lc: positive for dark text on a lighter
     /// background, negative for light text on a darker one.
@@ -24,7 +23,7 @@ pub const Contrast = struct {
         return .{ .lightness_contrast = apcaLightnessContrast(text, background), .ratio = wcagRatio(text, background) };
     }
 
-    /// Of two OKLCH colors, each brought into sRGB and encoded as it is drawn.
+    /// Of two OKLCH colors, each gamut-mapped and encoded as it is drawn.
     pub fn ofShades(text: Oklch, background: Oklch) Contrast {
         return .of(encoded(text), encoded(background));
     }
@@ -34,13 +33,11 @@ pub const Contrast = struct {
     }
 };
 
-/// The least contrast a pair needs: an APCA magnitude and a WCAG 2 ratio.
 pub const Target = struct {
     lightness_contrast: f32,
     ratio: f32,
 };
 
-/// What a foreground role is drawn as, which sets its target.
 pub const Tier = enum {
     /// Text at body size and smaller.
     text,
@@ -49,9 +46,8 @@ pub const Tier = enum {
     /// Icons, outlines that show a state, and the focus ring.
     non_text,
 
-    /// The least contrast this tier needs at `contrast_dial`, from 0,
-    /// normal contrast's targets, to 1, high contrast's, in proportion
-    /// between, so no position asks less than normal's.
+    /// Normal contrast's target at 0, high contrast's at 1, in proportion
+    /// between.
     pub fn target(self: Tier, contrast_dial: f32) Target {
         const at_normal = self.targetAtEnd(.normal);
         const at_high = self.targetAtEnd(.high);
@@ -61,7 +57,6 @@ pub const Tier = enum {
         };
     }
 
-    /// The least contrast this tier needs at one end of the dial.
     pub fn targetAtEnd(self: Tier, end: zui.Environment.Contrast) Target {
         return switch (self) {
             .text => switch (end) {
@@ -80,9 +75,6 @@ pub const Tier = enum {
     }
 };
 
-/// The tier of a role drawn on its partner. Null for a surface or a fill,
-/// which is a pair's background, and for a decorative role, which need not
-/// be seen.
 pub fn tierOf(role: ColorRole) ?Tier {
     return switch (role) {
         .on_surface,
@@ -127,20 +119,15 @@ pub fn tierOf(role: ColorRole) ?Tier {
     };
 }
 
-/// A foreground role on the role it is checked against.
 pub const Pair = struct {
     foreground: ColorRole,
     background: ColorRole,
 
-    /// Its foreground's tier's target at `contrast_dial`.
     pub fn target(self: Pair, contrast_dial: f32) Target {
         return tierOf(self.foreground).?.target(contrast_dial);
     }
 };
 
-/// Every pair a resolve checks: each role and its partner, once, where one
-/// of them has a tier. An extra role is colored as a built-in role, so its
-/// pair is one of these.
 pub const checked_pairs: []const Pair = &checkedPairs();
 
 fn checkedPairs() [checkedPairCount()]Pair {
@@ -170,16 +157,13 @@ fn pairOf(role: ColorRole) ?Pair {
     return null;
 }
 
-/// Moves each checked pair of `shades`, the idle palette of `scheme`, until
-/// it meets its target, and records each move in `repairs`. The foreground
-/// moves alone when it can; when no lightness of it passes, it goes to
-/// white or black on its side and the background moves too.
+/// Moves each checked pair of `shades` as `moveUntilMet` does until it
+/// meets its target, recording each move in `repairs`.
 ///
-/// A pinned color never moves. A pair one of whose colors is pinned
-/// `.unchecked` is not checked. A pinned foreground moves its background,
-/// solved first so the other text on that background is solved against
-/// where it lands; a pinned background moves its foreground alone. A pair
-/// that is still short of its target is recorded as `.pinned`.
+/// A pinned color never moves, and a pair with an `.unchecked` pin is
+/// skipped. Pairs with a pinned foreground are solved first, so other text
+/// on their background is solved against where it lands. A pair still
+/// short of its target is recorded as `.pinned`.
 pub fn solve(shades: *palette.Palette, scheme: palette.DialedScheme, pinned: *const pins.PinnedRoles, repairs: *Repairs) void {
     if (pinned.any) for (checked_pairs) |pair| {
         if (pinned.get(pair.foreground) != .free and pinned.get(pair.background) == .free) solvePair(shades, pair, scheme, pinned, repairs);
@@ -222,9 +206,9 @@ fn solvePair(shades: *palette.Palette, pair: Pair, scheme: palette.DialedScheme,
     repairs.record(repair);
 }
 
-/// Moves `moving`, one side of a pair whose other is pinned, to the
-/// lightness nearest its own that meets `target`; when none does, to white
-/// or black away from the pinned one, and the repair is `.pinned`.
+/// Moves `moving` to the nearest lightness that meets `target` against
+/// `pinned`; when none does, to white or black away from it, and sets
+/// `kind` to `.pinned`.
 pub fn moveAlone(moving: *Oklch, pinned: Oklch, side: Side, target: Target, kind: *repairs_file.Repair.Kind) repairs_file.LightnessMove {
     const from = moving.lightness;
     const foreground, const background = switch (side) {
@@ -238,16 +222,14 @@ pub fn moveAlone(moving: *Oklch, pinned: Oklch, side: Side, target: Target, kind
     return .{ .from = from, .to = moving.lightness };
 }
 
-/// How far each side of a pair moved to meet its target.
 pub const Moves = struct {
     foreground: repairs_file.LightnessMove,
     /// Null when the foreground passed alone.
     background: ?repairs_file.LightnessMove = null,
 };
 
-/// Moves `foreground` in lightness until the pair meets `target`; when no
-/// lightness of it passes, it goes to white or black on its side and
-/// `background` moves too.
+/// Moves `foreground` in lightness until the pair meets `target`; when
+/// none passes, it goes to white or black and `background` moves too.
 pub fn moveUntilMet(foreground: *Oklch, background: *Oklch, target: Target) Moves {
     const foreground_from = foreground.lightness;
     var background_moved: ?repairs_file.LightnessMove = null;
@@ -262,12 +244,11 @@ pub fn moveUntilMet(foreground: *Oklch, background: *Oklch, target: Target) Move
     return .{ .foreground = .{ .from = foreground_from, .to = foreground.lightness }, .background = background_moved };
 }
 
-/// Each role's share of the state layers in `idle`, solved so every
-/// checked pair on a layered role still meets its target when pressed. A
-/// role whose pairs pass at the full layers takes them; one that would keep
-/// less than `least_visible_layer_share` moves toward white or black, away
-/// from its partner, instead, when that passes. A role of `translucent` is
-/// measured over its weakest backdrop.
+/// Each layered role's share of the state layers, the most at which its
+/// pairs still meet their targets when pressed. Below
+/// `least_visible_layer_share`, the role moves away from its partner
+/// instead, when that passes. A `translucent` role is measured over its
+/// weakest backdrop.
 pub fn layerShares(idle: palette.Palette, scheme: palette.DialedScheme, translucent: materials.TranslucentRoles) palette.LayerShares {
     var idle_encoded: std.EnumArray(ColorRole, zui.Color) = undefined;
     for (std.enums.values(ColorRole)) |role| idle_encoded.set(role, encoded(idle.get(role).color));
@@ -287,8 +268,8 @@ pub fn layerShares(idle: palette.Palette, scheme: palette.DialedScheme, transluc
     return shares;
 }
 
-/// `fill`'s share of the state layers with `text` drawn on it, found as
-/// `layerShares` finds a role's.
+/// `fill`'s share of the state layers under `text`, as `layerShares`
+/// finds a role's.
 pub fn layerShareOf(fill: palette.Shade, text: Oklch, target: Target) f32 {
     const pair: PairLayerCheck = .{ .fill = fill, .text = encoded(text), .toward = text, .target = target };
     if (pair.passesAt(1)) return 1;
@@ -314,7 +295,6 @@ const PairLayerCheck = struct {
     }
 };
 
-/// A share is found to within 1/256 of the full layer.
 const layer_share_search_steps = 8;
 
 /// Below this share, a pressed role would hardly differ from its idle one.
@@ -343,17 +323,8 @@ const LayerCheck = struct {
     }
 };
 
-/// Which color of a pair is moved.
 pub const Side = enum { foreground, background };
 
-/// The lightness of the `moved` color nearest its own at which the pair
-/// meets `target`, keeping its hue and chroma: searched away from the other
-/// color, lighter when the moved one is the lighter of the two. Null when
-/// even white or black on that side fails.
-///
-/// ```zig
-/// const on_accent = passingLightness(on_accent_shade, accent_shade, .foreground, Tier.text.target(0)) orelse unreachable;
-/// ```
 pub fn passingLightness(foreground: Oklch, background: Oklch, moved: Side, target: Target) ?f32 {
     const moving, const fixed = switch (moved) {
         .foreground => .{ foreground, background },
@@ -374,8 +345,6 @@ pub fn passingLightness(foreground: Oklch, background: Oklch, moved: Side, targe
     return passing;
 }
 
-/// A search halves the lightness between failing and passing this many
-/// times, to within 1/16384 of the distance it covers.
 pub const lightness_search_steps = 14;
 
 const LightnessSearch = struct {
@@ -395,7 +364,6 @@ const LightnessSearch = struct {
     }
 };
 
-/// White when `moving` is the lighter of the two, black when the darker.
 fn farthestLightness(moving: Oklch, fixed: Oklch) f32 {
     const moving_luminance = relativeLuminanceOf(encoded(moving));
     const fixed_luminance = relativeLuminanceOf(encoded(fixed));
@@ -403,22 +371,18 @@ fn farthestLightness(moving: Oklch, fixed: Oklch) f32 {
     return if (lighter) 1 else 0;
 }
 
-/// `color` brought into sRGB and encoded, opaque.
 pub fn encoded(color: Oklch) zui.Color {
     return zui_color.colorOfLinear(oklab.gamutMappedLinear(color), 1);
 }
 
-/// `top` drawn over the opaque `bottom`, by its alpha.
 pub fn over(top: zui.Color, bottom: zui.Color) zui.Color {
     var blended = bottom.mix(top, @as(f32, @floatFromInt(top.a)) / 255);
     blended.a = 255;
     return blended;
 }
 
-/// `text`'s contrast on the translucent `tint` over black and over white,
-/// each measure the weaker of the two: every other backdrop lies between
-/// them.
 pub fn weakestOverAnyBackdrop(text: zui.Color, tint: zui.Color) Contrast {
+    // Every other backdrop lies between black and white.
     const over_black: Contrast = .of(text, over(tint, .black));
     const over_white: Contrast = .of(text, over(tint, .white));
     return .{
@@ -427,14 +391,12 @@ pub fn weakestOverAnyBackdrop(text: zui.Color, tint: zui.Color) Contrast {
     };
 }
 
-/// WCAG 2's contrast ratio of two colors, from 1 to 21, either way round.
 pub fn wcagRatio(first: zui.Color, second: zui.Color) f32 {
     const first_luminance = relativeLuminanceOf(first);
     const second_luminance = relativeLuminanceOf(second);
     return (@max(first_luminance, second_luminance) + 0.05) / (@min(first_luminance, second_luminance) + 0.05);
 }
 
-/// WCAG 2's relative luminance, from 0 for black to 1 for white.
 pub fn relativeLuminanceOf(color: zui.Color) f32 {
     const linear = zui_color.linear_of_byte;
     return 0.2126 * linear[color.r] + 0.7152 * linear[color.g] + 0.0722 * linear[color.b];
@@ -477,8 +439,8 @@ fn apcaLuminanceOf(color: zui.Color) f32 {
     return apca.red * apca_linear_of_byte[color.r] + apca.green * apca_linear_of_byte[color.g] + apca.blue * apca_linear_of_byte[color.b];
 }
 
-/// For a positive `base`; `std.math.pow`'s special cases cost more than
-/// a resolve can spend on them.
+/// For a positive `base`: `std.math.pow`'s special cases cost too much in
+/// a resolve.
 fn power(base: f32, exponent: f32) f32 {
     return @exp(@log(base) * exponent);
 }
