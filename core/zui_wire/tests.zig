@@ -10,7 +10,6 @@ const testing = std.testing;
 const Text = zui_testing.FixedMetricsText(u16);
 const small_limits: zui.Limits = .{ .max_elements = 64, .max_text_bytes = 1024, .max_render_commands = 64, .measure_cache_entries = 64, .string_cache_entries = 64, .max_events_per_frame = every_event.len };
 
-/// Writes into memory a test reads back.
 const Stream = struct {
     out: std.Io.Writer.Allocating,
 
@@ -146,8 +145,6 @@ test "every kind of event round-trips, with each record's parameters written as 
     try testing.expectEqual(null, try decoder.next(&reader));
 }
 
-/// A catalog this process owns. The wire carries its number, and the
-/// reading side finds its own copy by that number.
 const Catalog = struct {
     number: u32,
     title: []const u8,
@@ -347,7 +344,7 @@ fn EveryCommandUiIn(comptime Color: type) type {
 }
 const EveryCommandUi = EveryCommandUiIn(zui.Color);
 
-/// What an encoder reads of a frame, as a decoded frame provides it.
+/// A frame as `writeFrame` reads it.
 fn ListedFrame(comptime ListedCommand: type) type {
     return struct {
         number: u64,
@@ -414,8 +411,6 @@ fn CommandsFor(comptime Ui: type) type {
             .{ .bounds = .{ .x = 0, .y = 0, .width = 100, .height = 50 }, .id = 1, .payload = .{ .border = .{ .color = .black, .widths = .all(1), .corner_radius = rounded } } },
         };
 
-        /// `every` after a frame of changes: scrolled, retitled, an element
-        /// added at the front and the image removed.
         const changed = changed: {
             var commands: [every.len]RenderCommand = every;
             commands[2].bounds.y -= 10;
@@ -762,8 +757,6 @@ test "a composition whose text was cut is sent with its offsets inside what is l
     try testing.expectEqual([2]u32{ 3, 3 }, composition.target);
 }
 
-/// A record of `event` alone, with the last byte of it that is `original`
-/// replaced.
 fn expectCorruptEventRefused(event: zui.Event, original: u8, corrupt: u8) !void {
     var stream: Stream = .init();
     defer stream.deinit();
@@ -899,7 +892,6 @@ test "a stream carries the fingerprint of its fonts, and a reader with other fon
 const SessionUi = zui.Context(.{ .limits = small_limits, .Text = Text, .Sources = struct { battery: zui_async.Latest(f32) = .{} } });
 const SessionSources = SessionUi.Sources;
 
-/// Writes each record the context applies, as a relay listener.
 const Recorder = struct {
     encoder: *zui_wire.Encoder(SessionUi),
     writer: *std.Io.Writer,

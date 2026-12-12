@@ -1,7 +1,5 @@
-//! Both sides of the frame boundary as bytes: records in, frames out, each
-//! frame a delta from the one before, so a session can be saved, sent to
-//! another process and replayed there. `Host`, `Renderer` and `Client`
-//! run an application in one process and draw it in another.
+//! Records and frames as bytes, each frame a delta from the one before, so a
+//! session can be saved, sent to another process and replayed there.
 //!
 //! ```zig
 //! var encoder: zui_wire.Encoder(Ui) = try .init(gpa);
@@ -40,22 +38,18 @@ const magic = "zuiw";
 pub const WriteError = std.Io.Writer.Error;
 
 pub const ReadError = std.Io.Reader.Error || error{
-    /// The bytes are not what this version writes.
     Malformed,
-    /// A message holds more than the decoder's `Capacity`.
     CapacityExceeded,
 };
 
 pub const HeaderError = ReadError || error{
     NotAWireStream,
     UnsupportedVersion,
-    /// The stream was measured with other fonts, so its text would not fit
-    /// the boxes laid out for it.
     FontsDiffer,
 };
 
-/// Starts a stream. `fingerprint` identifies the fonts its frames were
-/// measured with: `fingerprintOf(&text)`.
+/// Starts a stream whose frames were measured with the fonts `fingerprint`
+/// names, such as `fingerprintOf(&text)`.
 pub fn writeHeader(writer: *std.Io.Writer, fingerprint: ?u64) WriteError!void {
     try writer.writeAll(magic);
     try writer.writeInt(u16, version, .little);
@@ -147,15 +141,11 @@ const MessageKind = enum(u8) { record = 1, key_frame = 2, frame = 3 };
 
 /// The most a `Decoder` holds of one message.
 pub const Capacity = struct {
-    /// Events in one record.
     events: u32,
-    /// What the events point to (typed and composed text, edits, dropped
-    /// data) and whatever deliveries read as slices, in one record. A relayed
-    /// event is whole, so a record that typed more than the context keeps
-    /// needs more than `of` gives.
+    /// The bytes one record's events and deliveries point to. A relayed event
+    /// keeps all its typed text, so it can need more than `of` gives.
     record_bytes: u32,
     commands: u32,
-    /// Of one frame; a context without `features.chrome_regions` has none.
     chrome_regions: u32,
     /// The text of one frame's commands.
     frame_bytes: u32,
@@ -172,10 +162,9 @@ pub const Capacity = struct {
     }
 };
 
-/// Writes the records and frames of a context of type `Ui`, each frame as
-/// the changes from the last one written. Fails to compile when a payload
-/// type or a source's delivery holds a pointer and declares no
-/// `zuiSerialize`, since a pointer means nothing in another process.
+/// Writes a context's records, and its frames as changes from the last one
+/// written. Fails to compile when a payload or delivery type holds a pointer
+/// and declares no `zuiSerialize`.
 pub fn Encoder(comptime Ui: type) type {
     comptime checkPayloads(Ui);
     return struct {
@@ -183,7 +172,6 @@ pub fn Encoder(comptime Ui: type) type {
 
         last_record_params: ?zui.FrameParams = null,
         last_heading: ?FrameHeading = null,
-        /// What the next frame is written against.
         last_frame: KeptFrame(Ui),
 
         pub fn init(gpa: std.mem.Allocator) std.mem.Allocator.Error!Self {
@@ -194,9 +182,7 @@ pub fn Encoder(comptime Ui: type) type {
             self.last_frame.deinit(gpa);
         }
 
-        /// Writes `record` with its parameters as changes from the last
-        /// record's, its events with each one's origin, and its deliveries
-        /// when it has them.
+        /// Writes `record`, its parameters as changes from the last record's.
         pub fn writeRecord(self: *Self, writer: *std.Io.Writer, record: *const Ui.FrameRecord) WriteError!void {
             try writer.writeByte(@intFromEnum(MessageKind.record));
             try writeParams(writer, self.last_record_params, record.params);
@@ -206,13 +192,10 @@ pub fn Encoder(comptime Ui: type) type {
             if (Ui.has_sources) try encodeValue(writer, if (record.deliveries) |deliveries| deliveries.* else null);
         }
 
-        /// Writes what a renderer and a host need of `frame`: its number,
-        /// parameters, host requests, chrome regions and commands, as changes
-        /// from the last frame written. The first frame is written whole.
-        /// `frame` is a `*const Ui.Frame`, or anything with its `number`,
-        /// `params`, `requests()`, `commands()` and, with
-        /// `features.chrome_regions`, `chromeRegions()`, such as a decoded
-        /// frame.
+        /// Writes what a renderer and a host need of `frame`, as changes from
+        /// the last frame written. `frame` is a `*const Ui.Frame`, a decoded
+        /// frame, or anything with `number`, `params`, `requests()`,
+        /// `commands()` and, with `features.chrome_regions`, `chromeRegions()`.
         pub fn writeFrame(self: *Self, writer: *std.Io.Writer, frame: anytype) WriteError!void {
             const last = self.last_heading orelse return self.writeKeyFrame(writer, frame);
             if (!self.last_frame.complete or frame.number <= last.number) return self.writeKeyFrame(writer, frame);
@@ -264,7 +247,6 @@ pub fn Decoder(comptime Ui: type) type {
             number: u64,
             params: zui.FrameParams,
             host_requests: zui.HostRequests = .{},
-            /// Empty in a context without `features.chrome_regions`.
             chrome_region_list: []const zui.ChromeRegion = &.{},
             command_list: []const Command = &.{},
 
@@ -284,9 +266,8 @@ pub fn Decoder(comptime Ui: type) type {
         };
 
         pub const Message = union(enum) {
-            /// What `ui.beginFrame` takes, with deliveries when they were
-            /// written, so the context replays rather than swaps. Valid until
-            /// `next` is called again.
+            /// What `ui.beginFrame` takes, with any deliveries written. Valid
+            /// until `next` is called again.
             record: *const Ui.FrameRecord,
             /// Valid until the next frame is decoded.
             frame: *const Frame,
@@ -322,8 +303,7 @@ pub fn Decoder(comptime Ui: type) type {
 
         /// The next message, or null where the stream ends between two. A
         /// message cut short fails with `error.EndOfStream` and leaves the
-        /// decoder as it was, so a reader given the stream in pieces, as a
-        /// browser is, reads the message again once the rest has arrived.
+        /// decoder as it was, so it can be read again once the rest arrives.
         pub fn next(self: *Self, reader: *std.Io.Reader) ReadError!?Message {
             const kind_byte = reader.takeByte() catch |err| switch (err) {
                 error.EndOfStream => return null,
@@ -382,8 +362,7 @@ pub fn Decoder(comptime Ui: type) type {
     };
 }
 
-/// Service calls are carried out where the application runs, so they are
-/// never sent.
+/// `requests` without its service calls, which run where the application runs.
 pub fn withoutServiceCalls(requests: zui.HostRequests) zui.HostRequests {
     var sent = requests;
     sent.services = &.{};
@@ -419,8 +398,6 @@ const FrameChanged = packed struct(u8) {
     reserved: u6 = 0,
 };
 
-/// The events' count and, only when some are not the host's, where the
-/// application's begin and how many of those come before an agent's.
 fn writeEventCountAndOrigins(writer: *std.Io.Writer, event_count: usize, origin_starts: zui.OriginStarts) WriteError!void {
     const application_start = @min(origin_starts.startOf(.application), event_count);
     const agent_start = @min(origin_starts.startOf(.agent), event_count);
@@ -450,8 +427,6 @@ fn readEventCountAndOrigins(reader: *std.Io.Reader, event_capacity: usize) ReadE
     } };
 }
 
-/// The parameters as changes from `last`'s: a mask, the time since, and
-/// each field that changed.
 const ParamsChanged = packed struct(u8) {
     now_absolute: bool,
     viewport: bool,
@@ -491,18 +466,8 @@ fn readParams(reader: *std.Io.Reader, last: ?zui.FrameParams) ReadError!zui.Fram
     };
 }
 
-/// How a run of commands relates to the last frame's, at the position
-/// both have reached.
-const CommandOp = enum(u2) {
-    /// The next commands are the last frame's.
-    keep,
-    /// The last frame's next commands are gone.
-    skip,
-    /// New commands, written whole.
-    insert,
-    /// The last frame's next commands, each with the fields that changed.
-    change,
-};
+/// How a run of commands relates to the last frame's at the same position.
+const CommandOp = enum(u2) { keep, skip, insert, change };
 
 const CommandChanged = packed struct(u8) {
     x: bool,
@@ -546,8 +511,8 @@ fn writeCommands(comptime Command: type, writer: *std.Io.Writer, last: []const C
             old += run;
             new += run;
         } else {
-            const removed = distanceTo(last[old + 1 ..], commands[new]);
-            const added = distanceTo(commands[new + 1 ..], last[old]);
+            const removed = indexOfSameElementInResyncWindow(last[old + 1 ..], commands[new]);
+            const added = indexOfSameElementInResyncWindow(commands[new + 1 ..], last[old]);
             if (removed != null and (added == null or removed.? <= added.?)) {
                 try writeOp(writer, .skip, removed.? + 1);
                 old += removed.? + 1;
@@ -564,11 +529,9 @@ fn writeCommands(comptime Command: type, writer: *std.Io.Writer, last: []const C
     }
 }
 
-/// The index in `commands`, within the resync window, of the first
-/// command of `wanted`'s element and kind.
-fn distanceTo(commands: anytype, wanted: anytype) ?usize {
-    for (commands[0..@min(commands.len, resync_window)], 0..) |command, distance| {
-        if (sameElement(command, wanted)) return distance;
+fn indexOfSameElementInResyncWindow(commands: anytype, wanted: anytype) ?usize {
+    for (commands[0..@min(commands.len, resync_window)], 0..) |command, index| {
+        if (sameElement(command, wanted)) return index;
     }
     return null;
 }
@@ -721,9 +684,6 @@ fn firstPointerInFields(comptime fields: anytype) ?type {
     return null;
 }
 
-/// Little-endian and compact: integers as LEB128, floats as their bits,
-/// unions by tag, slices by length, errors and environment settings by name.
-/// A type that declares `zuiSerialize` writes itself.
 fn encodeValue(writer: *std.Io.Writer, value: anytype) WriteError!void {
     const T = @TypeOf(value);
     if (comptime declaresSerialize(T)) {
@@ -781,7 +741,6 @@ fn encodeValue(writer: *std.Io.Writer, value: anytype) WriteError!void {
     }
 }
 
-/// Reads what `encodeValue` wrote. Slices are placed in `storage`.
 fn decodeValue(comptime T: type, reader: *std.Io.Reader, storage: *Storage) ReadError!T {
     var value: T = undefined;
     try decodeInto(T, &value, reader, storage);
@@ -914,7 +873,6 @@ fn writeName(writer: *std.Io.Writer, name: []const u8) WriteError!void {
     try writer.writeAll(name);
 }
 
-/// `buffer` is as long as the longest name that could be read.
 fn readName(reader: *std.Io.Reader, buffer: []u8) ReadError![]const u8 {
     const length = try readLength(reader);
     if (length > buffer.len) return error.Malformed;
@@ -934,7 +892,7 @@ fn packedEnumsAreNamed(comptime T: type, bits: @typeInfo(T).@"struct".backing_in
     return true;
 }
 
-/// Of the types whose own functions index by a length or an offset they hold.
+/// Only types whose own functions index by a length or offset they hold.
 fn lengthsAreInRange(value: anytype) bool {
     return switch (@TypeOf(value.*)) {
         zui.Locale => value.len <= zui.Locale.capacity,
@@ -943,7 +901,7 @@ fn lengthsAreInRange(value: anytype) bool {
     };
 }
 
-/// A record builder that cut a composition's text leaves its offsets.
+/// A record builder that cuts a composition's text leaves its offsets past the end.
 fn withOffsetsInText(composition: zui.Composition) zui.Composition {
     const text_len = std.math.lossyCast(u32, composition.text.len);
     var within = composition;

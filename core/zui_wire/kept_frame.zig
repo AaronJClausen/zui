@@ -2,8 +2,7 @@ const std = @import("std");
 const zui = @import("zui");
 const wire = @import("zui_wire.zig");
 
-/// A frame's commands, host requests and chrome regions in memory of their
-/// own, so they outlive the frame.
+/// A copy of a frame that outlives it.
 pub fn KeptFrame(comptime Ui: type) type {
     return struct {
         const Self = @This();
@@ -16,7 +15,7 @@ pub fn KeptFrame(comptime Ui: type) type {
         host_requests: zui.HostRequests = .{},
         storage: wire.Storage,
         request_storage: wire.Storage,
-        /// False when the last frame did not fit, so the next is written whole.
+        /// False when the frame did not fit, so the next is written whole.
         complete: bool = true,
 
         pub fn init(gpa: std.mem.Allocator, capacity: wire.Capacity) std.mem.Allocator.Error!Self {
