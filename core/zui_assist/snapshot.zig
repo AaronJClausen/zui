@@ -6,10 +6,8 @@ pub const RestoreReport = plain_data.RestoreReport;
 
 /// Why a domain could not be taken.
 pub const SnapshotError = error{
-    /// The run's journal has no room left; the journal reports it and the
-    /// run cannot be undone.
+    /// The journal has no room left, so the run cannot be undone.
     NoRoom,
-    /// `whole` was written after an item; the whole part comes first.
     WholeAfterItems,
 };
 
@@ -19,11 +17,8 @@ pub const RestoreError = error{
     Corrupt,
 };
 
-/// The type of a domain's `pub const zui_journal`: `items` names the field
-/// that holds its rows, an array of structs or a bounded list of them (a
-/// struct of `buffer`, an array, and `len`, an unsigned integer), and
-/// `key` the `u64` field that keys each row, so one row is taken back
-/// without the rest.
+/// The type of a domain's `pub const zui_journal`: `items` names its array
+/// or bounded list of rows, and `key` the `u64` field that keys a row.
 ///
 /// ```zig
 /// const VesselTable = struct {
@@ -43,9 +38,9 @@ pub fn DomainOptions(comptime Domain: type) type {
 const header_bytes = 4;
 const item_header_bytes = 8 + 1 + 4;
 
-/// What a domain's `zuiSnapshot` writes through: the part of the domain
-/// that is not an item, then each item by its key. A domain that writes
-/// items can have one taken back without the rest.
+/// What a domain's `zuiSnapshot` writes through: `whole` for the part that is
+/// not an item, then `item` for each item by key, so one item can be taken
+/// back alone.
 ///
 /// ```zig
 /// pub fn zuiSnapshot(schedule: *const Schedule, writer: *zui_assist.SnapshotWriter) zui_assist.SnapshotError!void {
@@ -61,7 +56,6 @@ const item_header_bytes = 8 + 1 + 4;
 /// }
 /// ```
 pub const SnapshotWriter = struct {
-    /// Empty while counting: then only `end` moves.
     buffer: []u8,
     start: usize,
     end: usize,
@@ -69,25 +63,23 @@ pub const SnapshotWriter = struct {
     items_written: u32 = 0,
     item_start: usize = 0,
 
-    /// A writer of one half of a domain into `buffer` from `start`.
+    /// A writer of one half of a domain into `buffer` from `start`: a
+    /// little-endian `u32` whole length, the whole part, then each item.
     pub fn into(buffer: []u8, start: usize) SnapshotError!SnapshotWriter {
         var writer: SnapshotWriter = .{ .buffer = buffer, .start = start, .end = start, .counting = false };
         try writer.append(&.{ 0, 0, 0, 0 });
         return writer;
     }
 
-    /// A writer that keeps nothing and counts what would be written.
     pub fn counter() SnapshotWriter {
         return .{ .buffer = &.{}, .start = 0, .end = header_bytes, .counting = true };
     }
 
-    /// The bytes written, the whole part's length first.
     pub fn written(self: *const SnapshotWriter) usize {
         return self.end - self.start;
     }
 
-    /// Appends `bytes` to the part of the domain that is not an item.
-    /// Every `whole` comes before the first `item`.
+    /// Appends `bytes` to the part that is not an item, before any `item`.
     pub fn whole(self: *SnapshotWriter, bytes: []const u8) SnapshotError!void {
         if (self.items_written != 0) return error.WholeAfterItems;
         if (self.end - self.start - header_bytes + bytes.len > std.math.maxInt(u32)) return error.NoRoom;
@@ -134,17 +126,16 @@ pub const SnapshotWriter = struct {
     }
 };
 
-/// A domain's state as it was, one piece or more of it, which its
-/// `zuiRestore` gives back.
+/// What a domain's `zuiRestore` reads: its state as it was, in pieces.
 pub const SnapshotReader = struct {
     whole_bytes: ?[]const u8,
     restore_items: []const Item,
 
-    /// An item to give back: `bytes` as it was, or null when the item did
-    /// not exist then, so it is removed.
+    /// `bytes` as the item was, or null when it did not exist then, so it is
+    /// removed.
     pub const Item = struct { key: u64, bytes: ?[]const u8 };
 
-    /// The part that is not an item, or null when it is not asked for.
+    /// The part that is not an item, or null when it is not restored.
     pub fn whole(self: *const SnapshotReader) ?[]const u8 {
         return self.whole_bytes;
     }
@@ -155,12 +146,11 @@ pub const SnapshotReader = struct {
     }
 };
 
-/// One half of a domain in the journal, as `SnapshotWriter` wrote it.
+/// One half of a domain, as `SnapshotWriter` wrote it.
 pub const Half = struct {
     whole: []const u8,
     items: []const u8,
 
-    /// Splits a half into its whole part and its items.
     pub fn parse(bytes: []const u8) RestoreError!Half {
         var reader: plain_data.ByteReader = .{ .bytes = bytes };
         const whole_length = try reader.int(u32);
@@ -168,16 +158,13 @@ pub const Half = struct {
         return .{ .whole = whole_bytes, .items = bytes[reader.position..] };
     }
 
-    /// Walks the half's items in the order they were written.
     pub fn itemIterator(self: Half) ItemIterator {
         return .{ .reader = .{ .bytes = self.items } };
     }
 
-    /// Reads one item after another, refusing one cut short.
     pub const ItemIterator = struct {
         reader: plain_data.ByteReader,
 
-        /// The next item, or null after the last.
         pub fn next(self: *ItemIterator) RestoreError!?SnapshotReader.Item {
             if (self.reader.isAtEnd()) return null;
             const key = try self.reader.int(u64);
@@ -188,7 +175,6 @@ pub const Half = struct {
     };
 };
 
-/// Whether a domain is taken by its own pair or as plain data.
 pub fn hasOwnPair(comptime T: type) bool {
     return switch (@typeInfo(T)) {
         .@"struct", .@"union", .@"enum", .@"opaque" => @hasDecl(T, "zuiSnapshot") or @hasDecl(T, "zuiRestore"),
@@ -196,8 +182,8 @@ pub fn hasOwnPair(comptime T: type) bool {
     };
 }
 
-/// Fails to compile, with the contract's message, unless `App.zuiJournal`
-/// returns a struct of pointers to domains the journal can take.
+/// Fails to compile unless `App.zuiJournal` returns a struct of pointers to
+/// domains the journal can take.
 pub fn checkJournal(comptime App: type) void {
     const Pointers = journalPointers(App);
     for (@typeInfo(Pointers).@"struct".fields) |field| {
@@ -205,7 +191,6 @@ pub fn checkJournal(comptime App: type) void {
     }
 }
 
-/// The struct of pointers `App.zuiJournal` returns.
 pub fn journalPointers(comptime App: type) type {
     const app_name = @typeName(App);
     const expected = "zui_assist: " ++ app_name ++ ".zuiJournal must be fn (*" ++ app_name ++ ") T, where each field of the struct T is a pointer to a domain, got ";
@@ -322,8 +307,8 @@ const ItemSink = struct {
     }
 };
 
-/// Writes `domain.*` through `writer`: by its own `zuiSnapshot`, or as plain
-/// data, its schema and the values of its whole part, then each row.
+/// Writes `domain.*` by its own `zuiSnapshot`, or as plain data: its schema and
+/// whole-part values, then each row.
 pub fn take(comptime T: type, domain: *const T, writer: *SnapshotWriter) SnapshotError!void {
     if (comptime hasOwnPair(T)) return T.zuiSnapshot(domain, writer);
     const items = comptime itemsField(T);
@@ -339,25 +324,20 @@ pub fn take(comptime T: type, domain: *const T, writer: *SnapshotWriter) Snapsho
     }
 }
 
-/// Where restoring a plain-data domain keeps the schema it resolves, and
-/// what it reports.
 pub const PlainRestore = struct {
     tables: *plain_data.Tables,
-    /// The whole part of the half the restored pieces come from, whose
-    /// schema they are read by.
+    /// The whole part of the half the pieces come from, which holds their
+    /// schema.
     schema_source: []const u8,
     report: *RestoreReport,
-    /// Rows that could not be added or removed, the list being full or an
-    /// array.
+    /// Rows not added or removed: the list is full, or the rows are an array.
     rows_without_room: *u32,
 };
 
-/// Why a domain was not restored: its bytes, or a stored schema past
-/// `max_schema_entries`.
 pub const RestoreDomainError = RestoreError || error{SchemaTooLarge};
 
-/// Gives `domain.*` back what `reader` holds: by its own `zuiRestore`, or as
-/// plain data, by field name, through `plain`.
+/// Restores `domain.*` from `reader` by its own `zuiRestore`, or as plain data
+/// matched by field name.
 pub fn restore(comptime T: type, domain: *T, reader: *SnapshotReader, plain: PlainRestore) RestoreDomainError!void {
     if (comptime hasOwnPair(T)) return T.zuiRestore(domain, reader);
     const items = comptime itemsField(T);
@@ -378,7 +358,7 @@ pub fn restore(comptime T: type, domain: *T, reader: *SnapshotReader, plain: Pla
         try plain_data.readRoot(T, items, plain.tables, &values, domain, plain.report);
     }
     const field = items orelse return;
-    const row_shape = plain.tables.rowShape() orelse {
+    const row_shape = plain.tables.restorableRowShape() orelse {
         if (reader.items().len != 0) plain.report.domain_type_changed = true;
         return;
     };

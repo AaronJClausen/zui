@@ -1,26 +1,19 @@
 const std = @import("std");
 
-/// The most differences a `RestoreReport` names; past it they are counted.
+/// The most differences a `RestoreReport` lists.
 pub const max_report_entries = 16;
 
 const no_current = std.math.maxInt(u16);
 const max_shape_depth = 64;
 
-/// What a stored shape is: a number, an array, an optional, a struct,
-/// enum or union of the schema's, or a domain's rows.
 pub const ShapeTag = enum(u8) { void, bool, unsigned, signed, float, array, optional, composite, items, _ };
-/// What a stored composite type of the schema is.
 pub const CompositeKind = enum(u8) { @"struct", @"enum", @"union", _ };
 
-/// Bytes that are not what a schema or its values say.
 pub const ReadError = error{Corrupt};
-/// Why a stored schema was not read: its bytes, or more entries than the
-/// tables hold.
 pub const SchemaError = ReadError || error{SchemaTooLarge};
 
 /// Whether `T` is data the journal takes by itself: numbers, booleans,
-/// exhaustive enums, arrays, and structs, optionals and tagged unions of
-/// them, with no pointer anywhere.
+/// exhaustive enums, and arrays, structs, optionals and tagged unions of them.
 pub fn isPlainData(comptime T: type) bool {
     return comptime isPlainDataType(T);
 }
@@ -51,9 +44,8 @@ fn isPlainDataType(comptime T: type) bool {
     };
 }
 
-/// The field of a domain's keyed rows: `Row` is the struct of each, `key`
-/// its `u64` field, and `bounded_list` says whether the field is a struct
-/// of `buffer` and `len` rather than an array.
+/// A domain's keyed-rows field: `Row` is each row's struct, `key` its `u64`
+/// field, and `bounded_list` is false for an array.
 pub const ItemsField = struct {
     name: []const u8,
     Row: type,
@@ -131,10 +123,9 @@ fn StoredInt(comptime T: type) type {
     return std.meta.Int(info.signedness, @as(u16, byteWidth(info.bits)) * 8);
 }
 
-/// The schema of `Root`, written once at the head of a domain's whole
-/// part: every struct, enum and union it reaches, then its own shape.
-/// `items`, when the domain has keyed rows, marks that field as written
-/// apart.
+/// The schema of `Root`, written at the head of a domain's whole part: every
+/// struct, enum and union it reaches, then its own shape. The `items` field,
+/// if any, is stored as rows.
 pub fn schema(comptime Root: type, comptime items: ?ItemsField) []const u8 {
     return comptime written: {
         @setEvalBranchQuota(100_000);
@@ -195,8 +186,7 @@ fn shapeBytes(comptime Root: type, comptime T: type) []const u8 {
 }
 
 /// Writes `value.*` in schema order, fixed-width and little-endian, through
-/// `sink.append(bytes)`; `skipped_field` is left out, as a domain's rows
-/// are.
+/// `sink.append(bytes)`, leaving out `skipped_field`.
 pub fn writeValue(comptime T: type, value: *const T, sink: anytype, comptime skipped_field: ?[]const u8) !void {
     switch (@typeInfo(T)) {
         .void => {},
@@ -231,9 +221,8 @@ fn writeInt(comptime Int: type, value: Int, sink: anytype) !void {
     try sink.append(&bytes);
 }
 
-/// The value a field takes when the bytes bring a case or a row it did not
-/// have: its default where it declares one, otherwise zero, `false`, the
-/// first case, or null.
+/// The value a new case or row starts with: a declared default, else zero,
+/// `false`, the first case or null.
 pub fn initialValue(comptime T: type) T {
     return comptime switch (@typeInfo(T)) {
         .void => {},
@@ -255,26 +244,23 @@ pub fn initialValue(comptime T: type) T {
     };
 }
 
-/// Reads fixed-width little-endian integers and byte runs, refusing a read
-/// past the end as `error.Corrupt`.
+/// Reads fixed-width little-endian integers and byte runs; a read past the end
+/// is `error.Corrupt`.
 pub const ByteReader = struct {
     bytes: []const u8,
     position: usize = 0,
 
-    /// Takes the next `length` bytes.
     pub fn take(self: *ByteReader, length: usize) ReadError![]const u8 {
         if (length > self.bytes.len - self.position) return error.Corrupt;
         defer self.position += length;
         return self.bytes[self.position..][0..length];
     }
 
-    /// Takes the bytes a stored `u64` length names.
     pub fn takeLength(self: *ByteReader, length: u64) ReadError![]const u8 {
         if (length > self.bytes.len - self.position) return error.Corrupt;
         return self.take(@intCast(length));
     }
 
-    /// Reads a little-endian `Int`.
     pub fn int(self: *ByteReader, comptime Int: type) ReadError!Int {
         const bytes = try self.take(@sizeOf(Int));
         return std.mem.readInt(Int, bytes[0..@sizeOf(Int)], .little);
@@ -285,13 +271,12 @@ pub const ByteReader = struct {
         return self.take(try self.int(u16));
     }
 
-    /// Whether every byte has been read.
     pub fn isAtEnd(self: *const ByteReader) bool {
         return self.position == self.bytes.len;
     }
 };
 
-/// A struct, enum or union of a stored schema, and the current type it
+/// A composite of a stored schema; `current` is the index of the type it
 /// resolved to.
 pub const StoredType = struct {
     kind: CompositeKind,
@@ -302,7 +287,8 @@ pub const StoredType = struct {
     current: u16 = no_current,
 };
 
-/// A field or case of a stored type, and the current one it resolved to.
+/// A field or case of a stored type; `current` is the index of the one it
+/// resolved to.
 pub const StoredMember = struct {
     name: []const u8,
     integer: u64 = 0,
@@ -310,7 +296,6 @@ pub const StoredMember = struct {
     current: u16 = no_current,
 };
 
-/// The shape of a stored value.
 pub const StoredShape = struct {
     tag: ShapeTag,
     bits: u16 = 0,
@@ -320,9 +305,8 @@ pub const StoredShape = struct {
     child: u32 = 0,
 };
 
-/// A stored schema read back and resolved against the current type: each
-/// stored field and case mapped to the current one, or to none. Its
-/// storage is the caller's, fixed at `init`.
+/// A stored schema read back and resolved against the current type, in
+/// storage the caller gives it.
 pub const Tables = struct {
     types: []StoredType,
     members: []StoredMember,
@@ -399,15 +383,11 @@ pub const Tables = struct {
         return self.members[stored.first_member..][0..stored.member_count];
     }
 
-    /// The stored shape of the rows of a domain's items, or null when the
-    /// stored domain had none or they no longer restore.
-    pub fn rowShape(self: *const Tables) ?u32 {
+    pub fn restorableRowShape(self: *const Tables) ?u32 {
         const member = self.itemsMember() orelse return null;
         return if (member.current == no_current) null else self.shapes[member.shape].child;
     }
 
-    /// The stored shape of the rows of a domain's items, whether or not
-    /// they still restore.
     pub fn storedRowShape(self: *const Tables) ?u32 {
         const member = self.itemsMember() orelse return null;
         return self.shapes[member.shape].child;
@@ -425,13 +405,10 @@ pub const Tables = struct {
     }
 };
 
-/// What a restore could not give back: fields the bytes have that the type
-/// lacks, fields whose type changed, and cases the type no longer has.
-/// Fields the bytes lack keep their current value.
+/// What a restore could not give back. Fields the bytes lack keep their
+/// current value.
 pub const RestoreReport = struct {
-    /// What a stored field or case is to the current type.
     pub const Difference = enum { field_dropped, field_type_changed, case_dropped };
-    /// A difference, by the stored field's or case's name.
     pub const Entry = struct { difference: Difference, name: []const u8 };
 
     entries: [max_report_entries]Entry = undefined,
@@ -440,11 +417,10 @@ pub const RestoreReport = struct {
     differences: u32 = 0,
     /// Values whose stored case the type no longer has, left as they were.
     values_kept: u32 = 0,
-    /// The domain's type is no longer the kind it was taken as, so nothing
-    /// of it was restored.
+    /// The domain's type is no longer the kind it was taken as; nothing was
+    /// restored.
     domain_type_changed: bool = false,
 
-    /// The differences listed, at most `max_report_entries`.
     pub fn listedEntries(self: *const RestoreReport) []const Entry {
         return self.entries[0..self.listed];
     }
@@ -457,9 +433,8 @@ pub const RestoreReport = struct {
     }
 };
 
-/// Maps the parsed schema onto `Root` by name, noting each difference in
-/// `report`, and returns whether `Root` is still the kind of value that
-/// was taken.
+/// Maps the parsed schema onto `Root` by name, noting differences in `report`.
+/// Returns false when `Root` is no longer the kind of value that was taken.
 pub fn resolve(comptime Root: type, comptime items: ?ItemsField, tables: *Tables, report: *RestoreReport) bool {
     const Resolver = ResolverOf(Root, items);
     if (Resolver.shapeMatches(Root, tables, tables.root_shape, report)) return true;
@@ -467,13 +442,12 @@ pub fn resolve(comptime Root: type, comptime items: ?ItemsField, tables: *Tables
     return false;
 }
 
-/// Reads the values of `Root`, written after its schema in the whole part,
-/// into `target`; the items field is left as it is.
+/// Reads the values after `Root`'s schema into `target`, leaving the items
+/// field as it is.
 pub fn readRoot(comptime Root: type, comptime items: ?ItemsField, tables: *const Tables, reader: *ByteReader, target: *Root, report: *RestoreReport) ReadError!void {
     try ResolverOf(Root, items).readValue(Root, tables, tables.root_shape, reader, target, report);
 }
 
-/// Reads one row of `items` at `row_shape` into `row`.
 pub fn readRow(comptime Root: type, comptime items: ItemsField, tables: *const Tables, row_shape: u32, reader: *ByteReader, row: *items.Row, report: *RestoreReport) ReadError!void {
     try ResolverOf(Root, items).readValue(items.Row, tables, row_shape, reader, row, report);
 }
@@ -616,8 +590,8 @@ fn ResolverOf(comptime Root: type, comptime items: ?ItemsField) type {
     };
 }
 
-/// Reads a stored enum or union tag and finds its case; null when the
-/// type no longer has it, in which case a union's payload is skipped.
+/// Reads a stored enum or union tag and finds its case. Null when the type
+/// no longer has it; a union's payload is then skipped.
 fn storedCase(tables: *const Tables, type_index: u32, reader: *ByteReader) ReadError!?StoredMember {
     const stored = tables.types[type_index];
     const integer = try readTag(reader, stored.tag_bytes, stored.tag_signed);
@@ -641,8 +615,8 @@ fn readTag(reader: *ByteReader, tag_bytes: u8, signed: bool) ReadError!u64 {
     return std.mem.readInt(u64, &widened, .little);
 }
 
-/// Checks that `bytes` hold exactly one value of the stored shape, so that
-/// reading them changes nothing unless it can read them whole.
+/// Checks that `bytes` hold exactly one value of the stored shape, so a read
+/// changes nothing unless it can read all of it.
 pub fn validate(tables: *const Tables, shape_index: u32, bytes: []const u8) ReadError!void {
     var reader: ByteReader = .{ .bytes = bytes };
     try skip(tables, shape_index, &reader, 0);
