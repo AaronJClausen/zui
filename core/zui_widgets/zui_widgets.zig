@@ -5147,19 +5147,15 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
 
         pub const SearchFieldOptions = struct {
             placeholder: []const u8 = "Search",
-            /// The keys that reach the field, shown while it is empty and
-            /// unfocused; none when empty. The application handles them.
+            /// Shown while the field is empty and unfocused; the application handles the keys.
             shortcut: []const u8 = "",
-            /// Its name to an assistive technology; the placeholder when empty.
+            /// The placeholder when empty.
             label: []const u8 = "",
             disabled: bool = false,
             width: zui.Sizing = .grow,
         };
 
-        /// A text field for a query, with a search icon at its start, its
-        /// shortcut while empty and unfocused, and a button that clears it
-        /// while it has text. Escape clears it, and a second Escape leaves
-        /// it.
+        /// A text field for a query with a clear button; Escape clears it, and a second Escape leaves it.
         ///
         /// ```zig
         /// if (ui.chordPressed(.{ .key = .k, .modifiers = .{ .control = true } })) ui.requestFocus(.of("search"));
@@ -5190,18 +5186,15 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
         }
 
         pub const IconButtonOptions = struct {
-            /// Its name to an assistive technology, and its tooltip.
+            /// Also its tooltip.
             label: []const u8,
             variant: IconButtonVariant = .tertiary,
             size: zui.design.ControlSize = .medium,
             disabled: bool = false,
         };
 
-        /// A square button showing `name`, true in the frame it is clicked,
-        /// or activated with Enter or Space while focused. Its accessible
-        /// label is required, since it shows no text, and is its tooltip.
-        /// Under a design without an icon font it draws no icon, counted in
-        /// `Diagnostics.missing_icons`.
+        /// A square button showing `name`, true in the frame it is clicked.
+        /// Without an icon font it draws no icon, counted in `Diagnostics.missing_icons`.
         ///
         /// ```zig
         /// if (widgets.iconButton(ui, .of("close"), .close, .{ .label = "Close" })) app.closePanel();
@@ -5231,12 +5224,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             return ui.clicked(id);
         }
 
-        /// Text that leads elsewhere, underlined, true in the frame it is
-        /// clicked or activated with Enter or Space. Opening `url` is the
-        /// application's, through its host's `open_url` service; the link
-        /// reports it to an assistive technology. A link shorter than its
-        /// target is hit across the whole target, its text and underline
-        /// centred in it at their own width.
+        /// Underlined text, true in the frame it is clicked; the application opens `url`.
         ///
         /// ```zig
         /// if (widgets.link(ui, .of("policy"), "Cancellation policy", "https://example.com/cancellation")) try services.open_url(url);
@@ -5265,27 +5253,23 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
         }
 
         pub const ChipOptions = struct {
-            /// A filter chip, toggled when clicked; null for one that is
-            /// not selectable.
+            /// Toggled when clicked; null for a chip that is not selectable.
             selected: ?*bool = null,
-            /// A close button at its end, and Delete or Backspace while it
-            /// is focused, close it.
+            /// Draws a close button.
             closable: bool = false,
             leading_icon: ?zui.design.Icon = null,
-            /// Its name to an assistive technology; `content` when empty.
+            /// `content` when empty.
             label: []const u8 = "",
             disabled: bool = false,
         };
 
         pub const ChipResult = struct {
-            /// Its selection changed.
             toggled: bool = false,
-            /// It asked to be closed; the application removes it.
+            /// The application stops declaring it.
             closed: bool = false,
         };
 
-        /// A compact choice, filter or tag. A selected chip leads with a
-        /// check that grows in through the check motion.
+        /// A compact choice, filter or tag; a selected one leads with a check.
         ///
         /// ```zig
         /// for (app.filters, 0..) |*filter, index| {
@@ -5359,14 +5343,12 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
 
         pub const ToggleOptions = struct {
             disabled: bool = false,
-            /// Its name to an assistive technology; `content` when empty.
+            /// `content` when empty.
             label: []const u8 = "",
         };
 
-        /// A switch after its label, turning `on` on or off when clicked or
-        /// with Space; returns whether it did. Its thumb slides through the
-        /// toggle spring and widens while pressed. An empty `content` draws
-        /// the switch alone, for the end of a settings row.
+        /// A switch after its label, true in the frame it flips `on`.
+        /// An empty `content` draws the switch alone, for the end of a settings row.
         ///
         /// ```zig
         /// widgets.labeledRowWith(ui, "Breakfast", .{ .description = "Served from 7 to 10." });
@@ -5410,8 +5392,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
         }
 
         pub const TooltipOptions = struct {
-            /// The keys that do the same, shown after the text; none when
-            /// empty.
+            /// The keys that do the same; none when empty.
             shortcut: []const u8 = "",
             placement: Placement = .below,
         };
@@ -5426,12 +5407,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
         const TooltipWarmth = struct { closed: bool, closed_at: zui.Instant };
         const tooltip_warmth_id: zui.Id = .of("zui_widgets.tooltip_warmth");
 
-        /// `content` beside `anchor_id`, an element declared before it:
-        /// after half a second of hover, at once when another tooltip closed
-        /// within the last 0.3 s, and at once while the anchor has focus and
-        /// the focus is shown (`ui.focusVisible`). It takes no pointer, and Escape hides it
-        /// until the pointer and the focus leave. While one is due, an idle
-        /// application asks only for a frame at the instant it is.
+        /// Shows `content` beside `anchor_id`, an element declared before it, while it is hovered or shows focus.
         ///
         /// ```zig
         /// if (widgets.button(ui, .of("share"), "Share", .{})) app.share();
@@ -5492,21 +5468,19 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
         }
 
         pub const MenuOptions = struct {
-            /// Its name to an assistive technology.
             label: []const u8 = "",
-            /// Where a menu opened from an anchor opens; a context menu
-            /// opens at the pointer.
+            /// A context menu ignores it and opens at the pointer.
             placement: Placement = .below,
         };
 
         pub const MenuItemOptions = struct {
-            /// The keys that do the same, at the item's end; none when empty.
+            /// The keys that do the same; none when empty.
             shortcut: []const u8 = "",
-            /// Drawn in the leading column of an item that is not checkable.
+            /// Drawn only for an item that is not checkable.
             icon: ?zui.design.Icon = null,
-            /// Null for an item that is not checkable; true draws its check.
+            /// Null for an item that is not checkable.
             checked: ?bool = null,
-            /// An item that destroys, in the danger colors.
+            /// Drawn in the danger colors.
             danger: bool = false,
             disabled: bool = false,
         };
@@ -5514,10 +5488,8 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
         const MenuState = struct {
             was_open: bool,
             at_point: bool,
-            /// Where a context menu opened, from the window's top-left.
             point: [2]f32,
-            /// What focus goes back to when it closes.
-            opener: u64,
+            focus_on_close: u64,
             item_count: u8,
             disabled_items: u64,
             leading_column: bool,
@@ -5532,23 +5504,18 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
 
         const no_item = std.math.maxInt(u8);
 
-        /// What `menu` and `contextMenu` opened: declare its items, then call
-        /// `end`. The overlays declared in it float above it, as
-        /// `Popover`'s do.
+        /// What `menu` and `contextMenu` opened: declare its items, then call `end`.
         pub const Menu = struct {
             widgets: Self,
             id: zui.Id,
             open: *bool,
             state: *MenuState,
 
-            /// True in the frame the item is chosen, by a click, Enter or
-            /// Space, which closes the menu and gives focus back to what
-            /// opened it.
+            /// True in the frame the item is chosen, which closes the menu.
             pub fn item(opened: Menu, ui: *Ui, content: []const u8, options: MenuItemOptions) bool {
                 return opened.widgets.menuItem(ui, opened, content, options);
             }
 
-            /// A line between two groups of items.
             pub fn separator(opened: Menu, ui: *Ui) void {
                 const line = opened.widgets.style(ui, .menu_separator, .idle);
                 ui.open(.{ .layout = .{ .sizing = .{ .width = .grow }, .padding = line.padding } });
@@ -5556,7 +5523,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 ui.close();
             }
 
-            /// A label above the group of items after it.
+            /// A heading above the items after it.
             pub fn section(opened: Menu, ui: *Ui, content: []const u8) void {
                 const heading = opened.widgets.style(ui, .menu_section, .idle);
                 ui.open(.{ .layout = .{ .sizing = .{ .width = .grow }, .padding = heading.padding } });
@@ -5564,7 +5531,6 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 ui.close();
             }
 
-            /// Closes the panel.
             pub fn end(opened: Menu, ui: *Ui) void {
                 ui.close();
                 const state = opened.state;
@@ -5577,16 +5543,8 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             }
         };
 
-        /// A menu beside `anchor_id`, an element declared before it, while
-        /// `open` is true; clicking the anchor opens it and focuses its first
-        /// item. Up and Down move through the items, wrapping past the
-        /// disabled ones, Home and End reach the first and the last, and a
-        /// letter jumps to the next item that starts with it. Choosing an
-        /// item, Escape, a click outside or a `dismiss` action closes it and
-        /// gives focus back to the anchor. It opens below the anchor unless
-        /// `placement` says otherwise, flipped where the window has no room.
-        /// Returns the menu to declare items in while it is open, and in the
-        /// frame it closes, so it fades out from where it was.
+        /// A menu beside `anchor_id`, an element declared before it, while `open` is true; clicking the anchor toggles it.
+        /// Returns the menu while it is open and in the frame it closes, so it fades out.
         ///
         /// ```zig
         /// _ = widgets.button(ui, .of("file"), "File", .{ .variant = .tertiary });
@@ -5607,13 +5565,8 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             return self.openMenu(ui, id, anchor_id, open, state, options);
         }
 
-        /// A menu at the pointer when the user asks for `region_id`'s context
-        /// menu: a right click on it, the menu key while it is focused, or a
-        /// long press on one that declares `.gestures.long_press`. The region
-        /// must take the pointer, by being interactive or focusable or
-        /// declaring a gesture. The menu opens toward the side of the pointer
-        /// with room, and otherwise works as `menu` does, giving focus back
-        /// to what had it.
+        /// A `menu` at the pointer when the user asks for `region_id`'s context menu.
+        /// The region must take the pointer; a long press opens it only if the region declares `.gestures.long_press`.
         ///
         /// ```zig
         /// _ = widgets.card(ui, row_id, .{ .interactive = true, .label = file.name });
@@ -5633,8 +5586,6 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             return self.openMenu(ui, id, region_id, open, state, options);
         }
 
-        /// The pointer, when it is over the region and the menu key did not
-        /// ask; the region's center otherwise.
         fn contextPoint(ui: *const Ui, region_id: zui.Id, from_key: bool) [2]f32 {
             const rect = ui.rectOf(region_id) orelse return .{ 0, 0 };
             if (!from_key) if (ui.primaryPointer()) |pointer| {
@@ -5651,17 +5602,17 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             const closing = open.* and !opening and (ui.clicked(backdrop_id) or ui.dismissed(panel_id));
             if (closing) open.* = false;
             if (!open.* and !closing) {
-                if (state.was_open) ui.requestFocus(.{ .hash = state.opener });
+                if (state.was_open) ui.requestFocus(.{ .hash = state.focus_on_close });
                 state.was_open = false;
                 return null;
             }
             if (closing) {
                 state.was_open = false;
-                ui.requestFocus(.{ .hash = state.opener });
+                ui.requestFocus(.{ .hash = state.focus_on_close });
             } else if (opening) {
                 const focused_before = ui.focusedId();
                 state.was_open = true;
-                state.opener = if (state.at_point and !focused_before.isNone()) focused_before.hash else opener_id.hash;
+                state.focus_on_close = if (state.at_point and !focused_before.isNone()) focused_before.hash else opener_id.hash;
                 ui.requestFocus(menuItemId(id, if (state.item_count != 0) enabledItem(state, 0, .forward) else 0));
             }
             state.declared = 0;
@@ -5729,8 +5680,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             if (target != state.focused_item) ui.requestFocus(menuItemId(id, target));
         }
 
-        /// The first item at or past `start` going `toward`, wrapping, that
-        /// was not disabled in the previous frame.
+        /// Skips items disabled in the previous frame.
         fn enabledItem(state: *const MenuState, start: usize, toward: Toward) usize {
             const count: usize = state.item_count;
             var index = start % count;
@@ -5758,7 +5708,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             if (chosen) {
                 opened.open.* = false;
                 state.was_open = false;
-                ui.requestFocus(.{ .hash = state.opener });
+                ui.requestFocus(.{ .hash = state.focus_on_close });
             }
 
             const item_state = stateOf(ui, item_id, options.disabled);
@@ -5803,22 +5753,12 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
 
         pub const PopoverOptions = struct {
             placement: Placement = .below,
-            /// Its name to an assistive technology.
             label: []const u8 = "",
-            /// Stays open beside a page that still takes the pointer, as a
-            /// panel pinned in place: a click outside does not close it, and
-            /// Tab moves in and out of it. Its anchor, Escape, a `dismiss`
-            /// action or the application closes it.
+            /// A click outside does not close it, and Tab moves in and out of it.
             pinned: bool = false,
         };
 
-        /// What `popover` opened: declare its content, then call `end`. The
-        /// panel is a stacking context, so an overlay declared in it (a
-        /// dropdown's list, a menu, another popover, a slider's bubble)
-        /// paints over its content and its backdrop takes a click meant for
-        /// a control beneath, closing it as a click outside does, and a
-        /// control's floating part, such as a toggle's thumb, paints over
-        /// the panel; a tooltip or a dialog paints above everything.
+        /// What `popover` opened: declare its content, then call `end`.
         ///
         /// ```zig
         /// if (widgets.popover(ui, .of("view.panel"), .of("view"), &app.view_open, .{ .label = "View" })) |view| {
@@ -5835,15 +5775,8 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
 
         const PopoverState = struct { was_open: bool };
 
-        /// A panel beside `anchor_id`, an element declared before it, while
-        /// `open` is true, its content in a column; clicking the anchor
-        /// toggles it. It opens on `placement`'s side of the anchor and flips
-        /// to the opposite one where the window has no room, kept inside the
-        /// window along the other axis. Escape, a click outside or a
-        /// `dismiss` action closes it and gives focus back to the anchor; Tab
-        /// stays inside it unless it is pinned. Returns the popover to
-        /// declare content in while it is open, and in the frame it closes
-        /// itself, so it fades out from where it was.
+        /// A panel beside `anchor_id`, an element declared before it, while `open` is true; clicking the anchor toggles it.
+        /// Returns the popover while it is open and in the frame it closes, so it fades out.
         ///
         /// ```zig
         /// _ = widgets.button(ui, .of("filters"), "Filters", .{ .variant = .secondary });
@@ -5908,26 +5841,19 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
 
         pub const DialogOptions = struct {
             title: []const u8,
-            /// Below the title, wrapped to the panel; none when empty.
+            /// None when empty.
             description: []const u8 = "",
-            /// Escape, a click on the scrim, a `dismiss` action and its close
-            /// button close it; false for one the user must answer.
+            /// False for a dialog the user must answer, which only the application closes.
             dismissible: bool = true,
-            /// Focused as it opens, such as its first field or its confirm
-            /// button; when none, its close button. A dialog that is not
-            /// dismissible names one, or nothing inside it is focused.
+            /// Its close button when none; a dialog that is not dismissible names one, or nothing is focused.
             initial_focus: zui.Id = .none,
         };
 
-        /// What `dialog` opened: declare its content, its `actions`, then
-        /// call `end`. The overlays declared in it float above it, as
-        /// `Popover`'s do.
+        /// What `dialog` opened: declare its content and its `actions`, then call `end`.
         pub const Dialog = struct {
             widgets: Self,
 
-            /// Opens the row of its actions, at the panel's trailing edge:
-            /// declare cancel and then confirm, and close the row with
-            /// `ui.close()`.
+            /// Opens the row of its actions: declare cancel, then confirm, then call `ui.close()`.
             pub fn actions(opened: Dialog, ui: *Ui) void {
                 const row = opened.widgets.style(ui, .dialog_actions, .idle);
                 ui.open(.{ .layout = .{ .sizing = .{ .width = .grow }, .child_gap = row.gap, .child_alignment = .{ .x = .end, .y = .center } } });
@@ -5938,19 +5864,10 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             }
         };
 
-        const DialogState = struct { was_open: bool, opener: u64, sheet: bool };
+        const DialogState = struct { was_open: bool, focus_on_close: u64, sheet: bool };
 
-        /// A panel at the window's center while `open` is true, over a scrim
-        /// that takes the pointer from the page, at the `modal` elevation. It
-        /// keeps Tab inside it, focuses `initial_focus` as it opens, and when
-        /// it closes, by the application or as it is dismissed, gives focus
-        /// back to what had it before. It is centred, no wider than the
-        /// window less its margins, unless the window is narrower than 600
-        /// units as it opens and a touch made the last press before: then it
-        /// is a sheet along the window's bottom, and stays whichever it is
-        /// until it closes, however the window is resized. Returns the dialog
-        /// to declare content in while it is open, and in the frame it is
-        /// dismissed, so it fades out from where it was.
+        /// A modal panel over a scrim while `open` is true, a bottom sheet when opened by touch in a narrow window.
+        /// Returns the dialog while it is open and in the frame it is dismissed, so it fades out.
         ///
         /// ```zig
         /// if (widgets.dialog(ui, .of("delete"), &app.confirming_delete, .{ .title = "Delete the project?", .description = "Its 12 boards go too.", .initial_focus = .of("delete.confirm") })) |confirm| {
@@ -5970,7 +5887,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 (ui.clicked(scrim_id) or ui.clicked(close_id) or ui.dismissed(panel_id));
             if (dismissed) open.* = false;
             if (!open.*) {
-                if (state.was_open) ui.requestFocus(.{ .hash = state.opener });
+                if (state.was_open) ui.requestFocus(.{ .hash = state.focus_on_close });
                 state.was_open = false;
                 if (!dismissed) return null;
             }
@@ -5978,7 +5895,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             const opening = open.* and !state.was_open;
             if (opening) {
                 const narrow_window = viewport[0] < bottom_sheet_below_width;
-                state.* = .{ .was_open = true, .opener = ui.focusedId().hash, .sheet = narrow_window and ui.lastPressDevice() == .touch };
+                state.* = .{ .was_open = true, .focus_on_close = ui.focusedId().hash, .sheet = narrow_window and ui.lastPressDevice() == .touch };
                 ui.requestFocus(if (!options.initial_focus.isNone()) options.initial_focus else if (options.dismissible) close_id else .none);
             }
 
@@ -6041,16 +5958,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             ui.close();
         }
 
-        /// The toasts of `queue` at the window's bottom center, the newest
-        /// in front and up to two older ones tucked behind it, each 4%
-        /// smaller where the context draws transforms; the rest wait their
-        /// turn. Each stays five seconds from when it shows, paused while
-        /// the pointer is over one or focus is on an action, then leaves.
-        /// Choosing its action, or Escape on it or a `dismiss` action, takes
-        /// it away at once. Each is announced to an assistive technology as
-        /// it shows. While one counts down, an idle application asks only
-        /// for a frame at the instant it leaves. Returns the `tag` of the
-        /// toast whose action was chosen this frame.
+        /// The toasts of `queue`, each leaving after a few seconds; returns the `tag` of the toast whose action was chosen this frame.
         ///
         /// ```zig
         /// if (widgets.toasts(ui, .of("notices"), &app.notices)) |booking_id| app.undoBooking(booking_id);
@@ -6167,30 +6075,22 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
 
         pub const BannerOptions = struct {
             tone: BannerTone = .info,
-            /// Above its message in the strong font; none when empty.
+            /// None when empty.
             title: []const u8 = "",
             message: []const u8 = "",
-            /// The label of its one action, a text button at its end; none
-            /// when empty.
+            /// The label of its one action; none when empty.
             action: []const u8 = "",
-            /// Draws a close button, and lets Escape on its buttons and a
-            /// `dismiss` action dismiss it.
+            /// Draws a close button.
             dismissible: bool = false,
         };
 
         pub const BannerResult = struct {
-            /// Its action was chosen, by a click, Enter or Space.
             acted: bool = false,
-            /// Its close button was chosen, Escape was pressed on one of its
-            /// buttons, or an assistive technology dismissed it: the
-            /// application stops declaring it.
+            /// The application stops declaring it.
             dismissed: bool = false,
         };
 
-        /// A message across the page in the tone's container, with the
-        /// tone's icon, a title, an action and a close button, announced to
-        /// an assistive technology as it appears. Its text wraps to its
-        /// width.
+        /// A message across the page in the tone's colors, announced to an assistive technology as it appears.
         ///
         /// ```zig
         /// if (app.offline_banner) {
@@ -6277,8 +6177,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             ui.close();
         }
 
-        /// The skin's focus ring drawn in `ink`, the text of the container
-        /// it stands on, which the focus role may not stand apart from.
+        /// The focus color may not stand out from the container, so the ring takes its text color.
         fn ringIn(look: SkinStyle, ink: Ui.Color) ?Ui.Border {
             var ring = look.focus_ring orelse return null;
             ring.color = ink;
@@ -6287,13 +6186,11 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
 
         pub const BadgeOptions = struct {
             tone: BadgeTone = .neutral,
-            /// Its name to an assistive technology; its text when empty, as
-            /// a dot's must not be.
+            /// Its text when empty; a dot needs one.
             label: []const u8 = "",
         };
 
-        /// A short label in a pill, in the tone's colors; without text, a
-        /// dot ringed in the surface beneath it, to sit over a corner.
+        /// A short label in a pill; without text, a dot to sit over a corner.
         ///
         /// ```zig
         /// widgets.badge(ui, .of("plan"), "Beta", .{ .tone = .accent });
@@ -6305,8 +6202,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             badgePill(ui, id, content, singleLine(look.text), look, if (options.label.len != 0) options.label else content);
         }
 
-        /// A count in a badge, in numerals at the badge's size; past 99 it
-        /// shows "99+".
+        /// A count in a badge, capped with a "+".
         ///
         /// ```zig
         /// widgets.badgeCount(ui, .of("inbox.unread"), app.unread, .{ .tone = .accent, .label = "Unread" });
@@ -6348,19 +6244,15 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
         }
 
         pub const ReadoutOptions = struct {
-            /// The widest text the value's format can make, such as
-            /// "23:59:59" for a clock or "-9999.9" for a signed decimal,
-            /// which sets the slot's width.
+            /// The widest text the format can make, such as "23:59:59"; it sets the slot's width.
             widest: []const u8,
-            /// A static text after the value, such as "ms"; none when empty.
+            /// Such as "ms"; none when empty.
             unit: []const u8 = "",
             /// The least time between two changes of the shown text.
             hold_seconds: f32 = 0.25,
-            /// Shown in place of a value wider than the slot; `widest` when
-            /// null. The slot is as wide as the wider of the two.
+            /// Shown in place of a value wider than the slot; `widest` when null.
             overflow: ?[]const u8 = null,
-            /// Its name to an assistive technology, which reads it before
-            /// the value and the unit. The application draws its own label.
+            /// Read before the value; the application draws its own label.
             label: []const u8 = "",
         };
 
@@ -6372,14 +6264,8 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             changed_at: zui.Instant,
         };
 
-        /// A live value that never moves what is beside it: the value,
-        /// formatted with `format` and `arguments`, at the end of a slot as
-        /// wide as `options.widest` in the `numeric` role, then the unit.
-        /// A value wider than the slot, or longer than
-        /// `readout_value_capacity` bytes, shows the overflow text. The text
-        /// changes at most every `hold_seconds`; while a newer value waits,
-        /// it asks for a frame at the instant it may show, and otherwise
-        /// asks for none.
+        /// A live value in a fixed-width slot, so it never moves what is beside it.
+        /// A value wider than the slot, or longer than `readout_value_capacity` bytes, shows the overflow text.
         ///
         /// ```zig
         /// widgets.readout(ui, .of("frame_time"), .{ .widest = "999.99", .unit = "ms", .overflow = "999+", .label = "Frame time" }, "{d:.2}", .{milliseconds});
@@ -6423,16 +6309,11 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
         }
 
         pub const SpinnerOptions = struct {
-            /// It is as big as a control's icon of this size.
             size: zui.design.ControlSize = .medium,
-            /// Its name to an assistive technology.
             label: []const u8 = "Loading",
         };
 
-        /// An arc turning round its circle once every 0.9 s, for work of no
-        /// known length, reported as a progress bar without a value. It
-        /// asks for every frame while it turns; under reduced motion it
-        /// holds still with its arc at the top, and asks for none.
+        /// A turning arc for work of no known length; it asks for every frame unless motion is reduced.
         ///
         /// ```zig
         /// if (app.saving) widgets.spinner(ui, .of("saving"), .{ .size = .small, .label = "Saving" });
@@ -6466,20 +6347,14 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
 
         pub const SkeletonOptions = struct {
             shape: SkeletonShape = .{ .lines = 3 },
-            /// The type lines stand in for, which sets their thickness and
-            /// spacing.
+            /// The text the lines stand in for.
             role: zui.design.TypeRole = .body,
-            /// Of lines and a block; a circle is as wide as it is tall.
+            /// Ignored by a circle.
             width: zui.Sizing = .grow,
-            /// Its name to an assistive technology.
             label: []const u8 = "Loading",
         };
 
-        /// Where content will be once it loads: lines of text, the last at
-        /// 60% of the width, a block or a circle, in the sunken surface. A
-        /// highlight sweeps across each line and block every 1.6 s, and a
-        /// circle brightens and dims, asking for every frame; under reduced
-        /// motion it holds still and asks for none.
+        /// A shimmering stand-in for content that is loading; it asks for every frame unless motion is reduced.
         ///
         /// ```zig
         /// switch (ui.source(.profile).status()) {
@@ -6517,17 +6392,13 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             }
         }
 
-        /// A piece of a skeleton, with the highlight sweeping across it
-        /// while `shimmering`.
         fn sweptPiece(self: Self, ui: *Ui, piece_id: zui.Id, look: SkinStyle, width: zui.Sizing, height: zui.Sizing, semantics: ?zui.Semantics, shimmering: bool) void {
             ui.open(.{ .id = piece_id, .semantics = semantics, .clip = .both, .decoration = decorationOf(look, false), .layout = .{ .sizing = .{ .width = width, .height = height } } });
             if (shimmering) self.shimmerOver(ui, piece_id);
             ui.close();
         }
 
-        /// The highlight, a band of the skin's share of `piece_id`'s width
-        /// as it was last laid out, entering at its start and leaving past
-        /// its end once a period.
+        /// Sized from `piece_id`'s width in the previous frame.
         fn shimmerOver(self: Self, ui: *Ui, piece_id: zui.Id) void {
             const rect = ui.rectOf(piece_id) orelse return;
             const shimmer = self.style(ui, .skeleton_shimmer, .idle);
@@ -6540,7 +6411,6 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             });
         }
 
-        /// `color` brightened toward the highlight and back once a period.
         fn pulsed(self: Self, ui: *Ui, color: ?Ui.Color) ?Ui.Color {
             const base = color orelse return null;
             var highlight = self.style(ui, .skeleton_shimmer, .idle).background orelse return base;
@@ -6550,16 +6420,12 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
         }
 
         pub const ProgressBarOptions = struct {
-            /// Its name to an assistive technology.
             label: []const u8 = "Progress",
             width: zui.Sizing = .grow,
         };
 
-        /// How much of a piece of work is done, `value` from 0 to 1, the
-        /// fill easing to each new value; with a null `value`, a fill of 30%
-        /// sliding back and forth every 1.4 s, or, under reduced motion,
-        /// holding at the middle and pulsing. Reported as a progress bar
-        /// with its value. An indeterminate bar asks for every frame.
+        /// How much of a piece of work is done, `value` from 0 to 1, or null when unknown.
+        /// An indeterminate bar asks for every frame.
         ///
         /// ```zig
         /// widgets.progressBar(ui, .of("upload"), app.uploaded_bytes / app.total_bytes, .{ .label = "Uploading" });
@@ -6595,18 +6461,15 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
         }
 
         pub const EmptyStateOptions = struct {
-            /// Drawn large in a circle above the title; none when null.
             icon: ?zui.design.Icon = null,
             title: []const u8,
             message: []const u8 = "",
-            /// The label of its one action, a button below; none when empty.
+            /// The label of its one action; none when empty.
             action: []const u8 = "",
             action_variant: ButtonVariant = .primary,
         };
 
-        /// What stands in a view with nothing to show: an icon in a circle,
-        /// a title, a message at most 40 characters wide, and an action,
-        /// centered. Returns whether the action was chosen.
+        /// What stands in a view with nothing to show; true in the frame its action is chosen.
         ///
         /// ```zig
         /// if (app.results.len == 0) {
@@ -6653,19 +6516,15 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
         }
 
         pub const AvatarOptions = struct {
-            /// Its initials, its colors and its name to an assistive
-            /// technology.
+            /// Gives the initials and their colors.
             name: []const u8,
-            /// Drawn in place of the initials, in the circle.
+            /// Drawn in place of the initials.
             image: ?ImageHandle = null,
             size: AvatarSize = .medium,
             presence: ?Presence = null,
         };
 
-        /// A person, as their picture or, without one, the initials of
-        /// their name on the container of the category the name falls in,
-        /// so a name has the same colors wherever it is drawn. A presence
-        /// dot sits at its bottom trailing corner.
+        /// A person, as their picture or their initials, in colors that are the same for a name wherever it is drawn.
         ///
         /// ```zig
         /// widgets.avatar(ui, .of("author"), .{ .name = "Ana Ribeiro", .image = app.portraits.get("ana"), .size = .large, .presence = .online });
@@ -6711,15 +6570,13 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
 
         pub const AvatarStackOptions = struct {
             size: AvatarSize = .small,
-            /// The rest are counted in a last circle, as "+3".
+            /// The rest are counted in a last circle.
             most_shown: usize = 3,
-            /// Its name to an assistive technology; "N people" when empty.
+            /// "N people" when empty.
             label: []const u8 = "",
         };
 
-        /// The avatars of `names`, each overlapping the one before by a
-        /// quarter of its side and ringed in the surface beneath, the rest
-        /// past `most_shown` counted at the end.
+        /// The avatars of `names`, overlapping, the rest past `most_shown` counted at the end.
         ///
         /// ```zig
         /// widgets.avatarStack(ui, .of("editors"), &.{ "Ana Ribeiro", "Kofi Mensah", "Mei Chen", "Lars Berg" }, .{ .label = "Editing now" });
@@ -6753,20 +6610,13 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
         }
 
         pub const AsyncImageOptions = struct {
-            /// Width over height, of the frame and of the image in it.
+            /// Width over height.
             aspect: f32 = 16.0 / 9.0,
             width: zui.Sizing = .grow,
-            /// Its name to an assistive technology.
             label: []const u8 = "",
         };
 
-        /// An image that arrives later. `source` is a status, a tagged union
-        /// with a `ready` field holding the context's `ImageHandle`, as
-        /// `zui.Status(ImageHandle)` is, or a value whose `status()` returns
-        /// one, as a `zui_async.Task`'s view's does. While it is `idle` or
-        /// `running` the frame shimmers as a skeleton does; once `ready` the
-        /// image fades in; `failed` or `canceled`, it shows the broken image
-        /// icon. A context without images draws a ready image's frame alone.
+        /// An image that arrives later: `source` is a `zui.Status(ImageHandle)`, or a value whose `status()` returns one.
         ///
         /// ```zig
         /// widgets.asyncImage(ui, .of("cover"), ui.source(.cover), .{ .aspect = 3.0 / 2.0, .label = "The book's cover" });
@@ -6855,9 +6705,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             };
         }
 
-        /// How far through its period a looping animation is, from 0 to 1,
-        /// by when the frame is expected on screen, so every looping part of
-        /// a frame agrees.
+        /// Timed by when the frame is expected on screen, so every looping part of a frame agrees.
         fn loopPhase(ui: *const Ui, period_seconds: f64) f32 {
             const period: u64 = @intFromFloat(period_seconds * std.time.ns_per_s);
             const into = ui.expectedOnScreen().nanoseconds % period;
@@ -6867,8 +6715,6 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
         const Alignment = enum { start, center };
         const Side = enum { below, above, left, right };
 
-        /// Where an overlay goes beside its anchor, the way it slides as it
-        /// enters, and the point it grows from.
         const Beside = struct {
             floating: zui.Floating,
             /// Away from the anchor.
@@ -6876,11 +6722,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             origin: [2]f32,
         };
 
-        /// `panel_id` on `placement`'s side of `anchor_id`, or on the
-        /// opposite one where the window has room for it there and not on
-        /// that side, moved along the other axis to stay inside the window.
-        /// Its size is known from the previous frame, so in the frame it
-        /// opens it takes the side with more room.
+        /// The panel's size comes from the previous frame, so in its first frame it takes the side with more room.
         fn placeBeside(ui: *const Ui, anchor_id: zui.Id, panel_id: zui.Id, placement: Placement, gap: f32, alignment: Alignment) Beside {
             const viewport = ui.viewport();
             const mirrored = ui.environment().direction == .right_to_left;
@@ -6963,8 +6805,6 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             return room - gap - viewport_margin;
         }
 
-        /// A context menu's corner at `point`, opening right and down unless
-        /// the window has room only the other way.
         fn placeAtPoint(ui: *const Ui, panel_id: zui.Id, point: [2]f32) Beside {
             const viewport = ui.viewport();
             var flips: [2]bool = .{ point[0] > viewport[0] / 2, point[1] > viewport[1] / 2 };
@@ -6987,8 +6827,6 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             };
         }
 
-        /// `beside`, still `enter_slide` short of it toward its anchor until
-        /// it has `entered`.
         fn slid(beside: Beside, entered: f32, z: i16, capture: bool, stack: zui.Stack) zui.Floating {
             var floating = beside.floating;
             const short = (1 - entered) * enter_slide;
@@ -6999,8 +6837,6 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             return floating;
         }
 
-        /// How far an overlay has entered through `motion`: 0 in the frame it
-        /// opens, then toward 1.
         fn entrance(ui: *Ui, id: zui.Id, opening: bool, motion: Motion) f32 {
             if (opening) _ = switch (motion) {
                 .spring => animate(ui, id, f32, 0, motion),
@@ -7035,24 +6871,19 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             };
         }
 
-        /// A control disabled this frame is styled as disabled at once;
-        /// `widgetState` learns of it a frame later.
+        /// `widgetState` learns of a disabled control a frame late.
         fn stateOf(ui: *const Ui, id: zui.Id, disabled: bool) zui.WidgetState {
             if (disabled) return .disabled;
             return ui.widgetState(id);
         }
 
-        /// A button inside a control sits on the control's fill, which
-        /// focus changes, so while the pointer is not on it, it takes the
-        /// control's focus.
+        /// A button inside a control sits on the control's fill, so it shows the control's focus.
         fn nestedState(ui: *const Ui, id: zui.Id, outer: zui.WidgetState) zui.WidgetState {
             const own = ui.widgetState(id);
             return if (own == .idle and outer == .focused) outer else own;
         }
 
-        /// A length along `axis` one box is inset in another by, rounded to
-        /// whole device steps, pixels or cells, so the inset is as wide on
-        /// both sides wherever the boxes land.
+        /// Keeps an inset equal on both sides wherever the boxes land.
         fn wholeSteps(ui: *const Ui, units: f32, axis: usize) f32 {
             const steps_per_unit = ui.pixelsPerUnit()[axis];
             return @round(units * steps_per_unit) / steps_per_unit;
@@ -7064,15 +6895,11 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             return single_line;
         }
 
-        /// A control's ring shows while it has focus and the focus is to be
-        /// shown; one that takes typed text calls `ui.focused` instead, as
-        /// its ring shows however it was focused.
+        /// A text entry uses `ui.focused` instead, as its ring shows however it was focused.
         fn focusShown(ui: *const Ui, id: zui.Id) bool {
             return ui.focused(id) and ui.focusVisible();
         }
 
-        /// A control that takes typed text looks focused however it was
-        /// focused, while the pointer is not on it.
         fn textEntryStateOf(ui: *const Ui, id: zui.Id, disabled: bool) zui.WidgetState {
             const own = stateOf(ui, id, disabled);
             return if (own == .idle and ui.focused(id)) .focused else own;
@@ -7087,9 +6914,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             };
         }
 
-        /// Held down, or pressed and released within this frame by a
-        /// pointer that is still over it. Not a keyboard activation, which
-        /// says nothing about where the pointer is.
+        /// Excludes keyboard activation, which says nothing about where the pointer is.
         fn pointerActivated(ui: *const Ui, id: zui.Id) bool {
             if (ui.pressed(id)) return true;
             if (!ui.clicked(id)) return false;
@@ -7100,9 +6925,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
     };
 }
 
-/// Each component as review shows it: its `zuiPreviews`, the content it
-/// is seen with, and `declare`, which declares it with one of them through
-/// any `Widgets`. An overlay's preview declares it open.
+/// Each component's permutations for review: its `zuiPreviews` and a `declare` that draws one through any `Widgets`.
 ///
 /// ```zig
 /// const Glance = zui_design.Permutations(zui_widgets.previews.Tabs, .glance);
@@ -7504,7 +7327,6 @@ pub const previews = struct {
         }
     };
 
-    /// Shown once its anchor has focus, as after Tab.
     pub const Tooltip = struct {
         pub const Content = struct { text: []const u8, shortcut: []const u8 = "" };
 
@@ -7642,7 +7464,6 @@ pub const previews = struct {
         }
     };
 
-    /// Turning, unless the permutation reduces motion.
     pub const Spinner = struct {
         pub const Content = struct { size: zui.design.ControlSize };
 
@@ -7741,8 +7562,7 @@ pub const previews = struct {
         }
     };
 
-    /// Shown before it arrives and after it failed, since a review has no
-    /// image of its own to show.
+    /// A review has no image of its own, so only these states show.
     pub const AsyncImage = struct {
         pub const Shown = enum { loading, failed };
         pub const Content = struct { shown: Shown, aspect: f32 = 16.0 / 9.0 };
@@ -7764,18 +7584,11 @@ pub const previews = struct {
         }
     };
 
-    /// The containers and navigation, for a review or an audit to step
-    /// through.
     pub const containers = .{ Card, Divider, ScrollArea, GroupBox, Tabs, NavigationList, Breadcrumbs };
-    /// The essential inputs and the text they sit beside.
     pub const inputs = .{ Label, LabeledRow, Disclosure, Button, Checkbox, Slider, TextField, Dropdown, RadioGroup, Segmented, NumberStepper, SearchField, IconButton, Link, Chip, Toggle };
-    /// What floats over the page.
     pub const overlays = .{ Tooltip, Menu, Popover, Dialog, Toasts };
-    /// What tells the user how things stand.
     pub const feedback = .{ Banner, Badge, Readout, Spinner, Skeleton, ProgressBar, EmptyState };
-    /// The images that show who and what.
     pub const media = .{ Avatar, AvatarStack, AsyncImage };
-    /// Every component above.
     pub const all = containers ++ inputs ++ overlays ++ feedback ++ media;
 
     const preview_height = 160;
@@ -7822,8 +7635,6 @@ fn tagLabels(comptime Enum: type) [@typeInfo(Enum).@"enum".fields.len][]const u8
     return labels;
 }
 
-/// `given` in the enum's declaration order, or each tag's identifier made a
-/// label when it is null.
 fn labelsInTagOrder(comptime Enum: type, given: ?TagLabels(Enum)) [@typeInfo(Enum).@"enum".fields.len][]const u8 {
     const chosen = given orelse return comptime tagLabels(Enum);
     const tags = @typeInfo(Enum).@"enum".fields;
@@ -7840,7 +7651,6 @@ fn numberToFloat(number: anytype) f64 {
     };
 }
 
-/// Whole numbers without a fraction, the rest to two places.
 fn formatNumber(buffer: []u8, number: anytype) []const u8 {
     return switch (@typeInfo(@TypeOf(number))) {
         .int => std.fmt.bufPrint(buffer, "{d}", .{number}) catch "",
@@ -7878,8 +7688,7 @@ fn nextBoundary(text: []const u8, position: usize) usize {
     return index;
 }
 
-/// Positions are kept across frames while the application may change the
-/// text, so a stale one is pulled back inside and onto a character start.
+/// Pulls a position kept across frames back inside the text and onto a character start.
 fn boundaryAtOrBefore(text: []const u8, position: usize) usize {
     var index = @min(position, text.len);
     while (index > 0 and index < text.len and isContinuationByte(text[index])) index -= 1;
