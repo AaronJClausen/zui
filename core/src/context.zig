@@ -32,22 +32,18 @@ const Environment = input.Environment;
 pub const Config = struct {
     limits: Limits = .{},
 
-    /// The text contract: a type with `zuiMeasure`. `void` removes `text`
-    /// from the API.
+    /// The text contract, a type with `zuiMeasure`; `void` removes `text`.
     Text: type = void,
-    /// The application's sources: a struct whose every field implements
-    /// the source contract, swapped in field order at each `beginFrame`.
-    /// `void` removes the `sources` parameter and `source` from the API.
+    /// A struct of sources, swapped in field order at each `beginFrame`;
+    /// `void` removes `sources` and `source`.
     Sources: type = void,
     /// The optional commands the renderer draws, its `zui_commands`; only
-    /// these are variants of `RenderCommand`'s payload.
+    /// these are payload variants.
     commands: command_types.CommandSet = .initEmpty(),
 
-    /// The renderer's image, e.g. a texture id. `void` removes `image`,
-    /// from the API and from the commands.
+    /// The renderer's image type, e.g. a texture id; `void` removes `image`.
     ImageHandle: type = void,
-    /// What a self-drawn element carries, e.g. a 3D viewport's camera.
-    /// `void` removes `custom`, from the API and from the commands.
+    /// What a self-drawn element carries, e.g. a camera; `void` removes `custom`.
     CustomData: type = void,
     /// The renderer's shader or material, for the `material` command.
     MaterialHandle: type = void,
@@ -57,16 +53,14 @@ pub const Config = struct {
     /// The colors the application declares: `zui.Color`, or
     /// `zui.ExtendedColor` for HDR and wide gamut.
     Color: type = style.Color,
-    /// The renderer draws `ExtendedColor`, its `zui_extended_color`.
-    /// Without it, an `ExtendedColor` is clamped to a `Color` as it is
-    /// emitted, and the commands carry `Color`.
+    /// The renderer draws `ExtendedColor` (its `zui_extended_color`);
+    /// otherwise emission clamps colors to `Color`.
     extended_color: bool = false,
-    /// The corner shapes the renderer draws, its `zui_corner_shapes`;
-    /// always with `round`, which the rest are drawn as. With more than
-    /// `round`, the commands carry each element's shape.
+    /// The corner shapes the renderer draws, its `zui_corner_shapes`; the
+    /// rest draw `round`. With more than `round`, commands carry each shape.
     corner_shapes: style.CornerShapeSet = .initOne(.round),
-    /// How the renderer shows a content stream, its `zui_stream_paths`.
-    /// Empty removes `stream`, from the API and from the commands.
+    /// How the renderer shows a content stream, its `zui_stream_paths`;
+    /// empty removes `stream`.
     stream_paths: streams_module.StreamPaths = .initEmpty(),
 
     features: Features = .{},
@@ -74,20 +68,17 @@ pub const Config = struct {
     frames_in_flight: u8 = 2,
 };
 
-/// What a context can do beyond layout and input. A feature that is off
-/// generates no code and no memory, and calling its API is a compile error
-/// naming the field to set.
+/// Optional features. One that is off costs no code or memory, and calling
+/// its API is a compile error.
 pub const Features = struct {
     /// The accessibility tree, `Frame.semantics()`.
     semantics: bool = false,
-    /// Arbitrating pointers between nested elements by what each accepts,
-    /// `Element.gestures`, and what they did to it, `manipulation`.
+    /// Pointer arbitration among nested elements by `Element.gestures`, and
+    /// `manipulation`.
     gestures: bool = true,
     /// Moving a row's children that overflow it onto new lines.
     flex_wrap: bool = false,
-    /// Window chrome, `Frame.chromeRegions()`: the title bar, caption
-    /// buttons and resize edges an application draws for a window opened
-    /// with `title_bar = .custom`.
+    /// `Frame.chromeRegions()`, for a window opened with `title_bar = .custom`.
     chrome_regions: bool = false,
     /// `Frame.sweep()` at the end of every `endFrame`, in any build,
     /// panicking on the first invariant the frame breaks.
@@ -98,8 +89,7 @@ pub const Features = struct {
     /// `Stroke.widths` and `Stroke.colors`: a width and a color at each
     /// point of a path.
     trails: bool = false,
-    /// The tracer contract: a type with `zuiBegin` and `zuiEnd`, which
-    /// sees each step of `beginFrame` and `endFrame` as a zone. `void`
+    /// The tracer contract, a type with `zuiBegin` and `zuiEnd`; `void`
     /// compiles tracing out.
     Tracer: type = void,
 };
@@ -134,16 +124,13 @@ pub const Limits = struct {
     /// Paths of dropped files kept from one record, each with a 0 byte
     /// after it. 0 keeps no drops.
     max_dropped_path_bytes: u32 = 4096,
-    /// Calls to the text contract in one frame before the rest of its
-    /// misses are measured in parallel. A warm frame never gets here, and
-    /// for a few misses spawning tasks would cost more than it saves.
+    /// Text-contract calls in one frame before its remaining misses are
+    /// measured in parallel.
     parallel_measure_threshold: u32 = 256,
     /// Distinct misses one cold frame can batch; the rest are measured inline.
     parallel_measure_capacity: u32 = 4096,
-    /// Commands kept for exit animations: those of every element that
-    /// declares `exit` and of every ghost still leaving, with up to
-    /// `max_text_bytes` of the text they draw. 0 compiles exit animations
-    /// out.
+    /// Commands kept for exit animations, with up to `max_text_bytes` of
+    /// their text. 0 compiles exit animations out.
     exit_ghost_commands: u32 = 0,
     /// Points of all paths per frame, with as many verbs and weights. 0
     /// compiles paths out: `path` and `beginPath` are then compile errors.
@@ -159,44 +146,39 @@ pub const Limits = struct {
     max_streams: u8 = 8,
 };
 
-/// Names a limit by its `Limits` field, so a diagnostic can never name a
-/// field that does not exist.
+/// One field of `Limits`.
 pub const Limit = std.meta.FieldEnum(Limits);
 
 pub const Diagnostics = struct {
     exceeded: std.EnumSet(Limit) = .initEmpty(),
-    /// What the frame asked for, per limit, including what was dropped.
-    /// With a `Tracer`, also the state slots and the measure and string
-    /// cache entries in use as the frame ends, which a tracer such as
-    /// `zui_profile` keeps the most of.
+    /// What the frame asked for per limit, dropped included; with a
+    /// `Tracer`, also state and cache occupancy.
     needed: std.EnumArray(Limit, u32) = .initFill(0),
     /// The first element dropped because a limit was reached.
     first_dropped_id: u64 = 0,
-    /// Saturates at 65535, so it takes two bytes: at 96 bytes, one byte
-    /// more in `Diagnostics` moved every array of the frame after it, and
-    /// made declaration up to 3.4% slower.
+    // u16: one more byte in Diagnostics made declaration up to 3.4% slower.
+    /// Saturates at 65535.
     duplicate_ids: u16 = 0,
     unbalanced: bool = false,
-    /// Publishes that full sources refused since their previous swap,
-    /// summed over every source. Each refused item stayed its producer's.
+    /// Publishes refused by full sources since their previous swap, summed;
+    /// a refused item stays its producer's.
     refused_publishes: u32 = 0,
-    /// The `Sources` field that refused first, e.g. "quotes": the one
-    /// whose capacity to raise. Empty when none refused. A pointer rather
-    /// than a slice keeps `Diagnostics` eight bytes smaller.
+    // A pointer, not a slice, keeps Diagnostics eight bytes smaller.
+    /// The `Sources` field that refused first, e.g. "quotes"; empty when
+    /// none did.
     first_refusing_source: [*:0]const u8 = "",
-    /// Optional commands this frame declared but the renderer does not
-    /// draw, so emission replaced them: a gradient by a rectangle in its
-    /// mean color, a shadow by nothing. Not a failure, so `ok` ignores it.
+    /// Optional commands the renderer does not draw, which emission
+    /// replaced: a gradient by its mean color, a shadow by nothing. `ok`
+    /// ignores it.
     lowered: command_types.CommandSet = .initEmpty(),
-    /// Corner shapes this frame declared but the renderer does not draw, so
-    /// emission drew them round. Not a failure.
+    /// Corner shapes the renderer does not draw, which emission drew round.
+    /// Not a failure.
     lowered_corner_shapes: style.CornerShapeSet = .initEmpty(),
     /// A declared `ExtendedColor` lay outside SDR or sRGB's gamut, and the
     /// renderer draws only `Color`, so emission clamped it. Not a failure.
     clamped_colors: bool = false,
-    /// More floating elements were ordered by `z` than emission keeps
-    /// track of at once, so the frame was sorted whole by each command's
-    /// `z`, which paints the same. Not a failure.
+    /// Too many floating elements for emission's `z` tracking, so it sorted
+    /// the whole frame by `z`, which paints the same. Not a failure.
     sorted_whole_frame: bool = false,
     /// Stacking contexts inside others ordered more floating elements than
     /// emission keeps track of, or the commands left no room to move them,
@@ -227,9 +209,7 @@ pub const Diagnostics = struct {
     }
 };
 
-/// `zui.Element` with a context's own decoration, `Ui.Element`; it is
-/// `zui.Element` unless the context has a `MaterialHandle`. A helper that
-/// builds elements for such a context names `Ui.Element`:
+/// `zui.Element` with a context's own decoration, as `Ui.Element`:
 ///
 /// ```zig
 /// fn card(ui: *Ui, id: zui.Id) Ui.Element {
@@ -245,29 +225,19 @@ pub fn ElementWith(comptime ContextDecoration: type) type {
         style: ?style.Static(style.StyleWith(ContextDecoration)) = null,
         layout: ?style.Layout = null,
         decoration: ?ContextDecoration = null,
-        /// Gradients, shadows and backdrop blur, in the shape of the
-        /// decoration's corners, and a transform. Copied when the element is
-        /// declared, so it may point at a local.
+        /// Gradients, shadows, backdrop blur and a transform; copied at
+        /// declaration, so it may point at a local.
         effects: ?*const style.EffectsWith(ColorOf(ContextDecoration)) = null,
         /// The axes on which descendants are cut off.
         clip: style.Axes = .none,
         scroll: ?style.Scroll = null,
         floating: ?style.Floating = null,
-        /// Starts a stacking context, as every floating element does: what
-        /// floats inside paints by its `z` among this element's commands,
-        /// which stay together, rather than among its ancestors'.
+        /// Starts a stacking context: floating descendants paint by `z` among
+        /// this element's commands.
         isolate: ?bool = null,
+        // This and the next three are ?bool, null meaning false: a bool default
+        // was stored and reloaded on every open; an optional's folds away.
         /// Takes hover, press and click, and blocks them below it.
-        ///
-        /// This and the three switches after it are `?bool`, null meaning
-        /// false, because Zig stores a `bool` field as one bit and loads it as
-        /// a byte: LLVM cannot see through that, so every `open` stored and
-        /// reloaded the four defaults. An optional's defaults fold away. They
-        /// are written as booleans:
-        ///
-        /// ```zig
-        /// ui.open(.{ .id = .of("save"), .focusable = true, .disabled = !app.dirty });
-        /// ```
         interactive: ?bool = null,
         /// Reachable with Tab; implies `interactive`.
         focusable: ?bool = null,
@@ -276,28 +246,21 @@ pub fn ElementWith(comptime ContextDecoration: type) type {
         /// Still hit-tested, so it blocks what is beneath it, but never pressed,
         /// clicked or focused, and its widget state is `.disabled`.
         disabled: ?bool = null,
-        /// The pointer's shape while this element is the innermost one under
-        /// the hovering pointer that sets a cursor. Only an interactive
-        /// element is hit-tested, so on any other this has no effect.
+        /// The pointer's shape while hovering this element; only interactive
+        /// elements set it.
         cursor: ?Cursor = null,
-        /// What this element is to the window manager in a custom title
-        /// bar, listed by `Frame.chromeRegions()`. It changes nothing about
-        /// the element's own interaction: a caption button is also
-        /// `interactive`, to show hover and press. Ignored without
-        /// `Config.features.chrome_regions`, so a widget can declare it for
-        /// every context.
+        /// What this element is to the window manager in a custom title bar;
+        /// its own interaction is unchanged. Ignored without
+        /// `features.chrome_regions`.
         chrome: ?chrome_module.ChromeKind = null,
-        /// What it accepts from pointers, which decides which of nested
-        /// elements a pointer goes to. Declaring any makes it interactive.
-        /// Ignored without `Config.features.gestures`, so a widget can declare
-        /// them for every context.
+        /// What it accepts from pointers; declaring any makes it interactive.
+        /// Ignored without `features.gestures`.
         gestures: interaction.Gestures = .{},
         /// What it is to an assistive technology, listed by `Frame.semantics()`.
         semantics: ?semantics_module.Semantics = null,
-        /// Keeps its last commands drawing, fading as it says, once it is no
-        /// longer declared. Needs an id. Ignored while
-        /// `Config.limits.exit_ghost_commands` is 0, so a widget can declare
-        /// it for every context.
+        /// Keeps its last commands drawing, fading, once it is no longer
+        /// declared. Needs an id; ignored while `limits.exit_ghost_commands`
+        /// is 0.
         exit: ?exit_module.Exit = null,
     };
 }
@@ -328,15 +291,13 @@ pub const ElementFlags = packed struct(u32) {
     captures_pointer: bool = false,
     /// A floating element cut off by its target's clip.
     clips_to_target: bool = false,
-    /// Laid out right to left, by its own `mirrored`, its parent's or the
-    /// environment's direction. Set by the layout, and only in a frame
-    /// that may mirror.
+    /// Laid out right to left; set by the layout, only in a frame that may
+    /// mirror.
     mirrored: bool = false,
-    /// Places its children from the right: mirrored, or `right_to_left`,
-    /// but not both. Set with `mirrored`.
+    /// Places its children from the right: `mirrored` or `right_to_left`,
+    /// not both.
     reversed: bool = false,
-    /// A row that moves the children that overflow it onto new lines,
-    /// set by `wrapChildren`.
+    /// A wrapping row, set by `wrapChildren`.
     wraps: bool = false,
     /// Starts a stacking context without floating.
     isolate: bool = false,
@@ -350,8 +311,8 @@ pub const ElementFlags = packed struct(u32) {
         return self.clip_x or self.clip_y or self.clips_to_target;
     }
 
-    /// Any flag that makes emission record the element: everything but
-    /// the layout direction, mirroring and wrapping.
+    /// Any flag but direction, mirroring and wrapping: emission records the
+    /// element.
     pub fn emits(self: ElementFlags) bool {
         var without_flow = self;
         without_flow.top_to_bottom = false;
@@ -387,12 +348,12 @@ pub fn Context(comptime config: Config) type {
         pub const Text = config.Text;
         pub const has_sources = config.Sources != void;
         pub const Sources = config.Sources;
-        /// Names a source in `source` and `framesSinceRead`: `.quotes`.
+        /// A `Sources` field, e.g. `.quotes`.
         pub const SourceField = if (has_sources) std.meta.FieldEnum(Sources) else enum {};
         const source_count = @typeInfo(SourceField).@"enum".fields.len;
         /// What each source received at one `beginFrame`, for replay.
         pub const Deliveries = if (has_sources) sources_module.Deliveries(Sources) else void;
-        /// What `beginFrame` takes: with `deliveries` when there are sources.
+        /// `beginFrame`'s record, with `deliveries` when there are sources.
         pub const FrameRecord = if (has_sources) record_types.FrameRecordWith(Deliveries) else record_types.FrameRecord;
         /// A listener for `relayTo`.
         pub const Relay = record_types.Relay(FrameRecord);
@@ -404,18 +365,15 @@ pub fn Context(comptime config: Config) type {
         pub const Tracing = trace.Tracing(config.features.Tracer);
         pub const has_text = config.Text != void;
         pub const FontId = config.FontId;
-        /// What the application declares colors in, `config.Color`.
         pub const Color = config.Color;
         /// What the commands carry: `Color`, unless it is `ExtendedColor`
         /// and the renderer does not draw it.
         pub const CommandColor = if (config.extended_color) Color else style.Color;
-        /// Emission converts each declared color into a `CommandColor`.
         pub const clamps_colors = Color != CommandColor;
         pub const TextStyle = style.TextStyleWith(config.FontId, Color);
         pub const MeasureKey = style.MeasureKey(config.FontId);
-        /// Generated from `config.commands` and the payload types: a
-        /// renderer's exhaustive `switch` over `payload` covers exactly what
-        /// it draws.
+        /// A renderer's exhaustive `switch` over `payload` covers exactly the
+        /// commands it draws.
         pub const RenderCommand = command_types.RenderCommand(.{
             .TextStyle = style.TextStyleWith(config.FontId, CommandColor),
             .Color = CommandColor,
@@ -427,35 +385,28 @@ pub fn Context(comptime config: Config) type {
             .paths = has_paths,
             .streams = has_streams,
         });
-        /// The focused element's border, as emission keeps it for the end
-        /// of its stacking context.
+        /// The focused element's border, kept until its stacking context ends.
         pub const KeptRing = emission.KeptRing(RenderCommand, draws_transforms);
-        /// `stream` and `streamInput` exist.
         pub const has_streams = config.stream_paths.count() != 0;
         pub const has_image = config.ImageHandle != void;
         /// What `image` declares.
         pub const Image = struct {
             handle: config.ImageHandle,
             /// In layout units. A `fit` image takes this size, and keeps its
-            /// proportions when another rule sets its width, unless its
-            /// height has a rule of its own: `aspectRatio`, `fixed` or
-            /// `percent`. Padding goes around it.
+            /// proportions when only its width has a rule. Padding goes around it.
             natural_size: ?[2]f32 = null,
             /// Multiplied into the image's pixels; white leaves them unchanged.
             tint: Color = .white,
-            /// Each at most half the shorter side, however large declared.
+            /// Clamped to half the shorter side.
             corner_radius: style.CornerRadius = .zero,
-            /// Drawn as `round` by a renderer whose `zui_corner_shapes`
-            /// lacks it.
             corner_shape: style.CornerShape = .round,
         };
-        /// Rounded up to a whole number of bytes: a `u13` is stored in 16
-        /// bits anyway, and every load of one would be masked.
+        // 8, 16 or 32 bits: a u13 is stored in 16 anyway, and every load of it is masked.
+        /// An element's index in its frame.
         pub const Index = std.meta.Int(.unsigned, std.math.ceilPowerOfTwoAssert(u16, @max(8, @bitSizeOf(std.math.IntFittingRange(0, limits.max_elements)))));
         pub const none_index: Index = limits.max_elements;
         pub const root_index: Index = 0;
-        /// Side by side, so declaration zeroes both in one store and counts
-        /// a flow child in one addition.
+        // Adjacent, so one store zeroes both and one addition counts a flow child.
         pub const ChildCounts = extern struct {
             all: Index align(@sizeOf(BothCounts)),
             /// Children that take part in the flow: `all` minus floating ones.
@@ -480,33 +431,24 @@ pub fn Context(comptime config: Config) type {
 
         const TextContract = if (has_text) config.Text else void;
         pub const Cache = if (has_text) text_layout.MeasureCache(config.FontId, limits.measure_cache_entries, limits.string_cache_entries, TextContract, reports_occupancy) else void;
-        /// A tracer keeps the most each limit was needed, so a frame then
-        /// also says how many state slots and cache entries were in use.
         const reports_occupancy = config.features.Tracer != void;
         pub const measures_in_parallel = has_text and @hasDecl(TextContract, "zui_thread_safe") and TextContract.zui_thread_safe;
         /// Whether the text contract reports break opportunities (`zuiSegment`).
         pub const segments_text = has_text and text_layout.reportsBreaks(TextContract);
-        /// What `segmenter` returns: empty unless `segments_text`.
         pub const Segmenter = text_layout.Segmenter(TextContract);
         const MeasureBatch = if (measures_in_parallel) parallel_measure.MeasureBatch(MeasureKey, TextContract, limits.parallel_measure_capacity) else void;
         const run_width_capacity = if (has_text) text_layout.maxRuns(limits.max_text_bytes, limits.max_elements) else 0;
         pub const States = state_table.StateTable(limits.state_slots);
-        /// Each element that transforms enters a space of its own, which a
-        /// renderer drawing transforms is hit-tested through.
+        /// Whether the renderer draws transforms.
         pub const draws_transforms = config.commands.contains(.transform) and limits.max_effects != 0;
         pub const max_spaces = if (draws_transforms) limits.max_effects else 0;
         pub const Results = interaction.Results(limits.max_elements, id_table_slots, features.gestures, max_spaces, limits.max_path_points, if (has_paths) limits.max_paths else 0);
         const InputState = interaction.State(limits.max_input_contacts, limits.max_depth + 1, limits.max_events_per_frame, limits.max_text_input_bytes, limits.max_dropped_path_bytes, features.gestures, features.semantics);
         const takes_service_calls = limits.max_service_calls != 0;
-        /// Semantic labels, text values and service calls share the text
-        /// bytes.
         const keeps_text_bytes = has_text or features.semantics or takes_service_calls;
-        /// Elements that declare `exit` keep drawing after they leave.
         pub const keeps_exit_ghosts = limits.exit_ghost_commands != 0;
-        /// Decorations may declare `nested_corners`.
         pub const nests_corners = features.nested_corners;
-        /// The snapshots and ghosts kept between frames, in the context's
-        /// one reservation; empty while `keeps_exit_ghosts` is false.
+        /// Exit snapshots and ghosts kept between frames.
         pub const ExitGhosts = if (keeps_exit_ghosts) exit_module.Ghosts(RenderCommand, limits.exit_ghost_commands, if (has_text) limits.max_text_bytes else 0) else struct {};
 
         pub const Decoration = style.DecorationWith(Color, config.MaterialHandle, features.nested_corners);
@@ -519,8 +461,7 @@ pub fn Context(comptime config: Config) type {
         pub const Element = ElementWith(Decoration);
         const default_layout: style.Layout = .{};
 
-        /// `path` and `beginPath` exist, and each frame reserves their
-        /// columns.
+        /// Whether `path` and `beginPath` exist.
         pub const has_paths = limits.max_path_points != 0;
         pub const PathVerb = paths_module.PathVerb;
         pub const PathFill = paths_module.PathFillWith(Color);
@@ -532,8 +473,6 @@ pub fn Context(comptime config: Config) type {
         pub const no_path: u32 = std.math.maxInt(u32);
         pub const no_paint: u32 = std.math.maxInt(u32);
 
-        /// One path of the frame: where its verbs, points and weights start
-        /// in the columns, its paints, and the next path of its element.
         pub const PathRecord = struct {
             element: Index,
             first_point: u32,
@@ -599,14 +538,12 @@ pub fn Context(comptime config: Config) type {
             stream: if (has_streams) streams_module.Stream else void,
         };
 
-        /// One frame's memory. Only its methods and `diagnostics` and
-        /// `number` are API; the other fields are the structure-of-arrays
-        /// storage the layout passes stream through.
+        /// One frame's memory; only its methods, `diagnostics` and `number`
+        /// are API.
         pub const Frame = struct {
             /// Frames since `init`, from 0.
             number: u64,
-            /// The record's parameters: what a renderer needs to draw the
-            /// commands at the right size and scale.
+            /// The record's parameters, for drawing at the right size and scale.
             params: record_types.FrameParams,
             diagnostics: Diagnostics,
             host_requests: HostRequests,
@@ -619,7 +556,6 @@ pub fn Context(comptime config: Config) type {
             /// The element's layout: the default, one copied into `layouts`, or
             /// a static style's.
             layout: [max_elements]*const style.Layout,
-            /// Null for an element that draws no background or border.
             decoration: [max_elements]?*const Decoration,
             content_kind: [max_elements]ContentKind,
             /// Index into the record of the element's `content_kind`; not
@@ -636,7 +572,7 @@ pub fn Context(comptime config: Config) type {
             /// Index into `floatings`. Only written for floating elements;
             /// for any other element it holds whatever an earlier frame left.
             floating_index: [max_elements]Index,
-            /// The extent of an element's children plus padding, for scrolling.
+            /// Children's extent plus padding, for scrolling.
             content_size: [max_elements][2]f32,
             /// True for the first child of each line of a wrapping row, set by
             /// the layout. Written only for a wrapping row's children in the
@@ -648,12 +584,11 @@ pub fn Context(comptime config: Config) type {
 
             /// The configs an element set itself, copied in declaration.
             layouts: [max_elements]style.Layout,
-            /// Where the next copied layout goes.
             next_layout: [*]style.Layout,
             decorations: [max_elements]Decoration,
             next_decoration: [*]Decoration,
-            /// In declaration order, each beside `effects` at the same index,
-            /// so emission finds the next one by comparing a single index.
+            /// In declaration order, so sorted; `effects` holds each one's
+            /// effects at the same index.
             effect_elements: [limits.max_effects]Index,
             effects: [limits.max_effects]Effects,
             effect_count: u32,
@@ -674,12 +609,9 @@ pub fn Context(comptime config: Config) type {
             command_count: u32,
 
             id_table: [id_table_slots]Index,
-            /// The environment reads right to left, or the layout met a
-            /// parent that declares `mirrored` or `right_to_left`: only
-            /// then does it work out which elements are mirrored.
+            /// A right-to-left environment or a `mirrored` or `right_to_left`
+            /// parent; only then does layout resolve mirroring.
             may_mirror: bool,
-            /// Device steps per layout unit on each axis, pixels or cells:
-            /// the record's scale times its zoom.
             pixels_per_unit: [2]f32,
             held: std.atomic.Value(bool),
 
@@ -695,12 +627,10 @@ pub fn Context(comptime config: Config) type {
                 return list.nodes[0..list.count];
             }
 
-            /// The elements that declare `chrome`, in tree order. Each
-            /// `.title_bar` is followed by a `.client` region for every
-            /// interactive, disabled or scrolling element inside it that
-            /// declares no chrome itself. Where two overlap, the later one is
-            /// on top. For `zui_app` to hand to a host's `zuiChromeRegions`;
-            /// valid until the frame is released.
+            /// The elements that declare `chrome`, in tree order; each
+            /// `.title_bar` is followed by a `.client` for each interactive,
+            /// disabled or scrolling descendant without chrome. Later regions
+            /// are on top. Valid until the frame is released.
             pub fn chromeRegions(self: *const Frame) []const chrome_module.ChromeRegion {
                 comptime requireFeature(.chrome_regions, "chromeRegions()");
                 const list = &self.frameSlot().chrome_list;
@@ -724,9 +654,7 @@ pub fn Context(comptime config: Config) type {
                 };
             }
 
-            /// The first invariant the frame breaks, or null. With
-            /// `features.safety_sweeps`, `endFrame` panics on one; anything
-            /// holding a frame can also ask, as a test does:
+            /// The first invariant the frame breaks, or null:
             ///
             /// ```zig
             /// try std.testing.expectEqual(null, frame.sweep());
@@ -821,9 +749,6 @@ pub fn Context(comptime config: Config) type {
                 };
             }
 
-            /// Elements are stored in declaration order, so a parent's first
-            /// child is the element after it, and each child's next sibling
-            /// is the element after the child's own subtree.
             pub fn children(self: *const Frame, parent: Index) Children {
                 return .{ .frame = self, .next_child = parent + 1, .end = self.subtree_end[parent] };
             }
@@ -854,23 +779,20 @@ pub fn Context(comptime config: Config) type {
                 return self.layout[index];
             }
 
-            /// Null for an element that draws no background or border.
             pub fn decorationOf(self: *const Frame, index: Index) ?*const Decoration {
                 return self.decoration[index];
             }
 
-            /// Text elements never have a layout, so they are `.fit` here too.
+            /// Text elements use the default layout, so they are `.fit`.
             pub fn sizingOf(self: *const Frame, index: Index, comptime axis: style.Axis) style.Sizing {
                 const sizing = &self.layoutOf(index).sizing;
                 return if (axis == .x) sizing.width else sizing.height;
             }
 
-            /// What `image` declared, for an image element.
             pub fn imageOf(self: *const Frame, index: Index) Image {
                 return self.images[self.content_index[index]];
             }
 
-            /// What `stream` declared, for a stream's element.
             pub fn streamOf(self: *const Frame, index: Index) streams_module.Stream {
                 return self.frameSlot().stream_list.declared[self.content_index[index]];
             }
@@ -926,9 +848,9 @@ pub fn Context(comptime config: Config) type {
             }
         };
 
-        /// The semantic and chrome lists live beside their frame rather than
-        /// in it: a field added to `Frame`, even one of no size, reorders its
-        /// arrays, which changed what a frame without them executes.
+        /// Lists beside the frame, not in it: any field added to `Frame`, even
+        /// zero-sized, reorders its arrays and changes the code of frames
+        /// without them.
         const FrameSlot = struct {
             frame: Frame,
             semantic_list: SemanticList,
@@ -942,12 +864,11 @@ pub fn Context(comptime config: Config) type {
         const StreamList = if (has_streams) struct {
             declared: [max_elements]streams_module.Stream,
             declared_count: u32,
-            /// Each stream emission drew, once.
+            /// Each stream drawn, once.
             shown: [limits.max_streams]streams_module.StreamId,
             shown_count: u32,
         } else struct {};
 
-        /// The streams `frame` declares, for emission.
         pub fn streamListOf(frame: *Frame) *StreamList {
             return &frame.mutableFrameSlot().stream_list;
         }
@@ -978,13 +899,11 @@ pub fn Context(comptime config: Config) type {
             }
         } else struct {};
 
-        /// The paths `frame` declared, for emission.
         pub fn pathListOf(frame: *const Frame) *const PathList {
             return &frame.frameSlot().path_list;
         }
 
-        /// The first path declared for `element` in `frame`, whose
-        /// `PathRecord.next` leads to the rest.
+        /// The first path of `element`; `PathRecord.next` leads to the rest.
         pub inline fn firstPathOf(frame: *const Frame, element: Index) ?u32 {
             if (!has_paths) return null;
             return frame.frameSlot().path_list.firstPathOf(element);
@@ -996,8 +915,6 @@ pub fn Context(comptime config: Config) type {
             count: u32,
         } else struct {};
 
-        /// The elements `frame` declared with an `exit`, in declaration
-        /// order, for emission to keep their commands.
         pub fn exitListOf(frame: *const Frame) *const ExitList {
             return &frame.frameSlot().exit_list;
         }
@@ -1035,9 +952,8 @@ pub fn Context(comptime config: Config) type {
             /// relay listener.
             relayed_deliveries: Deliveries,
             exit_ghosts: ExitGhosts,
-            /// Scratch for emission: the corners each element with a
-            /// decoration was drawn with, which nested children follow.
-            /// Written only as emission enters the element.
+            /// Emission scratch: the corners each decorated element was drawn
+            /// with, which nested children follow.
             drawn_corner_radii: [if (features.nested_corners) max_elements else 0]style.CornerRadius,
             stream_input: StreamInputMemory,
         };
@@ -1068,10 +984,7 @@ pub fn Context(comptime config: Config) type {
         next_frame_slot: u8 = 0,
         frames_begun: u64 = 0,
         open_stack: [max_depth]Index = undefined,
-        /// Not a `u16`: `open` stores it and the next element reloads it,
-        /// which LLVM widens to a 32-bit load. A wider load cannot be
-        /// forwarded from a pending narrower store, so as a `u16` it stalled
-        /// every `open`, and the box tree declared 39% slower.
+        // Not u16: LLVM widens the reload to 32 bits, which cannot forward from a 16-bit store; open stalled, and the box tree declared 39% slower.
         depth: u32 = 0,
         dropped_depth: u32 = 0,
 
@@ -1166,22 +1079,16 @@ pub fn Context(comptime config: Config) type {
             self.* = undefined;
         }
 
-        // =============================================================
-        // Frame lifecycle
-        // =============================================================
-
-        /// `beginFrame(record, sources)`, or `beginFrame(record)` when
-        /// `Sources` is `void`. Applies the record, then swaps each source in
-        /// field order, or injects `record.deliveries` when it is set. Waits
-        /// for a free frame if a renderer holds all of them.
+        /// `beginFrame(record, sources)`, or `beginFrame(record)` without
+        /// sources. Applies the record, then swaps each source in field order
+        /// or injects `record.deliveries`. Waits while a renderer holds every
+        /// frame.
         pub const beginFrame = if (has_sources) beginFrameWithSources else beginFrameWithoutSources;
         /// `beginFrame` for hosts that cannot block.
         pub const tryBeginFrame = if (has_sources) tryBeginFrameWithSources else tryBeginFrameWithoutSources;
 
-        /// Whether `beginFrame` would find a frame without waiting, for a
-        /// loop that cannot block to ask before it polls, so input it could
-        /// not declare stays with the host. Only the thread that begins
-        /// frames takes one, so the answer holds until it begins one.
+        /// Whether `beginFrame` would not wait. Only the thread that begins
+        /// frames takes one, so the answer holds until it does.
         pub fn hasFreeFrame(self: *const Self) bool {
             for (&self.memory.frames) |*slot| {
                 if (!slot.frame.held.load(.acquire)) return true;
@@ -1403,9 +1310,7 @@ pub fn Context(comptime config: Config) type {
         }
 
         /// From the next `beginFrame`, hands `listener` each record as
-        /// applied, with what each source delivered, so a session can be
-        /// recorded, sent elsewhere or replayed; `null` detaches it. Without
-        /// a listener nothing is copied.
+        /// applied, with each source's deliveries; `null` detaches it.
         pub fn relayTo(self: *Self, listener: ?Relay) void {
             self.relay_listener = listener;
         }
@@ -1418,12 +1323,9 @@ pub fn Context(comptime config: Config) type {
         }
 
         /// When the host should run the next frame: at once if a source has
-        /// something not yet swapped, at the next display frame if one was
-        /// requested, at the earliest `requestFrameAt`, or else when input
-        /// arrives. An idle UI therefore uses no CPU, and an animation draws
-        /// one frame for each display refresh. `nextFrame(sources)`, or
-        /// `nextFrame()` when `Sources` is `void`; called after the loader,
-        /// so what it published counts.
+        /// something unswapped, at the next display frame if requested, at the
+        /// earliest `requestFrameAt`, else on input. `nextFrame(sources)`, or
+        /// `nextFrame()` without sources; call it after the loader.
         pub const nextFrame = if (has_sources) nextFrameWithSources else nextFrameWithoutSources;
 
         fn nextFrameWithSources(self: *const Self, sources: *const Sources) NextFrame {
@@ -1475,9 +1377,7 @@ pub fn Context(comptime config: Config) type {
             return if (segments_text) .{ .text_contract = self.text_contract, .breaks = &self.memory.breaks } else .{};
         }
 
-        /// The size of `content` in layout units, through the measurement
-        /// cache. For widgets that place a caret or map a pointer position
-        /// to a character.
+        /// The size of `content` in layout units, through the measurement cache.
         pub fn measureText(self: *Self, content: []const u8, text_style: TextStyle) [2]f32 {
             if (!has_text) @compileError("zui: measureText() needs Config.Text set to a text contract");
             const frame = self.current orelse @panic("zui: measureText() is only available between beginFrame() and endFrame()");
@@ -1490,11 +1390,8 @@ pub fn Context(comptime config: Config) type {
             return frame.params.viewport;
         }
 
-        /// The current frame's device steps per layout unit on each axis,
-        /// physical pixels or a terminal's cells: its record's scale times
-        /// its zoom. A control that insets one box in another rounds the
-        /// inset to whole steps with it, so the inset is as wide on every
-        /// side wherever the box lands:
+        /// The current frame's device steps (pixels or cells) per layout unit
+        /// on each axis: scale times zoom. Round an inset to whole steps:
         ///
         /// ```zig
         /// const steps_per_unit = ui.pixelsPerUnit();
@@ -1525,10 +1422,9 @@ pub fn Context(comptime config: Config) type {
             @compileError("zui: source() needs Config.Sources set to a struct of sources");
         }
 
-        /// 0 when the last frame to end read the source (or the frame being
-        /// declared has), 1 when the frame before it did, and `maxInt(u64)`
-        /// when none has. It counts frames, not time, so a sleeping UI never
-        /// looks as if no one were watching.
+        /// 0 when the last ended frame (or the current one) read the source, 1
+        /// for the frame before, `maxInt(u64)` when none has. Counts frames,
+        /// not time.
         pub const framesSinceRead = if (has_sources) framesSinceReadOf else framesSinceReadWithoutSources;
 
         fn framesSinceReadOf(self: *const Self, comptime field: SourceField) u64 {
@@ -1551,12 +1447,10 @@ pub fn Context(comptime config: Config) type {
             @compileError("zui: framesSinceRead() needs Config.Sources set to a struct of sources");
         }
 
-        /// Opens the text-input session for `request.editable` in this
-        /// frame, if it is focused: the host is told where its caret is
-        /// and the text around its selection, copied into the frame
-        /// against `max_text_bytes`, so an input method composes at the
-        /// caret. An editable calls it each frame, then applies
-        /// `typedText()`, `textEdits()` and `composition()`:
+        /// Opens the text-input session for `request.editable` if it is
+        /// focused, copying its surrounding text against `max_text_bytes`.
+        /// Call it each frame, then apply `typedText()`, `textEdits()` and
+        /// `composition()`:
         ///
         /// ```zig
         /// ui.requestTextInput(.{ .editable = id, .caret = id.child("caret"), .text = text, .selection = .{ caret, caret }, .revision = revision });
@@ -1582,14 +1476,12 @@ pub fn Context(comptime config: Config) type {
             } };
         }
 
-        /// Asks for a host's service, which `zui_app` carries out once the
-        /// frame has ended; a replay carries out nothing. What the call
-        /// points to is copied into the frame against `max_text_bytes`, and
-        /// one that does not fit, or is past `max_service_calls`, is left
-        /// out whole and never answered. The answer, a failure when the host
-        /// refuses or lacks the service, is published into the source
-        /// `answer`, a source of `zui.ServiceReply(n)`, under the request
-        /// returned; null drops it.
+        /// Asks for a host service, carried out by `zui_app` after the frame
+        /// ends; a replay carries out nothing. A call that does not fit
+        /// `max_text_bytes` or `max_service_calls` is dropped and never
+        /// answered. The answer, or a failure, is published into source
+        /// `answer`, a source of `zui.ServiceReply(n)`, under the returned
+        /// request; null drops it.
         ///
         /// ```zig
         /// if (widgets.button(ui, .of("copy"), "Copy link", .{})) _ = ui.call(.{ .write_clipboard = link }, null);
@@ -1639,10 +1531,8 @@ pub fn Context(comptime config: Config) type {
         }
 
         /// When this frame is expected on screen: the record's predicted
-        /// instant, or its `now` from a host that keeps no frame clock.
-        /// Animation reads it, so motion is even however late input was
-        /// polled. A deadline in this timeline is asked for at the same
-        /// distance from `now`:
+        /// instant, or its `now`. Animation reads it. Ask for a deadline in
+        /// this timeline at the same distance from `now`:
         ///
         /// ```zig
         /// ui.requestFrameAt(ui.now().addNanoseconds(starts_at.nanoseconds -| ui.expectedOnScreen().nanoseconds));
@@ -1659,16 +1549,11 @@ pub fn Context(comptime config: Config) type {
             return self.on_screen_instant.secondsSince(previous);
         }
 
-        /// How many times the cache has called the text contract. Useful
-        /// for confirming that steady-state frames hit the cache.
+        /// How many times the cache has called the text contract.
         pub fn measureCalls(self: *const Self) u64 {
             if (!has_text) return 0;
             return self.memory.cache.measure_calls;
         }
-
-        // =============================================================
-        // Declaration
-        // =============================================================
 
         pub inline fn open(self: *Self, element: Element) void {
             const frame = self.declaring();
@@ -1708,11 +1593,10 @@ pub fn Context(comptime config: Config) type {
             frame.subtree_end[self.open_stack[self.depth]] = @intCast(frame.element_count);
         }
 
-        /// Makes the element just opened, if it is a row, move each child
-        /// that would overflow a line onto a new one. Lines are as tall as
-        /// their tallest child and `child_gap` apart, and `child_alignment`
-        /// places each child within its line and the lines as a group. A
-        /// column does not wrap. Breakpoints are plain code:
+        /// Makes the row just opened wrap children that overflow onto new
+        /// lines, each as tall as its tallest child and `child_gap` apart;
+        /// `child_alignment` places children and lines. A column does not
+        /// wrap.
         ///
         /// ```zig
         /// ui.open(.{ .layout = .{ .sizing = .{ .width = .grow }, .child_gap = 8 } });
@@ -1845,10 +1729,8 @@ pub fn Context(comptime config: Config) type {
             finishPath(frame, list, element, path_style, first_point, first_verb, list.used.weights);
         }
 
-        /// Starts a path of curves, arcs or more than one subpath in the
-        /// open element, whose builder writes each verb straight into the
-        /// frame; `end` finishes it, before the element closes and before
-        /// another path begins.
+        /// Starts a path of curves, arcs or several subpaths in the open
+        /// element; `end` it before the element closes or another path begins.
         ///
         /// ```zig
         /// var edge = ui.beginPath(.{ .stroke = .{ .width = 2, .color = wire, .cap = .round } });
@@ -1888,7 +1770,6 @@ pub fn Context(comptime config: Config) type {
             context: *Self,
             serial: u32,
 
-            /// Starts a subpath at `point`.
             pub fn moveTo(self: *PathBuilder, point: [2]f32) void {
                 self.context.appendVerb(self.serial, .move, &.{point}, &.{});
             }
@@ -1960,8 +1841,7 @@ pub fn Context(comptime config: Config) type {
             exceeded: ?Limit = null,
         };
 
-        /// The innermost open element, which a path begun now is drawn in,
-        /// or null when there is none.
+        /// The innermost open element, or null when there is none.
         fn pathElement(self: *Self, frame: *Frame, comptime api: []const u8) ?Index {
             if (self.open_path.active) {
                 if (std.debug.runtime_safety) std.debug.panic("zui: " ++ api ++ " while a path of {f} is still open; end() it first", .{nameOf(frame, self.open_path.element)});
