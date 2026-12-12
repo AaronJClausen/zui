@@ -1,33 +1,3 @@
-//! Editors generated from a struct's fields with `@typeInfo`.
-//!
-//! ```zig
-//! const Settings = struct {
-//!     volume: f32 = 0.8,
-//!     fullscreen: bool = false,
-//!     quality: enum { low, medium, high } = .medium,
-//!     max_fps: u16 = 144,
-//!     frames_rendered: u64 = 0,
-//!
-//!     pub const zui_inspector: zui_reflect.Options(@This()) = .{ .fields = .{
-//!         .volume = .{ .min = 0, .max = 1 },
-//!         .max_fps = .{ .label = "Frame cap", .min = 30, .max = 240, .step = 10 },
-//!         .frames_rendered = .{ .hidden = true },
-//!     } };
-//! };
-//!
-//! if (zui_reflect.inspector(widgets, ui, .of("settings"), &settings)) settings_changed = true;
-//! ```
-//!
-//! | Field type | Editor |
-//! |---|---|
-//! | `bool` | checkbox |
-//! | integer or float with `min` and `max` | slider |
-//! | integer or float otherwise | − and + buttons, by `step` (default 1, or 0.1 for floats) |
-//! | enum | dropdown |
-//! | `zui_widgets.EditableText` | text field |
-//! | `[]const u8` | read-only text |
-//! | struct | collapsible section, using that struct's own `zui_inspector` |
-
 const std = @import("std");
 const zui = @import("zui");
 const zui_widgets = @import("zui_widgets");
@@ -42,9 +12,7 @@ pub const FieldOptions = struct {
     placeholder: []const u8 = "",
 };
 
-/// The type of a struct's `pub const zui_inspector` declaration. It has
-/// one `FieldOptions` per field of `T`, so a misspelled field name is a
-/// compile error.
+/// The type of a struct's `pub const zui_inspector`. A misspelled field name is a compile error.
 pub fn Options(comptime T: type) type {
     return struct {
         fields: FieldOptionsOf(T) = .{},
@@ -67,6 +35,34 @@ pub fn FieldOptionsOf(comptime T: type) type {
 
 /// Declares an editor for every visible field of `value.*` and returns
 /// whether any of them changed it this frame.
+///
+/// ```zig
+/// const Settings = struct {
+///     volume: f32 = 0.8,
+///     fullscreen: bool = false,
+///     quality: enum { low, medium, high } = .medium,
+///     max_fps: u16 = 144,
+///     frames_rendered: u64 = 0,
+///
+///     pub const zui_inspector: zui_reflect.Options(@This()) = .{ .fields = .{
+///         .volume = .{ .min = 0, .max = 1 },
+///         .max_fps = .{ .label = "Frame cap", .min = 30, .max = 240, .step = 10 },
+///         .frames_rendered = .{ .hidden = true },
+///     } };
+/// };
+///
+/// if (zui_reflect.inspector(widgets, ui, .of("settings"), &settings)) settings_changed = true;
+/// ```
+///
+/// | Field type | Editor |
+/// |---|---|
+/// | `bool` | checkbox |
+/// | integer or float with `min` and `max` | slider |
+/// | integer or float otherwise | − and + buttons, by `step` (default 1, or 0.1 for floats) |
+/// | enum | dropdown |
+/// | `zui_widgets.EditableText` | text field |
+/// | `[]const u8` | read-only text |
+/// | struct | collapsible section, using that struct's own `zui_inspector` |
 pub fn inspector(widgets: anytype, ui: *@TypeOf(widgets).Ui, id: zui.Id, value: anytype) bool {
     const T = StructPointee(@TypeOf(value));
     ui.open(.{ .id = id, .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .grow }, .child_gap = 4 } });
@@ -150,9 +146,6 @@ fn inspectField(
     }
 }
 
-/// A row in the property grid's look: the label in a column of 40% of
-/// the row, at least the skin's `property_row` width, with a dot after it
-/// when `changed`. Declare the editor, then close the row.
 fn propertyRow(widgets: anytype, ui: *@TypeOf(widgets).Ui, label: []const u8, changed: bool) void {
     const row = widgets.style(ui, .property_row, .idle);
     var name = widgets.style(ui, .property_label, .idle).text;
