@@ -5,9 +5,8 @@ const sources = @import("sources.zig");
 const input = @import("input.zig");
 const FrameParams = @import("record.zig").FrameParams;
 
-/// Names a content stream: pixels drawn on another schedule than the UI's,
-/// which `ui.stream` shows. Given by the renderer that made the stream, and
-/// never given twice in a run.
+/// Names a content stream that `ui.stream` shows. The renderer that made it
+/// gives the id, never twice in a run.
 pub const StreamId = enum(u32) { _ };
 
 pub const StreamProducerKind = enum { gpu, cpu, other_process_gpu, other_process_cpu };
@@ -23,7 +22,7 @@ pub const StreamLayer = enum { none, below, above };
 /// ```
 pub const StreamOptions = struct {
     producer: StreamProducerKind,
-    /// The largest frame it draws, which its memory is reserved for.
+    /// The largest frame; its memory is reserved up front.
     max_pixel_size: [2]u32,
     /// Frames kept: one shown, the rest finished or being drawn. A producer
     /// on the GPU needs three more than the frames it leaves queued there,
@@ -34,8 +33,8 @@ pub const StreamOptions = struct {
     /// Every pixel it draws has alpha 1, which a layer below needs.
     opaque_pixels: bool = false,
     format: surface.OutputFormat = .sdr,
-    /// The host's. A finished frame wakes it, at most once between two
-    /// frames zui draws of the stream, so an idle UI shows it.
+    /// The host's waker. A finished frame wakes it at most once between two
+    /// drawn frames, so an idle UI shows it.
     waker: ?sources.Waker = null,
 };
 
@@ -50,7 +49,7 @@ pub const Stream = struct {
     /// In layout units. A `fit` element takes this size, as an image does
     /// its own.
     natural_size: ?[2]f32 = null,
-    /// Each at most half the shorter side, however large declared.
+    /// Each at most half the shorter side.
     corner_radius: style.CornerRadius = .zero,
     /// Drawn as `round` by a renderer whose `zui_corner_shapes` lacks it.
     corner_shape: style.CornerShape = .round,
@@ -65,7 +64,7 @@ pub const StreamPlacementPath = enum { texture, layer_below, layer_above };
 /// one.
 pub const StreamNotLayer = enum { none, not_asked, no_layer_free, corners, transformed, effect, covered, in_popup, second_element };
 
-/// Where a frame shows a stream, which its producer draws by.
+/// Where a frame shows a stream; its producer draws to fit it.
 pub const StreamPlacement = struct {
     stream: StreamId,
     /// The declaring element's id hash.
@@ -123,9 +122,9 @@ fn stretched(side: u32, stretch: f32) u32 {
     return std.math.lossyCast(u32, @ceil(@as(f32, @floatFromInt(side)) * stretch - rounding_slack));
 }
 
-/// The producer's side of a stream, given by the renderer's
-/// `zuiStreamProducer` and used on one thread of the producer's. No call
-/// waits for the UI, and it is used no more once the stream is destroyed.
+/// The producer's side of a stream, from `zuiStreamProducer`, used on one
+/// producer thread. No call waits for the UI; do not use it after the
+/// stream is destroyed.
 ///
 /// ```zig
 /// while (game.running()) {
@@ -161,8 +160,7 @@ pub const StreamProducer = struct {
         return self.calls.acquire(self.context);
     }
 
-    /// Makes `frame` the newest, its first `drawn` pixels from the
-    /// top-left the ones shown.
+    /// Makes `frame` the newest; `drawn` is the size shown, from the top-left.
     pub fn finish(self: StreamProducer, frame: StreamFrame, drawn: [2]u32) void {
         self.calls.finish(self.context, frame, drawn);
     }
@@ -194,8 +192,7 @@ pub const StreamFrame = union(enum) {
     /// The graphics API's texture, and the fence and value its last pass
     /// signals.
     texture: NativeStreamTexture,
-    /// The child surface the host placed for the stream's layer, to present
-    /// to.
+    /// The child surface the host placed for the layer.
     layer: surface.Surface,
 };
 
@@ -229,9 +226,8 @@ pub const StreamPaths = std.EnumSet(StreamPath);
 /// `first` when it is the first.
 pub const StreamPathReason = enum { first, cpu_producer, device_shares_nothing, device_shares_within_only, other_adapter };
 
-/// How a stream is shown and how its producer is doing.
 pub const StreamReport = struct {
-    /// Its texture path, chosen when it was made.
+    /// Chosen when the stream was made.
     path: StreamPath,
     reason: StreamPathReason,
     frames_finished: u64 = 0,
@@ -240,8 +236,7 @@ pub const StreamReport = struct {
     producer_lost: bool = false,
 };
 
-/// What breaks a rule of `paths`, worded to follow the name of the set it
-/// breaks; null when every rule holds.
+/// The rule `paths` breaks, worded to follow the set's name; null when none.
 pub fn streamPathsMistake(comptime paths: StreamPaths) ?[]const u8 {
     if (paths.contains(.layer) and paths.count() == 1) return "includes .layer but no texture path, which a stream takes when its element cannot be a layer";
     if (paths.contains(.texture_across_processes) and !paths.contains(.texture_on_device)) return "includes .texture_across_processes but not .texture_on_device, whose ring and fences it shares";
@@ -269,7 +264,7 @@ pub const DeliveredEvent = struct {
 pub const StreamInput = struct {
     events: []const DeliveredEvent = &.{},
     element: u64 = 0,
-    /// From the window to the element's own units.
+    /// From the window to the element's units.
     from_window: style.Affine = .identity,
     origin: [2]f32 = .{ 0, 0 },
     pixels_per_unit: f32 = 1,
@@ -295,8 +290,7 @@ pub const StreamInput = struct {
         return null;
     }
 
-    /// What takes an event's position into the placement's pixels, its
-    /// `pixel_size`.
+    /// Pixels per layout unit of the placement's `pixel_size`.
     pub fn pixelsPerUnit(self: *const StreamInput) f32 {
         return self.pixels_per_unit;
     }

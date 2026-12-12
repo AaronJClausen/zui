@@ -1,11 +1,9 @@
 const std = @import("std");
 
-/// Which of a content stream's frames its producer draws and which its
-/// renderer shows, by index: the frames themselves, pixels or textures, are
-/// the renderer's. One producer thread and one renderer thread share it
-/// without locks, and neither ever waits for the other: a call runs again
-/// only when the other thread finished one meanwhile. The newest frame
-/// finished is never drawn over, nor is one the renderer holds.
+/// Which frames of a content stream the producer draws and the renderer
+/// shows, by index. One producer thread and one renderer thread share it
+/// without locks; neither waits. It never hands out the newest finished
+/// frame or a held one.
 ///
 /// ```zig
 /// // The producer's thread:
@@ -24,13 +22,10 @@ pub const StreamRing = struct {
 
     length: u8,
     shared: std.atomic.Value(u32) = .init(@bitCast(Shared{})),
-    /// The order the frames were finished in, wrapping. Written by the
-    /// producer alone.
+    /// Finish order, wrapping; written by the producer alone.
     finished_at: [max_length]std.atomic.Value(u32) = @splat(.init(0)),
-    /// The producer's.
-    finished_count: u32 = 0,
-    /// The frames the producer has acquired and not finished; its alone.
-    drawing: u16 = 0,
+    producer_finished_count: u32 = 0,
+    producer_drawing: u16 = 0,
 
     const Shared = packed struct(u32) {
         finished: u16 = 0,
@@ -52,14 +47,14 @@ pub const StreamRing = struct {
             var oldest: ?u8 = null;
             for (0..ring.length) |each| {
                 const index: u8 = @intCast(each);
-                if ((shared.held | ring.drawing) & bit(index) != 0 or index == newest) continue;
+                if ((shared.held | ring.producer_drawing) & bit(index) != 0 or index == newest) continue;
                 if (oldest == null or ring.isNewer(oldest.?, index)) oldest = index;
             }
             const index = oldest orelse return null;
             var taken = shared;
             taken.finished &= ~bit(index);
             seen = ring.shared.cmpxchgWeak(seen, @bitCast(taken), .acq_rel, .acquire) orelse {
-                ring.drawing |= bit(index);
+                ring.producer_drawing |= bit(index);
                 return index;
             };
         }
@@ -69,23 +64,20 @@ pub const StreamRing = struct {
     /// nothing, for one that is not being drawn.
     pub fn finish(ring: *StreamRing, index: u8) bool {
         if (!ring.isDrawing(index)) return false;
-        ring.drawing &= ~bit(index);
-        ring.finished_count +%= 1;
-        ring.finished_at[index].store(ring.finished_count, .monotonic);
+        ring.producer_drawing &= ~bit(index);
+        ring.producer_finished_count +%= 1;
+        ring.finished_at[index].store(ring.producer_finished_count, .monotonic);
         _ = ring.shared.fetchOr(@bitCast(Shared{ .finished = bit(index) }), .acq_rel);
         return true;
     }
 
     /// Whether the producer, which alone may ask, has `index` to draw.
     pub fn isDrawing(ring: *const StreamRing, index: u8) bool {
-        return index < ring.length and ring.drawing & bit(index) != 0;
+        return index < ring.length and ring.producer_drawing & bit(index) != 0;
     }
 
-    /// The newest finished frame that `isReady` accepts, held from the
-    /// producer until `release`; null when there is none. Each frame is
-    /// held while `isReady` is asked of it, and one held before is not
-    /// asked of again. A texture is ready once its producer's fence has
-    /// passed, and a pixel buffer at once, as `everyFrame` says.
+    /// The newest finished frame `isReady` accepts, held until `release`;
+    /// null when none. A frame held before is not asked again.
     pub fn holdNewest(ring: *StreamRing, context: anytype, comptime isReady: fn (@TypeOf(context), u8) bool) ?u8 {
         var not_ready: u16 = 0;
         var seen = ring.shared.load(.acquire);
@@ -175,8 +167,8 @@ test "a stream ring of two draws into the frame that is not shown, once it is no
 
 test "a stream ring knows its newest frame as its count of frames wraps" {
     var ring: StreamRing = .init(3);
-    ring.finished_count = std.math.maxInt(u32) - 2;
-    for (&ring.finished_at) |*finished_at| finished_at.* = .init(ring.finished_count);
+    ring.producer_finished_count = std.math.maxInt(u32) - 2;
+    for (&ring.finished_at) |*finished_at| finished_at.* = .init(ring.producer_finished_count);
     for (0..8) |_| {
         const drawn = ring.acquire().?;
         _ = ring.finish(drawn);

@@ -22,34 +22,21 @@ const known_declarations = text_declarations ++ source_declarations ++ renderer_
 const text_declarations = [_][]const u8{ "zuiMeasure", "zuiSegment", "zui_thread_safe", "zuiFingerprint" };
 const source_declarations = [_][]const u8{ "zuiSwap", "zuiView", "zuiDelivery", "zuiInject", "zuiPending", "zuiEndFrame", "zuiRefusedCount" };
 const renderer_declarations = [_][]const u8{ "zuiSubmit", "zui_surfaces", "zui_commands", "zui_corner_shapes", "zui_extended_color", "zui_render_thread", "zui_output_formats", "zui_present_paths", "zui_stream_paths" } ++ renderer_surface_calls ++ renderer_stream_calls ++ [_][]const u8{stream_surface_call};
-/// Called as each window after the first opens, and as each window closes.
 const renderer_surface_calls = [_][]const u8{ "zuiAttachSurface", "zuiDetachSurface" };
-/// Declared exactly when `zui_stream_paths` is not empty.
 const renderer_stream_calls = [_][]const u8{ "zuiMakeStream", "zuiDestroyStream", "zuiStreamProducer", "zuiExportStream", "zuiStreamReport" };
-/// Declared when `zui_stream_paths` includes `.layer`.
 const stream_surface_call = "zuiStreamSurface";
 const host_declarations = [_][]const u8{ "zuiPoll", "zuiWaker", "zuiSurface", "zuiApply", "zui_capabilities", "zui_output_formats", "zui_present_paths" } ++ host_loop_calls ++ host_window_calls ++ host_frame_calls ++ host_clock_calls ++ host_services;
-/// At most one: zui pulls the loop of a host that waits, the platform
-/// pushes the loop of a host that runs, and the application's own loop
-/// steps a host with neither.
 const host_loop_calls = [_][]const u8{ "zuiWait", "zuiRun" };
-/// Declared exactly when `zui_capabilities.windows` is `.many`.
 const host_window_calls = [_][]const u8{ "zuiOpenWindow", "zuiCloseWindow" };
-/// What `zui_app` hands the host from each frame, besides its requests.
 const host_frame_calls = [_][]const u8{ "zuiSemantics", "zuiChromeRegions" };
-/// Declared together, by a host that keeps a frame clock for each surface.
 const host_clock_calls = [_][]const u8{ "zuiFrameClock", "zuiPresenting" };
 const host_services = [_][]const u8{ "zuiClipboard", "zuiNotifications", "zuiFileDialogs", "zuiOpenUrl", "zuiMenus", "zuiFileWatch" };
 const tracer_declarations = [_][]const u8{ "zuiBegin", "zuiEnd" };
 const skin_declarations = [_][]const u8{"zuiStyle"};
 const wire_declarations = [_][]const u8{ "zuiSerialize", "zuiDeserialize" };
-/// Declared by an application that `zui_app` runs.
 const app_declarations = [_][]const u8{ "zuiDeclare", "zuiLoader", "zuiModel" };
-/// Declared by a component that `zui.design.Tokens` styles, and by an
-/// application's extra roles.
 const design_declarations = [_][]const u8{ "zuiAppearance", "zuiDistinguish", "zuiKinds", "zuiPairs", "zuiPreviews" };
-/// A GPU backend's, besides `zui_surfaces` and `zui_render_thread`, which
-/// mean for it what they mean for a renderer.
+/// Besides `zui_surfaces` and `zui_render_thread`, shared with renderers.
 const gpu_declarations = [_][]const u8{"zui_api"} ++ gpu_required_calls ++ [_][]const u8{"zui_sharing"} ++ gpu_fence_calls ++ gpu_process_calls;
 const gpu_required_calls = [_][]const u8{
     "zuiStart",            "zuiStop",          "zuiCapabilities",    "zuiCreatePipeline",
@@ -57,15 +44,10 @@ const gpu_required_calls = [_][]const u8{
     "zuiWriteBuffer",      "zuiDestroyBuffer", "zuiCreateSwapchain", "zuiResizeSwapchain",
     "zuiDestroySwapchain", "zuiExecute",       "zuiPresent",         "zuiReadTexture",
 };
-/// Declared exactly when `zui_sharing` includes `.within_device`.
 const gpu_fence_calls = [_][]const u8{ "zuiCreateFence", "zuiDestroyFence", "zuiFenceCompleted", "zuiNativeDevice", "zuiNativeTexture", "zuiNativeFence", "zuiProducerFinished" };
-/// Declared exactly when `zui_sharing` includes `.across_processes`.
 const gpu_process_calls = [_][]const u8{ "zuiExport", "zuiImport" };
-/// A model's, which `zui_assist` runs its drafted actions on.
 const model_declarations = [_][]const u8{ "zuiTurn", "zuiCancel" };
-/// What `checkModel` reads from the vocabulary it is given.
 const model_vocabulary_declarations = [_][]const u8{ "Conversation", "AnswerSink", "TurnError", "TurnId" };
-/// What `checkGpu` reads from the vocabulary it is given.
 const gpu_vocabulary_declarations = [_][]const u8{
     "Api",           "StartOptions",      "StartError",         "Capabilities",         "Pipeline",       "PipelineDescription",
     "PipelineError", "Texture",           "TextureDescription", "PixelRegion",          "ResourceError",  "WriteError",
@@ -94,8 +76,7 @@ pub fn checkText(comptime Text: type, comptime FontId: type) void {
     }
 }
 
-/// The renderer contract. A renderer is usually also the text contract,
-/// which `Context` checks when it is `Config.Text`.
+/// The renderer contract.
 pub fn checkRenderer(comptime Renderer: type) void {
     if (@typeInfo(Renderer) != .@"struct") @compileError("zui: a renderer must be a struct type, got " ++ @typeName(Renderer));
     const name = @typeName(Renderer);
@@ -188,10 +169,7 @@ fn checkSurfaceCalls(comptime Renderer: type) void {
     if (Detach != fn (*Renderer, surface.Surface) void) @compileError("zui: " ++ name ++ ".zuiDetachSurface must be fn (*" ++ name ++ ", zui.Surface) void, found " ++ @typeName(Detach));
 }
 
-/// The host contract: the window half, four calls and `zui_surfaces`; at
-/// most one call of the loop half; and optionally `zui_capabilities`, the
-/// frame calls and the services, each a struct of functions whose types
-/// are checked.
+/// The host contract.
 pub fn checkHost(comptime Host: type) void {
     if (@typeInfo(Host) != .@"struct") @compileError("zui: a host must be a struct type, got " ++ @typeName(Host));
     const name = @typeName(Host);
@@ -250,7 +228,6 @@ const ServiceFunction = struct {
     optional: bool = false,
 };
 
-/// Each function of each service, in the order they are checked.
 fn serviceFunctions(comptime Host: type) []const ServiceFunction {
     const host_pointer = "*" ++ @typeName(Host);
     const ServiceError = services.ServiceError;
@@ -369,8 +346,7 @@ const HostCall = struct {
     expected_name: []const u8,
 };
 
-/// Each takes the window and a slice of the frame's data, which is valid
-/// only during the call.
+/// Their slice is valid only during the call.
 fn hostFrameCalls(comptime Host: type) []const HostCall {
     const host_pointer = "*" ++ @typeName(Host);
     return &.{
@@ -430,8 +406,7 @@ fn expectHostCall(comptime Host: type, comptime declaration: []const u8, comptim
     if (Found != Expected) @compileError("zui: " ++ @typeName(Host) ++ "." ++ declaration ++ " must be " ++ expected_name ++ ", found " ++ @typeName(Found));
 }
 
-/// Both contracts, a present path the host offers and the renderer
-/// accepts, and a surface kind the host gives and the renderer draws into.
+/// Both contracts, plus a shared present path and surface kind.
 pub fn checkHostAndRenderer(comptime Host: type, comptime Renderer: type) void {
     checkHost(Host);
     checkRenderer(Renderer);
@@ -456,7 +431,6 @@ fn enumSetNames(comptime Enum: type, comptime set: std.EnumSet(Enum)) []const u8
     return names;
 }
 
-/// The renderer's declaration `declaration`, or `default` without one.
 fn rendererType(comptime Renderer: type, comptime declaration: []const u8, comptime default: type) type {
     return if (@hasDecl(Renderer, declaration)) @field(Renderer, declaration) else default;
 }
@@ -466,9 +440,7 @@ fn expectDeclarationType(comptime Implementer: type, comptime declaration: []con
     if (Found != Expected) @compileError("zui: " ++ @typeName(Implementer) ++ "." ++ declaration ++ " must be a " ++ expected_name ++ ", found " ++ @typeName(Found));
 }
 
-/// The GPU contract. The core cannot import `zui_gpu`, which names the
-/// core, so the caller passes it as `gpu` and each signature is compared
-/// with its types.
+/// The GPU contract. `gpu` is the `zui_gpu` module, which core cannot import.
 pub fn checkGpu(comptime Backend: type, comptime gpu: type) void {
     if (@typeInfo(Backend) != .@"struct") @compileError("zui: a GPU backend must be a struct type, got " ++ @typeName(Backend));
     const is_vocabulary = @typeInfo(gpu) == .@"struct" and for (gpu_vocabulary_declarations) |declaration| {
@@ -520,8 +492,6 @@ fn gpuCallNamed(comptime Backend: type, comptime gpu: type, comptime declaration
     unreachable;
 }
 
-/// Every call of the GPU contract, required and optional, as the backend
-/// must declare it.
 fn gpuCalls(comptime Backend: type, comptime gpu: type) []const HostCall {
     const self = "*" ++ @typeName(Backend);
     const const_self = "*const " ++ @typeName(Backend);
@@ -554,9 +524,7 @@ fn gpuCalls(comptime Backend: type, comptime gpu: type) []const HostCall {
     };
 }
 
-/// The model contract. The core cannot import `zui_assist`, which names
-/// the core, so the caller passes it as `assist` and each signature is
-/// compared with its types.
+/// The model contract. `assist` is the `zui_assist` module, which core cannot import.
 pub fn checkModel(comptime Model: type, comptime assist: type) void {
     if (@typeInfo(Model) != .@"struct") @compileError("zui_assist: a model must be a struct type, got " ++ @typeName(Model));
     const is_vocabulary = @typeInfo(assist) == .@"struct" and for (model_vocabulary_declarations) |declaration| {
@@ -580,8 +548,8 @@ pub fn checkSources(comptime Sources: type) void {
     for (@typeInfo(Sources).@"struct".fields) |field| checkSource(field.type, @typeName(Sources) ++ "." ++ field.name);
 }
 
-/// `name` is the field holding the source, e.g. `AppSources.quotes`, which
-/// says more than the source's own type when one type serves many fields.
+/// `name` is the field, such as `AppSources.quotes`: clearer than the type
+/// when one type serves many fields.
 fn checkSource(comptime Source: type, comptime name: []const u8) void {
     if (@typeInfo(Source) != .@"struct") @compileError("zui: " ++ name ++ " must be a struct type implementing zui.Source, got " ++ @typeName(Source));
     checkKnownDeclarationsAs(Source, name);
@@ -626,10 +594,7 @@ pub fn checkTracer(comptime Tracer: type) void {
     }
 }
 
-/// The appearance contract, for `Tokens` whose extra roles are
-/// `ExtraRoles`: a `Part` enum and a `zuiAppearance` declaring each of its
-/// parts, each text and icon drawn `.on` a part with a surface, each
-/// `.unchecked` color with a reason, and optionally `zuiDistinguish`.
+/// The appearance contract for `Tokens` with extra roles `ExtraRoles`.
 pub fn checkAppearance(comptime Component: type, comptime ExtraRoles: type) void {
     const name = @typeName(Component);
     if (@typeInfo(Component) != .@"struct") @compileError("zui: a component must be a struct type, got " ++ name);
@@ -704,9 +669,8 @@ fn checkDistinguish(comptime Component: type) void {
     }
 }
 
-/// `void`, or an enum of roles that are not `ColorRole`s, giving each of
-/// its roles a pair in `zuiPairs`, the role it is checked against, or a
-/// `zui.design.SurfaceKind` in `zuiKinds`, never both.
+/// `void`, or an enum of non-`ColorRole` roles, each given a pair in
+/// `zuiPairs` or a kind in `zuiKinds`.
 pub fn checkExtraRoles(comptime ExtraRoles: type) void {
     if (ExtraRoles == void) return;
     const name = @typeName(ExtraRoles);
@@ -743,8 +707,7 @@ pub fn checkExtraRoles(comptime ExtraRoles: type) void {
     }
 }
 
-/// A component's `zuiPreviews`, the content it is shown with under review:
-/// a struct literal of named previews, each the same type.
+/// A component's `zuiPreviews`: named previews of one type.
 ///
 /// ```zig
 /// pub const zuiPreviews = .{

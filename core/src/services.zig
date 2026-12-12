@@ -3,8 +3,7 @@ const Wake = @import("sources.zig").Wake;
 const WindowId = @import("host.zig").WindowId;
 const Chord = @import("input.zig").Chord;
 
-/// Names one call to a host service, so its answer can be told from
-/// others'. The application chooses it, or `ui.call` makes it.
+/// Names one service call so its answer can be matched.
 ///
 /// ```zig
 /// const open_theme: zui.ServiceRequest = .of("open theme");
@@ -19,12 +18,10 @@ pub const ServiceRequest = enum(u32) {
 
 /// Why a host's service refused a call, before it began.
 pub const ServiceError = error{
-    /// The host is still answering an earlier call of the same kind: a
-    /// dialog or a menu still open, a clipboard read or a URL not yet
-    /// handed over. A host shows one dialog or menu at a time.
+    /// An earlier call of the same kind is still open. A host shows one
+    /// dialog or menu at a time.
     Busy,
-    /// More than the host holds: the text to copy, a URL, a menu's items
-    /// or labels, a dialog's strings or filters.
+    /// More than the host holds.
     TooLarge,
     InvalidUtf8,
     /// Not a URL with a scheme of two letters or more, or a `file:` URL,
@@ -64,9 +61,8 @@ pub const ServiceAnswer = struct {
     };
 };
 
-/// A service's answer as plain data, its text or paths inline, so a source
-/// of them relays, replays and goes over the wire. The application chooses
-/// how many bytes it holds.
+/// A service answer as plain data, its bytes inline; the application
+/// chooses the capacity.
 ///
 /// ```zig
 /// replies: zui_async.Stream(zui.ServiceReply(16 * 1024), .{ .capacity = 8 }) = .{},
@@ -152,15 +148,13 @@ fn isServiceReply(comptime T: type) bool {
     return @typeInfo(T) == .@"struct" and @hasDecl(T, "capacity") and @TypeOf(T.capacity) == u32 and T == ServiceReply(T.capacity);
 }
 
-/// Where a host publishes each answer, never from two threads at once:
-/// usually a source in the application's `Sources`, so answers reach
-/// declaration, relay and replay as deliveries do.
+/// Where a host publishes each answer, never from two threads at once;
+/// usually a source in the application's `Sources`.
 ///
 /// ```zig
 /// try services.file_dialogs.show(app.host, .main, open_theme, .{ .filters = &.{themes} }, .of(&app.sources.replies));
 /// ```
 pub const ServiceSink = struct {
-    /// The source's own pointer, passed back to `publishFn`.
     context: *anyopaque,
     publishFn: *const fn (*anyopaque, *const ServiceAnswer) Wake,
 
@@ -168,9 +162,9 @@ pub const ServiceSink = struct {
         return self.publishFn(self.context, answer);
     }
 
-    /// A sink into any source whose `publish` takes a `zui.ServiceReply(n)`
-    /// and returns `zui.Wake` or `error{Full}!zui.Wake`. An answer a full
-    /// source refuses is the source's to count.
+    /// A sink into a source whose `publish` takes a `zui.ServiceReply(n)` and
+    /// returns `zui.Wake` or `error{Full}!zui.Wake`; the source counts what
+    /// it refuses.
     pub fn of(source: anytype) ServiceSink {
         const Source = @typeInfo(@TypeOf(source)).pointer.child;
         const Reply = @typeInfo(@TypeOf(Source.publish)).@"fn".params[1].type.?;
@@ -186,7 +180,7 @@ pub const ServiceSink = struct {
     }
 };
 
-/// A host's service as declaration asks for it with `ui.call`.
+/// A host service call made with `ui.call`.
 ///
 /// ```zig
 /// if (widgets.button(ui, .of("copy"), "Copy link", .{})) _ = ui.call(.{ .write_clipboard = link }, null);
@@ -214,7 +208,7 @@ pub const PopupMenu = struct {
     position: [2]f32,
 };
 
-/// A `ServiceCall` as its frame holds it, what it points to included.
+/// A `ServiceCall` as its frame holds it, with its data copied.
 pub const RecordedServiceCall = struct {
     request: ServiceRequest,
     /// The index in `Config.Sources` of the field its answer is published
@@ -319,9 +313,8 @@ pub const MenuItem = struct {
     pub const separator: MenuItem = .{};
 };
 
-/// Whether `url` names a scheme a URL opener may hand to the system: two
-/// letters or more, so a drive letter is not one, and not `file`, whose
-/// handler opens and so runs what it names.
+/// Whether `url` has a scheme a URL opener may hand to the system: two
+/// letters or more, and not `file`.
 ///
 /// ```zig
 /// if (!zui.isOpenableUrl(url)) return error.InvalidUrl;

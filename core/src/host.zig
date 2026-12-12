@@ -4,28 +4,22 @@ const NextFrame = @import("record.zig").NextFrame;
 const OutputFormats = @import("surface.zig").OutputFormats;
 const SemanticsCapacity = @import("semantics.zig").SemanticsCapacity;
 
-/// One of a host's windows. `init` opens `.main`; a host whose
-/// `zui_capabilities.windows` is `.many` opens others with `zuiOpenWindow`,
-/// each with an id it never gives again in the run.
+/// One of a host's windows. `init` opens `.main`; an id is never reused in a run.
 pub const WindowId = enum(u32) {
     main = 0,
     _,
 };
 
-/// What a host can do beyond the required contract. The application reads
-/// them through `zui_app`; what this machine lacks at run time is a status
-/// returned by the call instead.
+/// What a host offers beyond the required contract. What this machine
+/// lacks at run time is reported by the call's status.
 pub const HostCapabilities = struct {
     /// `.many`: the host declares `zuiOpenWindow` and `zuiCloseWindow`.
     windows: Windows = .one,
     /// The desktop can show through the window, as Mica or vibrancy.
     system_material: bool = false,
-    /// The host can leave a window's title bar to the application,
-    /// `WindowOptions.title_bar = .custom`, and declares
-    /// `zuiChromeRegions`, so the OS still moves, resizes and snaps it.
+    /// The application may draw the title bar; the host then declares `zuiChromeRegions`.
     custom_title_bar: bool = false,
-    /// The content streams' layers a window holds; with any, the host
-    /// declares `zuiStreamSurface`.
+    /// Stream layers per window; any means the host declares `zuiStreamSurface`.
     stream_layers: StreamLayers = .{},
 
     pub const Windows = enum { one, many };
@@ -42,34 +36,26 @@ pub const StreamLayers = struct {
     }
 };
 
-/// What a host opens a window with: `zui_app` passes it to the host's
-/// `init`, and to `zuiOpenWindow` for each window after the first.
+/// What a host opens a window with, in `init` and `zuiOpenWindow`.
 pub const WindowOptions = struct {
     /// UTF-8.
     title: [:0]const u8 = "zui",
     /// The window's content area, in layout units at a scale of 1.
     size: [2]u32 = .{ 1280, 720 },
-    /// False for a window that never shows, as tests and offscreen
-    /// captures want.
+    /// False for a window that never shows, such as in tests.
     visible: bool = true,
     resizable: bool = true,
-    /// What shows behind the window's content where nothing is drawn, on a
-    /// host whose `zui_capabilities.system_material` is true. Whether it
-    /// shows on this machine arrives as `Environment.system_material`.
+    /// Shown behind undrawn content when `zui_capabilities.system_material`
+    /// is true; `Environment.system_material` says whether it shows.
     material: SystemMaterial = .none,
-    /// The formats the host may open the window's surface in: those it
-    /// and the renderer share, `zui.sharedOutputFormats`. It picks the
-    /// best its display shows, such as `.scrgb_fp16` on an HDR display,
-    /// and falls back to `.sdr`.
+    /// The formats the host may open the surface in (`zui.sharedOutputFormats`);
+    /// it picks the best its display shows, else `.sdr`.
     output_formats: OutputFormats = .initOne(.sdr),
-    /// Room for the window's accessibility bridge, which the host takes
-    /// when it opens the window; without it, a host leaves the window to
-    /// the OS's default accessibility.
+    /// Room for the accessibility bridge; without it the window gets the
+    /// OS's default accessibility.
     semantics: SemanticsCapacity = .{},
-    /// Who draws the title bar. With `.custom`, on a host whose
-    /// `zui_capabilities.custom_title_bar` is true, the application draws
-    /// it and marks its parts with `Element.chrome`. Whether the window got
-    /// one arrives as `Environment.custom_title_bar`.
+    /// With `.custom` and `zui_capabilities.custom_title_bar`, the application
+    /// draws the title bar; `Environment.custom_title_bar` says whether it got one.
     title_bar: TitleBar = .native,
 };
 
@@ -81,7 +67,6 @@ pub const OpenWindowError = error{
     WindowNotCreated,
 };
 
-/// Who draws a window's title bar.
 pub const TitleBar = enum {
     /// The system, with its own caption buttons.
     native,
@@ -101,8 +86,8 @@ pub const SystemMaterial = enum {
     transient,
 };
 
-/// One change a host's file watch saw in a directory it watches. Plain
-/// data, so a source of them relays, replays and goes over the wire.
+/// One change a host's file watch saw. Plain data, so it can be relayed,
+/// replayed and sent over the wire.
 pub const FileChange = struct {
     kind: Kind,
     /// Relative to the watched directory, in UTF-8, with `/` between
@@ -147,15 +132,13 @@ pub const FileChange = struct {
     }
 };
 
-/// Where a host's file watch publishes each change, from a thread of the
-/// host's: usually a source in the application's `Sources`, which the host
-/// wakes for when the publish made it fresh.
+/// Where a host's file watch publishes each change, from a host thread;
+/// usually a source in the application's `Sources`.
 ///
 /// ```zig
 /// try Host.zuiFileWatch.watch(host, "themes", .of(&app.sources.theme_files));
 /// ```
 pub const FileChangeSink = struct {
-    /// The source's own pointer, passed back to `publishFn`.
     context: *anyopaque,
     publishFn: *const fn (*anyopaque, FileChange) Wake,
 
@@ -163,9 +146,8 @@ pub const FileChangeSink = struct {
         return self.publishFn(self.context, change);
     }
 
-    /// A sink into any source whose `publish(change)` returns a `zui.Wake`
-    /// or `error{Full}!zui.Wake`, such as `zui_async.Stream(zui.FileChange,
-    /// ...)`. A change a full source refuses is the source's to count.
+    /// A sink into a source whose `publish(change)` returns `zui.Wake` or
+    /// `error{Full}!zui.Wake`; the source counts what it refuses.
     pub fn of(source: anytype) FileChangeSink {
         const Source = @typeInfo(@TypeOf(source)).pointer.child;
         const adapter = struct {
@@ -187,9 +169,8 @@ pub const FileWatchError = error{
     DirectoryUnavailable,
 };
 
-/// What a host that runs its own loop is handed by `zui_app`, through
-/// `zuiRun`, to call from the platform's callbacks: one per run, as a host
-/// hands out its `Waker`. Every call is made on the thread that polls.
+/// What `zuiRun` gets, for a host that runs its own loop. Every call is
+/// made on the thread that polls.
 ///
 /// ```zig
 /// pub fn zuiRun(self: *Host, io: std.Io, window: zui.WindowOptions, driver: zui.Driver) !void {
@@ -214,31 +195,26 @@ pub const Driver = struct {
         stop: *const fn (*anyopaque) void,
     };
 
-    /// Once the main window is open and `zuiSurface(.main)` names its
-    /// surface: makes the text, the renderer, the contexts and the
-    /// application, whose tasks run on `io`, which may be the host's own.
+    /// Starts the text, renderer and application once `zuiSurface(.main)`
+    /// names a surface; their tasks run on `io`.
     pub fn start(self: Driver, io: std.Io) anyerror!void {
         return self.calls.start(self.context, io);
     }
 
-    /// One turn, which never blocks: polls every window and declares,
-    /// ends and submits those that are due. Returns when the next turn is
-    /// wanted, for the host to schedule, or null once every window has
-    /// closed, when the host calls `stop`.
+    /// One turn that never blocks. Returns when the next turn is due, or
+    /// null once every window has closed; then call `stop`.
     pub fn step(self: Driver) anyerror!?NextFrame {
         return self.calls.step(self.context);
     }
 
-    /// The platform took the windows' surfaces away, as Android does on
-    /// pause or a GPU does when its device is lost: the renderer lets go
-    /// of what it keeps for each, and turns until `resumeSurfaces`
-    /// declare nothing.
+    /// The platform took the surfaces away, as on Android pause or GPU
+    /// device loss. The renderer releases them, and turns declare nothing
+    /// until `resumeSurfaces`.
     pub fn suspendSurfaces(self: Driver) void {
         self.calls.suspendSurfaces(self.context);
     }
 
-    /// Each window has a surface again, as `zuiSurface` now names it: the
-    /// renderer is handed each one, and every window is due.
+    /// Each window has a surface again; every window is due.
     pub fn resumeSurfaces(self: Driver) anyerror!void {
         return self.calls.resumeSurfaces(self.context);
     }
