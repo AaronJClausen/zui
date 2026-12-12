@@ -2,8 +2,7 @@ const std = @import("std");
 
 pub const Error = error{Malformed};
 
-/// The ZON a catalog is written in: structs of fields, strings, and line
-/// comments, read without allocating.
+/// Reads the ZON a catalog uses (structs, strings, line comments) without allocating.
 pub const Reader = struct {
     bytes: []const u8,
     index: usize = 0,
@@ -47,11 +46,10 @@ pub const Reader = struct {
         self.index += 2;
     }
 
-    /// The next field's name and its `=`, or null at the struct's end.
-    /// `first` is whether no field came before it.
-    pub fn nextField(self: *Reader, first: bool) Error!?[]const u8 {
+    /// Takes the next field's name and its `=`; null at the struct's end.
+    pub fn nextField(self: *Reader, is_first_field: bool) Error!?[]const u8 {
         if (self.take('}')) return null;
-        if (!first) {
+        if (!is_first_field) {
             try self.expect(',');
             if (self.take('}')) return null;
         }
@@ -82,8 +80,7 @@ pub const Reader = struct {
         return next == '"' or std.mem.startsWith(u8, self.bytes[self.index..], "\\\\");
     }
 
-    /// Decodes a string literal into `out`, which is never shorter than
-    /// what remains to be read, and returns its length.
+    /// Decodes a string literal into `out`, which must hold the unread bytes, and returns its length.
     pub fn string(self: *Reader, out: []u8) Error!usize {
         self.skipSpace();
         if (std.mem.startsWith(u8, self.bytes[self.index..], "\\\\")) return self.multilineString(out);

@@ -148,13 +148,13 @@ pub const Seen = std.StaticBitSet(max_placeholders);
 pub fn encode(source: []const u8, expected: []const Placeholder, seen: *Seen, out: *Output, problem: *Problem) Rejected!void {
     var tokens: Tokenizer = .{ .source = source };
     while (try tokens.next(problem)) |token| switch (token) {
-        .literal => |literal| out.writeForwards(literal),
+        .literal => |literal| out.writeFromLaterInBuffer(literal),
         .placeholder => |found| {
             const index = indexOf(expected, found.name) orelse return reject(problem, .{ .extra_placeholder = found.written });
             if (!expected[index].matches(found)) return reject(problem, .{ .placeholder_differs = .{ .written = found.written, .expected = expected[index].written } });
             seen.set(index);
             const option: u8 = if (found.kind == .text) 0 else @intCast(found.option);
-            out.writeForwards(&.{ marker, @intCast(index), option });
+            out.writeFromLaterInBuffer(&.{ marker, @intCast(index), option });
         },
     };
 }

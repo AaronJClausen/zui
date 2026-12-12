@@ -67,7 +67,7 @@ fn withoutLastSubtag(tag: []const u8) ?[]const u8 {
     return tag[0..dash];
 }
 
-/// The most specific of `tag` and its truncations that `map` has.
+/// The longest of `tag` and its truncations that `map` has.
 fn truncatedKey(map: std.json.ObjectMap, tag: []const u8) ?[]const u8 {
     var candidate: ?[]const u8 = tag;
     while (candidate) |key| : (candidate = withoutLastSubtag(key)) {
@@ -76,8 +76,6 @@ fn truncatedKey(map: std.json.ObjectMap, tag: []const u8) ?[]const u8 {
     return null;
 }
 
-/// A Zig string literal of `text`, the characters that do not show
-/// escaped.
 fn writeString(w: *Io.Writer, text: []const u8) !void {
     try w.writeByte('"');
     var codepoints = (try std.unicode.Utf8View.init(text)).iterator();
@@ -104,8 +102,7 @@ fn writeStrings(w: *Io.Writer, texts: []const []const u8) !void {
 
 const Range = [2]u64;
 
-/// A plural rule's condition for an integer, whose operands v, w, f, t, c
-/// and e are 0, so that each relation on them is known.
+/// A plural rule's condition for an integer, whose operands v, w, f, t, c and e are 0, so each relation on them is known.
 const Condition = union(enum) {
     known: bool,
     code: []const u8,
@@ -220,9 +217,7 @@ fn conditionCode(arena: std.mem.Allocator, rule: []const u8) !Condition {
     return .{ .code = try std.mem.join(arena, " or ", parts.items) };
 }
 
-/// The plain integers of a rule's `@integer` samples, as ranges; those
-/// written with an exponent, which an integer chooser never has, are left
-/// out.
+/// Ranges of a rule's `@integer` samples, without those written with an exponent.
 fn integerSamples(arena: std.mem.Allocator, rule: []const u8) ![]const Range {
     const start = std.mem.indexOf(u8, rule, "@integer") orelse return &.{};
     const after = rule[start + "@integer".len ..];
@@ -313,8 +308,7 @@ fn writePlurals(g: *const Generator, rule_sets: []const []const u8) !void {
     try g.write("plurals.zig", out.written());
 }
 
-/// The rule set of `tag`'s plurals: the most specific of it and its
-/// truncations that has cardinal or ordinal rules.
+/// The longest of `tag` and its truncations that has cardinal or ordinal rules.
 fn ruleSetOf(g: *const Generator, tag: []const u8) []const u8 {
     var candidate: ?[]const u8 = tag;
     while (candidate) |key| : (candidate = withoutLastSubtag(key)) {
@@ -335,8 +329,7 @@ fn groupingOf(pattern: []const u8) Grouping {
 
 const Affixes = struct { prefix: []const u8, suffix: []const u8, number: []const u8 };
 
-/// A number pattern's text before and after its digits, `%` written as
-/// the locale's percent sign.
+/// Text around a number pattern's digits, with `%` replaced by `percent_sign`.
 fn affixesOf(arena: std.mem.Allocator, pattern: []const u8, percent_sign: []const u8) !Affixes {
     if (std.mem.indexOfScalar(u8, pattern, ';') != null) return error.NegativeSubpattern;
     const first = std.mem.indexOfAny(u8, pattern, "#0") orelse return error.MalformedNumberPattern;

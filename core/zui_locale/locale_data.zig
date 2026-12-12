@@ -8,13 +8,10 @@ pub const category_count = @typeInfo(Category).@"enum".fields.len;
 
 pub const Weekday = enum(u3) { monday, tuesday, wednesday, thursday, friday, saturday, sunday };
 
-/// A date's or a time's pattern: `short` is the locale's numeric one, as
-/// `11/28/26` and `2:05 PM` in English, and `medium` adds a month's name
-/// and seconds.
+/// A date's or time's pattern length: `short` is numeric (`11/28/26`, `2:05 PM` in English), `medium` adds a month's name and seconds.
 pub const Length = enum(u1) { short, medium };
 
-/// By `Category`, the first of CLDR's integer samples its rules choose it
-/// for; null for a category they never choose for an integer.
+/// By `Category`, the first integer sample its rule chooses it for; null if none.
 pub const FirstSamples = [category_count]?u32;
 
 /// By `Category`, CLDR's integer samples, each an inclusive range.
@@ -31,9 +28,7 @@ pub const Grouping = struct {
 /// the day to before `before`, or minute `from` alone when they are equal.
 pub const DayPeriod = struct { from: u16, before: u16, name: []const u8 };
 
-/// What a locale writes its plurals, numbers and dates with, generated
-/// from CLDR into `cldr/`: one entry per declared locale, which formatting
-/// and every capacity read.
+/// What a locale writes its plurals, numbers and dates with, generated from CLDR.
 pub const LocaleData = struct {
     /// The default numbering system's.
     digits: [10][]const u8,
@@ -49,10 +44,9 @@ pub const LocaleData = struct {
     minimum_grouping_digits: u8,
     percent_prefix: []const u8,
     percent_suffix: []const u8,
-    /// CLDR's patterns, by `Length`.
+    /// By `Length`.
     date_patterns: [2][]const u8,
     time_patterns: [2][]const u8,
-    /// `{1}` is the date and `{0}` the time.
     date_time_patterns: [2][]const u8,
     /// Stand-alone, as a calendar's title shows them.
     months_wide: [12][]const u8,
@@ -69,7 +63,6 @@ pub const LocaleData = struct {
     flexible_day_periods: []const DayPeriod,
     first_weekday: Weekday,
     direction: zui.ReadingDirection,
-    /// Of a count's magnitude.
     cardinal: *const fn (u64) Category,
     ordinal: *const fn (u64) Category,
     cardinal_first_samples: FirstSamples,
@@ -79,8 +72,7 @@ pub const LocaleData = struct {
 /// CLDR's root, which no tag falls back to.
 pub const root = forTag("und");
 
-/// The data of a declared locale: its own table, or the nearest of its
-/// parents' that CLDR has, so `fr-CA` has its own and `fr-BE` `fr`'s.
+/// The data of `tag`, or of the nearest parent CLDR has: `fr-BE` gets `fr`'s.
 pub fn forTag(comptime tag: []const u8) LocaleData {
     return locales.table(comptime tableIndex(tag)).data;
 }

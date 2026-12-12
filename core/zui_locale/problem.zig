@@ -3,8 +3,7 @@ const Category = @import("locale_data.zig").Category;
 const Kind = @import("template.zig").Kind;
 const Output = formatting.Output;
 
-/// Why a catalog cannot be used: a compile error for a catalog compiled
-/// in, a refusal for one loaded at run time, in the same words.
+/// Why a catalog cannot be used, in the same words for a compile error and a run-time refusal.
 pub const Problem = union(enum) {
     missing_key,
     extra_key: []const u8,
@@ -40,7 +39,7 @@ pub const Problem = union(enum) {
     }
 };
 
-/// Where a problem is: `language`'s message `key`, checked against `base`'s.
+/// `language`'s message `key`, checked against `base`'s.
 pub const Context = struct {
     language: []const u8,
     key: []const u8 = "",

@@ -9,7 +9,6 @@ pub const Time = struct { hour: u8, minute: u8, second: u8 = 0 };
 /// No time zone: the application converts first.
 pub const DateTime = struct { date: Date, time: Time };
 
-/// The most integer digits a `number` or a `percent` writes.
 pub const max_integer_digits = 15;
 pub const max_fraction_digits = 6;
 
@@ -29,8 +28,7 @@ pub const Output = struct {
         self.len += fitting;
     }
 
-    /// For bytes that may lie in `buffer` at or after where they go.
-    pub fn writeForwards(self: *Output, bytes: []const u8) void {
+    pub fn writeFromLaterInBuffer(self: *Output, bytes: []const u8) void {
         const fitting = @min(bytes.len, self.buffer.len - self.len);
         std.mem.copyForwards(u8, self.buffer[self.len..][0..fitting], bytes[0..fitting]);
         self.len += fitting;
@@ -87,8 +85,7 @@ pub fn writeInt(out: *Output, data: *const LocaleData, value: i64) void {
     writeDigits(out, data, @abs(value), 1, data.decimal_grouping);
 }
 
-/// A number as it is written: its value times ten to its fraction digits,
-/// rounded half to even, or one of the values that have no digits.
+/// A number's digits as an integer: its value times ten to its fraction digits, rounded half to even.
 pub const Decimal = struct {
     negative: bool = false,
     form: enum { finite, not_a_number, infinite } = .finite,
@@ -111,9 +108,7 @@ fn roundHalfToEven(value: f64) f64 {
     return if (@mod(floor, 2) == 0) floor else floor + 1;
 }
 
-/// `value`, an integer or a float, written with `fraction_digits`, or as
-/// a percentage when `per_hundred`; past 15 integer digits it is the
-/// largest value of 15 digits.
+/// Clamps to `max_integer_digits` digits and reports `out_of_range`.
 pub fn decimalOf(value: anytype, fraction_digits: u3, per_hundred: bool) DecimalOf {
     const shift = @as(usize, fraction_digits) + @as(usize, if (per_hundred) 2 else 0);
     const limit = powerOfTen(max_integer_digits + @as(usize, fraction_digits)) - 1;
@@ -180,7 +175,6 @@ pub fn daysInMonth(year: u16, month: u8) u8 {
 
 pub const Clamped = struct { date: Date, out_of_range: bool };
 
-/// The nearest date of years 1 to 9999.
 pub fn clampDate(date: Date) Clamped {
     var clamped = date;
     clamped.year = std.math.clamp(date.year, 1, 9999);
@@ -213,7 +207,6 @@ const PatternToken = union(enum) {
     field: struct { letter: u8, count: usize, text: []const u8 },
 };
 
-/// A CLDR date or time pattern's fields and literal text.
 const PatternTokens = struct {
     pattern: []const u8,
     index: usize = 0,
@@ -298,8 +291,7 @@ fn writeField(out: *Output, data: *const LocaleData, letter: u8, count: usize, t
     }
 }
 
-/// A period of the day as `B` writes it: one named for the minute alone,
-/// such as midnight, at that minute's start, or the period the minute is in.
+/// A period that names exactly this minute (midnight) wins over the period containing it.
 fn flexibleDayPeriod(data: *const LocaleData, clock: Time) []const u8 {
     const minute = @as(u16, clock.hour) * 60 + clock.minute;
     for (data.flexible_day_periods) |period| {
@@ -311,8 +303,6 @@ fn flexibleDayPeriod(data: *const LocaleData, clock: Time) []const u8 {
     return data.day_periods[@intFromBool(clock.hour >= 12)];
 }
 
-/// Writes `join`, a CLDR pattern whose `{1}` is `date_pattern` and whose
-/// `{0}` is `time_pattern`.
 pub fn writeDateTimePattern(out: *Output, data: *const LocaleData, join: []const u8, date_pattern: []const u8, time_pattern: []const u8, date_time: DateTime) void {
     var parts: JoinParts = .{ .join = join };
     while (parts.next()) |part| switch (part) {
@@ -423,8 +413,7 @@ const Measured = struct {
     }
 };
 
-/// The longest result of each placeholder in one locale, but `text`'s,
-/// which its option gives.
+/// The longest result of each placeholder kind in one locale; `text` has its option instead.
 pub const Capacities = struct {
     int: usize,
     number: [max_fraction_digits + 1]usize,
