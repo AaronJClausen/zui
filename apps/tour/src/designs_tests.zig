@@ -29,7 +29,7 @@ test "the designs are zui's default, then every design zui_themes declares, grou
     try testing.expectEqualStrings("Libadwaita", designs.labels[2]);
     try testing.expectEqualStrings("For children", designs.labels[designs.indexOf("for_children").?]);
     try testing.expectEqual(.comic_neue, designs.all[designs.indexOf("for_children").?].design.factors.face);
-    for (designs.all, 0..) |named, index| try testing.expectEqual(index, zui_design.designOf(named.design.factors, designs.all_designs, index).?);
+    for (designs.all, 0..) |named, index| try testing.expectEqual(index, zui_design.designIndexOf(named.design.factors, designs.all_designs, index).?);
     try testing.expectEqual(@as(?usize, null), designs.indexOf("aqua"));
     const options: tour.Options = try .parse(&.{ "tour", "--design", "breeze" });
     try testing.expectEqual(@as(?usize, 3), options.design);

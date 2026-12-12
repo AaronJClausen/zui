@@ -72,7 +72,7 @@ test "the default design's danger fill is darker than success by the color-visio
         var tokens: Tokens = .{};
         _ = zui_design.resolve(zui_design.default, preferencesOf(scheme), &tokens);
         const colors = tokens.colors.get(.idle);
-        const nearest = zui_design.nearestOfColors(colors.get(.danger), colors.get(.success));
+        const nearest = zui_design.nearestUnderSimulationOfColors(colors.get(.danger), colors.get(.success));
         try testing.expect(nearest.lightness_difference >= zui_design.least_lightness_difference);
         const on_danger: zui_design.Contrast = .of(colors.get(.on_danger), colors.get(.danger));
         try testing.expect(on_danger.meets(zui_design.tierOf(.on_danger).?.target(zui_design.contrastDialOf(scheme.environmentContrast()))));
@@ -174,8 +174,8 @@ test "every category's text stays apart from its fill and its container under ev
         var tokens: Tokens = .{};
         _ = zui_design.resolve(zui_design.default, preferencesOf(scheme), &tokens);
         for (tokens.categories.values) |colors| {
-            try testing.expect(zui_design.nearestOfColors(colors.on_fill, colors.fill).isApart(zui_design.least_lightness_difference));
-            try testing.expect(zui_design.nearestOfColors(colors.on_container, colors.container).isApart(zui_design.least_lightness_difference));
+            try testing.expect(zui_design.nearestUnderSimulationOfColors(colors.on_fill, colors.fill).isApart(zui_design.least_lightness_difference));
+            try testing.expect(zui_design.nearestUnderSimulationOfColors(colors.on_container, colors.container).isApart(zui_design.least_lightness_difference));
         }
     }
 }

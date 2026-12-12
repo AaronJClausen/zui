@@ -101,11 +101,10 @@ pub const Nearest = struct {
 
 /// Of two OKLCH colors, each brought into sRGB and encoded as it is drawn.
 pub fn nearestUnderSimulation(first: Oklch, second: Oklch) Nearest {
-    return nearestOfColors(encoded(first), encoded(second));
+    return nearestUnderSimulationOfColors(encoded(first), encoded(second));
 }
 
-/// Of two encoded colors.
-pub fn nearestOfColors(first: zui.Color, second: zui.Color) Nearest {
+pub fn nearestUnderSimulationOfColors(first: zui.Color, second: zui.Color) Nearest {
     return nearestOfLinear(linearOfColor(first), linearOfColor(second));
 }
 

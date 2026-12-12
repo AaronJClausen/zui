@@ -971,7 +971,7 @@ test "choosing Professional shows its factors in their rows; a corner radius the
     const custom_radius = custom: for (radii, 0..) |radius, index| {
         var moved = presets;
         moved.corner_radius = radius;
-        if (zui_design.designOf(moved, tour.designs.all_designs, professional) == null) break :custom index;
+        if (zui_design.designIndexOf(moved, tour.designs.all_designs, professional) == null) break :custom index;
     } else return error.EveryRadiusNamesADesign;
     const preset_radius = std.mem.indexOfScalar(zui.design.CornerSize, radii, presets.corner_radius).?;
     try testing.expect(try driven.tabReaches(settingControl(.corner_radius), 120));

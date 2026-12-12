@@ -174,9 +174,13 @@ pub const ChoiceOf = settings_file.ChoiceOf;
 pub const choose = settings_file.choose;
 /// The density the factors make, or null.
 pub const densityOf = settings_file.densityOf;
-/// The design among an application's whose presets the factors are, or
-/// null.
-pub const designOf = settings_file.designOf;
+/// The index of the design among `designs` whose presets `factors` equals,
+/// `last_chosen` first, or null, shown as "Custom".
+///
+/// ```zig
+/// const shown = zui_design.designIndexOf(app.choices.factors orelse app.design.factors, &offered, app.design_index);
+/// ```
+pub const designIndexOf = settings_file.designIndexOf;
 /// The spacing and text size each density names.
 pub const density_factors = settings_file.density_factors;
 /// Fails the build on a field of `zui.design.Factors` or of `Choices`
@@ -822,7 +826,7 @@ pub const simulatedLightness = color_adjustment.simulatedLightness;
 /// An encoded color's OKLab lightness as seen with a `Deficiency`.
 pub const simulatedLightnessOfColor = color_adjustment.simulatedLightnessOfColor;
 /// Two encoded colors' nearest approach in lightness over every simulation.
-pub const nearestOfColors = color_adjustment.nearestOfColors;
+pub const nearestUnderSimulationOfColors = color_adjustment.nearestUnderSimulationOfColors;
 /// Two OKLCH colors' nearest approach in lightness over every simulation.
 pub const nearestUnderSimulation = color_adjustment.nearestUnderSimulation;
 /// Where two colors are nearest in lightness, and by how much.

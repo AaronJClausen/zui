@@ -221,7 +221,7 @@ test "the status roles stay apart under every simulated color vision at every ch
                             const least = color_adjustment.leastStatusDifferenceFor(adjustment);
                             for (color_adjustment.status_roles, 0..) |first, index| {
                                 for (color_adjustment.status_roles[index + 1 ..]) |second| {
-                                    const nearest = zui_design.nearestOfColors(idle.get(first), idle.get(second));
+                                    const nearest = zui_design.nearestUnderSimulationOfColors(idle.get(first), idle.get(second));
                                     if (!nearest.isApart(least)) {
                                         std.debug.print("C {d} h {d} {t} {d} {t}: {t} and {t} {d:.3} under {t}\n", .{ chroma, hue, theme, contrast_dial, adjustment, first, second, nearest.lightness_difference, nearest.deficiency });
                                         return error.TestUnexpectedResult;

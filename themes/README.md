@@ -121,13 +121,13 @@ The user's accent, which the Windows and Linux hosts report in
 replaces both.
 
 A user changes the look one factor at a time with `zui_design.choose`,
-over the design's presets; `densityOf` and `designOf` name what the
+over the design's presets; `densityOf` and `designIndexOf` name what the
 factors make, or answer null, "Custom":
 
 ```zig
 zui_design.choose(&app.choices, app_design.factors, .density, .compact);
 zui_design.choose(&app.choices, app_design.factors, .corner_radius, .soft);
-const named = zui_design.designOf(app.choices.factors orelse app_design.factors, &offered, app.last_chosen);
+const named = zui_design.designIndexOf(app.choices.factors orelse app_design.factors, &offered, app.last_chosen);
 ```
 
 The package is reached by path, naming the repository's `themes/`
@@ -188,7 +188,7 @@ colors, sizes, spacing, corners and motion), never from its assets.
 ## Building
 
 ```sh
-zig build test    # resolves each design in every scheme and density, at comptime too, checks each one's own claims, its tokens at each density against those recorded before the factors, and that designOf names it
+zig build test    # resolves each design in every scheme and density, at comptime too, checks each one's own claims, its tokens at each density against those recorded before the factors, and that designIndexOf names it
 zig build check
 ```
 

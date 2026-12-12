@@ -130,7 +130,7 @@ pub fn expectTheStatusRolesApartForEveryColorAdjustment(language: design.Design)
             const colors = tokens.colors.get(.idle);
             for (status_roles, 0..) |first, index| {
                 for (status_roles[index + 1 ..]) |second| {
-                    const nearest = zui_design.nearestOfColors(colors.get(first), colors.get(second));
+                    const nearest = zui_design.nearestUnderSimulationOfColors(colors.get(first), colors.get(second));
                     if (!nearest.isApart(zui_design.least_lightness_difference - encoding_tolerance)) {
                         std.debug.print("{s}: {t} and {t} are {d:.3} apart under {t} in {s} for {t} color adjustment\n", .{ language.name, first, second, nearest.lightness_difference, nearest.deficiency, scheme.name(), color_adjustment });
                         return error.TestUnexpectedResult;

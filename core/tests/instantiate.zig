@@ -1459,7 +1459,7 @@ export fn zuiCheckChoices(text_scale: f32, roomy: bool) usize {
     const offered = [_]zui.design.Design{ zui_design.default, resolved_design };
     const preferences: zui_design.Preferences = .from(&resolved_environment, chosen_appearance);
     const named_density: usize = if (zui_design.densityOf(factors)) |density| @intFromEnum(density) else 9;
-    const named_design: usize = zui_design.designOf(factors, &offered, 1) orelse 9;
+    const named_design: usize = zui_design.designIndexOf(factors, &offered, 1) orelse 9;
     return named_density + named_design + @intFromEnum(zui_design.descriptionOf(.text_scale).kind) + @intFromEnum(preferences.pointer);
 }
 

@@ -158,10 +158,10 @@ test "every shipped design's tokens at each named density, its surfaces opaque, 
     try std.testing.expectEqual(0, mismatched);
 }
 
-test "designOf names each shipped design by its presets, and moving a factor names it no more" {
+test "designIndexOf names each shipped design by its presets, and moving a factor names it no more" {
     for (shipped, 0..) |language, index| {
-        try testing.expectEqual(index, zui_design.designOf(language.factors, &shipped, index).?);
-        const first = zui_design.designOf(language.factors, &shipped, null).?;
+        try testing.expectEqual(index, zui_design.designIndexOf(language.factors, &shipped, index).?);
+        const first = zui_design.designIndexOf(language.factors, &shipped, null).?;
         try testing.expect(shipped[first].factors.eql(language.factors));
         inline for (.{ "spacing", "text_size", "face", "corner_shape", "corner_radius", "border_width" }) |factor| {
             var choices: zui_design.Choices = .{};
@@ -169,16 +169,16 @@ test "designOf names each shipped design by its presets, and moving a factor nam
             const steps = std.enums.values(@TypeOf(preset));
             zui_design.choose(&choices, language.factors, @field(zui_design.Setting, factor), steps[(@intFromEnum(preset) + 1) % steps.len]);
             const moved = choices.factors.?;
-            if (zui_design.designOf(moved, &shipped, index)) |named| {
+            if (zui_design.designIndexOf(moved, &shipped, index)) |named| {
                 try testing.expect(named != index);
                 try testing.expect(shipped[named].factors.eql(moved));
             }
             zui_design.choose(&choices, language.factors, @field(zui_design.Setting, factor), preset);
-            try testing.expectEqual(index, zui_design.designOf(choices.factors.?, &shipped, index).?);
+            try testing.expectEqual(index, zui_design.designIndexOf(choices.factors.?, &shipped, index).?);
         }
         var accented = language.factors;
         accented.accent = .rgb(0xc0ffee);
-        try testing.expectEqual(null, zui_design.designOf(accented, &shipped, index));
+        try testing.expectEqual(null, zui_design.designIndexOf(accented, &shipped, index));
     }
 }
 

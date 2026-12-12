@@ -207,13 +207,7 @@ pub fn densityOf(factors: Factors) ?design.Density {
     return null;
 }
 
-/// The index of the design among `designs` whose presets `factors` equals,
-/// `last_chosen` ahead of the others, or null, shown as "Custom".
-///
-/// ```zig
-/// const shown = zui_design.designOf(app.choices.factors orelse app.design.factors, &offered, app.design_index);
-/// ```
-pub fn designOf(factors: Factors, designs: []const design.Design, last_chosen: ?usize) ?usize {
+pub fn designIndexOf(factors: Factors, designs: []const design.Design, last_chosen: ?usize) ?usize {
     if (last_chosen) |index| {
         if (index < designs.len and designs[index].factors.eql(factors)) return index;
     }

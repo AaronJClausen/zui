@@ -3282,12 +3282,12 @@ the needs, the theme, contrast, text scale, pointer and the rest, stay
 theirs: no density or design changes a text scale of 1.5. A density and
 a design are names for sets of factors. `densityOf` answers `compact`,
 `comfortable` or `roomy` when the spacing and the text size are one's,
-`designOf` the design among those you offer whose presets the factors
-equal, the one last chosen where two are equal, and each answers null,
-"Custom", when they match none. `zui_design.settings` describes every
-factor and need as data, its kind, its group and what it follows of the
-system, and a field of `Factors` or of the needs without a description
-fails to compile, naming the field.
+`designIndexOf` the design among those you offer whose presets the
+factors equal, the one last chosen where two are equal, and each answers
+null, "Custom", when they match none. `zui_design.settings` describes
+every factor and need as data, its kind, its group and what it follows
+of the system, and a field of `Factors` or of the needs without a
+description fails to compile, naming the field.
 
 `src/appearance.zig`
 
@@ -3302,7 +3302,7 @@ pub fn chooseCorners(app: *App, radius: zui.design.CornerSize) void {
 
 pub fn designLabel(app: *const App) []const u8 {
     const factors = app.choices.factors orelse app.design().factors;
-    const index = zui_design.designOf(factors, &offered_designs, app.last_chosen) orelse return "Custom";
+    const index = zui_design.designIndexOf(factors, &offered_designs, app.last_chosen) orelse return "Custom";
     return design_labels[index];
 }
 ```

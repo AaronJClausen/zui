@@ -6732,7 +6732,7 @@ pub const Preferences = struct {
 pub fn choose(choices: *Choices, presets: zui.design.Factors, comptime setting: Setting, value: ChoiceOf(setting)) void
 pub fn ChoiceOf(comptime setting: Setting) type   // its field's type in `Choices` or `Factors`; `Density` for `density`
 pub fn densityOf(factors: zui.design.Factors) ?zui.design.Density
-pub fn designOf(factors: zui.design.Factors, designs: []const zui.design.Design, last_chosen: ?usize) ?usize
+pub fn designIndexOf(factors: zui.design.Factors, designs: []const zui.design.Design, last_chosen: ?usize) ?usize
 
 zui_design.choose(&app.choices, app.design.factors, .spacing, .compact); // the look, one factor at a time
 zui_design.choose(&app.choices, app.design.factors, .theme, null);      // the system's again, whatever it says by then
@@ -6757,7 +6757,7 @@ if (!std.meta.eql(preferences, app.preferences)) {
   hues, the categories and the icons) is read from the design passed,
   the one last chosen, whatever the factors say.
 - **Names are read, never stored.** `densityOf` answers the density
-  whose spacing and text size the factors have, or null. `designOf`
+  whose spacing and text size the factors have, or null. `designIndexOf`
   answers the design, among those an application offers, whose `factors`
   the factors equal, the one last chosen ahead of the list's order, or
   null. A setting shows null as "Custom" (§18.10), so one factor moved
@@ -8974,7 +8974,7 @@ in every scheme with nothing repaired.
 `resolve` reads the factors and the needs (§18.3), and *(planned:
 `11-polish:66-colors-from-bases` to `11-polish:75-pinned-colors`)* the
 bases (§18.4) where it reads the tables today; `densityOf` and
-`designOf` answer the names the factors make, `choose` writes one
+`designIndexOf` answer the names the factors make, `choose` writes one
 setting into `Choices`, and `settings` describes each factor and need as
 data (§18.10). `zui_design.default` presets `comfortable` spacing,
 `regular` text, the `application` face, `continuous` corners, a `smooth`

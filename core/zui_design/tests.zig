@@ -1151,7 +1151,7 @@ fn expectStatusRolesApart(tokens: *const Tokens, least: f32) !void {
     const idle = tokens.colors.get(.idle);
     for (color_adjustment.status_roles, 0..) |first, index| {
         for (color_adjustment.status_roles[index + 1 ..]) |second| {
-            const nearest = zui_design.nearestOfColors(idle.get(first), idle.get(second));
+            const nearest = zui_design.nearestUnderSimulationOfColors(idle.get(first), idle.get(second));
             if (!nearest.isApart(least)) {
                 std.debug.print("{t} and {t}: {d:.3} under {t}\n", .{ first, second, nearest.lightness_difference, nearest.deficiency });
                 return error.TestUnexpectedResult;

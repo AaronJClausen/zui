@@ -31,7 +31,7 @@ pub const all: []const Named = listed: {
     break :listed named;
 };
 
-/// Each design, in `all`'s order, for `zui_design.designOf`.
+/// Each design, in `all`'s order, for `zui_design.designIndexOf`.
 pub const all_designs: []const zui.design.Design = listed: {
     var listed: [all.len]zui.design.Design = undefined;
     for (all, &listed) |named, *design| design.* = named.design;

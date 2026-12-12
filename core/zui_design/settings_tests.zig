@@ -75,12 +75,12 @@ test "choosing a need writes it, and null follows the system again" {
     try testing.expectEqual(zui.Environment.Theme.light, preferences.theme);
 }
 
-test "designOf names the design whose presets the factors are, the one last chosen first, and null for any other" {
+test "designIndexOf names the design whose presets the factors are, the one last chosen first, and null for any other" {
     const designs = [_]design.Design{ harbor, pier, harbor };
-    try testing.expectEqual(0, zui_design.designOf(harbor.factors, &designs, null).?);
-    try testing.expectEqual(2, zui_design.designOf(harbor.factors, &designs, 2).?);
-    try testing.expectEqual(0, zui_design.designOf(harbor.factors, &designs, 1).?);
-    try testing.expectEqual(1, zui_design.designOf(pier.factors, &designs, 0).?);
+    try testing.expectEqual(0, zui_design.designIndexOf(harbor.factors, &designs, null).?);
+    try testing.expectEqual(2, zui_design.designIndexOf(harbor.factors, &designs, 2).?);
+    try testing.expectEqual(0, zui_design.designIndexOf(harbor.factors, &designs, 1).?);
+    try testing.expectEqual(1, zui_design.designIndexOf(pier.factors, &designs, 0).?);
     for (std.enums.values(zui_design.Setting)) |setting| {
         switch (setting) {
             inline .spacing, .text_size, .face, .corner_shape, .corner_radius, .border_width => |factor| {
@@ -89,16 +89,16 @@ test "designOf names the design whose presets the factors are, the one last chos
                 const values = std.enums.values(@TypeOf(current));
                 const other = values[(@intFromEnum(current) + 1) % values.len];
                 zui_design.choose(&choices, pier.factors, factor, other);
-                try testing.expectEqual(null, zui_design.designOf(choices.factors.?, &designs, 1));
+                try testing.expectEqual(null, zui_design.designIndexOf(choices.factors.?, &designs, 1));
                 zui_design.choose(&choices, pier.factors, factor, current);
-                try testing.expectEqual(1, zui_design.designOf(choices.factors.?, &designs, 1).?);
+                try testing.expectEqual(1, zui_design.designIndexOf(choices.factors.?, &designs, 1).?);
             },
             else => {},
         }
     }
     var accented = pier.factors;
     accented.accent = .rgb(0xff8800);
-    try testing.expectEqual(null, zui_design.designOf(accented, &designs, 1));
+    try testing.expectEqual(null, zui_design.designIndexOf(accented, &designs, 1));
 }
 
 test "a text scale of 1.5 multiplies every text size, and choosing a density or a design leaves it at 1.5" {

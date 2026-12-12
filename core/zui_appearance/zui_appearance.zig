@@ -273,7 +273,7 @@ pub fn State(comptime Tokens: type) type {
         pub fn shown(self: *const Self, comptime setting: Setting) ?ValueOf(setting) {
             const name = @tagName(setting);
             return switch (setting) {
-                .design => zui_design.designOf(self.factors(), self.designs, self.designIndex()),
+                .design => zui_design.designIndexOf(self.factors(), self.designs, self.designIndex()),
                 .density => zui_design.densityOf(self.factors()),
                 .theme => if (self.choices.page) |page| zui_design.themeOfPage(page) else self.choices.theme,
                 else => if (comptime @hasField(Factors, name)) @field(self.factors(), name) else @field(self.choices, name),
