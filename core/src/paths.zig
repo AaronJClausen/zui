@@ -1,10 +1,8 @@
 const std = @import("std");
 
-/// One step of a path, a byte in the frame's verb column. A `move` takes
-/// one point and starts a subpath; a `line` one; a `quadratic` and a
-/// `conic` two, the control and the end, and a conic one weight; a
-/// `cubic` and a `rational_cubic` three, and a rational cubic two
-/// weights, its inner controls'; a `close` none. A verb other than
+/// One step of a path. Points: `move` and `line` 1, `quadratic` and
+/// `conic` 2, `cubic` and `rational_cubic` 3, `close` 0. Weights:
+/// `conic` 1, `rational_cubic` 2, its inner controls'. A verb other than
 /// `move` with no subpath open starts one at the origin.
 pub const PathVerb = enum(u8) { move, line, quadratic, cubic, conic, rational_cubic, close };
 
@@ -15,7 +13,7 @@ pub const Join = enum(u8) { round, mitre, bevel };
 pub const Cap = enum(u8) { butt, round, square };
 
 /// A stroke's dash pattern in layout units: on, off, on, …; an odd count
-/// is repeated once. A count of 0 draws the line whole.
+/// repeats once. A count of 0 draws the line whole.
 ///
 /// ```zig
 /// .stroke = .{ .color = grid, .dashes = .of(&.{ 4, 2 }) },
@@ -35,8 +33,8 @@ pub const Dashes = struct {
     }
 };
 
-/// How an interactive element with the path is hit: across its box, or
-/// within `stroke` layout units of the path's line.
+/// How an interactive element hits its path: by its box, or within
+/// `stroke` layout units of the path's line.
 pub const PathHit = union(enum) {
     box,
     stroke: f32,
@@ -50,17 +48,14 @@ pub fn PathFillWith(comptime Color: type) type {
     };
 }
 
-/// `Stroke.widths` and `colors` in a context without trails: each holds
-/// nothing. A field's coercion can raise no `@compileError`, so the type
-/// is named by the message, which Zig's error for any value declared
-/// there quotes.
+/// Holds nothing. A field's coercion cannot raise a `@compileError`, so
+/// the type's name is the message Zig's error quotes.
 const @"zui: Stroke.widths needs Config.features.trails = true" = enum { off };
 const @"zui: Stroke.colors needs Config.features.trails = true" = enum { off };
 
 /// `Ui.Stroke`, in the context's colors. With `trails`, `widths` and
-/// `colors` give a width and a color at each point of a path, one for each
-/// of its points, in place of `width` and `color` there; its joins are
-/// then round whatever `join` says.
+/// `colors` give each point of the path its own width and color, replacing
+/// `width` and `color`, and joins are round.
 ///
 /// ```zig
 /// ui.path(trail_points, .{ .stroke = .{ .color = ink, .widths = &.{ 1, 4, 8, 4, 1 } } });
@@ -112,7 +107,7 @@ pub fn PathPaintWith(comptime Color: type) type {
             dashes: Dashes,
             dash_offset: f32,
             /// Which of `PathData.widths` and `colors` hold this stroke's
-            /// own, from the command's `first_point`.
+            /// values, from the command's `first_point`.
             trail: Trail,
         };
 
@@ -146,15 +141,14 @@ pub fn stretch(a: f32, b: f32, c: f32, d: f32) f32 {
     return @sqrt((p + q + @sqrt((p - q) * (p - q) + 4 * (r * r))) * 0.5);
 }
 
-/// An elliptical arc written as conics, a quarter turn or less each, so an
-/// application never writes a weight. Angles are radians clockwise from
-/// the positive x axis, y down; `sweep` is clamped to a whole turn.
+/// An elliptical arc as conics of a quarter turn or less. Angles are
+/// radians clockwise from the positive x axis, y down; `sweep` is clamped
+/// to a whole turn.
 pub const Arc = struct {
     centre: [2]f32,
     radii: [2]f32,
     start: f32,
-    /// Of each conic.
-    step: f32,
+    sweep_per_conic: f32,
     conic_count: u32,
 
     pub const Conic = struct { control: [2]f32, end: [2]f32, weight: f32 };
@@ -163,7 +157,7 @@ pub const Arc = struct {
         const whole_turn = 2 * std.math.pi;
         const clamped = if (std.math.isNan(sweep)) 0 else std.math.clamp(sweep, -whole_turn, whole_turn);
         const conic_count: u32 = @intFromFloat(@max(1, @ceil(@abs(clamped) / (std.math.pi / 2.0))));
-        return .{ .centre = centre, .radii = radii, .start = start, .step = clamped / @as(f32, @floatFromInt(conic_count)), .conic_count = conic_count };
+        return .{ .centre = centre, .radii = radii, .start = start, .sweep_per_conic = clamped / @as(f32, @floatFromInt(conic_count)), .conic_count = conic_count };
     }
 
     pub fn startPoint(self: Arc) [2]f32 {
@@ -171,11 +165,11 @@ pub const Arc = struct {
     }
 
     pub fn conic(self: Arc, index: u32) Conic {
-        const from = self.start + @as(f32, @floatFromInt(index)) * self.step;
-        const weight = @cos(self.step / 2);
+        const from = self.start + @as(f32, @floatFromInt(index)) * self.sweep_per_conic;
+        const weight = @cos(self.sweep_per_conic / 2);
         return .{
-            .control = self.pointAt(from + self.step / 2, weight),
-            .end = self.pointAt(from + self.step, 1),
+            .control = self.pointAt(from + self.sweep_per_conic / 2, weight),
+            .end = self.pointAt(from + self.sweep_per_conic, 1),
             .weight = weight,
         };
     }
@@ -191,11 +185,9 @@ pub const Arc = struct {
 /// The most pieces one curve is cut into, however tight its tolerance.
 pub const most_pieces = 1024;
 
-/// How many pieces flatten a curve of 3 or 4 controls within
-/// `tolerance`: Wang's formula, with every weight 1 for a polynomial
-/// curve, and for a rational one bounded by its lightest weight and how
-/// its weights bend. The curve stays within the tolerance of its pieces
-/// below `most_pieces`.
+/// How many equal-parameter pieces keep a curve of 3 or 4 controls within
+/// `tolerance`, up to `most_pieces`: Wang's formula, bounded for rational
+/// weights by the lightest weight and their bend.
 pub fn pieceCount(controls: []const [2]f32, weights: []const f32, tolerance: f32) u32 {
     var low = controls[0];
     var high = controls[0];
@@ -232,8 +224,8 @@ pub fn curvePoint(controls: []const [2]f32, weights: []const f32, t: f32) [2]f32
     return curvePoints(f32, controls, weights, t);
 }
 
-/// `curvePoint` at each lane of `t`, `T` being `f32` or a vector of
-/// them: every lane's point is the one `curvePoint` gives, bit for bit.
+/// `curvePoint` for each lane of `t`, an `f32` or a vector of them, bit
+/// for bit.
 ///
 /// ```zig
 /// const amounts: @Vector(8, f32) = .{ 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8 };
@@ -275,9 +267,8 @@ pub const FlatteningOptions = struct {
     closes_subpaths: bool = false,
 };
 
-/// A point a `Flattening` reaches, and where a trail's width and color
-/// there come from: `amount` of the way from the path's point `from` to
-/// its point `to`, each an index into the path's points.
+/// A point a `Flattening` reaches: `amount` of the way from path point
+/// `from` to `to`, which a trail's width and color follow.
 pub const FlatPoint = struct {
     point: [2]f32,
     from: u32,
@@ -294,12 +285,9 @@ pub const FlatStep = union(enum) {
 };
 
 /// A path's verbs cut into straight pieces, one step at a time, with no
-/// memory but its own: each curve into `pieceCount` pieces of equal
-/// parameter, a piece shorter than 1/1024 of a pixel dropped, and a
-/// coordinate or a weight that is not usable ending its subpath before
-/// its verb, the next verb that is starting a new subpath at its end
-/// point. A subpath left with one point, as a `move` alone, is a
-/// `start` and its `end`, which a stroke with round caps draws as a dot.
+/// memory but its own. An unusable point or weight ends its subpath; the
+/// next verb starts a new one at its end point. A lone point is a `start`
+/// then an `end`, which round caps draw as a dot.
 ///
 /// ```zig
 /// var flattening: zui.paths.Flattening = .init(points, verbs, weights, .{ .tolerance = path.tolerance, .pixels_per_unit = scale, .origin = path.origin });
@@ -339,8 +327,7 @@ pub const Flattening = struct {
 
     const Subpath = enum(u8) {
         none,
-        /// A point or weight that is not usable ended it: the next verb
-        /// starts a new one at its end point rather than drawing to it.
+        /// An unusable point or weight ended it.
         broken,
         open,
     };
@@ -355,8 +342,7 @@ pub const Flattening = struct {
         to: u32 = 0,
     };
 
-    /// `points`, `verbs` and `weights` are one path's, as a `path`
-    /// command's ranges of `Frame.paths()` are.
+    /// Takes one path's ranges of `Frame.paths()`.
     pub fn init(points: []const [2]f32, verbs: []const PathVerb, weights: []const f32, options: FlatteningOptions) Flattening {
         const shortest = 1.0 / (1024.0 * options.pixels_per_unit);
         return .{
@@ -394,9 +380,8 @@ pub const Flattening = struct {
         }
     }
 
-    /// False when the subpath open now surely ends without closing: it
-    /// closes only through a `close` verb before the next `move`, or a
-    /// fill's closing of every subpath. True says only that it may.
+    /// False when the open subpath surely ends unclosed; true means only
+    /// that it may close.
     pub fn subpathMayClose(self: *const Flattening) bool {
         if (self.options.closes_subpaths) return true;
         for (0..self.queued_count) |offset| switch (self.queued[(self.queued_first + offset) % queue_capacity]) {
@@ -487,9 +472,8 @@ pub const Flattening = struct {
         curve.to = end_index;
     }
 
-    /// The open subpath's `line` verbs read on to the first point kept,
-    /// as `readVerb` reads them; null at any other verb, or at a point
-    /// `readVerb` must end the subpath before.
+    /// Reads `line` verbs up to the first point kept; null at any other
+    /// verb or an unusable point.
     inline fn nextLine(self: *Flattening) ?FlatPoint {
         while (self.next_verb < self.verbs.len and self.verbs[self.next_verb] == .line and self.next_point < self.points.len) {
             const index = self.next_point;
@@ -500,7 +484,7 @@ pub const Flattening = struct {
             const reached: FlatPoint = .{ .point = end, .from = self.current_index, .to = index, .amount = 1 };
             self.current = end;
             self.current_index = index;
-            if (self.keeps(end)) return reached;
+            if (self.keepIfFarFromLastKept(end)) return reached;
         }
         return null;
     }
@@ -513,12 +497,12 @@ pub const Flattening = struct {
             curve.next_piece = 0;
             self.current = last;
             self.current_index = curve.to;
-            return if (self.keeps(last)) .{ .point = last, .from = curve.from, .to = curve.to, .amount = 1 } else null;
+            return if (self.keepIfFarFromLastKept(last)) .{ .point = last, .from = curve.from, .to = curve.to, .amount = 1 } else null;
         }
         const amount = @as(f32, @floatFromInt(curve.next_piece)) / @as(f32, @floatFromInt(curve.piece_count));
         const point = curvePoint(curve.controls[0..curve.control_count], curve.weights[0..curve.control_count], amount);
         curve.next_piece += 1;
-        return if (self.keeps(point)) .{ .point = point, .from = curve.from, .to = curve.to, .amount = amount } else null;
+        return if (self.keepIfFarFromLastKept(point)) .{ .point = point, .from = curve.from, .to = curve.to, .amount = amount } else null;
     }
 
     fn placed(self: *const Flattening, point: [2]f32) [2]f32 {
@@ -562,12 +546,10 @@ pub const Flattening = struct {
     }
 
     fn addPoint(self: *Flattening, reached: FlatPoint) void {
-        if (self.keeps(reached.point)) self.queue(.{ .line = reached });
+        if (self.keepIfFarFromLastKept(reached.point)) self.queue(.{ .line = reached });
     }
 
-    /// Whether `point` is far enough from the last point kept to be kept
-    /// in its place.
-    inline fn keeps(self: *Flattening, point: [2]f32) bool {
+    inline fn keepIfFarFromLastKept(self: *Flattening, point: [2]f32) bool {
         if (distanceSquared(point, self.last_kept) < self.shortest_squared) return false;
         self.last_kept = point;
         return true;
@@ -584,7 +566,7 @@ fn distanceSquared(a: [2]f32, b: [2]f32) f32 {
     return along[0] * along[0] + along[1] * along[1];
 }
 
-/// From `point` to the nearest point of the piece from `from` to `to`.
+/// The squared distance from `point` to the piece from `from` to `to`.
 pub fn distanceToPieceSquared(point: [2]f32, from: [2]f32, to: [2]f32) f32 {
     const piece: [2]f32 = .{ to[0] - from[0], to[1] - from[1] };
     const length_squared = piece[0] * piece[0] + piece[1] * piece[1];

@@ -14,8 +14,8 @@ pub const Word = struct {
     ends_paragraph: bool,
 };
 
-/// Splits at every ASCII space and newline. Consecutive spaces produce
-/// empty words, so their widths survive in the layout.
+/// Consecutive spaces make empty words, which keep their widths in the
+/// layout.
 pub const WordIterator = struct {
     text: []const u8,
     position: u32 = 0,
@@ -32,7 +32,6 @@ pub const WordIterator = struct {
         return .{ .start = start, .end = separator, .ends_paragraph = self.text[separator] == '\n' };
     }
 
-    /// The first space or newline at or after `from`, 16 bytes at a time.
     fn findSeparator(text: []const u8, from: u32) ?u32 {
         const Chunk = @Vector(16, u8);
         var cursor: usize = from;
@@ -49,9 +48,9 @@ pub const WordIterator = struct {
     }
 };
 
-/// Where a line may break inside one paragraph of a text, as a text
-/// contract's `zuiSegment` reports it. Without `zuiSegment`, a text breaks
-/// at ASCII spaces.
+/// Collects where a line may break inside one paragraph, from a text
+/// contract's `zuiSegment`. Without `zuiSegment`, text breaks at ASCII
+/// spaces.
 ///
 /// ```zig
 /// pub fn zuiSegment(self: *Fonts, paragraph: []const u8, breaks: *zui.BreakSink) void {
@@ -64,10 +63,9 @@ pub const BreakSink = struct {
     count: u32 = 0,
     paragraph_len: u32,
 
-    /// A line may break before byte `offset` of the paragraph. A space
-    /// before the break stays with the text before it, and hangs past the
-    /// end of a line that breaks there. Offsets come in increasing order;
-    /// one that does not, or that is not inside the paragraph, is ignored.
+    /// Allows a break before byte `offset`. A space before it stays on the
+    /// line before, hanging past its end. Offsets must increase; any other,
+    /// or one outside the paragraph, is ignored.
     pub fn add(self: *BreakSink, offset: usize) void {
         if (offset == 0 or offset >= self.paragraph_len or self.count == self.offsets.len) return;
         if (self.count > 0 and offset <= self.offsets[self.count - 1]) return;
@@ -80,9 +78,8 @@ pub fn reportsBreaks(comptime Text: type) bool {
     return Text != void and @hasDecl(Text, "zuiSegment");
 }
 
-/// Splits a text that wraps at words into its words: at ASCII spaces and
-/// newlines, or, when the text contract has `zuiSegment`, at newlines and
-/// where it reports, through `breaks`, which holds one paragraph's breaks.
+/// Splits `.words` text at ASCII spaces and newlines, or, with
+/// `zuiSegment`, at newlines and where it reports.
 pub fn Segmenter(comptime Text: type) type {
     if (!reportsBreaks(Text)) return struct {
         pub const Words = WordIterator;
@@ -113,8 +110,7 @@ pub const Segment = struct {
     trailing_spaces: u32,
 };
 
-/// The segments between a text contract's break opportunities, one
-/// paragraph at a time.
+/// Calls `zuiSegment` one paragraph at a time.
 pub fn SegmentIterator(comptime Text: type) type {
     return struct {
         const Self = @This();
@@ -177,16 +173,13 @@ pub fn fontBits(font: anytype) u64 {
     };
 }
 
-/// Whether a table keeps each key and age with its value, which a hit
-/// reads in one cache line, or apart from the values, which lets a probe
-/// window's keys share a line or two: worth it for large values, which a
-/// miss would otherwise walk one line each.
+/// `.with_values` keeps key and age beside the value, so a hit reads one
+/// cache line; `.apart` packs a probe window's keys into a line or two, for
+/// large values.
 const KeyLayout = enum { with_values, apart };
 
-/// An open-addressed table keyed by 64-bit hashes, 0 marking an empty
-/// entry. It outlives frames; a full probe window gives up its least
-/// recently used entry. With `counts_entries`, it counts the entries in
-/// use, for a tracer.
+/// Open-addressed table keyed by 64-bit hashes; key 0 marks an empty entry.
+/// A full probe window evicts its least recently used entry.
 fn LruTable(comptime Value: type, comptime entry_count: u32, comptime key_layout: KeyLayout, comptime counts_entries: bool) type {
     return struct {
         const Self = @This();
@@ -237,7 +230,6 @@ fn LruTable(comptime Value: type, comptime entry_count: u32, comptime key_layout
 
         const Found = struct { value: *Value, index: u32, was_present: bool };
 
-        /// `lookup` and, on a miss, `claim`, in one walk of the probe window.
         fn lookupOrClaim(self: *Self, key: u64, generation: u32) Found {
             const home: usize = @truncate(key);
             var replace_index: usize = home & (entry_count - 1);
@@ -266,8 +258,7 @@ fn LruTable(comptime Value: type, comptime entry_count: u32, comptime key_layout
         }
 
         /// For a key `lookup` just missed: the first empty entry in the
-        /// probe window, or else the least recently used one, for the
-        /// caller to fill.
+        /// window, else the least recently used.
         fn claim(self: *Self, key: u64, generation: u32) *Value {
             var replace_index: usize = @as(usize, @truncate(key)) & (entry_count - 1);
             var replace_age: u32 = 0;
@@ -306,16 +297,16 @@ pub const CachedString = struct {
     run_count: u32,
     /// The first `run_count` are valid when it is at most `max_cached_runs`.
     run_widths: [max_cached_runs]f32,
-    /// What the text was last wrapped at, its lines kept beside the entry;
-    /// NaN, which equals no width, until then.
+    /// The width of the last wrap, whose lines `wrapped` keeps; NaN, equal
+    /// to no width, until then.
     wrapped_width: f32 = std.math.nan(f32),
-    /// A text that found this entry earlier in the same generation found
-    /// another string's.
-    measured_in: u32,
+    /// An index taken earlier in this generation may name the evicted
+    /// string.
+    claimed_in_generation: u32,
 };
 
-/// Kept apart from `CachedString`, so a frame that only measures does not
-/// stream them through the cache.
+/// Apart from `CachedString`, so a frame that only measures does not pull
+/// lines into cache.
 pub const WrappedLines = struct {
     count: u32,
     lines: [max_cached_lines]KeptLine,
@@ -323,15 +314,10 @@ pub const WrappedLines = struct {
     pub const KeptLine = struct { start: u16, end: u16, width: f32 };
 };
 
-/// The persistent measurement caches, keyed by hashes of the bytes seeded
-/// with the `MeasureKey`; two different texts share one with probability
-/// 2^-64. They outlive frames, which is why steady-state frames make
-/// almost no calls to the text contract:
-/// - segments: what the text contract measured for one word or paragraph;
-/// - strings: a whole text's metrics and run widths, so a warm text costs
-///   one probe instead of one per word.
-/// With `counts_entries`, each table counts the entries it holds, which
-/// `entriesUsed` reads.
+/// Measurement caches that outlive frames, keyed by hashes of the bytes
+/// seeded with the `MeasureKey` (collision chance 2^-64): `segments` per
+/// word or paragraph, `strings` per whole text, so a warm text costs one
+/// probe.
 pub fn MeasureCache(comptime FontId: type, comptime segment_entries: u32, comptime string_entries: u32, comptime Text: type, comptime counts_entries: bool) type {
     return struct {
         const Self = @This();
@@ -339,13 +325,11 @@ pub fn MeasureCache(comptime FontId: type, comptime segment_entries: u32, compti
 
         segments: LruTable([2]f32, segment_entries, .with_values, counts_entries),
         strings: LruTable(CachedString, string_entries, .apart, counts_entries),
-        /// By the index of the string's entry in `strings`.
+        /// Indexed like `strings`.
         wrapped: [string_entries]WrappedLines,
         generation: u32,
         measure_calls: u64,
 
-        /// An entry's index in `strings`, as small as it can be: at the
-        /// default limits, a text's record holds one in what was padding.
         pub const StringIndex = std.math.IntFittingRange(0, string_entries);
         /// Marks a string `measureText` has only just measured, whose lines
         /// are not kept.
@@ -378,8 +362,8 @@ pub fn MeasureCache(comptime FontId: type, comptime segment_entries: u32, compti
             return nonZero(std.hash.Wyhash.hash(seedOf(key), text));
         }
 
-        /// A string's metrics are in layout units and depend on how it
-        /// wraps, so its hash is seeded with the zoom and the wrap mode too.
+        /// Seeded with the zoom and wrap mode too: string metrics are in
+        /// layout units and depend on wrapping.
         pub fn stringHashOf(text: []const u8, key: Key, wrap: style.TextWrap, inverse_zoom: f32) u64 {
             const zoom_bits: u32 = @bitCast(inverse_zoom);
             const layout_bits = @as(u64, zoom_bits) << 2 | @intFromEnum(wrap);
@@ -407,21 +391,18 @@ pub fn MeasureCache(comptime FontId: type, comptime segment_entries: u32, compti
             return self.strings.lookupOrClaim(key, self.generation);
         }
 
-        /// The lines the string at `index` was last wrapped into, if that
-        /// was at exactly `width`.
         pub fn linesWrappedAt(self: *const Self, index: StringIndex, width: f32) ?[]const WrappedLines.KeptLine {
             const string = self.strings.valueAt(index);
-            if (string.measured_in == self.generation or string.wrapped_width != width) return null;
+            if (string.claimed_in_generation == self.generation or string.wrapped_width != width) return null;
             const wrapped = &self.wrapped[index];
             return wrapped.lines[0..wrapped.count];
         }
 
         /// Keeps `lines`, which index the frame's text buffer from `base`,
-        /// for the string at `index`, if there are few enough of them and
-        /// the text is short enough.
+        /// for the string at `index` when they fit.
         pub fn keepLines(self: *Self, index: StringIndex, width: f32, base: u32, text_len: usize, lines: []const Line) void {
             const string = self.strings.valueAt(index);
-            if (string.measured_in == self.generation or lines.len > max_cached_lines or text_len > std.math.maxInt(u16)) return;
+            if (string.claimed_in_generation == self.generation or lines.len > max_cached_lines or text_len > std.math.maxInt(u16)) return;
             const wrapped = &self.wrapped[index];
             for (lines, wrapped.lines[0..lines.len]) |line, *kept| {
                 kept.* = .{ .start = @intCast(line.start - base), .end = @intCast(line.end - base), .width = line.width };
@@ -459,8 +440,7 @@ pub fn maxRuns(max_text_bytes: u32, max_texts: u32) u32 {
     return max_text_bytes + max_texts + max_cached_runs;
 }
 
-/// Measures through the cache with one text's key, which carries the
-/// zoomed size, and returns layout units.
+/// Measures through the cache with one text's key; returns layout units.
 pub fn Measurer(comptime Cache: type, comptime Text: type) type {
     return struct {
         const Self = @This();
@@ -483,11 +463,10 @@ pub fn Measurer(comptime Cache: type, comptime Text: type) type {
     };
 }
 
-/// Measures `text` through the string cache into `metrics`, then appends
-/// its run widths to `run_widths` as `measureMetrics` does. A hit walks no
-/// words; for a text of more than `max_cached_runs` runs it reserves their
-/// places and leaves them pending. Returns the index of the string's entry
-/// in the cache, or `new_string` if it was not there.
+/// Measures `text` through the string cache into `metrics` and appends its
+/// run widths, as `measureMetrics` does. A hit walks no words; past
+/// `max_cached_runs` runs, the widths stay pending. Returns the string's
+/// index, or `new_string` on a miss.
 pub fn measureText(
     measurer: anytype,
     text: []const u8,
@@ -512,7 +491,7 @@ pub fn measureText(
         run_count.* += cached.run_count;
     } else {
         measured = measureMetrics(measurer, text, wrap, 0, run_widths, run_count);
-        cached.* = .{ .metrics = measured, .run_count = run_count.* - first_run, .run_widths = cached_widths.*, .measured_in = cache.generation };
+        cached.* = .{ .metrics = measured, .run_count = run_count.* - first_run, .run_widths = cached_widths.*, .claimed_in_generation = cache.generation };
     }
     if (line_height_override > 0) measured.line_height = line_height_override;
     metrics.* = measured;
@@ -536,10 +515,9 @@ pub fn measurePendingRuns(measurer: anytype, text: []const u8, wrap: style.TextW
     }
 }
 
-/// Measures `text` and appends the width of each of its runs to
-/// `run_widths`: each word for `.words`, each paragraph for `.newlines`,
-/// the whole text for `.none`. Wrapping reads them back, so each run is
-/// looked up in the cache once per frame, not twice.
+/// Measures `text` and appends each run's width: each word for `.words`,
+/// each paragraph for `.newlines`, the whole text for `.none`. Wrapping
+/// reads them back, so each run is looked up once per frame.
 pub fn measureMetrics(
     measurer: anytype,
     text: []const u8,
@@ -674,12 +652,9 @@ const RunWriter = struct {
     }
 };
 
-/// Appends the lines of `text` laid out within `max_width`, from the run
-/// widths `measureMetrics` recorded. `base` is the offset of `text` in the
-/// frame's text buffer, so lines index that buffer.
-/// A text without a paragraph break that fits is one line, emitted without
-/// walking its words: the line greedy wrapping would produce.
-/// Returns false if `lines` ran out of room; the lines that fit are kept.
+/// Appends the lines of `text` within `max_width`, from `measureMetrics`'s
+/// run widths; `base` is `text`'s offset in the frame's text buffer.
+/// Returns false when `lines` is full, keeping what fit.
 pub fn wrapLines(
     text: []const u8,
     base: u32,
@@ -769,11 +744,10 @@ pub fn fitsOneLine(wrap: style.TextWrap, metrics: Metrics, max_width: f32) bool 
     };
 }
 
-/// Greedy wrapping at spaces, with a line of its own after each newline.
-/// Words are never broken: layout never makes a text element narrower than
-/// its longest word, so a word wider than a line can only come from a
-/// parent too small for it, and it overflows, as in CSS by default. Every
-/// paragraph has a word, if an empty one, so a newline closes the line.
+/// Greedy wrapping at spaces; each newline ends a line. A word wider than
+/// the line overflows: layout never makes a text narrower than its longest
+/// word. Every paragraph has a word, maybe empty, so a newline closes the
+/// line.
 fn wrapWords(text: []const u8, base: u32, metrics: Metrics, run_widths: []const f32, max_width: f32, output: LineOutput) bool {
     const space_width = metrics.space_width;
     var next_run = metrics.first_run;
@@ -809,10 +783,8 @@ fn wrapWords(text: []const u8, base: u32, metrics: Metrics, run_widths: []const 
     return true;
 }
 
-/// Greedy wrapping between a segmenting contract's segments, as
-/// `wrapWords` wraps between words. The spaces after a line's last segment
-/// hang past its end, but for the last line of a paragraph, which keeps
-/// them.
+/// Greedy wrapping between segments. Spaces after a line's last segment
+/// hang past its end, except on a paragraph's last line, which keeps them.
 fn wrapSegments(text_segments: anytype, base: u32, metrics: Metrics, run_widths: []const f32, max_width: f32, output: LineOutput) bool {
     var segments_of_text = text_segments;
     const space_width = metrics.space_width;

@@ -39,15 +39,14 @@ pub const Instant = struct {
 };
 
 pub const FrameParams = struct {
-    /// The host's monotonic clock, read when the record was polled. Timers,
-    /// gestures and deadlines run on it.
+    /// Read when the record was polled; timers, gestures and deadlines run on
+    /// it.
     now: Instant,
     /// Width and height, in layout units.
     viewport: [2]f32,
-    /// Device steps per layout unit on each axis: physical pixels, the same
-    /// on both axes, from a display, or cells from a terminal, whose cell of
-    /// 8 × 16 units is a scale of `.{ 1.0 / 8.0, 1.0 / 16.0 }`. Emission
-    /// snaps to these steps.
+    /// Device steps per layout unit on each axis: pixels from a display, the
+    /// same on both axes, or cells from a terminal (an 8 × 16-unit cell is
+    /// `.{ 1.0 / 8.0, 1.0 / 16.0 }`). Emission snaps to these steps.
     scale: [2]f32 = .{ 1, 1 },
     /// The application's zoom, multiplied into layout.
     zoom: f32 = 1,
@@ -55,16 +54,15 @@ pub const FrameParams = struct {
     /// clock; null from a host that keeps none.
     predicted: ?Instant = null,
 
-    /// The instant animation draws for: the predicted one, or `now` from a
-    /// host that cannot predict.
+    /// The instant animation draws for: `predicted`, else `now`.
     pub fn expectedOnScreen(self: FrameParams) Instant {
         return self.predicted orelse self.now;
     }
 };
 
 /// Where the application's and an agent's events begin in a record's
-/// events: each origin's events are together, the host's first. A start
-/// past the events' count means that origin made none.
+/// events, which hold the host's first. A start past the events' count
+/// means that origin made none.
 pub const OriginStarts = struct {
     application: u32 = no_events,
     agent: u32 = no_events,
@@ -77,7 +75,6 @@ pub const OriginStarts = struct {
         return .host;
     }
 
-    /// Where `origin`'s events begin.
     pub fn startOf(self: OriginStarts, origin: input.EventOrigin) u32 {
         return switch (origin) {
             .host => 0,
@@ -94,7 +91,7 @@ pub const FrameRecord = struct {
     params: FrameParams,
     /// In arrival order.
     events: []const input.Event = &.{},
-    /// All the host's by default, as a record made by hand.
+    /// All the host's by default.
     origin_starts: OriginStarts = .{},
 
     pub fn originOf(self: *const FrameRecord, index: usize) input.EventOrigin {
@@ -108,7 +105,7 @@ pub fn FrameRecordWith(comptime Deliveries: type) type {
         params: FrameParams,
         /// In arrival order.
         events: []const input.Event = &.{},
-        /// All the host's by default, as a record made by hand.
+        /// All the host's by default.
         origin_starts: OriginStarts = .{},
         /// Set to replay: each source takes its recorded delivery instead
         /// of swapping.
@@ -120,17 +117,16 @@ pub fn FrameRecordWith(comptime Deliveries: type) type {
     };
 }
 
-/// A listener `Context.relayTo` hands each applied record to, during
-/// `beginFrame`: its parameters, the events zui kept, and what each source
-/// delivered. The record and everything it points to are valid only during
-/// the call, so a listener copies what it keeps.
+/// A listener `Context.relayTo` hands each applied record to during
+/// `beginFrame`. The record is valid only during the call, so a listener
+/// copies what it keeps.
 ///
 /// ```zig
 /// ui.relayTo(.{ .context = &recorder, .relayFn = Recorder.keep });
 /// ```
 pub fn Relay(comptime Record: type) type {
     return struct {
-        /// The listener's own pointer, passed back to `relayFn`.
+        /// Passed back to `relayFn`.
         context: *anyopaque,
         relayFn: *const fn (context: *anyopaque, record: *const Record) void,
 
@@ -140,9 +136,8 @@ pub fn Relay(comptime Record: type) type {
     };
 }
 
-/// What a host fills in `zuiPoll`: the parameters it measures and the
-/// events since the last record, in memory the application reserved, so
-/// polling allocates nothing. The application keeps `params.zoom`.
+/// What a host fills in `zuiPoll`: a record built in buffers the
+/// application owns, so polling allocates nothing.
 ///
 /// ```zig
 /// var events: [256]zui.Event = undefined;
@@ -161,21 +156,18 @@ pub const RecordBuilder = struct {
     text_len: usize = 0,
     /// Events refused since `begin` because `event_buffer` was full.
     dropped_events: u32 = 0,
-    /// Bytes of text and dropped paths refused since `begin`, with their
-    /// events or because `text_buffer` was full.
+    /// Bytes of text and dropped items refused since `begin`.
     dropped_text_bytes: u32 = 0,
-    /// Whose events `append` adds now; `handTo` moves it on.
     origin: input.EventOrigin = .host,
     origin_starts: OriginStarts = .{},
 
-    /// The parameters a host measures; zoom is the application's.
+    /// The parameters a host measures.
     pub const HostParams = struct {
         now: Instant,
         viewport: [2]f32,
         /// Device steps per layout unit on each axis, as `FrameParams.scale`.
         scale: [2]f32 = .{ 1, 1 },
-        /// When the frame is expected on screen, from a host that keeps a
-        /// frame clock.
+        /// As `FrameParams.predicted`.
         predicted: ?Instant = null,
     };
 
@@ -183,8 +175,8 @@ pub const RecordBuilder = struct {
         return .{ .event_buffer = event_buffer, .text_buffer = text_buffer };
     }
 
-    /// Starts a record: forgets the last one's events and text, and sets
-    /// what the host measures. The zoom is kept.
+    /// Clears the last record's events and text and sets the host's
+    /// parameters, keeping `params.zoom`.
     pub fn begin(self: *RecordBuilder, host_params: HostParams) void {
         self.params = .{ .now = host_params.now, .viewport = host_params.viewport, .scale = host_params.scale, .zoom = self.params.zoom, .predicted = host_params.predicted };
         self.event_count = 0;
@@ -195,10 +187,9 @@ pub const RecordBuilder = struct {
         self.origin_starts = .{};
     }
 
-    /// Makes the events appended from now on `origin`'s: `zui_app` hands
-    /// the builder from the host's `zuiPoll` to the application's
-    /// `zuiRecord`, and to an agent after it. Only forward; handing it back
-    /// is a programmer error, which a safe build panics on.
+    /// Makes the events appended from now on `origin`'s. It moves only
+    /// forward, host to application to agent; a safe build panics on a move
+    /// back.
     ///
     /// ```zig
     /// _ = host.zuiPoll(.main, &builder);
@@ -216,10 +207,9 @@ pub const RecordBuilder = struct {
         self.origin = origin;
     }
 
-    /// Keeps `event` if there is room, copying the bytes it points to into
-    /// `text_buffer`, so the host may reuse its own at once: text cut at a
-    /// character, dropped items whole. When there is no room for the event
-    /// the newest is dropped, so what is kept stays in arrival order.
+    /// Copies `event` and the bytes it points to, so the host may reuse its
+    /// own at once. Text that does not fit is cut at a character; a dropped
+    /// item is kept whole or not at all. A full builder drops the new event.
     pub fn append(self: *RecordBuilder, event: input.Event) void {
         if (self.event_count == self.event_buffer.len) {
             self.dropped_events +|= 1;
@@ -269,7 +259,6 @@ pub const RecordBuilder = struct {
         };
     }
 
-    /// As much of `text` as fits in `text_buffer`, cut at a character.
     fn copyText(self: *RecordBuilder, text: []const u8) []const u8 {
         const room = self.text_buffer.len - self.text_len;
         var kept = @min(text.len, room);
@@ -314,14 +303,14 @@ pub const RecordBuilder = struct {
         return self.event_buffer[0..self.event_count];
     }
 
-    /// The record for a `Context` without sources. It borrows the
-    /// builder's memory until the next `begin`.
+    /// The record for a `Context` without sources, valid until the next
+    /// `begin`.
     pub fn record(self: *const RecordBuilder) FrameRecord {
         return .{ .params = self.params, .events = self.events(), .origin_starts = self.origin_starts };
     }
 
     /// The record for a `Context` with sources, which swap rather than
-    /// replay: `builder.recordWith(Ui.Deliveries)`.
+    /// replay.
     pub fn recordWith(self: *const RecordBuilder, comptime Deliveries: type) FrameRecordWith(Deliveries) {
         return .{ .params = self.params, .events = self.events(), .origin_starts = self.origin_starts };
     }
@@ -355,11 +344,10 @@ pub const Cursor = enum(u8) {
     resize_nesw,
 };
 
-/// The focused editable's text-input session, which a frame carries in
-/// `HostRequests.text_input`: where its caret is, and what it holds, so an
-/// input method composes at the caret and an on-screen keyboard predicts
-/// from the text around it. Its offsets are UTF-8 byte offsets in the
-/// field's text; `surrounding` lives as long as the frame.
+/// The focused editable's text-input session, carried in
+/// `HostRequests.text_input`, so an input method composes at the caret and
+/// an on-screen keyboard predicts from nearby text. Offsets are UTF-8 bytes
+/// in the field's text; `surrounding` lives as long as the frame.
 pub const TextInputSession = struct {
     /// The editable's id hash.
     field: u64 = 0,
@@ -381,10 +369,9 @@ pub const TextInputSession = struct {
 
     pub const surrounding_capacity = 1024;
 
-    /// The part of `text` around `selection` that a session sends: all of
-    /// it when it fits, else `surrounding_capacity` bytes centred on the
-    /// selection, or from its start when the selection is longer, each end
-    /// moved inward to a character's start.
+    /// The range of `text` a session sends: all of it if it fits, else
+    /// `surrounding_capacity` bytes centred on the selection, or from its
+    /// start when longer, each end moved inward to a character's start.
     pub fn surroundingRange(text: []const u8, selection: [2]u32) [2]u32 {
         if (text.len <= surrounding_capacity) return .{ 0, @intCast(text.len) };
         const low = @min(@min(selection[0], selection[1]), text.len);
@@ -435,13 +422,13 @@ pub const HostRequests = struct {
     /// Null when no editable is focused: the host hides its text input.
     text_input: ?TextInputSession = null,
     window: WindowRequests = .{},
-    /// What `ui.call` asked for, in order, for whoever runs the application
-    /// to carry out once, after `zuiApply`; a host ignores them.
+    /// `ui.call`'s requests in order, for the application's runner to carry
+    /// out once after `zuiApply`; a host ignores them.
     services: []const RecordedServiceCall = &.{},
 };
 
-/// When the loop next turns. Declared soonest first, which `sooner` relies
-/// on.
+/// When the loop next turns. Declared soonest first; `sooner` relies on
+/// the order.
 pub const NextFrame = union(enum) {
     immediately,
     /// When the surface's frame clock next takes a frame, which a host
@@ -451,15 +438,16 @@ pub const NextFrame = union(enum) {
     /// Sleep until input arrives or something wakes the host.
     on_event,
 
-    /// The one that comes first, for a loop that waits on more than one:
-    /// a host that owns the `Io` folds in when its tasks next wake. The next
-    /// display frame counts as sooner than any instant, since a frame drawn
-    /// before it would not be seen before it, so a wake folded in as `.at`
-    /// may be late by up to one refresh.
+    /// The one that comes first. `.next_display_frame` counts as sooner than
+    /// any `.at`, so a wake folded in as `.at` may be late by up to one
+    /// refresh.
     ///
     /// ```zig
-    /// const next = (try driver.step()) orelse return;
-    /// schedule(if (stepped.nextWake()) |instant| next.sooner(.{ .at = instant }) else next);
+    /// var earliest: ?zui.NextFrame = null;
+    /// for (windows) |window| {
+    ///     const next = nextFrameOf(window);
+    ///     earliest = if (earliest) |so_far| so_far.sooner(next) else next;
+    /// }
     /// ```
     pub fn sooner(self: NextFrame, other: NextFrame) NextFrame {
         if (@intFromEnum(std.meta.activeTag(other)) < @intFromEnum(std.meta.activeTag(self))) return other;
@@ -481,9 +469,8 @@ pub const FrameClock = struct {
     refresh_ns: u64 = 0,
     /// The last frame the platform showed.
     shown: ?FrameShown = null,
-    /// The pixel size the platform asked the surface to take, which no
-    /// frame has been presented at yet: a resize the host has not
-    /// acknowledged.
+    /// A pixel size the platform asked for that no frame has been presented
+    /// at: an unacknowledged resize.
     unacknowledged_size: ?[2]u32 = null,
 };
 
