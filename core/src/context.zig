@@ -1905,8 +1905,6 @@ pub fn Context(comptime config: Config) type {
             self.endPath(frame);
         }
 
-        /// Keeps the path's paints and links it after its element's other
-        /// paths, once its verbs fit the columns.
         fn finishPath(frame: *Frame, list: *PathList, element: Index, path_style: PathStyle, first_point: u32, first_verb: u32, first_weight: u32) void {
             const point_count = list.used.points - first_point;
             var fill_paint = no_paint;
@@ -1952,8 +1950,6 @@ pub fn Context(comptime config: Config) type {
             list.used.paths += 1;
         }
 
-        /// Copies a trail's widths and colors beside its points; one whose
-        /// count is not the points' is drawn at the stroke's own.
         fn keepTrail(frame: *Frame, list: *PathList, element: Index, stroke: Stroke, first_point: u32, point_count: u32) PathPaint.Trail {
             if (!features.trails) return .none;
             const keeps_widths = trailFits(frame, element, "widths", stroke.widths.len, point_count);
@@ -1975,8 +1971,6 @@ pub fn Context(comptime config: Config) type {
             return false;
         }
 
-        /// `color` itself, unless the renderer draws only `Color`, when an
-        /// `ExtendedColor` is clamped and the frame told if that changed it.
         fn commandColorOf(frame: *Frame, color: Color) CommandColor {
             if (comptime !clamps_colors) return color;
             if (!color.isStandard()) frame.diagnostics.clamped_colors = true;
@@ -1998,10 +1992,8 @@ pub fn Context(comptime config: Config) type {
             return self.current orelse @panic("zui: elements can only be declared between beginFrame() and endFrame()");
         }
 
-        /// `inline`, like `open`, `box` and `leaf`, so each call site is
-        /// specialized to its element literal: the fields left at their
-        /// defaults cost nothing, and the `Element` is never copied. Out of
-        /// line, declaration was about 35% slower.
+        /// `inline` so each call site specializes on its element literal and
+        /// never copies `Element`; out of line, declaration was about 35% slower.
         inline fn appendElement(self: *Self, frame: *Frame, comptime is_root: bool, element_id: Id, element: Element, kind: ContentKind, record_index: u32) ?Index {
             if (frame.element_count >= max_elements) {
                 self.countDropped(frame, .max_elements);
@@ -2102,10 +2094,8 @@ pub fn Context(comptime config: Config) type {
             list.declared_count += 1;
         }
 
-        /// Lists the declared chrome in tree order, with a `.client` region
-        /// for each element inside a title bar that the pointer must still
-        /// reach. Each element is visited once, from the first chrome
-        /// element on, skipping ahead whenever no title bar is open.
+        /// Lists the declared chrome in tree order, adding a `.client` region
+        /// for each element inside a title bar that the pointer must still reach.
         fn finishChrome(frame: *Frame) void {
             const list = &frame.mutableFrameSlot().chrome_list;
             var next_declared: u32 = 0;
@@ -2171,12 +2161,9 @@ pub fn Context(comptime config: Config) type {
             list.count += 1;
         }
 
-        /// Copies what fits of `content`, cut at a character boundary.
         fn keepFrameText(self: *Self, frame: *Frame, hash: u64, content: []const u8) []const u8 {
-            const room = limits.max_text_bytes - frame.text_bytes_used;
-            var kept = @min(content.len, room);
+            const kept = characterBoundaryLen(content, limits.max_text_bytes - frame.text_bytes_used);
             if (kept < content.len) {
-                while (kept > 0 and content[kept] & 0b1100_0000 == 0b1000_0000) kept -= 1;
                 self.countDroppedTextBytes(frame, content.len - kept);
                 self.recordOverflow(frame, .max_text_bytes, hash);
             }
@@ -2186,8 +2173,15 @@ pub fn Context(comptime config: Config) type {
             return copy;
         }
 
-        /// Gives each node its laid-out bounds, the nearest node around it,
-        /// and, for one that scrolls, where its view lies.
+        /// The longest prefix of at most `max_len` bytes that does not end inside a UTF-8 sequence.
+        fn characterBoundaryLen(bytes: []const u8, max_len: usize) usize {
+            if (bytes.len <= max_len) return bytes.len;
+            var len = max_len;
+            while (len > 0 and bytes[len] & 0b1100_0000 == 0b1000_0000) len -= 1;
+            return len;
+        }
+
+        /// Sets each node's bounds, parent and scroll view from the layout.
         fn finishSemantics(self: *Self, frame: *Frame) void {
             var enclosing: [max_depth]u32 = undefined;
             var depth: usize = 0;
@@ -2222,9 +2216,8 @@ pub fn Context(comptime config: Config) type {
             return default_layout.direction;
         }
 
-        /// A decoration that draws nothing is stored as none, so emission
-        /// skips it as it skips an element without one, unless the element's
-        /// effects need its corners.
+        /// Effects need the element's corners, so a decoration that draws
+        /// nothing is kept for them.
         inline fn keepsDecoration(decoration: *const Decoration, declares_effects: bool) bool {
             return decoration.background != null or decoration.border != null or decoration.materialOf() != null or declares_effects;
         }
@@ -2261,8 +2254,6 @@ pub fn Context(comptime config: Config) type {
             return flags;
         }
 
-        /// Returns false for a duplicate, which in release builds becomes
-        /// non-interactive (safe builds panic).
         fn registerId(frame: *Frame, index: Index) bool {
             const hash = frame.element_id[index];
             var slot: usize = @as(usize, @truncate(hash)) & (id_table_slots - 1);
@@ -2308,30 +2299,24 @@ pub fn Context(comptime config: Config) type {
             frame.diagnostics.needed.set(limit, frame.diagnostics.needed.get(limit) + 1);
         }
 
-        // =============================================================
-        // Input: the record's events, applied against the previous
-        // frame's hit regions
-        // =============================================================
-
         fn applyEvents(self: *Self, frame: *Frame, events: []const input.Event, origin_starts: record_types.OriginStarts) void {
             const input_state = &self.memory.input;
             const results = &self.memory.results;
             input_state.clearFrameEvents();
             if (has_streams) self.memory.stream_input.event_count = 0;
-            // The layout may have moved under a pointer that did not, so every
-            // hovering pointer is hit-tested once a frame even without a move.
+            // The layout may have moved under a still pointer, so every
+            // hovering pointer is hit-tested again.
             for (&input_state.contacts) |*slot| {
                 if (slot.*) |*contact| contact.hover_stale = contact.hovers();
             }
             if (input_state.pending_focus) |requested| {
-                // Checked here as well as at endFrame, so a disabled element
-                // is never focused for long enough to be activated by Enter.
+                // Also checked at endFrame, so Enter cannot activate a disabled element first.
                 if (requested == Id.none.hash or results.isFocusable(requested)) input_state.focus = requested;
                 input_state.pending_focus = null;
             }
 
             if (features.gestures and input_state.coasting_count != 0) self.coast();
-            // Inlined, its loops moved this function's registers and cost every frame's declare 3%.
+            // Inlined, its loops cost every frame's declare 3%.
             if (features.gestures and input_state.decisions_pending) @call(.never_inline, applyRecognitions, .{self});
             if (features.gestures and input_state.drags_active) self.keepDragPayloads();
 
@@ -2362,10 +2347,8 @@ pub fn Context(comptime config: Config) type {
             }
         }
 
-        /// Applies `event` and keeps it for `streamInput`, with the elements
-        /// it was for: the one a pointer pressed is read before the event
-        /// and after it, since a press begins with one and ends with
-        /// another.
+        /// Applies `event` and keeps it for `streamInput`. The pressed element
+        /// is read before the event, for a release, and after it, for a press.
         fn applyEventForStreams(self: *Self, frame: *Frame, event: input.Event) void {
             const input_state = &self.memory.input;
             const pointer_id: ?input.PointerId = switch (event) {
@@ -2537,18 +2520,13 @@ pub fn Context(comptime config: Config) type {
             }
         }
 
-        /// Keeps what fits of a composition, cut at a character, until the
-        /// next one, committed text or focus moving ends it.
         fn keepComposition(frame: *Frame, input_state: *InputState, preedit: input.Composition) void {
             if (preedit.text.len == 0) {
                 input_state.composition = null;
                 return;
             }
-            var kept = @min(preedit.text.len, limits.max_text_input_bytes);
-            if (kept < preedit.text.len) {
-                while (kept > 0 and preedit.text[kept] & 0b1100_0000 == 0b1000_0000) kept -= 1;
-                frame.diagnostics.exceeded.insert(.max_text_input_bytes);
-            }
+            const kept = characterBoundaryLen(preedit.text, limits.max_text_input_bytes);
+            if (kept < preedit.text.len) frame.diagnostics.exceeded.insert(.max_text_input_bytes);
             const needed = &frame.diagnostics.needed;
             needed.set(.max_text_input_bytes, @max(needed.get(.max_text_input_bytes), std.math.lossyCast(u32, preedit.text.len)));
             @memcpy(input_state.composition_text[0..kept], preedit.text[0..kept]);
@@ -2559,9 +2537,9 @@ pub fn Context(comptime config: Config) type {
             input_state.composition = copy;
         }
 
-        /// Keeps an edit of the focused field whole, its text taken from
-        /// the end of the typed text's buffer, or drops and reports it. Text
-        /// typed before it changed the field it was made against.
+        /// Keeps the edit whole, its text stored from the end of the typed-text
+        /// buffer, or drops it. Text typed earlier this frame changed the field
+        /// it was made against.
         fn keepTextEdit(frame: *Frame, input_state: *InputState, edit: input.TextEdit) void {
             if (edit.field != input_state.focus or edit.field == 0 or input_state.text_len != 0) return;
             const needed = &frame.diagnostics.needed;
@@ -2581,10 +2559,7 @@ pub fn Context(comptime config: Config) type {
             input_state.text_edit_count += 1;
         }
 
-        /// Keeps the event for `gamepadEvents`, and on a pad of the
-        /// standard layout presses the key its D-pad, `south` or `east`
-        /// stands for, once for each press, so the widgets work from a
-        /// sofa.
+        /// So the widgets work from a sofa.
         fn applyGamepad(self: *Self, pad_event: input.GamepadEvent) void {
             const input_state = &self.memory.input;
             input_state.gamepad_events[input_state.gamepad_event_count] = pad_event;
@@ -2644,9 +2619,7 @@ pub fn Context(comptime config: Config) type {
             input_state.data_drop_count += 1;
         }
 
-        /// A key that navigates, or any key but a modifier pressed without
-        /// Ctrl, Alt or the system key held: Space on a clicked button
-        /// shows its ring, a shortcut does not.
+        /// Space on a clicked button shows its ring; a shortcut does not.
         fn showsFocus(key_event: input.KeyEvent) bool {
             switch (key_event.key) {
                 .tab => return true,
@@ -2657,7 +2630,6 @@ pub fn Context(comptime config: Config) type {
             return !(held.control or held.alt or held.super);
         }
 
-        /// Escape ends every primary press without a click.
         fn cancelPresses(input_state: *InputState) void {
             for (&input_state.contacts) |*slot| {
                 if (slot.*) |*contact| if (contact.buttons.contains(.primary)) {
@@ -2674,20 +2646,17 @@ pub fn Context(comptime config: Config) type {
             return null;
         }
 
-        /// Hit-tests the contact where it is, rebuilds its hover chain, and
-        /// returns the hot region: the topmost interactive one under it.
+        /// Returns the topmost interactive region under the contact.
         fn refreshHover(self: *Self, contact: *InputState.Slot) ?u32 {
             return self.refreshHoverFrom(contact, self.topmostAt(contact.pointer.position));
         }
 
-        /// The topmost region at `position` in the previous frame, if any.
         fn topmostAt(self: *const Self, position: [2]f32) ?u32 {
             const results = &self.memory.results;
             if (!results.has_frame) return null;
             return results.topmostAt(position);
         }
 
-        /// `refreshHover` with the contact's hit test already done.
         fn refreshHoverFrom(self: *Self, contact: *InputState.Slot, topmost: ?u32) ?u32 {
             const results = &self.memory.results;
             contact.hover_stale = false;
@@ -2707,8 +2676,6 @@ pub fn Context(comptime config: Config) type {
             return hot;
         }
 
-        /// Pressing a focusable element focuses it; pressing anything else
-        /// clears focus.
         fn press(self: *Self, contact: *InputState.Slot, hot: ?u32) void {
             const input_state = &self.memory.input;
             const results = &self.memory.results;
@@ -2724,9 +2691,6 @@ pub fn Context(comptime config: Config) type {
             if (region.flags.focusable) input_state.focus = region.hash;
         }
 
-        /// Answers an assistive technology's request through the same
-        /// queries as the devices it stands in for. A disabled element
-        /// takes none.
         fn applyAction(self: *Self, request: semantics_module.ActionEvent) void {
             const input_state = &self.memory.input;
             const results = &self.memory.results;
@@ -2746,8 +2710,7 @@ pub fn Context(comptime config: Config) type {
             }
         }
 
-        /// Moves a scroll container, or an element that pans, as the wheel
-        /// would: against the content.
+        /// `delta` moves the view, so the content moves against it.
         fn scrollByAction(self: *Self, target: u64, delta: [2]f32) void {
             const results = &self.memory.results;
             const entry = results.find(target) orelse return;
@@ -2767,9 +2730,8 @@ pub fn Context(comptime config: Config) type {
             }
         }
 
-        /// The innermost scroll container under the wheel that can still
-        /// move along an axis takes that axis, unless an element inside it
-        /// pans on that axis: that element takes it as a manipulation.
+        /// Each axis goes to the innermost container that can still scroll on
+        /// it, or to an element inside it that pans on that axis.
         fn applyWheel(self: *Self, wheel: input.Wheel) void {
             const results = &self.memory.results;
             if (!results.has_frame) return;
@@ -2781,12 +2743,12 @@ pub fn Context(comptime config: Config) type {
                     const region = results.regions[region_index];
                     if (!results.hits(&region, wheel.position)) continue;
                     if (features.gestures and !region.flags.scrolls(axis) and region.pans(axis, .mouse)) {
-                        self.memory.input.manipulate(region.hash).translation[axis] -= self.wheelUnits(wheel, axis, region.bounds);
+                        self.memory.input.manipulate(region.hash).translation[axis] -= self.wheelDeltaInLayoutUnits(wheel, axis, region.bounds);
                         break;
                     }
                     if (!region.flags.scrolls(axis)) continue;
                     const offset = self.memory.states.get(region.hash, interaction.ScrollState, self.stateGeneration(), .create) orelse break;
-                    const units = self.wheelUnits(wheel, axis, region.bounds);
+                    const units = self.wheelDeltaInLayoutUnits(wheel, axis, region.bounds);
                     const delta = if (axis == 0 and region.flags.scroll_x_reversed) -units else units;
                     const moved = std.math.clamp(offset.offset[axis] + delta, 0, region.max_scroll[axis]);
                     if (moved != offset.offset[axis]) {
@@ -2798,10 +2760,8 @@ pub fn Context(comptime config: Config) type {
             }
         }
 
-        /// The wheel's delta on `axis` in layout units, a page being
-        /// `scrolled_bounds`' extent on it.
-        fn wheelUnits(self: *const Self, wheel: input.Wheel, axis: usize, scrolled_bounds: style.Rect) f32 {
-            const page = if (axis == 0) scrolled_bounds.width else scrolled_bounds.height;
+        fn wheelDeltaInLayoutUnits(self: *const Self, wheel: input.Wheel, axis: usize, page_bounds: style.Rect) f32 {
+            const page = if (axis == 0) page_bounds.width else page_bounds.height;
             const delta = wheel.delta[axis];
             const line = self.current_environment.ui_font.lineHeight();
             return switch (wheel.unit) {
@@ -2815,9 +2775,8 @@ pub fn Context(comptime config: Config) type {
             };
         }
 
-        /// Control held, the innermost element under the wheel that zooms
-        /// scales about it. False when none does, or the wheel is coasting
-        /// after a scroll, so it scrolls as without Control.
+        /// False, so the wheel scrolls, when nothing under it zooms or the
+        /// wheel is coasting.
         noinline fn zoomByWheel(self: *Self, wheel: input.Wheel) bool {
             if (wheel.delta[1] == 0 or wheel.phase == .momentum or wheel.phase == .momentum_ended) return false;
             const owner = self.zoomOwner(self.topmostAt(wheel.position), wheel.position, wheel.position) orelse return false;
@@ -2825,10 +2784,7 @@ pub fn Context(comptime config: Config) type {
             return true;
         }
 
-        /// A touchpad's pinch zooms what two touches at its position would,
-        /// until it ends, and a hold or a pinch stops what coasts under it.
-        /// What ends a pinch changes nothing, since a platform may not say
-        /// its scale again.
+        /// Ignores the event that ends a pinch: a platform may not repeat its scale.
         noinline fn applyOsGesture(self: *Self, gesture: input.OsGesture) void {
             const input_state = &self.memory.input;
             if (gesture.kind == .swipe) return;
@@ -2859,11 +2815,9 @@ pub fn Context(comptime config: Config) type {
             return scale > 0 and std.math.isNormal(scale);
         }
 
-        /// Past the drag threshold, the pointer's axis locks, and the innermost
-        /// element under its press that pans on that axis and can still
-        /// move that way takes it, so a list inside a list scrolls the
-        /// outer one once the inner one is at its end. From then on each
-        /// move pans that element, and the press belongs to no other.
+        /// Past the drag threshold, the press locks to its main axis and goes to
+        /// the innermost element that pans and can still move that way, so an
+        /// inner list at its end scrolls the outer one.
         fn pan(self: *Self, contact: *InputState.Slot) void {
             const gesture = &contact.gesture;
             const position = contact.pointer.position;
@@ -2891,8 +2845,6 @@ pub fn Context(comptime config: Config) type {
             self.panElement(gesture.pan_owner, delta);
         }
 
-        /// A pan released fast enough goes on moving its element, slowing
-        /// down, in the frames that follow.
         fn fling(self: *Self, frame: *Frame, contact: *const InputState.Slot) void {
             const gesture = &contact.gesture;
             var velocity = gesture.velocity();
@@ -2916,10 +2868,6 @@ pub fn Context(comptime config: Config) type {
             self.state(.{ .hash = owner }, interaction.Momentum).* = .{ .velocity = velocity, .last_moved = gesture.recent[gesture.recent_count - 1].at };
         }
 
-        /// Moves each coasting element on to the record's `now`, before the
-        /// record's events, any of which may stop it. One that
-        /// was not declared last frame, has slowed to a stop or has
-        /// reached the end of its scrolling stops.
         fn coast(self: *Self) void {
             const input_state = &self.memory.input;
             var index: usize = 0;
@@ -2975,12 +2923,8 @@ pub fn Context(comptime config: Config) type {
             return 0;
         }
 
-        /// What recognizers decided last frame. A claimed pointer is the
-        /// recognizer's alone: whatever else it pressed loses the press. A
-        /// declined one is arbitrated as if it had never been held, over
-        /// all its motion since the press. Every decision is taken before
-        /// any declined pointer moves anything, so two pointers declined
-        /// together find each other for a zoom.
+        /// Applies every decision before any declined pointer moves, so two
+        /// pointers declined together can find each other for a zoom.
         fn applyRecognitions(self: *Self) void {
             const contacts = &self.memory.input.contacts;
             self.memory.input.decisions_pending = false;
@@ -3009,8 +2953,6 @@ pub fn Context(comptime config: Config) type {
             }
         }
 
-        /// A tap on the element it pressed: a click, unless the element
-        /// accepts double taps, which delays it.
         fn tap(self: *Self, region_index: u32, contact: *const InputState.Slot, released: input.Pointer) void {
             const region = &self.memory.results.regions[region_index];
             const tapped: input.Click = .{ .modifiers = contact.press_modifiers, .kind = released.kind, .origin = self.memory.input.applying_origin };
@@ -3040,8 +2982,6 @@ pub fn Context(comptime config: Config) type {
             contact.press_target = 0;
         }
 
-        /// Fires the long presses and delayed taps that are due by the
-        /// record's `now`, and asks for a frame when the next one is.
         fn runGestureTimers(self: *Self) void {
             const input_state = &self.memory.input;
             const settings = &self.current_environment;
@@ -3070,9 +3010,6 @@ pub fn Context(comptime config: Config) type {
             }
         }
 
-        /// A second pointer pressed while another is down, both within an
-        /// element that accepts zoom, makes the two zoom the innermost such
-        /// element, taking both from whatever else they pressed or panned.
         fn startZoom(self: *Self, contact: *InputState.Slot, topmost: ?u32) void {
             if (contact.gesture.held()) return;
             const partner = self.freePartner(contact) orelse return;
@@ -3080,10 +3017,6 @@ pub fn Context(comptime config: Config) type {
             zoomTogether(contact, partner, owner.hash);
         }
 
-        /// A declined pointer and another pointer down, both within an
-        /// element that accepts zoom around where the declined one was
-        /// pressed, zoom it. The motion of each that nothing has taken yet,
-        /// since its `panned_to`, zooms at once.
         fn startZoomOnceDeclined(self: *Self, contact: *InputState.Slot) void {
             if (contact.gesture.zooming) return;
             const partner = self.freePartner(contact) orelse return;
@@ -3095,9 +3028,8 @@ pub fn Context(comptime config: Config) type {
             self.zoomBy(owner.hash, partner_from, partner.pointer.position, contact.pointer.position);
         }
 
-        /// Another primary pointer down that is not zooming, held or dragging.
-        /// It and the zoom's other helpers are inline because, called out of
-        /// line, they moved the input loop's registers and cost declare 3%.
+        /// Inline: out of line, the zoom helpers moved the input loop's
+        /// registers and cost declare 3%.
         inline fn freePartner(self: *Self, contact: *const InputState.Slot) ?*InputState.Slot {
             for (&self.memory.input.contacts) |*slot| {
                 if (slot.*) |*other| if (other != contact and other.buttons.contains(.primary) and !other.gesture.zooming and !other.gesture.held() and other.gesture.drag_source == 0) return other;
@@ -3105,8 +3037,6 @@ pub fn Context(comptime config: Config) type {
             return null;
         }
 
-        /// The innermost region at or around `topmost` that zooms and holds
-        /// both positions.
         inline fn zoomOwner(self: *Self, topmost: ?u32, position: [2]f32, partner_position: [2]f32) ?*const Results.Region {
             const results = &self.memory.results;
             var region_index = topmost orelse return null;
@@ -3135,7 +3065,6 @@ pub fn Context(comptime config: Config) type {
             return null;
         }
 
-        /// The pointer still down goes on panning the element, if it pans.
         fn endZoom(self: *Self, contact: *InputState.Slot) void {
             if (!contact.gesture.zooming) return;
             contact.gesture.zooming = false;
@@ -3147,16 +3076,12 @@ pub fn Context(comptime config: Config) type {
             partner.gesture.pan_axes = if (entry.region == interaction.no_region) .none else results.regions[entry.region].panAxes(partner.pointer.kind);
         }
 
-        /// The motion of one of two zooming pointers, as the change in their
-        /// centroid, their distance and their angle.
         fn applyZoom(self: *Self, contact: *InputState.Slot, partner: *const InputState.Slot) void {
             const before = contact.gesture.panned_to;
             contact.gesture.panned_to = contact.pointer.position;
             self.zoomBy(contact.gesture.pan_owner, before, contact.pointer.position, partner.pointer.position);
         }
 
-        /// One pointer moving from `before` to `after` while the other
-        /// stays at `other`.
         inline fn zoomBy(self: *Self, owner_hash: u64, before: [2]f32, after: [2]f32, other: [2]f32) void {
             const centroid_before: [2]f32 = .{ (before[0] + other[0]) / 2, (before[1] + other[1]) / 2 };
             const centroid_after: [2]f32 = .{ (after[0] + other[0]) / 2, (after[1] + other[1]) / 2 };
@@ -3199,8 +3124,6 @@ pub fn Context(comptime config: Config) type {
             return false;
         }
 
-        /// The pointer drags `source` from now until it lifts, and nothing
-        /// else pans, zooms, recognizes or taps with it.
         fn startDragging(self: *Self, contact: *InputState.Slot, source_hash: u64) void {
             const gesture = &contact.gesture;
             self.endZoom(contact);
@@ -3214,8 +3137,6 @@ pub fn Context(comptime config: Config) type {
             self.memory.input.drags_active = true;
         }
 
-        /// A drag with a payload is dropped where it was released; one
-        /// without is not dropped anywhere.
         fn releaseDrag(self: *Self, contact: *InputState.Slot) void {
             const input_state = &self.memory.input;
             const gesture = &contact.gesture;
@@ -3227,8 +3148,7 @@ pub fn Context(comptime config: Config) type {
             gesture.drag_payload = 0;
         }
 
-        /// A payload stays while its drag lasts, however long its source
-        /// goes without being declared or given it again.
+        /// Touches each payload so it outlives a source that goes undeclared.
         fn keepDragPayloads(self: *Self) void {
             const input_state = &self.memory.input;
             input_state.drags_active = false;
@@ -3240,8 +3160,6 @@ pub fn Context(comptime config: Config) type {
             }
         }
 
-        /// Whether the hit test at `position` passes through the region of
-        /// `hash`: the topmost region there, or one around it.
         fn hitPassesThrough(self: *const Self, position: [2]f32, hash: u64) bool {
             const results = &self.memory.results;
             if (!results.has_frame) return false;
@@ -3253,9 +3171,7 @@ pub fn Context(comptime config: Config) type {
             return false;
         }
 
-        /// The contact dragging `source`, or else one whose press, still
-        /// down, began on it, which starts dragging it.
-        fn dragContact(self: *Self, source_hash: u64) ?*InputState.Slot {
+        fn findOrStartDragContact(self: *Self, source_hash: u64) ?*InputState.Slot {
             for (&self.memory.input.contacts) |*slot| {
                 if (slot.*) |*contact| if (contact.gesture.drag_source == source_hash) return contact;
             }
@@ -3269,16 +3185,12 @@ pub fn Context(comptime config: Config) type {
             return null;
         }
 
-        /// Whether content following the pointer by `motion` along `axis`
-        /// would move: always for an element that does not scroll.
         fn canFollow(self: *Self, region: *const Results.Region, axis: usize, motion: f32) bool {
             if (!region.flags.scrolls(axis)) return true;
             const offset = if (self.memory.states.get(region.hash, interaction.ScrollState, self.stateGeneration(), .existing_only)) |scroll| scroll.offset[axis] else 0;
             return if (offsetChange(region.flags, axis, motion) < 0) offset > 0 else offset < region.max_scroll[axis];
         }
 
-        /// Content follows the pointer, so the offset moves against it,
-        /// except on a reversed axis.
         fn offsetChange(flags: interaction.RegionFlags, axis: usize, motion: f32) f32 {
             return if (axis == 0 and flags.scroll_x_reversed) motion else -motion;
         }
@@ -3299,24 +3211,14 @@ pub fn Context(comptime config: Config) type {
             }
         }
 
-        // =============================================================
-        // Interaction queries: each answers for the previous frame
-        // =============================================================
-
-        /// True for the topmost interactive element under a hovering
-        /// pointer and for each interactive ancestor that also contains it.
+        /// True while a mouse or pen is over this interactive element or an
+        /// interactive one inside it.
         pub fn hovered(self: *const Self, element_id: Id) bool {
             return self.memory.input.isHovered(element_id.hash);
         }
 
-        /// What pointers and the wheel did to `element_id` this frame,
-        /// summed, or null when nothing moved it. `translation` is how far
-        /// the content should move: with a pointer that pans the element,
-        /// with the centroid of two that zoom it, and against the wheel.
-        /// Two pointers or a touchpad's pinch zooming it also scale and
-        /// rotate it, about `pivot`, where their centroid ended, and
-        /// Control with the wheel scales it about the wheel. A scroll container scrolls itself
-        /// and reports it here too.
+        /// What pointers, a pinch and the wheel did to `element_id` this frame,
+        /// summed, or null; a scroll container reports its own scrolling too.
         ///
         /// ```zig
         /// if (ui.manipulation(.of("map"))) |moved| {
@@ -3330,17 +3232,15 @@ pub fn Context(comptime config: Config) type {
             return self.memory.input.manipulationOf(element_id.hash);
         }
 
-        /// A second tap on `element_id`, within the double-tap window of
-        /// the first, this frame. Only for an element that declares
+        /// A second tap on `element_id` this frame, for an element that declares
         /// `.gestures.double_tap`, whose single taps are clicked late.
         pub fn doubleTapped(self: *const Self, element_id: Id) bool {
             comptime requireFeature(.gestures, "doubleTapped()");
             return !element_id.isNone() and self.memory.input.isDoubleTapped(element_id.hash);
         }
 
-        /// This frame's events of the pointers pressed on `element_id`, an
-        /// element that declares `.gestures.custom`, until it declines
-        /// them, in order. Every other gesture waits for its decision.
+        /// This frame's events, in order, of the pointers a `.gestures.custom`
+        /// element holds until it declines them.
         pub fn pointerEvents(self: *const Self, element_id: Id) input.PointerEvents {
             comptime requireFeature(.gestures, "pointerEvents()");
             const input_state = &self.memory.input;
@@ -3355,9 +3255,8 @@ pub fn Context(comptime config: Config) type {
             self.decide(pointer, .claimed);
         }
 
-        /// The recognizer that holds `pointer` gives it up: from the next
-        /// frame on it pans, zooms and taps as if it had never been held,
-        /// with all its motion since the press.
+        /// From the next frame, `pointer` pans, zooms and taps as if never
+        /// held, with all its motion since the press.
         pub fn decline(self: *Self, pointer: input.PointerId) void {
             comptime requireFeature(.gestures, "decline()");
             self.decide(pointer, .declined);
@@ -3371,8 +3270,8 @@ pub fn Context(comptime config: Config) type {
             self.memory.input.decisions_pending = true;
         }
 
-        /// The drag of `source_id` while a pointer drags it: past the touch
-        /// slop on an element that declares `.gestures.drag`, or since
+        /// The drag of `source_id` while a pointer drags it: past the drag
+        /// threshold on an element that declares `.gestures.drag`, or since
         /// `startDrag`. Null once the pointer lifts.
         pub fn dragging(self: *const Self, source_id: Id) ?input.Drag {
             comptime requireFeature(.gestures, "dragging()");
@@ -3387,13 +3286,9 @@ pub fn Context(comptime config: Config) type {
             return null;
         }
 
-        /// Gives the drag of `source_id` its payload, in the state table under
-        /// it, replacing any it had. When nothing drags it yet but
-        /// a pointer's press on it is still down, that pointer starts dragging
-        /// it now, taken from whatever else it pressed or panned: after a
-        /// long press, say, or from a recognizer that claimed it. A drag
-        /// released in the record that started it, before declaration could
-        /// give it a payload, drops nothing.
+        /// Gives the drag of `source_id` its payload; a press still down on it
+        /// starts the drag now. A drag released before any payload was given
+        /// drops nothing.
         ///
         /// ```zig
         /// ui.box(.{ .id = card, .gestures = .{ .drag = true } });
@@ -3404,16 +3299,13 @@ pub fn Context(comptime config: Config) type {
             const Payload = interaction.DragPayload(@TypeOf(payload));
             comptime state_table.checkStateType(@TypeOf(payload));
             if (source_id.isNone()) return;
-            const contact = self.dragContact(source_id.hash) orelse return;
+            const contact = self.findOrStartDragContact(source_id.hash) orelse return;
             self.state(source_id, Payload).* = .{ .value = payload };
             contact.gesture.drag_payload = state_table.typeHash(Payload);
         }
 
-        /// The payload of a drag released on `target` this frame, if it is a
-        /// `Payload`: never another type's, reinterpreted. `target` is any
-        /// element with a hit region (interactive, scrolling or declaring a
-        /// gesture) that the hit test at the release passes through, so a
-        /// list and the row the drag was released on both receive it.
+        /// The payload of a drag of type `Payload` released on `target` this
+        /// frame; every hit region the release passes through receives it.
         ///
         /// ```zig
         /// if (ui.dropped(column, CardRef)) |moved| app.moveCard(moved, column_index);
@@ -3431,9 +3323,8 @@ pub fn Context(comptime config: Config) type {
             return null;
         }
 
-        /// The payload of a drag whose pointer is over `target` now, if it
-        /// is a `Payload`, for a target to show that it would take it.
-        /// Over `target` as `dropped` means it.
+        /// The payload of type `Payload` of a drag over `target` now, for
+        /// showing that it would be accepted.
         pub fn draggedOver(self: *Self, target: Id, comptime Payload: type) ?Payload {
             comptime requireFeature(.gestures, "draggedOver()");
             if (target.isNone()) return null;
@@ -3518,21 +3409,19 @@ pub fn Context(comptime config: Config) type {
             if (!@field(features, @tagName(feature))) @compileError("zui: " ++ api ++ " needs Config.features." ++ @tagName(feature) ++ " = true");
         }
 
-        /// A pointer whose press began on this element is still down.
+        /// A primary press that began on this element is still down.
         pub fn pressed(self: *const Self, element_id: Id) bool {
             return !element_id.isNone() and self.memory.input.isPressed(element_id.hash);
         }
 
-        /// A press and a release on this element by the same pointer, or
-        /// Enter or Space while it is focused.
+        /// A primary click on this element this frame: by a pointer, Enter or
+        /// Space while focused, or an `invoke` action.
         pub fn clicked(self: *const Self, element_id: Id) bool {
             return !element_id.isNone() and self.memory.input.isClicked(element_id.hash);
         }
 
-        /// This frame's latest click of any button on the element: a press
-        /// and a release of one button by one pointer, Enter or Space while
-        /// it is focused, or an `invoke` action. A secondary click is also
-        /// `contextRequested`.
+        /// This frame's latest click of any button on the element; a secondary
+        /// click is also `contextRequested`.
         ///
         /// ```zig
         /// if (ui.click(row)) |click| {
@@ -3556,12 +3445,10 @@ pub fn Context(comptime config: Config) type {
             return self.memory.input.originsActingOn(element_id.hash);
         }
 
-        /// This frame's input for `element_id`, a content stream's element,
-        /// for the application to pass on to what draws the stream: pointer
-        /// events over it or pressed on it, their positions from its
-        /// top-left as hit testing finds them, and key and text events
-        /// while it is focused. Nothing without an id, or for an element
-        /// that is not interactive.
+        /// This frame's input for a content stream's element: pointer events
+        /// over or pressed on it, from its top-left, and key and text events
+        /// while it is focused. Empty for an element without an id, or one that
+        /// is not interactive or is disabled.
         ///
         /// ```zig
         /// var events = ui.streamInput(.of("minimap"));
@@ -3596,8 +3483,7 @@ pub fn Context(comptime config: Config) type {
             return !element_id.isNone() and self.memory.input.focus == element_id.hash;
         }
 
-        /// The element with keyboard focus, or `.none`, for a dialog to give
-        /// focus back to when it closes.
+        /// The element with keyboard focus, or `.none`.
         ///
         /// ```zig
         /// if (opening) dialog_state.opener = ui.focusedId();
@@ -3624,14 +3510,10 @@ pub fn Context(comptime config: Config) type {
             return .idle;
         }
 
-        /// Whether the focused element is to show its ring, as browsers
-        /// decide `:focus-visible`: on at Tab, an arrow or any key pressed
-        /// without Ctrl, Alt or the system key, from a keyboard, a gamepad
-        /// or a remote alike, and at an accessibility action that moves
-        /// focus; off at a pointer's release, unless Escape cancelled its
-        /// press. Hover, the wheel and `requestFocus` leave it as it is. A
-        /// custom control draws its ring as the widgets do; one that takes
-        /// typed text shows it whenever `focused`.
+        /// Whether the focused element shows its ring, as browsers decide
+        /// `:focus-visible`: on at Tab, an arrow, or a key without Ctrl, Alt or
+        /// the system key, and at an accessibility focus action; off at a
+        /// pointer's release unless Escape cancelled its press.
         ///
         /// ```zig
         /// .border = if (ui.focused(id) and ui.focusVisible()) focus_ring else null,
@@ -3640,9 +3522,8 @@ pub fn Context(comptime config: Config) type {
             return self.memory.input.focus_visible;
         }
 
-        /// What made the last press, of a pointer's button or of a key, which
-        /// stays until the next one; null before any. A dialog asks it as it
-        /// opens, to be a sheet only for a touch.
+        /// What made the last press of a button or key, kept until the next
+        /// one; null before any.
         ///
         /// ```zig
         /// const by_touch = ui.lastPressDevice() == .touch;
@@ -3665,7 +3546,7 @@ pub fn Context(comptime config: Config) type {
             return .{ pointer.position[0] - rect.x, pointer.position[1] - rect.y };
         }
 
-        /// The mouse, or the first touch still down.
+        /// The mouse or a pen, or else the first touch still down.
         pub fn primaryPointer(self: *const Self) ?input.Pointer {
             return self.memory.input.primaryPointer();
         }
@@ -3684,8 +3565,7 @@ pub fn Context(comptime config: Config) type {
             return self.memory.input.physicalKeyPressed(key);
         }
 
-        /// This frame's key presses in the order they happened, for
-        /// widgets where order matters (Home then Right is not Right then Home).
+        /// This frame's key presses in order (Home then Right is not Right then Home).
         pub fn keyEvents(self: *const Self) []const input.KeyEvent {
             const input_state = &self.memory.input;
             return input_state.key_events[0..input_state.key_event_count];
@@ -3697,21 +3577,17 @@ pub fn Context(comptime config: Config) type {
             return input_state.text[0..input_state.text_len];
         }
 
-        /// The focused field's composition as it stands, kept across frames
-        /// until the input method ends or commits it. A field draws its
-        /// text at the caret, over `replace` when it has one, without
-        /// changing its own text.
+        /// The focused field's composition, kept across frames until the input
+        /// method ends or commits it; a field draws it at the caret without
+        /// changing its text.
         pub fn composition(self: *const Self) ?input.Composition {
             const input_state = &self.memory.input;
             const composing = input_state.composition orelse return null;
             return if (composing.field == input_state.focus) composing else null;
         }
 
-        /// The host's edits of the focused field this frame, in order. A
-        /// field applies each that names its current revision, without
-        /// advancing it, and drops one that names an older revision. An edit
-        /// that came after typed text is left out: that text changed the
-        /// field under it.
+        /// The host's edits of the focused field this frame, in order; an edit
+        /// after typed text is left out.
         ///
         /// ```zig
         /// for (ui.textEdits()) |edit| if (edit.revision == draft.revision) draft.replace(edit.replace, edit.text, edit.selection);
@@ -3728,8 +3604,7 @@ pub fn Context(comptime config: Config) type {
             return input_state.data_drops[0..input_state.data_drop_count];
         }
 
-        /// This frame's gamepad events, in order. The core keeps no pad's
-        /// state; keep what you need in `state(id, T)`.
+        /// This frame's gamepad events, in order; the core keeps no pad state.
         ///
         /// ```zig
         /// for (ui.gamepadEvents()) |pad_event| switch (pad_event.change) {
@@ -3757,10 +3632,6 @@ pub fn Context(comptime config: Config) type {
         pub fn lifecycle(self: *const Self) input.LifecycleSet {
             return self.memory.input.lifecycle;
         }
-
-        // =============================================================
-        // Persistent state
-        // =============================================================
 
         /// State for `element_id` that survives across frames while the id
         /// keeps being used. Created zeroed. If the table is full, returns
