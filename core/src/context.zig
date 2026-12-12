@@ -2990,12 +2990,12 @@ pub fn Context(comptime config: Config) type {
             if (gesture.drag_source != 0) return;
             if (gesture.zooming) if (self.zoomPartner(contact)) |partner| return self.applyZoom(contact, partner);
             if (gesture.held()) return;
-            if (!gesture.past_slop) {
+            if (!gesture.past_drag_threshold) {
                 const moved: [2]f32 = .{ position[0] - gesture.press_position[0], position[1] - gesture.press_position[1] };
                 const distance_squared = moved[0] * moved[0] + moved[1] * moved[1];
                 const threshold = self.current_environment.drag_threshold;
                 if (distance_squared == 0 or distance_squared < threshold * threshold) return;
-                gesture.past_slop = true;
+                gesture.past_drag_threshold = true;
                 gesture.long_press_owner = 0;
                 const axis: usize = if (@abs(moved[0]) >= @abs(moved[1])) 0 else 1;
                 const owner = self.panOwner(gesture.press_position, axis, moved[axis], contact.pointer.kind) orelse return;
@@ -3241,7 +3241,7 @@ pub fn Context(comptime config: Config) type {
             for ([_]*InputState.Slot{ contact, partner }) |zooming| {
                 zooming.gesture.pan_owner = owner_hash;
                 zooming.gesture.zooming = true;
-                zooming.gesture.past_slop = true;
+                zooming.gesture.past_drag_threshold = true;
                 zooming.gesture.long_press_owner = 0;
                 zooming.gesture.panned_to = zooming.pointer.position;
                 if (zooming.press_target != owner_hash) zooming.press_target = 0;
@@ -3325,7 +3325,7 @@ pub fn Context(comptime config: Config) type {
             const gesture = &contact.gesture;
             self.endZoom(contact);
             gesture.drag_source = source_hash;
-            gesture.past_slop = true;
+            gesture.past_drag_threshold = true;
             gesture.pan_owner = 0;
             gesture.pan_axes = .none;
             gesture.long_press_owner = 0;

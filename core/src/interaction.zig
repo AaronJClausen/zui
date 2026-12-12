@@ -474,9 +474,8 @@ pub const PointerGesture = struct {
     /// The axes the owner takes: the one the pointer locked to, or both
     /// when the owner pans on both.
     pan_axes: Gestures.Pan,
-    /// Past the drag threshold, so the pan has been arbitrated, whether or not
-    /// an element took it.
-    past_slop: bool,
+    /// The pan has been arbitrated, whether or not an element took it.
+    past_drag_threshold: bool,
     /// One of two pointers zooming `pan_owner`.
     zooming: bool,
     pressed_at: Instant,
@@ -500,7 +499,7 @@ pub const PointerGesture = struct {
     drag_payload: u64,
 
     pub fn pressedAt(pointer: input.Pointer) PointerGesture {
-        var gesture: PointerGesture = .{ .press_position = pointer.position, .panned_to = pointer.position, .pan_owner = 0, .pan_axes = .none, .past_slop = false, .zooming = false, .pressed_at = pointer.at, .long_press_owner = 0, .long_pressed = false, .recent = undefined, .recent_count = 0, .recognizer = 0, .recognition = .undecided, .decided = .undecided, .drag_source = 0, .drag_payload = 0 };
+        var gesture: PointerGesture = .{ .press_position = pointer.position, .panned_to = pointer.position, .pan_owner = 0, .pan_axes = .none, .past_drag_threshold = false, .zooming = false, .pressed_at = pointer.at, .long_press_owner = 0, .long_pressed = false, .recent = undefined, .recent_count = 0, .recognizer = 0, .recognition = .undecided, .decided = .undecided, .drag_source = 0, .drag_payload = 0 };
         gesture.sample(pointer);
         return gesture;
     }
