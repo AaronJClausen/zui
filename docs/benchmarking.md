@@ -3,9 +3,9 @@
 `zig build bench` times every scenario, `zig build counts` counts its
 instructions under Callgrind, which no machine's noise can move, and
 `zig build bench-compare -- <base>` judges a change in time between two
-commits on one machine; [development.md](development.md#the-roots-steps)
-lists their flags. This page is how to get numbers worth trusting out of
-them.
+commits on one machine, which two runs of `bench` cannot;
+[development.md](development.md#the-roots-steps) lists their flags. This
+page is how to get numbers worth trusting out of them.
 
 ## Profiling
 
@@ -488,8 +488,9 @@ zig build bench-report -- ~/zui-results
 Each result lands in `<dir>/<machine fingerprint>/<commit>.json`, with
 the OS and its version, the CPU, its cores and caches, the target the
 benchmark was built for, and the power settings. `bench-report` divides
-each machine's times by its own box tree's and lists the scenarios whose
-relative cost differs most between machines.
+each machine's times by its own box tree's, phase by phase, and lists
+the scenarios whose relative cost differs most between machines: the
+ones a platform treats differently.
 
 Hardware counters come from `perf_event_open` on Linux, on x86-64 and
 ARM alike, but only on bare metal: WSL2, Docker on Windows and GitHub's

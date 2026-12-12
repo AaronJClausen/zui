@@ -1,17 +1,3 @@
-//! ```sh
-//! zig build bench                                  # print the tables
-//! zig build bench -- --check-targets               # fail if a SPEC.md §20.2 budget is missed
-//! zig build bench -- --json results.json           # save each scenario's fastest declaration and layout
-//! zig build bench -- --core 3 --machine-json m.json # pin to core 3, raise priority, record the machine
-//! ZUI_BENCH_LAYOUT_SEED=7 zig build bench          # move the stack and each Context's memory
-//! zig build bench -Dbench-layout-seed=7            # move the code
-//! zig build bench -- --counters                    # also count cycles, instructions and misses (Linux)
-//! zig build bench -- --core 3 --results-dir ~/zui-results  # keep this machine's results, for bench-report
-//! ```
-//!
-//! Two commits are compared with `zig build bench-compare`, never by two
-//! runs of this.
-
 const std = @import("std");
 const zui = @import("zui");
 const Io = std.Io;
@@ -43,8 +29,7 @@ const ClickedInteractiveBoxTree = scenes.ClickedInteractiveBoxTree;
 const RenderedLabels = scenes.RenderedLabels;
 const eventsOf = scenes.eventsOf;
 
-/// Text measurement with the cost profile of a shaping engine: about a
-/// microsecond for a short word.
+/// Costs about a microsecond for a short word, like a shaping engine.
 fn ShapingText(comptime thread_safe: bool) type {
     return struct {
         const Self = @This();
@@ -62,7 +47,6 @@ fn ShapingText(comptime thread_safe: bool) type {
     };
 }
 
-/// One phase's times over a scenario's timed frames.
 const Spread = struct {
     min_ns: u64,
     median_ns: u64,
@@ -82,14 +66,12 @@ const Spread = struct {
 const Measurement = struct {
     name: []const u8,
     elements: u32,
-    /// `beginFrame` and the scene's `open`/`close` calls: everything before `endFrame`.
+    /// Everything before `endFrame`.
     declare: Spread,
-    /// Layout and emission: the time `endFrame` takes.
+    /// `endFrame`: layout and emission.
     layout: Spread,
-    /// A renderer reading the frame's commands, for a scene that declares
-    /// `readCommands`.
+    /// Only for a scene that declares `readCommands`.
     read: ?Spread = null,
-    /// Declaration, layout and emission together.
     frame_median_ns: u64,
     /// Each event's fewest per frame, with `--counters`.
     declare_counts: ?counters.Counts = null,
@@ -102,31 +84,27 @@ const Measurement = struct {
 
 const max_timed_frames = 400;
 
-/// Bytes of padding at the start of the code, so every function after it
-/// lands somewhere else: 0 to 4080, in steps of the 16 bytes functions are
-/// aligned to. LLVM emits module assembly before any function.
-const code_shift = if (bench_options.layout_seed == 0) 0 else (bench_options.layout_seed *% 0x9e3779b97f4a7c15 >> 56) * 16;
+/// LLVM emits module assembly before any function, so padding it moves all
+/// code: 0 to 4080 bytes, in steps of the 16 bytes functions are aligned to.
+const code_padding_bytes = if (bench_options.layout_seed == 0) 0 else (bench_options.layout_seed *% 0x9e3779b97f4a7c15 >> 56) * 16;
 
 comptime {
-    if (code_shift > 0) asm (std.fmt.comptimePrint(".text\n.skip {d}\n", .{code_shift}));
+    if (code_padding_bytes > 0) asm (std.fmt.comptimePrint(".text\n.skip {d}\n", .{code_padding_bytes}));
 }
 
-/// Where a run puts its stack and each scenario's `Context` memory, chosen
-/// by `ZUI_BENCH_LAYOUT_SEED`. Moving them shows how much of a time comes
-/// from where things happen to land: a cache set, a 4 KiB alias, a split
-/// line. Without a seed, both shifts are zero.
+/// Moves the stack and each scenario's `Context` memory, chosen by
+/// `ZUI_BENCH_LAYOUT_SEED`, to show how much of a time comes from where
+/// things land: a cache set, a 4 KiB alias, a split line.
 const Layout = struct {
-    /// The stack moves down by this many 64-byte steps, up to 4 KiB.
+    /// 64 bytes each.
     stack_steps: u6 = 0,
-    /// Each `Context` starts this many bytes into a larger allocation, a
-    /// multiple of `heap_step` under 4 KiB.
+    /// Where each `Context` starts in a larger allocation.
     heap_offset: usize = 0,
-    /// Counts each phase of the compared scenarios, with `--counters`.
     counter_group: ?*counters.Group = null,
 
     const environment_variable = "ZUI_BENCH_LAYOUT_SEED";
     const heap_span = 4096;
-    /// Every `Context`'s buffer alignment, the cache line, divides this.
+    /// A multiple of every `Context`'s buffer alignment, the cache line.
     const heap_step = @max(128, std.atomic.cache_line);
 
     fn fromSeed(seed: u64) Layout {
@@ -147,7 +125,6 @@ const Layout = struct {
         return fromSeed(seed);
     }
 
-    /// Runs `entry` with the stack moved down by `stack_steps`.
     fn runShifted(layout: Layout, entry: Entry, io: Io, gpa: std.mem.Allocator) anyerror!Run {
         switch (layout.stack_steps) {
             inline else => |steps| return StackShift(steps).run(entry, layout, io, gpa),
@@ -170,8 +147,6 @@ fn Scenario(comptime limits: zui.Limits, comptime Text: type, comptime Scene: ty
         const Ui = zui.Context(.{ .limits = limits, .Text = Text });
         const reads_commands = @hasDecl(Scene, "readCommands");
 
-        /// Times `frame_count` frames after `warmup_frames`, in a fresh
-        /// Context whose allocator counts every call after `init`.
         fn run(io: Io, gpa: std.mem.Allocator, layout: Layout, warmup_frames: usize, frame_count: usize) !Measurement {
             comptime std.debug.assert(Layout.heap_step % Ui.buffer_alignment == 0);
             var text: Text = .{};
@@ -205,8 +180,7 @@ fn Scenario(comptime limits: zui.Limits, comptime Text: type, comptime Scene: ty
                 ui.beginFrame(&.{ .params = .{ .now = .zero, .viewport = .{ 1600, 1200 } }, .events = eventsOf(&scene, warmup_frames + index) });
                 scene.declare(&ui, warmup_frames + index);
                 const declare_end = Io.Timestamp.now(io, .awake);
-                // Reading the counters between the phases stays out of
-                // both phases' times.
+                // Counter reads stay out of both phases' times.
                 const layout_start = if (group) |counting_group| started: {
                     counting_group.stop();
                     fewest(&declare_counts, try counting_group.read());
@@ -305,9 +279,6 @@ const shaping_limits: zui.Limits = .{
     .parallel_measure_capacity = 8192,
 };
 
-/// Cold frames whose measurements cost about a microsecond
-/// each, as with a shaping engine, measured on one thread and then across
-/// the `Io`'s threads.
 fn ShapedTextWall(comptime parallel: bool) type {
     return struct {
         const Self = @This();
@@ -321,8 +292,6 @@ fn ShapedTextWall(comptime parallel: bool) type {
     };
 }
 
-/// Frames rendered on a second thread while the next one is
-/// declared and laid out, against the same work on one thread.
 fn framesPerSecond(io: Io, gpa: std.mem.Allocator, render_thread: bool) !f64 {
     const Ui = zui.Context(.{ .limits = text_limits, .Text = GlyphTableText });
     var text: GlyphTableText = .{};
@@ -366,9 +335,9 @@ fn renderFrames(comptime Ui: type) fn (Io, *Ui, *Io.Queue(*const Ui.Frame)) void
     }.render;
 }
 
-/// A renderer that reads every command and then takes 200 µs, about as
-/// long as declaring and laying out the frame. A clock-bounded wait rather
-/// than arithmetic, which the optimizer is free to shorten.
+/// Reads every command, then waits 200 µs, about the time to declare and lay
+/// out the frame. The wait is bounded by the clock, not by arithmetic the
+/// optimizer could shorten.
 fn simulateRender(comptime Ui: type, io: Io, frame: *const Ui.Frame) void {
     var checksum: f32 = 0;
     for (frame.commands()) |command| checksum += command.bounds.x;
@@ -391,8 +360,8 @@ fn startupMeasurement(name: []const u8, times: *[startup_samples]u64) StartupMea
 
 const DefaultUi = zui.Context(.{ .Text = GlyphTableText });
 
-/// Each sample gets memory the process has never touched, so its page
-/// faults are timed, as they are when an application starts.
+/// Each sample gets memory the process has never touched, so page faults count
+/// as they do when an application starts.
 fn timeInit(io: Io, gpa: std.mem.Allocator) !StartupMeasurement {
     var text: GlyphTableText = .{};
     var times: [startup_samples]u64 = undefined;
@@ -407,16 +376,16 @@ fn timeInit(io: Io, gpa: std.mem.Allocator) !StartupMeasurement {
 
 var init_buffer: [DefaultUi.required_bytes]u8 align(DefaultUi.buffer_alignment) = undefined;
 
-/// Only the first sample touches `init_buffer` for the first time, so this
-/// is the time zui itself spends preparing memory.
+/// Only the first sample page-faults `init_buffer`, so the fastest sample is
+/// the time zui itself spends preparing memory.
 fn timeInitBuffer(io: Io, _: std.mem.Allocator) !StartupMeasurement {
     var text: GlyphTableText = .{};
     var times: [startup_samples]u64 = undefined;
     for (&times) |*time| {
         const start = Io.Timestamp.now(io, .awake);
         var ui = try DefaultUi.initBuffer(&init_buffer, io, &text);
-        // Nothing else reads `init_buffer`, so without this LLVM deletes
-        // every write `initBuffer` makes to it, and the sample times nothing.
+        // Nothing else reads `init_buffer`: without this LLVM deletes
+        // `initBuffer`'s writes and the sample times nothing.
         std.mem.doNotOptimizeAway(&ui);
         time.* = @intCast(start.durationTo(Io.Timestamp.now(io, .awake)).nanoseconds);
         ui.deinit(undefined);
@@ -424,8 +393,7 @@ fn timeInitBuffer(io: Io, _: std.mem.Allocator) !StartupMeasurement {
     return startupMeasurement("initBuffer, default config", &times);
 }
 
-/// The first frame of each new `Context`: every measurement misses the
-/// cache, and the frame's memory is touched for the first time.
+/// Every measurement misses the cache and the frame's memory is untouched.
 fn FirstFrame(comptime name: []const u8, comptime limits: zui.Limits, comptime Scene: type) type {
     return struct {
         const Ui = zui.Context(.{ .limits = limits, .Text = GlyphTableText });
@@ -466,12 +434,11 @@ const Run = union(enum) {
 };
 
 const Kind = enum {
-    /// Single-threaded frames, whose times don't depend on what the
-    /// machine's other cores are doing: the ones `bench-compare` compares.
+    /// Single-threaded, so other cores do not move the times.
     compared_frames,
     reported_frames,
-    /// Runs after every other scenario, because its page faults are part
-    /// of what it times, and they depend on memory no scenario touched yet.
+    /// Runs after every other scenario: its page faults depend on memory no
+    /// scenario has touched yet.
     startup,
     render_thread,
 
@@ -518,7 +485,6 @@ fn timeRenderThread(io: Io, gpa: std.mem.Allocator, _: Layout) anyerror!Run {
 const shaped_one_thread = "shaped text, one thread";
 const shaped_parallel = "shaped text, parallel";
 
-/// Every scenario, in the order the tables print them.
 const entries = [_]Entry{
     frames(.compared_frames, BoxTree.limits, GlyphTableText, BoxTree),
     frames(.compared_frames, StaticBoxTree.limits, GlyphTableText, StaticBoxTree),
@@ -567,21 +533,18 @@ const Options = struct {
     machine_json_path: ?[]const u8 = null,
     print_capabilities: bool = false,
     list_scenarios: bool = false,
-    /// Indices into `entries`; empty runs every scenario.
-    selected: std.ArrayList(usize) = .empty,
+    selected_entry_indices: std.ArrayList(usize) = .empty,
     order_seed: ?u64 = null,
     counters: bool = false,
     results_dir: ?[]const u8 = null,
-    /// Names the commit in `--results-dir`; otherwise git is asked.
-    commit: ?[]const u8 = null,
+    results_commit: ?[]const u8 = null,
 };
 
-/// What `--capabilities` prints, so `bench-compare` can tell which options
-/// a commit's benchmark understands. A benchmark from before this option
-/// fails on it with `UnknownArgument`. `bench-install` names the build
-/// step that installs this executable, so it can be run without the build
-/// runner. `layout-seed` reads `ZUI_BENCH_LAYOUT_SEED`; `code-layout` is
-/// the `-Dbench-layout-seed` build option.
+/// Tells `bench-compare` which options a commit's benchmark understands; one
+/// from before `--capabilities` fails on it with `UnknownArgument`.
+/// `bench-install` is the build step that installs this executable.
+/// `layout-seed` is `ZUI_BENCH_LAYOUT_SEED`, `code-layout` the
+/// `-Dbench-layout-seed` build option.
 const capabilities = "core machine-json scenarios bench-install layout-seed code-layout counters";
 
 fn parseOptions(arena: std.mem.Allocator, arguments: []const [:0]const u8) !Options {
@@ -614,7 +577,7 @@ fn parseOptions(arena: std.mem.Allocator, arguments: []const [:0]const u8) !Opti
                 std.debug.print("unknown scenario \"{s}\"; `--list-scenarios` lists them\n", .{arguments[index]});
                 return error.UnknownScenario;
             };
-            if (std.mem.indexOfScalar(usize, options.selected.items, entry_index) == null) try options.selected.append(arena, entry_index);
+            if (std.mem.indexOfScalar(usize, options.selected_entry_indices.items, entry_index) == null) try options.selected_entry_indices.append(arena, entry_index);
         } else if (std.mem.eql(u8, argument, "--order-seed") and has_value) {
             index += 1;
             options.order_seed = std.fmt.parseInt(u64, arguments[index], 10) catch {
@@ -626,7 +589,7 @@ fn parseOptions(arena: std.mem.Allocator, arguments: []const [:0]const u8) !Opti
             options.results_dir = arguments[index];
         } else if (std.mem.eql(u8, argument, "--commit") and has_value) {
             index += 1;
-            options.commit = arguments[index];
+            options.results_commit = arguments[index];
         } else if (std.mem.eql(u8, argument, "--counters")) {
             options.counters = true;
         } else if (std.mem.eql(u8, argument, "--compare")) {
@@ -639,14 +602,13 @@ fn parseOptions(arena: std.mem.Allocator, arguments: []const [:0]const u8) !Opti
             return error.UnknownArgument;
         }
     }
-    if (options.selected.items.len == 0) {
-        for (0..entries.len) |entry_index| try options.selected.append(arena, entry_index);
+    if (options.selected_entry_indices.items.len == 0) {
+        for (0..entries.len) |entry_index| try options.selected_entry_indices.append(arena, entry_index);
     }
     return options;
 }
 
-/// The selected scenarios in the order they run: shuffled by the seed, if
-/// one is given, with startup scenarios last.
+/// Only the other scenarios are shuffled; startup scenarios stay last.
 fn runOrder(arena: std.mem.Allocator, selected: []const usize, order_seed: ?u64) ![]const usize {
     var order: std.ArrayList(usize) = .empty;
     for (selected) |entry_index| {
@@ -676,9 +638,9 @@ fn microseconds(nanoseconds: u64) f64 {
 fn openCounters() !counters.Group {
     return counters.Group.open() catch |err| {
         switch (err) {
-            error.Unsupported => std.debug.print("--counters needs Linux; {s}\n", .{counters.alternatives}),
+            error.Unsupported => std.debug.print("--counters needs Linux; {s}\n", .{counters.other_ways_to_read_counters}),
             error.CountersNotPermitted => std.debug.print("--counters was refused: /proc/sys/kernel/perf_event_paranoid must be 2 or lower\n", .{}),
-            error.CounterUnavailable => std.debug.print("--counters: this machine does not expose its hardware counters; {s}\n", .{counters.alternatives}),
+            error.CounterUnavailable => std.debug.print("--counters: this machine does not expose its hardware counters; {s}\n", .{counters.other_ways_to_read_counters}),
         }
         return err;
     };
@@ -710,9 +672,8 @@ fn printCounters(out: *Io.Writer, runs: []const ?Run) !void {
     }
 }
 
-/// One fastest time `bench-compare` compares. The layout time keeps the
-/// scenario's bare name, so it still matches results from before the
-/// declaration time was recorded.
+/// The layout time keeps the scenario's bare name, so it matches results
+/// saved before declare times were recorded.
 const ComparedTime = struct {
     key_buffer: [96]u8,
     key_len: usize,
@@ -728,8 +689,7 @@ const ComparedTime = struct {
         return time;
     }
 
-    /// A counter rides in the same map as the times, its key ending in
-    /// the event's label; `nanoseconds` then holds the count.
+    /// Counts share the times' map; `nanoseconds` holds the count.
     fn initCounter(name: []const u8, phase: []const u8, event: []const u8, count: u64) ComparedTime {
         var time: ComparedTime = .{ .key_buffer = undefined, .key_len = undefined, .nanoseconds = count };
         time.key_len = (std.fmt.bufPrint(&time.key_buffer, "{s}{s}, {s}", .{ name, phase, event }) catch unreachable).len;
@@ -752,7 +712,7 @@ fn comparedTimes(runs: []const ?Run, times: *[max_compared_values]ComparedTime) 
                     times[count] = .init("{s}, read", measurement.name, read.min_ns);
                     count += 1;
                 }
-                // A base without counters shows these as only in head.
+                // A base without counters reports these as only in head.
                 const phases = [_]struct { []const u8, ?counters.Counts }{ .{ "", measurement.layout_counts }, .{ ", declare", measurement.declare_counts }, .{ ", read", measurement.read_counts } };
                 for (phases) |phase| {
                     const counts = phase[1] orelse continue;
@@ -796,7 +756,7 @@ pub fn main(init: std.process.Init) !void {
     if (options.machine_json_path) |path| try writeMachineJson(io, arena, path, options.core);
 
     var runs: [entries.len]?Run = @splat(null);
-    for (try runOrder(arena, options.selected.items, options.order_seed)) |entry_index| {
+    for (try runOrder(arena, options.selected_entry_indices.items, options.order_seed)) |entry_index| {
         runs[entry_index] = try layout.runShifted(entries[entry_index], io, gpa);
     }
 
@@ -815,7 +775,6 @@ pub fn main(init: std.process.Init) !void {
     if (options.check_targets and missed_target) return error.TargetMissed;
 }
 
-/// Prints the scenario table and returns whether any budget was missed.
 fn printFrames(out: *Io.Writer, runs: []const ?Run) !bool {
     var missed_target = false;
     var printed_header = false;
@@ -912,8 +871,8 @@ fn printStartup(out: *Io.Writer, runs: []const ?Run) !void {
     if (printed_header) try out.print("init allocates {d:.2} MiB at the default config\n", .{@as(f64, @floatFromInt(DefaultUi.required_bytes)) / (1024 * 1024)});
 }
 
-/// A scenario whose frames fell into two clusters measured two things, and
-/// its fastest frame says only which one was faster.
+/// Two clusters mean the scenario measured two things; its fastest frame shows
+/// only which was faster.
 fn printClusterWarnings(out: *Io.Writer, runs: []const ?Run) !void {
     for (runs) |maybe_run| {
         switch (maybe_run orelse continue) {
@@ -959,11 +918,9 @@ fn writeMachineJson(io: Io, arena: std.mem.Allocator, path: []const u8, core: ?u
     try file_writer.interface.flush();
 }
 
-/// Writes the times and the machine they came from to
-/// `<directory>/<machine fingerprint>/<commit>.json`, for `bench-report`.
 fn writeResults(io: Io, arena: std.mem.Allocator, directory: []const u8, options: Options, times: []const ComparedTime) !void {
     var state = try machine.read(io, arena, options.core);
-    state.commit = options.commit orelse try currentCommit(io, arena);
+    state.commit = options.results_commit orelse try currentCommit(io, arena);
     var results: struct { machine: machine.Machine, times: std.json.ArrayHashMap(u64) } = .{ .machine = state, .times = .{} };
     for (times) |*time| try results.times.map.put(arena, time.key(), time.nanoseconds);
 
@@ -980,7 +937,6 @@ fn writeResults(io: Io, arena: std.mem.Allocator, directory: []const u8, options
     std.debug.print("wrote {s}\n", .{path});
 }
 
-/// The checked-out commit, with `-dirty` when tracked files have changed.
 fn currentCommit(io: Io, arena: std.mem.Allocator) ![]const u8 {
     const head = std.process.run(arena, io, .{ .argv = &.{ "git", "rev-parse", "--short", "HEAD" } }) catch null;
     if (head == null or !(head.?.term == .exited and head.?.term.exited == 0)) {

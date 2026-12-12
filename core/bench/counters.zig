@@ -1,7 +1,3 @@
-//! Hardware counters for the calling thread, through Linux's
-//! `perf_event_open`: one group, counting in user mode only, switched on
-//! and off around each phase the way `counts` toggles Callgrind.
-
 const std = @import("std");
 const builtin = @import("builtin");
 
@@ -27,13 +23,11 @@ pub const Event = enum {
 
 pub const event_count = std.enums.values(Event).len;
 
-/// One phase's count of each event.
 pub const Counts = [event_count]u64;
 
 pub const supported = builtin.os.tag == .linux;
 
-/// Where counters come from on each platform this cannot count on.
-pub const alternatives = switch (builtin.os.tag) {
+pub const other_ways_to_read_counters = switch (builtin.os.tag) {
     .windows => "Windows has no public user-mode API for them: use Windows Performance Recorder with counter sources (`wpr -pmcsources`), Intel VTune or AMD uProf",
     .macos => "on macOS they come from kperf, which needs root, as the macOS fork of poop reads them",
     else => "they need Linux on bare metal (WSL2, Docker on Windows and GitHub's hosted runners hide them)",
@@ -60,7 +54,7 @@ const LinuxGroup = struct {
     const linux = std.os.linux;
     const PERF = linux.PERF;
 
-    /// The leader first: enabling, disabling and reading it acts on all.
+    /// The leader first: acting on it acts on the whole group.
     descriptors: [event_count]linux.fd_t,
 
     const read_format_group = 1 << 3;
@@ -79,7 +73,7 @@ const LinuxGroup = struct {
         };
     }
 
-    /// Opens the group on the calling thread, switched off.
+    /// Counts the calling thread, switched off until `start`.
     pub fn open() OpenError!LinuxGroup {
         var group: LinuxGroup = .{ .descriptors = @splat(-1) };
         errdefer group.close();
@@ -112,7 +106,6 @@ const LinuxGroup = struct {
         }
     }
 
-    /// Zeroes the counts and starts counting.
     pub fn start(group: *LinuxGroup) void {
         _ = linux.ioctl(group.descriptors[0], PERF.EVENT_IOC.RESET, PERF.IOC_FLAG_GROUP);
         _ = linux.ioctl(group.descriptors[0], PERF.EVENT_IOC.ENABLE, PERF.IOC_FLAG_GROUP);
@@ -122,9 +115,8 @@ const LinuxGroup = struct {
         _ = linux.ioctl(group.descriptors[0], PERF.EVENT_IOC.DISABLE, PERF.IOC_FLAG_GROUP);
     }
 
-    /// The counts since `start`. Refuses them if the kernel had to share
-    /// the hardware counters between events, which scales the counts
-    /// from a sample of the time.
+    /// Fails when the kernel shared the hardware counters between events,
+    /// which scales the counts from a sample of the time.
     pub fn read(group: *LinuxGroup) ReadError!Counts {
         var buffer: extern struct {
             event_count: u64,
