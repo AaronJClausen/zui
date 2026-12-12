@@ -15,13 +15,11 @@ const Ui = zui.Context(.{
     .features = .{ .chrome_regions = true },
 });
 
-/// The longest any test here waits for the other end of a connection.
-const patience_ns = 5 * std.time.ns_per_s;
+const connection_patience_ns = 5 * std.time.ns_per_s;
 
 const Pair = struct { application: Stream, client: Stream };
 
-/// Both ends of a connection over the loopback interface.
-fn connect(io: Io) !Pair {
+fn connectOverLoopback(io: Io) !Pair {
     var address: Io.net.IpAddress = .{ .ip4 = .loopback(0) };
     var server = try address.listen(io, .{});
     defer server.deinit(io);
@@ -34,7 +32,7 @@ fn awakeNow(io: Io) zui.Instant {
     return .fromTimestamp(Io.Timestamp.now(io, .awake));
 }
 
-/// The client's end, written by hand: a record per posted event.
+/// Writes the client's records by hand, one per posted event.
 const HostHarness = struct {
     io: Io,
     wire_host: zui_wire.Host(Ui) = .{},
@@ -71,13 +69,12 @@ const HostHarness = struct {
         return true;
     }
 
-    /// Returns once the host has seen the connection end, as a host sees
-    /// its window close before its next poll.
+    /// Returns once the host has seen the connection end.
     pub fn close(self: *HostHarness) void {
         self.client.close(self.io);
         self.open = false;
         const started = awakeNow(self.io);
-        while (self.wire_host.connected() and awakeNow(self.io).nanoseconds -| started.nanoseconds < patience_ns) {
+        while (self.wire_host.connected() and awakeNow(self.io).nanoseconds -| started.nanoseconds < connection_patience_ns) {
             self.io.sleep(.fromMilliseconds(1), .awake) catch return;
         }
     }
@@ -85,7 +82,7 @@ const HostHarness = struct {
 
 test "the wire host passes zui's host suite" {
     const io = testing.io;
-    const pair = try connect(io);
+    const pair = try connectOverLoopback(io);
     var harness: HostHarness = .{ .io = io, .client = pair.client, .encoder = try .init(testing.allocator) };
     defer harness.deinit();
     try harness.wire_host.init(io, .{});
@@ -97,7 +94,7 @@ test "the wire host passes zui's host suite" {
 
 test "the wire host closes on bytes that are not a record, and says why" {
     const io = testing.io;
-    const pair = try connect(io);
+    const pair = try connectOverLoopback(io);
     var harness: HostHarness = .{ .io = io, .client = pair.client, .encoder = try .init(testing.allocator) };
     defer harness.deinit();
     try harness.wire_host.init(io, .{});
@@ -110,7 +107,7 @@ test "the wire host closes on bytes that are not a record, and says why" {
     var builder: zui.RecordBuilder = .init(&events, &text);
     const started = awakeNow(io);
     while (harness.wire_host.zuiPoll(.main, &builder)) {
-        if (awakeNow(io).nanoseconds -| started.nanoseconds > patience_ns) return error.ConnectionNeverClosed;
+        if (awakeNow(io).nanoseconds -| started.nanoseconds > connection_patience_ns) return error.ConnectionNeverClosed;
         harness.wire_host.zuiWait(.{ .at = builder.params.now.addNanoseconds(10 * std.time.ns_per_ms) });
     }
     try testing.expectEqual(error.Malformed, harness.wire_host.failure().?);
@@ -118,7 +115,7 @@ test "the wire host closes on bytes that are not a record, and says why" {
 
 test "every event the wire host reads is the host's, and moves become one with their relative motion summed" {
     const io = testing.io;
-    const pair = try connect(io);
+    const pair = try connectOverLoopback(io);
     var harness: HostHarness = .{ .io = io, .client = pair.client, .encoder = try .init(testing.allocator) };
     defer harness.deinit();
     try harness.wire_host.init(io, .{});
@@ -152,7 +149,6 @@ test "every event the wire host reads is the host's, and moves become one with t
 
 const more: zui.Id = .of("more");
 
-/// Counts clicks on a button and shows the count.
 const CounterApp = struct {
     pub const Host = zui_wire.Host(Ui);
     pub const Renderer = zui_wire.Renderer(Ui);
@@ -169,8 +165,7 @@ const CounterApp = struct {
     }
 };
 
-/// The client's own host: it reports what a test posts, and waits at most
-/// a few milliseconds, so a test's loop never blocks on it.
+/// Waits at most a few milliseconds, so a test's loop never blocks on it.
 const ViewerHost = struct {
     pub const zui_surfaces: zui.SurfaceKinds = .initOne(.offscreen);
 
@@ -225,7 +220,6 @@ const ViewerHost = struct {
     }
 };
 
-/// Keeps the text of the last frame it drew.
 const ViewerRenderer = struct {
     pub const zui_surfaces: zui.SurfaceKinds = .initOne(.offscreen);
 
@@ -255,19 +249,17 @@ fn runUntilClosed(session: *zui_app.Session(CounterApp)) void {
     while (session.frame() catch false) {}
 }
 
-/// Runs the client's turns until the renderer shows `label`, failing after
-/// `patience_ns`.
 fn presentUntil(client: *zui_wire.Client(Ui), host: *ViewerHost, renderer: *ViewerRenderer, label: []const u8) !void {
     const started = awakeNow(host.io);
     while (!renderer.shows(label)) {
-        if (awakeNow(host.io).nanoseconds -| started.nanoseconds > patience_ns) return error.FrameNeverArrived;
+        if (awakeNow(host.io).nanoseconds -| started.nanoseconds > connection_patience_ns) return error.FrameNeverArrived;
         if (!try client.frame(host, renderer)) return error.ConnectionClosed;
     }
 }
 
 test "an application runs in one place and draws in another, with input going back" {
     const io = testing.io;
-    const pair = try connect(io);
+    const pair = try connectOverLoopback(io);
 
     var session: zui_app.Session(CounterApp) = undefined;
     try session.start(.{ .gpa = testing.allocator, .io = io }, .{});
@@ -297,7 +289,7 @@ test "an application runs in one place and draws in another, with input going ba
     viewer_host.post(&.{.{ .pointer_move = .{ .pointer = over_button } }});
     const hovered_from = awakeNow(io);
     while (viewer_host.applied.cursor != .pointer) {
-        if (awakeNow(io).nanoseconds -| hovered_from.nanoseconds > patience_ns) return error.CursorNeverApplied;
+        if (awakeNow(io).nanoseconds -| hovered_from.nanoseconds > connection_patience_ns) return error.CursorNeverApplied;
         _ = try client.frame(&viewer_host, &viewer_renderer);
     }
     viewer_host.post(&.{ .{ .pointer_down = .{ .pointer = over_button } }, .{ .pointer_up = .{ .pointer = over_button } } });
@@ -338,7 +330,7 @@ const AskingFrame = struct {
 
 test "a window operation in a frame the client skipped is applied once, with the frame shown instead" {
     const io = testing.io;
-    const pair = try connect(io);
+    const pair = try connectOverLoopback(io);
     var wire_host: zui_wire.Host(Ui) = .{};
     try wire_host.init(io, .{});
     defer wire_host.deinit();
@@ -367,14 +359,14 @@ test "a window operation in a frame the client skipped is applied once, with the
 fn waitForFrames(client: *zui_wire.Client(Ui), count: u64) !void {
     const started = awakeNow(client.io);
     while (client.framesReceived() < count) {
-        if (awakeNow(client.io).nanoseconds -| started.nanoseconds > patience_ns) return error.FrameNeverArrived;
+        if (awakeNow(client.io).nanoseconds -| started.nanoseconds > connection_patience_ns) return error.FrameNeverArrived;
         try client.io.sleep(.fromMilliseconds(1), .awake);
     }
 }
 
 test "a client refuses a stream measured with other fonts" {
     const io = testing.io;
-    const pair = try connect(io);
+    const pair = try connectOverLoopback(io);
     var wire_host: zui_wire.Host(Ui) = .{};
     try wire_host.init(io, .{});
     defer wire_host.deinit();
@@ -398,7 +390,7 @@ test "a client refuses a stream measured with other fonts" {
     ui.release(frame);
 
     const started = awakeNow(io);
-    const refused = while (awakeNow(io).nanoseconds -| started.nanoseconds < patience_ns) {
+    const refused = while (awakeNow(io).nanoseconds -| started.nanoseconds < connection_patience_ns) {
         _ = client.frame(&viewer_host, &viewer_renderer) catch |err| break err;
     } else return error.StreamNeverRefused;
     try testing.expectEqual(error.FontsDiffer, refused);

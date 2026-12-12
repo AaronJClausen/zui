@@ -9,13 +9,7 @@ const Stream = Io.net.Stream;
 const socket_buffer_bytes = 64 * 1024;
 const closing_patience_ns = std.time.ns_per_s;
 
-/// The host a context runs on when its window is in another process: each
-/// record comes from a `Client` over a connection, and each frame goes back
-/// to it through `Renderer(Ui)`, which writes into the `.wire` surface this
-/// host gives.
-///
-/// The connection is the application's to make, and it hands the host one
-/// end with `attach`; under `zui_app`, in its `init`:
+/// The host of an application whose window is a `Client` in another process.
 ///
 /// ```zig
 /// pub const Host = zui_wire.Host(Ui);
@@ -28,11 +22,8 @@ const closing_patience_ns = std.time.ns_per_s;
 /// }
 /// ```
 ///
-/// Time is the client's: a record carries its host's clock, and between
-/// records this host counts on from the last one, so `.at` waits and
-/// records made after a wake stay in the clock the client's events use.
-/// The host must not move after `init`, since the renderer and the task
-/// reading the connection hold pointers to it.
+/// Time is the client's clock, counted on locally between records.
+/// It must not move after `init`: the renderer and the reading task point to it.
 pub fn Host(comptime Ui: type) type {
     return struct {
         const Self = @This();
@@ -40,15 +31,13 @@ pub fn Host(comptime Ui: type) type {
         pub const zui_surfaces: zui.SurfaceKinds = .initOne(.wire);
 
         io: Io = undefined,
-        /// The fonts this side measures with, set by the renderer, written
-        /// in the stream's header so a client with other fonts refuses it.
+        /// Written in the stream's header, so a client with other fonts refuses it.
         fingerprint: ?u64 = null,
         link: ?*Link = null,
         /// Set after each of `woken`, a record arriving and the connection
         /// ending; a wait ends on it only once one of those holds, since a
         /// record that set it may have been polled before the wait began.
         signal: Io.Event = .unset,
-        /// Sticky until a wait returns.
         woken: std.atomic.Value(bool) = .init(false),
 
         const Link = struct {
@@ -65,14 +54,10 @@ pub fn Host(comptime Ui: type) type {
 
             /// Guards everything below, which the reading task writes.
             mutex: Io.Mutex = .init,
-            /// What arrived since the last poll: the newest parameters and
-            /// every event, in order.
             inbox: zui.RecordBuilder,
-            /// The client's clock less this process's, as of the last record.
             remote_minus_local_ns: i128 = 0,
             last_polled_at: zui.Instant = .zero,
-            /// A record arrived since the last poll.
-            fresh: bool = false,
+            record_arrived_since_poll: bool = false,
             closed: bool = false,
             failure: ?anyerror = null,
         };
@@ -82,7 +67,6 @@ pub fn Host(comptime Ui: type) type {
             self.io = io;
         }
 
-        /// Closes the connection, ending the task that reads it.
         pub fn deinit(self: *Self) void {
             const still_connected = self.connected();
             const link = self.link orelse return;
@@ -99,11 +83,9 @@ pub fn Host(comptime Ui: type) type {
             link.gpa.destroy(link);
         }
 
-        /// Takes `stream`, a connection to a `Client`: reads its header and
-        /// its first record, so the first poll has the client's viewport,
-        /// then reads the rest on a task of the `Io`'s own. Fails when the
-        /// client sends something else, or the `Io` cannot run a task
-        /// concurrently. Allocates only here.
+        /// Takes `stream`, a connection to a `Client`, reads its first record
+        /// and starts the reading task.
+        /// Allocates only here.
         pub fn attach(self: *Self, gpa: std.mem.Allocator, stream: Stream) !void {
             std.debug.assert(self.link == null);
             errdefer stream.close(self.io);
@@ -144,8 +126,7 @@ pub fn Host(comptime Ui: type) type {
             return @as(u32, Ui.limits.max_text_input_bytes) + Ui.limits.max_dropped_path_bytes;
         }
 
-        /// The client's clock now, as far as this side can tell: the last
-        /// record's instant plus the time since it arrived.
+        /// The client's clock now, estimated from the last record.
         pub fn now(self: *Self) zui.Instant {
             const link = self.link orelse return .zero;
             link.mutex.lockUncancelable(self.io);
@@ -161,8 +142,7 @@ pub fn Host(comptime Ui: type) type {
             return !link.closed;
         }
 
-        /// Why the connection ended, when the client sent what this version
-        /// does not read; null when it closed or was lost.
+        /// Why the connection ended; null when it closed or was lost rather than failed.
         pub fn failure(self: *Self) ?anyerror {
             const link = self.link orelse return null;
             link.mutex.lockUncancelable(self.io);
@@ -184,7 +164,7 @@ pub fn Host(comptime Ui: type) type {
             record.dropped_events +|= inbox.dropped_events;
             record.dropped_text_bytes +|= inbox.dropped_text_bytes;
             inbox.begin(.{ .now = inbox.params.now, .viewport = inbox.params.viewport, .scale = inbox.params.scale });
-            link.fresh = false;
+            link.record_arrived_since_poll = false;
             return true;
         }
 
@@ -202,8 +182,6 @@ pub fn Host(comptime Ui: type) type {
             self.signal.reset();
         }
 
-        /// The connection, at the client's viewport in pixels at its
-        /// scale, as its last record measured them.
         pub fn zuiSurface(self: *Self, window: zui.WindowId) zui.Surface {
             std.debug.assert(window == .main);
             var surface: zui.Surface = .{ .window = window, .pixel_size = .{ 0, 0 }, .scale = 1, .path = .{ .wire = .{ .connection = self } } };
@@ -216,21 +194,15 @@ pub fn Host(comptime Ui: type) type {
             return surface;
         }
 
-        /// Host requests travel with the frame, for the client's host to
-        /// apply.
         pub fn zuiApply(_: *Self, window: zui.WindowId, _: zui.HostRequests) void {
             std.debug.assert(window == .main);
         }
 
-        /// Chrome regions travel with the frame, for the client's host to
-        /// answer its window manager from.
         pub fn zuiChromeRegions(_: *Self, window: zui.WindowId, _: []const zui.ChromeRegion) void {
             std.debug.assert(window == .main);
         }
 
-        /// Writes `frame` to the client, as changes from the last one, after
-        /// the stream's header. A connection that fails to take it is
-        /// closed, so the next poll reports the window gone.
+        /// Writes `frame` to the client; a failed write closes the connection.
         pub fn sendFrame(self: *Self, frame: anytype) void {
             const link = self.link orelse return;
             const writer = &link.stream_writer.interface;
@@ -267,10 +239,9 @@ pub fn Host(comptime Ui: type) type {
             const link = self.link orelse return false;
             link.mutex.lockUncancelable(self.io);
             defer link.mutex.unlock(self.io);
-            return link.fresh or link.closed;
+            return link.record_arrived_since_poll or link.closed;
         }
 
-        /// `instant`, in the client's clock, on this process's.
         fn localDeadline(self: *Self, instant: zui.Instant) Io.Clock.Timestamp {
             const offset = if (self.link) |link| offset: {
                 link.mutex.lockUncancelable(self.io);
@@ -284,7 +255,7 @@ pub fn Host(comptime Ui: type) type {
             return Io.Timestamp.now(self.io, .awake).nanoseconds;
         }
 
-        /// The link's mutex is held.
+        /// Called with the link's mutex held.
         fn remoteNow(self: *Self, link: *Link) zui.Instant {
             const estimate = std.math.lossyCast(u64, self.localNanoseconds() + link.remote_minus_local_ns);
             return .fromNanoseconds(@max(estimate, link.last_polled_at.nanoseconds, link.inbox.params.now.nanoseconds));
@@ -314,9 +285,9 @@ pub fn Host(comptime Ui: type) type {
                 link.inbox.params.now = record.params.now;
                 link.inbox.params.viewport = record.params.viewport;
                 link.inbox.params.scale = record.params.scale;
-                for (record.events) |event| appendKeepingButtons(&link.inbox, event);
+                for (record.events) |event| appendCoalescingMoves(&link.inbox, event);
                 link.remote_minus_local_ns = @as(i128, record.params.now.nanoseconds) - self.localNanoseconds();
-                link.fresh = true;
+                link.record_arrived_since_poll = true;
             }
             self.signal.set(self.io);
         }
@@ -339,12 +310,7 @@ pub fn Host(comptime Ui: type) type {
     };
 }
 
-/// The renderer for a `Host(Ui)`: it draws nothing itself, but writes each
-/// frame to the client, whose own renderer draws it. It declares the
-/// commands, colors and payload types `Ui` generates, so `zui_app` reports
-/// what the client's renderer lowers and clamps and gives back `Ui`'s own
-/// `Config`, and takes the application's text contract to put its
-/// fingerprint in the stream's header.
+/// The renderer for a `Host(Ui)`: it writes each frame to the client, whose renderer draws it.
 pub fn Renderer(comptime Ui: type) type {
     return struct {
         const Self = @This();
@@ -359,10 +325,8 @@ pub fn Renderer(comptime Ui: type) type {
         pub const MaterialHandle = @FieldType(Ui.RenderCommand.Material, "handle");
         pub const FontId = Ui.FontId;
 
-        /// `init(self, setup, text)` when `Ui` measures text, so the
-        /// stream carries the fonts' fingerprint; `init(self, setup)`
-        /// otherwise. It writes to its window's connection, so it needs
-        /// `setup.surface`.
+        /// `init(self, setup, text)` when `Ui` measures text, else
+        /// `init(self, setup)`; both need `setup.surface`.
         pub const init = if (Ui.has_text) initWithText else initWithoutText;
 
         fn initWithText(_: *Self, setup: zui.RendererSetup, text: *const Ui.Text) error{ SurfaceRequired, UnsupportedSurface }!void {
@@ -386,10 +350,7 @@ pub fn Renderer(comptime Ui: type) type {
     };
 }
 
-/// The other end of a `Host(Ui)`: a host and a renderer of this process's
-/// own, which it joins to an application running elsewhere. It sends what
-/// the host polls, and draws the newest frame that came back, so a remote
-/// client is nothing more than a host plus a renderer.
+/// The other end of a `Host(Ui)`: it joins a local host and renderer to the remote application.
 ///
 /// ```zig
 /// var client: zui_wire.Client(Ui) = undefined;
@@ -401,23 +362,18 @@ pub fn Renderer(comptime Ui: type) type {
 /// while (try client.frame(&host, &renderer)) {}
 /// ```
 ///
-/// `frame` is `poll`, `send`, `present` and `wait`, which a client that adds
-/// events of its own calls one by one, appending to `builder` after `poll`.
-/// Frames are read on a task of the `Io`'s own, which wakes the host when
-/// one arrives; frames that arrive faster than they are presented are
-/// skipped. It must not move after `init`.
+/// To add events of its own, call `poll`, append to `builder`, then `send`, `present` and `wait`.
+/// A reading task wakes the host on each frame; frames not yet presented are skipped.
+/// It must not move after `init`.
 pub fn Client(comptime Ui: type) type {
     return struct {
         const Self = @This();
 
-        /// A frame as the client's renderer and host take it.
         pub const Frame = wire.Decoder(Ui).Frame;
 
         pub const Options = struct {
-            /// The client's host's, woken when a frame arrives.
             waker: zui.Waker,
-            /// The fonts the client's renderer draws with; a stream measured
-            /// with others is refused with `error.FontsDiffer`.
+            /// A stream measured with other fonts is refused with `error.FontsDiffer`.
             fingerprint: ?u64 = null,
         };
 
@@ -429,14 +385,11 @@ pub fn Client(comptime Ui: type) type {
         buffers: []u8,
         encoder: wire.Encoder(Ui),
         decoder: wire.Decoder(Ui),
-        /// What the client's host polls into, and the client may add to
-        /// before `send`.
         builder: zui.RecordBuilder,
         last_sent: ?zui.RecordBuilder.HostParams = null,
         fingerprint: ?u64,
         waker: zui.Waker,
         reading: Io.Future(void),
-        /// The frame last presented, and the newest one not yet presented.
         shown: Slot,
         ready: Slot,
 
@@ -472,8 +425,8 @@ pub fn Client(comptime Ui: type) type {
             }
         };
 
-        /// Takes `stream`, a connection to a `Host(Ui)`, writes the
-        /// stream's header and starts reading frames. Allocates only here.
+        /// Takes `stream`, a connection to a `Host(Ui)`, and starts the reading task.
+        /// Allocates only here.
         pub fn init(self: *Self, gpa: std.mem.Allocator, io: Io, stream: Stream, options: Options) !void {
             errdefer stream.close(io);
             const buffers = try gpa.alloc(u8, 2 * socket_buffer_bytes);
@@ -512,10 +465,8 @@ pub fn Client(comptime Ui: type) type {
             self.reading = try io.concurrent(readFrames, .{self});
         }
 
-        /// Closes the connection, which ends the application's next poll.
-        /// It stops sending first, and reads until the application has
-        /// closed its end, for up to `closing_patience_ns`, so the
-        /// application never writes a frame into a closed connection.
+        /// Waits up to `closing_patience_ns` for the application to close its end,
+        /// so it never writes a frame into a closed connection.
         pub fn deinit(self: *Self) void {
             // Shutting down a connection the application already ended is an
             // unexpected error on Windows, which a debug build reports.
@@ -537,9 +488,7 @@ pub fn Client(comptime Ui: type) type {
             self.gpa.free(self.buffers);
         }
 
-        /// One turn: false once the host's window or the connection has
-        /// closed. Fails when the stream was refused, as when its fonts
-        /// differ, or the renderer failed.
+        /// One turn; false once the window or the connection has closed.
         pub fn frame(self: *Self, host: anytype, renderer: anytype) !bool {
             if (!self.poll(host)) return false;
             self.send();
@@ -549,14 +498,11 @@ pub fn Client(comptime Ui: type) type {
             return true;
         }
 
-        /// The host's poll into `builder`; false once its window closed.
         pub fn poll(self: *Self, host: anytype) bool {
             return host.zuiPoll(.main, &self.builder);
         }
 
-        /// Sends `builder`'s record when it has events, or when the viewport
-        /// or scale changed: a record of only the time passing is left out,
-        /// as the application's host counts the time on itself.
+        /// Sends `builder`'s record unless it carries only the passing of time.
         pub fn send(self: *Self) void {
             const params = self.builder.params;
             const measured: zui.RecordBuilder.HostParams = .{ .now = params.now, .viewport = params.viewport, .scale = params.scale };
@@ -574,9 +520,7 @@ pub fn Client(comptime Ui: type) type {
             } else self.close(null);
         }
 
-        /// Draws the newest frame that arrived, if one did since the last,
-        /// applies its host requests, and hands its chrome regions to a host
-        /// that declares `zuiChromeRegions`. False when there was none.
+        /// Draws and applies the newest unpresented frame; false when there was none.
         pub fn present(self: *Self, host: anytype, renderer: anytype) !bool {
             {
                 self.mutex.lockUncancelable(self.io);
@@ -594,7 +538,6 @@ pub fn Client(comptime Ui: type) type {
             return true;
         }
 
-        /// Until input, or a frame arriving.
         pub fn wait(_: *Self, host: anytype) void {
             host.zuiWait(.on_event);
         }
@@ -604,7 +547,6 @@ pub fn Client(comptime Ui: type) type {
             return &self.shown.frame;
         }
 
-        /// Frames read from the connection, whether or not presented.
         pub fn framesReceived(self: *Self) u64 {
             self.mutex.lockUncancelable(self.io);
             defer self.mutex.unlock(self.io);
@@ -653,16 +595,12 @@ pub fn Client(comptime Ui: type) type {
     };
 }
 
-/// A connection that ends or fails is closed, as a window is; only bytes
-/// that are not a stream of this version are a failure to report.
 fn protocolFailure(err: anyerror) ?anyerror {
     return if (err == error.ReadFailed or err == error.EndOfStream) null else err;
 }
 
-/// As `append`, but a move following a move of the same pointer replaces it
-/// and takes on its relative motion, and a full inbox makes room by dropping
-/// its oldest move, so no press or release is lost to a flood of moves.
-fn appendKeepingButtons(inbox: *zui.RecordBuilder, event: zui.Event) void {
+/// A full inbox drops its oldest move, so no press or release is lost.
+fn appendCoalescingMoves(inbox: *zui.RecordBuilder, event: zui.Event) void {
     const queued = inbox.event_buffer[0..inbox.event_count];
     if (event == .pointer_move and queued.len > 0) {
         const last = &queued[queued.len - 1];
