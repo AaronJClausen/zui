@@ -1,13 +1,8 @@
 const std = @import("std");
 const zui = @import("zui");
 
-/// Writes one line per render command, in paint order, for golden-file
-/// tests. Elements are named only when their id is a field of `names`
-/// (a `zui.ids(...)` set, or any struct of `zui.Id` fields), so snapshots
-/// don't change when unrelated internal ids do.
-///
-/// Every length is written to the nearest 1/64 unit, so the text is the
-/// same in every optimize mode and on every target.
+/// Writes one line per render command, in paint order, each length to the
+/// nearest 1/64 unit. Only ids that are fields of `names` are written.
 ///
 /// ```text
 /// rectangle id=toolbar x=0 y=0 w=800 h=40 color=#202020
@@ -38,8 +33,8 @@ pub fn snapshot(writer: *std.Io.Writer, commands: anytype, names: anytype) std.I
             .text => |text| {
                 if (text.line != 0) try writer.print(" line={d}", .{text.line});
                 try writeFont(writer, text.style.font);
-                try writer.print(" size={d}", .{units(text.style.size)});
-                if (text.style.letter_spacing != 0) try writer.print(" spacing={d}", .{units(text.style.letter_spacing)});
+                try writer.print(" size={d}", .{roundedToSixtyFourth(text.style.size)});
+                if (text.style.letter_spacing != 0) try writer.print(" spacing={d}", .{roundedToSixtyFourth(text.style.letter_spacing)});
                 try writeColor(writer, text.style.color);
                 try writer.print(" \"{s}\"", .{text.content});
             },
@@ -50,16 +45,16 @@ pub fn snapshot(writer: *std.Io.Writer, commands: anytype, names: anytype) std.I
             } else if (comptime std.mem.eql(u8, @tagName(kind), "gradient")) {
                 try writeNamedColor(writer, "from", payload.from);
                 try writeNamedColor(writer, "to", payload.to);
-                if (payload.angle != 0) try writer.print(" angle={d}", .{units(payload.angle)});
+                if (payload.angle != 0) try writer.print(" angle={d}", .{roundedToSixtyFourth(payload.angle)});
                 try writeCorners(writer, payload);
             } else if (comptime std.mem.eql(u8, @tagName(kind), "shadow")) {
                 try writeColor(writer, payload.color);
-                if (payload.offset[0] != 0 or payload.offset[1] != 0) try writer.print(" offset={d},{d}", .{ units(payload.offset[0]), units(payload.offset[1]) });
-                if (payload.blur != 0) try writer.print(" blur={d}", .{units(payload.blur)});
-                if (payload.spread != 0) try writer.print(" spread={d}", .{units(payload.spread)});
+                if (payload.offset[0] != 0 or payload.offset[1] != 0) try writer.print(" offset={d},{d}", .{ roundedToSixtyFourth(payload.offset[0]), roundedToSixtyFourth(payload.offset[1]) });
+                if (payload.blur != 0) try writer.print(" blur={d}", .{roundedToSixtyFourth(payload.blur)});
+                if (payload.spread != 0) try writer.print(" spread={d}", .{roundedToSixtyFourth(payload.spread)});
                 try writeCorners(writer, payload);
             } else if (comptime std.mem.eql(u8, @tagName(kind), "backdrop_blur")) {
-                try writer.print(" blur={d}", .{units(payload.radius)});
+                try writer.print(" blur={d}", .{roundedToSixtyFourth(payload.radius)});
                 try writeNamedColor(writer, "tint", payload.tint);
                 try writeCorners(writer, payload);
             } else if (comptime std.mem.eql(u8, @tagName(kind), "material")) {
@@ -67,10 +62,10 @@ pub fn snapshot(writer: *std.Io.Writer, commands: anytype, names: anytype) std.I
                 try writeNamedColor(writer, "fallback", payload.fallback);
                 try writeCorners(writer, payload);
             } else if (comptime std.mem.eql(u8, @tagName(kind), "transform_begin")) {
-                if (payload.translation[0] != 0 or payload.translation[1] != 0) try writer.print(" translate={d},{d}", .{ units(payload.translation[0]), units(payload.translation[1]) });
-                if (payload.scale[0] != 1 or payload.scale[1] != 1) try writer.print(" scale={d},{d}", .{ units(payload.scale[0]), units(payload.scale[1]) });
-                if (payload.rotation != 0) try writer.print(" rotate={d}", .{units(payload.rotation)});
-                if (payload.origin[0] != 0.5 or payload.origin[1] != 0.5) try writer.print(" origin={d},{d}", .{ units(payload.origin[0]), units(payload.origin[1]) });
+                if (payload.translation[0] != 0 or payload.translation[1] != 0) try writer.print(" translate={d},{d}", .{ roundedToSixtyFourth(payload.translation[0]), roundedToSixtyFourth(payload.translation[1]) });
+                if (payload.scale[0] != 1 or payload.scale[1] != 1) try writer.print(" scale={d},{d}", .{ roundedToSixtyFourth(payload.scale[0]), roundedToSixtyFourth(payload.scale[1]) });
+                if (payload.rotation != 0) try writer.print(" rotate={d}", .{roundedToSixtyFourth(payload.rotation)});
+                if (payload.origin[0] != 0.5 or payload.origin[1] != 0.5) try writer.print(" origin={d},{d}", .{ roundedToSixtyFourth(payload.origin[0]), roundedToSixtyFourth(payload.origin[1]) });
             },
         }
         try writer.writeByte('\n');
@@ -95,7 +90,7 @@ fn nameOf(names: anytype, hash: u64) ?[]const u8 {
 }
 
 fn writeRect(writer: *std.Io.Writer, rect: zui.Rect) !void {
-    try writer.print(" x={d} y={d} w={d} h={d}", .{ units(rect.x), units(rect.y), units(rect.width), units(rect.height) });
+    try writer.print(" x={d} y={d} w={d} h={d}", .{ roundedToSixtyFourth(rect.x), roundedToSixtyFourth(rect.y), roundedToSixtyFourth(rect.width), roundedToSixtyFourth(rect.height) });
 }
 
 fn writeColor(writer: *std.Io.Writer, color: zui.Color) !void {
@@ -112,13 +107,13 @@ fn writeCorners(writer: *std.Io.Writer, payload: anytype) !void {
     if (shape != .round) try writer.print(" shape={t}", .{shape});
     const corners = payload.corner_radius;
     if (std.meta.eql(corners, zui.CornerRadius.zero)) return;
-    if (std.meta.eql(corners, zui.CornerRadius.all(corners.top_left))) return writer.print(" radius={d}", .{units(corners.top_left)});
-    try writer.print(" radius={d},{d},{d},{d}", .{ units(corners.top_left), units(corners.top_right), units(corners.bottom_left), units(corners.bottom_right) });
+    if (std.meta.eql(corners, zui.CornerRadius.all(corners.top_left))) return writer.print(" radius={d}", .{roundedToSixtyFourth(corners.top_left)});
+    try writer.print(" radius={d},{d},{d},{d}", .{ roundedToSixtyFourth(corners.top_left), roundedToSixtyFourth(corners.top_right), roundedToSixtyFourth(corners.bottom_left), roundedToSixtyFourth(corners.bottom_right) });
 }
 
 fn writeEdges(writer: *std.Io.Writer, edges: zui.Edges) !void {
-    if (std.meta.eql(edges, zui.Edges.all(edges.left))) return writer.print(" widths={d}", .{units(edges.left)});
-    try writer.print(" widths={d},{d},{d},{d}", .{ units(edges.left), units(edges.right), units(edges.top), units(edges.bottom) });
+    if (std.meta.eql(edges, zui.Edges.all(edges.left))) return writer.print(" widths={d}", .{roundedToSixtyFourth(edges.left)});
+    try writer.print(" widths={d},{d},{d},{d}", .{ roundedToSixtyFourth(edges.left), roundedToSixtyFourth(edges.right), roundedToSixtyFourth(edges.top), roundedToSixtyFourth(edges.bottom) });
 }
 
 fn writeFont(writer: *std.Io.Writer, font: anytype) !void {
@@ -129,24 +124,23 @@ fn writeFont(writer: *std.Io.Writer, font: anytype) !void {
     }
 }
 
-/// Only integer and enum handles are written; pointers would make
-/// snapshots differ from run to run.
 fn writeHandle(writer: *std.Io.Writer, handle: anytype) !void {
     switch (@typeInfo(@TypeOf(handle))) {
         .int => try writer.print(" handle={d}", .{handle}),
         .@"enum" => try writer.print(" handle={t}", .{handle}),
+        // A pointer would differ from run to run.
         else => {},
     }
 }
 
-/// How a frame's text was laid out, as a font system's placement has it:
-/// on the grid of physical pixels, or one glyph a cell of this size.
+/// How a frame's text was laid out: on the physical pixel grid, or one glyph
+/// a cell of this size.
 pub const SnapshotPlacement = union(enum) {
     pixel_grid,
     cells: [2]f32,
 
-    /// `placement` as a snapshot writes it: any union with a `pixel_grid`
-    /// case and a `cells: [2]f32` case, such as `zui_glyphs.Placement`.
+    /// Converts any union with `pixel_grid` and `cells: [2]f32` cases, such
+    /// as `zui_glyphs.Placement`.
     ///
     /// ```zig
     /// const placement: zui_testing.SnapshotPlacement = .of(zui_glyphs.placementOf(Renderer));
@@ -169,15 +163,13 @@ pub const SnapshotPlacement = union(enum) {
     }
 };
 
-/// What the glyphs a frame draws became when rasterized: how many there
-/// are, and one hash of all their coverage, so a change of font or
-/// rasterizer changes one line of a snapshot.
+/// How many glyphs a frame rasterized, and one hash of all their coverage.
 pub const GlyphCoverage = struct {
     glyph_count: u32,
     hash: u64,
 };
 
-/// What a frame snapshot says, above its commands, about what drew them.
+/// The lines a frame snapshot writes above its commands.
 pub const FrameSnapshotHeader = struct {
     placement: SnapshotPlacement,
     /// The font system's `zuiFingerprint`.
@@ -186,11 +178,7 @@ pub const FrameSnapshotHeader = struct {
     glyph_coverage: ?GlyphCoverage,
 };
 
-/// Writes `frame` (a `Ui.Frame`) as text to compare exactly: a header of
-/// its viewport, its pixels a unit, `header`'s placement, fonts'
-/// fingerprint and glyph coverage, then `snapshot`'s line for each of its
-/// commands, every length to the nearest 1/64 unit. Writes nothing but to
-/// `writer`.
+/// Writes a `Ui.Frame` as its viewport and `header`, then `snapshot`'s lines.
 ///
 /// ```text
 /// viewport 640x384, 1 pixels a unit
@@ -214,13 +202,13 @@ pub fn writeFrameSnapshot(writer: *std.Io.Writer, frame: anytype, names: anytype
     const params = frame.params;
     const steps_per_unit: [2]f32 = .{ params.scale[0] * params.zoom, params.scale[1] * params.zoom };
     if (steps_per_unit[0] == steps_per_unit[1]) {
-        try writer.print("viewport {d}x{d}, {d} pixels a unit\n", .{ units(params.viewport[0]), units(params.viewport[1]), units(steps_per_unit[0]) });
+        try writer.print("viewport {d}x{d}, {d} pixels a unit\n", .{ roundedToSixtyFourth(params.viewport[0]), roundedToSixtyFourth(params.viewport[1]), roundedToSixtyFourth(steps_per_unit[0]) });
     } else {
-        try writer.print("viewport {d}x{d}, {d}x{d} steps a unit\n", .{ units(params.viewport[0]), units(params.viewport[1]), units(steps_per_unit[0]), units(steps_per_unit[1]) });
+        try writer.print("viewport {d}x{d}, {d}x{d} steps a unit\n", .{ roundedToSixtyFourth(params.viewport[0]), roundedToSixtyFourth(params.viewport[1]), roundedToSixtyFourth(steps_per_unit[0]), roundedToSixtyFourth(steps_per_unit[1]) });
     }
     switch (header.placement) {
         .pixel_grid => try writer.writeAll("placement pixel_grid\n"),
-        .cells => |cell_size| try writer.print("placement cells {d}x{d}\n", .{ units(cell_size[0]), units(cell_size[1]) }),
+        .cells => |cell_size| try writer.print("placement cells {d}x{d}\n", .{ roundedToSixtyFourth(cell_size[0]), roundedToSixtyFourth(cell_size[1]) }),
     }
     try writer.print("fonts {x:0>16}\n", .{header.fonts_fingerprint});
     if (header.glyph_coverage) |coverage| {
@@ -303,9 +291,8 @@ pub fn snapshotDifferences(expected: []const u8, actual: []const u8, regions: []
 /// The differences `expectSnapshotMatches` prints before it counts the rest.
 pub const shown_differences = 4;
 
-/// Fails when `actual` differs from `expected`, printing the first lines
-/// that differ, each with the region of `regions` that holds it, and how
-/// many differ in all.
+/// Fails when `actual` differs from `expected`, printing the first
+/// differing lines with their regions, and how many differ.
 pub fn expectSnapshotMatches(expected: []const u8, actual: []const u8, regions: []const SnapshotRegion) error{SnapshotDiffers}!void {
     var differences = snapshotDifferences(expected, actual, regions);
     const first = differences.next() orelse return;
@@ -361,8 +348,8 @@ fn area(rect: zui.Rect) f32 {
     return rect.width * rect.height;
 }
 
-/// `value` to the nearest 1/64 unit, which every target and optimize mode
-/// rounds alike, and never negative zero.
-fn units(value: f32) f32 {
+// 1/64 rounds alike on every target and optimize mode.
+fn roundedToSixtyFourth(value: f32) f32 {
+    // Adding 0.0 turns -0 into 0.
     return @round(value * 64) / 64 + 0.0;
 }

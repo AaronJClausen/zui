@@ -8,7 +8,7 @@ const PixelKind = reference_comparison.PixelKind;
 /// rest still count.
 pub const max_differing_regions = 64;
 
-/// The pixels of a rectangle, left and top first, right and bottom last.
+/// A rectangle of pixels, each bound included.
 pub const PixelBounds = struct {
     left: u32,
     top: u32,
@@ -20,13 +20,11 @@ pub const PixelBounds = struct {
     }
 };
 
-/// The pixels of one area of an image that differ beyond what their kind
-/// allows, all of one kind.
+/// The pixels of one area and one kind that differ beyond their tolerance.
 pub const DifferingRegion = struct {
     /// The area holding the pixels' centers, empty for none.
     area: []const u8,
-    /// What the reference drew there, null where it drew nothing and the
-    /// background changed.
+    /// Null where the reference drew nothing and the background changed.
     kind: ?PixelKind,
     count: usize,
     /// In levels of the sRGB encoding.
@@ -34,18 +32,15 @@ pub const DifferingRegion = struct {
     bounds: PixelBounds,
 };
 
-/// How a drawing of an image is from the one it is compared with: the
-/// largest difference among the pixels the reference drew, in levels of the
-/// sRGB encoding, and the pixels beyond their kinds' tolerance, gathered
-/// into the regions they fall in.
+/// How a drawn image differs from the expected one.
 pub const ImageComparison = struct {
+    /// In levels of the sRGB encoding, among the pixels the reference drew.
     largest_difference: f32 = 0,
     largest_difference_at: [2]u32 = .{ 0, 0 },
     largest_difference_kind: PixelKind = .rectangle_interior,
     beyond_tolerance: usize = 0,
     first_beyond: ?[2]u32 = null,
-    /// Pixels the reference drew nothing on that are not what the other
-    /// image holds there.
+    /// Pixels the reference drew nothing on that differ.
     background_changed: usize = 0,
     regions: [max_differing_regions]DifferingRegion = undefined,
     region_count: usize = 0,
@@ -60,8 +55,6 @@ pub const ImageComparison = struct {
         return comparison.regions[0..comparison.region_count];
     }
 
-    /// The largest difference, the pixels beyond their tolerance and, a line
-    /// each, the regions they fall in.
     pub fn format(comparison: ImageComparison, writer: *std.Io.Writer) std.Io.Writer.Error!void {
         try writer.print("largest difference {d} at ({d}, {d}), the reference's {s}; {d} pixels beyond their tolerance, first at {any}; {d} pixels of the background changed", .{
             comparison.largest_difference,
@@ -106,9 +99,7 @@ pub const ImageComparison = struct {
     }
 };
 
-/// The colors of `writeDiff`: what matches, dimmed; what differs within its
-/// tolerance; what differs beyond it; and what the reference left alone
-/// that changed.
+/// The colors `compareImages` writes to its `diff`; a matching pixel is dimmed to grey.
 pub const diff_colors = struct {
     pub const within_tolerance: [4]u8 = .{ 255, 192, 0, 255 };
     pub const beyond_tolerance: [4]u8 = .{ 255, 0, 0, 255 };
@@ -120,14 +111,12 @@ pub const diff_colors = struct {
     }
 };
 
-/// `drawn` against `expected`, two images of `size` whose texels are 8 bits
-/// a channel, premultiplied, the top row first, each pixel the reference
-/// drew within the tolerance of the kinds that drew it, and each it drew
-/// nothing on equal. `reference` has `fn kindsAt(self, x, y)`, as
-/// `kindsOf` takes it. `areas` are rectangles in layout units, `scale`
-/// pixels to a unit, which name where the pixels beyond tolerance fall.
-/// When `diff` is given, it holds `size`'s texels, and each is set to its
-/// `diff_colors`.
+/// Compares two images of premultiplied 8-bit texels, top row first.
+///
+/// A pixel the reference drew passes within its kinds' tolerance, and one it
+/// drew nothing on must be equal. `reference.kindsAt(x, y)` returns what
+/// `kindsOf` reads. `areas`, in layout units at `scale` pixels a unit, name
+/// where differences fall. A given `diff` gets each pixel's `diff_colors`.
 ///
 /// ```zig
 /// const comparison = zui_testing.compareImages(&reference, .{ 640, 384 }, drawn, expected, &regions, .{ 1, 1 }, diff);
