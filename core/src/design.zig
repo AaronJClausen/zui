@@ -6,8 +6,8 @@ const motion = @import("motion.zig");
 
 const WidgetState = interaction.WidgetState;
 
-/// What a color is for, never what it looks like. Each `on_*` role is the
-/// text and icons drawn on its partner.
+/// What a color is for. Each `on_*` role is the text and icons drawn on
+/// its partner.
 pub const ColorRole = enum {
     background,
     surface,
@@ -15,8 +15,8 @@ pub const ColorRole = enum {
     surface_sunken,
     surface_overlay,
     surface_inverse,
-    /// A window's chrome, its title bar, rail, toolbar and status bar, at
-    /// the page's depth so it stands a step from content on `surface`.
+    /// A window's title bar, rail, toolbar and status bar, one step from
+    /// content on `surface`.
     surface_chrome,
     /// A list's or a table's alternate rows, half a step from `surface`
     /// toward its text.
@@ -53,8 +53,7 @@ pub const ColorRole = enum {
     rim,
 };
 
-/// A spacing tier, from no space to the widest; each spacing step gives
-/// each its length on a base unit of 4.
+/// A spacing tier, from no space to the widest.
 pub const Space = enum { none, hair, xs, s, m, l, xl, xxl };
 
 /// The only way a design names a text style: each is a step of the type
@@ -72,16 +71,15 @@ pub const CornerSize = enum { square, sharp, smooth, soft, bubble };
 /// a part that takes no input.
 pub const Target = enum { none, pointer, touch };
 
-/// A name for a spacing step and a text size, which `zui_design.densityOf`
-/// reads from the factors; no resolve reads it.
+/// A name for a spacing step and a text size together; resolving ignores it.
 pub const Density = enum { compact, comfortable, roomy };
 
 /// How large a control is drawn, which each spacing step gives a height
 /// and an icon size.
 pub const ControlSize = enum { small, medium, large };
 
-/// How tightly the parts are spaced: a column of `Design.spacing`.
-/// `compact`, `comfortable` and `roomy` are the densities'.
+/// How tightly parts are spaced. `compact`, `comfortable` and `roomy` are
+/// the `Density` names.
 pub const Spacing = enum { compact, snug, comfortable, airy, roomy };
 
 /// Every text role's size, a step of 1.125 either side of the design's
@@ -100,15 +98,13 @@ pub const TextSize = enum {
     }
 };
 
-/// The face text is set in, whose fonts the application gives once in
-/// `Typefaces`: a design is data, so it names a face and embeds none.
+/// The face text is set in. The application gives its fonts in `Typefaces`.
 pub const Face = enum {
     /// The application's own text face, in its regular, bold and italics.
     application,
     /// The application's monospace face, in every text role and weight.
     monospace,
-    /// Comic Neue, `zui_fonts.comic_neue_regular` and
-    /// `zui_fonts.comic_neue_bold`, which has no italic in zui.
+    /// Comic Neue, bundled without an italic.
     comic_neue,
 };
 
@@ -120,8 +116,7 @@ pub const BorderWidth = enum { none, thin, medium, thick };
 /// floor and control height to 44.
 pub const Pointer = enum { fine, coarse };
 
-/// The fonts of one `Face` and their metrics, as a design's type scale
-/// names them.
+/// The fonts of one `Face` and their metrics.
 pub const Typeface = struct {
     fonts: Design.Fonts = .{},
     faces: Design.Faces = .{},
@@ -140,8 +135,8 @@ pub const Typeface = struct {
 /// ```
 pub const Typefaces = std.EnumArray(Face, ?Typeface);
 
-/// The look, a factor at a time: a design's presets, or what a user chose
-/// in their place. Each is a step, so a preset is matched exactly.
+/// The look, a factor at a time: a design's presets, or a user's choices in
+/// their place.
 pub const Factors = struct {
     spacing: Spacing = .comfortable,
     text_size: TextSize = .regular,
@@ -154,7 +149,7 @@ pub const Factors = struct {
     /// Null for the system's accent, else the design's seed.
     accent: ?style.Color = null,
 
-    /// Equal in every factor, the accent compared by its bytes.
+    /// Equal in every factor; the accent compares by bytes.
     pub fn eql(self: Factors, other: Factors) bool {
         inline for (std.meta.fields(Factors)) |field| {
             const own = @field(self, field.name);
@@ -222,16 +217,13 @@ pub const SpacingTable = struct {
         );
     }
 
-    /// The lengths at `step`.
     pub fn get(self: SpacingTable, step: Spacing) Lengths {
         return self.steps.get(step);
     }
 };
 
-/// An icon a component draws: a dropdown's and a disclosure's chevrons, a
-/// check, a close button, a search field's, a field's error, the four
-/// status glyphs, a table's sort arrows, a failed image and a spinner's
-/// arc. A design gives each a codepoint in its icon font (`IconSet`).
+/// An icon a component draws. A design gives each a codepoint in its icon
+/// font (`IconSet`).
 pub const Icon = enum {
     chevron_down,
     chevron_right,
@@ -295,8 +287,8 @@ pub const IconGlyph = struct {
 pub const Elevation = enum { raised, floating, modal, topmost };
 
 /// A hue of the categorical palette, for what is told apart by more than
-/// its color: a chart's series beside their legend, an avatar beside its
-/// initials. Each has a fill and a container, and the text drawn on each.
+/// color, such as a chart's series. Each has a fill and a container, and
+/// the text on each.
 pub const Category = enum {
     blue,
     violet,
@@ -319,9 +311,8 @@ pub const Category = enum {
     }
 };
 
-/// What a surface is for, which its color follows: a neutral surface at a
-/// depth, or a tint at a strength on the surface around it. Each role of a
-/// surface or a fill names one, and `Tokens.kind` reads any of them.
+/// What a surface is for: a neutral depth, or a tint at a strength.
+/// `Tokens.kind` gives its colors.
 ///
 /// ```zig
 /// const panel = tokens.kind(.{ .tinted = .{ .tint = .{ .category = .teal }, .strength = .subtle } });
@@ -422,8 +413,7 @@ pub const Material = union(enum) {
     blurred: struct { alpha: f32, radius: f32 },
 };
 
-/// A face's vertical metrics in font units, which a design sizes its text
-/// by. Sizes follow the font's `ascent - descent`, as a font system's do.
+/// A face's vertical metrics in font units.
 pub const FaceMetrics = struct {
     ascent: f32,
     /// Below the baseline, so negative.
@@ -454,8 +444,7 @@ pub const Oklch = struct {
 };
 
 /// What an application or a theme pack declares; a resolver makes `Tokens`
-/// from it and the user's preferences. Plain data, so a theme pack needs
-/// only `zui`.
+/// from it and the user's preferences.
 ///
 /// ```zig
 /// pub const harbor: zui.design.Design = .{
@@ -466,8 +455,7 @@ pub const Oklch = struct {
 /// };
 /// ```
 pub const Design = struct {
-    /// How a resolver's messages name the design, as its declaration,
-    /// `demo.design`.
+    /// How a resolver's messages name the design, such as `demo.design`.
     name: []const u8 = "the design",
     /// Its presets of the look, which a user's factors replace; its
     /// `corner_radius` is `shapes`' control's.
@@ -505,12 +493,9 @@ pub const Design = struct {
         .graphite = .{ .lightness = 0.55, .chroma = 0.02, .hue = 258 },
     });
 
-    /// The page in light and in dark, each an `Oklch` read whole, its
-    /// lightness included: the surfaces, their text and outlines, and the
-    /// containers lie at offsets from it, and the neutral roles take its
-    /// hue and chroma. Null is the resolver's page, L 0.979 in light and
-    /// 0.185 in dark, on the neutral seed's hue and chroma. A light page is
-    /// at OKLab L 0.70 or above and a dark one below it.
+    /// The page in light and in dark, read whole; every neutral color is
+    /// placed from it. Null is L 0.979 in light and 0.185 in dark, on the
+    /// neutral seed. A light page has L 0.70 or above, a dark one below.
     ///
     /// ```zig
     /// .bases = .{
@@ -542,10 +527,7 @@ pub const Design = struct {
     /// ```
     pub const Seeds = struct {
         accent: Oklch,
-        /// Null is the accent's hue at a twentieth of its chroma, its
-        /// pages' depths standing equal steps apart in contrast and each
-        /// role's chroma what its lightness carries; given, the design
-        /// keeps the rules' offsets and shares.
+        /// Null is the accent's hue at a twentieth of its chroma.
         neutral: ?Oklch = null,
         /// The hue of each status role, in degrees; null takes the
         /// resolver's own.
@@ -639,8 +621,7 @@ pub const Design = struct {
     });
 };
 
-/// How each kind of change moves, as a design declares it and its tokens
-/// carry it. Under reduced motion `zui.motion.tween` and `zui.motion.spring`
+/// How each kind of change moves. Under reduced motion, tweens and springs
 /// land at once, so no token is zeroed for it.
 ///
 /// ```zig
@@ -679,11 +660,9 @@ pub const Unchecked = struct {
     reason: []const u8,
 };
 
-/// A design's own color for one role, in light, in dark or in both, the
-/// role named as its tag is, a `ColorRole`'s or one of the application's
-/// extra roles', since a design knows no application's roles. A pinned
-/// color does not move: the role drawn with it is solved against it, and
-/// its state layers derive from it.
+/// A design's own color for one role, in light, dark or both, the role
+/// named by its tag. The role's partner and its state layers are solved
+/// from it.
 ///
 /// ```zig
 /// .pins = &.{
@@ -696,7 +675,7 @@ pub const Pin = struct {
     light: ?PinnedColor = null,
     dark: ?PinnedColor = null,
 
-    /// The color pinned in `dark` or in light, or null for none.
+    /// The color pinned for `dark` or light, or null.
     pub fn colorIn(self: Pin, dark: bool) ?PinnedColor {
         return if (dark) self.dark else self.light;
     }
@@ -816,9 +795,9 @@ pub fn PartAppearance(comptime ExtraRoles: type) type {
         /// Each state's colors default to the part's own, in that state's
         /// layer; one given here replaces them in that state.
         states: States = .{},
-        /// What shows this part apart from those its component's
-        /// `zuiDistinguish` pairs it with, without color, as "its check
-        /// mark"; a pair with a cue need not differ in lightness.
+        /// What tells this part from those `zuiDistinguish` pairs it with,
+        /// without color, such as "its check mark". A pair with a cue need
+        /// not differ in lightness.
         cue: ?[]const u8 = null,
 
         pub const Choice = ColorChoice(ExtraRoles);
@@ -875,10 +854,8 @@ pub fn Parts(comptime Part: type, comptime ExtraRoles: type) type {
     return @Struct(.auto, null, &names, &@splat(Declared), &@splat(.{ .default_value_ptr = &undeclared }));
 }
 
-/// A component's look, as its `zuiAppearance`, in the built-in roles alone.
-/// The contract is checked when `Tokens.look` first reads the component:
-/// every part declared, every text and icon drawn `.on` a part with a
-/// surface, every `.unchecked` color given a reason.
+/// A component's look, as its `zuiAppearance`, in the built-in roles.
+/// `Tokens.look` checks it at compile time.
 ///
 /// ```zig
 /// const Chip = struct {
@@ -951,16 +928,12 @@ fn uncheckedIn(comptime Part: type, comptime part: Part, comptime state: ?Widget
     return found;
 }
 
-/// The resolved values a frame reads: a color per role in each state, a
-/// length per tier, a text style per type role, corners per shape role,
-/// the target floors and the body text's measure. A resolver writes every
-/// field when a preference changes; each is empty until then.
+/// The resolved values a frame reads. A resolver writes them; they are
+/// empty until then.
 ///
-/// `ExtraRoles` is `void`, or the application's own roles: an enum whose
-/// tags are not `ColorRole`s, giving each role either a pair in
-/// `zuiPairs`, the role it is checked against, a `ColorRole` or another of
-/// its own, or a `SurfaceKind` in `zuiKinds`, which makes it a surface of
-/// that kind; a role paired with that one is its text.
+/// `ExtraRoles` is `void`, or an enum of the application's roles. Each
+/// role has a pair in `zuiPairs` or a `SurfaceKind` in `zuiKinds`; a role
+/// paired with a kind's role is its text.
 ///
 /// ```zig
 /// const Roles = enum {
@@ -1037,8 +1010,7 @@ pub fn Tokens(comptime Ui: type, comptime ExtraRoles: type) type {
         /// Each category's colors at rest, each pair meeting its text's
         /// contrast target.
         categories: std.EnumArray(Category, CategoryColors) = .initFill(.{}),
-        /// Each `SurfaceKind`'s idle color and its text, by its `index`;
-        /// read through `kind`.
+        /// Each `SurfaceKind`'s colors, by `index`; read through `kind`.
         kinds: [SurfaceKind.count]KindColors = @splat(.{}),
 
         /// A kind's surface at rest and the text of each emphasis on it,
@@ -1150,14 +1122,12 @@ pub fn Tokens(comptime Ui: type, comptime ExtraRoles: type) type {
             if (draws_focus_ring) {
                 result.decoration.border = .{ .color = self.colors.get(state).get(.focus), .widths = .all(self.focus_ring_width), .offset = self.focus_ring_offset };
             } else if (colors.outline) |outline| {
-                const width = if (comptime showsState(outline)) self.state_outline_width else self.outline_width;
+                const width = if (comptime drawsAtStateOutlineWidth(outline)) self.state_outline_width else self.outline_width;
                 if (width > 0) result.decoration.border = .{ .color = self.colorOf(outline, state), .widths = .all(width) };
             }
             return result;
         }
 
-        /// The role whose material `choice` is drawn in, null for a
-        /// surface that is always opaque.
         fn materialRoleOf(comptime choice: anytype) ?ColorRole {
             if (choice.colorRole()) |role| return if (role == .surface_chrome or role == .surface_overlay) role else null;
             if (choice != .extra_role or !@hasDecl(ExtraRoles, "zuiKinds")) return null;
@@ -1167,10 +1137,9 @@ pub fn Tokens(comptime Ui: type, comptime ExtraRoles: type) type {
             return if (declared_kind.index() == (SurfaceKind{ .depth = .overlay }).index()) .surface_overlay else null;
         }
 
-        /// Every outline but a muted edge or a rim: `outline` and `focus`,
-        /// which have a contrast target, and a role such as `accent` that
-        /// marks a selection, which would vanish with the factor at none.
-        fn showsState(comptime choice: anytype) bool {
+        /// `accent` and the like mark a selection, which would vanish at
+        /// border width none.
+        fn drawsAtStateOutlineWidth(comptime choice: anytype) bool {
             const role = choice.colorRole() orelse return true;
             return role != .outline_muted and role != .rim;
         }

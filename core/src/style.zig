@@ -1,10 +1,8 @@
 const std = @import("std");
 const Id = @import("id.zig").Id;
 
-/// `@max` for layout values. Zig's `@max` and `@min` on floats are NaN-aware,
-/// which costs about five extra instructions each; layout runs them for
-/// every element in every pass, and its values are never NaN unless the
-/// application passes one in.
+/// Not NaN-aware, unlike `@max`, which costs extra instructions on every
+/// element in every layout pass.
 pub inline fn larger(a: f32, b: f32) f32 {
     return if (a > b) a else b;
 }
@@ -64,9 +62,8 @@ pub const Color = extern struct {
         return @intFromFloat(@round(from_float + (to_float - from_float) * amount));
     }
 
-    /// Interpolated in OKLab, where equal steps look equally far apart, so
-    /// the middle of a mix is neither muddy nor too dark; alpha is
-    /// interpolated linearly. `amount` 0 is `self`, 1 is `other`.
+    /// Interpolated in OKLab, so the middle of a mix is neither muddy nor too
+    /// dark; alpha mixes linearly. `amount` 0 is `self`, 1 is `other`.
     ///
     /// ```zig
     /// const middle = Color.black.mixOklab(.white, 0.5); // #636363, where `mix` gives #808080
@@ -91,12 +88,9 @@ pub const Color = extern struct {
     }
 };
 
-/// A color for HDR and wide-gamut displays: linear scRGB in half floats,
-/// where 1 is SDR white, a channel above 1 is brighter than SDR white, and
-/// one below 0 or above 1 reaches outside sRGB's gamut. Alpha is straight,
-/// 0 to 1. A context takes it in place of `Color` with
-/// `Config.Color = zui.ExtendedColor`; its helpers match `Color`'s, so a
-/// theme written with `.rgb(0x3366ff)` compiles with either.
+/// A linear scRGB color in half floats for HDR and wide gamut: 1 is SDR
+/// white, and outside 0 to 1 is brighter or outside sRGB. Alpha is
+/// straight. A context uses it with `Config.Color = zui.ExtendedColor`.
 ///
 /// ```zig
 /// const hdr_white: zui.ExtendedColor = .linear(4, 4, 4, 1); // four times SDR white, on a display with the headroom
@@ -262,8 +256,7 @@ pub const CornerRadius = struct {
         return .{ .top_left = radius, .top_right = radius, .bottom_left = radius, .bottom_right = radius };
     }
 
-    /// Each corner at most half the shorter side of `bounds`, so a radius
-    /// of any size makes a pill of a box.
+    /// Each corner at most half the shorter side of `bounds`.
     pub fn clampedTo(self: CornerRadius, bounds: Rect) CornerRadius {
         const Radii = @Vector(4, f32);
         const radii: Radii = .{ self.top_left, self.top_right, self.bottom_left, self.bottom_right };
@@ -285,15 +278,10 @@ pub const CornerShape = enum(u8) { round, continuous, chamfer };
 /// ```
 pub const CornerShapeSet = std.EnumSet(CornerShape);
 
-/// Corners concentric with those of the nearest ancestor that has a
-/// decoration, in place of the element's own `corner_radius`. Each corner
-/// follows the ancestor's at the element's inset from that corner, the
-/// larger of its distances from the two sides, as laid out: `round` and
-/// `continuous` take the ancestor's radius less the inset, and `chamfer`
-/// shortens its cut by (2 − √2) × the inset, which keeps the two cuts
-/// parallel. A corner whose inset is past the ancestor's radius, or whose
-/// radius would fall below `minimum`, takes `minimum`. An element with no
-/// decorated ancestor sits in the window's square corners.
+/// Corners concentric with the nearest decorated ancestor's, in place of
+/// `corner_radius`. Each takes the ancestor's radius less its inset, and
+/// never less than `minimum`. With no decorated ancestor, the corners are
+/// square.
 ///
 /// ```zig
 /// ui.open(.{ .id = .of("card"), .decoration = .{ .background = .rgb(0x202830), .corner_radius = .all(16) }, .layout = .{ .padding = .all(6) } });
@@ -306,10 +294,8 @@ pub const NestedCorners = struct {
     minimum: f32 = 0,
 };
 
-/// `Decoration.nested_corners` in a context without the feature: it holds
-/// nothing. A field's coercion can raise no `@compileError`, so the type is
-/// named by the message, which Zig's error for any value declared there
-/// quotes.
+/// A field's coercion cannot raise a `@compileError`, so the type's name is
+/// the message Zig's error quotes.
 const @"zui: Decoration.nested_corners needs Config.features.nested_corners = true" = enum { off };
 const NestedCornersOff = @"zui: Decoration.nested_corners needs Config.features.nested_corners = true";
 
@@ -358,15 +344,10 @@ pub fn BorderWith(comptime ColorType: type) type {
         /// });
         /// ```
         between_children: f32 = 0,
-        /// Above zero, the outline is drawn outside the element instead, this
-        /// far from its edge, as a focus ring that must not touch a filled
-        /// control: its `border` command's bounds grow by the offset and the
-        /// width on each side, each rounded to whole pixels, and each
-        /// rounded corner's radius by the same, so the ring stays concentric
-        /// and as far from the fill on every side. Below zero, the outline's
-        /// outer edge is this far inside the element's, its radii shrunk to
-        /// match. It takes no space and changes no hit testing; the clips
-        /// around the element cut it off, its own clip included.
+        /// Above zero, draws the outline outside the element, this far from
+        /// its edge, with radii grown to stay concentric. Below zero, insets
+        /// it. It takes no space and does not change hit testing. The
+        /// element's clips, its own included, cut it off.
         ///
         /// ```zig
         /// .decoration = .{ .background = accent, .corner_radius = .all(6), .border = .{ .color = focus, .widths = .all(2), .offset = 2 } },
@@ -375,10 +356,8 @@ pub fn BorderWith(comptime ColorType: type) type {
     };
 }
 
-/// How an element's size along one axis is decided. A struct with
-/// declarations rather than a tagged union, because Zig forbids a field and
-/// a declaration of the same name and the helpers keep literals short:
-/// `.width = .grow`, `.height = .fixed(48)`.
+/// How an element's size along one axis is decided: `.width = .grow`,
+/// `.height = .fixed(48)`.
 pub const Sizing = struct {
     rule: Rule = .fit,
     /// fixed: the size. percent: the fraction of the parent's content box (0..1). grow, grow_from_min: the weight.
@@ -387,11 +366,8 @@ pub const Sizing = struct {
     min: f32 = 0,
     max: f32 = std.math.inf(f32),
 
-    /// Four bytes, so `Sizing` has no padding bytes for declaration to copy
-    /// into every layout. That is also why a grow basis and an aspect
-    /// ratio are rules rather than fields of their own: two two-byte fields
-    /// made the box tree's declaration 3.8% more instructions, and an
-    /// aspect ratio in `Layout` made it 6.6% slower.
+    // Four bytes, so `Sizing` has no padding: a separate grow-basis field
+    // cost 3.8% more instructions, and an aspect field 6.6%.
     pub const Rule = enum(u32) {
         fit,
         /// Starts from the content's size and adds a share of the free space
@@ -455,11 +431,9 @@ pub const Sizing2 = struct {
     }
 };
 
-/// How an element's children flow. A row flows from its start: the left,
-/// or the right in a mirrored element. `right_to_left` mirrors the element
-/// for its own children alone: their flow, their alignment, its padding
-/// and its floating children's anchors, so in a mirrored element it flows
-/// from the left.
+/// How an element's children flow. A row starts at the left, or the right
+/// in a mirrored element. `right_to_left` mirrors the element for its own
+/// children alone.
 pub const Direction = enum(u8) {
     left_to_right,
     top_to_bottom,
@@ -470,10 +444,8 @@ pub const Direction = enum(u8) {
     }
 };
 
-/// Whether an element and its subtree are laid out right to left: start
-/// on the right for rows, alignment, padding, floating anchors and text.
-/// One byte, not a `?bool`, which is two and would make every `Layout`
-/// four bytes larger.
+/// Whether an element and its subtree lay out right to left. One byte: a
+/// `?bool` would grow `Layout` by four.
 pub const Mirrored = enum(u8) {
     /// As the parent is; the root follows the environment's `direction`.
     inherit,
@@ -522,9 +494,8 @@ pub const Layout = struct {
     mirrored: Mirrored = .inherit,
 };
 
-/// A byte rather than two bits: Zig stores a two-bit enum field as two bits
-/// and loads it as a byte, and LLVM then cannot fold an element's default
-/// `clip`.
+/// A byte, not two bits: LLVM cannot fold an element's default `clip` from
+/// a two-bit field.
 pub const Axes = enum(u8) {
     none,
     horizontal,
@@ -536,11 +507,9 @@ pub const Axes = enum(u8) {
     }
 };
 
-/// A linear gradient from one color to another across an element,
-/// interpolated in OKLab. Its line runs through the element's center at
-/// `angle`, just long enough that the two corners farthest along it take
-/// `from` and `to`, so no angle leaves a band of one color. Physical, as a
-/// border's widths are: a mirrored element keeps its angle.
+/// A linear gradient across an element, interpolated in OKLab, reaching
+/// `from` and `to` at the farthest corners. Physical: a mirrored element
+/// keeps its angle.
 ///
 /// ```zig
 /// .effects = &.{ .gradient = .{ .from = .rgb(0x3a1c71), .to = .rgb(0xffaf7b), .angle = std.math.pi / 2 } },
@@ -571,8 +540,7 @@ pub fn GradientWith(comptime ColorType: type) type {
             return self.from.mixOklab(self.to, self.amountAt(bounds, point));
         }
 
-        /// The gradient's average over the element it covers, which is its
-        /// middle at any angle: the gradient is symmetric about the center.
+        /// The gradient's average over its element: its middle, at any angle.
         pub fn meanColor(self: Self) ColorType {
             return self.from.mixOklab(self.to, 0.5);
         }
@@ -695,20 +663,16 @@ pub const Affine = struct {
     }
 };
 
-/// Moves, scales and rotates an element and everything inside it as they
-/// are painted, leaving layout as it was: `rectOf` is still the box it was
-/// laid out in, and its neighbours do not move. A pointer hits it where it
-/// is drawn. A renderer that does not declare `.transform` draws it, and
-/// hit-tests it, untransformed.
+/// Moves, scales and rotates an element and its subtree as painted, leaving
+/// layout alone. A pointer hits it where it is drawn. A renderer without
+/// `.transform` draws and hit-tests it untransformed.
 ///
 /// ```zig
 /// .effects = &.{ .transform = .{ .rotation = std.math.pi / 12.0 } },
 /// .effects = &.{ .transform = .{ .scale = @splat(0.9 + 0.1 * app.dialog_shown), .origin = .{ 0.5, 0 } } },
 /// ```
 ///
-/// A floating element is cut off by its target's clip, and by its own box
-/// when it clips, before its own transform applies, so it clips to its box
-/// as laid out.
+/// A floating element clips to its box as laid out, before its transform.
 pub const Transform = struct {
     /// In layout units, right and down.
     translation: [2]f32 = .{ 0, 0 },
@@ -742,11 +706,9 @@ pub const Transform = struct {
 /// behind and around its children.
 pub const Decoration = DecorationWith(Color, void, false);
 
-/// `Decoration` in a context's own color type, with a `material`, the
-/// renderer's own shader drawn in place of the background, for a context
-/// whose `MaterialHandle` is not `void`, and with `nested_corners` for one
-/// whose `features.nested_corners` is on. A context names it
-/// `Ui.Decoration`.
+/// `Decoration` in a context's color type, with `material` when
+/// `MaterialHandle` is not `void` and `nested_corners` when that feature is
+/// on: `Ui.Decoration`.
 ///
 /// ```zig
 /// ui.open(.{ .decoration = .{ .background = .rgb(0x202830), .material = .frosted_glass, .corner_radius = .all(8) } });
@@ -780,11 +742,9 @@ pub fn DecorationWith(comptime ColorType: type, comptime MaterialHandle: type, c
     };
 }
 
-/// What an element draws with the optional commands, in the shape of its
-/// decoration's corner radius: from the bottom, its shadow, its backdrop
-/// blur, its background, then its gradient, all moved by its transform.
-/// An element points at its effects rather than holding them, so that
-/// declaring one without any copies nothing more.
+/// The optional effects an element draws, from the bottom: shadow, backdrop
+/// blur, background, gradient, all moved by its transform. An element
+/// points at them, so none costs nothing.
 ///
 /// ```zig
 /// const card_effects: zui.Effects = .{ .shadow = .{ .color = .rgba(0x00000060), .offset = .{ 0, 4 }, .blur = 12 } };
@@ -902,13 +862,10 @@ pub const Stack = enum(u8) {
     frame,
 };
 
-/// An element positioned relative to another box instead of its parent's
-/// flow. It takes no space in its parent and starts a stacking context,
-/// which paints by `z` among the others its own context encloses: above
-/// that context's content for a positive `z`, beneath it for a negative
-/// one, and in declaration order for 0. It escapes the clips between it
-/// and its context unless `clip` is `.target`, and, while `capture` is
-/// true, receives the pointer before what it paints over.
+/// An element placed against another box, outside its parent's flow. It
+/// takes no space and starts a stacking context, painted by `z`: above for
+/// positive, beneath for negative, in order at 0. It escapes clips unless
+/// `clip` is `.target`.
 pub const Floating = struct {
     attach_to: AttachTo = .parent,
     /// The point of the floating element that is placed...
