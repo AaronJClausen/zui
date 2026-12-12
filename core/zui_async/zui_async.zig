@@ -20,42 +20,33 @@ const zui = @import("zui");
 const safety = std.debug.runtime_safety;
 const cache_line = std.atomic.cache_line;
 
-/// Remembers the last frame number `zuiEndFrame` saw, in safe builds, to
-/// catch a second context swapping the same source: the numbers one
-/// context reports only increase.
-const OneReader = struct {
+const SingleContextCheck = struct {
     next_frame: if (safety) u64 else void = if (safety) 0 else {},
 
-    fn check(self: *OneReader, info: zui.EndFrameInfo) void {
+    fn check(self: *SingleContextCheck, info: zui.EndFrameInfo) void {
         if (!safety) return;
         if (info.frame_number < self.next_frame) @panic("zui_async: two contexts swap one source; give each context its own sources");
         self.next_frame = info.frame_number + 1;
     }
 };
 
-/// Catches, in safe builds, two producers publishing at once into a
-/// source declared for one.
-const OneProducer = struct {
+const SingleProducerCheck = struct {
     publishing: if (safety) std.atomic.Value(bool) else void = if (safety) .init(false) else {},
 
-    fn enter(self: *OneProducer, comptime source_kind: []const u8) void {
+    fn enter(self: *SingleProducerCheck, comptime source_kind: []const u8) void {
         if (safety and self.publishing.swap(true, .acquire)) {
             @panic("zui_async: two producers publish at once into a " ++ source_kind ++ " that takes one");
         }
     }
 
-    fn exit(self: *OneProducer) void {
+    fn exit(self: *SingleProducerCheck) void {
         if (safety) self.publishing.store(false, .release);
     }
 };
 
-/// The newest value only: a battery level, a sync state. One producer.
-///
-/// A triple buffer and one atomic byte. A publish exchanges the producer's
-/// buffer with the middle one; a swap exchanges the front and the middle if
-/// the middle is fresh; the view reads the front in place. Two publishes
-/// between swaps lose the first, so `T` is plain data, or a handle the
-/// producer keeps alive.
+/// The newest value only, from one producer: a battery level, a sync state.
+/// A publish replaces a value not yet swapped, so `T` is plain data or a
+/// handle the producer keeps alive.
 pub fn Latest(comptime T: type) type {
     return struct {
         const Self = @This();
@@ -85,18 +76,16 @@ pub fn Latest(comptime T: type) type {
         };
 
         buffers: [3]T = undefined,
-        /// The middle buffer's index, with `fresh_bit` while it holds a
-        /// value not yet swapped.
         shared: struct { middle: std.atomic.Value(u8) align(cache_line) = .init(1) } = .{},
         producer: struct {
             back: u8 align(cache_line) = 2,
-            one_producer: OneProducer = .{},
+            single_producer: SingleProducerCheck = .{},
         } = .{},
         reader: struct {
             front: u8 align(cache_line) = 0,
             has_value: bool = false,
             received: bool = false,
-            one_reader: OneReader = .{},
+            single_context: SingleContextCheck = .{},
         } = .{},
 
         /// Makes `value` the newest. Any thread, but one at a time.
@@ -105,8 +94,8 @@ pub fn Latest(comptime T: type) type {
         /// waker.wakeIf(app.sources.battery.publish(level));
         /// ```
         pub fn publish(self: *Self, value: T) zui.Wake {
-            self.producer.one_producer.enter("Latest");
-            defer self.producer.one_producer.exit();
+            self.producer.single_producer.enter("Latest");
+            defer self.producer.single_producer.exit();
             self.buffers[self.producer.back] = value;
             const previous = self.shared.middle.swap(self.producer.back | fresh_bit, .acq_rel);
             self.producer.back = previous & index_mask;
@@ -143,7 +132,7 @@ pub fn Latest(comptime T: type) type {
         }
 
         pub fn zuiEndFrame(self: *Self, info: zui.EndFrameInfo) void {
-            self.reader.one_reader.check(info);
+            self.reader.single_context.check(info);
         }
     };
 }
@@ -151,20 +140,17 @@ pub fn Latest(comptime T: type) type {
 pub const Producers = enum { one, many };
 
 pub const StreamOptions = struct {
-    /// Items published and not yet released: those waiting for a swap and
-    /// those the last frame read. A power of two.
+    /// Items held at once: waiting for a swap, or read by the last frame.
+    /// A power of two.
     capacity: u32,
-    /// `.many` claims each item with a compare-and-swap; `.one` with a
-    /// plain store, and asserts in safe builds that publishes never overlap.
+    /// `.one` claims without a compare-and-swap; safe builds panic when its
+    /// publishes overlap.
     producers: Producers = .one,
 };
 
 /// Every item, in order: messages, log lines.
-///
-/// A bounded ring with a sequence number per slot. A swap first releases
-/// what the previous frame read, then takes every item written since,
-/// stopping without waiting at the first slot claimed but not yet written.
-/// A full stream refuses the newest item, which stays its producer's.
+/// A frame's items stay held until the next swap, and a full stream refuses
+/// the newest item.
 pub fn Stream(comptime T: type, comptime options: StreamOptions) type {
     const capacity = options.capacity;
     if (capacity == 0 or !std.math.isPowerOfTwo(capacity)) {
@@ -195,7 +181,6 @@ pub fn Stream(comptime T: type, comptime options: StreamOptions) type {
                 return self.items[0..self.len];
             }
 
-            /// Writes only the items taken, for `zui_wire`.
             pub fn zuiSerialize(self: *const Delivery, serializer: anytype) !void {
                 try serializer.write(self.slice());
             }
@@ -210,8 +195,7 @@ pub fn Stream(comptime T: type, comptime options: StreamOptions) type {
         pub const View = struct {
             stream: *const Self,
 
-            /// This frame's items, in the order they were published, read in
-            /// place: they may wrap around the ring, so they are not one slice.
+            /// This frame's items in publish order, read in place.
             ///
             /// ```zig
             /// var quotes = ui.source(.quotes).items();
@@ -247,19 +231,17 @@ pub fn Stream(comptime T: type, comptime options: StreamOptions) type {
 
         slots: [capacity]Slot = initial_slots,
         shared: struct {
-            /// Set by the publish that made the stream fresh, cleared by a swap.
             fresh: std.atomic.Value(bool) align(cache_line) = .init(false),
         } = .{},
         producer: struct {
             head: Head align(cache_line) = if (options.producers == .many) .init(0) else 0,
             refused: std.atomic.Value(u32) = .init(0),
-            one_producer: if (options.producers == .one) OneProducer else void = if (options.producers == .one) .{} else {},
+            single_producer: if (options.producers == .one) SingleProducerCheck else void = if (options.producers == .one) .{} else {},
         } = .{},
         reader: struct {
-            /// The positions this frame's swap took.
             start: usize align(cache_line) = 0,
             end: usize = 0,
-            one_reader: OneReader = .{},
+            single_context: SingleContextCheck = .{},
         } = .{},
 
         const initial_slots = slots: {
@@ -269,16 +251,15 @@ pub fn Stream(comptime T: type, comptime options: StreamOptions) type {
             break :slots slots;
         };
 
-        /// Appends `item`, or refuses it with `error.Full` when the stream
-        /// holds `capacity` items. Never waits, so a producer on the UI
-        /// thread is safe.
+        /// Appends `item`, or returns `error.Full` when the stream holds
+        /// `capacity` items. Never waits, so the UI thread may publish too.
         ///
         /// ```zig
         /// waker.wakeIf(app.sources.quotes.publish(quote) catch .already_pending);
         /// ```
         pub fn publish(self: *Self, item: T) error{Full}!zui.Wake {
-            if (options.producers == .one) self.producer.one_producer.enter("Stream");
-            defer if (options.producers == .one) self.producer.one_producer.exit();
+            if (options.producers == .one) self.producer.single_producer.enter("Stream");
+            defer if (options.producers == .one) self.producer.single_producer.exit();
             const position = self.claim() orelse {
                 _ = self.producer.refused.fetchAdd(1, .monotonic);
                 return error.Full;
@@ -347,8 +328,8 @@ pub fn Stream(comptime T: type, comptime options: StreamOptions) type {
             }
         }
 
-        /// Republishes the recorded items and takes them, so replay must not
-        /// run producers alongside.
+        /// Republishes the recorded items, so replay must not run producers
+        /// alongside.
         pub fn zuiInject(self: *Self, delivery: *const Delivery) void {
             self.releaseRead();
             for (delivery.slice()) |item| _ = self.publish(item) catch break;
@@ -360,7 +341,7 @@ pub fn Stream(comptime T: type, comptime options: StreamOptions) type {
         }
 
         pub fn zuiEndFrame(self: *Self, info: zui.EndFrameInfo) void {
-            self.reader.one_reader.check(info);
+            self.reader.single_context.check(info);
         }
 
         pub fn zuiRefusedCount(self: *Self) u32 {
@@ -375,12 +356,9 @@ pub const TaskOptions = struct {
 };
 
 /// One piece of work with a status, one run at a time.
-///
 /// The loader calls `begin` for a `Run`; the producer reports `progress`
-/// and calls `finish` exactly once. `begin` refuses while a run is active
-/// or its final status is not yet swapped, which keeps the task
-/// single-producer; work that restarts while running belongs in
-/// `KeyedLoads`.
+/// and calls `finish` exactly once. Work that restarts while running
+/// belongs in `KeyedLoads`.
 pub fn Task(comptime Result: type, comptime options: TaskOptions) type {
     return struct {
         const Self = @This();
@@ -405,10 +383,10 @@ pub fn Task(comptime Result: type, comptime options: TaskOptions) type {
         };
 
         const Phase = enum(u8) {
-            /// No run, or the last run's final status was swapped.
+            /// No run, or its final status was swapped.
             idle,
             running,
-            /// `finish` was called; the final status is not yet swapped.
+            /// The final status is not yet swapped.
             finished,
         };
 
@@ -430,9 +408,8 @@ pub fn Task(comptime Result: type, comptime options: TaskOptions) type {
                 self.waker.wakeIf(self.task.statuses.publish(.fromResult(result)));
             }
 
-            /// Whether the loader asked this run to stop; read at the
-            /// producer's own pace. A run that stops finishes with
-            /// `error.Canceled`.
+            /// Whether the loader asked this run to stop. A run that stops
+            /// finishes with `error.Canceled`.
             pub fn abandoned(self: Run) bool {
                 return self.task.shared.abandon_requested.load(.monotonic);
             }
@@ -483,16 +460,15 @@ pub fn Task(comptime Result: type, comptime options: TaskOptions) type {
             self.shared.abandon_requested.store(true, .monotonic);
         }
 
-        /// The loader's side: nothing has started since the task was made
-        /// or cleared.
+        /// The loader's side: whether nothing has started since the task was
+        /// made or cleared.
         pub fn isIdle(self: *const Self) bool {
             return self.shared.phase.load(.acquire) == .idle and self.frontStatus() == .idle;
         }
 
         /// The loader's side: hands back the final status and makes the task
-        /// idle, once `frames_in_flight` frames have ended since the last
-        /// frame that read it, so no frame in flight still uses the result.
-        /// Null while running, while idle, or until then.
+        /// idle, once no frame in flight still uses it. Null until then, and
+        /// while running or idle.
         pub fn clear(self: *Self) ?Status {
             if (self.shared.phase.load(.acquire) != .idle) return null;
             const status = self.frontStatus();
@@ -554,14 +530,13 @@ pub fn Task(comptime Result: type, comptime options: TaskOptions) type {
 pub const KeyedLoadsOptions = struct {
     /// Keys tracked at once: wanted, loading, ready, or waiting in `toRelease`.
     capacity: u32,
-    /// Frames a key may go unread before it is released. A value is never
-    /// released before `frames_in_flight` unread frames, whatever this says.
+    /// Frames a key may go unread before it is released, and never fewer
+    /// than `frames_in_flight`.
     unread_frames_before_release: u32 = 30,
     /// Results are resources the application frees, such as textures: they
     /// come back through `toRelease`.
     owns_resources: bool = false,
-    /// What `.running` carries; at most the size of a `usize`, so a
-    /// producer reports it with one atomic store on every target.
+    /// What `.running` carries; at most a `usize` in size.
     Progress: type = void,
 };
 
@@ -569,14 +544,10 @@ pub const KeyedLoadsOptions = struct {
 /// results per query.
 ///
 /// A key moves through *wanted* (`get` asked for it; `.idle`), *loading*
-/// (the loader took it from `toStart`; `.running`), *ready* (`.ready`,
-/// `.failed` or `.canceled`) and, once unread for long enough, *released*:
-/// freed, or with `owns_resources` handed back by `toRelease`. `get` never
-/// starts work. Completions go through a ring with a place for every
-/// slot, so it cannot overflow however rarely it is drained, and a slot is
-/// reused only after its load's completion is swapped, so an abandoned
-/// load never completes the next one. An abandoned load still finishes,
-/// into `toRelease`.
+/// (taken from `toStart`; `.running`), *ready* (`.ready`, `.failed` or
+/// `.canceled`) and, once unread long enough, *released*: freed, or with
+/// `owns_resources` handed back by `toRelease`. `get` never starts work.
+/// An abandoned load still finishes before its slot is reused.
 pub fn KeyedLoads(comptime Key: type, comptime Result: type, comptime options: KeyedLoadsOptions) type {
     const Progress = options.Progress;
     if (@bitSizeOf(Progress) > @bitSizeOf(usize)) {
@@ -602,10 +573,9 @@ pub fn KeyedLoads(comptime Key: type, comptime Result: type, comptime options: K
 
         pub const Loading = struct { key: Key, progress: Progress };
 
-        /// The keys whose loads this frame's swap completed. Relayed, it
-        /// also holds what the loader changed between frames, which a
-        /// replay has no loader to change: the keys loading, and the
-        /// abandoned loads that finished.
+        /// The loads this frame's swap completed, with the keys loading and
+        /// the abandoned loads that finished, which a replay has no loader
+        /// to change.
         pub const Delivery = struct {
             completions: [capacity]Completion = undefined,
             len: u32 = 0,
@@ -635,7 +605,6 @@ pub fn KeyedLoads(comptime Key: type, comptime Result: type, comptime options: K
                 return self.abandoned[0..self.abandoned_len];
             }
 
-            /// Writes only the entries taken, for `zui_wire`.
             pub fn zuiSerialize(self: *const Delivery, serializer: anytype) !void {
                 try serializer.write(self.slice());
                 try serializer.write(self.loadingSlice());
@@ -659,10 +628,9 @@ pub fn KeyedLoads(comptime Key: type, comptime Result: type, comptime options: K
         pub const View = struct {
             loads: *Self,
 
-            /// The key's status, recording that this frame asked for it. A
-            /// key not yet tracked becomes wanted, for the loader's
-            /// `toStart`; nothing starts here. With every slot taken, the
-            /// key stays `.idle` and the refusal is reported.
+            /// The key's status, recording that this frame asked for it. An
+            /// untracked key becomes wanted, for `toStart`. With every slot
+            /// taken, the key stays `.idle` and the refusal is reported.
             pub fn get(self: View, key: Key) Status {
                 return self.loads.statusOf(key);
             }
@@ -703,8 +671,8 @@ pub fn KeyedLoads(comptime Key: type, comptime Result: type, comptime options: K
                 self.waker.wakeIf(self.loads.complete(self.slot));
             }
 
-            /// Whether demand for the key lapsed; read at the producer's own
-            /// pace. A load that stops finishes with `error.Canceled`.
+            /// Whether demand for the key lapsed. A load that stops finishes
+            /// with `error.Canceled`.
             pub fn abandoned(self: Load) bool {
                 return self.loads.producer_slots[self.slot].abandon.load(.monotonic);
             }
@@ -716,7 +684,6 @@ pub fn KeyedLoads(comptime Key: type, comptime Result: type, comptime options: K
             }
         };
 
-        /// What a producer writes; one per slot.
         const ProducerSlot = struct {
             result: Result = undefined,
             progress: if (has_progress) std.atomic.Value(ProgressWord) else void = if (has_progress) .init(0) else {},
@@ -731,7 +698,7 @@ pub fn KeyedLoads(comptime Key: type, comptime Result: type, comptime options: K
 
         slots: [capacity]Slot = @splat(.{}),
         producer_slots: [capacity]ProducerSlot = @splat(.{}),
-        /// Each entry holds `slot + 1`; 0 is empty.
+        /// `slot + 1`, or `empty_entry`.
         index: [index_size]u32 = @splat(empty_entry),
         free_slots: [capacity]u32 = initial_free_slots,
         completions: [ring_size]CompletionEntry = initial_completions,
@@ -746,8 +713,8 @@ pub fn KeyedLoads(comptime Key: type, comptime Result: type, comptime options: K
             free_count: u32 = capacity,
             wanted_count: u32 = 0,
             frame: u64 = 0,
-            /// No key can have gone unread long enough before this frame,
-            /// so `zuiEndFrame` walks the slots only from then.
+            /// No key can expire before this frame, so `zuiEndFrame` skips
+            /// the walk until then.
             next_release_check: u64 = 0,
             release_after: u64 = options.unread_frames_before_release,
             refused: u32 = 0,
@@ -758,7 +725,7 @@ pub fn KeyedLoads(comptime Key: type, comptime Result: type, comptime options: K
             abandoned_finished_count: u32 = 0,
             releasing: if (options.owns_resources) [capacity]u32 else void = undefined,
             releasing_count: u32 = 0,
-            one_reader: OneReader = .{},
+            single_context: SingleContextCheck = .{},
         } = .{},
 
         const initial_free_slots = slots: {
@@ -1005,10 +972,8 @@ pub fn KeyedLoads(comptime Key: type, comptime Result: type, comptime options: K
             @memcpy(delivery.abandoned[0..delivery.abandoned_len], self.reader.abandoned_finished[0..delivery.abandoned_len]);
         }
 
-        /// Makes each recorded key ready with its recorded result, and does
-        /// what the loader did between the recorded frames: starts the
-        /// recorded loads, with their progress, and frees what it released.
-        /// Replay must not run loads alongside.
+        /// Repeats what the recorded frames' swaps and loader did, so replay
+        /// must not run loads alongside.
         pub fn zuiInject(self: *Self, delivery: *const Delivery) void {
             self.reader.delivered_count = 0;
             if (options.owns_resources) {
@@ -1048,7 +1013,7 @@ pub fn KeyedLoads(comptime Key: type, comptime Result: type, comptime options: K
         /// Releases every key unread for `max(unread_frames_before_release,
         /// frames_in_flight)` frames.
         pub fn zuiEndFrame(self: *Self, info: zui.EndFrameInfo) void {
-            self.reader.one_reader.check(info);
+            self.reader.single_context.check(info);
             self.reader.release_after = @max(options.unread_frames_before_release, info.frames_in_flight);
             if (self.reader.frame >= self.reader.next_release_check) self.releaseUnread();
             self.reader.frame += 1;

@@ -560,8 +560,8 @@ const GallerySources = struct {
 };
 const GalleryUi = zui.Context(.{ .limits = .{ .max_elements = 64, .max_render_commands = 128 }, .Sources = GallerySources });
 
-/// A grid of tiles loaded by key, as the demo's thumbnail grid is: the
-/// declaration asks, and the loader starts what it asked for.
+/// Tiles loaded by key: the declaration asks, and the loader starts what it
+/// asked for.
 const Gallery = struct {
     sources: GallerySources = .{},
     loads_started: u32 = 0,
