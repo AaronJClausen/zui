@@ -2,8 +2,7 @@ const std = @import("std");
 const builtin = @import("builtin");
 const format = @import("trace_format.zig");
 
-/// Whether this target has `perf_event_open`; everything else here is
-/// compiled only when it does.
+/// Whether this target has `perf_event_open`.
 pub const supported = builtin.os.tag == .linux;
 
 const linux = if (supported) std.os.linux else struct {};
@@ -13,10 +12,9 @@ const MmapPage = if (supported) linux.perf_event_mmap_page else void;
 pub const Counter = format.Counter;
 pub const max_counters = std.meta.fields(Counter).len;
 
-/// What to open: an event of the calling thread, in user mode, sampled
-/// every `sample_period` occurrences (or `sample_period` times a second with
-/// `frequency`) into the stream's ring, with the fields of `sample_type`
-/// (`PERF_SAMPLE_*`).
+/// An event of the calling thread, in user mode, sampled every
+/// `sample_period` occurrences, or that many times a second with
+/// `frequency`; `sample_type` holds `PERF_SAMPLE_*` bits.
 pub const Event = struct {
     type: u32,
     config: u64,
@@ -25,10 +23,9 @@ pub const Event = struct {
     frequency: bool = false,
     sample_type: u64 = sample_tid | sample_time,
     read_format: u64 = 0,
-    /// Adds a record for each switch onto and off the processor.
     context_switch: bool = false,
-    /// Samples in the kernel too, for call stacks taken where the kernel
-    /// switched the thread out; its stacks keep only user frames.
+    /// Samples in the kernel too, for stacks taken where the kernel switched
+    /// the thread out; the stacks keep only user frames.
     include_kernel: bool = false,
     /// On the processor whenever its thread is, or in error: never
     /// sharing a counter with another event by turns.
@@ -38,7 +35,7 @@ pub const Event = struct {
 };
 
 pub const type_hardware: u32 = 0;
-/// `PERF_TYPE_SOFTWARE`, the kernel's own events.
+/// `PERF_TYPE_SOFTWARE`.
 pub const type_software: u32 = 1;
 pub const type_hardware_cache: u32 = 3;
 /// `PERF_COUNT_SW_CONTEXT_SWITCHES`.
@@ -60,18 +57,17 @@ pub const record_lost: u32 = 2;
 pub const record_sample: u32 = 9;
 pub const record_lost_samples: u32 = 13;
 pub const record_switch: u32 = 14;
-/// `PERF_RECORD_MISC_SWITCH_OUT`: a switch record is the thread leaving
-/// the processor, not coming back to it.
+/// `PERF_RECORD_MISC_SWITCH_OUT`: the switch record is the thread leaving
+/// the processor.
 pub const misc_switch_out: u16 = 1 << 13;
 /// Call-stack entries at or above it mark a context (kernel, user), not a
 /// return address.
 pub const context_marker_least: u64 = @bitCast(@as(i64, -4095));
-/// The most return addresses the kernel keeps by default
-/// (`perf_event_max_stack`).
+/// The default of `perf_event_max_stack`.
 const most_stack_entries = 127;
 
-/// Ways to make every event fail, or the counters be read by the group's
-/// system call, for the collector's tests and its cost.
+/// Test hooks: refuse every event, or read the counters by the group's system
+/// call.
 pub const Hooks = struct {
     refuse_every_event: bool = false,
     read_counters_by_group: bool = false,
@@ -85,7 +81,6 @@ pub const Refusal = struct {
     errno: []const u8,
 };
 
-/// A stream opened, or why it was not.
 pub const Opened = union(enum) {
     stream: Stream,
     refused: Refusal,
@@ -153,7 +148,6 @@ pub const Stream = struct {
         return .{ .stream = .{ .fd = fd, .mapping = mapping[0 .. page_bytes + data_size], .data_offset = page_bytes, .data_size = data_size } };
     }
 
-    /// Unmaps the ring and closes the event.
     pub fn close(stream: *Stream) void {
         if (!supported) return;
         _ = linux.munmap(stream.mapping.ptr, stream.mapping.len);
@@ -176,8 +170,7 @@ pub const Stream = struct {
         storeRelease(&stream.page().data_tail, records.head);
     }
 
-    /// The event's count and times since it opened; null for a stream
-    /// opened with `read_format` 0.
+    /// Null for a stream opened with `read_format` 0.
     fn readCountAndTimes(stream: *const Stream) ?CountReading {
         if (!supported) return null;
         var words: [3]u64 = undefined;
@@ -214,8 +207,8 @@ pub const Stream = struct {
     }
 };
 
-/// Iterates a stream's records from its tail to the head read at
-/// `pending`; each record's words are read in place, across the ring's end.
+/// Iterates a stream's records from its tail to the head read at `pending`,
+/// in place across the ring's end.
 pub const Records = struct {
     stream: *const Stream,
     position: u64,
@@ -231,19 +224,17 @@ pub const Records = struct {
         return .{ .stream = stream, .start = records.position, .kind = stream.int(u32, records.position), .misc = stream.int(u16, records.position + 4), .words = size / 8 };
     }
 
-    /// Back to the first record, to read them again.
     pub fn rewind(records: *Records) void {
         records.position = records.stream.tail;
     }
 };
 
-/// One record of a stream, read in place.
 pub const Record = struct {
     stream: *const Stream,
     start: u64,
     kind: u32,
     misc: u16,
-    /// The words after the header.
+    /// The record's size in 8-byte words, its header included.
     words: u16,
 
     /// The `index`th 8-byte word after the record's header; 0 past its end.
@@ -272,7 +263,6 @@ pub fn openContextSwitches(ring_bytes: u32, max_stack: u16) struct { opened: Ope
     return .{ .opened = Stream.open(user_only, ring_bytes), .samples_switch_out = false };
 }
 
-/// The `perf_event_attr` type and configuration counting `counter`.
 fn counterEvent(counter: Counter) struct { u32, u64 } {
     const l1d: u64 = 0;
     const read: u64 = 0 << 8;
@@ -316,14 +306,14 @@ pub const Plan = struct {
 
 /// The group of counters a thread reads at each zone's boundaries.
 pub const Counters = struct {
-    /// The group's events in the order they joined it, the leader first,
-    /// with the page of each that `rdpmc` reads.
+    /// The group's events in join order, the leader first, with the page
+    /// `rdpmc` reads for each.
     fds: [max_counters]i32 = @splat(-1),
     pages: [max_counters]?*const MmapPage = @splat(null),
     joined: u8 = 0,
     /// The leader is the cycles stream's, and closed with it.
     leader_is_sampled: bool = false,
-    /// The counters recorded, and each one's place in the group.
+    /// Each recorded counter, and its place in the group.
     recorded: [max_counters]Counter = undefined,
     places: [max_counters]u8 = undefined,
     recorded_count: u8 = 0,
@@ -369,15 +359,14 @@ pub const Counters = struct {
         return true;
     }
 
-    /// Whether the group has been on the processor for all the time it
-    /// was enabled, so its counts were never shared out by turns.
+    /// Whether the group was on the processor for all the time it was
+    /// enabled, so its counts were never shared out by turns.
     pub fn countedThroughout(counters: *const Counters) bool {
         var reading: GroupReading = undefined;
         if (!counters.readGroupWithTimes(&reading)) return false;
         return reading.time_enabled > 0 and reading.time_running >= reading.time_enabled;
     }
 
-    /// Whether every recorded counter reads by `rdpmc` now.
     pub fn readableByRdpmc(counters: *const Counters) bool {
         if (!supported or !is_x86) return false;
         if (!counters.by_rdpmc) return false;
@@ -409,9 +398,9 @@ pub const Counters = struct {
     }
 };
 
-/// The count of the event whose page is `page`, read on its own thread by
-/// `rdpmc` under the page's sequence lock; null when the event is off the
-/// processor or the kernel does not allow it.
+/// Reads the event's count on its own thread by `rdpmc` under the page's
+/// sequence lock; null when the event is off the processor or the kernel
+/// does not allow it.
 inline fn readByRdpmc(page: *const MmapPage) ?u64 {
     const shared: *const volatile MmapPage = page;
     while (true) {
@@ -452,7 +441,6 @@ pub const LoadsTally = struct {
     ran: bool = false,
     counted: bool = false,
 
-    /// Counts one thread's precise loads into the tally.
     pub fn add(tally: *LoadsTally, reading: CountReading) void {
         tally.ran = tally.ran or reading.time_running > 0;
         tally.counted = tally.counted or reading.counted > 0;
@@ -476,8 +464,7 @@ pub const Refusals = struct {
     loads: ?Refusal = null,
 };
 
-/// The counters, the sampling of cycles and the precise loads of one
-/// thread.
+/// The counters, the cycles sampling and the precise loads of one thread.
 pub const ThreadEvents = struct {
     counters: Counters = .{},
     cycles: ?Stream = null,

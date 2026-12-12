@@ -146,7 +146,7 @@ pub const ZoneKind = enum(u8) {
     _,
 };
 
-/// The bits of `CAPS`'s set, which say what the run had.
+/// The bits of `CAPS`'s `had` set.
 pub const Capability = enum(u5) {
     timestamp_counter = 0,
     writer = 1,
@@ -190,7 +190,7 @@ pub const CapacityRow = enum(u16) {
     max_pending_tasks = 9,
 };
 
-/// The capacities `RUN` lists, each a `u32`, and `LIMS` reports.
+/// The number of capacities `RUN` lists, each a `u32`.
 pub const capacity_count = std.meta.fields(CapacityRow).len;
 
 /// A `LIMS` row's ring index when the row covers the whole run.
@@ -226,7 +226,7 @@ pub const Section = struct {
     tag: [4]u8,
     payload: []const u8,
 
-    /// Null for a tag this reader does not know, which it skips.
+    /// Null for a tag this reader does not know.
     pub fn known(section: Section) ?Tag {
         return Tag.of(section.tag);
     }
@@ -239,7 +239,7 @@ pub fn open(bytes: []const u8) OpenError!Reader {
     return .{ .bytes = bytes, .position = @sizeOf(Header), .version = found };
 }
 
-/// The message a reader refuses `bytes`, the trace named `file_name`, with.
+/// Writes why a reader refused `bytes`, the trace `file_name`.
 pub fn writeRefusal(writer: *std.Io.Writer, file_name: []const u8, bytes: []const u8, refused: OpenError) std.Io.Writer.Error!void {
     switch (refused) {
         error.NotATrace => try writer.print("zui-profile: {s} is not a zui_profile trace", .{file_name}),
@@ -319,7 +319,7 @@ pub const SampleKind = enum(u8) {
     _,
 };
 
-/// One sample of `SAMP`, its return addresses read with `address`.
+/// One sample of `SAMP`, its return addresses read with `returnAddress`.
 pub const Sample = struct {
     ticks: u64,
     kind: SampleKind,
@@ -386,8 +386,8 @@ pub const Samples = struct {
     }
 };
 
-/// Writes a `SAMP` section's header and the start of its payload, for
-/// `count` samples whose bytes, by `Sample.length`, sum to `samples_length`.
+/// Writes a `SAMP` section's header and the start of its payload, for `count`
+/// samples that take `samples_length` bytes in all, by `Sample.length`.
 pub fn writeSamplesHeader(writer: *std.Io.Writer, ring: u16, count: u32, samples_length: u64) std.Io.Writer.Error!void {
     try writeSectionHeader(writer, .samples, 8 + samples_length);
     try writer.writeInt(u16, ring, .little);
@@ -406,9 +406,9 @@ pub const Thread = struct {
     }
 };
 
-/// One module of `MODS`: an executable or library loaded. Its base is the
-/// lowest address its file is mapped at, where the file's first page is,
-/// and its size reaches the end of its last mapping.
+/// One module of `MODS`. Its base is the lowest address its file is mapped
+/// at, where the file's first page is, and its size reaches the end of its
+/// last mapping.
 pub const Module = struct {
     base: u64,
     size: u64,
@@ -428,7 +428,6 @@ pub const Module = struct {
         try writeString(writer, module.path);
     }
 
-    /// Whether `address` falls in the module's mappings.
     pub fn holds(module: Module, address: u64) bool {
         return address >= module.base and address - module.base < module.size;
     }
@@ -544,11 +543,11 @@ pub const RunInfo = struct {
     target: []const u8,
     operating_system: []const u8,
     executable_path: []const u8,
-    /// Where the name came from, or why it is empty; empty in a trace
-    /// written before `RUN ` said.
+    /// Where the name came from, or why it is empty; empty when the trace
+    /// has no such field.
     name_source: []const u8,
-    /// Where the commit came from, or why it is empty; empty in a trace
-    /// written before `RUN ` said.
+    /// Where the commit came from, or why it is empty; empty when the trace
+    /// has no such field.
     commit_source: []const u8,
 
     pub fn parse(payload_bytes: []const u8) ?RunInfo {
