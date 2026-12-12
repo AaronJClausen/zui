@@ -3844,7 +3844,7 @@ needed, the first element past it, repeated ids, an unbalanced tree and
 refused publishes. Then come the fallbacks in effect: each optional
 command the renderer does not draw and what was drawn instead, colors
 clamped for a renderer without `zui_extended_color`, and whatever you
-hand `reportRun`, such as `zui_app`'s `Report` of what the host and
+hand `setRunReport`, such as `zui_app`'s `Report` of what the host and
 renderer lack. Below them it lists the element tree, one row per
 element, indented by depth, with its name (its id in a build without
 `-Dzui-debug`), kind and size, and above it the element under the

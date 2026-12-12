@@ -1,6 +1,5 @@
-//! An inspector over `Frame.inspect`: a panel listing the frame's
-//! diagnostics and fallbacks, the time each zone took, the element tree
-//! and the configs of the element under the pointer.
+//! A panel over `Frame.inspect` that lists the frame's diagnostics, zone
+//! times and element tree.
 //!
 //! ```zig
 //! app.inspector.declare(ui); // last, so its panel floats over the rest
@@ -18,10 +17,9 @@ pub const ZoneTimes = struct {
     ran: std.EnumSet(zui.TraceZone) = .initEmpty(),
 };
 
-/// A tracer for `Config.features.Tracer` that times each zone of a frame
-/// for the inspector's performance overlay, and passes each zone on to
-/// `Inner`, another tracer such as `zui_tracy.Tracer`, or to nothing when
-/// `Inner` is `void`. No zone is timed until `useClock` is given an `Io`.
+/// A tracer for `Config.features.Tracer` that times each zone for the
+/// inspector and passes it on to `Inner`, such as `zui_tracy.Tracer`, or
+/// to nothing when `Inner` is `void`. Nothing is timed before `useClock`.
 ///
 /// ```zig
 /// const Timer = zui_debug.ZoneTimer(zui_tracy.Tracer);
@@ -38,34 +36,29 @@ pub fn ZoneTimer(comptime Inner: type) type {
         var clock: ?std.Io = null;
         threadlocal var frame_times: ZoneTimes = .{};
 
-        /// A zone begun, and when, if a clock was in use.
         pub const Span = struct {
             zone: zui.TraceZone,
             started: ?std.Io.Timestamp,
             inner: InnerSpan,
         };
 
-        /// Times every zone from now on with `io`'s monotonic clock. Call it
-        /// before the first frame, or on the thread that runs the frames.
+        /// Times zones with `io`'s monotonic clock. Call it before the first
+        /// frame, or on the thread that runs the frames.
         pub fn useClock(io: std.Io) void {
             clock = io;
         }
 
-        /// The zones this thread has timed since its last `begin_frame`
-        /// began: after `endFrame`, the whole frame's.
+        /// The zones this thread has timed since its last `begin_frame`.
         pub fn frameTimes() ZoneTimes {
             return frame_times;
         }
 
-        /// Starts `zone`'s time and `Inner`'s zone; a `begin_frame` starts
-        /// the frame's times afresh.
         pub fn zuiBegin(comptime zone: zui.TraceZone) Span {
             if (zone == .begin_frame) frame_times = .{};
             const inner = if (Inner == void) {} else Inner.zuiBegin(zone);
             return .{ .zone = zone, .started = if (clock) |io| std.Io.Timestamp.now(io, .awake) else null, .inner = inner };
         }
 
-        /// Adds the zone's time to the frame's and ends `Inner`'s zone.
         pub fn zuiEnd(span: Span) void {
             if (span.started) |started| {
                 const elapsed = started.durationTo(std.Io.Timestamp.now(clock.?, .awake)).nanoseconds;
@@ -80,14 +73,12 @@ pub fn ZoneTimer(comptime Inner: type) type {
 
 /// The zone times of the last `frames_kept` frames recorded.
 pub const ZoneHistory = struct {
-    /// About a second of frames at 60 Hz.
     pub const frames_kept = 60;
 
     frames: [frames_kept]ZoneTimes = @splat(.{}),
     count: u8 = 0,
     next: u8 = 0,
 
-    /// Keeps `times` in place of the oldest frame once `frames_kept` are kept.
     pub fn record(self: *ZoneHistory, times: ZoneTimes) void {
         self.frames[self.next] = times;
         self.next = (self.next + 1) % frames_kept;
@@ -99,19 +90,17 @@ pub const ZoneHistory = struct {
         return self.frames[0..self.count];
     }
 
-    /// The frame recorded last.
     pub fn latest(self: *const ZoneHistory) ?*const ZoneTimes {
         if (self.count == 0) return null;
         return &self.frames[(self.next + frames_kept - 1) % frames_kept];
     }
 
-    /// Whether `zone` ran in any frame kept.
     pub fn ran(self: *const ZoneHistory, zone: zui.TraceZone) bool {
         for (self.kept()) |*times| if (times.ran.contains(zone)) return true;
         return false;
     }
 
-    /// The mean time of `zone` over the frames kept in which it ran.
+    /// The mean over the frames kept in which `zone` ran.
     pub fn mean(self: *const ZoneHistory, zone: zui.TraceZone) u64 {
         var total: u64 = 0;
         var frames_ran: u64 = 0;
@@ -122,7 +111,6 @@ pub const ZoneHistory = struct {
         return if (frames_ran == 0) 0 else total / frames_ran;
     }
 
-    /// The longest `zone` took in a frame kept.
     pub fn peak(self: *const ZoneHistory, zone: zui.TraceZone) u64 {
         var longest: u64 = 0;
         for (self.kept()) |*times| longest = @max(longest, times.nanoseconds.get(zone));
@@ -133,16 +121,14 @@ pub const ZoneHistory = struct {
 /// A theme file, and the directory whose file watch names its changes.
 pub const ThemeFile = struct {
     directory: std.Io.Dir,
-    /// Relative to `directory` and `/`-separated, as `zui.FileChange`
-    /// names it.
+    /// Relative to `directory`, `/`-separated like `zui.FileChange`'s paths.
     name: []const u8,
 };
 
 /// Why a theme file did not load; the panel keeps the theme it has.
 pub const LoadThemeError = std.Io.Dir.ReadFileError || error{
-    /// Longer than `max_theme_file_bytes`.
     ThemeFileTooLarge,
-    /// Not a theme in ZON, or one too large to parse in the loader's memory.
+    /// Not a theme in ZON, or too large for the loader's parse memory.
     ParseZon,
     OutOfMemory,
 };
@@ -151,10 +137,8 @@ pub const LoadThemeError = std.Io.Dir.ReadFileError || error{
 pub const max_theme_file_bytes = 2048;
 const theme_parse_memory_bytes = 32 * 1024;
 
-/// How the inspector's panel looks, in a context's `FontId` and `Color`;
-/// `font` and `text_size` apply to every line. It does not name the
-/// context, so a `zui_async.Latest` of it can be one of that context's
-/// sources.
+/// How the inspector's panel looks. It does not name the context, so a
+/// `zui_async.Latest` of it can be one of the context's sources.
 pub fn PanelTheme(comptime FontId: type, comptime Color: type) type {
     return struct {
         const Self = @This();
@@ -191,7 +175,6 @@ pub fn PanelTheme(comptime FontId: type, comptime Color: type) type {
             break :zon @Struct(.auto, null, &names, &types, &attributes);
         };
 
-        /// The theme a file's `Zon` names, its colors in `Color`.
         pub fn fromZon(zon: Zon) Self {
             var theme: Self = undefined;
             inline for (@typeInfo(Self).@"struct".fields) |field| {
@@ -201,8 +184,7 @@ pub fn PanelTheme(comptime FontId: type, comptime Color: type) type {
             return theme;
         }
 
-        /// Reads and parses `file`, with no allocation: the file and its
-        /// parse fit in fixed memory on the stack.
+        /// Reads and parses `file` in fixed stack memory, allocating nothing.
         pub fn read(io: std.Io, file: ThemeFile) LoadThemeError!Self {
             var source: [max_theme_file_bytes + 2]u8 = undefined;
             const bytes = try file.directory.readFile(io, file.name, source[0 .. max_theme_file_bytes + 1]);
@@ -221,16 +203,13 @@ pub fn PanelTheme(comptime FontId: type, comptime Color: type) type {
     };
 }
 
-/// Whether `Tracer` keeps the frame's zone times, as `ZoneTimer` does.
 fn timesZones(comptime Tracer: type) bool {
     return Tracer != void and @hasDecl(Tracer, "frameTimes") and @TypeOf(Tracer.frameTimes) == fn () ZoneTimes;
 }
 
-/// The inspector of a context of type `Ui`, which declares its panel into
-/// that same context. It copies what it shows out of each frame it
-/// observes, so the frame may be released at once. It holds a row for
-/// every element the context can declare, so it belongs in the
-/// application's state rather than on the stack.
+/// The inspector of a context of type `Ui`. It holds a row for every element
+/// the context can declare, so keep it in the application's state, not on
+/// the stack.
 pub fn Inspector(comptime Ui: type) type {
     if (!Ui.has_text) @compileError("zui_debug: Inspector needs a context with Config.Text, which draws its panel");
     return struct {
@@ -242,8 +221,7 @@ pub fn Inspector(comptime Ui: type) type {
         const DeclaredStream = @FieldType(Ui.ElementContent, "stream");
         const has_debug_names = DebugName != void;
         const Tracer = Ui.features.Tracer;
-        /// Whether the context's tracer is a `ZoneTimer`, whose times the
-        /// panel shows.
+        /// Whether the context's tracer is a `ZoneTimer`.
         pub const times_zones = timesZones(Tracer);
         const ZoneHistoryIfTimed = if (times_zones) ZoneHistory else void;
         const max_text_preview_bytes = 32;
@@ -251,7 +229,6 @@ pub fn Inspector(comptime Ui: type) type {
         const max_indented_depth = 32;
         const max_run_report_bytes = 1024;
 
-        /// How the panel looks, in this context's font and colors.
         pub const Theme = PanelTheme(Ui.FontId, Ui.Color);
 
         /// Where `declareWithThemeFrom` finds the panel's theme among the
@@ -260,12 +237,11 @@ pub fn Inspector(comptime Ui: type) type {
             /// A `zui_async.Stream(zui.FileChange, ...)` that the host's
             /// file watch of `theme_file.directory` publishes into.
             file_changes: Ui.SourceField,
-            /// A `zui_async.Latest(Theme)` that the loader publishes what
-            /// `loadTheme` read into.
+            /// A `zui_async.Latest(Theme)` that the loader publishes
+            /// `loadTheme`'s result into.
             theme: Ui.SourceField,
         };
 
-        /// What an element holds. The root is told apart from other boxes.
         pub const Kind = enum { root, box, text, image, custom, stream };
 
         /// One element of the observed tree.
@@ -273,7 +249,6 @@ pub fn Inspector(comptime Ui: type) type {
             id: u64,
             name: DebugName,
             explicit_id: bool,
-            /// 0 for the root, 1 for its children, and so on.
             depth: u16,
             kind: Kind,
             size: [2]f32,
@@ -315,7 +290,6 @@ pub fn Inspector(comptime Ui: type) type {
             content: Content,
         };
 
-        /// A text element's bytes are in its row's `textPreview`.
         pub const Content = union(enum) {
             none,
             text: Ui.TextStyle,
@@ -324,12 +298,10 @@ pub fn Inspector(comptime Ui: type) type {
             stream: DeclaredStream,
         };
 
-        /// The panel's id unless `panel_id` is set, for an application that
-        /// already uses this one.
+        /// The default `panel_id`; change it when the application uses this id.
         pub const default_panel_id: zui.Id = .of("zui_debug");
 
-        /// Its subtree is left out of the tree, so the inspector never
-        /// lists its own rows.
+        /// The panel with this id is left out of `rows`.
         panel_id: zui.Id = default_panel_id,
         theme: Theme = .{},
         /// The file `loadTheme` reads `theme` from, if any.
@@ -340,47 +312,40 @@ pub fn Inspector(comptime Ui: type) type {
         row_count: u32 = 0,
         hovered: ?Hovered = null,
         hovered_row: ?u32 = null,
-        /// The last observed frame's.
         diagnostics: zui.Diagnostics = .{},
         run_report_storage: [max_run_report_bytes]u8 = undefined,
         run_report_len: u16 = 0,
-        /// The zone times of the frames observed, kept only when
-        /// `times_zones`.
-        zones: ZoneHistoryIfTimed = if (times_zones) .{} else {},
+        zone_history: ZoneHistoryIfTimed = if (times_zones) .{} else {},
 
         /// The tree as last observed, in declaration order.
         pub fn rows(self: *const Self) []const Row {
             return self.row_storage[0..self.row_count];
         }
 
-        /// Keeps `report` formatted with `{f}`, to list under the fallbacks
-        /// what no frame says: what the host and renderer lack. Each part
-        /// that `; ` separates gets a line, and what does not fit is cut.
+        /// Lists `report`, formatted with `{f}`, under the fallbacks, a line for
+        /// each part that `; ` separates. What does not fit is cut.
         ///
         /// ```zig
-        /// app.inspector.reportRun(session.report); // zui_app's Report
+        /// app.inspector.setRunReport(session.report); // zui_app's Report
         /// ```
-        pub fn reportRun(self: *Self, report: anytype) void {
+        pub fn setRunReport(self: *Self, report: anytype) void {
             var writer: std.Io.Writer = .fixed(&self.run_report_storage);
             writer.print("{f}", .{report}) catch {};
             self.run_report_len = @intCast(withoutCutCodepoint(writer.buffered()).len);
         }
 
-        /// What `reportRun` kept.
         pub fn runReport(self: *const Self) []const u8 {
             return self.run_report_storage[0..self.run_report_len];
         }
 
-        /// Copies the diagnostics and the tree out of `frame`, and the
-        /// element under `pointer`: the last in declaration order whose
-        /// rectangle holds it, which is the innermost. While the pointer is
-        /// over the panel, the element it showed stays, so the pointer can
-        /// move there to read it. With a `ZoneTimer`, it also records the
-        /// frame's zone times, so call it on the thread that ran the frame
-        /// and before the next `beginFrame`.
+        /// Copies the diagnostics, the tree and the innermost element under
+        /// `pointer` out of `frame`, which may then be released. While the
+        /// pointer is over the panel, the element it showed stays. With a
+        /// `ZoneTimer`, it also records the frame's zone times, so call it on
+        /// the thread that ran the frame and before the next `beginFrame`.
         pub fn observe(self: *Self, frame: *const Ui.Frame, pointer: ?[2]f32) void {
             self.diagnostics = frame.diagnostics;
-            if (times_zones) self.zones.record(Tracer.frameTimes());
+            if (times_zones) self.zone_history.record(Tracer.frameTimes());
             const panel_index = frame.lookup(self.panel_id.hash);
             const panel_rect: ?zui.Rect = if (panel_index) |index| frame.inspect(index).rect else null;
             const pointer_on_panel = pointer != null and panel_rect != null and panel_rect.?.contains(pointer.?);
@@ -468,9 +433,8 @@ pub fn Inspector(comptime Ui: type) type {
             };
         }
 
-        /// Declares the panel, floating over the viewport's right edge, from
-        /// what the last `observe` copied. Declared last, it floats over
-        /// everything else.
+        /// Declares the panel over the viewport's right edge from what
+        /// `observe` last copied.
         pub fn declare(self: *const Self, ui: *Ui) void {
             ui.open(.{
                 .id = self.panel_id,
@@ -503,10 +467,9 @@ pub fn Inspector(comptime Ui: type) type {
             ui.close();
         }
 
-        /// `declare`, with the panel in the theme last published into
-        /// `sources.theme`, which a replay delivers as the live run did.
-        /// A change to `theme_file` among `sources.file_changes`, or a
-        /// `.rescan`, has the next `loadTheme` read it again.
+        /// `declare` in the theme last published into `sources.theme`, which a
+        /// replay delivers as the live run did. A change to `theme_file` in
+        /// `sources.file_changes`, or a `.rescan`, makes `loadTheme` read it again.
         ///
         /// ```zig
         /// const Sources = struct {
@@ -533,11 +496,9 @@ pub fn Inspector(comptime Ui: type) type {
             self.declare(ui);
         }
 
-        /// Between frames: reads `theme_file` when it changed since it was
-        /// last read, for the loader to publish into the source
-        /// `declareWithThemeFrom` reads. Null when there is nothing new to
-        /// read. A file that does not load, such as one caught half
-        /// written, is not read again until it changes again.
+        /// Reads `theme_file` if it changed since it was last read, between
+        /// frames; null when there is nothing new. A file that fails to load
+        /// is not read again until it changes.
         pub fn loadTheme(self: *Self, io: std.Io) LoadThemeError!?Theme {
             const file = self.theme_file orelse return null;
             if (!self.theme_file_changed) return null;
@@ -628,7 +589,7 @@ pub fn Inspector(comptime Ui: type) type {
 
         fn declarePerformance(self: *const Self, ui: *Ui) void {
             if (times_zones) {
-                self.declareZoneTimes(ui, &self.zones);
+                self.declareZoneTimes(ui, &self.zone_history);
             } else {
                 self.line(ui, "untimed, as Config.features.Tracer is not a zui_debug.ZoneTimer", .{});
             }
@@ -682,8 +643,6 @@ pub fn Inspector(comptime Ui: type) type {
             }
         };
 
-        /// One line for each field of `config` that differs from its
-        /// default, or one saying there are none.
         fn declareChangedFields(self: *const Self, ui: *Ui, comptime label: []const u8, config: anytype) void {
             var any_changed = false;
             inline for (@typeInfo(@TypeOf(config)).@"struct".fields) |field| {
@@ -734,8 +693,6 @@ pub fn Inspector(comptime Ui: type) type {
     };
 }
 
-/// `bytes` cut to at most `capacity` bytes without splitting a UTF-8
-/// sequence.
 fn wholeCodepoints(bytes: []const u8, capacity: usize) []const u8 {
     if (bytes.len <= capacity) return bytes;
     var end = capacity;
@@ -743,7 +700,6 @@ fn wholeCodepoints(bytes: []const u8, capacity: usize) []const u8 {
     return bytes[0..end];
 }
 
-/// `bytes` without a UTF-8 sequence that a full fixed writer cut short.
 fn withoutCutCodepoint(bytes: []const u8) []const u8 {
     var lead = bytes.len;
     while (lead > 0 and bytes[lead - 1] & 0b1100_0000 == 0b1000_0000) lead -= 1;

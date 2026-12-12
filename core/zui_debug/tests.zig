@@ -279,7 +279,7 @@ test "a run's report is listed among the fallbacks, a line for each part" {
             try writer.writeAll("zui_host.Host with zui_gpu_renderer.Default; one window; no host clipboard, menus");
         }
     };
-    fixture.toolbar.inspector.reportRun(Report{});
+    fixture.toolbar.inspector.setRunReport(Report{});
     _ = try fixture.frame();
     var buffer: [64][]const u8 = undefined;
     const lines = panelLines(try fixture.frame(), &buffer);
@@ -299,7 +299,7 @@ test "a run's report too long to keep is cut before a codepoint it would split" 
             try writer.writeAll("é and more");
         }
     };
-    inspector.reportRun(LongReport{});
+    inspector.setRunReport(LongReport{});
     try testing.expectEqual(@as(usize, 1023), inspector.runReport().len);
     try testing.expect(std.unicode.utf8ValidateSlice(inspector.runReport()));
 }
@@ -392,8 +392,8 @@ test "a zone timer times each zone a frame runs and passes each on to its inner 
     try testing.expect(times.nanoseconds.get(.end_frame) >= times.nanoseconds.get(.emit) + times.nanoseconds.get(.position));
     try testing.expect(times.nanoseconds.get(.begin_frame) >= times.nanoseconds.get(.apply_events));
 
-    try testing.expectEqual(@as(u8, 2), fixture.inspector.zones.count);
-    try testing.expectEqual(times, fixture.inspector.zones.latest().?.*);
+    try testing.expectEqual(@as(u8, 2), fixture.inspector.zone_history.count);
+    try testing.expectEqual(times, fixture.inspector.zone_history.latest().?.*);
 }
 
 test "the panel lists each zone timed, with its last, mean and peak time" {
@@ -405,7 +405,7 @@ test "the panel lists each zone timed, with its last, mean and peak time" {
         times.nanoseconds.set(.end_frame, end_frame_nanoseconds);
         times.nanoseconds.set(.emit, end_frame_nanoseconds / 4);
         times.ran = .initMany(&.{ .end_frame, .emit });
-        fixture.inspector.zones.record(times);
+        fixture.inspector.zone_history.record(times);
     }
     var buffer: [64][]const u8 = undefined;
     const lines = panelLines(try fixture.frame(), &buffer);
@@ -496,7 +496,6 @@ const ThemedApp = struct {
         _ = try app.frame();
     }
 
-    /// What the loader does between frames; true when it published a theme.
     fn load(app: *ThemedApp) !bool {
         const theme = try app.inspector.loadTheme(testing.io) orelse return false;
         _ = app.sources.theme.publish(theme);

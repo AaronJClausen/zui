@@ -1318,7 +1318,7 @@ export fn zuiCheckZoneTimer() u32 {
         timed_inspector.observe(frame, null);
         ui.release(frame);
     }
-    return @intCast(CheckZoneTimer.frameTimes().ran.count() + timed_inspector.zones.count);
+    return @intCast(CheckZoneTimer.frameTimes().ran.count() + timed_inspector.zone_history.count);
 }
 
 const color_tones = zui_color.lightnessScale(4, .rgb(0x3366ff), 0.3, 0.9);
