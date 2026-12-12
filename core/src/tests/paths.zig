@@ -491,7 +491,7 @@ test "an element hit along its stroke is hit within reach of its line and not el
     try testing.expect(try hoversEdge(line, .{ 7, 25 }));
     try testing.expect(!try hoversEdge(line, .{ 5, 25 }));
 
-    const across_box: HitScene = .{ .points = line.points, .hit = .none };
+    const across_box: HitScene = .{ .points = line.points, .hit = .box };
     try testing.expect(try hoversEdge(across_box, .{ 50, 40 }));
 }
 

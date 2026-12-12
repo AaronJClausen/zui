@@ -38,7 +38,7 @@ pub const Dashes = struct {
 /// How an interactive element with the path is hit: across its box, or
 /// within `stroke` layout units of the path's line.
 pub const PathHit = union(enum) {
-    none,
+    box,
     stroke: f32,
 };
 
@@ -90,7 +90,7 @@ pub fn PathStyleWith(comptime Color: type, comptime trails: bool) type {
         stroke: ?StrokeWith(Color, trails) = null,
         /// `path` only: a last piece from the last point back to the first.
         closed: bool = false,
-        hit: PathHit = .none,
+        hit: PathHit = .box,
     };
 }
 

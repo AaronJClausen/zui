@@ -1155,7 +1155,7 @@ fn Emitter(comptime Ui: type) type {
             while (path_index != Ui.no_path) : (path_index = list.records[path_index].next) {
                 const record = &list.records[path_index];
                 const reach = switch (record.hit) {
-                    .none => continue,
+                    .box => continue,
                     .stroke => |declared_reach| declared_reach,
                 };
                 declares_stroke_hit = true;

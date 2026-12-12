@@ -2288,7 +2288,7 @@ pub const PathStyle = struct {         // Ui.PathStyle: its colors are the conte
     fill: ?PathFill = null,            // painted first
     stroke: ?Stroke = null,            // painted over the fill
     closed: bool = false,              // `path` only: a last piece from the last point back to the first
-    hit: PathHit = .none,
+    hit: PathHit = .box,
 };
 
 pub const PathFill = struct {
@@ -2321,7 +2321,7 @@ pub const Dashes = struct {
 };
 
 pub const PathHit = union(enum) {
-    none,
+    box,
     stroke: f32,                       // the element is hit within this many layout units of the line
 };
 ```
