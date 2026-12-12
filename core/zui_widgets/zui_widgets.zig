@@ -1,4 +1,4 @@
-//! Reference widgets, built only on zui's public API and styled by a skin.
+//! Reference widgets styled by a skin.
 //!
 //! ```zig
 //! const widgets: zui_widgets.Widgets(Ui, zui_widgets.DesignSkin(Ui)) = .{ .skin = .{ .tokens = &app.tokens } };
@@ -61,11 +61,8 @@ pub fn labelFromIdentifier(comptime identifier: []const u8) []const u8 {
     return &LabelFromIdentifier(identifier).label;
 }
 
-/// A label for each named tag of `Enum`, the `labels` option of `tabs`,
-/// `segmented`, `radioGroup` and `dropdownEnum`: the text each option
-/// shows and its name to an assistive technology. Every tag needs one, so
-/// a tag left out, or one added to the enum later, is a compile error
-/// rather than an option shown in another language.
+/// A label for each tag of `Enum`: the `labels` option of `tabs`,
+/// `segmented`, `radioGroup` and `dropdownEnum`.
 ///
 /// ```zig
 /// _ = widgets.segmented(ui, .of("listing"), &app.listing, .{
@@ -90,12 +87,10 @@ fn LabelFromIdentifier(comptime identifier: []const u8) type {
     };
 }
 
-/// The path a `lasso` draws, in the application's memory: a state slot
-/// is too small for it. Points beyond its capacity are dropped.
+/// The path a `lasso` draws, kept by the application; points past `capacity` are dropped.
 pub const Lasso = struct {
     buffer: [capacity][2]f32 = undefined,
     len: usize = 0,
-    /// The pen drawing it, while one is.
     pen: ?zui.PointerId = null,
 
     pub const capacity = 256;
@@ -112,10 +107,7 @@ pub const Lasso = struct {
     }
 };
 
-/// Every element a widget asks its skin to style. A state-dependent look is
-/// chosen by `zui.WidgetState`; a checked box and the selected option are
-/// parts of their own, since they are not states of the pointer or focus.
-/// Each tag lists the `Style` fields its widget reads.
+/// Every element a widget asks its skin to style; each tag lists the `Style` fields its widget reads.
 pub const Part = enum {
     /// `label`, and `labelWith` in the `body` role and the `default` tone:
     /// `text`.
@@ -142,29 +134,23 @@ pub const Part = enum {
     /// `disclosure`'s header: `background`, `border`, `focus_ring`,
     /// `corner_radius`, `size[1]`, `padding`, `gap` and `text`.
     disclosure,
-    /// The header's chevron while expanded: `glyph`, `text`, `size[0]` for
-    /// the icon's side, and `motion` for its turn.
+    /// The header's chevron: `glyph`, `text`, `size[0]` for the icon's
+    /// side, and `motion` for its turn. Each state reads as this one.
     disclosure_expanded,
-    /// The header's chevron while collapsed, read as `disclosure_expanded`.
     disclosure_collapsed,
-    /// A control of `ControlSize.small`: `size[0]` for its icon's side,
+    /// A control of each `ControlSize`: `size[0]` for its icon's side,
     /// `size[1]` for its height, and `text` for its label's type.
     control_small,
-    /// A control of `ControlSize.medium`, read as `control_small`.
     control_medium,
-    /// A control of `ControlSize.large`, read as `control_small`.
     control_large,
-    /// `button`, a primary action: `background`, `border`, `focus_ring`,
-    /// `corner_radius`, `padding`, `gap`, `text` for its color, and `scale`
-    /// and `motion` while pressed. Its size is its `ControlSize`'s part.
+    /// `button`: `background`, `border`, `focus_ring`, `corner_radius`,
+    /// `padding`, `gap`, `text` for its color, and `scale` and `motion`
+    /// while pressed. Its size is its `ControlSize`'s part.
     button,
-    /// A button of `.variant = .secondary`, read as `button`.
+    /// Each variant reads as `button`.
     button_secondary,
-    /// A button of `.variant = .tonal`, read as `button`.
     button_tonal,
-    /// A button of `.variant = .tertiary`, read as `button`.
     button_tertiary,
-    /// A button of `.variant = .danger`, read as `button`.
     button_danger,
     /// `checkbox`'s row: `size[0]` for its least width, `size[1]`, `gap` and its
     /// label's `text`.
@@ -172,7 +158,7 @@ pub const Part = enum {
     /// The box while unchecked: `background`, `border`, `focus_ring`,
     /// `corner_radius` and `size`.
     checkbox_box,
-    /// The box while checked, read as `checkbox_box`.
+    /// Read as `checkbox_box`.
     checkbox_box_checked,
     /// The mark in a checked box: `background`, `corner_radius`, `size`,
     /// and `motion` as it grows in.
@@ -182,7 +168,7 @@ pub const Part = enum {
     /// The track before the thumb: `background`, `corner_radius` and
     /// `size[1]`.
     slider_filled,
-    /// The track after the thumb, read as `slider_filled`.
+    /// Read as `slider_filled`.
     slider_empty,
     /// The thumb: `background`, `border`, `corner_radius` and `size`; its
     /// `focus_ring` is drawn round the whole slider, clear of the track.
@@ -194,7 +180,7 @@ pub const Part = enum {
     /// A step's tick on the track before the thumb: `background`,
     /// `corner_radius` and `size`.
     slider_tick_filled,
-    /// A tick after the thumb, read as `slider_tick_filled`.
+    /// Read as `slider_tick_filled`.
     slider_tick_empty,
     /// `textField`: `background`, `border`, `focus_ring`, `corner_radius`,
     /// `size[1]`, `padding` and `text`.
@@ -203,7 +189,7 @@ pub const Part = enum {
     text_field_placeholder,
     /// The caret, as tall as the field's text: `background` and `size[0]`.
     text_field_caret,
-    /// A field with an error, read as `text_field`.
+    /// Read as `text_field`.
     text_field_error,
     /// The label shown above a field: `text`, and `gap` below it.
     text_field_label,
@@ -229,7 +215,7 @@ pub const Part = enum {
     /// An option in the list: `background`, `border`, `focus_ring`,
     /// `corner_radius`, `size[1]`, `padding` and `text`.
     dropdown_option,
-    /// The selected option, read as `dropdown_option`.
+    /// Read as `dropdown_option`.
     dropdown_option_selected,
     /// The check at the selected option's end: `text` and `size[0]`.
     dropdown_check,
@@ -259,7 +245,7 @@ pub const Part = enum {
     /// The fade at an edge with more content beyond it: `background`, the
     /// surface it fades into, and `size[1]`, how deep it is.
     scroll_edge_fade,
-    /// The fade over a card's surface, read as `scroll_edge_fade`.
+    /// Over a card's surface, read as `scroll_edge_fade`.
     scroll_edge_fade_raised,
     /// `groupBox`'s title: `text`, `padding`, and `gap` below it.
     group_box_title,
@@ -274,7 +260,7 @@ pub const Part = enum {
     /// A tab: `background`, `border`, `focus_ring`, `corner_radius`,
     /// `size[1]`, `padding` and `text`.
     tab,
-    /// The selected tab, read as `tab`.
+    /// Read as `tab`.
     tab_selected,
     /// The line under the selected tab's label: `background`,
     /// `corner_radius`, `size[1]` for its thickness, and `motion`.
@@ -282,9 +268,8 @@ pub const Part = enum {
     /// `tabs` of `.style = .pill`, the groove: `background`,
     /// `corner_radius`, `size[1]` and `padding`.
     tabs_groove,
-    /// A tab in the groove, read as `tab`.
+    /// A tab in the groove; both read as `tab`.
     tab_pill,
-    /// The selected tab in the groove, read as `tab`.
     tab_pill_selected,
     /// The thumb behind the selected tab in the groove: `background`,
     /// `border`, `corner_radius`, `shadow` and `motion`.
@@ -294,13 +279,13 @@ pub const Part = enum {
     /// A row of `navigationList`: `background`, `border`, `focus_ring`,
     /// `corner_radius`, `size[1]`, `padding`, `gap` and `text`.
     navigation_item,
-    /// The selected row, read as `navigation_item`.
+    /// Read as `navigation_item`.
     navigation_item_selected,
     /// A section's heading: `text`, `padding`, and `gap` above it.
     navigation_heading,
     /// A row's count and shortcut at its end: `text`.
     navigation_count,
-    /// The selected row's count and shortcut: `text`.
+    /// `text`.
     navigation_count_selected,
     /// A crumb of `breadcrumbs` that leads back: `background`, `border`,
     /// `focus_ring`, `corner_radius`, `size[1]`, `padding` and `text`.
@@ -311,7 +296,7 @@ pub const Part = enum {
     crumb_separator,
     /// `radioGroup` itself: `gap` between options stacked in a column.
     radio_group,
-    /// A `radioGroup` laid out in a row, read as `radio_group`.
+    /// Read as `radio_group`.
     radio_group_horizontal,
     /// An option of a radio group: `focus_ring`, `corner_radius`, `size[0]`
     /// for its least width, `size[1]`, `gap` and its label's `text`.
@@ -319,8 +304,7 @@ pub const Part = enum {
     /// The circle of an option not chosen: `background`, `border`,
     /// `corner_radius` and `size`.
     radio_circle,
-    /// The chosen option's circle, its ring the border, read as
-    /// `radio_circle`.
+    /// Read as `radio_circle`, its ring the `border`.
     radio_circle_selected,
     /// `segmented`'s groove: `background`, `corner_radius`, `size[1]` and
     /// `padding`.
@@ -328,7 +312,7 @@ pub const Part = enum {
     /// A segment: `background`, `border`, `focus_ring`, `corner_radius`,
     /// `size[1]`, `padding` and `text`.
     segment,
-    /// The selected segment, read as `segment`.
+    /// Read as `segment`.
     segment_selected,
     /// The thumb behind the selected segment: `background`, `border`,
     /// `corner_radius`, `shadow` and `motion`.
@@ -346,9 +330,9 @@ pub const Part = enum {
     /// The button that steps down: `background`, `corner_radius`, `size[1]`
     /// for its side, `glyph` and `text`.
     number_stepper_decrement,
-    /// The button that steps up, read as `number_stepper_decrement`.
+    /// Read as `number_stepper_decrement`.
     number_stepper_increment,
-    /// `searchField`: read as `text_field`.
+    /// `searchField`, read as `text_field`.
     search_field,
     /// Its search icon: `text` and `size[0]`.
     search_field_icon,
@@ -363,9 +347,8 @@ pub const Part = enum {
     /// `scale` and `motion` while pressed. Its size is its `ControlSize`'s
     /// part.
     icon_button,
-    /// An icon button of `.variant = .filled`, read as `icon_button`.
+    /// Each variant reads as `icon_button`.
     icon_button_filled,
-    /// An icon button of `.variant = .tonal`, read as `icon_button`.
     icon_button_tonal,
     /// `link`: `focus_ring`, `corner_radius`, `size[1]` for its least
     /// height, and `text`.
@@ -375,7 +358,7 @@ pub const Part = enum {
     /// `chip`: `background`, `border`, `focus_ring`, `corner_radius`,
     /// `size[1]`, `padding`, `gap` and `text`.
     chip,
-    /// A selected chip, read as `chip`.
+    /// Read as `chip`.
     chip_selected,
     /// The check a selected chip leads with: `text`, `size[0]`, and
     /// `motion` as it grows in.
@@ -390,12 +373,12 @@ pub const Part = enum {
     /// The track while off: `background`, `border`, `focus_ring`,
     /// `corner_radius` and `size`.
     toggle_track,
-    /// The track while on, read as `toggle_track`.
+    /// Read as `toggle_track`.
     toggle_track_on,
     /// The thumb while off: `background`, `corner_radius`, `shadow`,
     /// `size`, `gap` for how much it widens while pressed, and `motion`.
     toggle_thumb,
-    /// The thumb while on, read as `toggle_thumb`.
+    /// Read as `toggle_thumb`.
     toggle_thumb_on,
     /// `tooltip`'s bubble: `background`, `backdrop_blur_radius`, `corner_radius`, `shadow`,
     /// `padding`, `text`, `size[0]` for its greatest width, `gap` from its
@@ -410,7 +393,7 @@ pub const Part = enum {
     /// A menu's item: `background`, `border`, `focus_ring`,
     /// `corner_radius`, `size[1]`, `padding`, `gap` and `text`.
     menu_item,
-    /// An item that destroys, read as `menu_item`.
+    /// Read as `menu_item`.
     menu_item_danger,
     /// The icon in an item's leading column: `text` and `size[0]`.
     menu_icon,
@@ -459,19 +442,16 @@ pub const Part = enum {
     toast_action_underline,
     /// The icon of a toast of `.tone = .neutral`: `text` and `size[0]`.
     toast_icon,
-    /// The icon of a toast of `.tone = .success`, read as `toast_icon`.
+    /// Each tone reads as `toast_icon`.
     toast_icon_success,
-    /// The icon of a toast of `.tone = .danger`, read as `toast_icon`.
     toast_icon_danger,
     /// `banner` of `.tone = .info`: `background`, `corner_radius`,
     /// `padding`, `gap`, and `text` for its message, whose color its
     /// title, icon, action and close button take too.
     banner,
-    /// A banner of `.tone = .success`, read as `banner`.
+    /// Each tone reads as `banner`.
     banner_success,
-    /// A banner of `.tone = .warning`, read as `banner`.
     banner_warning,
-    /// A banner of `.tone = .danger`, read as `banner`.
     banner_danger,
     /// A banner's title: `text`, its color aside.
     banner_title,
@@ -487,24 +467,18 @@ pub const Part = enum {
     /// `badge` of `.tone = .neutral`: `background`, `corner_radius`,
     /// `size[1]` for its least height and width, `padding` and `text`.
     badge,
-    /// A badge of `.tone = .accent`, read as `badge`.
+    /// Each tone reads as `badge`.
     badge_accent,
-    /// A badge of `.tone = .success`, read as `badge`.
     badge_success,
-    /// A badge of `.tone = .warning`, read as `badge`.
     badge_warning,
-    /// A badge of `.tone = .danger`, read as `badge`.
     badge_danger,
-    /// A badge without text, a dot, of `.tone = .neutral`: `background`,
+    /// A badge without text, of `.tone = .neutral`: `background`,
     /// `border` for its ring, `corner_radius` and `size`.
     badge_dot,
-    /// A dot of `.tone = .accent`, read as `badge_dot`.
+    /// Each tone reads as `badge_dot`.
     badge_dot_accent,
-    /// A dot of `.tone = .success`, read as `badge_dot`.
     badge_dot_success,
-    /// A dot of `.tone = .warning`, read as `badge_dot`.
     badge_dot_warning,
-    /// A dot of `.tone = .danger`, read as `badge_dot`.
     badge_dot_danger,
     /// `readout`'s value: `text`, whose figures should all be one width.
     readout,
@@ -519,9 +493,8 @@ pub const Part = enum {
     /// A line of `skeleton` of `.shape = .lines`: `background` and
     /// `corner_radius`.
     skeleton_line,
-    /// A skeleton of `.shape = .block_aspect`, read as `skeleton_line`.
+    /// Each shape reads as `skeleton_line`.
     skeleton_block,
-    /// A skeleton of `.shape = .circle_diameter`, read as `skeleton_line`.
     skeleton_circle,
     /// The highlight that sweeps across a skeleton, or an image while it
     /// loads: `background` and `size[0]` for its share of the width.
@@ -541,29 +514,21 @@ pub const Part = enum {
     /// `avatar` of `.size = .small`: `size[0]` for its side and `text`
     /// for its initials' type.
     avatar_small,
-    /// An avatar of `.size = .medium`, read as `avatar_small`.
+    /// Each size reads as `avatar_small`.
     avatar_medium,
-    /// An avatar of `.size = .large`, read as `avatar_small`.
     avatar_large,
-    /// An avatar of `.size = .xlarge`, read as `avatar_small`.
     avatar_xlarge,
     /// An avatar without its image, whose name falls in
     /// `zui.design.Category.blue`: `background`, `corner_radius` and
     /// `text` for its initials' color.
     avatar_blue,
-    /// The `violet` category's, read as `avatar_blue`.
+    /// Each `zui.design.Category` reads as `avatar_blue`.
     avatar_violet,
-    /// The `rose` category's, read as `avatar_blue`.
     avatar_rose,
-    /// The `coral` category's, read as `avatar_blue`.
     avatar_coral,
-    /// The `amber` category's, read as `avatar_blue`.
     avatar_amber,
-    /// The `green` category's, read as `avatar_blue`.
     avatar_green,
-    /// The `teal` category's, read as `avatar_blue`.
     avatar_teal,
-    /// The `graphite` category's, read as `avatar_blue`.
     avatar_graphite,
     /// The circle at the end of `avatarStack` that counts the rest:
     /// `background`, `corner_radius` and `text`.
@@ -573,10 +538,8 @@ pub const Part = enum {
     /// The dot of an avatar of `.presence = .online`: `background`,
     /// `border` for its ring, and `corner_radius`.
     avatar_presence_online,
-    /// The dot of `.presence = .away`, read as `avatar_presence_online`.
+    /// Each presence reads as `avatar_presence_online`.
     avatar_presence_away,
-    /// The dot of `.presence = .offline`, read as
-    /// `avatar_presence_online`.
     avatar_presence_offline,
     /// `progressBar`'s track: `background`, `corner_radius` and `size[1]`
     /// for its thickness.
@@ -589,10 +552,9 @@ pub const Part = enum {
     async_image,
     /// The icon of an image that failed: `text`, `size[0]` and `glyph`.
     async_image_failed,
-    /// `zui_widgets_data`'s table header, which stays above the rows as
-    /// they scroll: `background`, `border` for the line beneath it and
-    /// `size[1]` for its least height. It takes the rows' padding and
-    /// gap, so each title stands over its column.
+    /// `zui_widgets_data`'s table header: `background`, `border` for the
+    /// line beneath it and `size[1]` for its least height. It uses the
+    /// rows' `padding` and `gap`.
     table_header,
     /// A column's title in the header: `text`, `focus_ring`,
     /// `corner_radius` and `gap` before its sort arrow.
@@ -600,16 +562,15 @@ pub const Part = enum {
     /// The arrow of the column the rows are sorted by, in ascending
     /// order: `text`, `size[0]` for its side and `glyph`.
     table_sort_ascending,
-    /// The arrow in descending order, read as `table_sort_ascending`.
+    /// Read as `table_sort_ascending`.
     table_sort_descending,
     /// A row: `background`, `border` for the line beneath it, `focus_ring`
     /// on the row the keyboard is on, `size[1]` for its least height,
     /// `padding`, `gap` between the columns and `text`.
     table_row,
-    /// A selected row, read as `table_row`.
+    /// Read as `table_row`.
     table_row_selected,
-    /// Every second row of a table that asks for alternate rows, read as
-    /// `table_row`.
+    /// Every second row, when a table asks for it, read as `table_row`.
     table_row_alternate,
     /// A numeric cell: `text`, whose font and size it takes, drawn in the
     /// row's color and aligned to the column's trailing edge.
@@ -623,13 +584,12 @@ pub const Part = enum {
     /// `corner_radius`, `size[0]` for the indent of each level, `size[1]`
     /// for its height, `padding`, `gap` and `text`.
     tree_row,
-    /// A selected row, read as `tree_row`.
+    /// Read as `tree_row`.
     tree_row_selected,
     /// The chevron of an expanded row: `text`, `size[0]` for its side,
     /// `glyph`, and `motion` for its turn.
     tree_chevron_expanded,
-    /// The chevron of a collapsed row with children, read as
-    /// `tree_chevron_expanded`.
+    /// Read as `tree_chevron_expanded`.
     tree_chevron_collapsed,
     /// The line beside the rows of the focused row's branch: `background`
     /// and `size[0]` for its thickness.
@@ -663,7 +623,7 @@ pub const Part = enum {
     /// One command it lists: `background`, `text`, `corner_radius`,
     /// `size[1]` for its height, `padding` and `gap` before its shortcut.
     command_palette_result,
-    /// The command Enter would choose, read as `command_palette_result`.
+    /// Read as `command_palette_result`.
     command_palette_result_selected,
     /// The part of a command's name that matches what was typed: `text`.
     command_palette_match,
@@ -705,14 +665,14 @@ pub const Part = enum {
     /// A swatch: `border`, `focus_ring`, `corner_radius`, `size` and
     /// `gap` between swatches and fields.
     color_swatch,
-    /// The swatch of the chosen color, read as `color_swatch`.
+    /// Read as `color_swatch`.
     color_swatch_selected,
     /// `zui_widgets_data`'s calendar's month and year: `text` and `gap`.
     calendar_header,
     /// The button to the month before: `background`, `focus_ring`,
     /// `corner_radius`, `size[1]` for its side, `text` and `glyph`.
     calendar_previous,
-    /// The button to the month after, read as `calendar_previous`.
+    /// Read as `calendar_previous`.
     calendar_next,
     /// A weekday's name above its column: `text` and `size[1]` for its
     /// height.
@@ -720,13 +680,10 @@ pub const Part = enum {
     /// A day: `background`, `border`, `focus_ring` on the keyboard's day,
     /// `corner_radius`, `size[0]` for its side and `text`.
     calendar_day,
-    /// Today, read as `calendar_day`.
+    /// Each reads as `calendar_day`; `calendar_day_selected` also marks a range's ends.
     calendar_today,
-    /// The chosen day, and a range's ends, read as `calendar_day`.
     calendar_day_selected,
-    /// A day inside a range, read as `calendar_day`.
     calendar_day_in_range,
-    /// A day of the month before or after, read as `calendar_day`.
     calendar_day_outside,
     /// `zui_widgets_data`'s time picker's field: `background`, `border`,
     /// `corner_radius`, `size[1]` for its least height, `padding` and
@@ -741,10 +698,8 @@ pub const Part = enum {
     /// `zui_widgets_data`'s drop zone: `background`, `border`,
     /// `corner_radius`, `padding`, `gap` and `text` for its message.
     drop_zone,
-    /// The zone while something it takes is dragged over it, read as
-    /// `drop_zone`.
+    /// Each state reads as `drop_zone`.
     drop_zone_dragging_over,
-    /// The zone refusing what was dropped, read as `drop_zone`.
     drop_zone_rejected,
     /// The icon above the message: `text`, `size[0]` for its side and
     /// `glyph`.
@@ -764,10 +719,8 @@ pub const Part = enum {
     /// An error's level tag: `background`, `corner_radius`, `padding` and
     /// `text`.
     code_view_level_error,
-    /// A warning's level tag, read as `code_view_level_error`.
+    /// Each level reads as `code_view_level_error`; `code_view_level_info` also tags debug lines.
     code_view_level_warning,
-    /// An information's or a debug line's level tag, read as
-    /// `code_view_level_error`.
     code_view_level_info,
     /// `zui_widgets_views`' sparkline's line: `background` and `size[0]`
     /// for its thickness.
@@ -793,15 +746,11 @@ pub const Part = enum {
     /// The first series' bars and line: `background` and `size[0]` for its
     /// line's thickness.
     chart_series_1,
-    /// The second series', read as `chart_series_1`.
+    /// Each series reads as `chart_series_1`.
     chart_series_2,
-    /// The third series', read as `chart_series_1`.
     chart_series_3,
-    /// The fourth series', read as `chart_series_1`.
     chart_series_4,
-    /// The fifth series', read as `chart_series_1`.
     chart_series_5,
-    /// The sixth series', read as `chart_series_1`.
     chart_series_6,
     /// The dot on a line at the point the tooltip shows: `border` for its
     /// ring, `corner_radius` and `size[0]` for its side with the ring; its
@@ -841,7 +790,7 @@ pub const Part = enum {
     /// `corner_radius`, `padding` and `size[1]` for the height of its
     /// title and of each row of ports, at a zoom of 1.
     node_graph_node,
-    /// The selected node, read as `node_graph_node`.
+    /// Read as `node_graph_node`.
     node_graph_node_selected,
     /// A node's title: `text`.
     node_graph_node_title,
@@ -853,7 +802,7 @@ pub const Part = enum {
     /// An edge between two ports: `background` and `size[0]` for its
     /// thickness.
     node_graph_edge,
-    /// An edge of the selected node, read as `node_graph_edge`.
+    /// Read as `node_graph_edge`.
     node_graph_edge_selected,
     /// `zui_widgets_views`' minimap's frame: `background`, `focus_ring`,
     /// `shadow`, `corner_radius` and `size`.
@@ -865,8 +814,7 @@ pub const Part = enum {
     minimap_viewport,
 };
 
-/// The parts only `zui_widgets_data`'s components, and `zui_reflect`'s
-/// inspector, ask a skin for, which their own tests reach.
+/// The parts only `zui_widgets_data` and `zui_reflect`'s inspector ask for; their own tests cover them.
 pub const data_parts = [_]Part{
     .table_header,
     .table_header_cell,
@@ -923,8 +871,7 @@ pub const data_parts = [_]Part{
     .drop_zone_icon,
 };
 
-/// The parts only `zui_widgets_views`' views ask a skin for, which their
-/// own tests reach.
+/// The parts only `zui_widgets_views` asks for; its own tests cover them.
 pub const views_parts = [_]Part{
     .code_view,
     .code_view_gutter,
