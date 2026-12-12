@@ -9,9 +9,8 @@ const Piece = model.Piece;
 const TurnId = model.TurnId;
 const AnswerSink = model.AnswerSink;
 
-/// The conversation `expectModelConforms` asks for two turns, the second
-/// cancelled at its first piece. A recording for `RecordingModel` is made
-/// for its hash.
+/// The conversation `expectModelConforms` asks; a recording for
+/// `RecordingModel` is made for its hash.
 pub const conformance_conversation: Conversation = .{
     .turn = @enumFromInt(1),
     .instructions = "zui_assist's conformance suite: answer the person, and propose a plan with propose_plan.",
@@ -36,8 +35,6 @@ pub const conformance_conversation: Conversation = .{
 
 pub const ModelConformance = struct {
     io: std.Io,
-    /// How long a turn may take to end, as a model on another thread
-    /// publishes its pieces.
     turn_timeout_ms: u32 = 5000,
 };
 
@@ -52,15 +49,10 @@ pub const ModelViolation = error{
     NotCancelled,
 };
 
-/// The model contract's suite, on any model: checks the contract at
-/// comptime; asks a turn of `conformance_conversation` and checks its
-/// pieces end with exactly one `.ended` and nothing after it, and that
-/// each tool call names a tool of the conversation with arguments its
-/// schema accepts, while a call of a tool outside it is refused; then
-/// asks a second turn, and from inside the sink's first piece asks a
-/// third, which must fail `Busy`, and cancels the second, which must end
-/// `.cancelled`. So a model takes `zuiTurn` and `zuiCancel` while it
-/// publishes, on the thread it publishes from.
+/// Asks `Model` two turns of `conformance_conversation` and fails with the first
+/// `ModelViolation` found. From inside the second turn's first piece it asks a
+/// third, which must fail `Busy`, and cancels the second, so a model takes
+/// `zuiTurn` and `zuiCancel` while it publishes, on its publishing thread.
 ///
 /// ```zig
 /// var harbour_model: HarbourModel = .init(.{ .endpoint = test_server.url() });
@@ -120,8 +112,6 @@ const Collected = struct {
     fn ignoreWake(_: *anyopaque) void {}
 };
 
-/// Swaps the collected answers until a turn's `.ended` arrives, checking
-/// each tool call as it comes.
 fn awaitEnd(conformance: ModelConformance, conversation: *const Conversation, collected: *Collected) !Piece.Ending {
     var scratch: [16 * 1024]u8 = undefined;
     var checker: tool_call_check.ToolCallChecker = .init(&scratch);

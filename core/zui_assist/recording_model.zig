@@ -7,18 +7,17 @@ const TurnId = model.TurnId;
 const AnswerSink = model.AnswerSink;
 const TurnError = model.TurnError;
 
-/// A model that answers from a recording: JSON lines, one piece a line
-/// under the hash of the conversation it answers, each turn ending at its
-/// `ended` line. A test runs with it on no network, and fails when a
-/// prompt, a tool or a view text the model was shown has changed, as the
-/// turn's text, ending `.failed`: "RecordingModel: turn 1 was recorded
-/// for conversation 9be4d07a, and is asked by 51f0c6e2; record it again
-/// with ZUI_ASSIST_RECORD".
+/// A model that answers from a recording of JSON lines, one piece a line under
+/// the hash of its conversation, each turn ending at its `ended` line:
 ///
-/// It takes the recording's bytes at `init`, so it opens nothing, and
-/// parses one line at a time into `scratch`. It answers the whole turn
-/// inside `zuiTurn`, checking before each piece whether `zuiCancel` was
-/// called.
+/// ```json
+/// {"conversation":"94e9a391","text":"Berth 4 is free."}
+/// {"conversation":"94e9a391","ended":"finished"}
+/// ```
+///
+/// A turn recorded for another conversation fails: its text names both hashes
+/// and it ends `.failed`. The whole turn is answered inside `zuiTurn`, each
+/// line parsed into `scratch`.
 ///
 /// ```zig
 /// var model: zui_assist.RecordingModel = .init(@embedFile("plan-week.jsonl"), &scratch);
@@ -26,7 +25,6 @@ const TurnError = model.TurnError;
 pub const RecordingModel = struct {
     recording: []const u8,
     scratch: []u8,
-    /// Where the next turn's first line starts.
     next_line_start: usize = 0,
     next_line_number: u32 = 1,
     turns_asked: u32 = 0,
@@ -38,8 +36,6 @@ pub const RecordingModel = struct {
         return .{ .recording = recording, .scratch = scratch };
     }
 
-    /// Publishes the recording's next turn into `answer`, if it was
-    /// recorded for `conversation`.
     pub fn zuiTurn(self: *RecordingModel, _: std.Io, conversation: *const Conversation, answer: AnswerSink) TurnError!void {
         if (self.in_turn.swap(true, .acquire)) return error.Busy;
         defer self.in_turn.store(false, .release);
@@ -106,16 +102,14 @@ pub const RecordingModel = struct {
         return rest[0..length];
     }
 
-    /// Moves past the rest of the current turn, through its `ended` line,
-    /// unless `line`, the one last taken, was it.
+    /// Skips to the end of the turn, unless `line` ended it.
     fn skipTurnAfter(self: *RecordingModel, line: []const u8) void {
         var last = line;
         while (!isEndedLine(last) and self.next_line_start < self.recording.len) last = self.takeLine();
     }
 
-    /// Writes one turn as `RecordingModel` reads it: a line for each of
-    /// `pieces`, under `conversation`'s hash. Each tool call's arguments
-    /// must be JSON.
+    /// Writes `pieces` as one turn's lines, under `conversation`'s hash. Tool
+    /// call arguments must be JSON.
     pub fn writeTurn(writer: *std.Io.Writer, conversation: *const Conversation, pieces: []const Piece) std.Io.Writer.Error!void {
         const conversation_hash = conversation.hash();
         for (pieces) |piece| {

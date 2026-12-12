@@ -13,12 +13,9 @@ const text_header_bytes = 1 + 4;
 const tool_call_header_bytes = 1 + 3 * 4;
 const ended_bytes = 1 + 1;
 
-/// The model's answers as a source: a model publishes pieces through the
-/// `AnswerSink` that `sink` makes, from any thread, and each frame's swap
-/// takes those published since the last, so they arrive as deliveries
-/// that relay and replay. `answer_bytes` holds the pieces published and
-/// not yet swapped; a piece past it is refused, its text kept up to what
-/// fits, and the turn ends `.cut_short`. One turn publishes at a time.
+/// The model's answers as a source. A model publishes through `sink` from any
+/// thread, one turn at a time, and each swap takes what came since the last;
+/// a piece past `answer_bytes` ends its turn `.cut_short`.
 ///
 /// ```zig
 /// const AppSources = struct { answers: zui_assist.Answers(256 * 1024) = .{} };
@@ -43,7 +40,6 @@ pub fn Answers(comptime answer_bytes: u32) type {
                 return self.bytes[0..self.len];
             }
 
-            /// Writes only the bytes taken, for `zui_wire`.
             pub fn zuiSerialize(self: *const Delivery, serializer: anytype) !void {
                 try serializer.write(self.slice());
             }
@@ -60,8 +56,7 @@ pub fn Answers(comptime answer_bytes: u32) type {
         pub const View = struct {
             answers: *const Self,
 
-            /// This frame's pieces, in the order they were published, each
-            /// slice valid until the next swap.
+            /// This frame's pieces in publish order; slices stay valid until the next swap.
             pub fn pieces(self: View) PieceIterator {
                 return .{ .bytes = self.answers.taken[0..self.answers.taken_len] };
             }
@@ -72,13 +67,11 @@ pub fn Answers(comptime answer_bytes: u32) type {
         };
 
         ring: [answer_bytes]u8 = undefined,
-        /// What this frame's swap took from the ring, in one piece.
         taken: [answer_bytes]u8 = undefined,
         taken_len: u32 = 0,
         shared: struct {
-            /// Set by the publish that made the source fresh, cleared by a swap.
             fresh: std.atomic.Value(bool) align(std.atomic.cache_line) = .init(false),
-            /// The positions in the ring, counted from the first byte ever written.
+            /// Counted from the first byte ever written, not as ring offsets.
             published_up_to: std.atomic.Value(usize) = .init(0),
             swapped_up_to: std.atomic.Value(usize) = .init(0),
         } = .{},
@@ -90,9 +83,8 @@ pub fn Answers(comptime answer_bytes: u32) type {
             refused: std.atomic.Value(u32) = .init(0),
         } = .{},
 
-        /// Opens `turn` for publishing, ending any turn before it, and
-        /// returns the sink its model publishes through. UI thread, before
-        /// the model's `zuiTurn`.
+        /// Opens `turn`, ending any turn before it, and returns the sink for its
+        /// model. UI thread, before `zuiTurn`.
         pub fn sink(self: *Self, turn: TurnId, waker: zui.Waker) AnswerSink {
             self.producer.turn = turn;
             self.producer.open = true;
@@ -138,9 +130,7 @@ pub fn Answers(comptime answer_bytes: u32) type {
             return answer_bytes - (self.producer.head -% self.shared.swapped_up_to.load(.acquire));
         }
 
-        /// A turn opened before the last one's pieces were swapped may find
-        /// no room even for its end, which is then lost rather than
-        /// written over unread pieces.
+        /// The `.cut_short` ending is lost, not written over unread pieces, when the ring has no room.
         fn cutShort(self: *Self) AnswerSink.PublishError {
             if (self.freeBytes() >= ended_bytes) self.writeEnded(.cut_short);
             self.producer.open = false;
@@ -283,8 +273,6 @@ pub const PieceIterator = struct {
     }
 };
 
-/// The longest prefix of `text` of at most `limit` bytes that does not
-/// split a UTF-8 sequence.
 fn utf8Prefix(text: []const u8, limit: usize) []const u8 {
     if (text.len <= limit) return text;
     var end = limit;

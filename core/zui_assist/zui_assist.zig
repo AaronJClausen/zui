@@ -1,18 +1,4 @@
-//! What an application's users bring an agent of their own through, or
-//! use the application's own actions done by a model with. So far it
-//! holds the model contract: the conversation a model reads, the pieces it
-//! answers in, the source they arrive through, the check of each tool
-//! call, a model that answers from a recording, and the contract's suite;
-//! and the journal, which takes the application's domains around a run
-//! and undoes the run whole or takes back a piece of it.
-//!
-//! ```zig
-//! const HarbourModel = struct {
-//!     pub fn zuiTurn(self: *HarbourModel, io: std.Io, conversation: *const zui_assist.Conversation, answer: zui_assist.AnswerSink) zui_assist.TurnError!void { ... }
-//!     pub fn zuiCancel(self: *HarbourModel, turn: zui_assist.TurnId) void { ... }
-//! };
-//! comptime zui_assist.checkModel(HarbourModel);
-//! ```
+//! The model contract, and the journal that undoes an agent's run.
 
 const zui = @import("zui");
 const model = @import("model.zig");
@@ -84,8 +70,15 @@ pub fn checkJournal(comptime App: type) void {
 /// The model contract's conformance suite, `expectModelConforms`.
 pub const testing = @import("testing.zig");
 
-/// `zui.checkModel` with this vocabulary: fails to compile, naming the
-/// declaration, unless `Model` implements the model contract.
+/// Fails to compile, naming the declaration, unless `Model` implements the model contract.
+///
+/// ```zig
+/// const HarbourModel = struct {
+///     pub fn zuiTurn(self: *HarbourModel, io: std.Io, conversation: *const zui_assist.Conversation, answer: zui_assist.AnswerSink) zui_assist.TurnError!void { ... }
+///     pub fn zuiCancel(self: *HarbourModel, turn: zui_assist.TurnId) void { ... }
+/// };
+/// comptime zui_assist.checkModel(HarbourModel);
+/// ```
 pub fn checkModel(comptime Model: type) void {
     zui.checkModel(Model, @This());
 }

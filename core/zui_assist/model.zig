@@ -9,15 +9,12 @@ pub const Conversation = struct {
     turn: TurnId,
     /// `zui_assist`'s, then the action's prompt.
     instructions: []const u8,
-    /// The person's request, the model's turns, and each tool's result.
     messages: []const Message,
     /// What the grant allows: the views, `propose_plan`, and the actions it may name.
     tools: []const Tool,
 
-    /// The first 32 bits of the SHA-256 of the conversation's
-    /// instructions, messages and tools, so a changed prompt, tool or view
-    /// text changes it and a recording made for another conversation is
-    /// told apart. The turn is not hashed. Shown as 8 hex digits:
+    /// The first 32 bits of the SHA-256 of the instructions, messages and
+    /// tools, not the turn; a recording is keyed by it, as 8 hex digits:
     ///
     /// ```zig
     /// std.debug.print("conversation {x:0>8}\n", .{conversation.hash()});
@@ -46,7 +43,6 @@ pub const Conversation = struct {
         return std.mem.readInt(u32, digest[0..4], .big);
     }
 
-    /// The tool of this conversation named `name`.
     pub fn toolNamed(self: *const Conversation, name: []const u8) ?*const Tool {
         for (self.tools) |*tool| {
             if (std.mem.eql(u8, tool.name, name)) return tool;
@@ -85,7 +81,6 @@ pub const Tool = struct {
     parameters: []const u8,
 };
 
-/// A model's call of a tool.
 pub const ToolCall = struct {
     /// The model's own name for the call, which its result repeats.
     id: []const u8,
@@ -115,10 +110,8 @@ pub const Piece = union(enum) {
 /// cannot start one, such as without a key or a network.
 pub const TurnError = error{ Busy, Unavailable };
 
-/// Where a model publishes one turn's answer, from any thread, one piece
-/// after another: `zuiTurn` is handed one, usually made by
-/// `zui_assist.Answers.sink`. A sink wakes the host for each piece, so a
-/// model publishes and never waits.
+/// Where a model publishes one turn's answer, one piece after another, from
+/// any thread; `Answers.sink` makes one.
 ///
 /// ```zig
 /// answer.publish(.{ .text = "Three vessels arrive on Monday." }) catch return;
@@ -129,9 +122,7 @@ pub const AnswerSink = struct {
     publishFn: *const fn (context: *anyopaque, turn: TurnId, piece: Piece) PublishError!void,
     turn: TurnId,
 
-    /// The turn took no more of the answer: the piece, or the part of it
-    /// past what fitted, was refused, and the turn has ended, `.cut_short`
-    /// if not by the model's own `.ended`.
+    /// The turn has ended, so the piece, or its part past what fitted, was refused.
     pub const PublishError = error{TurnEnded};
 
     /// Copies `piece`, so its bytes are the model's again when this returns.

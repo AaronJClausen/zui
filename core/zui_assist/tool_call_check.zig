@@ -9,17 +9,13 @@ const Value = std.json.Value;
 /// Schemas nested deeper are refused, so a schema cannot exhaust the stack.
 pub const max_schema_depth = 32;
 
-/// Checks a model's tool call before it is answered: its name must be a
-/// tool of the conversation, and its arguments JSON that its schema
-/// accepts. Both are parsed into the scratch given at `init`, so a check
-/// allocates nothing.
+/// Checks that a model's tool call names a tool of the conversation, with
+/// arguments its schema accepts, parsing into the scratch given at `init`.
 ///
-/// The schema keywords it checks are `type` (`object`, `array`, `string`,
-/// `integer`, `number`, `boolean`), `properties`, `required`,
-/// `additionalProperties` as a boolean, `items` as one schema, and `enum`
-/// of strings; `description` and `title` it reads past. A schema using any
-/// other keyword is not understood, and every call of its tool is refused
-/// rather than accepted unchecked.
+/// A schema may use `type` (`object`, `array`, `string`, `integer`, `number`,
+/// `boolean`), `properties`, `required`, `additionalProperties` as a boolean,
+/// `items` as one schema, `enum` of strings, `description` and `title`. Any
+/// other keyword refuses every call of its tool.
 ///
 /// ```zig
 /// var checker: zui_assist.ToolCallChecker = .init(scratch);

@@ -12,8 +12,7 @@ const TestAnswers = zui_assist.Answers(16 * 1024);
 
 fn ignoreWake(_: *anyopaque) void {}
 
-/// Answers `conversation` with `subject`, and copies the pieces it
-/// published into `copies`, whose bytes live in `answers`.
+/// The copied pieces' bytes live in `answers`.
 fn answerTurn(subject: anytype, conversation: *const Conversation, answers: *TestAnswers, copies: []Piece) ![]Piece {
     var no_wake: u8 = 0;
     try subject.zuiTurn(testing.io, conversation, answers.sink(conversation.turn, .{ .context = &no_wake, .wakeFn = ignoreWake }));

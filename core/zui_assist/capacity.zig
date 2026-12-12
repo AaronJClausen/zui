@@ -1,7 +1,5 @@
 const std = @import("std");
 
-/// Fails to compile unless the capacity `Config.<name>` is from `min` to
-/// `max`.
 pub fn checkCapacity(comptime name: []const u8, comptime value: u64, comptime min: u64, comptime max: u64) void {
     if (value < min or value > max) {
         @compileError(std.fmt.comptimePrint("zui_assist: Config.{s} must be from {d} to {d}, got {d}", .{ name, min, max, value }));
@@ -16,8 +14,7 @@ pub const ModelLimits = struct {
     max_refused_calls: u8 = 4,
 };
 
-/// Counts one drafted action's turns and refused tool calls against
-/// `limits`; the runner of the action owns one per action.
+/// Counts one drafted action's turns and refused tool calls against `limits`.
 ///
 /// ```zig
 /// var budget: zui_assist.DraftBudget(.{}) = .{};
@@ -33,7 +30,6 @@ pub fn DraftBudget(comptime limits: ModelLimits) type {
         turns: u8 = 0,
         refused_calls: u8 = 0,
 
-        /// What follows a refused call.
         pub const AfterRefusal = enum {
             /// Give the model the refusal as the tool's result.
             answer,
@@ -41,7 +37,6 @@ pub fn DraftBudget(comptime limits: ModelLimits) type {
             cancel_turn,
         };
 
-        /// Counts a turn about to start, or refuses one past `max_model_turns`.
         pub fn startTurn(self: *Self) error{TooManyTurns}!void {
             if (self.turns == limits.max_model_turns) return error.TooManyTurns;
             self.turns += 1;
