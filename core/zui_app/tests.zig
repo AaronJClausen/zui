@@ -6,10 +6,8 @@ const zui_testing = @import("zui_testing");
 const testing = std.testing;
 const frame_interval_ns = 16 * std.time.ns_per_ms;
 
-/// An offscreen window whose OS events are scripted, one list per poll, on
-/// a clock that advances a frame per poll, opened in HDR when the renderer
-/// draws it. Its waits only record what they were asked, so a test never
-/// sleeps.
+/// Scripted events, one list per poll, on a clock that advances a frame per
+/// poll. Its waits only record what they were asked, so a test never sleeps.
 const TestHost = struct {
     pub const zui_surfaces: zui.SurfaceKinds = .initOne(.offscreen);
     pub const zui_output_formats: zui.OutputFormats = .initMany(&.{ .sdr, .scrgb_fp16 });
@@ -82,8 +80,8 @@ const TestHost = struct {
     fn ignoreWake(_: *anyopaque) void {}
 };
 
-/// Counts what it was given to draw, on which thread, and is its own text
-/// contract, at 8 by 16 units a byte.
+/// Counts what it draws and on which thread. Its own text contract, at 8 by
+/// 16 units a byte.
 fn TestRenderer(comptime submits_on_any_thread: bool) type {
     return struct {
         const Self = @This();
@@ -145,10 +143,9 @@ fn runToClose(session: anytype) !u32 {
     return frames;
 }
 
-/// For an `errdefer` after a session starts: while its render thread runs,
-/// lets go of what the renderer holds and stops the session. A test that
-/// fails without it leaves the render thread waiting for work, and the test
-/// runner waiting for that thread, for ever.
+/// For an `errdefer` after a session starts. Without it, a failed test leaves
+/// the render thread waiting for work, and the test runner waiting for that
+/// thread, for ever.
 fn stopRenderThreadAfterFailure(session: anytype) void {
     if (!session.render_thread_started) return;
     if (@hasField(@TypeOf(session.renderer), "frames_let_go")) {
@@ -159,9 +156,9 @@ fn stopRenderThreadAfterFailure(session: anytype) void {
 }
 
 /// `runToClose`, but before each turn waits until the render thread has
-/// released a frame of every open window, so no turn waits on a render
-/// thread the scheduler is slow to run. Adds the time spent in the turns
-/// themselves to `turns_ns`.
+/// released a frame of every open window, so a slowly scheduled render
+/// thread never stalls a turn. Adds the time spent in the turns to
+/// `turns_ns`.
 fn runToCloseWithAFrameOfEveryWindowFree(session: anytype, turns_ns: ?*u64) !u32 {
     var frames: u32 = 0;
     while (true) {
@@ -368,9 +365,9 @@ test "frames are submitted on the UI thread, with the reason reported, when a re
     }
 }
 
-/// `testing.io` with every task of a group recorded as it starts, with the
-/// thread it runs on, so a test can tell which threads the program's `Io`
-/// ran and that no other ran work for zui.
+/// `testing.io` that records the thread each group task starts on, so a test
+/// can tell which threads the program's `Io` ran and that no other ran work
+/// for zui.
 const TaskRecordingIo = struct {
     const max_context_bytes = 64;
     const max_recorded_threads = 8;
@@ -450,8 +447,6 @@ fn singleThreadedIo() std.Io {
     return instance.threaded.io();
 }
 
-/// Every frame a host was told of and a renderer was asked to draw, in
-/// order, with the thread of each call.
 const Calls = struct {
     const Kind = enum { presenting, submit };
     const Call = struct { kind: Kind, window: u32, frame: u64, pixel_size: [2]u32 = .{ 0, 0 }, thread: std.Thread.Id };
@@ -612,7 +607,6 @@ test "a render thread that does not answer a detach or the stop is waited on no 
     try testing.expect(waited_on_the_render_thread_ns < std.time.ns_per_s);
     try testing.expectEqual(zui_app.Notice{ .render_thread_unanswered = .detach }, Notices.first(.render_thread_unanswered));
     try testing.expectEqual(@as(usize, 1), Notices.countOf(.render_thread_unanswered));
-    // Both windows' contexts are kept, and the host is still open.
     try testing.expectEqual(@as(usize, 0), session.app.closed_count);
     try testing.expect(session.windows[0] != null and session.windows[1] != null);
     try testing.expect(!session.host.deinitialized);
@@ -625,8 +619,8 @@ test "a render thread that does not answer a detach or the stop is waited on no 
     try testing.expect(session.host.deinitialized);
 }
 
-/// `WindowsHost` with a frame clock for each window, ready from the turn
-/// the test sets, which logs each frame it is told of.
+/// `WindowsHost` with a frame clock for each window, ready from the turn the
+/// test sets.
 const ClockWindowsHost = struct {
     pub const zui_surfaces = WindowsHost.zui_surfaces;
     pub const zui_capabilities = WindowsHost.zui_capabilities;
@@ -736,9 +730,8 @@ test "a window is declared only when its frame clock is ready, and the host is t
     }
 }
 
-/// `TestHost` with a frame clock that is always ready, which counts the
-/// requests it is applied, on the thread that applies them, and logs each
-/// frame it is told of.
+/// `TestHost` with an always-ready frame clock, which counts the requests
+/// applied to it and the thread that applies them.
 const ClockHost = struct {
     pub const zui_surfaces = TestHost.zui_surfaces;
 
@@ -918,7 +911,6 @@ test "the start reports the host's capabilities, where frames are drawn, and eve
     try testing.expect(std.mem.endsWith(u8, described, "; one window; no system material, so the root draws its own background; submitting on the UI thread, since the renderer does not declare zui_render_thread; output: sdr; lowered: gradient, backdrop_blur, transform, material; no host notifications, file_dialogs, open_url, menus, file_watch"));
 }
 
-/// Draws HDR, and keeps the output format of the last surface it was given.
 const HdrRenderer = struct {
     pub const zui_surfaces: zui.SurfaceKinds = .initOne(.offscreen);
     pub const zui_extended_color = true;
@@ -944,8 +936,6 @@ test "a host and a renderer that both draw HDR open the window in it" {
     try testing.expectEqual(@as(?zui.OutputFormat, .scrgb_fp16), session.renderer.drawn_in);
 }
 
-/// Keeps what its `init` was started with, and fixes its memory from the
-/// allocator it was given.
 const SetupKeepingRenderer = struct {
     pub const zui_surfaces: zui.SurfaceKinds = .initOne(.offscreen);
 
@@ -1128,7 +1118,7 @@ test "contextConfig takes the renderer's extended color, and keeps the colors th
     try testing.expect(zui.Context(config).CommandColor == zui.ExtendedColor);
 }
 
-/// Fonts that are not the renderer, at 6 by 12 units a byte.
+/// A text contract apart from the renderer, at 6 by 12 units a byte.
 const Fonts = struct {
     var deinitializations: u32 = 0;
 
@@ -1150,8 +1140,6 @@ const Fonts = struct {
     }
 };
 
-/// Draws with the application's fonts, as a renderer whose text contract
-/// is a separate type does.
 const FontsRenderer = struct {
     pub const zui_surfaces: zui.SurfaceKinds = .initOne(.offscreen);
 
@@ -1258,7 +1246,6 @@ test "a renderer may take the text it is given as anytype" {
     try testing.expectEqual(@as(?*const anyopaque, &session.text), session.renderer.text);
 }
 
-/// Keeps the text `init` was given, to add its fonts there.
 const TextKeepingApp = struct {
     pub const Host = TestHost;
     pub const Renderer = AnyTextRenderer;
@@ -1301,7 +1288,6 @@ test "contextConfig keeps a text contract the overrides name, even from a render
     try testing.expect(config.Text == Fonts);
 }
 
-/// `TestHost` with an accessibility bridge that keeps what it is handed.
 const SemanticsHost = struct {
     pub const zui_surfaces = TestHost.zui_surfaces;
 
@@ -1439,8 +1425,6 @@ test "a bridge without room for the list is reported once" {
     try testing.expectEqualStrings("the host's accessibility bridge had no room for 2 semantic nodes and 5 bytes of their text; an assistive technology sees the rest", described);
 }
 
-/// `TestHost` that leaves the title bar to the application, and counts the
-/// chrome it is handed on each frame.
 const TitleBarHost = struct {
     pub const zui_surfaces = TestHost.zui_surfaces;
     pub const zui_capabilities: zui.HostCapabilities = .{ .custom_title_bar = true };
@@ -1867,7 +1851,6 @@ const WindowsHost = struct {
 
     const Window = struct {
         open: bool = false,
-        /// The user closes the window at this turn.
         closes_at_turn: u32 = std.math.maxInt(u32),
         script: []const []const zui.Event = &.{},
         applied: zui.HostRequests = .{},
@@ -2257,7 +2240,7 @@ test "an application that declares windows runs on a host with one, in its main 
     try testing.expectEqual(@as(usize, 1), session.renderer.submitted);
 }
 
-/// What the platform calls a host that runs its own loop with, as a page's
+/// What the platform calls on a host that runs its own loop, as a page's
 /// `requestAnimationFrame` or Android's window commands do.
 const Callback = enum { window_opened, display_frame, clicked, surface_lost, surface_regained, close_requested };
 
@@ -2440,7 +2423,7 @@ test "a driver stopped by the host is not stopped again, and one never started f
     try testing.expect(!PushRun.ended_by_step);
 }
 
-/// A host that runs a loop that never returns, as `[NSApp run]` does.
+/// Never returns from `zuiRun`, as `[NSApp run]` does.
 const NeverReturningHost = struct {
     pub const zui_surfaces: zui.SurfaceKinds = .initOne(.offscreen);
 
