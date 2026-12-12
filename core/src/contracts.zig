@@ -76,7 +76,6 @@ pub fn checkText(comptime Text: type, comptime FontId: type) void {
     }
 }
 
-/// The renderer contract.
 pub fn checkRenderer(comptime Renderer: type) void {
     if (@typeInfo(Renderer) != .@"struct") @compileError("zui: a renderer must be a struct type, got " ++ @typeName(Renderer));
     const name = @typeName(Renderer);
@@ -169,7 +168,6 @@ fn checkSurfaceCalls(comptime Renderer: type) void {
     if (Detach != fn (*Renderer, surface.Surface) void) @compileError("zui: " ++ name ++ ".zuiDetachSurface must be fn (*" ++ name ++ ", zui.Surface) void, found " ++ @typeName(Detach));
 }
 
-/// The host contract.
 pub fn checkHost(comptime Host: type) void {
     if (@typeInfo(Host) != .@"struct") @compileError("zui: a host must be a struct type, got " ++ @typeName(Host));
     const name = @typeName(Host);
@@ -406,7 +404,6 @@ fn expectHostCall(comptime Host: type, comptime declaration: []const u8, comptim
     if (Found != Expected) @compileError("zui: " ++ @typeName(Host) ++ "." ++ declaration ++ " must be " ++ expected_name ++ ", found " ++ @typeName(Found));
 }
 
-/// Both contracts, plus a shared present path and surface kind.
 pub fn checkHostAndRenderer(comptime Host: type, comptime Renderer: type) void {
     checkHost(Host);
     checkRenderer(Renderer);
@@ -440,7 +437,6 @@ fn expectDeclarationType(comptime Implementer: type, comptime declaration: []con
     if (Found != Expected) @compileError("zui: " ++ @typeName(Implementer) ++ "." ++ declaration ++ " must be a " ++ expected_name ++ ", found " ++ @typeName(Found));
 }
 
-/// The GPU contract. `gpu` is the `zui_gpu` module, which core cannot import.
 pub fn checkGpu(comptime Backend: type, comptime gpu: type) void {
     if (@typeInfo(Backend) != .@"struct") @compileError("zui: a GPU backend must be a struct type, got " ++ @typeName(Backend));
     const is_vocabulary = @typeInfo(gpu) == .@"struct" and for (gpu_vocabulary_declarations) |declaration| {
@@ -524,7 +520,6 @@ fn gpuCalls(comptime Backend: type, comptime gpu: type) []const HostCall {
     };
 }
 
-/// The model contract. `assist` is the `zui_assist` module, which core cannot import.
 pub fn checkModel(comptime Model: type, comptime assist: type) void {
     if (@typeInfo(Model) != .@"struct") @compileError("zui_assist: a model must be a struct type, got " ++ @typeName(Model));
     const is_vocabulary = @typeInfo(assist) == .@"struct" and for (model_vocabulary_declarations) |declaration| {

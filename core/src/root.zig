@@ -157,7 +157,8 @@ pub const checkHost = contracts.checkHost;
 pub const checkHostAndRenderer = contracts.checkHostAndRenderer;
 
 /// Fails to compile, naming the declaration, unless `Backend` implements
-/// the GPU contract. `gpu` is `zui_gpu`, which the core cannot import.
+/// the GPU contract. `gpu` is the `zui_gpu` module, which the core cannot
+/// import.
 ///
 /// ```zig
 /// comptime zui.checkGpu(VulkanBackend, zui_gpu);
@@ -165,7 +166,8 @@ pub const checkHostAndRenderer = contracts.checkHostAndRenderer;
 pub const checkGpu = contracts.checkGpu;
 
 /// Fails to compile, naming the declaration, unless `Model` implements the
-/// model contract. `assist` is `zui_assist`, which the core cannot import.
+/// model contract. `assist` is the `zui_assist` module, which the core
+/// cannot import.
 ///
 /// ```zig
 /// comptime zui.checkModel(HarbourModel, zui_assist);
