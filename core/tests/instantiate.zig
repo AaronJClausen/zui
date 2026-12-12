@@ -303,7 +303,7 @@ fn checkLevel(index: usize, _: []const u8) ?std.log.Level {
 
 const check_series = [_]zui_widgets_views.Series{ .{ .name = "a", .values = &.{ 1, 2 } }, .{ .name = "b", .values = &.{ 3, -1 } } };
 const check_edges = [_]zui_widgets_views.GraphEdge{.{ .from = .{ .node = 0, .port = 0 }, .to = .{ .node = 1, .port = 0 } }};
-var check_nodes_of_graph = [_]zui_widgets_views.GraphNode{ .{ .title = "a", .position = .{ 0, 0 }, .outputs = &.{"out"} }, .{ .title = "b", .position = .{ 200, 0 }, .inputs = &.{"in"} } };
+var check_nodes_of_graph = [_]zui_widgets_views.GraphNode{ .{ .title = "a", .top_left = .{ 0, 0 }, .outputs = &.{"out"} }, .{ .title = "b", .top_left = .{ 200, 0 }, .inputs = &.{"in"} } };
 var check_graph_view: zui_widgets_views.GraphView = .{};
 var check_playhead: f64 = 0;
 var check_following = true;
@@ -311,7 +311,7 @@ var check_shown: zui.Rect = .{ .width = 10, .height = 10 };
 
 fn declareViewsWith(widgets: anytype, ui: *Ui, scope: zui.Id) void {
     const views = zui_widgets_views.of(widgets);
-    views.codeView(ui, scope.child("code"), CheckLog{}, .{ .highlights = &.{3}, .current_line = 2, .follow_tail = &check_following, .level = checkLevel });
+    views.codeView(ui, scope.child("code"), CheckLog{}, .{ .highlighted_lines = &.{3}, .current_line = 2, .follow_tail = &check_following, .level = checkLevel });
     views.codeView(ui, scope.child("code_lines"), &[_][]const u8{ "a", "b" }, .{ .line_numbers = false });
     views.sparkline(ui, scope.child("sparkline"), &.{ 1, 3, 2 }, .{ .baseline = 2 });
     if (views.chart(ui, scope.child("chart"), &check_series, .{ .kind = .line, .x_labels = &.{ "x", "y" } })) |point| check_split = @floatFromInt(point);

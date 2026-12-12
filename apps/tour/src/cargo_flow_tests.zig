@@ -112,7 +112,7 @@ test "dragging a crane onto another berth reassigns it in the port, and it goes 
         try fixture.init();
         defer fixture.deinit();
         const crane = 2;
-        const home = fixture.page().nodes[parts.craneNode(crane)].position;
+        const home = fixture.page().nodes[parts.craneNode(crane)].top_left;
         try testing.expect(fixture.snapshot().crane_berths[crane] != 5);
         const placed = fixture.harness().frame(window);
         const from = placed.rectOf(parts.nodeId(parts.craneNode(crane))).?;
@@ -121,7 +121,7 @@ test "dragging a crane onto another berth reassigns it in the port, and it goes 
         dragBetween(fixture.harness(), .{ from.x + from.width / 2, from.y + from.height / 2 }, .{ to.x + to.width / 2, to.y + to.height / 2 });
         fixture.tour_fixture.step(1);
         try testing.expectEqual(@as(u8, 5), fixture.snapshot().crane_berths[crane]);
-        try testing.expectEqual(home, fixture.page().nodes[parts.craneNode(crane)].position);
+        try testing.expectEqual(home, fixture.page().nodes[parts.craneNode(crane)].top_left);
         try testing.expectEqual(@as(?usize, null), fixture.page().dragging_crane);
     }
 }

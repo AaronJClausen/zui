@@ -153,7 +153,7 @@ const Console = struct {
     log: Log,
     following: bool = false,
     follows: bool = false,
-    highlights: []const usize = &.{},
+    highlighted_lines: []const usize = &.{},
     current: ?usize = null,
 
     fn declare(console: *Console, ui: *Ui) void {
@@ -161,7 +161,7 @@ const Console = struct {
         views.codeView(ui, log_id, console.log, .{
             .follow_tail = if (console.follows) &console.following else null,
             .level = levelOf,
-            .highlights = console.highlights,
+            .highlighted_lines = console.highlighted_lines,
             .current_line = console.current,
             .label = "Service log",
         });
@@ -222,7 +222,7 @@ test "highlighted lines draw in the selection's colors, the current line tinted,
     try fixture.init();
     defer fixture.deinit();
     const driver = &fixture.driver;
-    var console: Console = .{ .log = .{ .lines = 40 }, .highlights = &.{ 1, 5 }, .current = 2 };
+    var console: Console = .{ .log = .{ .lines = 40 }, .highlighted_lines = &.{ 1, 5 }, .current = 2 };
     _ = try driver.frame(&console, Console.declare, &.{});
     const frame = try driver.frame(&console, Console.declare, &.{});
     try testing.expectEqual(skinColor(.code_view_highlight), rectangleColorAt(frame, frame.rectOf(lineId(1)).?).?);
@@ -287,13 +287,13 @@ const sparkline_id: zui.Id = .of("latency");
 
 const Readings = struct {
     values: []const f32,
-    area: bool = true,
+    shade_area: bool = true,
     baseline: ?f32 = null,
     width: f32 = 240,
 
     fn declare(readings: *Readings, ui: *Ui) void {
         ui.open(.{ .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .fixed(readings.width + 60), .height = .fixed(200) } } });
-        views.sparkline(ui, sparkline_id, readings.values, .{ .area = readings.area, .baseline = readings.baseline, .label = "Latency", .width = .fixed(readings.width), .height = 40 });
+        views.sparkline(ui, sparkline_id, readings.values, .{ .shade_area = readings.shade_area, .baseline = readings.baseline, .label = "Latency", .width = .fixed(readings.width), .height = 40 });
         ui.close();
     }
 };
@@ -307,7 +307,7 @@ test "a sparkline's line spans its width from the lowest value at the bottom to 
     var fixture: Fixture = .{};
     try fixture.init();
     defer fixture.deinit();
-    var readings: Readings = .{ .values = &.{ 1, 5, 3 }, .area = false };
+    var readings: Readings = .{ .values = &.{ 1, 5, 3 }, .shade_area = false };
     const frame = try sparklineFrame(&fixture, &readings);
     const box = frame.rectOf(sparkline_id).?;
     const endpoint = widgets.skin.zuiStyle(.sparkline_endpoint, .idle, &.{});
@@ -330,9 +330,9 @@ test "a sparkline shades the area beneath its line and dashes its baseline, each
     var fixture: Fixture = .{};
     try fixture.init();
     defer fixture.deinit();
-    var readings: Readings = .{ .values = &.{ 4, 6, 5, 8 }, .area = false };
+    var readings: Readings = .{ .values = &.{ 4, 6, 5, 8 }, .shade_area = false };
     const bare = (try sparklineFrame(&fixture, &readings)).commands().len;
-    readings.area = true;
+    readings.shade_area = true;
     const shaded = (try sparklineFrame(&fixture, &readings)).commands().len;
     try testing.expect(shaded > bare);
     readings.baseline = 5;
@@ -628,9 +628,9 @@ fn graphNodeId(index: usize) zui.Id {
 }
 
 const workshop_nodes = [_]zui_widgets_views.GraphNode{
-    .{ .title = "Texture", .position = .{ 40, 40 }, .outputs = &.{"Color"} },
-    .{ .title = "Mix", .position = .{ 280, 60 }, .inputs = &.{ "A", "B" }, .outputs = &.{"Out"} },
-    .{ .title = "Output", .position = .{ 480, 40 }, .inputs = &.{"Color"}, .width = 100 },
+    .{ .title = "Texture", .top_left = .{ 40, 40 }, .outputs = &.{"Color"} },
+    .{ .title = "Mix", .top_left = .{ 280, 60 }, .inputs = &.{ "A", "B" }, .outputs = &.{"Out"} },
+    .{ .title = "Output", .top_left = .{ 480, 40 }, .inputs = &.{"Color"}, .width = 100 },
 };
 
 const workshop_edges = [_]zui_widgets_views.GraphEdge{
@@ -669,7 +669,7 @@ test "a graph's nodes stand at the view's pan plus their position times its zoom
     try testing.expectEqual(canvas.y + 60, texture.y);
     try testing.expectEqual(160, texture.width);
     try testing.expectEqual(zui.SemanticRole.button, (try nodeOf(frame, graphNodeId(0))).role);
-    try testing.expectEqual(.{ 640, 400 }, workshop.view.canvas);
+    try testing.expectEqual(.{ 640, 400 }, workshop.view.canvas_size);
 
     workshop.view.zoom = 2;
     frame = try workshopFrame(&fixture, &workshop);
@@ -705,14 +705,14 @@ test "dragging a node moves it, and dragging the canvas pans the view" {
     var frame = try workshopFrame(&fixture, &workshop);
     const texture = frame.rectOf(graphNodeId(0)).?;
     _ = try driver.drag(&workshop, Workshop.declare, graphNodeId(0), .{ 0.5, 0.5 }, .{ 0.5 + 50 / texture.width, 0.5 + 30 / texture.height });
-    try testing.expectApproxEqAbs(90, workshop.nodes[0].position[0], 0.01);
-    try testing.expectApproxEqAbs(70, workshop.nodes[0].position[1], 0.01);
+    try testing.expectApproxEqAbs(90, workshop.nodes[0].top_left[0], 0.01);
+    try testing.expectApproxEqAbs(70, workshop.nodes[0].top_left[1], 0.01);
     frame = try driver.frame(&workshop, Workshop.declare, &.{});
     const canvas = frame.rectOf(graph_id).?;
     _ = try driver.drag(&workshop, Workshop.declare, graph_id, .{ 0.05, 0.95 }, .{ 0.05 + 30 / canvas.width, 0.95 - 20 / canvas.height });
     try testing.expectApproxEqAbs(30, workshop.view.pan[0], 0.01);
     try testing.expectApproxEqAbs(-20, workshop.view.pan[1], 0.01);
-    try testing.expectApproxEqAbs(90, workshop.nodes[0].position[0], 0.01);
+    try testing.expectApproxEqAbs(90, workshop.nodes[0].top_left[0], 0.01);
 }
 
 const StillUi = zui.Context(.{ .limits = limits, .Text = Text, .features = .{ .gestures = false } });
@@ -745,12 +745,12 @@ test "in a context without gestures the pointer still drags a node and pans the 
     _ = try driver.frame(&workshop, StillWorkshop.declare, &.{});
     const texture = ui.rectOf(graphNodeId(0)).?;
     _ = try driver.drag(&workshop, StillWorkshop.declare, graphNodeId(0), .{ 0.5, 0.5 }, .{ 0.5 + 50 / texture.width, 0.5 });
-    try testing.expectApproxEqAbs(90, workshop.nodes[0].position[0], 0.01);
+    try testing.expectApproxEqAbs(90, workshop.nodes[0].top_left[0], 0.01);
     _ = try driver.frame(&workshop, StillWorkshop.declare, &.{});
     const canvas = ui.rectOf(graph_id).?;
     _ = try driver.drag(&workshop, StillWorkshop.declare, graph_id, .{ 0.05, 0.95 }, .{ 0.05 + 30 / canvas.width, 0.95 });
     try testing.expectApproxEqAbs(30, workshop.view.pan[0], 0.01);
-    try testing.expectApproxEqAbs(90, workshop.nodes[0].position[0], 0.01);
+    try testing.expectApproxEqAbs(90, workshop.nodes[0].top_left[0], 0.01);
 }
 
 test "a click selects a node, whose edges turn the accent, and a click on the canvas clears it" {
@@ -795,13 +795,13 @@ test "the arrows pan a focused canvas, + and - zoom about its middle and 0 reset
 
     _ = try driver.focus(&workshop, Workshop.declare, graphNodeId(1));
     _ = try driver.pressKeys(&workshop, Workshop.declare, &.{ .right, .up });
-    try testing.expectEqual(.{ 304, 36 }, workshop.nodes[1].position);
+    try testing.expectEqual(.{ 304, 36 }, workshop.nodes[1].top_left);
     _ = try driver.pressKeys(&workshop, Workshop.declare, &.{.numpad_enter});
     try testing.expectEqual(1, workshop.view.selected);
 }
 
 test "a graph view's visible part follows its pan and zoom, and showing a part pans to it" {
-    var view: zui_widgets_views.GraphView = .{ .pan = .{ -100, -50 }, .zoom = 2, .canvas = .{ 400, 300 } };
+    var view: zui_widgets_views.GraphView = .{ .pan = .{ -100, -50 }, .zoom = 2, .canvas_size = .{ 400, 300 } };
     try testing.expectEqual(zui.Rect{ .x = 50, .y = 25, .width = 200, .height = 150 }, view.visible());
     view.show(.{ .x = 10, .y = 20, .width = 200, .height = 150 });
     try testing.expectEqual(.{ -20, -40 }, view.pan);

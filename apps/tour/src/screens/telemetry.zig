@@ -727,7 +727,7 @@ pub fn Using(comptime kit: type) type {
                         shell.spacer(ui);
                         shell.widgets.readout(ui, rateReadoutId(feed), .{ .widest = "999", .unit = "/s", .overflow = "999+", .label = feed_name }, "{d:.0}", .{history[rate_history_length - 1]});
                     }
-                    views.sparkline(ui, rateSparklineId(feed), history, .{ .label = feed_name, .height = 18, .area = false, .width = .fixed(56) });
+                    views.sparkline(ui, rateSparklineId(feed), history, .{ .label = feed_name, .height = 18, .shade_area = false, .width = .fixed(56) });
                 }
             }
 

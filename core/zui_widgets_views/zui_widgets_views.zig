@@ -32,11 +32,10 @@ pub const TimeRange = struct {
 };
 
 /// One node of a node graph, in the graph's own units. Dragging it moves
-/// `position`.
+/// `top_left`.
 pub const GraphNode = struct {
     title: []const u8,
-    /// Its top-left corner.
-    position: [2]f32,
+    top_left: [2]f32,
     /// The names of its ports on the leading edge, one row each.
     inputs: []const []const u8 = &.{},
     /// The names of its ports on the trailing edge, beside the inputs.
@@ -72,8 +71,8 @@ pub const GraphView = struct {
     pan: [2]f32 = .{ 0, 0 },
     zoom: f32 = 1,
     selected: ?usize = null,
-    /// The canvas's size as last laid out, which `visible` reads.
-    canvas: [2]f32 = .{ 0, 0 },
+    /// As last laid out, which `visible` reads.
+    canvas_size: [2]f32 = .{ 0, 0 },
 
     pub const least_zoom = 0.25;
     pub const greatest_zoom = 4;
@@ -86,7 +85,7 @@ pub const GraphView = struct {
     /// if (views.minimap(ui, .of("map"), app.graphExtent(), &shown, .{})) app.graph_view.show(shown);
     /// ```
     pub fn visible(view: GraphView) zui.Rect {
-        return .{ .x = -view.pan[0] / view.zoom, .y = -view.pan[1] / view.zoom, .width = view.canvas[0] / view.zoom, .height = view.canvas[1] / view.zoom };
+        return .{ .x = -view.pan[0] / view.zoom, .y = -view.pan[1] / view.zoom, .width = view.canvas_size[0] / view.zoom, .height = view.canvas_size[1] / view.zoom };
     }
 
     /// Pans so the canvas's top-left shows `shown`'s, at the same zoom.
@@ -99,15 +98,15 @@ pub const GraphView = struct {
     /// the canvas is laid out.
     ///
     /// ```zig
-    /// if (!std.meta.eql(app.view.canvas, app.fitted_canvas)) {
+    /// if (!std.meta.eql(app.view.canvas_size, app.fitted_canvas_size)) {
     ///     app.view.fit(.{ .width = 560, .height = 320 });
-    ///     app.fitted_canvas = app.view.canvas;
+    ///     app.fitted_canvas_size = app.view.canvas_size;
     /// }
     /// ```
     pub fn fit(view: *GraphView, extent: zui.Rect) void {
-        if (view.canvas[0] <= 0 or view.canvas[1] <= 0 or extent.width <= 0 or extent.height <= 0) return;
-        view.zoom = std.math.clamp(@min(view.canvas[0] / extent.width, view.canvas[1] / extent.height, 1), least_zoom, greatest_zoom);
-        view.pan = .{ (view.canvas[0] - extent.width * view.zoom) / 2 - extent.x * view.zoom, (view.canvas[1] - extent.height * view.zoom) / 2 - extent.y * view.zoom };
+        if (view.canvas_size[0] <= 0 or view.canvas_size[1] <= 0 or extent.width <= 0 or extent.height <= 0) return;
+        view.zoom = std.math.clamp(@min(view.canvas_size[0] / extent.width, view.canvas_size[1] / extent.height, 1), least_zoom, greatest_zoom);
+        view.pan = .{ (view.canvas_size[0] - extent.width * view.zoom) / 2 - extent.x * view.zoom, (view.canvas_size[1] - extent.height * view.zoom) / 2 - extent.y * view.zoom };
     }
 
     /// Zooms by `factor` about `pivot`, a point of the canvas that stays
@@ -139,9 +138,8 @@ pub fn Views(comptime UiType: type, comptime Skin: type) type {
 
         pub const CodeViewOptions = struct {
             line_numbers: bool = true,
-            /// The indices of the lines drawn in the selection's colors, in
-            /// ascending order.
-            highlights: []const usize = &.{},
+            /// Drawn in the selection's colors; in ascending order.
+            highlighted_lines: []const usize = &.{},
             /// The line the application is at, as a debugger's, tinted.
             current_line: ?usize = null,
             /// While true the view keeps its last line in sight as lines
@@ -293,7 +291,7 @@ pub fn Views(comptime UiType: type, comptime Skin: type) type {
         }
 
         fn codeLine(self: Self, ui: *Ui, id: zui.Id, index: usize, content: []const u8, options: CodeViewOptions, line_height: f32) void {
-            const highlighted = containsSorted(options.highlights, index);
+            const highlighted = containsSorted(options.highlighted_lines, index);
             const current = if (options.current_line) |line| line == index else false;
             const look = self.widgets.style(ui, if (highlighted) .code_view_highlight else .code_view_line, .idle);
             const background = if (highlighted) look.background else if (current) self.widgets.style(ui, .code_view_current_line, .idle).background else null;
@@ -321,8 +319,7 @@ pub fn Views(comptime UiType: type, comptime Skin: type) type {
         }
 
         pub const SparklineOptions = struct {
-            /// Shades the area beneath the line.
-            area: bool = true,
+            shade_area: bool = true,
             /// A dashed line at this value, such as a target or the last
             /// period's mean; none when null.
             baseline: ?f32 = null,
@@ -388,7 +385,7 @@ pub fn Views(comptime UiType: type, comptime Skin: type) type {
             });
             if (values.len != 0) {
                 const size: [2]f32 = .{ width, options.height };
-                if (options.area) lineArea(ui, values, scale, self.widgets.style(ui, .sparkline_area, .idle).background, size);
+                if (options.shade_area) lineArea(ui, values, scale, self.widgets.style(ui, .sparkline_area, .idle).background, size);
                 if (options.baseline) |baseline| self.dashedLine(ui, scale.y(baseline), size);
                 polyline(ui, values, scale, line.background, line.size[0], size);
                 const last = values.len - 1;
@@ -863,7 +860,7 @@ pub fn Views(comptime UiType: type, comptime Skin: type) type {
             const node_look = self.widgets.style(ui, .node_graph_node, .idle);
             const row_height = @max(node_look.size[1], 1);
             const grid_step = @max(canvas.size[0], 1);
-            if (ui.rectOf(id)) |rect| view.canvas = .{ rect.width, rect.height };
+            if (ui.rectOf(id)) |rect| view.canvas_size = .{ rect.width, rect.height };
             if (view.selected) |selected| if (selected >= graph.nodes.len) {
                 view.selected = null;
             };
@@ -970,7 +967,7 @@ pub fn Views(comptime UiType: type, comptime Skin: type) type {
         }
 
         fn dragNode(node: *GraphNode, state: *NodeGraphState, pointer: [2]f32, zoom: f32) void {
-            node.position = .{ node.position[0] + (pointer[0] - state.pointer_before[0]) / zoom, node.position[1] + (pointer[1] - state.pointer_before[1]) / zoom };
+            node.top_left = .{ node.top_left[0] + (pointer[0] - state.pointer_before[0]) / zoom, node.top_left[1] + (pointer[1] - state.pointer_before[1]) / zoom };
             state.pointer_before = pointer;
         }
 
@@ -988,13 +985,13 @@ pub fn Views(comptime UiType: type, comptime Skin: type) type {
                     },
                     else => continue,
                 };
-                node.position = .{ node.position[0] + nudge[0], node.position[1] + nudge[1] };
+                node.top_left = .{ node.top_left[0] + nudge[0], node.top_left[1] + nudge[1] };
                 result.moved = index;
             }
         }
 
         fn canvasKeys(ui: *Ui, view: *GraphView, grid_step: f32, result: *NodeGraphResult) void {
-            const middle: [2]f32 = .{ view.canvas[0] / 2, view.canvas[1] / 2 };
+            const middle: [2]f32 = .{ view.canvas_size[0] / 2, view.canvas_size[1] / 2 };
             for (ui.keyEvents()) |key_event| switch (key_event.key) {
                 .left, .right, .up, .down => {
                     const step = grid_step * key_pan_steps;
@@ -1026,13 +1023,13 @@ pub fn Views(comptime UiType: type, comptime Skin: type) type {
         fn gridDots(self: Self, ui: *Ui, view: *const GraphView, grid_step: f32) void {
             const dot_look = self.widgets.style(ui, .node_graph_grid_dot, .idle);
             var spacing = grid_step * view.zoom;
-            while (spacing < least_dot_spacing or dotCount(view.canvas, spacing) > most_grid_dots) spacing *= 2;
+            while (spacing < least_dot_spacing or dotCount(view.canvas_size, spacing) > most_grid_dots) spacing *= 2;
             const side = dot_look.size[0];
             const first: [2]f32 = .{ @mod(view.pan[0], spacing), @mod(view.pan[1], spacing) };
             var y = first[1];
-            while (y < view.canvas[1]) : (y += spacing) {
+            while (y < view.canvas_size[1]) : (y += spacing) {
                 var x = first[0];
-                while (x < view.canvas[0]) : (x += spacing) {
+                while (x < view.canvas_size[0]) : (x += spacing) {
                     floatingBox(ui, .{ x - side / 2, y - side / 2 }, .{ side, side }, .{ .background = dot_look.background, .corner_radius = dot_look.corner_radius }, 0);
                 }
             }
@@ -1052,7 +1049,7 @@ pub fn Views(comptime UiType: type, comptime Skin: type) type {
                 .focusable = true,
                 .cursor = .grab,
                 .gestures = .{ .custom = true },
-                .floating = floatingAt(onCanvas(view, node.position), 1),
+                .floating = floatingAt(onCanvas(view, node.top_left), 1),
                 .semantics = .{ .role = .button, .label = node.title, .state = .{ .selected = selected } },
                 .decoration = decorationOf(look, focusShown(ui, node_id)),
                 .effects = if (look.shadow != null) &effects else null,
@@ -1073,8 +1070,8 @@ pub fn Views(comptime UiType: type, comptime Skin: type) type {
                 ui.close();
             }
             const scaled_port = zoomedDot(port, zoom);
-            for (0..node.inputs.len) |row| dot(ui, scaled_port, port.background, withinNode(portAt(node, look, row_height, row, .input), node.position, zoom), 2);
-            for (0..node.outputs.len) |row| dot(ui, scaled_port, port.background, withinNode(portAt(node, look, row_height, row, .output), node.position, zoom), 2);
+            for (0..node.inputs.len) |row| dot(ui, scaled_port, port.background, withinNode(portAt(node, look, row_height, row, .input), node.top_left, zoom), 2);
+            for (0..node.outputs.len) |row| dot(ui, scaled_port, port.background, withinNode(portAt(node, look, row_height, row, .output), node.top_left, zoom), 2);
             ui.close();
         }
 
@@ -1314,7 +1311,7 @@ pub fn Views(comptime UiType: type, comptime Skin: type) type {
         /// Where a port's center lies, in the graph's units.
         fn portAt(node: GraphNode, look: SkinStyle, row_height: f32, row: usize, side: PortSide) [2]f32 {
             const y = look.padding.top + row_height * (1.5 + @as(f32, @floatFromInt(row)));
-            return .{ node.position[0] + if (side == .output) node.width else 0, node.position[1] + y };
+            return .{ node.top_left[0] + if (side == .output) node.width else 0, node.top_left[1] + y };
         }
 
         /// Where an edge leaves a port: the side of its dot away from the
@@ -1602,7 +1599,7 @@ pub const previews = struct {
                 of(widgets).codeView(ui, .of("preview.log"), &preview_log, .{ .follow_tail = &following, .level = previewLevel, .label = "Service log" });
             } else {
                 of(widgets).codeView(ui, .of("preview.code"), &preview_code, .{
-                    .highlights = if (content.highlighted) &.{ 2, 3 } else &.{},
+                    .highlighted_lines = if (content.highlighted) &.{ 2, 3 } else &.{},
                     .current_line = if (content.highlighted) 5 else null,
                     .label = "main.zig",
                 });
@@ -1618,17 +1615,17 @@ pub const previews = struct {
     };
 
     pub const Sparkline = struct {
-        pub const Content = struct { area: bool = true, baseline: bool = false };
+        pub const Content = struct { shade_area: bool = true, baseline: bool = false };
 
         pub const zuiPreviews = .{
-            .area = Content{},
-            .line = Content{ .area = false },
+            .shade_area = Content{},
+            .line = Content{ .shade_area = false },
             .baseline = Content{ .baseline = true },
         };
 
         pub fn declare(widgets: anytype, ui: anytype, content: Content) void {
             of(widgets).sparkline(ui, .of("preview.sparkline"), &preview_latency, .{
-                .area = content.area,
+                .shade_area = content.shade_area,
                 .baseline = if (content.baseline) 40 else null,
                 .label = "p95 latency",
                 .width = .fixed(preview_narrow_width),
@@ -1752,9 +1749,9 @@ pub const previews = struct {
     };
 
     const preview_nodes = [_]GraphNode{
-        .{ .title = "Texture", .position = .{ 0, 0 }, .outputs = &.{ "Color", "Alpha" }, .width = 128 },
-        .{ .title = "Mix", .position = .{ 176, 24 }, .inputs = &.{ "A", "B" }, .outputs = &.{"Out"}, .width = 112 },
-        .{ .title = "Output", .position = .{ 336, 8 }, .inputs = &.{"Color"}, .width = 112 },
+        .{ .title = "Texture", .top_left = .{ 0, 0 }, .outputs = &.{ "Color", "Alpha" }, .width = 128 },
+        .{ .title = "Mix", .top_left = .{ 176, 24 }, .inputs = &.{ "A", "B" }, .outputs = &.{"Out"}, .width = 112 },
+        .{ .title = "Output", .top_left = .{ 336, 8 }, .inputs = &.{"Color"}, .width = 112 },
     };
 
     const preview_edges = [_]GraphEdge{

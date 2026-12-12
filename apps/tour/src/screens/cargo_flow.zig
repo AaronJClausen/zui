@@ -106,7 +106,7 @@ fn nodeWidth(index: usize) f32 {
 
 fn initialNodes() [node_count]zui_widgets_views.GraphNode {
     var nodes: [node_count]zui_widgets_views.GraphNode = undefined;
-    for (&nodes, 0..) |*node, index| node.* = .{ .title = "", .position = homeOf(index), .width = nodeWidth(index) };
+    for (&nodes, 0..) |*node, index| node.* = .{ .title = "", .top_left = homeOf(index), .width = nodeWidth(index) };
     return nodes;
 }
 
@@ -295,7 +295,7 @@ pub fn Using(comptime kit: type) type {
             title_bytes: [node_count][title_capacity]u8 = undefined,
             port_labels: PortLabels = undefined,
             view: zui_widgets_views.GraphView = .{},
-            fitted_canvas: [2]f32 = .{ 0, 0 },
+            fitted_canvas_size: [2]f32 = .{ 0, 0 },
             /// The crane a pointer is dragging, to reassign where it drops.
             dragging_crane: ?usize = null,
             history: FlowHistory = .{},
@@ -314,7 +314,7 @@ pub fn Using(comptime kit: type) type {
                 const flows: Flows = .of(snapshot, &page.history);
                 page.dropDraggedCrane(ui, shell);
                 for (&page.nodes, 0..) |*node, index| {
-                    if (!ui.pressed(nodeId(index))) node.position = homeOf(index);
+                    if (!ui.pressed(nodeId(index))) node.top_left = homeOf(index);
                 }
                 ui.open(.{ .layout = .{ .sizing = .grow_both, .child_gap = 12 } });
                 defer ui.close();
@@ -382,10 +382,10 @@ pub fn Using(comptime kit: type) type {
                 page.dragging_crane = null;
                 const look = shell.widgets.style(ui, .node_graph_node, .idle);
                 const dropped = page.nodes[craneNode(crane)];
-                const centre: [2]f32 = .{ dropped.position[0] + dropped.width / 2, dropped.position[1] + heightWith(look, dropped) / 2 };
+                const centre: [2]f32 = .{ dropped.top_left[0] + dropped.width / 2, dropped.top_left[1] + heightWith(look, dropped) / 2 };
                 for (0..port.berth_count) |berth| {
                     const target = page.nodes[berthNode(berth)];
-                    const inside = centre[0] >= target.position[0] and centre[0] <= target.position[0] + target.width and centre[1] >= target.position[1] and centre[1] <= target.position[1] + heightWith(look, target);
+                    const inside = centre[0] >= target.top_left[0] and centre[0] <= target.top_left[0] + target.width and centre[1] >= target.top_left[1] and centre[1] <= target.top_left[1] + heightWith(look, target);
                     if (inside) return page.assign(shell, crane, berth);
                 }
             }
@@ -403,9 +403,9 @@ pub fn Using(comptime kit: type) type {
                 const views = views_of(shell.widgets);
                 ui.open(.{ .id = ids.@"cargo_flow.canvas", .layout = .{ .sizing = .grow_both }, .clip = .both });
                 defer ui.close();
-                if (!std.meta.eql(page.view.canvas, page.fitted_canvas)) {
+                if (!std.meta.eql(page.view.canvas_size, page.fitted_canvas_size)) {
                     page.view.fit(extent);
-                    page.fitted_canvas = page.view.canvas;
+                    page.fitted_canvas_size = page.view.canvas_size;
                 }
                 _ = views.nodeGraph(ui, graph_id, .{ .nodes = &page.nodes }, &page.view, .{ .label = shell.message(.cargo_flow_title, .{}) });
                 for (0..port.crane_count) |crane| {
@@ -421,12 +421,12 @@ pub fn Using(comptime kit: type) type {
             fn drawGlow(page: *const CargoFlow, ui: *Ui, shell: *const Shell, index: usize, look: anytype) void {
                 const node = page.nodes[index];
                 const zoom = page.view.zoom;
-                const at = onCanvas(&page.view, node.position);
+                const at = onCanvas(&page.view, node.top_left);
                 const halo = 6 * zoom;
                 const warning = shell.colors.get(.warning);
                 var fill = warning;
                 fill.a = 90;
-                const shown = withinCanvas(page.view.canvas, .{ at[0] - halo, at[1] - halo }, .{ node.width * zoom + 2 * halo, heightWith(look, node) * zoom + 2 * halo }) orelse return;
+                const shown = withinCanvas(page.view.canvas_size, .{ at[0] - halo, at[1] - halo }, .{ node.width * zoom + 2 * halo, heightWith(look, node) * zoom + 2 * halo }) orelse return;
                 ui.box(.{
                     .id = glowId(index),
                     .floating = .{ .attach_to = .parent, .offset = shown.offset, .z = 0, .capture = false },
@@ -452,7 +452,7 @@ pub fn Using(comptime kit: type) type {
                 for (1..segments + 1) |segment| {
                     const next = cubic(points, @as(f32, @floatFromInt(segment)) / @as(f32, @floatFromInt(segments)));
                     defer previous = next;
-                    const shown = withinCanvas(view.canvas, .{ @min(previous[0], next[0]) - thickness / 2, @min(previous[1], next[1]) - thickness / 2 }, .{ @abs(next[0] - previous[0]) + thickness, @abs(next[1] - previous[1]) + thickness }) orelse continue;
+                    const shown = withinCanvas(view.canvas_size, .{ @min(previous[0], next[0]) - thickness / 2, @min(previous[1], next[1]) - thickness / 2 }, .{ @abs(next[0] - previous[0]) + thickness, @abs(next[1] - previous[1]) + thickness }) orelse continue;
                     ui.box(.{
                         .floating = .{ .attach_to = .parent, .offset = shown.offset, .z = 0, .capture = false },
                         .layout = .{ .sizing = .{ .width = .fixed(shown.size[0]), .height = .fixed(shown.size[1]) } },
@@ -462,7 +462,7 @@ pub fn Using(comptime kit: type) type {
                 if (flow.rate == 0) return;
                 const middle = cubic(points, 0.5);
                 const label_corner: [2]f32 = .{ middle[0] - edge_label_reach[0], middle[1] - edge_label_reach[1] };
-                const label_inside = label_corner[0] >= 0 and label_corner[1] >= 0 and label_corner[0] + 2 * edge_label_reach[0] <= view.canvas[0] and label_corner[1] + 2 * edge_label_reach[1] <= view.canvas[1];
+                const label_inside = label_corner[0] >= 0 and label_corner[1] >= 0 and label_corner[0] + 2 * edge_label_reach[0] <= view.canvas_size[0] and label_corner[1] + 2 * edge_label_reach[1] <= view.canvas_size[1];
                 if (!label_inside) return;
                 ui.open(.{
                     .id = edgeLabelId(index),
@@ -561,7 +561,7 @@ pub fn Using(comptime kit: type) type {
         fn portAt(look: anytype, node: zui_widgets_views.GraphNode, row: usize, side: Side) [2]f32 {
             const row_height = @max(look.size[1], 1);
             const y = look.padding.top + row_height * (1.5 + @as(f32, @floatFromInt(row)));
-            return .{ node.position[0] + if (side == .output) node.width else 0, node.position[1] + y };
+            return .{ node.top_left[0] + if (side == .output) node.width else 0, node.top_left[1] + y };
         }
     };
 }
