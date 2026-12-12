@@ -2,14 +2,11 @@ const std = @import("std");
 const zui = @import("zui");
 const renderer_viewport = @import("renderer_conformance.zig").renderer_viewport;
 
-/// The order a graphics API stores a target's rows in when it reads them
-/// back: OpenGL's `glReadPixels` gives the bottom row first.
+/// The order a read-back stores rows in: OpenGL's `glReadPixels` gives the bottom row first.
 pub const RowOrder = enum { top_down, bottom_up };
 
-/// A frame of the renderer suite read back from its target, one RGBA texel
-/// for each pixel of `renderer_viewport`, which answers a harness's
-/// `pixel` (`ReadBack(.sdr)`, 8 bits a channel) or `extendedPixel`
-/// (`ReadBack(.scrgb_fp16)`, read back as 32-bit floats).
+/// A renderer-suite frame read back from its target, one RGBA texel per
+/// pixel, which answers a harness's `pixel` or `extendedPixel`.
 ///
 /// ```zig
 /// read_back: zui_testing.ReadBack(.sdr) = .{ .rows = .bottom_up },
@@ -45,8 +42,7 @@ pub fn ReadBack(comptime format: zui.OutputFormat) type {
             return std.mem.sliceAsBytes(&self.texels);
         }
 
-        /// The pixel at `x`, `y`, counted from the top left whatever the
-        /// order of the rows.
+        /// Counts from the top left, whatever `rows` says.
         pub fn pixel(self: *const Self, x: u32, y: u32) Pixel {
             const row = switch (self.rows) {
                 .top_down => y,
@@ -61,8 +57,7 @@ pub fn ReadBack(comptime format: zui.OutputFormat) type {
     };
 }
 
-/// A record for a host's own tests to poll into, with room for 64 events
-/// and 8 KiB of text.
+/// A record a host's own tests poll into.
 ///
 /// ```zig
 /// var polled: zui_testing.PolledRecord = .{};
@@ -75,13 +70,11 @@ pub const PolledRecord = struct {
     text: [8192]u8 = undefined,
     builder: zui.RecordBuilder = undefined,
 
-    /// Points the builder at the record's own storage, so it is called
-    /// once the record is where it stays.
+    /// Call once the record is where it stays: the builder points into it.
     pub fn init(self: *PolledRecord) void {
         self.builder = .init(&self.events, &self.text);
     }
 
-    /// Polls the main window, returning what `zuiPoll` returns.
     pub fn poll(self: *PolledRecord, host: anytype) bool {
         return self.pollWindow(host, .main);
     }
@@ -90,7 +83,6 @@ pub const PolledRecord = struct {
         return host.zuiPoll(window, &self.builder);
     }
 
-    /// The first event of the last poll with this tag.
     pub fn find(self: *const PolledRecord, comptime tag: std.meta.Tag(zui.Event)) ?@FieldType(zui.Event, @tagName(tag)) {
         for (self.builder.events()) |event| if (event == tag) return @field(event, @tagName(tag));
         return null;

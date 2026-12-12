@@ -194,8 +194,7 @@ test "a snapshot that matches passes, and one that differs fails" {
 
 const fake_refresh_ns = 4 * std.time.ns_per_ms;
 
-/// Refreshes every `fake_refresh_ns`, showing each frame committed at the
-/// display frame after its commit.
+/// Shows each committed frame at the next refresh.
 const FakeDisplay = struct {
     io: std.Io,
     first_frame: zui.Instant,
@@ -325,8 +324,7 @@ const UnpacedHost = struct {
     fn ignoreWake(_: *anyopaque) void {}
 };
 
-/// Presents nothing itself: the fake hosts take a frame as committed when
-/// `zuiPresenting` names it.
+/// Presents nothing: the fake hosts commit a frame when `zuiPresenting` names it.
 fn PacingHarness(comptime Host: type) type {
     return struct {
         const Self = @This();
@@ -391,7 +389,6 @@ const PushedPacingFlaw = enum {
     stops_stepping,
 };
 
-/// Learns its display's refresh from the first frame shown.
 fn PushedPacingHost(comptime flaw: PushedPacingFlaw) type {
     return struct {
         const Self = @This();
@@ -735,8 +732,6 @@ const FakeKinds = struct {
     topmost: zui_testing.PixelKind = .rectangle_interior,
 };
 
-/// A reference that drew an interior everywhere but on its right column,
-/// which an edge drew, and on its bottom row, which nothing drew.
 const FakeReference = struct {
     size: [2]u32,
 

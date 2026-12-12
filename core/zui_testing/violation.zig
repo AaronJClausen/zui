@@ -1,7 +1,7 @@
 const std = @import("std");
 
-/// What a conformance suite found wrong: one of `Kind`'s errors and a
-/// sentence saying where, kept inline so a failing suite allocates nothing.
+/// What a conformance suite found wrong, kept inline so a failing suite
+/// allocates nothing.
 pub fn DescribedViolation(comptime Kind: type) type {
     return struct {
         const Self = @This();

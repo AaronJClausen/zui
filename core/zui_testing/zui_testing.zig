@@ -80,9 +80,8 @@ pub const snapshotDifferences = snapshot_module.snapshotDifferences;
 pub const shown_differences = snapshot_module.shown_differences;
 pub const expectSnapshotMatches = snapshot_module.expectSnapshotMatches;
 
-/// A text contract whose metrics don't depend on fonts: each byte is
-/// `size / 2` wide plus the letter spacing after it, and `size` tall, so
-/// at the default size of 16 an unspaced character is 8×16.
+/// A text contract without fonts: each byte is `size / 2` wide plus the
+/// letter spacing, and `size` tall, so 8×16 at the default size.
 pub fn FixedMetricsText(comptime FontId: type) type {
     return struct {
         const Self = @This();
@@ -93,12 +92,10 @@ pub fn FixedMetricsText(comptime FontId: type) type {
     };
 }
 
-/// Runs complete frames from events. Interaction in zui answers for the
-/// previous frame's layout, so every helper that targets an element by id
-/// needs that element to have been declared in an earlier frame.
-///
-/// `declare` is called once per frame as `declare(app, ui)`. A context with
-/// sources needs them set:
+/// Runs complete frames from events, calling `declare(app, ui)` once a frame.
+/// Interaction answers for the previous frame's layout, so a helper that
+/// targets an element by id needs it declared in an earlier frame.
+/// A context with sources needs them set:
 ///
 /// ```zig
 /// var driver: zui_testing.Driver(Ui) = .{ .ui = &ui, .sources = &app.sources };
@@ -114,27 +111,23 @@ pub fn Driver(comptime Ui: type) type {
         ui: *Ui,
         sources: SourcesPointer = if (Ui.has_sources) null else {},
         viewport: [2]f32 = .{ 800, 600 },
-        /// Device steps per layout unit on each axis, the record's `scale`.
+        /// Device steps per layout unit on each axis.
         scale: [2]f32 = .{ 1, 1 },
         now: zui.Instant = .zero,
         frame_interval_ns: u64 = std.time.ns_per_s / 60,
-        /// Held for every key the driver presses and every pointer event it
-        /// makes.
+        /// Held for every key and pointer event the driver makes.
         modifiers: zui.Modifiers = .{},
-        /// Whose events the driver makes: the host's, or, to test what an
-        /// application or an agent does, theirs.
         origin: zui.EventOrigin = .host,
 
-        /// One frame from `events`: begin, declare, end, and release. The
-        /// returned frame stays readable until the next frame begins.
+        /// One frame from `events`: begin, declare, end and release. The
+        /// frame stays readable until the next one begins.
         pub fn frame(self: *Self, app: anytype, comptime declare: anytype, events: []const zui.Event) !*const Ui.Frame {
             return self.run(app, declare, events, null);
         }
 
-        /// One frame in which each source named in `deliveries` receives
-        /// that delivery instead of swapping, and every other source
-        /// receives nothing, so a test sets any source's state without
-        /// threads. What producers published stays for the next frame.
+        /// One frame in which each named source takes its delivery instead
+        /// of swapping, and every other source receives nothing. What
+        /// producers published stays for the next frame.
         ///
         /// ```zig
         /// _ = try driver.frameDelivering(&app, App.declare, .{ .catalog = .{ .ready = &catalog } });
@@ -207,8 +200,7 @@ pub fn Driver(comptime Ui: type) type {
             return self.clickButtonAt(app, declare, element_id, fractions, .primary);
         }
 
-        /// Presses and releases `button` on the element's center in one
-        /// frame, with `modifiers` held:
+        /// Clicks `button` on the element's center, with `modifiers` held:
         ///
         /// ```zig
         /// driver.modifiers = .{ .control = true };
@@ -236,11 +228,9 @@ pub fn Driver(comptime Ui: type) type {
             });
         }
 
-        /// Presses the mouse at `from`, moves to `to` with the button held,
-        /// and releases there: three frames. Both points are fractions of
-        /// the element's rectangle when the drag starts, and may lie outside it.
-        /// An element that declares `.gestures.drag` drags its payload to
-        /// the element under `to`:
+        /// Presses the mouse at `from`, moves to `to` and releases there,
+        /// over three frames. Both are fractions of the element's rectangle
+        /// when the drag starts, and may lie outside it:
         ///
         /// ```zig
         /// _ = try driver.drag(&app, App.declare, .indexed("task", 3), .{ 0.5, 0.5 }, .{ 2, 0.5 }); // into the next list
@@ -261,11 +251,10 @@ pub fn Driver(comptime Ui: type) type {
 
         pub const max_fingers = 10;
 
-        /// One finger per stroke, all down together, moving together and
-        /// lifting together: three frames, as `drag`.
+        /// One finger per stroke, down, moved and lifted together over three
+        /// frames:
         ///
         /// ```zig
-        /// // Two fingers spreading apart across a map.
         /// _ = try driver.dragFingers(&app, App.declare, .of("map"), &.{
         ///     .{ .from = .{ 0.4, 0.5 }, .to = .{ 0.2, 0.5 } },
         ///     .{ .from = .{ 0.6, 0.5 }, .to = .{ 0.8, 0.5 } },
@@ -286,10 +275,8 @@ pub fn Driver(comptime Ui: type) type {
             return self.frame(app, declare, events[0..strokes.len]);
         }
 
-        /// Two fingers either side of the element's center, `from` apart,
-        /// spreading or closing to `to` apart, both as fractions of its
-        /// width: three frames, as `dragFingers`. The element zooms when it
-        /// accepts `.gestures.zoom`.
+        /// Two fingers either side of the element's center move from `from`
+        /// to `to` apart, as fractions of its width, over three frames:
         ///
         /// ```zig
         /// _ = try driver.pinch(&app, App.declare, .of("map"), 0.2, 0.4); // the map doubles in size
@@ -301,7 +288,8 @@ pub fn Driver(comptime Ui: type) type {
             });
         }
 
-        /// Each key down and up, in order, in one frame, with `modifiers` held.
+        /// Presses and releases each key in order, with `modifiers` held, in as
+        /// few frames as `limits.max_events_per_frame` allows.
         pub fn pressKeys(self: *Self, app: anytype, comptime declare: anytype, keys: []const zui.Key) !*const Ui.Frame {
             var events: [Ui.limits.max_events_per_frame]zui.Event = undefined;
             var count: usize = 0;
@@ -318,8 +306,7 @@ pub fn Driver(comptime Ui: type) type {
             return self.frame(app, declare, events[0..count]);
         }
 
-        /// One step of a gamepad's or a remote's directional pad, or of the
-        /// arrow keys, which a host sends alike, as the arrow key:
+        /// One step of a directional pad, which a host sends as the arrow key:
         ///
         /// ```zig
         /// _ = try driver.pressDirection(&app, App.declare, .down); // the next row, its ring shown
@@ -334,9 +321,8 @@ pub fn Driver(comptime Ui: type) type {
             return self.pressKeys(app, declare, &.{key});
         }
 
-        /// Presses Tab, a frame each, until `element_id` has focus, as a
-        /// keyboard user reaches it, so its ring shows; `focus` moves focus
-        /// as the application does, which leaves the ring as it was.
+        /// Presses Tab, a frame each, until `element_id` has focus, so its
+        /// ring shows, unlike after `focus`.
         pub fn tabTo(self: *Self, app: anytype, comptime declare: anytype, element_id: zui.Id) !*const Ui.Frame {
             for (0..Ui.limits.max_elements) |_| {
                 const ended = try self.pressKeys(app, declare, &.{.tab});
@@ -359,7 +345,7 @@ pub fn Driver(comptime Ui: type) type {
         }
 
         /// One frame in which an assistive technology asks `element_id` for
-        /// `requested`, as a host's accessibility bridge reports it:
+        /// `requested`:
         ///
         /// ```zig
         /// _ = try driver.action(&app, App.declare, .of("volume"), .{ .adjust = 1 });
@@ -368,19 +354,17 @@ pub fn Driver(comptime Ui: type) type {
             return self.frame(app, declare, &.{.{ .action = .{ .target = element_id.hash, .action = requested } }});
         }
 
-        /// Focus moves at the start of the next frame, which this runs, as
-        /// `requestFocus` moves it: whether its ring shows is left as it
-        /// was. `tabTo` shows it.
+        /// Requests focus and runs the frame it moves in, leaving whether
+        /// its ring shows as it was.
         pub fn focus(self: *Self, app: anytype, comptime declare: anytype, element_id: zui.Id) !*const Ui.Frame {
             self.ui.requestFocus(element_id);
             return self.frame(app, declare, &.{});
         }
 
-        /// One frame from a relayed record, applied as it was: its
-        /// parameters, its events and, with sources, its deliveries, which
-        /// each source takes instead of swapping. No loader runs between
-        /// replayed frames, so a replay starts no work. The driver's clock
-        /// continues from the record's.
+        /// Applies one relayed record as it was: its parameters, events and
+        /// deliveries, which sources take instead of swapping. No loader
+        /// runs between replayed frames, so a replay starts no work. The
+        /// driver's clock continues from the record's.
         ///
         /// ```zig
         /// for (recording.records()) |*record| _ = try driver.replay(&app, App.declare, record);
@@ -402,9 +386,9 @@ pub fn Driver(comptime Ui: type) type {
     };
 }
 
-/// Keeps each record a context applies, as its relay listener, in memory
-/// reserved by `init`, for `Driver.replay`. A record that does not fit is
-/// dropped whole and counted in `dropped`.
+/// A relay listener that keeps each applied record, in memory reserved by
+/// `init`, for `Driver.replay`. A record that does not fit is dropped whole
+/// and counted in `dropped`.
 ///
 /// ```zig
 /// var recording: zui_testing.Recording(Ui) = try .init(gpa, .{ .records = 600 });
@@ -452,7 +436,6 @@ pub fn Recording(comptime Ui: type) type {
             return .{ .context = self, .relayFn = keep };
         }
 
-        /// In the order they were applied.
         pub fn records(self: *const Self) []const Ui.FrameRecord {
             return self.kept[0..self.record_count];
         }
@@ -538,15 +521,10 @@ pub const Violation = struct {
     reason: []const u8,
 };
 
-/// Checks what every frame's commands must satisfy, whatever the UI:
-/// - bounds are finite and not negative in size;
-/// - every `clip_begin` has a matching `clip_end`, and every
-///   `transform_begin` a matching `transform_end`, each ending inside
-///   whatever it began inside;
-/// - given the frame rather than its commands alone, each stacking
-///   context's commands are contiguous: once they give way to those of a
-///   context outside it, none of its own come again.
-/// The first violation is printed with its command index.
+/// Checks the rules every frame's commands keep, printing the first violation:
+/// - bounds are finite and not negative;
+/// - clips and transforms are balanced, each ending inside what it began in;
+/// - given a frame, each stacking context's commands are contiguous.
 ///
 /// ```zig
 /// const frame = ui.endFrame();
@@ -558,11 +536,11 @@ pub fn checkCommands(source: anytype) CommandError!void {
     return found.kind;
 }
 
-/// What `checkCommands` reports, given a frame or its commands.
+/// `checkCommands` without printing: the first violation, or null.
 pub fn findViolation(source: anytype) ?Violation {
     if (comptime !isFrame(@TypeOf(source))) return spanViolation(source);
     const commands = source.commands();
-    return spanViolation(commands) orelse splitContext(source, commands);
+    return spanViolation(commands) orelse splitContextViolation(source, commands);
 }
 
 fn isFrame(comptime Source: type) bool {
@@ -572,11 +550,7 @@ fn isFrame(comptime Source: type) bool {
     return @typeInfo(Pointee) == .@"struct" and @hasDecl(Pointee, "commands") and @hasField(Pointee, "element_id");
 }
 
-/// Finds each command's element by its id, and the stacking context the
-/// element paints in. A transform is begun again with the id of the
-/// element that declared it, which may be outside the context it is begun
-/// in, so transforms are passed over, as is a ghost, whose element is gone.
-fn splitContext(frame: anytype, commands: anytype) ?Violation {
+fn splitContextViolation(frame: anytype, commands: anytype) ?Violation {
     const Frame = @typeInfo(@TypeOf(frame)).pointer.child;
     var left: std.StaticBitSet(@typeInfo(@FieldType(Frame, "element_id")).array.len) = .initEmpty();
     var open: [max_nested_contexts]u32 = undefined;
@@ -584,7 +558,9 @@ fn splitContext(frame: anytype, commands: anytype) ?Violation {
     var open_count: usize = 1;
     var search_from: u32 = 0;
     for (commands, 0..) |command, index| {
+        // A transform is begun again with its declaring element's id, which may lie outside this context.
         if (isTransform(command.payload)) continue;
+        // A ghost's element is gone.
         const element = elementWithId(frame, command.id, &search_from) orelse continue;
         const context = contextOf(frame, element);
         while (!encloses(frame, open[open_count - 1], context)) {
@@ -617,8 +593,7 @@ fn isTransform(payload: anytype) bool {
     };
 }
 
-/// Commands come in runs from one element, so the search starts from the
-/// last one found.
+/// Commands come in runs per element, so the search resumes at the last match.
 fn elementWithId(frame: anytype, id: u64, search_from: *u32) ?u32 {
     const count: u32 = @intCast(frame.element_count);
     for (0..count) |step| {
@@ -630,8 +605,6 @@ fn elementWithId(frame: anytype, id: u64, search_from: *u32) ?u32 {
     return null;
 }
 
-/// The root, 0, or the innermost floating or isolated element at or above
-/// `element`.
 fn contextOf(frame: anytype, element: u32) u32 {
     var current = element;
     while (current != 0 and !frame.flags[current].floating and !frame.flags[current].isolate) current = frame.parent[current];
@@ -685,7 +658,6 @@ fn spanViolation(commands: anytype) ?Violation {
     };
 }
 
-/// The clips and transforms begun and not yet ended, innermost last.
 const OpenedSpans = struct {
     const Span = enum(u1) { clip, transform };
     const capacity = 4096;
@@ -713,14 +685,12 @@ const OpenedSpans = struct {
 pub const SourceOrder = enum {
     /// Every item not refused arrives once, in its producer's order.
     every_item,
-    /// A swap brings only the newest: each producer's items arrive in
-    /// order with gaps, and its last one arrives.
+    /// Each producer's items arrive in order with gaps, and its last arrives.
     newest_only,
 };
 
 pub const SourceConformance = struct {
-    /// Producers run on it concurrently when it can, and inline otherwise,
-    /// as on a single-threaded `Io`.
+    /// Runs the producers, concurrently when it can.
     io: std.Io,
     /// One when the harness declares `single_producer`.
     producers: u32 = 4,
@@ -730,24 +700,16 @@ pub const SourceConformance = struct {
     deadline_seconds: i64 = 60,
 };
 
-/// Spins between publishes and between swaps, at random up to these, so
-/// producers and the reader interleave at every pace.
-const max_producer_pause = 64;
-const max_reader_pause = 256;
+const max_spins_between_publishes = 64;
+const max_spins_between_swaps = 256;
 
-/// The item `producer` publishes as its `sequence`th: the producer in the
-/// high 32 bits, the sequence in the low.
+/// The item `producer` publishes as its `sequence`th.
 pub fn sourceItem(producer: u32, sequence: u32) u64 {
     return @as(u64, producer) << 32 | sequence;
 }
 
-/// Stresses one source's contract: producers publish items through the
-/// harness on `conformance.io` while this thread swaps at random
-/// intervals. Each frame checks the delivery against the view, injects it
-/// into a second source and checks that it reproduces, and ends the frame.
-/// At the end every item has arrived as the harness's `order` says, every
-/// refusal was reported, nothing is pending, no pending source went
-/// without a wake, and no swap was woken for more than once.
+/// Stresses `Source` with concurrent producers and random swaps, checking
+/// each delivery, its injection, every wake and every item against `order`.
 ///
 /// `harness` is a pointer to a value that declares:
 /// - `pub const order: zui_testing.SourceOrder`, and optionally
@@ -805,7 +767,7 @@ pub fn findSourceViolation(comptime Source: type, harness: anytype, conformance:
         fn produce(shared: *@This(), producer: u32) void {
             var pacing: std.Random.DefaultPrng = .init(shared.seed +% producer);
             for (0..shared.items_per_producer) |sequence| {
-                for (0..pacing.random().uintLessThan(u32, max_producer_pause)) |_| std.atomic.spinLoopHint();
+                for (0..pacing.random().uintLessThan(u32, max_spins_between_publishes)) |_| std.atomic.spinLoopHint();
                 const last = sequence + 1 == shared.items_per_producer;
                 shared.harness.publish(shared.source, sourceItem(producer, @intCast(sequence)), last, shared.waker()) catch {
                     _ = shared.refused[producer].fetchAdd(1, .monotonic);
@@ -911,7 +873,7 @@ pub fn findSourceViolation(comptime Source: type, harness: anytype, conformance:
         if (started.durationTo(std.Io.Clock.awake.now(io)).toSeconds() > conformance.deadline_seconds) {
             break .init(error.Timeout, "still had items to swap after {d} s", .{conformance.deadline_seconds});
         }
-        for (0..random.uintLessThan(u32, max_reader_pause)) |_| std.atomic.spinLoopHint();
+        for (0..random.uintLessThan(u32, max_spins_between_swaps)) |_| std.atomic.spinLoopHint();
     };
     // Producers never wait, so they finish whatever the reader did.
     group.await(io) catch {};
@@ -1219,8 +1181,6 @@ test "findViolation rejects broken command lists" {
     try expectViolation(error.InvalidBounds, 0, &.{.{ .bounds = .{ .x = std.math.nan(f32) }, .id = 1, .payload = fill }});
 }
 
-/// A page, and a panel floating over it that holds a part floating in its
-/// own context and a line of its own content.
 const FloatingPanel = struct {
     const ids = zui.ids(.{ "page", "panel", "part", "content" });
 
@@ -1248,12 +1208,12 @@ test "given the frame, findViolation rejects a stacking context whose commands a
     try std.testing.expectEqual(FloatingPanel.ids.page.hash, painted[0].id);
 
     var split: [4]TestUi.RenderCommand = .{ painted[1], painted[0], painted[2], painted[3] };
-    const found = splitContext(frame, &split) orelse return error.TestExpectedViolation;
+    const found = splitContextViolation(frame, &split) orelse return error.TestExpectedViolation;
     try std.testing.expectEqual(error.SplitContext, found.kind);
     try std.testing.expectEqual(2, found.command_index);
 
     split = .{ painted[0], painted[2], painted[1], painted[3] };
-    try std.testing.expectEqual(null, splitContext(frame, &split));
+    try std.testing.expectEqual(null, splitContextViolation(frame, &split));
 }
 
 test "findViolation rejects transforms that are not ended, or not ended inside what they began in" {
@@ -1285,8 +1245,7 @@ fn expectViolation(kind: CommandError, command_index: usize, commands: []const T
     try std.testing.expectEqual(command_index, found.command_index);
 }
 
-/// A queue behind a spin lock: the plainest source that conforms, and with
-/// `loses_items`, one that silently drops some of what it accepts.
+/// A spin-locked queue: the plainest source that conforms.
 fn LockedQueue(comptime loses_items: bool) type {
     return struct {
         const Self = @This();
