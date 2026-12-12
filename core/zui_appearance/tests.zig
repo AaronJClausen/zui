@@ -121,7 +121,7 @@ fn keysFor(comptime which: Setting) []const zui.Key {
 const Chosen = struct { choices: zui_design.Choices, design: usize };
 
 fn chosenOf(state: *const AppearanceState) Chosen {
-    return .{ .choices = state.choices, .design = state.design };
+    return .{ .choices = state.choices, .design = state.chosen_design };
 }
 
 fn expectChangedByKeyboard(comptime shape: Shape, comptime which: Setting, comptime settings: []const Setting) !void {
@@ -200,7 +200,7 @@ test "after a change of spacing the density and the design read Custom, and choo
 
     _ = try driver.focus(&app, Look.declare, settingId(.design));
     _ = try driver.pressKeys(&app, Look.declare, &.{.up});
-    try testing.expectEqual(@as(usize, 0), app.state.design);
+    try testing.expectEqual(@as(usize, 0), app.state.chosen_design);
     try testing.expectEqual(@as(?zui.design.Factors, null), app.state.choices.factors);
     try testing.expectEqual(@as(?zui.design.Density, .comfortable), app.state.shown(.density));
 }

@@ -418,7 +418,7 @@ fn expectEveryScreenAuditsClean(comptime Renderer: type, tag: []const u8, design
                 const audited = harness.frameToAudit(screen, theme);
                 defer harness.ui.release(audited);
                 try testing.expectEqual(theme, harness.tour.appearance.preferences.?.theme);
-                try testing.expectEqual(design_index, harness.tour.appearance.design);
+                try testing.expectEqual(design_index, harness.tour.appearance.chosen_design);
                 try testing.expect(audited.diagnostics.ok());
                 const tokens = &harness.tour.appearance.tokens;
                 const findings = zui_design.audit(audited, .{ .page_background = tokens.colors.get(.idle).get(.background), .focus_ring_color = tokens.colors.get(.focused).get(.focus) }, room);
@@ -911,13 +911,13 @@ test "every setting zui_design describes is reached and changed by keyboard in S
         inline for (kit.zui_appearance.all) |which| {
             app.screens.settings.section = if (comptime shownInAppearance(which)) .appearance else .accessibility;
             try driven.frames(2);
-            const before: Chosen = .{ .choices = app.appearance.choices, .design = app.appearance.design };
+            const before: Chosen = .{ .choices = app.appearance.choices, .design = app.appearance.chosen_design };
             if (!try driven.tabReaches(keyboardStartOf(which, &app.appearance), 150)) {
                 std.debug.print("{t}: Tab does not reach its control\n", .{which});
                 return error.NotReached;
             }
             try driven.press(keysFor(which, &app.appearance));
-            const after: Chosen = .{ .choices = app.appearance.choices, .design = app.appearance.design };
+            const after: Chosen = .{ .choices = app.appearance.choices, .design = app.appearance.chosen_design };
             if (std.meta.eql(before, after)) {
                 std.debug.print("{t}, {s}: not changed by keyboard\n", .{ which, @typeName(Renderer) });
                 return error.NotChangedByKeyboard;
@@ -948,7 +948,7 @@ test "choosing Professional shows its factors in their rows; a corner radius the
     const design = settingControl(.design);
     try testing.expect(try driven.tabReaches(design, 120));
     for (0..professional) |_| try driven.press(&.{.down});
-    try testing.expectEqual(professional, app.appearance.design);
+    try testing.expectEqual(professional, app.appearance.chosen_design);
     try testing.expectEqual(@as(?zui.design.Factors, null), app.appearance.choices.factors);
     var frame = try driven.driver.frame(app, Tour.declare, &.{});
     try testing.expectEqualStrings("Professional", semanticNode(frame, design).?.value.text);

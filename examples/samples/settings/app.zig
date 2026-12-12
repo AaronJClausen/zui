@@ -98,7 +98,7 @@ pub const App = struct {
 
     fn followSettings(app: *App, ui: *Ui) void {
         const personality: usize = @intFromEnum(app.settings.personality);
-        if (app.appearance.design != personality) app.appearance.chooseDesign(personality);
+        if (app.appearance.chosen_design != personality) app.appearance.chooseDesign(personality);
         app.appearance.choices.theme = switch (app.settings.theme) {
             .system => null,
             .light => .light,

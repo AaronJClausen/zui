@@ -54,7 +54,7 @@ test "the Settings page's design dropdown restyles the running tour from the nex
         const going_down = step < last;
         const design = if (going_down) step + 1 else 2 * last - step - 1;
         _ = try driven.driver.pressKeys(app, Tour.declare, &.{if (going_down) zui.Key.down else zui.Key.up});
-        try testing.expectEqual(design, app.appearance.design);
+        try testing.expectEqual(design, app.appearance.chosen_design);
         try testing.expectEqual(@as(?usize, design), app.appearance.shown(.design));
         _ = try driven.driver.frame(app, Tour.declare, &.{});
         const expected = tokensIn(kit, app, design);
@@ -83,7 +83,7 @@ test "Reset appearance takes the chosen design's own look back, and keeps the de
         harness.pressKey(.tab);
     } else return error.ResetNotReachedByTab;
     harness.pressKey(.enter);
-    try testing.expectEqual(libadwaita, harness.tour.appearance.design);
+    try testing.expectEqual(libadwaita, harness.tour.appearance.chosen_design);
     try testing.expectEqual(@as(?usize, libadwaita), harness.tour.appearance.shown(.design));
     try testing.expectEqual(zui_design.Choices{}, harness.tour.appearance.choices);
 }

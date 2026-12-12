@@ -215,8 +215,8 @@ pub fn State(comptime Tokens: type) type {
         designs: []const zui.design.Design,
         /// Each design's label, else its `name`.
         design_labels: ?[]const []const u8 = null,
-        /// The one last chosen: what is not a factor is read from it.
-        design: usize = 0,
+        /// What is not a factor is read from it.
+        chosen_design: usize = 0,
         /// The fonts of each face the application offers, given once.
         typefaces: ?*const zui.design.Typefaces = null,
         words: Words = .{},
@@ -263,7 +263,7 @@ pub fn State(comptime Tokens: type) type {
 
         /// Makes `design` the design, its presets the look.
         pub fn chooseDesign(self: *Self, design: usize) void {
-            self.design = design;
+            self.chosen_design = design;
             self.choices.factors = null;
         }
 
@@ -320,9 +320,9 @@ pub fn State(comptime Tokens: type) type {
             return self.designs[index].name;
         }
 
-        /// `design`, held to the designs offered.
+        /// `chosen_design`, held to the designs offered.
         pub fn designIndex(self: *const Self) usize {
-            return @min(self.design, self.designs.len -| 1);
+            return @min(self.chosen_design, self.designs.len -| 1);
         }
 
         /// Writes `value` for `setting`, a design through `chooseDesign`

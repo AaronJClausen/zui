@@ -12155,7 +12155,7 @@ pub fn State(comptime Tokens: type) type {                  // a zui.design.Toke
         choices: zui_design.Choices = .{},
         designs: []const zui.design.Design,                  // the designs the application offers
         design_labels: ?[]const []const u8 = null,           // each design's, else its `name`
-        design: usize = 0,                                   // the one last chosen: what is not a factor is read from it
+        chosen_design: usize = 0,                            // what is not a factor is read from it
         typefaces: ?*const zui.design.Typefaces = null,      // the fonts of each face the application offers, given once
         words: Words = .{},
         accent_swatches: []const zui.Color = &default_accent_swatches, // what a color offers before its picker
