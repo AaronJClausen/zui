@@ -4,8 +4,7 @@ const DescribedViolation = @import("violation.zig").DescribedViolation;
 const FixedMetricsText = @import("zui_testing.zig").FixedMetricsText;
 
 pub const HostConformance = struct {
-    /// Runs the suite's waker, which wakes the host from another thread.
-    /// It must offer concurrency.
+    /// Must offer concurrency: the suite wakes the host from another thread.
     io: std.Io,
     window: zui.WindowId = .main,
     /// A wait that should end at once may take this long, and an `.at`
@@ -14,20 +13,15 @@ pub const HostConformance = struct {
     /// Events the harness posted may take this long to be polled.
     event_arrival_ns: u64 = 2 * std.time.ns_per_s,
     /// An `.on_event` wait still waiting after this has lost its wake. The
-    /// suite then keeps waking the host until the wait ends, so that a host
-    /// which loses only some wakes fails the suite instead of hanging it.
+    /// suite then keeps waking the host, so it fails instead of hanging.
     lost_wake_ns: u64 = 5 * std.time.ns_per_s,
-    /// Moves the harness posts before a press, and as many again before its
-    /// release, all before the suite polls: more than any host's inbox
-    /// holds, so a host that drops what does not fit loses a button.
+    /// Moves posted before a press, and again before its release, with no
+    /// poll: more than any inbox holds, so a host that drops overflow loses a
+    /// button.
     flood_moves: u32 = 2048,
-    /// Also checks the host's frame clock: it predicts when a frame will be
-    /// shown, reports each frame shown, waits for the next display frame and
-    /// no longer, and, on a pulled host, acknowledges a resize with the frame
-    /// drawn for it. The harness then also declares `present`.
+    /// Also runs `findPacingViolation`; the harness then declares `present`.
     pacing: bool = false,
-    /// Frames the pacing checks present, waiting for the display frame after
-    /// each.
+    /// Frames the pacing checks present.
     paced_frames: u32 = 8,
 };
 
@@ -99,81 +93,34 @@ const posted_accent: zui.Color = .rgb(0x1f7a5c);
 const at_wait_ns = 30 * std.time.ns_per_ms;
 const other_thread_wake_ns = 20 * std.time.ns_per_ms;
 
-/// Runs a host through the loop's calls on its own, without a `Context`,
-/// and fails on the first thing it did differently from the host contract:
-/// - `zuiPoll` keeps the application's zoom, reports a viewport, and gives
-///   back what the harness posted in the order it was posted, a change of
-///   the system's accent color among them;
-/// - a press and its release posted among more moves than an inbox holds
-///   both arrive, in order;
-/// - with a harness that posts `double_click_seconds`, the same two clicks
-///   are a double click to the core under a long interval and two single
-///   ones under a short one;
-/// - `zuiSurface` gives a kind its `zui_surfaces` names, in an output format
-///   its `zui_output_formats` names;
-/// - `zuiWait` returns at once for `.immediately`;
-/// - a wake before an `.on_event` wait ends it at once, and is then
-///   cleared, so the next `.at` wait lasts until its instant;
-/// - a wake from another thread ends an `.on_event` wait;
-/// - an `.at` wait ends at its instant, not before and not long after;
-/// - `zuiApply` takes requests;
-/// - with `zuiChromeRegions`, the host takes a title bar and a close button
-///   from a buffer the suite then overwrites, and keeps polling: it must
-///   keep a copy, not the slice;
-/// - with `zuiSemantics` and a harness `invoke`, a button invoked through
-///   the platform's accessibility API arrives as an `action` event naming
-///   it;
-/// - with `zuiClipboard`, text written is read back, answered once for its
-///   request within `event_arrival_ns`; when the harness's
-///   `platformOffersClipboard` says the platform has none, writing is
-///   refused with `error.Unavailable` instead;
-/// - with `zuiOpenUrl`, a path, a `file:` URL and a word are refused with
-///   `error.InvalidUrl`, and with a harness `openedUrl`, a URL reaches the
-///   system;
-/// - with a harness `scriptServices`, a file dialog answers the paths the
-///   user chose, or `.canceled`; a menu the item chosen; a notification
-///   its activation; each naming its request and window;
-/// - with `zui_capabilities.windows = .many`, a second window opens with
-///   its own id, viewport and surface, an event posted to either window is
-///   reported by that window alone, closing the second leaves the first
-///   polling, and a window opened after it has a new id; and an event
-///   posted to the first window after its poll and before the second's
-///   ends the next `.on_event` wait at once;
-/// - with `pacing`, what `findPacingViolation` checks;
-/// - when the harness can close the window, `zuiPoll` returns false after
-///   it is closed.
-///
-/// Every wait the suite starts is bounded by `conformance`.
+/// Runs a host through the loop's calls without a `Context`, and fails
+/// on its first breach of the host contract. `conformance` bounds every wait.
 ///
 /// `harness` is a pointer to a value that declares:
 /// - `fn host(self) *Host`;
-/// - `fn post(self, event: zui.Event) bool`: make the OS report `event` to
-///   the host, or return false when this host cannot report its kind, which
-///   the suite then skips;
-/// - optionally `fn invoke(self, label: []const u8) bool`: ask the
-///   platform's accessibility API to invoke the element labelled `label`,
-///   or return false when this host cannot, which the suite then skips. The
-///   harness opens its window with room for at least one semantic node;
+/// - `fn post(self, event: zui.Event) bool`: make the OS report `event`, or
+///   return false to skip a kind the host cannot report;
+/// - optionally `fn invoke(self, label: []const u8) bool`: invoke the
+///   element labelled `label` through the platform's accessibility API, or
+///   return false to skip. Its window has room for a semantic node;
 /// - optionally `fn openedUrl(self) ?[]const u8`: the last URL the host
-///   handed to the system, which the harness fakes so no browser opens;
+///   handed to the system, faked so no browser opens;
 /// - optionally `fn platformOffersClipboard(self) bool`: false when the
-///   platform the host runs on has no clipboard, as a headless compositor
-///   may not; without it, the platform is taken to have one;
+///   platform has no clipboard, as on a headless compositor; true without it;
 /// - optionally `fn scriptServices(self, script: zui_testing.ServiceScript)
-///   void`: make the host's next dialog, menu or notification answer as the
-///   script says, without showing anything;
+///   void`: make the next dialog, menu or notification answer as `script`
+///   says, showing nothing;
 /// - for a host with many windows, `fn postTo(self, window: zui.WindowId,
 ///   event: zui.Event) bool`, as `post` for that window;
-/// - with `pacing`, `fn present(self, window: zui.WindowId, frame:
-///   zui.PresentedFrame) void`, and optionally `fn resize(self, window:
-///   zui.WindowId, pixel_size: [2]u32) bool`, as `findPacingViolation` says;
+/// - with `pacing`, `present` and optionally `resize`, as
+///   `findPacingViolation` says;
 /// - optionally `fn close(self) void`, closing the window as the user would.
 ///
 /// ```zig
-/// test "the raylib host conforms" {
-///     var harness: RaylibHostHarness = try .init();
+/// test "the host passes zui's host suite" {
+///     var harness: WindowHarness = try .init();
 ///     defer harness.deinit();
-///     try zui_testing.expectHostConforms(zui_raylib.Host, &harness, .{ .io = std.testing.io });
+///     try zui_testing.expectHostConforms(Host, &harness, .{ .io = std.testing.io });
 /// }
 /// ```
 pub fn expectHostConforms(comptime Host: type, harness: anytype, conformance: HostConformance) !void {
@@ -273,26 +220,14 @@ pub fn findHostViolation(comptime Host: type, harness: anytype, conformance: Hos
     return null;
 }
 
-/// Checks a host's frame clock for `conformance.window`, playing the part
-/// of the application loop and its renderer:
-/// - `zuiFrameClock` and `zuiPresenting` are declared;
-/// - a polled record predicts when its frame will be shown, not before it
-///   was polled, and the clock knows the display's refresh;
-/// - `paced_frames` frames, each told to `zuiPresenting` and then presented
-///   by the harness, followed each by a `.next_display_frame` wait, take
-///   at least half a refresh each, and no wait takes longer than a refresh
-///   and `prompt_ns`;
-/// - the last of them is reported shown within `event_arrival_ns`;
-/// - when the harness can resize the window, the new size is reported
-///   unacknowledged, a frame drawn at the old size leaves it so, and a
-///   frame drawn at the new size acknowledges it.
+/// Checks a host's frame clock for `conformance.window`, playing the
+/// application loop and its renderer.
 ///
 /// `harness` declares `fn present(self, window: zui.WindowId, frame:
-/// zui.PresentedFrame) void`, which presents a frame of that size as the
-/// renderer would, after the suite has called `zuiPresenting`; and
-/// optionally `fn resize(self, window: zui.WindowId, pixel_size: [2]u32)
-/// bool`, which asks the window to take that size as the user would, or
-/// returns false when it cannot.
+/// zui.PresentedFrame) void`, presenting as the renderer would after
+/// `zuiPresenting`; and optionally `fn resize(self, window: zui.WindowId,
+/// pixel_size: [2]u32) bool`, resizing as the user would, or false when it
+/// cannot.
 pub fn findPacingViolation(comptime Host: type, harness: anytype, conformance: HostConformance) !?HostViolation {
     comptime zui.checkHost(Host);
     if (comptime !@hasDecl(Host, "zuiFrameClock")) {
@@ -374,7 +309,6 @@ pub fn pixelSize(params: zui.FrameParams) [2]u32 {
     };
 }
 
-/// Waits a display frame at a time until the clock reports `frame` shown.
 fn awaitShown(host: anytype, builder: *zui.RecordBuilder, frame: u64, conformance: HostConformance) !bool {
     const started = now(conformance.io);
     while (now(conformance.io).nanoseconds -| started.nanoseconds <= conformance.event_arrival_ns) {
@@ -427,9 +361,6 @@ pub fn milliseconds(nanoseconds: u64) u64 {
     return nanoseconds / std.time.ns_per_ms;
 }
 
-/// Posts a click, a key, typed text, a move and an accent change, then
-/// polls until each event the harness could post has arrived after the one
-/// before it.
 pub fn expectPostedEvents(host: anytype, harness: anytype, builder: *zui.RecordBuilder, conformance: HostConformance) !?HostViolation {
     const at = builder.params.now;
     const press: zui.Pointer = .{ .id = .mouse, .kind = .mouse, .position = .{ 10, 10 }, .at = at };
@@ -468,10 +399,6 @@ pub fn expectPostedEvents(host: anytype, harness: anytype, builder: *zui.RecordB
     });
 }
 
-/// Posts `flood_moves` moves, a press, as many moves again and the press's
-/// release, then polls until both buttons have arrived in order. A harness
-/// that refuses a move ends the flood there; one that refuses the press or
-/// the release skips the check.
 fn expectButtonsKeptThroughFlood(host: anytype, harness: anytype, builder: *zui.RecordBuilder, conformance: HostConformance) !?HostViolation {
     const at = builder.params.now;
     const press: zui.PointerButton = .{ .pointer = .{ .id = .mouse, .kind = .mouse, .position = .{ 12, 34 }, .at = at } };
@@ -498,8 +425,6 @@ fn expectButtonsKeptThroughFlood(host: anytype, harness: anytype, builder: *zui.
     return .init(error.ButtonLostInFlood, "lost the {s} posted after {d} moves among {d}", .{ lost, conformance.flood_moves, 2 * conformance.flood_moves });
 }
 
-/// Moves the pointer `count` times, the last onto `destination`, until the
-/// harness refuses one.
 const ClickCounter = struct {
     const Text = FixedMetricsText(u16);
     const Ui = zui.Context(.{ .limits = .{ .max_elements = 16, .max_text_bytes = 64, .max_depth = 4, .max_render_commands = 16, .state_slots = 16, .measure_cache_entries = 16 }, .Text = Text });
@@ -528,7 +453,6 @@ const double_click_intervals = [_]struct { seconds: f32, last_click_count: u32 }
     .{ .seconds = 0.001, .last_click_count = 1 },
 };
 
-/// Skipped by a harness that refuses the setting or a click.
 fn expectDoubleClicksFollowSetting(host: anytype, harness: anytype, builder: *zui.RecordBuilder, conformance: HostConformance) !?HostViolation {
     const io = conformance.io;
     const gpa = std.heap.page_allocator;
@@ -577,8 +501,7 @@ fn postMoves(harness: anytype, count: u32, destination: zui.Pointer) void {
     }
 }
 
-/// Polls until a poll reports nothing, so what a skipped check posted
-/// reaches no later one.
+/// Drains what a skipped check posted, so no later check sees it.
 fn pollUntilQuiet(host: anytype, builder: *zui.RecordBuilder, conformance: HostConformance) ?HostViolation {
     const started = now(conformance.io);
     while (now(conformance.io).nanoseconds -| started.nanoseconds <= conformance.event_arrival_ns) {
@@ -589,9 +512,6 @@ fn pollUntilQuiet(host: anytype, builder: *zui.RecordBuilder, conformance: HostC
     return null;
 }
 
-/// Opens a second window, posts a key to the first and a move to the
-/// second, and expects each in its own window only; then closes it, and
-/// opens and closes a third.
 fn expectWindowsKeptApart(host: anytype, harness: anytype, builder: *zui.RecordBuilder, conformance: HostConformance) !?HostViolation {
     const first = conformance.window;
     const second_options: zui.WindowOptions = .{ .title = "zui host suite, second window", .size = .{ 320, 240 }, .visible = false };
@@ -639,9 +559,8 @@ fn expectWindowsKeptApart(host: anytype, harness: anytype, builder: *zui.RecordB
     return null;
 }
 
-/// Polls the first window, posts a key to it, polls the second, and expects
-/// the next `.on_event` wait to end at once, since the key awaits the first
-/// window's poll, and the key to arrive there.
+/// The key awaits the first window's poll, so the next `.on_event` wait
+/// must end at once.
 fn expectPostBetweenPollsEndsWait(host: anytype, harness: anytype, first_builder: *zui.RecordBuilder, second_builder: *zui.RecordBuilder, second: zui.WindowId, conformance: HostConformance) !?HostViolation {
     const first = conformance.window;
     if (!host.zuiPoll(first, first_builder)) return .init(error.WindowClosed, "closed its first window while the suite polled both", .{});
@@ -794,8 +713,8 @@ fn expectServicesAnswer(comptime Host: type, host: *Host, harness: anytype, conf
     return null;
 }
 
-/// The first answer, waiting on the host meanwhile, so a host whose answers
-/// arrive while it waits can publish them.
+/// Waits on the host meanwhile, so it can publish answers that arrive
+/// while it waits.
 fn awaitReply(host: anytype, replies: *SuiteReplies, conformance: HostConformance) ?*const SuiteReply {
     const deadline = now(conformance.io).addNanoseconds(conformance.event_arrival_ns);
     while (replies.published.load(.acquire) == 0) {
@@ -833,8 +752,8 @@ fn samePress(posted: zui.PointerButton, polled: zui.PointerButton) bool {
     return posted.button == polled.button and std.meta.eql(posted.pointer.position, polled.pointer.position);
 }
 
-/// An `.at` wait 30 ms from the host's own clock: it may not end before
-/// its instant, which a wake left over from an earlier wait would do.
+/// A wake left over from an earlier wait would end this `.at` wait before
+/// its instant.
 fn expectWaitUntil(host: anytype, builder: *zui.RecordBuilder, conformance: HostConformance, comptime context: []const u8) !?HostViolation {
     if (!host.zuiPoll(conformance.window, builder)) return .init(error.WindowClosed, "closed its window before an .at wait", .{});
     const instant = builder.params.now.addNanoseconds(at_wait_ns);
@@ -851,9 +770,6 @@ fn expectWaitUntil(host: anytype, builder: *zui.RecordBuilder, conformance: Host
     return null;
 }
 
-/// An `.on_event` wait, with another thread waking the host after
-/// `wake_after_ns` when it is set, and again every 50 ms from
-/// `lost_wake_ns` on, until the wait ends.
 fn waitOnEvent(host: anytype, wake_after_ns: ?u64, conformance: HostConformance) !void {
     var waker: OtherThreadWaker = .{ .waker = host.zuiWaker(), .io = conformance.io, .wake_after_ns = wake_after_ns, .rescue_after_ns = conformance.lost_wake_ns };
     var group: std.Io.Group = .init;
@@ -896,10 +812,8 @@ const OtherThreadWaker = struct {
     }
 };
 
-/// A mistake `QueueHost` makes, which the suite must catch.
 const QueueHostFlaw = enum {
     none,
-    /// A wake that arrives before a wait is lost.
     clears_wake_before_waiting,
     gives_undeclared_hdr_surface,
     /// Its accessibility bridge keeps nothing, so an invoke names no element.
@@ -908,17 +822,12 @@ const QueueHostFlaw = enum {
     answers_another_request,
     /// Its URL opener hands anything to the system.
     opens_paths,
-    /// It copies text when its platform offers no clipboard.
     copies_without_clipboard,
     /// Its queue keeps every move, and drops the newest event once full.
     drops_newest_when_full,
-    /// It never reports a changed interval of the double click.
     keeps_double_click_interval,
 };
 
-/// What a test host keeps of what its harness posts. Consecutive moves of
-/// one pointer become the last of them, and a full queue drops its oldest
-/// move to make room, unless it `drops_newest_when_full`.
 fn PostedQueue(comptime capacity: usize, comptime drops_newest_when_full: bool) type {
     return struct {
         const Self = @This();
@@ -953,8 +862,6 @@ fn PostedQueue(comptime capacity: usize, comptime drops_newest_when_full: bool) 
     };
 }
 
-/// Reports what its harness posts, and waits on an `Io.Event` for the
-/// awake clock.
 fn QueueHost(comptime flaw: QueueHostFlaw) type {
     return struct {
         const Self = @This();
@@ -1095,8 +1002,6 @@ fn QueueHostHarness(comptime Host: type) type {
             return true;
         }
 
-        /// As an assistive technology finds an element: by its label, in
-        /// what the bridge kept.
         pub fn invoke(self: *Self, label: []const u8) bool {
             const queue_host = &self.queue_host;
             for (queue_host.bridged[0..queue_host.bridged_count]) |node| {
@@ -1124,7 +1029,6 @@ fn QueueHostHarness(comptime Host: type) type {
     };
 }
 
-/// A mistake `WindowsQueueHost` makes, which the suite must catch.
 const WindowsQueueHostFlaw = enum {
     none,
     routes_every_event_to_main,
@@ -1134,8 +1038,6 @@ const WindowsQueueHostFlaw = enum {
     strands_events_polled_in_another_window,
 };
 
-/// `QueueHost`'s polls and waits over four windows, each with its own
-/// queue and surface.
 fn WindowsQueueHost(comptime flaw: WindowsQueueHostFlaw) type {
     return struct {
         const Self = @This();
@@ -1150,8 +1052,6 @@ fn WindowsQueueHost(comptime flaw: WindowsQueueHostFlaw) type {
 
         io: std.Io,
         woken: std.Io.Event = .unset,
-        /// Set by every post and cleared by every poll, as one event shared
-        /// by every window would be.
         input_arrived: bool = false,
         windows: [4]Window = .{ .{ .open = true }, .{}, .{}, .{} },
         next_id: u32 = 1,

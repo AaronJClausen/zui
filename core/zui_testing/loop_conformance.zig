@@ -11,39 +11,21 @@ const at_wait_ns = 30 * std.time.ns_per_ms;
 const other_thread_wake_ns = 20 * std.time.ns_per_ms;
 const empty_polls = 3;
 
-/// Runs a host that declares `zuiRun` through the platform's loop it
-/// runs, handing it a `zui.Driver` whose steps ask, in turn, for the next
-/// turn `.immediately`, `.at` an instant 30 ms on, and `.on_event`, with a
-/// wake from another thread 20 ms later; then has the harness take the
-/// surface away and give it back, and ends the run. It checks that the
-/// host starts the driver once and before any step, schedules each step
-/// as the one before asked, reports the lost surface and its return,
-/// stops the driver, and steps no more once a step has ended the run.
-///
-/// With `pacing`, before it ends the run, it checks the host's frame clock.
-/// Each step that finds the clock ready polls and presents a frame, and each
-/// step asks for `.next_display_frame`:
-/// - within `event_arrival_ns`, in which a host may measure its display from
-///   the frames presented, a polled record predicts when its frame will be
-///   shown, not before it was polled, and the clock knows the refresh;
-/// - `paced_frames` frames then take at least half a refresh each, and none
-///   waits longer than a refresh and `prompt_ns`;
-/// - fewer steps than frames find the clock not ready, so a stray wake
-///   passes;
-/// - the last frame is reported shown within `event_arrival_ns`.
+/// Runs a host that declares `zuiRun` through its platform's loop, and
+/// fails on its first breach of the pushed host contract.
 ///
 /// The harness declares `host()`, the host before `zuiRun`, and
 /// `takeSurfaceAway()`, `giveSurfaceBack()` and `quit()`, which make the
-/// platform do each on a later callback. The suite calls `quit()` from
-/// another thread when the platform has stopped stepping, so no run waits
-/// without a bound. With `pacing` the harness also declares `present`, as
-/// for `findPacingViolation`, and its platform has a display.
+/// platform do each on a later callback. The suite may call `quit()` from
+/// another thread once the platform stops stepping. With `pacing` it also
+/// declares `present`, as for `findPacingViolation`, and its platform has a
+/// display.
 ///
 /// ```zig
-/// test "the Android host conforms" {
-///     var harness: AndroidHostHarness = try .init();
+/// test "the host passes zui's pushed host suite" {
+///     var harness: PlatformHarness = try .init();
 ///     defer harness.deinit();
-///     try zui_testing.expectPushedHostConforms(AndroidHost, &harness, .{ .io = std.testing.io });
+///     try zui_testing.expectPushedHostConforms(Host, &harness, .{ .io = std.testing.io });
 /// }
 /// ```
 pub fn expectPushedHostConforms(comptime Host: type, harness: anytype, conformance: HostConformance) !void {
@@ -345,9 +327,8 @@ fn PushedRun(comptime Host: type, comptime HarnessPointer: type) type {
     };
 }
 
-/// Wakes the host from another thread, once after `wake_after_ns` and then
-/// again and again once no step has come for `lost_wake_ns`, and quits the
-/// platform once none has come for twice that, until it is stopped.
+/// Wakes the host after `wake_after_ns` and whenever no step has come for
+/// `lost_wake_ns`; quits the platform once none has come for twice that.
 const Watchdog = struct {
     group: std.Io.Group = .init,
     running: bool = false,
@@ -424,12 +405,9 @@ const Watchdog = struct {
     }
 };
 
-/// Tests a host that declares neither `zuiWait` nor `zuiRun`, a window
-/// whose application steps it from a loop of its own: its poll never
-/// blocks, with nothing to report or after a wake from another thread; it
-/// gives a surface it declares; and events the harness posts arrive in
-/// order. The harness declares `host()` and `post(event)` as for
-/// `expectHostConforms`, and `close()` if it can close the window.
+/// Tests a host that declares neither `zuiWait` nor `zuiRun`, a window its
+/// application steps from a loop of its own. The harness declares `host()`
+/// and `post(event)` as for `expectHostConforms`, and `close()` if it can.
 ///
 /// ```zig
 /// test "the editor's panel host conforms" {
@@ -492,19 +470,14 @@ fn wakeFromAnotherThread(waker: zui.Waker) void {
     waker.wake();
 }
 
-/// A mistake `PushedQueueHost` makes, which the suite must catch.
 const PushedFlaw = enum {
     none,
-    /// It steps at once when a step asks for an instant.
     steps_at_once_for_at,
-    /// It never tells the driver its surface was taken away.
     ignores_lost_surface,
     /// It returns from `zuiRun` without stopping the driver.
     never_stops,
 };
 
-/// A platform's loop in miniature: it steps the driver, then waits as the
-/// step asked, on an `Io.Event` its waker and its platform's events set.
 fn PushedQueueHost(comptime flaw: PushedFlaw) type {
     return struct {
         const Self = @This();
@@ -600,8 +573,6 @@ fn PushedQueueHostHarness(comptime Host: type) type {
     };
 }
 
-/// A window its application steps: it reports what its harness posts,
-/// and with `blocks_in_poll` waits in every poll as a pulled host waits.
 fn SteppedQueueHost(comptime blocks_in_poll: bool) type {
     return struct {
         const Self = @This();
