@@ -1,6 +1,5 @@
-//! The default maker of `zui.design.Tokens`: the user's preferences, from
-//! the environment and their choices in the application, resolved against
-//! a `zui.design.Design` when one of them changes, never during a frame.
+//! Resolves a `zui.design.Design` under the user's `Preferences` into
+//! `zui.design.Tokens` when either changes, never during a frame.
 //!
 //! ```zig
 //! const preferences: zui_design.Preferences = .from(ui.environment(), app.choices);
@@ -37,20 +36,31 @@ const Factors = design.Factors;
 const Target = design.Target;
 const TypeRole = design.TypeRole;
 
-/// zui's own design, which a design language or an application starts
-/// from.
+/// zui's own design: one accent on cool neutrals and Atkinson Hyperlegible
+/// at 16 on a 1.2 scale, whose fonts and icons the application fills in.
+///
+/// ```zig
+/// var app_design = zui_design.default;
+/// app_design.type.fonts = .{
+///     .regular = @intFromEnum(FontId.atkinson_regular),
+///     .strong = @intFromEnum(FontId.atkinson_bold),
+///     .monospace = @intFromEnum(FontId.liberation_mono),
+///     .italic = @intFromEnum(FontId.atkinson_italic),
+///     .strong_italic = @intFromEnum(FontId.atkinson_bold_italic),
+/// };
+/// app_design.type.faces.regular = .of(text.fontMetrics(fonts.atkinson_regular).?);
+/// app_design.icons = zui_icons.tabler;
+/// app_design.type.fonts.icons = @intFromEnum(FontId.tabler_icons);
+/// ```
 pub const default = default_file.default;
 
-/// The adjustment the user chose to hold the status roles apart: the
-/// `red_green_*` ones move danger toward orange and success to azure;
-/// `blue_yellow` and `monochrome` hold them further apart in lightness;
-/// `off` leaves the design's.
+/// The user's adjustment of the status roles: `red_green_*` moves danger
+/// toward orange and success to azure, while `blue_yellow` and
+/// `monochrome` hold them further apart in lightness.
 pub const ColorAdjustment = color_adjustment.ColorAdjustment;
 
-/// What the user chose in the application: the look, as factors, and the
-/// needs. Each need the system also reports is null while it follows the
-/// system's, and the user's value while they fix it; set back to null, it
-/// follows the system's again, whatever the system says by then.
+/// What the user chose in the application: the look as factors, and each
+/// need, null while it follows the system's.
 ///
 /// ```zig
 /// zui_design.choose(&app.choices, app.design.factors, .spacing, .compact);
@@ -58,58 +68,44 @@ pub const ColorAdjustment = color_adjustment.ColorAdjustment;
 /// zui_design.choose(&app.choices, app.design.factors, .theme, null); // the system's again
 /// const preferences: zui_design.Preferences = .from(ui.environment(), app.choices);
 /// ```
-///
-/// A need the environment gains joins as a field here and in
-/// `Preferences`, and its description in `settings`, which says what it
-/// follows; a field without a description fails the build.
 pub const Choices = struct {
     /// Null for the design's presets.
     factors: ?Factors = null,
-    /// The page as it is, which decides the theme by its lightness; null
-    /// for the design's page in the theme. Choosing a theme writes it null.
+    /// The page, whose lightness decides the theme; null for the design's
+    /// page in the theme.
     page: ?zui.Color = null,
     theme: ?zui.Environment.Theme = null,
-    /// The contrast dial, from 0, normal contrast, to 1, high; null
-    /// follows the system's, 0 at `.normal` and 1 at `.high`.
+    /// From 0, normal contrast, to 1, high; null follows the system's.
     contrast: ?f32 = null,
-    /// The transparency dial, from 0, every surface opaque, to 1, all the
-    /// design's materials allow; null follows the system's, 0 where it asks
-    /// for reduced transparency and 1 where it does not.
+    /// From 0, every surface opaque, to 1, all the design's materials allow;
+    /// null follows the system's reduced transparency.
     transparency: ?f32 = null,
     text_scale: ?f32 = null,
-    /// Core's motion and the widgets read reduced motion from
-    /// `ui.environment()`, not from the preferences, so an application
-    /// that fixes it also sends the user's value to the environment as a
-    /// `zui.EnvironmentChange` in its next record, and the system's
-    /// again when it is set back to null.
+    /// Core reads reduced motion from `ui.environment()`, so an application
+    /// that fixes it also sends it as a `zui.EnvironmentChange`.
     reduced_motion: ?bool = null,
     pointer: ?design.Pointer = null,
     color_adjustment: ColorAdjustment = .off,
 };
 
-/// Everything a resolve reads besides the design. Two are equal when
-/// `std.meta.eql` says so, which is when the tokens need resolving again.
+/// Everything a resolve reads besides the design; the tokens need resolving
+/// again when `std.meta.eql` finds two unequal.
 pub const Preferences = struct {
     /// Null for the design's presets.
     factors: ?Factors = null,
-    /// The page the user chose, null for the design's page in `theme`.
+    /// Null for the design's page in `theme`.
     page: ?zui.Color = null,
-    /// A chosen page's own side of the turn, whatever `Choices.theme` says.
+    /// A chosen page's own side, whatever `Choices.theme` says.
     theme: zui.Environment.Theme = .light,
-    /// The contrast dial: 0 for normal contrast's rules and targets, 1 for
-    /// high contrast's, and each in proportion between. A resolve takes a
-    /// value outside at the nearer end, and fails to compile on one at
-    /// comptime.
+    /// From 0, normal contrast's rules and targets, to 1, high contrast's; a
+    /// value outside is clamped, and fails to compile at comptime.
     contrast: f32 = 0,
-    /// The transparency dial: how much of the design's materials is drawn,
-    /// less as contrast rises and none at a contrast of 1. A resolve takes a
-    /// value outside 0 to 1 at the nearer end, and fails to compile on one
-    /// at comptime.
+    /// How much of the design's materials is drawn, from 0 to 1, less as
+    /// contrast rises and none at 1; clamped as `contrast` is.
     transparency: f32 = 1,
-    /// What text is multiplied by, 1 at the user's normal size, whatever
-    /// the text size factor.
+    /// What text is multiplied by, 1 at the user's normal size.
     text_scale: f32 = 1,
-    /// Read by no resolve: core's motion reads the environment's.
+    /// Read by no resolve: core reads the environment's.
     reduced_motion: bool = false,
     /// `.coarse` raises every target floor and control height to a
     /// finger's.
@@ -118,8 +114,7 @@ pub const Preferences = struct {
     system_accent: ?zui.Color = null,
     color_adjustment: ColorAdjustment = .off,
 
-    /// The user's `choices`, each need left null following the system
-    /// as its description in `settings` says.
+    /// The user's `choices`, each need left null following the system.
     ///
     /// ```zig
     /// const preferences: zui_design.Preferences = .from(ui.environment(), .{ .theme = .dark });
@@ -154,25 +149,42 @@ pub const Preferences = struct {
     }
 };
 
-/// A setting a panel offers: a factor, a need, or a name read from them.
+/// A setting a panel offers, in zui's order: the look's names, its factors,
+/// then the needs.
 pub const Setting = settings_file.Setting;
-/// The control a setting is drawn as.
+/// The control a setting is drawn as: segmented for `few`, a dropdown for
+/// `many`, a stepped slider for `steps`, a slider for `range`, swatches
+/// for `color` and a switch for `on_off`.
 pub const SettingKind = settings_file.SettingKind;
 /// Whether a setting is of the look or a need.
 pub const SettingGroup = settings_file.SettingGroup;
-/// What a setting is, as data a panel draws it from.
+/// A setting as data: its control, its group, what it reads while it
+/// follows the system, and the settings it names.
 pub const SettingDescription = settings_file.SettingDescription;
 /// Each `Setting`'s description, as a field of its name.
+///
+/// ```zig
+/// const text_scale = zui_design.descriptionOf(.text_scale);
+/// const ends = text_scale.range; // .{ 0.5, 2 }
+/// ```
 pub const settings = settings_file.settings;
 /// A setting's value, without the `?` of its choice.
 pub const ValueOf = settings_file.ValueOf;
 /// `setting`'s description in `settings`.
 pub const descriptionOf = settings_file.descriptionOf;
-/// What `choose` takes for a setting.
+/// What `choose` takes for a setting: its field's type in `Factors` or
+/// `Choices`, where null follows the system again, or `Density`.
 pub const ChoiceOf = settings_file.ChoiceOf;
-/// Writes one setting into the user's choices.
+/// Writes one setting into `choices`, first copying the design's presets
+/// where the user chose no factors; a theme also writes `page` null, and a
+/// design is chosen by resolving it with `Choices.factors` null instead.
+///
+/// ```zig
+/// zui_design.choose(&app.choices, app.design.factors, .density, .compact);
+/// zui_design.choose(&app.choices, app.design.factors, .text_scale, null); // the system's again
+/// ```
 pub const choose = settings_file.choose;
-/// The density the factors make, or null.
+/// The density the factors make, or null, shown as "Custom".
 pub const densityOf = settings_file.densityOf;
 /// The index of the design among `designs` whose presets `factors` equals,
 /// `last_chosen` first, or null, shown as "Custom".
@@ -183,12 +195,12 @@ pub const densityOf = settings_file.densityOf;
 pub const designIndexOf = settings_file.designIndexOf;
 /// The spacing and text size each density names.
 pub const density_factors = settings_file.density_factors;
-/// Fails the build on a field of `zui.design.Factors` or of `Choices`
-/// that `Settings` has no field for.
+/// Fails the build, naming the field, on a field of `zui.design.Factors`
+/// or of `Choices` that `Settings` has no field for.
 pub const checkDescribed = settings_file.checkDescribed;
 
 /// The theme a page of `page`'s color is drawn as: light at OKLab L 0.70
-/// or above, dark below.
+/// or above, else dark.
 ///
 /// ```zig
 /// const shown_theme = if (app.choices.page) |page| zui_design.themeOfPage(page) else app.choices.theme;
@@ -197,113 +209,46 @@ pub fn themeOfPage(page: zui.Color) zui.Environment.Theme {
     return page_file.sideOf(oklab.oklchOfColor(page).lightness);
 }
 
-/// `resolved_design`'s page in `theme` as a color, the first choice a
-/// page setting offers.
+/// `resolved_design`'s page in `theme`, the first choice a page setting
+/// offers.
 pub fn pageColorOf(resolved_design: Design, theme: zui.Environment.Theme) zui.Color {
     const page_shade: palette.Shade = .{ .color = pageOf(resolved_design, theme) };
     return page_shade.encoded(zui.Color);
 }
 
-/// What a resolve changed from its design to meet a target.
+/// What a resolve changed from its design to meet a target: the first
+/// `capacity` repairs, and a count of the rest.
+///
+/// ```zig
+/// const repairs = zui_design.resolve(app.design, preferences, &app.tokens);
+/// for (repairs.slice()) |repair| log.info("{t}: {t} and {t} in {s} at contrast {d}", .{ repair.kind, repair.foreground, repair.background, repair.scheme.name(), repair.contrast });
+/// ```
 pub const Repairs = repairs_file.Repairs;
-/// One pair a resolve moved, with its contrast before and the lightness
-/// it took.
+/// One pair a resolve moved to meet its target, or could not.
 pub const Repair = repairs_file.Repair;
-/// The pins a resolve passed over, by their roles' names.
+/// The role names of the pins a resolve passed over: the first `capacity`,
+/// and a count of the rest.
 pub const PassedOverPins = repairs_file.PassedOverPins;
 
-/// The `.unchecked` pins of a design, each with its reason, as the audit
-/// lists them.
+/// The `.unchecked` pins of a design, each with its reason, which the audit
+/// lists since no check measures them.
+///
+/// ```zig
+/// var unchecked = zui_design.uncheckedPins(app.design);
+/// while (unchecked.next()) |pin| log.info("{s} in {t} is drawn as given: {s}", .{ pin.role, pin.theme, pin.unchecked.reason });
+/// ```
 pub const uncheckedPins = pins_file.uncheckedPins;
-/// Each `.unchecked` pin of a design in turn.
+/// Each `.unchecked` pin of a design, in light then in dark for each pin.
 pub const UncheckedPins = pins_file.UncheckedPins;
 /// A role a design pins `.unchecked` in one theme, with its reason.
 pub const UncheckedPin = pins_file.UncheckedPin;
 
 /// Writes every field of `tokens`, a `*zui.design.Tokens(Ui, ExtraRoles)`,
-/// from `resolved_design` under `preferences`, allocating nothing. It runs
-/// at comptime too, which checks a static design during the build.
+/// from `resolved_design` under `preferences`, allocating nothing.
 ///
-/// Every color is placed from `preferences.page`, else the design's page in
-/// `preferences.theme` (`pageOf`): a page at L 0.70 or above by light's
-/// rules, a darker one by dark's, and high contrast moves the page toward
-/// white or black. A chosen page on whose surfaces no text meets its target
-/// moves away from the text, keeping its side, until text does, and the
-/// move is returned in `Repairs` as a `.page` repair. The
-/// surfaces, their text and outlines, and the containers lie at offsets
-/// from the page's lightness, the neutral ones on its hue and chroma; the
-/// fills and the text on them lie at a lightness of their own on their
-/// seed's tonal ramp, whose own lightness is not read. Every rule, the
-/// page's move among them, and every target lies in proportion between
-/// normal contrast's, at `preferences.contrast` 0, and high contrast's, at
-/// 1. At comptime a design whose light page is below L 0.70, or whose dark
-/// page is not, fails to compile. An extra role is colored as `extraColoringOf` says.
-///
-/// Each of `Design.pins` gives its role, in the page's theme, its own
-/// color, which no repair moves: the role it pairs with is solved against
-/// it, and its state layers derive from it. A pin `.unchecked` is drawn as
-/// given in every state and checked against nothing, and the status fill
-/// it pins is not held apart from the others. A pair whose pins keep it
-/// from its target is returned in `Repairs` as `.pinned`. At comptime a
-/// pin that names no role, a role pinned twice, an `.unchecked` pin with
-/// no reason, and every repair a pin needs fail to compile; at run time
-/// the first two are passed over, and listed in `Repairs.passed_over_pins`.
-///
-/// Every pair of `checked_pairs` is moved in lightness until it meets its
-/// target in APCA and WCAG 2, then each pair of status fills is moved
-/// apart until they differ in lightness under every simulated color
-/// vision, and the returned `Repairs` lists each move.
-/// At comptime a move the design's own seeds or pages need at either end
-/// of the contrast dial is a compile error that names the lightness that
-/// passes; one a chosen accent, a chosen page, a chosen color vision or a
-/// contrast between the ends needs is repaired.
-///
-/// `Design.materials` gives `surface_chrome` and `surface_overlay` an
-/// alpha of 1 − (1 − alpha) × transparency × (1 − contrast), and the text
-/// drawn on them is moved in lightness until it meets its target over black
-/// and over white, whatever lies beneath. An alpha too low for any text is
-/// raised, and the raise returned in `Repairs` as `.material`, which never
-/// fails to compile.
-///
-/// Each `Elevation` is one shadow, the `shadow` role at the level's alpha,
-/// and a rim in the `rim` role, from `elevation_levels`.
-///
-/// The look is `preferences.factors`, or the design's presets where it is
-/// null; at comptime a design whose `factors.corner_radius` is not its
-/// `shapes`' control's fails to compile. The accent is the factors', else
-/// `system_accent`, else the seed's.
-///
-/// Spacing, control heights and icon sizes are the design's
-/// `Design.spacing` at the spacing step, and a part that draws text pads
-/// by its tiers times half of `text_scale` past 1 added to 1. Past a
-/// `text_scale` of 1 a control is as tall as its line of text and the room
-/// its height leaves around one at 1, scaled as that padding is. No spacing
-/// lowers the target floors, `pointer_floor` and `touch_floor`, or
-/// narrows `focus_ring_width`; the outlines and the ring are as wide as
-/// `borderWidthsOf` makes `border_width`. Every shape role moves from its size in
-/// `shapes` by as many steps as `corner_radius` is from the control's,
-/// held at `square` and `bubble`, in `corner_shape`.
-///
-/// Each type role is a step of the design's modular scale from body text,
-/// in the typeface of `factors.face` where the design gives
-/// `type.typefaces`, sized in each font whose face is given so its
-/// x-height is the design's (`bodySizeIn`), multiplied by the text size's
-/// factor and by `text_scale` to a power of 1 up to `body`, falling to
-/// 0.5 at `display`. Its line height is `lineHeightFor` and its letter
-/// spacing `trackingFor` its size. The measure is 66 characters of half
-/// the body size.
-///
-/// Each of `Design.categories` takes the accent's rules for its fill, its
-/// container and the text on each, on its own hue and chroma, and each
-/// text is moved until it meets its target on its fill or container, as a
-/// role's is, the move returned in `Repairs` with its category. The
-/// categories are not held apart from one another under a color adjustment:
-/// what each marks is named in text beside it.
-///
-/// The motion is the design's as it declares it: under reduced motion
-/// `zui.motion.tween` and `zui.motion.spring` land at once by themselves.
-/// The icons are the design's icon font and its codepoints, when it gives
-/// both.
+/// At comptime, a repair the design's own seeds, pages or pins need is a
+/// compile error naming the lightness that passes. A repair a user's choice
+/// needs is made and returned in `Repairs`.
 ///
 /// ```zig
 /// var tokens: zui.design.Tokens(Ui, void) = .{};
@@ -378,8 +323,6 @@ pub fn resolve(resolved_design: Design, preferences: Preferences, tokens: anytyp
     return repairs;
 }
 
-/// A design with an icon font but no icons, or icons but no font, draws
-/// none; resolved at comptime, it fails to compile.
 fn writeIcons(resolved_design: Design, tokens: anytype) void {
     const font = resolved_design.type.fonts.icons;
     if (@inComptime()) failOnHalfAnIconFont(resolved_design);
@@ -403,15 +346,11 @@ fn failOffTheDial(comptime name: []const u8, dial: f32) void {
         @compileError(std.fmt.comptimePrint("zui_design: Preferences.{s} is {d}; a dial is from 0 to 1", .{ name, dial }));
 }
 
-/// `contrast_dial` held at the nearer end when it is outside 0 to 1, and
-/// at 1, the end that asks more, when it is not a number.
 fn contrastDialIn(contrast_dial: f32) f32 {
     if (std.math.isNan(contrast_dial)) return 1;
     return std.math.clamp(contrast_dial, 0, 1);
 }
 
-/// `transparency_dial` held at the nearer end when it is outside 0 to 1,
-/// and at 0, the opaque end, when it is not a number.
 fn transparencyDialIn(transparency_dial: f32) f32 {
     if (std.math.isNan(transparency_dial)) return 0;
     return std.math.clamp(transparency_dial, 0, 1);
@@ -437,7 +376,6 @@ fn failOnPresetsTheShapesContradict(resolved_design: Design) void {
         @compileError("zui_design: " ++ resolved_design.name ++ "'s factors.corner_radius is ." ++ @tagName(preset) ++ ", but its shapes.control is ." ++ @tagName(control) ++ "; give the control the size its factors preset");
 }
 
-/// The accent drawn: the factors', else the system's; null for the seed's.
 fn chosenAccentOf(resolved_design: Design, preferences: Preferences) ?zui.Color {
     const factors = preferences.factors orelse resolved_design.factors;
     return factors.accent orelse preferences.system_accent;
@@ -494,14 +432,14 @@ fn repairMessage(comptime design_name: []const u8, comptime repair: Repair) []co
         fmt("{s} at L {s} passes", .{ foreground, hundredthsPast(move) })
     else
         fmt("{s} at L {s} passes", .{ background, hundredthsPast(repair.background_moved.?) });
-    return fmt("{s}; {s}", .{ contrastMeasured(design_name, repair), passing });
+    return fmt("{s}; {s}", .{ contrastMessage(design_name, repair), passing });
 }
 
 /// "zui_design: demo.design's on_brand on brand is Lc 58 in light, needs
 /// 75, and both are pinned; give one another color, or mark its pin
 /// `.unchecked` with its reason"
 fn pinnedMessage(comptime design_name: []const u8, comptime repair: Repair) []const u8 {
-    const measured = if (repair.nearest != null) separationMeasured(design_name, repair) else contrastMeasured(design_name, repair);
+    const measured = if (repair.nearest != null) separationMeasured(design_name, repair) else contrastMessage(design_name, repair);
     const remedy = "mark its pin `.unchecked` with its reason";
     if (repair.foreground_pinned and repair.background_pinned) return measured ++ ", and both are pinned; give one another color, or " ++ remedy;
     const pinned, const other = if (repair.foreground_pinned) .{ foregroundNameOf(repair), backgroundNameOf(repair) } else .{ backgroundNameOf(repair), foregroundNameOf(repair) };
@@ -514,7 +452,7 @@ fn pinnedMessage(comptime design_name: []const u8, comptime repair: Repair) []co
 
 /// "zui_design: demo.design's on_danger on danger is Lc 73 in light, needs
 /// 75"
-fn contrastMeasured(comptime design_name: []const u8, comptime repair: Repair) []const u8 {
+fn contrastMessage(comptime design_name: []const u8, comptime repair: Repair) []const u8 {
     const fmt = std.fmt.comptimePrint;
     const lightness_contrast: u32 = @intFromFloat(@floor(@abs(repair.before.lightness_contrast)));
     const needed_lightness_contrast: u32 = @intFromFloat(repair.target.lightness_contrast);
@@ -545,16 +483,15 @@ fn tenths(comptime value_in_tenths: f32) []const u8 {
     return std.fmt.comptimePrint("{d}.{d}", .{ whole / 10, whole % 10 });
 }
 
-/// Rounded on in the direction of the move, so the lightness written passes
-/// too.
+/// Rounded in the move's direction, so the written lightness passes too.
 fn hundredthsPast(comptime move: repairs_file.LightnessMove) []const u8 {
     const lightness_in_hundredths = move.to * 100;
     const whole: u32 = @intFromFloat(if (move.to > move.from) @ceil(lightness_in_hundredths) else @floor(lightness_in_hundredths));
     return std.fmt.comptimePrint("{d}.{d:0>2}", .{ whole / 100, whole % 100 });
 }
 
-/// A radius larger than any element, so emission's clamp to half the
-/// shorter side makes a pill.
+/// A radius larger than any element, which the clamp to half the shorter
+/// side turns into a pill.
 pub const bubble_radius: f32 = 1 << 16;
 
 /// The widths the tokens draw outlines and the focus ring at.
@@ -564,11 +501,8 @@ pub const BorderWidths = struct {
     focus_ring: f32,
 };
 
-/// The widths `border_width` draws at: the factor's for an outline, a rim
-/// and a divider, never below 1 for an outline that shows a state, and the
-/// focus ring the wider of 2 and that outline and 1 more. A need wins: at
-/// a `contrast_dial` of c every outline is at least c wide, so at 1, high
-/// contrast, none is narrower than 1.
+/// The widths `border_width` draws at, every outline at least
+/// `contrast_dial` wide; at a `contrast_dial` of 0:
 ///
 /// | `BorderWidth` | outline | state outline | focus ring |
 /// |---|---|---|---|
@@ -592,7 +526,7 @@ pub fn borderWidthsOf(border_width: design.BorderWidth, contrast_dial: f32) Bord
 }
 
 /// The gap between a part's edge and its focus ring, so the ring shows on
-/// a fill of any color.
+/// any fill.
 pub const focus_ring_offset: f32 = 2;
 
 /// Each elevation's shadow and rim in each scheme.
@@ -603,8 +537,8 @@ pub const ElevationLevel = elevation.Level;
 /// A part a pointer hits is at least this wide and tall, whatever the
 /// spacing.
 pub const pointer_floor: f32 = 24;
-/// A part a finger hits, or any part a pointer hits under
-/// `Preferences.pointer = .coarse`, is at least this wide and tall.
+/// A part a finger hits, or a pointer under `.coarse`, is at least this
+/// wide and tall.
 pub const touch_floor: f32 = 44;
 
 /// `size` moved `steps` rounder, or sharper where negative, held at
@@ -629,7 +563,8 @@ pub fn cornerRadiusOf(size: CornerSize, spacing: design.Spacing) f32 {
 pub const Shade = palette.Shade;
 /// A `Shade` for each built-in role.
 pub const Palette = palette.Palette;
-/// The built-in role an extra role is colored as, from its `zuiPairs`.
+/// The built-in role an extra role is colored as; a role with a kind, or
+/// the text on one, fails to compile.
 pub const builtInRoleOf = palette.builtInRoleOf;
 /// How an extra role is colored: as a built-in role, a kind, or the text
 /// on one.
@@ -639,10 +574,8 @@ pub const extraColoringOf = palette.extraColoringOf;
 /// The role each built-in role is checked against.
 pub const partnerOf = palette.partnerOf;
 
-/// Every built-in role's color in every state, before it is encoded in a
-/// context's color type, with each checked pair's contrast solved and the
-/// status fills held apart for color adjustment in the idle palette, so the
-/// state layers derive from solved colors.
+/// Every built-in role's color in every state, before encoding, with each
+/// checked pair solved and the status fills held apart.
 pub fn palettesFor(resolved_design: Design, preferences: Preferences, repairs: *Repairs) palette.PalettesByState {
     return palettesOn(resolved_design, preferences, placedPageOf(resolved_design, preferences, repairs), repairs);
 }
@@ -682,16 +615,10 @@ fn rampsOf(resolved_design: Design, preferences: Preferences, placed_page: Place
 
 const PlacedPage = page_file.PlacedPage;
 
-/// The theme whose pins apply: a chosen page's side, else the theme.
 fn pinsThemeOf(preferences: Preferences, placed_page: PlacedPage) zui.Environment.Theme {
     return if (preferences.page != null) placed_page.scheme.side else preferences.theme;
 }
 
-/// The page the user chose, repaired where its text cannot pass, else the
-/// design's page in the theme. A chosen page, and one derived from a
-/// design of an accent alone, stands its depths `.even_contrast` apart; a
-/// design of an accent alone carries each role's chroma as its lightness
-/// allows.
 fn placedPageOf(resolved_design: Design, preferences: Preferences, repairs: *Repairs) PlacedPage {
     const role_chroma: palette.RoleChroma = if (resolved_design.seeds.neutral == null) .carried else .shares;
     const placing: page_file.Placing = .{ .contrast = contrastDialIn(preferences.contrast), .role_chroma = role_chroma };
@@ -701,8 +628,6 @@ fn placedPageOf(resolved_design: Design, preferences: Preferences, repairs: *Rep
     return .of(pageOf(resolved_design, preferences.theme), design_placing);
 }
 
-/// Whether `resolved_design`'s page in `theme` is derived from its accent:
-/// it gives neither that page nor a neutral seed.
 fn pageIsDerived(resolved_design: Design, theme: zui.Environment.Theme) bool {
     const given_page = switch (theme) {
         .light => resolved_design.bases.light_page,
@@ -711,8 +636,8 @@ fn pageIsDerived(resolved_design: Design, theme: zui.Environment.Theme) bool {
     return given_page == null and resolved_design.seeds.neutral == null;
 }
 
-/// `resolved_design`'s page in `theme`: its own, or the resolver's
-/// lightness on its neutral's hue and chroma (`neutralOf`).
+/// `resolved_design`'s page in `theme`: its own, or a default lightness on
+/// its neutral's hue and chroma.
 pub fn pageOf(resolved_design: Design, theme: zui.Environment.Theme) design.Oklch {
     const neutral = neutralOf(resolved_design.seeds);
     return switch (theme) {
@@ -724,16 +649,18 @@ pub fn pageOf(resolved_design: Design, theme: zui.Environment.Theme) design.Oklc
 /// The status ramps' chroma beside an accent seed's chroma: the accent's,
 /// held between `least_status_chroma` and `most_status_chroma`.
 pub const statusChromaBeside = palette.statusChromaBeside;
+/// The status ramps' least chroma, so a quiet design's status colors still
+/// read as status.
 pub const least_status_chroma = palette.least_status_chroma;
+/// The status ramps' most chroma.
 pub const most_status_chroma = palette.most_status_chroma;
 
 /// A design's neutral seed, or, where it gives none, the accent seed's hue
 /// at `derived_neutral_share` of its chroma.
 pub const neutralOf = palette.neutralOf;
-/// The share of the accent seed's chroma a neutral left out takes.
+/// The share of the accent seed's chroma a derived neutral takes.
 pub const derived_neutral_share = palette.derived_neutral_share;
 
-/// `seeds` with the status hues `color_adjustment` replaces them with.
 fn seedsFor(seeds: Design.Seeds, chosen_color_adjustment: ColorAdjustment) Design.Seeds {
     const hues = color_adjustment.statusHuesFor(chosen_color_adjustment) orelse return seeds;
     var adapted = seeds;
@@ -743,14 +670,9 @@ fn seedsFor(seeds: Design.Seeds, chosen_color_adjustment: ColorAdjustment) Desig
     return adapted;
 }
 
-/// Fails the build on each entry of a component's `zuiDistinguish` that
-/// `resolved_design`, in any scheme, does not show apart under every
-/// simulated color vision, by at least `least_lightness_difference` in
-/// OKLab lightness in some color the two draw, when neither part declares
-/// a `cue` that is not color. The roles are shared by every component, so
-/// a pair is checked, not moved. Two parts are compared idle, since a
-/// state's layer is feedback on one part at a time; a part in two states,
-/// in those two.
+/// Fails the build on each `zuiDistinguish` pair of `components` whose
+/// parts, idle in any scheme, are under `least_lightness_difference` apart
+/// under some simulated color vision, unless a part declares a `cue`.
 ///
 /// ```zig
 /// comptime zui_design.checkDistinguished(app.design, .{ Checkbox, Tab, StatusBadge });
@@ -771,10 +693,27 @@ pub fn checkDistinguished(comptime resolved_design: Design, comptime components:
     }
 }
 
-/// Checks a finished frame: text and focus ring contrast against what is
-/// painted beneath, target sizes, text cut short and overlapping controls.
+/// Checks a finished frame into `room`, allocating nothing: text and focus
+/// ring contrast, target sizes, text cut short and overlapping controls.
+///
+/// A line over an image, a material or a custom command, or inside a
+/// transform, is not measured, nor is a disabled element. It costs
+/// commands × (texts + rings), plus a pair test of the interactive elements.
+///
+/// ```zig
+/// const frame = ui.endFrame();
+/// var room: [32]zui_design.Finding = undefined;
+/// var findings = zui_design.audit(frame, .{ .page_background = palette.background, .focus_ring_color = palette.focus }, &room);
+/// zui_design.auditDistinguished(&tokens, .{ Chip, Tab }, &findings);
+/// for (findings.slice()) |finding| log.warn("{t} at element {?d}", .{ finding.check(), finding.element });
+/// ```
 pub const audit = audit_file.audit;
-/// Checks each component's `zuiDistinguish` pairs in a resolve's tokens.
+/// Adds a finding for each `zuiDistinguish` pair that a resolve's tokens
+/// draw too alike, unless a part declares a `cue`.
+///
+/// ```zig
+/// zui_design.auditDistinguished(&app.tokens, .{ Checkbox, Tab }, &findings);
+/// ```
 pub const auditDistinguished = audit_file.auditDistinguished;
 /// What the audit checks.
 pub const AuditCheck = audit_file.Check;
@@ -784,10 +723,11 @@ pub const AuditOptions = audit_file.Options;
 pub const Finding = audit_file.Finding;
 /// What a finding measured, by its check.
 pub const Measured = audit_file.Measured;
-/// The findings an audit kept in its caller's room, and those it dropped.
+/// The findings an audit kept in its caller's room, and a count of the rest.
 pub const Findings = audit_file.Findings;
 
-/// One value of every axis a component is seen under but its content.
+/// One value of every axis a component is seen under but its content, by
+/// default what a user who changed nothing sees.
 pub const Axes = permutations_file.Axes;
 /// An axis of `Axes`, or the component's preview.
 pub const Axis = permutations_file.Axis;
@@ -803,12 +743,33 @@ pub const TextScale = permutations_file.TextScale;
 pub const Permutation = permutations_file.Permutation;
 /// How many permutations a review steps through.
 pub const Level = permutations_file.Level;
-/// Every permutation of a component at a level.
+/// Every permutation of a component at a level; `full` is counted and
+/// decoded by index, not made at comptime.
+///
+/// ```zig
+/// const Glance = zui_design.Permutations(Chip, .glance);
+/// for (0..Glance.count) |index| {
+///     const permutation = Glance.at(index);
+///     _ = zui_design.resolve(app.design, permutation.axes.preferences(app.design.factors, .{}), &tokens);
+///     declareChip(&ui, Glance.preview(permutation), tokens.look(Chip, .container, permutation.axes.state));
+/// }
+/// ```
 pub const Permutations = permutations_file.Permutations;
-/// A permutation's name from one build to the next, which formats and
-/// parses.
+/// A permutation's name from one build to the next, which formats as
+/// `component/preview/theme=dark,contrast=high,…` and parses back.
 pub const PermutationKey = permutations_file.PermutationKey;
-/// A hash of a frame's commands, the same in every mode and on every target.
+/// A hash of a frame's commands, the same in every mode, on every target and
+/// at comptime.
+///
+/// It hashes fields in declared order: integers little-endian at fixed
+/// widths, floats by bits with `-0` as `0` and one NaN, enums and tags by
+/// name, a non-exhaustive enum by its integer, and text by its bytes. It
+/// never hashes padding or a pointer.
+///
+/// ```zig
+/// const frame = ui.endFrame();
+/// const hash = zui_design.hashCommands(frame.commands());
+/// ```
 pub const hashCommands = permutations_file.hashCommands;
 /// The values an axis has, for a component with that many previews.
 pub const valueCount = permutations_file.valueCount;
@@ -819,7 +780,11 @@ pub const valueIndex = permutations_file.valueIndex;
 /// simulated for it.
 pub const Deficiency = color_adjustment.Deficiency;
 /// A linear sRGB color as seen with a `Deficiency`, by Machado et al.'s
-/// matrices at full severity.
+/// matrices, clamped into sRGB; achromatopsia keeps the luminance alone.
+///
+/// ```zig
+/// const seen = zui_design.simulatedLinear(.{ 1, 0, 0 }, .protanopia); // a dim olive: .{ 0.152, 0.115, 0 }
+/// ```
 pub const simulatedLinear = color_adjustment.simulatedLinear;
 /// A color's OKLab lightness as seen with a `Deficiency`.
 pub const simulatedLightness = color_adjustment.simulatedLightness;
@@ -833,7 +798,8 @@ pub const nearestUnderSimulation = color_adjustment.nearestUnderSimulation;
 pub const Nearest = color_adjustment.Nearest;
 /// How far apart in lightness two colors are told apart without hue.
 pub const least_lightness_difference = color_adjustment.least_lightness_difference;
-/// The status roles' hues for a chosen color adjustment.
+/// The status roles' hues for a chosen color adjustment, or null to keep
+/// the design's.
 pub const statusHuesFor = color_adjustment.statusHuesFor;
 
 /// A `Palette` for each state's layer.
@@ -845,6 +811,10 @@ pub const Scheme = palette.Scheme;
 pub const DialedScheme = palette.DialedScheme;
 /// The end of the contrast dial a system's contrast names: 0 for
 /// `.normal`, 1 for `.high`.
+///
+/// ```zig
+/// const preferences: zui_design.Preferences = .{ .contrast = zui_design.contrastDialOf(environment.contrast) };
+/// ```
 pub const contrastDialOf = palette.contrastDialOf;
 /// The measures of a pair's contrast, APCA's Lc and WCAG 2's ratio.
 pub const Contrast = contrast.Contrast;
@@ -853,14 +823,19 @@ pub const ContrastTarget = contrast.Target;
 /// A text's contrast on a translucent tint over black and over white, the
 /// weaker of each measure.
 pub const weakestOverAnyBackdrop = contrast.weakestOverAnyBackdrop;
-/// The tier of a foreground role, which sets its `ContrastTarget`.
+/// The tier of a foreground role, which sets its `ContrastTarget`; null for
+/// a surface, a fill or a decorative role.
 pub const tierOf = contrast.tierOf;
 /// Every foreground role and the background it is checked on.
 pub const checked_pairs = contrast.checked_pairs;
-/// The lightness at which a pair meets a target, moving one of its colors.
+/// The lightness nearest its own at which the moved color meets the target,
+/// or null when even white or black fails.
+///
+/// ```zig
+/// const on_accent = zui_design.passingLightness(on_accent_shade, accent_shade, .foreground, Tier.text.target(0)) orelse unreachable;
+/// ```
 pub const passingLightness = contrast.passingLightness;
 
-/// The `ExtraRoles` of a `*zui.design.Tokens(Ui, ExtraRoles)`.
 fn ExtraRolesOf(comptime TokensPointer: type) type {
     const ExtraColors = @FieldType(@typeInfo(TokensPointer).pointer.child, "extra_colors");
     return if (ExtraColors == void) void else ExtraColors.Value.Key;
@@ -918,13 +893,10 @@ fn targetFloorsFor(pointer: design.Pointer) std.EnumArray(Target, f32) {
     });
 }
 
-/// The body text's measure is this many average characters, each taken
-/// as half the body size wide, a figure close to running text's mean
-/// advance in most text faces.
 const measure_characters = 66;
+/// Half the body size is near running text's mean advance in most faces.
 const average_character_width = 0.5;
 
-/// Each role's step of the modular scale.
 fn scaleStepOf(role: TypeRole) f32 {
     return switch (role) {
         .caption => -2,
@@ -936,15 +908,15 @@ fn scaleStepOf(role: TypeRole) f32 {
     };
 }
 
-/// `text_scale` reaches `caption` to `body` fully and `display` by its
-/// square root, so headings do not outgrow the screen.
+/// Headings take `text_scale` down to its square root at `display`, so
+/// they do not outgrow the screen.
 fn textScalePowerOf(role: TypeRole) f32 {
     const highest_step = scaleStepOf(.display);
     return 1 - 0.5 * @max(0, scaleStepOf(role)) / highest_step;
 }
 
-/// The size body text takes in `face`, so its x-height is the scale's; in
-/// a face not given, `body_size`.
+/// The size at which body text in `face` has the scale's x-height, or
+/// `body_size` where the face is not given.
 pub fn bodySizeIn(scale: Design.TypeScale, face: ?design.FaceMetrics) f32 {
     const x_height_per_size = if (face) |given| given.xHeightPerSize() else 0;
     return if (x_height_per_size > 0) scale.x_height / x_height_per_size else scale.body_size;
@@ -970,7 +942,6 @@ pub fn trackingFor(size: f32) f32 {
     return size * share;
 }
 
-/// The value at `at`, in proportion between two points and held beyond them.
 fn interpolated(at: f32, from: [2]f32, to: [2]f32) f32 {
     const progress = std.math.clamp((at - from[0]) / (to[0] - from[0]), 0, 1);
     return from[1] + (to[1] - from[1]) * progress;
@@ -978,7 +949,6 @@ fn interpolated(at: f32, from: [2]f32, to: [2]f32) f32 {
 
 const FontSlot = enum { regular, strong, monospace };
 
-/// Labels that lead and headings from `title` up are set in the strong font.
 fn fontSlotOf(role: TypeRole) FontSlot {
     return switch (role) {
         .label_strong, .body_strong, .title, .headline, .display => .strong,
@@ -997,8 +967,6 @@ fn uprightFontOf(scale: Design.TypeScale, slot: FontSlot) FontAndFace {
     };
 }
 
-/// The italic of `slot`'s font, or the upright font where the design gives
-/// none; an italic whose face is not given is sized by its upright's.
 fn italicFontOf(scale: Design.TypeScale, slot: FontSlot) FontAndFace {
     const upright = uprightFontOf(scale, slot);
     const italic_index, const italic_face = switch (slot) {
@@ -1010,9 +978,6 @@ fn italicFontOf(scale: Design.TypeScale, slot: FontSlot) FontAndFace {
     return .{ .font_index = font_index, .face = italic_face orelse upright.face };
 }
 
-/// `scale` with the fonts and faces of `face`'s typeface, or of
-/// `application`'s where it has none, keeping its icon font; as given
-/// where the design gives no typefaces.
 fn typeScaleIn(scale: Design.TypeScale, face: design.Face) Design.TypeScale {
     const typefaces = scale.typefaces orelse return scale;
     const typeface = typefaces.get(face) orelse typefaces.get(.application) orelse return scale;
@@ -1040,7 +1005,6 @@ fn roleScaleOf(role: TypeRole, ratio: f32, text_size: design.TextSize, text_scal
     return std.math.pow(f32, ratio, scaleStepOf(role)) * text_size.factor() * std.math.pow(f32, text_scale, textScalePowerOf(role));
 }
 
-/// Of the roles controls are labelled in, whose fonts may differ in size.
 fn tallestControlLine(design_scale: Design.TypeScale, factors: Factors, text_scale: f32) f32 {
     const scale = typeScaleIn(design_scale, factors.face);
     var tallest: f32 = 0;
