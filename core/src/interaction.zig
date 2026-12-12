@@ -7,8 +7,7 @@ const paths = @import("paths.zig");
 
 pub const WidgetState = enum { idle, hovered, pressed, focused, disabled };
 
-/// Scroll position of a scroll container, kept in the state table under
-/// the container's id.
+/// A scroll container's offset, in the state table under its id.
 pub const ScrollState = struct {
     offset: [2]f32 = .{ 0, 0 },
 };
@@ -30,16 +29,13 @@ pub const RegionFlags = packed struct(u8) {
 
 pub const no_region = std.math.maxInt(u32);
 pub const no_space = std.math.maxInt(u32);
-/// A region's `stroke_hits` when it is hit across its bounds.
 pub const hit_across_bounds = std.math.maxInt(u32);
-/// The end of a region's list of stroke hits; first, a region hit along
-/// paths of which none can be reached.
+/// Ends a region's list of stroke hits; as its first, none of its paths was
+/// kept.
 pub const no_stroke_hit = std.math.maxInt(u32) - 1;
 
-/// The units a transformed element's subtree was laid out in, for finding
-/// where a pointer lands in them.
+/// The units a transformed element's subtree was laid out in.
 pub const Space = struct {
-    /// From the window to the space's own layout units.
     from_window: style.Affine,
     /// What cut off the transformed element, in its parent space's units.
     /// Empty when the transform flattens it, so nothing in it is hit.
@@ -60,17 +56,15 @@ pub const Space = struct {
 /// ui.open(.{ .id = .of("carousel"), .scroll = .{ .horizontal = true, .vertical = false }, .gestures = .{ .pan = .horizontal } });
 /// ```
 pub const Gestures = packed struct(u8) {
-    /// The axes it pans or scrolls on, with any pointer. A scroll container
-    /// pans on its scrolled axes with touch and pen without it, and the
-    /// mouse scrolls it with the wheel.
+    /// Axes it pans or scrolls on, with any pointer. Without it, a scroll
+    /// container still pans with touch and pen, and the wheel scrolls it.
     pan: Pan = .none,
     /// Scale and rotation by two pointers or a touchpad's pinch, the pan of
     /// their centroid, and scale by Control and the wheel.
     zoom: bool = false,
-    /// Moves a drag-and-drop payload rather than the view: past the drag
-    /// threshold, on the axes no element around it pans on for that pointer.
-    /// A source in a list that scrolls vertically drags sideways, and with
-    /// the mouse, which scrolls the list with the wheel, on both axes.
+    /// Moves a drag-and-drop payload, not the view, once past the drag
+    /// threshold, on axes no enclosing element pans on for that pointer. In
+    /// a vertical list it drags sideways, but with the mouse on both axes.
     drag: bool = false,
     /// A press held still for `Environment.long_press_seconds` asks for
     /// its context menu, `contextRequested`, instead of tapping.
@@ -85,7 +79,6 @@ pub const Gestures = packed struct(u8) {
     custom: bool = false,
     _: u1 = 0,
 
-    /// The axes an element pans on.
     pub const Pan = enum(u2) {
         none,
         horizontal,
@@ -106,8 +99,7 @@ pub const Gestures = packed struct(u8) {
     pub const momentum_stop_speed: f32 = 10;
     /// How far before the release the motion that sets its speed began.
     pub const velocity_window_seconds: f64 = 0.1;
-    /// The deadline a coasting element sets for the next frame, after this
-    /// one's `now`.
+    /// How long after `now` a coasting element asks for its next frame.
     pub const momentum_frame_seconds: f64 = 1.0 / 120.0;
 
     pub fn any(self: Gestures) bool {
@@ -115,9 +107,8 @@ pub const Gestures = packed struct(u8) {
     }
 };
 
-/// The paths regions are hit along, copied out of a frame: at most
-/// `max_points` of their points, verbs and weights, as many as the frame
-/// can hold, and `max_paths` of them.
+/// A frame's hit-test paths, copied out: at most `max_points` points, verbs
+/// and weights, and `max_paths` paths.
 pub fn StrokeHitsOf(comptime max_points: u32, comptime max_paths: u32) type {
     return struct {
         const Self = @This();
@@ -131,7 +122,6 @@ pub fn StrokeHitsOf(comptime max_points: u32, comptime max_paths: u32) type {
         weight_count: u32 = 0,
         path_count: u32 = 0,
 
-        /// One path kept, and where its columns are.
         pub const Path = struct {
             /// Where the pointer can reach it: its points' box, controls
             /// included, grown by `reach` and inside `clip`.
@@ -149,7 +139,6 @@ pub fn StrokeHitsOf(comptime max_points: u32, comptime max_paths: u32) type {
             next: u32,
         };
 
-        /// Forgets every path, before a frame's are kept.
         pub fn clear(self: *Self) void {
             self.point_count = 0;
             self.verb_count = 0;
@@ -157,8 +146,7 @@ pub fn StrokeHitsOf(comptime max_points: u32, comptime max_paths: u32) type {
             self.path_count = 0;
         }
 
-        /// Copies one path's columns, returning its index, or null when
-        /// they do not fit.
+        /// Copies one path's columns; null when they do not fit.
         pub fn keep(self: *Self, points: []const [2]f32, verbs: []const paths.PathVerb, weights: []const f32, path: Path) ?u32 {
             if (self.path_count == max_paths or points.len > max_points - self.point_count or
                 verbs.len > max_points - self.verb_count or weights.len > max_points - self.weight_count) return null;
@@ -209,16 +197,15 @@ pub fn RegionOf(comptime has_gestures: bool, comptime has_spaces: bool, comptime
         bounds: style.Rect,
         /// The innermost transformed element's space around it, or `no_space`.
         space: if (has_spaces) u32 else void,
-        /// The `z` of the outermost stacking context around it but the
-        /// root's, or 0, and where it is in the commands: together, the
-        /// order it is painted in.
+        /// With its place in the commands, the paint order: the `z` of the
+        /// outermost stacking context around it except the root, or 0.
         z: i16,
         paint: u32,
         /// The nearest enclosing region in the tree, or `no_region`.
         parent: u32,
         flags: RegionFlags,
         gestures: if (has_gestures) Gestures else void,
-        /// For scroll containers: the largest offset per axis.
+        /// For scroll containers.
         max_scroll: [2]f32,
         /// In a context with paths: the first of the paths it is hit along,
         /// in `Results.stroke_hits`, or `hit_across_bounds`.
@@ -232,14 +219,12 @@ pub fn RegionOf(comptime has_gestures: bool, comptime has_spaces: bool, comptime
             return has_gestures and self.gestures.drag and !self.flags.disabled;
         }
 
-        /// The axes a pointer of `kind` can pan it on.
         pub fn panAxes(self: *const @This(), kind: input.PointerKind) Gestures.Pan {
             const horizontal = self.pans(0, kind);
             const vertical = self.pans(1, kind);
             return if (horizontal and vertical) .both else if (horizontal) .horizontal else if (vertical) .vertical else .none;
         }
 
-        /// Whether a pointer of `kind` moving along `axis` can pan it.
         pub fn pans(self: *const @This(), axis: usize, kind: input.PointerKind) bool {
             if (self.flags.disabled) return false;
             if (has_gestures and self.gestures.pan.includes(axis)) return true;
@@ -254,9 +239,9 @@ pub const Focusable = struct {
     scope: u64,
 };
 
-/// What zui keeps of the previous frame for interaction queries. It lives in
-/// the Context, not in a frame, because with `frames_in_flight = 1` the
-/// previous frame's memory is reused before the queries run.
+/// The previous frame's results for interaction queries. It lives in the
+/// Context: with `frames_in_flight = 1` the previous frame's memory is reused
+/// before the queries run.
 pub fn Results(comptime max_regions: u32, comptime table_slots: u32, comptime has_gestures: bool, comptime max_spaces: u32, comptime max_path_points: u32, comptime max_paths: u32) type {
     return struct {
         const Self = @This();
@@ -268,7 +253,7 @@ pub fn Results(comptime max_regions: u32, comptime table_slots: u32, comptime ha
             hash: u64,
             rect: style.Rect,
             region: u32,
-            /// The region's own, so `regionFlags` reads no region.
+            /// Copied, so `regionFlags` reads no region.
             region_flags: RegionFlags,
         };
 
@@ -290,8 +275,7 @@ pub fn Results(comptime max_regions: u32, comptime table_slots: u32, comptime ha
         focusable_count: u32,
         spaces: [max_spaces]Space,
         space_count: u32,
-        /// The paths of the frame's regions hit along their strokes, kept
-        /// since the frame's own columns may be reused before the next
+        /// Kept, since the frame's own columns may be reused before the next
         /// frame's input is read.
         stroke_hits: if (has_stroke_hits) StrokeHits else void,
 
@@ -331,8 +315,7 @@ pub fn Results(comptime max_regions: u32, comptime table_slots: u32, comptime ha
             return true;
         }
 
-        /// Within its bounds, or along the paths it is hit along, for
-        /// `point` in the region's own space.
+        /// `point` is in the region's own space.
         inline fn hitsInSpace(self: *const Self, region: *const Region, point: [2]f32) bool {
             if (comptime has_stroke_hits) if (region.stroke_hits != hit_across_bounds) return self.stroke_hits.reachesAny(region.stroke_hits, point);
             return region.bounds.contains(point);
@@ -392,8 +375,9 @@ pub fn Results(comptime max_regions: u32, comptime table_slots: u32, comptime ha
             return later.paint >= earlier.paint;
         }
 
-        /// The next focusable element after `current` in `direction`,
-        /// staying inside `current`'s focus scope.
+        /// The next focusable after `current`, or the previous unless
+        /// `forward`, inside its focus scope; the first or last when `current`
+        /// is not focusable.
         pub fn nextFocus(self: *const Self, current: u64, forward: bool) u64 {
             const count = self.focusable_count;
             if (count == 0) return 0;
@@ -426,8 +410,7 @@ pub fn Results(comptime max_regions: u32, comptime table_slots: u32, comptime ha
     };
 }
 
-/// What keeps an element moving after a fling, in the state table under
-/// its id.
+/// Keeps an element moving after a fling, in the state table under its id.
 pub const Momentum = struct {
     /// Layout units per second, as the content moves.
     velocity: [2]f32,
@@ -482,9 +465,9 @@ pub const PointerGesture = struct {
     /// The element that asks for its context menu if the press is held
     /// still, or 0.
     long_press_owner: u64,
-    /// The press was held long enough, so its release is not a tap.
+    /// Held long enough, so its release is not a tap.
     long_pressed: bool,
-    /// The latest positions, oldest first.
+    /// Oldest first.
     recent: [4]MotionSample,
     recent_count: u8,
     /// The element whose custom recognizer the pointer was pressed on, or 0.
@@ -493,7 +476,7 @@ pub const PointerGesture = struct {
     /// What the recognizer decided this frame, applied at the next
     /// `beginFrame`.
     decided: Recognition,
-    /// The drag source the pointer drags, or 0.
+    /// The source it drags, or 0.
     drag_source: u64,
     /// The `typeHash` of the payload `startDrag` gave the drag, or 0.
     drag_payload: u64,
@@ -541,8 +524,7 @@ pub const PointerGesture = struct {
     }
 };
 
-/// One slot of the pointer table: a contact touching or hovering over the
-/// surface.
+/// A pointer table slot: a contact touching or hovering over the surface.
 pub fn Contact(comptime max_chain: usize, comptime has_gestures: bool) type {
     return struct {
         const Self = @This();
@@ -554,8 +536,9 @@ pub fn Contact(comptime max_chain: usize, comptime has_gestures: bool) type {
         /// When its primary press began, counted across contacts, so the
         /// first touch still down can be found.
         press_order: u64,
-        /// Moved since its hover was last hit-tested. Moves coalesce: only
-        /// the last one before another event of this pointer is tested.
+        /// Its hover needs a hit test: it moved, or a frame began. Moves
+        /// coalesce: only the last before another event of this pointer is
+        /// tested.
         hover_stale: bool,
         /// Interactive elements under the pointer, innermost first. Empty
         /// for touch, which never hovers.
@@ -637,14 +620,13 @@ pub fn State(comptime max_contacts: u8, comptime max_chain: usize, comptime max_
         /// The keys a standard pad's buttons stand for.
         pub const PadKey = enum { up, down, left, right, enter, escape };
 
-        /// A drag released this frame, with a payload, where it was released.
+        /// A drag with a payload, released this frame.
         pub const Drop = struct {
             source: u64,
             payload: u64,
             position: [2]f32,
         };
 
-        /// A click this frame, of any button, on the element `hash`.
         pub const ClickOf = struct {
             hash: u64,
             click: input.Click,
@@ -821,9 +803,8 @@ pub fn State(comptime max_contacts: u8, comptime max_chain: usize, comptime max_
             return null;
         }
 
-        /// The contact for `pointer`, taking a free slot for a new one.
-        /// Null when the table is full: like a digitizer, the extra contact
-        /// is ignored until a slot frees.
+        /// The contact for `pointer`, added if new; null when the table is
+        /// full, and the extra contact is ignored until a slot frees.
         pub fn findOrAdd(self: *Self, pointer: input.Pointer) ?*Slot {
             if (self.find(pointer.id)) |contact| {
                 contact.lifted = false;

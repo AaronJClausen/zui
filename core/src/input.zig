@@ -5,7 +5,7 @@ const Color = @import("style.zig").Color;
 const Rect = @import("style.zig").Rect;
 const Id = @import("id.zig").Id;
 
-/// Identifies one contact across its events: the mouse, one finger, one pen.
+/// One contact across its events: the mouse, a finger or a pen.
 pub const PointerId = enum(u32) {
     mouse = 0,
     _,
@@ -14,7 +14,7 @@ pub const PointerId = enum(u32) {
 /// `eraser` is a pen's other end.
 pub const PointerKind = enum { mouse, touch, pen, eraser };
 
-/// What made a press: a key, or a pointer of one kind.
+/// What made a press.
 pub const PressDevice = enum {
     keyboard,
     mouse,
@@ -36,9 +36,8 @@ pub const Pointer = struct {
     position: [2]f32,
     /// When the host received it, not when zui applied it.
     at: Instant,
-    /// Every button held once this event has applied.
+    /// Every button held after this event.
     buttons: Buttons = .{},
-    /// As held at this event.
     modifiers: Modifiers = .{},
     /// 0 to 1; 1 for devices without pressure.
     pressure: f32 = 1,
@@ -54,7 +53,7 @@ pub const Pointer = struct {
 /// numbered as the platform numbers them.
 pub const Button = enum(u5) { primary, secondary, middle, back, forward, _ };
 
-/// A set of buttons, each the bit of its `Button`'s value:
+/// A set of `Button`s, one bit each:
 ///
 /// ```zig
 /// const held: zui.Buttons = .of(&.{ .primary, .secondary });
@@ -100,8 +99,8 @@ pub const PointerMove = struct {
     relative: ?RelativeMotion = null,
 };
 
-/// The device's own motion since the last move, which keeps coming at a
-/// screen's edge and while the pointer is locked.
+/// The device's own motion since the last move; it continues at a screen's
+/// edge and while the pointer is locked.
 pub const RelativeMotion = struct {
     /// Layout units.
     delta: [2]f32,
@@ -109,8 +108,8 @@ pub const RelativeMotion = struct {
     accelerated: bool,
 };
 
-/// Whose input an event is: the record builder sets it, and only forward,
-/// from the host to the application to an agent.
+/// Whose input an event is; a record holds the host's events first, then
+/// the application's, then an agent's.
 pub const EventOrigin = enum(u2) { host, application, agent };
 
 pub const EventOrigins = std.EnumSet(EventOrigin);
@@ -124,8 +123,8 @@ pub const EventOrigins = std.EnumSet(EventOrigin);
 /// ```
 pub const Click = struct {
     button: Button = .primary,
-    /// 1 for a single click, 2 for a second within the environment's
-    /// double-click interval and distance, 3 for a third, and so on.
+    /// 1 for a single click; each further click within the double-click
+    /// interval and distance adds 1.
     count: u8 = 1,
     /// Held at the press, or at the key that clicked.
     modifiers: Modifiers = .{},
@@ -139,7 +138,6 @@ pub const Click = struct {
 pub const Manipulation = struct {
     /// Layout units.
     translation: [2]f32 = .{ 0, 0 },
-    /// 1 leaves the size unchanged.
     scale: f32 = 1,
     /// Radians, clockwise.
     rotation: f32 = 0,
@@ -148,8 +146,8 @@ pub const Manipulation = struct {
     pivot: [2]f32 = .{ 0, 0 },
 };
 
-/// A drag-and-drop in progress, as `dragging` reports it. The source stays
-/// where it is laid out; the application draws what follows the pointer:
+/// A drag-and-drop in progress. The source stays in place; the application
+/// draws what follows the pointer:
 ///
 /// ```zig
 /// if (ui.dragging(card)) |drag| {
@@ -192,21 +190,21 @@ pub const PointerEvents = struct {
 };
 
 pub const Wheel = struct {
-    /// Where the pointer was, in layout units.
+    /// Layout units.
     position: [2]f32,
     /// In `unit`s: positive moves the view down and to the right, toward
     /// the end of the content but the start of a mirrored row.
     delta: [2]f32,
     unit: WheelUnit = .units,
-    /// A touchpad's, where the platform reports it; a wheel that reports
-    /// phases sends its own momentum, so the core adds none.
+    /// Where the platform reports it. A wheel that reports phases sends its
+    /// own momentum, so the core adds none.
     phase: WheelPhase = .none,
     device: WheelDevice = .unknown,
     modifiers: Modifiers = .{},
     at: Instant,
 
-    /// The height of a line, in layout units, while the system reports no UI
-    /// font: three lines a notch scroll 40.
+    /// A line's height in layout units while the system reports no UI font:
+    /// three lines scroll 40.
     pub const line_units: f32 = 40.0 / 3.0;
     /// How much a step, three lines or a page zooms with Control held.
     pub const zoom_per_step: f32 = 1.2;
@@ -214,9 +212,9 @@ pub const Wheel = struct {
     /// for each factor of e.
     pub const zoom_units: f32 = 100;
 
-    /// What the wheel scales by with Control held. One event of `units` is
-    /// at most a step unless a touchpad made it, since a mouse's notch may
-    /// arrive as a hundred units or more.
+    /// The zoom factor with Control held. A `units` event zooms at most one
+    /// step unless a touchpad made it: a mouse notch may arrive as 100 units
+    /// or more.
     pub fn zoomScale(self: Wheel) f32 {
         const step_exponent = @log(zoom_per_step);
         const delta = self.delta[1];
@@ -401,16 +399,14 @@ pub const Modifiers = packed struct(u8) {
     num_lock: bool = false,
     _: u1 = 0,
 
-    /// Shift, Control, Alt and the system key alone: what a chord compares.
+    /// Shift, Control, Alt and Super alone: what a chord compares.
     pub fn held(self: Modifiers) Modifiers {
         return .{ .shift = self.shift, .control = self.control, .alt = self.alt, .super = self.super };
     }
 };
 
-/// Where a key is, by its position on a US keyboard, whatever the layout:
-/// its value is the key's USB HID usage on the keyboard page, its name the
-/// UI Events `code` in snake case, so a binding by position holds across
-/// layouts and platforms.
+/// A key by its place on a US keyboard, whatever the layout. Its value is the
+/// USB HID usage; its name is the UI Events `code` in snake case.
 ///
 /// ```zig
 /// if (ui.physicalKeyPressed(.key_w)) player.walkForward(); // Z on a French keyboard
@@ -566,12 +562,10 @@ pub const PhysicalKey = enum(u16) {
 };
 
 pub const KeyEvent = struct {
-    /// What the keyboard's layout makes of it: for shortcuts and text
-    /// navigation.
+    /// The layout's meaning: for shortcuts and text navigation.
     key: Key,
     /// Where it is: for games and bindings by position.
     physical: PhysicalKey = .unidentified,
-    /// As held at this event.
     modifiers: Modifiers = .{},
     /// Made by the platform's key repeat, or the host's where it repeats
     /// keys itself.
@@ -626,9 +620,8 @@ pub const Event = union(enum) {
     /// The host closed a popup surface, named by its element's id hash.
     popup_closed: u64,
     lifecycle: Lifecycle,
-    /// The platform asks for the surface to be drawn again, as after it
-    /// was uncovered or its contents were lost. It changes no state; the
-    /// record that carries it is declared and drawn like any other.
+    /// The platform asks for a redraw, as after the surface was uncovered or
+    /// lost its contents. It changes no state.
     redraw,
 };
 
@@ -723,9 +716,8 @@ pub const TextHints = packed struct(u8) {
 /// The action an on-screen keyboard's Enter key shows.
 pub const EnterKey = enum(u8) { default, newline, done, go, next, previous, search, send };
 
-/// A change the host made to the field of the text-input session: a
-/// deletion around the caret, a correction, a selection moved by the
-/// keyboard's own cursor control.
+/// A change the host made to the session's field: a deletion around the
+/// caret, a correction, or a moved selection.
 pub const TextEdit = struct {
     /// The field's id hash.
     field: u64,
@@ -774,8 +766,8 @@ pub const GamepadButton = enum(u8) { south, east, west, north, left_shoulder, ri
 
 pub const GamepadAxis = enum(u8) { left_x, left_y, right_x, right_y, _ };
 
-/// A path; a grant, the host's name for a file the platform lent the
-/// application, opened through the host; text; a link.
+/// `grant` is the host's name for a file the platform lent the application,
+/// opened through the host.
 pub const DataKind = enum(u8) { path, grant, text, uri };
 
 pub const DataKinds = std.EnumSet(DataKind);
@@ -838,8 +830,8 @@ pub const PopupPlaced = struct { id: u64, origin: [2]f32, size: [2]f32 };
 /// platform has one; it may change when one is plugged in.
 pub const MonitorIndex = enum(u8) { first = 0, _ };
 
-/// What the OS tells an application about its life. A host reports each in
-/// the next record; one it cannot catch is not a value here.
+/// What the OS tells an application about its life, reported in the next
+/// record.
 pub const Lifecycle = enum(u8) {
     /// The system is about to sleep.
     @"suspend",
@@ -850,9 +842,9 @@ pub const Lifecycle = enum(u8) {
     background,
     /// A window of the application can be seen again.
     foreground,
-    /// The user or the system asked the application to end, as Ctrl+C, a
-    /// console closing or the session ending do. The host closes the window
-    /// after the record that carries it: `zuiPoll` returns false next.
+    /// The user or the system asked the application to end: Ctrl+C, a
+    /// console closing, the session ending. The host closes the window after
+    /// this record, so `zuiPoll` then returns false.
     terminate_requested,
     /// The system is short of memory: release what can be rebuilt.
     low_memory,
@@ -860,7 +852,6 @@ pub const Lifecycle = enum(u8) {
 
 pub const LifecycleSet = std.EnumSet(Lifecycle);
 
-/// The language's reading direction.
 pub const ReadingDirection = enum(u8) { left_to_right, right_to_left };
 
 /// A BCP 47 language tag such as `"fr-CA"`. zui only reports it.
@@ -892,7 +883,7 @@ pub const HourCycle = enum(u8) { h12, h23 };
 
 pub const Weekday = enum(u8) { monday, tuesday, wednesday, thursday, friday, saturday, sunday };
 
-/// The system's UI font, as the environment keeps it.
+/// The system's UI font.
 pub const UiFont = struct {
     family_bytes: [capacity]u8 = @splat(0),
     family_len: u8 = 0,
@@ -900,7 +891,7 @@ pub const UiFont = struct {
     size: f32 = 0,
 
     pub const capacity = 63;
-    /// Of the faces systems use, since the system's own is not measured.
+    /// Typical of system faces; the system's own face is not measured.
     const line_height_per_size = 4.0 / 3.0;
 
     /// Empty for the skin's.
@@ -923,8 +914,8 @@ pub const UiFontChange = struct {
     family: []const u8 = "",
     size: f32 = 0,
 
-    /// As much of the family name as the environment keeps, cut at a
-    /// character.
+    /// The family name cut to what the environment keeps, at a character
+    /// boundary.
     pub fn keptFamily(self: UiFontChange) []const u8 {
         if (self.family.len <= UiFont.capacity) return self.family;
         var kept: usize = UiFont.capacity;
@@ -963,7 +954,6 @@ pub const Pointing = packed struct(u8) {
     /// The primary pointer is a mouse, a touchpad or a pen; false for a
     /// finger or none.
     fine: bool = true,
-    /// The primary pointer can hover.
     hover: bool = true,
     any_fine: bool = true,
     any_coarse: bool = false,
@@ -1017,8 +1007,7 @@ pub const Monitors = struct { count: u8 = 1, current: MonitorIndex = .first };
 /// `overlay` shows them while scrolling.
 pub const ScrollBars = enum(u8) { always, overlay };
 
-/// The user's and the system's settings, as last reported by the host.
-/// Skins, motion and widgets read it through `ui.environment()`.
+/// The user's and the system's settings, as the host last reported them.
 pub const Environment = struct {
     theme: Theme = .light,
     contrast: Contrast = .normal,
@@ -1028,24 +1017,22 @@ pub const Environment = struct {
     text_scale: f32 = 1,
     locale: Locale = .default,
     direction: ReadingDirection = .left_to_right,
-    /// Where the user chose one over the locale's.
+    /// Null follows the locale.
     hour_cycle: ?HourCycle = null,
-    /// Where the user chose one over the locale's.
+    /// Null follows the locale.
     first_weekday: ?Weekday = null,
     /// The display's peak over SDR white, e.g. 4; 1 is an SDR display.
     hdr_headroom: f32 = 1,
     power: Power = .plugged,
     /// The OS window has keyboard focus, not an element.
     window_focused: bool = true,
-    /// The window shows the system's material (Mica, vibrancy) wherever
-    /// nothing is drawn, so a root without a background lets the desktop
-    /// show through. False where the OS has none, the user turned
-    /// transparency off, or the window did not ask for one: the root then
-    /// draws its own background.
+    /// The system's material (Mica, vibrancy) shows where nothing is drawn.
+    /// False where the OS has none, transparency is off, or the window did
+    /// not ask for it.
     system_material: bool = false,
-    /// The window was opened with `title_bar = .custom` and shows no title
-    /// bar of its own, so the application draws one. False on a host
-    /// without `custom_title_bar`, or where the system kept its own.
+    /// The window opened with `title_bar = .custom` has no system title bar,
+    /// so the application draws one. False on a host without
+    /// `custom_title_bar`, or where the system kept its own.
     custom_title_bar: bool = false,
     window_state: WindowState = .normal,
     /// The user's accent color, opaque, in sRGB. Null where the system has
@@ -1084,9 +1071,8 @@ pub const Environment = struct {
     long_press_seconds: f32 = 0.5,
     /// Each half of a blink; 0 holds the caret steady.
     caret_blink_seconds: f32 = 0,
-    /// What a wheel's step scrolls.
     wheel_scroll: WheelScroll = .{ .lines = 3 },
-    /// For what the application repeats itself, as a held stepper.
+    /// For repeats the application makes itself, as a held stepper.
     key_repeat_delay_seconds: f32 = 0.5,
     key_repeat_interval_seconds: f32 = 0.033,
     scroll_bars: ScrollBars = .overlay,
@@ -1153,9 +1139,8 @@ pub const EnvironmentChange = union(enum) {
     scroll_bars: ScrollBars,
 };
 
-/// Turns the state a library reports once per frame (where the mouse is,
-/// which buttons are down) into the events a frame record carries. Changes
-/// between two samples are lost, so a host that sees events should send
+/// Turns per-frame state (pointer position, buttons held) into events.
+/// Changes between two samples are lost, so a host that sees events sends
 /// those instead.
 ///
 /// ```zig
@@ -1181,8 +1166,8 @@ pub const InputSampler = struct {
         text: []const u8 = "",
     };
 
-    /// Writes the events between the previous sample and `current` into
-    /// `buffer`, and returns those that fit.
+    /// Writes the events since the previous sample into `buffer` and returns
+    /// those that fit.
     pub fn sample(self: *InputSampler, now: Instant, current: Sample, buffer: []Event) []const Event {
         var writer: EventWriter = .{ .buffer = buffer };
         if (current.pointer) |position| {
