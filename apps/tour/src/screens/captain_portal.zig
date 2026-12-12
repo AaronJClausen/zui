@@ -765,7 +765,7 @@ pub fn Using(comptime kit: type) type {
                     shell.spacer(ui);
                     if (request.status == .draft) opened = widgets.button(ui, id.child("open"), shell.message(.captain_open, .{}), .{ .variant = .tertiary, .size = .small });
                 }
-                var arrival_bytes: [zui_widgets_data.iso_date_capacity]u8 = undefined;
+                var arrival_bytes: [zui_widgets_data.iso_date_text_capacity]u8 = undefined;
                 var clock_bytes: [16]u8 = undefined;
                 shell.label(ui, .caption, shell.message(.captain_request_arrival, .{ .date = dateOf(request.arrival).isoText(&arrival_bytes), .time = Clock.of(request.arrival, shell.units).print(&clock_bytes), .tugs = request.form.tugs }));
                 const status = describeStatus(shell.messages, request, snapshot, shell.units);
@@ -784,8 +784,8 @@ pub fn Using(comptime kit: type) type {
                 var name_bytes: [messages_module.name_bytes]u8 = undefined;
                 shell.label(ui, .body, shell.message(.captain_route_line, .{ .vessel = messages_module.textOf(vessel.name, &name_bytes), .origin = last_ports[vessel.serial % last_ports.len] }));
                 _ = data.calendar(ui, passage_id, &portal.passage_last_chosen, .{ .range = &portal.passage, .today = dateOf(snapshot.now), .label = shell.message(.captain_passage, .{}) });
-                var start_bytes: [zui_widgets_data.iso_date_capacity]u8 = undefined;
-                var end_bytes: [zui_widgets_data.iso_date_capacity]u8 = undefined;
+                var start_bytes: [zui_widgets_data.iso_date_text_capacity]u8 = undefined;
+                var end_bytes: [zui_widgets_data.iso_date_text_capacity]u8 = undefined;
                 const days = portal.passage.end.dayNumber() - portal.passage.start.dayNumber();
                 shell.label(ui, .caption, shell.message(.captain_passage_days, .{ .start = portal.passage.start.isoText(&start_bytes), .end = portal.passage.end.isoText(&end_bytes), .days = days }));
                 widgets.labeledRow(ui, shell.message(.captain_planned_speed, .{}));

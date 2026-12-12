@@ -2113,7 +2113,7 @@ const photo_columns = [_]zui_widgets_data.Column(Photo){
 
 fn library(app: *App, ui: *Ui) void {
     const data = zui_widgets_data.of(app.widgets);
-    const panes = data.splitPane(ui, .of("library"), &app.sidebar_width, .{ .min = 200, .label = "Sidebar width" });
+    const panes = data.splitPane(ui, .of("library"), &app.sidebar_width, .{ .least_pane_size = 200, .label = "Sidebar width" });
     const albums = data.tree(ui, .of("albums"), Album, app.albums, .{
         .expanded = &app.open_albums,
         .selection = &app.chosen_album,

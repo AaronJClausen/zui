@@ -507,7 +507,7 @@ pub fn Using(comptime kit: type) type {
 
                 if (ui.rectOf(split_id)) |container| self.split_width = container.width - self.panel_width;
                 const data = kit.zui_widgets_data.of(shell.widgets);
-                const panes = data.splitPane(ui, split_id, &self.split_width, .{ .min = least_pane_width, .label = shell.message(.harbour_map_split_label, .{}) });
+                const panes = data.splitPane(ui, split_id, &self.split_width, .{ .least_pane_size = least_pane_width, .label = shell.message(.harbour_map_split_label, .{}) });
                 if (panes.resized) if (ui.rectOf(split_id)) |container| {
                     self.panel_width = container.width - self.split_width;
                 };

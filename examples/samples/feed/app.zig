@@ -198,11 +198,11 @@ const columns = [_]zui_widgets_data.Column(Entry){
     .{ .title = "Message", .text = messageText, .sortable = false },
 };
 
-fn numberText(entry: *const Entry, buffer: *[zui_widgets_data.cell_capacity]u8) []const u8 {
+fn numberText(entry: *const Entry, buffer: *[zui_widgets_data.cell_text_capacity]u8) []const u8 {
     return std.fmt.bufPrint(buffer, "{d}", .{entry.number}) catch unreachable;
 }
 
-fn levelText(entry: *const Entry, _: *[zui_widgets_data.cell_capacity]u8) []const u8 {
+fn levelText(entry: *const Entry, _: *[zui_widgets_data.cell_text_capacity]u8) []const u8 {
     return switch (entry.level) {
         .info => "Info",
         .warning => "Warning",
@@ -210,6 +210,6 @@ fn levelText(entry: *const Entry, _: *[zui_widgets_data.cell_capacity]u8) []cons
     };
 }
 
-fn messageText(entry: *const Entry, _: *[zui_widgets_data.cell_capacity]u8) []const u8 {
+fn messageText(entry: *const Entry, _: *[zui_widgets_data.cell_text_capacity]u8) []const u8 {
     return entry.message_bytes[0..entry.message_len];
 }

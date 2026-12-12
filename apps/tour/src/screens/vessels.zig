@@ -291,36 +291,36 @@ pub const Entry = struct {
         return entry.key;
     }
 
-    fn nameText(entry: *const Entry, buffer: *[zui_widgets_data.cell_capacity]u8) []const u8 {
+    fn nameText(entry: *const Entry, buffer: *[zui_widgets_data.cell_text_capacity]u8) []const u8 {
         return std.fmt.bufPrint(buffer, "{f}", .{entry.name}) catch "";
     }
 
-    fn imoText(entry: *const Entry, buffer: *[zui_widgets_data.cell_capacity]u8) []const u8 {
+    fn imoText(entry: *const Entry, buffer: *[zui_widgets_data.cell_text_capacity]u8) []const u8 {
         return std.fmt.bufPrint(buffer, "{d}", .{entry.imo}) catch "";
     }
 
-    fn kindText(entry: *const Entry, _: *[zui_widgets_data.cell_capacity]u8) []const u8 {
+    fn kindText(entry: *const Entry, _: *[zui_widgets_data.cell_text_capacity]u8) []const u8 {
         return kindWord(entry.kind, entry.messages orelse return "");
     }
 
-    fn lengthText(entry: *const Entry, buffer: *[zui_widgets_data.cell_capacity]u8) []const u8 {
+    fn lengthText(entry: *const Entry, buffer: *[zui_widgets_data.cell_text_capacity]u8) []const u8 {
         return std.fmt.bufPrint(buffer, "{d}", .{entry.length_metres}) catch "";
     }
 
-    fn draftText(entry: *const Entry, buffer: *[zui_widgets_data.cell_capacity]u8) []const u8 {
+    fn draftText(entry: *const Entry, buffer: *[zui_widgets_data.cell_text_capacity]u8) []const u8 {
         return std.fmt.bufPrint(buffer, "{d}.{d}", .{ entry.draft_decimetres / 10, entry.draft_decimetres % 10 }) catch "";
     }
 
-    fn statusText(entry: *const Entry, _: *[zui_widgets_data.cell_capacity]u8) []const u8 {
+    fn statusText(entry: *const Entry, _: *[zui_widgets_data.cell_text_capacity]u8) []const u8 {
         return entry.status.title(entry.messages orelse return "");
     }
 
-    fn etaText(entry: *const Entry, buffer: *[zui_widgets_data.cell_capacity]u8) []const u8 {
+    fn etaText(entry: *const Entry, buffer: *[zui_widgets_data.cell_text_capacity]u8) []const u8 {
         if (!entry.showsEta()) return "—";
         return std.fmt.bufPrint(buffer, "{f}", .{Clock.of(entry.eta % seconds_per_day, entry.units)}) catch "";
     }
 
-    fn lateText(entry: *const Entry, buffer: *[zui_widgets_data.cell_capacity]u8) []const u8 {
+    fn lateText(entry: *const Entry, buffer: *[zui_widgets_data.cell_text_capacity]u8) []const u8 {
         if (!entry.isLive()) return "—";
         return std.fmt.bufPrint(buffer, "{s}{d}m", .{ if (entry.minutes_late < 0) "-" else "+", @abs(entry.minutes_late) }) catch "";
     }

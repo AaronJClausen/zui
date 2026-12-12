@@ -204,7 +204,7 @@ fn declareWidgetsWith(widgets: anytype, ui: *Ui, scope: zui.Id) void {
 const CheckRow = struct {
     index: usize,
 
-    fn title(row: *const CheckRow, buffer: *[zui_widgets_data.cell_capacity]u8) []const u8 {
+    fn title(row: *const CheckRow, buffer: *[zui_widgets_data.cell_text_capacity]u8) []const u8 {
         return std.fmt.bufPrint(buffer, "{d}", .{row.index}) catch "";
     }
 
@@ -253,7 +253,7 @@ var check_split: f32 = 200;
 
 fn declareDataWith(widgets: anytype, ui: *Ui, scope: zui.Id) void {
     const data = zui_widgets_data.of(widgets);
-    const panes = data.splitPane(ui, scope.child("split"), &check_split, .{ .axis = .vertical, .min = 40, .label = "split" });
+    const panes = data.splitPane(ui, scope.child("split"), &check_split, .{ .axis = .vertical, .least_pane_size = 40, .label = "split" });
     const shown = data.table(ui, scope.child("table"), CheckRow, CheckRows{}, .{ .columns = &check_columns, .sort = &check_sort, .selection = &check_keys, .widths = &check_widths, .key = CheckRow.key, .label = "table" });
     if (shown.sorted or shown.selection_changed or shown.resized or shown.activated != null) check_split = 100;
     panes.second(ui);

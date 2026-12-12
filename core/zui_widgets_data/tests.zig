@@ -126,15 +126,15 @@ test "a key set keeps its keys in order and refuses one past its storage" {
 const Ship = struct {
     number: u32,
 
-    fn name(ship: *const Ship, buffer: *[zui_widgets_data.cell_capacity]u8) []const u8 {
+    fn name(ship: *const Ship, buffer: *[zui_widgets_data.cell_text_capacity]u8) []const u8 {
         return std.fmt.bufPrint(buffer, "Ship {d}", .{ship.number}) catch "";
     }
 
-    fn port(ship: *const Ship, _: *[zui_widgets_data.cell_capacity]u8) []const u8 {
+    fn port(ship: *const Ship, _: *[zui_widgets_data.cell_text_capacity]u8) []const u8 {
         return if (ship.number % 2 == 0) "Lisbon" else "Oslo";
     }
 
-    fn tonnage(ship: *const Ship, buffer: *[zui_widgets_data.cell_capacity]u8) []const u8 {
+    fn tonnage(ship: *const Ship, buffer: *[zui_widgets_data.cell_text_capacity]u8) []const u8 {
         return std.fmt.bufPrint(buffer, "{d}", .{ship.number * 10}) catch "";
     }
 
@@ -787,7 +787,7 @@ const Mail = struct {
 
     fn declare(mail: *Mail, ui: *Ui) void {
         ui.open(.{ .layout = .{ .sizing = .{ .width = .fixed(800), .height = .fixed(500) } } });
-        const panes = data.splitPane(ui, split_id, &mail.list_width, .{ .axis = mail.axis, .min = 200, .label = "List width" });
+        const panes = data.splitPane(ui, split_id, &mail.list_width, .{ .axis = mail.axis, .least_pane_size = 200, .label = "List width" });
         widgets.label(ui, "Inbox");
         panes.second(ui);
         widgets.label(ui, "Message");
@@ -1277,13 +1277,13 @@ test "dates count their days across months, leap years and centuries, and know t
     try testing.expectEqual(Date{ .year = 2024, .month = 2, .day = 29 }, (Date{ .year = 2024, .month = 1, .day = 31 }).addMonths(1));
     try testing.expectEqual(Date{ .year = 2025, .month = 11, .day = 30 }, (Date{ .year = 2026, .month = 11, .day = 30 }).addMonths(-12));
     try testing.expectEqual(Date{ .year = 2027, .month = 1, .day = 3 }, (Date{ .year = 2026, .month = 12, .day = 27 }).addDays(7));
-    var buffer: [zui_widgets_data.iso_date_capacity]u8 = undefined;
+    var buffer: [zui_widgets_data.iso_date_text_capacity]u8 = undefined;
     try testing.expectEqualStrings("2026-03-09", (Date{ .year = 2026, .month = 3, .day = 9 }).isoText(&buffer));
     try testing.expectEqual(Date{ .year = 2026, .month = 3, .day = 9 }, Date.parseIso(" 2026-03-09 ").?);
     try testing.expectEqual(@as(?Date, null), Date.parseIso("2026-02-30"));
     try testing.expectEqual(@as(?Date, null), Date.parseIso("2026-3-9"));
     try testing.expect((zui_widgets_data.DateRange{ .start = .{ .year = 2026, .month = 1, .day = 30 }, .end = .{ .year = 2026, .month = 2, .day = 2 } }).contains(.{ .year = 2026, .month = 2, .day = 1 }));
-    var time_buffer: [zui_widgets_data.time_capacity]u8 = undefined;
+    var time_buffer: [zui_widgets_data.time_text_capacity]u8 = undefined;
     try testing.expectEqualStrings("23:45", Time.fromMinutes(-15).text(&time_buffer));
     try testing.expectEqual(Time{ .hour = 0, .minute = 5 }, Time.fromMinutes(Time.minutes_in_day + 5));
 }

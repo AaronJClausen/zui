@@ -3,7 +3,7 @@
 //!
 //! ```zig
 //! const data = zui_widgets_data.of(widgets);
-//! const browser = data.splitPane(ui, .of("browser"), &app.sidebar_width, .{ .min = 200 });
+//! const browser = data.splitPane(ui, .of("browser"), &app.sidebar_width, .{ .least_pane_size = 200 });
 //! _ = data.tree(ui, .of("folders"), Folder, &app.folders, .{ .expanded = &app.open_folders, .selection = &app.chosen_folder, .label = Folder.name, .children = Folder.subfolders, .key = Folder.key });
 //! browser.second(ui);
 //! _ = data.table(ui, .of("files"), File, app.files(), .{ .columns = &file_columns, .sort = &app.sort, .selection = &app.chosen_files });
@@ -101,8 +101,7 @@ pub const Sort = struct {
     descending: bool = false,
 };
 
-/// What a cell's text is written into, when the row does not hold it.
-pub const cell_capacity = 128;
+pub const cell_text_capacity = 128;
 
 /// One column of a table of `Row`s.
 ///
@@ -116,7 +115,7 @@ pub fn Column(comptime Row: type) type {
     return struct {
         title: []const u8,
         /// The cell's text, from the row or written into `buffer`.
-        text: *const fn (row: *const Row, buffer: *[cell_capacity]u8) []const u8,
+        text: *const fn (row: *const Row, buffer: *[cell_text_capacity]u8) []const u8,
         /// Null shares the width the other columns leave with the other
         /// columns without one.
         width: ?f32 = null,
@@ -324,7 +323,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                 const sorted = if (options.sort) |sort| sort.column == column_index else false;
                 const descending = sorted and options.sort.?.descending;
                 const look = self.widgets.style(ui, .table_header_cell, if (sortable) ui.widgetState(cell_id) else .idle);
-                var label_buffer: [cell_capacity]u8 = undefined;
+                var label_buffer: [cell_text_capacity]u8 = undefined;
                 const label = if (!sorted) column.title else std.fmt.bufPrint(&label_buffer, "{s}, sorted {s}", .{ column.title, if (descending) "descending" else "ascending" }) catch column.title;
                 ui.open(.{
                     .id = cell_id,
@@ -369,7 +368,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             }
 
             const look = self.widgets.style(ui, .table_resize_handle, ui.widgetState(handle_id));
-            var label_buffer: [cell_capacity]u8 = undefined;
+            var label_buffer: [cell_text_capacity]u8 = undefined;
             ui.open(.{
                 .id = handle_id,
                 .focusable = true,
@@ -411,7 +410,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             const look = self.widgets.style(ui, part, ui.widgetState(row_id));
             var numeric = self.widgets.style(ui, .table_cell_numeric, .idle).text;
             numeric.color = look.text.color;
-            var label_buffer: [cell_capacity]u8 = undefined;
+            var label_buffer: [cell_text_capacity]u8 = undefined;
             ui.open(.{
                 .id = row_id,
                 .interactive = true,
@@ -420,7 +419,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                 .layout = .{ .sizing = .{ .width = .grow, .height = .fixed(row_height) }, .padding = .{ .left = look.padding.left, .right = look.padding.right }, .child_gap = look.gap, .child_alignment = .{ .y = .center } },
             });
             for (options.columns, 0..) |column, column_index| {
-                var buffer: [cell_capacity]u8 = undefined;
+                var buffer: [cell_text_capacity]u8 = undefined;
                 ui.open(.{
                     .clip = .horizontal,
                     .layout = .{ .sizing = .{ .width = columnSizing(ui, Row, options, column_index), .height = .grow }, .child_alignment = .{ .x = if (column.numeric) .end else .start, .y = .center } },
@@ -658,8 +657,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
 
         pub const SplitPaneOptions = struct {
             axis: SplitAxis = .horizontal,
-            /// The least size of each pane.
-            min: f32 = 200,
+            least_pane_size: f32 = 200,
             /// For an assistive technology.
             label: []const u8 = "",
             width: zui.Sizing = .grow,
@@ -700,12 +698,12 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
 
         /// Two panes parted by a divider that the pointer drags and, once
         /// focused, the arrows move by 16 units, each pane kept at least
-        /// `min` long. `size` is the first pane's length along the axis,
+        /// `least_pane_size` long. `size` is the first pane's length along the axis,
         /// which the application keeps. The divider thickens in the accent
         /// while dragged or focused, or once hovered a moment.
         ///
         /// ```zig
-        /// const panes = data.splitPane(ui, .of("mail"), &app.list_width, .{ .min = 240 });
+        /// const panes = data.splitPane(ui, .of("mail"), &app.list_width, .{ .least_pane_size = 240 });
         /// declareMessageList(ui);
         /// panes.second(ui);
         /// declareMessage(ui);
@@ -735,8 +733,8 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                 const toward_end: f32 = if (!across) -1 else if (ui.environment().direction == .right_to_left) -1 else 1;
                 size.* += toward_end * @as(f32, @floatFromInt(steps)) * keyboard_step;
             }
-            const most = if (length) |room| room - thickness - options.min else std.math.floatMax(f32);
-            size.* = @max(@min(size.*, most), options.min);
+            const most = if (length) |room| room - thickness - options.least_pane_size else std.math.floatMax(f32);
+            size.* = @max(@min(size.*, most), options.least_pane_size);
 
             ui.open(.{
                 .id = id,
@@ -760,7 +758,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             const active = state.dragging or ui.focused(hit_id) or lingered;
             const look = self.widgets.style(ui, .split_divider, .idle);
             const line = self.widgets.style(ui, .split_divider_active, ui.widgetState(hit_id));
-            const size = if (ui.rectOf(id.child("first"))) |rect| (if (across) rect.width else rect.height) else options.min;
+            const size = if (ui.rectOf(id.child("first"))) |rect| (if (across) rect.width else rect.height) else options.least_pane_size;
             ui.open(.{
                 .decoration = .{ .background = look.background },
                 .layout = .{ .sizing = if (across) .{ .width = .fixed(look.size[0]), .height = .grow } else .{ .width = .grow, .height = .fixed(look.size[0]) } },
@@ -772,7 +770,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                 .semantics = .{
                     .role = .slider,
                     .label = if (options.label.len != 0) options.label else "Divider",
-                    .value = .{ .range = .{ .value = size, .min = options.min, .max = std.math.floatMax(f32), .step = keyboard_step } },
+                    .value = .{ .range = .{ .value = size, .min = options.least_pane_size, .max = std.math.floatMax(f32), .step = keyboard_step } },
                 },
                 .floating = .{ .attach_to = .parent, .anchor = .center, .attach_point = .center, .z = 1 },
                 .decoration = .{ .border = if (focusShown(ui, hit_id)) line.focus_ring else null },
@@ -1352,7 +1350,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
         }
 
         fn colorPlane(self: Self, ui: *Ui, plane_id: zui.Id, plane: SkinStyle, picked: zui_color.Oklch) void {
-            var value_buffer: [cell_capacity]u8 = undefined;
+            var value_buffer: [cell_text_capacity]u8 = undefined;
             ui.open(.{
                 .id = plane_id,
                 .focusable = true,
@@ -1663,7 +1661,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             const header = self.widgets.style(ui, .calendar_header, .idle);
             const side = self.widgets.style(ui, .calendar_day, .idle).size[0];
             const shown = monthStart(state.shown_month);
-            var title_buffer: [cell_capacity]u8 = undefined;
+            var title_buffer: [cell_text_capacity]u8 = undefined;
             const title = std.fmt.bufPrint(&title_buffer, "{s} {d}", .{ names.months[shown.month - 1], shown.year }) catch "";
             ui.open(.{ .id = id, .semantics = .{ .role = .group, .label = if (options.label.len != 0) options.label else title }, .layout = .{ .direction = .top_to_bottom, .child_gap = header.gap } });
             ui.open(.{ .layout = .{ .sizing = .{ .width = .fixed(side * 7) }, .child_gap = header.gap, .child_alignment = .{ .y = .center } } });
@@ -1733,7 +1731,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             const part: zui_widgets.Part = if (range_ends) .calendar_day_selected else if (in_range) .calendar_day_in_range else if (is_today) .calendar_today else if (!in_month) .calendar_day_outside else .calendar_day;
             const look = self.widgets.style(ui, part, if (choosable) ui.widgetState(day_id) else .disabled);
             const names = options.names;
-            var label_buffer: [cell_capacity]u8 = undefined;
+            var label_buffer: [cell_text_capacity]u8 = undefined;
             var number_buffer: [4]u8 = undefined;
             ui.open(.{
                 .id = day_id,
@@ -1798,7 +1796,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             };
             const field = self.widgets.style(ui, .text_field, .idle);
             ui.open(.{ .id = id, .semantics = .{ .role = .group, .label = options.label }, .layout = .{ .sizing = .{ .width = options.width }, .child_gap = field.gap, .child_alignment = .{ .y = .center } } });
-            var iso_buffer: [iso_date_capacity]u8 = undefined;
+            var iso_buffer: [iso_date_text_capacity]u8 = undefined;
             if (self.heldField(ui, field_id, date.isoText(&iso_buffer), .{ .label = options.label, .placeholder = "YYYY-MM-DD", .width = .fixed(date_field_width * ui.environment().text_scale) })) |typed| {
                 if (Date.parseIso(typed)) |parsed| if (isChoosable(parsed.dayNumber(), .{ .earliest = options.earliest, .latest = options.latest }) and !parsed.eql(date.*)) {
                     date.* = parsed;
@@ -1976,7 +1974,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                     chosen = true;
                 }
                 const look = self.widgets.style(ui, if (index == nearest) .dropdown_option_selected else .dropdown_option, ui.widgetState(row_id));
-                var text_buffer: [time_capacity]u8 = undefined;
+                var text_buffer: [time_text_capacity]u8 = undefined;
                 const label = shown_time.text(&text_buffer);
                 ui.open(.{
                     .id = row_id,
@@ -1999,12 +1997,10 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             /// media types, as "image/*"; every file when empty.
             accept: []const []const u8 = &.{},
             message: []const u8 = "Drop files here or",
-            /// The link after the message, which asks the application to
-            /// open its file chooser; none when empty.
-            browse: []const u8 = "choose files",
-            /// Drawn as refusing what was dropped, as when the application has
-            /// looked at a drop and turned it down.
-            invalid: bool = false,
+            /// Asks the application to open its file chooser; none when empty.
+            browse_link: []const u8 = "choose files",
+            /// Drawn as refusing a drop.
+            refused_by_application: bool = false,
             /// For an assistive technology; the message when empty.
             label: []const u8 = "",
             width: zui.Sizing = .grow,
@@ -2055,11 +2051,11 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             if (Payload != void) {
                 if (ui.dropped(id, Payload)) |payload| taken = .{ .payload = payload };
             }
-            if (options.browse.len != 0 and ui.clicked(browse_id)) taken = .browse;
+            if (options.browse_link.len != 0 and ui.clicked(browse_id)) taken = .browse;
             if (state.refusing and !now.isBefore(state.refused_until)) state.refusing = false;
             if (state.refusing) ui.requestFrameAt(state.refused_until);
             const over = if (Payload != void) ui.draggedOver(id, Payload) != null else false;
-            const part: zui_widgets.Part = if (options.invalid or state.refusing) .drop_zone_rejected else if (over) .drop_zone_dragging_over else .drop_zone;
+            const part: zui_widgets.Part = if (options.refused_by_application or state.refusing) .drop_zone_rejected else if (over) .drop_zone_dragging_over else .drop_zone;
             const look = self.widgets.style(ui, part, .idle);
             ui.open(.{
                 .id = id,
@@ -2077,7 +2073,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             self.widgets.icon(ui, .arrow_down, self.widgets.style(ui, .drop_zone_icon, .idle));
             ui.open(.{ .layout = .{ .child_gap = look.gap, .child_alignment = .{ .y = .center } } });
             ui.text(options.message, singleLine(look.text));
-            if (options.browse.len != 0) self.browseLink(ui, browse_id, options.browse);
+            if (options.browse_link.len != 0) self.browseLink(ui, browse_id, options.browse_link);
             ui.close();
             ui.close();
             return taken;
@@ -2265,7 +2261,7 @@ pub const Date = struct {
 
     /// As ISO 8601 writes it, "2026-11-27", which reads the same in every
     /// locale.
-    pub fn isoText(date: Date, buffer: *[iso_date_capacity]u8) []const u8 {
+    pub fn isoText(date: Date, buffer: *[iso_date_text_capacity]u8) []const u8 {
         return std.fmt.bufPrint(buffer, "{d:0>4}-{d:0>2}-{d:0>2}", .{ @as(u32, @intCast(std.math.clamp(date.year, 0, 9999))), date.month, date.day }) catch "";
     }
 
@@ -2287,8 +2283,7 @@ pub const Date = struct {
     const thursday_from_monday = 3;
 };
 
-/// What `Date.isoText` writes into.
-pub const iso_date_capacity = 16;
+pub const iso_date_text_capacity = 16;
 
 pub const Weekday = enum { monday, tuesday, wednesday, thursday, friday, saturday, sunday };
 
@@ -2349,15 +2344,14 @@ pub const Time = struct {
     }
 
     /// "09:45".
-    pub fn text(time: Time, buffer: *[time_capacity]u8) []const u8 {
+    pub fn text(time: Time, buffer: *[time_text_capacity]u8) []const u8 {
         return std.fmt.bufPrint(buffer, "{d:0>2}:{d:0>2}", .{ time.hour, time.minute }) catch "";
     }
 
     pub const minutes_in_day = 24 * 60;
 };
 
-/// What `Time.text` writes into.
-pub const time_capacity = 8;
+pub const time_text_capacity = 8;
 
 /// What a drop zone took this frame.
 pub fn Drop(comptime Payload: type) type {
@@ -2564,7 +2558,7 @@ pub const previews = struct {
 
         pub fn declare(widgets: anytype, ui: anytype, content: Content) void {
             var size: f32 = preview_pane_size;
-            const panes = of(widgets).splitPane(ui, .of("preview.split_pane"), &size, .{ .axis = content.axis, .min = preview_pane_size / 2, .label = "Sidebar width", .height = .fixed(preview_height) });
+            const panes = of(widgets).splitPane(ui, .of("preview.split_pane"), &size, .{ .axis = content.axis, .least_pane_size = preview_pane_size / 2, .label = "Sidebar width", .height = .fixed(preview_height) });
             widgets.label(ui, "Inbox");
             panes.second(ui);
             widgets.label(ui, "The release notes for 2.4");
@@ -2718,11 +2712,11 @@ pub const previews = struct {
     };
 
     pub const DropZone = struct {
-        pub const Content = struct { invalid: bool = false };
+        pub const Content = struct { refused_by_application: bool = false };
 
         pub const zuiPreviews = .{
             .waiting = Content{},
-            .refused = Content{ .invalid = true },
+            .refused = Content{ .refused_by_application = true },
         };
 
         pub fn declare(widgets: anytype, ui: anytype, content: Content) void {
@@ -2730,7 +2724,7 @@ pub const previews = struct {
             _ = of(widgets).dropZone(ui, .of("preview.drop_zone"), void, .{
                 .accept = &.{ "image/*", ".pdf" },
                 .message = "Drop the bill of lading here or",
-                .invalid = content.invalid,
+                .refused_by_application = content.refused_by_application,
             });
             ui.close();
         }
@@ -2773,15 +2767,15 @@ pub const previews = struct {
         kind: []const u8,
         kilobytes: u32,
 
-        fn nameOf(file: *const PreviewFile, _: *[cell_capacity]u8) []const u8 {
+        fn nameOf(file: *const PreviewFile, _: *[cell_text_capacity]u8) []const u8 {
             return file.name;
         }
 
-        fn kindOf(file: *const PreviewFile, _: *[cell_capacity]u8) []const u8 {
+        fn kindOf(file: *const PreviewFile, _: *[cell_text_capacity]u8) []const u8 {
             return file.kind;
         }
 
-        fn sizeOf(file: *const PreviewFile, buffer: *[cell_capacity]u8) []const u8 {
+        fn sizeOf(file: *const PreviewFile, buffer: *[cell_text_capacity]u8) []const u8 {
             return std.fmt.bufPrint(buffer, "{d} KB", .{file.kilobytes}) catch "";
         }
     };

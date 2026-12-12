@@ -613,27 +613,27 @@ pub const Row = struct {
         return row.container.key();
     }
 
-    fn idText(row: *const Row, buffer: *[zui_widgets_data.cell_capacity]u8) []const u8 {
+    fn idText(row: *const Row, buffer: *[zui_widgets_data.cell_text_capacity]u8) []const u8 {
         if (row.imported) |line| return std.fmt.bufPrint(buffer, "{f}", .{line.*}) catch "";
         return std.fmt.bufPrint(buffer, "{f}", .{row.container}) catch "";
     }
 
-    fn sizeText(row: *const Row, _: *[zui_widgets_data.cell_capacity]u8) []const u8 {
+    fn sizeText(row: *const Row, _: *[zui_widgets_data.cell_text_capacity]u8) []const u8 {
         if (row.imported) |line| return line.size.code();
         return row.container.size().code();
     }
 
-    fn weightText(row: *const Row, buffer: *[zui_widgets_data.cell_capacity]u8) []const u8 {
+    fn weightText(row: *const Row, buffer: *[zui_widgets_data.cell_text_capacity]u8) []const u8 {
         const decitonnes = if (row.imported) |line| line.gross_decitonnes else row.container.grossDecitonnes();
         return std.fmt.bufPrint(buffer, "{d}.{d} t", .{ decitonnes / 10, decitonnes % 10 }) catch "";
     }
 
-    fn contentsText(row: *const Row, _: *[zui_widgets_data.cell_capacity]u8) []const u8 {
+    fn contentsText(row: *const Row, _: *[zui_widgets_data.cell_text_capacity]u8) []const u8 {
         if (row.imported) |line| return line.contents();
         return row.container.contents();
     }
 
-    fn statusText(row: *const Row, _: *[zui_widgets_data.cell_capacity]u8) []const u8 {
+    fn statusText(row: *const Row, _: *[zui_widgets_data.cell_text_capacity]u8) []const u8 {
         return row.status.word(row.messages);
     }
 };
@@ -830,7 +830,7 @@ pub fn Using(comptime kit: type) type {
                     ui.open(.{ .layout = .{ .sizing = .grow_both, .child_gap = 12 } });
                     defer ui.close();
                     if (page.sidebar_shown) {
-                        const panes = data.splitPane(ui, ids.@"manifests.panes", &page.sidebar_width, .{ .min = sidebar_least_width, .label = shell.message(.manifests_holds_width, .{}) });
+                        const panes = data.splitPane(ui, ids.@"manifests.panes", &page.sidebar_width, .{ .least_pane_size = sidebar_least_width, .label = shell.message(.manifests_holds_width, .{}) });
                         page.holdsTree(ui, shell, data);
                         panes.second(ui);
                         page.containers(ui, shell, data, chosen, vessel, papers_placement);
@@ -1078,7 +1078,7 @@ pub fn Using(comptime kit: type) type {
                 const widgets = shell.widgets;
                 widgets.labelWith(ui, shell.message(.manifests_import_title, .{}), .{ .role = .title });
                 widgets.labelWith(ui, shell.message(.manifests_import_description, .{}), .{ .role = .caption, .tone = .muted, .wrap = .words });
-                if (data.dropZone(ui, drop_id, void, .{ .accept = &.{".csv"}, .message = shell.message(.manifests_drop_message, .{}), .browse = shell.message(.manifests_drop_browse, .{}) })) |drop| switch (drop) {
+                if (data.dropZone(ui, drop_id, void, .{ .accept = &.{".csv"}, .message = shell.message(.manifests_drop_message, .{}), .browse_link = shell.message(.manifests_drop_browse, .{}) })) |drop| switch (drop) {
                     .files => |files| {
                         var paths = files.paths();
                         if (paths.next()) |path| page.startImport(path);

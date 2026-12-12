@@ -812,15 +812,15 @@ const event_columns = [_]Column(EventRow){
     .{ .title = "Bytes", .text = eventBytes, .width = 112, .numeric = true, .sortable = false },
 };
 
-fn eventAt(row: *const EventRow, buffer: *[zui_widgets_data.cell_capacity]u8) []const u8 {
+fn eventAt(row: *const EventRow, buffer: *[zui_widgets_data.cell_text_capacity]u8) []const u8 {
     return std.fmt.bufPrint(buffer, "{d:.3}", .{nanosecondsToMilliseconds(row.event.at -| row.frame_begin)}) catch "";
 }
 
-fn eventThread(row: *const EventRow, buffer: *[zui_widgets_data.cell_capacity]u8) []const u8 {
+fn eventThread(row: *const EventRow, buffer: *[zui_widgets_data.cell_text_capacity]u8) []const u8 {
     return roleText(buffer, row.model.threads[row.event.thread].role);
 }
 
-fn eventWhat(row: *const EventRow, buffer: *[zui_widgets_data.cell_capacity]u8) []const u8 {
+fn eventWhat(row: *const EventRow, buffer: *[zui_widgets_data.cell_text_capacity]u8) []const u8 {
     const indent = @min(@as(usize, row.event.depth) * 2, 32);
     @memset(buffer[0..indent], ' ');
     const name = row.model.zoneName(row.event.zone);
@@ -836,12 +836,12 @@ fn eventWhat(row: *const EventRow, buffer: *[zui_widgets_data.cell_capacity]u8) 
     return buffer[0 .. indent + rest.len];
 }
 
-fn eventTook(row: *const EventRow, buffer: *[zui_widgets_data.cell_capacity]u8) []const u8 {
+fn eventTook(row: *const EventRow, buffer: *[zui_widgets_data.cell_text_capacity]u8) []const u8 {
     if (row.event.kind == .mark) return "";
     return std.fmt.bufPrint(buffer, "{d:.3}", .{nanosecondsToMilliseconds(row.event.duration)}) catch "";
 }
 
-fn eventBytes(row: *const EventRow, buffer: *[zui_widgets_data.cell_capacity]u8) []const u8 {
+fn eventBytes(row: *const EventRow, buffer: *[zui_widgets_data.cell_text_capacity]u8) []const u8 {
     if (row.event.kind != .io or row.event.bytes == 0) return "";
     return std.fmt.bufPrint(buffer, "{d}", .{row.event.bytes}) catch "";
 }
@@ -874,39 +874,39 @@ const zone_columns = [_]Column(report_file.Zone){
     .{ .title = "Misses/k instr.", .text = zoneMisses, .width = 128, .numeric = true },
 };
 
-fn zoneName(zone: *const report_file.Zone, _: *[zui_widgets_data.cell_capacity]u8) []const u8 {
+fn zoneName(zone: *const report_file.Zone, _: *[zui_widgets_data.cell_text_capacity]u8) []const u8 {
     return zone.name;
 }
 
-fn zoneThread(zone: *const report_file.Zone, _: *[zui_widgets_data.cell_capacity]u8) []const u8 {
+fn zoneThread(zone: *const report_file.Zone, _: *[zui_widgets_data.cell_text_capacity]u8) []const u8 {
     return zone.thread;
 }
 
-fn zoneCount(zone: *const report_file.Zone, buffer: *[zui_widgets_data.cell_capacity]u8) []const u8 {
+fn zoneCount(zone: *const report_file.Zone, buffer: *[zui_widgets_data.cell_text_capacity]u8) []const u8 {
     return std.fmt.bufPrint(buffer, "{d}", .{zone.count}) catch "";
 }
 
-fn zoneTotal(zone: *const report_file.Zone, buffer: *[zui_widgets_data.cell_capacity]u8) []const u8 {
+fn zoneTotal(zone: *const report_file.Zone, buffer: *[zui_widgets_data.cell_text_capacity]u8) []const u8 {
     return std.fmt.bufPrint(buffer, "{d:.3}", .{zone.total_ms}) catch "";
 }
 
-fn zoneSelf(zone: *const report_file.Zone, buffer: *[zui_widgets_data.cell_capacity]u8) []const u8 {
+fn zoneSelf(zone: *const report_file.Zone, buffer: *[zui_widgets_data.cell_text_capacity]u8) []const u8 {
     return std.fmt.bufPrint(buffer, "{d:.3}", .{zone.self_ms}) catch "";
 }
 
-fn zoneMedian(zone: *const report_file.Zone, buffer: *[zui_widgets_data.cell_capacity]u8) []const u8 {
+fn zoneMedian(zone: *const report_file.Zone, buffer: *[zui_widgets_data.cell_text_capacity]u8) []const u8 {
     return std.fmt.bufPrint(buffer, "{d:.1}", .{zone.median_us}) catch "";
 }
 
-fn zoneP95(zone: *const report_file.Zone, buffer: *[zui_widgets_data.cell_capacity]u8) []const u8 {
+fn zoneP95(zone: *const report_file.Zone, buffer: *[zui_widgets_data.cell_text_capacity]u8) []const u8 {
     return std.fmt.bufPrint(buffer, "{d:.1}", .{zone.p95_us}) catch "";
 }
 
-fn zoneMax(zone: *const report_file.Zone, buffer: *[zui_widgets_data.cell_capacity]u8) []const u8 {
+fn zoneMax(zone: *const report_file.Zone, buffer: *[zui_widgets_data.cell_text_capacity]u8) []const u8 {
     return std.fmt.bufPrint(buffer, "{d:.1}", .{zone.max_us}) catch "";
 }
 
-fn zoneMisses(zone: *const report_file.Zone, buffer: *[zui_widgets_data.cell_capacity]u8) []const u8 {
+fn zoneMisses(zone: *const report_file.Zone, buffer: *[zui_widgets_data.cell_text_capacity]u8) []const u8 {
     const misses = zone.misses() orelse return "";
     return std.fmt.bufPrint(buffer, "{d:.2}", .{misses}) catch "";
 }
@@ -964,29 +964,29 @@ const function_columns = [_]Column(report_file.Function){
     .{ .title = "Calls", .text = functionCount, .width = 88, .numeric = true },
 };
 
-fn functionName(function: *const report_file.Function, _: *[zui_widgets_data.cell_capacity]u8) []const u8 {
+fn functionName(function: *const report_file.Function, _: *[zui_widgets_data.cell_text_capacity]u8) []const u8 {
     return function.location.function;
 }
 
-fn functionLocation(function: *const report_file.Function, buffer: *[zui_widgets_data.cell_capacity]u8) []const u8 {
+fn functionLocation(function: *const report_file.Function, buffer: *[zui_widgets_data.cell_text_capacity]u8) []const u8 {
     const file = function.location.file orelse return "";
     const line = knownLine(function.location) orelse return file;
     return std.fmt.bufPrint(buffer, "{s}:{d}", .{ file, line }) catch file;
 }
 
-fn functionSamples(function: *const report_file.Function, buffer: *[zui_widgets_data.cell_capacity]u8) []const u8 {
+fn functionSamples(function: *const report_file.Function, buffer: *[zui_widgets_data.cell_text_capacity]u8) []const u8 {
     return std.fmt.bufPrint(buffer, "{d}", .{function.samples}) catch "";
 }
 
-fn functionShare(function: *const report_file.Function, buffer: *[zui_widgets_data.cell_capacity]u8) []const u8 {
+fn functionShare(function: *const report_file.Function, buffer: *[zui_widgets_data.cell_text_capacity]u8) []const u8 {
     return std.fmt.bufPrint(buffer, "{d:.1}%", .{function.share * 100}) catch "";
 }
 
-fn functionSelfShare(function: *const report_file.Function, buffer: *[zui_widgets_data.cell_capacity]u8) []const u8 {
+fn functionSelfShare(function: *const report_file.Function, buffer: *[zui_widgets_data.cell_text_capacity]u8) []const u8 {
     return std.fmt.bufPrint(buffer, "{d:.1}%", .{function.self_share * 100}) catch "";
 }
 
-fn functionCount(function: *const report_file.Function, buffer: *[zui_widgets_data.cell_capacity]u8) []const u8 {
+fn functionCount(function: *const report_file.Function, buffer: *[zui_widgets_data.cell_text_capacity]u8) []const u8 {
     const calls = function.count orelse return "";
     return std.fmt.bufPrint(buffer, "{d}", .{calls}) catch "";
 }
@@ -1029,32 +1029,32 @@ const limit_columns = [_]Column(report_file.Limit){
     .{ .title = "Dropped", .text = limitDropped, .width = 96, .numeric = true, .sortable = false },
 };
 
-fn limitName(limit: *const report_file.Limit, _: *[zui_widgets_data.cell_capacity]u8) []const u8 {
+fn limitName(limit: *const report_file.Limit, _: *[zui_widgets_data.cell_text_capacity]u8) []const u8 {
     return limit.name;
 }
 
-fn limitOwner(limit: *const report_file.Limit, _: *[zui_widgets_data.cell_capacity]u8) []const u8 {
+fn limitOwner(limit: *const report_file.Limit, _: *[zui_widgets_data.cell_text_capacity]u8) []const u8 {
     return limit.owner;
 }
 
-fn limitValue(limit: *const report_file.Limit, buffer: *[zui_widgets_data.cell_capacity]u8) []const u8 {
+fn limitValue(limit: *const report_file.Limit, buffer: *[zui_widgets_data.cell_text_capacity]u8) []const u8 {
     return std.fmt.bufPrint(buffer, "{d}", .{limit.value}) catch "";
 }
 
-fn limitHighWater(limit: *const report_file.Limit, buffer: *[zui_widgets_data.cell_capacity]u8) []const u8 {
+fn limitHighWater(limit: *const report_file.Limit, buffer: *[zui_widgets_data.cell_text_capacity]u8) []const u8 {
     return std.fmt.bufPrint(buffer, "{d}", .{limit.high_water}) catch "";
 }
 
-fn limitUsed(limit: *const report_file.Limit, buffer: *[zui_widgets_data.cell_capacity]u8) []const u8 {
+fn limitUsed(limit: *const report_file.Limit, buffer: *[zui_widgets_data.cell_text_capacity]u8) []const u8 {
     const used = limit.used();
     return std.fmt.bufPrint(buffer, "{d:.0}%{s}", .{ used * 100, if (used >= 0.9) ", near" else "" }) catch "";
 }
 
-fn limitFrame(limit: *const report_file.Limit, buffer: *[zui_widgets_data.cell_capacity]u8) []const u8 {
+fn limitFrame(limit: *const report_file.Limit, buffer: *[zui_widgets_data.cell_text_capacity]u8) []const u8 {
     const frame = limit.frame orelse return "";
     return std.fmt.bufPrint(buffer, "{d}", .{frame}) catch "";
 }
 
-fn limitDropped(limit: *const report_file.Limit, buffer: *[zui_widgets_data.cell_capacity]u8) []const u8 {
+fn limitDropped(limit: *const report_file.Limit, buffer: *[zui_widgets_data.cell_text_capacity]u8) []const u8 {
     return std.fmt.bufPrint(buffer, "{d}", .{limit.dropped}) catch "";
 }

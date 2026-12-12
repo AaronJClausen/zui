@@ -12,7 +12,7 @@ const Item = struct {
     group: []const u8,
     notes: []const u8,
 
-    fn nameText(item: *const Item, _: *[zui_widgets_data.cell_capacity]u8) []const u8 {
+    fn nameText(item: *const Item, _: *[zui_widgets_data.cell_text_capacity]u8) []const u8 {
         return item.name;
     }
 
