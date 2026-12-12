@@ -12,7 +12,8 @@ pub const FieldOptions = struct {
     placeholder: []const u8 = "",
 };
 
-/// The type of a struct's `pub const zui_inspector`. A misspelled field name is a compile error.
+/// The type of a struct's `pub const zui_inspector`. A misspelled field
+/// name is a compile error.
 pub fn Options(comptime T: type) type {
     return struct {
         fields: FieldOptionsOf(T) = .{},
