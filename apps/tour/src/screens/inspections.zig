@@ -839,7 +839,7 @@ pub fn Using(comptime kit: type) type {
             const colors = shell.colors;
             switch (status) {
                 .ready => |photo| containerPhoto(ui, photo, size, radius),
-                .idle => shell.widgets.skeleton(ui, id, .{ .shape = .{ .block = size[0] / size[1] }, .width = .fixed(size[0]), .label = shell.message(.inspections_waiting_label, .{}) }),
+                .idle => shell.widgets.skeleton(ui, id, .{ .shape = .{ .block_aspect = size[0] / size[1] }, .width = .fixed(size[0]), .label = shell.message(.inspections_waiting_label, .{}) }),
                 .running => |progress| {
                     ui.open(placeholderOf(shell, size, radius));
                     defer ui.close();

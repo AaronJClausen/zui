@@ -370,7 +370,7 @@ fn declareFeedbackWith(widgets: anytype, ui: *Ui, scope: zui.Id) void {
     widgets.progressBar(ui, scope.child("progress"), null, .{ .label = "progress", .width = .fixed(40) });
     if (widgets.emptyState(ui, scope.child("empty"), .{ .icon = .search, .title = "title", .message = "message", .action = "action", .action_variant = .tonal })) overlays_open = false;
     widgets.avatar(ui, scope.child("avatar"), .{ .name = "Ana Ribeiro", .image = 2, .size = .xlarge, .presence = .away });
-    widgets.avatarStack(ui, scope.child("stack"), &.{ "a", "b", "c" }, .{ .size = .large, .most = 2, .label = "stack" });
+    widgets.avatarStack(ui, scope.child("stack"), &.{ "a", "b", "c" }, .{ .size = .large, .most_shown = 2, .label = "stack" });
     widgets.asyncImage(ui, scope.child("image"), CheckImageStatus{ .ready = 1 }, .{ .aspect = 1, .width = .fixed(20), .label = "image" });
     widgets.asyncImage(ui, scope.child("sourced_image"), &image_source, .{});
 }

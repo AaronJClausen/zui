@@ -431,9 +431,9 @@ const Placeholder = struct {
 
     fn declare(_: *Placeholder, ui: *Ui) void {
         ui.open(.{ .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .fixed(300) }, .child_gap = 12 } });
-        widgets.skeleton(ui, circle, .{ .shape = .{ .circle = 48 } });
+        widgets.skeleton(ui, circle, .{ .shape = .{ .circle_diameter = 48 } });
         widgets.skeleton(ui, lines, .{ .shape = .{ .lines = 3 } });
-        widgets.skeleton(ui, block, .{ .shape = .{ .block = 2 } });
+        widgets.skeleton(ui, block, .{ .shape = .{ .block_aspect = 2 } });
         ui.close();
     }
 };
@@ -963,8 +963,8 @@ pub fn EveryFeedback(comptime SkinnedWidgets: type) type {
             used.readout(ui, .of("feedback.readout"), .{ .widest = "999.99", .unit = "ms" }, "{d:.2}", .{@as(f32, 1.5)});
             used.spinner(ui, .of("feedback.spinner"), .{});
             used.skeleton(ui, .of("feedback.lines"), .{ .shape = .{ .lines = 2 } });
-            used.skeleton(ui, .of("feedback.block"), .{ .shape = .{ .block = 4 } });
-            used.skeleton(ui, .of("feedback.circle"), .{ .shape = .{ .circle = 24 } });
+            used.skeleton(ui, .of("feedback.block"), .{ .shape = .{ .block_aspect = 4 } });
+            used.skeleton(ui, .of("feedback.circle"), .{ .shape = .{ .circle_diameter = 24 } });
             used.progressBar(ui, .of("feedback.progress"), 0.5, .{});
             used.progressBar(ui, .of("feedback.indeterminate"), null, .{});
             _ = used.emptyState(ui, .of("feedback.empty"), .{ .icon = .search, .title = "title", .message = "message", .action = "action" });
@@ -977,7 +977,7 @@ pub fn EveryFeedback(comptime SkinnedWidgets: type) type {
             inline for (comptime std.enums.values(zui_widgets.Presence)) |presence| {
                 used.avatar(ui, .of("feedback.presence." ++ @tagName(presence)), .{ .name = "Avatar", .size = .small, .presence = presence });
             }
-            used.avatarStack(ui, .of("feedback.stack"), &.{ "a", "b", "c", "d" }, .{ .most = 2 });
+            used.avatarStack(ui, .of("feedback.stack"), &.{ "a", "b", "c", "d" }, .{ .most_shown = 2 });
             const Loading = zui.Status(error{NotFound}!@TypeOf(used).ImageHandle);
             used.asyncImage(ui, .of("feedback.loading"), Loading{ .running = {} }, .{ .width = .fixed(40) });
             used.asyncImage(ui, .of("feedback.failed"), Loading{ .failed = error.NotFound }, .{ .width = .fixed(40) });

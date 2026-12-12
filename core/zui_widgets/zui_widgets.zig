@@ -519,9 +519,9 @@ pub const Part = enum {
     /// A line of `skeleton` of `.shape = .lines`: `background` and
     /// `corner_radius`.
     skeleton_line,
-    /// A skeleton of `.shape = .block`, read as `skeleton_line`.
+    /// A skeleton of `.shape = .block_aspect`, read as `skeleton_line`.
     skeleton_block,
-    /// A skeleton of `.shape = .circle`, read as `skeleton_line`.
+    /// A skeleton of `.shape = .circle_diameter`, read as `skeleton_line`.
     skeleton_circle,
     /// The highlight that sweeps across a skeleton, or an image while it
     /// loads: `background` and `size[0]` for its share of the width.
@@ -3088,12 +3088,11 @@ pub const BadgeTone = enum {
 };
 
 /// What a skeleton stands in for: lines of text, the last one shorter; a
-/// block at a width-to-height `aspect`, as an image; or a circle of a
-/// diameter, as an avatar.
+/// block, as an image; or a circle, as an avatar.
 pub const SkeletonShape = union(enum) {
     lines: u8,
-    block: f32,
-    circle: f32,
+    block_aspect: f32,
+    circle_diameter: f32,
 };
 
 /// An avatar's side: 24, 32, 48 or 72 in `DesignSkin`.
@@ -6681,7 +6680,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
         /// switch (ui.source(.profile).status()) {
         ///     .ready => |profile| showProfile(ui, profile),
         ///     else => {
-        ///         widgets.skeleton(ui, .of("profile.photo"), .{ .shape = .{ .circle = 48 } });
+        ///         widgets.skeleton(ui, .of("profile.photo"), .{ .shape = .{ .circle_diameter = 48 } });
         ///         widgets.skeleton(ui, .of("profile.bio"), .{ .shape = .{ .lines = 3 } });
         ///     },
         /// }
@@ -6704,8 +6703,8 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                     }
                     ui.close();
                 },
-                .block => |aspect| self.sweptPiece(ui, id, self.style(ui, .skeleton_block, .idle), options.width, .aspectRatio(aspect), semantics, shimmering),
-                .circle => |diameter| {
+                .block_aspect => |aspect| self.sweptPiece(ui, id, self.style(ui, .skeleton_block, .idle), options.width, .aspectRatio(aspect), semantics, shimmering),
+                .circle_diameter => |diameter| {
                     var circle = self.style(ui, .skeleton_circle, .idle);
                     if (shimmering) circle.background = self.pulsed(ui, circle.background);
                     ui.box(.{ .id = id, .semantics = semantics, .decoration = decorationOf(circle, false), .layout = .{ .sizing = .{ .width = .fixed(diameter), .height = .fixed(diameter) } } });
@@ -6907,15 +6906,15 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
 
         pub const AvatarStackOptions = struct {
             size: AvatarSize = .small,
-            /// Shown before the rest are counted in a last circle, as "+3".
-            most: usize = 3,
+            /// The rest are counted in a last circle, as "+3".
+            most_shown: usize = 3,
             /// Its name to an assistive technology; "N people" when empty.
             label: []const u8 = "",
         };
 
         /// The avatars of `names`, each overlapping the one before by a
         /// quarter of its side and ringed in the surface beneath, the rest
-        /// past `most` counted at the end.
+        /// past `most_shown` counted at the end.
         ///
         /// ```zig
         /// widgets.avatarStack(ui, .of("editors"), &.{ "Ana Ribeiro", "Kofi Mensah", "Mei Chen", "Lars Berg" }, .{ .label = "Editing now" });
@@ -6926,7 +6925,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             const ring = self.style(ui, .avatar_stack, .idle).border;
             var label_bytes: [32]u8 = undefined;
             const accessible_label = if (options.label.len != 0) options.label else std.fmt.bufPrint(&label_bytes, "{d} people", .{names.len}) catch "";
-            const shown = @min(names.len, options.most);
+            const shown = @min(names.len, options.most_shown);
             const counted = names.len - shown;
             ui.open(.{ .id = id, .semantics = .{ .role = .group, .label = accessible_label }, .layout = .{ .child_alignment = .{ .y = .center } } });
             for (names[0..shown], 0..) |name, index| {
@@ -7858,8 +7857,8 @@ pub const previews = struct {
 
         pub const zuiPreviews = .{
             .lines = Content{ .shape = .{ .lines = 3 } },
-            .block = Content{ .shape = .{ .block = 16.0 / 9.0 } },
-            .circle = Content{ .shape = .{ .circle = 48 } },
+            .block = Content{ .shape = .{ .block_aspect = 16.0 / 9.0 } },
+            .circle = Content{ .shape = .{ .circle_diameter = 48 } },
         };
 
         pub fn declare(widgets: anytype, ui: anytype, content: Content) void {
