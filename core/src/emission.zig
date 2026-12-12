@@ -7,35 +7,28 @@ const Instant = @import("record.zig").Instant;
 const paths = @import("paths.zig");
 const streams = @import("streams.zig");
 
-/// An open element whose subtree is drawn differently from its parent's:
-/// it clips, has a border to draw after its children, floats, is a hit
-/// region, is a focus scope, transforms, or keeps its commands for an exit
-/// animation. Other elements open no level.
+/// An entered element whose subtree needs work when it ends. Other elements
+/// open no level.
 pub fn EmitLevel(comptime Index: type, comptime draws_transforms: bool, comptime keeps_exit_ghosts: bool) type {
     return struct {
         element: Index,
-        /// One past the last element of the subtree.
         subtree_end: Index,
-        /// Clip in effect for this element's own commands and its children.
+        /// The clip inside the element: its children's.
         clip: style.Rect,
-        /// Clip in effect before this element's own clip, which culls the
-        /// element and its border.
+        /// The clip around the element. It culls the element and its border.
         outer_clip: style.Rect,
-        /// The subtree ends a clip after its border.
-        pushed_clip: bool,
+        ends_clip: bool,
         z: i16,
         region: u32,
         focus_scope: u64,
-        /// The space its subtree is hit-tested in.
         space: if (draws_transforms) u32 else void,
         transform_ends: if (draws_transforms) TransformEnds else void,
         exit: if (keeps_exit_ghosts) ExitTrack else void,
     };
 }
 
-/// The focused element's border, its focus ring when shown, kept aside
-/// and drawn after the rest of its stacking context's own commands, so no
-/// later sibling covers it.
+/// The focused element's border, its focus ring, drawn after its stacking
+/// context's own commands so no later sibling covers it.
 pub fn KeptRing(comptime RenderCommand: type, comptime draws_transforms: bool) type {
     return struct {
         focused_id: u64 = 0,
@@ -43,15 +36,13 @@ pub fn KeptRing(comptime RenderCommand: type, comptime draws_transforms: bool) t
         /// In effect where the border would have been drawn.
         clip: style.Rect = .{},
         space: if (draws_transforms) u32 else void = if (draws_transforms) interaction.no_space else {},
-        /// The element that starts the stacking context it is drawn in.
+        /// Starts the stacking context it is drawn in.
         context: u32 = 0,
     };
 }
 
-/// A stacking context the walk is inside: the root, a floating element,
-/// or one declaring `isolate`. Its commands run from `first_command` to
-/// where it ends, and the floating elements it orders by `z` are the
-/// moving blocks from `first_child_block`.
+/// A stacking context the walk is inside: the root, a floating element, or an
+/// `isolate` element.
 pub fn OpenContext(comptime draws_transforms: bool) type {
     return struct {
         element: u32,
@@ -61,16 +52,15 @@ pub fn OpenContext(comptime draws_transforms: bool) type {
         /// Its own moving block, or `no_block` when its context leaves it
         /// where it is declared.
         own_block: u32,
-        /// The space open around its commands, which a floating element it
-        /// moves begins the transforms inside again from.
+        /// The space around its commands. A floating element it moves reopens
+        /// transforms from here.
         base_space: if (draws_transforms) u32 else void,
     };
 }
 
 pub const no_block = std.math.maxInt(u32);
 
-/// What a level needs to keep its element's commands as a snapshot when its
-/// subtree ends.
+/// What a level needs to keep its subtree's commands as an exit snapshot.
 pub const ExitTrack = struct {
     /// Into the frame's exit list, or `no_candidate`.
     candidate: u32,
@@ -96,8 +86,8 @@ pub const ExitTrack = struct {
 /// The `transform_end`s a level pushes when its subtree ends.
 pub const TransformEnds = struct {
     own: OwnTransform = .none,
-    /// Its ancestors' transforms, begun again where its stacking context
-    /// moves a floating element.
+    /// Ancestors' transforms reopened where its context moves a floating
+    /// element.
     reopened: u16 = 0,
 
     pub const OwnTransform = enum(u8) {
@@ -109,22 +99,16 @@ pub const TransformEnds = struct {
     };
 };
 
-/// Pass 7: render commands in paint order, plus the hit regions, the
-/// id → rect results and the focus order that the next frame's
-/// interaction queries read. Elements are visited in declaration order,
-/// which is depth-first order. A background and content are emitted when
-/// an element is entered, its dividers and border when its subtree ends, so
-/// they paint over the element's children. Elements entirely outside the clip
-/// are not drawn.
+/// Background and content are emitted on entering an element, dividers and
+/// border on leaving it, so those paint over its children.
 pub fn run(comptime Ui: type, ui: *Ui, frame: *Ui.Frame) void {
     if (frame.effect_count == 0) emit(Ui, ui, frame, .without_effects) else @call(.never_inline, emit, .{ Ui, ui, frame, .with_effects });
 }
 
-/// A frame with effects is emitted by its own copy of the walk, so that
-/// one without them runs code that never looks for any: any change to
-/// the walk moves how the compiler allocates its registers, by up to 5% of
-/// `endFrame`. The helpers both copies call are `inline` because with two
-/// callers the compiler stopped inlining them, which cost the walk 4%.
+/// Frames without effects run their own copy of the walk, because any change to
+/// the walk shifts register allocation by up to 5% of `endFrame`. Its helpers
+/// are `inline`: with two callers the compiler stopped inlining them, which
+/// cost 4%.
 const Walk = enum { without_effects, with_effects };
 
 fn emit(comptime Ui: type, ui: *Ui, frame: *Ui.Frame, comptime walk: Walk) void {
@@ -152,7 +136,7 @@ fn emit(comptime Ui: type, ui: *Ui, frame: *Ui.Frame, comptime walk: Walk) void 
         .subtree_end = @intCast(frame.element_count),
         .clip = viewport,
         .outer_clip = viewport,
-        .pushed_clip = false,
+        .ends_clip = false,
         .z = 0,
         .region = interaction.no_region,
         .focus_scope = 0,
@@ -216,12 +200,10 @@ fn emit(comptime Ui: type, ui: *Ui, frame: *Ui.Frame, comptime walk: Walk) void 
     }
 }
 
-/// Draws each ghost still leaving at the end of the root's commands at its
-/// `z`, older ghosts first, and keeps it for the next frame. A snapshot of
-/// the last frame becomes a ghost when its element is no longer declared,
-/// unless the element around it that also declares `exit` left with it,
-/// since that one's ghost holds its commands. A ghost is dropped once its
-/// seconds are up or its element is declared again.
+/// Draws each ghost still leaving at its `z`, older first, and keeps it for the
+/// next frame. A snapshot becomes a ghost when its element is gone, unless an
+/// enclosing `exit` element left too. A ghost is dropped when its time is up or
+/// its element returns.
 fn emitGhosts(comptime Ui: type, ui: *Ui, emitter: *Emitter(Ui)) void {
     const ghosts = &ui.memory.exit_ghosts;
     defer ghosts.advance();
@@ -266,12 +248,9 @@ fn emitGhosts(comptime Ui: type, ui: *Ui, emitter: *Emitter(Ui)) void {
     if (fading) ui.requestFrame();
 }
 
-/// Past `max_render_commands` the commands kept are the frame's first
-/// ones, which can leave clips and transforms begun and never ended. The
-/// last of them make way for those ends, each appended innermost first,
-/// and the frame is sorted whole by `z`, since the appended ends belong to
-/// no moving block. Only a frame that dropped commands comes here, so the
-/// walk itself keeps no count of what is open.
+/// Past `max_render_commands`, the kept commands can leave clips and transforms
+/// open. The last ones make way for their ends, innermost first. The frame is
+/// then sorted whole, since the ends belong to no moving block.
 fn endOpenNestings(comptime Ui: type, emitter: *Emitter(Ui)) void {
     const frame = emitter.frame;
     const commands = &frame.render_commands;
@@ -340,8 +319,8 @@ fn lowerLayer(comptime Ui: type) fn (void, Ui.RenderCommand, Ui.RenderCommand) b
     }.lessThan;
 }
 
-/// A stroke's dashes along its line, or null from `of` when the line is
-/// drawn whole: no lengths, one not finite or below 0, or none above 0.
+/// `of` returns null when the line is drawn whole: no lengths, a length not
+/// finite or below 0, or none above 0.
 const DashPattern = struct {
     lengths: [2 * paths.Dashes.max_lengths]f32,
     count: u8,
@@ -384,36 +363,30 @@ fn Emitter(comptime Ui: type) type {
         frame: *Ui.Frame,
         results: *Ui.Results,
         space_effects: *[Ui.max_spaces]u32,
-        /// Device steps per layout unit on each axis: physical pixels, or a
-        /// terminal's cells.
+        /// Physical pixels, or a terminal's cells, per layout unit.
         steps_per_unit: [2]f32,
-        /// Multiplied rather than dividing by `steps_per_unit`: snapping
-        /// runs for every command, and a division costs several multiplies.
+        /// The reciprocal, so snapping, which runs for every command,
+        /// multiplies instead of dividing.
         units_per_step: [2]f32,
-        /// Reported as `needed.render_commands` once emission ends.
         attempted_commands: u32 = 0,
-        /// The floating elements each open stacking context moves when it
-        /// ends, which are those with a `z` other than 0 and those leaving
-        /// for the root's with `.stack = .frame`: in the order declared, a
-        /// context's own block before its children's.
+        /// Floating elements each open context moves when it ends: those with a
+        /// `z` other than 0, and those escaping with `.stack = .frame`. In
+        /// declaration order, a context's own block before its children's.
         blocks: [max_blocks]MovingBlock = undefined,
         block_count: u32 = 0,
         contexts: *[Ui.max_depth + 1]OpenContext(Ui.draws_transforms),
         /// Into `contexts`; 0 is the root's, which is never written.
         context_depth: u32 = 0,
-        /// The element starting the innermost open context, or `no_element`
-        /// in the root's, so leaving a level tells one that ends a context
-        /// by a single comparison.
+        /// The element starting the innermost open context, or `no_element` at
+        /// the root.
         context_element: u32 = no_element,
-        /// The root's blocks did not fit in `blocks`, so the frame is sorted
-        /// whole by each command's `z`, which orders the root's context
-        /// alone.
+        /// Sorts the whole frame by `z` instead of by context: set when the
+        /// root's blocks overflow or commands were dropped.
         sorts_whole_frame: bool = false,
         ghost_z: if (Ui.keeps_exit_ghosts) i16 else void = if (Ui.keeps_exit_ghosts) 0 else {},
         ghost_block: if (Ui.keeps_exit_ghosts) u32 else void = if (Ui.keeps_exit_ghosts) no_block else {},
         ghosts: if (Ui.keeps_exit_ghosts) *Ui.ExitGhosts else void,
         on_screen: if (Ui.keeps_exit_ghosts) Instant else void,
-        /// Reported as `needed.exit_ghost_commands` once emission ends.
         ghost_commands_needed: if (Ui.keeps_exit_ghosts) u32 else void = if (Ui.keeps_exit_ghosts) 0 else {},
         drawn_corner_radii: if (Ui.nests_corners) *[Ui.max_elements]style.CornerRadius else void,
         kept_ring: *Ui.KeptRing,
@@ -464,9 +437,8 @@ fn Emitter(comptime Ui: type) type {
             return @round(units * self.steps_per_unit[axis]) * self.units_per_step[axis];
         }
 
-        /// A line's width across `axis` in whole steps, never thinner than
-        /// one unless it is 0, so a hairline at a fractional scale, or a
-        /// one-unit divider in a terminal, still shows.
+        /// Never thinner than one step unless 0, so a hairline at a fractional
+        /// scale, or a terminal divider, still shows.
         inline fn lineWidthInWholeSteps(self: *const Self, units: f32, axis: usize) f32 {
             if (units == 0) return 0;
             return @max(@round(units * self.steps_per_unit[axis]), 1) * self.units_per_step[axis];
@@ -514,10 +486,8 @@ fn Emitter(comptime Ui: type) type {
             frame.command_count += 1;
         }
 
-        /// A block starting here for a floating element its context moves,
-        /// or `no_block` when none can be kept: past `max_blocks`, the root
-        /// gives up its own and sorts the frame whole instead, and a context
-        /// inside it leaves the element where it is declared.
+        /// Returns `no_block` past `max_blocks`: the root then sorts the frame
+        /// whole, and a nested context leaves the element where it is declared.
         fn addBlock(self: *Self, z: i16, escapes: bool, in_root: bool) u32 {
             if (in_root and self.sorts_whole_frame) return no_block;
             if (self.block_count == max_blocks) {
@@ -606,15 +576,11 @@ fn Emitter(comptime Ui: type) type {
             return block.z;
         }
 
-        /// Orders a context's commands, from `range_start` to the last:
-        /// the blocks with a negative `z`, its own commands in declaration
-        /// order, then the blocks with a positive `z`, each by `z` and then
-        /// declaration, and inside another context, last, the blocks that
-        /// escape it, returning their count, first in `blocks`. A block the
-        /// root keeps at 0 has escaped to it and stays among its own
-        /// commands. The blocks are gathered in the unused end of the
-        /// commands, so a context's own commands move at most twice, and
-        /// none move when everything is in order already.
+        /// Orders a context's commands: blocks with negative `z`, its own
+        /// commands, blocks with positive `z` (each by `z`, then declaration),
+        /// then, when nested, escaping blocks. Returns the escaping blocks'
+        /// count; they are first in `blocks`. Blocks are gathered in the unused
+        /// tail, so own commands move at most twice.
         fn sortContext(self: *Self, range_start: u32, first_region: u32, blocks: []MovingBlock, comptime scope: Scope) u32 {
             const frame = self.frame;
             const range_end = frame.command_count;
@@ -771,7 +737,7 @@ fn Emitter(comptime Ui: type) type {
                 .subtree_end = frame.subtree_end[element],
                 .clip = outer_clip,
                 .outer_clip = outer_clip,
-                .pushed_clip = false,
+                .ends_clip = false,
                 .z = layer.z,
                 .region = parent.region,
                 .focus_scope = if (flags.focus_scope) element_id else parent.focus_scope,
@@ -815,7 +781,7 @@ fn Emitter(comptime Ui: type) type {
             }
 
             if (flags.clipsOrClipsToTarget()) {
-                level.pushed_clip = true;
+                level.ends_clip = true;
                 if (!flags.clips_to_target) {
                     level.clip = outer_clip.intersect(clipBox(flags, bounds, outer_clip));
                     self.push(.{ .bounds = self.snap(level.clip), .id = element_id, .z = level.z, .payload = .{ .clip_begin = self.snap(level.clip) } });
@@ -827,7 +793,7 @@ fn Emitter(comptime Ui: type) type {
             };
             const has_border = if (frame.decorationOf(element)) |decoration| decoration.border != null else false;
             const transforms = if (comptime Ui.draws_transforms) transform_ends.own != .none else false;
-            if (!level.pushed_clip and !has_border and !floating and !flags.isolate and level.region == parent.region and !flags.focus_scope and !transforms and exit_candidate == null) return null;
+            if (!level.ends_clip and !has_border and !floating and !flags.isolate and level.region == parent.region and !flags.focus_scope and !transforms and exit_candidate == null) return null;
             return level;
         }
 
@@ -902,9 +868,8 @@ fn Emitter(comptime Ui: type) type {
             if (!kept) self.reportGhostOverflow(element_id);
         }
 
-        /// Begins the transforms of `innermost` and every space around it
-        /// in `store`, the outermost first, as `reopenTransforms` does in
-        /// the frame.
+        /// Begins the transforms of `innermost` and every space around it in
+        /// `store`, outermost first.
         fn keepTransformBegins(self: *Self, store: *Ui.ExitGhosts.Store, innermost: u32, z: i16) u32 {
             const spaces = &self.results.spaces;
             var count: u32 = 0;
@@ -975,9 +940,8 @@ fn Emitter(comptime Ui: type) type {
             return .{ .clip = to_local.boundsOf(clip), .space = space };
         }
 
-        /// A floating element its context moves lands outside the
-        /// transforms between it and `open`, the space open around its
-        /// context, so it begins each again, the outermost first.
+        /// A moved floating element lands outside the transforms between it and
+        /// `open`, so it begins each again, outermost first.
         fn reopenTransforms(self: *Self, innermost: u32, open: u32, z: i16) u16 {
             const spaces = &self.results.spaces;
             var count: u16 = 0;
@@ -1006,15 +970,14 @@ fn Emitter(comptime Ui: type) type {
             return self.cornersIn(snapped, self.cornerRadiusOf(element, decoration), decoration.corner_shape);
         }
 
-        /// The radius declared, or for a context with nested corners, the
-        /// one `keepDrawnCorners` resolved as emission entered the element.
+        /// The declared radius, or the nested one `keepDrawnCorners` resolved.
         inline fn cornerRadiusOf(self: *const Self, element: Ui.Index, decoration: *const Ui.Decoration) style.CornerRadius {
             if (comptime !Ui.nests_corners) return decoration.corner_radius;
             return self.drawn_corner_radii[element];
         }
 
-        /// Emission is in pre-order, so every decorated ancestor's corners
-        /// are kept before its descendants look them up.
+        /// Relies on pre-order emission: ancestors' corners are kept before
+        /// descendants read them.
         fn keepDrawnCorners(self: *Self, element: Ui.Index, bounds: style.Rect, decoration: *const Ui.Decoration) void {
             const declared = if (decoration.nestedCornersOf()) |nested| self.nestedCornerRadius(element, bounds, nested, decoration.corner_shape) else decoration.corner_radius;
             self.drawn_corner_radii[element] = declared.clampedTo(self.snap(bounds));
@@ -1089,9 +1052,8 @@ fn Emitter(comptime Ui: type) type {
             } } });
         }
 
-        /// Each path of the element in the order declared, its fill's
-        /// command before its stroke's, culled by its own bounds; lowered
-        /// to rectangles for a renderer that does not draw paths.
+        /// Fill before stroke, each culled by its own bounds. Lowered to
+        /// rectangles when the renderer draws no paths.
         fn emitPaths(self: *Self, element: Ui.Index, element_id: u64, first_path: u32, bounds: style.Rect, clip: style.Rect, z: i16, space: if (Ui.draws_transforms) u32 else void) void {
             if (comptime !Ui.RenderCommand.draws_paths) self.frame.diagnostics.lowered.insert(.path);
             const list = Ui.pathListOf(self.frame);
@@ -1325,9 +1287,8 @@ fn Emitter(comptime Ui: type) type {
             }
         };
 
-        /// Dots along a stroke's pieces, each a square of the stroke's width
-        /// there, at least one device step, rounded into a disc, every half
-        /// width apart.
+        /// Dots along a stroke: discs as wide as the stroke there, at least one
+        /// device step, each half its own size past the last.
         const StrokeWalk = struct {
             lowering: Lowering,
             paint: Ui.PathPaint.Stroke,
@@ -1480,9 +1441,8 @@ fn Emitter(comptime Ui: type) type {
             return .{ .x = low[x], .y = low[y], .width = high[x] - low[x], .height = high[y] - low[y] };
         }
 
-        /// How far past its points a stroke may paint: half its width, or a
-        /// trail's widest, times √2, or with mitre joins its `mitre_limit`
-        /// when that is larger. A trail's joins are round.
+        /// How far past its points a stroke may paint: half its widest width
+        /// times √2, or times `mitre_limit` for mitre joins without a trail.
         fn strokeReach(list: anytype, record: *const Ui.PathRecord, stroke: Ui.PathPaint.Stroke) f32 {
             var width = stroke.width;
             if (stroke.trail == .widths or stroke.trail == .widths_and_colors) {
@@ -1565,22 +1525,19 @@ fn Emitter(comptime Ui: type) type {
 
         const Layer = struct {
             clip: style.Rect,
-            /// Of the root's context its commands are in.
+            /// Its sort key in the root's context.
             z: i16,
             reopened: if (Ui.draws_transforms) u16 else void = if (Ui.draws_transforms) 0 else {},
         };
 
-        /// A floating element starts a context, which the one around it
-        /// moves by `z` unless that is 0, and the root's when it escapes to
-        /// it. Cut off by its target's clip, it pushes that clip merged with
-        /// its own before it draws: its own box holds everything it draws
-        /// itself.
         inline fn startContext(self: *Self, element: Ui.Index, parent: Level, window: style.Rect) Layer {
             if (self.frame.flags[element].floating) return self.floatingLayer(element, parent, window);
             self.openContext(element, self.frame.command_count, no_block, parent.space);
             return .{ .clip = parent.clip, .z = parent.z };
         }
 
+        /// Clipped to its target, it pushes that clip merged with its own box
+        /// first.
         inline fn floatingLayer(self: *Self, floating: Ui.Index, parent: Level, window: style.Rect) Layer {
             const frame = self.frame;
             const first_command = frame.command_count;
@@ -1605,10 +1562,8 @@ fn Emitter(comptime Ui: type) type {
             return layer;
         }
 
-        /// A floating element that captures gets a region even when it is
-        /// not interactive: painted over whatever it covers, it wins the hit
-        /// test over it. Its `paint` is where the element's own commands end,
-        /// which sorting moves with them.
+        /// `paint` is where the element's own commands end. Sorting moves it
+        /// with them.
         fn addRegion(self: *Self, element: Ui.Index, visible: style.Rect, level: *const Level, parent_region: u32) u32 {
             const frame = self.frame;
             const flags = frame.flags[element];
@@ -1674,7 +1629,7 @@ fn Emitter(comptime Ui: type) type {
 
         inline fn pushEnds(self: *Self, level: *const Level) void {
             if (comptime Ui.draws_transforms) if (level.transform_ends.own == .inside_clip) self.pushTransformEnd(level);
-            if (level.pushed_clip) self.push(.{ .bounds = self.snap(level.clip), .id = self.frame.element_id[level.element], .z = level.z, .payload = .clip_end });
+            if (level.ends_clip) self.push(.{ .bounds = self.snap(level.clip), .id = self.frame.element_id[level.element], .z = level.z, .payload = .clip_end });
             if (comptime Ui.draws_transforms) {
                 if (level.transform_ends.own == .around_clip) self.pushTransformEnd(level);
                 for (0..level.transform_ends.reopened) |_| self.pushTransformEnd(level);
@@ -1685,11 +1640,6 @@ fn Emitter(comptime Ui: type) type {
             self.push(.{ .bounds = self.snap(self.rectOf(level.element)), .id = self.frame.element_id[level.element], .z = level.z, .payload = .transform_end });
         }
 
-        /// Dividers and the border, inside the element's own clip, so a
-        /// floating element's target's clip cuts them off with the rest of
-        /// it. A border with an offset lies outside the box, and that clip
-        /// cuts it off too. The element is snapped before the border grows
-        /// from it by whole steps, so the gap beside its fill is even.
         inline fn closeSubtree(self: *Self, level: *const Level) void {
             const frame = self.frame;
             const element = level.element;
@@ -1700,6 +1650,8 @@ fn Emitter(comptime Ui: type) type {
             @call(.never_inline, emitBorder, .{ self, level, found, border });
         }
 
+        /// Snaps the element before the border grows from it by whole steps, so
+        /// the gap beside its fill is even.
         fn emitBorder(self: *Self, level: *const Level, found: *const Ui.Decoration, border: *const Ui.Border) void {
             const frame = self.frame;
             const element = level.element;
@@ -1762,10 +1714,9 @@ fn Emitter(comptime Ui: type) type {
             };
         }
 
-        /// Each corner parallel to the element's at the ring's distance from
-        /// it, as nested corners are: a chamfer's cut moves (2 − √2) as far
-        /// as a curve's radius. A square corner stays square, as an outline
-        /// around a sharp box is, and a radius shrunk past 0 is square.
+        /// Each corner follows the element's at the ring's distance; a
+        /// chamfer's cut moves (2 − √2) times as far as a curve's radius.
+        /// Square corners stay square.
         fn ringRadius(element_radius: style.CornerRadius, growth: style.Edges, shape: style.CornerShape) style.CornerRadius {
             const radius_per_growth: f32 = if (shape == .chamfer) 2 - std.math.sqrt2 else 1;
             return .{
@@ -1780,10 +1731,9 @@ fn Emitter(comptime Ui: type) type {
             return if (radius > 0) @max(radius + growth, 0) else 0;
         }
 
-        /// What cuts off the children of a floating element's target. An
-        /// element target need not be on the stack of open levels, so its
-        /// clip is found by walking up from it; the walk is bounded, since
-        /// floating elements clipped to each other's subtrees form a cycle.
+        /// What clips the children of a floating element's target. The target
+        /// may not be an open level, so this walks up from it, bounded because
+        /// floating elements can clip to each other in a cycle.
         fn floatingTargetClip(self: *const Self, floating: Ui.Index, parent_clip: style.Rect, viewport: style.Rect) style.Rect {
             const frame = self.frame;
             switch (frame.floatingOf(floating).attach_to) {
@@ -1806,10 +1756,8 @@ fn Emitter(comptime Ui: type) type {
             return clip;
         }
 
-        /// Inside the element's own clip, so dividers scroll and are cut off
-        /// with the children they separate. The gap between two children is
-        /// from the later start to the earlier end, so a reversed row's
-        /// dividers sit in its gaps too.
+        /// Inside the element's own clip, so dividers scroll and clip with its
+        /// children.
         fn emitDividers(self: *Self, element: Ui.Index, border: *const Ui.Border, level: *const Level) void {
             if (layout.wraps(Ui, self.frame, element)) return self.emitLineDividers(element, border, level);
             const frame = self.frame;
@@ -1878,7 +1826,8 @@ fn Emitter(comptime Ui: type) type {
             }
         }
 
-        /// Centered in the gap between two extents, in either order.
+        /// Centered in the gap from the earlier end to the later start, so a
+        /// reversed row works too.
         fn dividerStart(previous: [2]f32, next: [2]f32, thickness: f32) f32 {
             const gap_start = style.smaller(previous[1], next[1]);
             const gap_end = style.larger(previous[0], next[0]);

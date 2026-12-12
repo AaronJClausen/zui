@@ -11,10 +11,8 @@ const larger = style.larger;
 const smaller = style.smaller;
 const clampSize = style.clampSize;
 
-/// Each pass stays a function of its own. Inlined into one body, they ran
-/// about 3% slower on the 4,096-box benchmark, and fused into four loops
-/// about 17% slower: register pressure costs more than the calls and the
-/// extra loops.
+/// Each pass is its own function: inlined into one body they ran 3% slower on
+/// the 4,096-box benchmark, fused into four loops 17% slower.
 pub fn run(comptime Ui: type, ui: *Ui, frame: *Ui.Frame) void {
     runPass(Ui, .measure_text, measureTexts, .{ Ui, ui, frame });
     runPass(Ui, .fit_widths, fit, .{ Ui, frame, .x });
@@ -31,10 +29,9 @@ inline fn runPass(comptime Ui: type, comptime zone: TraceZone, comptime pass: an
     @call(.never_inline, pass, arguments);
 }
 
-/// Measures inline until the frame has made `parallel_measure_threshold`
-/// calls to the text contract. If the contract is thread-safe, the misses
-/// in the rest of the frame's text are then measured in parallel first.
-/// Warm frames stay on the inline path and pay nothing for the parallel one.
+/// After `parallel_measure_threshold` text-contract calls in a frame, a
+/// thread-safe contract measures the remaining misses in parallel. Warm frames
+/// never reach it.
 fn measureTexts(comptime Ui: type, ui: *Ui, frame: *Ui.Frame) void {
     if (!Ui.has_text) return;
     const cache = &ui.memory.cache;
@@ -51,7 +48,6 @@ fn measureTexts(comptime Ui: type, ui: *Ui, frame: *Ui.Frame) void {
     }
 }
 
-/// Iterates the children that take part in a parent's flow.
 pub fn FlowChildren(comptime Ui: type) type {
     return struct {
         all_children: Ui.Frame.Children,
@@ -64,8 +60,6 @@ pub fn FlowChildren(comptime Ui: type) type {
             };
         }
 
-        /// The children from `first` up to the sibling `end`, or the end of
-        /// the parent's subtree.
         fn between(frame: *const Ui.Frame, parent: Ui.Index, first: Ui.Index, end: Ui.Index) @This() {
             var children = init(frame, parent);
             children.all_children.next_child = first;
@@ -82,8 +76,7 @@ pub fn FlowChildren(comptime Ui: type) type {
     };
 }
 
-/// Iterates a wrapping row's lines, each as the flow children on it, from
-/// the line starts that distributing its widths recorded.
+/// Valid once widths are distributed, which records `starts_line`.
 pub fn Lines(comptime Ui: type) type {
     return struct {
         frame: *const Ui.Frame,
@@ -111,7 +104,6 @@ pub fn Lines(comptime Ui: type) type {
     };
 }
 
-/// False for every element without `features.flex_wrap`, at compile time.
 pub inline fn wraps(comptime Ui: type, frame: *const Ui.Frame, element: Ui.Index) bool {
     return Ui.features.flex_wrap and frame.flags[element].wraps;
 }
@@ -122,11 +114,8 @@ fn gapsFor(child_gap: f32, flow_count: u32) f32 {
 
 const ContentSize = struct { preferred: f32, min: f32, sizing: style.Sizing };
 
-/// Passes 1 and 4: each element's size from its content. Running
-/// backward, each element adds its size into its parent's, which
-/// `size` and `min_size` hold until the parent itself is reached, so no
-/// pass walks a child list. Declaration zeroes both, and nothing before
-/// this pass writes this axis.
+/// Runs backward, adding each element into its parent's `size` and `min_size`.
+/// Relies on both being zero and unwritten on this axis before.
 fn fit(comptime Ui: type, frame: *Ui.Frame, comptime axis: Axis) void {
     const a = @intFromEnum(axis);
     var index = frame.element_count;
@@ -136,11 +125,9 @@ fn fit(comptime Ui: type, frame: *Ui.Frame, comptime axis: Axis) void {
         const content = if (wraps(Ui, frame, element)) wrappedContentSize(Ui, frame, element, axis) else contentSize(Ui, frame, element, axis);
         const sizing = content.sizing;
         switch (sizing.rule) {
-            // `aspect_ratio` shares the arm, and comes after `grow_from_min`
-            // so the four are one range of rules: in an arm of its own, the
-            // content's sum was made before the `switch`, for `fixed`
-            // elements too, or the `switch` became a jump table, and the
-            // box tree's `endFrame` was 5.5% slower.
+            // `aspect_ratio` shares this arm, after `grow_from_min`, to keep
+            // the rules one range. An arm of its own made a jump table: 5.5%
+            // slower `endFrame`.
             .fit, .grow, .grow_from_min, .aspect_ratio => if (axis == .y and sizing.rule == .aspect_ratio and sizing.amount > 0) {
                 const height = clampSize(frame.size[element][0] / sizing.amount, sizing.min, sizing.max);
                 frame.size[element][a] = height;
@@ -150,8 +137,8 @@ fn fit(comptime Ui: type, frame: *Ui.Frame, comptime axis: Axis) void {
                 frame.size[element][a] = sizing.amount;
                 frame.min_size[element][a] = sizing.amount;
             },
-            // Resolved against the parent in `distribute`; contributes
-            // nothing to a `fit` parent, which would otherwise be circular.
+            // Resolved in `distribute`. Adding it to a `fit` parent would be
+            // circular.
             .percent => {
                 frame.size[element][a] = 0;
                 frame.min_size[element][a] = sizing.min;
@@ -173,8 +160,7 @@ fn fit(comptime Ui: type, frame: *Ui.Frame, comptime axis: Axis) void {
     }
 }
 
-/// With the element's sizing, read here once: a text element's is the
-/// default layout's, as it never has a layout of its own.
+/// A text element has no layout, so it takes the default sizing.
 fn contentSize(comptime Ui: type, frame: *const Ui.Frame, element: Ui.Index, comptime axis: Axis) ContentSize {
     const a = @intFromEnum(axis);
     if (Ui.has_text and frame.kindOf(element) == .text) {
@@ -191,9 +177,8 @@ fn contentSize(comptime Ui: type, frame: *const Ui.Frame, element: Ui.Index, com
     return .{ .preferred = frame.size[element][a] + gaps + padding, .min = frame.min_size[element][a] + gaps + padding, .sizing = element_layout.sizing.axis(axis) };
 }
 
-/// A wrapping row is as wide as its children on one line, but no narrower
-/// than its widest child, since each may take a line of its own; it is as
-/// tall as its lines, each as tall as its tallest child.
+/// Its minimum width is its widest child's, since each child may take a line of
+/// its own.
 fn wrappedContentSize(comptime Ui: type, frame: *const Ui.Frame, row: Ui.Index, comptime axis: Axis) ContentSize {
     const a = @intFromEnum(axis);
     const row_layout = frame.layoutOf(row);
@@ -260,7 +245,6 @@ fn naturalContentSize(comptime Ui: type, frame: *const Ui.Frame, element: Ui.Ind
     return .{ .preferred = height + padding, .min = height + padding, .sizing = sizing };
 }
 
-/// Passes 2 and 5: each parent hands its content box to its children.
 fn distribute(comptime Ui: type, frame: *Ui.Frame, comptime axis: Axis) void {
     const a = @intFromEnum(axis);
     for (0..frame.element_count) |index| {
@@ -308,7 +292,6 @@ fn distribute(comptime Ui: type, frame: *Ui.Frame, comptime axis: Axis) void {
                     grow_weight += sizing.amount;
                     any_grow_max = any_grow_max or sizing.max != std.math.inf(f32);
                 },
-                // Held at its minimum, the floor it grows past from `min`.
                 .grow_from_min => {
                     grow_weight += sizing.amount;
                     any_grow_from_min = true;
@@ -335,21 +318,20 @@ fn distribute(comptime Ui: type, frame: *Ui.Frame, comptime axis: Axis) void {
                 used = content_box;
             }
         } else if (remaining < -tolerance and !scrolls) {
-            if (used > finely_summed_most) used = @call(.never_inline, holdToContentBox, .{ Ui, frame, FlowChildren(Ui).init(frame, parent), axis, content_box, gapsFor(parent_layout.child_gap, frame.child_counts[parent].in_flow) });
+            if (used > max_precisely_summed_size) used = @call(.never_inline, holdToContentBox, .{ Ui, frame, FlowChildren(Ui).init(frame, parent), axis, content_box, gapsFor(parent_layout.child_gap, frame.child_counts[parent].in_flow) });
             used -= shrink(Ui, frame, .init(frame, parent), frame.child_counts[parent].all, axis, used - content_box);
         }
         frame.content_size[parent][a] = used + padding;
     }
 }
 
-/// Past this, an `f32` sum of sizes keeps less than a 128th of a unit, so
-/// the rounding of its additions can add up past the layout's tolerance.
-const finely_summed_most = 0x1p16;
+/// Above this, an `f32` sum keeps less than 1/128 unit, so rounding can pass
+/// `tolerance`.
+const max_precisely_summed_size = 0x1p16;
 
-/// Brings each shrinkable child larger than the content box down to it, or
-/// to its minimum, as shrinking would anyway, and returns the flow's size
-/// summed again. A child as tall as a million rows then adds none of its
-/// rounding to the overflow that shrinking takes back.
+/// Brings each shrinkable child larger than the content box down to it, but not
+/// below its minimum, and returns the new sum. A huge child then adds no
+/// rounding to the overflow.
 fn holdToContentBox(comptime Ui: type, frame: *Ui.Frame, flow: FlowChildren(Ui), comptime axis: Axis, content_box: f32, gaps: f32) f32 {
     const a = @intFromEnum(axis);
     var used = gaps;
@@ -361,9 +343,8 @@ fn holdToContentBox(comptime Ui: type, frame: *Ui.Frame, flow: FlowChildren(Ui),
     return used;
 }
 
-/// What a line's children ask of its axis before free space is handed out.
-/// `distribute` keeps its own copy of these steps for a row that does not
-/// wrap: sharing them made the box tree's `endFrame` 1.5% more instructions.
+/// `distribute` keeps its own copy of these steps for rows that do not wrap:
+/// sharing them cost 1.5% more `endFrame` instructions.
 const FlowTotals = struct {
     used: f32 = 0,
     grow_weight: f32 = 0,
@@ -378,9 +359,6 @@ const FlowTotals = struct {
     }
 };
 
-/// Sizes a `percent` child from the content box and holds a
-/// `grow_from_min` child at its minimum, the floor it grows past from
-/// `min`, then adds the child to the totals.
 inline fn resolveFlowChild(comptime Ui: type, frame: *Ui.Frame, child: Ui.Index, comptime axis: Axis, content_box: f32, totals: *FlowTotals) void {
     const a = @intFromEnum(axis);
     const sizing = frame.sizingOf(child, axis);
@@ -400,8 +378,7 @@ inline fn resolveFlowChild(comptime Ui: type, frame: *Ui.Frame, child: Ui.Index,
     totals.used += frame.size[child][a];
 }
 
-/// Hands the free space to the growing children, or takes the overflow
-/// from the shrinkable ones. Returns the size the flow ends up using.
+/// Returns the size the flow uses.
 inline fn settleFlow(comptime Ui: type, frame: *Ui.Frame, children: FlowChildren(Ui), flow_count: usize, comptime axis: Axis, content_box: f32, totals: FlowTotals, scrolls: bool) f32 {
     const a = @intFromEnum(axis);
     var used = totals.used;
@@ -426,10 +403,8 @@ inline fn settleFlow(comptime Ui: type, frame: *Ui.Frame, children: FlowChildren
     return used;
 }
 
-/// Pass 2 for a wrapping row: each child goes on the current line if it
-/// fits there at the size its rule asks for before free space is handed
-/// out, and otherwise starts a new line, as a first child always does.
-/// Each line then shares its free space or overflow as a row would.
+/// A child starts a new line unless it fits, at its pre-grow size, on the
+/// current one.
 fn breakLines(comptime Ui: type, frame: *Ui.Frame, row: Ui.Index) void {
     const row_layout = frame.layoutOf(row);
     const padding = row_layout.padding.total(.x);
@@ -460,8 +435,7 @@ fn breakLines(comptime Ui: type, frame: *Ui.Frame, row: Ui.Index) void {
     frame.content_size[row][0] = widest_line + padding;
 }
 
-/// Pass 5 for a wrapping row: a line is as tall as its tallest child, and
-/// a growing child stretches to its line's height, not the row's.
+/// Growing children stretch to their line's height, not the row's.
 fn stretchLines(comptime Ui: type, frame: *Ui.Frame, row: Ui.Index) void {
     const row_layout = frame.layoutOf(row);
     const padding = row_layout.padding.total(.y);
@@ -491,9 +465,8 @@ fn stretchLines(comptime Ui: type, frame: *Ui.Frame, row: Ui.Index) void {
     frame.content_size[row][1] = lines_height + gapsFor(row_layout.child_gap, line_count) + padding;
 }
 
-/// `grow` and `percent` on a floating element resolve against the box it
-/// attaches to: the viewport for `.root`, and otherwise the parent (an
-/// `.element` target may not be sized yet when its parent is visited).
+/// An `.element` target may not be sized yet, so it resolves against the
+/// parent.
 fn sizeFloatingChildren(comptime Ui: type, frame: *Ui.Frame, parent: Ui.Index, comptime axis: Axis) void {
     const a = @intFromEnum(axis);
     var children = frame.children(parent);
@@ -512,10 +485,8 @@ fn sizeFloatingChildren(comptime Ui: type, frame: *Ui.Frame, parent: Ui.Index, c
     }
 }
 
-/// Free space goes to `grow` children in proportion to their weights. A
-/// child that reaches its max is clamped and the rest is redistributed;
-/// each round clamps at least one child, so this ends. Returns the space
-/// handed out.
+/// Each round clamps at least one child at its max, so this ends. Returns the
+/// space handed out.
 fn grow(comptime Ui: type, frame: *Ui.Frame, flow: FlowChildren(Ui), comptime axis: Axis, free_space: f32) f32 {
     const a = @intFromEnum(axis);
     var remaining = free_space;
@@ -556,15 +527,9 @@ fn canGrow(comptime Ui: type, frame: *const Ui.Frame, child: Ui.Index, comptime 
     return sizing.rule == .grow and sizing.amount > 0 and frame.size[child][@intFromEnum(axis)] < sizing.max - tolerance;
 }
 
-/// With a `.grow_from_min` child among them, free space goes to growing
-/// children by weight, one `share` for all: each ends at
-/// `clamp(start + share × weight, floor, max)`. A `.grow` child
-/// starts at its content's size, which is also its floor; a
-/// `.grow_from_min` child starts at its `min` and is held at its floor, the
-/// content's minimum, until the share passes it. `share` rises from 0
-/// through each point where a child leaves its floor or reaches its max,
-/// until the free space is filled, so each child bends at most twice and
-/// this ends. Returns the space handed out.
+/// One `share` for all: each child ends at `clamp(start + share × weight,
+/// floor, max)`. `share` steps through each child's two bends, so this ends.
+/// Returns the space handed out.
 fn growFromMin(comptime Ui: type, frame: *Ui.Frame, flow: FlowChildren(Ui), flow_count: usize, comptime axis: Axis, free_space: f32) f32 {
     const a = @intFromEnum(axis);
     var share: f32 = 0;
@@ -617,10 +582,8 @@ inline fn growStart(sizing: style.Sizing, floor: f32) f32 {
     return if (sizing.rule == .grow_from_min) sizing.min else floor;
 }
 
-/// Overflow is taken from the largest shrinkable children first, levelling
-/// them down to the next largest, never below a child's minimum. Each
-/// round levels a group, resolves the deficit, or retires a child at its
-/// minimum, so this ends. Returns the size taken away.
+/// Levels the largest shrinkable children down to the next largest, never below
+/// a minimum. Returns the size taken.
 fn shrink(comptime Ui: type, frame: *Ui.Frame, flow: FlowChildren(Ui), flow_count: usize, comptime axis: Axis, overflow: f32) f32 {
     const a = @intFromEnum(axis);
     var deficit = overflow;
@@ -672,7 +635,6 @@ fn canShrink(comptime Ui: type, frame: *const Ui.Frame, child: Ui.Index, comptim
     return frame.sizingOf(child, axis).rule != .fixed and frame.size[child][a] > frame.min_size[child][a] + tolerance;
 }
 
-/// Pass 3: with widths known, wrap every text element into lines.
 fn wrapTexts(comptime Ui: type, ui: *Ui, frame: *Ui.Frame) void {
     if (!Ui.has_text) return;
     for (frame.texts[0..frame.text_count]) |*record| {
@@ -725,18 +687,10 @@ fn wrapOrReuseLines(comptime Ui: type, ui: *Ui, frame: *Ui.Frame, record: *const
     return fitted;
 }
 
-/// Pass 6, one forward pass in declaration order. Parents come before
-/// their children, so an element's position is final when it is reached,
-/// and it places its flow children then. A floating element is placed when
-/// it is reached, against its target, which is already placed if declared
-/// earlier; one whose target comes later is placed against its parent
-/// first, and again with its subtree once the pass has placed the target.
-///
-/// Until it meets a parent that mirrors its children, the pass runs
-/// without working out which elements are mirrored, so a frame without
-/// one pays only for looking. When it meets one, it starts again,
-/// mirroring. Only a parent's mirroring moves anything: a leaf's places
-/// nothing, and a floating element's anchors follow its parent's.
+/// Parents come first, so each element's position is final when it places its
+/// children. A floating element whose target comes later is placed against its
+/// parent, then again after the target. Runs without mirroring until a parent
+/// mirrors, then starts again.
 fn position(comptime Ui: type, ui: *Ui, frame: *Ui.Frame) void {
     if (!frame.may_mirror and positionUnlessMirrored(Ui, ui, frame, false)) return;
     frame.may_mirror = true;
@@ -768,9 +722,7 @@ inline fn mirrorsChildren(element_layout: *const style.Layout) bool {
     return element_layout.direction == .right_to_left or element_layout.mirrored != .inherit;
 }
 
-/// Parents come first, so the parent's mirroring is already known. A
-/// reversed text's lines are aligned by swapping its alignment's start and
-/// end.
+/// Relies on parents coming first.
 fn resolveMirroring(comptime Ui: type, ui: *const Ui, frame: *Ui.Frame, element: Ui.Index) void {
     const element_layout = frame.layoutOf(element);
     const flags = &frame.flags[element];
@@ -804,10 +756,6 @@ inline fn placeChildrenOf(comptime Ui: type, ui: *Ui, frame: *Ui.Frame, parent: 
     }
 }
 
-/// A wrapping row's lines go down from the top of its content box. The
-/// alignment's `y` places them as a group and each child within its line,
-/// and its `x` places each line along the row. A reversed row reflects its
-/// children across its box, as `placeChildren` does.
 fn placeLines(comptime Ui: type, ui: *Ui, frame: *Ui.Frame, row: Ui.Index, comptime may_mirror: bool) void {
     const row_layout = frame.layoutOf(row);
     const padding = row_layout.padding;
@@ -865,10 +813,7 @@ fn placeAfterLaterTargets(comptime Ui: type, ui: *Ui, frame: *Ui.Frame, first: U
     }
 }
 
-/// Specialized by the flow's axis, so no coordinate is indexed at run time.
-/// A reversed parent places its children as if it were not, then reflects
-/// them across its box, which carries its padding, alignment and scroll
-/// offset over with them.
+/// Reflecting after placing carries padding, alignment and scroll offset over.
 inline fn placeChildren(comptime Ui: type, ui: *Ui, frame: *Ui.Frame, parent: Ui.Index, comptime flow_axis: Axis, comptime may_mirror: bool) void {
     const along = @intFromEnum(flow_axis);
     const across = 1 - along;
@@ -900,10 +845,8 @@ inline fn placeChildren(comptime Ui: type, ui: *Ui, frame: *Ui.Frame, parent: Ui
     }
 }
 
-/// The element a floating element attaches to, or null for the viewport.
-/// A target that does not exist, or lies inside the floating element's own
-/// subtree, falls back to the parent: the subtree's position would depend
-/// on itself.
+/// Null for the viewport. A missing target, or one inside its own subtree,
+/// falls back to the parent.
 pub fn targetOf(comptime Ui: type, frame: *const Ui.Frame, floating: Ui.Index) ?Ui.Index {
     const parent = frame.parent[floating];
     return switch (frame.floatingOf(floating).attach_to) {
@@ -918,10 +861,8 @@ pub fn targetOf(comptime Ui: type, frame: *const Ui.Frame, floating: Ui.Index) ?
 
 const PlacedTargets = enum { earlier_targets, all_targets };
 
-/// Returns false when the target comes later and is not placed yet, in
-/// which case the element is placed against its parent for now.
-/// A reversed parent reflects its floating children's anchors, attach
-/// points and offsets across the box they attach to.
+/// Returns false when the target comes later; it is then placed against its
+/// parent.
 fn placeFloating(comptime Ui: type, frame: *Ui.Frame, floating: Ui.Index, comptime placed: PlacedTargets, comptime may_mirror: bool) bool {
     const config = frame.floatingOf(floating);
     const parent = frame.parent[floating];
@@ -956,8 +897,8 @@ inline fn scrollOffset(comptime Ui: type, ui: *Ui, frame: *const Ui.Frame, paren
     return @call(.never_inline, clampedScrollOffset, .{ Ui, ui, frame, parent });
 }
 
-/// Kept out of line: few elements scroll, and inlined, the state table
-/// lookup makes `startChildren` save and restore registers for every parent.
+/// Out of line: few elements scroll, and inlined, the state lookup costs
+/// register saves for every parent placed.
 fn clampedScrollOffset(comptime Ui: type, ui: *Ui, frame: *const Ui.Frame, parent: Ui.Index) [2]f32 {
     const flags = frame.flags[parent];
     const scroll = ui.memory.states.get(frame.element_id[parent], interaction.ScrollState, ui.stateGeneration(), .create) orelse return .{ 0, 0 };
