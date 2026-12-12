@@ -918,64 +918,54 @@ pub const views_parts = [_]Part{
     .minimap_viewport,
 };
 
-/// How a widget moves a value it draws toward the skin's next one: at once,
-/// or through `zui.motion.tween` or `zui.motion.spring`, which land at once
-/// under reduced motion.
+/// How a widget moves a value it draws toward the skin's next one.
 pub const Motion = union(enum) {
     none,
     tween: zui.motion.TweenOptions,
     spring: zui.motion.SpringOptions,
 };
 
-/// What a skin's `zuiStyle` returns for one `Part` in one state, in the
-/// context's own color and text types. A part reads only the fields its
-/// `Part` tag lists; the rest are ignored.
+/// What a skin's `zuiStyle` returns for one `Part` in one state; a part reads
+/// only the fields its `Part` tag lists.
 pub fn Style(comptime Ui: type) type {
     return struct {
-        /// None when null.
         background: ?Ui.Color = null,
-        /// How far a panel or a bar blurs what lies beneath it, its
-        /// background the tint over the blur; 0 does not blur.
+        /// How far a panel or a bar blurs what lies beneath it, tinted by
+        /// `background`; 0 does not blur.
         backdrop_blur_radius: f32 = 0,
-        /// Drawn while the element does not have keyboard focus.
         border: ?Ui.Border = null,
-        /// Drawn in place of `border` while the element has keyboard focus,
-        /// which it keeps while hovered or pressed.
+        /// Replaces `border` while the element has keyboard focus, even when
+        /// hovered or pressed.
         focus_ring: ?Ui.Border = null,
         corner_radius: zui.CornerRadius = .zero,
         corner_shape: zui.CornerShape = .round,
-        /// Drawn beneath a popup.
         shadow: ?Ui.Shadow = null,
         /// Always laid out on one line.
         text: Ui.TextStyle = .{},
-        /// Width and height in layout units, where the part is a fixed size.
         size: [2]f32 = .{ 0, 0 },
         padding: zui.Edges = .zero,
         gap: f32 = 0,
         /// An indicator's text, such as a dropdown's arrow.
         glyph: []const u8 = "",
-        /// The `z` an overlay takes: a popup's backdrop takes it and its
-        /// panel the next one up, in the stacking context it is declared in,
-        /// and a scrim, a dialog, a toast or a tooltip takes it in the root's.
+        /// The `z` an overlay takes: a popup's backdrop this one and its panel
+        /// the next, in the context it opens in; a scrim, a dialog, a toast or
+        /// a tooltip this one in the root's.
         layer: i16 = 0,
-        /// Drawn at this scale about its center, where the context draws
-        /// transforms.
+        /// Scales the part about its center, where the context draws transforms.
         scale: f32 = 1,
-        /// How a part that moves or fades follows this style.
         motion: Motion = .none,
-        /// How a part that leaves keeps drawing as it fades, where the
-        /// context keeps exit ghosts; null leaves at once.
+        /// How a leaving part fades, where the context keeps exit ghosts; null
+        /// leaves at once.
         exit: ?zui.Exit = null,
 
-        /// For the effects of a panel or a bar in this style; null where it
-        /// does not blur.
+        /// The blur a panel or a bar draws beneath itself; null where it does
+        /// not blur.
         pub fn backdropBlur(style: @This()) ?Ui.BackdropBlur {
             if (Ui.limits.max_effects == 0 or !(style.backdrop_blur_radius > 0)) return null;
             return .{ .radius = style.backdrop_blur_radius, .tint = style.background orelse return null };
         }
 
-        /// The background a panel or a bar draws itself: null where its
-        /// `backdropBlur` draws it.
+        /// Null where `backdropBlur` draws the background.
         pub fn backgroundOverBackdrop(style: @This()) ?Ui.Color {
             return if (style.backdropBlur() != null) null else style.background;
         }
@@ -995,8 +985,8 @@ pub fn Style(comptime Ui: type) type {
 /// pub fn zuiIcon(skin: *const Skin, name: zui.design.Icon) ?zui.design.IconGlyph
 /// ```
 ///
-/// and no other `zui`-prefixed declaration. A skin without `zuiIcon`, or
-/// one that returns null, has no icon font.
+/// and no other `zui`-prefixed declaration. A skin without `zuiIcon`, or one
+/// returning null, has no icon font.
 pub fn expectSkin(comptime Ui: type, comptime Skin: type) void {
     const name = @typeName(Skin);
     if (@typeInfo(Skin) != .@"struct") @compileError("zui_widgets: a skin must be a struct type, got " ++ name);
@@ -1018,9 +1008,7 @@ pub fn expectSkin(comptime Ui: type, comptime Skin: type) void {
 }
 
 /// zui's own skin, every part styled from `tokens`, which the application
-/// resolves again when a preference changes, so the widgets follow the
-/// theme, contrast, density, text scale and color adjustment it was resolved
-/// for.
+/// resolves again when a preference changes.
 ///
 /// ```zig
 /// var tokens: zui.design.Tokens(Ui, void) = .{};
@@ -1340,7 +1328,7 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
                 .avatar_medium => sized(skin.styled(.avatar_medium, state), .{ avatar_sides.get(.medium), 0 }),
                 .avatar_large => sized(skin.styled(.avatar_large, state), .{ avatar_sides.get(.large), 0 }),
                 .avatar_xlarge => sized(skin.styled(.avatar_xlarge, state), .{ avatar_sides.get(.xlarge), 0 }),
-                inline .avatar_blue, .avatar_violet, .avatar_rose, .avatar_coral, .avatar_amber, .avatar_green, .avatar_teal, .avatar_graphite => |category_part| skin.categorical(comptime categoryOfAvatar(category_part)),
+                inline .avatar_blue, .avatar_violet, .avatar_rose, .avatar_coral, .avatar_amber, .avatar_green, .avatar_teal, .avatar_graphite => |category_part| skin.categoryAvatar(comptime categoryOfAvatar(category_part)),
                 .avatar_overflow => skin.styled(.avatar_overflow, state),
                 .avatar_stack => skin.ringed(skin.styled(.avatar_stack, state)),
                 .avatar_presence_online => skin.ringed(skin.styled(.avatar_presence_online, state)),
@@ -1519,19 +1507,14 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
             };
         }
 
-        /// A strip of the color picker is the approved 12 tall, and takes
-        /// the pointer across the pointer's target floor.
         fn colorStrip(skin: *const Skin, designed: Designed.Part, state: zui.WidgetState) Style(Ui) {
             return sized(skin.styled(designed, state), .{ @max(color_strip_thickness, skin.tokens.target_floors.get(.pointer)), color_strip_thickness });
         }
 
-        /// A dot `side` across, ringed outside that in the surface beneath it.
         fn ringedDot(skin: *const Skin, designed: Designed.Part, state: zui.WidgetState, side: f32) Style(Ui) {
             return skin.ringed(sized(skin.styled(designed, state), @splat(side + 2 * skin.surfaceRingWidth())));
         }
 
-        /// The accent first, then the categories in the order the chart's
-        /// series take them.
         fn seriesFill(skin: *const Skin, index: usize) Style(Ui) {
             const tokens = skin.tokens;
             const fill = if (index == 0) tokens.colors.get(.idle).get(.accent) else tokens.categories.get(chart_series_categories[index - 1]).fill;
@@ -1542,7 +1525,6 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
             return (std.fmt.parseInt(usize, @tagName(part)["chart_series_".len..], 10) catch unreachable) - 1;
         }
 
-        /// A node at `elevation`, its rows as tall as a small control.
         fn graphNode(skin: *const Skin, designed: Designed.Part, state: zui.WidgetState, elevation: zui.design.Elevation, border_width: f32) Style(Ui) {
             const tokens = skin.tokens;
             var node = sized(skin.styled(designed, state), .{ 0, tokens.control_heights.get(.small) });
@@ -1560,9 +1542,6 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
             return zone;
         }
 
-        /// A table's rows are as tall as a large control, and as a medium
-        /// one at the compact density; the pointer over one tints it at half
-        /// the hover's strength.
         fn tableRow(skin: *const Skin, designed: Designed.Part, state: zui.WidgetState) Style(Ui) {
             const tokens = skin.tokens;
             const compact = skin.heightBeforeTextScale(.small) == small_control_compact_height;
@@ -1574,20 +1553,16 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
             return row;
         }
 
-        /// A tree indents each level by the `l` tier.
         fn treeRow(skin: *const Skin, designed: Designed.Part, state: zui.WidgetState) Style(Ui) {
             const tokens = skin.tokens;
             return sized(skin.styled(designed, state), .{ tokens.space(.l), tokens.control_heights.get(.medium) });
         }
 
-        /// A badge is 18, 20 and 22 tall at the three densities.
         fn badge(skin: *const Skin, designed: Designed.Part, state: zui.WidgetState) Style(Ui) {
             return sized(skin.styled(designed, state), .{ 0, badge_least_height + (skin.heightBeforeTextScale(.small) - small_control_compact_height) / 2 });
         }
 
-        /// An avatar without its image, in `category`'s container and the
-        /// text on it.
-        fn categorical(skin: *const Skin, category: zui.design.Category) Style(Ui) {
+        fn categoryAvatar(skin: *const Skin, category: zui.design.Category) Style(Ui) {
             const tokens = skin.tokens;
             const colors = tokens.categories.get(category);
             var text_style = tokens.text_styles.get(.label_strong);
@@ -1604,7 +1579,6 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
             return @field(zui.design.Category, @tagName(part)["avatar_".len..]);
         }
 
-        /// The ring a dot or an avatar draws in the surface beneath it.
         fn ringed(skin: *const Skin, style: Style(Ui)) Style(Ui) {
             var with_ring = style;
             if (with_ring.border) |*border| border.widths = .all(skin.surfaceRingWidth());
@@ -1615,14 +1589,12 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
             return surface_ring_in_outlines * skin.tokens.outline_width;
         }
 
-        /// The system blurs its own material, so chrome that shows it draws
-        /// its tint alone.
+        /// The system blurs its own material, so chrome over it draws only its
+        /// tint.
         fn chromeBlurRadius(skin: *const Skin, environment: *const zui.Environment) f32 {
             return if (environment.system_material) 0 else skin.tokens.blurRadiusOf(.surface_chrome);
         }
 
-        /// A popup standing at `elevation`: that level's surface, rim and
-        /// shadow.
         fn lifted(skin: *const Skin, designed: Designed.Part, state: zui.WidgetState, elevation: zui.design.Elevation) Style(Ui) {
             const tokens = skin.tokens;
             const lift = tokens.elevations.get(elevation);
@@ -1635,8 +1607,6 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
             return panel;
         }
 
-        /// The approved item is as tall as a medium control, its corners
-        /// the panel's less the panel's padding.
         fn menuItem(skin: *const Skin, designed: Designed.Part, state: zui.WidgetState) Style(Ui) {
             const tokens = skin.tokens;
             var item = sized(skin.styled(designed, state), .{ 0, tokens.control_heights.get(.medium) });
@@ -1658,8 +1628,6 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
             return circle;
         }
 
-        /// The approved switch is 32 by 20, 40 by 24 and 48 by 28 at the
-        /// three densities.
         fn toggleTrack(skin: *const Skin, designed: Designed.Part, state: zui.WidgetState) Style(Ui) {
             const height = skin.toggleTrackHeight();
             var track = sized(skin.styled(designed, state), .{ 2 * height - 8, height });
@@ -1681,7 +1649,6 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
             return skin.heightBeforeTextScale(.small) - 4;
         }
 
-        /// The groove's control corner, less its padding, for what sits in it.
         fn nestedInGroove(skin: *const Skin) zui.CornerRadius {
             return nestedCorner(skin.tokens.corner_radii.get(.control), skin.tokens.space(.hair));
         }
@@ -1695,10 +1662,8 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
             };
         }
 
-        /// A part standing at `elevation`: the rim and the shadow of that
-        /// level, on the raised surface at rest. A state lifts or presses
-        /// the part rather than tinting it, so the muted text on it keeps
-        /// its contrast.
+        /// A state lifts or presses the part rather than tinting it, so muted
+        /// text on it keeps its contrast.
         fn raised(skin: *const Skin, designed: Designed.Part, state: zui.WidgetState, elevation: zui.design.Elevation) Style(Ui) {
             const tokens = skin.tokens;
             const resting = tokens.elevations.get(.raised);
@@ -1710,8 +1675,6 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
             return part;
         }
 
-        /// The approved thumb is 6, 8 and 10 thick at rest at the three
-        /// densities, and 4 more while the pointer is over its track.
         fn scrollThumb(skin: *const Skin, state: zui.WidgetState) Style(Ui) {
             const tokens = skin.tokens;
             const resting_thickness = (skin.heightBeforeTextScale(.medium) - 4) / 4;
@@ -1744,7 +1707,6 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
             return sized(skin.styled(designed, state), .{ skin.tokens.icon_sizes.get(size), skin.tokens.control_heights.get(size) });
         }
 
-        /// A pressed control shrinks to the design's press scale.
         fn button(skin: *const Skin, designed: Designed.Part, state: zui.WidgetState) Style(Ui) {
             var pressable = skin.styled(designed, state);
             pressable.motion = .{ .tween = skin.tokens.motion.press };
@@ -1756,7 +1718,6 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
             return skin.tokens.control_heights.get(.medium) - 2 * skin.tokens.space(.hair);
         }
 
-        /// The approved checkbox is 16, 18 and 20 at the three densities.
         fn checkboxSide(skin: *const Skin) f32 {
             return skin.heightBeforeTextScale(.small) / 2 + 4;
         }
@@ -1823,11 +1784,11 @@ const caret_width = 2;
 const shortest_blink_ns = 50 * std.time.ns_per_ms;
 const slider_bubble_offset = 8;
 const slider_tick_side = 4;
-/// A slider of more steps draws no ticks, which would run together.
+/// More steps draw no ticks, which would run together.
 const slider_ticks_most = 64;
 const text_field_error_border_in_state_outlines = 2;
-/// Beyond the checkbox's border, which a selected radio's ring is, so the
-/// ring leaves a dot of its fill in the middle.
+/// Added to the checkbox's border, so a selected radio's ring leaves a dot of
+/// its fill in the middle.
 const radio_mark_ring_widening = 4;
 const segmented_separator_share = 0.5;
 const link_underline_thickness = 1;
@@ -1836,45 +1797,37 @@ const toggle_thumb_inset = 2;
 const toggle_thumb_pressed_widening = 4;
 /// A number stepper's value is at least as wide as these digits.
 const stepper_value_widest = "0000";
-/// How far the pointer moves along a number stepper's value per step it
-/// scrubs.
+/// Pointer travel along a number stepper's value per step it scrubs.
 const stepper_scrub_distance = 4;
 const error_icon_side = 12;
-/// Popups paint at this `z` and the next one up in the context they open
-/// in, over a dialog's or a popover's content. Dialogs, toasts, the command
-/// palette and tooltips paint in the root's context wherever they are
-/// declared, above the popups there, so a dialog opened in a popover covers
-/// it. A dialog's scrim and panel share a `z`, so a dialog opened in another
-/// paints both above it.
+/// Popups paint at this `z` and the next in the context they open in.
+/// Dialogs, toasts, the command palette and tooltips paint in the root's
+/// context, above its popups, so a dialog opened in a popover covers it.
+/// A dialog's scrim and panel share a `z`, so a nested dialog covers both.
 const popup_layer = 100;
 const dialog_layer = 102;
 const toast_layer = 104;
 const tooltip_layer = 120;
 const tooltip_greatest_width = 240;
 const tooltip_delay_seconds = 0.5;
-/// A tooltip shows at once within this long of another closing, as the
-/// pointer moves along a toolbar.
+/// A tooltip within this long of another closing shows at once.
 const tooltip_warm_seconds = 0.3;
 const menu_least_width = 200;
 const menu_greatest_width = 320;
-/// Up and Down skip the disabled ones among a menu's first this many items.
+/// Up and Down skip disabled items only among a menu's first this many.
 const menu_items_tracked = 64;
 const popover_greatest_width = 360;
 const dialog_greatest_width = 480;
-/// A dialog in a window narrower than this is a sheet along its bottom.
 const bottom_sheet_below_width = 600;
 const toast_greatest_width = 420;
 const toast_tucked_scale = 0.96;
 const toast_seconds = 5;
-/// Shown at once; the rest wait their turn.
 const toasts_shown_most = 3;
 const toast_message_capacity = 160;
 const toast_action_capacity = 32;
-/// How far an overlay slides as it enters, toward where it settles.
 const enter_slide = 8;
 const toast_enter_slide = 24;
 const enter_scale = 0.96;
-/// An overlay kept inside the window stays this far from its edges.
 const viewport_margin = 8;
 const card_pressed_scale = 0.985;
 const scroll_thumb_widening = 4;
@@ -1889,21 +1842,16 @@ const tab_indicator_thickness = 2;
 const badge_least_height = 18;
 const small_control_compact_height = 24;
 const badge_dot_side = 8;
-/// Shown in place of a count past it, as "99+".
 const badge_count_most = 99;
-/// Of a dot, an avatar in a stack and a presence dot, in the surface beneath.
 const surface_ring_in_outlines = 2;
-/// The most bytes of a readout's formatted value; a longer value shows the
-/// readout's overflow text.
+/// A longer formatted value shows the readout's overflow text.
 pub const readout_value_capacity = 32;
 const spinner_period_seconds = 0.9;
 const spinner_sweep_turns = 0.25;
-/// The arc is drawn as this many overlapping dots along its sweep.
 const spinner_arc_dots = 7;
 const skeleton_shimmer_period_seconds = 1.6;
 const skeleton_line_corner_radius = 4;
-/// A line stands for text this share of its type's size tall: about its
-/// x-height, times 1.6.
+/// Of the type's size: about its x-height, times 1.6.
 const skeleton_line_share = 0.4 * 1.6;
 const skeleton_last_line_share = 0.6;
 const shimmer_share = 0.4;
@@ -1911,7 +1859,7 @@ const shimmer_alpha = 0.6;
 const empty_state_illustration_side = 96;
 const empty_state_icon_side = 48;
 const empty_state_measure_characters = 40;
-/// Running text's mean advance as a share of its size.
+/// Mean advance as a share of the type's size.
 const average_character_share = 0.5;
 const avatar_sides: std.EnumArray(AvatarSize, f32) = .init(.{ .small = 24, .medium = 32, .large = 48, .xlarge = 72 });
 const avatar_presence_least_side = 8;
@@ -1919,14 +1867,12 @@ const progress_track_thickness = 4;
 const progress_motion: zui.motion.TweenOptions = .{ .duration = 0.3, .easing = .ease_out };
 const progress_period_seconds = 1.4;
 const progress_indeterminate_share = 0.3;
-/// The least opacity an indeterminate bar pulses down to under reduced
-/// motion.
+/// Under reduced motion, an indeterminate bar pulses down to this opacity.
 const progress_pulse_least_alpha = 0.4;
 const image_fade_in: zui.motion.TweenOptions = .{ .duration = 0.2, .easing = .ease_out };
 const banner_close_hover_share = 0.12;
 const table_row_hover_share = 0.5;
-/// The approved width a table's resize handle and a split pane's divider
-/// take the pointer in, which the pointer's target floor widens.
+/// Widened to the pointer's target floor.
 const resize_hit_width = 8;
 const split_divider_active_in_state_outlines = 3;
 const toolbar_separator_length = 20;
@@ -1983,7 +1929,6 @@ const scrollbar_idle_seconds = 0.8;
 const most_crumbs_shown = 4;
 const collapsed_crumbs_glyph = "…";
 
-/// `color` with its alpha scaled by `share`, in any context's color type.
 fn faded(color: anytype, share: f32) @TypeOf(color) {
     var clear = color;
     clear.a = 0;
@@ -1999,8 +1944,8 @@ const targetless_parts = targetless: {
     break :targetless parts;
 };
 
-/// The roles and tiers each part of `DesignSkin` is drawn in. Text on the
-/// page is drawn `.on` `page`, the surface beneath every widget.
+/// The roles and tiers of each part of `DesignSkin`; `page` is the surface
+/// beneath every widget.
 const Designed = struct {
     pub const Part = enum {
         page,
@@ -2797,7 +2742,6 @@ const Designed = struct {
         return .{ .surface = surface, .text = text, .type = .code, .on = on, .shape = .control, .padding = .{ .x = .xs } };
     }
 
-    /// A dot ringed in the surface beneath it.
     fn dotOf(comptime surface: zui.design.ColorChoice(void)) zui.design.PartAppearance(void) {
         return .{ .surface = surface, .outline = .surface, .shape = .indicator };
     }
@@ -2877,8 +2821,7 @@ const Designed = struct {
 };
 
 /// How much a button stands out: `primary` for the one main action,
-/// `secondary` and `tonal` for the others, `tertiary` with no fill until
-/// hovered, and `danger` for one that destroys.
+/// `tertiary` unfilled until hovered, `danger` for one that destroys.
 pub const ButtonVariant = enum {
     primary,
     secondary,
@@ -2897,8 +2840,8 @@ pub const ButtonVariant = enum {
     }
 };
 
-/// An icon button with no fill until hovered, `tertiary`; filled in the
-/// accent for the main action, `filled`; or in a soft fill, `tonal`.
+/// An icon button unfilled until hovered, `tertiary`; filled in the accent
+/// for the main action, `filled`; or softly filled, `tonal`.
 pub const IconButtonVariant = enum {
     tertiary,
     filled,
@@ -2913,8 +2856,6 @@ pub const IconButtonVariant = enum {
     }
 };
 
-/// The color of a label's text: the page's, muted for what is secondary, or
-/// the accent's.
 pub const LabelTone = enum {
     default,
     muted,
@@ -2929,8 +2870,8 @@ pub const LabelTone = enum {
     }
 };
 
-/// The part a control of `size` reads its height, its icon's side and its
-/// label's type from.
+/// The part a control of `size` reads its height, icon side and label type
+/// from.
 pub fn controlSizePart(size: zui.design.ControlSize) Part {
     return switch (size) {
         .small => .control_small,
@@ -2941,14 +2882,13 @@ pub fn controlSizePart(size: zui.design.ControlSize) Part {
 
 pub const DividerAxis = enum { horizontal, vertical };
 
-/// Where a divider stops short of its parent's edges: at the leading one, as
-/// between rows that start with an inset label, or at both.
+/// Where a divider stops short of its parent's edges: the leading one, as
+/// under an inset label, or both.
 pub const DividerInset = enum { none, leading, both };
 
 pub const ScrollAxis = enum { vertical, horizontal, both };
 
-/// The surface an edge of a scroll area fades into where more content lies
-/// beyond it.
+/// The surface a scroll area's edge fades into where more content lies beyond.
 pub const EdgeFade = enum { none, page, card };
 
 /// `.underline` for a page's sections, `.pill` for views of one thing in a
@@ -2959,25 +2899,23 @@ pub const TabsStyle = enum { underline, pill };
 /// it.
 pub const NavigationItem = struct {
     label: []const u8,
-    /// Shown at the row's end, such as how many items are unread; none when
-    /// empty.
+    /// Shown at the row's end, such as how many items are unread.
     count: []const u8 = "",
-    /// The keys that reach the place, shown at the row's end after its
-    /// count, such as "Ctrl+1"; none when empty.
+    /// The keys that reach the place, shown after `count`, such as "Ctrl+1".
     shortcut: []const u8 = "",
-    /// A heading, which is never selected.
+    /// Never selected.
     heading: bool = false,
 };
 
-/// The side of its anchor an overlay opens on: below or above it, or
-/// beside it at the reading direction's start or end. Where the window
-/// has no room on that side and has it on the opposite one, it flips.
+/// The side of its anchor an overlay opens on, flipped where only the
+/// opposite side has room; `leading` and `trailing` follow the reading
+/// direction.
 pub const Placement = enum { below, above, leading, trailing };
 
 pub const ToastTone = enum { neutral, success, danger };
 
-/// How a banner stands out: `info` in the accent's container, and the
-/// three status containers.
+/// How a banner stands out: `info` in the accent's container, the rest in
+/// their status containers.
 pub const BannerTone = enum {
     info,
     success,
@@ -3003,8 +2941,6 @@ pub const BannerTone = enum {
     }
 };
 
-/// How a badge stands out: `neutral` and `accent`, and the three status
-/// tones.
 pub const BadgeTone = enum {
     neutral,
     accent,
@@ -3034,8 +2970,8 @@ pub const BadgeTone = enum {
     }
 };
 
-/// What a skeleton stands in for: lines of text, the last one shorter; a
-/// block, as an image; or a circle, as an avatar.
+/// What a skeleton stands in for: lines of text, the last one shorter; an
+/// image's block; or an avatar's circle.
 pub const SkeletonShape = union(enum) {
     lines: u8,
     block_aspect: f32,
@@ -3074,15 +3010,15 @@ pub const Presence = enum {
     }
 };
 
-/// The part an avatar without its image is drawn in: its category's.
+/// The part an avatar without its image is drawn in.
 pub fn categoryPart(category: zui.design.Category) Part {
     return switch (category) {
         inline else => |known| @field(Part, "avatar_" ++ @tagName(known)),
     };
 }
 
-/// The initials an avatar shows for `name`, in `buffer`: the first letter
-/// of its first word and of its last, upper-cased where it is ASCII.
+/// The first letters of `name`'s first and last words, in `buffer`, ASCII
+/// upper-cased.
 ///
 /// ```zig
 /// var buffer: [8]u8 = undefined;
@@ -3107,14 +3043,12 @@ fn copyFirstCharacter(word: []const u8, into: *[4]u8) usize {
 
 /// What `ToastQueue.push` shows.
 pub const Toast = struct {
-    /// Copied, cut at a character past 160 bytes.
+    /// Copied, up to 160 bytes, cut at a character boundary.
     message: []const u8,
-    /// A button's label, such as "Undo"; none when empty. Copied, cut at a
-    /// character past 32 bytes.
+    /// A button's label, such as "Undo"; copied, up to 32 bytes.
     action: []const u8 = "",
     tone: ToastTone = .neutral,
-    /// What `toasts` returns when its action is chosen, so the application
-    /// knows which toast it was.
+    /// What `toasts` returns when this toast's action is chosen.
     tag: u32 = 0,
 };
 
@@ -3185,7 +3119,6 @@ pub const ToastQueue = struct {
         return true;
     }
 
-    /// Oldest first.
     pub fn waiting(queue: *const ToastQueue) []const ToastEntry {
         return queue.entries[0..queue.len];
     }
@@ -3196,8 +3129,6 @@ pub const ToastQueue = struct {
     }
 };
 
-/// Copies as much of `bytes` as fits, cut at a character boundary, and
-/// returns how many bytes that was.
 fn copyCut(buffer: []u8, bytes: []const u8) usize {
     var count = @min(bytes.len, buffer.len);
     while (count > 0 and count < bytes.len and isContinuationByte(bytes[count])) count -= 1;
