@@ -1,13 +1,3 @@
-//! ```sh
-//! zig build bench-compare -- main               # the working tree against main
-//! zig build bench-compare -- 946405e~1 946405e  # two commits
-//! zig build bench-compare -- --calibrate        # HEAD against itself: save this machine's noise bands
-//! zig build bench-compare -- main --rounds 20   # a fixed number of rounds
-//! zig build bench-compare -- main --core 7 --require-quiet
-//! zig build bench-compare -- main --layouts 1   # one code and memory layout
-//! zig build bench-compare -- main --metric cycles # core cycles, through hardware counters (Linux)
-//! ```
-
 const std = @import("std");
 const builtin = @import("builtin");
 const Io = std.Io;

@@ -335,7 +335,9 @@ A change to zui itself is measured with zui's own steps:
 the highest-numbered logical CPU or the one `--core` names, and judges
 each scenario's change against the machine's noise, and
 `zig build counts` counts instructions under Callgrind, which no noise
-can move. [development.md](development.md#the-roots-steps) lists their
+can move: its executable is built for one CPU model, `x86_64_v3`, and
+simulates caches of a fixed geometry, so its counts match on every
+machine. [development.md](development.md#the-roots-steps) lists their
 flags, and the sections below how to trust their numbers.
 
 The drawing stage is measured from its own package, since the core never
