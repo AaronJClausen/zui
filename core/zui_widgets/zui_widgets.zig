@@ -87,7 +87,8 @@ fn LabelFromIdentifier(comptime identifier: []const u8) type {
     };
 }
 
-/// The path a `lasso` draws, kept by the application; points past `capacity` are dropped.
+/// The path a `lasso` draws, kept by the application; points past `capacity`
+/// are dropped.
 pub const Lasso = struct {
     buffer: [capacity][2]f32 = undefined,
     len: usize = 0,
@@ -107,7 +108,8 @@ pub const Lasso = struct {
     }
 };
 
-/// Every element a widget asks its skin to style; each tag lists the `Style` fields its widget reads.
+/// Every element a widget asks its skin to style; each tag lists the `Style`
+/// fields its widget reads.
 pub const Part = enum {
     /// `label`, and `labelWith` in the `body` role and the `default` tone:
     /// `text`.
@@ -152,8 +154,8 @@ pub const Part = enum {
     button_tonal,
     button_tertiary,
     button_danger,
-    /// `checkbox`'s row: `size[0]` for its least width, `size[1]`, `gap` and its
-    /// label's `text`.
+    /// `checkbox`'s row: `size[0]` for its least width, `size[1]`, `gap` and
+    /// its label's `text`.
     checkbox,
     /// The box while unchecked: `background`, `border`, `focus_ring`,
     /// `corner_radius` and `size`.
@@ -210,7 +212,8 @@ pub const Part = enum {
     /// The button's indicator: `glyph` and `text`.
     dropdown_indicator,
     /// The open list: `background`, `backdrop_blur_radius`, `border`,
-    /// `corner_radius`, `shadow`, `padding`, `gap` between it and the button, and `layer`.
+    /// `corner_radius`, `shadow`, `padding`, `gap` between it and the button,
+    /// and `layer`.
     dropdown_popup,
     /// An option in the list: `background`, `border`, `focus_ring`,
     /// `corner_radius`, `size[1]`, `padding` and `text`.
@@ -380,15 +383,16 @@ pub const Part = enum {
     toggle_thumb,
     /// Read as `toggle_thumb`.
     toggle_thumb_on,
-    /// `tooltip`'s bubble: `background`, `backdrop_blur_radius`, `corner_radius`, `shadow`,
-    /// `padding`, `text`, `size[0]` for its greatest width, `gap` from its
-    /// anchor, `layer`, `motion` as it enters and `exit` as it leaves.
+    /// `tooltip`'s bubble: `background`, `backdrop_blur_radius`,
+    /// `corner_radius`, `shadow`, `padding`, `text`, `size[0]` for its greatest
+    /// width, `gap` from its anchor, `layer`, `motion` as it enters and `exit`
+    /// as it leaves.
     tooltip,
     /// The shortcut after a tooltip's text: `text`, and `gap` before it.
     tooltip_shortcut,
     /// `menu`'s panel: `background`, `backdrop_blur_radius`, `border`,
-    /// `corner_radius`, `shadow`, `padding`, `size` for its least and greatest width, `gap` from its
-    /// anchor, `layer`, `motion` and `exit`.
+    /// `corner_radius`, `shadow`, `padding`, `size` for its least and greatest
+    /// width, `gap` from its anchor, `layer`, `motion` and `exit`.
     menu,
     /// A menu's item: `background`, `border`, `focus_ring`,
     /// `corner_radius`, `size[1]`, `padding`, `gap` and `text`.
@@ -407,16 +411,16 @@ pub const Part = enum {
     menu_separator,
     /// A group's label: `text` and `padding`.
     menu_section,
-    /// `popover`'s panel: `background`, `backdrop_blur_radius`, `border`, `corner_radius`,
-    /// `shadow`, `padding`, `size[0]` for its greatest width, `gap` from its
-    /// anchor, `layer`, `motion` and `exit`.
+    /// `popover`'s panel: `background`, `backdrop_blur_radius`, `border`,
+    /// `corner_radius`, `shadow`, `padding`, `size[0]` for its greatest width,
+    /// `gap` from its anchor, `layer`, `motion` and `exit`.
     popover,
     /// The scrim beneath a dialog: `background`, `layer`, `motion` and
     /// `exit`.
     dialog_scrim,
-    /// `dialog`'s panel: `background`, `backdrop_blur_radius`, `border`, `corner_radius`, `shadow`,
-    /// `padding`, `gap`, `size[0]` for its greatest width, `layer`, `motion`
-    /// and `exit`.
+    /// `dialog`'s panel: `background`, `backdrop_blur_radius`, `border`,
+    /// `corner_radius`, `shadow`, `padding`, `gap`, `size[0]` for its greatest
+    /// width, `layer`, `motion` and `exit`.
     dialog,
     /// Its title: `text`.
     dialog_title,
@@ -431,9 +435,9 @@ pub const Part = enum {
     /// The stack of toasts: `padding.bottom` from the window's edge, `gap`
     /// by which each older toast shows above the next, and `layer`.
     toast_stack,
-    /// A toast: `background`, `backdrop_blur_radius`, `border`, `corner_radius`, `shadow`,
-    /// `padding`, `gap`, `text`, `size[0]` for its greatest width, `scale`
-    /// each older one shrinks by, `motion` and `exit`.
+    /// A toast: `background`, `backdrop_blur_radius`, `border`,
+    /// `corner_radius`, `shadow`, `padding`, `gap`, `text`, `size[0]` for its
+    /// greatest width, `scale` each older one shrinks by, `motion` and `exit`.
     toast,
     /// A toast's action: `focus_ring`, `corner_radius`, `size[1]` for its
     /// least height, and `text`.
@@ -601,24 +605,24 @@ pub const Part = enum {
     /// The divider while dragged, focused or hovered a moment, read as
     /// `split_divider`.
     split_divider_active,
-    /// `zui_widgets_data`'s toolbar: `background`, `backdrop_blur_radius`, `border` for the line
-    /// beneath it, `size[1]` for its least height, `padding` and `gap`
-    /// between its items.
+    /// `zui_widgets_data`'s toolbar: `background`, `backdrop_blur_radius`,
+    /// `border` for the line beneath it, `size[1]` for its least height,
+    /// `padding` and `gap` between its items.
     toolbar,
     /// The line between two groups of a toolbar's items: `background`,
     /// `size` for its thickness and length, and `padding` for the room
     /// either side of it.
     toolbar_separator,
-    /// `zui_widgets_data`'s status bar: `background`, `backdrop_blur_radius`, `border` for the
-    /// line above it, `size[1]` for its least height, `padding`, `gap`
-    /// between its items and `text`.
+    /// `zui_widgets_data`'s status bar: `background`, `backdrop_blur_radius`,
+    /// `border` for the line above it, `size[1]` for its least height,
+    /// `padding`, `gap` between its items and `text`.
     status_bar,
     /// The scrim behind a command palette: `background`, `layer`,
     /// `motion` as it fades in and `exit`.
     command_palette_scrim,
-    /// The command palette's panel: `background`, `backdrop_blur_radius`, `border`, `shadow`,
-    /// `corner_radius`, `size[0]` for its greatest width, `padding`,
-    /// `gap`, `layer`, `motion` as it enters and `exit`.
+    /// The command palette's panel: `background`, `backdrop_blur_radius`,
+    /// `border`, `shadow`, `corner_radius`, `size[0]` for its greatest width,
+    /// `padding`, `gap`, `layer`, `motion` as it enters and `exit`.
     command_palette,
     /// One command it lists: `background`, `text`, `corner_radius`,
     /// `size[1]` for its height, `padding` and `gap` before its shortcut.
@@ -680,7 +684,8 @@ pub const Part = enum {
     /// A day: `background`, `border`, `focus_ring` on the keyboard's day,
     /// `corner_radius`, `size[0]` for its side and `text`.
     calendar_day,
-    /// Each reads as `calendar_day`; `calendar_day_selected` also marks a range's ends.
+    /// Each reads as `calendar_day`; `calendar_day_selected` also marks a
+    /// range's ends.
     calendar_today,
     calendar_day_selected,
     calendar_day_in_range,
@@ -719,7 +724,8 @@ pub const Part = enum {
     /// An error's level tag: `background`, `corner_radius`, `padding` and
     /// `text`.
     code_view_level_error,
-    /// Each level reads as `code_view_level_error`; `code_view_level_info` also tags debug lines.
+    /// Each level reads as `code_view_level_error`; `code_view_level_info` also
+    /// tags debug lines.
     code_view_level_warning,
     code_view_level_info,
     /// `zui_widgets_views`' sparkline's line: `background` and `size[0]`
@@ -814,7 +820,8 @@ pub const Part = enum {
     minimap_viewport,
 };
 
-/// The parts only `zui_widgets_data` and `zui_reflect`'s inspector ask for; their own tests cover them.
+/// The parts only `zui_widgets_data` and `zui_reflect`'s inspector ask for;
+/// their own tests cover them.
 pub const data_parts = [_]Part{
     .table_header,
     .table_header_cell,
@@ -951,7 +958,8 @@ pub fn Style(comptime Ui: type) type {
         /// the next, in the context it opens in; a scrim, a dialog, a toast or
         /// a tooltip this one in the root's.
         layer: i16 = 0,
-        /// Scales the part about its center, where the context draws transforms.
+        /// Scales the part about its center, where the context draws
+        /// transforms.
         scale: f32 = 1,
         motion: Motion = .none,
         /// How a leaving part fades, where the context keeps exit ghosts; null
@@ -3066,8 +3074,7 @@ pub const ToastEntry = struct {
     /// Declared one last time, so its exit fade starts from this frame.
     leaving: bool,
     deadline: zui.Instant,
-    /// Seconds still to show while paused.
-    left: f32,
+    paused_seconds_left: f32,
 
     pub fn message(entry: *const ToastEntry) []const u8 {
         return entry.message_bytes[0..entry.message_len];
@@ -3112,7 +3119,7 @@ pub const ToastQueue = struct {
             .paused = false,
             .leaving = false,
             .deadline = .zero,
-            .left = 0,
+            .paused_seconds_left = 0,
         };
         queue.next_key +%= 1;
         queue.len += 1;
@@ -3136,7 +3143,8 @@ fn copyCut(buffer: []u8, bytes: []const u8) usize {
     return count;
 }
 
-/// Controls declared into a `*Ui` and styled by a skin that passes `expectSkin`.
+/// Controls declared into a `*Ui` and styled by a skin that passes
+/// `expectSkin`.
 ///
 /// Each options' `label` is the control's name to an assistive technology.
 pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
@@ -3147,13 +3155,15 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
         pub const Skin = SkinType;
         pub const TextStyle = Ui.TextStyle;
         pub const SkinStyle = Style(Ui);
-        /// The handle an avatar or async image draws; `void` in a context without images.
+        /// The handle an avatar or async image draws; `void` in a context
+        /// without images.
         pub const ImageHandle = @FieldType(Ui.Image, "handle");
         const FontId = @FieldType(TextStyle, "font");
 
         skin: Skin,
 
-        /// The skin's style for `part` in `state`, under `ui`'s last environment.
+        /// The skin's style for `part` in `state`, under `ui`'s last
+        /// environment.
         ///
         /// ```zig
         /// .decoration = .{ .background = widgets.style(ui, .button, ui.widgetState(id)).background },
@@ -3204,7 +3214,8 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             };
         }
 
-        /// Opens a row labeled `content`; declare its control, then close the row:
+        /// Opens a row labeled `content`; declare its control, then close the
+        /// row:
         ///
         /// ```zig
         /// widgets.labeledRow(ui, "Volume");
@@ -3251,7 +3262,8 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             ui.close();
         }
 
-        /// A full-width header that toggles `expanded` when clicked; returns whether it toggled.
+        /// A full-width header that toggles `expanded` when clicked; returns
+        /// whether it toggled.
         ///
         /// ```zig
         /// if (widgets.disclosure(ui, .of("advanced"), "Advanced", &advanced_open)) {}
@@ -3291,7 +3303,8 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             return toggled;
         }
 
-        /// Draws the skin's icon `name`, falling back to `look.glyph`, else counting it in `Diagnostics.missing_icons`.
+        /// Draws the skin's icon `name`, falling back to `look.glyph`, else
+        /// counting it in `Diagnostics.missing_icons`.
         pub fn icon(self: Self, ui: *Ui, name: zui.design.Icon, look: SkinStyle) void {
             if (self.iconGlyph(name)) |glyph| {
                 var icon_style = singleLine(look.text);
@@ -3376,7 +3389,8 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             label: []const u8 = "",
         };
 
-        /// Toggles `checked` when clicked and returns whether it did; an empty `content` draws the box alone.
+        /// Toggles `checked` when clicked and returns whether it did; an empty
+        /// `content` draws the box alone.
         pub fn checkbox(self: Self, ui: *Ui, id: zui.Id, content: []const u8, checked: *bool, options: CheckboxOptions) bool {
             const toggled = ui.clicked(id);
             if (toggled) checked.* = !checked.*;
@@ -3413,8 +3427,9 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             return toggled;
         }
 
-        /// Draws `path` with a pen on `id`, which must declare `.gestures.custom`.
-        /// Other pointers keep the element's own gestures. True in the frame the pen lifts.
+        /// Draws `path` with a pen on `id`, which must declare
+        /// `.gestures.custom`. Other pointers keep the element's own gestures.
+        /// True in the frame the pen lifts.
         ///
         /// ```zig
         /// ui.open(.{ .id = map_id, .gestures = .{ .pan = .both, .zoom = true, .custom = true } });
@@ -3464,8 +3479,8 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             bubble: bool = true,
         };
 
-        /// Edits the integer or float behind `value` and returns whether it changed.
-        /// A list around it scrolls only on a vertical drag.
+        /// Edits the integer or float behind `value` and returns whether it
+        /// changed. A list around it scrolls only on a vertical drag.
         pub fn slider(self: Self, ui: *Ui, id: zui.Id, value: anytype, options: SliderOptions) bool {
             const Value = NumberPointee(@TypeOf(value), "slider");
             const state = stateOf(ui, id, options.disabled);
@@ -3538,7 +3553,8 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             return changed;
         }
 
-        /// Draws nothing in the first frame: placed from last frame's rectangle.
+        /// Draws nothing in the first frame: placed from last frame's
+        /// rectangle.
         fn sliderTicks(self: Self, ui: *Ui, id: zui.Id, thumb_side: f32, fraction: f32, step: f64, options: SliderOptions, state: zui.WidgetState) void {
             const range = options.max - options.min;
             if (step <= 0 or range <= 0) return;
@@ -3597,7 +3613,8 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             leading_icon: ?zui.design.Icon = null,
             /// Text at the field's end, such as a unit.
             trailing: []const u8 = "",
-            /// Chooses the on-screen keyboard; `password` and `pin` hide the text from the input method.
+            /// Chooses the on-screen keyboard; `password` and `pin` hide the
+            /// text from the input method.
             purpose: zui.TextPurpose = .text,
             disabled: bool = false,
             width: zui.Sizing = .grow,
@@ -3618,7 +3635,8 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             blink_started_at: zui.Instant,
         };
 
-        /// One line of editable text, holding the host's text-input session while focused.
+        /// One line of editable text, holding the host's text-input session
+        /// while focused.
         ///
         /// ```zig
         /// _ = widgets.textField(ui, .of("email"), &app.email, .{
@@ -3864,7 +3882,8 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             after_start: usize,
         };
 
-        /// The composed text replaces its range, split at the input method's caret.
+        /// The composed text replaces its range, split at the input method's
+        /// caret.
         fn shownAround(text: []const u8, position: usize, composing: ?zui.Composition) ShownAround {
             const preedit = composing orelse return .{ .before_end = position, .after_start = position };
             var before_end = position;
@@ -3903,15 +3922,18 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
         pub const DropdownOptions = struct {
             disabled: bool = false,
             label: []const u8 = "",
-            /// `.fit` fits the widest label, so the size holds as the selection changes.
+            /// `.fit` fits the widest label, so the size holds as the selection
+            /// changes.
             width: zui.Sizing = .fit,
-            /// Wraps a label wider than the control; needs a width other than `.fit`.
+            /// Wraps a label wider than the control; needs a width other than
+            /// `.fit`.
             wraps_label: bool = false,
         };
 
         const Popup = struct { open: bool };
 
-        /// A button showing `labels[selected.*]` that opens a list of `labels`; returns true when one is chosen into `selected`.
+        /// A button showing `labels[selected.*]` that opens a list of `labels`;
+        /// returns true when one is chosen into `selected`.
         pub fn dropdown(self: Self, ui: *Ui, id: zui.Id, selected: *usize, labels: []const []const u8, options: DropdownOptions) bool {
             const popup = ui.state(id, Popup);
             const backdrop_id = id.child("backdrop");
@@ -4034,7 +4056,8 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             return struct {
                 disabled: bool = false,
                 label: []const u8 = "",
-                /// `.fit` fits the widest label, so the size holds as the selection changes.
+                /// `.fit` fits the widest label, so the size holds as the
+                /// selection changes.
                 width: zui.Sizing = .fit,
                 /// Null labels the tags with `labelFromIdentifier`.
                 labels: ?TagLabels(Enum) = null,
@@ -4164,7 +4187,8 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             label: []const u8 = "",
             /// Drawn only where the context draws gradients.
             edge_fade: EdgeFade = .page,
-            /// The `z` of its scrollbars and fades; at 0 they paint over its content in place.
+            /// The `z` of its scrollbars and fades; at 0 they paint over its
+            /// content in place.
             layer: i16 = 0,
         };
 
@@ -4186,7 +4210,8 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             }
         };
 
-        /// Opens a view that scrolls its content; declare the content, then call `end` on what it returns:
+        /// Opens a view that scrolls its content; declare the content, then
+        /// call `end` on what it returns:
         ///
         /// ```zig
         /// const history = widgets.scrollArea(ui, .of("history"), .{ .height = .fixed(240), .child_gap = 4 });
@@ -4275,14 +4300,16 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
         };
 
         pub const ScrollbarShown = enum {
-            /// Follows the environment's `scroll_bars`; `overlay` shows it only while in use.
+            /// Follows the environment's `scroll_bars`; `overlay` shows it only
+            /// while in use.
             by_setting,
             /// Whenever the content does not fit.
             always,
         };
 
-        /// The scrollbar along `axis` of `scroll_id`, whose one child `content_id` holds what it scrolls.
-        /// Declare it inside the container, after the content:
+        /// The scrollbar along `axis` of `scroll_id`, whose one child
+        /// `content_id` holds what it scrolls. Declare it inside the container,
+        /// after the content:
         ///
         /// ```zig
         /// ui.open(.{ .id = table_id, .scroll = .{}, .layout = .{ .sizing = .grow_both } });
@@ -4437,7 +4464,8 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             }
         };
 
-        /// Opens a titled box of related rows; declare the rows, then call `end` on what it returns:
+        /// Opens a titled box of related rows; declare the rows, then call
+        /// `end` on what it returns:
         ///
         /// ```zig
         /// const account = widgets.groupBox(ui, .of("account"), "Account", .{ .description = "Your team sees your name." });
@@ -4477,7 +4505,8 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             };
         }
 
-        /// A tab for each named tag of the enum behind `selected`; returns whether the selection changed.
+        /// A tab for each named tag of the enum behind `selected`; returns
+        /// whether the selection changed.
         ///
         /// ```zig
         /// _ = widgets.tabs(ui, .of("project.tabs"), &app.project_tab, .{
@@ -4543,7 +4572,8 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             return changed;
         }
 
-        /// Draws nothing in the first frame: placed from last frame's rectangles.
+        /// Draws nothing in the first frame: placed from last frame's
+        /// rectangles.
         fn tabIndicator(self: Self, ui: *Ui, bar_id: zui.Id, tab_id: zui.Id, pill: bool) void {
             if (pill) return self.slidingIndicator(ui, bar_id, tab_id, .tab_pill_thumb, 0, .center_left);
             self.slidingIndicator(ui, bar_id, tab_id, .tab_indicator, self.style(ui, .tab, .idle).padding.left, .bottom_left);
@@ -4572,7 +4602,8 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             width: zui.Sizing = .grow,
         };
 
-        /// A sidebar's list of places, `selected` indexing `items`; returns whether the selection changed.
+        /// A sidebar's list of places, `selected` indexing `items`; returns
+        /// whether the selection changed.
         ///
         /// ```zig
         /// const places = [_]zui_widgets.NavigationItem{
@@ -4675,8 +4706,9 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
 
         const Trail = struct { folded_open: bool };
 
-        /// The way back from the current page, `crumbs` from the top; returns the crumb chosen this frame.
-        /// Middle crumbs fold into a menu when there are too many.
+        /// The way back from the current page, `crumbs` from the top; returns
+        /// the crumb chosen this frame. Middle crumbs fold into a menu when
+        /// there are too many.
         ///
         /// ```zig
         /// if (widgets.breadcrumbs(ui, .of("path"), app.path(), .{ .label = "Location" })) |depth| app.goUp(depth);
@@ -4757,7 +4789,8 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             };
         }
 
-        /// An option for each named tag of the enum behind `selected`; returns whether the choice changed.
+        /// An option for each named tag of the enum behind `selected`; returns
+        /// whether the choice changed.
         ///
         /// ```zig
         /// _ = widgets.radioGroup(ui, .of("delivery"), &order.delivery, .{ .label = "Delivery" });
@@ -4835,7 +4868,8 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             };
         }
 
-        /// A segment for each named tag of the enum behind `selected`; returns whether the selection changed.
+        /// A segment for each named tag of the enum behind `selected`; returns
+        /// whether the selection changed.
         ///
         /// ```zig
         /// _ = widgets.segmented(ui, .of("layout"), &app.layout, .{ .label = "Layout" });
@@ -4951,7 +4985,8 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             return if (held == .decrement) -steps else steps;
         }
 
-        /// Edits the integer or float behind `value` between − and + buttons; returns whether it changed.
+        /// Edits the integer or float behind `value` between − and + buttons;
+        /// returns whether it changed.
         ///
         /// ```zig
         /// _ = widgets.numberStepper(ui, .of("nights"), &booking.nights, .{ .min = 1, .max = 30, .unit = "nights", .label = "Nights" });
@@ -5078,7 +5113,8 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
 
         pub const SearchFieldOptions = struct {
             placeholder: []const u8 = "Search",
-            /// Shown while the field is empty and unfocused; the application handles the keys.
+            /// Shown while the field is empty and unfocused; the application
+            /// handles the keys.
             shortcut: []const u8 = "",
             /// The placeholder when empty.
             label: []const u8 = "",
@@ -5086,7 +5122,8 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             width: zui.Sizing = .grow,
         };
 
-        /// A text field for a query with a clear button; Escape clears it, and a second Escape leaves it.
+        /// A text field for a query with a clear button; Escape clears it, and
+        /// a second Escape leaves it.
         ///
         /// ```zig
         /// if (ui.chordPressed(.{ .key = .k, .modifiers = .{ .control = true } })) ui.requestFocus(.of("search"));
@@ -5125,7 +5162,8 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
         };
 
         /// A square button showing `name`, true in the frame it is clicked.
-        /// Without an icon font it draws no icon, counted in `Diagnostics.missing_icons`.
+        /// Without an icon font it draws no icon, counted in
+        /// `Diagnostics.missing_icons`.
         ///
         /// ```zig
         /// if (widgets.iconButton(ui, .of("close"), .close, .{ .label = "Close" })) app.closePanel();
@@ -5155,7 +5193,8 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             return ui.clicked(id);
         }
 
-        /// Underlined text, true in the frame it is clicked; the application opens `url`.
+        /// Underlined text, true in the frame it is clicked; the application
+        /// opens `url`.
         ///
         /// ```zig
         /// if (widgets.link(ui, .of("policy"), "Cancellation policy", "https://example.com/cancellation")) try services.open_url(url);
@@ -5278,8 +5317,8 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             label: []const u8 = "",
         };
 
-        /// A switch after its label, true in the frame it flips `on`.
-        /// An empty `content` draws the switch alone, for the end of a settings row.
+        /// A switch after its label, true in the frame it flips `on`. An empty
+        /// `content` draws the switch alone, for the end of a settings row.
         ///
         /// ```zig
         /// widgets.labeledRowWith(ui, "Breakfast", .{ .description = "Served from 7 to 10." });
@@ -5338,7 +5377,8 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
         const TooltipWarmth = struct { closed: bool, closed_at: zui.Instant };
         const tooltip_warmth_id: zui.Id = .of("zui_widgets.tooltip_warmth");
 
-        /// Shows `content` beside `anchor_id`, an element declared before it, while it is hovered or shows focus.
+        /// Shows `content` beside `anchor_id`, an element declared before it,
+        /// while it is hovered or shows focus.
         ///
         /// ```zig
         /// if (widgets.button(ui, .of("share"), "Share", .{})) app.share();
@@ -5435,7 +5475,8 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
 
         const no_item = std.math.maxInt(u8);
 
-        /// What `menu` and `contextMenu` opened: declare its items, then call `end`.
+        /// What `menu` and `contextMenu` opened: declare its items, then call
+        /// `end`.
         pub const Menu = struct {
             widgets: Self,
             id: zui.Id,
@@ -5474,8 +5515,9 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             }
         };
 
-        /// A menu beside `anchor_id`, an element declared before it, while `open` is true; clicking the anchor toggles it.
-        /// Returns the menu while it is open and in the frame it closes, so it fades out.
+        /// A menu beside `anchor_id`, an element declared before it, while
+        /// `open` is true; clicking the anchor toggles it. Returns the menu
+        /// while it is open and in the frame it closes, so it fades out.
         ///
         /// ```zig
         /// _ = widgets.button(ui, .of("file"), "File", .{ .variant = .tertiary });
@@ -5496,8 +5538,9 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             return self.openMenu(ui, id, anchor_id, open, state, options);
         }
 
-        /// A `menu` at the pointer when the user asks for `region_id`'s context menu.
-        /// The region must take the pointer; a long press opens it only if the region declares `.gestures.long_press`.
+        /// A `menu` at the pointer when the user asks for `region_id`'s context
+        /// menu. The region must take the pointer; a long press opens it only
+        /// if the region declares `.gestures.long_press`.
         ///
         /// ```zig
         /// _ = widgets.card(ui, row_id, .{ .interactive = true, .label = file.name });
@@ -5685,7 +5728,8 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
         pub const PopoverOptions = struct {
             placement: Placement = .below,
             label: []const u8 = "",
-            /// A click outside does not close it, and Tab moves in and out of it.
+            /// A click outside does not close it, and Tab moves in and out of
+            /// it.
             pinned: bool = false,
         };
 
@@ -5706,8 +5750,9 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
 
         const PopoverState = struct { was_open: bool };
 
-        /// A panel beside `anchor_id`, an element declared before it, while `open` is true; clicking the anchor toggles it.
-        /// Returns the popover while it is open and in the frame it closes, so it fades out.
+        /// A panel beside `anchor_id`, an element declared before it, while
+        /// `open` is true; clicking the anchor toggles it. Returns the popover
+        /// while it is open and in the frame it closes, so it fades out.
         ///
         /// ```zig
         /// _ = widgets.button(ui, .of("filters"), "Filters", .{ .variant = .secondary });
@@ -5774,17 +5819,21 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             title: []const u8,
             /// None when empty.
             description: []const u8 = "",
-            /// False for a dialog the user must answer, which only the application closes.
+            /// False for a dialog the user must answer, which only the
+            /// application closes.
             dismissible: bool = true,
-            /// Its close button when none; a dialog that is not dismissible names one, or nothing is focused.
+            /// Its close button when none; a dialog that is not dismissible
+            /// names one, or nothing is focused.
             initial_focus: zui.Id = .none,
         };
 
-        /// What `dialog` opened: declare its content and its `actions`, then call `end`.
+        /// What `dialog` opened: declare its content and its `actions`, then
+        /// call `end`.
         pub const Dialog = struct {
             widgets: Self,
 
-            /// Opens the row of its actions: declare cancel, then confirm, then call `ui.close()`.
+            /// Opens the row of its actions: declare cancel, then confirm, then
+            /// call `ui.close()`.
             pub fn actions(opened: Dialog, ui: *Ui) void {
                 const row = opened.widgets.style(ui, .dialog_actions, .idle);
                 ui.open(.{ .layout = .{ .sizing = .{ .width = .grow }, .child_gap = row.gap, .child_alignment = .{ .x = .end, .y = .center } } });
@@ -5797,8 +5846,9 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
 
         const DialogState = struct { was_open: bool, focus_on_close: u64, sheet: bool };
 
-        /// A modal panel over a scrim while `open` is true, a bottom sheet when opened by touch in a narrow window.
-        /// Returns the dialog while it is open and in the frame it is dismissed, so it fades out.
+        /// A modal panel over a scrim while `open` is true, a bottom sheet when
+        /// opened by touch in a narrow window. Returns the dialog while it is
+        /// open and in the frame it is dismissed, so it fades out.
         ///
         /// ```zig
         /// if (widgets.dialog(ui, .of("delete"), &app.confirming_delete, .{ .title = "Delete the project?", .description = "Its 12 boards go too.", .initial_focus = .of("delete.confirm") })) |confirm| {
@@ -5889,7 +5939,8 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             ui.close();
         }
 
-        /// The toasts of `queue`, each leaving after a few seconds; returns the `tag` of the toast whose action was chosen this frame.
+        /// The toasts of `queue`, each leaving after a few seconds; returns the
+        /// `tag` of the toast whose action was chosen this frame.
         ///
         /// ```zig
         /// if (widgets.toasts(ui, .of("notices"), &app.notices)) |booking_id| app.undoBooking(booking_id);
@@ -5917,10 +5968,10 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             for (queue.entries[0..@min(queue.len, toasts_shown_most)]) |*entry| {
                 if (!entry.shown or entry.leaving) continue;
                 if (held) {
-                    if (!entry.paused) entry.left = @max(entry.deadline.secondsSince(now), 0);
+                    if (!entry.paused) entry.paused_seconds_left = @max(entry.deadline.secondsSince(now), 0);
                     entry.paused = true;
                 } else {
-                    if (entry.paused) entry.deadline = now.addSeconds(entry.left);
+                    if (entry.paused) entry.deadline = now.addSeconds(entry.paused_seconds_left);
                     entry.paused = false;
                     if (!now.isBefore(entry.deadline)) leave(ui, entry);
                 }
@@ -6021,7 +6072,8 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             dismissed: bool = false,
         };
 
-        /// A message across the page in the tone's colors, announced to an assistive technology as it appears.
+        /// A message across the page in the tone's colors, announced to an
+        /// assistive technology as it appears.
         ///
         /// ```zig
         /// if (app.offline_banner) {
@@ -6108,7 +6160,8 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             ui.close();
         }
 
-        /// The focus color may not stand out from the container, so the ring takes its text color.
+        /// The focus color may not stand out from the container, so the ring
+        /// takes its text color.
         fn ringIn(look: SkinStyle, ink: Ui.Color) ?Ui.Border {
             var ring = look.focus_ring orelse return null;
             ring.color = ink;
@@ -6175,13 +6228,15 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
         }
 
         pub const ReadoutOptions = struct {
-            /// The widest text the format can make, such as "23:59:59"; it sets the slot's width.
+            /// The widest text the format can make, such as "23:59:59"; it sets
+            /// the slot's width.
             widest: []const u8,
             /// Such as "ms"; none when empty.
             unit: []const u8 = "",
             /// The least time between two changes of the shown text.
             hold_seconds: f32 = 0.25,
-            /// Shown in place of a value wider than the slot; `widest` when null.
+            /// Shown in place of a value wider than the slot; `widest` when
+            /// null.
             overflow: ?[]const u8 = null,
             /// Read before the value; the application draws its own label.
             label: []const u8 = "",
@@ -6195,8 +6250,9 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             changed_at: zui.Instant,
         };
 
-        /// A live value in a fixed-width slot, so it never moves what is beside it.
-        /// A value wider than the slot, or longer than `readout_value_capacity` bytes, shows the overflow text.
+        /// A live value in a fixed-width slot, so it never moves what is beside
+        /// it. A value wider than the slot, or longer than
+        /// `readout_value_capacity` bytes, shows the overflow text.
         ///
         /// ```zig
         /// widgets.readout(ui, .of("frame_time"), .{ .widest = "999.99", .unit = "ms", .overflow = "999+", .label = "Frame time" }, "{d:.2}", .{milliseconds});
@@ -6244,7 +6300,8 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             label: []const u8 = "Loading",
         };
 
-        /// A turning arc for work of no known length; it asks for every frame unless motion is reduced.
+        /// A turning arc for work of no known length; it asks for every frame
+        /// unless motion is reduced.
         ///
         /// ```zig
         /// if (app.saving) widgets.spinner(ui, .of("saving"), .{ .size = .small, .label = "Saving" });
@@ -6285,7 +6342,8 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             label: []const u8 = "Loading",
         };
 
-        /// A shimmering stand-in for content that is loading; it asks for every frame unless motion is reduced.
+        /// A shimmering stand-in for content that is loading; it asks for every
+        /// frame unless motion is reduced.
         ///
         /// ```zig
         /// switch (ui.source(.profile).status()) {
@@ -6355,8 +6413,8 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             width: zui.Sizing = .grow,
         };
 
-        /// How much of a piece of work is done, `value` from 0 to 1, or null when unknown.
-        /// An indeterminate bar asks for every frame.
+        /// How much of a piece of work is done, `value` from 0 to 1, or null
+        /// when unknown. An indeterminate bar asks for every frame.
         ///
         /// ```zig
         /// widgets.progressBar(ui, .of("upload"), app.uploaded_bytes / app.total_bytes, .{ .label = "Uploading" });
@@ -6400,7 +6458,8 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             action_variant: ButtonVariant = .primary,
         };
 
-        /// What stands in a view with nothing to show; true in the frame its action is chosen.
+        /// What stands in a view with nothing to show; true in the frame its
+        /// action is chosen.
         ///
         /// ```zig
         /// if (app.results.len == 0) {
@@ -6455,7 +6514,8 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             presence: ?Presence = null,
         };
 
-        /// A person, as their picture or their initials, in colors that are the same for a name wherever it is drawn.
+        /// A person, as their picture or their initials, in colors that are the
+        /// same for a name wherever it is drawn.
         ///
         /// ```zig
         /// widgets.avatar(ui, .of("author"), .{ .name = "Ana Ribeiro", .image = app.portraits.get("ana"), .size = .large, .presence = .online });
@@ -6507,7 +6567,8 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             label: []const u8 = "",
         };
 
-        /// The avatars of `names`, overlapping, the rest past `most_shown` counted at the end.
+        /// The avatars of `names`, overlapping, the rest past `most_shown`
+        /// counted at the end.
         ///
         /// ```zig
         /// widgets.avatarStack(ui, .of("editors"), &.{ "Ana Ribeiro", "Kofi Mensah", "Mei Chen", "Lars Berg" }, .{ .label = "Editing now" });
@@ -6547,7 +6608,8 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             label: []const u8 = "",
         };
 
-        /// An image that arrives later: `source` is a `zui.Status(ImageHandle)`, or a value whose `status()` returns one.
+        /// An image that arrives later: `source` is a
+        /// `zui.Status(ImageHandle)`, or a value whose `status()` returns one.
         ///
         /// ```zig
         /// widgets.asyncImage(ui, .of("cover"), ui.source(.cover), .{ .aspect = 3.0 / 2.0, .label = "The book's cover" });
@@ -6636,7 +6698,8 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             };
         }
 
-        /// Timed by when the frame is expected on screen, so every looping part of a frame agrees.
+        /// Timed by when the frame is expected on screen, so every looping part
+        /// of a frame agrees.
         fn loopPhase(ui: *const Ui, period_seconds: f64) f32 {
             const period: u64 = @intFromFloat(period_seconds * std.time.ns_per_s);
             const into = ui.expectedOnScreen().nanoseconds % period;
@@ -6653,7 +6716,8 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             origin: [2]f32,
         };
 
-        /// The panel's size comes from the previous frame, so in its first frame it takes the side with more room.
+        /// The panel's size comes from the previous frame, so in its first
+        /// frame it takes the side with more room.
         fn placeBeside(ui: *const Ui, anchor_id: zui.Id, panel_id: zui.Id, placement: Placement, gap: f32, alignment: Alignment) Beside {
             const viewport = ui.viewport();
             const mirrored = ui.environment().direction == .right_to_left;
@@ -6808,7 +6872,8 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             return ui.widgetState(id);
         }
 
-        /// A button inside a control sits on the control's fill, so it shows the control's focus.
+        /// A button inside a control sits on the control's fill, so it shows
+        /// the control's focus.
         fn nestedState(ui: *const Ui, id: zui.Id, outer: zui.WidgetState) zui.WidgetState {
             const own = ui.widgetState(id);
             return if (own == .idle and outer == .focused) outer else own;
@@ -6826,7 +6891,8 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             return single_line;
         }
 
-        /// A text entry uses `ui.focused` instead, as its ring shows however it was focused.
+        /// A text entry uses `ui.focused` instead, as its ring shows however it
+        /// was focused.
         fn focusShown(ui: *const Ui, id: zui.Id) bool {
             return ui.focused(id) and ui.focusVisible();
         }
@@ -6845,7 +6911,8 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             };
         }
 
-        /// Excludes keyboard activation, which says nothing about where the pointer is.
+        /// Excludes keyboard activation, which says nothing about where the
+        /// pointer is.
         fn pointerActivated(ui: *const Ui, id: zui.Id) bool {
             if (ui.pressed(id)) return true;
             if (!ui.clicked(id)) return false;
@@ -6856,7 +6923,8 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
     };
 }
 
-/// Each component's permutations for review: its `zuiPreviews` and a `declare` that draws one through any `Widgets`.
+/// Each component's permutations for review: its `zuiPreviews` and a `declare`
+/// that draws one through any `Widgets`.
 ///
 /// ```zig
 /// const Glance = zui_design.Permutations(zui_widgets.previews.Tabs, .glance);
@@ -7619,7 +7687,8 @@ fn nextBoundary(text: []const u8, position: usize) usize {
     return index;
 }
 
-/// Pulls a position kept across frames back inside the text and onto a character start.
+/// Pulls a position kept across frames back inside the text and onto a
+/// character start.
 fn boundaryAtOrBefore(text: []const u8, position: usize) usize {
     var index = @min(position, text.len);
     while (index > 0 and index < text.len and isContinuationByte(text[index])) index -= 1;
