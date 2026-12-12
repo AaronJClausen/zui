@@ -10,18 +10,14 @@ const pins = @import("pins.zig");
 const ColorRole = zui.design.ColorRole;
 const Oklch = zui.design.Oklch;
 
-/// The adjustment the status roles are adapted for, the user's choice.
 pub const ColorAdjustment = enum { off, red_green_protan, red_green_deutan, blue_yellow, monochrome };
 
-/// A dichromacy at full severity, or the absence of color vision, as a
-/// color is simulated for it.
 pub const Deficiency = enum {
     protanopia,
     deuteranopia,
     tritanopia,
     achromatopsia,
 
-    /// As a message names it: "protanopia".
     pub fn name(self: Deficiency) []const u8 {
         return @tagName(self);
     }
@@ -52,12 +48,6 @@ const machado_matrices: std.EnumArray(Deficiency, [3][3]f32) = .init(.{
     },
 });
 
-/// `linear`, a color in linear sRGB, as seen with `deficiency`, clamped
-/// into sRGB's gamut. Achromatopsia keeps the luminance alone.
-///
-/// ```zig
-/// const seen = simulatedLinear(.{ 1, 0, 0 }, .protanopia); // a dim olive: .{ 0.152, 0.115, 0 }
-/// ```
 pub fn simulatedLinear(linear: [3]f32, deficiency: Deficiency) [3]f32 {
     const matrix = machado_matrices.get(deficiency);
     var seen: [3]f32 = undefined;
@@ -67,39 +57,28 @@ pub fn simulatedLinear(linear: [3]f32, deficiency: Deficiency) [3]f32 {
     return seen;
 }
 
-/// The OKLab lightness of `color`, brought into sRGB as it is drawn, as
-/// seen with `deficiency`.
 pub fn simulatedLightness(color: Oklch, deficiency: Deficiency) f32 {
     return lightnessOfLinear(simulatedLinear(oklab.gamutMappedLinear(color), deficiency));
 }
 
-/// The OKLab lightness of an encoded `color` as seen with `deficiency`.
 pub fn simulatedLightnessOfColor(color: zui.Color, deficiency: Deficiency) f32 {
     return lightnessOfLinear(simulatedLinear(linearOfColor(color), deficiency));
 }
 
-/// Two colors at least this far apart in OKLab lightness under every
-/// simulation are told apart without their hue.
 pub const least_lightness_difference: f32 = 0.15;
-/// What the status roles are held apart by for a user whose color vision
-/// no hue of theirs can help: without blue and yellow, warning's light
-/// fill has too little chroma for its hue to show, and without color
-/// lightness is all there is.
+/// Without blue and yellow, warning's light fill has too little chroma for its
+/// hue to show, and without color lightness is all there is.
 pub const least_lightness_difference_adapted: f32 = 0.20;
 
-/// The simulation under which two colors are nearest in lightness, and
-/// how far apart they are there.
 pub const Nearest = struct {
     deficiency: Deficiency,
     lightness_difference: f32,
 
-    /// True when the two are at least `least` apart under every simulation.
     pub fn isApart(self: Nearest, least: f32) bool {
         return self.lightness_difference >= least;
     }
 };
 
-/// Of two OKLCH colors, each brought into sRGB and encoded as it is drawn.
 pub fn nearestUnderSimulation(first: Oklch, second: Oklch) Nearest {
     return nearestUnderSimulationOfColors(encoded(first), encoded(second));
 }
@@ -108,7 +87,6 @@ pub fn nearestUnderSimulationOfColors(first: zui.Color, second: zui.Color) Neare
     return nearestOfLinear(linearOfColor(first), linearOfColor(second));
 }
 
-/// Each simulation's lightness difference of two colors.
 pub fn lightnessDifferences(first: Oklch, second: Oklch) std.EnumArray(Deficiency, f32) {
     const first_linear = oklab.gamutMappedLinear(first);
     const second_linear = oklab.gamutMappedLinear(second);
@@ -120,7 +98,6 @@ pub fn lightnessDifferences(first: Oklch, second: Oklch) std.EnumArray(Deficienc
     return differences;
 }
 
-/// Each simulation's lightness difference of two encoded colors.
 pub fn lightnessDifferencesOfColors(first: zui.Color, second: zui.Color) std.EnumArray(Deficiency, f32) {
     const first_linear = linearOfColor(first);
     const second_linear = linearOfColor(second);
@@ -150,11 +127,6 @@ fn linearOfColor(color: zui.Color) [3]f32 {
     return .{ linear[color.r], linear[color.g], linear[color.b] };
 }
 
-/// The status roles' hues for a user who chose `color_adjustment`, or null to
-/// keep the design's. Without red and green, danger moves toward orange
-/// and success to azure, apart on the blue-yellow axis that is left.
-/// Tritanopia keeps red and green apart, and achromatopsia has no hue, so
-/// both keep the hues and hold the roles further apart in lightness.
 pub fn statusHuesFor(color_adjustment: ColorAdjustment) ?StatusHues {
     return switch (color_adjustment) {
         .off, .blue_yellow, .monochrome => null,
@@ -169,7 +141,6 @@ pub const StatusHues = struct {
     success: f32,
 };
 
-/// How far apart the status roles are held for `color_adjustment`.
 pub fn leastStatusDifferenceFor(color_adjustment: ColorAdjustment) f32 {
     return switch (color_adjustment) {
         .off, .red_green_protan, .red_green_deutan => least_lightness_difference,
@@ -177,18 +148,13 @@ pub fn leastStatusDifferenceFor(color_adjustment: ColorAdjustment) f32 {
     };
 }
 
-/// The status fills, each pair of which is held apart in lightness.
 pub const status_roles = [_]ColorRole{ .danger, .warning, .success };
 
-/// Moves each pair of status fills in `shades`, the idle palette of
-/// `scheme` with its contrast solved, until they are `least` apart in
+/// Moves each pair of status fills in `shades` until they are `least` apart in
 /// lightness under every simulation, keeping each fill's contrast with its
-/// `on_*` role. Of the two, the one that moves less moves. A pair that no
-/// such move separates is recorded as needing a cue that is not color.
-///
-/// A pinned fill does not move, so the other of its pair does, and a pair
-/// both of whose fills are pinned is recorded as `.pinned`. A fill pinned
-/// `.unchecked` is not held apart from the others.
+/// `on_*` role; the fill that moves less moves. A pinned fill does not move,
+/// and a pair of two is recorded `.pinned`. A fill pinned `.unchecked` is not
+/// held apart.
 pub fn separateStatusRoles(shades: *palette.Palette, scheme: palette.DialedScheme, least: f32, pinned: *const pins.PinnedRoles, repairs: *repairs_file.Repairs) void {
     for (status_roles, 0..) |first, index| {
         for (status_roles[index + 1 ..]) |second| {
@@ -227,10 +193,8 @@ pub fn separateStatusRoles(shades: *palette.Palette, scheme: palette.DialedSchem
     }
 }
 
-/// The lightness of `moving` nearest its own, away from `fixed`, at which
-/// the two are `least` apart and `moving` still meets its target with its
-/// `on_*` role; null when none does, nor leaves the other status fills
-/// apart.
+/// The lightness of `moving` nearest its own, away from `fixed`, that separates
+/// the two and keeps its contrast; null when none does.
 fn separatingLightness(shades: *const palette.Palette, moving: ColorRole, fixed: ColorRole, scheme: palette.DialedScheme, least: f32) ?f32 {
     const own = shades.get(moving).color;
     var search: SeparationSearch = .{
@@ -265,11 +229,8 @@ fn separatingLightness(shades: *const palette.Palette, moving: ColorRole, fixed:
     return passing;
 }
 
-/// A search halves the lightness between failing and passing this many
-/// times, to within 1/512 of the distance it covers.
 const separation_search_steps = 9;
 
-/// A color's OKLab lightness under each simulation.
 const Seen = std.EnumArray(Deficiency, f32);
 
 fn seenOf(color: zui.Color) Seen {
@@ -305,8 +266,7 @@ const SeparationSearch = struct {
     text: zui.Color,
     target: contrast.Target,
     least: f32,
-    /// The fill it is moved from, then each other status fill it was
-    /// already apart from.
+    /// The fill it moves from, then each other status fill already apart.
     kept_apart_from: [status_roles.len - 1]Seen = undefined,
     kept_apart_count: usize = 0,
 
@@ -315,8 +275,6 @@ const SeparationSearch = struct {
         self.kept_apart_count += 1;
     }
 
-    /// True when the moving fill at `lightness` keeps its contrast and is
-    /// `least` apart from every fill it is kept apart from.
     fn passesAt(self: SeparationSearch, lightness: f32) bool {
         const tried = encoded(withLightness(self.own, lightness));
         if (!contrast.Contrast.of(self.text, tried).meets(self.target)) return false;

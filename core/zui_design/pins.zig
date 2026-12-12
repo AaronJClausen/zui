@@ -1,7 +1,3 @@
-//! A design's own colors for its roles: which roles it pins in a theme,
-//! the checks a design's pins must pass, and an extra role's pin solved
-//! with the role it pairs with.
-
 const std = @import("std");
 const zui = @import("zui");
 const palette = @import("palette.zig");
@@ -19,8 +15,6 @@ const Shade = palette.Shade;
 const Repairs = repairs_file.Repairs;
 const Repair = repairs_file.Repair;
 
-/// How a role's color is held: placed by the resolver, or pinned, checked
-/// or not.
 pub const Pinning = enum { free, checked, unchecked };
 
 fn pinningOf(pinned: PinnedColor) Pinning {
@@ -30,8 +24,6 @@ fn pinningOf(pinned: PinnedColor) Pinning {
     };
 }
 
-/// True when no pin before `index` names the role it names, so it is the
-/// pin a resolve keeps.
 fn isFirstPinOfItsRole(pins: []const Pin, index: usize) bool {
     for (pins[0..index]) |earlier| {
         if (std.mem.eql(u8, earlier.role, pins[index].role)) return false;
@@ -39,19 +31,16 @@ fn isFirstPinOfItsRole(pins: []const Pin, index: usize) bool {
     return true;
 }
 
-/// Each built-in role's pinning in one theme, and the shade of each pinned
-/// one.
 pub const PinnedRoles = struct {
     pinnings: std.EnumArray(ColorRole, Pinning) = .initFill(.free),
     shades: std.EnumArray(ColorRole, Shade) = .initFill(.{ .color = .{ .lightness = 0, .chroma = 0, .hue = 0 } }),
-    /// False when no built-in role is pinned, so nothing need ask.
+    /// False when no built-in role is pinned.
     any: bool = false,
 
     pub fn get(self: *const PinnedRoles, role: ColorRole) Pinning {
         return self.pinnings.get(role);
     }
 
-    /// Sets each pinned role of `idle` to its pinned color.
     pub fn applyTo(self: *const PinnedRoles, idle: *palette.Palette) void {
         if (!self.any) return;
         for (std.enums.values(ColorRole)) |role| {
@@ -69,8 +58,6 @@ pub const PinnedRoles = struct {
     }
 };
 
-/// The built-in roles `resolved_design` pins in `theme`: of two pins of one
-/// role, the first, and a pin that names no built-in role left out.
 pub fn pinnedRolesOf(resolved_design: Design, theme: Theme) PinnedRoles {
     var pinned: PinnedRoles = .{};
     for (resolved_design.pins, 0..) |pin, index| {
@@ -89,16 +76,12 @@ fn namesARole(comptime ExtraRoles: type, name: []const u8) bool {
     return ExtraRoles != void and std.meta.stringToEnum(ExtraRoles, name) != null;
 }
 
-/// Records in `repairs` each pin a resolve passes over: one that names no
-/// role, or a role an earlier pin named.
 pub fn passOverPins(resolved_design: Design, comptime ExtraRoles: type, repairs: *Repairs) void {
     for (resolved_design.pins, 0..) |pin, index| {
         if (!namesARole(ExtraRoles, pin.role) or !isFirstPinOfItsRole(resolved_design.pins, index)) repairs.passed_over_pins.record(pin.role);
     }
 }
 
-/// Fails the build on a pin that names no role, a role pinned twice, or an
-/// `.unchecked` pin that gives no reason.
 pub fn failOnPinsThatDoNotHold(comptime resolved_design: Design, comptime ExtraRoles: type) void {
     comptime {
         const name = resolved_design.name;
@@ -117,16 +100,12 @@ pub fn failOnPinsThatDoNotHold(comptime resolved_design: Design, comptime ExtraR
     }
 }
 
-/// A role a design pins `.unchecked`, in one theme, with its color and
-/// reason.
 pub const UncheckedPin = struct {
     role: []const u8,
     theme: Theme,
     unchecked: zui.design.Unchecked,
 };
 
-/// Each `.unchecked` pin of a design, in light then in dark for each pin,
-/// as the audit lists them.
 pub const UncheckedPins = struct {
     pins: []const Pin,
     index: usize = 0,
@@ -145,24 +124,14 @@ pub const UncheckedPins = struct {
     }
 };
 
-/// The `.unchecked` pins of `resolved_design`, each with its reason: the
-/// audit lists them as it lists a part's `.unchecked` colors, since no
-/// check measures them.
-///
-/// ```zig
-/// var unchecked = zui_design.uncheckedPins(app.design);
-/// while (unchecked.next()) |pin| log.info("{s} in {t} is drawn as given: {s}", .{ pin.role, pin.theme, pin.unchecked.reason });
-/// ```
 pub fn uncheckedPins(resolved_design: Design) UncheckedPins {
     return .{ .pins = resolved_design.pins };
 }
 
-/// Each extra role's shade in each state's layer.
 pub fn ExtraShades(comptime ExtraRoles: type) type {
     return std.EnumArray(WidgetState, std.EnumArray(ExtraRoles, Shade));
 }
 
-/// What an extra role's shades are made from.
 pub const ExtraSources = struct {
     palettes: *const palette.PalettesByState,
     kinds: *const kinds_file.ShadesByKind,
@@ -171,13 +140,10 @@ pub const ExtraSources = struct {
     theme: Theme,
 };
 
-/// Each extra role's shades, as its coloring gives them, and then each
-/// pinned one's. A pinned role takes its own color, and the extra role it
-/// pairs with is solved against it, as a built-in role's partner is, its
-/// moves recorded in `repairs`; a built-in role it pairs with is shared by
-/// every component, so it does not move. Their state layers derive from
-/// where they land, and a role pinned `.unchecked` is drawn as given in
-/// every state, outside every check.
+/// A pinned extra role takes its own color and the extra role it pairs with
+/// is solved against it, recorded in `repairs`. A built-in partner is shared
+/// by every component, so it does not move. A role pinned `.unchecked` is
+/// drawn as given in every state.
 pub fn extraShadesOf(comptime ExtraRoles: type, resolved_design: Design, sources: ExtraSources, repairs: *Repairs) ExtraShades(ExtraRoles) {
     const colorings = comptime coloringsOf(ExtraRoles);
     var shades: ExtraShades(ExtraRoles) = undefined;
@@ -243,8 +209,6 @@ fn tierOfColoring(coloring: palette.ExtraColoring) ?contrast.Tier {
     };
 }
 
-/// The built-in role a repair names for an extra role colored as
-/// `coloring`.
 fn builtInRoleOfColoring(coloring: palette.ExtraColoring) ColorRole {
     return switch (coloring) {
         .built_in => |role| role,
@@ -274,9 +238,6 @@ fn tierOfSide(comptime ExtraRoles: type, comptime side: ExtraSide(ExtraRoles)) ?
     };
 }
 
-/// Every pair of an extra role and the role it pairs with where one of
-/// them has a tier, listed once, by its foreground where the background's
-/// own pair is that foreground.
 fn extraPairsOf(comptime ExtraRoles: type) []const ExtraPair(ExtraRoles) {
     comptime {
         var pairs: []const ExtraPair(ExtraRoles) = &.{};
@@ -374,8 +335,6 @@ fn ExtraPairs(comptime ExtraRoles: type) type {
 
         const LayerPartner = struct { color: zui.design.Oklch, tier: ?contrast.Tier };
 
-        /// What a fill's state layers move toward: the role it pairs
-        /// with, or a kind's regular text, and that one's tier.
         fn layerPartnerOf(self: Self, role: ExtraRoles, coloring: palette.ExtraColoring, kind_shades: *const kinds_file.ShadesByKind) LayerPartner {
             inline for (comptime std.enums.values(ExtraRoles)) |candidate| {
                 if (candidate == role) if (comptime pairedSideOf(ExtraRoles, candidate)) |side| {
