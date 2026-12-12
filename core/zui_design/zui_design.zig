@@ -696,7 +696,8 @@ pub fn checkDistinguished(comptime resolved_design: Design, comptime components:
 /// Checks a finished frame into `room`, allocating nothing: text and focus
 /// ring contrast, target sizes, text cut short and overlapping controls.
 ///
-/// A line over an image, a material or a custom command, or inside a
+/// Text is measured at the middle of each line, against what is painted
+/// there over `page_background`. A line over an image, a material or a custom command, or inside a
 /// transform, is not measured, nor is a disabled element. It costs
 /// commands × (texts + rings), plus a pair test of the interactive elements.
 ///
@@ -709,7 +710,8 @@ pub fn checkDistinguished(comptime resolved_design: Design, comptime components:
 /// ```
 pub const audit = audit_file.audit;
 /// Adds a finding for each `zuiDistinguish` pair that a resolve's tokens
-/// draw too alike, unless a part declares a `cue`.
+/// draw too alike, unless a part declares a `cue`: `checkDistinguished` at
+/// run time, seeing a chosen accent and color adjustment too.
 ///
 /// ```zig
 /// zui_design.auditDistinguished(&app.tokens, .{ Checkbox, Tab }, &findings);

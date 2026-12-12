@@ -9,35 +9,29 @@ const Oklch = zui.design.Oklch;
 const WidgetState = zui.WidgetState;
 const Deficiency = color_adjustment.Deficiency;
 
-/// One scheme's palettes and kinds, which a part's colors are read from.
 pub const SchemeShades = struct {
     palettes: palette.PalettesByState,
     kinds: kinds_file.ShadesByKind,
 };
 
-/// Every scheme's colors, as `checkComponent` compares parts in.
 pub const ShadesBySchemes = std.EnumArray(palette.Scheme, SchemeShades);
 
-/// The colors a part shows in one state: its surface, or the one it is
-/// drawn on; its text or icon; and its outline, or its surface where it
-/// draws none.
 const Drawn = struct {
     surface: ?Oklch,
     foreground: ?Oklch,
     outline: ?Oklch,
 };
 
-/// Where an entry of `zuiDistinguish` collapses.
 const Collapse = struct {
     scheme: palette.Scheme,
     deficiency: Deficiency,
     lightness_difference: f32,
 };
 
-/// Fails the build on each entry of `Component.zuiDistinguish` that is told
-/// apart in no color it draws, in some scheme and simulation, and whose
-/// parts declare no `cue`. Two parts are compared idle, since a state's
-/// layer is feedback on one part at a time; a part in two states, in those.
+/// Fails the build on each `Component.zuiDistinguish` entry told apart in no
+/// drawn color, in some scheme and simulation, unless a part declares a
+/// `cue`. Two parts are compared idle, as a state's layer is feedback on one
+/// part; one part is compared in its two states.
 pub fn checkComponent(comptime design_name: []const u8, comptime Component: type, comptime shades_by_scheme: ShadesBySchemes) void {
     if (!@hasDecl(Component, "zuiDistinguish")) return;
     const Appearance = Component.zuiAppearance;
@@ -78,8 +72,6 @@ pub fn flooredHundredths(comptime value: f32) []const u8 {
     return std.fmt.comptimePrint("{d}.{d:0>2}", .{ whole / 100, whole % 100 });
 }
 
-/// The first scheme and simulation in which no color the two parts draw is
-/// `least_lightness_difference` apart.
 fn collapseOf(
     comptime Appearance: type,
     comptime first_part: anytype,

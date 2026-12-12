@@ -9,11 +9,8 @@ const ColorRole = zui.design.ColorRole;
 const Design = zui.design.Design;
 const Material = zui.design.Material;
 
-/// The text drawn straight on chrome and overlays: each emphasis, and a
-/// destructive menu item's.
-const text_roles = [_]ColorRole{ .on_surface, .on_surface_muted, .on_surface_accent, .on_danger_container };
+const text_roles_on_materials = [_]ColorRole{ .on_surface, .on_surface_muted, .on_surface_accent, .on_danger_container };
 
-/// The roles drawn translucent.
 pub const TranslucentRoles = std.EnumSet(ColorRole);
 
 fn materialOf(materials: Design.Materials, role: ColorRole) Material {
@@ -26,7 +23,6 @@ fn materialOf(materials: Design.Materials, role: ColorRole) Material {
 
 const material_roles = [_]ColorRole{ .surface_chrome, .surface_overlay };
 
-/// Fails the build on a material whose alpha or radius is out of range.
 pub fn failOnMaterialsOutOfRange(comptime resolved_design: Design) void {
     comptime {
         for (std.meta.fieldNames(Design.Materials)) |name| {
@@ -55,11 +51,10 @@ pub fn alphaAt(material: Material, transparency: f32, contrast_dial: f32) f32 {
     return 1 - (1 - std.math.clamp(least, 0, 1)) * transparency * (1 - contrast_dial);
 }
 
-/// Gives `idle`'s chrome and overlays the alpha of their material, then
-/// moves the text drawn on them in lightness until it meets its target over
-/// black and over white. Where no lightness of a text would, or a pinned
-/// text does not, the alpha is raised until it does, and the raise is
-/// recorded in `repairs`. A surface pinned `.unchecked` is left as given.
+/// Gives `idle`'s chrome and overlays their material's alpha, and moves the
+/// text on them until it meets its target over black and white; where no
+/// lightness would, or a pinned text does not, it raises the alpha and
+/// records a repair. A surface pinned `.unchecked` is left as given.
 pub fn apply(idle: *palette.Palette, materials: Design.Materials, transparency: f32, scheme: palette.DialedScheme, pinned: *const pins.PinnedRoles, repairs: *repairs_file.Repairs) TranslucentRoles {
     var translucent: TranslucentRoles = .initEmpty();
     for (material_roles) |role| {
@@ -89,14 +84,12 @@ pub fn apply(idle: *palette.Palette, materials: Design.Materials, transparency: 
         translucent.insert(role);
     }
     if (translucent.count() == 0) return translucent;
-    for (text_roles) |role| {
+    for (text_roles_on_materials) |role| {
         if (pinned.get(role) == .free) moveTextUntilMet(idle, role, translucent, targetOf(role, scheme.contrast));
     }
     return translucent;
 }
 
-/// Writes how far the chrome and the overlays of `idle` blur what lies
-/// beneath them.
 pub fn writeBlurRadii(materials: Design.Materials, idle: *const palette.Palette, tokens: anytype) void {
     tokens.chrome_blur_radius = blurRadiusOf(materials.chrome, idle.get(.surface_chrome));
     tokens.overlay_blur_radius = blurRadiusOf(materials.overlay, idle.get(.surface_overlay));
@@ -123,11 +116,10 @@ const AlphaFloor = struct {
 
     const Short = struct { text: ColorRole, measured: contrast.Contrast };
 
-    /// The first text that cannot meet its target on the surface at `alpha`.
     fn firstShortAt(self: AlphaFloor, alpha: u8) ?Short {
         var tint = self.surface.encoded(zui.Color);
         tint.a = alpha;
-        for (text_roles) |role| {
+        for (text_roles_on_materials) |role| {
             const text = self.idle.get(role);
             const strongest = switch (self.pinned.get(role)) {
                 .unchecked => continue,

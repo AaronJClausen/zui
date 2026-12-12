@@ -8,7 +8,6 @@ const contrastDialOf = @import("palette.zig").contrastDialOf;
 const Rect = zui.Rect;
 const WidgetState = zui.WidgetState;
 
-/// What the audit checks.
 pub const Check = enum {
     /// A line of text against what is painted beneath its middle.
     text_contrast,
@@ -28,10 +27,8 @@ pub const Check = enum {
     distinguish,
 };
 
-/// Every check.
 pub const every_check: std.EnumSet(Check) = .initFull();
 
-/// A contrast the audit measured, with the colors it measured it between.
 pub const MeasuredContrast = struct {
     measured: contrast.Contrast,
     target: contrast.Target,
@@ -40,7 +37,6 @@ pub const MeasuredContrast = struct {
     background: zui.Color,
 };
 
-/// What a finding measured, by its check.
 pub const Measured = union(Check) {
     text_contrast: MeasuredContrast,
     focus_ring_contrast: MeasuredContrast,
@@ -68,7 +64,6 @@ pub const Measured = union(Check) {
     },
 };
 
-/// One thing the audit found: the element, the check and what it measured.
 pub const Finding = struct {
     /// The element's index in the frame, as `Frame.inspect` takes it; null
     /// for a `distinguish` finding, which is of a component's appearance.
@@ -82,8 +77,6 @@ pub const Finding = struct {
     }
 };
 
-/// The findings of an audit, in the room its caller gave: the first that
-/// fit, and a count of those past it.
 pub const Findings = struct {
     room: []Finding,
     kept_count: u32 = 0,
@@ -107,7 +100,6 @@ pub const Findings = struct {
         return self.room[0..self.kept_count];
     }
 
-    /// True when the audit found nothing.
     pub fn isEmpty(self: *const Findings) bool {
         return self.kept_count == 0 and self.dropped == 0;
     }
@@ -120,7 +112,6 @@ pub const Findings = struct {
     }
 };
 
-/// What the audit holds a frame to.
 pub const Options = struct {
     checks: std.EnumSet(Check) = every_check,
     /// What is beneath every command: the color the renderer clears to.
@@ -163,26 +154,6 @@ pub const Options = struct {
     }
 };
 
-/// Checks a finished frame's commands and elements, so custom drawing and
-/// colors declared `.unchecked` are caught too, into `room`, allocating
-/// nothing. A text's contrast is measured at the middle of each line,
-/// against the topmost rectangle, border band or gradient painted there,
-/// blending translucent ones, over `options.page_background`; a line over
-/// an image, a material or a custom command, or one inside a transform, is
-/// not measured, since the frame does not say what those paint. A text or
-/// target of a disabled element is not checked.
-///
-/// Text and focus rings cost a walk back through the commands each, so
-/// the audit costs commands × (texts + rings), and overlap a pair test of
-/// the interactive elements.
-///
-/// ```zig
-/// const frame = ui.endFrame();
-/// var room: [32]zui_design.Finding = undefined;
-/// var findings = zui_design.audit(frame, .{ .page_background = palette.background, .focus_ring_color = palette.focus }, &room);
-/// zui_design.auditDistinguished(&tokens, .{ Chip, Tab }, &findings);
-/// for (findings.slice()) |finding| log.warn("{t} at element {?d}", .{ finding.check(), finding.element });
-/// ```
 pub fn audit(frame: anytype, options: Options, room: []Finding) Findings {
     var findings: Findings = .init(room);
     const commands = frame.commands();
@@ -261,8 +232,6 @@ fn measuredAgainstBeneath(commands: anytype, before: usize, point: [2]f32, foreg
 const Paint = union(enum) {
     nothing,
     color: zui.Color,
-    /// An image, a material or a custom command, whose colors the frame
-    /// does not carry.
     unknown,
 };
 
@@ -272,7 +241,6 @@ const max_translucent_layers = 8;
 /// Clips deeper than this are taken to hide what they hold.
 const max_clip_depth = 64;
 
-/// What the commands before `before` paint at `point`, over `page`.
 fn paintedBeneath(commands: anytype, before: usize, point: [2]f32, page: zui.Color) ?zui.Color {
     var layers: [max_translucent_layers]zui.Color = undefined;
     var layer_count: usize = 0;
@@ -348,9 +316,8 @@ fn paintOf(comptime tag: anytype, payload: anytype, bounds: Rect, point: [2]f32)
     return .nothing;
 }
 
-/// The element a command was emitted for: by its id when it declared one,
-/// and otherwise searched for from `cursor` on, where the last was found,
-/// since commands come in nearly the order their elements were declared.
+/// Commands come in nearly declaration order, so a search by id starts at
+/// `cursor`, where the last was found.
 fn elementOf(frame: anytype, id: u64, cursor: *u32) ?u32 {
     if (frame.lookup(id)) |index| return index;
     const element_count: u32 = frame.elementCount();
@@ -388,11 +355,9 @@ fn checkTargetSizes(frame: anytype, options: Options, findings: *Findings) void 
     }
 }
 
-/// Snapping to pixels moves an edge by under one.
+/// Pixel snapping moves an edge by under one.
 const size_tolerance = 0.5;
 
-/// The element's rectangle inside every clip around it, up to the floating
-/// layer it is in, unless that layer is cut off by its target's clip.
 fn visibleRectOf(frame: anytype, element: anytype) Rect {
     var visible = frame.inspect(element).rect;
     var current = element;
@@ -426,8 +391,6 @@ fn clippedOnAxis(rect: Rect, clip: Rect, axis: enum { x, y }) Rect {
     return clipped;
 }
 
-/// The floating element an element is in, itself if it floats, or null for
-/// the root's layer.
 fn floatingLayerOf(frame: anytype, element: anytype) ?@TypeOf(element) {
     var current = element;
     while (true) {
@@ -507,16 +470,6 @@ fn scrollsSideways(frame: anytype, id: u64, cursor: *u32) bool {
     return frame.inspect(@intCast(element)).flags.scroll_x;
 }
 
-/// Adds a `distinguish` finding for each entry of each component's
-/// `zuiDistinguish` that `tokens` draw too alike under some simulated
-/// color vision, in the colors `tokens.look` gives the parts: a run-time
-/// check of what `checkDistinguished` checks of a design at comptime,
-/// which sees a chosen accent and color adjustment too. A pair either of whose
-/// parts declares a `cue` is not measured.
-///
-/// ```zig
-/// zui_design.auditDistinguished(&app.tokens, .{ Checkbox, Tab }, &findings);
-/// ```
 pub fn auditDistinguished(tokens: anytype, comptime components: anytype, findings: *Findings) void {
     inline for (components) |Component| {
         if (comptime !@hasDecl(Component, "zuiDistinguish")) continue;
@@ -550,8 +503,6 @@ fn hasCue(comptime part: anytype) bool {
     return cue.len > 0;
 }
 
-/// The colors a part draws in one state: its surface, or the one it is
-/// drawn on; its text or icon; and its outline, or its surface.
 const Drawn = struct {
     surface: ?zui.Color,
     foreground: ?zui.Color,
