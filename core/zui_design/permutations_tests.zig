@@ -5,7 +5,6 @@ const zui_design = @import("zui_design.zig");
 const testing = std.testing;
 const design = zui.design;
 
-/// Each character `size / 2` wide plus its spacing, and `size` tall.
 const HalfEmText = struct {
     pub fn zuiMeasure(_: *HalfEmText, text: []const u8, key: zui.MeasureKey(u16)) [2]f32 {
         return .{ @as(f32, @floatFromInt(text.len)) * (key.size / 2 + key.letter_spacing), key.size };
@@ -199,7 +198,7 @@ test "a change of one color moves only the hashes of the permutations that draw 
     try testing.expectEqual(1, pressed_permutations);
 }
 
-/// The commands of `declareFixed`, as every target must hash them.
+/// The hash every target must give the commands of `declareFixed`.
 const fixed_declaration_hash: u64 = 1356389077080039845;
 
 fn declareFixed(ui: *Ui) void {
@@ -240,7 +239,6 @@ test "negative zero and every NaN hash as zero and one NaN, and a changed field 
 
 const Texture = enum(u32) { _ };
 
-/// An image handle as a GPU renderer's: a texture of a non-exhaustive enum.
 const TextureImage = struct { texture: Texture, size: [2]u32 };
 
 test "a command holding a non-exhaustive enum hashes it by its integer" {

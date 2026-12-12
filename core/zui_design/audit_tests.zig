@@ -5,7 +5,6 @@ const zui_design = @import("zui_design.zig");
 const testing = std.testing;
 const design = zui.design;
 
-/// Each character `size / 2` wide plus its spacing, and `size` tall.
 const HalfEmText = struct {
     pub fn zuiMeasure(_: *HalfEmText, text: []const u8, key: zui.MeasureKey(u16)) [2]f32 {
         return .{ @as(f32, @floatFromInt(text.len)) * (key.size / 2 + key.letter_spacing), key.size };
@@ -45,8 +44,6 @@ fn fixed(width: f32, height: f32) zui.Layout {
     return .{ .sizing = .{ .width = .fixed(width), .height = .fixed(height) } };
 }
 
-/// A column of a heading, a ring, a button, a clipped line and a row of
-/// two buttons, each drawn well unless `faults` says otherwise.
 fn declareScene(ui: *Ui, faults: Faults) void {
     ui.open(.{ .layout = .{ .direction = .top_to_bottom, .child_gap = 12, .padding = .all(16), .sizing = .grow_both } });
     {
@@ -104,7 +101,6 @@ fn expectNames(frame: *const Ui.Frame, finding: zui_design.Finding, id: zui.Id) 
     try testing.expectEqual(@as(?u32, frame.lookup(id.hash).?), finding.element);
 }
 
-/// A finding of a text, which is an element of its own inside `id`.
 fn expectInside(frame: *const Ui.Frame, finding: zui_design.Finding, id: zui.Id) !void {
     const text_element = frame.inspect(@intCast(finding.element.?));
     try testing.expectEqual(text_element.id, finding.id);

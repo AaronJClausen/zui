@@ -24,8 +24,6 @@ fn accentAlone(hue: f32, chroma: f32) design.Design {
     return .{ .name = "accent alone", .seeds = .{ .accent = .{ .lightness = 0.6, .chroma = chroma, .hue = hue } } };
 }
 
-/// Nothing repaired, but for the status fills held further apart where the
-/// user chose a color adjustment that asks it, as it does of every design.
 fn expectNothingRepaired(repairs: *const zui_design.Repairs, about: design.Design, preferences: zui_design.Preferences) !void {
     const separation_asked = color_adjustment.leastStatusDifferenceFor(preferences.color_adjustment) > zui_design.least_lightness_difference;
     for (repairs.slice()) |repair| {
@@ -101,8 +99,6 @@ test "a design that gives its neutral keeps it" {
     try testing.expectEqual(given.hue, zui_design.pageOf(with_neutral, .light).hue);
 }
 
-/// The contrast of a step between two depths, the logarithm of their WCAG
-/// 2 ratio, so two steps of one ratio are equal.
 fn stepContrast(lower: [3]f32, higher: [3]f32) f32 {
     return @log((luminanceOf(higher) + 0.05) / (luminanceOf(lower) + 0.05));
 }
@@ -115,10 +111,8 @@ fn linearOf(color: zui.ExtendedColor) [3]f32 {
     return .{ color.r, color.g, color.b };
 }
 
-/// Each distinct depth from `surface_sunken` up stands one step from the
-/// next, and every step is within a tenth of every other; a depth held at
-/// black or white is left out, since a depth that would pass them stops
-/// there.
+// A depth held at black or white is left out: a depth that would pass them
+// stops there.
 fn expectEvenDepthSteps(tokens: *const ExtendedTokens, side: zui.Environment.Theme, about: []const u8) !void {
     const idle = tokens.colors.get(.idle);
     const ladder: []const design.ColorRole = switch (side) {

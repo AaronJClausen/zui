@@ -29,14 +29,11 @@ fn expectedIn(scheme: zui_design.Scheme) expected.ByRole {
     };
 }
 
-/// Where the showcase that made the approved colors drew one the resolver
-/// rightly does not. Its port layered each surface checking only the text
-/// role partnered with it, so pressed `background`, `surface_raised`,
-/// `surface_sunken` and `surface_overlay` would take `on_surface` below
-/// its target; and it left `outline_muted` as it was when disabled, where
-/// every foreground role greys and fades. The danger fill is not compared
-/// at all: the approved one shared success's lightness, so the two
-/// collapse under simulated color vision, and it was darkened.
+/// Where the showcase behind the approved colors drew what the resolver
+/// rightly does not: layered surfaces checked only against their partnered
+/// text role, and a disabled `outline_muted` left ungreyed. The danger fill
+/// is not compared: the approved one shared success's lightness and
+/// collapsed under simulated color vision.
 fn differsFromTheShowcase(scheme: zui_design.Scheme, role: design.ColorRole, state: zui.WidgetState) bool {
     if (role == .outline_muted and state == .disabled) return true;
     const layered_state = state == .hovered or state == .focused or state == .pressed;

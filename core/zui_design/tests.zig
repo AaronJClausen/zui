@@ -23,14 +23,12 @@ const harbor: design.Design = .{
 
 const every_spacing = std.enums.values(design.Spacing);
 
-/// `presets` at `spacing`.
 fn spacedAt(presets: design.Factors, spacing: design.Spacing) design.Factors {
     var factors = presets;
     factors.spacing = spacing;
     return factors;
 }
 const every_theme = std.enums.values(zui.Environment.Theme);
-/// The contrast dial's two ends, normal and high.
 const every_contrast = [_]f32{ 0, 1 };
 
 const poison: zui.Color = .rgba(0x12345601);
@@ -656,7 +654,6 @@ fn palettesOf(seeds: design.Design.Seeds, preferences: zui_design.Preferences) z
     return zui_design.palettesFor(.{ .seeds = seeds }, preferences, &repairs);
 }
 
-/// `harbor`'s presets with `accent` chosen.
 fn withAccent(accent: zui.Color) design.Factors {
     var factors = harbor.factors;
     factors.accent = accent;

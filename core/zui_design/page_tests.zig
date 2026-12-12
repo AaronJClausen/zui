@@ -50,8 +50,6 @@ fn expectEveryPairAndKindMeetsItsTarget(tokens: *const Tokens, contrast_dial: f3
     }
 }
 
-/// The background is the chosen page placed by its side's rules, or, where
-/// the page was repaired, the lightness the repair returned.
 fn expectThePageMoveReturned(tokens: *const Tokens, repairs: *const zui_design.Repairs, chosen: zui.Color, contrast_dial: f32) !void {
     try testing.expectEqual(@as(u32, 0), repairs.dropped);
     for (repairs.slice()) |repair| {
