@@ -20,10 +20,7 @@ const std = @import("std");
 const zui = @import("zui");
 const zui_profile = @import("zui_profile");
 
-/// A `zui.Config` for `Renderer`: its optional commands and corner shapes,
-/// whether it draws `zui.ExtendedColor`, its payload types, how it shows
-/// content streams, and the renderer itself as the text contract when it declares `zuiMeasure` and
-/// `overrides` names no `Text`. Every other field comes from `overrides`, `Color` among them.
+/// A `zui.Config` for `Renderer`, the rest of its fields from `overrides`.
 ///
 /// ```zig
 /// const Ui = zui.Context(zui_app.contextConfig(zui_gpu_renderer.Default, .{ .Sources = AppSources }));
@@ -55,48 +52,33 @@ pub const Options = struct {
     size: [2]u32 = .{ 1280, 720 },
     visible: bool = true,
     resizable: bool = true,
-    /// What shows behind the window where nothing is drawn, when the host
-    /// has a system material; `Environment.system_material` says whether
-    /// it does on this machine.
+    /// Shown where nothing is drawn, when `Environment.system_material` is true.
     material: zui.SystemMaterial = .none,
-    /// Who draws the title bar. `.custom` needs
-    /// `Config.features.chrome_regions`, or `start` returns
-    /// `error.CustomTitleBarWithoutChromeRegions`; on a host without
-    /// `custom_title_bar` the window keeps the system's, and
-    /// `Environment.custom_title_bar` stays false.
+    /// `.custom` needs `Config.features.chrome_regions`; a host without `custom_title_bar` keeps the system's.
     title_bar: zui.TitleBar = .native,
     /// The application's zoom, multiplied into layout.
     zoom: f32 = 1,
-    /// Submit on a thread of its own when the renderer declares
-    /// `zui_render_thread` and the `Config` has more than one frame in
-    /// flight.
+    /// Submits on a render task when the renderer declares `zui_render_thread`
+    /// and the `Config` has more than one frame in flight.
     render_thread: bool = true,
-    /// How long the UI thread waits for the render thread to attach or
-    /// detach a surface, to make or destroy a stream, to release a frame when it holds every one, or to
-    /// finish its queue when the run stops.
+    /// How long the UI thread waits for each `RenderThreadRequest`.
     render_thread_answer_ns: u64 = default_render_thread_answer_ns,
-    /// Passed to the renderer's `init` in its `zui.RendererSetup`.
+    /// Passed to the renderer's `init`.
     renderer_preferences: zui.RendererPreferences = .{},
-    /// Receives each notice once: what the loop runs with when it starts,
-    /// then the first time each limit is exceeded. The default logs them.
+    /// Receives each `Notice`; the default logs it.
     notify: *const fn (Notice) void = logNotice,
 };
 
-/// `Options.render_thread_answer_ns` unless set: two seconds, which a slow
-/// driver's swap, or a GPU's reset after a lost device, takes well under,
-/// and no longer than a hung driver may hold the UI thread.
+/// Longer than a slow driver's swap or a device reset; the longest a hung driver holds the UI thread.
 pub const default_render_thread_answer_ns: u64 = 2 * std.time.ns_per_s;
 
-/// How many frames of one window in a row the renderer may fail and have
-/// drawn again, each after its surface is detached and attached again;
-/// the next failure ends the run.
+/// How many failed frames of one window in a row are drawn again; the next failure ends the run.
 pub const max_frame_retries = 3;
 
-/// What `zui_app` asks of the render thread and waits for.
+/// What the UI thread waits for the render thread to do.
 pub const RenderThreadRequest = enum { attach, detach, make_stream, destroy_stream, release, stop };
 
-/// What `zui_app` tells the developer, each at most once a run but a
-/// stream's path, which is told each time it changes.
+/// What `zui_app` tells the developer: each kind once a run, `stream_path` each time it changes.
 pub const Notice = union(enum) {
     started: Report,
     /// The host's record had no room: raise `limits.max_events_per_frame`,
@@ -107,34 +89,22 @@ pub const Notice = union(enum) {
     publishes_refused: struct { source: []const u8, count: u32 },
     duplicate_ids: u32,
     unbalanced_tree,
-    /// The host's accessibility bridge had no room for the end of the
-    /// list; an assistive technology sees what came before.
+    /// The host's accessibility bridge had no room for the end of the list.
     semantics_dropped: zui.SemanticsDropped,
-    /// The renderer failed a frame of `window`, which was drawn again after
-    /// its surface was detached and attached again. `step` returns the
-    /// error once `max_frame_retries` frames in a row have failed.
+    /// The renderer failed a frame of `window`, which is drawn again.
     frame_failed: struct { window: zui.WindowId, error_name: []const u8 },
-    /// The render thread did not answer within
-    /// `Options.render_thread_answer_ns`, as a renderer hung in its driver
-    /// does not: an attach failed, a window whose every frame it held was
-    /// not drawn that turn, or a detach or the stop left what that thread
-    /// may still use unfreed.
+    /// The render thread did not answer within `Options.render_thread_answer_ns`, as when its driver hangs.
     render_thread_unanswered: RenderThreadRequest,
-    /// The first call of its kind a frame made that the host refused, or
-    /// has no service for, where `refusal` is null. It was answered as
-    /// failed.
+    /// A frame's first call of its kind that the host refused, or has no service for (`refusal` null).
     service_call_refused: struct { call: zui.ServiceCall.Kind, refusal: ?zui.ServiceError },
-    /// How a frame first showed a content stream, or shows it now that it
-    /// changed.
+    /// How a frame first shows a content stream, and each change after.
     stream_path: ShownStream,
 
-    /// How a content stream is shown, and why not otherwise.
     pub const ShownStream = struct {
         stream: zui.StreamId,
         path: zui.StreamPath,
-        /// Why it is not a layer.
         not_layer: zui.StreamNotLayer,
-        /// Why its texture path is not an earlier one.
+        /// Why its path is not an earlier one.
         reason: zui.StreamPathReason,
     };
 
@@ -182,16 +152,14 @@ pub fn logNotice(notice: Notice) void {
 pub const Report = struct {
     host: []const u8,
     renderer: []const u8,
-    /// The kinds of surface both give and draw into.
+    /// The surface kinds both the host and the renderer support.
     surfaces: zui.SurfaceKinds,
-    /// The output formats both support, which the window was opened with;
-    /// its surface says which one the host chose.
+    /// The output formats both support; the surface says which one the host chose.
     output_formats: zui.OutputFormats,
     capabilities: zui.HostCapabilities,
     submission: Submission,
     /// Optional commands the renderer does not draw, which zui lowers.
     lowered: zui.CommandSet,
-    /// Host services that are absent.
     missing_services: Services,
     accessibility: Accessibility,
 
@@ -218,24 +186,17 @@ pub const Report = struct {
 };
 
 pub const Accessibility = enum {
-    /// `Config.features.semantics` is off.
     off,
-    /// The host bridges `Frame.semantics()` to the platform's API.
     bridged,
-    /// Semantics are on, but the host declares no `zuiSemantics`, so an
-    /// assistive technology sees only the window.
+    /// The host declares no `zuiSemantics`, so an assistive technology sees only the window.
     not_bridged,
 };
 
-/// The threads `zui_app`'s tasks last ran on, as the OS numbers them, for a
-/// program that keeps its own work off them. `zui_app` starts no thread: the
-/// program's `Io` decides where each task runs.
+/// The OS threads `zui_app`'s tasks last ran on; the program's `Io` chose them.
 pub const Threads = struct {
-    /// The thread that last stepped the session; null before its first step.
+    /// Null before the first step.
     ui: ?std.Thread.Id,
-    /// The thread the render task last ran on. Null until that task has run,
-    /// and for ever when frames are submitted on the UI thread (see
-    /// `Submission`), where there is no render task.
+    /// Null until the render task has run, and always when submitting on the UI thread.
     render: ?std.Thread.Id,
 };
 
@@ -244,7 +205,7 @@ const thread_ids_are_available = std.Thread.use_pthreads or switch (@import("bui
     else => false,
 };
 
-/// A thread id that an atomic can hold before any thread has recorded one.
+/// Holds a thread id plus one, so 0 means none recorded.
 const RecordedThread = struct {
     const none = 0;
     stored: std.atomic.Value(usize) = .init(none),
@@ -266,7 +227,6 @@ pub const Submission = union(enum) {
     ui_thread: Reason,
 
     pub const Reason = enum {
-        /// It does not declare `zui_render_thread`.
         renderer_needs_its_thread,
         one_frame_in_flight,
         turned_off_in_options,
@@ -286,12 +246,7 @@ pub const Submission = union(enum) {
 pub const Service = enum { clipboard, notifications, file_dialogs, open_url, menus, file_watch };
 pub const Services = std.EnumSet(Service);
 
-/// The host's services, each behind a guard known at compile time, so a
-/// call inside it is not compiled for a host without the service, and a
-/// call outside it is a compile error naming the guard. Services are work:
-/// call them between frames, as from `zuiLoader`, never from declaration,
-/// which asks with `ui.call`. A source that takes answers from both needs
-/// more than one producer, as `zui_async.Stream`'s `.producers = .many`.
+/// The host's services, each behind a comptime guard; call them between frames, never from `zuiDeclare`.
 ///
 /// ```zig
 /// const services = zui_app.ServicesOf(App.Host);
@@ -302,6 +257,7 @@ pub const Services = std.EnumSet(Service);
 ///         services.file_dialogs.show(app.host, .main, open_theme, .{ .filters = &.{themes} }, .of(&app.sources.replies)) catch {};
 ///     }
 /// }
+/// ```
 /// ```
 pub fn ServicesOf(comptime Host: type) type {
     return struct {
@@ -372,35 +328,23 @@ pub fn Start(comptime App: type) type {
     return struct {
         gpa: std.mem.Allocator,
         io: std.Io,
-        /// Null when a test or the application's own loop starts the
-        /// `Session`.
+        /// Null when a test or the application's own loop starts the `Session`.
         process: ?std.process.Init,
         host: *App.Host,
-        /// For the renderer's own settings. While frames are submitted on a
-        /// render thread, that thread uses it too.
+        /// Shared with the render thread while frames are submitted there.
         renderer: *App.Renderer,
-        /// The `App.Text` `zui_app` made, which the context measures with
-        /// and the renderer draws: for fonts the application adds and the
-        /// ids they are given. `void` when the application declares no
-        /// `Text`, or names the renderer as it.
+        /// The fonts the context measures with and the renderer draws; `void` without a separate `App.Text`.
         text: if (SeparateText(App) != void) *SeparateText(App) else void,
-        /// For the application's producers, as a source's publish asks.
         waker: zui.Waker,
-        /// Opens and closes windows, for an application whose `zuiDeclare`
-        /// takes a `zui.WindowId`; `void` for one with one window.
+        /// `void` for an application with one window.
         windows: if (declaresWindows(App)) Windows(App) else void,
-        /// Makes and destroys content streams; `void` when the renderer
-        /// shows none.
+        /// `void` when the renderer shows no streams.
         streams: if (showsStreams(App.Renderer)) Streams(App) else void = if (showsStreams(App.Renderer)) .none else {},
     };
 }
 
-/// The content streams of an application whose renderer shows them, from
-/// `Start(App).streams`. Keep it to make and destroy streams from `init`,
-/// `zuiLoader`, `zuiWindowClosed` or `deinit`: either call during
-/// `zuiDeclare` panics, since declaration does no I/O. Both run on the
-/// thread that submits: with a render thread the caller waits for it, for
-/// at most `Options.render_thread_answer_ns`.
+/// Makes and destroys content streams, from any hook but `zuiDeclare`, where it panics.
+/// With a render thread each call waits for it, for at most `Options.render_thread_answer_ns`.
 ///
 /// ```zig
 /// pub fn init(app: *App, start: zui_app.Start(App)) !void {
@@ -414,18 +358,17 @@ pub fn Start(comptime App: type) type {
 ///     app.streams.destroy(app.minimap.handle.id);
 /// }
 /// ```
+/// ```
 pub fn Streams(comptime App: type) type {
     return struct {
         const Self = @This();
 
-        /// The graphics API's device a `.gpu` producer draws with, as the
-        /// renderer's `nativeDevice` gives it; `void` when it declares none.
+        /// The device a `.gpu` producer draws with; `void` when the renderer declares no `nativeDevice`.
         pub const Device = if (@hasDecl(App.Renderer, "nativeDevice")) @typeInfo(@TypeOf(App.Renderer.nativeDevice)).@"fn".return_type.? else void;
 
         pub const Made = struct {
-            /// What `ui.stream` declares.
             handle: zui.StreamHandle,
-            /// The producer's side, for one thread of its own.
+            /// For one thread of its own.
             producer: zui.StreamProducer,
             /// Null for a producer that is not `.gpu`.
             device: Device,
@@ -440,14 +383,12 @@ pub fn Streams(comptime App: type) type {
         makeFn: *const fn (*anyopaque, zui.StreamOptions) MakeError!Made,
         destroyFn: *const fn (*anyopaque, zui.StreamId) void,
 
-        /// `options.waker` is `zui_app`'s: a finished frame is drawn at the
-        /// next display frame. After `error.RenderThreadUnanswered` a
-        /// stream made late is destroyed.
+        /// After `error.RenderThreadUnanswered`, a stream the render thread makes late is destroyed.
         pub fn make(self: Self, options: zui.StreamOptions) MakeError!Made {
             return self.makeFn(self.session, options);
         }
 
-        /// Called once the stream's producer has made its last call.
+        /// Call once the stream's producer has made its last call.
         pub fn destroy(self: Self, stream: zui.StreamId) void {
             self.destroyFn(self.session, stream);
         }
@@ -464,15 +405,10 @@ fn showsStreams(comptime Renderer: type) bool {
     return @hasDecl(Renderer, "zui_stream_paths") and Renderer.zui_stream_paths.count() > 0;
 }
 
-/// How many windows `zui_app` runs at once: opening one more fails with
-/// `error.TooManyWindows`.
+/// Opening one more window fails with `error.TooManyWindows`.
 pub const max_windows = 8;
 
-/// The windows of an application whose `zuiDeclare` takes a
-/// `zui.WindowId`, from `Start(App).windows`. Keep it to open and close
-/// windows from `init`, `zuiLoader` or `zuiWindowClosed`: opening one
-/// during `zuiDeclare` panics, since declaration does no I/O and a
-/// replayed frame must open no window.
+/// Opens and closes windows, from any hook but `zuiDeclare`, where opening panics.
 ///
 /// ```zig
 /// pub fn zuiLoader(app: *App, _: *const Ui, window: zui.WindowId, _: std.Io) void {
@@ -482,20 +418,18 @@ pub const max_windows = 8;
 ///     }
 /// }
 /// ```
+/// ```
 pub fn Windows(comptime App: type) type {
     return struct {
         const Self = @This();
-        /// The host opens more than one window; guard `open` with it.
+        /// Guard `open` with it.
         pub const has_many_windows = hostOpensManyWindows(App.Host);
 
         session: *anyopaque,
         openFn: *const fn (*anyopaque, zui.WindowOptions) anyerror!zui.WindowId,
         closeFn: *const fn (*anyopaque, zui.WindowId) void,
 
-        /// Opens a window and its context, which allocates as `init` does;
-        /// its first frame runs by the next turn. `output_formats` and
-        /// `semantics` are `zui_app`'s. On a host with one window this is a
-        /// compile error.
+        /// Opens a window and its context, which allocates; its first frame runs by the next turn.
         pub fn open(self: Self, options: zui.WindowOptions) anyerror!zui.WindowId {
             if (comptime !has_many_windows) {
                 @compileError("zui_app: " ++ @typeName(App.Host) ++ " opens one window (its zui_capabilities.windows is .one), so " ++ @typeName(App) ++ " cannot open another");
@@ -503,8 +437,7 @@ pub fn Windows(comptime App: type) type {
             return self.openFn(self.session, options);
         }
 
-        /// Closes `window` once this turn's frames are done; then
-        /// `zuiWindowClosed` runs. A window that is not open is ignored.
+        /// Closes `window` once this turn's frames are done, then runs `zuiWindowClosed`.
         pub fn close(self: Self, window: zui.WindowId) void {
             self.closeFn(self.session, window);
         }
@@ -518,16 +451,13 @@ pub const Setup = struct {
     process: ?std.process.Init = null,
 };
 
-/// Who turns a host's loop, by the loop half it declares.
+/// Who turns a host's loop, by the loop call it declares.
 pub const Loop = enum {
-    /// It declares `zuiWait`: `run` steps a `Session` and waits on the
-    /// host for the frame each step names.
+    /// It declares `zuiWait`: `run` steps a `Session` and waits on the host.
     pulled,
-    /// It declares `zuiRun`: `run` hands the host a `zui.Driver`, which the
-    /// host steps from the platform's callbacks.
+    /// It declares `zuiRun`: the host steps a `zui.Driver` from the platform's callbacks.
     pushed,
-    /// It declares neither: only the application's own loop steps a
-    /// `Session` on it, and `run` is a compile error.
+    /// It declares neither: only the application's own loop steps a `Session`.
     stepped,
 };
 
@@ -537,91 +467,15 @@ pub fn loopOf(comptime Host: type) Loop {
     return .stepped;
 }
 
-/// Opens `App.Host`'s window and runs the loop of SPEC.md §6.1 until it
-/// closes. `App` declares:
-/// - `pub const Host` and `pub const Renderer`, which share a surface kind;
-/// - `pub fn zuiDeclare(app: *App, ui: *Ui) void`, where `Ui` is a
-///   `zui.Context` built with `contextConfig(Renderer, ...)`;
-/// - `pub const Text` when the `Config`'s text contract is not the
-///   renderer: `zui_app` makes one and gives the context and the renderer
-///   a pointer to it;
-/// - optionally `pub fn zuiRecord(app: *App, record: *zui.RecordBuilder) void`,
-///   run after the host's poll, for the application's zoom and the events
-///   it makes itself, after the host's and of the `application` origin;
-/// - optionally `pub fn zuiObserve(app: *App, ui: *const Ui, frame: *const
-///   Ui.Frame) void`, run on the UI thread with each frame `endFrame`
-///   returns, before it is submitted, for an inspector that reads it:
+/// Opens `App.Host`'s window and runs the loop until every window closes.
 ///
-///   ```zig
-///   pub fn zuiObserve(app: *App, ui: *const Ui, frame: *const Ui.Frame) void {
-///       app.inspector.observe(frame, if (ui.primaryPointer()) |pointer| pointer.position else null);
-///   }
-///   ```
-/// - optionally `pub fn zuiLoader(app: *App, ui: *const Ui, io: std.Io) void`,
-///   run after each frame and before the wait;
-/// - a field `sources` when the `Config` has `Sources`, holding them or
-///   pointing to them;
-/// - optionally `pub fn init(app: *App, start: zui_app.Start(App)) !void`
-///   and `pub fn deinit(app: *App) void`; without `init`, every field
-///   needs a default;
-/// - optionally `pub const profile: zui_profile.Config`, the run that a
-///   build with `-Dzui-profile=true` records into `zui-profile.trace` in
-///   the working directory, from before the first frame to after the last.
-///
-/// An application with many windows declares `zuiDeclare(app: *App, ui:
-/// *Ui, window: zui.WindowId)`, and each hook takes the window too:
-/// `zuiRecord(app, window, record)`, `zuiObserve(app, ui, window, frame)`
-/// and `zuiLoader(app, ui, window, io)`. Each window has a context of its
-/// own, and a source has one reader, so with `Sources` it declares
-/// `zuiSources(app: *App, window: zui.WindowId) *Ui.Sources` in place of
-/// the field, and optionally `zuiWindowClosed(app: *App, window:
-/// zui.WindowId) void`, run once a window's context is freed. Each turn
-/// polls every window and declares only those with input, a new viewport,
-/// scale, zoom or output format, or a `nextFrame` that is due, then waits
-/// once for the earliest `nextFrame` of all. A window the user closes is
-/// closed, and `run` returns once none is open.
-///
-/// On a host that declares `zuiFrameClock` and `zuiPresenting`, a window
-/// whose clock is not `ready` is not polled or declared, and waits for
-/// `.next_display_frame`; the host is told of each frame in
-/// `zuiPresenting` on the thread that submits, just before `zuiSubmit`,
-/// and never before the frames handed over ahead of it are submitted.
-/// `zuiApply` carries only a frame's requests, on the UI thread, before
-/// the frame is handed to a render thread. A frame the renderer fails is
-/// drawn again on a surface detached and attached again, up to
-/// `max_frame_retries` times in a row (`Session.step`).
-///
-/// Who turns the loop follows the host's loop half (`Loop`). A host that
-/// declares `zuiWait` is stepped and waited on until its windows close. A
-/// host that declares `zuiRun` is handed a `zui.Driver` and runs the
-/// loop itself, opening and closing its window there, and `run` returns
-/// as `zuiRun` does: when `zuiRun` is `noreturn`, so is `run`, and
-/// nothing after the call runs, not even a `defer`. Zig does not reject
-/// code after a `noreturn` call, so the caller keeps none there. A host
-/// that declares neither is a compile error naming `Session`.
-///
-/// A host that waits, or declares neither, declares `pub fn init(self:
-/// *Host, io: std.Io, window: zui.WindowOptions) !void` and `pub fn
-/// deinit(self: *Host) void`; one that runs declares neither. With
-/// `features.semantics`, a host that declares `zuiSemantics` opens the
-/// window with room for `Config.limits`' elements and text, and is handed
-/// each frame's list on the UI thread, after `zuiObserve` and before the
-/// frame is submitted. With `features.chrome_regions`, a host that declares
-/// `zuiChromeRegions` is handed each frame's chrome regions at the same
-/// point. The renderer may declare `pub fn init(self: *Renderer, setup:
-/// zui.RendererSetup) !void`, or with `App.Text` `pub fn init(self:
-/// *Renderer, setup: zui.RendererSetup, text: *const Text) !void`, or with
-/// `text: anytype` for a renderer that draws any text's fonts, and `pub fn
-/// deinit(self: *Renderer) void`. `App.Text` may declare `pub fn init(self:
-/// *Text) !void` and `pub fn deinit(self: *Text) void`. Without `init`,
-/// every field needs a default; with it, the fields that have a default
-/// hold it when `init` is called.
+/// When the host's `zuiRun` is `noreturn`, so is `run`: nothing after the call runs, not even a `defer`.
+/// A build with `-Dzui-profile=true` writes `App.profile`'s run to `zui-profile.trace` in the working directory.
 pub fn run(comptime App: type, init: std.process.Init, options: Options) RunResult(App) {
     return runWith(App, .{ .gpa = init.gpa, .io = init.io, .process = init }, options);
 }
 
-/// `run`, given the allocator and `Io` it would take from the process:
-/// for tests, and for a process that keeps its own.
+/// `run`, given the allocator and `Io` it would take from the process.
 pub fn runWith(comptime App: type, setup: Setup, options: Options) RunResult(App) {
     switch (comptime loopOf(App.Host)) {
         .pulled => {
@@ -639,10 +493,8 @@ pub fn runWith(comptime App: type, setup: Setup, options: Options) RunResult(App
     }
 }
 
-/// What `run` can fail with before a host that runs takes the loop.
 pub const PushedStartError = error{ OutOfMemory, CustomTitleBarWithoutChromeRegions };
 
-/// `run`'s return type: `zuiRun`'s, when it is `noreturn`.
 fn RunResult(comptime App: type) type {
     comptime checkApp(App);
     if (loopOf(App.Host) == .pushed and @typeInfo(@TypeOf(App.Host.zuiRun)).@"fn".return_type.? == noreturn) return PushedStartError!noreturn;
@@ -662,8 +514,6 @@ fn runPushed(comptime App: type, setup: Setup, options: Options) RunResult(App) 
     return pushed.session.host.zuiRun(setup.io, Session(App).windowOptions(options), driver);
 }
 
-/// A `Session` behind the `zui.Driver` a host that runs is handed, with
-/// what its `start` waits for the host to give.
 fn Pushed(comptime App: type) type {
     return struct {
         const Self = @This();
@@ -722,10 +572,7 @@ fn Pushed(comptime App: type) type {
     };
 }
 
-/// One run's state, turned one step at a time by whichever loop owns it:
-/// `run`'s, waiting on the host between steps; a host's that runs, through
-/// its `zui.Driver`; or the application's own, on a host that declares
-/// neither loop call. It must not move after `start`.
+/// One run, turned one step at a time by whichever loop owns it; it must not move after `start`.
 ///
 /// ```zig
 /// var session: zui_app.Session(App) = undefined;
@@ -744,8 +591,7 @@ pub fn Session(comptime App: type) type {
         pub const Ui = UiOf(App);
         pub const Host = App.Host;
         pub const Renderer = App.Renderer;
-        /// The text contract `zui_app` makes; `void` when the renderer
-        /// measures, or nothing does.
+        /// `void` when the renderer measures, or nothing does.
         pub const Text = SeparateText(App);
 
         pub const loop = loopOf(Host);
@@ -755,26 +601,17 @@ pub fn Session(comptime App: type) type {
         const host_keeps_frame_clock = @hasDecl(Host, "zuiFrameClock");
         const makes_streams = showsStreams(Renderer);
         const declares_streams = makes_streams and @hasField(Ui.RenderCommand.Payload, "stream");
-        /// The host places layers that the renderer lends to producers.
         const hands_over_layers = declares_streams and @hasDecl(Host, "zuiStreamSurface") and @hasDecl(Renderer, "zuiStreamSurface");
         const EventBuffer = [Ui.limits.max_events_per_frame]zui.Event;
         const TextBuffer = [Ui.limits.max_text_input_bytes + Ui.limits.max_dropped_path_bytes]u8;
 
-        /// What a window's last frame was declared with, against which the
-        /// next turn judges whether it is due.
         const Drawn = struct { params: zui.FrameParams, format: zui.OutputFormat };
 
-        /// A window's recovery from a frame the renderer failed.
         const Recovery = struct {
-            /// The failed frame's error, as `@intFromError`, written by the
-            /// thread that submits; 0 for none. While it is set, that thread
-            /// releases the window's frames without drawing them.
+            /// Written by the thread that submits; while it is set, that thread releases the window's frames undrawn.
             failed_frame_error: std.atomic.Value(u16) = .init(0),
-            /// Frames failed since one was drawn: counted by the UI thread,
-            /// cleared by the thread that submits when one is.
+            /// Counted by the UI thread, cleared by the thread that submits.
             failed_in_a_row: std.atomic.Value(u8) = .init(0),
-            /// The surface was detached after a failed frame, and is
-            /// attached again on the next turn.
             surface_detached: bool = false,
 
             fn isRecovering(self: *const Recovery) bool {
@@ -782,8 +619,6 @@ pub fn Session(comptime App: type) type {
             }
         };
 
-        /// One open window of an application with many: its context and
-        /// what the loop keeps for it between turns.
         const Window = struct {
             id: zui.WindowId,
             ui: Ui,
@@ -792,26 +627,19 @@ pub fn Session(comptime App: type) type {
             builder: zui.RecordBuilder,
             drawn: ?Drawn = null,
             closing: bool = false,
-            /// Its frame clock was not ready this turn, so it was not polled.
             waiting_for_clock: bool = false,
             stream_frame: StreamFrame = .{},
             recovery: Recovery = .{},
-            /// A detach of a closing window that the render thread did not
-            /// answer in time: the window and its context are kept until it
-            /// is done.
+            /// Kept with the window and its context until the render thread answers.
             unanswered_detach: ?*SurfaceChange = null,
         };
 
-        /// The frame a window owes to a stream's finished one.
         const StreamFrame = struct {
-            /// The window's last frame shows a stream.
             shows_stream: bool = false,
-            /// Drawn by the turn after the wait for a display frame.
             waits_for_display: bool = false,
         };
 
-        /// The streams `Streams(App).make` made, for `.stream_path`
-        /// notices; those past it are made and shown without one.
+        /// Streams past the capacity are shown without `.stream_path` notices.
         const KnownStream = struct {
             id: zui.StreamId,
             report: zui.StreamReport,
@@ -819,13 +647,10 @@ pub fn Session(comptime App: type) type {
         };
         const known_stream_capacity = 32;
 
-        /// What the UI thread asks of the render thread for a stream. It
-        /// lives in the session, as `SurfaceChange` does.
         const StreamChange = struct {
             request: union(enum) { make: zui.StreamOptions, destroy: zui.StreamId },
             made: StreamsOfApp.MakeError!MadeOnThread = error.RenderThreadUnanswered,
-            /// Whichever thread moves it from `asked` first decides whether
-            /// the caller has the stream made.
+            /// Whichever thread moves it from `asked` first decides whether the caller has the stream.
             answer: std.atomic.Value(enum(u8) { asked, answered, given_up }) = .init(.asked),
             done: std.Io.Event = .unset,
         };
@@ -836,8 +661,6 @@ pub fn Session(comptime App: type) type {
         };
         const stream_change_capacity = if (makes_streams) 4 else 0;
 
-        /// Layers the host placed or removed, for the renderer to be handed
-        /// on the thread that submits.
         const LayerChanges = struct {
             const capacity = if (hands_over_layers) 2 * @as(usize, Ui.limits.max_streams) else 0;
 
@@ -849,22 +672,15 @@ pub fn Session(comptime App: type) type {
                 self.count += 1;
             }
         };
-        /// A layer the renderer has.
         const HandedLayer = struct { stream: zui.StreamId, window: zui.WindowId, surface: zui.Surface };
         const handed_layer_capacity = if (hands_over_layers) @as(usize, Ui.limits.max_streams) * (if (windowed) max_windows else 1) else 0;
 
-        /// What the UI thread asks of the render thread for a window, which
-        /// it waits for, so the renderer is used by one thread at a time.
-        /// It lives in the session, not on the waiting stack, since a
-        /// change the render thread does not answer in time is answered
-        /// after the wait has given up.
+        /// Lives in the session, not on the waiting stack: the render thread may answer after the wait gives up.
         const SurfaceChange = struct {
             surface: zui.Surface = undefined,
-            /// Handed over before a detach.
             layers: LayerChanges = .{},
             done: std.Io.Event = .unset,
             error_code: u16 = 0,
-            /// Queued, and not yet seen done by the UI thread.
             queued: bool = false,
 
             fn isFree(self: *const SurfaceChange) bool {
@@ -875,8 +691,7 @@ pub fn Session(comptime App: type) type {
         const Pending = union(enum) {
             frame: struct { frame: *const Ui.Frame, surface: zui.Surface, ui: *Ui, window: zui.WindowId, recovery: *Recovery, layers: LayerChanges },
             attach: *SurfaceChange,
-            /// Comes after the window's last frame, so when it is done every
-            /// frame of the window has been released.
+            /// Queued after the window's last frame, so when it is done every frame is released.
             detach: *SurfaceChange,
             stream: *StreamChange,
         };
@@ -897,20 +712,14 @@ pub fn Session(comptime App: type) type {
         drawn: if (windowed) void else ?Drawn,
         recovery: if (windowed) void else Recovery,
         stream_frame: if (windowed) void else StreamFrame,
-        /// Set by `wait`, so the next turn of an application with one
-        /// window is due.
         host_waited: bool,
         surfaces_suspended: bool,
         windows: if (windowed) [max_windows]?*Window else void,
-        /// Set while `zuiDeclare` runs, when opening a window or making a
-        /// stream panics.
         declaring: bool,
-        /// Set by a stream's finished frame, on its producer's thread.
         stream_finished_frame: std.atomic.Value(bool),
         known_streams: [if (makes_streams) known_stream_capacity else 0]?KnownStream,
         stream_changes: [stream_change_capacity]?StreamChange,
         handed_layers: [handed_layer_capacity]?HandedLayer,
-        /// Ends the host's wait when a frame fails on the render thread.
         waker: zui.Waker,
         pending_buffer: [pending_capacity]Pending,
         pending: std.Io.Queue(Pending),
@@ -918,13 +727,11 @@ pub fn Session(comptime App: type) type {
         render_task: std.Io.Group,
         ui_thread_recorded: RecordedThread,
         render_thread_recorded: RecordedThread,
-        /// True until `stop` has seen the render thread finish.
         render_thread_started: bool,
         render_thread_finished: std.Io.Event,
         render_thread_released_frame: std.Io.Event,
         render_thread_answer_ns: u64,
         noticed: Noticed,
-        /// Whether `start` began the profiler's run, which `stop` ends.
         profiling: if (zui_profile.enabled) bool else void,
 
         const Noticed = struct {
@@ -939,8 +746,7 @@ pub fn Session(comptime App: type) type {
             service_calls_refused: std.EnumSet(zui.ServiceCall.Kind) = .initEmpty(),
         };
 
-        /// Opens the host's window, then makes the text, the renderer, the
-        /// contexts and the application.
+        /// Opens the host's window, then makes the text, the renderer, the contexts and the application.
         pub fn start(self: *Self, setup: Setup, options: Options) !void {
             if (comptime loop == .pushed) {
                 @compileError("zui_app: " ++ @typeName(Host) ++ " declares `zuiRun`, so it opens its own window and runs its own loop: start it with zui_app.run(" ++ @typeName(App) ++ ", ...)");
@@ -1072,8 +878,7 @@ pub fn Session(comptime App: type) type {
             }
             break :blk missing;
         };
-        /// A wake can be told apart only when every source reports what it
-        /// holds: otherwise every window is due on every turn.
+        /// Without every source's `zuiPending` a wake cannot be told apart, so every window is due each turn.
         const sources_report_pending = blk: {
             if (!Ui.has_sources) break :blk true;
             for (@typeInfo(Ui.Sources).@"struct".fields) |field| {
@@ -1119,40 +924,14 @@ pub fn Session(comptime App: type) type {
             return .render_thread;
         }
 
-        /// The threads the UI task and the render task last ran on. Safe to
-        /// call from any thread, and after `stop`.
+        /// Safe to call from any thread, and after `stop`.
         pub fn threads(self: *const Self) Threads {
             return .{ .ui = self.ui_thread_recorded.read(), .render = self.render_thread_recorded.read() };
         }
 
-        /// One turn, which never blocks: polls each window, runs
-        /// `zuiRecord`, and declares, ends and submits each window that is
-        /// due. Returns when the next turn is wanted, or null once every
-        /// window has closed. A window is due with an event, a new
-        /// viewport, scale, zoom or output format, a `nextFrame` that has
-        /// come, or no frame yet, and every window is due on every turn
-        /// when a source lacks `zuiPending`. An application with one
-        /// window is also due on the turn after `wait`. A stream's finished
-        /// frame alone makes a window that shows one due at the next
-        /// display frame: the turn it wakes returns `.next_display_frame`,
-        /// and the turn after draws. While the surfaces
-        /// are suspended a turn polls nothing and returns `.on_event`.
-        /// When the render thread holds every frame of a window, a turn on a
-        /// host that is waited on waits for it to release one, for at most
-        /// `Options.render_thread_answer_ns`, reporting
-        /// `.render_thread_unanswered` the first time it does not; on any
-        /// other host, or past that time, the window is not polled this
-        /// turn, so its input stays with the host, and the turn returns
-        /// `.immediately`. On a host that keeps a frame clock, a window
-        /// whose clock is not `ready` is not polled either, and waits for
-        /// `.next_display_frame`.
-        ///
-        /// A frame the renderer fails is drawn again: the turn that finds
-        /// the failure detaches the window's surface, after the frames
-        /// queued for it, which are released undrawn, and the next turn
-        /// attaches it again and declares the window. The failure after
-        /// `max_frame_retries` in a row is returned, as is
-        /// `error.OutOfMemory` at once, which ends the run.
+        /// One turn, which polls, declares and submits each due window; null once every window has closed.
+        /// When the render thread holds every frame of a window, a waited-on host's turn waits up to
+        /// `Options.render_thread_answer_ns` for one; otherwise the window is skipped and the turn returns `.immediately`.
         pub fn step(self: *Self) !?zui.NextFrame {
             self.ui_thread_recorded.recordCurrent();
             if (self.surfaces_suspended) return .on_event;
@@ -1181,8 +960,7 @@ pub fn Session(comptime App: type) type {
             return if (self.stream_frame.waits_for_display) next.sooner(.next_display_frame) else next;
         }
 
-        /// Whether a stream finished a frame since the last turn, which each
-        /// window showing a stream then owes one for.
+        /// Whether a stream finished a frame since the last turn.
         fn noteFinishedStreamFrames(self: *Self) bool {
             if (!declares_streams or !self.stream_finished_frame.swap(false, .acq_rel)) return false;
             if (!windowed) {
@@ -1211,8 +989,7 @@ pub fn Session(comptime App: type) type {
             return self.host.zuiFrameClock(window).ready;
         }
 
-        /// False while `window` recovers from a failed frame, when it is not
-        /// polled this turn and the next turn is wanted at once.
+        /// False while `window` recovers from a failed frame, and is not polled this turn.
         fn recoverFromFailedFrame(self: *Self, recovery: *Recovery, window: zui.WindowId, drawn: *?Drawn) !bool {
             if (recovery.surface_detached) {
                 self.attachSurface(self.host.zuiSurface(window)) catch |err| {
@@ -1243,11 +1020,7 @@ pub fn Session(comptime App: type) type {
             self.notify(.{ .frame_failed = .{ .window = window, .error_name = @errorName(failure) } });
         }
 
-        /// Blocks in the host's `zuiWait` until `next`. The turn after it
-        /// declares an application with one window whatever its record
-        /// holds, since a wait may end for a repaint the record does not
-        /// show; each of many windows is still judged, since one wait does
-        /// not say which window it was for.
+        /// Blocks in the host's `zuiWait` until `next`, on the UI thread.
         pub fn wait(self: *Self, next: zui.NextFrame) void {
             if (comptime loop != .pulled) {
                 @compileError("zui_app: " ++ @typeName(Host) ++ " declares no `zuiWait`, so zui_app cannot wait on it; the loop that calls step waits as the zui.NextFrame it returns says");
@@ -1258,17 +1031,14 @@ pub fn Session(comptime App: type) type {
             if (!windowed) self.host_waited = true;
         }
 
-        /// `step`, then `wait` for the frame it names: false once every
-        /// window has closed.
+        /// `step`, then `wait`; false once every window has closed.
         pub fn frame(self: *Self) !bool {
             const next = try self.step() orelse return false;
             self.wait(next);
             return true;
         }
 
-        /// Whether `beginFrame` would find a frame of `ui` without waiting.
-        /// A loop that is waited on first waits, when `may_wait`, for the
-        /// render thread to release one.
+        /// Whether `beginFrame` would find a frame of `ui`; when `may_wait`, first waits for the render thread to release one.
         fn hasFrameToBegin(self: *Self, ui: *const Ui, may_wait: bool) bool {
             if (ui.hasFreeFrame()) return true;
             if (loop != .pulled or !may_wait) return false;
@@ -1330,9 +1100,7 @@ pub fn Session(comptime App: type) type {
             };
         }
 
-        /// The soonest any open window needs a frame; null when none is
-        /// open, though a closed window whose detach the render thread has
-        /// not answered may still be kept.
+        /// Null when no window is open, though a closed window whose detach is unanswered may still be kept.
         fn earliestNextFrame(self: *Self) ?zui.NextFrame {
             var earliest: ?zui.NextFrame = null;
             for (self.windows) |slot| {
@@ -1351,9 +1119,7 @@ pub fn Session(comptime App: type) type {
             return earliest;
         }
 
-        /// The platform took every window's surface away: the renderer
-        /// detaches each, after the frames it holds for it, and turns
-        /// declare nothing until `resumeSurfaces`.
+        /// Detaches every surface after the frames the renderer holds for it; turns declare nothing until `resumeSurfaces`.
         pub fn suspendSurfaces(self: *Self) void {
             if (self.surfaces_suspended) return;
             self.surfaces_suspended = true;
@@ -1366,9 +1132,7 @@ pub fn Session(comptime App: type) type {
             };
         }
 
-        /// Attaches each window's surface as the host now names it, and
-        /// makes every window due. On an error the surfaces stay
-        /// suspended, and those attached are detached again.
+        /// Attaches each window's surface again; on an error every surface stays suspended.
         pub fn resumeSurfaces(self: *Self) !void {
             if (!self.surfaces_suspended) return;
             if (!windowed) {
@@ -1391,8 +1155,6 @@ pub fn Session(comptime App: type) type {
             self.surfaces_suspended = false;
         }
 
-        /// Begins, declares and ends one frame of `ui`, hands it to the host
-        /// and the renderer, and runs the loader.
         fn frameWindow(self: *Self, ui: *Ui, builder: *zui.RecordBuilder, window: zui.WindowId, recovery: *Recovery, stream_frame: *StreamFrame) void {
             if (Ui.has_sources) {
                 ui.beginFrame(&builder.recordWith(Ui.Deliveries), self.sourcesOf(window));
@@ -1487,8 +1249,7 @@ pub fn Session(comptime App: type) type {
             return if (@FieldType(App, "sources") == Ui.Sources) &self.app.sources else self.app.sources;
         }
 
-        /// Tells of each stream of `drawn` shown another way than it was;
-        /// false when it shows none.
+        /// False when `drawn` shows no stream.
         fn noticeShownStreams(self: *Self, drawn: *const Ui.Frame) bool {
             const any_made = for (self.known_streams) |known| {
                 if (known != null) break true;
@@ -1511,7 +1272,6 @@ pub fn Session(comptime App: type) type {
             return shows_any;
         }
 
-        /// The layers the host placed or removed as it applied `drawn`.
         fn layersChangedBy(self: *Self, window: zui.WindowId, drawn: *const Ui.Frame) LayerChanges {
             var changed: LayerChanges = .{};
             if (!hands_over_layers) return changed;
@@ -1617,8 +1377,7 @@ pub fn Session(comptime App: type) type {
             if (change == null or !self.renderThreadAnswered(&change.?.done)) self.noticeUnanswered(.destroy_stream);
         }
 
-        /// Null, with nothing queued, when every change or the queue is
-        /// still held by a render thread that did not answer.
+        /// Null, with nothing queued, while an unanswering render thread holds every change or the queue.
         fn queueStreamChange(self: *Self, requested: StreamChange) ?*StreamChange {
             const slot = for (&self.stream_changes) |*slot| {
                 if (slot.* == null or slot.*.?.done.isSet()) break slot;
@@ -1672,9 +1431,7 @@ pub fn Session(comptime App: type) type {
             };
         }
 
-        /// Closes one window marked closing, and false when there is none
-        /// the renderer has let go of. The application's `zuiWindowClosed`
-        /// may mark another.
+        /// False when no closing window is let go of by the renderer; `zuiWindowClosed` may mark another.
         fn closeOneClosingWindow(self: *Self) bool {
             const slot = for (&self.windows) |*slot| {
                 if (slot.*) |window| if (window.closing and self.letGoOfSurface(window)) break slot;
@@ -1688,11 +1445,7 @@ pub fn Session(comptime App: type) type {
             return true;
         }
 
-        /// Whether the renderer has let go of `window`'s surface and of
-        /// every frame queued for it, detaching the surface the first time
-        /// it is asked. When the render thread does not answer in time, the
-        /// window and its context are kept, since its frames may still be
-        /// queued there, and a later turn looks again without waiting.
+        /// Detaches `window`'s surface the first time; an unanswered detach keeps the window, and a later turn looks again.
         fn letGoOfSurface(self: *Self, window: *Window) bool {
             if (window.unanswered_detach) |change| {
                 if (!change.done.isSet()) return false;
@@ -1708,9 +1461,7 @@ pub fn Session(comptime App: type) type {
             return false;
         }
 
-        /// Fails with `error.RenderThreadUnanswered` when the render thread
-        /// does not attach it within `Options.render_thread_answer_ns`; it
-        /// may still attach it later.
+        /// The render thread may still attach it after `error.RenderThreadUnanswered`.
         fn attachSurface(self: *Self, surface: zui.Surface) !void {
             if (!renderer_keeps_surfaces) return;
             if (!self.render_thread_started) return self.renderer.zuiAttachSurface(surface);
@@ -1724,15 +1475,13 @@ pub fn Session(comptime App: type) type {
 
         const Detach = union(enum) {
             detached,
-            /// The render thread did not answer within
-            /// `Options.render_thread_answer_ns`; the change stays queued.
+            /// The change stays queued.
             unanswered: *SurfaceChange,
             /// The render thread still holds every change, or the queue.
             not_queued,
         };
 
-        /// On the render thread, also waits until it has released every
-        /// frame queued before.
+        /// On the render thread, also waits until it has released every frame queued before.
         fn detachSurface(self: *Self, surface: zui.Surface) Detach {
             if (!self.render_thread_started) {
                 self.handOverLayers(&self.layersTakenFrom(surface.window));
@@ -1746,8 +1495,7 @@ pub fn Session(comptime App: type) type {
             return .{ .unanswered = change };
         }
 
-        /// Null, with nothing queued, when every change or the queue is
-        /// still held by a render thread that did not answer.
+        /// Null, with nothing queued, while an unanswering render thread holds every change or the queue.
         fn queueSurfaceChange(self: *Self, comptime request: enum { attach, detach }, surface: zui.Surface) ?*SurfaceChange {
             const change = for (&self.surface_changes) |*change| {
                 if (change.isFree()) break change;
@@ -1768,8 +1516,6 @@ pub fn Session(comptime App: type) type {
             return change;
         }
 
-        /// Waits for the render thread to set `answered`, for at most
-        /// `Options.render_thread_answer_ns`.
         fn renderThreadAnswered(self: *Self, answered: *std.Io.Event) bool {
             const deadline = self.answerDeadline();
             while (!answered.isSet()) {
@@ -1778,10 +1524,7 @@ pub fn Session(comptime App: type) type {
             return true;
         }
 
-        /// Waits for the render thread to release a frame of `ui`, for at
-        /// most `Options.render_thread_answer_ns`. Resetting the event
-        /// before looking closes the race with a release that lands between
-        /// the look and the wait.
+        /// Resetting the event before looking closes the race with a release between the look and the wait.
         fn renderThreadReleasedFrame(self: *Self, ui: *const Ui) bool {
             const deadline = self.answerDeadline();
             while (true) {
@@ -1795,7 +1538,6 @@ pub fn Session(comptime App: type) type {
             return .fromNow(self.io, .{ .raw = .fromNanoseconds(self.render_thread_answer_ns), .clock = .awake });
         }
 
-        /// False once `deadline` has passed without `event` being set.
         fn waitForRenderThread(self: *Self, event: *std.Io.Event, deadline: std.Io.Clock.Timestamp) bool {
             const cancel_protection = self.io.swapCancelProtection(.blocked);
             defer _ = self.io.swapCancelProtection(cancel_protection);
@@ -1812,23 +1554,14 @@ pub fn Session(comptime App: type) type {
             self.notify(.{ .render_thread_unanswered = request });
         }
 
-        /// Submits what is left on the render thread, then frees everything
-        /// `start` made, the application first, so it can join its work
-        /// before its sources go, and closes the host's window.
+        /// Submits what is left on the render thread, then frees what `start` made, the application first, and closes the window.
         ///
-        /// When the render thread does not finish within
-        /// `Options.render_thread_answer_ns`, as when its renderer hangs in
-        /// a driver, `stop` reports `.render_thread_unanswered` and returns
-        /// having freed nothing and closed nothing: the thread is left
-        /// running rather than joined, since freeing what it uses under it
-        /// would corrupt memory. The session must then stay where it is,
-        /// not freed or reused, and a later `stop` tries again. `run`
-        /// leaves such a session allocated for the rest of the process.
+        /// When the render thread does not finish within `Options.render_thread_answer_ns`, `stop` frees and closes nothing:
+        /// freeing what it uses would corrupt memory. Keep the session where it is; a later `stop` tries again.
         pub fn stop(self: *Self) void {
             _ = self.stopIfRenderThreadFinishes();
         }
 
-        /// `stop`, and whether it finished.
         fn stopIfRenderThreadFinishes(self: *Self) bool {
             if (!self.stopKeepingHost()) return false;
             if (loop != .pushed) self.host.deinit();
@@ -1882,10 +1615,7 @@ pub fn Session(comptime App: type) type {
 
         const Submitted = enum { drawn, failed, skipped };
 
-        /// On the thread that submits: tells a host that keeps a frame
-        /// clock of the frame, just before the renderer presents it, and
-        /// records a failure for the UI thread. A window recovering from a
-        /// failed frame has its frames skipped.
+        /// On the thread that submits; a window recovering from a failed frame has its frames skipped.
         fn submit(self: *Self, window: zui.WindowId, surface: zui.Surface, drawn: *const Ui.Frame, recovery: *Recovery) Submitted {
             if (recovery.failed_frame_error.load(.acquire) != 0) return .skipped;
             if (host_keeps_frame_clock) self.host.zuiPresenting(window, .{ .frame = drawn.number, .pixel_size = surface.pixel_size });
@@ -1938,8 +1668,6 @@ pub fn Session(comptime App: type) type {
     };
 }
 
-/// The application's `zuiDeclare` takes a `zui.WindowId`, so it declares
-/// each of many windows.
 fn declaresWindows(comptime App: type) bool {
     if (!@hasDecl(App, "zuiDeclare")) return false;
     const info = @typeInfo(@TypeOf(App.zuiDeclare));
@@ -1975,8 +1703,7 @@ fn setFieldDefaults(comptime T: type, value: *T) void {
     }
 }
 
-/// `zui_app`'s part of the composition root: what `Session(App)` needs of
-/// `App`, its host and its renderer, each mistake a compile error.
+/// Makes each mistake in `App`, its host or its renderer a compile error.
 pub fn checkApp(comptime App: type) void {
     const name = @typeName(App);
     if (@typeInfo(App) != .@"struct") @compileError("zui_app: an application must be a struct type, got " ++ name);
