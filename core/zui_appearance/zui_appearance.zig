@@ -1,6 +1,4 @@
-//! The appearance settings an application composes: any setting
-//! `zui_design.settings` describes, drawn as the control its kind deserves,
-//! alone, as a row, or in a panel of the settings the application lists.
+//! Appearance settings, each drawn as the control its kind deserves.
 //!
 //! ```zig
 //! var app_appearance: zui_appearance.State(zui.design.Tokens(Ui, void)) = .{ .designs = &.{zui_design.default} };
@@ -29,7 +27,7 @@ const Factors = zui.design.Factors;
 pub const all: []const Setting = std.enums.values(Setting);
 /// The look's settings, `design` and `density` first.
 pub const look: []const Setting = &settingsIn(.look);
-/// The needs, the user's or the system's.
+/// The accessibility needs.
 pub const needs: []const Setting = &settingsIn(.needs);
 
 fn settingsIn(comptime group: SettingGroup) [countIn(group)]Setting {
@@ -55,8 +53,7 @@ fn countIn(comptime group: SettingGroup) usize {
 /// counts those past it.
 pub const most_designs_listed = 32;
 
-/// The accents a color setting offers as swatches when the application
-/// gives none of its own.
+/// The accent swatches offered when the application gives none.
 pub const default_accent_swatches = [_]zui.Color{
     .{ .r = 0x1f, .g = 0x6f, .b = 0xd6, .a = 255 },
     .{ .r = 0x0e, .g = 0x8a, .b = 0x7c, .a = 255 },
@@ -68,8 +65,8 @@ pub const default_accent_swatches = [_]zui.Color{
     .{ .r = 0x5c, .g = 0x67, .b = 0x73, .a = 255 },
 };
 
-/// The pages a page setting offers as swatches when the application gives
-/// none of its own: three light, then three dark.
+/// The page swatches offered when the application gives none: three
+/// light, then three dark.
 pub const default_page_swatches = [_]zui.Color{
     .{ .r = 0xfa, .g = 0xfa, .b = 0xfa, .a = 255 },
     .{ .r = 0xf7, .g = 0xf1, .b = 0xe3, .a = 255 },
@@ -79,8 +76,7 @@ pub const default_page_swatches = [_]zui.Color{
     .{ .r = 0x14, .g = 0x24, .b = 0x1f, .a = 255 },
 };
 
-/// The words a setting's control shows for its name, its description and
-/// each of its values.
+/// The words a setting's control shows.
 pub fn SettingWord(comptime Value: type) type {
     return struct {
         label: []const u8,
@@ -89,8 +85,7 @@ pub fn SettingWord(comptime Value: type) type {
     };
 }
 
-/// A label for each tag of an enum's value; nothing for any other value,
-/// which is shown as a number, a color or a design's name.
+/// A label for each tag of an enum value; `void` for any other value.
 pub fn ValueWords(comptime Value: type) type {
     return if (@typeInfo(Value) == .@"enum") zui_widgets.TagLabels(Value) else void;
 }
@@ -109,15 +104,14 @@ pub const SettingWords = settingWords: {
     break :settingWords @Struct(.auto, null, &names, &types, &attributes);
 };
 
-/// The title of each group of a panel.
+/// The title of each group in a panel.
 pub const GroupWords = struct {
     look: []const u8 = "Appearance",
     needs: []const u8 = "Accessibility",
 };
 
-/// Everything the settings show in words, in English. An application
-/// replaces it whole, or a field at a time, such as from a catalog of
-/// `zui_locale`.
+/// Everything the settings show in words, in English, for an application
+/// to replace.
 ///
 /// ```zig
 /// app_appearance.words.reset = catalog.text(.reset, .{});
@@ -126,17 +120,14 @@ pub const GroupWords = struct {
 /// ```
 pub const Words = struct {
     system: []const u8 = "System",
-    /// "System" with what the system says in place of `{}`.
+    /// `{}` is replaced by what the system says.
     system_says: []const u8 = "System ({})",
-    /// A name, such as a density's, that the settings it is read from
-    /// match none of.
+    /// Shown while a derived setting, such as density, matches no value.
     custom: []const u8 = "Custom",
     reset: []const u8 = "Reset",
     on: []const u8 = "On",
     off: []const u8 = "Off",
-    /// The button that opens a color setting's picker.
     more_colors: []const u8 = "More colors",
-    /// The first choice of a color that follows no system: the design's own.
     design_own: []const u8 = "Design's own",
     groups: GroupWords = .{},
     settings: SettingWords = .{},
@@ -187,16 +178,14 @@ fn englishValuesOf(comptime Value: type) ValueWords(Value) {
 
 /// What `State.follow` did this frame.
 pub const Followed = struct {
-    /// The tokens were resolved again.
     resolved: bool,
     /// To send in the next record: the user's reduced motion when they fix
-    /// it, and the system's when they set it back.
+    /// it, the system's when they set it back.
     pass_on: ?zui.EnvironmentChange = null,
 };
 
-/// What an application keeps for its appearance: the user's choices, the
-/// designs it offers and the one last chosen, and the tokens resolved from
-/// them, which its skin draws with. `Tokens` is a
+/// An application's appearance: the user's choices, the designs offered and
+/// the tokens resolved from them. `Tokens` is a
 /// `zui.design.Tokens(Ui, ExtraRoles)`.
 ///
 /// ```zig
@@ -211,34 +200,26 @@ pub fn State(comptime Tokens: type) type {
         const Self = @This();
 
         choices: zui_design.Choices = .{},
-        /// The designs the application offers.
         designs: []const zui.design.Design,
-        /// Each design's label, else its `name`.
+        /// Each design's label; null uses its `name`.
         design_labels: ?[]const []const u8 = null,
-        /// What is not a factor is read from it.
         chosen_design: usize = 0,
-        /// The fonts of each face the application offers, given once.
+        /// Overrides each design's typefaces.
         typefaces: ?*const zui.design.Typefaces = null,
         words: Words = .{},
-        /// What the accent offers before its picker.
         accent_swatches: []const zui.Color = &default_accent_swatches,
-        /// What the page offers before its picker.
         page_swatches: []const zui.Color = &default_page_swatches,
         tokens: Tokens = .{},
-        /// What the tokens were last resolved under; null before the first
-        /// `follow`.
+        /// Null before the first `follow`.
         preferences: ?zui_design.Preferences = null,
-        /// The designs past `most_designs_listed`, which a `design`
-        /// dropdown leaves out.
+        /// The designs past `most_designs_listed`.
         unlisted_designs: usize = 0,
         resolved_design: ?usize = null,
         system_reduced_motion: bool = false,
         reduced_motion_sent: ?bool = null,
 
-        /// Makes the `Preferences` from `environment` and the choices,
-        /// resolves the tokens when they or the design changed, and says
-        /// what to pass on to the environment. Call it each frame before
-        /// declaring anything drawn with the tokens.
+        /// Resolves the tokens when the preferences or the design changed.
+        /// Call it each frame before declaring anything drawn with them.
         pub fn follow(self: *Self, environment: *const zui.Environment) Followed {
             var followed: Followed = .{ .resolved = false };
             if (self.reduced_motion_sent == null) self.system_reduced_motion = environment.reduced_motion;
@@ -267,9 +248,8 @@ pub fn State(comptime Tokens: type) type {
             self.choices.factors = null;
         }
 
-        /// What `setting` shows: its value, or null for "System" while it
-        /// follows the system and for "Custom" while a name matches none. A
-        /// chosen page shows the theme it makes.
+        /// What `setting` shows: null for "System" or "Custom". A chosen
+        /// page shows the theme it makes.
         pub fn shown(self: *const Self, comptime setting: Setting) ?ValueOf(setting) {
             const name = @tagName(setting);
             return switch (setting) {
@@ -285,7 +265,6 @@ pub fn State(comptime Tokens: type) type {
             return self.choices.factors orelse self.presets();
         }
 
-        /// The swatches a color setting offers before its picker.
         pub fn swatches(self: *const Self, comptime setting: Setting) []const zui.Color {
             return if (setting == .page) self.page_swatches else self.accent_swatches;
         }
@@ -298,21 +277,19 @@ pub fn State(comptime Tokens: type) type {
             return zui_design.pageColorOf(self.designs[self.designIndex()], theme);
         }
 
-        /// The factors the design last chosen presets.
+        /// The chosen design's factors.
         pub fn presets(self: *const Self) Factors {
             if (self.designs.len == 0) return .{};
             return self.designs[self.designIndex()].factors;
         }
 
-        /// `environment` as the system reports it: while the user fixes
-        /// reduced motion, the environment shows theirs.
+        /// `environment` with the system's reduced motion, not the user's.
         pub fn systemEnvironment(self: *const Self, environment: *const zui.Environment) zui.Environment {
             var system = environment.*;
             if (self.reduced_motion_sent != null) system.reduced_motion = self.system_reduced_motion;
             return system;
         }
 
-        /// The label of the design at `index`.
         pub fn designLabel(self: *const Self, index: usize) []const u8 {
             if (self.design_labels) |labels| {
                 if (index < labels.len) return labels[index];
@@ -320,13 +297,11 @@ pub fn State(comptime Tokens: type) type {
             return self.designs[index].name;
         }
 
-        /// `chosen_design`, held to the designs offered.
+        /// `chosen_design`, clamped to the designs offered.
         pub fn designIndex(self: *const Self) usize {
             return @min(self.chosen_design, self.designs.len -| 1);
         }
 
-        /// Writes `value` for `setting`, a design through `chooseDesign`
-        /// and anything else through `zui_design.choose`.
         pub fn write(self: *Self, comptime setting: Setting, value: ChoiceOf(setting)) void {
             if (setting == .design) {
                 self.chooseDesign(value);
@@ -335,9 +310,8 @@ pub fn State(comptime Tokens: type) type {
             }
         }
 
-        /// Writes `setting` back: a factor, or a name, to the design's
-        /// presets, and a need to null, following the system, as
-        /// `zui_design.choose` writes it.
+        /// Resets a factor or a name to the design's presets, and a need to
+        /// follow the system.
         pub fn reset(self: *Self, comptime setting: Setting) void {
             const name = @tagName(setting);
             switch (setting) {
@@ -364,8 +338,6 @@ fn checkTokens(comptime Tokens: type) void {
     if (!is_tokens) @compileError("zui_appearance: State needs a zui.design.Tokens(Ui, ExtraRoles), got " ++ @typeName(Tokens));
 }
 
-/// `widgets`' appearance settings.
-///
 /// ```zig
 /// const appearance = zui_appearance.of(widgets);
 /// ```
@@ -385,14 +357,8 @@ pub fn Appearance(comptime WidgetsType: type) type {
 
         widgets: Widgets,
 
-        /// Declares `which` as the control its kind names: a segmented
-        /// control for a choice among few, a dropdown for one among many, a
-        /// slider with a stop at each step, a slider between a range's ends,
-        /// swatches with a picker in a popover for a color, and a switch.
-        /// A setting that follows the system offers "System" first, with
-        /// what the system says; a name read from other settings shows
-        /// "Custom" while they match none. Returns whether the choice
-        /// changed, after writing it into `state`, a `*State(Tokens)`.
+        /// Declares `which` as the control its kind names, writing into
+        /// `state`, a `*State(Tokens)`. Returns whether the choice changed.
         ///
         /// ```zig
         /// _ = appearance.setting(ui, .of("toolbar.theme"), .theme, &app_appearance);
@@ -401,24 +367,19 @@ pub fn Appearance(comptime WidgetsType: type) type {
             return self.control(ui, id, which, state, false, null);
         }
 
-        /// A control under its label stacks the parts of a slider or a
-        /// switch; `compact_room` is the width of a choice or a color in
-        /// the narrower form it takes when its usual one is too wide, null
-        /// for the usual form.
-        fn control(self: Self, ui: *Ui, id: zui.Id, comptime which: Setting, state: anytype, under_label: bool, compact_room: ?f32) bool {
+        fn control(self: Self, ui: *Ui, id: zui.Id, comptime which: Setting, state: anytype, under_label: bool, compact_form_width: ?f32) bool {
             return switch (comptime zui_design.descriptionOf(which).kind) {
-                .few => self.few(ui, id, which, state, compact_room != null),
-                .many => self.many(ui, id, which, state, compact_room != null),
+                .few => self.few(ui, id, which, state, compact_form_width != null),
+                .many => self.many(ui, id, which, state, compact_form_width != null),
                 .steps => self.steps(ui, id, which, state, under_label),
                 .range => self.range(ui, id, which, state, under_label),
-                .color => self.color(ui, id, which, state, compact_room),
+                .color => self.color(ui, id, which, state, compact_form_width),
                 .on_off => self.onOff(ui, id, which, state, under_label),
             };
         }
 
-        /// `setting` beside its label and a line of what it changes. A row
-        /// without the room for that puts the setting under its label, and
-        /// then in a narrower form.
+        /// `setting` beside its label and description, moved under the label
+        /// when the row is too narrow. Returns whether the choice changed.
         ///
         /// ```zig
         /// _ = appearance.row(ui, .of("page.spacing"), .spacing, &app_appearance);
@@ -444,11 +405,9 @@ pub fn Appearance(comptime WidgetsType: type) type {
             return self.control(ui, id, which, state, fit.arrangement != .beside, if (fit.arrangement == .compact) room else null);
         }
 
-        /// Rows of the settings listed, in zui's order and in a group box
-        /// for each `zui_design.SettingGroup`, whatever the list's order,
-        /// and a reset that writes each back: a factor to the design's
-        /// preset, a need to null. A row's control is
-        /// `id.child("<setting>")`, the reset `id.child("reset")`.
+        /// Rows of `settings` in zui's order, grouped, with a reset button.
+        /// A row's control is `id.child("<setting>")`, the reset
+        /// `id.child("reset")`. Returns whether a choice changed.
         ///
         /// ```zig
         /// if (appearance.panel(ui, .of("look"), zui_appearance.look, &app_appearance)) app.saveChoices();
@@ -602,7 +561,7 @@ pub fn Appearance(comptime WidgetsType: type) type {
             if (compact) self.openControls(ui, false);
             defer if (compact) ui.close();
             var value: f32 = state.shown(which) orelse systemValue(ui, which, state) orelse ends[0];
-            if (self.widgets.slider(ui, id, &value, .{ .min = ends[0], .max = ends[1], .step = (ends[1] - ends[0]) / range_stops, .bubble = false, .label = wordOf(state, which).label })) {
+            if (self.widgets.slider(ui, id, &value, .{ .min = ends[0], .max = ends[1], .step = (ends[1] - ends[0]) / range_steps_per_span, .bubble = false, .label = wordOf(state, which).label })) {
                 state.write(which, value);
                 changed = true;
             }
@@ -627,7 +586,7 @@ pub fn Appearance(comptime WidgetsType: type) type {
 
         const PickerState = struct { open: bool, color: zui.Color };
 
-        fn color(self: Self, ui: *Ui, id: zui.Id, comptime which: Setting, state: anytype, compact_room: ?f32) bool {
+        fn color(self: Self, ui: *Ui, id: zui.Id, comptime which: Setting, state: anytype, compact_form_width: ?f32) bool {
             const has_system = comptime followsSystem(which);
             const shown = state.shown(which);
             const swatches = state.swatches(which);
@@ -638,7 +597,7 @@ pub fn Appearance(comptime WidgetsType: type) type {
                     changed = true;
                 }
             }
-            const compact = compact_room != null;
+            const compact = compact_form_width != null;
             const direction: zui.Direction = if (compact) .top_to_bottom else .left_to_right;
             ui.open(.{ .id = id, .semantics = .{ .role = .group, .label = wordOf(state, which).label }, .layout = .{ .direction = direction, .sizing = .{ .width = if (compact) .grow else .fit }, .child_gap = self.controlGap(ui), .child_alignment = if (compact) .{} else .{ .y = .center } } });
             defer ui.close();
@@ -667,7 +626,7 @@ pub fn Appearance(comptime WidgetsType: type) type {
                 if (opening) ui.requestFocus(id.child("picker").child("hue"));
                 popover.end(ui);
             }
-            if (compact_room) |room| {
+            if (compact_form_width) |room| {
                 const swatch_width = self.widgets.style(ui, .color_swatch, .idle).size[0];
                 const gap = self.controlGap(ui);
                 const per_line: usize = @max(1, @as(usize, @intFromFloat(@floor((room + gap) / (swatch_width + gap)))));
@@ -702,9 +661,7 @@ pub fn Appearance(comptime WidgetsType: type) type {
             });
         }
 
-        /// A checkbox reading "System (<what it says>)", checked while
-        /// `which` follows the system; unchecking it fixes what the system
-        /// says.
+        /// Unchecking it fixes what the system says.
         fn systemCheckbox(self: Self, ui: *Ui, id: zui.Id, comptime which: Setting, state: anytype, shown: ?ValueOf(which)) bool {
             if (comptime !followsSystem(which)) return false;
             var following = shown == null;
@@ -751,18 +708,10 @@ const label_capacity = 64;
 const value_text_width = 96;
 const overflow_tolerance = 0.5;
 
-/// How a row holds its control, from the roomiest to the narrowest.
-const Arrangement = enum(u8) {
-    /// Beside the label.
-    beside,
-    /// Under the label, as wide as it needs.
-    below,
-    /// Under the label, in the narrower form its kind has.
-    compact,
-};
+/// From the roomiest to the narrowest.
+const Arrangement = enum(u8) { beside, below, compact };
 
-/// What sets the width of a row's parts: a change of any of it makes a row
-/// forget the widths it learned.
+/// A change of any of these makes a row forget the widths it learned.
 const RowInputs = struct {
     text_scale: f32,
     spacing: u8,
@@ -791,27 +740,21 @@ const RowInputs = struct {
     }
 };
 
-/// What a row learns of the room it has from its width in the previous
-/// frame: a row wider than its room is held in a narrower arrangement, and
-/// goes back to a roomier one once the room reaches the width that
-/// arrangement needed, learned under the same `inputs`. While a pointer
-/// is held it neither forgets nor goes roomier, so a control being dragged
-/// stays where it is.
+/// A row wider than its room narrows, and widens again only once the room
+/// reaches the width it needed. While a pointer is held it never widens, so
+/// a dragged control stays put.
 const RowFit = struct {
     arrangement: Arrangement,
     beside_needs: f32,
     below_needs: f32,
     inputs: RowInputs,
 
-    /// Whether `inputs` differ from the ones the row learned under, in
-    /// which case it starts again from beside.
     fn forgetIfChanged(fit: *RowFit, inputs: RowInputs) bool {
         if (std.meta.eql(fit.inputs, inputs)) return false;
         fit.* = .{ .arrangement = .beside, .beside_needs = 0, .below_needs = 0, .inputs = inputs };
         return true;
     }
 
-    /// Whether the arrangement changed.
     fn rearrange(fit: *RowFit, room: ?f32, row_width: ?f32, may_widen: bool) bool {
         const available = room orelse return false;
         const width = row_width orelse return false;
@@ -835,8 +778,7 @@ const RowFit = struct {
         return fit.arrangement != before;
     }
 };
-/// A range's slider moves by this fraction of its span per step.
-const range_stops = 30;
+const range_steps_per_span = 30;
 
 fn checkPanel(comptime settings: []const Setting) void {
     if (settings.len == 0) @compileError("zui_appearance: a panel lists no settings");
@@ -866,9 +808,6 @@ fn wordOf(state: anytype, comptime which: Setting) SettingWord(ValueOf(which)) {
     return @field(state.words.settings, @tagName(which));
 }
 
-/// The segments of a choice among few: "System" first where it follows
-/// the system, each value offered, then "Custom" where it is a name no
-/// value matches.
 fn SegmentOf(comptime which: Setting, comptime values: []const ValueOf(which), comptime with_custom: bool) type {
     const has_system = followsSystem(which);
     const count = values.len + @intFromBool(has_system) + @intFromBool(with_custom);
@@ -886,7 +825,6 @@ fn SegmentOf(comptime which: Setting, comptime values: []const ValueOf(which), c
     return @Enum(u8, .exhaustive, &names, &std.simd.iota(u8, count));
 }
 
-/// The tags of `Value` whose bits `offered` sets, in their order.
 fn offeredValues(comptime Value: type, comptime offered: u8) [@popCount(offered)]Value {
     var values: [@popCount(offered)]Value = undefined;
     var next: usize = 0;
@@ -898,9 +836,8 @@ fn offeredValues(comptime Value: type, comptime offered: u8) [@popCount(offered)
     return values;
 }
 
-/// A bit for each face given a typeface, by the application or its
-/// design, and for `application`, which every face without one is set
-/// in, and for the face shown.
+/// A bit for each face with a typeface, plus `application` and the face
+/// shown.
 fn offeredFaces(state: anytype, shown: ?zui.design.Face) u8 {
     var offered: u8 = 1 << @intFromEnum(zui.design.Face.application);
     if (shown) |face| offered |= @as(u8, 1) << @intCast(@intFromEnum(face));
@@ -921,7 +858,6 @@ fn writeSystem(state: anytype, comptime which: Setting) bool {
     return true;
 }
 
-/// What the system says for `which`, or null where it says nothing.
 fn systemValue(ui: anytype, comptime which: Setting, state: anytype) ?ValueOf(which) {
     const follows_system = comptime zui_design.descriptionOf(which).follows_system;
     if (comptime follows_system == null) return null;
@@ -929,7 +865,6 @@ fn systemValue(ui: anytype, comptime which: Setting, state: anytype) ?ValueOf(wh
     return (comptime follows_system.?)(&system);
 }
 
-/// "System (<what the system says>)", or "System" where it says nothing.
 fn systemLabel(ui: anytype, comptime which: Setting, state: anytype, bytes: *[label_capacity]u8) []const u8 {
     const words = &state.words;
     const value = systemValue(ui, which, state) orelse return words.system;
@@ -999,7 +934,6 @@ pub const previews = struct {
     pub const Row = struct {
         pub const Content = struct { setting: zui_design.Setting };
 
-        /// One setting of each kind.
         pub const zuiPreviews = .{
             .few = Content{ .setting = firstOfKind(.few) },
             .many = Content{ .setting = firstOfKind(.many) },

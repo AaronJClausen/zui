@@ -54,8 +54,7 @@ const Fixture = struct {
 
 const Shape = enum { alone, row, panel };
 
-/// An application offering `settings` in one shape, each control at
-/// `settingId`, whatever the shape.
+/// Each control is at `settingId`, whatever the shape.
 fn App(comptime shape: Shape, comptime settings: []const Setting) type {
     return struct {
         const Self = @This();
@@ -86,10 +85,6 @@ fn followsSystem(comptime which: Setting) bool {
     return zui_design.descriptionOf(which).follows_system != null;
 }
 
-/// The element the keyboard starts on to change `which`, read from its
-/// description: the selected segment of a choice among few, the dropdown,
-/// the "System" checkbox of a setting that follows the system, the
-/// slider or the switch, and a color's first swatch.
 fn keyboardStartOf(comptime which: Setting, state: *const AppearanceState) zui.Id {
     const description = comptime zui_design.descriptionOf(which);
     const id = settingId(which);
@@ -107,9 +102,7 @@ fn keyboardStartOf(comptime which: Setting, state: *const AppearanceState) zui.I
     };
 }
 
-/// The keys that change `which` from where `keyboardStartOf` puts the
-/// keyboard.
-fn keysFor(comptime which: Setting) []const zui.Key {
+fn keysChangingFromKeyboardStart(comptime which: Setting) []const zui.Key {
     return switch (zui_design.descriptionOf(which).kind) {
         .few, .steps => &.{.right},
         .many => &.{.down},
@@ -139,7 +132,7 @@ fn expectChangedByKeyboard(comptime shape: Shape, comptime which: Setting, compt
     }
     const before = chosenOf(&app.state);
     _ = try driver.focus(&app, Offered.declare, keyboardStartOf(which, &app.state));
-    _ = try driver.pressKeys(&app, Offered.declare, keysFor(which));
+    _ = try driver.pressKeys(&app, Offered.declare, keysChangingFromKeyboardStart(which));
     frame = try driver.frame(&app, Offered.declare, &.{});
     if (std.meta.eql(before, chosenOf(&app.state)) or app.changes == 0) {
         std.debug.print("{t}, {t}, did not change by keyboard\n", .{ which, shape });
