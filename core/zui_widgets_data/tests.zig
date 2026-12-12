@@ -95,10 +95,6 @@ fn waitFor(driver: anytype, app: anytype, comptime declare: anytype, seconds: f6
     return driver.frame(app, declare, &.{});
 }
 
-// =============================================================
-// KeySet
-// =============================================================
-
 test "a key set keeps its keys in order and refuses one past its storage" {
     var storage: [3]u64 = undefined;
     var set: KeySet = .init(&storage);
@@ -118,10 +114,6 @@ test "a key set keeps its keys in order and refuses one past its storage" {
     set.only(7);
     try testing.expectEqualSlices(u64, &.{7}, set.keys());
 }
-
-// =============================================================
-// Table
-// =============================================================
 
 const Ship = struct {
     number: u32,
@@ -149,7 +141,6 @@ const ship_columns = [_]zui_widgets_data.Column(Ship){
     .{ .title = "Tonnage", .text = Ship.tonnage, .width = 100, .numeric = true },
 };
 
-/// Ships numbered by their index, made as they are asked for.
 const Fleet = struct {
     ships: usize,
 
@@ -552,10 +543,6 @@ test "a table's handle draws its line in the accent while dragged" {
     try testing.expectEqual(1, lines);
 }
 
-// =============================================================
-// Tree
-// =============================================================
-
 const Folder = struct {
     title: []const u8,
     id: u64,
@@ -773,10 +760,6 @@ test "in a right-to-left layout Left expands a tree's row and Right collapses it
     try testing.expect(!browser.expanded.contains(1));
 }
 
-// =============================================================
-// Split pane
-// =============================================================
-
 const split_id: zui.Id = .of("mail");
 const divider_id = split_id.child("divider");
 
@@ -889,10 +872,6 @@ test "in a right-to-left layout dragging the divider toward the start widens the
     try testing.expectEqual(300, mail.list_width);
 }
 
-// =============================================================
-// Toolbar
-// =============================================================
-
 const Editor = struct {
     width: f32 = 600,
     undone: u32 = 0,
@@ -981,10 +960,6 @@ test "the items a toolbar has no room for move into a menu at its end, chosen fr
     try testing.expect(frame.rectOf(more) == null);
 }
 
-// =============================================================
-// Status bar
-// =============================================================
-
 test "a status bar sets its texts in the caption role on the sunken surface" {
     const Window = struct {
         fn declare(_: *void, ui: *Ui) void {
@@ -1013,10 +988,6 @@ test "a status bar sets its texts in the caption role on the sunken surface" {
     try testing.expectApproxEqAbs(files.x + files.width + tokens.space(.l), saved.bounds.x, 0.5);
     try testing.expectEqualStrings("Status", (try nodeOf(frame, .of("status"))).label);
 }
-
-// =============================================================
-// Command palette
-// =============================================================
 
 const palette_commands = [_]zui_widgets_data.Command{
     .{ .label = "Open file", .shortcut = "Ctrl+O", .group = "File" },
@@ -1186,10 +1157,6 @@ test "a palette opened in a dialog floats above it, and its scrim takes the clic
     try testing.expect(!studio.dialog_open);
 }
 
-// =============================================================
-// Property grid
-// =============================================================
-
 const Lens = struct {
     camera: []const u8 = "X100V",
     exposure: f32 = 0.5,
@@ -1257,10 +1224,6 @@ test "a property grid edits each field in its editor, named as its zui_inspector
     try testing.expect(textCommand(frame, "Width") != null);
 }
 
-// =============================================================
-// Dates and times
-// =============================================================
-
 const Date = zui_widgets_data.Date;
 const Time = zui_widgets_data.Time;
 
@@ -1298,10 +1261,6 @@ test "a drop zone's patterns take extensions and families of media types, ignori
     try testing.expect(!accepts(&.{".png"}, "/a.png/readme"));
     try testing.expect(accepts(&.{"*/*"}, "/a"));
 }
-
-// =============================================================
-// Color picker
-// =============================================================
 
 const picker_id: zui.Id = .of("picker");
 const picker_swatches = [_]zui.Color{ .rgb(0xd94f30), .rgb(0x2e9e6a), .rgb(0x8a8f98) };
@@ -1486,10 +1445,6 @@ test "a color picker edits an ExtendedColor, and mirrors its field and strips ri
     try testing.expect(frame.rectOf(picker_id.child("alpha")) == null);
 }
 
-// =============================================================
-// Calendar
-// =============================================================
-
 const calendar_id: zui.Id = .of("calendar");
 const november_12: Date = .{ .year = 2026, .month = 11, .day = 12 };
 
@@ -1661,10 +1616,6 @@ test "days before the earliest cannot be chosen, and the application's names and
     try testing.expectEqual(1, almanac.chosen);
 }
 
-// =============================================================
-// Date picker
-// =============================================================
-
 const date_picker_id: zui.Id = .of("sails");
 
 const Voyage = struct {
@@ -1724,10 +1675,6 @@ test "a date picker's button, or Alt+Down in its field, opens its calendar in a 
     try testing.expect(frame.rectOf(grid) == null);
     try testing.expectEqual(2, voyage.changes);
 }
-
-// =============================================================
-// Time picker
-// =============================================================
 
 const time_picker_id: zui.Id = .of("departs");
 
@@ -1821,10 +1768,6 @@ test "a time picker's list shows only the times in view, the nearest scrolled to
     try testing.expectEqual(Time{ .hour = 11, .minute = 0 }, timetable.time);
     try testing.expectEqual(2, timetable.changes);
 }
-
-// =============================================================
-// Drop zone
-// =============================================================
 
 const drop_zone_id: zui.Id = .of("papers");
 
@@ -1973,10 +1916,6 @@ test "a payload of its type dragged over a drop zone draws it in the accent, and
     frame = try driver.frame(&quay, Quay(Widgets).declare, &.{});
     try testing.expectEqual(widgets.skin.zuiStyle(.drop_zone, .idle, &.{}).background.?, rectangleColorAt(frame, zone).?);
 }
-
-// =============================================================
-// Every component, under review
-// =============================================================
 
 const Recorded = struct {
     var asked: std.EnumArray(zui_widgets.Part, bool) = .initFill(false);

@@ -116,8 +116,7 @@ pub fn Column(comptime Row: type) type {
         title: []const u8,
         /// The cell's text, from the row or written into `buffer`.
         text: *const fn (row: *const Row, buffer: *[cell_text_capacity]u8) []const u8,
-        /// Null shares the width the other columns leave with the other
-        /// columns without one.
+        /// Null shares the width left over with the other columns without one.
         width: ?f32 = null,
         /// In numerals, at the column's trailing edge.
         numeric: bool = false,
@@ -140,24 +139,19 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
         pub fn TableOptions(comptime Row: type) type {
             return struct {
                 columns: []const Column(Row),
-                /// Changed by a click on a sortable column's title, or Enter
-                /// or Space on it; null for a table that does not sort.
+                /// Null for a table that does not sort.
                 sort: ?*Sort = null,
                 /// The keys of the selected rows; null for a table that does
                 /// not select.
                 selection: ?*KeySet = null,
-                /// Each column's width, which dragging the handle at its
-                /// trailing edge, or the arrows on the handle, changes; 0 for
-                /// the column's own `width`. Null for columns without
-                /// handles.
+                /// Each column's resized width, 0 for its own `width`; null for
+                /// columns without resize handles.
                 widths: ?[]f32 = null,
                 /// A row's key in `selection`; null keys each by its index,
                 /// which a sort changes.
                 key: ?*const fn (row: *const Row) u64 = null,
-                /// Every second row, from the second, on the alternate rows'
-                /// surface, so the eye follows a row across a wide table.
+                /// Every second row on the alternate rows' surface.
                 alternate_rows: bool = false,
-                /// For an assistive technology.
                 label: []const u8 = "",
                 width: zui.Sizing = .grow,
                 height: zui.Sizing = .grow,
@@ -173,32 +167,17 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
         };
 
         const TableState = struct {
-            /// The row the keyboard is on, plus one; 0 before it is on one.
-            cursor: usize,
-            /// Where a Shift-click's range starts, plus one: the row last
-            /// clicked or chosen without Shift.
-            anchor: usize,
-            /// The column being resized, plus one.
-            resizing: usize,
+            keyboard_row_plus_one: usize,
+            range_anchor_plus_one: usize,
+            resized_column_plus_one: usize,
             width_at_grab: f32,
             pointer_at_grab: f32,
         };
 
         /// Rows under a header that stays as they scroll, of which only
-        /// those in view are declared, so a table of a million rows
-        /// declares as much as one of a hundred. Columns wider together
-        /// than the table, as large text makes them, scroll sideways with
-        /// their header rather than squeeze. A click selects a row,
-        /// Ctrl-click adds it to the selection or takes it away, and
-        /// Shift-click selects the rows from the last one clicked, added to
-        /// the selection with Ctrl; the arrows, Page Up and Down, Home and
-        /// End move the selection while the table is focused; with Ctrl
-        /// they move only the keyboard's row, and Ctrl+Space adds it to the
-        /// selection or takes it away. Enter or a double click activates
-        /// the row. A click on a sortable
-        /// column's title sorts by it, and a second reverses the order.
-        /// `rows` is a slice of `Row` or a value with `count()` and
-        /// `row(index)`; the application owns them.
+        /// those in view are declared. `rows` is a slice of `Row` or a
+        /// value with `count()` and `row(index)`; the application owns
+        /// them, and sorts them when `sorted` is returned.
         ///
         /// ```zig
         /// const shown = data.table(ui, .of("files"), File, app.files, .{ .columns = &file_columns, .sort = &app.sort, .selection = &app.selected, .widths = &app.column_widths, .key = File.id });
@@ -215,7 +194,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             const row_look = self.widgets.style(ui, .table_row, .idle);
             const row_height = @max(row_look.size[1], ui.measureText(line_sample, row_look.text)[1], 1);
             const view_height = if (ui.rectOf(body_id)) |rect| rect.height else ui.viewport()[1];
-            if (state.cursor > count) state.cursor = count;
+            if (state.keyboard_row_plus_one > count) state.keyboard_row_plus_one = count;
             if (ui.focused(body_id) and count != 0) tableKeys(ui, body_id, Row, rows, count, options, state, row_height, view_height, &result);
 
             const offset = ui.scrollOffset(body_id)[1];
@@ -255,8 +234,8 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
         fn tableKeys(ui: *Ui, body_id: zui.Id, comptime Row: type, rows: anytype, count: usize, options: TableOptions(Row), state: *TableState, row_height: f32, view_height: f32, result: *TableResult) void {
             const page = @max(rowsBefore(view_height, row_height, .down), 2) - 1;
             const offset = ui.scrollOffset(body_id)[1];
-            var cursor = if (state.cursor == 0) @min(rowsBefore(offset, row_height, .up), count - 1) else state.cursor - 1;
-            const had_cursor = state.cursor != 0;
+            var cursor = if (state.keyboard_row_plus_one == 0) @min(rowsBefore(offset, row_height, .up), count - 1) else state.keyboard_row_plus_one - 1;
+            const had_cursor = state.keyboard_row_plus_one != 0;
             var moved = false;
             var answered = false;
             for (ui.keyEvents()) |key_event| {
@@ -272,7 +251,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                     .space => if (options.selection) |selection| {
                         const key = keyOf(Row, options, &rowAt(Row, rows, cursor), cursor);
                         if (only_cursor) _ = selection.toggle(key) else selection.only(key);
-                        state.anchor = cursor + 1;
+                        state.range_anchor_plus_one = cursor + 1;
                         result.selection_changed = true;
                         answered = true;
                         continue;
@@ -290,12 +269,12 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                     const key = keyOf(Row, options, &rowAt(Row, rows, cursor), cursor);
                     if (from != cursor or !selection.contains(key) or selection.len != 1) {
                         selection.only(key);
-                        state.anchor = cursor + 1;
+                        state.range_anchor_plus_one = cursor + 1;
                         result.selection_changed = true;
                     }
                 }
             }
-            if (moved or answered) state.cursor = cursor + 1;
+            if (moved or answered) state.keyboard_row_plus_one = cursor + 1;
             if (!moved) return;
             const top = heightOf(cursor, row_height);
             if (top < offset) ui.setScrollOffset(body_id, .{ 0, top });
@@ -354,14 +333,14 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             const toward_end: f32 = if (ui.environment().direction == .right_to_left) -1 else 1;
             if (ui.pressed(handle_id)) {
                 if (ui.primaryPointer()) |pointer| {
-                    if (state.resizing != column_index + 1) state.* = .{ .cursor = state.cursor, .anchor = state.anchor, .resizing = column_index + 1, .width_at_grab = current, .pointer_at_grab = pointer.position[0] };
+                    if (state.resized_column_plus_one != column_index + 1) state.* = .{ .keyboard_row_plus_one = state.keyboard_row_plus_one, .range_anchor_plus_one = state.range_anchor_plus_one, .resized_column_plus_one = column_index + 1, .width_at_grab = current, .pointer_at_grab = pointer.position[0] };
                     const resized = @max(column.least_width, state.width_at_grab + toward_end * (pointer.position[0] - state.pointer_at_grab));
                     if (resized != declared) {
                         widths[column_index] = resized;
                         result.resized = true;
                     }
                 }
-            } else if (state.resizing == column_index + 1) state.resizing = 0;
+            } else if (state.resized_column_plus_one == column_index + 1) state.resized_column_plus_one = 0;
             if (ui.adjusted(handle_id)) |steps| {
                 widths[column_index] = @max(column.least_width, current + toward_end * @as(f32, @floatFromInt(steps)) * keyboard_step);
                 result.resized = true;
@@ -390,15 +369,15 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             const row_id = id.indexedChild("row", index);
             const key = keyOf(Row, options, row, index);
             if (ui.click(row_id)) |click| if (click.button == .primary) {
-                state.cursor = index + 1;
+                state.keyboard_row_plus_one = index + 1;
                 if (options.selection) |selection| {
                     const adds = click.modifiers.control or click.modifiers.super;
-                    if (click.modifiers.shift and state.anchor != 0) {
+                    if (click.modifiers.shift and state.range_anchor_plus_one != 0) {
                         if (!adds) selection.clear();
-                        selectRange(Row, rows, options, selection, state.anchor - 1, index);
+                        selectRange(Row, rows, options, selection, state.range_anchor_plus_one - 1, index);
                     } else {
                         if (adds) _ = selection.toggle(key) else selection.only(key);
-                        state.anchor = index + 1;
+                        state.range_anchor_plus_one = index + 1;
                     }
                     result.selection_changed = true;
                 }
@@ -415,7 +394,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                 .id = row_id,
                 .interactive = true,
                 .semantics = .{ .role = .option, .label = if (options.columns.len != 0) options.columns[0].text(row, &label_buffer) else "", .state = .{ .selected = selected } },
-                .decoration = decorationOf(look, keyboard_on_rows and state.cursor == index + 1),
+                .decoration = decorationOf(look, keyboard_on_rows and state.keyboard_row_plus_one == index + 1),
                 .layout = .{ .sizing = .{ .width = .grow, .height = .fixed(row_height) }, .padding = .{ .left = look.padding.left, .right = look.padding.right }, .child_gap = look.gap, .child_alignment = .{ .y = .center } },
             });
             for (options.columns, 0..) |column, column_index| {
@@ -430,8 +409,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             ui.close();
         }
 
-        /// A column's own widths grow with the user's text scale; one the
-        /// user resized stays as they left it.
+        /// A column's own width grows with the text scale; a resized one does not.
         fn columnSizing(ui: *const Ui, comptime Row: type, options: TableOptions(Row), column_index: usize) zui.Sizing {
             const column = options.columns[column_index];
             if (options.widths) |widths| if (column_index < widths.len and widths[column_index] > 0) return .fixed(widths[column_index]);
@@ -440,8 +418,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             return .{ .rule = .grow_from_min, .amount = 1, .min = column.least_width * text_scale };
         }
 
-        /// Adds the rows from `from` to `to`, either way round, until the
-        /// set is full.
+        /// `from` and `to` in either order.
         fn selectRange(comptime Row: type, rows: anytype, options: TableOptions(Row), selection: *KeySet, from: usize, to: usize) void {
             const last = @min(@max(from, to), rowCount(rows) -| 1);
             for (@min(from, to)..last + 1) |index| {
@@ -455,7 +432,6 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
 
         pub fn TreeOptions(comptime Node: type) type {
             return struct {
-                /// The keys of the expanded nodes.
                 expanded: *KeySet,
                 /// The keys of the selected nodes; null for a tree that does
                 /// not select.
@@ -464,7 +440,6 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                 children: *const fn (node: *const Node) []const Node,
                 /// Unique among the tree's nodes.
                 key: *const fn (node: *const Node) u64,
-                /// For an assistive technology.
                 accessible_label: []const u8 = "",
                 width: zui.Sizing = .grow,
             };
@@ -478,20 +453,12 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
         };
 
         const TreeState = struct {
-            /// The key of the node the keyboard is on.
-            cursor: u64,
-            has_cursor: bool,
+            keyboard_key: u64,
+            has_keyboard_key: bool,
         };
 
         /// Nodes under the `roots` the application owns, each row with
-        /// children opening and closing by its chevron. A click selects a
-        /// row. While the tree is focused, Up and Down move the selection
-        /// through the rows shown, Home and End to the first and last;
-        /// Right expands a row or moves to its first child, Left collapses
-        /// it or moves to its parent, and * expands every sibling. With
-        /// Ctrl the arrows move only the keyboard's row, and Ctrl+Space
-        /// adds it to the selection or takes it away; Enter activates it.
-        /// A line marks the branch the keyboard's row is in.
+        /// children opening and closing by its chevron.
         ///
         /// ```zig
         /// const folders = data.tree(ui, .of("folders"), Folder, &app.folders, .{ .expanded = &app.open_folders, .selection = &app.chosen, .label = Folder.name, .children = Folder.subfolders, .key = Folder.key });
@@ -501,11 +468,11 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             var result: TreeResult = .{};
             const state = ui.state(id, TreeState);
             const Walk = TreeWalk(Node);
-            if (roots.len != 0 and !state.has_cursor) state.* = .{ .cursor = options.key(&roots[0]), .has_cursor = true };
-            var found = Walk.locate(roots, options, state.cursor);
+            if (roots.len != 0 and !state.has_keyboard_key) state.* = .{ .keyboard_key = options.key(&roots[0]), .has_keyboard_key = true };
+            var found = Walk.locate(roots, options, state.keyboard_key);
             if (roots.len != 0 and found.node == null) {
-                state.cursor = options.key(&roots[0]);
-                found = Walk.locate(roots, options, state.cursor);
+                state.keyboard_key = options.key(&roots[0]);
+                found = Walk.locate(roots, options, state.keyboard_key);
             }
             if (ui.focused(id) and found.node != null) treeKeys(ui, Node, roots, options, state, &found, &result);
 
@@ -528,7 +495,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                 const node = found.node orelse return;
                 const only_cursor = key_event.modifiers.control or key_event.modifiers.super;
                 const has_children = options.children(node).len != 0;
-                const expanded = has_children and options.expanded.contains(state.cursor);
+                const expanded = has_children and options.expanded.contains(state.keyboard_key);
                 const key = if (mirrored) switch (key_event.key) {
                     .left => zui.Key.right,
                     .right => zui.Key.left,
@@ -543,30 +510,30 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                     .right => if (expanded) {
                         target = &options.children(node)[0];
                     } else if (has_children) {
-                        _ = options.expanded.insert(state.cursor);
+                        _ = options.expanded.insert(state.keyboard_key);
                         result.expansion_changed = true;
                     },
                     .left => if (expanded) {
-                        options.expanded.remove(state.cursor);
+                        options.expanded.remove(state.keyboard_key);
                         result.expansion_changed = true;
                     } else {
                         target = found.parent;
                     },
                     .space => if (options.selection) |selection| {
-                        if (only_cursor) _ = selection.toggle(state.cursor) else selection.only(state.cursor);
+                        if (only_cursor) _ = selection.toggle(state.keyboard_key) else selection.only(state.keyboard_key);
                         result.selection_changed = true;
                     },
-                    .enter, .numpad_enter => result.activated = state.cursor,
+                    .enter, .numpad_enter => result.activated = state.keyboard_key,
                     else => {},
                 }
                 if (target) |moved_to| {
-                    state.cursor = options.key(moved_to);
+                    state.keyboard_key = options.key(moved_to);
                     if (!only_cursor) if (options.selection) |selection| {
-                        selection.only(state.cursor);
+                        selection.only(state.keyboard_key);
                         result.selection_changed = true;
                     };
                 }
-                found.* = Walk.locate(roots, options, state.cursor);
+                found.* = Walk.locate(roots, options, state.keyboard_key);
             }
             if (std.mem.indexOfScalar(u8, ui.typedText(), '*') != null) {
                 for (found.siblings) |*sibling| {
@@ -592,7 +559,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                         selection.only(key);
                         result.selection_changed = true;
                     }
-                    state.cursor = key;
+                    state.keyboard_key = key;
                     ui.requestFocus(id);
                 }
                 const expanded = children.len != 0 and options.expanded.contains(key);
@@ -604,7 +571,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                     .id = row_id,
                     .interactive = true,
                     .semantics = .{ .role = .option, .label = options.label(node), .state = .{ .selected = selected, .expanded = if (children.len != 0) expanded else null } },
-                    .decoration = decorationOf(look, keyboard_on_rows and state.cursor == key),
+                    .decoration = decorationOf(look, keyboard_on_rows and state.keyboard_key == key),
                     .layout = .{
                         .sizing = .{ .width = .grow, .height = .fixed(look.size[1]) },
                         .padding = .{ .left = look.padding.left + indent, .right = look.padding.right },
@@ -620,7 +587,6 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             }
         }
 
-        /// On a selected row, the chevron takes the row's text color.
         fn treeChevron(self: Self, ui: *Ui, chevron_id: zui.Id, has_children: bool, expanded: bool, row_state: zui.WidgetState, selected_color: ?Ui.Color) void {
             var collapsed_look = self.widgets.style(ui, .tree_chevron_collapsed, row_state);
             var expanded_look = self.widgets.style(ui, .tree_chevron_expanded, row_state);
@@ -643,7 +609,6 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             ui.close();
         }
 
-        /// A line at the depth of the branch's parent, beside each of its rows.
         fn treeGuide(self: Self, ui: *Ui, row: SkinStyle, level: usize) void {
             const guide = self.widgets.style(ui, .tree_guide, .idle);
             const chevron = self.widgets.style(ui, .tree_chevron_collapsed, .idle);
@@ -658,7 +623,6 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
         pub const SplitPaneOptions = struct {
             axis: SplitAxis = .horizontal,
             least_pane_size: f32 = 200,
-            /// For an assistive technology.
             label: []const u8 = "",
             width: zui.Sizing = .grow,
             height: zui.Sizing = .grow,
@@ -692,15 +656,12 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             dragging: bool,
             hovered: bool,
             hovered_since: zui.Instant,
-            /// Where along the divider the pointer took hold of it.
-            grab: f32,
+            grab_offset_in_divider: f32,
         };
 
-        /// Two panes parted by a divider that the pointer drags and, once
-        /// focused, the arrows move by 16 units, each pane kept at least
-        /// `least_pane_size` long. `size` is the first pane's length along the axis,
-        /// which the application keeps. The divider thickens in the accent
-        /// while dragged or focused, or once hovered a moment.
+        /// Two panes parted by a divider that the pointer and the arrows move,
+        /// each pane kept at least `least_pane_size` long. `size` is the
+        /// first pane's length along the axis, which the application keeps.
         ///
         /// ```zig
         /// const panes = data.splitPane(ui, .of("mail"), &app.list_width, .{ .least_pane_size = 240 });
@@ -724,9 +685,9 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                     if (across and ui.environment().direction == .right_to_left) reach = rect.width - reach;
                     if (!state.dragging) {
                         state.dragging = true;
-                        state.grab = reach - size.*;
+                        state.grab_offset_in_divider = reach - size.*;
                     }
-                    size.* = reach - state.grab;
+                    size.* = reach - state.grab_offset_in_divider;
                 };
             } else state.dragging = false;
             if (ui.adjusted(hit_id)) |steps| {
@@ -796,11 +757,9 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
 
         const ToolbarState = struct {
             menu_open: bool,
-            /// The item chosen in the overflow menu, answered by its
-            /// `item` in the next frame.
-            chosen: u64,
-            /// The width every item took in the last frame, shown or not.
-            needed: f32,
+            /// Answered by its `item` in the next frame.
+            chosen_in_menu: u64,
+            all_items_width_last_frame: f32,
         };
 
         const OverflowEntry = struct { id: zui.Id, label: []const u8, disabled: bool };
@@ -810,8 +769,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
         pub const Toolbar = struct {
             data: Self,
             id: zui.Id,
-            /// The room the bar had for its items in the last frame; null in
-            /// its first.
+            /// The bar's room in the last frame; null in its first.
             room: ?f32,
             gap: f32,
             placed: f32 = 0,
@@ -820,9 +778,8 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             overflow: [toolbar_overflow_most]OverflowEntry = undefined,
             overflow_count: usize = 0,
 
-            /// A tertiary button, or an icon button, in the bar, or in its
-            /// overflow menu once the bar has no room for it. True in the
-            /// frame it is chosen; chosen from the menu, in the next.
+            /// A button in the bar, or in its overflow menu once the bar has no
+            /// room for it. True when chosen; from the menu, a frame later.
             pub fn item(bar: *Toolbar, ui: *Ui, id: zui.Id, label: []const u8, options: ToolbarItemOptions) bool {
                 const widgets = bar.data.widgets;
                 const remembered = ui.state(id.child("width"), struct { width: f32 });
@@ -832,15 +789,15 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                 bar.needed += lead + width;
                 if (bar.room) |room| {
                     const state = ui.state(bar.id, ToolbarState);
-                    const kept_room = if (state.needed > room) room - bar.overflowButtonWidth(ui) - bar.gap else room;
+                    const kept_room = if (state.all_items_width_last_frame > room) room - bar.overflowButtonWidth(ui) - bar.gap else room;
                     if (bar.spilling or bar.placed + lead + width > kept_room) {
                         bar.spilling = true;
                         if (bar.overflow_count < bar.overflow.len) {
                             bar.overflow[bar.overflow_count] = .{ .id = id, .label = label, .disabled = options.disabled };
                             bar.overflow_count += 1;
                         }
-                        if (state.chosen != id.hash) return false;
-                        state.chosen = 0;
+                        if (state.chosen_in_menu != id.hash) return false;
+                        state.chosen_in_menu = 0;
                         return !options.disabled;
                     }
                 }
@@ -871,7 +828,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             /// closes the bar.
             pub fn end(bar: *Toolbar, ui: *Ui) void {
                 const state = ui.state(bar.id, ToolbarState);
-                state.needed = bar.needed;
+                state.all_items_width_last_frame = bar.needed;
                 if (bar.overflow_count != 0) {
                     const more_id = bar.id.child("more");
                     ui.box(.{ .layout = .{ .sizing = .{ .width = .grow } } });
@@ -879,7 +836,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                     if (bar.data.widgets.menu(ui, bar.id.child("overflow"), more_id, &state.menu_open, .{ .label = "More" })) |menu| {
                         for (bar.overflow[0..bar.overflow_count]) |entry| {
                             if (menu.item(ui, entry.label, .{ .disabled = entry.disabled })) {
-                                state.chosen = entry.id.hash;
+                                state.chosen_in_menu = entry.id.hash;
                                 ui.requestFrame();
                             }
                         }
@@ -927,7 +884,6 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
         }
 
         pub const BarOptions = struct {
-            /// For an assistive technology.
             label: []const u8 = "",
             width: zui.Sizing = .grow,
         };
@@ -971,7 +927,6 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             /// What has been typed, which the palette empties as it opens.
             query: EditableTextPointer,
             placeholder: []const u8 = "Type a command",
-            /// For an assistive technology.
             label: []const u8 = "Commands",
         };
 
@@ -982,15 +937,8 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             selected: usize,
         };
 
-        /// A panel at a fifth of the window's height, over a scrim, at the
-        /// `topmost` elevation, listing the commands whose label holds
-        /// what is typed, the part that matches in the accent's strong
-        /// text, under each group's heading. Up and Down move the
-        /// selection, and Enter or a click chooses it, closing the palette
-        /// and returning the command's index in `commands`; Escape, a click
-        /// on the scrim or a `dismiss` action closes it without one. Focus
-        /// goes back to what had it once it closes. Declared inside another
-        /// overlay, it floats above it.
+        /// A panel over a scrim listing the commands whose label holds what is
+        /// typed. Choosing one closes it and returns its index in `commands`.
         ///
         /// ```zig
         /// if (ui.chordPressed(.{ .key = .k, .modifiers = .{ .control = true } })) app.palette_open = true;
@@ -1123,15 +1071,10 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             return clicked;
         }
 
-        /// The fields of `value.*` in rows of a name and an editor, as
-        /// `zui_reflect.inspector` lays them out: a switch for a `bool`, a
-        /// slider for a number with `min` and `max` and a stepper for one
-        /// without, a dropdown for an enum, a text field for the widgets'
-        /// editable text, read-only text for `[]const u8`, and a group that
-        /// opens and closes for a struct. A dot beside a name marks a value
-        /// changed from the field's default. It honours the struct's
-        /// `zui_inspector` labels, hidden fields and ranges, and returns
-        /// whether any editor changed the value this frame.
+        /// The fields of `value.*` in rows of a name and an editor chosen by
+        /// the field's type. It honours the struct's `zui_inspector` labels,
+        /// hidden fields and ranges, and returns whether any editor changed
+        /// the value this frame.
         ///
         /// ```zig
         /// if (data.propertyGrid(ui, .of("layer.properties"), &app.selected_layer)) app.redraw();
@@ -1195,8 +1138,8 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             }
         }
 
-        /// The widgets' editable text, which a property grid edits in a
-        /// text field and a command palette takes its query in.
+        /// The widgets' editable text, for a property grid's text fields and a
+        /// command palette's query.
         pub const EditableText = @typeInfo(EditableTextPointer).pointer.child;
 
         fn PropertiesOf(comptime Pointer: type) type {
@@ -1228,29 +1171,21 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             alpha: bool = true,
             /// Colors offered in a row beneath, such as a document's own.
             swatches: []const zui.Color = &.{},
-            /// For an assistive technology.
             label: []const u8 = "Color",
         };
 
         const ColorPickerState = struct {
             /// Kept through greys, whose own hue means nothing.
             hue: f32,
-            /// What it last wrote or was given, to notice the application
-            /// changing it.
-            known: zui.Color,
+            last_written_or_given: zui.Color,
             started: bool,
         };
 
-        /// A field of lightness up and chroma across at the chosen hue, in
-        /// OKLCh, with sRGB's edge drawn as a line, a strip of hues, one of
-        /// opacity over a checkerboard, a row of swatches and fields for
-        /// the color in hex and in OKLCh. The pointer drags the field's and
-        /// each strip's handle; once focused, the arrows move the field's
-        /// by a step of lightness or chroma, and a strip's along it, Page
-        /// Up and Down by ten, Home and End to its ends. A color outside
-        /// sRGB keeps its lightness and hue and loses chroma. `color` is a
-        /// `*zui.Color` or a `*zui.ExtendedColor`; it returns whether the
-        /// color changed this frame.
+        /// An OKLCh field of lightness and chroma at the chosen hue, with
+        /// strips of hue and opacity, swatches, and hex and OKLCh fields. A
+        /// color outside sRGB keeps its lightness and hue and loses chroma.
+        /// `color` is a `*zui.Color` or a `*zui.ExtendedColor`; it returns
+        /// whether the color changed this frame.
         ///
         /// ```zig
         /// if (data.colorPicker(ui, .of("label.color"), &app.label_color, .{ .swatches = &app.recent_colors })) app.redraw();
@@ -1261,9 +1196,9 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             const given: zui.Color = if (Pointee == zui.Color) color.* else color.*.toColor();
             const state = ui.state(id, ColorPickerState);
             var picked = zui_color.Oklch.fromColor(given);
-            if (!state.started or !given.eql(state.known)) {
+            if (!state.started or !given.eql(state.last_written_or_given)) {
                 if (!state.started or picked.chroma >= achromatic_chroma) state.hue = picked.hue_degrees;
-                state.* = .{ .hue = state.hue, .known = given, .started = true };
+                state.* = .{ .hue = state.hue, .last_written_or_given = given, .started = true };
             }
             picked.hue_degrees = state.hue;
             const before = picked;
@@ -1295,7 +1230,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                 written = inGamut(picked);
             }
             if (written.eql(given)) return false;
-            state.known = written;
+            state.last_written_or_given = written;
             color.* = if (Pointee == zui.Color) written else zui.ExtendedColor.fromColor(written);
             return true;
         }
@@ -1472,8 +1407,6 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             ui.close();
         }
 
-        /// Squares of the surface and the sunken surface, so a translucent
-        /// color shows it.
         fn checkerboard(self: Self, ui: *Ui, width: f32, height: f32) void {
             const checker = self.widgets.style(ui, .color_checker, .idle);
             const side = @max(checker.size[0], 1);
@@ -1533,8 +1466,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
 
         const HeldText = struct { bytes: [field_capacity]u8, len: u8 };
 
-        /// A text field over bytes kept in the context's state, showing
-        /// `shown` while it is not focused; what it holds after an edit.
+        /// Shows `shown` while not focused; returns what it holds after an edit.
         fn heldField(self: Self, ui: *Ui, id: zui.Id, shown: []const u8, options: Widgets.TextFieldOptions) ?[]const u8 {
             const held = ui.state(id.child("text"), HeldText);
             var text: EditableText = .{ .buffer = &held.bytes, .len = held.len };
@@ -1545,41 +1477,30 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
         }
 
         pub const CalendarOptions = struct {
-            /// The days from a first choice to a second, both chosen by a
-            /// click or Enter: the first starts a new range, the second ends
-            /// it. Null chooses a single day.
+            /// From a first choice to a second; null chooses a single day.
             range: ?*DateRange = null,
-            /// Ringed in the accent; the application knows the date.
+            /// Ringed in the accent.
             today: ?Date = null,
             /// Days before it cannot be chosen.
             earliest: ?Date = null,
             /// Days after it cannot be chosen.
             latest: ?Date = null,
             names: *const DateNames = &english_date_names,
-            /// For an assistive technology; the month shown when empty.
+            /// Empty: the month shown.
             label: []const u8 = "",
         };
 
         const CalendarState = struct {
-            /// Counted in months from January of year 0.
-            shown_month: i64,
-            /// The day the keyboard is on, as a `Date.dayNumber`.
-            cursor: i64,
-            /// The date the application last gave, as a day number.
-            known: i64,
+            shown_month_since_year_zero: i64,
+            keyboard_day_number: i64,
+            given_day_number: i64,
             /// A range's start is chosen and its end comes next.
             choosing_end: bool,
             started: bool,
         };
 
-        /// A month of days in weeks under the weekdays' names, with its
-        /// name and buttons to the month before and after above. A click or
-        /// Enter chooses a day; while the days are focused, Left and Right
-        /// move a day, mirrored right to left, Up and Down a week, Home and
-        /// End to the week's ends, Page Up and Down a month, and with Shift a
-        /// year. The days of the months either side are shown muted and can
-        /// be chosen. With `range`, the days between its ends are banded in
-        /// the accent's container. Returns whether a day was chosen; `date`
+        /// A month of days in weeks under the weekdays' names, with buttons to
+        /// the months either side. Returns whether a day was chosen; `date`
         /// is the last one chosen.
         ///
         /// ```zig
@@ -1589,16 +1510,16 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             const state = ui.state(id, CalendarState);
             const grid_id = id.child("grid");
             const given = date.dayNumber();
-            if (!state.started or given != state.known) {
-                state.* = .{ .shown_month = monthIndexOf(date.*), .cursor = given, .known = given, .choosing_end = state.started and state.choosing_end, .started = true };
+            if (!state.started or given != state.given_day_number) {
+                state.* = .{ .shown_month_since_year_zero = monthsSinceYearZero(date.*), .keyboard_day_number = given, .given_day_number = given, .choosing_end = state.started and state.choosing_end, .started = true };
             }
             var chosen: ?i64 = null;
-            const first_shown = firstShownDay(state.shown_month, options.names.first_weekday);
+            const first_shown = firstShownDay(state.shown_month_since_year_zero, options.names.first_weekday);
             for (0..calendar_days_shown) |cell| {
                 const day = first_shown + @as(i64, @intCast(cell));
                 if (!ui.clicked(id.indexedChild("day", cell)) or !isChoosable(day, options)) continue;
                 chosen = day;
-                state.cursor = day;
+                state.keyboard_day_number = day;
                 ui.requestFocus(grid_id);
             }
             if (ui.clicked(id.child("previous"))) moveShownMonth(state, -1, options);
@@ -1613,39 +1534,39 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
         fn calendarKeys(ui: *Ui, state: *CalendarState, options: CalendarOptions, chosen: *?i64) void {
             const forward: i64 = if (ui.environment().direction == .right_to_left) -1 else 1;
             for (ui.keyEvents()) |key_event| {
-                const cursor = Date.fromDayNumber(state.cursor);
+                const cursor = Date.fromDayNumber(state.keyboard_day_number);
                 const column: i64 = weekColumn(cursor.weekday(), options.names.first_weekday);
                 const years: i32 = if (key_event.modifiers.shift) 12 else 1;
-                state.cursor = switch (key_event.key) {
-                    .right => state.cursor + forward,
-                    .left => state.cursor - forward,
-                    .down => state.cursor + 7,
-                    .up => state.cursor - 7,
-                    .home => state.cursor - column,
-                    .end => state.cursor + 6 - column,
+                state.keyboard_day_number = switch (key_event.key) {
+                    .right => state.keyboard_day_number + forward,
+                    .left => state.keyboard_day_number - forward,
+                    .down => state.keyboard_day_number + 7,
+                    .up => state.keyboard_day_number - 7,
+                    .home => state.keyboard_day_number - column,
+                    .end => state.keyboard_day_number + 6 - column,
                     .page_down => cursor.addMonths(years).dayNumber(),
                     .page_up => cursor.addMonths(-years).dayNumber(),
                     .enter, .numpad_enter, .space => {
-                        if (isChoosable(state.cursor, options)) chosen.* = state.cursor;
+                        if (isChoosable(state.keyboard_day_number, options)) chosen.* = state.keyboard_day_number;
                         continue;
                     },
                     else => continue,
                 };
-                state.cursor = clampedDay(state.cursor, options);
-                state.shown_month = monthIndexOf(Date.fromDayNumber(state.cursor));
+                state.keyboard_day_number = clampedDay(state.keyboard_day_number, options);
+                state.shown_month_since_year_zero = monthsSinceYearZero(Date.fromDayNumber(state.keyboard_day_number));
             }
         }
 
         fn moveShownMonth(state: *CalendarState, months: i32, options: CalendarOptions) void {
-            state.shown_month += months;
-            state.cursor = clampedDay(Date.fromDayNumber(state.cursor).addMonths(months).dayNumber(), options);
+            state.shown_month_since_year_zero += months;
+            state.keyboard_day_number = clampedDay(Date.fromDayNumber(state.keyboard_day_number).addMonths(months).dayNumber(), options);
         }
 
         fn chooseDay(state: *CalendarState, date: *Date, day: i64, options: CalendarOptions) void {
             const picked = Date.fromDayNumber(day);
             date.* = picked;
-            state.known = day;
-            state.shown_month = monthIndexOf(picked);
+            state.given_day_number = day;
+            state.shown_month_since_year_zero = monthsSinceYearZero(picked);
             const range = options.range orelse return;
             if (!state.choosing_end) {
                 range.* = .{ .start = picked, .end = picked };
@@ -1660,7 +1581,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             const names = options.names;
             const header = self.widgets.style(ui, .calendar_header, .idle);
             const side = self.widgets.style(ui, .calendar_day, .idle).size[0];
-            const shown = monthStart(state.shown_month);
+            const shown = monthStart(state.shown_month_since_year_zero);
             var title_buffer: [cell_text_capacity]u8 = undefined;
             const title = std.fmt.bufPrint(&title_buffer, "{s} {d}", .{ names.months[shown.month - 1], shown.year }) catch "";
             ui.open(.{ .id = id, .semantics = .{ .role = .group, .label = if (options.label.len != 0) options.label else title }, .layout = .{ .direction = .top_to_bottom, .child_gap = header.gap } });
@@ -1690,13 +1611,13 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                 .layout = .{ .direction = .top_to_bottom },
             });
             const keyboard_on_days = ui.focused(grid_id) and ui.focusVisible();
-            const first_shown = firstShownDay(state.shown_month, names.first_weekday);
+            const first_shown = firstShownDay(state.shown_month_since_year_zero, names.first_weekday);
             for (0..calendar_weeks_shown) |week| {
                 ui.open(.{ .layout = .{ .direction = .left_to_right } });
                 for (0..7) |column| {
                     const cell = week * 7 + column;
                     const day = first_shown + @as(i64, @intCast(cell));
-                    self.calendarDay(ui, id.indexedChild("day", cell), day, date, state, options, side, keyboard_on_days and day == state.cursor);
+                    self.calendarDay(ui, id.indexedChild("day", cell), day, date, state, options, side, keyboard_on_days and day == state.keyboard_day_number);
                 }
                 ui.close();
             }
@@ -1721,7 +1642,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
 
         fn calendarDay(self: Self, ui: *Ui, day_id: zui.Id, day: i64, date: Date, state: *const CalendarState, options: CalendarOptions, side: f32, keyboard_here: bool) void {
             const shown = Date.fromDayNumber(day);
-            const in_month = monthIndexOf(shown) == state.shown_month;
+            const in_month = monthsSinceYearZero(shown) == state.shown_month_since_year_zero;
             const choosable = isChoosable(day, options);
             const is_today = if (options.today) |today| today.dayNumber() == day else false;
             const range_ends, const in_range = if (options.range) |range| .{
@@ -1769,18 +1690,15 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             earliest: ?Date = null,
             latest: ?Date = null,
             names: *const DateNames = &english_date_names,
-            /// For an assistive technology.
             label: []const u8 = "Date",
             width: zui.Sizing = .fit,
         };
 
         const DatePickerState = struct { open: bool, was_open: bool };
 
-        /// A text field holding the date as ISO 8601 writes it, as
-        /// "2026-11-27", with a button that opens a popover of its
-        /// `calendar`; Alt+Down in the field opens it too. Typing a whole
-        /// date, or choosing a day, sets `date` and returns true; choosing
-        /// closes the popover.
+        /// A text field holding the date as "2026-11-27", with a button that
+        /// opens a popover of its `calendar`. Typing a whole date, or
+        /// choosing a day, sets `date` and returns true.
         ///
         /// ```zig
         /// if (data.datePicker(ui, .of("voyage.sails"), &app.sails_on, .{ .label = "Sails on" })) app.replan();
@@ -1821,29 +1739,21 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             /// The list's times are this many minutes apart, and the minutes'
             /// arrows step by it; from 1 to 60.
             step_minutes: u8 = 15,
-            /// For an assistive technology.
             label: []const u8 = "Time",
         };
 
         const TimePickerState = struct {
             open: bool,
             was_open: bool,
-            /// The list's row the keyboard is on.
-            cursor: u16,
-            /// A first digit typed into a segment, waiting for a second;
-            /// 0 for none, else the digit plus one.
-            pending_digit: u8,
+            keyboard_row: u16,
+            pending_digit_plus_one: u8,
         };
 
         const TimeSegment = enum { hour, minute };
 
-        /// Hours and minutes in two segments of a field, on a 24-hour
-        /// clock, each focused alone: Up and Down step it, the minutes by
-        /// `step_minutes`, digits type it, and Left and Right move between
-        /// them. A button beside opens a list of the day's times
-        /// `step_minutes` apart, the nearest scrolled into view, of which
-        /// only those in view are declared; Up and Down move through it and
-        /// Enter or a click chooses. Returns whether `time` changed.
+        /// Hours and minutes in two segments of a field, on a 24-hour clock,
+        /// with a button that opens a list of the day's times `step_minutes`
+        /// apart. Returns whether `time` changed.
         ///
         /// ```zig
         /// _ = data.timePicker(ui, .of("voyage.departs"), &app.departs_at, .{ .step_minutes = 30, .label = "Departs at" });
@@ -1859,7 +1769,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             if (ui.focused(minute_id)) timeSegmentKeys(ui, state, time, .minute, step, hour_id);
             if (actionSteps(ui, hour_id)) |steps| time.* = .fromMinutes(@as(i32, time.minutesOfDay()) + steps * 60);
             if (actionSteps(ui, minute_id)) |steps| time.* = .fromMinutes(@as(i32, time.minutesOfDay()) + steps * @as(i32, step));
-            if (!ui.focused(hour_id) and !ui.focused(minute_id)) state.pending_digit = 0;
+            if (!ui.focused(hour_id) and !ui.focused(minute_id)) state.pending_digit_plus_one = 0;
 
             const field = self.widgets.style(ui, .time_field, .idle);
             ui.open(.{ .id = id, .semantics = .{ .role = .group, .label = options.label }, .layout = .{ .child_gap = field.gap, .child_alignment = .{ .y = .center } } });
@@ -1889,7 +1799,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                 .left, .right => {
                     const toward_other = (key_event.key == .right) == (segment == .hour);
                     if (toward_other != (ui.environment().direction == .right_to_left)) ui.requestFocus(other_id);
-                    state.pending_digit = 0;
+                    state.pending_digit_plus_one = 0;
                 },
                 else => {},
             };
@@ -1897,12 +1807,12 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             for (ui.typedText()) |byte| {
                 if (byte < '0' or byte > '9') continue;
                 const digit = byte - '0';
-                const typed = if (state.pending_digit != 0) @min((state.pending_digit - 1) * 10 + digit, most) else digit;
+                const typed = if (state.pending_digit_plus_one != 0) @min((state.pending_digit_plus_one - 1) * 10 + digit, most) else digit;
                 if (segment == .hour) time.hour = typed else time.minute = typed;
-                if (state.pending_digit == 0 and digit * 10 <= most) {
-                    state.pending_digit = digit + 1;
+                if (state.pending_digit_plus_one == 0 and digit * 10 <= most) {
+                    state.pending_digit_plus_one = digit + 1;
                 } else {
-                    state.pending_digit = 0;
+                    state.pending_digit_plus_one = 0;
                     if (segment == .hour) ui.requestFocus(other_id);
                 }
             }
@@ -1923,8 +1833,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             ui.close();
         }
 
-        /// The day's times `step` minutes apart, of which only those in view
-        /// are declared; whether one was chosen.
+        /// Declares only the rows in view; returns whether one was chosen.
         fn timeList(self: Self, ui: *Ui, list_id: zui.Id, state: *TimePickerState, time: *Time, step: u16) bool {
             const count: usize = (Time.minutes_in_day + step - 1) / step;
             const row_look = self.widgets.style(ui, .dropdown_option, .idle);
@@ -1933,24 +1842,24 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             const nearest: u16 = @intCast(@min((time.minutesOfDay() + step / 2) / step, count - 1));
             const opening = !state.was_open;
             if (opening) {
-                state.cursor = nearest;
+                state.keyboard_row = nearest;
                 ui.setScrollOffset(list_id, .{ 0, @max(heightOf(nearest, row_height) - view_height / 2 + row_height / 2, 0) });
                 ui.requestFocus(list_id);
             }
             var chosen = false;
             if (ui.focused(list_id)) for (ui.keyEvents()) |key_event| switch (key_event.key) {
-                .down => state.cursor = @intCast(@min(@as(usize, state.cursor) + 1, count - 1)),
-                .up => state.cursor -|= 1,
-                .home => state.cursor = 0,
-                .end => state.cursor = @intCast(count - 1),
+                .down => state.keyboard_row = @intCast(@min(@as(usize, state.keyboard_row) + 1, count - 1)),
+                .up => state.keyboard_row -|= 1,
+                .home => state.keyboard_row = 0,
+                .end => state.keyboard_row = @intCast(count - 1),
                 .enter, .numpad_enter, .space => {
-                    time.* = .fromMinutes(@as(i32, state.cursor) * step);
+                    time.* = .fromMinutes(@as(i32, state.keyboard_row) * step);
                     chosen = true;
                 },
                 else => {},
             };
             const offset = if (opening) heightOf(nearest, row_height) - view_height / 2 else ui.scrollOffset(list_id)[1];
-            const cursor_top = heightOf(state.cursor, row_height);
+            const cursor_top = heightOf(state.keyboard_row, row_height);
             if (!opening and ui.focused(list_id)) {
                 if (cursor_top < offset) ui.setScrollOffset(list_id, .{ 0, cursor_top });
                 if (cursor_top + row_height > offset + view_height) ui.setScrollOffset(list_id, .{ 0, cursor_top + row_height - view_height });
@@ -1981,7 +1890,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                     .interactive = true,
                     .cursor = .pointer,
                     .semantics = .{ .role = .option, .label = label, .state = .{ .selected = index == nearest } },
-                    .decoration = decorationOf(look, keyboard_on_rows and state.cursor == index),
+                    .decoration = decorationOf(look, keyboard_on_rows and state.keyboard_row == index),
                     .layout = .{ .sizing = .{ .width = .grow, .height = .fixed(row_height) }, .padding = .{ .left = look.padding.left, .right = look.padding.right }, .child_alignment = .{ .y = .center } },
                 });
                 ui.text(label, singleLine(look.text));
@@ -2001,25 +1910,21 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             browse_link: []const u8 = "choose files",
             /// Drawn as refusing a drop.
             refused_by_application: bool = false,
-            /// For an assistive technology; the message when empty.
+            /// Empty: the message.
             label: []const u8 = "",
             width: zui.Sizing = .grow,
         };
 
         const DropZoneState = struct {
-            /// Until when it shows that it refused a drop.
             refused_until: zui.Instant,
             refusing: bool,
         };
 
-        /// An area that takes files dropped on it, of the types in
-        /// `accept`, and, unless `Payload` is `void`, a `Payload` dragged
-        /// onto it, drawn in the accent while one is over it. A drop
-        /// with no file it accepts is refused: it is drawn in the
-        /// danger color for a moment and nothing is returned. Its message
-        /// ends in a link that asks the application to choose files, also
-        /// with Enter while focused. A `Payload` needs a context with
-        /// `Config.features.gestures`.
+        /// An area that takes files dropped on it, of the types in `accept`,
+        /// and, unless `Payload` is `void`, a dragged `Payload`. A drop with
+        /// no file it accepts returns null. Its message ends in a link that
+        /// asks the application to choose files. A `Payload` needs a context
+        /// with `Config.features.gestures`.
         ///
         /// ```zig
         /// if (data.dropZone(ui, .of("papers.drop"), void, .{ .accept = &.{ "image/*", ".pdf" } })) |drop| switch (drop) {
@@ -2096,9 +2001,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             ui.close();
         }
 
-        /// A tertiary icon button of a chevron, drawn as the dropdown's
-        /// arrow where the design has no icon font; the popover it anchors
-        /// answers its click.
+        /// The popover it anchors answers its click.
         fn openButton(self: Self, ui: *Ui, button_id: zui.Id, label: []const u8, size: zui.design.ControlSize) void {
             const state = ui.widgetState(button_id);
             const look = self.widgets.style(ui, zui_widgets.IconButtonVariant.tertiary.part(), state);
@@ -2259,8 +2162,7 @@ pub const Date = struct {
         return date.year == other.year and date.month == other.month and date.day == other.day;
     }
 
-    /// As ISO 8601 writes it, "2026-11-27", which reads the same in every
-    /// locale.
+    /// As ISO 8601 writes it, "2026-11-27".
     pub fn isoText(date: Date, buffer: *[iso_date_text_capacity]u8) []const u8 {
         return std.fmt.bufPrint(buffer, "{d:0>4}-{d:0>2}-{d:0>2}", .{ @as(u32, @intCast(std.math.clamp(date.year, 0, 9999))), date.month, date.day }) catch "";
     }
@@ -2299,8 +2201,7 @@ pub const DateRange = struct {
 };
 
 /// The words a calendar shows, which the application gives in its
-/// language; English when it gives none. `zui_locale` formats dates for a
-/// locale.
+/// language; English when it gives none.
 ///
 /// ```zig
 /// const french: zui_widgets_data.DateNames = .{
@@ -2315,7 +2216,7 @@ pub const DateNames = struct {
     months: [12][]const u8 = .{ "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December" },
     /// Above each column, from Monday.
     weekdays_short: [7][]const u8 = .{ "Mo", "Tu", "We", "Th", "Fr", "Sa", "Su" },
-    /// For an assistive technology, from Monday.
+    /// From Monday.
     weekdays: [7][]const u8 = .{ "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday" },
     /// The weekday of each week's first column.
     first_weekday: Weekday = .monday,
@@ -2361,8 +2262,7 @@ pub fn Drop(comptime Payload: type) type {
         files: DroppedFiles,
         /// A dragged `Payload` released over it.
         payload: Payload,
-        /// Its "choose files" link was chosen: the application opens its
-        /// file chooser.
+        /// Its "choose files" link was chosen.
         browse,
     };
 }
@@ -2730,7 +2630,6 @@ pub const previews = struct {
         }
     };
 
-    /// Every component above.
     pub const all = .{ Table, Tree, SplitPane, Toolbar, StatusBar, CommandPalette, PropertyGrid, ColorPicker, Calendar, DatePicker, TimePicker, DropZone };
 
     const preview_narrow_width = 240;
@@ -2921,19 +2820,18 @@ fn parseOklch(text: []const u8, alpha: f32) ?zui_color.Oklch {
     };
 }
 
-/// Counted in months from January of year 0.
-fn monthIndexOf(date: Date) i64 {
+fn monthsSinceYearZero(date: Date) i64 {
     return @as(i64, date.year) * 12 + date.month - 1;
 }
 
-fn monthStart(month_index: i64) Date {
-    return .{ .year = @intCast(@divFloor(month_index, 12)), .month = @intCast(@mod(month_index, 12) + 1), .day = 1 };
+fn monthStart(months_since_year_zero: i64) Date {
+    return .{ .year = @intCast(@divFloor(months_since_year_zero, 12)), .month = @intCast(@mod(months_since_year_zero, 12) + 1), .day = 1 };
 }
 
 /// The day in a month's first week's first column, in the month before
 /// unless the month starts on the week's first weekday.
-fn firstShownDay(month_index: i64, first_weekday: Weekday) i64 {
-    const start = monthStart(month_index);
+fn firstShownDay(months_since_year_zero: i64, first_weekday: Weekday) i64 {
+    const start = monthStart(months_since_year_zero);
     return start.dayNumber() - weekColumn(start.weekday(), first_weekday);
 }
 
@@ -2941,10 +2839,7 @@ fn weekColumn(weekday: Weekday, first_weekday: Weekday) u8 {
     return @intCast(@mod(@as(i8, @intFromEnum(weekday)) - @as(i8, @intFromEnum(first_weekday)), 7));
 }
 
-/// A row of a property grid, or of `zui_reflect.inspector`: its label in
-/// a column of 40% of the row, at least the skin's `property_row` width,
-/// with a dot after it when `changed`. Declare the editor, then close the
-/// row.
+/// A label, with a dot when `changed`; declare the editor, then close the row.
 fn propertyRow(widgets: anytype, ui: anytype, label: []const u8, changed: bool) void {
     const row = widgets.style(ui, .property_row, .idle);
     var name = widgets.style(ui, .property_label, .idle).text;
