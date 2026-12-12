@@ -14,12 +14,10 @@ pub const RendererConformance = struct {
 pub const RendererError = error{ SubmitFailed, WrongColor, TextNotDrawn, DiffersFromReference, StreamNotServed };
 pub const RendererViolation = DescribedViolation(RendererError);
 
-/// Every frame the suite draws is this size, in layout units at a scale
-/// and zoom of 1, so one unit is one pixel.
+/// Every frame's size in layout units; at a scale and zoom of 1, a unit is a pixel.
 pub const renderer_viewport: [2]u32 = .{ 320, 192 };
 
-/// The colors of the reference scene, far enough apart that a renderer
-/// within any sensible tolerance tells them apart.
+/// The reference scene's colors, far enough apart for any sensible tolerance.
 pub const scene_colors = struct {
     pub const background: zui.Color = .rgb(0x203040);
     pub const fill: zui.Color = .rgb(0xff0000);
@@ -30,8 +28,7 @@ pub const scene_colors = struct {
     pub const text: zui.Color = .rgb(0xffff00);
     /// `harness.image` is asked for an image of this one color.
     pub const image: zui.Color = .rgb(0x00ffff);
-    /// The reference scene's image is declared with this tint, so it
-    /// draws as `tinted_image`: `image` multiplied by the tint.
+    /// `image` times this tint draws `tinted_image`.
     pub const image_tint: zui.Color = .rgb(0xffff80);
     pub const tinted_image: zui.Color = .rgb(0x00ff80);
     /// Far enough apart that the gradient's middle in OKLab, #8c53a2, is
@@ -40,26 +37,21 @@ pub const scene_colors = struct {
     pub const gradient_to: zui.Color = .rgb(0x0000ff);
     pub const raised: zui.Color = .rgb(0xffffff);
     pub const shadow: zui.Color = .rgb(0x000000);
-    /// The stripes a backdrop blur is drawn over, alternating, so blurred
-    /// they average to their middle.
+    /// Alternating beneath a backdrop blur, which averages them to their middle.
     pub const stripe_even: zui.Color = .rgb(0x00ff00);
     pub const stripe_odd: zui.Color = .rgb(0xff00ff);
     /// Drawn over the blurred stripes, and alone where the blur is lowered.
     pub const frost: zui.Color = .rgba(0xffffff80);
-    /// The two halves of a box turned a quarter clockwise, which brings its
-    /// start to the top.
+    /// The halves of a box turned a quarter clockwise, bringing its start to the top.
     pub const turned_start: zui.Color = .rgb(0xff8080);
     pub const turned_end: zui.Color = .rgb(0x8080ff);
-    /// `harness.material` is asked for a material that draws this one
-    /// color, and the box declaring it falls back to `material_fallback`.
+    /// `harness.material` is asked for this color; its box falls back to `material_fallback`.
     pub const material: zui.Color = .rgb(0xc08000);
     pub const material_fallback: zui.Color = .rgb(0x008080);
 };
 
-/// Four times SDR white, declared on a box of its own. A renderer that
-/// draws only `Color` is given it clamped, and an SDR target holds no more
-/// than SDR white, so either way it reads back there as `Color.white`; a
-/// `.scrgb_fp16` target holds it as declared.
+/// Four times SDR white: an SDR target reads it back as `Color.white`, a
+/// `.scrgb_fp16` target as declared.
 pub const hdr_white: zui.ExtendedColor = .linear(4, 4, 4, 1);
 
 /// The raised box's shadow is cast this far right and down, unblurred.
@@ -69,72 +61,36 @@ pub const shadow_offset: f32 = 16;
 /// inside its bounding corner lies outside the curve.
 pub const image_corner_radius: f32 = 12;
 
-/// The corner-shape scene's boxes are this large and their corners this
-/// round: wide enough apart that a pixel near a corner tells a round,
-/// a continuous and a chamfered corner from each other.
+/// Large enough that a pixel near a corner tells round, continuous and chamfered apart.
 pub const shaped_box_size: f32 = 64;
 pub const shaped_corner_radius: f32 = 24;
 
-/// Each stripe beneath the backdrop blur is this wide, and the blur's
-/// radius is the same, enough to average them.
+/// Each stripe's width, and the backdrop blur's radius.
 pub const stripe_width: f32 = 8;
 pub const stripe_count = 8;
 
 /// The turned box's size as laid out, before its quarter turn.
 pub const turned_size: [2]f32 = .{ 48, 16 };
 
-/// Draws frames that every renderer must draw the same way, and fails on
-/// the first thing it drew wrong:
-/// - a reference scene of the base commands (a fill, a border, text, and
-///   a clip inside a clip, each cutting off a child larger than itself),
-///   with `image` and `custom` when the renderer has their payload types,
-///   the image tinted and with rounded corners, and a gradient and a box
-///   casting a shadow, a backdrop blur over stripes, and a box of two
-///   halves turned a quarter clockwise, which the core lowers unless the
-///   renderer declares `.gradient`, `.shadow`, `.backdrop_blur` or
-///   `.transform`, and a material when it has a `MaterialHandle`, lowered
-///   unless it declares `.material`, and a box of `hdr_white`;
-/// - clips nested 100 deep, then a fill drawn after all of them ended;
+/// Draws frames every renderer must draw the same way, and fails on the
+/// first thing drawn wrong. The scenes:
+/// - the reference scene: a fill, a border, text, a clip inside a clip,
+///   an image, `custom`, a gradient, a shadow, a backdrop blur, a box
+///   turned a quarter, a material and `hdr_white`, each payload when the
+///   renderer has its type, each effect lowered unless it declares it;
+/// - clips nested 100 deep, then a fill drawn after them;
 /// - commands of no size, and far outside the viewport;
 /// - an empty frame;
 /// - a box with each corner shape;
-/// - the reference scene again, which shows that nothing an earlier frame
-///   set, such as a clip, outlived it;
-/// - for a renderer whose `zui_stream_paths` has `.pixels_copied`, a
-///   content stream over a fill: the fill until its producer, on the
-///   suite's own thread, finishes a frame, then the newest frame finished,
-///   also while the producer holds another.
+/// - the reference scene again, so no state outlives its frame;
+/// - with `.pixels_copied` in `zui_stream_paths`, a content stream over a fill;
+/// - with a reference, shapes only it can check, at every scale of
+///   `reference_scales`, every pixel the reference drew within
+///   `reference_tolerances`; a pixel it drew nothing on keeps the harness's
+///   clear color and is not compared.
 ///
-/// With a reference, each scene is drawn at every scale of
-/// `reference_scales`, into a target of `targetSizeAt(scale)` pixels, and
-/// a scene of shapes only a reference can check is drawn too: corners,
-/// hairlines and translucent fills at fractional positions, a gradient at
-/// an angle, a blurred shadow, a stretched image, text and a box turned
-/// through an angle. Each pixel the reference drew is compared with the
-/// backend's, text included, within `reference_tolerances` for the kinds
-/// that drew it; the violation names the pixel, the scale, both colors,
-/// the kind drawn last there and the tolerance, and counts the pixels
-/// beyond it. A pixel the reference drew nothing on keeps the target's
-/// clear color, which is the harness's own, and is not compared.
-///
-/// With `pixel`, every frame is read back: each clip cuts off exactly what
-/// lies outside it and is restored when the clip inside it ends, the
-/// scene's colors are where its layout put them, the image's tint is
-/// multiplied into its pixels, and its corners are left undrawn; a
-/// declared gradient runs from one color to the other through their middle
-/// in OKLab and a lowered one is that middle throughout; a declared shadow
-/// is drawn and a lowered one is not; a declared backdrop blur averages the
-/// stripes beneath it under its tint, a lowered one is its tint over each
-/// stripe, and neither reaches beyond its bounds; a declared transform
-/// stands the turned box up with its start at the top, and a lowered one
-/// leaves it as laid out; a declared material is drawn in place of its
-/// fallback background and a lowered one is that background; HDR white is
-/// at least SDR white in an SDR target, and `hdr_white` in a `.scrgb_fp16`
-/// one; and, for a renderer that declares more corner shapes than `round`,
-/// each declared shape cuts its corners as its family does, and each it
-/// does not declare is drawn round. These checks run at a scale of 1.
-/// Without a way to read the target back, the suite checks only that each
-/// frame is drawn without an error.
+/// With `pixel` or `extendedPixel`, each frame is read back at a scale
+/// of 1 and checked; without, only drawn without an error.
 ///
 /// The target is in the format of the surface `beginDraw` returns. A
 /// `.sdr` target is read with `pixel`, and a translucent color blends into
@@ -155,8 +111,7 @@ pub const turned_size: [2]f32 = .{ 48, 16 };
 /// - `fn renderer(self) *Renderer`;
 /// - optionally `pub const scale: [2]f32`, the scale its records declare
 ///   at the suite's scale of 1, for a device whose steps are not pixels,
-///   such as a terminal's cells; `pixel` still reads the target's pixels
-///   of `size`, a unit each;
+///   such as a terminal's cells; `pixel` still reads one pixel per unit;
 /// - `fn text(self) *config.Text`, when `config.Text` is not `void`;
 /// - `fn beginDraw(self, size: [2]u32) zui.Surface`: prepare a target of
 ///   `size` pixels and return the surface to submit into; with a
@@ -208,7 +163,6 @@ const Scene = enum {
     empty,
     corner_shapes,
     compared_shapes,
-    /// Drawn after the others, over several frames.
     stream,
 
     fn description(scene: Scene) []const u8 {
@@ -223,8 +177,6 @@ const Scene = enum {
         };
     }
 
-    /// Drawn only for a harness with a reference, which says what each of
-    /// its pixels must be.
     fn needsReference(scene: Scene) bool {
         return scene == .compared_shapes;
     }
@@ -404,9 +356,6 @@ pub fn targetSizeAt(scale: f32) [2]u32 {
 /// The largest target the suite draws, at its largest scale.
 pub const largest_reference_target: [2]u32 = targetSizeAt(reference_comparison.reference_scales[reference_comparison.reference_scales.len - 1]);
 
-/// Every pixel the reference drew, compared with the backend's within the
-/// tolerance of the kinds that drew it there; the first beyond it is the
-/// violation, which counts every other.
 fn differenceFromReference(harness: anytype, reference: anytype, size: [2]u32, format: zui.OutputFormat, scene: Scene, scale: f32) ?RendererViolation {
     var first: ?struct { x: u32, y: u32, kind: PixelKind, tolerance: u8, found: [3]f32, expected: [3]f32 } = null;
     var beyond_tolerance: usize = 0;
@@ -442,8 +391,6 @@ fn readExtended(harness: anytype, x: u32, y: u32) zui.ExtendedColor {
     return harness.extendedPixel(x, y);
 }
 
-/// Channels in levels of the sRGB encoding: `#rrggbb` within SDR, and
-/// each level as a number past it.
 const Levels = struct {
     channels: [3]f32,
 
@@ -465,8 +412,7 @@ fn fixedSize(width: f32, height: f32) zui.Sizing2 {
     return .{ .width = .fixed(width), .height = .fixed(height) };
 }
 
-/// Laid out at 16-unit steps, so that a renderer drawing cells of 8 by 16,
-/// as a terminal does, covers whole cells.
+/// Laid out at 16-unit steps, so a terminal's 8-by-16 cells cover it whole.
 fn declareReference(ui: anytype, comptime config: zui.Config, payloads: anytype) void {
     ui.open(.{ .id = ids.panel, .decoration = .{ .background = declared(scene_colors.background) }, .layout = .{
         .sizing = fixedSize(renderer_viewport[0], renderer_viewport[1]),
@@ -578,10 +524,6 @@ fn declareCornerShapes(ui: anytype) void {
     ui.close();
 }
 
-/// What only a reference says the pixels of: corners, a hairline border
-/// and translucent fills at fractional positions, a gradient at an angle,
-/// a blurred shadow, an image stretched over its texels, text, and a box
-/// turned through an angle that is not a quarter.
 fn declareComparedShapes(ui: anytype, comptime config: zui.Config, payloads: anytype) void {
     ui.open(.{ .id = ids.compared, .decoration = .{ .background = declared(scene_colors.background) }, .layout = .{
         .sizing = fixedSize(renderer_viewport[0], renderer_viewport[1]),
@@ -798,7 +740,6 @@ fn PixelCheck(comptime Harness: type) type {
             return null;
         }
 
-        /// As the target blends `above` over `below`.
         fn blend(self: Self, below: zui.Color, above: zui.Color) zui.Color {
             if (self.blends_in_srgb_encoding) return blendOver(below, above);
             return switch (self.format) {
@@ -807,7 +748,6 @@ fn PixelCheck(comptime Harness: type) type {
             };
         }
 
-        /// As the target averages `from` and `to`.
         fn mix(self: Self, from: zui.Color, to: zui.Color, amount: f32) zui.Color {
             if (self.blends_in_srgb_encoding) return from.mix(to, amount);
             return switch (self.format) {
@@ -825,12 +765,7 @@ fn PixelCheck(comptime Harness: type) type {
                 .{ .at = center(box), .color = scene_colors.material_fallback, .what = "a lowered material, its fallback background," });
         }
 
-        /// Pixels this far in from a corner, along its diagonal, tell the
-        /// shapes apart at `shaped_corner_radius`: outside every shape but
-        /// continuous, inside round and continuous but not chamfer, and
-        /// inside every shape. A shape the renderer does not declare is
-        /// checked as round. Each box is checked at its top-left and
-        /// bottom-right corners.
+        /// An undeclared shape is checked as round.
         fn cornerShapes(self: Self, frame: anytype, comptime drawn: zui.CornerShapeSet) ?RendererViolation {
             const only_continuous = 5;
             const outside_chamfer = 9;
@@ -914,9 +849,6 @@ fn near(found: zui.Color, expected: zui.Color, tolerance: u8) bool {
     return true;
 }
 
-/// `above` drawn over `below` by its alpha, as a renderer blends a
-/// translucent fill, in whichever color both are: a `zui.Color` blends in
-/// sRGB's encoding, and a `zui.ExtendedColor` in linear light.
 fn blendOver(below: anytype, above: @TypeOf(below)) @TypeOf(below) {
     const opaque_alpha = if (@TypeOf(below) == zui.Color) 255 else 1;
     if (above.a == opaque_alpha) return above;
@@ -932,16 +864,7 @@ fn hex(color: zui.Color) u24 {
 
 const Flaw = enum { none, forgets_enclosing_clip, ignores_image_decoration, interpolates_gradient_in_srgb, tints_without_blurring, turns_the_wrong_way, draws_material_fallback, skips_srgb_encoding, clamps_hdr_target, draws_every_corner_round };
 
-/// A software renderer into its own pixels, the plainest that conforms:
-/// text fills its bounds, an image is its
-/// handle's color times its tint, inside its rounded corners, a gradient
-/// is each pixel's `colorAt`, a shadow is unblurred, a backdrop blur is a
-/// box average as wide as its radius each way, and each pixel is drawn
-/// from where its center lies in the transforms' units, a material is its
-/// handle's color. A `.sdr` target holds each color encoded into `Color`;
-/// with `extended_color` it also draws into a `.scrgb_fp16` target, which
-/// holds each color as linear `ExtendedColor`. Each `Flaw` is a mistake
-/// the suite must catch.
+/// The plainest software renderer that conforms; each `Flaw` is a mistake the suite must catch.
 fn PixelRenderer(comptime flaw: Flaw, comptime commands: zui.CommandSet, comptime corner_shapes: zui.CornerShapeSet, comptime extended_color: bool) type {
     return struct {
         const Self = @This();
@@ -960,11 +883,9 @@ fn PixelRenderer(comptime flaw: Flaw, comptime commands: zui.CommandSet, comptim
 
         sdr: Canvas(zui.Color) = .{},
         hdr: Canvas(zui.ExtendedColor) = .{},
-        /// Each clip in effect, with the transforms in effect where it began.
         clips: [128]Clip = undefined,
         clip_depth: usize = 0,
-        /// From the window to the units of the innermost transform, and
-        /// back, for each transform in effect and the window's own first.
+        /// Window to each transform's units and back, the window's own first.
         to_local: [32]zui.Affine = .{zui.Affine.identity} ** 32,
         from_local: [32]zui.Affine = .{zui.Affine.identity} ** 32,
         transform_depth: usize = 0,
@@ -980,8 +901,7 @@ fn PixelRenderer(comptime flaw: Flaw, comptime commands: zui.CommandSet, comptim
             };
         }
 
-        /// Where a transform that flattens its subtree sends each pixel, so
-        /// that none of it is drawn.
+        /// A flattening transform sends every pixel here, so none is drawn.
         const nowhere: zui.Affine = .{ .x_axis = .{ 0, 0 }, .y_axis = .{ 0, 0 }, .offset = .{ std.math.inf(f32), 0 } };
 
         pub fn zuiSubmit(self: *Self, surface: zui.Surface, frame: anytype) !void {
@@ -1052,9 +972,7 @@ fn PixelRenderer(comptime flaw: Flaw, comptime commands: zui.CommandSet, comptim
             }
         }
 
-        /// The pixels whose centers may lie in `rect`, in the innermost
-        /// transform's units, each with where its center lies in them, if
-        /// every clip in effect holds it.
+        /// Pixels inside every clip whose centers may lie in `rect`, in the innermost transform's units.
         fn covered(self: *const Self, rect: zui.Rect) Covered {
             const around = self.from_local[self.transform_depth].boundsOf(rect);
             return .{
@@ -1101,7 +1019,6 @@ fn PixelRenderer(comptime flaw: Flaw, comptime commands: zui.CommandSet, comptim
             return true;
         }
 
-        /// `color` as a target of `Pixel` holds it.
         fn inTarget(comptime Pixel: type, color: anytype) Pixel {
             if (Pixel == zui.Color) return encoded(color);
             if (@TypeOf(color) == zui.Color) return .fromColor(color);
@@ -1199,10 +1116,7 @@ const Corners = struct {
         return .{ .radius = payload.corner_radius, .shape = zui.cornerShapeOf(payload) };
     }
 
-    /// Within `radius` of a corner, along both sides, a round corner is a
-    /// quarter circle, a continuous one the quarter superellipse
-    /// |x|⁴ + |y|⁴ = radius⁴, and a chamfer the straight cut between the
-    /// two sides' points.
+    /// Round is a quarter circle, continuous the superellipse |x|⁴ + |y|⁴ = radius⁴, chamfer a straight cut.
     fn contain(self: Corners, rect: zui.Rect, at: [2]f32) bool {
         if (!contains(rect, at)) return false;
         const is_left = at[0] < rect.x + rect.width / 2;
@@ -1366,8 +1280,7 @@ test "a renderer that declares corner shapes but draws every corner round fails 
     try expectViolation(PixelRenderer(.draws_every_corner_round, draws_effects, .initFull(), false), .sdr, "drew #203040 at (101, 21) in the corner shapes, where inside a continuous corner, where a round one leaves the background, should be #ff0000");
 }
 
-/// A drawing of one color everywhere, as a backend or as its reference,
-/// whose kinds are given.
+/// One color everywhere, drawn by the given kinds.
 fn FlatDrawing(comptime DrawnKinds: type) type {
     return struct {
         const Self = @This();
