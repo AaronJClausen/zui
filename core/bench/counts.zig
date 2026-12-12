@@ -1,15 +1,3 @@
-//! ```sh
-//! zig build counts                             # each scenario's instructions per frame, under Callgrind
-//! zig build counts -- --json counts.json       # also save them
-//! zig build counts -- --compare parent.json    # fail on more than 2% growth over a saved run
-//! ```
-//!
-//! Needs x86_64 Linux with Valgrind. The executable is always built for one
-//! CPU model, so the counts are the same on every machine that runs it.
-//! Callgrind also simulates caches of a fixed geometry and a branch
-//! predictor; their misses are printed and saved beside the instructions,
-//! but only the instructions can fail `--compare`.
-
 const std = @import("std");
 const zui = @import("zui");
 const callgrind = std.valgrind.callgrind;
@@ -27,8 +15,7 @@ const Phase = enum {
     declare,
     /// Layout and emission.
     endFrame,
-    /// A renderer reading the frame's commands, for a scene that declares
-    /// `readCommands`.
+    /// A renderer reading the commands.
     read,
 };
 
@@ -36,8 +23,7 @@ fn hasPhase(comptime Scene: type, phase: Phase) bool {
     return phase != .read or @hasDecl(Scene, "readCommands");
 }
 
-/// Runs one scenario in a fresh `Context`, with Callgrind collecting only
-/// while `phase` runs in the counted frames.
+/// Callgrind collects only while `phase` runs in the counted frames.
 fn runCounted(comptime Scene: type, io: Io, gpa: std.mem.Allocator, phase: Phase) !void {
     const Ui = zui.Context(.{ .limits = Scene.limits, .Text = scenes.GlyphTableText, .Sources = if (@hasDecl(Scene, "Sources")) Scene.Sources else void });
     var text: scenes.GlyphTableText = .{};
@@ -85,12 +71,10 @@ fn runScenario(name: []const u8, phase: Phase, io: Io, gpa: std.mem.Allocator) !
 const Count = struct {
     key: []const u8,
     per_frame: u64,
-    /// Instructions are gated on; the simulated misses come from a model
-    /// too simple to price them, so they only show direction.
+    /// Only instructions gate: the simulated misses come from a model too simple to price them.
     gated: bool,
 };
 
-/// Each counted event, per frame.
 const Events = struct {
     instructions: u64,
     i1_misses: u64,
@@ -99,17 +83,14 @@ const Events = struct {
     branch_misses: u64,
 };
 
-/// A fixed cache geometry, since without one Valgrind simulates the host's
-/// caches and the miss counts would differ from runner to runner.
+/// Without a fixed geometry Valgrind simulates the host's caches, and miss counts differ between runners.
 const cache_geometry = [_][]const u8{ "--I1=32768,8,64", "--D1=32768,8,64", "--LL=8388608,16,64" };
 
-/// Runs this executable under Callgrind for one scenario and phase, and
-/// reads what Callgrind collected from its summary.
 fn countUnderCallgrind(io: Io, arena: std.mem.Allocator, self_path: []const u8, name: []const u8, phase: Phase) !Events {
     // The environment and the executable's path are copied onto the initial
-    // stack, so their lengths move every stack address and with them the
-    // simulated D1 misses. An empty environment and a path relative to the
-    // executable's own directory keep the stack where it is on every runner.
+    // stack, so their lengths shift every stack address and the simulated D1
+    // misses. An empty environment and a path relative to the executable's
+    // directory keep the stack the same on every runner.
     const self_name = try std.fmt.allocPrint(arena, "./{s}", .{std.fs.path.basename(self_path)});
     var empty_environment: std.process.Environ.Map = .init(arena);
     const argv: []const []const u8 = &(.{
@@ -160,8 +141,7 @@ fn countUnderCallgrind(io: Io, arena: std.mem.Allocator, self_path: []const u8, 
     };
 }
 
-/// The rest of the summary line that starts with `marker`, after
-/// Valgrind's `==pid==` prefix.
+/// The text after `marker` on its line, past Valgrind's `==pid==` prefix.
 fn summaryLine(stderr: []const u8, marker: []const u8) ?[]const u8 {
     const start = (std.mem.indexOf(u8, stderr, marker) orelse return null) + marker.len;
     const end = std.mem.indexOfScalarPos(u8, stderr, start, '\n') orelse stderr.len;
@@ -210,8 +190,7 @@ pub fn main(init: std.process.Init) !void {
             if (!hasPhase(Scene, phase)) continue;
             const key = try std.fmt.allocPrint(arena, "{s}, {s}", .{ Scene.name, @tagName(phase) });
             const events = try countUnderCallgrind(io, arena, arguments[0], Scene.name, phase);
-            // The instruction key keeps its old name, so a parent from
-            // before the simulated misses still gates on it.
+            // The instruction key has no suffix, so a baseline saved before the miss counts still gates on it.
             try counts.append(arena, .{ .key = key, .per_frame = events.instructions, .gated = true });
             const misses = [_]struct { []const u8, u64 }{
                 .{ "I1 misses", events.i1_misses },
@@ -252,9 +231,8 @@ fn writeJson(io: Io, path: []const u8, counts: []const Count) !void {
     try writer.flush();
 }
 
-/// Prints each count's change against the baseline and returns whether any
-/// instruction count grew by more than `growth_tolerance`. A count missing
-/// from the baseline is new and only printed.
+/// Prints each change against the baseline; true when an instruction count grew past `growth_tolerance`.
+/// A count absent from the baseline is printed as new.
 fn compare(io: Io, arena: std.mem.Allocator, out: *Io.Writer, path: []const u8, counts: []const Count) !bool {
     const contents = try Io.Dir.cwd().readFileAlloc(io, path, arena, .limited(256 * 1024));
     const baseline = try std.json.parseFromSliceLeaky(std.json.ArrayHashMap(u64), arena, contents, .{});

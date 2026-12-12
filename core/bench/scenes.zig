@@ -19,9 +19,8 @@ pub const GlyphTableText = struct {
     }
 };
 
-/// 4,096 boxes, depth 8, no text. 512 rows, each a chain of
-/// 8 nested boxes with a mix of sizing rules, so nearly every element is a
-/// parent: the most per-element work a tree of this size can ask for.
+/// 4,096 boxes in 512 rows, each a chain of 8 nested boxes with mixed sizing rules, so nearly every
+/// element is a parent. No text.
 pub const BoxTree = struct {
     pub const name = "4096 boxes, depth 8";
     pub const layout_target_ns: ?u64 = 125 * std.time.ns_per_us;
@@ -55,8 +54,7 @@ pub const BoxTree = struct {
     }
 };
 
-/// What the record of frame `frame_index` carries: the scene's `events`,
-/// or none.
+/// The scene's `events` for the frame, or none.
 pub fn eventsOf(scene: anytype, frame_index: usize) []const zui.Event {
     if (!@hasDecl(@TypeOf(scene.*), "events")) return &.{};
     return scene.events(frame_index);
@@ -64,12 +62,9 @@ pub fn eventsOf(scene: anytype, frame_index: usize) []const zui.Event {
 
 pub const TooltipPlacement = enum { first, last };
 
-/// 3,000 decorated cells, 60 by 50, all inside the viewport, as in a
-/// spreadsheet, with a tooltip, a floating panel holding two lines of
-/// text, declared before the grid or after it. Any floating element makes
-/// emission order the commands by layer, and one declared first puts its
-/// commands ahead of the grid's, out of order. The other scenes cull most
-/// of their elements, so none of them draws more than 500 commands.
+/// 3,000 decorated cells (60 by 50) inside the viewport, and a tooltip, a floating panel of two
+/// text lines, declared before or after the grid. Floating makes emission order commands by layer,
+/// and a tooltip declared first puts its commands ahead of the grid's, out of order.
 pub fn GridWithTooltip(comptime placement: TooltipPlacement) type {
     return struct {
         const Self = @This();
@@ -113,12 +108,10 @@ pub fn GridWithTooltip(comptime placement: TooltipPlacement) type {
     };
 }
 
-/// 1,000 interactive cells, and over them a dialog in the root's stacking
-/// context holding 8 isolated cards, each with a badge floating at `z = 1`,
-/// a panel floating at `z = 1` with a menu of 12 items floating at `z = 1`
-/// inside it, and a tooltip that leaves for the root's context: overlays
-/// nested as a popover's menu in a dialog nests them, so emission sorts
-/// contexts inside contexts and moves the regions of each with it.
+/// 1,000 interactive cells under a dialog that holds 8 isolated cards, each with a floating badge,
+/// and a floating panel with a floating menu of 12 items. A tooltip floats out to the root's
+/// context. Overlays nest as a popover's menu in a dialog does, so emission sorts contexts inside
+/// contexts and moves each one's regions with it.
 pub const NestedOverlays = struct {
     pub const name = "1000 cells, nested overlays";
     pub const layout_target_ns: ?u64 = null;
@@ -188,13 +181,12 @@ pub const NestedOverlays = struct {
     }
 };
 
-/// Its own limits, so the box tree's `Context` and code stay as they were.
+/// Differs from `BoxTree.limits`, so the box tree's `Context` is unchanged.
 const interactive_limits: zui.Limits = .{ .max_elements = 4220, .max_render_commands = 8192 };
 
-/// The box tree with an id on every box, each interactive and asking for
-/// its widget state, as a grid of buttons does: every box adds a hit region
-/// and an id-to-rect result when emitted, and looks its result up when
-/// declared.
+/// The box tree with an id and an interactive hit region on every box, each asking for its widget
+/// state as a grid of buttons does: emission adds an id-to-rect result per box, and declaration
+/// looks it up.
 pub const InteractiveBoxTree = struct {
     pub const name = "4096 interactive boxes";
     pub const layout_target_ns: ?u64 = null;
@@ -221,9 +213,8 @@ pub const InteractiveBoxTree = struct {
     }
 };
 
-/// `InteractiveBoxTree` under a mouse that presses on one frame and
-/// releases on the next: every frame hit-tests the hovering pointer, and
-/// each press hit-tests it again for each gesture it may start.
+/// `InteractiveBoxTree` under a mouse that presses on one frame and releases on the next. Every
+/// frame hit-tests the pointer, and each press hit-tests again for each gesture it may start.
 pub const PressedInteractiveBoxTree = struct {
     pub const name = "4096 interactive, pressed";
     pub const layout_target_ns: ?u64 = null;
@@ -242,9 +233,8 @@ pub const PressedInteractiveBoxTree = struct {
     }
 };
 
-/// `InteractiveBoxTree` under a mouse that clicks, pressing and releasing,
-/// on every frame. `bench` keeps each scene's fastest frame, which in
-/// `PressedInteractiveBoxTree` is always a release; here every frame pays
+/// `InteractiveBoxTree` under a mouse that presses and releases on every frame. `bench` keeps the
+/// fastest frame, which in `PressedInteractiveBoxTree` is always a release; here every frame pays
 /// for a press.
 pub const ClickedInteractiveBoxTree = struct {
     pub const name = "4096 interactive, clicked every frame";
@@ -264,8 +254,8 @@ pub const ClickedInteractiveBoxTree = struct {
     }
 };
 
-/// The box tree with each element's layout and decoration in one of 32
-/// static styles, so declaration stores a reference and copies no config.
+/// The box tree with each element's layout and decoration in one of 32 static styles, so
+/// declaration stores a reference and copies no config.
 pub const StaticBoxTree = struct {
     pub const name = "4096 static-styled boxes";
     pub const layout_target_ns: ?u64 = null;
@@ -305,8 +295,8 @@ const vocabulary = [_][]const u8{
     "every",  "nested", "fast",   "small",   "simple", "explicit", "memory",   "arena",   "thread", "task",
 };
 
-/// 1,000 sentences of about 40 characters, from `vocabulary` or, with
-/// `made_up_words`, from random words that rarely repeat.
+/// 1,000 sentences of about 40 characters, from `vocabulary` or, with `made_up_words`, from random
+/// words that rarely repeat.
 pub fn Sentences(comptime made_up_words: bool) type {
     return struct {
         const Self = @This();
@@ -356,12 +346,12 @@ pub fn declareTextWall(ui: anytype, sentences: *const [1000][]const u8, size: f3
     ui.close();
 }
 
-/// A different font size every frame, so every measurement misses the cache.
+/// A new font size every frame, so every measurement misses the cache.
 pub fn coldSize(frame_index: usize) f32 {
     return 14 + @as(f32, @floatFromInt(frame_index % 1024)) / 128;
 }
 
-/// Room in both caches for every string and word, so the warm scenes are warm.
+/// Room in both caches for every string and word.
 pub const text_limits: zui.Limits = .{ .max_elements = 1200, .max_render_commands = 8192, .max_text_bytes = 64 * 1024, .string_cache_entries = 2048 };
 
 /// 1,000 text elements averaging 40 characters, all measurements cached.
@@ -387,10 +377,8 @@ pub const TextWallCold = struct {
     }
 };
 
-/// The warm text wall's sentences in panels 480 units wide, so every text
-/// fits on one line: the cost of labels. Its limits differ from
-/// `text_limits` so that its `Context` is a type of its own, and the text
-/// wall's declaration keeps its code.
+/// The warm text wall's sentences in panels 480 units wide, so every text fits on one line: the
+/// cost of labels. Its limits differ from `text_limits`, so its `Context` is a type of its own.
 pub const SingleLineTexts = struct {
     pub const name = "1000 single-line texts, warm";
     pub const limits: zui.Limits = .{ .max_elements = 1200, .max_render_commands = 4096, .max_text_bytes = 64 * 1024, .string_cache_entries = 2048 };
@@ -409,10 +397,9 @@ pub const SingleLineTexts = struct {
     }
 };
 
-/// The warm text wall with the frame's number after every sentence, as in
-/// "Frame 1234": every string is new each frame, and every word but the
-/// number is cached. Its limits differ from `text_limits` for the same
-/// reason as `SingleLineTexts`'.
+/// The warm text wall with the frame's number after every sentence: every string is new each
+/// frame, and every word but the number is cached. Its limits differ from `text_limits` for the
+/// reason `SingleLineTexts`' do.
 pub const ChangingTexts = struct {
     pub const name = "1000 new strings, warm words";
     pub const limits: zui.Limits = .{ .max_elements = 1200, .max_render_commands = 8192, .max_text_bytes = 80 * 1024 };
@@ -434,10 +421,9 @@ pub const ChangingTexts = struct {
     }
 };
 
-/// 1,000 single-line labels in 8 bordered columns, every one inside the
-/// viewport, read after each frame as a renderer reads its commands:
-/// each command's bounds and payload, and for a text its style and every
-/// byte of its content, advancing a pen across it glyph by glyph.
+/// 1,000 single-line labels in 8 bordered columns inside the viewport, read after each frame as a
+/// renderer reads its commands: each one's bounds and payload, and for a text its style and every
+/// content byte, advancing a pen glyph by glyph.
 pub const RenderedLabels = struct {
     pub const name = "1000 labels, rendered";
     pub const limits: zui.Limits = .{ .max_elements = 1100, .max_render_commands = 2048, .max_text_bytes = 64 * 1024, .string_cache_entries = 2048 };
@@ -514,9 +500,8 @@ pub const WideTree = struct {
     }
 };
 
-/// The first demo's Documents view, declared by hand without
-/// zui_widgets: a toolbar, a sidebar of 40 documents and a text panel.
-/// About 100 small elements, most with ids, a decoration and a label.
+/// The first demo's Documents view, declared by hand without `zui_widgets`: a toolbar, a sidebar of
+/// 40 documents and a text panel. About 100 small elements, most with an id, a decoration and a label.
 pub const DocumentsView = struct {
     pub const name = "documents view";
     pub const layout_target_ns: ?u64 = null;
@@ -619,8 +604,8 @@ pub const DocumentsView = struct {
     }
 };
 
-/// A source whose producer has published nothing: its swap is one atomic
-/// load, as `zui_async.Latest`'s is.
+/// A source whose producer has published nothing: its swap is one atomic load, as
+/// `zui_async.Latest`'s is.
 pub const IdleSource = struct {
     pub const Delivery = ?u64;
     pub const View = ?u64;
@@ -655,9 +640,8 @@ pub const IdleSource = struct {
     }
 };
 
-/// `DeepTree`, reading ten sources that receive nothing: what sources cost
-/// a frame when no data arrives, against `DeepTree` alone. A scene without
-/// formatting, so instantiating it twice changes no other scene's code.
+/// `DeepTree` reading ten sources that receive nothing: what sources cost a frame when no data
+/// arrives. It formats nothing, so its `Context` changes no other scene's code.
 pub const DeepTreeWithIdleSources = struct {
     pub const name = "depth 64, 10 idle sources";
     pub const layout_target_ns: ?u64 = null;
@@ -686,9 +670,8 @@ pub const DeepTreeWithIdleSources = struct {
     }
 };
 
-/// `DeepTree`, reading ten of `zui_async`'s sources that receive nothing,
-/// one key of each `KeyedLoads` included: what the default sources cost a
-/// frame when no data arrives.
+/// `DeepTree` reading ten `zui_async` sources that receive nothing, one key of each `KeyedLoads`:
+/// what the default sources cost a frame when no data arrives.
 pub const DeepTreeWithIdleAsyncSources = struct {
     pub const name = "depth 64, 10 idle zui_async sources";
     pub const layout_target_ns: ?u64 = null;
@@ -741,9 +724,8 @@ const LookedUpMessages = zui_locale.Catalog(.{ .base = .en, .languages = .{ .en 
 
 const lookups_per_frame = 1000;
 
-/// 1,000 messages looked up in a frame, of ten keys without placeholders
-/// or, `with_an_int`, of one key with an `int`, beside one element: what
-/// a lookup costs.
+/// 1,000 message lookups in a frame beside one element: of ten keys without placeholders or, with
+/// `with_an_int`, of one key with an `int` placeholder.
 pub fn MessageLookups(comptime with_an_int: bool) type {
     return struct {
         const Self = @This();
