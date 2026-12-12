@@ -11,9 +11,9 @@
 //! }
 //! ```
 //!
-//! Build with `-Dzui-tracy=true` (or `.@"zui-tracy" = true` on the zui
-//! dependency) to fetch and link Tracy's client. Without it, `Tracer` is
-//! `void`, so the same code compiles tracing out and never fetches Tracy.
+//! Build with `-Dzui-tracy=true`, or `.@"zui-tracy" = true` on the zui
+//! dependency, to fetch and link Tracy's client. Without it, `Tracer` is
+//! `void` and Tracy is never fetched.
 
 const std = @import("std");
 const zui = @import("zui");
@@ -21,10 +21,10 @@ const build_options = @import("zui_tracy_options");
 
 pub const enabled = build_options.enabled;
 
-/// For `Config.features.Tracer`: Tracy's client when enabled, `void` when not.
+/// For `Config.features.Tracer`.
 pub const Tracer = if (enabled) TracyTracer else void;
 
-/// Ends a frame in Tracy's frame graph. Call it once per presented frame.
+/// Marks the end of a presented frame.
 pub fn frameMark() void {
     if (enabled) ___tracy_emit_frame_mark(null);
 }
@@ -40,7 +40,7 @@ const TracyTracer = struct {
 };
 
 /// Tracy identifies a zone by the address of its source location, so each
-/// zone needs one static location of its own.
+/// zone needs its own static one.
 fn SourceLocationOf(comptime zone: zui.TraceZone) type {
     return struct {
         const location: SourceLocation = .{ .name = @tagName(zone), .function = "zui." ++ @tagName(zone), .file = "zui", .line = 0, .color = 0 };
@@ -55,8 +55,8 @@ const SourceLocation = extern struct {
     color: u32,
 };
 
-/// Without `TRACY_ON_DEMAND`, which the build never defines; with it, Tracy
-/// adds a field.
+/// The layout without `TRACY_ON_DEMAND`, which the build never defines; with
+/// it Tracy adds a field.
 const ZoneContext = extern struct {
     id: u32,
     active: i32,

@@ -9,16 +9,10 @@ const Ui = zui.Context(.{
     .commands = .initOne(.path),
 });
 
-/// The tolerance a renderer flattens at, a quarter of a pixel at a scale
-/// of 1.
 const flattening_tolerance = 0.25;
 
-/// How far a converted curve may stray from the exact one: the f32
-/// arithmetic of the conversion, far inside the flattening tolerance.
 const conversion_tolerance = 0.002;
 
-/// One path declared in a frame of its own, its columns kept until
-/// `deinit`.
 const DeclaredPath = struct {
     ui: Ui,
     frame: *const Ui.Frame,
@@ -48,8 +42,6 @@ const DeclaredPath = struct {
     }
 };
 
-/// A span of a declared path: its controls from the point it starts at,
-/// and their weights.
 const Span = struct {
     verb: zui.PathVerb,
     controls: [4][2]f32,
@@ -99,7 +91,7 @@ fn spansOf(data: zui.PathData, spans: []Span) []Span {
     return spans[0..count];
 }
 
-/// The exact point of `curve` at `u`, by de Boor's algorithm in f64.
+/// de Boor's algorithm in f64.
 fn nurbsPoint(comptime degree: usize, curve: zui_curves.Nurbs, u: f64) [2]f64 {
     const knots = curve.knots;
     var span: usize = degree;
@@ -129,12 +121,8 @@ fn distanceToPolyline(point: [2]f32, polyline: []const [2]f32) f32 {
 
 const sample_count = 8192;
 
-/// Each curve's samples checked against the other's: a sparser set, so
-/// the check stays quick against lines that hug their curve.
 const checked_every = 8;
 
-/// Each curve within `tolerance` of the other: points sampled on one
-/// near the line through the points sampled on the other.
 fn expectSameCurve(exact: []const [2]f32, converted: []const [2]f32, tolerance: f32) !void {
     var farthest: f32 = 0;
     var index: usize = 0;
@@ -169,8 +157,6 @@ fn sampleNurbs(comptime degree: usize, curve: zui_curves.Nurbs, samples: [][2]f3
     }
 }
 
-/// Every point of `curve` within the flattening tolerance of the path
-/// flattened as a renderer flattens it.
 fn expectFlattenedWithinTolerance(data: zui.PathData, exact: []const [2]f32) !void {
     var flattened: [4096][2]f32 = undefined;
     var flattened_count: usize = 0;

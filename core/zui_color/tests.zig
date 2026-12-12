@@ -8,8 +8,7 @@ const Oklab = zui_color.Oklab;
 const Oklch = zui_color.Oklch;
 const Hsl = zui_color.Hsl;
 
-/// The published values carry seven digits; f32 and the matrices' ten
-/// digits agree with them to well within this.
+/// The published reference values carry seven digits.
 const reference_tolerance = 0.0005;
 
 fn expectOklab(expected: Oklab, actual: Oklab) !void {

@@ -1,14 +1,5 @@
-//! Color spaces for building palettes: OKLab, where equal distances look
-//! equally different, its polar form OKLCH, and CSS's HSL. Every function
-//! runs at comptime, so a theme's shades can be constants.
-//!
-//! ```zig
-//! const accent: zui.Color = .rgb(0x3366ff);
-//! const accent_hovered = comptime zui_color.shiftLightness(accent, 0.06);
-//! const accent_pressed = comptime zui_color.shiftLightness(accent, -0.08);
-//! const greys = comptime zui_color.ramp(9, .rgb(0x15151c), .rgb(0xf4f4f8));
-//! const blues = comptime zui_color.lightnessScale(10, accent, 0.25, 0.97);
-//! ```
+//! OKLab, OKLCH and HSL for building palettes. Every function runs at
+//! comptime, so a theme's shades can be constants.
 
 const std = @import("std");
 const zui = @import("zui");
@@ -18,8 +9,8 @@ const ExtendedColor = zui.ExtendedColor;
 
 /// A color in OKLab: `lightness` from 0 (black) to 1 (white), `green_red`
 /// from green (negative) to red, `blue_yellow` from blue (negative) to
-/// yellow, and straight `alpha` from 0 to 1. Equal distances in it look
-/// about equally different, so a mix through it keeps its brightness.
+/// yellow, and straight `alpha`. Equal distances look about equally
+/// different, so a mix keeps its brightness.
 pub const Oklab = struct {
     lightness: f32,
     green_red: f32,
@@ -77,8 +68,7 @@ pub const Oklab = struct {
         };
     }
 
-    /// To linear sRGB, unclamped: a channel below 0 or above 1 is outside
-    /// sRGB's gamut.
+    /// To linear sRGB, unclamped: a channel outside 0 to 1 is out of gamut.
     pub fn toLinear(self: Oklab) [3]f32 {
         @setEvalBranchQuota(comptime_branch_quota);
         const long = cube(self.lightness + 0.3963377774 * self.green_red + 0.2158037573 * self.blue_yellow);
@@ -92,10 +82,10 @@ pub const Oklab = struct {
     }
 };
 
-/// OKLab in polar form: `lightness` from 0 to 1, `chroma` from 0 (grey) up
-/// to about 0.37 for the most vivid sRGB colors, `hue_degrees` from 0 to
-/// 360 (about 29 is sRGB red, 142 green, 264 blue), and straight `alpha`.
-/// A grey's hue is 0 and means nothing.
+/// OKLab in polar form: `lightness` from 0 to 1, `chroma` from 0 (grey) to
+/// about 0.37 (the most vivid sRGB colors), `hue_degrees` from 0 to 360 (sRGB
+/// red is about 29, green 142, blue 264), and straight `alpha`. A grey's hue
+/// is 0 and means nothing.
 pub const Oklch = struct {
     lightness: f32,
     chroma: f32,
@@ -106,8 +96,6 @@ pub const Oklch = struct {
         return Oklab.fromColor(color).toOklch();
     }
 
-    /// An out-of-gamut color is brought into sRGB by reducing its chroma,
-    /// keeping its lightness and hue, rather than by clipping each channel.
     pub fn toColor(self: Oklch) Color {
         return self.toOklab().toColor();
     }
@@ -116,14 +104,12 @@ pub const Oklch = struct {
         return Oklab.fromExtendedColor(color).toOklch();
     }
 
-    /// Unmapped: an `ExtendedColor` holds what lies outside sRGB.
     pub fn toExtendedColor(self: Oklch) ExtendedColor {
         return self.toOklab().toExtendedColor();
     }
 
-    /// In linear sRGB, its chroma reduced until sRGB can show it, keeping
-    /// its lightness and hue, each channel from 0 to 1: what `toColor`
-    /// encodes, before it is rounded to bytes.
+    /// What `toColor` encodes before rounding to bytes: linear sRGB, each
+    /// channel from 0 to 1.
     pub fn toLinearInGamut(self: Oklch) [3]f32 {
         if (self.lightness >= 1) return .{ 1, 1, 1 };
         if (self.lightness <= 0) return .{ 0, 0, 0 };
@@ -163,8 +149,7 @@ pub const Oklch = struct {
 /// CSS's HSL, over sRGB-encoded channels: `hue_degrees` from 0 to 360,
 /// `saturation` and `lightness` from 0 to 1, and straight `alpha`.
 /// `hsl(210 50% 60%)` is `.{ .hue_degrees = 210, .saturation = 0.5, .lightness = 0.6 }`.
-/// A grey's hue is 0. Its lightness is not perceptual: yellow and blue at
-/// the same HSL lightness look nothing alike, which `Oklch` avoids.
+/// A grey's hue is 0. Its lightness is not perceptual, unlike `Oklch`'s.
 pub const Hsl = struct {
     hue_degrees: f32,
     saturation: f32,
@@ -219,8 +204,8 @@ pub const Hsl = struct {
     }
 };
 
-/// Mixed in OKLab, so the middle is neither muddy nor too dark; alpha is
-/// mixed linearly. `amount` is clamped to 0 (`from`) to 1 (`to`).
+/// Mixes in OKLab, with alpha mixed linearly. `amount` is clamped to 0
+/// (`from`) to 1 (`to`).
 ///
 /// ```zig
 /// const middle = zui_color.mix(.black, .white, 0.5); // #636363, where Color.mix gives #808080
@@ -230,17 +215,15 @@ pub fn mix(from: Color, to: Color, amount: f32) Color {
     return Oklab.fromColor(from).mix(.fromColor(to), clamped).toColor();
 }
 
-/// Mixed in OKLCH, keeping chroma between the two and taking the shorter
-/// way around the hue circle, so blue to red passes through purple at full
-/// strength where `mix` passes through a greyer one. `amount` is clamped to
-/// 0 (`from`) to 1 (`to`).
+/// Mixes in OKLCH along the shorter way around the hue circle, so blue to
+/// red passes through a stronger purple than `mix` does. `amount` is clamped
+/// to 0 (`from`) to 1 (`to`).
 pub fn mixOklch(from: Color, to: Color, amount: f32) Color {
     const clamped = std.math.clamp(amount, 0, 1);
     return Oklch.fromColor(from).mix(.fromColor(to), clamped).toColor();
 }
 
-/// `steps` colors evenly spaced in OKLab from `from` to `to`, both
-/// included.
+/// `steps` colors evenly spaced in OKLab from `from` to `to`, both included.
 ///
 /// ```zig
 /// const surfaces = comptime zui_color.ramp(5, .rgb(0x101014), .rgb(0x3a3a48));
@@ -267,8 +250,7 @@ pub fn withLightness(color: Color, lightness: f32) Color {
     return shade.toColor();
 }
 
-/// `color` made lighter by `change` in OKLCH lightness, or darker when it
-/// is negative: a hovered or pressed shade of a skin's color.
+/// `color` lightened by `change` in OKLCH lightness, or darkened when negative.
 ///
 /// ```zig
 /// const hovered = comptime zui_color.shiftLightness(accent, 0.06);
@@ -278,9 +260,8 @@ pub fn shiftLightness(color: Color, change: f32) Color {
     return withLightness(color, Oklch.fromColor(color).lightness + change);
 }
 
-/// `steps` shades of `color`'s hue and chroma, evenly spaced in OKLCH
-/// lightness from `darkest` to `lightest`, each brought into sRGB by
-/// reducing its chroma: a tonal scale, as a design system's 50 to 900.
+/// `steps` shades of `color`'s hue, evenly spaced in OKLCH lightness from
+/// `darkest` to `lightest`, each with chroma reduced to fit sRGB.
 ///
 /// ```zig
 /// const blues = comptime zui_color.lightnessScale(10, .rgb(0x3366ff), 0.25, 0.97);
@@ -304,10 +285,8 @@ const achromatic_chroma = 0.0002;
 
 const gamut_tolerance = 0.00001;
 const gamut_search_steps = 16;
-// Every call made at comptime counts against the branch quota, and one
-// conversion makes a few hundred, so the default quota of 1000 would end a
-// comptime block after four colors. Each conversion raises it to this,
-// which a block of hundreds of conversions fits.
+// One comptime conversion costs a few hundred branches, so the default quota
+// of 1000 ends a block after four colors.
 const comptime_branch_quota = 200_000;
 const branches_per_color = 1000;
 
@@ -354,15 +333,13 @@ fn linearOf(color: Color) [3]f32 {
     return .{ linear_of_byte[color.r], linear_of_byte[color.g], linear_of_byte[color.b] };
 }
 
-/// `rgb`, a linear color, encoded to sRGB bytes with a straight `alpha`
-/// from 0 to 1; a channel outside 0 to 1 is clamped.
+/// Encodes linear `rgb` and a straight `alpha` to sRGB bytes, clamping each to 0 to 1.
 pub fn colorOfLinear(rgb: [3]f32, alpha: f32) Color {
     return .{ .r = byteOfLinear(rgb[0]), .g = byteOfLinear(rgb[1]), .b = byteOfLinear(rgb[2]), .a = byteOfEncoded(alpha) };
 }
 
-// `std.math.pow` at comptime spends hundreds of backward branches a call,
-// so a few conversions in one comptime block would exhaust the default
-// quota. The transfer function is paid once here instead, for every byte.
+// `std.math.pow` costs hundreds of branches a call at comptime; the table
+// pays it once.
 /// Each encoded sRGB byte's linear value.
 pub const linear_of_byte: [256]f32 = transferTable(0);
 const linear_rounding_up_to_byte: [256]f32 = transferTable(0.5);
@@ -378,9 +355,7 @@ fn linearFromEncoded(encoded: f32) f32 {
     return if (encoded <= 0.04045) encoded / 12.92 else std.math.pow(f32, (encoded + 0.055) / 1.055, 2.4);
 }
 
-/// The byte whose encoding `linear` rounds to, found a bit at a time: a
-/// byte is at least `candidate` when `linear` reaches the boundary
-/// rounding up from the byte below it.
+/// The byte `linear` encodes to, by binary search over the rounding boundaries.
 fn byteOfLinear(linear: f32) u8 {
     var byte: u8 = 0;
     inline for (0..8) |bit_from_top| {

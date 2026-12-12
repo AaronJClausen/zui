@@ -1,6 +1,5 @@
-//! The curves a path's verbs do not name, each converted exactly, a span
-//! at a time, onto a `Ui.PathBuilder`: NURBS of degree 1 to 3, and uniform
-//! Catmull-Rom and Hermite splines.
+//! NURBS of degree 1 to 3, and Catmull-Rom and Hermite splines, converted
+//! exactly onto a `Ui.PathBuilder`.
 //!
 //! ```zig
 //! var outline = ui.beginPath(.{ .stroke = .{ .width = 2, .color = ink } });
@@ -15,9 +14,7 @@
 
 const std = @import("std");
 
-/// A rational B-spline: its control points, a weight for each, and its
-/// knots, `points.len + degree + 1` of them, never decreasing. A uniform
-/// B-spline has weights of 1 and evenly spaced knots.
+/// A rational B-spline. It has `points.len + degree + 1` knots, never decreasing.
 pub const Nurbs = struct {
     points: []const [2]f32,
     /// One for each point, above 0.
@@ -25,13 +22,12 @@ pub const Nurbs = struct {
     knots: []const f32,
 };
 
-/// Writes `curve` onto `builder`, a `*Ui.PathBuilder`, over its domain,
-/// `knots[degree]` to `knots[points.len]`: each span of non-zero length a
-/// `lineTo` at degree 1, a `conicTo` at 2 and a `rationalCubicTo` at 3,
-/// the first beginning with a `moveTo`, or a `lineTo` when a subpath is
-/// open. A curve whose weights or knots do not match its points and degree
-/// panics naming the counts in safe builds, and is left out otherwise; a
-/// weight not above 0 ends the subpath where the scene builder meets it.
+/// Writes `curve` over `knots[degree]` to `knots[points.len]`, one `lineTo`
+/// (degree 1), `conicTo` (2) or `rationalCubicTo` (3) for each span of non-zero
+/// length. The first span starts with a `moveTo`, or a `lineTo` when a subpath
+/// is open. Mismatched weights, knots or points panic naming the counts in
+/// safe builds and write nothing otherwise. A weight not above 0 ends the
+/// subpath where the scene builder meets it.
 pub fn nurbs(builder: anytype, comptime degree: u8, curve: Nurbs) void {
     if (degree < 1 or degree > 3) @compileError(std.fmt.comptimePrint("zui_curves: a NURBS curve's degree is 1, 2 or 3, got {d}", .{degree}));
     if (!countsMatch(degree, curve)) return;
@@ -48,9 +44,9 @@ pub fn nurbs(builder: anytype, comptime degree: u8, curve: Nurbs) void {
 }
 
 /// Writes the uniform Catmull-Rom spline through `points[1]` to
-/// `points[len - 2]` onto `builder`, a `*Ui.PathBuilder`, a `cubicTo` for
-/// each span, the first beginning with a `moveTo`, or a `lineTo` when a
-/// subpath is open. Fewer than 4 points make no span, and write nothing.
+/// `points[len - 2]`, one `cubicTo` for each span, the first starting with a
+/// `moveTo`, or a `lineTo` when a subpath is open. Fewer than 4 points write
+/// nothing.
 pub fn catmullRom(builder: anytype, points: []const [2]f32) void {
     if (points.len < 4) return;
     startAt(builder, points[1]);
@@ -63,12 +59,10 @@ pub fn catmullRom(builder: anytype, points: []const [2]f32) void {
     }
 }
 
-/// Writes the Hermite spline through `points`, leaving each along its
-/// tangent and arriving at the next along that one's, onto `builder`, a
-/// `*Ui.PathBuilder`: a `cubicTo` for each span, the first beginning with
-/// a `moveTo`, or a `lineTo` when a subpath is open. Tangents whose count
-/// is not the points' panic naming both in safe builds, and are left out
-/// otherwise.
+/// Writes the Hermite spline through `points` with a tangent at each, one
+/// `cubicTo` for each span, the first starting with a `moveTo`, or a `lineTo`
+/// when a subpath is open. A tangent count other than the points' panics
+/// naming both in safe builds and writes nothing otherwise.
 pub fn hermite(builder: anytype, points: []const [2]f32, tangents: []const [2]f32) void {
     if (points.len != tangents.len) {
         if (std.debug.runtime_safety) std.debug.panic("zui_curves: a Hermite spline has {d} tangents for {d} points", .{ tangents.len, points.len });
@@ -132,18 +126,15 @@ fn writeSpan(builder: anytype, comptime degree: u8, controls: [degree + 1]Homoge
     }
 }
 
-/// A NURBS curve's Bézier spans, one at a time, by Piegl and Tiller's
-/// `DecomposeCurve` (The NURBS Book, A5.6) in homogeneous coordinates,
-/// keeping only the span being finished and the next.
+/// Bézier spans of a NURBS curve, one at a time, by Piegl and Tiller's
+/// `DecomposeCurve` (The NURBS Book, A5.6) in homogeneous coordinates.
 fn Decomposition(comptime degree: u8) type {
     return struct {
         const Self = @This();
         const Controls = [degree + 1]Homogeneous;
 
         curve: Nurbs,
-        /// The knot index where the span being finished starts.
         span_start: usize,
-        /// The knot index the next run of equal knots starts at.
         next_knot: usize,
         current: Controls,
         upcoming: Controls = undefined,
@@ -167,9 +158,8 @@ fn Decomposition(comptime degree: u8) type {
             return decomposition;
         }
 
-        /// Inserts the domain's first knot until it is `degree` deep, as
-        /// Boehm's insertion (The NURBS Book, A5.1) does, so the first span's
-        /// controls are its Bézier controls.
+        /// Boehm's knot insertion (The NURBS Book, A5.1) until the domain's first
+        /// knot is `degree` deep, so the first span's controls are Bézier.
         fn clampStart(self: *Self) void {
             const knots = self.curve.knots;
             const span = self.span_start;
@@ -230,8 +220,7 @@ fn Decomposition(comptime degree: u8) type {
     };
 }
 
-/// A `moveTo` to `point`, or a `lineTo` when `builder`'s path has a
-/// subpath open, which joins the curve to what came before.
+/// A `lineTo` when a subpath is open, joining the curve to it, else a `moveTo`.
 fn startAt(builder: anytype, point: [2]f32) void {
     if (builder.context.open_path.subpath_open) builder.lineTo(point) else builder.moveTo(point);
 }

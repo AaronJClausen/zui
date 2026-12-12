@@ -1,5 +1,4 @@
-//! Icons by name, drawn as text in Tabler Icons, whose glyphs `zui_fonts`
-//! bundles as `tabler_icons`: each `Name` is a codepoint in that font.
+//! Tabler Icons by name, drawn as text in `zui_fonts.tabler_icons`.
 //!
 //! ```zig
 //! const tabler_icons = try text.addFont(zui_fonts.tabler_icons);
@@ -13,8 +12,7 @@
 const std = @import("std");
 const zui = @import("zui");
 
-/// Every icon in the bundled subset, by its name in Tabler Icons with `_`
-/// for `-`; each tag's value is its codepoint.
+/// The bundled subset of Tabler Icons, named with `_` for `-`; each value is its codepoint.
 pub const Name = enum(u21) {
     chevron_down = 0xea5f,
     chevron_right = 0xea61,
@@ -69,12 +67,12 @@ pub const Name = enum(u21) {
     player_pause = 0xed45,
 };
 
-/// `name`'s codepoint in Tabler Icons, as `zui_fonts.tabler_icons` maps it.
+/// `name`'s codepoint in `zui_fonts.tabler_icons`.
 pub fn codepoint(name: Name) u21 {
     return @intFromEnum(name);
 }
 
-/// The text that draws `name` in Tabler Icons.
+/// The text that draws `name` in `zui_fonts.tabler_icons`.
 pub fn utf8(name: Name) []const u8 {
     return switch (name) {
         inline else => |known| comptime encoded(known),
@@ -88,9 +86,8 @@ fn encoded(comptime name: Name) []const u8 {
     return &frozen;
 }
 
-/// The icons zui's components draw, in Tabler Icons: an octagon for
-/// danger, so each status glyph differs from the others in shape and not
-/// only in color, as a circle with a cross would beside the circled check.
+/// The icons zui's components draw, as Tabler Icons. Danger is an octagon, so
+/// each status icon differs from the others in shape, not only in color.
 pub const tabler: zui.design.IconSet = .{ .codepoints = .init(.{
     .chevron_down = codepoint(.chevron_down),
     .chevron_right = codepoint(.chevron_right),
