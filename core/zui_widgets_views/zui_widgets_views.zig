@@ -1,5 +1,4 @@
-//! Views that show data rather than edit it, drawn through any
-//! `zui_widgets.Widgets` and styled by its skin.
+//! Read-only views of data, drawn through any `zui_widgets.Widgets`.
 //!
 //! ```zig
 //! const views = zui_widgets_views.of(widgets);
@@ -12,15 +11,13 @@ const std = @import("std");
 const zui = @import("zui");
 const zui_widgets = @import("zui_widgets");
 
-/// One series of a chart: its name, for the legend and the tooltip, and a
-/// value per point.
+/// One series of a chart, named in its legend and tooltip.
 pub const Series = struct {
     name: []const u8,
     values: []const f32,
 };
 
-/// The most series a chart draws; more are told apart by color no longer,
-/// and belong in a table.
+/// The most series a chart draws; more cannot be told apart by color.
 pub const most_series = 6;
 
 pub const ChartKind = enum { bar, line };
@@ -31,20 +28,19 @@ pub const TimeRange = struct {
     end: f64,
 };
 
-/// One node of a node graph, in the graph's own units. Dragging it moves
+/// One node of a node graph, in the graph's units. Dragging it moves
 /// `top_left`.
 pub const GraphNode = struct {
     title: []const u8,
     top_left: [2]f32,
-    /// The names of its ports on the leading edge, one row each.
+    /// Port names on the leading edge, one row each.
     inputs: []const []const u8 = &.{},
-    /// The names of its ports on the trailing edge, beside the inputs.
+    /// Port names on the trailing edge, beside the inputs.
     outputs: []const []const u8 = &.{},
     width: f32 = 160,
 };
 
-/// A port: the node's index and the port's among the node's inputs or
-/// outputs.
+/// A node's index, and the port's index among its inputs or outputs.
 pub const PortRef = struct {
     node: usize,
     port: usize,
@@ -56,29 +52,25 @@ pub const GraphEdge = struct {
     to: PortRef,
 };
 
-/// The nodes, which the graph moves as they are dragged, and the edges
-/// between them. An edge naming a node or port the graph lacks is not
-/// drawn.
+/// An edge naming a node or port the graph lacks is not drawn.
 pub const Graph = struct {
     nodes: []GraphNode,
     edges: []const GraphEdge = &.{},
 };
 
-/// Where a node graph is looked at from, which it changes as the user
-/// pans and zooms, and its selected node.
+/// A node graph's pan, zoom and selected node, which the graph changes.
 pub const GraphView = struct {
     /// Where the graph's origin is drawn, from the canvas's top-left.
     pan: [2]f32 = .{ 0, 0 },
     zoom: f32 = 1,
     selected: ?usize = null,
-    /// As last laid out, which `visible` reads.
+    /// As last laid out.
     canvas_size: [2]f32 = .{ 0, 0 },
 
     pub const least_zoom = 0.25;
     pub const greatest_zoom = 4;
 
-    /// The part of the graph in sight, in the graph's own units, as a
-    /// minimap draws it.
+    /// The part of the graph in sight, in the graph's units.
     ///
     /// ```zig
     /// var shown = app.graph_view.visible();
@@ -93,9 +85,8 @@ pub const GraphView = struct {
         view.pan = .{ -shown.x * view.zoom, -shown.y * view.zoom };
     }
 
-    /// Zooms, to at most 1, and pans so `extent`, in the graph's units,
-    /// fits the canvas as last laid out, in its middle. Does nothing before
-    /// the canvas is laid out.
+    /// Zooms, to at most 1, and pans so `extent` fits the canvas, centered.
+    /// Does nothing before the canvas is laid out.
     ///
     /// ```zig
     /// if (!std.meta.eql(app.view.canvas_size, app.fitted_canvas_size)) {
@@ -138,37 +129,27 @@ pub fn Views(comptime UiType: type, comptime Skin: type) type {
 
         pub const CodeViewOptions = struct {
             line_numbers: bool = true,
-            /// Drawn in the selection's colors; in ascending order.
+            /// In ascending order.
             highlighted_lines: []const usize = &.{},
-            /// The line the application is at, as a debugger's, tinted.
+            /// Tinted, as a debugger's.
             current_line: ?usize = null,
-            /// While true the view keeps its last line in sight as lines
-            /// are added. Scrolling up turns it off and shows a "Jump to
-            /// latest" chip, which, as End does, turns it on again. Null
-            /// for a view that does not follow.
+            /// While true the last line stays in sight. Scrolling up sets it
+            /// false; End or the "Jump to latest" chip sets it true.
             follow_tail: ?*bool = null,
-            /// A line's level, drawn as a tag before it; null for none.
+            /// Drawn as a tag before the line.
             level: ?*const fn (index: usize, line: []const u8) ?std.log.Level = null,
-            /// For an assistive technology.
             label: []const u8 = "",
             width: zui.Sizing = .grow,
             height: zui.Sizing = .grow,
         };
 
         const CodeViewState = struct {
-            /// The offset following left the view at, so a scroll up from
-            /// it is seen.
-            followed_offset: f32,
-            followed: bool,
+            offset_last_frame: f32,
+            following_last_frame: bool,
         };
 
-        /// Lines of code or of a log in the code type, of which only those
-        /// in view are declared, so a view of a million lines declares as
-        /// much as one of a hundred, with their numbers in a gutter that
-        /// stays as the lines scroll sideways. While focused the arrows,
-        /// Page Up and Down, Home and End scroll it. `lines` is a slice of
-        /// `[]const u8` or a value with `count()` and `line(index)`; the
-        /// application owns them.
+        /// Lines of code or a log, declaring only those in view. `lines` is a
+        /// slice of `[]const u8` or a value with `count()` and `line(index)`.
         ///
         /// ```zig
         /// views.codeView(ui, .of("log"), app.log, .{ .follow_tail = &app.following, .level = Log.levelOf, .label = "Service log" });
@@ -188,7 +169,7 @@ pub fn Views(comptime UiType: type, comptime Skin: type) type {
 
             var offset = ui.scrollOffset(body_id)[1];
             if (options.follow_tail) |follow| {
-                if (follow.* and state.followed and offset < state.followed_offset - scrolled_away) follow.* = false;
+                if (follow.* and state.following_last_frame and offset < state.offset_last_frame - scroll_away_tolerance) follow.* = false;
                 if (ui.clicked(latest_id)) follow.* = true;
             }
             if (ui.focused(body_id)) offset = codeKeys(ui, body_id, columns_id, options, offset, line_height, view_height, end_offset);
@@ -197,7 +178,7 @@ pub fn Views(comptime UiType: type, comptime Skin: type) type {
                 offset = end_offset;
                 ui.setScrollOffset(body_id, .{ 0, end_offset });
             }
-            state.* = .{ .followed_offset = offset, .followed = following };
+            state.* = .{ .offset_last_frame = offset, .following_last_frame = following };
 
             const last = @min(count, rowsBefore(offset + view_height, line_height, .up) + 1);
             const first = @min(last, rowsBefore(offset, line_height, .down) -| 1);
@@ -227,7 +208,7 @@ pub fn Views(comptime UiType: type, comptime Skin: type) type {
             ui.close();
             self.widgets.scrollbar(ui, body_id, content_id, .y, .{});
             ui.close();
-            if (!following and options.follow_tail != null and offset < end_offset - scrolled_away) {
+            if (!following and options.follow_tail != null and offset < end_offset - scroll_away_tolerance) {
                 ui.open(.{ .floating = .{
                     .attach_to = .{ .element = body_id },
                     .anchor = .bottom_center,
@@ -320,22 +301,17 @@ pub fn Views(comptime UiType: type, comptime Skin: type) type {
 
         pub const SparklineOptions = struct {
             shade_area: bool = true,
-            /// A dashed line at this value, such as a target or the last
-            /// period's mean; none when null.
+            /// A dashed line at this value, such as a target.
             baseline: ?f32 = null,
-            /// For an assistive technology, which also hears the latest,
-            /// lowest and highest values.
+            /// Also announces the latest, lowest and highest values.
             label: []const u8 = "",
             width: zui.Sizing = .grow,
             height: f32 = 32,
         };
 
-        /// `values` as a line across its width, from the lowest at the
-        /// bottom to the highest at the top, with a dot at the last. It
-        /// declares a box per column of the line, at most
-        /// `most_line_columns`, whatever the number of values. The columns
-        /// are a row in flow, so a renderer that starts a layer at each clip
-        /// draws a line and its area in two, however wide.
+        /// `values` as a line with a dot at the last. It declares at most
+        /// `most_line_columns` boxes, in a row in flow, so a renderer that
+        /// starts a layer at each clip draws a line and its area in two.
         ///
         /// ```zig
         /// views.sparkline(ui, .of("p95"), app.p95_history[0..], .{ .label = "p95 latency", .baseline = app.p95_target });
@@ -427,33 +403,25 @@ pub fn Views(comptime UiType: type, comptime Skin: type) type {
 
         pub const ChartOptions = struct {
             kind: ChartKind = .bar,
-            /// Each point's name along the bottom, as "Mar"; its number
-            /// when there is none.
+            /// Each point's name along the bottom, as "Mar"; its number when
+            /// there is none.
             x_labels: []const []const u8 = &.{},
-            /// For an assistive technology, which also hears the point the
-            /// keyboard is on.
+            /// Also announces the point the keyboard is on.
             label: []const u8 = "",
-            /// Names each series beneath the plot, when there is more than
-            /// one.
+            /// Shown only for more than one series.
             legend: bool = true,
             width: zui.Sizing = .grow,
             height: zui.Sizing = .fixed(240),
         };
 
         const ChartState = struct {
-            /// The point the keyboard is on.
-            cursor: usize,
+            keyboard_point: usize,
         };
 
-        /// Bars or lines of up to six series over a grid of four to six
-        /// lines at round values, with the values along the side and the
-        /// points' names along the bottom. The series take the accent,
-        /// then violet, teal, amber, rose and green. The pointer over a
-        /// point, or the keyboard's point while the plot is focused, shows
-        /// a tooltip of each series' value with its swatch; Left and Right
-        /// move the keyboard's point, Home and End to the ends. Returns the
-        /// point the tooltip shows. `series` is a pointer to an array of at
-        /// most `most_series` `Series`, which more fails to compile.
+        /// Bars or lines over a grid at round values, with a tooltip of the
+        /// point under the pointer or the keyboard. Returns the point the
+        /// tooltip shows. `series` is a pointer to an array of at most
+        /// `most_series` `Series`; more fails to compile.
         ///
         /// ```zig
         /// const quarters = [_]zui_widgets_views.Series{
@@ -502,17 +470,17 @@ pub fn Views(comptime UiType: type, comptime Skin: type) type {
             }
 
             if (points != 0) {
-                if (state.cursor >= points) state.cursor = points - 1;
+                if (state.keyboard_point >= points) state.keyboard_point = points - 1;
                 if (ui.focused(plot_id)) chartKeys(ui, state, points);
             }
             const hovered: ?usize = if (points != 0 and ui.hovered(plot_id)) hovered: {
                 const local = ui.pointerLocal(plot_id) orelse break :hovered null;
                 break :hovered @min(rowsBefore(local[0], scale.step, .down), points - 1);
             } else null;
-            const shown: ?usize = hovered orelse if (points != 0 and focusShown(ui, plot_id)) state.cursor else null;
+            const shown: ?usize = hovered orelse if (points != 0 and focusShown(ui, plot_id)) state.keyboard_point else null;
 
             var description_buffer: [description_capacity]u8 = undefined;
-            const described = describePoint(&description_buffer, all, options.x_labels, if (points != 0) shown orelse state.cursor else null, decimals);
+            const described = describePoint(&description_buffer, all, options.x_labels, if (points != 0) shown orelse state.keyboard_point else null, decimals);
 
             ui.open(.{
                 .id = id,
@@ -541,11 +509,11 @@ pub fn Views(comptime UiType: type, comptime Skin: type) type {
                 .bar => self.chartBars(ui, all, scale),
                 .line => for (all, 0..) |one, index| {
                     const fill = self.widgets.style(ui, series_parts[index], .idle);
-                    polyline(ui, one.values, centered(scale), fill.background, fill.size[0], .{ plot.width, plot.height });
+                    polyline(ui, one.values, centeredInBands(scale), fill.background, fill.size[0], .{ plot.width, plot.height });
                 },
             }
             if (shown) |point| {
-                if (options.kind == .line) self.chartPoints(ui, all, centered(scale), point);
+                if (options.kind == .line) self.chartPoints(ui, all, centeredInBands(scale), point);
                 self.chartTooltip(ui, id, all, options.x_labels, point, scale, plot.width, decimals);
             }
             ui.close();
@@ -558,10 +526,10 @@ pub fn Views(comptime UiType: type, comptime Skin: type) type {
 
         fn chartKeys(ui: *Ui, state: *ChartState, points: usize) void {
             for (ui.keyEvents()) |key_event| switch (key_event.key) {
-                .right => state.cursor = @min(state.cursor + 1, points - 1),
-                .left => state.cursor -|= 1,
-                .home => state.cursor = 0,
-                .end => state.cursor = points - 1,
+                .right => state.keyboard_point = @min(state.keyboard_point + 1, points - 1),
+                .left => state.keyboard_point -|= 1,
+                .home => state.keyboard_point = 0,
+                .end => state.keyboard_point = points - 1,
                 else => {},
             };
         }
@@ -657,7 +625,7 @@ pub fn Views(comptime UiType: type, comptime Skin: type) type {
                 var name_buffer: [number_capacity]u8 = undefined;
                 widest = @max(widest, ui.measureText(pointName(&name_buffer, x_labels, point), text_style)[0]);
             }
-            const every: usize = @max(1, @as(usize, @intFromFloat(@ceil((widest + label_room) / @max(band, 1)))));
+            const every: usize = @max(1, @as(usize, @intFromFloat(@ceil((widest + x_label_gap) / @max(band, 1)))));
             const height = ui.measureText(line_sample, text_style)[1];
             const row_width = start + band * @as(f32, @floatFromInt(points));
             ui.open(.{ .layout = .{ .sizing = .{ .width = .grow, .height = .fixed(height) } } });
@@ -688,24 +656,20 @@ pub fn Views(comptime UiType: type, comptime Skin: type) type {
         }
 
         pub const TimelineOptions = struct {
-            /// The playhead's greatest value, in its own unit, as seconds.
+            /// The playhead's greatest value, in its unit, such as seconds.
             duration: f64,
-            /// Where markers stand, in the playhead's unit.
+            /// In the playhead's unit.
             markers: []const f64 = &.{},
             ranges: []const TimeRange = &.{},
             /// What the arrows move the playhead by; a hundredth of the
             /// duration when 0.
             step: f64 = 0,
-            /// For an assistive technology.
             label: []const u8 = "Playhead",
             width: zui.Sizing = .grow,
         };
 
-        /// A track from 0 to `duration` with a playhead the pointer drags
-        /// or a press places, its ranges and markers on it and times under
-        /// its major ticks. While focused Left and Right move the playhead
-        /// a step, Page Up and Down ten, Home and End to the ends, and with
-        /// Ctrl to the marker before or after. Returns whether it moved.
+        /// A track from 0 to `duration` with its ranges, markers and a
+        /// playhead to drag. Returns whether the playhead moved.
         ///
         /// ```zig
         /// if (views.timeline(ui, .of("clip"), &app.playhead, .{ .duration = app.clip.seconds, .markers = app.clip.cues, .ranges = app.clip.selections })) app.seek();
@@ -817,7 +781,6 @@ pub fn Views(comptime UiType: type, comptime Skin: type) type {
         }
 
         pub const NodeGraphOptions = struct {
-            /// For an assistive technology.
             label: []const u8 = "",
             width: zui.Sizing = .grow,
             height: zui.Sizing = .grow,
@@ -832,22 +795,14 @@ pub fn Views(comptime UiType: type, comptime Skin: type) type {
         };
 
         const NodeGraphState = struct {
-            /// The node being dragged, plus one.
-            dragging: usize,
+            dragged_node_plus_one: usize,
             panning: bool,
             pointer_before: [2]f32,
         };
 
-        /// Nodes on a canvas of dots, each a card with its title and its
-        /// ports in rows, the edges between them horizontal cubic curves
-        /// drawn in segments. Dragging the canvas pans it and dragging a
-        /// node moves it; a click selects a node, whose edges turn the
-        /// accent, and one on the canvas clears the selection. While the
-        /// canvas is focused the arrows pan it, + and - zoom about its
-        /// middle and 0 resets the view; while a node is focused the
-        /// arrows move it a step of the grid and Enter selects it. In a
-        /// context with `Config.features.gestures` two fingers and the
-        /// wheel pan and zoom it too.
+        /// Nodes as cards on a canvas, with curved edges between their ports,
+        /// to drag, select, pan and zoom. With `Config.features.gestures`,
+        /// two fingers and the wheel also pan and zoom.
         ///
         /// ```zig
         /// const changed = views.nodeGraph(ui, .of("shader"), .{ .nodes = &app.nodes, .edges = &app.edges }, &app.graph_view, .{ .label = "Shader" });
@@ -888,38 +843,38 @@ pub fn Views(comptime UiType: type, comptime Skin: type) type {
                     while (events.next()) |event| switch (event) {
                         .pointer_down => |down| {
                             ui.claim(down.pointer.id);
-                            state.dragging = index + 1;
+                            state.dragged_node_plus_one = index + 1;
                             state.pointer_before = down.pointer.position;
                             if (view.selected != index) {
                                 view.selected = index;
                                 result.selection_changed = true;
                             }
                         },
-                        .pointer_move => |moved| if (state.dragging == index + 1) {
+                        .pointer_move => |moved| if (state.dragged_node_plus_one == index + 1) {
                             dragNode(node, state, moved.pointer.position, view.zoom);
                             result.moved = index;
                         },
-                        .pointer_up => |lifted| if (state.dragging == index + 1) {
+                        .pointer_up => |lifted| if (state.dragged_node_plus_one == index + 1) {
                             dragNode(node, state, lifted.pointer.position, view.zoom);
-                            state.dragging = 0;
+                            state.dragged_node_plus_one = 0;
                         },
-                        .pointer_cancel => if (state.dragging == index + 1) {
-                            state.dragging = 0;
+                        .pointer_cancel => if (state.dragged_node_plus_one == index + 1) {
+                            state.dragged_node_plus_one = 0;
                         },
                         else => {},
                     };
                 } else if (ui.pressed(node_id)) if (pointer) |held| {
-                    if (state.dragging == index + 1) {
+                    if (state.dragged_node_plus_one == index + 1) {
                         dragNode(node, state, held.position, view.zoom);
                         result.moved = index;
                     }
-                    state.dragging = index + 1;
+                    state.dragged_node_plus_one = index + 1;
                     state.pointer_before = held.position;
                     dragged_any = true;
                 };
                 if (ui.focused(node_id)) nodeKeys(ui, node, index, view, grid_step, &result);
             }
-            if (!Ui.features.gestures and !dragged_any) state.dragging = 0;
+            if (!Ui.features.gestures and !dragged_any) state.dragged_node_plus_one = 0;
             if (ui.clicked(id) and view.selected != null) {
                 view.selected = null;
                 result.selection_changed = true;
@@ -1076,17 +1031,13 @@ pub fn Views(comptime UiType: type, comptime Skin: type) type {
         }
 
         pub const MinimapOptions = struct {
-            /// For an assistive technology.
             label: []const u8 = "Minimap",
         };
 
         const MinimapState = struct { dragging: bool, grab: [2]f32 };
 
-        /// The whole of `content`, scaled into a frame, with the part of it
-        /// in view, `view`, over it. Dragging the view moves it, and a press
-        /// beside it centers it there; while focused the arrows move it a
-        /// tenth of the content, and Home to the content's start. Returns
-        /// whether it moved.
+        /// The whole of `content` scaled into a frame, with `view` over it to
+        /// drag. Returns whether `view` moved.
         ///
         /// ```zig
         /// var shown = app.graph_view.visible();
@@ -1157,8 +1108,8 @@ pub fn Views(comptime UiType: type, comptime Skin: type) type {
             return before.x != view.x or before.y != view.y;
         }
 
-        /// Steps an assistive technology's `adjust` actions moved the
-        /// element, leaving out the arrow keys, which each view reads itself.
+        /// Steps of an assistive technology's `adjust` actions, less the
+        /// arrow keys, which each view reads itself.
         fn actionSteps(ui: *const Ui, element_id: zui.Id) ?i32 {
             var steps = ui.adjusted(element_id) orelse return null;
             if (ui.focused(element_id)) for (ui.keyEvents()) |key_event| switch (key_event.key) {
@@ -1181,17 +1132,13 @@ pub fn Views(comptime UiType: type, comptime Skin: type) type {
             });
         }
 
-        /// A dot of `look`'s side and ring, filled with `fill`, centered on
-        /// `center`.
         fn dot(ui: *Ui, look: SkinStyle, fill: ?Ui.Color, center: [2]f32, z: i16) void {
             const side = look.size[0];
             floatingBox(ui, .{ center[0] - side / 2, center[1] - side / 2 }, .{ side, side }, .{ .background = fill, .border = look.border, .corner_radius = look.corner_radius, .corner_shape = look.corner_shape }, z);
         }
 
-        /// A floating row of fixed boxes of `size`, in flow from `left` and
-        /// `top` and `gap` apart. The row clips once, where each floating box
-        /// of its own would clip, and a renderer that starts a layer at each
-        /// clip draws the row in one.
+        /// The row clips once, where each floating box would clip, so a
+        /// renderer that starts a layer at each clip draws it in one.
         fn columnRow(ui: *Ui, size: [2]f32, left: f32, top: f32, gap: f32, z: i16) void {
             ui.open(.{
                 .floating = floatingAt(.{ 0, 0 }, z),
@@ -1204,15 +1151,13 @@ pub fn Views(comptime UiType: type, comptime Skin: type) type {
             });
         }
 
-        /// A column of `width` in a row, `top` from its top, whose box is `height` tall.
         fn columnBox(ui: *Ui, width: f32, top: f32, height: zui.Sizing, decoration: Ui.Decoration) void {
             ui.open(.{ .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .fixed(@max(width, 0)), .height = .grow }, .padding = .{ .top = @max(top, 0) } } });
             defer ui.close();
             ui.box(.{ .decoration = decoration, .layout = .{ .sizing = .{ .width = .grow, .height = height } } });
         }
 
-        /// The line through `values` at `scale`, as columns each covering
-        /// the line across it, `thickness` tall beyond it, in a row of `size`.
+        /// As columns, each as tall as the line across it plus `thickness`.
         fn polyline(ui: *Ui, values: []const f32, scale: Scale, color: ?Ui.Color, thickness: f32, size: [2]f32) void {
             if (values.len == 0) return;
             const decoration: Ui.Decoration = .{ .background = color };
@@ -1308,7 +1253,7 @@ pub fn Views(comptime UiType: type, comptime Skin: type) type {
 
         const PortSide = enum { input, output };
 
-        /// Where a port's center lies, in the graph's units.
+        /// In the graph's units.
         fn portAt(node: GraphNode, look: SkinStyle, row_height: f32, row: usize, side: PortSide) [2]f32 {
             const y = look.padding.top + row_height * (1.5 + @as(f32, @floatFromInt(row)));
             return .{ node.top_left[0] + if (side == .output) node.width else 0, node.top_left[1] + y };
@@ -1347,8 +1292,7 @@ const Scale = struct {
         return scale.left + index * scale.step;
     }
 
-    /// Mid-height on a flat scale, whose span would otherwise divide by
-    /// zero.
+    /// Mid-height on a flat scale, whose span would divide by zero.
     fn y(scale: Scale, value: f32) f32 {
         const span = scale.highest - scale.lowest;
         if (!(span > 0)) return scale.top + scale.height / 2;
@@ -1356,15 +1300,13 @@ const Scale = struct {
     }
 };
 
-/// Each point in the middle of its band.
-fn centered(scale: Scale) Scale {
+fn centeredInBands(scale: Scale) Scale {
     var moved = scale;
     moved.left += scale.step / 2;
     return moved;
 }
 
-/// The line's height at fractional point `at`, between the points either
-/// side of it.
+/// Interpolated at fractional point `at`.
 fn yAlong(values: []const f32, scale: Scale, at: f32) f32 {
     const last: f32 = @floatFromInt(values.len - 1);
     const clamped = std.math.clamp(at, 0, last);
@@ -1700,7 +1642,6 @@ pub const previews = struct {
         }
     };
 
-    /// Every view above.
     pub const all = .{ CodeView, Sparkline, Chart, Timeline, NodeGraph, Minimap };
 
     const preview_height = 200;
@@ -1774,23 +1715,19 @@ const line_sample = "Ag";
 const latest_label = "Jump to latest";
 const number_capacity = 32;
 const description_capacity = 256;
-/// How far, in units, a view must be from its end before it counts as
-/// scrolled away from it.
-const scrolled_away = 0.5;
+const scroll_away_tolerance = 0.5;
 const keyboard_scroll_step = 40;
 const page_steps = 10;
 /// A share of a span too small to draw apart from none.
 const flat_span = 1e-6;
 const fallback_sparkline_width = 120;
 const fallback_plot_size: [2]f32 = .{ 400, 200 };
-/// So a line of a sparkline or a chart is at most this many boxes.
 const most_line_columns = 240;
 const least_column_width = 2;
 const most_grid_intervals = 5;
-/// Of each point's band, left between its bars and the next point's.
+/// The share of each point's band between its bars and the next point's.
 const bar_gap_share = 0.25;
-/// Between two points' names along the bottom.
-const label_room = 8;
+const x_label_gap = 8;
 const default_timeline_steps = 100;
 const timeline_label_spacing = 80;
 const minor_ticks_per_major = 5;
@@ -1800,7 +1737,7 @@ const key_pan_steps = 2;
 const key_zoom_factor = 1.25;
 const least_dot_spacing = 12;
 const most_grid_dots = 1024;
-/// The least horizontal reach of an edge's curve from each port, at a zoom of 1.
+/// Horizontal, from each port, at a zoom of 1.
 const least_curve_reach = 40;
 const curve_segment_length = 4;
 const most_curve_segments = 64;

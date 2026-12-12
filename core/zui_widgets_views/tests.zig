@@ -67,7 +67,6 @@ fn rectangleColorAt(frame: anytype, bounds: zui.Rect) ?zui.Color {
     return null;
 }
 
-/// Whether a rectangle of `color` is drawn over `point`.
 fn paintedAt(frame: anytype, point: [2]f32, color: zui.Color) bool {
     for (frame.commands()) |command| {
         if (command.payload != .rectangle or !std.meta.eql(command.payload.rectangle.color, color)) continue;
@@ -77,8 +76,6 @@ fn paintedAt(frame: anytype, point: [2]f32, color: zui.Color) bool {
     return false;
 }
 
-/// The bounds of every rectangle of `color` narrower than `narrower_than`,
-/// joined.
 fn extentOf(frame: anytype, color: zui.Color, narrower_than: f32) ?zui.Rect {
     var extent: ?zui.Rect = null;
     for (frame.commands()) |command| {
@@ -120,11 +117,7 @@ fn within(inner: zui.Rect, outer: zui.Rect) bool {
     return inner.y >= outer.y - 1 and inner.y + inner.height <= outer.y + outer.height + 1;
 }
 
-// =============================================================
-// Code view
-// =============================================================
-
-/// Lines made as the view asks for them, every seventh a failure.
+/// Lines made as the view asks for them.
 const Log = struct {
     lines: usize,
 
@@ -279,10 +272,6 @@ test "following the tail keeps the last line in sight as lines arrive, until a s
     try testing.expect(console.following);
 }
 
-// =============================================================
-// Sparkline
-// =============================================================
-
 const sparkline_id: zui.Id = .of("latency");
 
 const Readings = struct {
@@ -396,10 +385,6 @@ test "a sparkline of a flat series draws a level line at any magnitude, mid-heig
         try testing.expectApproxEqAbs(box.x + box.width - inset, line.x + line.width, 0.5);
     }
 }
-
-// =============================================================
-// Chart
-// =============================================================
 
 const chart_id: zui.Id = .of("quarters");
 const plot_id = chart_id.child("plot");
@@ -520,10 +505,6 @@ test "a line chart draws a line per series and a ringed dot on each at the point
     try testing.expectApproxEqAbs(plot.x + band * 3.5, line.x + line.width, 0.5);
 }
 
-// =============================================================
-// Timeline
-// =============================================================
-
 const timeline_id: zui.Id = .of("clip");
 const track_id = timeline_id.child("track");
 
@@ -616,10 +597,6 @@ test "a timeline draws its playhead and handle in the accent, its ranges, its ma
     try testing.expect(paintedAt(frame, .{ track.x + track.width * 0.75, track.y + track.height / 2 }, skinColor(.timeline_marker)));
     for ([_][]const u8{ "0:00", "0:30", "1:00", "2:00" }) |time| try testing.expect(textCommand(frame, time) != null);
 }
-
-// =============================================================
-// Node graph
-// =============================================================
 
 const graph_id: zui.Id = .of("shader");
 
@@ -812,10 +789,6 @@ test "a graph view's visible part follows its pan and zoom, and showing a part p
     try testing.expectEqual(zui_widgets_views.GraphView.greatest_zoom, view.zoom);
 }
 
-// =============================================================
-// Minimap
-// =============================================================
-
 const minimap_id: zui.Id = .of("overview");
 
 const atlas_blocks = [_]zui.Rect{
@@ -886,10 +859,6 @@ test "the arrows move a focused minimap's viewport a tenth of the content, Home 
     _ = try driver.pressKeys(&atlas, Atlas.declare, &.{.home});
     try testing.expectEqual(0, atlas.view.y);
 }
-
-// =============================================================
-// Every view, under review
-// =============================================================
 
 const Recorded = struct {
     var asked: std.EnumArray(zui_widgets.Part, bool) = .initFill(false);
