@@ -30,8 +30,8 @@ pub fn median(values: []f64) f64 {
     return (lower_middle + upper_middle) / 2;
 }
 
-/// Reorders `values` so that the one at `nth` is the one sorting would put
-/// there, none before it larger and none after it smaller, and returns it.
+/// Reorders `values` so `values[nth]` is what sorting would put there, none
+/// before it larger and none after it smaller, and returns it.
 fn selectNth(values: []f64, nth: usize) f64 {
     const target: isize = @intCast(nth);
     var low: isize = 0;
@@ -118,7 +118,6 @@ pub fn bootstrapMedian(scratch: std.mem.Allocator, groups: []const []const f64) 
     };
 }
 
-/// The value below which `fraction` of the sorted samples fall.
 pub fn percentile(sorted: []const u64, fraction: f64) u64 {
     const position: usize = @intFromFloat(@floor(fraction * @as(f64, @floatFromInt(sorted.len - 1))));
     return sorted[position];
@@ -127,15 +126,13 @@ pub fn percentile(sorted: []const u64, fraction: f64) u64 {
 pub const Clusters = struct {
     lower_median: u64,
     upper_median: u64,
-    /// The share of samples in the upper cluster.
     upper_share: f64,
 };
 
 /// Two clusters, when the sorted samples have a gap much wider than the
-/// spread within the samples on either side of it: a sign that something,
-/// such as a clock change or a second code path, moved part of the run.
-/// Each cluster must hold at least a tenth of the samples, so a slow tail
-/// is not taken for one.
+/// spread on either side of it: something, such as a clock change or a
+/// second code path, moved part of the run. Each cluster holds at least a
+/// tenth of the samples, so a slow tail is not taken for one.
 pub fn twoClusters(sorted: []const u64) ?Clusters {
     const count = sorted.len;
     if (count < 20) return null;
@@ -158,8 +155,7 @@ pub fn twoClusters(sorted: []const u64) ?Clusters {
     };
 }
 
-/// The smallest difference between two distinct samples: the clock's
-/// resolution, or finer.
+/// The clock's resolution, or finer.
 fn smallestStep(sorted: []const u64) u64 {
     var step: u64 = std.math.maxInt(u64);
     for (sorted[0 .. sorted.len - 1], sorted[1..]) |previous, next| {

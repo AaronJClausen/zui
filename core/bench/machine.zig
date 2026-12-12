@@ -4,26 +4,24 @@ const Io = std.Io;
 
 pub const Turbo = enum { on, off, unknown };
 
-/// The state of the machine a benchmark ran under: what decides whether
-/// two measurements can be compared.
+/// The machine state a benchmark ran under; it decides whether two
+/// measurements can be compared.
 pub const Machine = struct {
     os: []const u8,
-    /// Linux: the kernel release; Windows: major.minor.build; macOS: the
-    /// product version.
+    /// Linux: kernel release; Windows: major.minor.build; macOS: product version.
     os_version: ?[]const u8 = null,
     cpu: []const u8,
-    /// x86: the CPUID vendor (`GenuineIntel`, `AuthenticAMD`); elsewhere
-    /// what the platform names, if anything.
+    /// x86: the CPUID vendor, such as `GenuineIntel`; elsewhere what the
+    /// platform names, if anything.
     cpu_vendor: ?[]const u8 = null,
     logical_cpus: u32,
     physical_cores: ?u32 = null,
-    /// One core's level 1 data cache, its level 2 cache, and the shared
-    /// level 3, in KiB.
+    /// One core's level 1 data and level 2 caches, and the shared level 3, in KiB.
     l1d_kib: ?u32 = null,
     l2_kib: ?u32 = null,
     l3_kib: ?u32 = null,
-    /// What the reading executable was built for: an architecture, OS and
-    /// ABI, and the CPU model its code may assume.
+    /// What the reading executable was built for: architecture, OS and ABI,
+    /// and the CPU model its code may assume.
     target: []const u8 = target_triple,
     built_for_cpu: []const u8 = builtin.cpu.model.name,
     /// The commit whose benchmark produced a result; null for the machine
@@ -46,19 +44,18 @@ pub const Machine = struct {
     /// Linux: `randomize_va_space`; 0 turns address randomization off.
     address_randomization: ?u32 = null,
 
-    /// The fields that may change from one run to the next without the
-    /// machine's setup changing; the commit is what is measured, not where.
-    const readings = [_][]const u8{ "clock_mhz", "commit" };
+    /// Fields that change between runs without the setup changing.
+    const fields_changing_between_runs = [_][]const u8{ "clock_mhz", "commit" };
 
     /// Names each setting that differs between `a` and `b`, ignoring the
-    /// clock, which moves on its own.
+    /// fields that change between runs.
     pub fn differingSettings(a: *const Machine, b: *const Machine, names: *[@typeInfo(Machine).@"struct".fields.len][]const u8) []const []const u8 {
         var count: usize = 0;
         inline for (@typeInfo(Machine).@"struct".fields) |field| {
-            const is_reading = comptime for (readings) |reading| {
-                if (std.mem.eql(u8, reading, field.name)) break true;
+            const changes_between_runs = comptime for (fields_changing_between_runs) |name| {
+                if (std.mem.eql(u8, name, field.name)) break true;
             } else false;
-            if (!is_reading and !fieldEql(field.type, @field(a, field.name), @field(b, field.name))) {
+            if (!changes_between_runs and !fieldEql(field.type, @field(a, field.name), @field(b, field.name))) {
                 names[count] = field.name;
                 count += 1;
             }
@@ -66,7 +63,7 @@ pub const Machine = struct {
         return names[0..count];
     }
 
-    /// Why this machine is too noisy for `--require-quiet`, or null.
+    /// Null when the machine is quiet enough for `--require-quiet`.
     pub fn noisyReason(machine: *const Machine) ?[]const u8 {
         if (machine.turbo == .on) return "turbo is on";
         if (machine.governor) |governor| {
@@ -75,15 +72,15 @@ pub const Machine = struct {
         return null;
     }
 
-    /// Identifies the machine's setup, readings excluded: results with the
-    /// same fingerprint were taken under the same conditions.
+    /// Equal fingerprints mean the same setup; fields that change between
+    /// runs are excluded.
     pub fn fingerprint(machine: *const Machine) u64 {
         var hasher: std.hash.Wyhash = .init(0);
         inline for (@typeInfo(Machine).@"struct".fields) |field| {
-            const is_reading = comptime for (readings) |reading| {
-                if (std.mem.eql(u8, reading, field.name)) break true;
+            const changes_between_runs = comptime for (fields_changing_between_runs) |name| {
+                if (std.mem.eql(u8, name, field.name)) break true;
             } else false;
-            if (!is_reading) hashField(&hasher, field.type, @field(machine, field.name));
+            if (!changes_between_runs) hashField(&hasher, field.type, @field(machine, field.name));
         }
         return hasher.final();
     }
@@ -154,8 +151,8 @@ pub fn pinToCore(core: u32, scope: PinScope) PinError!void {
             };
             if (!pinned) return error.CoreUnavailable;
         },
-        // Linux applies affinity to the calling thread, and every thread or
-        // process it starts afterwards inherits it, so both scopes are one call.
+        // Affinity applies to the calling thread and what it starts inherits it,
+        // so both scopes are one call.
         .linux => {
             var set: std.os.linux.cpu_set_t = @splat(0);
             const bits_per_word = @bitSizeOf(usize);
@@ -169,9 +166,8 @@ pub fn pinToCore(core: u32, scope: PinScope) PinError!void {
 
 pub const PriorityError = error{ PriorityUnsupported, PriorityDenied };
 
-/// Windows: the high priority class, which processes it starts do not
-/// inherit. Linux: a nice value of -10, which needs `CAP_SYS_NICE` and is
-/// inherited.
+/// Windows: the high priority class, which child processes do not inherit.
+/// Linux: nice -10, which needs `CAP_SYS_NICE` and is inherited.
 pub fn raisePriority() PriorityError!void {
     switch (builtin.os.tag) {
         .windows => {
@@ -193,8 +189,7 @@ pub fn logicalCpuCount() u32 {
     return @intCast(std.Thread.getCpuCount() catch 1);
 }
 
-/// Reads the machine's state as it is now. Anything the platform does not
-/// expose is left null.
+/// Fields the platform does not expose stay null.
 pub fn read(io: Io, arena: std.mem.Allocator, pinned_core: ?u32) !Machine {
     var machine: Machine = .{
         .os = @tagName(builtin.os.tag),
@@ -311,8 +306,7 @@ fn readLinux(io: Io, arena: std.mem.Allocator, machine: *Machine) !void {
     }
 }
 
-/// How many CPUs `/sys/devices/system/cpu/present` lists, as ranges such
-/// as `0-19` or `0-3,8-11`.
+/// Counts the CPUs in `/sys/devices/system/cpu/present`, written as `0-19` or `0-3,8-11`.
 fn linuxPresentCpus(io: Io, arena: std.mem.Allocator) ?u32 {
     const present = readTrimmed(io, arena, "/sys/devices/system/cpu/present") orelse return null;
     var count: u32 = 0;
@@ -326,7 +320,7 @@ fn linuxPresentCpus(io: Io, arena: std.mem.Allocator) ?u32 {
     return count;
 }
 
-/// The distinct sets of hardware threads that share a core.
+/// Counts the distinct `thread_siblings_list` values.
 fn linuxPhysicalCores(io: Io, arena: std.mem.Allocator, logical_cpus: u32) !?u32 {
     var seen: std.StringHashMapUnmanaged(void) = .empty;
     for (0..logical_cpus) |cpu| {
@@ -336,8 +330,7 @@ fn linuxPhysicalCores(io: Io, arena: std.mem.Allocator, logical_cpus: u32) !?u32
     return seen.count();
 }
 
-/// Core 0's caches, which on every CPU this has met are the same size as
-/// every other core's of their level.
+/// Core 0's caches, taken as every core's of their level.
 fn readLinuxCaches(io: Io, arena: std.mem.Allocator, machine: *Machine) !void {
     for (0..8) |index| {
         const directory = try std.fmt.allocPrint(arena, "/sys/devices/system/cpu/cpu0/cache/index{d}", .{index});

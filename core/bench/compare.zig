@@ -15,22 +15,17 @@ const machine = @import("machine.zig");
 const Machine = machine.Machine;
 const statistics = @import("statistics.zig");
 
-/// Rounds keep coming until every interval is narrower than its target or
-/// the time budget is spent, but never fewer than this.
+/// Fewest rounds before narrow intervals may end the run.
 const min_sequential_rounds = 6;
 const max_sequential_rounds = 100;
 const default_target_width = 0.01;
 const default_time_budget_seconds = 420;
-/// Layouts the rounds take turns with, each a seed for where the
-/// benchmark's code, stack and `Context` memory land and, on Linux, a
-/// length of padding in its environment.
 const default_layouts = 3;
 const layout_seed_variable = "ZUI_BENCH_LAYOUT_SEED";
 const environment_padding_variable = "ZUI_BENCH_PADDING";
 const max_environment_padding = 4096;
 
-/// What a comparison compares. The counters ride in the benchmark's JSON
-/// beside the times, under keys ending in their name.
+/// Counters share the benchmark's JSON with the times, under keys ending in their name.
 const Metric = enum {
     ns,
     cycles,
@@ -46,7 +41,6 @@ const Metric = enum {
         };
     }
 
-    /// Whether `key` holds this metric.
     fn selects(metric: Metric, key: []const u8) bool {
         if (metric.suffix()) |wanted| return std.mem.endsWith(u8, key, wanted);
         for (counter_suffixes) |counter| {
@@ -56,10 +50,9 @@ const Metric = enum {
     }
 };
 
-/// The noise band when this machine has not been calibrated.
-const default_noise_band = 0.02;
-/// The narrowest band calibration saves: a commit compared with itself
-/// over few rounds can give an interval of exactly no change.
+const uncalibrated_noise_band = 0.02;
+/// A commit compared with itself over few rounds can give an interval of
+/// exactly no change, so calibration saves no band narrower than this.
 const min_noise_band = 0.005;
 
 const Options = struct {
@@ -67,12 +60,12 @@ const Options = struct {
     repository: []const u8,
     base_ref: []const u8,
     head_ref: ?[]const u8,
-    /// Null runs rounds until the intervals are narrow enough.
-    rounds: ?usize,
+    /// Null: rounds run until the intervals are narrow enough.
+    fixed_rounds: ?usize,
     target_width: f64,
     time_budget_seconds: u64,
     calibrate: bool,
-    /// Null pins to the highest-numbered logical CPU.
+    /// Null: the highest-numbered logical CPU.
     core: ?u32,
     pin: bool,
     require_quiet: bool,
@@ -178,7 +171,7 @@ fn parseOptions(arguments: []const [:0]const u8) !Options {
         .repository = repository orelse return error.MissingRepository,
         .base_ref = base_ref,
         .head_ref = if (calibrate) base_ref else if (ref_count == 2) refs[1] else null,
-        .rounds = rounds,
+        .fixed_rounds = rounds,
         .target_width = target_width,
         .time_budget_seconds = time_budget_seconds,
         .calibrate = calibrate,
@@ -195,7 +188,6 @@ const Scenario = struct {
     startup: bool,
 };
 
-/// The scenarios both sides know, in head's order.
 fn sharedScenarios(arena: std.mem.Allocator, base: []const Scenario, head: []const Scenario) ![]const Scenario {
     var shared: std.ArrayList(Scenario) = .empty;
     for (head) |scenario| {
@@ -209,25 +201,23 @@ fn sharedScenarios(arena: std.mem.Allocator, base: []const Scenario, head: []con
     return shared.items;
 }
 
-/// One build of the benchmarks: a commit checked out in its own worktree,
-/// or the working tree itself.
+/// A commit in its own worktree, or the working tree.
 const Side = struct {
     label: []const u8,
     /// Abbreviated; null for the working tree.
     commit: ?[]const u8,
     directory: []const u8,
     results_path: []const u8,
-    /// What the side's `bench --capabilities` printed: empty for commits
-    /// from before the option.
+    /// Output of `bench --capabilities`; empty for commits that predate it.
     capabilities: []const u8 = "",
-    /// One entry per run, from the benchmark's `--json`: the fastest frame
-    /// of each scenario's declaration and `endFrame`, in nanoseconds.
+    /// One entry per run, from `--json`: the fastest frame of each scenario's
+    /// declaration and `endFrame`, in nanoseconds.
     runs: std.ArrayList(std.json.ArrayHashMap(u64)) = .empty,
     /// The machine's state just before each run.
     machines: std.ArrayList(Machine) = .empty,
-    /// The installed benchmark, run without the build runner, when both
-    /// sides can run one scenario at a time: one build per layout when the
-    /// layouts move the code, otherwise one for all.
+    /// Installed benchmarks, run without the build runner: one per layout
+    /// when layouts move code, else one. Empty unless both sides can run
+    /// one scenario at a time.
     executables: []const []const u8 = &.{},
 
     fn supports(side: *const Side, capability: []const u8) bool {
@@ -239,19 +229,17 @@ const Side = struct {
     }
 };
 
-/// One layout the benchmarks run under.
+/// A seed that moves where the benchmark's code, stack and `Context` memory
+/// land, and on Linux a padding length for its environment.
 const Layout = struct {
-    /// Which of the comparison's layouts this is, and so which of a side's
-    /// builds runs under it.
+    /// Picks the side's build when there is one per layout.
     index: usize,
     /// Null when a side cannot move its own memory, so neither side does.
     seed: ?u64,
-    /// Whether each side was built with `-Dbench-layout-seed=<seed>`, which
-    /// moves its code.
+    /// Whether each side was built with `-Dbench-layout-seed=<seed>`.
     moves_code: bool,
-    /// Bytes of padding in the environment, which shifts the initial stack
-    /// of a benchmark from any commit. Zero where the environment is not on
-    /// the stack.
+    /// Bytes of environment padding, which shifts the initial stack of any
+    /// commit's benchmark. Zero except on Linux.
     environment_padding: usize,
 
     fn choose(random: std.Random, index: usize, moves_memory: bool, moves_code: bool) Layout {
@@ -300,8 +288,7 @@ const Tool = struct {
             return error.UnknownRef;
         };
         const directory = try std.fs.path.join(tool.arena, &.{ tool.scratch_directory, try std.fmt.allocPrint(tool.arena, "{s}-{s}", .{ role, commit }) });
-        // A worktree left by an interrupted comparison is reused rather than
-        // failing `worktree add`.
+        // Reuses a worktree an interrupted comparison left; `worktree add` would fail.
         if (Io.Dir.cwd().access(tool.io, directory, .{})) |_| {} else |_| {
             _ = try tool.git(&.{ "worktree", "add", "--detach", "--quiet", directory, commit });
         }
@@ -332,19 +319,18 @@ const Tool = struct {
             std.debug.print("could not remove the worktree at {s}; `git worktree remove --force` it by hand\n", .{side.directory});
     }
 
-    /// A command run beside others by `runInParallel`.
     const Job = struct {
         argv: []const []const u8,
         cwd: []const u8,
-        /// Where its output goes; printed if it fails.
+        /// Printed if the job fails.
         log_path: []const u8,
         /// Where its standard output goes, if not to the log.
         stdout_path: ?[]const u8 = null,
     };
 
-    /// Runs every job at once and waits for them all; returns whether each
-    /// succeeded. A build of the benchmarks spends most of its time in LLVM on
-    /// one thread, so several builds take about as long as one.
+    /// Returns whether each job succeeded. Jobs run at once because a build
+    /// spends most of its time in LLVM on one thread, so several take about
+    /// as long as one.
     fn runInParallel(tool: *const Tool, jobs: []const Job) ![]const bool {
         const io = tool.io;
         const children = try tool.arena.alloc(?std.process.Child, jobs.len);
@@ -379,7 +365,6 @@ const Tool = struct {
         return succeeded;
     }
 
-    /// Builds each side's benchmark and asks it which options it supports.
     /// A failure is taken as a benchmark too old to know the question; a
     /// build that is really broken fails loudly on its first run.
     fn probeCapabilities(tool: *const Tool, sides: []const *Side) !void {
@@ -395,9 +380,6 @@ const Tool = struct {
         }
     }
 
-    /// Installs each side's benchmark, built unpinned like every build, so
-    /// each scenario can run in its own process without the build runner:
-    /// once for each layout when the layouts move the code.
     fn install(tool: *const Tool, sides: []const *Side, roles: []const []const u8) !void {
         const builds = if (tool.layouts[0].moves_code) tool.layouts.len else 1;
         var jobs: std.ArrayList(Job) = .empty;
@@ -422,8 +404,7 @@ const Tool = struct {
         return std.fs.path.join(tool.arena, &.{ tool.scratch_directory, try std.fmt.allocPrint(tool.arena, format, arguments) });
     }
 
-    /// The compared and startup scenarios, with startup scenarios marked,
-    /// as `bench --list-scenarios` prints them.
+    /// Parses `bench --list-scenarios`, skipping kinds other than compared and startup.
     fn listScenarios(tool: *const Tool, side: *const Side) ![]const Scenario {
         const output = try tool.runCommand(&.{ side.executables[0], "--list-scenarios" }, side.directory);
         var scenarios: std.ArrayList(Scenario) = .empty;
@@ -438,8 +419,7 @@ const Tool = struct {
         return scenarios.items;
     }
 
-    /// The command that runs the side's benchmark: its installed executable,
-    /// or its own `zig build bench`, so each commit is measured by the
+    /// Each side runs its own benchmark, so a commit is measured by the
     /// scenarios it shipped with.
     fn benchmarkArgv(tool: *const Tool, side: *const Side, arguments: []const []const u8, layout: Layout) ![]const []const u8 {
         var argv: std.ArrayList([]const u8) = .empty;
@@ -450,8 +430,7 @@ const Tool = struct {
         }
         try argv.appendSlice(tool.arena, &.{ "--json", side.results_path });
         if (tool.options.metric != .ns) try argv.append(tool.arena, "--counters");
-        // The pin is inherited already; this adds the raised priority, which
-        // on Windows is not.
+        // The pin is inherited; `--core` also raises the priority, which Windows does not inherit.
         if (tool.pinned_core) |core| {
             if (side.supports("core")) try argv.appendSlice(tool.arena, &.{ "--core", try std.fmt.allocPrint(tool.arena, "{d}", .{core}) });
         }
@@ -459,7 +438,6 @@ const Tool = struct {
         return argv.items;
     }
 
-    /// This process's environment with the layout's seed and padding.
     fn layoutEnvironment(tool: *const Tool, layout: Layout) !std.process.Environ.Map {
         var environ = try tool.environ.clone(tool.arena);
         _ = environ.swapRemove(layout_seed_variable);
@@ -481,15 +459,13 @@ const Tool = struct {
         return std.json.parseFromSliceLeaky(std.json.ArrayHashMap(u64), tool.arena, contents, .{});
     }
 
-    /// One round of every scenario at once, for sides that cannot run one
-    /// scenario at a time.
+    /// For sides that cannot run one scenario at a time.
     fn runBenchmarks(tool: *const Tool, side: *Side, layout: Layout) !void {
         try side.runs.append(tool.arena, try tool.measure(side, &.{}, layout));
     }
 
-    /// One round of one scenario at a time, in an order shuffled by the
-    /// round, alternating which side goes first from one scenario to the
-    /// next. Startup scenarios stay last, as they do in `bench`.
+    /// Scenarios run in an order shuffled by the round, the first side
+    /// alternating per scenario. Startup scenarios stay last, as in `bench`.
     fn runScenarioRound(tool: *const Tool, base: *Side, head: *Side, scenarios: []const Scenario, round: usize, layout: Layout) !void {
         const order = try tool.arena.dupe(Scenario, scenarios);
         var frames_count: usize = 0;
@@ -543,15 +519,14 @@ const Tool = struct {
     }
 };
 
-/// Each machine setup's noise bands, as `--calibrate` measured them, keyed
-/// by the setup's fingerprint in hexadecimal.
+/// Keyed by the machine setup's fingerprint in hexadecimal.
 const NoiseFloors = std.json.ArrayHashMap(NoiseFloor);
 
 const NoiseFloor = struct {
     machine: Machine,
     commit: []const u8,
-    /// How far from no change a commit compared with itself reached, per
-    /// time: the change a comparison must clear to be called.
+    /// Per time: how far from no change a commit compared with itself
+    /// reached, which a comparison must clear to be called.
     bands: std.json.ArrayHashMap(f64),
 };
 
@@ -600,8 +575,7 @@ pub fn main(init: std.process.Init) !void {
     var head = if (options.head_ref) |ref| try tool.checkOut(ref, "head") else try tool.workingTree();
     defer tool.remove(&head);
 
-    // Building, and a first run of each side that warms the machine and is
-    // thrown away, happen unpinned: the compiler uses every core.
+    // Builds and the discarded warm-up run are unpinned: the compiler uses every core.
     std.debug.print("building {s} and {s}\n", .{ base.label, head.label });
     try tool.probeCapabilities(&.{ &base, &head });
     if (options.metric != .ns) {
@@ -617,8 +591,7 @@ pub fn main(init: std.process.Init) !void {
         if (!side.supports("scenarios") or !side.supports("bench-install")) break false;
     } else true;
 
-    // Fresh layouts for every comparison, so repeated comparisons sample
-    // new ones rather than repeating the same few.
+    // New layouts each comparison, so repeats sample more of them.
     const moves_memory = base.supports("layout-seed") and head.supports("layout-seed");
     const moves_code = one_scenario_at_a_time and options.layouts > 1 and base.supports("code-layout") and head.supports("code-layout");
     var layout_random: std.Random.DefaultPrng = .init(@bitCast(@as(i64, @truncate(Io.Timestamp.now(io, .real).nanoseconds))));
@@ -657,7 +630,7 @@ pub fn main(init: std.process.Init) !void {
     var round_ns: u64 = 0;
     var round: usize = 0;
     while (true) : (round += 1) {
-        if (options.rounds) |rounds| {
+        if (options.fixed_rounds) |rounds| {
             if (round == rounds) break;
         } else {
             if (round >= min_sequential_rounds and try verdicts.allNarrowEnough(arena, &base, &head)) break;
@@ -668,7 +641,7 @@ pub fn main(init: std.process.Init) !void {
             std.debug.print("stopping after {d} rounds: another would pass the {d} s time budget\n", .{ round, options.time_budget_seconds });
             break;
         }
-        if (options.rounds) |rounds| {
+        if (options.fixed_rounds) |rounds| {
             std.debug.print("round {d}/{d}\n", .{ round + 1, rounds });
         } else {
             std.debug.print("round {d}, until every interval is narrow enough or {d} s pass\n", .{ round + 1, options.time_budget_seconds });
@@ -678,8 +651,7 @@ pub fn main(init: std.process.Init) !void {
         if (one_scenario_at_a_time) {
             try tool.runScenarioRound(&base, &head, scenarios, round, layout);
         } else {
-            // Alternating which side goes first cancels a drift in the
-            // machine's speed over the comparison, such as a CPU warming up.
+            // Alternating the first side cancels drift, such as a CPU warming up.
             const first, const second = if (round % 2 == 0) .{ &base, &head } else .{ &head, &base };
             try tool.runBenchmarks(first, layout);
             try tool.runBenchmarks(second, layout);
@@ -692,7 +664,7 @@ pub fn main(init: std.process.Init) !void {
     const out = &stdout_writer.interface;
     const changes = try report(arena, out, &base, &head, &verdicts, one_scenario_at_a_time, layouts);
     if (!options.calibrate and bands == null) {
-        try out.print("\nThis machine setup has no noise bands, so each was taken as {d:.0}%. `zig build bench-compare -- --calibrate` measures them.\n", .{default_noise_band * 100});
+        try out.print("\nThis machine setup has no noise bands, so each was taken as {d:.0}%. `zig build bench-compare -- --calibrate` measures them.\n", .{uncalibrated_noise_band * 100});
     }
     if (options.calibrate) {
         // Calibrating one metric keeps the bands of the others.
@@ -710,9 +682,8 @@ const Change = struct {
     interval: statistics.Interval,
 };
 
-/// Decides when a change is called, and when the rounds can stop.
 const Verdicts = struct {
-    /// Null before calibration, when every time gets the default band.
+    /// Null before calibration.
     bands: ?std.json.ArrayHashMap(f64),
     target_width: f64,
     /// Round `r` ran under layout `r % layouts`.
@@ -720,8 +691,8 @@ const Verdicts = struct {
     metric: Metric,
 
     fn band(verdicts: *const Verdicts, key: []const u8) f64 {
-        const bands = verdicts.bands orelse return default_noise_band;
-        return bands.map.get(key) orelse default_noise_band;
+        const bands = verdicts.bands orelse return uncalibrated_noise_band;
+        return bands.map.get(key) orelse uncalibrated_noise_band;
     }
 
     /// An interval need not be narrower than its band: any interval that
@@ -741,9 +712,8 @@ const Verdicts = struct {
     }
 };
 
-/// Each round's head/base ratio for `key`, one group per layout, so the
-/// bootstrap resamples layouts before the rounds within them. Null when
-/// the base never measured `key`.
+/// One group per layout, so the bootstrap resamples layouts before the
+/// rounds within them. Null when the base never measured `key`.
 fn ratiosByLayout(arena: std.mem.Allocator, base: *const Side, head: *const Side, key: []const u8, layouts: usize) !?[]const []const f64 {
     const rounds = base.runs.items.len;
     const group_count = @min(layouts, rounds);
@@ -827,7 +797,6 @@ fn formatValue(buffer: *[24]u8, metric: Metric, value: f64) ![]const u8 {
     };
 }
 
-/// The layouts the rounds used, so a comparison can be repeated under them.
 fn printLayouts(out: *Io.Writer, layouts: []const Layout, used: usize) !void {
     if (used <= 1 and layouts[0].seed == null and layouts[0].environment_padding == 0) return;
     try out.print("Rounds took turns with {d} layout{s} of {s}:", .{
@@ -862,8 +831,8 @@ fn printSide(out: *Io.Writer, role: []const u8, side: *const Side) !void {
     try out.writeByte('\n');
 }
 
-/// Both sides run on one machine, so a difference means its setup changed
-/// while the comparison ran, and the two sides were not measured alike.
+/// Both sides run on one machine, so a difference means the setup changed
+/// mid-comparison and the sides were not measured alike.
 fn warnOfChangedSetup(out: *Io.Writer, base: *const Side, head: *const Side) !void {
     const fields = @typeInfo(Machine).@"struct".fields;
     const reference = &base.machines.items[0];
