@@ -30,7 +30,8 @@ const InjectedRun = struct {
         try run.analyze();
     }
 
-    /// Retimes the trace onto `clock` before analysis, for verdicts that rest on durations.
+    /// Retimes the trace onto `clock` before analysis, for verdicts that
+    /// rest on durations.
     fn startOnClock(run: *InjectedRun, injection: []const u8, extra: []const []const u8, clock: test_clock.Clock) !void {
         try run.record(injection, extra);
         errdefer run.deinit();

@@ -7,6 +7,7 @@ const query = @import("query.zig");
 const symbols = @import("symbols.zig");
 const test_clock = @import("test_clock.zig");
 
+/// A float with no fraction is written as a JSON integer.
 fn numberOf(value: std.json.Value) f64 {
     return switch (value) {
         .float => |float| float,
