@@ -10,8 +10,7 @@ const outputs = [_]zui.OutputFormat{ .sdr, .scrgb_fp16 };
 const color_types = [_]Colors{ .color, .extended_color };
 const target_count = outputs.len * color_types.len;
 
-/// Where a scene in `output` is drawn: `rgba8_unorm` holding sRGB's
-/// encoding, or `rgba16_float` holding it extended past SDR white.
+/// `rgba8_unorm` holds sRGB's encoding; `rgba16_float` holds it extended past SDR white.
 pub fn textureFormatOf(output: zui.OutputFormat) zui_gpu.TextureFormat {
     return switch (output) {
         .sdr => .rgba8_unorm,
@@ -19,10 +18,7 @@ pub fn textureFormatOf(output: zui.OutputFormat) zui_gpu.TextureFormat {
     };
 }
 
-/// The drawing stage's pipelines every backend is started with, each by
-/// its place here: the primitives and the blurred backdrop in either color
-/// for either target, the blur along rows, and the present into either
-/// output.
+/// The pipelines every backend is started with.
 pub const all: [2 * target_count + 1 + outputs.len]zui_gpu.PipelineDescription = made: {
     @setEvalBranchQuota(100_000);
     var descriptions: [2 * target_count + 1 + outputs.len]zui_gpu.PipelineDescription = undefined;
@@ -36,8 +32,7 @@ pub const all: [2 * target_count + 1 + outputs.len]zui_gpu.PipelineDescription =
     break :made descriptions;
 };
 
-/// What clears the window over a content stream's layer below it, in
-/// either color for either target, made after `all`.
+/// Clears the window over a content stream's layer below it; made after `all`.
 pub const holes: [target_count]zui_gpu.PipelineDescription = made: {
     @setEvalBranchQuota(100_000);
     var descriptions: [target_count]zui_gpu.PipelineDescription = undefined;
@@ -47,8 +42,7 @@ pub const holes: [target_count]zui_gpu.PipelineDescription = made: {
     break :made descriptions;
 };
 
-/// Each variant of the primitive program in either color for either
-/// target, made after the rest by a backend that prefers narrow programs.
+/// Each primitive variant, made after the rest by a backend that prefers narrow programs.
 pub const narrow: [target_count * PrimitiveVariant.all.len]zui_gpu.PipelineDescription = made: {
     @setEvalBranchQuota(1_000_000);
     var descriptions: [target_count * PrimitiveVariant.all.len]zui_gpu.PipelineDescription = undefined;
@@ -76,9 +70,8 @@ pub fn hole(colors: Colors, output: zui.OutputFormat) zui_gpu.Pipeline {
     return @enumFromInt(all.len + targetOf(colors, output));
 }
 
-/// The narrow program that draws `variant`'s primitives, or the one that
-/// draws every primitive for null. Only for a backend that made `narrow`,
-/// from the handle `first_narrow`.
+/// The narrow program for `variant`, or the one for every primitive when null.
+/// Only for a backend that made `narrow`, from the handle `first_narrow`.
 pub fn primitivesBy(first_narrow: usize, colors: Colors, output: zui.OutputFormat, variant: ?PrimitiveVariant) zui_gpu.Pipeline {
     const drawn = variant orelse return primitives(colors, output);
     return @enumFromInt(first_narrow + narrowIndexOf(colors, output, drawn));

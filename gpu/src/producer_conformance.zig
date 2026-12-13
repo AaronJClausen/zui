@@ -16,17 +16,16 @@ const uniforms: contract.Buffer = @enumFromInt(0);
 const wait_interval_ms = 1;
 const longest_wait_ms = 5000;
 
-/// What `expectProducerConforms` needs a backend started with.
+/// The options `expectProducerConforms` needs its backend started with.
 pub const producer_start_options: contract.StartOptions = .{
     .capacities = .{ .textures = ring_length + 1, .buffers = 1, .pipelines = 1, .swapchains = 1, .fences = 2, .passes = 1, .draws = 1, .staging_bytes = 1 << 16 },
     .sharing = .initOne(.within_device),
     .validation = true,
 };
 
-/// Fails unless `PictureProducer`, drawing with the API itself on a thread
-/// of its own, reaches `backend`'s passes through a `TextureRing`: every
-/// frame whole, in order and up to the last. `backend` was started with
-/// `producer_start_options`.
+/// Fails unless `PictureProducer`, drawing on a thread of its own, delivers every frame
+/// whole, in order and up to the last through a `TextureRing`.
+/// Start `backend` with `producer_start_options`.
 ///
 /// ```zig
 /// try backend.zuiStart(testing.allocator, &zui_gpu.producer_start_options);

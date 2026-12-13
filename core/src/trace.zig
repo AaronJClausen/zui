@@ -1,5 +1,4 @@
-/// A step of `beginFrame` or `endFrame` that a tracer sees as a zone.
-/// `begin_frame` and `end_frame` enclose the steps of their call.
+/// A zone a tracer sees; `begin_frame` and `end_frame` enclose the steps of their call.
 pub const TraceZone = enum {
     begin_frame,
     wait_for_frame,
@@ -22,8 +21,7 @@ pub const TraceZone = enum {
     sort_layers,
 };
 
-/// Zones through `Tracer`, or, when it is `void`, nothing at all: a
-/// `Zone` is then zero-sized and beginning and ending one generate no code.
+/// Zones through `Tracer`; when it is `void`, a `Zone` is zero-sized and generates no code.
 ///
 /// ```zig
 /// const zone = Tracing(Tracer).begin(.fit_widths);

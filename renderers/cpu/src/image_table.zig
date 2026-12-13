@@ -2,17 +2,14 @@ const std = @import("std");
 const zui_draw = @import("zui_draw");
 const zui_gpu = @import("zui_gpu");
 
-/// How many images a renderer keeps at once, and the pixels they hold
-/// together, reserved at `init`.
+/// How many images and texels a renderer keeps at once, reserved at `init`.
 pub const ImageCapacities = struct {
     count: u16 = 64,
     texels: u32 = 1 << 20,
 };
 
-/// An application's images, their pixels kept in memory reserved at
-/// `init`: a slot each, and a run of the table's texels, the first that
-/// fits. Its slices outlive any copy of it, so it resolves handles for the
-/// CPU reference as the table it was copied from does.
+/// An application's images, each in a slot and a run of texels reserved at `init`.
+/// Its slices outlive any copy of it, so a copy resolves handles as the original does.
 pub const ImageTable = struct {
     pub const Handle = zui_gpu.Image;
 
@@ -49,8 +46,7 @@ pub const ImageTable = struct {
     }
 
     /// An image holding `pixels`, sRGB-encoded with straight alpha;
-    /// `error.CapacityExceeded` when every slot is taken or no run of free
-    /// texels is long enough.
+    /// `error.CapacityExceeded` when no slot or run of texels is free.
     pub fn make(table: ImageTable, pixels: zui_gpu.ImagePixels) error{CapacityExceeded}!Handle {
         std.debug.assert(pixels.rgba.len == @as(usize, pixels.size[0]) * pixels.size[1] * 4);
         const slot_index = for (table.slots, 0..) |slot, index| {
@@ -101,7 +97,6 @@ pub const ImageTable = struct {
         return slot;
     }
 
-    /// The lowest texel from which `count` texels overlap no live image.
     fn firstFreeRun(table: ImageTable, count: u32) ?u32 {
         var best: ?u32 = null;
         if (table.runIsFree(0, count)) best = 0;

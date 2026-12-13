@@ -1,12 +1,10 @@
 const std = @import("std");
 const Outline = @import("outline.zig").Outline;
 
-/// How far, in pixels, a curve's straight pieces may stray from it.
-pub const flatness = 0.35;
+pub const flatness_pixels = 0.35;
 const max_subdivisions = 10;
 
-/// From font units, y up, to the pixels of a box, y down, whose top-left
-/// corner is `origin` pixels from the pen.
+/// Maps font units, y up, to box pixels, y down; `origin` is the box's top-left corner from the pen.
 pub const Placement = struct {
     scale: f32,
     origin: [2]f32,
@@ -16,15 +14,13 @@ pub const Placement = struct {
     }
 };
 
-/// The cells one row of a box `width` pixels wide accumulates into.
+/// The cells that one row of a `width`-pixel box needs.
 pub fn cellsPerRow(width: u32) usize {
     return @as(usize, width) + 2;
 }
 
-/// Writes the coverage of `outline` filled by the non-zero rule, one byte
-/// per pixel, `stride` bytes per row, for every pixel of the `width` by
-/// `height` box. `cells` holds at least one row's `cellsPerRow`; a box
-/// taller than the rows it holds is filled a band of rows at a time.
+/// Writes the non-zero-rule coverage of `outline`, one byte per pixel, for a `width` by `height` box.
+/// `cells` holds at least `cellsPerRow(width)`; a taller box is filled in bands.
 pub fn fill(outline: Outline, placement: Placement, width: u32, height: u32, coverage: []u8, stride: usize, cells: []f32) void {
     const band_rows: u32 = @intCast(@min(height, cells.len / cellsPerRow(width)));
     std.debug.assert(band_rows > 0);
@@ -38,9 +34,7 @@ pub fn fill(outline: Outline, placement: Placement, width: u32, height: u32, cov
     }
 }
 
-/// Rows of signed area, accumulated per pixel from each line of the
-/// outline as it crosses them, which summed along a row give the winding
-/// at each pixel.
+/// Signed area per pixel; summed along a row it gives the winding.
 const Band = struct {
     cells: []f32,
     width: u32,
@@ -53,13 +47,11 @@ const Band = struct {
     }
 
     pub fn quadratic(self: *Band, from: [2]f32, control: [2]f32, to: [2]f32) void {
-        const tolerance = flatness / self.placement.scale;
+        const tolerance = flatness_pixels / self.placement.scale;
         self.flatten(from, control, to, tolerance * tolerance, 0);
     }
 
-    /// Halves the curve until each half's middle lies within the tolerance
-    /// of its chord, in font units, so a curve is cut the same at any
-    /// placement.
+    /// Cuts in font units, so a curve splits the same at any placement.
     fn flatten(self: *Band, from: [2]f32, control: [2]f32, to: [2]f32, tolerance_squared: f32, depth: u32) void {
         const middle: [2]f32 = .{ (from[0] + 2 * control[0] + to[0]) / 4, (from[1] + 2 * control[1] + to[1]) / 4 };
         const bend: [2]f32 = .{ (from[0] + to[0]) / 2 - middle[0], (from[1] + to[1]) / 2 - middle[1] };
@@ -105,10 +97,7 @@ const Band = struct {
     }
 };
 
-/// Adds a line's piece within one row, from `x_top` to `x_bottom`, its
-/// height `height` signed by its direction: what lies left of the box
-/// covers its first pixel and every one after it, and what lies right of
-/// it covers none.
+/// Left of the box covers every pixel; right of it covers none.
 fn addClipped(cells: []f32, width: f32, x_top: f32, x_bottom: f32, height: f32) void {
     if (x_top == x_bottom) {
         if (x_top < width) addSpan(cells, @max(x_top, 0), @max(x_bottom, 0), height);
@@ -134,8 +123,7 @@ fn addClipped(cells: []f32, width: f32, x_top: f32, x_bottom: f32, height: f32) 
     }
 }
 
-/// Adds a piece of a line lying between the box's left and right sides,
-/// spread over the cells it crosses by the area it leaves to its right.
+/// Spreads the area to the right of the line over the cells it crosses.
 fn addSpan(cells: []f32, x_start: f32, x_end: f32, height: f32) void {
     const x0 = @min(x_start, x_end);
     const x1 = @max(x_start, x_end);
@@ -229,8 +217,6 @@ test "contours wound alike fill once, and one wound against them cuts a hole" {
     try testing.expectEqual(255, coverage[3 * 4 + 3]);
 }
 
-/// The area of the convex `polygon` inside the pixel whose top-left corner
-/// is at `left`, `top`, by clipping it to each of the pixel's sides.
 fn areaInPixel(polygon: []const [2]f64, left: f64, top: f64) f64 {
     var buffer_a: [32][2]f64 = undefined;
     var buffer_b: [32][2]f64 = undefined;
