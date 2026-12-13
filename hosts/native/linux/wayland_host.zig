@@ -584,6 +584,7 @@ pub const WaylandHost = struct {
         if (self.keyboard_window == window) {
             self.keyboard_window = null;
             self.key_repeat.held = null;
+            self.keyboard.compose.reset();
         }
         if (self.text_input_window == window) {
             self.text_input_window = null;
