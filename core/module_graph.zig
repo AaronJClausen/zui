@@ -28,7 +28,8 @@ pub fn problem(comptime graph: []const Module) ?[]const u8 {
     return null;
 }
 
-/// The modules of `graph`, each given only the imports the graph declares for it.
+/// The modules of `graph`, each given only the imports the graph declares for it, so any other
+/// `@import` of a module fails to compile.
 pub fn Modules(comptime graph: []const Module) type {
     if (problem(graph)) |message| @compileError(message);
     return struct {
