@@ -45,6 +45,10 @@ done; and `16-defects:47-diagnostics-check-duplicates` and
 audit of `core/src`, are not started; and `16-defects:49-tick-speed` to
 `16-defects:54-dropped-environment`, added on 2026-12-12 from the
 comment audit of `apps/`, each to find out first whether it is a defect,
+are not started; and `16-defects:55-bsd-loader-libc` to
+`16-defects:61-feature-tour-gpu`, added on 2026-12-12 from the comment
+audit of `draw/` and `gpu/`, the first three to find out first whether
+each is a defect, the rest to merge copies and correct the feature tour,
 are not started.
 
 Each item's Grounding is the audit's, at `dbdf313`; the session that
@@ -68,3 +72,10 @@ slices it then.
 | `16-defects:52-colored-text-overflow` Formatted text past its buffer keeps what fits | not started |
 | `16-defects:53-sort-columns` The profile viewer's sort columns follow their tables | not started |
 | `16-defects:54-dropped-environment` The review drops exactly the environment it sets | not started |
+| `16-defects:55-bsd-loader-libc` The Vulkan and OpenGL backends build on the BSDs | not started |
+| `16-defects:56-validation-log-race` The Vulkan validation log is safe from a producer's thread | not started |
+| `16-defects:57-chamfer-inset-copy` The CPU reference takes the chamfer inset from the scene builder | not started |
+| `16-defects:58-shared-message` One failure message for every GPU backend | not started |
+| `16-defects:59-shared-card-drawing` One test-card harness for the GPU backends | not started |
+| `16-defects:60-shared-counting-allocator` One counting allocator for every benchmark and test | not started |
+| `16-defects:61-feature-tour-gpu` The feature tour shows the drawing stage and the GPU as they work | not started |

@@ -173,6 +173,13 @@ last package has landed.
 | `16-defects:52-colored-text-overflow` | `apps/tour/src/kit.zig` | | |
 | `16-defects:53-sort-columns` | `apps/profile/` | | |
 | `16-defects:54-dropped-environment` | `apps/review/` | | |
+| `16-defects:55-bsd-loader-libc` | `gpu/vulkan/`, `gpu/gl/` | | |
+| `16-defects:56-validation-log-race` | `gpu/vulkan/` | | |
+| `16-defects:57-chamfer-inset-copy` | `draw/src/` | | |
+| `16-defects:58-shared-message` | `gpu/`, `gpu/gl/`, `gpu/vulkan/`, `gpu/direct3d/`, `gpu/webgl/` | | |
+| `16-defects:59-shared-card-drawing` | `gpu/gl/`, `gpu/vulkan/`, `gpu/direct3d/`, `core/zui_testing/` | | |
+| `16-defects:60-shared-counting-allocator` | `core/zui_testing/`, `core/bench/`, `draw/bench/`, `apps/profile/` | | |
+| `16-defects:61-feature-tour-gpu` | `docs/feature-tour.md`, `docs/feature-tour.html` | | |
 | `11-polish:72-surface-kinds` | `core/src/design.zig`, `core/zui_design/`, `core/zui_widgets/`, `core/zui_widgets_data/`, `apps/tour/` | `11-polish:66-colors-from-bases` | waiting on the owner's review of 16 permutations: Toolbar, StatusBar and Table/alternate_rows at `glance` |
 | `11-polish:73-translucent-surfaces` | `core/src/design.zig`, `core/zui_design/`, `core/zui_widgets/`, `apps/review/` | `11-polish:65-factors-and-presets`, `11-polish:72-surface-kinds` | waiting on the owner's review of `zui_themes.fluent`'s overlays, toolbars and status bars, now translucent |
 | `11-polish:74-automatic-colors` | `core/zui_design/`, `themes/` | `11-polish:66-colors-from-bases` | waiting on the owner's review of `zui_themes.boring`, `.breeze`, `.dystopian`, `.futuristic`, `.hobby`, `.professional` and `.tooling`: their status colors |
