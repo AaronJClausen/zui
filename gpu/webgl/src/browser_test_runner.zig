@@ -1,8 +1,7 @@
 const std = @import("std");
 const builtin = @import("builtin");
 
-/// `std.debug.print` written to the page, as the test that runs prints
-/// it; the page has no threads or files for anything else of `std.debug`.
+/// Sends `std.debug.print` to the page, which has no threads or files.
 pub const std_options_debug_io: std.Io = .{ .userdata = null, .vtable = &printing_to_page };
 
 pub const panic = std.debug.FullPanic(reportPanic);
@@ -18,9 +17,7 @@ export fn zuiTestCount() u32 {
     return builtin.test_functions.len;
 }
 
-/// Runs test `index`, naming it to the page before it runs and saying
-/// after how it ended: `passed`, `skipped` or `failed: <why>`. A test
-/// that panics names its panic, and traps.
+/// Reports each test to the page; its outcome is `passed`, `skipped` or `failed: <why>`; a panic is reported, then traps.
 export fn zuiRunTest(index: u32) void {
     const test_function = builtin.test_functions[index];
     page.zuiTestStarted(test_function.name.ptr, test_function.name.len);

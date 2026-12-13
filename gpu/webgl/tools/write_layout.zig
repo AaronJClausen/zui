@@ -1,9 +1,8 @@
+//! Writes the layout module the executor imports, from the backend's records.
+//!
 //! ```sh
 //! write-webgl2-layout > webgl2_layout.mjs
 //! ```
-//! Writes the module the executor imports: every record's size and field
-//! offsets, every status and enumeration it reads, and the WebGL names
-//! and binding layout it binds by, all from the backend's own Zig.
 
 const std = @import("std");
 const zui_gpu = @import("zui_gpu");
@@ -95,10 +94,11 @@ fn writeEnum(writer: *std.Io.Writer, comptime Enum: type) !void {
     try writer.writeAll(" }");
 }
 
-/// `{ bytes, <field>: <where>, ... }`, each field's place a byte offset;
-/// a struct's `{ at, <field>: <offset within it>, ... }`, and an array's
-/// `{ at, stride, count }`, with its elements' fields when they are
-/// structs.
+/// Writes, as a pass record:
+///
+/// ```js
+/// { bytes: 36, target_table: 0, target_index: 4, load: 8, clear_color: { at: 12, stride: 4, count: 4 }, first_draw: 28, draw_count: 32 }
+/// ```
 fn writeRecord(writer: *std.Io.Writer, comptime Record: type) !void {
     try writer.print("{{ bytes: {d}", .{@sizeOf(Record)});
     try writeFields(writer, Record);

@@ -30,8 +30,6 @@ pub fn build(b: *std.Build) void {
     b.addNamedLazyPath("webgl2_layout", write_layout.captureStdOut(.{ .basename = "webgl2_layout.mjs" }));
 }
 
-/// The suite a page runs, test by test, through its runner's exports,
-/// with the executor's imports.
 fn browserTests(b: *std.Build, optimize: std.builtin.OptimizeMode, core_options: CoreOptions, test_filters: []const []const u8) *std.Build.Step.Compile {
     const browser_target = b.resolveTargetQuery(.{ .cpu_arch = .wasm32, .os_tag = .freestanding });
     const backend = b.createModule(backendModuleOptions(b, browser_target, optimize, core_options));
@@ -56,8 +54,6 @@ fn browserTests(b: *std.Build, optimize: std.builtin.OptimizeMode, core_options:
     return browser_tests;
 }
 
-/// A program run on this machine that writes `webgl2_layout.mjs` from the
-/// backend's records to its standard output.
 fn writeLayout(b: *std.Build, core_options: CoreOptions) *std.Build.Step.Run {
     const host = b.graph.host;
     const records = b.createModule(.{
@@ -91,9 +87,7 @@ fn gpuModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.buil
     return b.dependency("zui_gpu", core_options.on(target, optimize)).module("zui_gpu");
 }
 
-/// Core's options as the package depending on this one gave them, each
-/// passed on only when given: core instantiated with other options is a
-/// second `zui` module, whose types match no one else's.
+/// Passed on only when given: core built with other options is a second `zui` module whose types match no one's.
 const CoreOptions = struct {
     debug: ?bool,
     sanitize_thread: ?bool,
@@ -111,7 +105,6 @@ const CoreOptions = struct {
         };
     }
 
-    /// `b.dependency`'s arguments for a package on core.
     fn on(options: CoreOptions, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) DependencyArguments {
         return .{ .target = target, .optimize = optimize, .@"zui-debug" = options.debug, .@"zui-sanitize-thread" = options.sanitize_thread, .@"zui-tracy" = options.tracy, .@"zui-profile" = options.profile, .@"zui-profile-commit" = options.profile_commit };
     }

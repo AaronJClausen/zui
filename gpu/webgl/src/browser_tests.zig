@@ -9,8 +9,6 @@ const pipelines = zui_gpu.pipelines;
 const offscreen: zui.Surface = .offscreen(.{ .pixel_size = .{ 16, 16 } });
 
 const page = struct {
-    /// Makes a canvas, transfers its control to an `OffscreenCanvas` as
-    /// the web host does, and registers that with the executor.
     extern "zui_test" fn zuiTestRegisterCanvas() u32;
     extern "zui_test" fn zuiTestUnregisterCanvas(canvas: u32) void;
     extern "zui_test" fn zuiTestLoseCanvasContext(canvas: u32) void;

@@ -16,21 +16,7 @@ const ImageTable = records.ImageTable;
 
 const backend_name = "zui_gpu_webgl.WebGl2";
 
-/// zui's GPU backend on WebGL 2, for WebAssembly in a page. It keeps the
-/// contract's tables, capacities and lost device itself, and hands each
-/// call to the page's executor, whose imports `webgl2Imports` makes, and
-/// which runs each execute from records packed into memory reserved at
-/// `zuiStart`. Its one context is made on the canvas `StartOptions.surface`
-/// names, once the host has registered it with the executor
-/// (`registerCanvas`), and otherwise on an `OffscreenCanvas` of its own.
-/// Each pipeline is compiled from its `glsl_es` code when it is made, its
-/// textures and uniform blocks bound by `zui_gpu.pipelines.opengl_names`.
-/// It draws into a half-float target only with `EXT_color_buffer_float`,
-/// and into a 32-bit float one only with `EXT_float_blend` too, as its
-/// `Capabilities` say. A `.web` canvas's swapchain is the drawing buffer
-/// of the canvas it started on, its rows counting up from the bottom; an
-/// `offscreen` surface's is a texture. Off WebAssembly it never starts,
-/// returning `error.DriverMissing`.
+/// zui's GPU backend on WebGL 2, for WebAssembly in a page.
 ///
 /// ```zig
 /// var gpu: zui_gpu.Gpu(.{ zui_gpu_webgl.WebGl2, zui_gpu.Recording(.{}) }) = .{};
@@ -44,15 +30,12 @@ pub const WebGl2 = struct {
     device: enum { stopped, running, lost } = .stopped,
     /// The executor's name for this backend's context; 0 for none.
     context: u32 = 0,
-    /// The registered canvas the context was made on, the one a `.web`
-    /// swapchain draws into; `records.none` for an `OffscreenCanvas` of
-    /// its own.
+    /// `records.none` for an `OffscreenCanvas` of its own.
     canvas: u32 = records.none,
     capacities: zui_gpu.Capacities = .{},
     max_texture_side: u32 = 0,
     render_target_formats: zui_gpu.TextureFormats = .initMany(&.{ .rgba8_unorm, .rg8_unorm }),
-    /// Those sampled bilinearly; the rest, which WebGL cannot filter, from
-    /// the nearest texel, which a texel fetch reads alike.
+    /// The rest are sampled nearest; WebGL cannot filter them.
     filtered_formats: zui_gpu.TextureFormats = .initMany(&.{ .rgba8_unorm, .rg8_unorm, .rgba16_float }),
     adapter: [128]u8 = undefined,
     adapter_length: usize = 0,
@@ -62,12 +45,8 @@ pub const WebGl2 = struct {
     swapchains: []?SwapchainImage = &.{},
     pass_records: []records.PassRecord = &.{},
     draw_records: []records.DrawRecord = &.{},
-    /// Of `capacities.frames_in_flight`, the fence the next execute waits
-    /// for and then signals.
-    next_frame: u8 = 0,
+    next_frame_slot: u8 = 0,
     staged_bytes: u32 = 0,
-    /// Why the last call that failed did: a shader's compile or link log
-    /// among them.
     message: Message = .{},
 
     const Program = struct {
@@ -165,8 +144,7 @@ pub const WebGl2 = struct {
         self.release();
     }
 
-    /// Frees everything and leaves the backend stopped, its message kept,
-    /// so a start that failed says why and a second release does nothing.
+    /// Keeps `message`, so a failed start says why; a second release does nothing.
     fn release(self: *WebGl2) void {
         defer {
             const message = self.message;
@@ -182,8 +160,7 @@ pub const WebGl2 = struct {
         gpa.free(self.draw_records);
     }
 
-    /// Why the last call that failed did: start's reason, or a pipeline's
-    /// compile or link log. Valid until the next call.
+    /// Why the last failed call failed, valid until the next call.
     pub fn failureMessage(self: *const WebGl2) []const u8 {
         return self.message.text();
     }
@@ -301,10 +278,6 @@ pub const WebGl2 = struct {
         self.bufferSlot(buffer).* = null;
     }
 
-    /// A `.web` canvas's swapchain is its drawing buffer, sized to the
-    /// description, and is made only for the canvas the backend started
-    /// on, in `sdr`, once; an `offscreen` surface's is a texture. Any
-    /// other is refused, `failureMessage()` saying why.
     pub fn zuiCreateSwapchain(self: *WebGl2, swapchain: Swapchain, surface: zui.Surface, description: zui_gpu.SwapchainDescription) zui_gpu.SwapchainError!void {
         try self.expectRunning();
         if (!zui_surfaces.contains(surface.kind())) {
@@ -331,8 +304,7 @@ pub const WebGl2 = struct {
         };
     }
 
-    /// WebGL 2 draws a canvas only from the context made on it, which
-    /// holds every object the backend made, so no other is presented to.
+    /// WebGL 2 draws a canvas only from the context made on it.
     fn expectCanvasPresentable(self: *WebGl2, canvas: u32, description: zui_gpu.SwapchainDescription) zui_gpu.SwapchainError!void {
         if (canvas != self.canvas) {
             if (executor.canvasRegistered(canvas)) {
@@ -401,12 +373,8 @@ pub const WebGl2 = struct {
         self.swapchains[@intFromEnum(swapchain)] = null;
     }
 
-    /// A canvas's frame is flushed, and the browser shows it once the task
-    /// that drew it returns: a worker's `OffscreenCanvas` from
-    /// `transferControlToOffscreen` commits then, and its drawing buffer
-    /// is cleared for the next. So a frame is drawn and presented within
-    /// one task. An `offscreen` swapchain's image is drawn as soon as its
-    /// execute runs, so presenting it only counts it.
+    /// The browser shows a canvas's frame when the drawing task returns, so draw and present it in one task.
+    /// An `offscreen` swapchain's present only counts it.
     pub fn zuiPresent(self: *WebGl2, swapchain: Swapchain) zui_gpu.PresentError!void {
         try self.expectRunning();
         const held = self.swapchainAt(swapchain);
@@ -418,9 +386,7 @@ pub const WebGl2 = struct {
         return self.swapchainAt(swapchain).presented;
     }
 
-    /// What was last drawn into `swapchain`'s image, as `zuiReadTexture`
-    /// reads a texture, rows from the top: for a canvas, its drawing
-    /// buffer, read before the task that drew it returns.
+    /// Reads `swapchain`'s image as `zuiReadTexture` reads a texture, rows from the top.
     pub fn readSwapchain(self: *WebGl2, swapchain: Swapchain, region: PixelRegion, into: []u8) zui_gpu.ReadError!void {
         try self.expectRunning();
         const held = self.swapchainAt(swapchain);
@@ -461,8 +427,6 @@ pub const WebGl2 = struct {
         try self.expectDone(executor.readPixels(self.context, table, index, region.x, region.y, region.width, region.height, read_type, into));
     }
 
-    /// `region` read as RGBA a piece of a row at a time, each texel
-    /// narrowed into `format`'s bytes.
     fn readWidened(self: *WebGl2, table: ImageTable, index: u32, format: zui_gpu.TextureFormat, region: PixelRegion, into: []u8) error{DeviceLost}!void {
         const wide: struct { read_type: records.ReadType, bytes: u32 } = switch (format) {
             .rg8_unorm => .{ .read_type = .unsigned_byte, .bytes = 4 },
@@ -523,9 +487,9 @@ pub const WebGl2 = struct {
             for (pass.draws, self.draw_records[first_draw..][0..pass.draws.len]) |*draw, *draw_record| draw_record.* = self.recordOf(draw, target);
             first_draw += @intCast(pass.draws.len);
         }
-        try self.expectDone(executor.waitForFrame(self.context, self.next_frame));
-        const status = executor.execute(self.context, self.pass_records[0..passes.len], self.draw_records.ptr, self.next_frame);
-        self.next_frame = (self.next_frame + 1) % self.frameSlots();
+        try self.expectDone(executor.waitForFrame(self.context, self.next_frame_slot));
+        const status = executor.execute(self.context, self.pass_records[0..passes.len], self.draw_records.ptr, self.next_frame_slot);
+        self.next_frame_slot = (self.next_frame_slot + 1) % self.frameSlots();
         self.staged_bytes = 0;
         switch (status) {
             .ok => {},
@@ -598,9 +562,7 @@ pub const WebGl2 = struct {
         if (status != .ok) return self.lose(status);
     }
 
-    /// A lost context, or memory running out where the call has no other
-    /// way to say so, after which WebGL's state is undefined, loses the
-    /// device; any other error is a call this backend made wrongly.
+    /// After a lost context or out-of-memory, WebGL's state is undefined, so the device is lost; other statuses are this backend's bug.
     fn lose(self: *WebGl2, status: records.Status) error{DeviceLost} {
         switch (status) {
             .context_lost => self.message.set("the WebGL context was lost", .{}),
@@ -650,7 +612,6 @@ pub const WebGl2 = struct {
         if (range.offset > description.size or range.size > description.size - range.offset) violation("a range past buffer {d}", .{@intFromEnum(range.buffer)});
     }
 
-    /// A region within the texture, with exactly its texels' bytes.
     fn expectRegion(description: zui_gpu.TextureDescription, region: PixelRegion, byte_count: usize) void {
         if (!region.fitsIn(description.size)) violation("a region outside its texture", .{});
         if (byte_count != region.byteCount(description.format)) violation("{d} bytes for a region of {d}", .{ byte_count, region.byteCount(description.format) });

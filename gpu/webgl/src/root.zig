@@ -16,8 +16,7 @@
 //! ```
 
 pub const WebGl2 = @import("web_gl2.zig").WebGl2;
-/// The records, statuses and WebGL names the backend and its executor
-/// share, from which the executor's layout module is written.
+/// The records and WebGL names shared with the executor.
 pub const records = @import("records.zig");
 
 test {

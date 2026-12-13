@@ -4,7 +4,6 @@ const records = @import("records.zig");
 const Status = records.Status;
 const ImageTable = records.ImageTable;
 
-/// The executor is the page's, imported by WebAssembly alone.
 pub const available = builtin.cpu.arch == .wasm32 and builtin.os.tag == .freestanding;
 
 const page = struct {
@@ -27,13 +26,11 @@ const page = struct {
     extern "zui_webgl2" fn zuiWebgl2Execute(context: u32, passes: [*]const records.PassRecord, pass_count: usize, draws: [*]const records.DrawRecord, frame_slot: u32) Status;
 };
 
-/// Makes the context on the registered `canvas` when it is free, or else,
-/// as for `records.none`, on an `OffscreenCanvas` of its own.
+/// On the registered `canvas` if free, else on an `OffscreenCanvas` of its own.
 pub fn start(power: u32, frame_slots: u32, canvas: u32, report: *records.StartReport) Status {
     return if (available) page.zuiWebgl2Start(power, frame_slots, canvas, report) else unreachable;
 }
 
-/// Whether the host registered a canvas by this id.
 pub fn canvasRegistered(canvas: u32) bool {
     return if (available) page.zuiWebgl2CanvasRegistered(canvas) else unreachable;
 }
@@ -42,7 +39,7 @@ pub fn stop(context: u32) void {
     if (available) page.zuiWebgl2Stop(context) else unreachable;
 }
 
-/// The WebGL error behind the last `raised_error`.
+/// The WebGL error code behind the last `.raised_error`.
 pub fn raisedError(context: u32) u32 {
     return if (available) page.zuiWebgl2RaisedError(context) else unreachable;
 }
@@ -51,8 +48,7 @@ pub fn createProgram(context: u32, pipeline: u32, vertex: []const u8, fragment: 
     return if (available) page.zuiWebgl2CreateProgram(context, pipeline, vertex.ptr, vertex.len, fragment.ptr, fragment.len, blend, attributes, stride, failed_stage) else unreachable;
 }
 
-/// The compile or link log of the program last rejected, cut to `into`;
-/// the bytes written.
+/// The rejected program's log, cut to `into`; returns the bytes written.
 pub fn takeLog(context: u32, into: []u8) usize {
     return if (available) page.zuiWebgl2TakeLog(context, into.ptr, into.len) else unreachable;
 }
@@ -69,14 +65,11 @@ pub fn destroyImage(context: u32, table: ImageTable, index: u32) void {
     if (available) page.zuiWebgl2DestroyImage(context, table, index) else unreachable;
 }
 
-/// Sizes the drawing buffer of the canvas the context was made on, and
-/// makes it `swapchain`'s image.
+/// Sizes the canvas's drawing buffer and makes it `swapchain`'s image.
 pub fn sizeCanvas(context: u32, swapchain: u32, size: [2]u32) Status {
     return if (available) page.zuiWebgl2SizeCanvas(context, swapchain, size[0], size[1]) else unreachable;
 }
 
-/// Flushes what was drawn, which the browser shows once the task that
-/// drew it returns.
 pub fn present(context: u32) Status {
     return if (available) page.zuiWebgl2Present(context) else unreachable;
 }
