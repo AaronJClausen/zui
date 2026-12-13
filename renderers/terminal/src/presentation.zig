@@ -7,12 +7,9 @@ const posix = std.posix;
 /// A terminal reports no vblank, so its frames are paced at a fixed rate.
 pub const refresh_ns: u64 = std.time.ns_per_s / 60;
 
-/// The instants a terminal takes a frame: `origin` and every `refresh_ns`
-/// after it.
 pub const TickClock = struct {
     origin: zui.Instant = .zero,
 
-    /// The first tick after `instant`, which is `origin` for one before it.
     pub fn nextTickAfter(self: TickClock, instant: zui.Instant) zui.Instant {
         if (instant.isBefore(self.origin)) return self.origin;
         const ticks_elapsed = (instant.nanoseconds - self.origin.nanoseconds) / refresh_ns;
@@ -20,12 +17,9 @@ pub const TickClock = struct {
     }
 };
 
-/// A writer on the terminal's output that notes the instant a frame's bytes
-/// were flushed, which is when the terminal has them to show: the frame's
-/// output is inside synchronized output, so it shows whole.
-///
-/// The thread that submits frames names each with `expectFlushOf` and
-/// flushes; `lastShown` can be read from any thread.
+/// A writer on the terminal's output that notes when a frame's bytes were
+/// flushed, which is when the terminal shows it. The thread that submits
+/// frames calls `expectFlushOf` and flushes; any thread may call `lastShown`.
 pub const StampedOutput = struct {
     file_writer: std.Io.File.Writer,
     frame_awaiting_flush: ?u64 = null,
@@ -51,12 +45,10 @@ pub const StampedOutput = struct {
         return &self.file_writer.interface;
     }
 
-    /// The next flush shows `frame`.
     pub fn expectFlushOf(self: *StampedOutput, frame: u64) void {
         self.frame_awaiting_flush = frame;
     }
 
-    /// The last frame whose flush finished.
     pub fn lastShown(self: *const StampedOutput) ?zui.FrameShown {
         while (true) {
             const version = self.flush_version.load(.acquire);

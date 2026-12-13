@@ -2,17 +2,8 @@ const std = @import("std");
 const zui = @import("zui");
 const units_per_cell = @import("cells.zig").units_per_cell;
 
-/// Turns the bytes a terminal sends (UTF-8 text, VT key sequences, SGR
-/// mouse reports, focus reports and bracketed pastes) into a frame record's
-/// events, in the order they arrived. A press and release read together
-/// stay in order, so zui sees a click. Ctrl+C is a key and a
-/// `.terminate_requested` lifecycle event; Ctrl+Q is a key. A pointer is
-/// at the center of the cell reported, in layout units at
-/// `zui_terminal.scale` and a zoom of 1, with the modifiers the report
-/// names and every button held after it. A wheel notch is one step of
-/// `zui.WheelUnit.steps`, so `Environment.wheel_scroll` decides how far
-/// it scrolls. A terminal composes text itself and sends only what it
-/// commits, so no composition is reported.
+/// Turns the bytes a terminal sends into a frame record's events, in the
+/// order they arrived.
 ///
 /// ```zig
 /// decoder.feed(terminal.readAvailable(&read_buffer), terminal.now());
@@ -24,23 +15,18 @@ pub const InputDecoder = struct {
 
     /// Events that did not fit since the last `take`.
     dropped_events: u32 = 0,
-    /// Bytes of text, typed or pasted, that did not fit since the last
-    /// `take`.
+    /// Bytes of typed or pasted text that did not fit since the last `take`.
     dropped_text_bytes: u32 = 0,
 
     events: [event_capacity]zui.Event = undefined,
     event_count: usize = 0,
     text: [text_capacity]u8 = undefined,
     text_length: usize = 0,
-    /// When the bytes being fed arrived.
     arrived_at: zui.Instant = .zero,
     held_buttons: zui.Buttons = .{},
-    /// ESC before a key: the next key is pressed with Alt.
     alt_pending: bool = false,
     incomplete_sequence: [32]u8 = undefined,
     incomplete_sequence_length: usize = 0,
-    /// Between a paste's start and end markers, its text is held here, so
-    /// the paste arrives as one text event however many reads it spans.
     pasting: bool = false,
     pasted: [text_capacity]u8 = undefined,
     pasted_length: usize = 0,
@@ -82,8 +68,8 @@ pub const InputDecoder = struct {
         }
     }
 
-    /// Decodes the event at the start of `bytes` and returns its length,
-    /// or null when `bytes` ends partway through it.
+    /// Returns the length of the event at the start of `bytes`, or null
+    /// when `bytes` ends partway through it.
     fn decodeOne(self: *InputDecoder, bytes: []const u8) ?usize {
         const first = bytes[0];
         switch (first) {
@@ -107,9 +93,8 @@ pub const InputDecoder = struct {
         return 1;
     }
 
-    /// A lone ESC at the end of a read is the Escape key: terminals send a
-    /// whole sequence in one write, so a sequence never ends a read early
-    /// in practice.
+    /// A lone ESC at the end of a read is the Escape key: terminals write a
+    /// whole sequence at once, so in practice a read never ends inside one.
     fn decodeEscape(self: *InputDecoder, bytes: []const u8) ?usize {
         if (bytes.len == 1) {
             self.pushKey(.escape, .{});
@@ -171,8 +156,6 @@ pub const InputDecoder = struct {
         return length;
     }
 
-    /// The bytes of a paste up to its end marker, or up to what could be the
-    /// start of one, which waits for the next read.
     fn decodePasted(self: *InputDecoder, bytes: []const u8) ?usize {
         if (std.mem.indexOf(u8, bytes, paste_end)) |end| {
             self.holdPasted(bytes[0..end]);
@@ -185,8 +168,7 @@ pub const InputDecoder = struct {
         return held_length;
     }
 
-    /// A pasted line break is a newline in the text, whether the terminal
-    /// sent CR, LF or CR LF.
+    /// A pasted CR, LF or CR LF becomes one newline.
     fn holdPasted(self: *InputDecoder, bytes: []const u8) void {
         for (bytes) |byte| {
             const follows_carriage_return = self.pasted_carriage_return_last;
@@ -285,7 +267,7 @@ pub const InputDecoder = struct {
     }
 
     /// A typed character is text, and also a key when it names one, so
-    /// shortcuts such as Alt+S can be matched.
+    /// Alt+S matches.
     fn pushTyped(self: *InputDecoder, bytes: []const u8) void {
         if (bytes.len == 1) {
             const byte = bytes[0];
@@ -301,8 +283,8 @@ pub const InputDecoder = struct {
         self.pushText(bytes);
     }
 
-    /// Text typed in a row joins the previous text event. What does not fit
-    /// is dropped from the first code point that does not.
+    /// Joins the previous text event when it ends where this text starts.
+    /// What does not fit is dropped from its first code point that does not.
     fn pushText(self: *InputDecoder, bytes: []const u8) void {
         const room = self.text.len - self.text_length;
         const kept = if (bytes.len <= room) bytes.len else completeUtf8PrefixLength(bytes[0..room]);
@@ -341,8 +323,6 @@ const mouse_extra_buttons = 128;
 const paste_start_parameter = 200;
 const paste_end = "\x1b[201~";
 
-/// How many bytes at the end of `bytes` begin `paste_end` without
-/// completing it.
 fn partialPasteEndLength(bytes: []const u8) usize {
     var length = @min(bytes.len, paste_end.len - 1);
     while (length > 0) : (length -= 1) {
@@ -351,7 +331,6 @@ fn partialPasteEndLength(bytes: []const u8) usize {
     return 0;
 }
 
-/// The length of `bytes` without a code point cut short at its end.
 fn completeUtf8PrefixLength(bytes: []const u8) usize {
     var start = bytes.len;
     while (start > 0 and bytes.len - start < 4) {
@@ -449,8 +428,8 @@ fn keyForTildeParameter(number: u32) ?zui.Key {
     };
 }
 
-/// A key of the numeric keypad in application mode, with the character it
-/// types in numeric mode, which is zero for Enter.
+/// A keypad key in application mode, with the character it types in numeric
+/// mode (zero for Enter).
 const KeypadKey = struct { key: zui.Key, character: u8 };
 
 fn keypadKeyForFinalByte(final_byte: u8) ?KeypadKey {

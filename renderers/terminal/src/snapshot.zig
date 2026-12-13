@@ -4,18 +4,17 @@ const cells = @import("cells.zig");
 const Cell = cells.Cell;
 const CellBuffer = cells.CellBuffer;
 
-/// A named part of the frame, in layout units, which a differing cell is
-/// named by when its center lies inside it.
+/// A named part of the frame, in layout units, that names the differing
+/// cells centered in it.
 pub const SnapshotRegion = struct {
     name: []const u8,
     rect: zui.Rect,
 };
 
-/// Writes `buffer` as text a reviewer reads and a check compares exactly:
-/// its size, its glyphs framed in `|` a row a line, then each row's
-/// backgrounds and the foregrounds of its glyphs as runs of columns, both
-/// ends included. A blank cell's foreground is not drawn, so a foreground
-/// run spans the blanks between glyphs of its color:
+/// Writes `buffer` as text to read and compare exactly: its size, its glyphs
+/// a row a line, then each row's backgrounds and glyph foregrounds as runs of
+/// columns, both ends included. A foreground run spans the blanks between
+/// glyphs of its color:
 ///
 /// ```text
 /// cells 4x2
@@ -189,10 +188,9 @@ pub fn cellsLookAlike(expected: Cell, actual: Cell) bool {
     return expected.codepoint == ' ' or expected.foreground.eql(actual.foreground);
 }
 
-/// Writes each of the first `shown_limit` cells that look different in
-/// `expected` and `actual`, buffers of one size, with the region of
-/// `regions` that holds its center at `cells_per_unit`, and how many
-/// differ in all, which it returns. Writes nothing when none differ:
+/// Writes the first `shown_limit` cells that look different, each with the
+/// region holding its center, and returns how many differ. Writes nothing
+/// when none differ:
 ///
 /// ```text
 ///   column 9, row 3, in `swatches`: expected 'a' #ffffff on #3b82f6, actual 'a' #ffffff on #2563eb

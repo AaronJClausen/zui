@@ -28,8 +28,8 @@ pub const Host = @import("host.zig").Host;
 pub const HostWith = @import("host.zig").HostWith;
 pub const HostOptions = @import("host.zig").HostOptions;
 
-/// A `zui.Config` for `Renderer`: text measured in cells, and only the
-/// base commands, which are all a terminal draws. Override any other field:
+/// A `zui.Config` for `Renderer`: text in cells and only the base commands.
+/// Override any other field:
 /// `zui.Context(zui_terminal.config(.{ .limits = .{ .max_elements = 8192 } }))`.
 pub fn config(overrides: zui.Config) zui.Config {
     comptime zui.checkRenderer(Renderer);
@@ -42,13 +42,9 @@ pub fn config(overrides: zui.Config) zui.Config {
     return result;
 }
 
-/// The renderer contract for a terminal: paints each frame into its
-/// screen's cells and writes what changed to the surface's output. Its
-/// surface is `.terminal`, which carries the terminal's size in cells and
-/// that writer. It paints in the cells the frame's record declares: its
-/// scale times its zoom is cells per layout unit, and emission has snapped
-/// every edge to them. `zui_app` calls `init`; on a loop of your own, call
-/// it too, or let the first frame size the screen:
+/// The renderer contract for a terminal: paints each frame into cells and
+/// writes what changed to the surface's writer. On a loop of your own, call
+/// `init` or let the first frame size the screen:
 ///
 /// ```zig
 /// var renderer: zui_terminal.Renderer = .{ .gpa = gpa };
@@ -59,20 +55,17 @@ pub fn config(overrides: zui.Config) zui.Config {
 /// ```
 pub const Renderer = struct {
     pub const zui_surfaces: zui.SurfaceKinds = .initOne(.terminal);
-    /// Every glyph one cell, whatever its font: text laid out in
-    /// `zui_glyphs`' cells of `units_per_cell` is drawn where it was
-    /// measured.
+    /// Every glyph one cell, whatever its font.
     pub const glyph_placement: zui_glyphs.Placement = .{ .cells = units_per_cell };
 
-    /// Holds the screen's cells, which grow when the terminal does; `init`
-    /// sets it to the allocator it is started with.
+    /// Allocates the screen's cells as the terminal grows; `init` replaces it.
     gpa: std.mem.Allocator = std.heap.page_allocator,
     screen: Screen = .{},
     /// The color of cells no command paints.
     background: zui.Color = .black,
 
-    /// Sizes the screen to `setup.surface` from `setup.gpa`, so frames at
-    /// that size allocate nothing.
+    /// Sizes the screen to `setup.surface`, so frames at that size
+    /// allocate nothing.
     pub fn init(self: *Renderer, setup: zui.RendererSetup, text: anytype) !void {
         _ = text;
         const surface = setup.surface orelse return error.SurfaceRequired;
@@ -110,9 +103,8 @@ pub fn cellsPerUnit(params: zui.FrameParams) [2]f32 {
     return .{ params.scale[0] * params.zoom, params.scale[1] * params.zoom };
 }
 
-/// The text contract of a terminal, which has one font at one size: text
-/// laid out in `zui_glyphs`' cells, every code point one cell wide, plus the
-/// letter spacing after it, and one cell tall.
+/// The text contract of a terminal: every code point one cell wide plus its
+/// letter spacing, and one cell tall, whatever the font and size.
 pub const Text = struct {
     pub fn zuiMeasure(_: *Text, run: []const u8, key: zui.MeasureKey(u16)) [2]f32 {
         return zui_glyphs.measure({}, run, key, Renderer.glyph_placement).?;

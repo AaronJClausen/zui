@@ -7,9 +7,8 @@ const builtin = @import("builtin");
 
 const posix = std.posix;
 
-/// Draws into a screen it never shows, and reads each pixel back as the
-/// cell that covers it: a cell holding a glyph shows its foreground, an
-/// empty one its background.
+/// Reads each pixel back as the cell covering it: a glyph's foreground, or a
+/// blank cell's background.
 const ScreenHarness = struct {
     pub const config = zui_terminal.config(.{});
 
@@ -44,7 +43,6 @@ const ScreenHarness = struct {
         );
     }
 
-    /// The cell that covers the pixel, a layout unit at the suite's size.
     pub fn pixel(self: *ScreenHarness, x: u32, y: u32) zui.Color {
         const column: i32 = @intFromFloat(@as(f32, @floatFromInt(x)) * scale[0]);
         const row: i32 = @intFromFloat(@as(f32, @floatFromInt(y)) * scale[1]);
@@ -74,9 +72,8 @@ test "the host, its renderer and its text make a zui_app application" {
     _ = zui_app.Session(App);
 }
 
-/// A host on pipes: what the application types is written to `input`, and
-/// each frame presented reads back from `output` as the terminal would
-/// receive it.
+/// A host on pipes: tests type into `input` and read each presented frame
+/// from `output`.
 const PipedHost = struct {
     const Host = zui_terminal.Host;
 
@@ -122,9 +119,8 @@ const PipedHost = struct {
         return &self.terminal_host;
     }
 
-    /// Draws a different cell each frame through the host's writer, as the
-    /// renderer does, then counts the frames that arrived whole inside
-    /// synchronized output.
+    /// Draws a different cell each frame, then counts the frames that arrive
+    /// whole inside synchronized output.
     pub fn present(self: *PipedHost, window: zui.WindowId, frame: zui.PresentedFrame) void {
         const surface = self.terminal_host.zuiSurface(window);
         const buffer = self.screen.begin(std.testing.allocator, .{ 4, 2 }, .black) catch return;

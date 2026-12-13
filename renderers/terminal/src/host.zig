@@ -5,32 +5,23 @@ const InputDecoder = @import("input.zig").InputDecoder;
 const cell_scale = @import("cells.zig").scale;
 const presentation = @import("presentation.zig");
 
-/// What a `HostWith` host does beyond the contract.
+/// Options of a `HostWith` host.
 pub const HostOptions = struct {
-    /// Chords that end the run after the frame they arrive in. They still
-    /// reach the application as keys first.
+    /// Chords that end the run after the frame they arrive in, which still
+    /// receives them as keys.
     closing_chords: []const zui.Chord = &.{},
 };
 
-/// zui's host contract on the terminal the process runs in, with no
-/// closing chords: `HostWith(.{})`.
+/// The terminal host with no closing chords.
 pub const Host = HostWith(.{});
 
-/// zui's host contract on the terminal the process runs in: raw mode on
-/// the alternate screen, input decoded from the bytes the terminal sends,
-/// waits until input, a resize, a wake or the instant `nextFrame` names.
-/// It keeps a frame clock at 60 Hz: a terminal reports no vblank, so a tick
-/// is every sixtieth of a second from `init`, a record predicts the next
-/// one, `.next_display_frame` waits for it, and a frame is shown when its
-/// bytes are flushed, inside synchronized output so the terminal shows it
-/// whole. A resize appends `.redraw` to the next record. Its surface is
-/// `.terminal`: the window's size in cells and a writer on stdout, which `zui_terminal.Renderer` draws through. Its records declare
-/// the cell as their scale, `zui_terminal.scale`, and a viewport of the
-/// cells at that scale and the record's zoom. Ctrl+C reaches the
-/// application as a key and a `.terminate_requested` lifecycle event, and
-/// the run ends after the record that carries it; so it does after one of
-/// `options.closing_chords` and after `close`. The window's title, size
-/// and visibility are the terminal's own.
+/// zui's host contract on the terminal the process runs in, in raw mode on
+/// the alternate screen. Its frame clock ticks at a fixed 60 Hz, since a
+/// terminal reports no vblank. Each frame is written inside synchronized
+/// output, so the terminal shows it whole. Ctrl+C and
+/// `options.closing_chords` end the run after the record that carries them,
+/// and the application still receives them. The window's title, size and
+/// visibility are the terminal's own.
 ///
 /// ```zig
 /// const App = struct {
@@ -61,8 +52,7 @@ pub fn HostWith(comptime options: HostOptions) type {
             self.initOn(io, try Terminal.enter(io));
         }
 
-        /// `init` on a terminal that `Terminal.attach` made, which a program
-        /// drives over pipes or a pseudo-terminal.
+        /// `init` on a terminal from `Terminal.attach`.
         pub fn initOn(self: *Self, io: std.Io, terminal: Terminal) void {
             self.* = .{ .io = io, .terminal = terminal, .output = undefined };
             self.output = .init(terminal.stdout, io, &self.output_buffer);
@@ -88,14 +78,12 @@ pub fn HostWith(comptime options: HostOptions) type {
             return true;
         }
 
-        /// Ends a wait from any thread; a wake while the loop is not waiting
-        /// ends its next one.
         pub fn zuiWaker(self: *Self) zui.Waker {
             return self.terminal.waker();
         }
 
-        /// Returns at once once the run is ending, so the poll that ends it
-        /// comes without waiting for input.
+        /// Returns at once when the run is ending, so the final poll does not
+        /// wait for input.
         pub fn zuiWait(self: *Self, next: zui.NextFrame) void {
             if (self.closed) return;
             self.terminal.wait(switch (next) {
@@ -104,9 +92,8 @@ pub fn HostWith(comptime options: HostOptions) type {
             });
         }
 
-        /// A fixed 60 Hz: the next tick, the interval and the last frame
-        /// flushed. A terminal is always ready for a frame; a write to a slow
-        /// one blocks the submit instead.
+        /// A terminal is always ready for a frame; a write to a slow one
+        /// blocks the submit instead.
         pub fn zuiFrameClock(self: *Self, window: zui.WindowId) zui.FrameClock {
             std.debug.assert(window == .main);
             return .{
@@ -116,7 +103,6 @@ pub fn HostWith(comptime options: HostOptions) type {
             };
         }
 
-        /// Names the frame the next flush of the output shows.
         pub fn zuiPresenting(self: *Self, window: zui.WindowId, frame: zui.PresentedFrame) void {
             std.debug.assert(window == .main);
             self.output.expectFlushOf(frame.frame);
@@ -127,7 +113,8 @@ pub fn HostWith(comptime options: HostOptions) type {
             return self.terminal.surface(self.output.writer());
         }
 
-        /// A terminal has no cursor shapes, and the renderer puts its cursor at the text input's caret.
+        /// A terminal has no cursor shapes, and the renderer places its
+        /// cursor at the caret.
         pub fn zuiApply(_: *Self, window: zui.WindowId, _: zui.HostRequests) void {
             std.debug.assert(window == .main);
         }

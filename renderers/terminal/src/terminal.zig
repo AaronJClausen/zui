@@ -8,18 +8,14 @@ const windows = std.os.windows;
 const posix = std.posix;
 
 /// The terminal in raw mode on the alternate screen, with mouse reporting
-/// and bracketed paste. `leave` restores everything `enter` changed, and so
-/// does a signal that ends the process (SIGTERM, SIGHUP, SIGINT, SIGQUIT),
-/// the console closing on Windows and, in a program that declares
-/// `pub const panic = zui_terminal.panic;`, a panic. One terminal is
-/// entered at a time.
+/// and bracketed paste. `leave` restores what `enter` changed. So does a
+/// signal that ends the process, the console closing on Windows, and a panic
+/// under `zui_terminal.panic`. One terminal is entered at a time.
 pub const Terminal = struct {
     io: std.Io,
     stdin: std.Io.File,
     stdout: std.Io.File,
-    /// Left over from a UTF-16 surrogate pair split across console records.
     pending_high_surrogate: ?u16 = null,
-    /// A console resize record, read by `readAvailable`, that `takeResize` has not reported.
     console_resized: if (is_windows) bool else void = if (is_windows) false else {},
 
     pub fn enter(io: std.Io) !Terminal {
@@ -36,10 +32,8 @@ pub const Terminal = struct {
     }
 
     /// Serves `stdin` and `stdout` as a terminal without changing their
-    /// modes or drawing the alternate screen, so a program can drive a host
-    /// over pipes or a pseudo-terminal it owns. A resize signal and a wake
-    /// reach it as they reach an entered terminal, and `leave` ends it. Not
-    /// available on Windows, whose console has no such streams.
+    /// modes or entering the alternate screen, for a host driven over pipes
+    /// or a pseudo-terminal. Unsupported on Windows.
     pub fn attach(io: std.Io, stdin: std.Io.File, stdout: std.Io.File) !Terminal {
         if (is_windows) return error.Unsupported;
         var self: Terminal = .{ .io = io, .stdin = stdin, .stdout = stdout };
@@ -74,20 +68,20 @@ pub const Terminal = struct {
         return .{ window_size.col, window_size.row };
     }
 
-    /// What a `Renderer` draws into: the terminal at its current size,
-    /// written through `output`, a writer on `stdout`.
+    /// The surface a `Renderer` draws into through `output`, at the
+    /// terminal's current size.
     pub fn surface(self: *Terminal, output: *std.Io.Writer) zui.Surface {
         const columns, const rows = self.size();
         return .cells(.main, columns, rows, output);
     }
 
-    /// The host's monotonic clock, for frame records.
+    /// The monotonic clock of frame records.
     pub fn now(self: *const Terminal) zui.Instant {
         return .fromTimestamp(std.Io.Timestamp.now(self.io, .awake));
     }
 
-    /// Ends a `wait` from any thread, so what a producer published gets
-    /// drawn. Sticky: a wake while the loop is not waiting ends its next one.
+    /// Ends a `wait` from any thread. A wake while not waiting ends the
+    /// next wait.
     pub fn waker(self: *Terminal) zui.Waker {
         _ = self;
         return .{ .context = &wake, .wakeFn = Wake.wakeFrom };
@@ -102,10 +96,8 @@ pub const Terminal = struct {
         return wake.resized.swap(false, .acq_rel);
     }
 
-    /// Sleeps as `next` says: not at all, until its instant, or until input,
-    /// a resize or a wake. A terminal reports no display frames, so
-    /// `.next_display_frame` returns at once, as for any host without a
-    /// frame clock; the host turns it into the instant of its next tick.
+    /// Sleeps until `next`'s instant, input, a resize or a wake.
+    /// `.next_display_frame` returns at once: a terminal has no display frames.
     pub fn wait(self: *Terminal, next: zui.NextFrame) void {
         const timeout_milliseconds: ?u32 = switch (next) {
             .immediately, .next_display_frame => return,
@@ -183,10 +175,8 @@ pub const Terminal = struct {
         wake = .{ .read_end = pipe_ends[0], .write_end = pipe_ends[1] };
     }
 
-    /// With ENABLE_VIRTUAL_TERMINAL_INPUT, keys and mouse reports arrive as
-    /// the same VT sequences a POSIX terminal sends, carried one UTF-16 unit
-    /// per key record. Records are only read once counted, so this never
-    /// blocks.
+    /// With ENABLE_VIRTUAL_TERMINAL_INPUT, key records carry the VT sequences
+    /// a POSIX terminal sends, one UTF-16 unit per record.
     fn readConsoleRecords(self: *Terminal, buffer: []u8) []const u8 {
         var available: windows.DWORD = 0;
         if (GetNumberOfConsoleInputEvents(self.stdin.handle, &available) == .FALSE or available == 0) return buffer[0..0];
@@ -223,10 +213,8 @@ pub const Terminal = struct {
     }
 };
 
-/// A panic handler that puts the terminal back before the default one
-/// prints the message and the trace, so they land on the main screen. Zig
-/// takes the panic handler from the program's root source file, so the
-/// program declares it there:
+/// A panic handler that restores the terminal first, so the message and trace
+/// land on the main screen. Zig reads it from the program's root source file:
 ///
 /// ```zig
 /// pub const panic = zui_terminal.panic;
@@ -242,9 +230,9 @@ fn restoreTerminalThenPanic(message: []const u8, first_trace_address: ?usize) no
     std.debug.defaultPanic(message, first_trace_address);
 }
 
-/// Puts back the modes `Terminal.enter` changed and leaves the alternate
-/// screen, at most once an `enter`, wherever the process is ending. It
-/// only writes and sets modes, which a signal handler may do.
+/// Restores the modes `Terminal.enter` changed and leaves the alternate
+/// screen, once per `enter`. It only writes and sets modes, which a signal
+/// handler may do.
 pub fn restoreTerminal() void {
     if (!restoration.armed.swap(false, .acq_rel)) return;
     writeEveryByte(restoration.stdout, screen.leave_sequence);
@@ -257,8 +245,8 @@ pub fn restoreTerminal() void {
     }
 }
 
-/// What `restoreTerminal` puts back, kept where a signal handler, a
-/// console control handler or a panic, which have no `Terminal`, reach it.
+/// Global, so signal handlers, the console control handler and a panic
+/// reach it.
 const Restoration = struct {
     armed: std.atomic.Value(bool) = .init(false),
     stdin: std.Io.File.Handle = undefined,
@@ -293,13 +281,8 @@ fn writeEveryByte(handle: std.Io.File.Handle, bytes: []const u8) void {
     }
 }
 
-/// The signals that end a process by default, each restoring the terminal
-/// first, and SIGWINCH, a resize, which ends the wait.
 const handled_signals = [_]posix.SIG{ .TERM, .HUP, .INT, .QUIT, .WINCH };
 
-/// For each of `handled_signals`, whether `enter` handles it and the
-/// action it replaced. A signal the application handles or ignores is left
-/// alone.
 const SignalActions = struct {
     handled: [handled_signals.len]bool = @splat(false),
     replaced: [handled_signals.len]posix.Sigaction = undefined,
@@ -340,8 +323,7 @@ fn onResize(_: posix.SIG) callconv(.c) void {
     wake.wake();
 }
 
-/// Returning false hands the event to the next handler, the system's, which
-/// ends the process.
+/// False passes the event on to the system's handler, which ends the process.
 fn onConsoleControl(_: windows.DWORD) callconv(.winapi) windows.BOOL {
     restoreTerminal();
     return .FALSE;
@@ -352,8 +334,8 @@ fn millisecondsUntil(now: zui.Instant, deadline: zui.Instant) u32 {
     return std.math.lossyCast(u32, nanoseconds / std.time.ns_per_ms + @intFromBool(nanoseconds % std.time.ns_per_ms != 0));
 }
 
-/// What ends a wait besides input. A signal handler can reach it, so it
-/// lives outside the `Terminal`, which `enter` returns by value.
+/// What ends a wait besides input. It is global because signal handlers
+/// reach it and `enter` returns the `Terminal` by value.
 const Wake = if (is_windows) struct {
     console_input: windows.HANDLE = undefined,
 
@@ -372,7 +354,6 @@ const Wake = if (is_windows) struct {
     /// holds at most one byte and a write never blocks, not even in a
     /// signal handler.
     pending: std.atomic.Value(bool) = .init(false),
-    /// Set by a resize signal until `takeResize` reports it.
     resized: std.atomic.Value(bool) = .init(false),
 
     fn wakeFrom(context: *anyopaque) void {

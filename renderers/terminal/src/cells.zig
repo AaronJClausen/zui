@@ -2,14 +2,11 @@ const std = @import("std");
 const zui = @import("zui");
 const zui_glyphs = @import("zui_glyphs");
 
-/// The scale a terminal's record declares: cells per layout unit on each
-/// axis, a cell being 8 × 16 units, so that UIs written for pixel renderers
-/// lay out sensibly in a terminal too. Emission snaps to these cells as it
-/// snaps to a display's pixels. The one source of a terminal's cell size.
+/// The scale a terminal's record declares: a cell is 8 × 16 layout units, so
+/// UIs written for pixel renderers lay out sensibly in a terminal too.
 pub const scale: [2]f32 = .{ 1.0 / 8.0, 1.0 / 16.0 };
 
-/// Layout units per cell on each axis at `scale`: where text laid out in
-/// `zui_glyphs`' cells places each glyph.
+/// Layout units per cell on each axis at `scale`.
 pub const units_per_cell: [2]f32 = .{ 1 / scale[0], 1 / scale[1] };
 
 pub const Cell = struct {
@@ -33,9 +30,8 @@ pub const CellRect = struct {
     right: i32 = 0,
     bottom: i32 = 0,
 
-    /// The cells `rect` covers at `cells_per_unit`. Emission snaps every
-    /// edge to a cell's, so each lands on a whole cell; an edge between
-    /// two rounds to the nearer.
+    /// The cells `rect` covers at `cells_per_unit`, each edge rounded to
+    /// the nearer cell edge.
     pub fn fromLayout(rect: zui.Rect, cells_per_unit: [2]f32) CellRect {
         return .{
             .left = roundToCell(rect.x * cells_per_unit[0]),
@@ -98,7 +94,7 @@ pub const CellBuffer = struct {
         return &self.cells[@as(usize, @intCast(row)) * self.columns + @as(usize, @intCast(column))];
     }
 
-    /// The glyphs alone, one line per row, for snapshots and logs.
+    /// The glyphs alone, one line per row.
     pub fn writeGlyphs(self: *const CellBuffer, writer: *std.Io.Writer) std.Io.Writer.Error!void {
         for (0..self.rows) |row| {
             for (self.cells[row * self.columns ..][0..self.columns]) |cell| {
@@ -114,10 +110,8 @@ pub const CellBuffer = struct {
     }
 };
 
-/// Paints one frame's commands into `buffer`, in order, at
-/// `cells_per_unit`, the frame's `zui_terminal.cellsPerUnit`. Present the
-/// buffer with `Screen.present`. A terminal draws only the base commands,
-/// so this `switch` names those five and nothing else.
+/// Paints one frame's commands into `buffer` at `cells_per_unit`, the
+/// frame's `zui_terminal.cellsPerUnit`.
 pub fn render(buffer: *CellBuffer, cells_per_unit: [2]f32, commands: anytype) void {
     var clips: ClipStack = .{ .whole_buffer = buffer.bounds() };
     for (commands) |command| {
@@ -166,9 +160,8 @@ const BoxGlyphs = struct {
     const rounded: BoxGlyphs = .{ .top_left = '╭', .top_right = '╮', .bottom_left = '╰', .bottom_right = '╯' };
 };
 
-/// zui emits borders after their element's children, so a border that
-/// overwrote glyphs would hide the content it surrounds. Border glyphs only
-/// go where the cell is blank or already holds box drawing.
+/// zui emits a border after its element's children, so border glyphs go only
+/// on blank or box-drawing cells, never over the content.
 fn drawBorder(buffer: *CellBuffer, area: CellRect, clip: CellRect, color: zui.Color, widths: zui.Edges, radius: zui.CornerRadius) void {
     if (area.isEmpty()) return;
     const is_rounded = radius.top_left > 0 or radius.top_right > 0 or radius.bottom_left > 0 or radius.bottom_right > 0;
@@ -211,10 +204,6 @@ fn putBorderGlyph(buffer: *CellBuffer, clip: CellRect, column: i32, row: i32, gl
     cell.foreground = blend(cell.background, color);
 }
 
-/// zui wraps text itself and emits one command per line, so a line starts
-/// at its bounds and never needs wrapping here. Each glyph is drawn in the
-/// cell nearest where the cell placement puts it, so letter spacing spreads
-/// glyphs over the cells it covers.
 fn drawText(buffer: *CellBuffer, area: CellRect, clip: CellRect, cells_per_unit: [2]f32, content: []const u8, style: anytype) void {
     const row = area.top;
     var glyphs = zui_glyphs.layOut({}, content, style, .{ .cells = units_per_cell }).?;
@@ -228,16 +217,13 @@ fn drawText(buffer: *CellBuffer, area: CellRect, clip: CellRect, cells_per_unit:
     }
 }
 
-/// C0, DEL and C1 control characters, which a terminal would act on
-/// rather than show.
+/// A terminal acts on these instead of showing them.
 fn isControl(codepoint: u21) bool {
     return codepoint < 0x20 or (codepoint >= 0x7F and codepoint <= 0x9F);
 }
 
-/// How many of `frame`'s text lines lose a glyph past the left or right
-/// edge of their clip, on a row that clip shows. Text scrolled out of view
-/// is not cut short: a line past its clip's top or bottom, or inside an
-/// element that scrolls sideways, is not counted.
+/// How many of `frame`'s text lines lose a glyph past a side of their clip.
+/// A line scrolled out of view, vertically or sideways, is not counted.
 pub fn countTextLinesCutShort(whole_buffer: CellRect, frame: anytype) usize {
     const cells_per_unit: [2]f32 = .{ frame.params.scale[0] * frame.params.zoom, frame.params.scale[1] * frame.params.zoom };
     var clips: ClipStack = .{ .whole_buffer = whole_buffer };
@@ -281,8 +267,8 @@ fn scrollsSideways(frame: anytype, element_id: u64) bool {
     return frame.inspect(index).flags.scrolls(.x);
 }
 
-/// zui's clip rectangles are already intersected with every enclosing clip,
-/// so `clip_end` only has to restore the enclosing one.
+/// zui intersects each clip with its enclosing ones, so `clip_end` only
+/// restores the enclosing clip.
 const ClipStack = struct {
     const capacity = 64;
 

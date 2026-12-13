@@ -12,15 +12,13 @@ pub const leave_sequence = "\x1b[?2004l\x1b[?1004l\x1b[?1006l\x1b[?1003l\x1b[?7h
 const begin_synchronized_update = "\x1b[?2026h";
 const end_synchronized_update = "\x1b[?2026l";
 
-/// Double-buffered cells. Each `present` writes only the cells that changed
-/// since the previous one.
+/// Double-buffered cells. Each `present` writes only the cells that changed.
 pub const Screen = struct {
     back: CellBuffer = .{},
     front: CellBuffer = .{},
     needs_full_redraw: bool = true,
-    /// The cell the terminal's own cursor goes to once a frame is written:
-    /// the focused field's caret, beside which a terminal puts an input
-    /// method's window. The cursor stays hidden.
+    /// Where the hidden cursor goes after each frame. A terminal puts an
+    /// input method's window beside it.
     caret: ?[2]u16 = null,
     cursor_placed_at: ?[2]u16 = null,
 
