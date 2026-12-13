@@ -1930,17 +1930,138 @@ const minimap_viewport_share = 0.12;
 const minimap_viewport_border_in_state_outlines = 1.5;
 const badge_count_overflow = std.fmt.comptimePrint("{d}+", .{badge_count_most});
 
-const keyboard_scroll_step = 40;
-/// Of the view, so a line of the last page stays in sight on the next.
-const page_share = 0.9;
+/// How far an arrow key scrolls a view, in units.
+pub const keyboard_scroll_step = 40;
+/// The share of a view that Page Up and Page Down scroll, so a line of the
+/// last page stays in sight on the next.
+pub const page_share = 0.9;
 const scrollbar_idle_seconds = 0.8;
 const most_crumbs_shown = 4;
 const collapsed_crumbs_glyph = "…";
 
-fn faded(color: anytype, share: f32) @TypeOf(color) {
+/// `color` with its alpha scaled by `share`, in any context's color type.
+pub inline fn faded(color: anytype, share: f32) @TypeOf(color) {
     var clear = color;
     clear.a = 0;
     return clear.mix(color, share);
+}
+
+/// `text_style` laid out on one line.
+pub inline fn singleLine(text_style: anytype) @TypeOf(text_style) {
+    var single_line = text_style;
+    single_line.wrap = .none;
+    return single_line;
+}
+
+/// Whether `id` has keyboard focus that `ui` shows; a text entry reads
+/// `ui.focused` instead, as its ring shows however it was focused.
+pub inline fn focusShown(ui: anytype, id: zui.Id) bool {
+    return ui.focused(id) and ui.focusVisible();
+}
+
+/// The decoration of a part drawn with `look`, its border the focus ring
+/// while `focused`.
+pub inline fn decorationOf(comptime Ui: type, look: Style(Ui), focused: bool) Ui.Decoration {
+    return .{
+        .background = look.background,
+        .border = if (focused) look.focus_ring else look.border,
+        .corner_radius = look.corner_radius,
+        .corner_shape = look.corner_shape,
+    };
+}
+
+/// The steps `adjust` actions asked of `element_id` this frame, less the
+/// arrow keys, which a component reads itself.
+pub inline fn actionSteps(ui: anytype, element_id: zui.Id) ?i32 {
+    var steps = ui.adjusted(element_id) orelse return null;
+    if (ui.focused(element_id)) for (ui.keyEvents()) |key_event| switch (key_event.key) {
+        .right, .up => steps -|= 1,
+        .left, .down => steps +|= 1,
+        else => {},
+    };
+    return if (steps == 0) null else steps;
+}
+
+/// The rows of a list of rows of one height that a view scrolled to
+/// `offset` lays out, with a row beyond each edge, and the space the rest
+/// hold.
+pub const VisibleRows = struct {
+    first: usize,
+    last: usize,
+    count: usize,
+    row_height: f32,
+
+    /// Which way `rowsBefore` rounds a share of a row.
+    pub const Rounding = enum { up, down };
+
+    /// How many rows of `row_height` fit in `length`, rounded by `rounding`.
+    pub inline fn rowsBefore(length: f32, row_height: f32, rounding: Rounding) usize {
+        const rows = @max(length, 0) / row_height;
+        return @intFromFloat(switch (rounding) {
+            .up => @ceil(rows),
+            .down => @floor(rows),
+        });
+    }
+
+    /// The height of `rows` rows of `row_height`.
+    pub inline fn heightOf(rows: usize, row_height: f32) f32 {
+        return @as(f32, @floatFromInt(rows)) * row_height;
+    }
+
+    /// Lays out the space of the rows above `first`.
+    pub inline fn spaceBefore(rows: VisibleRows, ui: anytype) void {
+        if (rows.first != 0) spacer(ui, heightOf(rows.first, rows.row_height));
+    }
+
+    /// Lays out the space of the rows from `last` on.
+    pub inline fn spaceAfter(rows: VisibleRows, ui: anytype) void {
+        if (rows.last != rows.count) spacer(ui, heightOf(rows.count - rows.last, rows.row_height));
+    }
+
+    fn spacer(ui: anytype, height: f32) void {
+        ui.box(.{ .layout = .{ .sizing = .{ .width = .grow, .height = .fixed(height) } } });
+    }
+};
+
+/// The rows of `count` rows of `row_height` that a view `view_height` high,
+/// scrolled to `offset`, lays out.
+pub inline fn visibleRows(count: usize, offset: f32, view_height: f32, row_height: f32) VisibleRows {
+    const last = @min(count, VisibleRows.rowsBefore(offset + view_height, row_height, .up) + 1);
+    const first = @min(last, VisibleRows.rowsBefore(offset, row_height, .down) -| 1);
+    return .{ .first = first, .last = last, .count = count, .row_height = row_height };
+}
+
+/// Reads a list given as a slice of `Item`, a pointer to an array of them,
+/// or a value with `count()` and a method named `method_name` taking an
+/// index.
+pub fn ItemSource(comptime Item: type, comptime method_name: []const u8) type {
+    return struct {
+        /// Whether `Items` is a slice of `Item` or a pointer to an array of them.
+        pub fn isList(comptime Items: type) bool {
+            const info = @typeInfo(Items);
+            if (info != .pointer) return false;
+            if (info.pointer.size == .slice) return info.pointer.child == Item;
+            return info.pointer.size == .one and @typeInfo(info.pointer.child) == .array and @typeInfo(info.pointer.child).array.child == Item;
+        }
+
+        /// How many items `items` holds.
+        pub inline fn count(items: anytype) usize {
+            return if (comptime isList(@TypeOf(items))) items.len else items.count();
+        }
+
+        /// The item of `items` at `index`.
+        pub inline fn at(items: anytype, index: usize) Item {
+            const Items = @TypeOf(items);
+            if (comptime isList(Items)) return items[index];
+            const items_is_pointer = @typeInfo(Items) == .pointer;
+            const Source = if (items_is_pointer) @typeInfo(Items).pointer.child else Items;
+            const method = @field(Source, method_name);
+            const Receiver = @typeInfo(@TypeOf(method)).@"fn".params[0].type orelse Items;
+            const receiver_is_pointer = @typeInfo(Receiver) == .pointer;
+            if (receiver_is_pointer == items_is_pointer) return method(items, index);
+            return if (items_is_pointer) method(items.*, index) else method(&items, index);
+        }
+    };
 }
 
 const targetless_parts = targetless: {
@@ -3279,7 +3400,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 .focusable = true,
                 .cursor = .pointer,
                 .semantics = .{ .role = .button, .label = content, .state = .{ .expanded = expanded.* } },
-                .decoration = decorationOf(header, focusShown(ui, id)),
+                .decoration = decorationOf(Ui, header, focusShown(ui, id)),
                 .layout = .{
                     .sizing = .{ .width = .grow, .height = .fixed(header.size[1]) },
                     .padding = header.padding,
@@ -3358,7 +3479,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 .disabled = options.disabled,
                 .cursor = if (options.disabled) null else .pointer,
                 .semantics = .{ .role = .button, .label = content },
-                .decoration = decorationOf(look, focusShown(ui, id)),
+                .decoration = decorationOf(Ui, look, focusShown(ui, id)),
                 .effects = if (scale != 1) &effects else null,
                 .layout = .{
                     .sizing = .{ .width = width, .height = .fixed(control.size[1]) },
@@ -3407,7 +3528,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 .layout = .{ .sizing = .{ .width = .fitBetween(row.size[0], std.math.inf(f32)), .height = .fixed(row.size[1]) }, .child_gap = row.gap, .child_alignment = .{ .y = .center } },
             });
             ui.open(.{
-                .decoration = decorationOf(box, focusShown(ui, id)),
+                .decoration = decorationOf(Ui, box, focusShown(ui, id)),
                 .layout = .{
                     .sizing = .{ .width = .fixed(box.size[0]), .height = .fixed(box.size[1]) },
                     .child_alignment = .{ .x = .center, .y = .center },
@@ -3417,7 +3538,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 const mark = self.style(ui, .checkbox_mark, state);
                 const grown = animate(ui, id.child("mark"), f32, 1, mark.motion);
                 ui.box(.{
-                    .decoration = decorationOf(mark, false),
+                    .decoration = decorationOf(Ui, mark, false),
                     .layout = .{ .sizing = .{ .width = .fixed(mark.size[0] * grown), .height = .fixed(mark.size[1] * grown) } },
                 });
             } else _ = animate(ui, id.child("mark"), f32, 0, .{ .tween = .{ .duration = 0 } });
@@ -3534,17 +3655,17 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             // The grow weights split the track at the value,
             // so the thumb lands in place without last frame's width.
             ui.box(.{
-                .decoration = decorationOf(filled, false),
+                .decoration = decorationOf(Ui, filled, false),
                 .layout = .{ .sizing = .{ .width = .growWeighted(fraction), .height = .fixed(filled.size[1]) } },
             });
             const thumb_id = id.child("thumb");
             ui.box(.{
                 .id = thumb_id,
-                .decoration = decorationOf(thumb, false),
+                .decoration = decorationOf(Ui, thumb, false),
                 .layout = .{ .sizing = .{ .width = .fixed(thumb.size[0]), .height = .fixed(thumb.size[1]) } },
             });
             ui.box(.{
-                .decoration = decorationOf(empty, false),
+                .decoration = decorationOf(Ui, empty, false),
                 .layout = .{ .sizing = .{ .width = .growWeighted(1 - fraction), .height = .fixed(empty.size[1]) } },
             });
             if (options.ticks) if (options.step) |step| self.sliderTicks(ui, id, thumb.size[0], fraction, step, options, state);
@@ -3571,7 +3692,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 const tick = if (at < fraction) filled else empty;
                 ui.box(.{
                     .floating = .{ .attach_to = .parent, .anchor = .center_left, .attach_point = .center_left, .offset = .{ thumb_side / 2 + at * travel - tick.size[0] / 2, 0 }, .z = 1, .capture = false },
-                    .decoration = decorationOf(tick, false),
+                    .decoration = decorationOf(Ui, tick, false),
                     .layout = .{ .sizing = .{ .width = .fixed(tick.size[0]), .height = .fixed(tick.size[1]) } },
                 });
             }
@@ -3586,7 +3707,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 std.fmt.bufPrint(&digits, "{d:.2}", .{value}) catch "";
             ui.open(.{
                 .floating = .{ .attach_to = .{ .element = thumb_id }, .anchor = .bottom_center, .attach_point = .top_center, .offset = .{ 0, -bubble.gap }, .z = popup_layer, .capture = false },
-                .decoration = decorationOf(bubble, false),
+                .decoration = decorationOf(Ui, bubble, false),
                 .layout = .{ .padding = bubble.padding, .child_alignment = .{ .x = .center, .y = .center } },
             });
             ui.text(shown, singleLine(bubble.text));
@@ -3792,7 +3913,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 .disabled = options.disabled,
                 .cursor = if (options.disabled) null else .text,
                 .semantics = .{ .role = .text_field, .label = if (options.label.len != 0) options.label else options.placeholder, .value = .{ .text = text.slice() } },
-                .decoration = decorationOf(field, ui.focused(id)),
+                .decoration = decorationOf(Ui, field, ui.focused(id)),
                 .layout = .{
                     .sizing = .{ .width = options.width, .height = .fixed(field.size[1]) },
                     .padding = field.padding,
@@ -3825,7 +3946,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             if (options.trailing.len != 0) ui.text(options.trailing, singleLine(self.style(ui, .text_field_trailing, state).text));
             if (options.shortcut.len != 0 and text.len == 0 and !focused) {
                 const hint = self.style(ui, .search_field_shortcut, state);
-                ui.open(.{ .decoration = decorationOf(hint, false), .layout = .{ .padding = hint.padding, .child_alignment = .{ .y = .center } } });
+                ui.open(.{ .decoration = decorationOf(Ui, hint, false), .layout = .{ .padding = hint.padding, .child_alignment = .{ .y = .center } } });
                 ui.text(options.shortcut, singleLine(hint.text));
                 ui.close();
             }
@@ -3836,7 +3957,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                     .interactive = true,
                     .cursor = .pointer,
                     .semantics = .{ .role = .button, .label = "Clear" },
-                    .decoration = decorationOf(clear, false),
+                    .decoration = decorationOf(Ui, clear, false),
                     .layout = .{ .sizing = .{ .width = .fixed(clear.size[1]), .height = .fixed(clear.size[1]) }, .child_alignment = .{ .x = .center, .y = .center } },
                 });
                 self.icon(ui, .close, clear);
@@ -3985,7 +4106,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 .disabled = options.disabled,
                 .cursor = if (options.disabled) null else .pointer,
                 .semantics = .{ .role = .combo_box, .label = options.label, .value = .{ .text = selected_label }, .state = .{ .expanded = popup.open } },
-                .decoration = decorationOf(look, focusShown(ui, id)),
+                .decoration = decorationOf(Ui, look, focusShown(ui, id)),
                 .layout = .{
                     .sizing = .{ .width = width, .height = if (wraps_label) .fitBetween(look.size[1], std.math.inf(f32)) else .fixed(look.size[1]) },
                     .padding = look.padding,
@@ -4035,7 +4156,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                     .focusable = true,
                     .cursor = .pointer,
                     .semantics = .{ .role = .option, .label = option_label, .state = .{ .selected = index == selected } },
-                    .decoration = decorationOf(option, focusShown(ui, option_id)),
+                    .decoration = decorationOf(Ui, option, focusShown(ui, option_id)),
                     .layout = .{
                         .sizing = .{ .width = .grow, .height = .fixed(option.size[1]) },
                         .padding = option.padding,
@@ -4115,7 +4236,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 .focusable = interactive,
                 .cursor = if (interactive) .pointer else null,
                 .semantics = if (interactive) .{ .role = .button, .label = options.label } else null,
-                .decoration = decorationOf(look, interactive and focusShown(ui, id)),
+                .decoration = decorationOf(Ui, look, interactive and focusShown(ui, id)),
                 .effects = if (look.shadow != null or scale != 1) &effects else null,
                 .layout = .{
                     .direction = .top_to_bottom,
@@ -4489,7 +4610,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             ui.close();
             const effects: Ui.Effects = .{ .shadow = body.shadow };
             ui.open(.{
-                .decoration = decorationOf(body, false),
+                .decoration = decorationOf(Ui, body, false),
                 .effects = if (body.shadow != null) &effects else null,
                 .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .grow }, .padding = body.padding, .child_gap = body.gap },
             });
@@ -4542,7 +4663,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             ui.open(.{
                 .id = id,
                 .semantics = .{ .role = .group, .label = options.label },
-                .decoration = decorationOf(bar, false),
+                .decoration = decorationOf(Ui, bar, false),
                 .layout = .{
                     .sizing = if (pill) .{ .height = .fixed(bar.size[1]) } else .{ .width = .grow },
                     .padding = bar.padding,
@@ -4562,7 +4683,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                     .focusable = is_selected,
                     .cursor = .pointer,
                     .semantics = .{ .role = .radio, .label = tab_label, .state = .{ .checked = is_selected, .selected = is_selected } },
-                    .decoration = decorationOf(look, focusShown(ui, tab_id)),
+                    .decoration = decorationOf(Ui, look, focusShown(ui, tab_id)),
                     .layout = .{ .sizing = .{ .height = .fixed(look.size[1]) }, .padding = look.padding, .child_alignment = .{ .x = .center, .y = .center } },
                 });
                 ui.text(tab_label, singleLine(look.text));
@@ -4591,7 +4712,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             const effects: Ui.Effects = .{ .shadow = look.shadow };
             ui.box(.{
                 .floating = .{ .attach_to = .parent, .anchor = point, .attach_point = point, .offset = .{ placed[0], 0 }, .z = 0, .capture = false },
-                .decoration = decorationOf(look, false),
+                .decoration = decorationOf(Ui, look, false),
                 .effects = if (look.shadow != null) &effects else null,
                 .layout = .{ .sizing = .{ .width = .fixed(placed[1]), .height = .fixed(look.size[1]) } },
             });
@@ -4664,7 +4785,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                     .focusable = focusable_row == index,
                     .cursor = .pointer,
                     .semantics = .{ .role = .option, .label = item.label, .state = .{ .selected = is_selected } },
-                    .decoration = decorationOf(look, focusShown(ui, row_id)),
+                    .decoration = decorationOf(Ui, look, focusShown(ui, row_id)),
                     .layout = .{
                         .sizing = .{ .width = .grow, .height = .fixed(look.size[1]) },
                         .padding = look.padding,
@@ -4768,7 +4889,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 .focusable = true,
                 .cursor = .pointer,
                 .semantics = .{ .role = .link, .label = accessible_name },
-                .decoration = decorationOf(look, focusShown(ui, crumb_id)),
+                .decoration = decorationOf(Ui, look, focusShown(ui, crumb_id)),
                 .layout = .{
                     .sizing = .{ .width = .fitBetween(look.size[1], std.math.inf(f32)), .height = .fixed(look.size[1]) },
                     .padding = look.padding,
@@ -4850,7 +4971,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                     },
                 });
                 ui.box(.{
-                    .decoration = decorationOf(circle, false),
+                    .decoration = decorationOf(Ui, circle, false),
                     .layout = .{ .sizing = .{ .width = .fixed(circle.size[0]), .height = .fixed(circle.size[1]) } },
                 });
                 ui.text(option_label, singleLine(row.text));
@@ -4898,7 +5019,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             ui.open(.{
                 .id = id,
                 .semantics = .{ .role = .group, .label = options.label },
-                .decoration = decorationOf(groove, false),
+                .decoration = decorationOf(Ui, groove, false),
                 .layout = .{ .sizing = .{ .height = .fixed(groove.size[1]) }, .padding = groove.padding, .child_alignment = .{ .y = .center } },
             });
             self.slidingIndicator(ui, id, id.indexedChild("segment", chosen), .segmented_thumb, 0, .center_left);
@@ -4919,7 +5040,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                     .focusable = is_selected,
                     .cursor = .pointer,
                     .semantics = .{ .role = .radio, .label = segment_label, .state = .{ .checked = is_selected, .selected = is_selected } },
-                    .decoration = decorationOf(look, focusShown(ui, segment_id)),
+                    .decoration = decorationOf(Ui, look, focusShown(ui, segment_id)),
                     .layout = .{ .sizing = .{ .height = .fixed(look.size[1]) }, .padding = look.padding, .child_alignment = .{ .x = .center, .y = .center } },
                 });
                 ui.text(segment_label, singleLine(look.text));
@@ -5070,7 +5191,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                     .value = .{ .range = .{ .value = current, .min = options.min, .max = options.max, .step = options.step } },
                     .actions = .initOne(.adjust),
                 },
-                .decoration = decorationOf(container, ui.focused(id)),
+                .decoration = decorationOf(Ui, container, ui.focused(id)),
                 .layout = .{ .sizing = .{ .height = .fitBetween(container.size[1], std.math.inf(f32)) }, .child_alignment = .{ .y = .center } },
             });
             self.stepperButton(ui, decrement_id, .number_stepper_decrement, options.disabled or current <= options.min, "Decrease");
@@ -5104,7 +5225,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 .disabled = disabled,
                 .cursor = if (disabled) null else .pointer,
                 .semantics = .{ .role = .button, .label = accessible_name },
-                .decoration = decorationOf(look, false),
+                .decoration = decorationOf(Ui, look, false),
                 .layout = .{ .sizing = .{ .width = .fixed(look.size[1]), .height = .fixed(look.size[1]) }, .child_alignment = .{ .x = .center, .y = .center } },
             });
             ui.text(look.glyph, singleLine(look.text));
@@ -5180,7 +5301,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 .disabled = options.disabled,
                 .cursor = if (options.disabled) null else .pointer,
                 .semantics = .{ .role = .button, .label = options.label },
-                .decoration = decorationOf(look, focusShown(ui, id)),
+                .decoration = decorationOf(Ui, look, focusShown(ui, id)),
                 .effects = if (scale != 1) &effects else null,
                 .layout = .{ .sizing = .{ .width = .fixed(control.size[1]), .height = .fixed(control.size[1]) }, .child_alignment = .{ .x = .center, .y = .center } },
             });
@@ -5275,7 +5396,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                     .state = .{ .checked = if (options.selected != null) is_selected else null },
                     .actions = if (options.closable) .initOne(.dismiss) else .initEmpty(),
                 },
-                .decoration = decorationOf(look, focusShown(ui, id)),
+                .decoration = decorationOf(Ui, look, focusShown(ui, id)),
                 .layout = .{
                     .sizing = .{ .height = .fixed(look.size[1]) },
                     .padding = look.padding,
@@ -5301,7 +5422,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                     .interactive = !options.disabled,
                     .cursor = if (options.disabled) null else .pointer,
                     .semantics = .{ .role = .button, .label = "Remove" },
-                    .decoration = decorationOf(close, false),
+                    .decoration = decorationOf(Ui, close, false),
                     .layout = .{ .sizing = .{ .width = .fixed(close.size[1]), .height = .fixed(close.size[1]) }, .child_alignment = .{ .x = .center, .y = .center } },
                 });
                 self.icon(ui, .close, close);
@@ -5346,13 +5467,13 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             });
             if (content.len != 0) ui.text(content, singleLine(row.text));
             ui.open(.{
-                .decoration = decorationOf(track, focusShown(ui, id)),
+                .decoration = decorationOf(Ui, track, focusShown(ui, id)),
                 .layout = .{ .sizing = .{ .width = .fixed(track.size[0]), .height = .fixed(track.size[1]) } },
             });
             const effects: Ui.Effects = .{ .shadow = thumb.shadow };
             ui.box(.{
                 .floating = .{ .attach_to = .parent, .anchor = .center_left, .attach_point = .center_left, .offset = .{ inset + placed[0], 0 }, .z = 1, .capture = false },
-                .decoration = decorationOf(thumb, false),
+                .decoration = decorationOf(Ui, thumb, false),
                 .effects = if (thumb.shadow != null) &effects else null,
                 .layout = .{ .sizing = .{ .width = .fixed(placed[1]), .height = .fixed(thumb.size[1]) } },
             });
@@ -5693,7 +5814,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 .disabled = options.disabled,
                 .cursor = if (options.disabled) null else .pointer,
                 .semantics = .{ .role = .menu_item, .label = content, .state = .{ .checked = options.checked } },
-                .decoration = decorationOf(look, focusShown(ui, item_id)),
+                .decoration = decorationOf(Ui, look, focusShown(ui, item_id)),
                 .layout = .{
                     .sizing = .{ .width = .grow, .height = .fixed(look.size[1]) },
                     .padding = look.padding,
@@ -5932,7 +6053,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 .cursor = .pointer,
                 .semantics = .{ .role = .button, .label = "Close" },
                 .floating = .{ .attach_to = .parent, .anchor = .top_right, .attach_point = .top_right, .offset = .{ -close.padding.right, close.padding.top }, .z = 0 },
-                .decoration = decorationOf(close, focusShown(ui, close_id)),
+                .decoration = decorationOf(Ui, close, focusShown(ui, close_id)),
                 .layout = .{ .sizing = .{ .width = .fixed(close.size[1]), .height = .fixed(close.size[1]) }, .child_alignment = .{ .x = .center, .y = .center } },
             });
             self.icon(ui, .close, close);
@@ -6094,7 +6215,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             ui.open(.{
                 .id = id,
                 .semantics = .{ .role = .status, .label = if (options.title.len != 0) options.title else options.message, .actions = if (options.dismissible) .initOne(.dismiss) else .initEmpty() },
-                .decoration = decorationOf(look, false),
+                .decoration = decorationOf(Ui, look, false),
                 .layout = .{ .sizing = .{ .width = .grow }, .padding = look.padding, .child_gap = look.gap, .child_alignment = .{ .y = .center } },
             });
             var icon_look = look;
@@ -6206,7 +6327,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             ui.open(.{
                 .id = id,
                 .semantics = .{ .role = .label, .label = accessible_label },
-                .decoration = decorationOf(look, false),
+                .decoration = decorationOf(Ui, look, false),
                 .layout = .{
                     .sizing = .{ .width = .fitBetween(look.size[1], std.math.inf(f32)), .height = .fitBetween(look.size[1], std.math.inf(f32)) },
                     .padding = look.padding,
@@ -6222,7 +6343,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             ui.box(.{
                 .id = id,
                 .semantics = .{ .role = .label, .label = options.label },
-                .decoration = decorationOf(dot, false),
+                .decoration = decorationOf(Ui, dot, false),
                 .layout = .{ .sizing = .{ .width = .fixed(dot.size[0]), .height = .fixed(dot.size[1]) } },
             });
         }
@@ -6376,13 +6497,13 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 .circle_diameter => |diameter| {
                     var circle = self.style(ui, .skeleton_circle, .idle);
                     if (shimmering) circle.background = self.pulsed(ui, circle.background);
-                    ui.box(.{ .id = id, .semantics = semantics, .decoration = decorationOf(circle, false), .layout = .{ .sizing = .{ .width = .fixed(diameter), .height = .fixed(diameter) } } });
+                    ui.box(.{ .id = id, .semantics = semantics, .decoration = decorationOf(Ui, circle, false), .layout = .{ .sizing = .{ .width = .fixed(diameter), .height = .fixed(diameter) } } });
                 },
             }
         }
 
         fn sweptPiece(self: Self, ui: *Ui, piece_id: zui.Id, look: SkinStyle, width: zui.Sizing, height: zui.Sizing, semantics: ?zui.Semantics, shimmering: bool) void {
-            ui.open(.{ .id = piece_id, .semantics = semantics, .clip = .both, .decoration = decorationOf(look, false), .layout = .{ .sizing = .{ .width = width, .height = height } } });
+            ui.open(.{ .id = piece_id, .semantics = semantics, .clip = .both, .decoration = decorationOf(Ui, look, false), .layout = .{ .sizing = .{ .width = width, .height = height } } });
             if (shimmering) self.shimmerOver(ui, piece_id);
             ui.close();
         }
@@ -6427,12 +6548,12 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             ui.open(.{
                 .id = id,
                 .semantics = .{ .role = .progress_bar, .label = options.label, .value = if (done) |fraction| .{ .range = .{ .value = fraction } } else .none },
-                .decoration = decorationOf(track, false),
+                .decoration = decorationOf(Ui, track, false),
                 .layout = .{ .sizing = .{ .width = options.width, .height = .fixed(track.size[1]) } },
             });
             if (done) |fraction| {
                 const shown = animate(ui, id.child("fill"), f32, fraction, fill.motion);
-                if (shown > 0) ui.box(.{ .decoration = decorationOf(fill, false), .layout = .{ .sizing = .{ .width = .percent(shown), .height = .grow } } });
+                if (shown > 0) ui.box(.{ .decoration = decorationOf(Ui, fill, false), .layout = .{ .sizing = .{ .width = .percent(shown), .height = .grow } } });
             } else {
                 ui.requestFrame();
                 const phase = loopPhase(ui, progress_period_seconds);
@@ -6444,7 +6565,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                     fill.background = faded(color, progress_pulse_least_alpha + (1 - progress_pulse_least_alpha) * wave);
                 };
                 ui.box(.{ .layout = .{ .sizing = .{ .width = .percent(lead), .height = .grow } } });
-                ui.box(.{ .decoration = decorationOf(fill, false), .layout = .{ .sizing = .{ .width = .percent(progress_indeterminate_share), .height = .grow } } });
+                ui.box(.{ .decoration = decorationOf(Ui, fill, false), .layout = .{ .sizing = .{ .width = .percent(progress_indeterminate_share), .height = .grow } } });
             }
             ui.close();
         }
@@ -6476,7 +6597,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             if (options.icon) |name| {
                 const circle = self.style(ui, .empty_state_illustration, .idle);
                 ui.open(.{
-                    .decoration = decorationOf(circle, false),
+                    .decoration = decorationOf(Ui, circle, false),
                     .layout = .{ .sizing = .{ .width = .fixed(circle.size[0]), .height = .fixed(circle.size[1]) }, .child_alignment = .{ .x = .center, .y = .center } },
                 });
                 self.icon(ui, name, self.style(ui, .empty_state_icon, .idle));
@@ -6552,7 +6673,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 const dot_side = @max(side / 4, avatar_presence_least_side) + 2 * ringed_width;
                 ui.box(.{
                     .floating = .{ .attach_to = .parent, .anchor = .bottom_right, .attach_point = .bottom_right, .z = 1, .capture = false },
-                    .decoration = decorationOf(dot, false),
+                    .decoration = decorationOf(Ui, dot, false),
                     .layout = .{ .sizing = .{ .width = .fixed(dot_side), .height = .fixed(dot_side) } },
                 });
             }
@@ -6849,7 +6970,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
         }
 
         fn overlayDecorationOf(look: SkinStyle) Ui.Decoration {
-            var decoration = decorationOf(look, false);
+            var decoration = decorationOf(Ui, look, false);
             decoration.background = look.backgroundOverBackdrop();
             return decoration;
         }
@@ -6885,30 +7006,9 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             return @round(units * steps_per_unit) / steps_per_unit;
         }
 
-        fn singleLine(text_style: TextStyle) TextStyle {
-            var single_line = text_style;
-            single_line.wrap = .none;
-            return single_line;
-        }
-
-        /// A text entry uses `ui.focused` instead, as its ring shows however it
-        /// was focused.
-        fn focusShown(ui: *const Ui, id: zui.Id) bool {
-            return ui.focused(id) and ui.focusVisible();
-        }
-
         fn textEntryStateOf(ui: *const Ui, id: zui.Id, disabled: bool) zui.WidgetState {
             const own = stateOf(ui, id, disabled);
             return if (own == .idle and ui.focused(id)) .focused else own;
-        }
-
-        fn decorationOf(look: SkinStyle, focused: bool) Ui.Decoration {
-            return .{
-                .background = look.background,
-                .border = if (focused) look.focus_ring else look.border,
-                .corner_radius = look.corner_radius,
-                .corner_shape = look.corner_shape,
-            };
         }
 
         /// Excludes keyboard activation, which says nothing about where the

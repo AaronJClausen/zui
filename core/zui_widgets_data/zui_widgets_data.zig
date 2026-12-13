@@ -13,6 +13,13 @@
 const std = @import("std");
 const zui = @import("zui");
 const zui_widgets = @import("zui_widgets");
+const decorationOf = zui_widgets.decorationOf;
+const focusShown = zui_widgets.focusShown;
+const singleLine = zui_widgets.singleLine;
+const actionSteps = zui_widgets.actionSteps;
+const rowsBefore = zui_widgets.VisibleRows.rowsBefore;
+const heightOf = zui_widgets.VisibleRows.heightOf;
+const faded = zui_widgets.faded;
 const zui_color = @import("zui_color");
 
 /// Keys in storage the application owns, kept in order, such as a table's
@@ -188,7 +195,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             comptime checkRows(Row, @TypeOf(rows));
             var result: TableResult = .{};
             const state = ui.state(id, TableState);
-            const count = rowCount(rows);
+            const count = RowSource(Row).count(rows);
             const body_id = id.child("body");
             const rows_id = id.child("rows");
             const row_look = self.widgets.style(ui, .table_row, .idle);
@@ -198,8 +205,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             if (ui.focused(body_id) and count != 0) tableKeys(ui, body_id, Row, rows, count, options, state, row_height, view_height, &result);
 
             const offset = ui.scrollOffset(body_id)[1];
-            const last = @min(count, rowsBefore(offset + view_height, row_height, .up) + 1);
-            const first = @min(last, rowsBefore(offset, row_height, .down) -| 1);
+            const visible = zui_widgets.visibleRows(count, offset, view_height, row_height);
             const overflows = heightOf(count, row_height) > view_height;
             const gutter = if (overflows) self.widgets.style(ui, .scroll_track, .idle).size[0] else 0;
 
@@ -215,13 +221,13 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                 .layout = .{ .direction = .top_to_bottom, .sizing = .grow_both },
             });
             ui.open(.{ .id = rows_id, .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .grow }, .padding = .{ .right = gutter } } });
-            if (first != 0) spacer(ui, heightOf(first, row_height));
+            visible.spaceBefore(ui);
             const keyboard_on_rows = ui.focused(body_id) and ui.focusVisible();
-            for (first..last) |index| {
-                const row = rowAt(Row, rows, index);
+            for (visible.first..visible.last) |index| {
+                const row = RowSource(Row).at(rows, index);
                 self.tableRow(ui, id, Row, rows, &row, index, options, state, keyboard_on_rows, row_height, &result);
             }
-            if (last != count) spacer(ui, heightOf(count - last, row_height));
+            visible.spaceAfter(ui);
             ui.close();
             self.widgets.scrollbar(ui, body_id, rows_id, .y, .{});
             ui.close();
@@ -249,7 +255,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                     .home => cursor = 0,
                     .end => cursor = count - 1,
                     .space => if (options.selection) |selection| {
-                        const key = keyOf(Row, options, &rowAt(Row, rows, cursor), cursor);
+                        const key = keyOf(Row, options, &RowSource(Row).at(rows, cursor), cursor);
                         if (only_cursor) _ = selection.toggle(key) else selection.only(key);
                         state.range_anchor_plus_one = cursor + 1;
                         result.selection_changed = true;
@@ -266,7 +272,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                 moved = true;
                 if (only_cursor) continue;
                 if (options.selection) |selection| {
-                    const key = keyOf(Row, options, &rowAt(Row, rows, cursor), cursor);
+                    const key = keyOf(Row, options, &RowSource(Row).at(rows, cursor), cursor);
                     if (from != cursor or !selection.contains(key) or selection.len != 1) {
                         selection.only(key);
                         state.range_anchor_plus_one = cursor + 1;
@@ -309,7 +315,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                     .focusable = sortable,
                     .cursor = if (sortable) .pointer else null,
                     .semantics = .{ .role = if (sortable) .button else .label, .label = label, .state = .{ .selected = sorted } },
-                    .decoration = decorationOf(look, sortable and focusShown(ui, cell_id)),
+                    .decoration = decorationOf(Ui, look, sortable and focusShown(ui, cell_id)),
                     .layout = .{
                         .sizing = .{ .width = columnSizing(ui, Row, options, column_index), .height = .grow },
                         .child_gap = look.gap,
@@ -394,7 +400,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                 .id = row_id,
                 .interactive = true,
                 .semantics = .{ .role = .option, .label = if (options.columns.len != 0) options.columns[0].text(row, &label_buffer) else "", .state = .{ .selected = selected } },
-                .decoration = decorationOf(look, keyboard_on_rows and state.keyboard_row_plus_one == index + 1),
+                .decoration = decorationOf(Ui, look, keyboard_on_rows and state.keyboard_row_plus_one == index + 1),
                 .layout = .{ .sizing = .{ .width = .grow, .height = .fixed(row_height) }, .padding = .{ .left = look.padding.left, .right = look.padding.right }, .child_gap = look.gap, .child_alignment = .{ .y = .center } },
             });
             for (options.columns, 0..) |column, column_index| {
@@ -420,9 +426,9 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
 
         /// `from` and `to` in either order.
         fn selectRange(comptime Row: type, rows: anytype, options: TableOptions(Row), selection: *KeySet, from: usize, to: usize) void {
-            const last = @min(@max(from, to), rowCount(rows) -| 1);
+            const last = @min(@max(from, to), RowSource(Row).count(rows) -| 1);
             for (@min(from, to)..last + 1) |index| {
-                if (!selection.insert(keyOf(Row, options, &rowAt(Row, rows, index), index))) return;
+                if (!selection.insert(keyOf(Row, options, &RowSource(Row).at(rows, index), index))) return;
             }
         }
 
@@ -571,7 +577,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                     .id = row_id,
                     .interactive = true,
                     .semantics = .{ .role = .option, .label = options.label(node), .state = .{ .selected = selected, .expanded = if (children.len != 0) expanded else null } },
-                    .decoration = decorationOf(look, keyboard_on_rows and state.keyboard_key == key),
+                    .decoration = decorationOf(Ui, look, keyboard_on_rows and state.keyboard_key == key),
                     .layout = .{
                         .sizing = .{ .width = .grow, .height = .fixed(look.size[1]) },
                         .padding = .{ .left = look.padding.left + indent, .right = look.padding.right },
@@ -1632,7 +1638,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                 .focusable = true,
                 .cursor = .pointer,
                 .semantics = .{ .role = .button, .label = label },
-                .decoration = decorationOf(look, focusShown(ui, button_id)),
+                .decoration = decorationOf(Ui, look, focusShown(ui, button_id)),
                 .layout = .{ .sizing = .{ .width = .fixed(look.size[1]), .height = .fixed(look.size[1]) }, .child_alignment = .{ .x = .center, .y = .center } },
             });
             ui.text(look.glyph, singleLine(look.text));
@@ -1664,7 +1670,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                     .label = std.fmt.bufPrint(&label_buffer, "{s} {d} {s} {d}", .{ names.weekdays[@intFromEnum(shown.weekday())], shown.day, names.months[shown.month - 1], shown.year }) catch "",
                     .state = .{ .selected = range_ends or in_range },
                 },
-                .decoration = decorationOf(look, keyboard_here),
+                .decoration = decorationOf(Ui, look, keyboard_here),
                 .layout = .{ .sizing = .{ .width = .fixed(side), .height = .fixed(side) }, .child_alignment = .{ .x = .center, .y = .center } },
             });
             ui.text(std.fmt.bufPrint(&number_buffer, "{d}", .{shown.day}) catch "", singleLine(look.text));
@@ -1826,7 +1832,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                 .focusable = true,
                 .cursor = .text,
                 .semantics = .{ .role = .slider, .label = label, .value = .{ .range = .{ .value = @floatFromInt(value), .min = 0, .max = @floatFromInt(most), .step = @floatFromInt(step) } } },
-                .decoration = decorationOf(look, focusShown(ui, segment_id)),
+                .decoration = decorationOf(Ui, look, focusShown(ui, segment_id)),
                 .layout = .{ .sizing = .{ .width = .fitBetween(look.size[0], std.math.inf(f32)), .height = .fitBetween(look.size[1], std.math.inf(f32)) }, .padding = .{ .left = look.padding.left, .right = look.padding.right }, .child_alignment = .{ .x = .center, .y = .center } },
             });
             ui.text(std.fmt.bufPrint(&digits, "{d:0>2}", .{value}) catch "", singleLine(look.text));
@@ -1864,8 +1870,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                 if (cursor_top < offset) ui.setScrollOffset(list_id, .{ 0, cursor_top });
                 if (cursor_top + row_height > offset + view_height) ui.setScrollOffset(list_id, .{ 0, cursor_top + row_height - view_height });
             }
-            const last = @min(count, rowsBefore(offset + view_height, row_height, .up) + 1);
-            const first = @min(last, rowsBefore(offset, row_height, .down) -| 1);
+            const visible = zui_widgets.visibleRows(count, offset, view_height, row_height);
             ui.open(.{
                 .id = list_id,
                 .focusable = true,
@@ -1873,9 +1878,9 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                 .semantics = .{ .role = .list_box, .label = "Times" },
                 .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .fixed(time_list_width * ui.environment().text_scale), .height = .fixed(view_height) } },
             });
-            if (first != 0) spacer(ui, heightOf(first, row_height));
+            visible.spaceBefore(ui);
             const keyboard_on_rows = ui.focused(list_id) and ui.focusVisible();
-            for (first..last) |index| {
+            for (visible.first..visible.last) |index| {
                 const row_id = list_id.indexedChild("time", index);
                 const shown_time: Time = .fromMinutes(@intCast(index * step));
                 if (ui.clicked(row_id)) {
@@ -1890,13 +1895,13 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                     .interactive = true,
                     .cursor = .pointer,
                     .semantics = .{ .role = .option, .label = label, .state = .{ .selected = index == nearest } },
-                    .decoration = decorationOf(look, keyboard_on_rows and state.keyboard_row == index),
+                    .decoration = decorationOf(Ui, look, keyboard_on_rows and state.keyboard_row == index),
                     .layout = .{ .sizing = .{ .width = .grow, .height = .fixed(row_height) }, .padding = .{ .left = look.padding.left, .right = look.padding.right }, .child_alignment = .{ .y = .center } },
                 });
                 ui.text(label, singleLine(look.text));
                 ui.close();
             }
-            if (last != count) spacer(ui, heightOf(count - last, row_height));
+            visible.spaceAfter(ui);
             ui.close();
             return chosen;
         }
@@ -2011,24 +2016,12 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                 .focusable = true,
                 .cursor = .pointer,
                 .semantics = .{ .role = .button, .label = label },
-                .decoration = decorationOf(look, focusShown(ui, button_id)),
+                .decoration = decorationOf(Ui, look, focusShown(ui, button_id)),
                 .layout = .{ .sizing = .{ .width = .fixed(side), .height = .fixed(side) }, .child_alignment = .{ .x = .center, .y = .center } },
             });
             self.widgets.icon(ui, .chevron_down, self.widgets.style(ui, .dropdown_indicator, state));
             ui.close();
             self.widgets.tooltip(ui, button_id, label, .{});
-        }
-
-        /// The steps `adjust` actions asked of `element_id` this frame, apart
-        /// from the arrows, which a component handles itself.
-        fn actionSteps(ui: *const Ui, element_id: zui.Id) ?i32 {
-            var steps = ui.adjusted(element_id) orelse return null;
-            if (ui.focused(element_id)) for (ui.keyEvents()) |key_event| switch (key_event.key) {
-                .right, .up => steps -|= 1,
-                .left, .down => steps +|= 1,
-                else => {},
-            };
-            return if (steps == 0) null else steps;
         }
 
         fn contextColor(color: zui.Color) Ui.Color {
@@ -2051,29 +2044,6 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                 .tween => |options| zui.motion.tween(ui, id, f32, target, options),
                 .spring => |options| zui.motion.spring(ui, id, f32, target, options),
             };
-        }
-
-        fn decorationOf(look: SkinStyle, focused: bool) Ui.Decoration {
-            return .{
-                .background = look.background,
-                .border = if (focused) look.focus_ring else look.border,
-                .corner_radius = look.corner_radius,
-                .corner_shape = look.corner_shape,
-            };
-        }
-
-        fn focusShown(ui: *const Ui, id: zui.Id) bool {
-            return ui.focused(id) and ui.focusVisible();
-        }
-
-        fn singleLine(text_style: Ui.TextStyle) Ui.TextStyle {
-            var single_line = text_style;
-            single_line.wrap = .none;
-            return single_line;
-        }
-
-        fn spacer(ui: *Ui, height: f32) void {
-            ui.box(.{ .layout = .{ .sizing = .{ .width = .grow, .height = .fixed(height) } } });
         }
 
         /// The pointer, at its last press, inside the element as it was
@@ -2926,32 +2896,11 @@ fn commandAt(commands: []const Command, query: []const u8, position: usize) ?usi
     return null;
 }
 
-/// `color` with its alpha scaled by `share`, in any context's color type.
-fn faded(color: anytype, share: f32) @TypeOf(color) {
-    var clear = color;
-    clear.a = 0;
-    return clear.mix(color, share);
-}
-
 /// How far the arrows move a split pane's divider or a column's edge.
 const keyboard_step = 16;
 const divider_hover_seconds = 0.15;
 /// Measured for a row's height, which no text of the row may outgrow.
 const line_sample = "Ag";
-
-const Rounding = enum { up, down };
-
-fn rowsBefore(length: f32, row_height: f32, rounding: Rounding) usize {
-    const rows = @max(length, 0) / row_height;
-    return @intFromFloat(switch (rounding) {
-        .up => @ceil(rows),
-        .down => @floor(rows),
-    });
-}
-
-fn heightOf(rows: usize, row_height: f32) f32 {
-    return @as(f32, @floatFromInt(rows)) * row_height;
-}
 
 fn TreeWalk(comptime Node: type) type {
     return struct {
@@ -2989,18 +2938,8 @@ fn TreeWalk(comptime Node: type) type {
     };
 }
 
-fn rowCount(rows: anytype) usize {
-    return if (comptime isListOfRows(@TypeOf(rows))) rows.len else rows.count();
-}
-
-fn rowAt(comptime Row: type, rows: anytype, index: usize) Row {
-    return if (comptime isListOfRows(@TypeOf(rows))) rows[index] else rows.row(index);
-}
-
-fn isListOfRows(comptime Rows: type) bool {
-    const info = @typeInfo(Rows);
-    if (info != .pointer) return false;
-    return info.pointer.size == .slice or (info.pointer.size == .one and @typeInfo(info.pointer.child) == .array);
+fn RowSource(comptime Row: type) type {
+    return zui_widgets.ItemSource(Row, "row");
 }
 
 fn checkRows(comptime Row: type, comptime Rows: type) void {

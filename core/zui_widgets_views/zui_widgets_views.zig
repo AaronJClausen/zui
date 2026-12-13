@@ -10,6 +10,14 @@
 const std = @import("std");
 const zui = @import("zui");
 const zui_widgets = @import("zui_widgets");
+const decorationOf = zui_widgets.decorationOf;
+const focusShown = zui_widgets.focusShown;
+const singleLine = zui_widgets.singleLine;
+const actionSteps = zui_widgets.actionSteps;
+const rowsBefore = zui_widgets.VisibleRows.rowsBefore;
+const heightOf = zui_widgets.VisibleRows.heightOf;
+const keyboard_scroll_step = zui_widgets.keyboard_scroll_step;
+const LineSource = zui_widgets.ItemSource([]const u8, "line");
 
 /// One series of a chart, named in its legend and tooltip.
 pub const Series = struct {
@@ -157,7 +165,7 @@ pub fn Views(comptime UiType: type, comptime Skin: type) type {
         pub fn codeView(self: Self, ui: *Ui, id: zui.Id, lines: anytype, options: CodeViewOptions) void {
             comptime checkLines(@TypeOf(lines));
             const state = ui.state(id, CodeViewState);
-            const count = lineCount(lines);
+            const count = LineSource.count(lines);
             const body_id = id.child("body");
             const columns_id = id.child("columns");
             const latest_id = id.child("latest");
@@ -180,14 +188,13 @@ pub fn Views(comptime UiType: type, comptime Skin: type) type {
             }
             state.* = .{ .offset_last_frame = offset, .following_last_frame = following };
 
-            const last = @min(count, rowsBefore(offset + view_height, line_height, .up) + 1);
-            const first = @min(last, rowsBefore(offset, line_height, .down) -| 1);
+            const visible = zui_widgets.visibleRows(count, offset, view_height, line_height);
             const overflows = heightOf(count, line_height) > view_height;
             const scrollbar_room = if (overflows) self.widgets.style(ui, .scroll_track, .idle).size[0] else 0;
 
             ui.open(.{
                 .id = id,
-                .decoration = decorationOf(container, focusShown(ui, body_id)),
+                .decoration = decorationOf(Ui, container, focusShown(ui, body_id)),
                 .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = options.width, .height = options.height }, .padding = container.padding, .mirrored = .no },
             });
             ui.open(.{
@@ -199,11 +206,11 @@ pub fn Views(comptime UiType: type, comptime Skin: type) type {
             });
             const content_id = id.child("content");
             ui.open(.{ .id = content_id, .layout = .{ .sizing = .{ .width = .grow }, .padding = .{ .right = scrollbar_room } } });
-            if (options.line_numbers) self.codeGutter(ui, count, first, last, line_height);
+            if (options.line_numbers) self.codeGutter(ui, visible);
             ui.open(.{ .id = columns_id, .scroll = .{ .horizontal = true, .vertical = false }, .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .grow } } });
-            if (first != 0) spacer(ui, heightOf(first, line_height));
-            for (first..last) |index| self.codeLine(ui, id, index, lineAt(lines, index), options, line_height);
-            if (last != count) spacer(ui, heightOf(count - last, line_height));
+            visible.spaceBefore(ui);
+            for (visible.first..visible.last) |index| self.codeLine(ui, id, index, LineSource.at(lines, index), options, line_height);
+            visible.spaceAfter(ui);
             ui.close();
             ui.close();
             self.widgets.scrollbar(ui, body_id, content_id, .y, .{});
@@ -250,24 +257,24 @@ pub fn Views(comptime UiType: type, comptime Skin: type) type {
             return moved;
         }
 
-        fn codeGutter(self: Self, ui: *Ui, count: usize, first: usize, last: usize, line_height: f32) void {
+        fn codeGutter(self: Self, ui: *Ui, visible: zui_widgets.VisibleRows) void {
             const gutter = self.widgets.style(ui, .code_view_gutter, .idle);
             const number_style = singleLine(gutter.text);
             var widest_buffer: [number_capacity]u8 = undefined;
-            const widest = std.fmt.bufPrint(&widest_buffer, "{d}", .{@max(count, 1)}) catch "";
+            const widest = std.fmt.bufPrint(&widest_buffer, "{d}", .{@max(visible.count, 1)}) catch "";
             const width = ui.measureText(widest, number_style)[0] + gutter.padding.total(.x);
             ui.open(.{
                 .decoration = .{ .border = gutter.border },
                 .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .fixed(width) }, .padding = .{ .left = gutter.padding.left, .right = gutter.padding.right } },
             });
-            if (first != 0) spacer(ui, heightOf(first, line_height));
-            for (first..last) |index| {
+            visible.spaceBefore(ui);
+            for (visible.first..visible.last) |index| {
                 var number_buffer: [number_capacity]u8 = undefined;
-                ui.open(.{ .layout = .{ .sizing = .{ .width = .grow, .height = .fixed(line_height) }, .child_alignment = .{ .x = .end, .y = .center } } });
+                ui.open(.{ .layout = .{ .sizing = .{ .width = .grow, .height = .fixed(visible.row_height) }, .child_alignment = .{ .x = .end, .y = .center } } });
                 ui.text(std.fmt.bufPrint(&number_buffer, "{d}", .{index + 1}) catch "", number_style);
                 ui.close();
             }
-            if (last != count) spacer(ui, heightOf(count - last, line_height));
+            visible.spaceAfter(ui);
             ui.close();
         }
 
@@ -712,7 +719,7 @@ pub fn Views(comptime UiType: type, comptime Skin: type) type {
                     .value = .{ .range = .{ .value = moved, .min = 0, .max = duration, .step = step } },
                     .actions = .initOne(.adjust),
                 },
-                .decoration = decorationOf(track, focusShown(ui, track_id)),
+                .decoration = decorationOf(Ui, track, focusShown(ui, track_id)),
                 .layout = .{ .sizing = .{ .width = .grow, .height = .fixed(height) } },
             });
             const range = self.widgets.style(ui, .timeline_range, .idle);
@@ -1006,7 +1013,7 @@ pub fn Views(comptime UiType: type, comptime Skin: type) type {
                 .gestures = .{ .custom = true },
                 .floating = floatingAt(onCanvas(view, node.top_left), 1),
                 .semantics = .{ .role = .button, .label = node.title, .state = .{ .selected = selected } },
-                .decoration = decorationOf(look, focusShown(ui, node_id)),
+                .decoration = decorationOf(Ui, look, focusShown(ui, node_id)),
                 .effects = if (look.shadow != null) &effects else null,
                 .layout = .{
                     .direction = .top_to_bottom,
@@ -1094,7 +1101,7 @@ pub fn Views(comptime UiType: type, comptime Skin: type) type {
                 .cursor = .move,
                 .clip = .both,
                 .semantics = .{ .role = .group, .label = options.label, .value = .{ .text = description }, .actions = .initOne(.adjust) },
-                .decoration = decorationOf(frame, focusShown(ui, id)),
+                .decoration = decorationOf(Ui, frame, focusShown(ui, id)),
                 .effects = if (frame.shadow != null) &effects else null,
                 .layout = .{ .sizing = .{ .width = .fixed(size[0]), .height = .fixed(size[1]) }, .mirrored = .no },
             });
@@ -1106,18 +1113,6 @@ pub fn Views(comptime UiType: type, comptime Skin: type) type {
             floatingBox(ui, .{ origin[0] + view.x * scale, origin[1] + view.y * scale }, .{ view.width * scale, view.height * scale }, .{ .background = viewport.background, .border = viewport.border, .corner_radius = viewport.corner_radius }, 1);
             ui.close();
             return before.x != view.x or before.y != view.y;
-        }
-
-        /// Steps of an assistive technology's `adjust` actions, less the
-        /// arrow keys, which each view reads itself.
-        fn actionSteps(ui: *const Ui, element_id: zui.Id) ?i32 {
-            var steps = ui.adjusted(element_id) orelse return null;
-            if (ui.focused(element_id)) for (ui.keyEvents()) |key_event| switch (key_event.key) {
-                .right, .up => steps -|= 1,
-                .left, .down => steps +|= 1,
-                else => {},
-            };
-            return if (steps == 0) null else steps;
         }
 
         fn floatingAt(offset: [2]f32, z: i16) zui.Floating {
@@ -1209,25 +1204,6 @@ pub fn Views(comptime UiType: type, comptime Skin: type) type {
             }
         }
 
-        fn decorationOf(look: SkinStyle, focused: bool) Ui.Decoration {
-            return .{
-                .background = look.background,
-                .border = if (focused) look.focus_ring else look.border,
-                .corner_radius = look.corner_radius,
-                .corner_shape = look.corner_shape,
-            };
-        }
-
-        fn focusShown(ui: *const Ui, id: zui.Id) bool {
-            return ui.focused(id) and ui.focusVisible();
-        }
-
-        fn singleLine(text_style: Ui.TextStyle) Ui.TextStyle {
-            var single_line = text_style;
-            single_line.wrap = .none;
-            return single_line;
-        }
-
         fn zoomed(text_style: Ui.TextStyle, zoom: f32) Ui.TextStyle {
             var scaled = singleLine(text_style);
             scaled.size *= zoom;
@@ -1245,10 +1221,6 @@ pub fn Views(comptime UiType: type, comptime Skin: type) type {
                 border.widths.bottom *= zoom;
             }
             return scaled;
-        }
-
-        fn spacer(ui: *Ui, height: f32) void {
-            ui.box(.{ .layout = .{ .sizing = .{ .width = .grow, .height = .fixed(height) } } });
         }
 
         const PortSide = enum { input, output };
@@ -1453,37 +1425,8 @@ fn containsSorted(sorted: []const usize, wanted: usize) bool {
     return low < sorted.len and sorted[low] == wanted;
 }
 
-const Rounding = enum { up, down };
-
-fn rowsBefore(length: f32, row_height: f32, rounding: Rounding) usize {
-    const rows = @max(length, 0) / row_height;
-    return @intFromFloat(switch (rounding) {
-        .up => @ceil(rows),
-        .down => @floor(rows),
-    });
-}
-
-fn heightOf(rows: usize, row_height: f32) f32 {
-    return @as(f32, @floatFromInt(rows)) * row_height;
-}
-
-fn lineCount(lines: anytype) usize {
-    return if (comptime isListOfLines(@TypeOf(lines))) lines.len else lines.count();
-}
-
-fn lineAt(lines: anytype, index: usize) []const u8 {
-    return if (comptime isListOfLines(@TypeOf(lines))) lines[index] else lines.line(index);
-}
-
-fn isListOfLines(comptime Lines: type) bool {
-    const info = @typeInfo(Lines);
-    if (info != .pointer) return false;
-    if (info.pointer.size == .slice) return info.pointer.child == []const u8;
-    return info.pointer.size == .one and @typeInfo(info.pointer.child) == .array and @typeInfo(info.pointer.child).array.child == []const u8;
-}
-
 fn checkLines(comptime Lines: type) void {
-    if (isListOfLines(Lines)) return;
+    if (LineSource.isList(Lines)) return;
     const info = @typeInfo(Lines);
     const Source = if (info == .pointer and info.pointer.size == .one) info.pointer.child else Lines;
     if (@typeInfo(Source) == .@"struct" and @hasDecl(Source, "count") and @hasDecl(Source, "line")) return;
@@ -1716,7 +1659,6 @@ const latest_label = "Jump to latest";
 const number_capacity = 32;
 const description_capacity = 256;
 const scroll_away_tolerance = 0.5;
-const keyboard_scroll_step = 40;
 const page_steps = 10;
 /// A share of a span too small to draw apart from none.
 const flat_span = 1e-6;
