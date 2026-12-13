@@ -25,9 +25,9 @@ pub const ProducerLink = struct {
     placed_in: ?zui.WindowId = null,
 
     /// Submitting thread. Publishes where `commands`, the frame about to be
-    /// drawn into `window`, shows the stream; false when it does not. Hold
-    /// the newest frame after this call: a frame finished later then wakes
-    /// the submitter.
+    /// drawn into `window`, shows the stream; false when it does not. The
+    /// newest frame is held after this, so a frame finished later wakes the
+    /// submitter again.
     pub fn placeIn(link: *ProducerLink, window: zui.WindowId, id: zui.StreamId, commands: anytype, params: zui.FrameParams) bool {
         const Command = @typeInfo(@TypeOf(commands)).pointer.child;
         const placement = if (@hasField(Command.Payload, "stream")) placementIn(commands, params, id) else null;
