@@ -1,8 +1,6 @@
 const std = @import("std");
 const scaffold_parts = @import("scaffold/parts.zig");
 
-/// Every package directory: `test-all` and `check-all` run in each, and
-/// `fmt` formats each.
 const packages = [_][]const u8{
     "core",
     "text/glyphs",
@@ -30,26 +28,20 @@ const packages = [_][]const u8{
     "profile",
 };
 
-/// Packages that do not build on core, and so take none of its options.
+/// They do not build on core, so they take none of its options.
 const packages_without_core = [_][]const u8{ "text/glyphs", "text/fonts" };
 
-/// Core's options that every package on core declares and passes on.
 const core_options = [_][]const u8{ "zui-debug", "zui-sanitize-thread", "zui-tracy", "zui-profile", "zui-profile-commit" };
 
 const core_modules = [_][]const u8{ "zui", "zui_testing", "zui_widgets", "zui_widgets_data", "zui_widgets_views", "zui_appearance", "zui_async", "zui_tracy", "zui_profile", "zui_locale", "zui_assist", "zui_reflect", "zui_app", "zui_wire", "zui_debug", "zui_motion", "zui_color", "zui_design", "zui_icons", "zui_curves" };
 
-/// Packages with no third-party library, whose module of the same name the
-/// aggregator re-exports. One that links a C library is reached through
-/// `zui.builder.dependency`, so a user fetches only the libraries they use.
+/// A package that links a C library is not re-exported, so a user fetches only the libraries they use.
 const pure_zig_packages = [_][]const u8{ "zui_glyphs", "zui_fonts" };
 
-/// Pure-Zig packages built on core, re-exported with the options core is
-/// given, so that their `zui` is the one the aggregator re-exports.
+/// Re-exported with the options core is given, so that their `zui` is the aggregator's.
 const pure_zig_packages_on_core = [_][]const u8{ "zui_truetype", "zui_tour", "zui_test_card", "zui_review", "zui_profile_viewer", "zui_draw", "zui_gpu" };
 
-/// A dependency's build does not see the arguments after `--`, and installs
-/// into a prefix of its own in the cache, so the aggregator runs and installs
-/// core's executables itself.
+/// A dependency's build sees no arguments after `--` and installs into a prefix of its own, so the aggregator runs and installs these executables itself.
 const core_steps_taking_arguments = [_]struct { step: []const u8, executable: []const u8 }{
     .{ .step = "bench", .executable = "zui-bench" },
     .{ .step = "counts", .executable = "zui-counts" },
@@ -166,8 +158,7 @@ pub fn build(b: *std.Build) void {
     b.step("fmt-md-check", "Fail if any Markdown file is not formatted").dependOn(&markdownFormatter(b, .check).step);
 }
 
-/// The tool that makes an app from the template and adds parts to one. An
-/// app's `add` step runs it as `zui.namedLazyPath("zui-scaffold")`.
+/// The tool that makes an app from the template and adds parts to one.
 fn addScaffold(b: *std.Build) void {
     const module = b.createModule(.{ .root_source_file = b.path("scaffold/scaffold.zig"), .target = b.graph.host, .optimize = .Debug });
     for (scaffold_parts.shell_files) |path| embedFromTemplate(b, module, path);
@@ -192,8 +183,7 @@ fn embedFromTemplate(b: *std.Build, module: *std.Build.Module, path: []const u8)
     module.addAnonymousImport(b.fmt("template/{s}", .{path}), .{ .root_source_file = b.path(b.pathJoin(&.{ "examples/template", path })) });
 }
 
-/// Runs mdformat with the plugin and pinned versions in `tools/mdformat/`,
-/// over every Markdown file git knows that `.mdformat.toml` does not exclude.
+/// Runs mdformat with the plugin and pinned versions in `tools/mdformat/`.
 fn markdownFormatter(b: *std.Build, mode: enum { format, check }) *std.Build.Step.Run {
     const run = b.addSystemCommand(&.{ "uvx", "--quiet", "--from" });
     run.addDirectoryArg(b.path("tools/mdformat"));
@@ -204,8 +194,7 @@ fn markdownFormatter(b: *std.Build, mode: enum { format, check }) *std.Build.Ste
     return run;
 }
 
-/// Compiles one module that imports core's `zui` and the apps through the
-/// aggregator, so `check` fails when an app is built on a second `zui`.
+/// Makes `check` fail when an app is built on a second `zui`.
 fn reexportsCheck(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) *std.Build.Step.Compile {
     const module = b.createModule(.{ .root_source_file = b.path("tests/reexports.zig"), .target = target, .optimize = optimize });
     for ([_][]const u8{ "zui", "zui_app" } ++ pure_zig_packages_on_core) |name| module.addImport(name, b.modules.get(name).?);
@@ -216,10 +205,7 @@ fn forwardStep(b: *std.Build, core: *std.Build.Dependency, name: []const u8) *st
     return b.step(name, core.builder.top_level_steps.get(name).?.description);
 }
 
-/// Runs `zig build <package_step>` in each package's directory as a process
-/// of its own, so no package is fetched or configured until the step runs.
-/// With `selected_packages` given, only in those; one that is no package
-/// fails the step.
+/// Runs `zig build <package_step>` in each package, or only in `selected_packages`, as processes of their own so no package is configured until the step runs.
 fn addStepInEveryPackage(
     b: *std.Build,
     name: []const u8,
@@ -247,14 +233,9 @@ fn addStepInEveryPackage(
     }
 }
 
-/// How a step in every package runs them. `test-all` and `check-all` run
-/// theirs side by side: no package's tests need a quiet machine.
 const PackagesRun = enum {
-    /// Each package's output appears as it is written, but only one package
-    /// runs at a time: the build runner locks an inherited stderr for the
-    /// whole of a child.
+    /// One at a time, because the build runner locks an inherited stderr for the whole of a child.
     one_at_a_time,
-    /// Each package's output is captured and shown when it ends.
     side_by_side,
 };
 
@@ -273,8 +254,6 @@ fn isPackage(name: []const u8) bool {
     } else false;
 }
 
-/// Every name in `values`, each split at its commas, empty names dropped;
-/// null when the option was not given.
 fn splitAtCommas(b: *std.Build, values: ?[]const []const u8) ?[]const []const u8 {
     const given = values orelse return null;
     var names: std.ArrayList([]const u8) = .empty;
@@ -285,9 +264,6 @@ fn splitAtCommas(b: *std.Build, values: ?[]const []const u8) ?[]const []const u8
     return names.items;
 }
 
-/// `zig build <package_step>` in `package`'s directory, with the target,
-/// the optimize mode, the test filter and core's options this build was
-/// given.
 fn runInPackage(b: *std.Build, package: []const u8, package_step: []const u8) *std.Build.Step.Run {
     const run = b.addSystemCommand(&.{ b.graph.zig_exe, "build", package_step });
     const builds_on_core = for (packages_without_core) |without| {

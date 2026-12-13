@@ -341,8 +341,6 @@ const compile_error_cases = [_]struct { name: []const u8, expected_error: []cons
 
 const module_graph = @import("module_graph.zig");
 
-/// Each module imports only `zui` and the modules it names here, which the
-/// compiler holds it to, and the graph they make has no cycle.
 const ZuiModules = module_graph.Modules(&.{
     .{ .name = "zui", .root_source_file = "src/root.zig" },
     .{ .name = "zui_testing", .root_source_file = "zui_testing/zui_testing.zig", .imports = &.{"zui"} },
@@ -367,7 +365,6 @@ const ZuiModules = module_graph.Modules(&.{
     .{ .name = "zui_debug", .root_source_file = "zui_debug/zui_debug.zig", .imports = &.{"zui"}, .test_imports = &.{ "zui_testing", "zui_async", "zui_bench_scenes" } },
 });
 
-/// A module that imports one the graph declares but does not give it.
 const ModuleImportOutsideGraphFixture = module_graph.Modules(&.{
     .{ .name = "zui_fixture_lower", .root_source_file = "tests/compile_errors/module_import_outside_graph/lower.zig", .exposed = false },
     .{ .name = "zui_fixture_upper", .root_source_file = "tests/compile_errors/module_import_outside_graph/upper.zig", .exposed = false },
@@ -465,8 +462,7 @@ pub fn build(b: *std.Build) void {
         compile_error_test_step.dependOn(&failing_object.step);
     }
 
-    // A static library is only built so its documentation can be emitted;
-    // consumers import the module above, not this artifact.
+    // Built only so its documentation can be emitted.
     const docs_library = b.addLibrary(.{ .name = "zui", .root_module = zui_module, .linkage = .static });
     b.addNamedLazyPath("docs", docs_library.getEmittedDocs());
     const install_docs = b.addInstallDirectory(.{
@@ -476,10 +472,9 @@ pub fn build(b: *std.Build) void {
     });
     b.step("docs", "Generate API documentation into zig-out/docs").dependOn(&install_docs.step);
 
-    // Nothing requests this object's outputs, so compiling it emits no files:
-    // a fast feedback loop for editors (ZLS build-on-save) and for
-    // cross-target CI. It instantiates zui, because generic code is only
-    // type-checked once instantiated.
+    // Nothing requests its outputs, so it emits no files: a fast check for
+    // ZLS build-on-save and cross-target CI. It instantiates zui, because
+    // generic code is type-checked only once instantiated.
     const check_object = b.addObject(.{
         .name = "zui_check",
         .root_module = b.createModule(.{
@@ -621,8 +616,7 @@ fn profileOptions(b: *std.Build, enabled: bool, commit: BuildCommit) *std.Build.
     return options.createModule();
 }
 
-/// The commit of the repository `zig build` runs in, which a profiled run
-/// names when its `Config` names none.
+/// The commit a profiled run names when its `Config` names none.
 const BuildCommit = struct {
     hash: []const u8 = "",
     unknown_because: []const u8 = "",
@@ -630,8 +624,6 @@ const BuildCommit = struct {
     const not_read: BuildCommit = .{ .unknown_because = "the build ran without -Dzui-profile, so it read no commit" };
     const not_stamped: BuildCommit = .{ .unknown_because = "the build ran with -Dzui-profile-commit=false, so it read no commit" };
 
-    /// `git rev-parse` in the build's working directory, with `-dirty`
-    /// when a tracked file has changed since.
     fn read(b: *std.Build) BuildCommit {
         var code: u8 = 0;
         const head = b.runAllowFail(&.{ "git", "rev-parse", "--short=12", "HEAD" }, &code, .ignore) catch |err| return .{ .unknown_because = switch (err) {
@@ -645,7 +637,6 @@ const BuildCommit = struct {
     }
 };
 
-/// The benchmarks always measure ReleaseFast, whatever `-Doptimize` says.
 fn releaseFastZui(b: *std.Build, target: std.Build.ResolvedTarget, build_options: *std.Build.Step.Options) *std.Build.Module {
     return b.createModule(.{
         .root_source_file = b.path("src/root.zig"),
@@ -702,7 +693,6 @@ fn addCldrStep(b: *std.Build) void {
     cldr_step.dependOn(&generate.step);
 }
 
-/// Tracy is a lazy dependency, fetched only by a build that asks for it.
 fn linkTracy(b: *std.Build, tracy_module: *std.Build.Module) void {
     const tracy = b.lazyDependency("tracy", .{}) orelse return;
     const windows = tracy_module.resolved_target.?.result.os.tag == .windows;

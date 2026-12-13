@@ -1,10 +1,4 @@
-//! A consumer's module importing `zui`, the default font system, the apps,
-//! the drawing stage and the GPU contract from the aggregator: the tour,
-//! the test card, the review and the profile viewer run on a host and
-//! renderer declared with this `zui`, the tour also measuring with
-//! `zui_truetype.Text`, `zui_draw` builds their commands, and `zui_gpu`
-//! checks its recording backend with it, which compiles only while each is
-//! built on it.
+//! Compiles only while every re-exported package is built on the same `zui`.
 
 const std = @import("std");
 const zui = @import("zui");
@@ -42,7 +36,6 @@ const OffscreenRenderer = struct {
     pub fn zuiSubmit(_: *OffscreenRenderer, _: zui.Surface, _: anytype) !void {}
 };
 
-/// Every glyph half as wide as it is tall, in one font.
 const HalfWidthFonts = struct {
     pub fn addFont(_: *HalfWidthFonts, _: []const u8) error{}!u16 {
         return 0;

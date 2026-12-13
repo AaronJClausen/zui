@@ -1,21 +1,17 @@
 const std = @import("std");
 
-/// One of zui's modules: its root file, the modules its code imports, and
-/// those only its tests import.
+/// One of zui's modules: its root file and the modules it and its tests import.
 pub const Module = struct {
     name: []const u8,
     root_source_file: []const u8,
     imports: []const []const u8 = &.{},
-    /// Its tests are compiled as part of it, so its own code could reach
-    /// these too.
+    /// Its tests are compiled as part of it, so its own code could reach these too.
     test_imports: []const []const u8 = &.{},
-    /// Users reach it through the package; one that is not exists only for
-    /// another module's tests.
+    /// False for a module that exists only for another module's tests.
     exposed: bool = true,
 };
 
-/// Why `graph` cannot be built, or null when it can: a module declared
-/// twice, an import of a module the graph does not declare, or a cycle.
+/// Why `graph` cannot be built (a module declared twice, an undeclared import or a cycle), or null.
 pub fn problem(comptime graph: []const Module) ?[]const u8 {
     @setEvalBranchQuota(100_000);
     for (graph, 0..) |module, index| {
@@ -32,9 +28,7 @@ pub fn problem(comptime graph: []const Module) ?[]const u8 {
     return null;
 }
 
-/// The modules of `graph`, made with `options`, each given only the
-/// imports the graph declares for it, so any other `@import` of a module
-/// fails to compile.
+/// The modules of `graph`, each given only the imports the graph declares for it.
 pub fn Modules(comptime graph: []const Module) type {
     if (problem(graph)) |message| @compileError(message);
     return struct {
@@ -59,7 +53,7 @@ pub fn Modules(comptime graph: []const Module) type {
             return self.modules[comptime indexOf(graph, name) orelse @compileError("zui: the module graph declares no " ++ name)];
         }
 
-        /// Lets `root`, a test's or a check's, import every exposed module.
+        /// Lets `root` import every exposed module.
         pub fn addExposedImportsTo(self: Self, root: *std.Build.Module) void {
             inline for (graph, self.modules) |declared, module| {
                 if (declared.exposed) root.addImport(declared.name, module);
