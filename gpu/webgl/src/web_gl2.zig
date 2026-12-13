@@ -7,6 +7,7 @@ const Message = @import("message.zig").Message;
 
 const Allocator = std.mem.Allocator;
 const pipelines = zui_gpu.pipelines;
+const validation = zui_gpu.validation;
 const Texture = zui_gpu.Texture;
 const Buffer = zui_gpu.Buffer;
 const Pipeline = zui_gpu.Pipeline;
@@ -39,10 +40,10 @@ pub const WebGl2 = struct {
     filtered_formats: zui_gpu.TextureFormats = .initMany(&.{ .rgba8_unorm, .rg8_unorm, .rgba16_float }),
     adapter: [128]u8 = undefined,
     adapter_length: usize = 0,
-    textures: []?zui_gpu.TextureDescription = &.{},
-    buffers: []?zui_gpu.BufferDescription = &.{},
-    programs: []?Program = &.{},
-    swapchains: []?SwapchainImage = &.{},
+    textures: validation.Table(.texture, zui_gpu.TextureDescription) = .{},
+    buffers: validation.Table(.buffer, zui_gpu.BufferDescription) = .{},
+    programs: validation.Table(.pipeline, Program) = .{},
+    swapchains: validation.Table(.swapchain, SwapchainImage) = .{},
     pass_records: []records.PassRecord = &.{},
     draw_records: []records.DrawRecord = &.{},
     next_frame_slot: u8 = 0,
@@ -104,10 +105,10 @@ pub const WebGl2 = struct {
         self.adapter_length = report.adapterName().len;
         @memcpy(self.adapter[0..self.adapter_length], report.adapterName());
 
-        self.textures = try reserveTable(zui_gpu.TextureDescription, gpa, capacities.textures);
-        self.buffers = try reserveTable(zui_gpu.BufferDescription, gpa, capacities.buffers);
-        self.programs = try reserveTable(Program, gpa, capacities.pipelines);
-        self.swapchains = try reserveTable(SwapchainImage, gpa, capacities.swapchains);
+        self.textures = try .reserve(gpa, capacities.textures);
+        self.buffers = try .reserve(gpa, capacities.buffers);
+        self.programs = try .reserve(gpa, capacities.pipelines);
+        self.swapchains = try .reserve(gpa, capacities.swapchains);
         self.pass_records = try gpa.alloc(records.PassRecord, capacities.passes);
         self.draw_records = try gpa.alloc(records.DrawRecord, capacities.draws);
         self.device = .running;
@@ -134,12 +135,6 @@ pub const WebGl2 = struct {
         self.max_texture_side = report.max_texture_side;
     }
 
-    fn reserveTable(comptime Entry: type, gpa: Allocator, capacity: u32) Allocator.Error![]?Entry {
-        const table = try gpa.alloc(?Entry, capacity);
-        @memset(table, null);
-        return table;
-    }
-
     pub fn zuiStop(self: *WebGl2) void {
         self.release();
     }
@@ -153,10 +148,10 @@ pub const WebGl2 = struct {
         }
         const gpa = self.gpa orelse return;
         if (self.context != 0) executor.stop(self.context);
-        gpa.free(self.textures);
-        gpa.free(self.buffers);
-        gpa.free(self.programs);
-        gpa.free(self.swapchains);
+        self.textures.deinit(gpa);
+        self.buffers.deinit(gpa);
+        self.programs.deinit(gpa);
+        self.swapchains.deinit(gpa);
         gpa.free(self.pass_records);
         gpa.free(self.draw_records);
     }
@@ -183,9 +178,7 @@ pub const WebGl2 = struct {
     pub fn zuiCreatePipeline(self: *WebGl2, pipeline: Pipeline, description: *const zui_gpu.PipelineDescription) zui_gpu.PipelineError!void {
         try self.expectRunning();
         const index = @intFromEnum(pipeline);
-        if (index >= self.programs.len) violation("pipeline {d} is past its capacity of {d}", .{ index, self.programs.len });
-        const slot = &self.programs[index];
-        if (slot.* != null) violation("pipeline {d} is made twice", .{index});
+        const slot = self.programs.vacantSlot(pipeline).foundOr(refuse);
         const code = description.codeFor(.glsl_es) orelse return error.ShaderMissing;
         const attributes: records.AttributeSet = switch (description.instance_stride) {
             0 => .none,
@@ -216,8 +209,7 @@ pub const WebGl2 = struct {
 
     pub fn zuiCreateTexture(self: *WebGl2, texture: Texture, description: zui_gpu.TextureDescription) zui_gpu.ResourceError!void {
         try self.expectRunning();
-        const slot = self.textureSlot(texture);
-        if (slot.* != null) violation("texture {d} is made twice", .{@intFromEnum(texture)});
+        const slot = self.textures.vacantSlot(texture).foundOr(refuse);
         if (!self.zuiCapabilities().allows(description)) return error.Unsupported;
         try self.makeImage(.texture, @intFromEnum(texture), description);
         slot.* = description;
@@ -239,22 +231,20 @@ pub const WebGl2 = struct {
 
     pub fn zuiWriteTexture(self: *WebGl2, texture: Texture, region: PixelRegion, texels: []const u8) zui_gpu.WriteError!void {
         try self.expectRunning();
-        const description = self.textureAt(texture);
-        expectRegion(description, region, texels.len);
+        const description = self.textures.at(texture).foundOr(refuse).*;
+        if (validation.regionViolation(region, description.size, description.format, texels.len)) |reason| refuse(reason);
         try self.countStaged(texels.len);
         try self.expectDone(executor.writeTexture(self.context, @intFromEnum(texture), region.x, region.y, region.width, region.height, @intFromEnum(description.format), texels));
     }
 
     pub fn zuiDestroyTexture(self: *WebGl2, texture: Texture) void {
-        _ = self.textureAt(texture);
+        _ = self.textures.remove(texture).foundOr(refuse);
         if (self.device != .lost) executor.destroyImage(self.context, .texture, @intFromEnum(texture));
-        self.textureSlot(texture).* = null;
     }
 
     pub fn zuiCreateBuffer(self: *WebGl2, buffer: Buffer, description: zui_gpu.BufferDescription) zui_gpu.ResourceError!void {
         try self.expectRunning();
-        const slot = self.bufferSlot(buffer);
-        if (slot.* != null) violation("buffer {d} is made twice", .{@intFromEnum(buffer)});
+        const slot = self.buffers.vacantSlot(buffer).foundOr(refuse);
         if (description.size == 0) return error.Unsupported;
         switch (executor.createBuffer(self.context, @intFromEnum(buffer), description.size, @intFromEnum(description.use))) {
             .ok => {},
@@ -266,17 +256,15 @@ pub const WebGl2 = struct {
 
     pub fn zuiWriteBuffer(self: *WebGl2, buffer: Buffer, offset: u32, bytes: []const u8) zui_gpu.WriteError!void {
         try self.expectRunning();
-        const description = self.bufferAt(buffer);
-        const size = description.size;
-        if (offset > size or bytes.len > size - offset) violation("a write of {d} bytes at {d} into buffer {d} of {d}", .{ bytes.len, offset, @intFromEnum(buffer), size });
+        const description = self.buffers.at(buffer).foundOr(refuse).*;
+        if (validation.writeViolation(buffer, description.size, offset, bytes.len)) |reason| refuse(reason);
         try self.countStaged(bytes.len);
         try self.expectDone(executor.writeBuffer(self.context, @intFromEnum(buffer), @intFromEnum(description.use), offset, bytes));
     }
 
     pub fn zuiDestroyBuffer(self: *WebGl2, buffer: Buffer) void {
-        _ = self.bufferAt(buffer);
+        _ = self.buffers.remove(buffer).foundOr(refuse);
         if (self.device != .lost) executor.destroyBuffer(self.context, @intFromEnum(buffer));
-        self.bufferSlot(buffer).* = null;
     }
 
     pub fn zuiCreateSwapchain(self: *WebGl2, swapchain: Swapchain, surface: zui.Surface, description: zui_gpu.SwapchainDescription) zui_gpu.SwapchainError!void {
@@ -286,16 +274,15 @@ pub const WebGl2 = struct {
             return error.SurfaceUnsupported;
         }
         const index = @intFromEnum(swapchain);
-        if (index >= self.swapchains.len) violation("swapchain {d} is past its capacity of {d}", .{ index, self.swapchains.len });
-        if (self.swapchains[index] != null) violation("swapchain {d} is made twice", .{index});
+        const slot = self.swapchains.vacantSlot(swapchain).foundOr(refuse);
         if (canvasOf(surface)) |canvas| {
             try self.expectCanvasPresentable(canvas, description);
             try self.sizeCanvas(index, description.size);
-            self.swapchains[index] = .{ .description = description, .on_canvas = true };
+            slot.* = .{ .description = description, .on_canvas = true };
             return;
         }
         try self.makeSwapchainImage(index, description);
-        self.swapchains[index] = .{ .description = description, .on_canvas = false };
+        slot.* = .{ .description = description, .on_canvas = false };
     }
 
     fn canvasOf(surface: zui.Surface) ?u32 {
@@ -319,7 +306,7 @@ pub const WebGl2 = struct {
             self.message.set("a canvas's swapchain is sdr, not {t}", .{description.format});
             return error.SurfaceUnsupported;
         }
-        for (self.swapchains, 0..) |held, index| if (held) |image| if (image.on_canvas) {
+        for (self.swapchains.entries, 0..) |held, index| if (held) |image| if (image.on_canvas) {
             self.message.set("canvas {d} is already swapchain {d}'s", .{ canvas, index });
             return error.SurfaceUnsupported;
         };
@@ -352,7 +339,7 @@ pub const WebGl2 = struct {
 
     pub fn zuiResizeSwapchain(self: *WebGl2, swapchain: Swapchain, size: [2]u32) zui_gpu.SwapchainError!void {
         try self.expectRunning();
-        const held = self.swapchainAt(swapchain);
+        const held = self.swapchains.at(swapchain).foundOr(refuse);
         held.description.size = size;
         const index = @intFromEnum(swapchain);
         if (held.on_canvas) return self.sizeCanvas(index, size);
@@ -369,9 +356,8 @@ pub const WebGl2 = struct {
     }
 
     pub fn zuiDestroySwapchain(self: *WebGl2, swapchain: Swapchain) void {
-        _ = self.swapchainAt(swapchain);
+        _ = self.swapchains.remove(swapchain).foundOr(refuse);
         if (self.device != .lost) executor.destroyImage(self.context, .swapchain, @intFromEnum(swapchain));
-        self.swapchains[@intFromEnum(swapchain)] = null;
     }
 
     /// The browser shows a canvas's frame when the drawing task returns,
@@ -379,27 +365,27 @@ pub const WebGl2 = struct {
     /// present only counts it.
     pub fn zuiPresent(self: *WebGl2, swapchain: Swapchain) zui_gpu.PresentError!void {
         try self.expectRunning();
-        const held = self.swapchainAt(swapchain);
+        const held = self.swapchains.at(swapchain).foundOr(refuse);
         if (held.on_canvas) try self.expectDone(executor.present(self.context));
         held.presented += 1;
     }
 
     pub fn presentedCount(self: *const WebGl2, swapchain: Swapchain) u32 {
-        return self.swapchainAt(swapchain).presented;
+        return self.swapchains.at(swapchain).foundOr(refuse).presented;
     }
 
     /// Reads `swapchain`'s image as `zuiReadTexture` reads a texture,
     /// rows from the top.
     pub fn readSwapchain(self: *WebGl2, swapchain: Swapchain, region: PixelRegion, into: []u8) zui_gpu.ReadError!void {
         try self.expectRunning();
-        const held = self.swapchainAt(swapchain);
+        const held = self.swapchains.at(swapchain).foundOr(refuse);
         const index = @intFromEnum(swapchain);
         if (held.on_canvas) return self.readCanvas(index, held.description.size, region, into);
         try self.readTexels(.swapchain, index, swapchainTexture(held.description), region, into);
     }
 
     fn readCanvas(self: *WebGl2, index: u32, size: [2]u32, region: PixelRegion, into: []u8) zui_gpu.ReadError!void {
-        expectRegion(.{ .size = size, .format = .rgba8_unorm }, region, into.len);
+        if (validation.regionViolation(region, size, .rgba8_unorm, into.len)) |reason| refuse(reason);
         const rows_from_bottom: PixelRegion = .{ .x = region.x, .y = size[1] - region.y - region.height, .width = region.width, .height = region.height };
         try self.readPixels(.swapchain, index, rows_from_bottom, .unsigned_byte, into);
         const row_bytes = region.width * 4;
@@ -412,13 +398,13 @@ pub const WebGl2 = struct {
 
     pub fn zuiReadTexture(self: *WebGl2, texture: Texture, region: PixelRegion, into: []u8) zui_gpu.ReadError!void {
         try self.expectRunning();
-        const description = self.textureAt(texture);
-        if (!description.uses.contains(.read_back)) violation("texture {d} is read back without .read_back", .{@intFromEnum(texture)});
+        const description = self.textures.at(texture).foundOr(refuse).*;
+        if (validation.readBackViolation(texture, description.uses)) |reason| refuse(reason);
         try self.readTexels(.texture, @intFromEnum(texture), description, region, into);
     }
 
     fn readTexels(self: *WebGl2, table: ImageTable, index: u32, description: zui_gpu.TextureDescription, region: PixelRegion, into: []u8) zui_gpu.ReadError!void {
-        expectRegion(description, region, into.len);
+        if (validation.regionViolation(region, description.size, description.format, into.len)) |reason| refuse(reason);
         switch (description.format) {
             .rgba8_unorm => try self.readPixels(table, index, region, .unsigned_byte, into),
             .rgba32_float => try self.readPixels(table, index, region, .float, into),
@@ -465,10 +451,10 @@ pub const WebGl2 = struct {
 
     pub fn zuiExecute(self: *WebGl2, passes: []const zui_gpu.Pass) zui_gpu.ExecuteError!void {
         try self.expectRunning();
-        if (passes.len > self.capacities.passes) violation("an execute of {d} passes, past its capacity of {d}", .{ passes.len, self.capacities.passes });
+        if (validation.passCountViolation(passes.len, self.capacities)) |reason| refuse(reason);
         var draw_count: usize = 0;
         for (passes) |*pass| draw_count += pass.draws.len;
-        if (draw_count > self.capacities.draws) violation("an execute of {d} draws, past its capacity of {d}", .{ draw_count, self.capacities.draws });
+        if (validation.drawCountViolation(draw_count, self.capacities)) |reason| refuse(reason);
         var first_draw: u32 = 0;
         for (passes, self.pass_records[0..passes.len]) |*pass, *record| {
             if (pass.waits.len != 0 or pass.signals.len != 0) violation("a pass waits for or signals a fence, which a backend without zui_sharing has none of", .{});
@@ -503,8 +489,7 @@ pub const WebGl2 = struct {
 
     fn recordOf(self: *const WebGl2, draw: *const zui_gpu.Draw, target: RenderTarget) records.DrawRecord {
         const pipeline_index = @intFromEnum(draw.pipeline);
-        if (pipeline_index >= self.programs.len) violation("pipeline {d} is past its capacity of {d}", .{ pipeline_index, self.programs.len });
-        const program = self.programs[pipeline_index] orelse violation("pipeline {d} was not made", .{pipeline_index});
+        const program = self.programs.at(draw.pipeline).foundOr(refuse).*;
         var record: records.DrawRecord = .{
             .pipeline = pipeline_index,
             .vertex_count = draw.vertex_count,
@@ -515,25 +500,25 @@ pub const WebGl2 = struct {
             .scissor = .{},
         };
         if (draw.scissor) |scissor| {
-            if (!scissor.fitsIn(target.size)) violation("a scissor outside its target", .{});
+            if (validation.scissorViolation(scissor, target.size)) |reason| refuse(reason);
             const y = if (target.rows_count_up) target.size[1] - scissor.y - scissor.height else scissor.y;
             record.scissor = .{ .x = scissor.x, .y = y, .width = scissor.width, .height = scissor.height };
         }
         for (draw.uniforms, &record.uniforms) |bound_range, *range_record| {
             const range = bound_range orelse continue;
-            self.expectRange(range, .uniforms);
-            if (range.offset % zui_gpu.uniform_alignment != 0 or range.size > zui_gpu.max_uniform_range) violation("uniforms at {d}, {d} long", .{ range.offset, range.size });
+            if (validation.rangeViolation(range, .uniforms, self.buffers.at(range.buffer).foundOr(refuse).*)) |reason| refuse(reason);
+            if (validation.uniformsViolation(range)) |reason| refuse(reason);
             range_record.* = .{ .buffer = @intFromEnum(range.buffer), .offset = range.offset, .size = range.size };
         }
         for (draw.textures, &record.textures) |bound_texture, *texture_record| {
             const texture = bound_texture orelse continue;
-            const description = self.textureAt(texture);
-            if (!description.uses.contains(.sampled)) violation("texture {d} is sampled without .sampled", .{@intFromEnum(texture)});
-            if (target.table == .texture and target.index == @intFromEnum(texture)) violation("texture {d} is sampled by the pass that draws into it", .{@intFromEnum(texture)});
+            const description = self.textures.at(texture).foundOr(refuse).*;
+            const is_the_pass_target = target.table == .texture and target.index == @intFromEnum(texture);
+            if (validation.samplingViolation(texture, description.uses, is_the_pass_target)) |reason| refuse(reason);
             texture_record.* = @intFromEnum(texture);
         }
         if (program.attributes != .none) if (draw.instances) |range| {
-            self.expectRange(range, .instances);
+            if (validation.rangeViolation(range, .instances, self.buffers.at(range.buffer).foundOr(refuse).*)) |reason| refuse(reason);
             record.instances = .{ .buffer = @intFromEnum(range.buffer), .offset = range.offset, .size = range.size };
         };
         return record;
@@ -542,12 +527,12 @@ pub const WebGl2 = struct {
     fn targetOf(self: *const WebGl2, target: zui_gpu.Target) RenderTarget {
         return switch (target) {
             .swapchain => |swapchain| target: {
-                const held = self.swapchainAt(swapchain);
+                const held = self.swapchains.at(swapchain).foundOr(refuse);
                 break :target .{ .table = .swapchain, .index = @intFromEnum(swapchain), .size = held.description.size, .rows_count_up = held.on_canvas };
             },
             .texture => |texture| target: {
-                const description = self.textureAt(texture);
-                if (!description.uses.contains(.render_target)) violation("texture {d} is drawn into without .render_target", .{@intFromEnum(texture)});
+                const description = self.textures.at(texture).foundOr(refuse).*;
+                if (validation.renderTargetViolation(texture, description.uses)) |reason| refuse(reason);
                 break :target .{ .table = .texture, .index = @intFromEnum(texture), .size = description.size, .rows_count_up = false };
             },
         };
@@ -583,42 +568,8 @@ pub const WebGl2 = struct {
         self.staged_bytes += @intCast(byte_count);
     }
 
-    fn textureSlot(self: *const WebGl2, texture: Texture) *?zui_gpu.TextureDescription {
-        const index = @intFromEnum(texture);
-        if (index >= self.textures.len) violation("texture {d} is past its capacity of {d}", .{ index, self.textures.len });
-        return &self.textures[index];
-    }
-
-    fn textureAt(self: *const WebGl2, texture: Texture) zui_gpu.TextureDescription {
-        return self.textureSlot(texture).* orelse violation("texture {d} was not made", .{@intFromEnum(texture)});
-    }
-
-    fn bufferSlot(self: *const WebGl2, buffer: Buffer) *?zui_gpu.BufferDescription {
-        const index = @intFromEnum(buffer);
-        if (index >= self.buffers.len) violation("buffer {d} is past its capacity of {d}", .{ index, self.buffers.len });
-        return &self.buffers[index];
-    }
-
-    fn bufferAt(self: *const WebGl2, buffer: Buffer) zui_gpu.BufferDescription {
-        return self.bufferSlot(buffer).* orelse violation("buffer {d} was not made", .{@intFromEnum(buffer)});
-    }
-
-    fn swapchainAt(self: *const WebGl2, swapchain: Swapchain) *SwapchainImage {
-        const index = @intFromEnum(swapchain);
-        if (index >= self.swapchains.len) violation("swapchain {d} is past its capacity of {d}", .{ index, self.swapchains.len });
-        if (self.swapchains[index]) |*held| return held;
-        violation("swapchain {d} was not made", .{index});
-    }
-
-    fn expectRange(self: *const WebGl2, range: zui_gpu.BufferRange, use: zui_gpu.BufferUse) void {
-        const description = self.bufferAt(range.buffer);
-        if (description.use != use) violation("buffer {d} holds {t}, not {t}", .{ @intFromEnum(range.buffer), description.use, use });
-        if (range.offset > description.size or range.size > description.size - range.offset) violation("a range past buffer {d}", .{@intFromEnum(range.buffer)});
-    }
-
-    fn expectRegion(description: zui_gpu.TextureDescription, region: PixelRegion, byte_count: usize) void {
-        if (!region.fitsIn(description.size)) violation("a region outside its texture", .{});
-        if (byte_count != region.byteCount(description.format)) violation("{d} bytes for a region of {d}", .{ byte_count, region.byteCount(description.format) });
+    fn refuse(reason: validation.Violation) noreturn {
+        violation("{f}", .{reason});
     }
 
     fn violation(comptime format: []const u8, arguments: anytype) noreturn {
