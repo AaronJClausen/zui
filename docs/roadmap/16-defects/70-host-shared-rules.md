@@ -21,4 +21,10 @@ or more.
 
 **Spec.** §16.4.
 
-**Status.** Not started. Opened 2026-12-13.
+**Status.** In progress. Opened 2026-12-13. Plan item 20 is built:
+`ApplicationVisibility.Windows.count` counts every host's windows by its
+own "seen" predicate, and `shared/chrome_regions.zig` holds the capacity
+with drops counted, the last region on top and `windowManagerKind`,
+which both `ChromeSnapshot`s and the Windows hit test use. Next:
+`zig build test` in `hosts/native/` at the end of the orchestrated run,
+then on Windows.
