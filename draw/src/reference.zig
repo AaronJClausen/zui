@@ -781,7 +781,8 @@ fn cornerDistance(shape: zui.CornerShape, q: [2]f32, r: f32) struct { f32, [2]f3
     }
 }
 
-fn pointFromCornerCentre(corner: usize, p: [2]f32, bounds: [4]f32, r: f32) [2]f32 {
+/// `q` for each corner, in the order of the radii.
+fn fromCorner(corner: usize, p: [2]f32, bounds: [4]f32, r: f32) [2]f32 {
     const left, const top, const right, const bottom = bounds;
     return switch (corner) {
         0 => .{ (left + r) - p[0], (top + r) - p[1] },
@@ -799,7 +800,7 @@ fn shapeCoverage(p: [2]f32, bounds: [4]f32, radii: [4]f32, shape: zui.CornerShap
     var coverage = across * down;
     for (radii, 0..) |r, corner| {
         if (r == 0) continue;
-        const q = pointFromCornerCentre(corner, p, bounds, r);
+        const q = fromCorner(corner, p, bounds, r);
         if (!(q[0] > 0 and q[1] > 0 and q[0] < r + 1 and q[1] < r + 1)) continue;
         const d, const n = cornerDistance(shape, q, r);
         const curve = deviceEdge(d, n, to_local);
@@ -817,7 +818,7 @@ fn shadowDistance(p: [2]f32, bounds: [4]f32, radii: [4]f32, shape: zui.CornerSha
     const is_top = p[1] < (top + bottom) * 0.5;
     const corner: usize = if (is_top) (if (is_left) 0 else 1) else (if (is_left) 3 else 2);
     const r = radii[corner];
-    const q = pointFromCornerCentre(corner, p, bounds, r);
+    const q = fromCorner(corner, p, bounds, r);
     const sides = @max(q[0], q[1]) - r;
     if (!(q[0] > 0 and q[1] > 0)) return sides;
     return @max(sides, cornerDistance(shape, q, r)[0]);
