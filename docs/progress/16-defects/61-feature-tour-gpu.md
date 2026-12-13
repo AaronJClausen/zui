@@ -33,4 +33,14 @@ same content.
 
 **Spec.** none: the documents.
 
-**Status.** Not started. Opened 2026-12-12.
+**Status.** Done 2026-12-13, folded into the documentation fix of that
+day: `docs/feature-tour.md` and `docs/feature-tour.html` give
+`zui_draw`, the `zui_gpu` contract, its backends and `zui_gpu_renderer`
+entries of their own at the end of section 07, each checked against
+`draw/README.md`, `gpu/README.md`, `renderers/gpu/README.md` and the
+code (`draw/src/scene_builder.zig`, `gpu/src/gpu.zig`, each backend's
+`zui_surfaces`, `renderers/gpu/src/root.zig` and `renderer.zig`);
+section 08 keeps only paths on the GPU, streams from another process,
+WebGPU and Metal, the model and journal nothing runs, the profiler's
+later parts, multi-line text editing and the macOS, iOS and Android
+hosts.

@@ -3455,23 +3455,11 @@ fn fillCache(cache: *ThumbnailCache) void {
         <p><code>zui-profile query harbor.trace --explain-frame slowest</code> says what the slowest frame did, in order, and <code>--top</code>, <code>--zone</code>, <code>--frames</code> and <code>--compare</code> answer the rest, as text or, with <code>--json</code>, in the report's shapes; <code>--compare</code> judges a change between two runs by <code>bench-compare</code>'s statistics.</p>
         <p><code>zui-profile view harbor.trace</code> writes both reports and opens the viewer on the run: the findings, each linking to its source and its frames; a timeline of every thread, with zones nested as a flame chart, I/O, waits and marks; a frame explained; the frame times against the display frame; the zones and functions, sortable; and the limits' high-water marks. A run ends by starting it itself when <code>zui-profile</code> is on the <code>PATH</code>.</p>
       </article>
-    </section>
 
-    <section class="group" id="gaps" data-title="Not working yet">
-      <div class="group-head"><span class="group-index">08</span><h2>Declared but not working yet</h2></div>
-      <p class="group-intro">These names compile, but they don't do anything yet. This list is from <code>ARCHITECTURE.md</code> §7 and the roadmap.</p>
-      <ul class="gap-list">
-        <li><b>A host that runs its own loop</b><span><code class="z">zuiRun</code> and the <code class="z">zui.Driver</code> it is handed, with <code class="z">suspendSurfaces</code> and <code class="z">resumeSurfaces</code> for a surface the platform takes away, compile and pass <code class="z">zui_app</code>'s tests against a scripted host, but no shipped host declares <code class="z">zuiRun</code> yet; macOS, iOS and Android's are to come.</span></li>
-        <li><b>The drawing stage, <code class="z">zui_draw</code></b><span><code class="z">SceneBuilder</code> builds any frame's commands into 64-byte primitives in batches, with clip, transform and texture tables, in memory fixed at <code class="z">init</code>, and reports what it left out and what it lowered for the device in its own <code class="z">Diagnostics</code>. The CPU reference executes its scenes on the processor (above), but no window's renderer draws through it yet, and no GPU backend executes them yet.</span></li>
-        <li><b>Paths, and curves from <code class="z">zui_curves</code></b><span><code class="z">ui.path</code> and <code class="z">ui.beginPath</code> draw lines, curves, fills, dashes and trails in an element, and <code class="z">zui_curves</code> writes NURBS, Catmull-Rom and Hermite curves onto a path's builder. The CPU reference draws them as segments and bands; every GPU backend still gets each path as rectangles, and building them is slower than their budgets.</span></li>
-        <li><b>Content streams from elsewhere</b><span>a producer in another process, and a stream the system composites as a layer of its own, are to come. A stream drawn in your own process <a href="#content-streams">works now</a>.</span></li>
-        <li><b>The GPU contract, <code class="z">zui_gpu</code></b><span>a backend for each graphics API is checked by <code class="z">zui.checkGpu</code>; <code class="z">Gpu(.{ ... })</code> names a set of them and keeps the first that starts at run time, reporting why each earlier one failed; an image and a material are <code class="z">zui_gpu</code>'s own handles, made without naming any backend's types. Besides the recording backend, which draws nothing, <code class="z">zui_gpu_gl.OpenGl</code> draws on OpenGL 3.3 and <code class="z">zui_gpu_gl.OpenGlEs</code> on OpenGL ES 3.0, into textures and into the Wayland or X11 window named as <code class="z">StartOptions.surface</code>; <code class="z">zui_gpu_direct3d.Direct3D12</code> draws on Direct3D 12 into textures and Win32 windows, and <code class="z">zui_gpu_vulkan.Vulkan</code> on Vulkan 1.3 into textures and Wayland, X11 and Win32 windows; <code class="z">zui_gpu_webgl.WebGl2</code> draws on WebGL 2 in a page, and <code class="z">zui_gpu_renderer</code> draws through them; zui's own WebGPU and Metal backends are to come.</span></li>
-        <li><b>A model for an application's actions, <code class="z">zui_assist</code></b><span>a model from any provider is checked by <code class="z">zui_assist.checkModel</code>, answers a <code class="z">Conversation</code> in pieces through an <code class="z">AnswerSink</code> into <code class="z">zui_assist.Answers</code>, a source that relays and replays, and has each tool call checked against its tool's JSON Schema by <code class="z">ToolCallChecker</code>. <code class="z">RecordingModel</code> answers from a file of JSON lines, and <code class="z">zui_assist.testing.expectModelConforms</code> runs the contract's suite on any model. Nothing runs a model yet: the actions, plans and grants that would are to come.</span></li>
-        <li><b>The journal of an agent's runs, <code class="z">zui_assist.Journal</code></b><span>an application's <code class="z">zuiJournal</code> names its domains, checked by <code class="z">zui_assist.checkJournal</code>: plain data is taken by name, its schema written once, and anything else by its own <code class="z">zuiSnapshot</code> and <code class="z">zuiRestore</code>, rows by a <code class="z">u64</code> key. A run's domains are taken before and after it, its steps recorded, and <code class="z">takeBack</code> undoes it whole or takes back one domain or one row, in this session or from the run's bytes in another, asking before it overwrites what changed since, and journaling itself as the person's run. Nothing calls it yet: the runner of plans and actions, the storage that keeps runs for days and the history page are to come.</span></li>
-        <li><b>The profiler's later parts</b><span><code>zui-profile record</code> and <code>run</code>, and the reports' startup and closing, are to come; <code>zui-profile</code> names addresses only from DWARF, and on Windows nothing is sampled yet.</span></li>
-        <li><b>Still to come</b><span>Multi-line text editing, the inspector over the wire, and more hosts (Linux and web; macOS later).</span></li>
-      </ul>
-      <script type="text/x-zig" data-file="src/draw.zig">
+      <article class="feature" id="draw" data-title="The drawing stage, zui_draw">
+        <div class="feature-head"><h3>The drawing stage, zui_draw</h3><span class="pill shipped">Shipped</span></div>
+        <p><code class="z">zui_draw.SceneBuilder</code> builds a frame's commands into 64-byte primitives in batches, with clip, transform and texture tables. Its memory is fixed at <code class="z">init</code>. A command that does not fit is left out whole, and <code class="z">scene.diagnostics</code> counts it with what was lowered for the device. Every renderer that draws pixels builds its frames this way: the CPU reference and the GPU backends execute the same scenes.</p>
+<script type="text/x-zig" data-file="src/my_backend.zig">
 const zui_draw = @import("zui_draw");
 
 var builder: zui_draw.SceneBuilder(Ui.RenderCommand) = try .init(gpa, .{});
@@ -3482,7 +3470,78 @@ builder.build(frame.commands(), frame.params, &text, .{ .corner_shapes = .initOn
 const scene = builder.scene();
 try scene.diagnostics.check();
 for (scene.batches) |batch| myBackend.draw(scene, batch);
-      </script>
+</script>
+      </article>
+
+      <article class="feature" id="gpu" data-title="The GPU contract, zui_gpu">
+        <div class="feature-head"><h3>The GPU contract, zui_gpu</h3><span class="pill shipped">Shipped</span></div>
+        <p><code class="z">zui.checkGpu</code> checks a backend for a graphics API. <code class="z">zui_gpu.Gpu(.{ ... })</code> names a set of backends and keeps the first that starts at run time; <code class="z">report()</code> says why each earlier one failed. An image is a <code class="z">zui_gpu.Image</code> and a material a <code class="z">zui_gpu.Material</code>, made without naming a backend's types. <code class="z">zui_gpu.Recording</code> draws nothing and passes the contract's suite, <code class="z">zui_gpu.expectGpuConforms</code>.</p>
+<script type="text/x-zig" data-file="src/gpu.zig">
+const zui_gpu = @import("zui_gpu");
+const Ui = zui.Context(.{ .ImageHandle = zui_gpu.Image, .MaterialHandle = zui_gpu.Material, .commands = .initOne(.material) });
+
+var gpu: zui_gpu.Gpu(.{ zui_gpu.Recording(.{ .api = .vulkan, .fail_at_start = error.DriverMissing }), zui_gpu.Recording(.{}) }) = .{};
+try gpu.start(gpa, .{ .pipelines = &drawing_pipelines, .materials = &.{aurora} });
+defer gpu.stop();
+const report = gpu.report(); // the second started; the first failed with error.DriverMissing
+
+const portrait = try gpu.makeImage(.{ .size = .{ 64, 64 }, .rgba = &pixels });
+const glow: zui_gpu.Material = .{ .description = 0, .parameters = .{ phase, 0, 0, 0, 0, 0, 0, 0 } };
+ui.image(.{ .handle = portrait }, .{});
+ui.open(.{ .decoration = .{ .background = .rgb(0x10304a), .material = glow } });
+</script>
+      </article>
+
+      <article class="feature" id="gpu-backends" data-title="GPU backends">
+        <div class="feature-head"><h3>GPU backends</h3><span class="pill shipped">Shipped</span></div>
+        <div class="table-wrap"><table class="ref">
+          <thead><tr><th>Backend</th><th>API</th><th>Draws into</th></tr></thead>
+          <tbody>
+            <tr><td><code class="z">zui_gpu_gl.OpenGl</code></td><td>OpenGL 3.3</td><td>textures, Wayland and X11 windows</td></tr>
+            <tr><td><code class="z">zui_gpu_gl.OpenGlEs</code></td><td>OpenGL ES 3.0</td><td>textures, Wayland and X11 windows</td></tr>
+            <tr><td><code class="z">zui_gpu_direct3d.Direct3D12</code></td><td>Direct3D 12</td><td>textures, Win32 windows</td></tr>
+            <tr><td><code class="z">zui_gpu_vulkan.Vulkan</code></td><td>Vulkan 1.3</td><td>textures; Wayland and X11 windows on Linux, Win32 windows on Windows</td></tr>
+            <tr><td><code class="z">zui_gpu_webgl.WebGl2</code></td><td>WebGL 2</td><td>textures, the page's canvas</td></tr>
+          </tbody>
+        </table></div>
+<script type="text/x-zig" data-file="src/renderer.zig">
+const zui_gpu_gl = @import("zui_gpu_gl");
+const zui_gpu_vulkan = @import("zui_gpu_vulkan");
+
+pub const Renderer = zui_gpu_renderer.Renderer(.{ .backends = &.{ zui_gpu_vulkan.Vulkan, zui_gpu_gl.OpenGl } });
+</script>
+      </article>
+
+      <article class="feature" id="gpu-renderer" data-title="The GPU renderer, zui_gpu_renderer">
+        <div class="feature-head"><h3>The GPU renderer, zui_gpu_renderer</h3><span class="pill shipped">Shipped</span></div>
+        <p><code class="z">zui_gpu_renderer.Renderer(.{ .backends = ... })</code> keeps the renderer contract on a <code class="z">zui_gpu.Gpu</code> of those backends. The first that starts draws; where none starts, the CPU renderer draws. <code class="z">init</code> logs which backend started and why each earlier one did not, and nothing is allocated after it. <code class="z">Default</code> names this target's backends: Direct3D 12 then Vulkan on Windows; Vulkan, OpenGL, then OpenGL ES on Linux; OpenGL then OpenGL ES elsewhere. It draws gradients, shadows, backdrop blurs, transforms, materials, every corner shape and extended color, but not paths. <code>ZUI_GPU_BACKENDS=vulkan</code> in the environment switches a backend off. <code class="z">zui_webgl.Renderer</code> is the same renderer on <code class="z">zui_gpu_webgl.WebGl2</code> (<a href="#browser">in a browser</a>).</p>
+<script type="text/x-zig" data-file="src/main.zig">
+const zui_gpu_renderer = @import("zui_gpu_renderer");
+const Ui = zui.Context(zui_app.contextConfig(zui_gpu_renderer.Default, .{ .Text = zui_truetype.Text }));
+
+var renderer: zui_gpu_renderer.Default = .{};
+try renderer.init(.{ .gpa = gpa, .io = io, .surface = null }, &text);
+defer renderer.deinit();
+
+const logo = try renderer.makeImage(.{ .size = .{ 64, 64 }, .rgba = logo_rgba });
+try renderer.zuiSubmit(.offscreen(.{ .pixel_size = .{ 640, 384 } }), frame);
+try renderer.readFrame(.main, pixels);
+</script>
+      </article>
+    </section>
+
+    <section class="group" id="gaps" data-title="Not working yet">
+      <div class="group-head"><span class="group-index">08</span><h2>Declared but not working yet</h2></div>
+      <p class="group-intro">These names compile, but they don't do anything yet.</p>
+      <ul class="gap-list">
+        <li><b>Paths on the GPU</b><span><code class="z">ui.path</code>, <code class="z">ui.beginPath</code> and the NURBS, Catmull-Rom and Hermite curves of <code class="z">zui_curves</code> draw on <code class="z">zui_draw.CpuRenderer</code> and <code class="z">zui_cpu_renderer</code>, as segments and bands. The GPU renderers do not declare the <code class="z">path</code> command, so a context on them has no paths.</span></li>
+        <li><b>Content streams from elsewhere</b><span>a producer in another process, and a stream the system composites as a layer of its own, are to come. A stream drawn in your own process <a href="#content-streams">works now</a>.</span></li>
+        <li><b>WebGPU and Metal</b><span>zui's own backends for them are to come.</span></li>
+        <li><b>Running a model, <code class="z">zui_assist</code></b><span><code class="z">zui_assist.checkModel</code> checks a model, <code class="z">RecordingModel</code> answers from a file of JSON lines, and <code class="z">zui_assist.testing.expectModelConforms</code> runs the contract's suite. Nothing runs a model yet: the actions, plans and grants are to come.</span></li>
+        <li><b>The journal of an agent's runs, <code class="z">zui_assist.Journal</code></b><span>it records a run's domains and steps, and <code class="z">takeBack</code> undoes the run, one domain or one row. Nothing calls it yet: the runner of plans and actions, the storage that keeps runs, and the history page are to come.</span></li>
+        <li><b>The profiler's later parts</b><span><code>zui-profile record</code> and <code>run</code>, and the reports' startup and closing, are to come. <code>zui-profile</code> reads symbols only from DWARF, and nothing is sampled on Windows yet.</span></li>
+        <li><b>Still to come</b><span>multi-line text editing, and hosts for macOS, iOS and Android, which run their own loop through <code class="z">zuiRun</code> as the web host does.</span></li>
+      </ul>
       <script type="text/x-zig" data-file="src/route.zig">
 const zui_curves = @import("zui_curves");
 const Ui = zui.Context(.{ .limits = .{ .max_path_points = 4096, .max_paths = 64 }, .commands = .initOne(.path) });
@@ -3494,31 +3553,7 @@ zui_curves.catmullRom(&route, waypoints);
 route.end();
 ui.close();
       </script>
-      <script type="text/x-zig" data-file="src/gpu.zig">
-const zui_gpu = @import("zui_gpu");
-const Ui = zui.Context(.{ .ImageHandle = zui_gpu.Image, .MaterialHandle = zui_gpu.Material, .commands = .initOne(.material) });
-
-var gpu: zui_gpu.Gpu(.{ zui_gpu.Recording(.{}) }) = .{};
-try gpu.start(gpa, .{ .pipelines = &drawing_pipelines, .materials = &.{aurora} });
-defer gpu.stop();
-
-const portrait = try gpu.makeImage(.{ .size = .{ 64, 64 }, .rgba = &pixels });
-const glow: zui_gpu.Material = .{ .description = 0, .parameters = .{ phase, 0, 0, 0, 0, 0, 0, 0 } };
-ui.image(.{ .handle = portrait });
-ui.open(.{ .decoration = .{ .background = .rgb(0x10304a), .material = glow } });
-      </script>
       <script type="text/x-zig" data-file="src/model.zig">
-const zui_assist = @import("zui_assist");
-
-const HarbourModel = struct {
-    pub fn zuiTurn(self: *HarbourModel, io: std.Io, conversation: *const zui_assist.Conversation, answer: zui_assist.AnswerSink) zui_assist.TurnError!void {
-        try self.client.start(io, conversation, answer);
-    }
-    pub fn zuiCancel(self: *HarbourModel, turn: zui_assist.TurnId) void {
-        self.client.cancel(turn);
-    }
-};
-
 test "the harbour's model answers from its recording" {
     var scratch: [4096]u8 = undefined;
     var model: zui_assist.RecordingModel = .init(@embedFile("plan-week.jsonl"), &scratch);
@@ -3537,42 +3572,7 @@ const VesselTable = struct {
 pub fn zuiJournal(app: *App) struct { vessels: *VesselTable } {
     return .{ .vessels = &app.vessels };
 }
-
-var journal: zui_assist.Journal(App, .{ .application_name = "Harbour" }) = try .init(gpa);
-_ = try journal.beginRun(.{ .agent_id = 3, .agent_name = "Claude Code", .what = "Berth the arrivals" });
-journal.touch(app, .vessels);
-app.berthArrivals();
-const run = journal.endRun(app, .done, now_ns);
-
-try journal.open(run);
-_ = try journal.takeBack(app, .{ .item = .{ .domain = .vessels, .key = harbour_light } }, .{});
       </script>
-    </section>
-
-    <section class="group" id="dx" data-title="DX verdict">
-      <div class="group-head"><span class="group-index">09</span><h2>How the DX is coming along</h2></div>
-      <div class="verdict">
-        <div class="good">
-          <h4>Working well</h4>
-          <ul>
-            <li>The declaration API is small: four calls and struct literals cover most layouts, and <code class="z">defer ui.close()</code> keeps helpers tidy.</li>
-            <li>Mistakes surface at compile time with exact, actionable messages, down to a misspelled inspector option.</li>
-            <li>No surprises at run time: no allocation after init, limits that draw what fits and say which number to raise, and zui_app reports each one once.</li>
-            <li>Sources are a clean answer to async data in immediate mode. Reading records demand, the loader starts work, and nobody blocks.</li>
-            <li>Testing is unusually strong: tests by id that don't depend on fonts, golden snapshots, record and replay, and conformance suites for backends.</li>
-          </ul>
-        </div>
-        <div class="rough">
-          <h4>Rough edges</h4>
-          <ul>
-            <li>Writing UI by hand in core is verbose. Nested <code class="z">.layout = .{ .sizing = .{ .width = ... } }</code> literals pile up, and static styles are the main relief today.</li>
-            <li>Interactive elements take three steps: declare, query by id, then pick colors from the state yourself. Widgets hide it, but there is nothing in between.</li>
-            <li><code class="z">labeledRow</code> leaves you to close the row, an asymmetry that's easy to get wrong.</li>
-            <li>Only the GPU and CPU renderers draw gradients, shadows and transforms so far; the terminal renderer shows a gradient as one flat color and no shadow, and draws an element as laid out. Only the GPU renderers blur a backdrop or draw a material; the others draw its tint or its fallback background.</li>
-            <li>There are no samples yet. Start an app with <code>zig build new</code>; the tour, in <code>apps/tour/</code>, which every renderer and host runs, is the fullest reference.</li>
-          </ul>
-        </div>
-      </div>
     </section>
   </main>
 </div>

@@ -4648,46 +4648,123 @@ and marks; a frame explained; the frame times against the display frame;
 the zones and functions, sortable; and the limits' high-water marks. A
 run ends by starting it itself when `zui-profile` is on the `PATH`.
 
+<a id="draw"></a>
+
+### The drawing stage, `zui_draw` · *shipped*
+
+`zui_draw.SceneBuilder` builds a frame's commands into 64-byte
+primitives in batches, with clip, transform and texture tables. Its
+memory is fixed at `init`. A command that does not fit is left out
+whole, and `scene.diagnostics` counts it with what was lowered for the
+device. Every renderer that draws pixels builds its frames this way: the
+CPU reference and the GPU backends execute the same scenes.
+
+`src/my_backend.zig`
+
+```zig
+const zui_draw = @import("zui_draw");
+
+var builder: zui_draw.SceneBuilder(Ui.RenderCommand) = try .init(gpa, .{});
+defer builder.deinit(gpa);
+
+const frame = ui.endFrame();
+builder.build(frame.commands(), frame.params, &text, .{ .corner_shapes = .initOne(.round) });
+const scene = builder.scene();
+try scene.diagnostics.check();
+for (scene.batches) |batch| myBackend.draw(scene, batch);
+```
+
+<a id="gpu"></a>
+
+### The GPU contract, `zui_gpu` · *shipped*
+
+`zui.checkGpu` checks a backend for a graphics API.
+`zui_gpu.Gpu(.{ ... })` names a set of backends and keeps the first that
+starts at run time; `report()` says why each earlier one failed. An
+image is a `zui_gpu.Image` and a material a `zui_gpu.Material`, made
+without naming a backend's types. `zui_gpu.Recording` draws nothing and
+passes the contract's suite, `zui_gpu.expectGpuConforms`.
+
+`src/gpu.zig`
+
+```zig
+const zui_gpu = @import("zui_gpu");
+const Ui = zui.Context(.{ .ImageHandle = zui_gpu.Image, .MaterialHandle = zui_gpu.Material, .commands = .initOne(.material) });
+
+var gpu: zui_gpu.Gpu(.{ zui_gpu.Recording(.{ .api = .vulkan, .fail_at_start = error.DriverMissing }), zui_gpu.Recording(.{}) }) = .{};
+try gpu.start(gpa, .{ .pipelines = &drawing_pipelines, .materials = &.{aurora} });
+defer gpu.stop();
+const report = gpu.report(); // the second started; the first failed with error.DriverMissing
+
+const portrait = try gpu.makeImage(.{ .size = .{ 64, 64 }, .rgba = &pixels });
+const glow: zui_gpu.Material = .{ .description = 0, .parameters = .{ phase, 0, 0, 0, 0, 0, 0, 0 } };
+ui.image(.{ .handle = portrait }, .{});
+ui.open(.{ .decoration = .{ .background = .rgb(0x10304a), .material = glow } });
+```
+
+<a id="gpu-backends"></a>
+
+### GPU backends · *shipped*
+
+| Backend | API | Draws into |
+|---|---|---|
+| `zui_gpu_gl.OpenGl` | OpenGL 3.3 | textures, Wayland and X11 windows |
+| `zui_gpu_gl.OpenGlEs` | OpenGL ES 3.0 | textures, Wayland and X11 windows |
+| `zui_gpu_direct3d.Direct3D12` | Direct3D 12 | textures, Win32 windows |
+| `zui_gpu_vulkan.Vulkan` | Vulkan 1.3 | textures; Wayland and X11 windows on Linux, Win32 windows on Windows |
+| `zui_gpu_webgl.WebGl2` | WebGL 2 | textures, the page's canvas |
+
+`src/renderer.zig`
+
+```zig
+const zui_gpu_gl = @import("zui_gpu_gl");
+const zui_gpu_vulkan = @import("zui_gpu_vulkan");
+
+pub const Renderer = zui_gpu_renderer.Renderer(.{ .backends = &.{ zui_gpu_vulkan.Vulkan, zui_gpu_gl.OpenGl } });
+```
+
+<a id="gpu-renderer"></a>
+
+### The GPU renderer, `zui_gpu_renderer` · *shipped*
+
+`zui_gpu_renderer.Renderer(.{ .backends = ... })` keeps the renderer
+contract on a `zui_gpu.Gpu` of those backends. The first that starts
+draws; where none starts, the CPU renderer draws. `init` logs which
+backend started and why each earlier one did not, and nothing is
+allocated after it. `Default` names this target's backends: Direct3D 12
+then Vulkan on Windows; Vulkan, OpenGL, then OpenGL ES on Linux; OpenGL
+then OpenGL ES elsewhere. It draws gradients, shadows, backdrop blurs,
+transforms, materials, every corner shape and extended color, but not
+paths. `ZUI_GPU_BACKENDS=vulkan` in the environment switches a backend
+off. `zui_webgl.Renderer` is the same renderer on `zui_gpu_webgl.WebGl2`
+([in a browser](#browser)).
+
+`src/main.zig`
+
+```zig
+const zui_gpu_renderer = @import("zui_gpu_renderer");
+const Ui = zui.Context(zui_app.contextConfig(zui_gpu_renderer.Default, .{ .Text = zui_truetype.Text }));
+
+var renderer: zui_gpu_renderer.Default = .{};
+try renderer.init(.{ .gpa = gpa, .io = io, .surface = null }, &text);
+defer renderer.deinit();
+
+const logo = try renderer.makeImage(.{ .size = .{ 64, 64 }, .rgba = logo_rgba });
+try renderer.zuiSubmit(.offscreen(.{ .pixel_size = .{ 640, 384 } }), frame);
+try renderer.readFrame(.main, pixels);
+```
+
 <a id="gaps"></a>
 
 ## 08. Declared but not working yet
 
-These names compile, but they don't do anything yet. This list is from
-`ARCHITECTURE.md` §7 and the roadmap.
+These names compile, but they don't do anything yet.
 
-- **A host that runs its own loop**: `zuiRun` and the `zui.Driver` it is
-  handed, with `suspendSurfaces` and `resumeSurfaces` for a surface the
-  platform takes away, compile and pass `zui_app`'s tests against a
-  scripted host, but no shipped host declares `zuiRun` yet; macOS, iOS
-  and Android's are to come.
-
-- **The drawing stage, `zui_draw`**: `SceneBuilder` builds any frame's
-  commands into 64-byte primitives in batches, with clip, transform and
-  texture tables, in memory fixed at `init`, and reports what it left
-  out and what it lowered for the device in its own `Diagnostics`. The
-  CPU reference executes its scenes on the processor (above), but no
-  window's renderer draws through it yet, and no GPU backend executes
-  its scenes yet.
-
-  ```zig
-  const zui_draw = @import("zui_draw");
-
-  var builder: zui_draw.SceneBuilder(Ui.RenderCommand) = try .init(gpa, .{});
-  defer builder.deinit(gpa);
-
-  const frame = ui.endFrame();
-  builder.build(frame.commands(), frame.params, &text, .{ .corner_shapes = .initOne(.round) });
-  const scene = builder.scene();
-  try scene.diagnostics.check();
-  for (scene.batches) |batch| myBackend.draw(scene, batch);
-  ```
-
-- **Paths, and curves from `zui_curves`**: `ui.path` and `ui.beginPath`
-  draw lines, curves, fills, dashes and trails in an element, and
-  `zui_curves` writes NURBS, Catmull-Rom and Hermite curves onto a
-  path's builder. The CPU reference draws them as segments and bands;
-  every GPU backend still gets each path as rectangles, and building
-  them is slower than their budgets.
+- **Paths on the GPU**: `ui.path`, `ui.beginPath` and the NURBS,
+  Catmull-Rom and Hermite curves of `zui_curves` draw on
+  `zui_draw.CpuRenderer` and `zui_cpu_renderer`, as segments and bands.
+  The GPU renderers do not declare the `path` command, so a context on
+  them has no paths.
 
   ```zig
   const zui_curves = @import("zui_curves");
@@ -4705,56 +4782,14 @@ These names compile, but they don't do anything yet. This list is from
   a stream the system composites as a layer of its own, are to come. A
   stream drawn in your own process [works now](#content-streams).
 
-- **The GPU contract, `zui_gpu`**: a backend for each graphics API is
-  checked by `zui.checkGpu`; `Gpu(.{ ... })` names a set of them and
-  keeps the first that starts at run time, reporting why each earlier
-  one failed; an image and a material are `zui_gpu`'s own handles, made
-  without naming any backend's types. Besides the recording backend,
-  which draws nothing, `zui_gpu_gl.OpenGl` draws on OpenGL 3.3 and
-  `zui_gpu_gl.OpenGlEs` on OpenGL ES 3.0, into textures and into the
-  Wayland or X11 window named as `StartOptions.surface`;
-  `zui_gpu_direct3d.Direct3D12` draws on Direct3D 12 into textures and
-  Win32 windows, and `zui_gpu_vulkan.Vulkan` on Vulkan 1.3 into textures
-  and Wayland, X11 and Win32 windows; `zui_gpu_webgl.WebGl2` draws on
-  WebGL 2 in a page, and `zui_gpu_renderer` draws through them; zui's
-  own WebGPU and Metal backends are to come.
+- **WebGPU and Metal**: zui's own backends for them are to come.
+
+- **Running a model, `zui_assist`**: `zui_assist.checkModel` checks a
+  model, `RecordingModel` answers from a file of JSON lines, and
+  `zui_assist.testing.expectModelConforms` runs the contract's suite.
+  Nothing runs a model yet: the actions, plans and grants are to come.
 
   ```zig
-  const zui_gpu = @import("zui_gpu");
-  const Ui = zui.Context(.{ .ImageHandle = zui_gpu.Image, .MaterialHandle = zui_gpu.Material, .commands = .initOne(.material) });
-
-  var gpu: zui_gpu.Gpu(.{ zui_gpu.Recording(.{}) }) = .{};
-  try gpu.start(gpa, .{ .pipelines = &drawing_pipelines, .materials = &.{aurora} });
-  defer gpu.stop();
-
-  const portrait = try gpu.makeImage(.{ .size = .{ 64, 64 }, .rgba = &pixels });
-  const glow: zui_gpu.Material = .{ .description = 0, .parameters = .{ phase, 0, 0, 0, 0, 0, 0, 0 } };
-  ui.image(.{ .handle = portrait });
-  ui.open(.{ .decoration = .{ .background = .rgb(0x10304a), .material = glow } });
-  ```
-
-- **A model for an application's actions, `zui_assist`**: a model from
-  any provider is checked by `zui_assist.checkModel`, answers a
-  `Conversation` in pieces through an `AnswerSink` into
-  `zui_assist.Answers`, a source that relays and replays, and has each
-  tool call checked against its tool's JSON Schema by `ToolCallChecker`.
-  `RecordingModel` answers from a file of JSON lines, and
-  `zui_assist.testing.expectModelConforms` runs the contract's suite on
-  any model. Nothing runs a model yet: the actions, plans and grants
-  that would are to come.
-
-  ```zig
-  const zui_assist = @import("zui_assist");
-
-  const HarbourModel = struct {
-      pub fn zuiTurn(self: *HarbourModel, io: std.Io, conversation: *const zui_assist.Conversation, answer: zui_assist.AnswerSink) zui_assist.TurnError!void {
-          try self.client.start(io, conversation, answer);
-      }
-      pub fn zuiCancel(self: *HarbourModel, turn: zui_assist.TurnId) void {
-          self.client.cancel(turn);
-      }
-  };
-
   test "the harbour's model answers from its recording" {
       var scratch: [4096]u8 = undefined;
       var model: zui_assist.RecordingModel = .init(@embedFile("plan-week.jsonl"), &scratch);
@@ -4762,17 +4797,10 @@ These names compile, but they don't do anything yet. This list is from
   }
   ```
 
-- **The journal of an agent's runs, `zui_assist.Journal`**: an
-  application's `zuiJournal` names its domains, checked by
-  `zui_assist.checkJournal`: plain data is taken by name, its schema
-  written once, and anything else by its own `zuiSnapshot` and
-  `zuiRestore`, rows by a `u64` key. A run's domains are taken before
-  and after it, its steps recorded, and `takeBack` undoes it whole or
-  takes back one domain or one row, in this session or from the run's
-  bytes in another, asking before it overwrites what changed since, and
-  journaling itself as the person's run. Nothing calls it yet: the
-  runner of plans and actions, the storage that keeps runs for days and
-  the history page are to come.
+- **The journal of an agent's runs, `zui_assist.Journal`**: it records a
+  run's domains and steps, and `takeBack` undoes the run, one domain or
+  one row. Nothing calls it yet: the runner of plans and actions, the
+  storage that keeps runs, and the history page are to come.
 
   ```zig
   const Vessel = struct { id: u64, berth: u8 = 0 };
@@ -4786,58 +4814,12 @@ These names compile, but they don't do anything yet. This list is from
   pub fn zuiJournal(app: *App) struct { vessels: *VesselTable } {
       return .{ .vessels = &app.vessels };
   }
-
-  var journal: zui_assist.Journal(App, .{ .application_name = "Harbour" }) = try .init(gpa);
-  _ = try journal.beginRun(.{ .agent_id = 3, .agent_name = "Claude Code", .what = "Berth the arrivals" });
-  journal.touch(app, .vessels);
-  app.berthArrivals();
-  const run = journal.endRun(app, .done, now_ns);
-
-  try journal.open(run);
-  _ = try journal.takeBack(app, .{ .item = .{ .domain = .vessels, .key = harbour_light } }, .{});
   ```
 
 - **The profiler's later parts**: `zui-profile record` and `run`, and
-  the reports' startup and closing, are to come; `zui-profile` names
-  addresses only from DWARF, and on Windows nothing is sampled yet.
+  the reports' startup and closing, are to come. `zui-profile` reads
+  symbols only from DWARF, and nothing is sampled on Windows yet.
 
-- **Still to come**: Multi-line text editing, the inspector over the
-  wire, and more hosts (Linux and web; macOS later).
-
-<a id="dx"></a>
-
-## 09. How the DX is coming along
-
-### Working well
-
-- The declaration API is small: four calls and struct literals cover
-  most layouts, and `defer ui.close()` keeps helpers tidy.
-- Mistakes surface at compile time with exact, actionable messages, down
-  to a misspelled inspector option.
-- No surprises at run time: no allocation after init, limits that draw
-  what fits and say which number to raise, and zui_app reports each one
-  once.
-- Sources are a clean answer to async data in immediate mode. Reading
-  records demand, the loader starts work, and nobody blocks.
-- Testing is unusually strong: tests by id that don't depend on fonts,
-  golden snapshots, record and replay, and conformance suites for
-  backends.
-
-### Rough edges
-
-- Writing UI by hand in core is verbose. Nested
-  `.layout = .{ .sizing = .{ .width = ... } }` literals pile up, and
-  static styles are the main relief today.
-- Interactive elements take three steps: declare, query by id, then pick
-  colors from the state yourself. Widgets hide it, but there is nothing
-  in between.
-- `labeledRow` leaves you to close the row, an asymmetry that's easy to
-  get wrong.
-- Only the GPU and CPU renderers draw gradients, shadows and transforms
-  so far; the terminal renderer shows a gradient as one flat color and
-  no shadow, and draws an element as laid out. Only the GPU renderers
-  blur a backdrop or draw a material; the others draw its tint or its
-  fallback background.
-- There are no samples yet. Start an app with `zig build new`; the tour,
-  in `apps/tour/`, which every renderer and host runs, is the fullest
-  reference.
+- **Still to come**: multi-line text editing, and hosts for macOS, iOS
+  and Android, which run their own loop through `zuiRun` as the web host
+  does.

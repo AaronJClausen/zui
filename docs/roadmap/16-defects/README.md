@@ -49,7 +49,8 @@ are not started; and `16-defects:55-bsd-loader-libc` to
 `16-defects:61-feature-tour-gpu`, added on 2026-12-12 from the comment
 audit of `draw/` and `gpu/`, the first three to find out first whether
 each is a defect, the rest to merge copies and correct the feature tour,
-are not started; and `16-defects:62-windows-watched-names` to
+are not started, but for the last, which is done; and
+`16-defects:62-windows-watched-names` to
 `16-defects:71-shared-test-helpers`, added on 2026-12-13 from
 `SEAM-AUDIT-2026-12-13-a61d5d3a.md`, are not started.
 
@@ -80,7 +81,6 @@ slices it then.
 | `16-defects:58-shared-message` One failure message for every GPU backend | not started |
 | `16-defects:59-shared-card-drawing` One test-card harness for the GPU backends | not started |
 | `16-defects:60-shared-counting-allocator` One counting allocator for every benchmark and test | not started |
-| `16-defects:61-feature-tour-gpu` The feature tour shows the drawing stage and the GPU as they work | not started |
 | `16-defects:62-windows-watched-names` The Windows file watch reports only UTF-8 names | not started |
 | `16-defects:63-gpu-contract-checks` One set of contract checks for every GPU backend | not started |
 | `16-defects:64-gpu-test-support` One test window and test support for the GPU backends | not started |
