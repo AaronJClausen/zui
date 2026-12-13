@@ -5,13 +5,15 @@ pub const Module = struct {
     name: []const u8,
     root_source_file: []const u8,
     imports: []const []const u8 = &.{},
-    /// Its tests are compiled as part of it, so its own code could reach these too.
+    /// Its tests are compiled as part of it, so its own code could reach these
+    /// too.
     test_imports: []const []const u8 = &.{},
     /// False for a module that exists only for another module's tests.
     exposed: bool = true,
 };
 
-/// Why `graph` cannot be built (a module declared twice, an undeclared import or a cycle), or null.
+/// Why `graph` cannot be built (a module declared twice, an undeclared import
+/// or a cycle), or null.
 pub fn problem(comptime graph: []const Module) ?[]const u8 {
     @setEvalBranchQuota(100_000);
     for (graph, 0..) |module, index| {
@@ -28,8 +30,8 @@ pub fn problem(comptime graph: []const Module) ?[]const u8 {
     return null;
 }
 
-/// The modules of `graph`, each given only the imports the graph declares for it, so any other
-/// `@import` of a module fails to compile.
+/// The modules of `graph`, each given only the imports the graph declares for
+/// it, so any other `@import` of a module fails to compile.
 pub fn Modules(comptime graph: []const Module) type {
     if (problem(graph)) |message| @compileError(message);
     return struct {

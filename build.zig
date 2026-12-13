@@ -35,14 +35,17 @@ const core_options = [_][]const u8{ "zui-debug", "zui-sanitize-thread", "zui-tra
 
 const core_modules = [_][]const u8{ "zui", "zui_testing", "zui_widgets", "zui_widgets_data", "zui_widgets_views", "zui_appearance", "zui_async", "zui_tracy", "zui_profile", "zui_locale", "zui_assist", "zui_reflect", "zui_app", "zui_wire", "zui_debug", "zui_motion", "zui_color", "zui_design", "zui_icons", "zui_curves" };
 
-/// Re-exported by module name. A package that links a C library is reached through
-/// `zui.builder.dependency` instead, so a user fetches only the libraries they use.
+/// Re-exported by module name. A package that links a C library is reached
+/// through `zui.builder.dependency` instead, so a user fetches only the
+/// libraries they use.
 const pure_zig_packages = [_][]const u8{ "zui_glyphs", "zui_fonts" };
 
-/// Re-exported with the options core is given, so that their `zui` is the aggregator's.
+/// Re-exported with the options core is given, so that their `zui` is the
+/// aggregator's.
 const pure_zig_packages_on_core = [_][]const u8{ "zui_truetype", "zui_tour", "zui_test_card", "zui_review", "zui_profile_viewer", "zui_draw", "zui_gpu" };
 
-/// A dependency's build sees no arguments after `--` and installs into a prefix of its own, so the aggregator runs and installs these executables itself.
+/// A dependency's build sees no arguments after `--` and installs into a prefix
+/// of its own, so the aggregator runs and installs these executables itself.
 const core_steps_taking_arguments = [_]struct { step: []const u8, executable: []const u8 }{
     .{ .step = "bench", .executable = "zui-bench" },
     .{ .step = "counts", .executable = "zui-counts" },
@@ -206,7 +209,9 @@ fn forwardStep(b: *std.Build, core: *std.Build.Dependency, name: []const u8) *st
     return b.step(name, core.builder.top_level_steps.get(name).?.description);
 }
 
-/// Runs `zig build <package_step>` in each package, or only in `selected_packages`, as processes of their own so no package is configured until the step runs.
+/// Runs `zig build <package_step>` in each package, or only in
+/// `selected_packages`, as processes of their own so no package is configured
+/// until the step runs.
 fn addStepInEveryPackage(
     b: *std.Build,
     name: []const u8,
@@ -235,7 +240,8 @@ fn addStepInEveryPackage(
 }
 
 const PackagesRun = enum {
-    /// One at a time, because the build runner locks an inherited stderr for the whole of a child.
+    /// One at a time, because the build runner locks an inherited stderr for
+    /// the whole of a child.
     one_at_a_time,
     side_by_side,
 };

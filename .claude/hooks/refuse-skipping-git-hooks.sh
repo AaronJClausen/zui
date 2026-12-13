@@ -1,5 +1,6 @@
 #!/bin/sh
-# A PreToolUse hook on Bash: refuses a commit or push that skips the checks in .githooks.
+# A PreToolUse hook on Bash: refuses a commit or push that skips the checks in
+# .githooks.
 set -eu
 
 # A heredoc's body is data, such as a commit message, so it is left out.

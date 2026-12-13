@@ -55,8 +55,8 @@ pub const parts = [_]Part{
     .{ .name = "component", .original = "choice_card", .description = "a control of your own: its look in roles, its semantics, its preview", .kinds = &.{.component} },
 };
 
-/// The files written beside a new app's sources. They are kept here under other names, so they
-/// never instruct an agent that works on zui itself.
+/// The files written beside a new app's sources. They are kept here under other
+/// names, so they never instruct an agent that works on zui itself.
 pub const app_documents = [_]struct { source: []const u8, destination: []const u8 }{
     .{ .source = "scaffold/app/agents.md", .destination = "AGENTS.md" },
     .{ .source = "scaffold/app/claude.md", .destination = "CLAUDE.md" },

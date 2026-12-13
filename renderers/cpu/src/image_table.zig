@@ -8,8 +8,9 @@ pub const ImageCapacities = struct {
     texels: u32 = 1 << 20,
 };
 
-/// An application's images, each in a slot and a run of texels reserved at `init`.
-/// Its slices outlive any copy of it, so a copy resolves handles as the original does.
+/// An application's images, each in a slot and a run of texels reserved at
+/// `init`. Its slices outlive any copy of it, so a copy resolves handles as the
+/// original does.
 pub const ImageTable = struct {
     pub const Handle = zui_gpu.Image;
 

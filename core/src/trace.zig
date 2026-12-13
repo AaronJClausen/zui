@@ -1,4 +1,5 @@
-/// A zone a tracer sees; `begin_frame` and `end_frame` enclose the steps of their call.
+/// A zone a tracer sees; `begin_frame` and `end_frame` enclose the steps of
+/// their call.
 pub const TraceZone = enum {
     begin_frame,
     wait_for_frame,

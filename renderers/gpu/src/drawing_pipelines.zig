@@ -10,7 +10,8 @@ const outputs = [_]zui.OutputFormat{ .sdr, .scrgb_fp16 };
 const color_types = [_]Colors{ .color, .extended_color };
 const target_count = outputs.len * color_types.len;
 
-/// `rgba8_unorm` holds sRGB's encoding; `rgba16_float` holds it extended past SDR white.
+/// `rgba8_unorm` holds sRGB's encoding; `rgba16_float` holds it extended past
+/// SDR white.
 pub fn textureFormatOf(output: zui.OutputFormat) zui_gpu.TextureFormat {
     return switch (output) {
         .sdr => .rgba8_unorm,
@@ -42,7 +43,8 @@ pub const holes: [target_count]zui_gpu.PipelineDescription = made: {
     break :made descriptions;
 };
 
-/// Each primitive variant, made after the rest by a backend that prefers narrow programs.
+/// Each primitive variant, made after the rest by a backend that prefers narrow
+/// programs.
 pub const narrow: [target_count * PrimitiveVariant.all.len]zui_gpu.PipelineDescription = made: {
     @setEvalBranchQuota(1_000_000);
     var descriptions: [target_count * PrimitiveVariant.all.len]zui_gpu.PipelineDescription = undefined;

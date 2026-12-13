@@ -5,7 +5,8 @@ const Outline = @import("outline.zig").Outline;
 pub const flatness_pixels = 0.35;
 const max_subdivisions = 10;
 
-/// Maps font units, y up, to box pixels, y down; `origin` is the box's top-left corner from the pen.
+/// Maps font units, y up, to box pixels, y down; `origin` is the box's top-left
+/// corner from the pen.
 pub const Placement = struct {
     scale: f32,
     origin: [2]f32,
@@ -20,8 +21,9 @@ pub fn cellsPerRow(width: u32) usize {
     return @as(usize, width) + 2;
 }
 
-/// Writes the non-zero-rule coverage of `outline`, one byte per pixel, for a `width` by `height` box.
-/// `cells` holds at least `cellsPerRow(width)`; a taller box is filled in bands.
+/// Writes the non-zero-rule coverage of `outline`, one byte per pixel, for a
+/// `width` by `height` box. `cells` holds at least `cellsPerRow(width)`; a
+/// taller box is filled in bands.
 pub fn fill(outline: Outline, placement: Placement, width: u32, height: u32, coverage: []u8, stride: usize, cells: []f32) void {
     const band_rows: u32 = @intCast(@min(height, cells.len / cellsPerRow(width)));
     std.debug.assert(band_rows > 0);
@@ -98,7 +100,8 @@ const Band = struct {
     }
 };
 
-/// Adds a line's piece within one row: left of the box it covers every pixel, right of it none.
+/// Adds a line's piece within one row: left of the box it covers every pixel,
+/// right of it none.
 fn addClipped(cells: []f32, width: f32, x_top: f32, x_bottom: f32, height: f32) void {
     if (x_top == x_bottom) {
         if (x_top < width) addSpan(cells, @max(x_top, 0), @max(x_bottom, 0), height);
