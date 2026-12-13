@@ -2852,118 +2852,80 @@ pub var tokens: zui.design.Tokens(Ui, DarkroomRoles) = .{};
 
 ### `zui_design`: tokens from seeds and preferences · *shipped*
 
-`zui_design` makes the `zui.design.Tokens` that `look` reads, from a
-`Design` and the user's `Preferences`. Every color is placed by rules
-from the design's page in light or in dark, `Design.bases`, an OKLCH
-color whose lightness is read too: the surfaces, their text and
-outlines, and the containers lie at offsets from the page, the neutral
-ones on its hue and chroma, and the fills lie on their seeds' tonal
-ramps. A page at L 0.70 or above takes light's rules and a darker one
-dark's, the contrast dial moves the page toward white or black, and a
-design that gives no page has zui's, L 0.979 and 0.185 on its neutral. A
-hovered, focused or pressed fill moves toward the role drawn on it, and
-a disabled one greys and fades. Spacing comes from the spacing step, one
-of five, which moves the small tiers further than the large so grouping
-survives a compact layout; corners come from the design's shape table,
-every role moved with the control's corner radius; target floors stay at
-24 units, 44 for a coarse pointer, and the focus ring at 2 wide and 2
-out from the part it rings, at every spacing; and a part that draws text
-pads by half of the user's text scale past 1, so large text has room,
-and a control grows to hold its line of text with that room around it.
-Each type role is a step of the design's scale, sized by its font's
-x-height when the design is given the face's metrics
-(`.faces.regular = .of(text.fontMetrics(body).?)`), so two faces look
-one size, and each has an italic for emphasis in `italic_text_styles`,
-set in the design's `italic` or `strong_italic` font and sized by that
-face, or the role's upright style where the design gives no italic; its
-line height sits on the 4-unit grid, its tracking tightens as it grows,
-and at twice the text size body text doubles while display grows by √2.
-Your own roles take the colors of the roles their pairs name. `resolve`
-allocates nothing, and runs at comptime as well as at run time, so a
-design's dark high-contrast tokens can be a constant. Every pair of a
-role on its partner is held to APCA's lightness contrast and WCAG 2's
-ratio at once: Lc 75 and 4.5:1 for text, Lc 45 and 3:1 for outlines and
-the focus ring, and up to Lc 90 and 7:1, and Lc 60 and 4.5:1, at high
-contrast, in every state's layer. A design whose own seeds or pages miss
-a target fails to compile with a message naming the pair, the scheme and
-the lightness that would pass, as does a light page below L 0.70 or a
-dark one at or above it; a color that arrives at run time, such as the
-user's accent, keeps its own lightness and is moved until it passes, and
-`resolve` returns each repair. Under simulated protanopia, deuteranopia,
-tritanopia and achromatopsia, the danger, warning and success fills stay
-at least 0.15 apart in lightness, so they can be told apart without
-their hue; a user who turned on a color adjustment
-(`Preferences.color_adjustment`: `red_green_protan`, `red_green_deutan`,
-`blue_yellow` or `monochrome`; `off` by default) gets status hues moved
-off the axis they confuse, or the fills held further apart. Pairs your
-components list in `zuiDistinguish` are checked against your design with
-`zui_design.checkDistinguished`, and one that would look alike without
-color fails to compile unless a part names its `.cue`.
+`zui_design.resolve(design, preferences, &tokens)` writes the
+`zui.design.Tokens` that `look` reads, from a `Design` and the user's
+`Preferences`. It allocates nothing and runs at comptime as well as at
+run time, so a design's dark high-contrast tokens can be a constant.
+Your own roles take the colors of the roles their `zuiPairs` name. Give
+the design its font's metrics,
+`app_design.type.faces.regular = .of(text.fontMetrics(body).?)`, and
+each type role is sized by the design's x-height in that font, so two
+faces look one size. Every pair of a role on its partner is held to
+APCA's lightness contrast and WCAG 2's ratio at once: Lc 75 and 4.5:1
+for text, Lc 45 and 3:1 for icons, state outlines and the focus ring,
+and more at high contrast. At comptime, a design whose own seeds or
+pages miss a target fails to compile with a message naming the pair, the
+scheme and the lightness that would pass. At run time, a color the user
+chose, such as the accent, is moved until it passes, and `resolve`
+returns each move in `Repairs`.
 
-Each preference the system reports, the theme, contrast, text size,
-reduced motion, transparency and accent, follows the system while its
-field of `zui_design.Choices` is null and is the user's once set:
+Under simulated protanopia, deuteranopia, tritanopia and achromatopsia,
+the danger, warning and success fills stay at least 0.15 apart in
+lightness, so they can be told apart without their hue. A user who
+turned on `Preferences.color_adjustment` (`red_green_protan`,
+`red_green_deutan`, `blue_yellow` or `monochrome`; `off` by default)
+gets status hues moved off the axis they confuse, or the fills held
+further apart. Pairs your components list in `zuiDistinguish` are
+checked against your design with `zui_design.checkDistinguished`, and
+one that would look alike without color fails to compile unless a part
+names its `.cue`.
+
+`Preferences.from(environment, choices)` fills each preference the
+system reports, the theme, contrast, text scale, reduced motion and
+transparency, from `ui.environment()` while its field of
+`zui_design.Choices` is null. Once set, the field is the user's:
 `choices.theme = .dark` fixes the theme, and `choices.theme = null`
-follows the system's again from the next `Preferences.from`, whatever
-the system says by then. Contrast is a dial, `Preferences.contrast` from
-0, normal contrast, to 1, high contrast: between them every target and
-every rule lies in proportion, so at 0.5 body text needs Lc 82.5 and
-5.75:1, and no value asks less than normal's. Following the system it is
-1 where the system asks for high contrast and 0 where it does not;
-`choices.contrast = 0.5` stays 0.5 whatever the system says. A design is
-proved at both ends when it is resolved at comptime; a value between is
-repaired at run time, each repair giving the contrast it was solved at,
-and `zui_appearance` draws the setting as a slider with "System" beside
-it.
+follows the system again from the next `Preferences.from`. The accent
+follows the system while `Factors.accent` is null, and arrives as
+`Preferences.system_accent`.
 
-Transparency is a dial too, `Preferences.transparency` from 0, every
-surface opaque, to 1, all the design's `materials` allow; it is 0 where
-the system asks for reduced transparency, and contrast wins over it, so
-at a contrast of 1 every surface is opaque. A design gives its chrome
-and its overlays a material, opaque, translucent or blurred:
+Contrast and transparency are dials from 0 to 1. `Preferences.contrast`
+runs from 0, normal contrast, to 1, high contrast, and every target lies
+in proportion between them: at 0.5, body text needs Lc 82.5 and 5.75:1.
+Following the system, it is 1 where the system asks for high contrast
+and 0 where it does not; `choices.contrast = 0.5` stays 0.5 whatever the
+system says. `Preferences.transparency` runs from 0, every surface
+opaque, to 1, all the design's `materials` allow. It is 0 where the
+system asks for reduced transparency, and a contrast of 1 makes every
+surface opaque.
+
+A design gives its chrome and its overlays a material, opaque,
+translucent or blurred:
 `.materials = .{ .chrome = .{ .translucent = .{ .alpha = 0.9 } }, .overlay = .{ .blurred = .{ .alpha = 0.85, .radius = 24 } } }`.
-Text on them is solved to meet its target over black and over white,
-whatever lies beneath, and an alpha too clear for that is raised, as
-`Repairs` says. `DesignSkin` declares the blur for menus, popovers,
-dialogs and bars, and a renderer that does not blur draws the tint
-alone. Of the shipped designs, Fluent is translucent.
+Text on a translucent surface is solved to meet its target over black
+and over white, and an alpha too clear for that is raised, as `Repairs`
+says. `DesignSkin` declares the blur for menus, popovers, dialogs and
+bars, and a renderer that does not blur draws the tint alone. Of the
+shipped designs, Fluent is blurred.
 
 Core's motion and the widgets read reduced motion from the environment,
 so an application that fixes it also sends it there, as a
 `zui.EnvironmentChange` in its next record.
 
-A user chooses the page as they choose the accent:
-`choices.page = .rgb(0xf7f1e3)` draws every page on that warm paper. Its
-lightness decides light's rules or dark's, whatever the theme, so
-`Preferences.from` makes `theme` the side it made, and its hue and
-chroma tint every surface. A page near the middle of lightness, on which
-no text would pass, moves away from its text, keeping its side, until
-text passes, and the move is returned in `Repairs` as a `.page` repair,
-never a compile error. Choosing a theme, or the system's, through
-`zui_design.choose` writes `page` null, and the design's page returns;
-`zui_appearance` draws the setting as swatches and a picker, "Design's
-own" first.
+A user can choose the page: `choices.page = .rgb(0xf7f1e3)` draws every
+page on that warm paper. Its lightness decides light's rules or dark's,
+whatever the theme, so `Preferences.from` makes `theme` the side it
+made, and its hue and chroma tint every surface. A page near the middle
+of lightness, on which no text would pass, moves away from its text,
+keeping its side, until text passes, and the move is returned in
+`Repairs` as a `.page` repair, never a compile error. Choosing a theme
+through `zui_design.choose` writes `page` null, and the design's page
+returns.
 
 An accent alone is a whole design. Leave out `Seeds.neutral` and the
-neutral is the accent's hue at a twentieth of its chroma, as the default
-design's is, and the pages follow from it. In such a design each role's
-chroma falls off toward white and black by what its lightness can carry
-in sRGB, and the depths of its page, from sunken to overlay, stand equal
-steps apart in contrast, as a page the user chose does, so the ladder
-looks the same in light, in dark and on a page between. Every status
-color's chroma follows the design's accent, held between 0.10 and 0.16,
-so a quiet design's warnings are quiet and still read as warnings; a
-chosen accent leaves them as they are. A design that gives its neutral
-or its pages keeps the rules' offsets and shares.
-
-`src/harbor.zig`
-
-```zig
-pub const harbor: zui.design.Design = .{
-    .name = "app.harbor",
-    .seeds = .{ .accent = .{ .lightness = 0.55, .chroma = 0.14, .hue = 250 } },
-};
-```
+neutral is the accent's hue at a twentieth of its chroma, and the pages
+follow from it. Status colors take the accent's chroma, held between
+0.10 and 0.16, so a quiet design's warnings still read as warnings.
 
 `src/appearance.zig`
 
@@ -3027,9 +2989,9 @@ one of your own roles', so a design that knows no application can pin a
 built-in one. A pinned color never moves: the role drawn with it is
 solved against it, a pinned surface's text and a pinned fill's
 background, and its hovered, focused and pressed layers derive from it.
-A pin whose partner had to move, or a pair both of whose roles are
-pinned, fails to compile with the pair, the scheme and the lightness
-that would pass. A pin marked `.unchecked`, with its reason, is drawn as
+A pair that a pin keeps from its contrast target, such as a pair with
+both roles pinned, fails to compile with a message naming the pair and
+the scheme. A pin marked `.unchecked`, with its reason, is drawn as
 given in every state, outside every check and not held apart from the
 other status fills, and `zui_design.uncheckedPins(design)` lists it with
 its reason, as an appearance's `unchecked_colors` lists a part's. A pin
@@ -3046,7 +3008,7 @@ pub const darkroom_pinned: zui.design.Design = pinned: {
         // The darkroom's safelight red for raised panels; their text is solved against it.
         .{ .role = "surface_raised", .dark = .{ .checked = .rgb(0x2a1714) } },
         // The studio's logo, exactly as the brand book prints it.
-        .{ .role = "brand", .light = .{ .unchecked = .{ .color = .rgb(0xd62f1f), .reason = "the studio's logo" } }, .dark = .{ .unchecked = .{ .color = .rgb(0xd62f1f), .reason = "the studio's logo" } } },
+        .{ .role = "film_strip", .light = .{ .unchecked = .{ .color = .rgb(0xd62f1f), .reason = "the studio's logo" } }, .dark = .{ .unchecked = .{ .color = .rgb(0xd62f1f), .reason = "the studio's logo" } } },
     };
     break :pinned design;
 };
@@ -3105,13 +3067,9 @@ and 2. `Tokens.outline_width` is the factor's: a muted edge, an
 elevation's rim and a divider follow it down to none, and an outline of
 width 0 draws no border. Every other outline shows a state, a checkbox's
 edge or a selected radio's ring, and is drawn at
-`Tokens.state_outline_width`, never below 1; the focus ring is the wider
-of 2 and that width and 1 more, so it never reads as a border. At a
-contrast of c no outline is narrower than c, so none is narrower than 1
-at high contrast. The widgets' own widths, a checkbox's 1.5 or a slider
-thumb's 2, are multiples of the tokens, so at `thin` every command is
-what it was. The review sees each component at `none`, `thin` and
-`thick`.
+`Tokens.state_outline_width`, never below 1. The focus ring is the wider
+of 2 and that width plus 1. At a contrast of c no outline is narrower
+than c, so none is narrower than 1 at high contrast.
 
 `src/sidebar.zig`
 
@@ -3137,21 +3095,15 @@ pub fn openSidebar(ui: *Ui, tokens: *const Tokens) void {
 the control its kind deserves: a segmented control for a choice among
 few, a dropdown for one among many, a slider with a stop at each step, a
 slider for a range, swatches with a color picker in a popover, and a
-switch. A setting the system also reports offers "System" first, with
-what the system says, and a name read from others, the density or the
-design, reads "Custom" while the factors match none. Offer one setting
-in a toolbar, a row on a page of your own, or a panel of those you list,
-laid out in zui's order and groups with a reset. You keep one `State`:
-each frame `follow` resolves the tokens when a choice or the environment
-changed and hands back the reduced motion to pass on to the environment.
-A row without the room for its control, as in a window 360 units wide or
-at large text, puts the control under its label, then in a narrower
-form: a dropdown whose label wraps for a choice, a color's buttons and
-swatches in lines, a slider's "System" checkbox above it. Its words are
-a struct of English you replace a field at a time, and a panel that
-lists a setting twice, or none, fails to compile. The tour's Settings ›
-Appearance and Accessibility are two such panels, in the tour's own
-words.
+switch. A setting the system also reports offers "System" first, and a
+name read from others, the density or the design, reads "Custom" while
+the factors match none. Offer one setting in a toolbar, a row on a page
+of your own, or a panel of those you list, laid out in zui's order and
+groups with a reset. You keep one `State`: each frame `follow` resolves
+the tokens when a choice or the environment changed and hands back the
+reduced motion to pass on to the environment. Its words are a struct of
+English you replace a field at a time, and a panel that lists a setting
+twice, or none, fails to compile.
 
 `src/settings_page.zig`
 
@@ -3177,15 +3129,14 @@ pub fn declare(app: *App, ui: *Ui) void {
 A surface is described by what it is for: a neutral depth, `sunken`,
 `page`, `surface`, `raised` or `overlay`, or a tint, neutral, the
 accent, a status or a category, at a strength, `faint`, `subtle`,
-`strong` or `solid`. Every surface role is a name for one, and each
-resolves to the color it had. Two roles join them: `surface_chrome`, a
-window's title bar, rail, toolbar and status bar, at the page's depth, a
-step from content on `surface`; and `surface_alternate`, a list's
-alternate rows, half a step from `surface` toward its text. The tokens
-hold every kind's color with its `regular`, `muted` and `accent` text,
-each meeting its target, so a part of yours reads a kind no role names
-as a plain value; and a role of your own declares a kind in `zuiKinds`
-instead of a pair, and is colored as that kind, layered as a fill.
+`strong` or `solid`. Two roles join the built-in ones: `surface_chrome`,
+a window's title bar, rail, toolbar and status bar, and
+`surface_alternate`, a list's alternate rows. The tokens hold every
+kind's color with its `regular`, `muted` and `accent` text, each meeting
+its target, so a part of yours reads a kind no role names as a plain
+value with `tokens.kind`; and a role of your own declares a kind in
+`zuiKinds` instead of a pair, and is colored as that kind, layered as a
+fill.
 
 `src/ui/vessel_card.zig`
 
@@ -3228,13 +3179,6 @@ none below 44 for a touch pointer. It resolves in every scheme with
 nothing repaired, and so does each of its eight accent presets. Its
 fonts are yours to fill from your `FontId`s.
 
-Your own drawing takes its colors from the same tokens, each role by
-what it is for: a panel in `surface` with an `outline_muted` border, its
-text in `on_surface`, a status as a `success_container` pill with
-`on_success_container` text. It then meets its contrast targets in every
-scheme, contrast and color vision, as the widgets do; zui's tour and
-test card draw every color this way.
-
 `src/appearance.zig`
 
 ```zig
@@ -3270,14 +3214,11 @@ pub fn emphasized(ui: *Ui, tokens: *const zui.design.Tokens(Ui, void), content: 
 
 ### `zui_icons`: icons drawn as text · *shipped*
 
-`zui_icons` names 51 icons of Tabler Icons, which `zui_fonts` bundles as
-`tabler_icons`, a 12 KB subset under the MIT licence: the chevrons,
-check, close, search, alert and status glyphs, sort arrows, broken image
-and spinner arc that zui's components draw, and the ones an app reaches
-for first, such as `plus`, `settings`, `trash`, `user`, `folder`, `eye`
-and `star`. An icon is text: `zui_icons.utf8(.trash)` in the icon font,
-at the tokens' icon size for the control. Name the font in your design
-with `zui_icons.tabler`, and `tokens.icon(.success)` gives the font and
+`zui_icons` names the Tabler Icons that `zui_fonts` bundles as
+`tabler_icons`, a subset under the MIT licence. An icon is text:
+`zui_icons.utf8(.trash)` in the icon font, at the tokens' icon size for
+the control. Give your design `icons = zui_icons.tabler` and the font in
+`type.fonts.icons`, and `tokens.icon(.success)` gives the font and
 codepoint of each icon a component draws, or null when the design has no
 icon font, so nothing is drawn. A design resolved at comptime with the
 font and not the icons, or the icons and not the font, fails to compile
@@ -3318,15 +3259,13 @@ pub fn albumSynced(ui: *Ui, tokens: *const zui.design.Tokens(Ui, void)) void {
 each a plain `zui.design.Design` you resolve in place of
 `zui_design.default`: `zui_themes.fluent` for Windows 11,
 `zui_themes.libadwaita` for GNOME and `zui_themes.breeze` for KDE
-Plasma. Each takes its language's accent, neutral and status hues, its
-type ramp's ratio and body size, its corner radii as shape roles, its
-spacing and its motion from the language's own documentation and
-stylesheets, and keeps the default's tones, so every one meets the same
-contrast targets in light, dark and high contrast at every density. The
-user's accent, which the hosts report, replaces the language's at run
-time. The fonts stay yours: none of Segoe UI, Adwaita Sans or Noto Sans
-is bundled, so text is sized to the language's x-height in your own
-font.
+Plasma. Each is re-created from its language's public documentation and
+open-source stylesheets, and meets every contrast target in light, dark
+and high contrast, under every color vision and at every density, with
+nothing repaired. The user's accent, which the hosts report, replaces
+the language's at run time. The fonts stay yours: none of Segoe UI,
+Adwaita Sans or Noto Sans is bundled, so text is sized to the language's
+x-height in your own font.
 
 `src/appearance.zig`
 
@@ -3352,11 +3291,7 @@ pub fn resolveOnChange(self: *Appearance, environment: *const zui.Environment) v
 }
 ```
 
-The tour offers each one: *Settings › Appearance › Design* lists zui's
-default and every design `zui_themes` declares, and switching resolves
-the tokens again for the next frame, so the running tour restyles at
-once; `--design <name>` starts it in one. An application can list them
-the same way, from the module's declarations:
+An application can list them from the module's declarations:
 
 `src/appearance.zig`
 
@@ -3377,25 +3312,16 @@ pub const designs: []const zui.design.Design = listed: {
 
 Beside the desktops' languages, `zui_themes` has fifteen designs made
 from seeds, type and shape alone, each pushing a different part of the
-vocabulary. For applications: `professional` (compact and neutral, a
-restrained accent), `tooling` (compact, square corners, monospace for
-data), `colourful` (high chroma, an accent in every role),
-`for_children` (roomy, round, large targets, in Comic Neue), `nerdy`
-(monospace throughout, terminal-like tones), `social` (round avatars and
-chips, a bright accent), `angular` (every corner a 45 degree cut),
-`boring` (grey on grey, no animation) and `hobby` (walnut and linen,
-earth-toned categories). For websites: `fun` (a sunny orange, squashing
-controls), `maximalist` (the most saturated accent, towering headings)
-and `niche` (chartreuse on mauve, status hues off the traffic light).
-For games: `futuristic` (electric cyan, crisp squircles), `dystopian`
-(sulfur on concrete, in monospace, with heavy motion) and `alien` (acid
-green on violet, organic corners, swaying motion). Each meets every
-contrast target in light, dark and high contrast, under every color
-vision and at every density, with nothing repaired. A design is data and
-embeds no font, so it presets the face it sets its text in,
-`factors.face`, and you give the fonts you have of each face once, as
-`zui.design.Typefaces`; beside it in `zui_themes.profiles` is the kind
-of software it is for, which a list of designs groups by.
+vocabulary. For applications: `professional`, `tooling`, `colourful`,
+`for_children`, `nerdy`, `social`, `angular`, `boring` and `hobby`. For
+websites: `fun`, `maximalist` and `niche`. For games: `futuristic`,
+`dystopian` and `alien`. Each meets every contrast target in light, dark
+and high contrast, under every color vision and at every density, with
+nothing repaired. A design is data and embeds no font, so it presets the
+face it sets its text in, `factors.face`, and you give the fonts you
+have of each face once, as `zui.design.Typefaces`; beside it in
+`zui_themes.profiles` is the kind of software it is for, which a list of
+designs groups by.
 
 `src/appearance.zig`
 
@@ -3456,15 +3382,14 @@ pub fn auditFrame(app: *App, frame: *const Ui.Frame) void {
 is seen: every theme, contrast, density, text scale, color adjustment,
 reading direction, corner preference, border width, transparency and
 widget state, and the content it declares in `zuiPreviews`. `glance` is
-the defaults and the extremes together, about five; `sweep` moves one
-axis at a time; `pairs` is a covering array made at comptime, so every
-pair of two axes' values is seen at least once in under thirty; and
-`full` is every combination, decoded by index. Each permutation's axes
-become the `Preferences` to resolve, the environment changes to send and
-the state to look up. Its `PermutationKey` prints as a short line and
-parses back, and `zui_design.hashCommands` hashes the frame it draws the
-same in every build mode and on every target, so a verdict kept by key
-goes stale exactly when what the permutation draws changes.
+the defaults and the extremes together; `sweep` moves one axis at a
+time; `pairs` is a covering array made at comptime, so every pair of two
+axes' values is seen at least once; and `full` is every combination,
+decoded by index. Each permutation's axes become the `Preferences` to
+resolve, the environment changes to send and the state to look up. Its
+`PermutationKey` prints as a short line and parses back, and
+`zui_design.hashCommands` hashes a frame's commands, so a verdict kept
+by key goes stale exactly when what the permutation draws changes.
 
 `src/review.zig`
 
@@ -3482,7 +3407,7 @@ pub fn reviewAlbumChip(app: *App, ui: *Ui) !void {
     const Pairs = zui_design.Permutations(AlbumChip, .pairs);
     for (0..Pairs.count) |index| {
         const permutation = Pairs.at(index);
-        _ = zui_design.resolve(darkroom, permutation.axes.preferences(.{}), &app.review_tokens);
+        _ = zui_design.resolve(darkroom, permutation.axes.preferences(darkroom.factors, .{}), &app.review_tokens);
         var events: [zui_design.Axes.environment_change_count]zui.Event = undefined;
         for (permutation.axes.environmentChanges(), &events) |change, *event| event.* = .{ .environment = change };
         ui.beginFrame(&.{ .params = app.reviewParams(), .events = &events });
@@ -3507,9 +3432,9 @@ down move along. Verdicts are kept in a ZON file by key and command
 hash, so a permutation whose drawing changes is asked again. The report,
 in Markdown and HTML, groups what needs work by component and by the
 axes that bring it, with each permutation's image and the color roles to
-change; `writeCheck` fails CI on a permutation stale, flagged or failing
-the audit. Run it with `zig build review` from `hosts/native/` or
-`hosts/web/`.
+change. `writeCheck` returns whether the review passes, for a CI step to
+print before it fails. `zig build review` in `hosts/native/` runs the
+review; in `hosts/web/` it writes the review's page.
 
 `src/review_main.zig`
 
@@ -3548,10 +3473,10 @@ read from a ZON file that sets any part of your design over
 audited and drawn again; the next frame shows the new images with a
 badge on each the audit finds fault with, naming its checks. A file that
 is not a design keeps the last good one and shows its line and column.
-On the native host a save is drawn within 16 ms in Debug. Run it with
-`zig build review -- --workbench AlbumChip --design $PWD/darkroom.zon`;
-your own target hands the file's bytes to `loadDesign` when
-`designCheckDue` says so.
+Run it with
+`zig build review -- --workbench AlbumChip --design $PWD/darkroom.zon`
+in `hosts/native/`; your own target hands the file's bytes to
+`loadDesign` when `designCheckDue` says so.
 
 `darkroom.zon`
 
@@ -3627,18 +3552,17 @@ fn debugPanel(app: *App, ui: *Ui) void {
 ### `zui_debug`: the element tree and what's under the pointer · *shipped*
 
 `zui_debug.Inspector(Ui)` is a panel over `Frame.inspect`, floating at
-the right edge of the window. It opens with the frame's diagnostics:
-each limit exceeded, named by its `limits` field with what the frame
-needed, the first element past it, repeated ids, an unbalanced tree and
-refused publishes. Then come the fallbacks in effect: each optional
-command the renderer does not draw and what was drawn instead, colors
-clamped for a renderer without `zui_extended_color`, and whatever you
-hand `setRunReport`, such as `zui_app`'s `Report` of what the host and
-renderer lack. Below them it lists the element tree, one row per
-element, indented by depth, with its name (its id in a build without
-`-Dzui-debug`), kind and size, and above it the element under the
-pointer: its rectangle, flags, and each field of its layout, decoration,
-effects, floating and text style that differs from the default.
+the right edge of the window. It lists the frame's diagnostics, each
+limit exceeded, named by its `limits` field with what the frame needed,
+the first element past it, repeated ids, an unbalanced tree and refused
+publishes; the fallbacks in effect, each optional command the renderer
+does not draw and what was drawn instead, colors clamped for a renderer
+without `zui_extended_color`, and whatever you hand `setRunReport`, such
+as `zui_app`'s `Report` of what the host and renderer lack; the element
+under the pointer, its rectangle, flags, and each field of its layout,
+decoration, effects, floating and text style that differs from the
+default; and the element tree, one row per element, indented by depth,
+with its name (its id in a build without `-Dzui-debug`), kind and size.
 `observe` copies what it shows out of a frame after `endFrame`, so the
 frame is released as usual, and `declare` declares the panel in the next
 frame. Its own rows never appear in the tree, and while the pointer is
@@ -3824,8 +3748,8 @@ pub fn main(init: std.process.Init) !void {
 ```
 
 Some of the notices it logs: *"limits.max_elements is 4096, but a frame
-needed 5210; what fit was drawn"*, and *"the full source `import_log`
-refused 12 publishes; raise its capacity"*.
+needed 5210; what fit was drawn (first dropped id 0x1f)"*, and *"the
+full source `import_log` refused 12 publishes; raise its capacity"*.
 
 <a id="many-windows"></a>
 
@@ -3899,11 +3823,8 @@ pub const App = struct {
 };
 ```
 
-On the native Windows and Linux hosts, Wayland and X11 alike, up to four
-windows open at once, and the GPU renderer draws each through its own
-swapchain on one device: two windows animating at once each draw at the
-rate one alone does, a 144 Hz display's on Windows, and two idle windows
-use next to no CPU.
+The native Windows and Linux hosts open up to four windows at once
+(`Host.max_windows`).
 
 <a id="own-loop"></a>
 
