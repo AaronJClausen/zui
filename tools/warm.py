@@ -47,7 +47,7 @@ def every_package():
 
 
 def gate_warming_commands():
-    """The gate's commands with every package reached, split so that each builds one package and fits the limit cold."""
+    """The gate's commands for every package, one package at a time so each fits the limit cold."""
     commands = root_build_commands(core_reached=True)
     for package in every_package():
         commands += package_commands([package], every_package_reached=False)
@@ -66,7 +66,7 @@ def local_ci_warming_commands(legs_at_once):
 
 
 def run_within_limit(command):
-    """The command's exit code, or None when it outlived the limit and was stopped with every process it started."""
+    """The command's exit code, or None when the limit stopped it and its processes."""
     process = subprocess.Popen(command, start_new_session=True)
     try:
         return process.wait(timeout=COMMAND_LIMIT_SECONDS)
@@ -80,7 +80,7 @@ def run_within_limit(command):
 
 
 def stop_process_group(process):
-    """Asks the command to stop, as local CI needs to stop its containers, and kills it on a second Ctrl+C or after a grace period."""
+    """Sends SIGINT so local CI can stop its containers; kills on a second Ctrl+C or after the grace period."""
     print("\nwarm: stopping the command; Ctrl+C again kills it at once", flush=True)
     os.killpg(process.pid, signal.SIGINT)
     try:

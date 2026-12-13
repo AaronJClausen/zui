@@ -5,11 +5,11 @@
     python3 tools/ci/gate.py --head HEAD --base origin/main
     python3 tools/ci/gate.py --all --list
 
-It runs formatting, `check` for this machine (and for freestanding and
-big-endian targets when core is reached), `check-all` for this machine,
-Windows and macOS, and `test-all`, each in the packages the change reaches,
-stopping at the first that fails. With `--head`, the commit is checked where
-it is checked out cleanly, or else in a worktree of the gate's own.
+It runs formatting, `check` (also freestanding and big-endian when core is
+reached), `check-all` for this machine, Windows and macOS, and `test-all`,
+in the packages the change reaches, and stops at the first failure. With
+`--head`, the commit is checked in place when the tree is clean at it, or else
+in a worktree of the gate's own.
 """
 
 import argparse

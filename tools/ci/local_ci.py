@@ -9,10 +9,9 @@
     uv run --script tools/ci/local_ci.py --all --only 'native|web'
     uv run --script tools/ci/local_ci.py --list
 
-Linux legs run in an Ubuntu container built from `tools/ci/Dockerfile`,
-with the packages the workflow installs. A Windows or macOS leg becomes a
-cross-check: `zig build check -Dtarget=<its target>` with the leg's other
-`-D` flags, run here, since neither runs here.
+Linux legs run in a container built from `tools/ci/Dockerfile`. A Windows or
+macOS leg becomes a cross-compile check of its `zig build` commands for its
+target, run here.
 """
 
 import argparse
@@ -191,8 +190,7 @@ def condition_holds(condition, context):
 
 
 def matrix_combinations(strategy, context):
-    """GitHub's expansion: the product of the listed values, each `include`
-    extending every combination it matches, or added when it matches none."""
+    """The product of the listed values; each `include` extends the combinations it matches, or is added alone when it matches none."""
     matrix = dict((strategy or {}).get("matrix") or {})
     includes = matrix.pop("include", [])
     matrix.pop("exclude", None)
@@ -268,7 +266,7 @@ def steps_of(job, context, defaults_directory, repository):
 
 
 def zig_build_cross_checks(script):
-    """The step to compile for a cross target, and the `-D` options other than target and optimize mode, of each `zig build` in a script."""
+    """The check step and the `-D` flags, other than target and optimize mode, of each `zig build` in a script."""
     for command in re.findall(r"zig build ([^\n&|;]*)", script):
         arguments = command.split(" -- ")[0].split()
         flags = tuple(sorted(argument for argument in arguments if argument.startswith("-D") and not argument.startswith(("-Dtarget=", "-Doptimize="))))
@@ -341,15 +339,12 @@ def expanding(value):
 
 
 def local_cache_in_container(working_directory):
-    """Zig keys a local cache's entries by paths relative to the package, so
-    packages sharing one, each with its own `src/root.zig`, overwrite each
-    other's entries and every run rebuilds them."""
+    """Zig keys a local cache's entries by paths relative to the package, so packages sharing one overwrite each other's entries."""
     return f"/cache/zig-local/{container_cache_name(working_directory)}"
 
 
 def driver_script(leg, leg_directory, worktree):
-    """One shell script that runs a leg's steps in order, as a runner would,
-    carrying what each step appends to `$GITHUB_ENV` into the next."""
+    """One shell script that runs a leg's steps in order, carrying `$GITHUB_ENV` from step to step."""
     lines = [
         "#!/bin/bash",
         "set -u",
@@ -383,9 +378,7 @@ class Docker:
 
     @staticmethod
     def in_docker_group(command):
-        """`command` run with the docker group, which a session started
-        before joining it lacks until the next login. `newgrp` reads the
-        command from its standard input."""
+        """`command` run through `newgrp docker`, for a session started before joining the group; `newgrp` reads the command from standard input."""
         return ["sh", "-c", 'printf "%s\\n" "$0" | newgrp docker', shlex.join(command)]
 
     @classmethod

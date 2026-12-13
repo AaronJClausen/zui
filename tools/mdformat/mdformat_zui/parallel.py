@@ -11,8 +11,7 @@ _FLAGS_THAT_FORMAT_NOTHING = {"-h", "--help", "--version"}
 def _markdown_files_git_knows() -> list[str]:
     """Tracked and untracked files, minus what `.gitignore` ignores.
 
-    Walking the tree instead descends into every `.zig-cache` and `.git`,
-    tens of gigabytes, before `.mdformat.toml`'s excludes are applied.
+    Walking the tree instead descends into every `.zig-cache` and `.git` before `.mdformat.toml`'s excludes apply.
     """
     listed = subprocess.run(
         ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "*.md"],

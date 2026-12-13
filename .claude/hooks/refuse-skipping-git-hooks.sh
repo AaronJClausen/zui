@@ -1,10 +1,8 @@
 #!/bin/sh
-# A PreToolUse hook on Bash: refuses a command that would commit or push
-# without the checks in .githooks, which run CI's jobs before a push.
+# A PreToolUse hook on Bash: refuses a commit or push that skips the checks in .githooks.
 set -eu
 
-# A heredoc's body is data, such as a commit message or a script that
-# writes documents, so it is left out.
+# A heredoc's body is data, such as a commit message, so it is left out.
 command=$(jq -r '.tool_input.command // ""' | awk '
     ending != "" { if ($0 == ending) ending = ""; next }
     { print }

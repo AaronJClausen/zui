@@ -64,7 +64,7 @@ def local_ci_state(checkout):
 
 
 def local_ci_worktree_caches(state):
-    """The package caches of the worktrees local CI and the gate keep, where they build."""
+    """The package caches of local CI's and the gate's worktrees."""
     caches = []
     for worktree in (state / "worktree", state / "gate-worktree"):
         if (worktree / ".git").exists():
@@ -87,7 +87,7 @@ def container_caches_of_no_package(state, checkout):
 
 
 def oldest_until_within(caches, limit_bytes):
-    """The least recently built caches whose deletion brings the rest within `limit_bytes`."""
+    """The least recently built caches to delete until the rest fit `limit_bytes`."""
     sized = sorted(((last_build_time(cache), disk_usage(cache), cache) for cache in caches), key=lambda entry: entry[0])
     total = sum(size for _, size, _ in sized)
     deleted = []
@@ -104,7 +104,7 @@ def days_since(timestamp):
 
 
 def make_owner_writable(path):
-    """Tests that strip a directory's permissions to check unreadable paths can leave it behind, and rmtree cannot enter it."""
+    """Tests that strip a directory's permissions can leave it behind, and rmtree cannot enter it."""
     for directory, subdirectories, _ in os.walk(path):
         for name in subdirectories:
             subdirectory = os.path.join(directory, name)
@@ -142,8 +142,7 @@ class Removal:
 
 
 def trim_local_ci_caches(state, checkout, removal):
-    """Deletes the caches of directories that are no longer packages, then the least recently
-    built until all of local CI's caches together are within their limit."""
+    """Deletes the caches of directories that are no longer packages, then the least recently built until local CI's caches fit their limit."""
     for cache in container_caches_of_no_package(state, checkout):
         removal.remove(cache, "no package builds in its directory any more")
     caches = container_caches(state) + local_ci_worktree_caches(state)

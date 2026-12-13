@@ -3,12 +3,11 @@
     python3 .github/scripts/affected_packages.py <base> \
         --list pure_packages=text/glyphs,themes
 
-prints `renderers-gpu=true`, `root-build=false`, ... and
-`affected=` and every reached package, comma-separated. `--list NAME=a,b`
-prints `NAME=` and those of `a,b` that are reached, comma-separated, as
-`pure_packages=themes`. An empty or unknown base affects everything.
-`--head <commit>` compares with that commit instead of `HEAD`;
-`--working-tree` compares the working tree, untracked files included.
+prints `renderers-gpu=true`, `root-build=false`, ..., `affected=` and the reached
+packages, comma-separated, and `pure_packages=themes`, the listed packages that
+are reached. An empty or unknown base affects everything. `--head <commit>`
+compares with that commit instead of `HEAD`; `--working-tree` compares the
+working tree, untracked files included.
 """
 
 import argparse

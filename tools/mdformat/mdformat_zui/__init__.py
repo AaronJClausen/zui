@@ -55,6 +55,6 @@ def _table(text: str, node: RenderTreeNode, context: RenderContext) -> str:
     return "\n".join(_empty_cell.sub("| ", line) for line in [header, delimiter, *rows])
 
 
-# mdformat's own write `01.` to `10.`, 70 underscores and `| -- | -- |`.
+# mdformat itself writes `01.` to `10.`, 70 underscores and `| -- | -- |`.
 RENDERERS = {"ordered_list": _ordered_list, "hr": _thematic_break}
 POSTPROCESSORS = {"table": _table}
