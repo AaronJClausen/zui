@@ -1,18 +1,4 @@
-//! The viewer of a profiled run: a zui application, generic over host,
-//! renderer and font system, that shows a trace `zui_profile` wrote and its
-//! analysis by `zui-profile report`. A target reads the trace and its
-//! `report.json` and hands their bytes to `initWith`; the module reads and
-//! writes no file.
-//!
-//! ```zig
-//! const Viewer = zui_profile_viewer.App(.{ .Host = zui_host.Host, .Renderer = zui_gpu_renderer.Default, .Text = zui_truetype.Text, .renderer_name = "gpu" });
-//!
-//! pub fn init(app: *ViewerOnHost, start: zui_app.Start(ViewerOnHost)) !void {
-//!     const input: zui_profile_viewer.Input = .{ .trace = trace_bytes, .report = report_bytes, .trace_name = "zui-profile.trace" };
-//!     try app.viewer.initWith(Viewer.startOf(start), input, options);
-//! }
-//! ```
-
+//! The viewer of a profiled run: a target hands a trace and its report to `initWith`.
 const std = @import("std");
 const builtin = @import("builtin");
 const zui = @import("zui");
@@ -34,18 +20,15 @@ pub const report_schema_version = report_file.schema_version;
 pub const Typeface = text_file.Typeface;
 pub const Text = text_file.Text;
 
-/// The viewer's parts, one a screen.
 pub const Screen = enum { findings, timeline, frame, frames, zones, functions, limits };
 
 /// The window a target opens.
 pub const window_size: [2]u32 = .{ 1440, 900 };
 
-/// What a target hands the viewer: the trace's bytes and its
-/// `report.json`'s, which `init` reads whole and does not keep.
+/// What a target hands the viewer: the trace's bytes and its `report.json`'s, which `initWith` reads whole and does not keep.
 pub const Input = struct {
     trace: []const u8,
     report: []const u8,
-    /// The trace as the window's header names it.
     trace_name: []const u8 = "",
 };
 
@@ -53,21 +36,13 @@ pub const Input = struct {
 pub const Config = struct {
     Host: type,
     Renderer: type,
-    /// A font system, such as `zui_truetype.Text`: it declares
-    /// `addFont(bytes) !FontId`, `zuiMeasure` and `zuiFingerprint`.
+    /// A font system, such as `zui_truetype.Text`, with `addFont`, `zuiMeasure` and `zuiFingerprint`.
     Text: type,
     /// The renderer as the viewer names it, such as "gpu".
     renderer_name: []const u8,
 };
 
-/// How a run of the viewer behaves, as its flags say:
-///
-/// ```sh
-/// <trace> [<report.json>]           the trace, and its report, report.json beside the trace unless named
-/// --screen <name>                   start on this screen: findings, timeline, frame, frames, zones, functions or limits
-/// --frames <count>                  quit after this many frames, printing whether every frame was ok
-/// --visit-every-screen <frames>     show each screen for this many frames, then quit, failing if a frame was not ok
-/// ```
+/// A run's settings, as its flags give them; `usage` lists the flags.
 pub const Options = struct {
     trace_path: ?[]const u8 = null,
     report_path: ?[]const u8 = null,
@@ -77,7 +52,6 @@ pub const Options = struct {
 
     pub const usage = "<trace> [<report.json>] [--screen <name>] [--frames <count>] [--visit-every-screen <frames>]";
 
-    /// The options `arguments` give, the program's name first.
     pub fn parse(arguments: []const []const u8) error{ UnknownArgument, UnknownScreen, InvalidCharacter, Overflow }!Options {
         var options: Options = .{};
         var index: usize = 1;
@@ -107,27 +81,18 @@ pub const Options = struct {
     }
 };
 
-/// The bins of the frame times' distribution: the last holds every frame
-/// past twice the display's frame interval.
 pub const histogram_bins = 21;
 
-/// The most points the frame times' line is drawn with, each the slowest
-/// frame of its stretch.
 pub const most_frame_time_points = 600;
 
-/// The most markers and missed frames the timeline's track shows.
 pub const most_track_marks = 512;
 
-/// The most zone boxes the timeline declares in a frame; those past it,
-/// and those narrower than a unit, are counted beneath it.
 pub const most_timeline_boxes = 1500;
 
 const timeline_row_height = 18;
 const least_view_ns = 10 * std.time.ns_per_us;
 
-/// The viewer as `zui_app` runs an application on `config.Host`, drawn by
-/// `config.Renderer` in `config.Text`'s fonts. Its memory is taken at
-/// `initWith`, sized by the trace; nothing is allocated after it.
+/// Allocates only in `initWith`.
 pub fn App(comptime config: Config) type {
     return struct {
         const Self = @This();
@@ -170,27 +135,21 @@ pub fn App(comptime config: Config) type {
         view_start_ns: u64 = 0,
         view_span_ns: u64 = 1,
         playhead_seconds: f64 = 0,
-        /// Past `most_timeline_boxes`, or too narrow to see, in the last timeline.
         timeline_boxes_not_drawn: u32 = 0,
-        /// Opened between frames.
         finding_whose_source_to_open: ?usize = null,
         frames_drawn: u64 = 0,
         frames_on_screen: u32 = 0,
         diagnostics_ok: bool = true,
-        /// Whether every frame of each screen was ok, for those shown.
         screens_ok: std.EnumArray(Screen, bool) = .initFill(true),
         screens_shown: std.EnumSet(Screen) = .initEmpty(),
         run_was_clean: bool = true,
 
-        /// Without a target to hand it a trace, the viewer has nothing to
-        /// show: a target calls `initWith`.
+        /// Fails with `error.NoTrace`; a target calls `initWith`.
         pub fn init(_: *Self, _: zui_app.Start(Self)) !void {
             std.log.err("zui_profile_viewer: a target hands the viewer its trace through initWith", .{});
             return error.NoTrace;
         }
 
-        /// Reads `input` into the model, and takes every buffer the viewer
-        /// draws from.
         pub fn initWith(app: *Self, start: zui_app.Start(Self), input: Input, options: Options) !void {
             var model = try Model.load(start.gpa, input.trace, input.report);
             errdefer model.deinit();
@@ -232,8 +191,7 @@ pub fn App(comptime config: Config) type {
             if (options.frames_per_screen != null) app.screen = std.enums.values(Screen)[0];
         }
 
-        /// `start`, a `zui_app.Start` of a target's application around
-        /// this one, as this one's.
+        /// A target app's `Start` as this viewer's.
         pub fn startOf(start: anytype) zui_app.Start(Self) {
             return .{ .gpa = start.gpa, .io = start.io, .process = start.process, .host = start.host, .renderer = start.renderer, .text = start.text, .waker = start.waker, .windows = {} };
         }
@@ -252,18 +210,15 @@ pub fn App(comptime config: Config) type {
             app.model.deinit();
         }
 
-        /// Whether the run, once it has ended, was clean: true without a
-        /// frame limit.
+        /// Set at `deinit` from `diagnosticsOk` when `--frames` or `--visit-every-screen` was given; true otherwise.
         pub fn runWasClean(app: *const Self) bool {
             return app.run_was_clean;
         }
 
-        /// True when every frame drawn reported no trouble.
         pub fn diagnosticsOk(app: *const Self) bool {
             return app.diagnostics_ok;
         }
 
-        /// Shows frame `number` in the frame's detail and the timeline.
         pub fn selectFrame(app: *Self, number: u32) void {
             if (app.model.frames.len == 0) return;
             app.selected_frame = @min(number, @as(u32, @intCast(app.model.frames.len - 1)));
@@ -276,7 +231,6 @@ pub fn App(comptime config: Config) type {
             app.playhead_seconds = nanosecondsToSeconds(app.view_start_ns);
         }
 
-        /// Shows `screen`.
         pub fn show(app: *Self, screen: Screen) void {
             app.screen = screen;
             app.frames_on_screen = 0;
@@ -315,9 +269,6 @@ pub fn App(comptime config: Config) type {
             app.screens_shown.insert(app.screen);
         }
 
-        /// Counts the frame, steps through the screens with
-        /// `--visit-every-screen`, closes the host at the frame limit, and
-        /// hands the host a finding's source to open.
         pub fn zuiLoader(app: *Self, _: *const Ui, _: std.Io) void {
             app.frames_drawn += 1;
             app.frames_on_screen += 1;
@@ -334,7 +285,6 @@ pub fn App(comptime config: Config) type {
             if (app.options.frame_limit) |limit| if (app.frames_drawn == limit) app.closeHost();
         }
 
-        /// Ends the run after this frame, on a host that can close its window.
         pub fn closeHost(app: *Self) void {
             if (@hasDecl(Host, "close")) app.host.close() else std.log.err("zui_profile_viewer: {s} cannot close its window, so the run goes on", .{@typeName(Host)});
         }
@@ -507,8 +457,6 @@ pub fn App(comptime config: Config) type {
             if (app.timeline_boxes_not_drawn > 0) app.print(ui, .caption, .on_surface_muted, "{d} zones too narrow to see, or past the {d} drawn at once; zoom in to see them", .{ app.timeline_boxes_not_drawn, most_timeline_boxes });
         }
 
-        /// Shows `factor` times the span the timeline shows, about its
-        /// middle, from a hundredth of a millisecond to the whole run.
         pub fn zoomBy(app: *Self, factor: f64) void {
             const middle = app.view_start_ns + app.view_span_ns / 2;
             const span = std.math.clamp(std.math.lossyCast(u64, @as(f64, @floatFromInt(app.view_span_ns)) * factor), least_view_ns, @max(app.model.duration_ns, least_view_ns));
@@ -705,7 +653,6 @@ pub fn App(comptime config: Config) type {
     };
 }
 
-/// `design` set in `fonts`, a viewer `Text`'s `fonts`.
 fn designInFonts(design: zui.design.Design, fonts: anytype) zui.design.Design {
     var result = design;
     result.type.fonts = .{ .regular = fontIndex(fonts.regular), .strong = fontIndex(fonts.bold), .monospace = fontIndex(fonts.mono) };
@@ -727,21 +674,18 @@ fn nanosecondsToMilliseconds(nanoseconds: u64) f64 {
     return @as(f64, @floatFromInt(nanoseconds)) / std.time.ns_per_ms;
 }
 
-/// `function` at `file:line`, or as much of it as the report knows.
 fn locationText(buffer: []u8, location: report_file.SourceLocation) []const u8 {
     const file = location.file orelse return location.function;
     const line = knownLine(location) orelse return std.fmt.bufPrint(buffer, "{s} in {s}", .{ location.function, file }) catch location.function;
     return std.fmt.bufPrint(buffer, "{s} at {s}:{d}", .{ location.function, file, line }) catch location.function;
 }
 
-/// The location's line, which a limit or the collector, having none,
-/// reports as 0.
+/// 0 means no line.
 fn knownLine(location: report_file.SourceLocation) ?u32 {
     const line = location.line orelse return null;
     return if (line == 0) null else line;
 }
 
-/// Seconds from one second, milliseconds below.
 fn durationText(buffer: []u8, nanoseconds: u64) []const u8 {
     if (nanoseconds >= std.time.ns_per_s) return std.fmt.bufPrint(buffer, "{d:.1} s", .{nanosecondsToSeconds(nanoseconds)}) catch "";
     return std.fmt.bufPrint(buffer, "{d:.1} ms", .{nanosecondsToMilliseconds(nanoseconds)}) catch "";
@@ -755,7 +699,6 @@ fn roleText(buffer: []u8, role: model_file.Role) []const u8 {
     };
 }
 
-/// The thread as `report.json` names it: `ui`, `writer` or its ring.
 fn reportedThread(buffer: []u8, role: model_file.Role) []const u8 {
     return switch (role) {
         .ui => "ui",
@@ -764,8 +707,6 @@ fn reportedThread(buffer: []u8, role: model_file.Role) []const u8 {
     };
 }
 
-/// The call site the report names for a wait on `role`'s thread in
-/// `frame`, which the trace alone does not, its stack being addresses.
 fn waitSite(report: *const Report, role: model_file.Role, frame: u32) ?report_file.Wait {
     var thread_bytes: [8]u8 = undefined;
     const thread = reportedThread(&thread_bytes, role);
@@ -778,7 +719,6 @@ fn waitSite(report: *const Report, role: model_file.Role, frame: u32) ?report_fi
 
 const Column = zui_widgets_data.Column;
 
-/// One row of the frame's detail.
 const EventRow = struct {
     model: *const Model,
     event: Event,
@@ -856,7 +796,7 @@ const ZoneRows = struct {
     }
 };
 
-/// The zone table's columns that sort: by time, by count and by misses.
+/// Indexes `zone_columns`; keep the order.
 const ZoneColumn = enum(usize) { name, thread, count, total, self, median, p95, max, misses };
 
 const zone_columns = [_]Column(report_file.Zone){
@@ -908,8 +848,6 @@ fn zoneMisses(zone: *const report_file.Zone, buffer: *[zui_widgets_data.cell_tex
     return std.fmt.bufPrint(buffer, "{d:.2}", .{misses}) catch "";
 }
 
-/// Orders `order`, indices into `zones`, as `sort` says; by total time,
-/// slowest first, when no column is chosen.
 pub fn sortZones(zones: []const report_file.Zone, order: []u16, sort: zui_widgets_data.Sort) void {
     const Context = struct {
         zones: []const report_file.Zone,
@@ -950,6 +888,7 @@ const FunctionRows = struct {
     }
 };
 
+/// Indexes `function_columns`; keep the order.
 const FunctionColumn = enum(usize) { function, location, samples, share, self_share, count };
 
 const function_columns = [_]Column(report_file.Function){
@@ -988,7 +927,6 @@ fn functionCount(function: *const report_file.Function, buffer: *[zui_widgets_da
     return std.fmt.bufPrint(buffer, "{d}", .{calls}) catch "";
 }
 
-/// Orders `order`, indices into `functions`, as `sort` says.
 pub fn sortFunctions(functions: []const report_file.Function, order: []u16, sort: zui_widgets_data.Sort) void {
     const Context = struct {
         functions: []const report_file.Function,

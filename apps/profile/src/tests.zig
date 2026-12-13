@@ -49,7 +49,6 @@ comptime {
     _ = zui_app.Session(Viewer);
 }
 
-/// Counts every allocation, resize and remap made through it.
 const CountingAllocator = struct {
     inner: std.mem.Allocator,
     calls: usize = 0,
@@ -82,7 +81,6 @@ const CountingAllocator = struct {
     }
 };
 
-/// The viewer without a window: its text measures, and nothing is drawn.
 const Harness = struct {
     counting: CountingAllocator = .{ .inner = testing.allocator },
     host: OffscreenHost = .{},
@@ -117,8 +115,6 @@ const Harness = struct {
         harness.text.deinit();
     }
 
-    /// Declares one frame, observes it and runs the loader; whether its
-    /// diagnostics were ok.
     fn frame(harness: *Harness) bool {
         return harness.frameWith(&.{});
     }
@@ -135,7 +131,6 @@ const Harness = struct {
         return result.diagnostics.ok();
     }
 
-    /// Whether the next frame draws a text run of `content`.
     fn drawsTextNow(harness: *Harness, content: []const u8) bool {
         harness.frame_number += 1;
         const params: zui.FrameParams = .{ .now = harness.now(), .viewport = .{ @floatFromInt(viewer.window_size[0]), @floatFromInt(viewer.window_size[1]) } };
@@ -153,8 +148,6 @@ const Harness = struct {
         return .fromNanoseconds(harness.frame_number * std.time.ns_per_s / 60);
     }
 
-    /// A mouse click on the center of `element_id` as the last frame
-    /// placed it.
     fn click(harness: *Harness, element_id: zui.Id) !void {
         harness.frame_number += 1;
         const params: zui.FrameParams = .{ .now = harness.now(), .viewport = .{ @floatFromInt(viewer.window_size[0]), @floatFromInt(viewer.window_size[1]) } };

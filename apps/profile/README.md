@@ -50,6 +50,10 @@ says whether every frame of such a run was declared without diagnostics.
 `zig build test` here runs its headless tests on a trace of the injected
 fixture checked in as `tests/fixture.trace` with its report, and
 `zig build check` compiles them for this machine and
-`wasm32-freestanding`. The native target is `zig build profile-viewer`
-in [hosts/native/](../../hosts/native/README.md), and
+`wasm32-freestanding`. The fixture is a thirty-frame run of
+`profile/tests/injected.zig` with a blocking read on the UI thread every
+tenth frame, and its `report.json` as `zui-profile report` wrote it,
+with paths made relative to the repository. The native target is
+`zig build profile-viewer` in
+[hosts/native/](../../hosts/native/README.md), and
 `zui-profile view <trace>` writes the reports and starts it.

@@ -3,8 +3,6 @@ const zui = @import("zui");
 const zui_glyphs = @import("zui_glyphs");
 const zui_fonts = @import("zui_fonts");
 
-/// The typefaces the viewer's text is set in, each given to the font
-/// system once, in this order.
 pub const Typeface = enum {
     regular,
     bold,
@@ -19,15 +17,11 @@ pub const Typeface = enum {
     }
 };
 
-/// The font id `Renderer`'s contexts name a font by.
 pub fn FontIdOf(comptime Renderer: type) type {
     return if (@hasDecl(Renderer, "FontId")) Renderer.FontId else u16;
 }
 
-/// The viewer's text contract: `FontSystem`, a font system's text such as
-/// `zui_truetype.Text`, given every `Typeface` by `init` and laid out for
-/// the placement `Renderer` draws. Its `fonts` are the ids adding them
-/// returned.
+/// The viewer's font system with every `Typeface` added; `fonts` holds their ids.
 pub fn Text(comptime FontSystem: type, comptime Renderer: type) type {
     comptime checkFontSystem(FontSystem);
     const FontId = FontIdOf(Renderer);
@@ -35,7 +29,6 @@ pub fn Text(comptime FontSystem: type, comptime Renderer: type) type {
         const Self = @This();
         pub const zui_thread_safe = @hasDecl(FontSystem, "zui_thread_safe") and FontSystem.zui_thread_safe;
 
-        /// The id of each `Typeface` in the font system.
         pub const Fonts = std.enums.EnumFieldStruct(Typeface, FontId, null);
 
         font_system: FontSystem = .{},

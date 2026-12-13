@@ -1,6 +1,5 @@
 const std = @import("std");
 
-/// The version of `report.json` the viewer reads.
 pub const schema_version = 2;
 
 pub const SourceLocation = struct {
@@ -9,8 +8,6 @@ pub const SourceLocation = struct {
     line: ?u32 = null,
 };
 
-/// The parts of `zui-profile report`'s `report.json` the viewer shows;
-/// fields it does not show are skipped.
 pub const Report = struct {
     schema: u32,
     run: Run,
@@ -143,7 +140,6 @@ pub const Limit = struct {
     frame: ?u32 = null,
     dropped: u64 = 0,
 
-    /// The high-water mark as a share of the value; 0 for a value of 0.
     pub fn highWaterShare(limit: Limit) f64 {
         if (limit.value == 0) return 0;
         return @as(f64, @floatFromInt(limit.high_water)) / @as(f64, @floatFromInt(limit.value));
@@ -152,8 +148,7 @@ pub const Limit = struct {
 
 pub const ParseError = error{ NotAReport, UnknownSchema } || std.mem.Allocator.Error;
 
-/// Reads `bytes`, a `report.json`, into `arena`, which the report keeps
-/// pointing into; refuses a schema other than `schema_version`.
+/// The report points into `arena`.
 pub fn parse(arena: std.mem.Allocator, bytes: []const u8) ParseError!Report {
     const Versioned = struct { schema: u32 };
     const versioned = std.json.parseFromSliceLeaky(Versioned, arena, bytes, .{ .ignore_unknown_fields = true }) catch |err| switch (err) {

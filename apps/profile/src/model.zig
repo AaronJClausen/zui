@@ -4,22 +4,19 @@ const report_file = @import("report.zig");
 
 pub const Report = report_file.Report;
 
-/// What a thread was: the one that ran `begin_frame`, the collector's
-/// writer, or another, by its ring.
 pub const Role = union(enum) {
     ui,
     writer,
     ring: u16,
 };
 
-/// One zone from its begin to its end on one thread, in nanoseconds from
-/// the run's first record.
+/// Times are nanoseconds from the run's first record.
 pub const Span = struct {
     begin: u64,
     end: u64,
     zone: u16,
     depth: u16,
-    /// Ended by a gap in the records, not by its own end.
+    /// Closed by a gap, an enclosing zone's end or the trace's end.
     cut: bool,
 };
 
@@ -28,7 +25,6 @@ pub const IoSpan = struct {
     end: u64,
     zone: u16,
     bytes: u32,
-    /// Begun outside every zone of its thread.
     outside_zones: bool,
 };
 
@@ -58,7 +54,6 @@ pub const Thread = struct {
     ios: []IoSpan,
     waits: []Wait,
     marks: []Mark,
-    /// The deepest nesting of its spans, plus one; 0 without spans.
     levels: u16,
 
     pub fn firstSpanEndingAfter(thread: *const Thread, instant: u64) usize {
@@ -74,7 +69,7 @@ pub const Thread = struct {
 pub const Frame = struct {
     begin: u64,
     end: u64,
-    /// The UI thread's time on it, less its waits for the next frame.
+    /// Its length less `wait_for_frame` zones, collector zones at depth 0 and I/O outside zones after `end_frame`.
     work_ns: u64,
 };
 
@@ -87,7 +82,6 @@ pub const ZoneEntry = struct {
 
 pub const EventKind = enum { zone, io, wait, mark };
 
-/// One thing a frame did, as `zui-profile query --explain-frame` lists it.
 pub const Event = struct {
     at: u64,
     kind: EventKind,
@@ -100,8 +94,7 @@ pub const Event = struct {
 
 pub const LoadError = error{ NotATrace, UnknownVersion, NoRunSection, NotAReport, UnknownSchema, OutOfMemory };
 
-/// A trace and its analysis, read whole at `load`: every allocation is
-/// made there, sized by what the trace holds, and freed at `deinit`.
+/// A trace and its report, all allocated at `load` and freed at `deinit`.
 pub const Model = struct {
     arena_state: std.heap.ArenaAllocator,
     report: Report,
@@ -110,16 +103,12 @@ pub const Model = struct {
     threads: []Thread,
     frames: []Frame,
     ui_thread: ?u16,
-    /// The run's length, from its first record to its last.
     duration_ns: u64,
     nanoseconds_per_tick: f64,
-    /// The most events any one frame holds, which `explainFrame` fills at
-    /// most.
     most_events_in_a_frame: usize,
     bytes_allocated: usize,
 
-    /// Reads `trace_bytes`, a raw trace, and `report_bytes`, its
-    /// `report.json`; neither is kept, so both may be freed after.
+    /// Keeps neither input; both may be freed after.
     pub fn load(gpa: std.mem.Allocator, trace_bytes: []const u8, report_bytes: []const u8) LoadError!Model {
         var model: Model = undefined;
         model.arena_state = .init(gpa);
@@ -144,7 +133,6 @@ pub const Model = struct {
         return model.zone(id).name;
     }
 
-    /// The frame whose span holds `instant`.
     pub fn frameAt(model: *const Model, instant: u64) ?u32 {
         const after = std.sort.partitionPoint(Frame, model.frames, instant, struct {
             fn atOrBefore(at: u64, frame: Frame) bool {
@@ -155,7 +143,6 @@ pub const Model = struct {
         return if (instant < model.frames[after - 1].end) @intCast(after - 1) else null;
     }
 
-    /// The slowest frame by its work; null without frames.
     pub fn slowestFrame(model: *const Model) ?u32 {
         if (model.frames.len == 0) return null;
         var slowest: u32 = 0;
@@ -165,8 +152,7 @@ pub const Model = struct {
         return slowest;
     }
 
-    /// Everything frame `number` did on every thread, in the order it
-    /// began, written into `into`, which holds `most_events_in_a_frame`.
+    /// `into` needs `most_events_in_a_frame` slots; events past it are dropped.
     pub fn explainFrame(model: *const Model, number: u32, into: []Event) []Event {
         const frame = model.frames[number];
         var count: usize = 0;
@@ -401,7 +387,6 @@ fn ticksToNanoseconds(clock: ?format.ClockSource, at_init: ?format.Calibration, 
     return @as(f64, @floatFromInt(last.nanoseconds - first.nanoseconds)) / @as(f64, @floatFromInt(last.ticks - first.ticks));
 }
 
-/// The items that start in `frame`.
 fn inFrame(comptime Item: type, sorted_by_start: []const Item, frame: Frame) []const Item {
     const startOf = struct {
         fn of(item: Item) u64 {
@@ -459,8 +444,6 @@ const Scale = struct {
 
 const Task = struct { id: u32, ring: u16, end: ?u64 };
 
-/// Each task begun, and when it ended, for telling an await that waited
-/// from one whose task had already ended.
 const Tasks = struct {
     entries: []Task,
     count: usize = 0,
@@ -491,7 +474,6 @@ const Tasks = struct {
         }.lessThan);
     }
 
-    /// Whether a task `id` was still running at `instant`.
     fn runningAt(tasks: *const Tasks, id: u32, instant: u64) bool {
         if (id == 0) return false;
         const sorted = tasks.entries[0..tasks.count];
@@ -510,9 +492,7 @@ const Tasks = struct {
 const OpenIo = struct { zone: u16, begin: u64, outside_zones: bool };
 const OpenAwait = struct { zone: u16, task: u32, begin: u64 };
 
-/// Pairs one ring's begins with their ends, as the analyzer does: an end
-/// closes the innermost open zone of its id and cuts those inside it, and
-/// a gap cuts every open zone at the last instant before it.
+/// An end closes the innermost open zone of its id and cuts those inside it; a gap cuts every open zone at the last instant before it.
 const Pairer = struct {
     open_spans: []u32,
     open_ios: []OpenIo,
