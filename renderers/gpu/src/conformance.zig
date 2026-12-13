@@ -28,7 +28,7 @@ test {
 }
 
 /// Runs `case`, a function of `Conformance(Backend)`, on each backend this
-/// target's renderer tries, skipping the test only where none starts.
+/// target tries, skipping the test only where none starts.
 fn onEachBackend(comptime case: []const u8) !void {
     var ran = false;
     inline for (zui_gpu_renderer.default_backends) |Backend| {
@@ -73,7 +73,6 @@ test "a window in a format its backend does not present in is refused, and the w
     try onEachBackend("expectUnpresentedFormatRefused");
 }
 
-/// The renderer's conformance on `Backend` alone.
 fn Conformance(comptime Backend: type) type {
     return struct {
         const OnBackend = zui_gpu_renderer.Renderer(.{
@@ -84,10 +83,9 @@ fn Conformance(comptime Backend: type) type {
         const is_direct3d12 = Backend.zui_api == .direct3d12;
         const sdr_and_scrgb: []const zui.OutputFormat = &.{ .sdr, .scrgb_fp16 };
 
-        /// The formats the backend makes a window's swapchain in on
-        /// `display`: both on Direct3D 12, `.sdr` alone on OpenGL, and on
-        /// Vulkan `.scrgb_fp16` too where a window of the display offers it,
-        /// which a window opened and attached for the purpose shows.
+        /// Swapchain formats the backend makes on `display`: both on Direct3D 12,
+        /// `.sdr` alone on OpenGL, and on Vulkan `.scrgb_fp16` too where a probe
+        /// window attaches with it.
         fn windowFormats(renderer: *OnBackend, display: *Display) ![]const zui.OutputFormat {
             if (is_direct3d12) return sdr_and_scrgb;
             if (Backend.zui_api != .vulkan) return sdr_and_scrgb[0..1];
@@ -99,15 +97,17 @@ fn Conformance(comptime Backend: type) type {
                 else => return err,
             };
             defer renderer.zuiDetachSurface(extended);
-            // Once Direct3D 12's debug layer is on in the process, NVIDIA's Vulkan driver ends it in vkDestroyDevice when an scRGB swapchain was destroyed unpresented and none was presented after it.
+            // Once Direct3D 12's debug layer is on in the process, NVIDIA's
+            // Vulkan driver ends it in vkDestroyDevice when an scRGB
+            // swapchain was destroyed unpresented and none was presented
+            // after it.
             const probed = renderer.swapchainOf(extended.window).?;
             try renderer.gpu.execute(&.{.{ .target = .{ .swapchain = probed }, .load = .{ .clear = .{ 0, 0, 0, 1 } } }});
             try renderer.gpu.present(probed);
             return sdr_and_scrgb;
         }
 
-        /// The renderer and the text its frames are measured in, which both
-        /// harnesses draw through.
+        /// The renderer and the text both harnesses draw through.
         const Drawing = struct {
             text: zui_truetype.Text = .{},
             renderer: OnBackend = .{},
@@ -117,8 +117,6 @@ fn Conformance(comptime Backend: type) type {
                 return drawing.initPresentingTo(testing.allocator, null);
             }
 
-            /// Started for `window`, which it makes a swapchain for, with its
-            /// memory from `gpa`.
             fn initPresentingTo(drawing: *Drawing, gpa: std.mem.Allocator, window: ?zui.Surface) !void {
                 drawing.* = .{};
                 try backend_under_test.initOrSkip(&drawing.renderer, gpa, testing.io, window, &drawing.text);
@@ -147,9 +145,9 @@ fn Conformance(comptime Backend: type) type {
             }
         };
 
-        /// The suite on its own, at a scale of 1 into `.sdr` offscreen surfaces,
-        /// where it checks that a backdrop blur averages what lies beneath it
-        /// and a material is drawn in place of its fallback.
+        /// The suite alone, at scale 1 into `.sdr` offscreen surfaces. A backdrop
+        /// blur must average what lies beneath it, and a material must draw in
+        /// place of its fallback.
         const DrawnHarness = struct {
             pub const config = zui_app.contextConfig(OnBackend, .{ .Text = zui_truetype.Text });
 
@@ -186,9 +184,9 @@ fn Conformance(comptime Backend: type) type {
         };
 
         /// The suite compared with the CPU reference at every scale, into
-        /// surfaces of `format`: offscreen, or `window` resized to each frame's
-        /// size and presented to. The reference draws a backdrop blur as its tint
-        /// and a material as its fallback, so the frames it compares have neither.
+        /// surfaces of `format`: offscreen, or `window` resized to each frame and
+        /// presented to. The reference draws a backdrop blur as its tint and a
+        /// material as its fallback, so the compared frames have neither.
         const ComparedHarness = struct {
             pub const config = config: {
                 var compared = DrawnHarness.config;
@@ -208,8 +206,6 @@ fn Conformance(comptime Backend: type) type {
             solid_images: [SolidImages.capacity]SolidImages.Solid = undefined,
             solid_image_count: usize = 0,
 
-            /// Each image the suite asks for is one color, so the reference draws
-            /// it from texels of that color.
             const SolidImages = struct {
                 pub const Handle = zui_gpu.Image;
                 const capacity = 4;
@@ -434,8 +430,6 @@ fn Conformance(comptime Backend: type) type {
         const Ui = zui.Context(DrawnHarness.config);
         const window_size: [2]u32 = .{ 96, 64 };
 
-        /// A frame of `window_size`: white on its left half, and translucent red
-        /// on the top half of its right, over black.
         fn whiteAndRed(ui: *Ui) *const Ui.Frame {
             const half_width: f32 = @floatFromInt(window_size[0] / 2);
             const height: f32 = @floatFromInt(window_size[1]);
@@ -447,8 +441,6 @@ fn Conformance(comptime Backend: type) type {
             return ui.endFrame();
         }
 
-        /// The renderer, started for a window, with the context its frames are
-        /// declared in, and an allocator that fails once both are made.
         const WindowDrawing = struct {
             failing_after_init: std.testing.FailingAllocator,
             drawing: Drawing = undefined,
@@ -486,8 +478,8 @@ fn Conformance(comptime Backend: type) type {
             }
         };
 
-        /// The window's last frame read back whole, at `window_size`: the first
-        /// texel, as levels of `.sdr` or an `.scrgb_fp16` texel's half floats.
+        /// The first texel of the window's last frame: levels of `.sdr`, or an
+        /// `.scrgb_fp16` texel's half floats.
         fn firstTexelOfFrame(renderer: *OnBackend, window: zui.WindowId, format: zui.OutputFormat) ![4]f32 {
             const texel_count = window_size[0] * window_size[1];
             switch (format) {
@@ -564,10 +556,13 @@ fn Conformance(comptime Backend: type) type {
             const bottom_right = window_size[0] * window_size[1] - 1;
             for (try windowFormats(renderer, &display)) |format| {
                 if (is_direct3d12) {
-                    // Two buffers take turns, so after the second present the one read is the first's, which shows the same frame.
+                    // Two buffers take turns, so after the second present the one
+                    // read is the first's, which shows the same frame.
                     for (0..2) |_| try drawn.submit(window.surface(.main, window_size, format));
                 } else {
-                    // A window's back buffer is undefined once presented, so the frame's present pass is executed again and read before the next present.
+                    // A window's back buffer is undefined once presented, so the
+                    // frame's present pass is executed again and read before the
+                    // next present.
                     try drawn.submit(window.surface(.main, window_size, format));
                     try renderer.gpu.execute(renderer.passes[renderer.last_frame.passes - 1 ..][0..1]);
                 }
@@ -601,9 +596,9 @@ fn Conformance(comptime Backend: type) type {
             try drawn.drawing.expectNoValidationErrors();
         }
 
-        /// Direct3D 12's, and Vulkan's on Win32: a window resized behind
-        /// OpenGL's back is drawn at the size its EGL surface takes, which no
-        /// present reports, and the harness resizes no Wayland surface.
+        /// Runs only on Direct3D 12 and Vulkan on Win32. OpenGL draws a resized
+        /// window at its EGL surface's size, which no present reports, and the
+        /// harness resizes no Wayland surface.
         fn expectOutOfDateAndLost() !void {
             if (!is_direct3d12 and !(Backend.zui_api == .vulkan and builtin.os.tag == .windows)) return error.SkipZigTest;
             var display: Display = try .open();
@@ -620,7 +615,8 @@ fn Conformance(comptime Backend: type) type {
             try window.resize(.{ 200, 150 });
             try drawn.submit(window.surface(.main, window_size, .sdr));
             try testing.expectEqual(1, renderer.presents_out_of_date);
-            // Direct3D 12 finds the window resized only after presenting to it, and Vulkan presents nothing out of date.
+            // Direct3D 12 finds the window resized only after presenting to it,
+            // and Vulkan presents nothing out of date.
             const presented_through_resize: u32 = if (is_direct3d12) 3 else 2;
             try testing.expectEqual(presented_through_resize, drawn.presentedCount(.main));
             try drawn.submit(window.surface(.main, window_size, .sdr));
@@ -716,9 +712,9 @@ test "with every backend switched off, every scene of the test card is presented
     if (failed) return error.TestUnexpectedResult;
 }
 
-/// Pixels of what the CPU renderer last gave the window that are not
-/// `expected`'s: read from the memory the compositor or X server reads on
-/// Linux, and on Windows, where GDI keeps nothing, the frame handed to it.
+/// Counts pixels of the CPU renderer's last frame that differ from
+/// `expected`. Linux reads the memory the compositor or X server reads;
+/// Windows, where GDI keeps nothing, reads the frame handed to GDI.
 fn differingFromPresented(renderer: anytype, expected: zui_draw.png.Pixels, drawn: [][4]u8) !usize {
     var differing: usize = 0;
     if (renderer.cpu_renderer.presented(.main)) |presented| {

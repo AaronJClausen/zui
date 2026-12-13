@@ -20,7 +20,6 @@ test {
 }
 const card_size = test_card.window_size;
 
-/// The card draws no image, so the reference resolves none.
 const NoImages = struct {
     pub const Handle = zui_gpu.Image;
 
@@ -29,10 +28,9 @@ const NoImages = struct {
     }
 };
 
-/// The card's scenes drawn through the renderer on `Backend` alone, whose
-/// allocator fails once `init` is done, beside the CPU reference that says
-/// what drew each pixel. It keeps pointers into itself, so it is
-/// initialized where it stays.
+/// The card's scenes drawn through the renderer on `Backend` alone, beside
+/// the CPU reference. It keeps pointers into itself, so it is initialized
+/// where it stays.
 fn CardThroughRenderer(comptime Backend: type) type {
     return struct {
         const Card = @This();
@@ -90,7 +88,7 @@ fn expectEverySceneApproved(comptime Backend: type) !void {
         defer decoded.deinit(testing.allocator);
         const comparison = zui_testing.compareImages(&card.reference, card_size, &card.drawn, decoded.texels, &card.areas, .{ 1, 1 }, null);
         if (!comparison.passes()) failed = true;
-        if (!comparison.passes() or report_distances) {
+        if (!comparison.passes() or print_distance_of_passing_scenes) {
             const capabilities = card.renderer.gpu.capabilities();
             std.debug.print("{t} on {t}, {s}: {f}\n", .{ scene, capabilities.api, capabilities.adapter, comparison });
         }
@@ -162,6 +160,4 @@ test "with no backend starting, every scene of the test card is drawn through th
     if (failed) return error.TestUnexpectedResult;
 }
 
-/// Prints each scene's distance from its approved image, which a
-/// passing test otherwise keeps quiet.
-const report_distances = false;
+const print_distance_of_passing_scenes = false;

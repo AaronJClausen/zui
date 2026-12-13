@@ -1,8 +1,8 @@
 const std = @import("std");
 const builtin = @import("builtin");
 
-/// `ZUI_GPU_BACKENDS` set to `value` until `restore`, which gives it
-/// back the value it had, or unsets it:
+/// `ZUI_GPU_BACKENDS` set to `value` until `restore`, which puts back
+/// the old value or unsets it:
 ///
 /// ```zig
 /// const switched: BackendsSwitchedForTest = .set("vulkan");

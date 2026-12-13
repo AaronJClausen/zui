@@ -14,8 +14,7 @@ const testing = std.testing;
 const viewport: [2]u32 = .{ 64, 48 };
 const stream_size: [2]u32 = .{ 8, 8 };
 const picture_size: [2]u32 = .{ 5, 3 };
-/// A `.gpu` producer repeats its last column and row once past the part
-/// drawn.
+/// A `.gpu` producer repeats its last column and row past the part drawn.
 const extended_size: [2]u32 = .{ picture_size[0] + 1, picture_size[1] + 1 };
 const longest_wait_ms = 5000;
 const stall_ms = 1000;
@@ -71,8 +70,8 @@ const CountedWakes = struct {
     }
 };
 
-/// A renderer on `Backend` alone, drawing one element, whose allocator
-/// fails once `init` is done. It stays where it was initialized.
+/// A renderer on `Backend` alone, drawing one element. It stays where it
+/// was initialized.
 fn Fixture(comptime Backend: type, comptime streams: zui_gpu_renderer.StreamCapacities) type {
     return struct {
         const Self = @This();
@@ -108,8 +107,6 @@ fn Fixture(comptime Backend: type, comptime streams: zui_gpu_renderer.StreamCapa
             self.ui.deinit(testing.allocator);
         }
 
-        /// `content` turned and scaled, with rounded corners, cut off by a
-        /// clip.
         fn submit(self: *Self, content: Content) !void {
             const ui = &self.ui;
             ui.beginFrame(&.{ .params = .{ .now = .zero, .viewport = .{ viewport[0], viewport[1] } } });
@@ -145,8 +142,8 @@ fn Fixture(comptime Backend: type, comptime streams: zui_gpu_renderer.StreamCapa
             return self.draw(.{ .image = image });
         }
 
-        /// Draws frames until one shows `expected`, which the GPU work of a
-        /// producer's newest frame may still be on its way to.
+        /// Draws frames until one shows `expected`: the producer's newest frame may
+        /// still be in flight on the GPU.
         fn expectShownSoon(self: *Self, stream: zui.StreamHandle, expected: *const Pixels) !void {
             var waited_ms: u32 = 0;
             while (true) : (waited_ms += 1) {
@@ -174,7 +171,7 @@ fn DrawingThread(comptime Backend: type) type {
         producer: zui.StreamProducer,
         device: zui_gpu.NativeDevice,
         seeds: []const u8,
-        /// How long it holds a texture it never finishes, after the last.
+        /// How long it holds a texture it never finishes, after the last one.
         stall_ms: u32 = 0,
         finished: std.atomic.Value(u32) = .init(0),
         allowed: std.atomic.Value(u32) = .init(0),

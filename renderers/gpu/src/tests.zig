@@ -8,14 +8,12 @@ const root = @import("root.zig");
 const testing = std.testing;
 const Renderer = root.Renderer;
 
-/// The second recording holds every texture and buffer the renderer
-/// makes.
+/// The second recording holds every texture and buffer.
 const OnRecording = Renderer(.{ .backends = &.{
     zui_gpu.Recording(.{ .fail_at_start = error.DriverMissing }),
     zui_gpu.Recording(.{ .api = .vulkan, .memory_bytes = 16 << 20 }),
 } });
 
-/// Measures every byte as 8 by 16 units, for a test that draws no glyphs.
 const FixedWidthText = struct {
     pub fn zuiMeasure(_: *FixedWidthText, run: []const u8, key: zui.MeasureKey(u16)) [2]f32 {
         return .{ @as(f32, @floatFromInt(run.len)) * 8, key.size };

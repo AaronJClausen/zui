@@ -3,14 +3,11 @@ const zui = @import("zui");
 
 const is_windows = @import("builtin").os.tag == .windows;
 
-/// How long the compositor or X server has to answer before a test gives
-/// up on it.
 const answer_timeout_milliseconds = 5000;
 
-/// Where a test's windows are made, none of them ever shown: Win32 on
-/// Windows; elsewhere Wayland, or X11 where `ZUI_HOST_BACKEND=x11`, as the
-/// native host chooses, through the client libraries opened at run time,
-/// so the tests link nothing for them.
+/// Windows never shown: Win32 on Windows; elsewhere Wayland, or X11 where
+/// `ZUI_HOST_BACKEND=x11`, through client libraries opened at run time, so
+/// the tests link nothing for them.
 pub const Display = union(enum) {
     win32: Win32Display,
     wayland: WaylandDisplay,
@@ -32,8 +29,7 @@ pub const Display = union(enum) {
         }
     }
 
-    /// A window of `size`; a Wayland surface takes its size from the
-    /// swapchain made for it instead.
+    /// A Wayland surface takes its size from its swapchain instead of `size`.
     pub fn openWindow(display: *Display, size: [2]u32) !Window {
         const handle: Window.Handle = switch (display.*) {
             .win32 => |*win32| .{ .win32 = try win32.openWindow(size) },
@@ -54,7 +50,6 @@ pub const Window = struct {
         x11: c_ulong,
     };
 
-    /// The window as a host hands it to the renderer, as window `id`.
     pub fn surface(window: *const Window, id: zui.WindowId, size: [2]u32, format: zui.OutputFormat) zui.Surface {
         const native_window: zui.Surface.NativeWindow = switch (window.handle.?) {
             .win32 => |hwnd| .{ .win32 = .{ .hwnd = hwnd } },
@@ -64,9 +59,8 @@ pub const Window = struct {
         return .{ .window = id, .pixel_size = size, .scale = 1, .format = format, .path = .{ .native_window = native_window } };
     }
 
-    /// The window's size changed, as its user would drag it. A Wayland
-    /// surface is sized by the buffers attached to it, which the renderer
-    /// resizes.
+    /// Resizes as a user's drag would. A Wayland surface is sized by its
+    /// buffers, which the renderer resizes.
     pub fn resize(window: *const Window, size: [2]u32) !void {
         switch (window.handle.?) {
             .win32 => |hwnd| try Win32Display.resize(hwnd, size),
@@ -86,8 +80,8 @@ pub const Window = struct {
     }
 };
 
-/// Windows of a class of its own, never shown, which DirectComposition
-/// composes all the same.
+/// Windows of a class of its own. DirectComposition composes them though they
+/// are never shown.
 const Win32Display = struct {
     instance: ?*anyopaque,
 
@@ -162,7 +156,7 @@ const WaylandInterface = extern struct {
     events: ?*const anyopaque,
 };
 
-/// libwayland-client's, each field the function or interface of its name.
+/// libwayland-client's functions and interfaces, each field named for its own.
 const WaylandClient = struct {
     wl_display_connect: *const fn (name: ?[*:0]const u8) callconv(.c) ?*WaylandProxy,
     wl_display_disconnect: *const fn (display: *WaylandProxy) callconv(.c) void,
@@ -188,7 +182,7 @@ const compositor_create_surface = 0;
 const surface_destroy = 0;
 const marshal_flag_destroy = 1;
 
-/// Surfaces with no role, which the compositor never shows.
+/// Surfaces with no role: the compositor never shows them.
 const WaylandDisplay = struct {
     library: std.DynLib,
     client: WaylandClient,
@@ -266,8 +260,6 @@ const WaylandDisplay = struct {
         _ = wayland.client.wl_display_flush(wayland.display);
     }
 
-    /// Waits for the compositor to answer every request sent, at most
-    /// `answer_timeout_milliseconds`.
     fn roundtrip(client: *const WaylandClient, display: *WaylandProxy) !void {
         if (is_windows) unreachable;
         const callback = client.wl_proxy_marshal_flags(display, display_sync, client.wl_callback_interface, 1, 0, @as(?*anyopaque, null)) orelse return error.WaylandRequestFailed;
@@ -305,7 +297,7 @@ const WaylandDisplay = struct {
     }
 };
 
-/// libX11's, each field the function of its name.
+/// libX11's functions, each field named for its own.
 const Xlib = struct {
     XOpenDisplay: *const fn (name: ?[*:0]const u8) callconv(.c) ?*anyopaque,
     XCloseDisplay: *const fn (display: *anyopaque) callconv(.c) c_int,

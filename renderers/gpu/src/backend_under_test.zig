@@ -3,8 +3,8 @@ const zui = @import("zui");
 const zui_gpu = @import("zui_gpu");
 const zui_gpu_renderer = @import("zui_gpu_renderer");
 
-/// Whether this target's renderer tries `Backend`; a test of one it does not
-/// is skipped before the renderer on it is compiled:
+/// Whether this target's renderer tries `Backend`. A test of one it does not
+/// is skipped before the renderer is compiled:
 ///
 /// ```zig
 /// if (comptime !backend_under_test.isTriedHere(Backend)) return backend_under_test.skipNotTried(Backend);
@@ -18,12 +18,11 @@ pub fn skipNotTried(comptime Backend: type) error{SkipZigTest} {
     return error.SkipZigTest;
 }
 
-/// Starts `renderer`, built on one backend, with the backend's validation,
-/// or skips the test, saying why, where that backend's API is not on this
-/// machine: no driver, no adapter (WARP among Direct3D 12's), or OpenGL ES
-/// missing from a display that has OpenGL. A backend that failed otherwise
-/// is `error.NoBackendStarted`, though the renderer would draw through the
-/// CPU renderer.
+/// Starts `renderer` with validation, or skips the test where the backend's
+/// API is missing: no driver, no adapter (WARP counts for Direct3D 12), or
+/// no OpenGL ES on a display that has OpenGL. Any other failure is
+/// `error.NoBackendStarted`, though the renderer would draw through the CPU
+/// renderer.
 pub fn initOrSkip(renderer: anytype, gpa: std.mem.Allocator, io: std.Io, surface: ?zui.Surface, text: anytype) !void {
     try renderer.init(.{ .gpa = gpa, .io = io, .surface = surface, .preferences = .{ .validation = true } }, text);
     if (renderer.drawing_through == .gpu_backend) return;
@@ -47,8 +46,6 @@ fn isAbsent(api: zui_gpu.Api, failure: anyerror) bool {
     return failure == error.DriverMissing or failure == error.NoSuitableAdapter or (api == .opengl_es and failure == error.FeatureMissing);
 }
 
-/// Fails, printing them, where the backend's debug layer reported errors;
-/// a backend with no such layer passes.
 pub fn expectNoValidationErrors(renderer: anytype) !void {
     const backend = renderer.gpu.backendAt(0).?;
     if (!@hasDecl(@TypeOf(backend.*), "validationErrorCount")) return;
