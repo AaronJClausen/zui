@@ -8,7 +8,7 @@ pub const counter_count = std.meta.fields(format.Counter).len;
 pub const CounterValues = [counter_count]?u64;
 const no_counters: CounterValues = @splat(null);
 
-/// `ui` is the thread that ran `begin_frame`.
+/// `ui` ran `begin_frame`; `writer` is the collector's own thread.
 pub const Role = union(enum) {
     ui,
     writer,

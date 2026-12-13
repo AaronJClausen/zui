@@ -111,7 +111,7 @@ pub const Trace = struct {
         return null;
     }
 
-    /// None at `deinit` when the run ended early.
+    /// As `deinit` found them, or as `init` did when the run ended early.
     pub fn modules(trace: *const Trace) []const format.Module {
         return if (trace.modules_at_deinit.len > 0) trace.modules_at_deinit else trace.modules_at_init;
     }
