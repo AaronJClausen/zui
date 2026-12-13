@@ -22,13 +22,10 @@ const ExtensionReply = extern struct {
     first_error: u8,
 };
 
-/// libX11-xcb's, which gives the XCB connection under the host's Xlib
-/// `Display`.
 pub const XlibXcb = struct {
     XGetXCBConnection: *const fn (display: *Display) callconv(.c) ?*Connection,
 };
 
-/// libxcb's, each field the function of its name.
 pub const Xcb = struct {
     xcb_generate_id: *const fn (connection: *Connection) callconv(.c) u32,
     xcb_create_gc: *const fn (connection: *Connection, gc: u32, drawable: u32, value_mask: u32, values: ?*const anyopaque) callconv(.c) Cookie,
@@ -47,7 +44,6 @@ pub const Xcb = struct {
     xcb_get_extension_data: *const fn (connection: *Connection, extension: *Extension) callconv(.c) ?*const ExtensionReply,
 };
 
-/// libxcb-shm's, MIT-SHM's requests.
 pub const XcbShm = struct {
     xcb_shm_id: *Extension,
     xcb_shm_query_version: *const fn (connection: *Connection) callconv(.c) Cookie,
@@ -63,30 +59,23 @@ pub const xlib_xcb_library_name = "libX11-xcb.so.1";
 pub const xcb_library_name = "libxcb.so.1";
 pub const xcb_shm_library_name = "libxcb-shm.so.0";
 
-/// How long the X server has to answer a request before it is given up on.
 pub const answer_timeout_milliseconds = 5000;
-/// How long a frame waits for the X server to have read the last one before
-/// it is skipped.
 pub const read_timeout_milliseconds = 100;
 
 const z_pixmap = 2;
 const native_endian = builtin.cpu.arch.endian();
 const put_image_header_bytes = 24;
 
-/// The libraries an X11 window is presented through: the XCB connection
-/// under the host's `Display`, and MIT-SHM's when it loads.
 pub const Libraries = struct {
     xlib_xcb: *const XlibXcb,
     xcb: *const Xcb,
     shm: ?*const XcbShm,
 };
 
-/// What the renderer keeps for an X11 window: a GC, the window's depth and
-/// pixel layout, and memory of the largest size it draws, mapped at attach
-/// and attached to the X server as an MIT-SHM segment where it takes one.
-/// Every frame is put in one request after the last was read, which a
-/// reply to the request after it says, so the memory is never written while
-/// the server may still read it, and no wait on the server is unbounded.
+/// Memory of the largest size, attached as an MIT-SHM segment where the
+/// server takes one. A frame is put only after the server has read the
+/// last, which a reply to a later request shows, so the memory is never
+/// written while the server may read it.
 pub const Window = struct {
     xcb: *const Xcb,
     shm: ?*const XcbShm,
@@ -102,14 +91,9 @@ pub const Window = struct {
     pending: ?Pending = null,
     last_size: ?[2]u32 = null,
 
-    /// The last frame's put, checked, and a request after it whose reply
-    /// says the server has read it.
-    const Pending = struct { put: c_uint, read: c_uint };
+    const Pending = struct { put_request: c_uint, read_check_request: c_uint };
 
-    /// Asks the server for the window's depth and visual and whether it
-    /// takes MIT-SHM's segments by descriptor, waiting at most
-    /// `answer_timeout_milliseconds`. `use_shared_memory` false puts every
-    /// frame in `PutImage` requests.
+    /// `use_shared_memory` false puts every frame in `PutImage` requests.
     pub fn init(libraries: Libraries, display: *anyopaque, window: u64, largest_size: [2]u32, use_shared_memory: bool) !Window {
         const xcb = libraries.xcb;
         const connection = libraries.xlib_xcb.XGetXCBConnection(@ptrCast(display)) orelse return error.SurfaceLost;
@@ -140,8 +124,8 @@ pub const Window = struct {
         return .{ .xcb = xcb, .shm = if (shm_segment != null) shm else null, .connection = connection, .window = window_id, .gc = gc, .depth = depth, .layout = layout, .largest_size = largest, .max_request_bytes = server.max_request_bytes, .memory = memory, .shm_segment = shm_segment };
     }
 
-    /// The segment's id, or null where the server has no MIT-SHM, one
-    /// older than 1.2, which takes no descriptor, or refuses the memory.
+    /// Null where the server lacks MIT-SHM 1.2, the first to take a
+    /// descriptor, or refuses the memory.
     fn attachSegment(xcb: *const Xcb, shm: *const XcbShm, connection: *Connection, memory: *shared_memory.SharedMemory) ?u32 {
         const read = xcb.xcb_get_input_focus(connection);
         const read_reply = waitForReply(xcb, connection, read.sequence, answer_timeout_milliseconds) catch return null;
@@ -176,8 +160,8 @@ pub const Window = struct {
     pub fn deinit(window: *Window) void {
         const xcb = window.xcb;
         if (window.pending) |pending| {
-            xcb.xcb_discard_reply(window.connection, pending.put);
-            xcb.xcb_discard_reply(window.connection, pending.read);
+            xcb.xcb_discard_reply(window.connection, pending.put_request);
+            xcb.xcb_discard_reply(window.connection, pending.read_check_request);
         }
         _ = xcb.xcb_free_gc(window.connection, window.gc);
         if (window.shm_segment) |segment| _ = window.shm.?.xcb_shm_detach(window.connection, segment);
@@ -185,11 +169,9 @@ pub const Window = struct {
         window.memory.unmap();
     }
 
-    /// Writes `texels`, `size` of them, into the window from its top-left
-    /// once the server has read the last frame. When it has not after
-    /// `read_timeout_milliseconds`, the frame is not presented:
-    /// `error.PreviousFrameUnread`. A window the server no longer has is
-    /// `error.SurfaceLost` at the frame after.
+    /// `error.PreviousFrameUnread` when the server has not read the last
+    /// frame within `read_timeout_milliseconds`. A window the server no
+    /// longer has is `error.SurfaceLost` one frame later.
     pub fn present(window: *Window, texels: []const [4]u8, size: [2]u32) error{ SurfaceLost, PreviousFrameUnread, PresentFailed }!void {
         const xcb = window.xcb;
         if (xcb.xcb_connection_has_error(window.connection) != 0) return error.SurfaceLost;
@@ -203,8 +185,8 @@ pub const Window = struct {
             window.shm.?.xcb_shm_put_image_checked(window.connection, window.window, window.gc, window.largest_size[0], window.largest_size[1], 0, 0, width, height, 0, 0, window.depth, z_pixmap, 0, segment, 0)
         else
             try window.putInBands(size, stride);
-        const read = xcb.xcb_get_input_focus(window.connection);
-        window.pending = .{ .put = put.sequence, .read = read.sequence };
+        const read_check = xcb.xcb_get_input_focus(window.connection);
+        window.pending = .{ .put_request = put.sequence, .read_check_request = read_check.sequence };
         window.last_size = size;
         _ = xcb.xcb_flush(window.connection);
     }
@@ -231,7 +213,7 @@ pub const Window = struct {
 
     fn awaitLastFrameRead(window: *Window) error{ SurfaceLost, PreviousFrameUnread }!void {
         const pending = window.pending orelse return;
-        const read_reply = waitForReply(window.xcb, window.connection, pending.read, read_timeout_milliseconds) catch |err| return switch (err) {
+        const read_reply = waitForReply(window.xcb, window.connection, pending.read_check_request, read_timeout_milliseconds) catch |err| return switch (err) {
             error.ServerDidNotAnswer => error.PreviousFrameUnread,
             error.ConnectionLost, error.RequestRefused => error.SurfaceLost,
         };
@@ -239,14 +221,13 @@ pub const Window = struct {
         window.pending = null;
         var reply: ?*anyopaque = null;
         var refused: ?*anyopaque = null;
-        _ = window.xcb.xcb_poll_for_reply(window.connection, pending.put, &reply, &refused);
+        _ = window.xcb.xcb_poll_for_reply(window.connection, pending.put_request, &reply, &refused);
         if (refused) |err| {
             std.c.free(err);
             return error.SurfaceLost;
         }
     }
 
-    /// The pixels last put into the window.
     pub fn presented(window: *const Window) ?PresentedPixels {
         const size = window.last_size orelse return null;
         const stride = window.strideFor(size);
@@ -254,8 +235,7 @@ pub const Window = struct {
     }
 };
 
-/// The reply to `request`, which the caller frees, waiting at most
-/// `milliseconds` for it.
+/// The caller frees the reply.
 fn waitForReply(xcb: *const Xcb, connection: *Connection, request: c_uint, milliseconds: u32) error{ ServerDidNotAnswer, ConnectionLost, RequestRefused }!*anyopaque {
     const deadline: shared_memory.Deadline = .after(milliseconds);
     while (true) {
@@ -278,9 +258,7 @@ fn waitForReply(xcb: *const Xcb, connection: *Connection, request: c_uint, milli
     }
 }
 
-/// What the X server's connection setup says of the images it takes: the
-/// bits each pixel of a depth holds, each visual's channel masks, its byte
-/// order and its largest request.
+/// What the X server's connection setup says of the images it takes.
 pub const ServerFormats = struct {
     setup: []const u8,
     max_request_bytes: usize,

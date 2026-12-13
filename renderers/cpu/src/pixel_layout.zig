@@ -1,10 +1,8 @@
 const std = @import("std");
 const builtin = @import("builtin");
 
-/// How a window's 32-bit pixels hold a color: where each channel's byte sits
-/// in the pixel's value, and the order the value's bytes are stored in.
-/// The CPU reference's texels are red, green, blue and alpha in that byte
-/// order, premultiplied.
+/// Where each channel's byte sits in a window's 32-bit pixel, and the
+/// pixel's byte order.
 pub const PixelLayout = struct {
     red_shift: u5,
     green_shift: u5,
@@ -12,9 +10,8 @@ pub const PixelLayout = struct {
     alpha_shift: u5,
     endian: std.builtin.Endian = .little,
 
-    /// Wayland's ARGB8888 and XRGB8888, and an X server's usual 24- and
-    /// 32-bit visuals on a little-endian machine: bytes blue, green, red and
-    /// alpha.
+    /// Wayland's ARGB8888 and XRGB8888, and an X server's usual visuals on a
+    /// little-endian machine.
     pub const blue_first: PixelLayout = .{ .red_shift = 16, .green_shift = 8, .blue_shift = 0, .alpha_shift = 24 };
 
     /// The layout of a visual's channel masks, each a byte wide, with alpha
@@ -47,8 +44,6 @@ pub const PixelLayout = struct {
         return .{ @truncate(value >> layout.red_shift), @truncate(value >> layout.green_shift), @truncate(value >> layout.blue_shift), @truncate(value >> layout.alpha_shift) };
     }
 
-    /// Writes `texels`, `size` of them in rows from the top, into
-    /// `destination` in this layout, `destination_stride` bytes to a row.
     pub fn encodeRows(layout: PixelLayout, texels: []const [4]u8, size: [2]u32, destination: []u8, destination_stride: usize) void {
         std.debug.assert(texels.len == @as(usize, size[0]) * size[1]);
         const row_bytes = @as(usize, size[0]) * 4;
@@ -64,8 +59,7 @@ pub const PixelLayout = struct {
     }
 };
 
-/// What a window was last given: its pixels as the compositor or X server
-/// reads them, which `texel` reads back as the CPU reference drew them.
+/// A window's pixels as its compositor or X server reads them.
 pub const PresentedPixels = struct {
     bytes: []const u8,
     size: [2]u32,
@@ -74,15 +68,12 @@ pub const PresentedPixels = struct {
     through: Through,
 
     pub const Through = enum {
-        /// A `wl_buffer` of a `wl_shm` pool, attached and committed.
         wayland_shared_memory,
-        /// MIT-SHM's `ShmPutImage` from memory the X server maps too.
         x11_shared_memory,
-        /// `PutImage` requests carrying the pixels.
         x11_put_image,
     };
 
-    /// The texel at `x`, `y`, red, green, blue and alpha.
+    /// The texel at `x`, `y`, as the CPU reference drew it.
     pub fn texel(pixels: PresentedPixels, x: u32, y: u32) [4]u8 {
         return pixels.layout.decode(pixels.bytes[y * pixels.stride + @as(usize, x) * 4 ..][0..4].*);
     }

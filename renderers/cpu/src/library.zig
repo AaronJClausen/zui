@@ -1,14 +1,12 @@
 const std = @import("std");
 
-/// What a library or an entry point that did not load was called.
+/// The library or entry point that did not load.
 pub const Missing = union(enum) {
     library: []const u8,
     entry_point: []const u8,
 };
 
-/// `Functions`, each field the entry point of its name in the shared
-/// library `name`, opened at run time, or null with `missing` saying what
-/// did not load.
+/// `Functions` looked up by field name in a shared library opened at run time.
 ///
 /// ```zig
 /// const Client = struct { wl_display_flush: *const fn (*anyopaque) callconv(.c) c_int };

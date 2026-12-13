@@ -73,7 +73,7 @@ test "every slot taken is a capacity exceeded, and so is an image larger than ev
     try testing.expectError(error.CapacityExceeded, table.make(.{ .size = .{ 1, 1 }, .rgba = &solidRgba(1, .{ 0, 0, 0, 0 }) }));
 }
 
-/// A frame of `size` filled with `image` stretched over it, on `background`.
+/// A frame of `size` with an 8 by 8 `image` 4 pixels in from its top-left.
 fn declareImageFrame(ui: *Ui, size: [2]u32, image: zui_gpu.Image) *const Ui.Frame {
     const width: f32 = @floatFromInt(size[0]);
     const height: f32 = @floatFromInt(size[1]);
@@ -207,8 +207,7 @@ test "GDI reads the reference's pixels, alpha included, in rows from the top, at
     }
 }
 
-/// A bitmap GDI draws into, which the test reads: 32 bits a pixel, blue
-/// first, rows from the top.
+/// A 32-bit bitmap GDI draws into, blue first, rows from the top.
 const MemoryBitmap = struct {
     device_context: *anyopaque,
     bitmap: *anyopaque,

@@ -5,10 +5,9 @@ const wayland = @import("wayland.zig");
 const x11 = @import("x11.zig");
 const PresentedPixels = @import("pixel_layout.zig").PresentedPixels;
 
-/// What the renderer keeps for each Wayland and X11 window it presents
-/// into, up to `max_windows` at once, and the client libraries it opens for
-/// them at run time, the first time a window of their kind is attached.
-/// It keeps pointers into itself, so it is initialized where it stays.
+/// The renderer's Wayland and X11 windows, and their client libraries, opened
+/// at the first window of their kind. It keeps pointers into itself, so it
+/// is initialized where it stays.
 pub fn WindowTable(comptime max_windows: usize) type {
     return struct {
         const Self = @This();
@@ -28,10 +27,8 @@ pub fn WindowTable(comptime max_windows: usize) type {
             native: zui.Surface.NativeWindow,
             presenter: Presenter,
 
-            /// Writes `texels`, `size` of them, into the window and commits
-            /// them. `error.EveryBufferHeld` and `error.PreviousFrameUnread`
-            /// say the frame was not presented, as the compositor or X server
-            /// had not let go of the last one in time.
+            /// `error.EveryBufferHeld` and `error.PreviousFrameUnread` mean
+            /// the frame was skipped.
             pub fn present(slot: *Slot, texels: []const [4]u8, size: [2]u32) !void {
                 switch (slot.presenter) {
                     inline else => |*presenter| try presenter.present(texels, size),
@@ -58,9 +55,6 @@ pub fn WindowTable(comptime max_windows: usize) type {
             table.* = .{};
         }
 
-        /// Opens the libraries a window of `kind` is presented through,
-        /// unless they are open: libwayland-client, or libX11-xcb and libxcb,
-        /// and libxcb-shm where it loads.
         pub fn open(table: *Self, kind: zui.SurfaceKind, missing: *library.Missing) error{LibraryMissing}!void {
             switch (kind) {
                 .wayland => if (table.wayland_client == null) {
@@ -77,9 +71,7 @@ pub fn WindowTable(comptime max_windows: usize) type {
             }
         }
 
-        /// Prepares `surface`'s window to be presented into, unless it is: a
-        /// window of the same id but another handle is prepared again. Past
-        /// `max_windows` it returns `error.TooManySurfaces`.
+        /// A window of the same id but another handle is attached again.
         pub fn attach(table: *Self, surface: zui.Surface, largest_size: [2]u32, missing: *library.Missing, x11_shared_memory: bool) !*Slot {
             const native = surface.nativeWindow().?;
             if (table.slotOf(surface.window)) |held| {
@@ -110,7 +102,6 @@ pub fn WindowTable(comptime max_windows: usize) type {
             return &free.*.?;
         }
 
-        /// Frees what is kept for `window`, if anything.
         pub fn detach(table: *Self, window: zui.WindowId) void {
             const held = table.slotOf(window) orelse return;
             deinitPresenter(&held.presenter);

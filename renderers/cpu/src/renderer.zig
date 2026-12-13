@@ -14,54 +14,45 @@ const ImageTable = image_table.ImageTable;
 const is_windows = builtin.os.tag == .windows;
 const is_linux = builtin.os.tag == .linux;
 
-/// What a window was last given, as `RendererWith(…).presented` reads it.
+/// What a window was last given, as `RendererWith(…).presented` returns it.
 pub const PresentedPixels = pixel_layout.PresentedPixels;
 
+/// What `RendererWith` reserves at `init`.
 pub const Options = struct {
-    /// The largest surface it draws, on each side, in pixels. A window
-    /// larger is drawn from its top-left as far as this reaches, and
-    /// counted in `Presentation.cropped_frames`.
+    /// A larger window is drawn from its top-left as far as this reaches.
     target_size_limit: [2]u32 = .{ 3840, 2160 },
     capacities: zui_draw.Capacities = .{},
     images: image_table.ImageCapacities = .{},
     streams: zui_draw.StreamCapacities = .{ .texels = 1 << 22 },
 };
 
-/// What presenting into windows left out, beside what building the
-/// frames did, which is `diagnostics`.
+/// What presenting into windows left out; `diagnostics` holds what
+/// building the frames left out.
 pub const Presentation = struct {
-    /// Frames presented into a window.
     presented_frames: u64 = 0,
-    /// Frames of a window larger than `Options.target_size_limit`, drawn
-    /// only as far as it reaches.
+    /// Frames of a window larger than `Options.target_size_limit`.
     cropped_frames: u64 = 0,
-    /// The platforms' 2D calls show SDR only.
     scrgb_frames_drawn_in_sdr: u64 = 0,
-    /// Frames drawn but not presented, as the compositor still held every
-    /// buffer of the window, or the X server had not read the last frame,
-    /// within the bound the renderer waits.
+    /// Frames drawn but not presented, as the compositor held every buffer
+    /// or the X server had not read the last frame in time.
     skipped_frames: u64 = 0,
 };
 
 /// `RendererWith` its defaults: windows up to 3840 by 2160 pixels, 64
-/// images of 4 MiB of pixels together, and 8 content streams of 16 MiB.
+/// images of 4 MiB together, and 8 content streams of 16 MiB together.
+///
+/// ```zig
+/// const App = struct {
+///     pub const Host = zui_host.Host;
+///     pub const Renderer = zui_cpu_renderer.Renderer;
+///     pub const Text = zui_truetype.Text;
+/// };
+/// ```
 pub const Renderer = RendererWith(.{});
 
-/// The CPU reference presenting each frame into a window, for a machine
-/// where no GPU backend starts: every frame built into a scene and
-/// executed into pixels reserved at `init`, the same pixels the approved
-/// images hold, then written into the window with the platform's own 2D
-/// call, which commits them. On Windows that is GDI's
-/// `SetDIBitsToDevice`, reading the pixels where the reference drew them,
-/// their alpha with them; `gdi32.dll` and `user32.dll` are opened at
-/// `init`. On Wayland the pixels are copied into a `wl_shm` buffer that is
-/// attached and committed, and on X11 put with MIT-SHM where the server
-/// offers it and `PutImage` otherwise, through the client libraries the
-/// host has loaded, opened at the first window of their kind. Every window
-/// is drawn in SDR. Its images are
-/// `zui_gpu.Image`s, their pixels kept in a table reserved at `init`, so
-/// an application that names the GPU renderer names no other handle.
-/// Nothing is allocated after `init`.
+/// Frames drawn by the CPU reference into memory reserved at `init`, then
+/// presented with the platform's 2D call: GDI on Windows, `wl_shm` on
+/// Wayland, MIT-SHM or `PutImage` on X11. Every window is drawn in SDR.
 ///
 /// ```zig
 /// const Ui = zui.Context(zui_app.contextConfig(zui_cpu_renderer.Renderer, .{ .Text = MyText }));
@@ -91,19 +82,17 @@ pub fn RendererWith(comptime options: Options) type {
         pub const ImageHandle = zui_gpu.Image;
         pub const glyph_placement: zui_glyphs.Placement = Drawing.glyph_placement;
         pub const target_size_limit = options.target_size_limit;
-        /// Wayland and X11 windows presented into at once, each with memory
-        /// of `target_size_limit` mapped when it is attached.
         pub const max_surfaces = 8;
 
-        /// What every frame is cleared to before it is drawn.
+        /// What every frame is cleared to.
         clear_color: zui.Color = .black,
         gpa: std.mem.Allocator,
         drawing: Drawing,
         images: ImageTable,
         window_library: WindowLibrary,
         windows: Windows,
-        /// Whether an X11 window attached after it is set is presented
-        /// through MIT-SHM where the X server offers it.
+        /// Whether X11 windows attached after it is set use MIT-SHM where
+        /// the X server offers it.
         x11_shared_memory: bool = true,
         /// What building the last frame left out, culled and lowered.
         diagnostics: zui_draw.Diagnostics = .{},
@@ -111,11 +100,8 @@ pub fn RendererWith(comptime options: Options) type {
         /// What did not load, when `init` returned `error.LibraryMissing`.
         missing_library: library.Missing = .{ .library = "" },
 
-        /// Reserves the pixels it draws into, the scene builder's memory and
-        /// the images' and streams' memory from `setup.gpa`; on Windows opens GDI, and for a
-        /// Wayland or X11 `setup.surface` opens its client libraries and
-        /// attaches it.
-        /// `text` is what the frames are measured with, or anything
+        /// Reserves all its memory from `setup.gpa`, opens GDI on Windows and
+        /// attaches a Wayland or X11 `setup.surface`. `text` is anything
         /// `zui_glyphs.Fonts.of` erases, and outlives the renderer.
         pub fn init(self: *Self, setup: zui.RendererSetup, text: anytype) !void {
             if (setup.surface) |surface| if (!zui_surfaces.contains(surface.kind())) return error.UnsupportedSurface;
@@ -141,10 +127,8 @@ pub fn RendererWith(comptime options: Options) type {
             self.images.deinit(self.gpa);
         }
 
-        /// Draws `frame`, a `*const Ui.Frame`, cleared to `clear_color`
-        /// first: into the window `surface` names, presented before it
-        /// returns, or into its own pixels for an `offscreen` surface, read
-        /// with `pixel`. A window that is gone is `error.SurfaceLost`.
+        /// Presents a window before it returns; an `offscreen` surface is read
+        /// back with `pixel`.
         pub fn zuiSubmit(self: *Self, surface: zui.Surface, frame: anytype) !void {
             self.drawing.clear_color = self.clear_color;
             switch (surface.path) {
@@ -158,31 +142,24 @@ pub fn RendererWith(comptime options: Options) type {
             return error.UnsupportedSurface;
         }
 
-        /// Prepares a Wayland or X11 window to be presented into: a pool of
-        /// buffers shared with the compositor, or memory the X server maps and
-        /// a GC, of `target_size_limit`, mapped now rather than taken from the
-        /// allocator. One already attached is left as it is. Up to
-        /// `max_surfaces` are kept at once, past which it returns
-        /// `error.TooManySurfaces`. A Win32 window needs nothing.
+        /// Maps memory of `target_size_limit` for a Wayland or X11 window, up
+        /// to `max_surfaces` windows, past which it returns
+        /// `error.TooManySurfaces`.
         pub fn zuiAttachSurface(self: *Self, surface: zui.Surface) !void {
             if (!presentsTo(surface)) return error.UnsupportedSurface;
             if (is_linux) _ = try self.windows.attach(surface, target_size_limit, &self.missing_library, self.x11_shared_memory);
         }
 
-        /// Frees what the renderer keeps for `surface`'s window, before the
-        /// window closes.
         pub fn zuiDetachSurface(self: *Self, surface: zui.Surface) void {
             if (is_linux) self.windows.detach(surface.window);
         }
 
-        /// A content stream whose producer, on the processor, writes SDR
-        /// pixels into memory reserved at `init`.
+        /// A stream whose producer writes SDR pixels on the processor into
+        /// memory reserved at `init`.
         pub fn zuiMakeStream(self: *Self, stream_options: zui.StreamOptions) zui.StreamError!zui.StreamHandle {
             return self.drawing.zuiMakeStream(stream_options);
         }
 
-        /// Frees the stream's memory, once its producer has made its last
-        /// call.
         pub fn zuiDestroyStream(self: *Self, stream: zui.StreamId) void {
             self.drawing.zuiDestroyStream(stream);
         }
@@ -191,8 +168,7 @@ pub fn RendererWith(comptime options: Options) type {
             return self.drawing.zuiStreamProducer(stream);
         }
 
-        /// Always `error.Unsupported`: its streams' memory is this
-        /// process's.
+        /// Always `error.Unsupported`.
         pub fn zuiExportStream(self: *Self, stream: zui.StreamId) zui.StreamError!zui.StreamExport {
             return self.drawing.zuiExportStream(stream);
         }
@@ -207,8 +183,7 @@ pub fn RendererWith(comptime options: Options) type {
         }
 
         /// What `window` was last given, as its compositor or X server reads
-        /// it; null for a window not attached, and on Windows, where GDI
-        /// keeps nothing.
+        /// it; null for a window not attached and on Windows.
         pub fn presented(self: *Self, window: zui.WindowId) ?PresentedPixels {
             return if (is_linux) self.windows.presented(window) else null;
         }
@@ -238,10 +213,9 @@ pub fn RendererWith(comptime options: Options) type {
             self.presentation.presented_frames += 1;
         }
 
-        /// Whether `surface`'s window is presented with the alpha drawn, for
-        /// its compositor to blend the window by: on Windows every window, as
-        /// GDI writes the alpha with the pixels; on Wayland and X11 a window
-        /// attached whose surface asked to be transparent.
+        /// Whether `surface`'s window is presented with its alpha: every
+        /// window on Windows, and an attached transparent one on Wayland
+        /// and X11.
         pub fn presentsAlpha(self: *Self, surface: zui.Surface) bool {
             const window = surface.nativeWindow() orelse return false;
             return switch (window) {
@@ -251,33 +225,30 @@ pub fn RendererWith(comptime options: Options) type {
             };
         }
 
-        /// Times a frame needed more glyphs than the atlas holds, and glyphs
-        /// that could not be rasterized or were too large for it; those were
-        /// not drawn.
+        /// Times the glyph atlas overflowed, plus glyphs it could not
+        /// rasterize or hold.
         pub fn glyphOverflows(self: *const Self) u32 {
             const atlas = self.drawing.storage.glyph_atlas;
             return atlas.overflows + atlas.raster_refusals + atlas.oversize_glyphs;
         }
 
-        /// The size of the last frame drawn, window or offscreen.
+        /// The last frame's size, window or offscreen.
         pub fn drawnSize(self: *const Self) [2]u32 {
             return self.drawing.drawn_size;
         }
 
-        /// The color drawn at `x`, `y` of the last frame, as it was
-        /// presented: its color premultiplied by its alpha.
+        /// The last frame's color at `x`, `y`, premultiplied by its alpha.
         pub fn pixel(self: *Self, x: u32, y: u32) zui.Color {
             return self.drawing.pixel(x, y);
         }
 
-        /// The last frame's pixels, `drawnSize()` of them in rows from the
-        /// top, as they were presented.
+        /// The last frame's pixels, `drawnSize()` of them in rows from the top.
         pub fn drawnTexels(self: *Self) []const [4]u8 {
             return self.drawing.sdrTarget().texels;
         }
 
-        /// An image holding `pixels`, sRGB-encoded with straight alpha, in
-        /// the table reserved at `init`.
+        /// An image of `pixels`, sRGB-encoded with straight alpha, in the
+        /// table reserved at `init`.
         pub fn makeImage(self: *Self, pixels: zui_gpu.ImagePixels) error{CapacityExceeded}!zui_gpu.Image {
             return self.images.make(pixels);
         }

@@ -1,27 +1,22 @@
 const std = @import("std");
 const zui = @import("zui");
 
-/// How long the compositor or X server has to answer before the harness
-/// gives up on it.
 const answer_timeout_milliseconds = 5000;
 
 pub const Backend = enum { wayland, x11 };
 
-/// Wayland, or X11 where `ZUI_HOST_BACKEND=x11`, as the native host
-/// chooses.
 pub fn chosenBackend() Backend {
     const named = std.c.getenv("ZUI_HOST_BACKEND") orelse return .wayland;
     return if (std.mem.eql(u8, std.mem.span(named), "x11")) .x11 else .wayland;
 }
 
-/// A connection to the display server and windows no one sees on it: Wayland
-/// surfaces with no role, or X11 windows never mapped, through the client
-/// libraries opened at run time, so the harness links nothing either.
+/// A display connection through client libraries opened at run time, so
+/// the harness links nothing.
 pub const Display = union(Backend) {
     wayland: WaylandDisplay,
     x11: X11Display,
 
-    /// Null where there is no display server, having said why.
+    /// Null, having said why, where there is no display server.
     pub fn open() !?Display {
         return switch (chosenBackend()) {
             .wayland => .{ .wayland = try WaylandDisplay.open() orelse return null },
@@ -66,8 +61,8 @@ pub const Window = union(Backend) {
         }
     }
 
-    /// Whether the renderer can see the window gone: an X11 window can be
-    /// destroyed under it, a Wayland surface only once its host detached it.
+    /// An X11 window can be destroyed under the renderer; a Wayland surface
+    /// only once its host detached it.
     pub fn canBeDestroyedUnderRenderer(window: *const Window) bool {
         return window.* == .x11;
     }
@@ -98,7 +93,6 @@ const WaylandInterface = extern struct {
     events: ?*const anyopaque,
 };
 
-/// libwayland-client's, each field the function or interface of its name.
 const WaylandClient = struct {
     wl_display_connect: *const fn (name: ?[*:0]const u8) callconv(.c) ?*WaylandProxy,
     wl_display_disconnect: *const fn (display: *WaylandProxy) callconv(.c) void,
@@ -197,8 +191,6 @@ pub const WaylandDisplay = struct {
         _ = display.client.wl_display_flush(display.display);
     }
 
-    /// Waits for the compositor to answer every request sent, at most
-    /// `answer_timeout_milliseconds`.
     fn roundtrip(client: *const WaylandClient, display: *WaylandProxy) !void {
         const callback = client.wl_proxy_marshal_flags(display, display_sync, client.wl_callback_interface, 1, 0, @as(?*anyopaque, null)) orelse return error.WaylandRequestFailed;
         defer client.wl_proxy_destroy(callback);
@@ -234,7 +226,6 @@ pub const WaylandDisplay = struct {
     }
 };
 
-/// libX11's, each field the function of its name.
 const Xlib = struct {
     XOpenDisplay: *const fn (name: ?[*:0]const u8) callconv(.c) ?*anyopaque,
     XCloseDisplay: *const fn (display: *anyopaque) callconv(.c) c_int,

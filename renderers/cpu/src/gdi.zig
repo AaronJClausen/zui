@@ -9,8 +9,7 @@ const Bool = i32;
 
 pub const Missing = @import("library.zig").Missing;
 
-/// GDI and user32, opened at run time, which write pixels into a window's
-/// device context and say whether a window is still there.
+/// GDI and user32, opened at run time.
 pub const WindowLibrary = struct {
     gdi32: Handle,
     user32: Handle,
@@ -56,10 +55,8 @@ pub const WindowLibrary = struct {
         _ = kernel32.FreeLibrary(library.gdi32);
     }
 
-    /// Writes `texels`, `size` pixels packed in rows from the top, each
-    /// red, green, blue and alpha, into `window`'s client area from its
-    /// top-left, all four bytes as they are. GDI copies them before it
-    /// returns, and `texels` are as they were.
+    /// Writes `texels`, rows from the top, into `window`'s client area
+    /// with their alpha. `texels` are swapped in place and back.
     pub fn writeWindowPixels(library: *const WindowLibrary, window: Handle, texels: [][4]u8, size: [2]u32) error{ SurfaceLost, PresentFailed }!void {
         if (library.isWindow(window) == 0) return error.SurfaceLost;
         const device_context = library.getDeviceContext(window) orelse return error.SurfaceLost;
@@ -82,21 +79,16 @@ pub const WindowLibrary = struct {
 
 const device_independent_rgb_colors = 0;
 
-/// Each texel's bytes red, green, blue and alpha, as the CPU reference
-/// stores them, swapped to blue, green, red and alpha, or back.
 pub fn swapRedAndBlue(texels: [][4]u8) void {
     for (texels) |*texel| std.mem.swap(u8, &texel[0], &texel[2]);
 }
 
-/// A 32-bit bitmap's header, and the color table it does not use.
 pub const BitmapInfo = extern struct {
     header: BitmapInfoHeader,
     unused_colors: [1]u32 = .{0},
 
     const uncompressed = 0;
 
-    /// Rows from the top, as a negative height says; each pixel's bytes
-    /// blue, green, red and alpha.
     pub fn topDownBlueFirst(size: [2]u32) BitmapInfo {
         return .{ .header = .{ .biWidth = @intCast(size[0]), .biHeight = -@as(i32, @intCast(size[1])), .biBitCount = 32, .biCompression = uncompressed } };
     }

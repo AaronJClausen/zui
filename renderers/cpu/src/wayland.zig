@@ -16,7 +16,6 @@ const Interface = extern struct {
     events: ?*const anyopaque,
 };
 
-/// libwayland-client's, each field the function or interface of its name.
 pub const Client = struct {
     wl_display_create_queue: *const fn (display: *Proxy) callconv(.c) ?*EventQueue,
     wl_event_queue_destroy: *const fn (queue: *EventQueue) callconv(.c) void,
@@ -61,17 +60,12 @@ const marshal_flag_destroy = 1;
 const argb8888 = 0;
 const xrgb8888 = 1;
 
-/// How long the compositor has to answer a request before it is given up on.
 pub const answer_timeout_milliseconds = 5000;
-/// How long a frame waits for the compositor to release a buffer before it
-/// is skipped.
 pub const release_timeout_milliseconds = 100;
 
-/// What the renderer keeps for a Wayland window: a `wl_shm` pool mapped
-/// at attach, cut into `buffer_count` buffers of the largest size it draws,
-/// and the `wl_buffer` each one last held, on an event queue of its own so
-/// the host's queue is never dispatched. It keeps pointers into itself, so
-/// it is initialized where it stays.
+/// A `wl_shm` pool of `buffer_count` buffers of the largest size, on an
+/// event queue of its own so the host's queue is never dispatched. It keeps
+/// pointers into itself, so it is initialized where it stays.
 pub const Window = struct {
     client: *const Client,
     display: *Proxy,
@@ -124,9 +118,6 @@ pub const Window = struct {
     const callback_listener: CallbackListener = .{ .done = onDone };
     const buffer_listener: BufferListener = .{ .release = onRelease };
 
-    /// Binds `wl_shm` on a queue of its own, waiting at most
-    /// `answer_timeout_milliseconds` for the compositor, and maps a pool of
-    /// `buffer_count` buffers of `largest_size`.
     pub fn init(window: *Window, client: *const Client, display: *Proxy, surface: *Proxy, transparent: bool, largest_size: [2]u32) !void {
         const queue = client.wl_display_create_queue(display) orelse return error.WaylandRequestFailed;
         errdefer client.wl_event_queue_destroy(queue);
@@ -168,10 +159,8 @@ pub const Window = struct {
         _ = client.wl_proxy_marshal_flags(proxy, destructor, null, client.wl_proxy_get_version(proxy), marshal_flag_destroy);
     }
 
-    /// Writes `texels`, `size` of them, into a buffer the compositor does
-    /// not hold, then attaches, damages and commits it on the surface. When
-    /// every buffer is still held after `release_timeout_milliseconds`, the
-    /// frame is not presented: `error.EveryBufferHeld`.
+    /// `error.EveryBufferHeld` when the compositor holds every buffer past
+    /// `release_timeout_milliseconds`.
     pub fn present(window: *Window, texels: []const [4]u8, size: [2]u32) error{ SurfaceLost, EveryBufferHeld, PresentFailed }!void {
         const client = window.client;
         if (client.wl_display_get_error(window.display) != 0) return error.SurfaceLost;
@@ -201,7 +190,6 @@ pub const Window = struct {
 
     pub const layout: PixelLayout = .blue_first;
 
-    /// The pixels of the buffer last committed.
     pub fn presented(window: *const Window) ?PresentedPixels {
         const index = window.last_presented orelse return null;
         const size = window.buffers[index].size;
@@ -221,8 +209,6 @@ pub const Window = struct {
         }
     }
 
-    /// Reads what the compositor sent into the queues it was sent to,
-    /// waiting at most until `deadline`.
     fn readEvents(window: *Window, deadline: shared_memory.Deadline) error{ConnectionLost}!void {
         const client = window.client;
         while (client.wl_display_prepare_read_queue(window.display, window.queue) != 0) {
@@ -236,8 +222,6 @@ pub const Window = struct {
         if (client.wl_display_read_events(window.display) < 0) return error.ConnectionLost;
     }
 
-    /// Waits for the compositor to answer every request sent, at most
-    /// `answer_timeout_milliseconds`.
     fn roundtrip(window: *Window) !void {
         const client = window.client;
         const callback = client.wl_proxy_marshal_flags(window.display_on_queue, display_sync, client.wl_callback_interface, 1, 0, @as(?*anyopaque, null)) orelse return error.WaylandRequestFailed;

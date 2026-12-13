@@ -20,7 +20,6 @@ const card_size = test_card.window_size;
 /// no role, or an X11 window never mapped.
 const Window = if (is_linux) LinuxWindow else Win32Window;
 
-/// A Win32 window of a class of its own, never shown.
 const Win32Window = struct {
     handle: ?*anyopaque,
     instance: ?*anyopaque,
@@ -28,7 +27,6 @@ const Win32Window = struct {
     const class_name = std.unicode.utf8ToUtf16LeStringLiteral("zui_cpu_renderer_conformance");
     const popup_style = 0x80000000;
 
-    /// Skips the test, saying why, on any system but Windows.
     fn open(size: [2]u32) !Win32Window {
         if (!is_windows) {
             std.debug.print("skipped, as a Win32 window is Windows' own\n", .{});
@@ -46,7 +44,6 @@ const Win32Window = struct {
         return .{ .window = .main, .pixel_size = size, .scale = 1, .format = format, .path = .{ .native_window = .{ .win32 = .{ .hwnd = window.handle.? } } } };
     }
 
-    /// The window's size changed, as its user would drag it.
     fn resize(window: *const Win32Window, size: [2]u32) !void {
         if (!is_windows) unreachable;
         const no_move_no_z_order_no_activate = 0x2 | 0x4 | 0x10;
@@ -69,14 +66,11 @@ const Win32Window = struct {
     }
 };
 
-/// A window on the display server the native host would choose, on a
-/// connection of its own, which the renderer presents into through the same
-/// client libraries.
+/// A window on a display connection of its own.
 const LinuxWindow = struct {
     display: *linux_test_windows.Display,
     window: linux_test_windows.Window,
 
-    /// Skips the test, saying why, where there is no display server.
     fn open(size: [2]u32) !LinuxWindow {
         const display = try testing.allocator.create(linux_test_windows.Display);
         errdefer testing.allocator.destroy(display);
@@ -85,7 +79,7 @@ const LinuxWindow = struct {
         return .{ .display = display, .window = try display.openWindow(size) };
     }
 
-    /// Another window on the same connection, which `closeAnother` closes.
+    /// Another window on the same connection; the caller destroys it.
     fn openAnother(window: *const LinuxWindow, size: [2]u32) !linux_test_windows.Window {
         return window.display.openWindow(size);
     }
@@ -148,7 +142,6 @@ const user32 = if (is_windows) struct {
 const CardRenderer = zui_cpu_renderer.RendererWith(.{ .target_size_limit = card_size });
 const CardHarness = headless.Harness(CardRenderer);
 
-/// The test card's scenes, drawn by `CardRenderer` into `window`.
 /// It keeps pointers into itself, so it is initialized where it stays.
 const CardInWindow = struct {
     harness: CardHarness = .{},
@@ -176,9 +169,8 @@ const CardInWindow = struct {
     }
 };
 
-/// What `window` was last given, read back from the memory the compositor
-/// or X server reads on Linux; on Windows, where GDI copies the pixels and
-/// keeps none, the pixels the renderer handed it.
+/// What a window was last given; on Windows, where GDI keeps nothing, the
+/// pixels the renderer handed it.
 const ReadBack = struct {
     presented: ?zui_cpu_renderer.PresentedPixels,
     drawn: []const [4]u8,
@@ -199,9 +191,8 @@ const ReadBack = struct {
     }
 };
 
-/// Null when what the renderer presented into `window` is `scene`'s
-/// approved image, pixel for pixel; otherwise how many pixels differ and
-/// the first.
+/// Null when `window` shows `approved_png` pixel for pixel; otherwise how
+/// many pixels differ and the first.
 fn differenceFromApproved(renderer: *CardRenderer, window: zui.WindowId, approved_png: []const u8) !?struct { count: usize, first: [2]u32 } {
     const decoded = try zui_draw.png.read(testing.allocator, approved_png);
     defer decoded.deinit(testing.allocator);
@@ -221,9 +212,7 @@ fn differenceFromApproved(renderer: *CardRenderer, window: zui.WindowId, approve
     return if (count == 0) null else .{ .count = count, .first = first };
 }
 
-/// What the renderer presented, `drawn` pixels, is the top-left of
-/// `expected`, pixel for pixel: the scene, its layout at the card's size,
-/// kept as far as the window reaches.
+/// The window shows the top-left `drawn` pixels of `expected`.
 fn expectApprovedFromTopLeft(renderer: *CardRenderer, expected: zui_draw.png.Pixels, drawn: [2]u32) !void {
     const read_back: ReadBack = try .of(renderer, .main);
     try testing.expectEqual(drawn, read_back.size);
@@ -235,21 +224,16 @@ fn expectApprovedFromTopLeft(renderer: *CardRenderer, expected: zui_draw.png.Pix
     }
 }
 
-/// How the renderer reached `window`, for the log.
 fn pathName(renderer: anytype, window: zui.WindowId) []const u8 {
     const presented = renderer.presented(window) orelse return "GDI's SetDIBitsToDevice";
     return @tagName(presented.through);
 }
 
-/// The X11 window presented through each way the renderer has, MIT-SHM's
-/// segment and `PutImage` requests; a Wayland surface or a Win32 window
-/// through its one.
-fn presentingModes(window: *const Window) []const bool {
+fn sharedMemorySettingsToTry(window: *const Window) []const bool {
     if (is_linux and window.window == .x11) return &.{ true, false };
     return &.{true};
 }
 
-/// The mean time of `repeats` frames of the rest scene drawn into `surface`.
 fn meanFrameNanoseconds(card: *CardInWindow, surface: zui.Surface, repeats: u32) !u64 {
     const started = monotonicNanoseconds();
     for (0..repeats) |_| try card.present(.rest, surface);
@@ -267,7 +251,7 @@ test "every scene of the test card, presented into a window, is its approved ima
     var window = try Window.open(card_size);
     defer window.close();
     var failed = false;
-    for (presentingModes(&window)) |shared_memory| {
+    for (sharedMemorySettingsToTry(&window)) |shared_memory| {
         const card = try testing.allocator.create(CardInWindow);
         defer testing.allocator.destroy(card);
         try card.init(testing.allocator, testing.allocator, &window);
@@ -410,10 +394,9 @@ test "a second window attached is presented into beside the first, and detached,
 
 const SuiteRenderer = zui_cpu_renderer.RendererWith(.{ .target_size_limit = zui_testing.largest_reference_target, .images = .{ .count = 2, .texels = 16 } });
 
-/// The renderer suite's frames presented into `window`, resized to each
-/// size the suite draws, read back as presented and compared with the
-/// reference. It keeps pointers into itself, so it is initialized where it
-/// stays.
+/// The renderer suite's frames presented into a window resized to each
+/// size the suite draws. It keeps pointers into itself, so it is
+/// initialized where it stays.
 const WindowHarness = struct {
     pub const config: zui.Config = .{
         .Text = zui_testing.FixedMetricsText(u16),
