@@ -124,6 +124,7 @@ pub fn instantBefore(host: anytype, nanoseconds: u64) zui.Instant {
     return .fromNanoseconds(host.now().nanoseconds - nanoseconds);
 }
 
+/// The height of `titleBarRegions`' title bar, in layout units.
 pub const title_bar_height = 20;
 
 /// The six regions of a custom title bar for a window of this size, in layout units.

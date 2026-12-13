@@ -37,5 +37,8 @@ interfaces the renderer does not load. Plan item 23 is built:
 `rectangleColorAt`, `rectanglesOf`, `waitFor` and `mouse`; the seven
 `auditGlance` copies print alike; `fixedLayout`, `fixedSizing` and
 `fixedColumn` are in `support.zig`; the loop suite shares the host
-suite's waits and poll check. Their tests run at the end of the
-orchestrated run.
+suite's waits and poll check. Plan item 21 is built: `PolledRecord`
+gains `typedText`, `reportedEnvironment` and `systemMaterialOf`, and
+`harness.zig` holds `secondsWaitedFor`, `instantBefore` and
+`titleBarRegions` for the hosts' suites. Their tests run at the end of
+the orchestrated run.
