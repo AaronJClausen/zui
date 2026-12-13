@@ -4,8 +4,8 @@
         --list pure_packages=text/glyphs,themes
 
 prints `renderers-gpu=true`, `root-build=false`, ..., `affected=` and the reached
-packages, comma-separated, and `pure_packages=themes`, the listed packages that
-are reached. An empty or unknown base affects everything. `--head <commit>`
+packages, comma-separated. `--list NAME=a,b` prints `NAME=` and those of `a,b`
+that are reached, as `pure_packages=themes`. An empty or unknown base affects everything. `--head <commit>`
 compares with that commit instead of `HEAD`; `--working-tree` compares the
 working tree, untracked files included.
 """
