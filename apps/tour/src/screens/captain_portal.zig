@@ -16,7 +16,7 @@ const TideWindow = port_feed.TideWindow;
 pub const first_port_day: Date = .{ .year = 2026, .month = 12, .day = 1 };
 const seconds_per_day = port.seconds_per_day;
 const seconds_per_hour = std.time.s_per_hour;
-const port_time_ahead_of_utc = seconds_per_hour;
+const port_time_ahead_of_utc = Units.Clock.port_time_ahead_of_utc;
 const arrival_step_minutes = 15;
 const captain_vessels_most = 8;
 const vessel_label_capacity = 40;

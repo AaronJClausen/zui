@@ -24,7 +24,7 @@ const refused_drop_seconds = 1.5;
 const departure_fade_seconds = 0.4;
 const auto_scroll_edge = 40;
 const auto_scroll_step = 10;
-const port_time_ahead_of_utc = std.time.s_per_hour;
+const port_time_ahead_of_utc = Units.Clock.port_time_ahead_of_utc;
 const seconds_per_day = std.time.s_per_day;
 /// Two cranes, a move each 90 s.
 const planned_cranes_per_call = 2;

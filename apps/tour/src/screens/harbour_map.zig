@@ -103,7 +103,7 @@ const centimetres_per_second_per_knot = 51.444;
 
 const glide: zui.motion.SpringOptions = .{ .angular_frequency = 6, .rest_distance = 0.25 };
 
-const port_time_ahead_of_utc = std.time.s_per_hour;
+const port_time_ahead_of_utc = @import("../shared.zig").Units.Clock.port_time_ahead_of_utc;
 const seconds_per_day = std.time.s_per_day;
 
 const vessel_layer: i16 = 2;

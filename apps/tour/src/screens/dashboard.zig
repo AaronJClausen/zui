@@ -12,7 +12,7 @@ const host_services = @import("../host_services.zig");
 const dashboard_file = @This();
 
 const seconds_per_day = std.time.s_per_day;
-const port_time_ahead_of_utc = std.time.s_per_hour;
+const port_time_ahead_of_utc = Units.Clock.port_time_ahead_of_utc;
 const sample_seconds = 600;
 const history_length = 36;
 const samples_per_hour = std.time.s_per_hour / sample_seconds;
