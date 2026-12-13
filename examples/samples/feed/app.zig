@@ -84,7 +84,6 @@ pub const App = struct {
         app.declareFooter(ui, widgets);
     }
 
-    /// Takes what the producer published since the last frame.
     fn receive(app: *App, ui: *Ui) void {
         if (ui.source(.connection).get()) |connection| app.connection = connection;
         var arrived = ui.source(.entries).items();
@@ -178,7 +177,6 @@ pub const App = struct {
 
 const zui_widgets_tone = @import("zui_widgets").BadgeTone;
 
-/// The rows of the list: the entries at `places`, as the table asks for them.
 const Rows = struct {
     log: *const entries.Log,
     places: []const u64,

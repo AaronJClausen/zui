@@ -7,8 +7,7 @@ const zui_truetype = @import("zui_truetype");
 const zui_widgets = @import("zui_widgets");
 const Sources = @import("producer.zig").Sources;
 
-/// The window's renderer in the app, and the offscreen one in the tests and
-/// `zig build look`; `build.zig` chooses.
+/// Chosen by `build.zig`: the window's in the app, offscreen in tests and `zig build look`.
 pub const Renderer = @import("renderer").Renderer;
 pub const Text = zui_truetype.Text;
 
@@ -16,7 +15,6 @@ pub const Ui = zui.Context(zui_app.contextConfig(Renderer, .{ .Text = Text, .Sou
 pub const Tokens = zui.design.Tokens(Ui, void);
 pub const Widgets = zui_widgets.Widgets(Ui, zui_widgets.DesignSkin(Ui));
 
-/// zui's default design, set in the bundled fonts.
 pub fn design(text: *Text) !zui.design.Design {
     var app_design = zui_design.default;
     app_design.icons = zui_icons.tabler;

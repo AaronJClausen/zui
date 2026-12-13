@@ -26,7 +26,7 @@ pub const Sync = struct {
     } };
 };
 
-/// What the application keeps in its settings file, and the screen it edits them on.
+/// What the application keeps in its settings file.
 pub const Settings = struct {
     personality: Personality = .quiet_instrument,
     theme: Theme = .system,
@@ -43,7 +43,6 @@ pub const Settings = struct {
     } };
 };
 
-/// What reading the settings file found.
 pub const Loaded = union(enum) {
     settings: Settings,
     missing,

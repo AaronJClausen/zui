@@ -1,6 +1,6 @@
 const zui = @import("zui");
 
-/// A window as people have it, which every sample is checked in.
+/// A window setup that every sample is checked in.
 pub const View = struct {
     name: []const u8,
     size: [2]u32,
@@ -8,7 +8,6 @@ pub const View = struct {
     contrast: zui.Environment.Contrast = .normal,
     text_scale: f32 = 1,
 
-    /// The events that make a window this view.
     pub fn events(view: View) [4]zui.Event {
         return .{
             .{ .environment = .{ .theme = view.theme } },

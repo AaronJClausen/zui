@@ -42,7 +42,6 @@ pub fn Harness(comptime App: type) type {
             harness.ui.deinit(harness.gpa);
         }
 
-        /// Puts the window in `view` and draws until the app asks for no more frames.
         pub fn look(harness: *Self, view: views.View) !void {
             harness.driver.viewport = .{ @floatFromInt(view.size[0]), @floatFromInt(view.size[1]) };
             try harness.frame(&view.events());
@@ -54,8 +53,7 @@ pub fn Harness(comptime App: type) type {
             harness.afterFrame();
         }
 
-        /// Draws frames until the app asks for no more; one that never stops
-        /// asking would drain a battery.
+        /// Fails with `error.NeverIdle` if the app never stops asking for frames.
         pub fn settle(harness: *Self) !void {
             for (0..most_frames_to_settle) |_| {
                 try harness.frame(&.{});
@@ -103,7 +101,6 @@ pub fn Harness(comptime App: type) type {
             return false;
         }
 
-        /// Whether the last frame drew a text that starts with `prefix`.
         pub fn showsStartingWith(harness: *const Self, prefix: []const u8) bool {
             for (harness.last_frame.commands()) |command| {
                 if (command.payload == .text and std.mem.startsWith(u8, command.payload.text.content, prefix)) return true;

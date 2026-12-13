@@ -91,7 +91,6 @@ pub const Rig = struct {
         rig.app.publishChanges(rig.waker());
     }
 
-    /// Draws every window that has something to draw, until none has.
     fn settle(rig: *Rig) !void {
         for (0..240) |_| {
             var drew = false;

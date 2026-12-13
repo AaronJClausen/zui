@@ -9,15 +9,13 @@ const ui_types = @import("ui.zig");
 const testing = std.testing;
 const Io = std.Io;
 
-/// The longest any test here waits for the other end of a connection.
 const patience_ns = 10 * std.time.ns_per_s;
 
 fn awakeNow(io: Io) zui.Instant {
     return .fromTimestamp(Io.Timestamp.now(io, .awake));
 }
 
-/// A window's host that reports what a test posts, and waits at most a few
-/// milliseconds, so a test's loop never blocks on it.
+/// Waits at most a few milliseconds, so a test's loop never blocks on it.
 const FakeHost = struct {
     pub const zui_surfaces: zui.SurfaceKinds = .initOne(.offscreen);
 
@@ -60,7 +58,6 @@ const FakeHost = struct {
     }
 };
 
-/// Keeps the texts of the last frame it was given, whichever side drew it.
 const FakeRenderer = struct {
     pub const zui_surfaces: zui.SurfaceKinds = .initOne(.offscreen);
 
@@ -119,7 +116,6 @@ const Rig = struct {
         }.done);
     }
 
-    /// Posts `events` and turns until a frame has come back and been drawn.
     fn post(rig: *Rig, events: []const zui.Event) !void {
         const before = rig.viewer.client.framesReceived();
         rig.host.post(events);
@@ -131,7 +127,6 @@ const Rig = struct {
         if (!try rig.viewer.turn(&rig.host, &rig.renderer)) return error.WindowClosed;
     }
 
-    /// Where the application drew `content`, which is where a pointer reaches the button around it.
     fn centerOf(rig: *Rig, content: []const u8) ?[2]f32 {
         for (rig.viewer.client.shownFrame().commands()) |command| {
             if (command.payload == .text and std.mem.eql(u8, command.payload.text.content, content)) {
@@ -154,7 +149,7 @@ fn listener(io: Io) !Io.net.Server {
     return address.listen(io, .{});
 }
 
-/// The served application's side: it takes the viewer's connection, which the viewer makes while the test turns it, and runs until it ends.
+/// Accepts the viewer's connection, which the viewer makes while the test turns it.
 fn serve(session: *zui_app.Session(Served), server: *Io.net.Server, io: Io) void {
     const connection = server.accept(io) catch return;
     session.host.attach(testing.allocator, connection) catch return;

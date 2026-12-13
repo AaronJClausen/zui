@@ -70,7 +70,6 @@ pub const App = struct {
         return app.slotOf(window).frames;
     }
 
-    /// The window the inspector is in, if it is open.
     pub fn inspector(app: *const App) ?zui.WindowId {
         for (app.slots) |slot| {
             if (slot.window) |window| if (window != .main) return window;
@@ -78,7 +77,7 @@ pub const App = struct {
         return null;
     }
 
-    /// Runs between frames: wakes each window whose view of the tint is out of date.
+    /// Runs between frames.
     pub fn publishChanges(app: *App, waker: zui.Waker) void {
         if (!app.publish_needed) return;
         app.publish_needed = false;

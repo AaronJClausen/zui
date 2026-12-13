@@ -32,7 +32,7 @@ const crisp_technical: zui.design.Design = design: {
     break :design fragment;
 };
 
-/// Each personality's design, indexed by `@intFromEnum`, set in the bundled fonts.
+/// Indexed by `@intFromEnum` of `Personality`.
 pub fn designs(text: anytype) ![2]zui.design.Design {
     var all = [_]zui.design.Design{ quiet_instrument, crisp_technical };
     for (&all) |*personality| {

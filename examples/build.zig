@@ -32,7 +32,7 @@ pub fn build(b: *std.Build) void {
     test_step.dependOn(&b.addRunArtifact(sample_tests).step);
     check_step.dependOn(&sample_tests.step);
 
-    // The remote sample's stream carries the viewer's renderer's commands, so its tests are built over the window's renderer, which is the only one whose image handles can cross a connection.
+    // The stream carries the window renderer's commands; only its image handles can cross a connection.
     const remote_tests = b.addTest(.{ .filters = test_filters, .root_module = sampleModule(b, core, support, "samples/remote/tests.zig", window_renderer, target, optimize, zui_arguments) });
     linkThroughLlvmOnLinux(remote_tests);
     test_step.dependOn(&b.addRunArtifact(remote_tests).step);
@@ -109,9 +109,8 @@ fn linkThroughLlvmOnLinux(compile: *std.Build.Step.Compile) void {
     }
 }
 
-/// Core's options as the package depending on this one gave them, each
-/// passed on only when given: core instantiated with other options is a
-/// second `zui` module, whose types match no one else's.
+/// zui's options, each passed on only when given: zui built with other
+/// options is a second `zui` module, whose types match no one else's.
 const CoreOptions = struct {
     debug: ?bool,
     sanitize_thread: ?bool,
@@ -129,7 +128,6 @@ const CoreOptions = struct {
         };
     }
 
-    /// `b.dependency`'s arguments for a package on core.
     fn on(options: CoreOptions, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) DependencyArguments {
         return .{ .target = target, .optimize = optimize, .@"zui-debug" = options.debug, .@"zui-sanitize-thread" = options.sanitize_thread, .@"zui-tracy" = options.tracy, .@"zui-profile" = options.profile, .@"zui-profile-commit" = options.profile_commit };
     }

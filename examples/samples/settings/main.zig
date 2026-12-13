@@ -36,7 +36,6 @@ const Program = struct {
     }
 };
 
-/// The settings file `--file <path>` names.
 fn fileFrom(arguments: []const [:0]const u8) ?[]const u8 {
     for (arguments[1..], 1..) |argument, index| {
         if (std.mem.eql(u8, argument, "--file") and index + 1 < arguments.len) return arguments[index + 1];

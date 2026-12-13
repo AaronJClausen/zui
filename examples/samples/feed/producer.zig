@@ -28,7 +28,6 @@ pub const Work = struct {
         work.wanted = true;
     }
 
-    /// Makes the producer lose its connection, as a network does.
     pub fn simulateOutage(work: *Work) void {
         work.outage_requested.store(true, .release);
     }
