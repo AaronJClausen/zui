@@ -54,7 +54,7 @@ pub fn cores(io: Io, arena: std.mem.Allocator, root: []const u8) ![]const u32 {
     return numberedEntries(io, arena, try under(arena, root, "/sys/devices/system/cpu"), "cpu");
 }
 
-/// Writes `cpu0-3,8,10-11`.
+/// Writes cores as ranges, such as `cpu0-3,8,10-11`.
 pub fn writeCoreRanges(writer: *Io.Writer, sorted_cores: []const u32) Io.Writer.Error!void {
     try writer.writeAll("cpu");
     var index: usize = 0;
