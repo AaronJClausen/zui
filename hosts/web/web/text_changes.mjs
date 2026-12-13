@@ -19,7 +19,8 @@ export function utf16Offset(text, wantedBytes) {
 
 const isInsideSurrogatePair = (text, offset) => offset > 0 && text.codePointAt(offset - 1) > 0xffff;
 
-// The text that replaced [start, end), or null when anything else changed.
+// The text that replaced [start, end), with the caret after it, or null when
+// anything else changed.
 //
 //   insertedOver({ text: "aa", start: 1, end: 1 }, "aaa", 2) === "a"
 export function insertedOver({ text, start, end }, changed, caret) {
