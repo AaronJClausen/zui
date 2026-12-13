@@ -66,7 +66,9 @@ pub const Symbolizer = struct {
         return symbolizer.locateInstruction(return_address -| 1);
     }
 
-    /// The location in the function the instruction was compiled into, at its last line before the inlined code; null when nothing was inlined at `address`.
+    /// The location in the function the instruction was compiled into, at
+    /// its last line before the inlined code; null when nothing was inlined
+    /// at `address`.
     pub fn locateInlinedInto(symbolizer: *Symbolizer, address: u64) ?Location {
         if (symbolizer.holders.get(address)) |found| return found;
         const index = symbolizer.moduleIndexOf(address) orelse return null;
