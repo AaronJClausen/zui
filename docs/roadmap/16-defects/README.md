@@ -42,7 +42,10 @@ on 2026-12-07 from the brainstorm of stage 33, is done; and
 template's images, each to find out first whether it is a defect, are
 done; and `16-defects:47-diagnostics-check-duplicates` and
 `16-defects:48-driver-stop-twice`, added on 2026-12-11 from the comment
-audit of `core/src`, are not started.
+audit of `core/src`, are not started; and `16-defects:49-tick-speed` to
+`16-defects:54-dropped-environment`, added on 2026-12-12 from the
+comment audit of `apps/`, each to find out first whether it is a defect,
+are not started.
 
 Each item's Grounding is the audit's, at `dbdf313`; the session that
 takes an item confirms it, as CLAUDE.md says, and researches, plans and
@@ -59,3 +62,9 @@ slices it then.
 | `16-defects:43-small-packages-time` The small packages' CI job fits its ten minutes cold | waiting on CI: the first run of a UTC day, whose cold cache must leave `themes: tests and checks` and the small packages' job under 10 minutes |
 | `16-defects:47-diagnostics-check-duplicates` `Diagnostics.check` fails on a duplicate id | not started |
 | `16-defects:48-driver-stop-twice` A second `Driver.stop` after one that did not finish | not started |
+| `16-defects:49-tick-speed` A vessel moves by its speed whatever the tick | not started |
+| `16-defects:50-stale-source-readings` A telemetry source wanted again shows no reading from before it stopped | not started |
+| `16-defects:51-card-settling-frames` The test card settles in the frames its reason gives | not started |
+| `16-defects:52-colored-text-overflow` Formatted text past its buffer keeps what fits | not started |
+| `16-defects:53-sort-columns` The profile viewer's sort columns follow their tables | not started |
+| `16-defects:54-dropped-environment` The review drops exactly the environment it sets | not started |
