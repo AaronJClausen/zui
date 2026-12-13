@@ -1028,10 +1028,10 @@ pub fn Using(comptime kit: type) type {
                     const wind = if (self.weather_readings == 0) snapshot.weather.wind_deciknots else self.wind_tenths;
                     const gust = if (self.weather_readings == 0) snapshot.weather.gusting_wind_deciknots else self.gust_tenths;
                     legendRow(ui, shell, shell.message(.harbour_map_wind, .{}));
-                    widgets.readout(ui, .of("harbour_map.wind"), .{ .widest = "888", .overflow = "high", .label = shell.message(.harbour_map_wind, .{}) }, "{d:.0}", .{speedIn(units, @as(f32, @floatFromInt(wind)) / 10)});
+                    widgets.readout(ui, .of("harbour_map.wind"), .{ .widest = "888", .overflow = shell.message(.wind_high, .{}), .label = shell.message(.harbour_map_wind, .{}) }, "{d:.0}", .{speedIn(units, @as(f32, @floatFromInt(wind)) / 10)});
                     legendLabel(ui, shell, speedUnit(units));
                     legendLabel(ui, shell, shell.message(.harbour_map_gusts, .{}));
-                    widgets.readout(ui, .of("harbour_map.gust"), .{ .widest = "888", .overflow = "high", .label = shell.message(.harbour_map_gusts_label, .{}) }, "{d:.0}", .{speedIn(units, @as(f32, @floatFromInt(gust)) / 10)});
+                    widgets.readout(ui, .of("harbour_map.gust"), .{ .widest = "888", .overflow = shell.message(.wind_high, .{}), .label = shell.message(.harbour_map_gusts_label, .{}) }, "{d:.0}", .{speedIn(units, @as(f32, @floatFromInt(gust)) / 10)});
                     legendLabel(ui, shell, speedUnit(units));
                     ui.close();
                 }

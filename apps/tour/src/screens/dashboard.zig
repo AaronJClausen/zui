@@ -853,7 +853,7 @@ pub fn Using(comptime kit: type) type {
                     page.report_lines = lines;
                 }
                 var time_bytes: [16]u8 = undefined;
-                written.print("{s}\n", .{shell.message(.dashboard_report_title, .{ .scenario = snapshot.scenario().name, .time = messages_module.textOf(Clock.of(snapshot.timeOfDay(), shell.units), &time_bytes) })}) catch return;
+                written.print("{s}\n", .{shell.message(.dashboard_report_title, .{ .scenario = messages_module.scenarioNameOf(shell.messages, snapshot.scenario()), .time = messages_module.textOf(Clock.of(snapshot.timeOfDay(), shell.units), &time_bytes) })}) catch return;
                 lines += 1;
                 written.print("{s}\n", .{shell.message(.dashboard_report_counts, .{ .in_port = counts.in_port, .waiting = counts.waiting, .berths = counts.berth_use_percent, .crane_moves = page.history.craneMovesPerHour(snapshot.now, counts.crane_moves_total), .grid = counts.grid_percent })}) catch return;
                 lines += 1;

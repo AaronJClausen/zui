@@ -31,13 +31,8 @@ const wave_height = 28;
 const wave_bars = 24;
 
 const seconds_per_day = std.time.s_per_day;
-const port_names = [_][]const u8{ "Port of Saltmere", "Brennock" };
-const port_scenario_indices = [port_names.len]u8{ scenarioIndex(&port_model.scenarios.spring_tides), scenarioIndex(&port_model.scenarios.quiet_sunday) };
-const scenario_names = names: {
-    var names: [port_model.scenarios.all.len][]const u8 = undefined;
-    for (port_model.scenarios.all, &names) |scenario, *name| name.* = scenario.name;
-    break :names names;
-};
+const port_name_keys = [_]Messages.Key{ .title_port_saltmere, .title_port_brennock };
+const port_scenario_indices = [port_name_keys.len]u8{ scenarioIndex(&port_model.scenarios.spring_tides), scenarioIndex(&port_model.scenarios.quiet_sunday) };
 const compass_points = [_][]const u8{ "N", "NE", "E", "SE", "S", "SW", "W", "NW" };
 
 const ids = zui.ids(.{
@@ -541,6 +536,8 @@ pub fn Tour(comptime kit: type) type {
             });
             defer ui.close();
             ui.text("Berthline", .{ .size = 18 * frame_shell.text_scale, .font = frame_shell.fonts.bold, .color = colors.get(.on_surface) });
+            var port_names: [port_name_keys.len][]const u8 = undefined;
+            for (port_name_keys, &port_names) |key, *name| name.* = messages_module.plainText(frame_shell.messages, key);
             if (widgets.dropdown(ui, ids.port, &tour.shown_port_index, &port_names, .{ .label = frame_shell.message(.title_port_label, .{}) })) tour.restartPort(port_scenario_indices[tour.shown_port_index]);
             if (widgets.button(ui, ids.search, frame_shell.message(.title_search_button, .{}), .{ .variant = .secondary, .leading_icon = .search, .width = .grow })) tour.palette_open = true;
             portReadouts(ui, frame_shell);
@@ -680,7 +677,7 @@ pub fn Tour(comptime kit: type) type {
             if (tour.banner_dismissed) return;
             const widgets = frame_shell.widgets;
             const snapshot = frame_shell.port.snapshot;
-            const message = frame_shell.message(.banner_message, .{ .speed = snapshot.speed.describe(), .scenario = snapshot.scenario().name });
+            const message = frame_shell.message(.banner_message, .{ .speed = simulationSpeedOf(frame_shell.messages, snapshot.speed), .scenario = messages_module.scenarioNameOf(frame_shell.messages, snapshot.scenario()) });
             const shown = widgets.banner(ui, ids.banner, .{ .message = message, .dismissible = true });
             if (shown.dismissed) {
                 tour.banner_dismissed = true;
@@ -694,7 +691,14 @@ pub fn Tour(comptime kit: type) type {
             const scenario_label = frame_shell.message(.banner_scenario_label, .{});
             frame_shell.labelColored(ui, .caption, frame_shell.colors.get(.on_accent_container), scenario_label);
             var chosen: usize = snapshot.scenario_index;
+            const scenario_names = messages_module.scenarioNames(frame_shell.messages);
             if (widgets.dropdown(ui, ids.@"banner.scenario", &chosen, &scenario_names, .{ .label = scenario_label })) tour.restartPort(@intCast(chosen));
+        }
+
+        fn simulationSpeedOf(messages: *Messages, speed: port_feed.Speed) []const u8 {
+            return switch (speed) {
+                inline else => |named| messages.text(@field(Messages.Key, "banner_speed_" ++ @tagName(named)), .{}),
+            };
         }
 
         fn pageHeader(tour: *Self, ui: *Ui, frame_shell: *const Shell) void {
@@ -804,18 +808,18 @@ pub fn Tour(comptime kit: type) type {
             defer ui.close();
             sparkline(ui, frame_shell, &tour.perf, strip_sparkline_height);
             const microseconds: kit.Widgets.ReadoutOptions = .{ .widest = "99999.9", .unit = "us", .overflow = "99999+" };
-            stripStat(ui, frame_shell, "declare", microseconds, "{d:.1}", .{latest.declare_us});
-            stripStat(ui, frame_shell, "layout+emit", microseconds, "{d:.1}", .{latest.end_frame_us});
+            stripStat(ui, frame_shell, "declare", frame_shell.message(.performance_stat_declare, .{}), microseconds, "{d:.1}", .{latest.declare_us});
+            stripStat(ui, frame_shell, "layout+emit", frame_shell.message(.performance_stat_layout, .{}), microseconds, "{d:.1}", .{latest.end_frame_us});
             const count: kit.Widgets.ReadoutOptions = .{ .widest = "99999", .overflow = "9999+" };
-            stripStat(ui, frame_shell, "elements", count, "{d}", .{latest.elements});
-            stripStat(ui, frame_shell, "commands", count, "{d}", .{latest.commands});
+            stripStat(ui, frame_shell, "elements", frame_shell.message(.performance_stat_elements, .{}), count, "{d}", .{latest.elements});
+            stripStat(ui, frame_shell, "commands", frame_shell.message(.performance_stat_commands, .{}), count, "{d}", .{latest.commands});
         }
 
-        fn stripStat(ui: *Ui, frame_shell: *const Shell, comptime name: []const u8, options: kit.Widgets.ReadoutOptions, comptime format: []const u8, arguments: anytype) void {
+        fn stripStat(ui: *Ui, frame_shell: *const Shell, comptime id_name: []const u8, name: []const u8, options: kit.Widgets.ReadoutOptions, comptime format: []const u8, arguments: anytype) void {
             ui.open(.{ .layout = .{ .child_gap = 6, .child_alignment = .{ .y = .center } } });
             defer ui.close();
             frame_shell.label(ui, .caption, name);
-            frame_shell.widgets.readout(ui, .of("strip." ++ name), options, format, arguments);
+            frame_shell.widgets.readout(ui, .of("strip." ++ id_name), options, format, arguments);
         }
 
         fn statusBar(tour: *Self, ui: *Ui, frame_shell: *const Shell) void {
@@ -1200,43 +1204,53 @@ pub fn Tour(comptime kit: type) type {
                 .width = .fixed(look.size[0] - look.padding.left - look.padding.right),
                 .height = .fitBetween(0, performancePanelRoom(ui)),
                 .child_gap = 8,
-                .label = "Performance",
+                .label = panel_label,
                 .layer = look.layer + 1,
             });
             defer area.end(ui);
 
             const latest = perf.latest();
-            frame_shell.label(ui, .caption, "THE LAST FRAME");
-            statRow(ui, frame_shell, "zui frames", .{ .widest = "99999999", .overflow = "9999999+" }, "{d}", .{perf.zui_frames});
-            statRow(ui, frame_shell, "last second", .{ .widest = "999", .unit = "frames", .overflow = "999+" }, "{d}", .{perf.frames_last_second});
-            statRow(ui, frame_shell, "producer wakes", .{ .widest = "9999999", .overflow = "999999+" }, "{d}", .{perf.wakes});
-            statRow(ui, frame_shell, "this frame because", .{ .widest = widestOf(ui, widgets, &frame_reasons) }, "{s}", .{latest.reason.describe()});
-            var next_bytes: [32]u8 = undefined;
+            const messages = frame_shell.messages;
+            frame_shell.label(ui, .caption, frame_shell.message(.performance_heading_last_frame, .{}));
+            statRow(ui, frame_shell, "zui frames", frame_shell.message(.performance_stat_zui_frames, .{}), .{ .widest = "99999999", .overflow = "9999999+" }, "{d}", .{perf.zui_frames});
+            statRow(ui, frame_shell, "last second", frame_shell.message(.performance_stat_last_second, .{}), .{ .widest = "999", .unit = frame_shell.message(.performance_unit_frames, .{}), .overflow = "999+" }, "{d}", .{perf.frames_last_second});
+            statRow(ui, frame_shell, "producer wakes", frame_shell.message(.performance_stat_producer_wakes, .{}), .{ .widest = "9999999", .overflow = "999999+" }, "{d}", .{perf.wakes});
+            const frame_reasons = frameReasonsIn(messages);
+            statRow(ui, frame_shell, "this frame because", frame_shell.message(.performance_stat_reason, .{}), .{ .widest = widestOf(ui, widgets, &frame_reasons) }, "{s}", .{frame_reasons[@intFromEnum(latest.reason)]});
+            var seconds_bytes: [16]u8 = undefined;
             const next = switch (perf.next_frame) {
-                .immediately => "immediately",
-                .next_display_frame => "next display frame",
-                .at => std.fmt.bufPrint(&next_bytes, "in {d:.2} s", .{perf.next_frame_seconds}) catch "later",
-                .on_event => "on input (sleeping)",
+                .immediately => frame_shell.message(.performance_next_immediately, .{}),
+                .next_display_frame => frame_shell.message(.performance_next_display_frame, .{}),
+                .at => if (std.fmt.bufPrint(&seconds_bytes, "{d:.2}", .{perf.next_frame_seconds})) |seconds| frame_shell.message(.performance_next_at, .{ .seconds = seconds }) else |_| frame_shell.message(.performance_next_later, .{}),
+                .on_event => frame_shell.message(.performance_next_on_event, .{}),
             };
-            statRow(ui, frame_shell, "next", .{ .widest = widestOf(ui, widgets, &.{ "immediately", "in 99.99 s", "on input (sleeping)" }) }, "{s}", .{next});
+            var widest_at_bytes: [Messages.capacity(.performance_next_at)]u8 = undefined;
+            const widest_at = messages.textInto(.performance_next_at, .{ .seconds = "99.99" }, &widest_at_bytes);
+            statRow(ui, frame_shell, "next", frame_shell.message(.performance_stat_next, .{}), .{ .widest = widestOf(ui, widgets, &.{ frame_shell.message(.performance_next_immediately, .{}), widest_at, frame_shell.message(.performance_next_on_event, .{}) }) }, "{s}", .{next});
             const microseconds: kit.Widgets.ReadoutOptions = .{ .widest = "99999.9", .unit = "us", .overflow = "99999+" };
-            statRow(ui, frame_shell, "beginFrame", microseconds, "{d:.1}", .{latest.begin_frame_us});
-            statRow(ui, frame_shell, "declare", microseconds, "{d:.1}", .{latest.declare_us});
-            statRow(ui, frame_shell, "layout+emit", microseconds, "{d:.1}", .{latest.end_frame_us});
-            statRow(ui, frame_shell, kit.renderer_name ++ " submit", microseconds, "{d:.1}", .{perf.submit_us});
+            statRow(ui, frame_shell, "beginFrame", frame_shell.message(.performance_stat_begin_frame, .{}), microseconds, "{d:.1}", .{latest.begin_frame_us});
+            statRow(ui, frame_shell, "declare", frame_shell.message(.performance_stat_declare, .{}), microseconds, "{d:.1}", .{latest.declare_us});
+            statRow(ui, frame_shell, "layout+emit", frame_shell.message(.performance_stat_layout, .{}), microseconds, "{d:.1}", .{latest.end_frame_us});
+            statRow(ui, frame_shell, kit.renderer_name ++ " submit", frame_shell.message(.performance_stat_submit, .{ .renderer = kit.renderer_name }), microseconds, "{d:.1}", .{perf.submit_us});
             const count: kit.Widgets.ReadoutOptions = .{ .widest = "99999", .overflow = "9999+" };
-            statRow(ui, frame_shell, "elements", count, "{d}", .{latest.elements});
-            statRow(ui, frame_shell, "commands", count, "{d}", .{latest.commands});
-            statRow(ui, frame_shell, "texts measured", count, "{d}", .{latest.measure_calls});
+            statRow(ui, frame_shell, "elements", frame_shell.message(.performance_stat_elements, .{}), count, "{d}", .{latest.elements});
+            statRow(ui, frame_shell, "commands", frame_shell.message(.performance_stat_commands, .{}), count, "{d}", .{latest.commands});
+            statRow(ui, frame_shell, "texts measured", frame_shell.message(.performance_stat_texts_measured, .{}), count, "{d}", .{latest.measure_calls});
 
             frame_shell.divider(ui);
             const summary = perf.summarize();
-            frame_shell.label(ui, .caption, "LAST 120 ZUI FRAMES (begin + declare + layout)");
-            frame_shell.print(ui, .body, "min {d:.0}  avg {d:.0}  p95 {d:.0}  max {d:.0} us", .{ summary.minimum, summary.average, summary.p95, summary.maximum });
+            frame_shell.label(ui, .caption, frame_shell.message(.performance_heading_recent, .{}));
+            var summary_bytes: [4][16]u8 = undefined;
+            frame_shell.label(ui, .body, frame_shell.message(.performance_recent_summary, .{
+                .minimum = printed(&summary_bytes[0], "{d:.0}", .{summary.minimum}),
+                .average = printed(&summary_bytes[1], "{d:.0}", .{summary.average}),
+                .p95 = printed(&summary_bytes[2], "{d:.0}", .{summary.p95}),
+                .maximum = printed(&summary_bytes[3], "{d:.0}", .{summary.maximum}),
+            }));
             sparkline(ui, frame_shell, perf, 70);
 
             const total = @max(latest.totalMicroseconds(), 0.001);
-            frame_shell.label(ui, .caption, "WHERE THE LAST FRAME WENT");
+            frame_shell.label(ui, .caption, frame_shell.message(.performance_heading_shares, .{}));
             {
                 ui.open(.{ .layout = .{ .sizing = .{ .width = .grow, .height = .fixed(14) } }, .decoration = .{ .corner_radius = .all(4) } });
                 defer ui.close();
@@ -1247,15 +1261,20 @@ pub fn Tour(comptime kit: type) type {
                 };
                 for (parts) |part| ui.box(.{ .layout = .{ .sizing = .{ .width = .growWeighted(@max(part[0] / total, 0.0001)), .height = .grow } }, .decoration = .{ .background = part[1] } });
             }
-            frame_shell.printColored(ui, .caption, colors.get(.on_surface_muted), "begin {d:.0}%  declare {d:.0}%  layout+emit {d:.0}%", .{ 100 * latest.begin_frame_us / total, 100 * latest.declare_us / total, 100 * latest.end_frame_us / total });
+            var share_bytes: [3][16]u8 = undefined;
+            frame_shell.labelColored(ui, .caption, colors.get(.on_surface_muted), frame_shell.message(.performance_shares, .{
+                .begin = printed(&share_bytes[0], "{d:.0}", .{100 * latest.begin_frame_us / total}),
+                .declare = printed(&share_bytes[1], "{d:.0}", .{100 * latest.declare_us / total}),
+                .layout = printed(&share_bytes[2], "{d:.0}", .{100 * latest.end_frame_us / total}),
+            }));
 
             frame_shell.divider(ui);
-            frame_shell.label(ui, .caption, "LIMITS: WHAT THE FRAME NEEDED");
+            frame_shell.label(ui, .caption, frame_shell.message(.performance_heading_limits, .{}));
             const limit_rows = [_]struct { zui.Limit, []const u8 }{
-                .{ .max_elements, "elements" },
-                .{ .max_depth, "depth" },
-                .{ .max_text_bytes, "text bytes" },
-                .{ .max_render_commands, "commands" },
+                .{ .max_elements, frame_shell.message(.performance_limit_elements, .{}) },
+                .{ .max_depth, frame_shell.message(.performance_limit_depth, .{}) },
+                .{ .max_text_bytes, frame_shell.message(.performance_limit_text_bytes, .{}) },
+                .{ .max_render_commands, frame_shell.message(.performance_limit_commands, .{}) },
             };
             for (limit_rows) |row| {
                 const needed = perf.diagnostics.needed.get(row[0]);
@@ -1273,44 +1292,69 @@ pub fn Tour(comptime kit: type) type {
             }
 
             frame_shell.divider(ui);
-            frame_shell.label(ui, .caption, "DIAGNOSTICS");
+            frame_shell.label(ui, .caption, frame_shell.message(.performance_heading_diagnostics, .{}));
             const diagnostics = perf.diagnostics;
+            var count_bytes: [2][20]u8 = undefined;
             if (diagnostics.ok()) {
-                frame_shell.labelColored(ui, .body, colors.get(.on_success_container), "ok: nothing dropped or refused");
+                frame_shell.labelColored(ui, .body, colors.get(.on_success_container), frame_shell.message(.performance_diagnostics_ok, .{}));
             } else {
-                frame_shell.printColored(ui, .body, colors.get(.on_danger_container), "{d} limits exceeded, {d} duplicate ids", .{ diagnostics.exceeded.count(), diagnostics.duplicate_ids });
-                if (diagnostics.refused_publishes != 0) frame_shell.printColored(ui, .body, colors.get(.on_danger_container), "{d} publishes refused, first by .{s}", .{ diagnostics.refused_publishes, diagnostics.first_refusing_source });
+                frame_shell.labelColored(ui, .body, colors.get(.on_danger_container), frame_shell.message(.performance_diagnostics_exceeded, .{
+                    .limits = printed(&count_bytes[0], "{d}", .{diagnostics.exceeded.count()}),
+                    .duplicates = printed(&count_bytes[1], "{d}", .{diagnostics.duplicate_ids}),
+                }));
+                if (diagnostics.refused_publishes != 0) frame_shell.labelColored(ui, .body, colors.get(.on_danger_container), frame_shell.message(.performance_diagnostics_refused, .{
+                    .count = printed(&count_bytes[0], "{d}", .{diagnostics.refused_publishes}),
+                    .source = std.mem.span(diagnostics.first_refusing_source),
+                }));
             }
-            frame_shell.print(ui, .caption, "texts measured since start: {d}", .{perf.measure_calls_total});
-            frame_shell.print(ui, .caption, "producer wakes: {d}   dropped input: {d}", .{ perf.wakes, perf.dropped_input_events });
-            frame_shell.print(ui, .caption, "layer overflows: {d}   glyph atlas overflows: {d}", .{ perf.layer_overflows, perf.glyph_overflows });
+            frame_shell.label(ui, .caption, frame_shell.message(.performance_texts_measured_total, .{ .count = printed(&count_bytes[0], "{d}", .{perf.measure_calls_total}) }));
+            frame_shell.label(ui, .caption, frame_shell.message(.performance_wakes_and_dropped_input, .{
+                .wakes = printed(&count_bytes[0], "{d}", .{perf.wakes}),
+                .dropped = printed(&count_bytes[1], "{d}", .{perf.dropped_input_events}),
+            }));
+            frame_shell.label(ui, .caption, frame_shell.message(.performance_overflows, .{
+                .layers = printed(&count_bytes[0], "{d}", .{perf.layer_overflows}),
+                .glyphs = printed(&count_bytes[1], "{d}", .{perf.glyph_overflows}),
+            }));
 
             frame_shell.divider(ui);
-            frame_shell.label(ui, .caption, "ENVIRONMENT, AS THE HOST REPORTS IT");
+            frame_shell.label(ui, .caption, frame_shell.message(.performance_heading_environment, .{}));
             const environment = ui.environment();
-            frame_shell.print(ui, .caption, "theme .{t}  contrast .{t}  reduced motion {}", .{ environment.theme, environment.contrast, environment.reduced_motion });
-            frame_shell.print(ui, .caption, "text scale {d:.2}  window focused {}  zoom {d:.1}", .{ environment.text_scale, environment.window_focused, tour.zoom });
+            frame_shell.label(ui, .caption, frame_shell.message(.performance_environment_look, .{
+                .theme = @tagName(environment.theme),
+                .contrast = @tagName(environment.contrast),
+                .reduced_motion = printed(&count_bytes[0], "{}", .{environment.reduced_motion}),
+            }));
+            var scale_bytes: [2][16]u8 = undefined;
+            frame_shell.label(ui, .caption, frame_shell.message(.performance_environment_scale, .{
+                .text_scale = printed(&scale_bytes[0], "{d:.2}", .{environment.text_scale}),
+                .window_focused = printed(&count_bytes[0], "{}", .{environment.window_focused}),
+                .zoom = printed(&scale_bytes[1], "{d:.1}", .{tour.zoom}),
+            }));
         }
 
-        const frame_reasons = reasons: {
-            const reasons = std.enums.values(FrameReason);
-            var described: [reasons.len][]const u8 = undefined;
-            for (reasons, &described) |reason, *text| text.* = reason.describe();
-            break :reasons described;
-        };
+        fn printed(buffer: []u8, comptime format: []const u8, arguments: anytype) []const u8 {
+            return std.fmt.bufPrint(buffer, format, arguments) catch "";
+        }
+
+        fn frameReasonsIn(messages: *Messages) [std.enums.values(FrameReason).len][]const u8 {
+            var described: [std.enums.values(FrameReason).len][]const u8 = undefined;
+            inline for (comptime std.enums.values(FrameReason), &described) |reason, *text| text.* = messages.text(@field(Messages.Key, "performance_reason_" ++ @tagName(reason)), .{});
+            return described;
+        }
 
         fn performancePanelRoom(ui: *const Ui) f32 {
             const readout_top = if (ui.rectOf(ids.performance)) |readout| readout.y else if (ui.rectOf(ids.status_bar)) |bar| bar.y else ui.viewport()[1];
             return @max(performance_panel_least_room, readout_top - performance_panel_chrome);
         }
 
-        fn statRow(ui: *Ui, frame_shell: *const Shell, comptime name: []const u8, options: kit.Widgets.ReadoutOptions, comptime format: []const u8, arguments: anytype) void {
+        fn statRow(ui: *Ui, frame_shell: *const Shell, comptime id_name: []const u8, name: []const u8, options: kit.Widgets.ReadoutOptions, comptime format: []const u8, arguments: anytype) void {
             ui.open(.{ .layout = .{ .sizing = .{ .width = .grow }, .child_gap = 8, .child_alignment = .{ .y = .center } } });
             defer ui.close();
             ui.open(.{ .layout = .{ .sizing = .{ .width = .grow } } });
             frame_shell.label(ui, .caption, name);
             ui.close();
-            frame_shell.widgets.readout(ui, .of("performance.stat." ++ name), options, format, arguments);
+            frame_shell.widgets.readout(ui, .of("performance.stat." ++ id_name), options, format, arguments);
         }
 
         fn limitValue(limit: zui.Limit) u32 {

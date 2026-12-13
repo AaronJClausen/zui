@@ -375,7 +375,8 @@ pub fn App(comptime config: Config) type {
                 services.clipboard.write(app.host, copy.text) catch app.answerRefused(copy.request);
             };
             if (comptime reads_files) if (asked.takeDialog()) |dialog| {
-                services.file_dialogs.show(app.host, .main, dialog.request().serviceRequest(), dialog.options(), .of(&app.sources.host_replies)) catch app.answerRefused(dialog.request());
+                var filter: zui.FileFilter = undefined;
+                services.file_dialogs.show(app.host, .main, dialog.request().serviceRequest(), dialog.options(&app.tour.messages, &filter), .of(&app.sources.host_replies)) catch app.answerRefused(dialog.request());
             };
         }
 

@@ -1,6 +1,8 @@
 const std = @import("std");
 const zui = @import("zui");
 const zui_async = @import("zui_async");
+const messages_module = @import("messages.zig");
+const Messages = messages_module.Messages;
 
 pub const path_capacity = 1024;
 pub const copy_capacity = 1024;
@@ -40,10 +42,18 @@ pub const Dialog = enum {
         };
     }
 
-    pub fn options(dialog: Dialog) zui.FileDialog {
+    /// Its one filter is written to `filter`, which must outlive the dialog's options.
+    pub fn options(dialog: Dialog, messages: *const Messages, filter: *zui.FileFilter) zui.FileDialog {
+        const text = messages_module.plainText;
         return switch (dialog) {
-            .save_report => .{ .kind = .save_file, .title = "Export the shift report", .file_name = "shift-report.txt", .filters = &.{.{ .name = "Text", .extensions = &.{"txt"} }} },
-            .open_manifest => .{ .kind = .open_file, .title = "Import a manifest", .filters = &.{.{ .name = "Manifests", .extensions = &.{"csv"} }} },
+            .save_report => save: {
+                filter.* = .{ .name = text(messages, .dialog_save_report_filter), .extensions = &.{"txt"} };
+                break :save .{ .kind = .save_file, .title = text(messages, .dialog_save_report_title), .file_name = "shift-report.txt", .filters = filter[0..1] };
+            },
+            .open_manifest => open: {
+                filter.* = .{ .name = text(messages, .dialog_open_manifest_filter), .extensions = &.{"csv"} };
+                break :open .{ .kind = .open_file, .title = text(messages, .dialog_open_manifest_title), .filters = filter[0..1] };
+            },
         };
     }
 };

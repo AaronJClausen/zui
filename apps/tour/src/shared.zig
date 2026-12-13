@@ -46,7 +46,6 @@ pub const Screen = enum {
     clickable_chaos,
 
     pub const Info = struct {
-        features: []const []const u8,
         section: Section,
     };
 };

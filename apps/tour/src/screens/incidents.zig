@@ -305,7 +305,7 @@ pub fn Using(comptime kit: type) type {
                 shell.label(ui, .caption, shell.message(.incidents_recorded_heading, .{}));
                 if (self.recording.incident) |incident| {
                     if (widgets.button(ui, incidentRowId(0), incidentLabel(shell, incident), .{ .variant = if (self.selected == 0) .primary else .secondary, .width = .grow })) self.selected = 0;
-                    shell.label(ui, .caption, shell.message(.incidents_scenario_recorded, .{ .scenario = recorded_scenario.name }));
+                    shell.label(ui, .caption, shell.message(.incidents_scenario_recorded, .{ .scenario = messages_module.scenarioNameOf(shell.messages, recorded_scenario) }));
                 }
                 shell.divider(ui);
                 shell.label(ui, .caption, shell.message(.incidents_live_heading, .{}));

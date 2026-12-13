@@ -123,20 +123,20 @@ pub fn Kit(comptime spec: Spec) type {
 
         pub fn info(screen: Screen) Screen.Info {
             return switch (screen) {
-                .dashboard => .{ .section = .operations, .features = &.{ "card", "sparkline", "Task" } },
-                .schedule => .{ .section = .operations, .features = &.{ "drag and drop", "dialog", "timeline" } },
-                .harbour_map => .{ .section = .operations, .features = &.{ "Gestures", "Effects", "minimap" } },
-                .vessels => .{ .section = .operations, .features = &.{ "table", "tabs", "KeyedLoads" } },
-                .manifests => .{ .section = .cargo, .features = &.{ "table", "tree", "propertyGrid" } },
-                .inspections => .{ .section = .cargo, .features = &.{ "KeyedLoads", "cancellation", "keyboard" } },
-                .cargo_flow => .{ .section = .cargo, .features = &.{ "nodeGraph", "drag", "Port commands" } },
-                .telemetry => .{ .section = .systems, .features = &.{ "Stream", "Latest", "framesSinceRead" } },
-                .incidents => .{ .section = .systems, .features = &.{ "timeline", "replay", "determinism" } },
-                .settings => .{ .section = .more, .features = &.{ "navigationList", "groupBox", "labeledRowWith" } },
-                .handbook => .{ .section = .more, .features = &.{ "tabs", "breadcrumbs", "card" } },
-                .clickable_chaos => .{ .section = .easter_egg, .features = &.{ "Transform", "hit inversion" } },
-                .request_berth => .{ .section = .captain, .features = &.{ "datePicker", "numberStepper", "dropZone" } },
-                .voyage_plan => .{ .section = .captain, .features = &.{ "calendar", "chart", "colorPicker" } },
+                .dashboard => .{ .section = .operations },
+                .schedule => .{ .section = .operations },
+                .harbour_map => .{ .section = .operations },
+                .vessels => .{ .section = .operations },
+                .manifests => .{ .section = .cargo },
+                .inspections => .{ .section = .cargo },
+                .cargo_flow => .{ .section = .cargo },
+                .telemetry => .{ .section = .systems },
+                .incidents => .{ .section = .systems },
+                .settings => .{ .section = .more },
+                .handbook => .{ .section = .more },
+                .clickable_chaos => .{ .section = .easter_egg },
+                .request_berth => .{ .section = .captain },
+                .voyage_plan => .{ .section = .captain },
             };
         }
 

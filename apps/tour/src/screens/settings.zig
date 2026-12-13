@@ -1,5 +1,6 @@
 const std = @import("std");
 const shared = @import("../shared.zig");
+const messages_module = @import("../messages.zig");
 const zui_design = @import("zui_design");
 const zui_appearance = @import("zui_appearance");
 const Setting = zui_design.Setting;
@@ -240,6 +241,7 @@ pub fn Using(comptime kit: type) type {
             const group = widgets.groupBox(ui, .of("settings.simulation"), shell.message(.settings_section_simulation, .{}), .{ .description = shell.message(.settings_simulation_description, .{}) });
             widgets.labeledRowWith(ui, shell.message(.settings_scenario, .{}), .{ .description = shell.message(.settings_scenario_description, .{}) });
             var scenario: usize = snapshot.scenario_index;
+            const scenario_names = messages_module.scenarioNames(shell.messages);
             if (widgets.dropdown(ui, scenario_id, &scenario, &scenario_names, .{ .label = shell.message(.settings_scenario, .{}) })) {
                 tour.restartPort(@intCast(scenario));
                 changed = true;
@@ -275,12 +277,6 @@ pub fn Using(comptime kit: type) type {
             shell.print(ui, .caption, "{d}%", .{percent});
             ui.close();
         }
-
-        const scenario_names = names: {
-            var names: [kit.port.scenarios.all.len][]const u8 = undefined;
-            for (kit.port.scenarios.all, &names) |scenario, *name| name.* = scenario.name;
-            break :names names;
-        };
 
         /// Each default is the port's own, so the grid marks a changed rule.
         const RulesForm = struct {

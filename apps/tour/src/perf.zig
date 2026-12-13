@@ -8,17 +8,6 @@ pub const FrameReason = enum {
     requested,
     timer,
     source,
-
-    pub fn describe(reason: FrameReason) []const u8 {
-        return switch (reason) {
-            .first => "first frame",
-            .input => "input arrived",
-            .resize => "window resized",
-            .requested => "ui.requestFrame()",
-            .timer => "requestFrameAt() came due",
-            .source => "a source published",
-        };
-    }
 };
 
 pub const Stopwatch = union(enum) {

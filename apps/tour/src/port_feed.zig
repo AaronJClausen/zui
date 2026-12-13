@@ -34,16 +34,6 @@ pub const Speed = enum(u8) {
             .one_twenty => 120,
         };
     }
-
-    pub fn describe(speed: Speed) []const u8 {
-        return switch (speed) {
-            .paused => "simulation paused",
-            .real_time => "simulated in real time",
-            .ten => "simulated at 10×",
-            .thirty => "simulated at 30×",
-            .one_twenty => "simulated at 120×",
-        };
-    }
 };
 
 pub const FeedCounts = struct {

@@ -1072,13 +1072,13 @@ pub fn Using(comptime kit: type) type {
             ui.close();
             detailRow(ui);
             const draft = Depth.of(vessel.draft_decimetres, shell.units);
-            widgets.readout(ui, id.child("draft"), .{ .widest = "88.8", .unit = draft.unit, .overflow = "deep", .label = shell.message(.schedule_draft_label, .{}) }, "{d:.1}", .{draft.value});
+            widgets.readout(ui, id.child("draft"), .{ .widest = "88.8", .unit = draft.unit, .overflow = shell.message(.schedule_draft_overflow, .{}), .label = shell.message(.schedule_draft_label, .{}) }, "{d:.1}", .{draft.value});
             caption(ui, shell, shell.message(.schedule_draft, .{}));
             ui.close();
             const late = vessel.minutesLate();
             if (late != 0) {
                 detailRow(ui);
-                widgets.readout(ui, id.child("late"), .{ .widest = "+888", .unit = "min", .overflow = "late", .label = shell.message(.schedule_minutes_behind_booking, .{}) }, "{s}{d}", .{ if (late > 0) "+" else "-", @abs(late) });
+                widgets.readout(ui, id.child("late"), .{ .widest = "+888", .unit = "min", .overflow = shell.message(.schedule_late_overflow, .{}), .label = shell.message(.schedule_minutes_behind_booking, .{}) }, "{s}{d}", .{ if (late > 0) "+" else "-", @abs(late) });
                 caption(ui, shell, if (late > 0) shell.message(.schedule_late, .{}) else shell.message(.schedule_early, .{}));
                 ui.close();
             }

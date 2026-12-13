@@ -1,6 +1,7 @@
 const std = @import("std");
 const zui_locale = @import("zui_locale");
 const shared = @import("shared.zig");
+const port = @import("port_feed.zig").port;
 
 pub const Messages = zui_locale.Catalog(.{
     .base = .en,
@@ -55,6 +56,35 @@ pub fn taglineOf(messages: *Messages, screen: shared.Screen) []const u8 {
     return switch (screen) {
         inline else => |named| messages.text(@field(Messages.Key, @tagName(named) ++ "_tagline"), .{}),
     };
+}
+
+pub fn featuresOf(messages: *Messages, screen: shared.Screen) []const u8 {
+    return switch (screen) {
+        inline else => |named| messages.text(@field(Messages.Key, @tagName(named) ++ "_features"), .{}),
+    };
+}
+
+const scenario_keys = keys: {
+    var keys: [port.scenarios.all.len]Messages.Key = undefined;
+    for (port.scenarios.all, &keys) |scenario, *key| {
+        key.* = for (@typeInfo(port.scenarios).@"struct".decls) |declaration| {
+            if (@TypeOf(@field(port.scenarios, declaration.name)) != port.Scenario) continue;
+            if (&@field(port.scenarios, declaration.name) == scenario) break @field(Messages.Key, "scenario_" ++ declaration.name);
+        } else @compileError("every scenario in port.scenarios.all must be declared in port.scenarios");
+    }
+    break :keys keys;
+};
+
+pub fn scenarioNameOf(messages: *const Messages, scenario: *const port.Scenario) []const u8 {
+    const index = std.mem.indexOfScalar(*const port.Scenario, &port.scenarios.all, scenario) orelse return "";
+    return plainText(messages, scenario_keys[index]);
+}
+
+/// In the order of `port.scenarios.all`.
+pub fn scenarioNames(messages: *const Messages) [port.scenarios.all.len][]const u8 {
+    var names: [port.scenarios.all.len][]const u8 = undefined;
+    for (scenario_keys, &names) |key, *name| name.* = plainText(messages, key);
+    return names;
 }
 
 pub fn sectionNameOf(messages: *Messages, section: shared.Section) []const u8 {

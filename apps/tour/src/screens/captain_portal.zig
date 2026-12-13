@@ -534,7 +534,7 @@ pub fn Using(comptime kit: type) type {
                 widgets.readout(ui, ids.@"captain.length", .{ .widest = "888", .unit = "m", .label = shell.message(.captain_length_overall, .{}) }, "{d}", .{vessel.length_metres});
                 shell.label(ui, .caption, shell.message(.captain_draft_caption, .{}));
                 const draft: Depth = .ofMillimetres(@as(i64, vessel.draft_decimetres) * 100, shell.units);
-                widgets.readout(ui, ids.@"captain.draft", .{ .widest = "88.8", .unit = draft.unit, .overflow = "deep", .label = shell.message(.captain_draft_label, .{}) }, "{d:.1}", .{draft.value});
+                widgets.readout(ui, ids.@"captain.draft", .{ .widest = "88.8", .unit = draft.unit, .overflow = shell.message(.captain_draft_overflow, .{}), .label = shell.message(.captain_draft_label, .{}) }, "{d:.1}", .{draft.value});
                 shell.label(ui, .caption, shell.message(.captain_from_register, .{}));
                 ui.close();
 
@@ -742,14 +742,14 @@ pub fn Using(comptime kit: type) type {
                 widgets.labelWith(ui, shell.message(.captain_progress, .{}), .{ .role = .title });
 
                 widgets.labeledRow(ui, shell.message(.captain_to_pilot_station, .{}));
-                widgets.readout(ui, ids.@"captain.to_go", .{ .widest = "8888", .unit = "nm", .overflow = "far", .label = shell.message(.captain_distance_label, .{}) }, "{d}", .{distanceToGo(vessel) / decimetres_per_nautical_mile});
+                widgets.readout(ui, ids.@"captain.to_go", .{ .widest = "8888", .unit = "nm", .overflow = shell.message(.captain_distance_overflow, .{}), .label = shell.message(.captain_distance_label, .{}) }, "{d}", .{distanceToGo(vessel) / decimetres_per_nautical_mile});
                 ui.close();
                 widgets.labeledRow(ui, shell.message(.captain_speed, .{}));
                 widgets.readout(ui, ids.@"captain.speed", .{ .widest = "88.8", .unit = "kn", .label = shell.message(.captain_speed, .{}) }, "{d:.1}", .{knotsOf(vessel.speed_centimetres_per_second)});
                 ui.close();
                 const weather = snapshot.weather;
                 widgets.labeledRow(ui, shell.message(.captain_weather, .{}));
-                widgets.readout(ui, ids.@"captain.wind", .{ .widest = "NW 88", .unit = "kn", .overflow = "gale", .label = shell.message(.captain_wind, .{}) }, "{s} {d}", .{ compass_points[(@as(u32, weather.direction_degrees) + 22) / 45 % compass_points.len], weather.wind_deciknots / 10 });
+                widgets.readout(ui, ids.@"captain.wind", .{ .widest = "NW 88", .unit = "kn", .overflow = shell.message(.captain_wind_overflow, .{}), .label = shell.message(.captain_wind, .{}) }, "{s} {d}", .{ compass_points[(@as(u32, weather.direction_degrees) + 22) / 45 % compass_points.len], weather.wind_deciknots / 10 });
                 shell.label(ui, .caption, shell.message(.captain_sea, .{}));
                 const sea: Depth = .ofMillimetres(@as(i64, weather.waves_centimetres) * 10, shell.units);
                 widgets.readout(ui, ids.@"captain.sea", .{ .widest = "88.8", .unit = sea.unit, .label = shell.message(.captain_waves, .{}) }, "{d:.1}", .{sea.value});
@@ -764,7 +764,7 @@ pub fn Using(comptime kit: type) type {
                 if (@abs(late) < on_schedule_minutes) {
                     widgets.readout(ui, ids.@"captain.running", .{ .widest = running_widest, .label = shell.message(.captain_against_booking, .{}) }, "{s}", .{shell.message(.captain_on_schedule, .{})});
                 } else {
-                    widgets.readout(ui, ids.@"captain.running", .{ .widest = running_widest, .overflow = "far behind", .label = shell.message(.captain_against_booking, .{}) }, "{s}", .{if (late > 0) shell.message(.captain_minutes_behind, .{ .minutes = @abs(late) }) else shell.message(.captain_minutes_ahead, .{ .minutes = @abs(late) })});
+                    widgets.readout(ui, ids.@"captain.running", .{ .widest = running_widest, .overflow = shell.message(.captain_running_overflow, .{}), .label = shell.message(.captain_against_booking, .{}) }, "{s}", .{if (late > 0) shell.message(.captain_minutes_behind, .{ .minutes = @abs(late) }) else shell.message(.captain_minutes_ahead, .{ .minutes = @abs(late) })});
                 }
                 ui.close();
                 widgets.progressBar(ui, ids.@"captain.passage_done", portal.passageDone(snapshot, vessel), .{ .label = shell.message(.captain_passage_sailed, .{}) });

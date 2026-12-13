@@ -289,14 +289,8 @@ pub fn Using(comptime kit: type) type {
                 for (kit.offered_screens, 0..) |screen, row| {
                     const info = kit.info(screen);
                     if (info.section == .easter_egg) continue;
-                    var feature_bytes: [96]u8 = undefined;
-                    var written: usize = 0;
-                    for (info.features, 0..) |feature, index| {
-                        const separated = std.fmt.bufPrint(feature_bytes[written..], "{s}{s}", .{ if (index == 0) "" else ", ", feature }) catch break;
-                        written += separated.len;
-                    }
                     widgets.labeledRowWith(ui, messages_module.titleOf(shell.messages, screen), .{ .divider_above = row != 0 });
-                    shell.label(ui, .caption, feature_bytes[0..written]);
+                    shell.label(ui, .caption, messages_module.featuresOf(shell.messages, screen));
                     ui.close();
                 }
             }
