@@ -180,6 +180,16 @@ last package has landed.
 | `16-defects:59-shared-card-drawing` | `gpu/gl/`, `gpu/vulkan/`, `gpu/direct3d/`, `core/zui_testing/` | | |
 | `16-defects:60-shared-counting-allocator` | `core/zui_testing/`, `core/bench/`, `draw/bench/`, `apps/profile/` | | |
 | `16-defects:61-feature-tour-gpu` | `docs/feature-tour.md`, `docs/feature-tour.html` | | |
+| `16-defects:62-windows-watched-names` | `hosts/native/` | | |
+| `16-defects:63-gpu-contract-checks` | `gpu/`, `gpu/gl/`, `gpu/vulkan/`, `gpu/direct3d/`, `gpu/webgl/`, `SPEC.md` | | |
+| `16-defects:64-gpu-test-support` | `gpu/`, `gpu/gl/`, `gpu/vulkan/`, `gpu/direct3d/`, `CLAUDE.md` | `16-defects:63-gpu-contract-checks` | |
+| `16-defects:65-widget-shared-rules` | `core/zui_widgets/`, `core/zui_widgets_data/`, `core/zui_widgets_views/` | | |
+| `16-defects:66-shared-build-helpers` | `core/build.zig`, `draw/build.zig`, every package's `build.zig`, `CLAUDE.md` | `16-defects:64-gpu-test-support`, `16-defects:67-app-text-adapter` | |
+| `16-defects:67-app-text-adapter` | `core/zui_app/`, `core/build.zig`, `apps/` | | |
+| `16-defects:68-shared-bench-policy` | `core/bench/`, `draw/bench/`, `core/zui_profile/`, `core/build.zig`, `draw/build.zig` | `16-defects:66-shared-build-helpers` | |
+| `16-defects:69-linux-wait-loop` | `hosts/native/linux/` | | |
+| `16-defects:70-host-shared-rules` | `hosts/native/` | `16-defects:69-linux-wait-loop` | |
+| `16-defects:71-shared-test-helpers` | `core/zui_testing/`, `core/src/tests/`, `core/zui_widgets*/`, `hosts/native/`, `renderers/cpu/`, `apps/tour/` | `16-defects:65-widget-shared-rules`, `16-defects:69-linux-wait-loop` | |
 | `11-polish:72-surface-kinds` | `core/src/design.zig`, `core/zui_design/`, `core/zui_widgets/`, `core/zui_widgets_data/`, `apps/tour/` | `11-polish:66-colors-from-bases` | waiting on the owner's review of 16 permutations: Toolbar, StatusBar and Table/alternate_rows at `glance` |
 | `11-polish:73-translucent-surfaces` | `core/src/design.zig`, `core/zui_design/`, `core/zui_widgets/`, `apps/review/` | `11-polish:65-factors-and-presets`, `11-polish:72-surface-kinds` | waiting on the owner's review of `zui_themes.fluent`'s overlays, toolbars and status bars, now translucent |
 | `11-polish:74-automatic-colors` | `core/zui_design/`, `themes/` | `11-polish:66-colors-from-bases` | waiting on the owner's review of `zui_themes.boring`, `.breeze`, `.dystopian`, `.futuristic`, `.hobby`, `.professional` and `.tooling`: their status colors |

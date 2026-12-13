@@ -1,0 +1,30 @@
+## 16-defects:66-shared-build-helpers — Packages take core's options and the test card's modules from one place
+
+`CoreOptions` is copied into 21 build files, and five packages re-make
+the test-card module `draw/` exports.
+
+**Grounding** (at `a61d5d3a`, from `SEAM-AUDIT-2026-12-13-a61d5d3a.md`,
+finding 4: read in the code, not reproduced).
+
+- The twins, every difference between them and the decisions the owner
+  made on 2026-12-13 are in the audit's finding 4.
+
+**Plan.** Items 11 to 14 of `SEAM-PLAN-2026-12-13-a61d5d3a.md`, in their
+order, each a commit.
+
+**Done when.**
+
+- [ ] every package takes the test card's modules from `zui_draw`
+- [ ] after a pilot and its review, every package but the template takes
+  `CoreOptions`, `coreModule` and `linkThroughLlvmOnLinux` from
+  `core/build.zig`; if the pilot makes a second `zui` module or fetches
+  anything, this half is retired with the reason
+- [ ] `zig build check-all` and `test-all` pass, and an empty cache
+  fetches nothing
+
+**Waits for** `16-defects:64-gpu-test-support`,
+`16-defects:67-app-text-adapter`.
+
+**Spec.** §3.3.
+
+**Status.** Not started. Opened 2026-12-13.

@@ -1,0 +1,31 @@
+## 16-defects:71-shared-test-helpers — Suites and test files share their helpers
+
+The Linux conformance suites, the widget tests and core's tests copy
+their helpers, one copy of `auditGlance` prints more than the others,
+the CPU renderer's test window repeats its Wayland bindings, and the
+tour's schedule copies the dashboard's clock.
+
+**Grounding** (at `a61d5d3a`, from `SEAM-AUDIT-2026-12-13-a61d5d3a.md`,
+findings 10, 11 and 12: read in the code, not reproduced).
+
+- The twins, every difference between them and the decisions the owner
+  made on 2026-12-13 are in the audit's findings 10, 11 and 12.
+
+**Plan.** Items 21 to 25 of `SEAM-PLAN-2026-12-13-a61d5d3a.md`, in their
+order, each a commit.
+
+**Done when.**
+
+- [ ] the helpers live in `zui_testing` and
+  `core/src/tests/support.zig`, the seven `auditGlance` copies print
+  alike, and the copies are gone
+- [ ] the documents of the plan's table are checked against what landed
+- [ ] `test-unit-1` and `test-unit-2` pass in `core/`, and `test` in
+  `hosts/native/`, `renderers/cpu/` and `apps/tour/`
+
+**Waits for** `16-defects:65-widget-shared-rules`,
+`16-defects:69-linux-wait-loop`.
+
+**Spec.** §19.
+
+**Status.** Not started. Opened 2026-12-13.

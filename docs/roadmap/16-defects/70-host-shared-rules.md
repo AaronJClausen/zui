@@ -1,0 +1,24 @@
+## 16-defects:70-host-shared-rules — The hosts count visibility and keep chrome regions by one rule
+
+Three hosts count application visibility, and the Linux and Windows
+hosts keep title-bar regions, by the same rules in their own code.
+
+**Grounding** (at `a61d5d3a`, from `SEAM-AUDIT-2026-12-13-a61d5d3a.md`,
+findings 8 and 9: read in the code, not reproduced).
+
+- The twins, every difference between them and the decisions the owner
+  made on 2026-12-13 are in the audit's findings 8 and 9.
+
+**Plan.** Item 20 of `SEAM-PLAN-2026-12-13-a61d5d3a.md`, as one commit
+or more.
+
+**Done when.**
+
+- [ ] `hosts/native/shared/` holds both rules, with tests
+- [ ] `zig build test` passes in `hosts/native/`, and on Windows
+
+**Waits for** `16-defects:69-linux-wait-loop`.
+
+**Spec.** §16.4.
+
+**Status.** Not started. Opened 2026-12-13.

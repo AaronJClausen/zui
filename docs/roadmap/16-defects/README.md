@@ -49,7 +49,9 @@ are not started; and `16-defects:55-bsd-loader-libc` to
 `16-defects:61-feature-tour-gpu`, added on 2026-12-12 from the comment
 audit of `draw/` and `gpu/`, the first three to find out first whether
 each is a defect, the rest to merge copies and correct the feature tour,
-are not started.
+are not started; and `16-defects:62-windows-watched-names` to
+`16-defects:71-shared-test-helpers`, added on 2026-12-13 from
+`SEAM-AUDIT-2026-12-13-a61d5d3a.md`, are not started.
 
 Each item's Grounding is the audit's, at `dbdf313`; the session that
 takes an item confirms it, as CLAUDE.md says, and researches, plans and
@@ -79,3 +81,13 @@ slices it then.
 | `16-defects:59-shared-card-drawing` One test-card harness for the GPU backends | not started |
 | `16-defects:60-shared-counting-allocator` One counting allocator for every benchmark and test | not started |
 | `16-defects:61-feature-tour-gpu` The feature tour shows the drawing stage and the GPU as they work | not started |
+| `16-defects:62-windows-watched-names` The Windows file watch reports only UTF-8 names | not started |
+| `16-defects:63-gpu-contract-checks` One set of contract checks for every GPU backend | not started |
+| `16-defects:64-gpu-test-support` One test window and test support for the GPU backends | not started |
+| `16-defects:65-widget-shared-rules` The widget modules share their focus, rows and keys | not started |
+| `16-defects:66-shared-build-helpers` Packages take core's options and the test card's modules from one place | not started |
+| `16-defects:67-app-text-adapter` The apps share one Text adapter | not started |
+| `16-defects:68-shared-bench-policy` Core and draw measure by one policy | not started |
+| `16-defects:69-linux-wait-loop` The Linux hosts end a wait by one loop | not started |
+| `16-defects:70-host-shared-rules` The hosts count visibility and keep chrome regions by one rule | not started |
+| `16-defects:71-shared-test-helpers` Suites and test files share their helpers | not started |
