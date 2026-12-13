@@ -25,4 +25,8 @@ order, each a commit.
 
 **Spec.** §20.2.
 
-**Status.** Not started. Opened 2026-12-13.
+**Status.** Not started. Opened 2026-12-13. Baseline (item 01 of the
+plan, 2026-12-13, at `e924cd7`): `zig build counts -- --json` in `core/`
+and `draw/`; after items 02 to 09 landed, `--compare` against it was
++0.00% on every scenario (`4096 boxes, depth 8, build` 176,875 and
+`1000 texts, warm caches, build` 1,110,741 in draw).

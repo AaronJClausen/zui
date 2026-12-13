@@ -181,8 +181,8 @@ last package has landed.
 | `16-defects:60-shared-counting-allocator` | `core/zui_testing/`, `core/bench/`, `draw/bench/`, `apps/profile/` | | |
 | `16-defects:61-feature-tour-gpu` | `docs/feature-tour.md`, `docs/feature-tour.html` | | |
 | `16-defects:62-windows-watched-names` | `hosts/native/` | | waiting on Windows: its file-watch test of a lone surrogate |
-| `16-defects:63-gpu-contract-checks` | `gpu/`, `gpu/gl/`, `gpu/vulkan/`, `gpu/direct3d/`, `gpu/webgl/`, `SPEC.md` | | |
-| `16-defects:64-gpu-test-support` | `gpu/`, `gpu/gl/`, `gpu/vulkan/`, `gpu/direct3d/`, `CLAUDE.md` | `16-defects:63-gpu-contract-checks` | |
+| `16-defects:63-gpu-contract-checks` | `gpu/`, `gpu/gl/`, `gpu/vulkan/`, `gpu/direct3d/`, `gpu/webgl/`, `SPEC.md` | | waiting on Windows: `test` and `conformance` in `gpu/direct3d/`, also with WARP; and the nightly full matrix |
+| `16-defects:64-gpu-test-support` | `gpu/`, `gpu/gl/`, `gpu/vulkan/`, `gpu/direct3d/`, `CLAUDE.md` | `16-defects:63-gpu-contract-checks` | waiting on Windows: `conformance` in `gpu/direct3d/` and Vulkan's Win32 window |
 | `16-defects:65-widget-shared-rules` | `core/zui_widgets/`, `core/zui_widgets_data/`, `core/zui_widgets_views/` | | in progress: next plan item 10, the roving choice and the overlay entrance |
 | `16-defects:66-shared-build-helpers` | `core/build.zig`, `draw/build.zig`, every package's `build.zig`, `CLAUDE.md` | `16-defects:64-gpu-test-support`, `16-defects:67-app-text-adapter` | |
 | `16-defects:67-app-text-adapter` | `core/zui_app/`, `core/build.zig`, `apps/` | | |

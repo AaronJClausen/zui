@@ -24,4 +24,13 @@ or more.
 
 **Spec.** §16.8.
 
-**Status.** Not started. Opened 2026-12-13.
+**Status.** Built in the orchestrated run of 2026-12-13, item 07 of the
+plan: `gpu/` exports `zui_gpu_test_windows` (the Wayland, X11 and Win32
+test windows, linking libc on Linux alone) and `zui_gpu_test_support`
+(the helpers, a module of its own so WebGL 2's browser suite, built for
+wasm32-freestanding, can take it), and the copies in the backends are
+gone. Measured: `test` and `conformance` (Wayland and X11) pass in
+`gpu/gl/` and `gpu/vulkan/`, `check` in `gpu/direct3d/` natively and for
+Windows, and an empty cache fetches nothing in each package. Waiting on
+Windows: `conformance` in `gpu/direct3d/` and `gpu/vulkan/`'s Win32
+window.

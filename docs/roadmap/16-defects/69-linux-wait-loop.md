@@ -25,4 +25,7 @@ or more.
 
 **Spec.** §16.4.
 
-**Status.** Not started. Opened 2026-12-13.
+**Status.** Not started. Opened 2026-12-13. Baseline (item 01 of the
+plan, 2026-12-13, at `e924cd7`): `zig build tour -- --measure-idle` in
+`hosts/native/` under Wayland on Vulkan: 15.1 ms of CPU over 10 s
+(0.151% of one core), 6 frames, 5 wakes.
