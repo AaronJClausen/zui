@@ -58,12 +58,12 @@ const HiddenWindow = struct {
 
     fn screenLparam(self: *HiddenWindow, client_point: [2]i32) win32.LPARAM {
         var point: win32.POINT = .{ .x = client_point[0], .y = client_point[1] };
-        _ = win32.ClientToScreen(self.window_host.hwnd, &point);
+        _ = win32.ClientToScreen(self.window_host.main_hwnd, &point);
         return win32.lparamFromPoint(@intCast(point.x), @intCast(point.y));
     }
 
     fn hitTest(self: *HiddenWindow, client_point: [2]i32) win32.LRESULT {
-        return win32.SendMessageW(self.window_host.hwnd, win32.WM_NCHITTEST, 0, self.screenLparam(client_point));
+        return win32.SendMessageW(self.window_host.main_hwnd, win32.WM_NCHITTEST, 0, self.screenLparam(client_point));
     }
 
     fn close(self: *HiddenWindow) void {
@@ -71,7 +71,7 @@ const HiddenWindow = struct {
     }
 
     fn send(self: *HiddenWindow, message: win32.UINT, wparam: win32.WPARAM, lparam: win32.LPARAM) void {
-        _ = win32.SendMessageW(self.window_host.hwnd, message, wparam, lparam);
+        _ = win32.SendMessageW(self.window_host.main_hwnd, message, wparam, lparam);
     }
 
     fn main(self: *HiddenWindow) *Host.Window {
@@ -125,7 +125,7 @@ const MessageHarness = struct {
 
     /// UI Automation is called from this thread, which owns no window.
     pub fn invoke(self: *MessageHarness, label: []const u8) bool {
-        invokeByName(self.window.window_host.hwnd, label) catch |err| std.debug.print("invoking \"{s}\" through UI Automation failed: {t}\n", .{ label, err });
+        invokeByName(self.window.window_host.main_hwnd, label) catch |err| std.debug.print("invoking \"{s}\" through UI Automation failed: {t}\n", .{ label, err });
         return true;
     }
 
@@ -178,7 +178,7 @@ test "the first poll reports the environment, and a viewport in layout units" {
     try testing.expect(polled.poll(&window.window_host));
     try testing.expectEqual(@as([2]f32, @splat(2)), polled.builder.params.scale);
     var client: win32.RECT = .{};
-    _ = win32.GetClientRect(window.window_host.hwnd, &client);
+    _ = win32.GetClientRect(window.window_host.main_hwnd, &client);
     try testing.expectEqual([2]f32{ @as(f32, @floatFromInt(client.right)) / 2.5, @as(f32, @floatFromInt(client.bottom)) / 2.5 }, polled.builder.params.viewport);
     try testing.expect(polled.find(.environment) != null);
 }
@@ -193,11 +193,11 @@ test "the accent is reported at the first poll, and again when the colorization 
     try testing.expectEqual(zui.Color.rgb(0x0078d4), reportedEnvironment(&polled).accent.?);
 
     window.window_host.forced_accent = .rgb(0xc30052);
-    _ = win32.SendMessageW(window.window_host.hwnd, win32.WM_DWMCOLORIZATIONCOLORCHANGED, 0, 0);
+    _ = win32.SendMessageW(window.window_host.main_hwnd, win32.WM_DWMCOLORIZATIONCOLORCHANGED, 0, 0);
     _ = polled.poll(&window.window_host);
     try testing.expectEqual(zui.EnvironmentChange{ .accent = .rgb(0xc30052) }, polled.find(.environment).?);
 
-    _ = win32.SendMessageW(window.window_host.hwnd, win32.WM_DWMCOLORIZATIONCOLORCHANGED, 0, 0);
+    _ = win32.SendMessageW(window.window_host.main_hwnd, win32.WM_DWMCOLORIZATIONCOLORCHANGED, 0, 0);
     _ = polled.poll(&window.window_host);
     try testing.expectEqual(null, polled.find(.environment));
 }
@@ -212,8 +212,8 @@ test "a DPI change moves the scale, and the window keeps its size in layout unit
     const viewport = polled.builder.params.viewport;
 
     var client: win32.RECT = .{};
-    _ = win32.GetClientRect(window.window_host.hwnd, &client);
-    const dpi = win32.GetDpiForWindow(window.window_host.hwnd);
+    _ = win32.GetClientRect(window.window_host.main_hwnd, &client);
+    const dpi = win32.GetDpiForWindow(window.window_host.main_hwnd);
     var suggested: win32.RECT = .{ .right = @intCast(@divTrunc(client.right * 2 * win32.USER_DEFAULT_SCREEN_DPI, @as(i32, @intCast(dpi)))), .bottom = @intCast(@divTrunc(client.bottom * 2 * win32.USER_DEFAULT_SCREEN_DPI, @as(i32, @intCast(dpi)))) };
     // Only the message is made up: the frame keeps the monitor's real DPI.
     _ = win32.AdjustWindowRectExForDpi(&suggested, win32.WS_OVERLAPPEDWINDOW, 0, 0, dpi);
@@ -362,7 +362,7 @@ test "the session's end is held until the record reporting it is polled, and rep
 
     window.send(win32.WM_QUERYENDSESSION, 0, 0);
     var returned: std.atomic.Value(bool) = .init(false);
-    const ender = try std.Thread.spawn(.{}, endSession, .{ window.window_host.hwnd, &returned });
+    const ender = try std.Thread.spawn(.{}, endSession, .{ window.window_host.main_hwnd, &returned });
     try testing.io.sleep(.fromMilliseconds(200), .awake);
     const held_before_the_poll = !returned.load(.acquire);
     const polled_open = polled.poll(&window.window_host);
@@ -580,7 +580,7 @@ fn awaitNotifyIconCalls(window: *HiddenWindow, message: win32.DWORD, count: u32)
 }
 
 fn sendNotifyIconEvent(window: *HiddenWindow, event: win32.UINT) void {
-    _ = win32.SendMessageW(window.window_host.anchor, Host.wm_notify_icon, 0, zui_host.windows.services.notifyIconEventLparam(event));
+    _ = win32.SendMessageW(window.window_host.message_window, Host.wm_notify_icon, 0, zui_host.windows.services.notifyIconEventLparam(event));
 }
 
 test "a notification shows as a balloon of the window's icon, its title cut at a character, and answers activated when clicked" {
@@ -721,7 +721,7 @@ test "a second file dialog while one is open is busy, and paths past the reply's
     try awaitFileDialogs(&window, 1);
     try testing.expectError(error.Busy, Host.zuiFileDialogs.show(host, .main, .of("second"), .{}, .of(&replies)));
 
-    window.service_fake.releaseHeldFileDialog(host.hwnd);
+    window.service_fake.releaseHeldFileDialog(host.main_hwnd);
     const reply = try awaitReply(host, &replies);
     try testing.expectEqual(first, reply.request);
     var chosen = reply.paths();
@@ -772,11 +772,11 @@ fn awaitPopupMenus(window: *HiddenWindow, count: u32) !void {
 
 fn awaitMenuBarReplacing(window: *HiddenWindow, replaced: ?win32.HMENU) !?win32.HMENU {
     const deadline = window.window_host.now().addNanoseconds(2 * std.time.ns_per_s);
-    while (win32.GetMenu(window.window_host.hwnd) == replaced) {
+    while (win32.GetMenu(window.window_host.main_hwnd) == replaced) {
         if (!window.window_host.now().isBefore(deadline)) return error.MenuBarNotSet;
         try testing.io.sleep(.fromMilliseconds(5), .awake);
     }
-    return win32.GetMenu(window.window_host.hwnd);
+    return win32.GetMenu(window.window_host.main_hwnd);
 }
 
 fn expectNoReply(replies: *Replies) !void {
@@ -816,7 +816,7 @@ test "a popup menu is built as asked, read back from Windows' menu, shown in scr
 
     const seen = &window.service_fake.seen_popup_menu;
     var expected_position: win32.POINT = .{ .x = 20, .y = 40 };
-    _ = win32.ClientToScreen(host.hwnd, &expected_position);
+    _ = win32.ClientToScreen(host.main_hwnd, &expected_position);
     try testing.expectEqual(expected_position, seen.screen_position);
     try testing.expectEqual(@as(usize, 6), seen.item_count);
     try testing.expectEqualSlices(u16, W("Cut\tCtrl+X"), seen.items[0].labelUnits());
@@ -845,7 +845,7 @@ test "one dialog or menu shows at a time: a popup menu or a file dialog while a 
     try testing.expectError(error.Busy, Host.zuiMenus.popup(host, .main, .of("second"), &items, .{ 0, 0 }, .of(&replies)));
     try testing.expectError(error.Busy, Host.zuiFileDialogs.show(host, .main, .of("open"), .{}, .of(&replies)));
 
-    window.service_fake.releaseHeldPopupMenu(host.hwnd);
+    window.service_fake.releaseHeldPopupMenu(host.main_hwnd);
     const closed = try awaitReply(host, &replies);
     try testing.expectEqual(first, closed.request);
     try testing.expectEqual(.canceled, closed.kind);
@@ -855,7 +855,7 @@ test "one dialog or menu shows at a time: a popup menu or a file dialog while a 
     try Host.zuiFileDialogs.show(host, .main, .of("open"), .{}, .of(&replies));
     try awaitFileDialogs(&window, 1);
     try testing.expectError(error.Busy, Host.zuiMenus.popup(host, .main, .of("second"), &items, .{ 0, 0 }, .of(&replies)));
-    window.service_fake.releaseHeldFileDialog(host.hwnd);
+    window.service_fake.releaseHeldFileDialog(host.main_hwnd);
     _ = try awaitReply(host, &replies);
     try Host.zuiMenus.popup(host, .main, .of("second"), &items, .{ 0, 0 }, .of(&replies));
     _ = try awaitReply(host, &replies);
@@ -875,7 +875,7 @@ test "a menu the host cannot hold, or whose labels are not UTF-8, is refused and
     try testing.expectError(error.InvalidUtf8, Host.zuiMenus.setBar(host, .main, .of("bar"), &.{.{ .label = "File", .submenu = &.{.{ .label = "\xc3" }} }}, .of(&replies)));
     try testing.io.sleep(.fromMilliseconds(50), .awake);
     try testing.expectEqual(@as(u32, 0), window.service_fake.popupMenusShown());
-    try testing.expectEqual(@as(?win32.HMENU, null), win32.GetMenu(host.hwnd));
+    try testing.expectEqual(@as(?win32.HMENU, null), win32.GetMenu(host.main_hwnd));
     try expectNoReply(&replies);
 }
 
@@ -926,7 +926,7 @@ test "a menu bar is set on the window, answers each item chosen from it, and is 
     window.send(win32.WM_ENTERMENULOOP, 0, 0);
     try Host.zuiMenus.setBar(host, .main, edit_menu, &.{.{ .id = @enumFromInt(4), .label = "Undo" }}, .of(&replies));
     try testing.io.sleep(.fromMilliseconds(50), .awake);
-    try testing.expectEqual(@as(?win32.HMENU, first_bar), win32.GetMenu(host.hwnd));
+    try testing.expectEqual(@as(?win32.HMENU, first_bar), win32.GetMenu(host.main_hwnd));
     window.send(win32.WM_EXITMENULOOP, 0, 0);
     const second_bar = (try awaitMenuBarReplacing(&window, first_bar)).?;
     seen = .{};
@@ -1065,7 +1065,7 @@ test "the monitor a window is on reads as HDR with headroom, or as SDR" {
     var window: HiddenWindow = .{};
     try window.open(1);
     defer window.close();
-    const monitor = win32.MonitorFromWindow(window.window_host.hwnd, win32.MONITOR_DEFAULTTONEAREST) orelse return error.NoMonitor;
+    const monitor = win32.MonitorFromWindow(window.window_host.main_hwnd, win32.MONITOR_DEFAULTTONEAREST) orelse return error.NoMonitor;
     const color: zui_host.windows.display.DisplayColor = .read(monitor);
     try testing.expect(color.headroom() >= 1);
     if (!color.hdr) try testing.expectEqual(@as(f32, 1), color.headroom());
@@ -1165,7 +1165,7 @@ test "the semantics read back through UI Automation: names, roles, ids, the tree
 
     var client: uia_client.Client = try .init();
     defer client.deinit();
-    const window_element = try client.elementFromHandle(window.window_host.hwnd);
+    const window_element = try client.elementFromHandle(window.window_host.main_hwnd);
     defer window_element.release();
     const save = (try client.findByName(window_element, "Save")).?;
     defer save.release();
@@ -1175,7 +1175,7 @@ test "the semantics read back through UI Automation: names, roles, ids, the tree
     try testing.expectEqual(uia.UIA_ButtonControlTypeId, try save.controlType());
 
     var origin: win32.POINT = .{};
-    _ = win32.ClientToScreen(window.window_host.hwnd, &origin);
+    _ = win32.ClientToScreen(window.window_host.main_hwnd, &origin);
     try testing.expectEqual(win32.RECT{ .left = origin.x + 24, .top = origin.y + 48, .right = origin.x + 24 + 120, .bottom = origin.y + 48 + 60 }, try save.boundingRectangle());
 
     const walker = try client.rawViewWalker();
@@ -1204,7 +1204,7 @@ test "an assistive technology's focus arrives as a focus action, and a disabled 
 
     var client: uia_client.Client = try .init();
     defer client.deinit();
-    const window_element = try client.elementFromHandle(window.window_host.hwnd);
+    const window_element = try client.elementFromHandle(window.window_host.main_hwnd);
     defer window_element.release();
     const save = (try client.findByName(window_element, "Save")).?;
     defer save.release();
@@ -1220,7 +1220,7 @@ test "a window opened without room for semantics leaves UI Automation to Windows
     var window: HiddenWindow = .{};
     try window.open(1);
     defer window.close();
-    try testing.expectEqual(@as(win32.LRESULT, 0), win32.SendMessageW(window.window_host.hwnd, win32.WM_GETOBJECT, 0, uia.UiaRootObjectId));
+    try testing.expectEqual(@as(win32.LRESULT, 0), win32.SendMessageW(window.window_host.main_hwnd, win32.WM_GETOBJECT, 0, uia.UiaRootObjectId));
     const nodes = toolbar(.{}, .initEmpty());
     try testing.expectEqual(zui.SemanticsDropped{ .nodes = 3, .text_bytes = 15 }, window.window_host.zuiSemantics(.main, &nodes));
 }
@@ -1234,7 +1234,7 @@ test "semantics past the window's room are cut from the end and reported" {
 
     var client: uia_client.Client = try .init();
     defer client.deinit();
-    const window_element = try client.elementFromHandle(window.window_host.hwnd);
+    const window_element = try client.elementFromHandle(window.window_host.main_hwnd);
     defer window_element.release();
     const cut = (try client.findByName(window_element, "Sa")).?;
     defer cut.release();
@@ -1331,7 +1331,7 @@ test "each zui_widgets control offers UI Automation the pattern that stands for 
     defer controls.close();
     var client: uia_client.Client = try .init();
     defer client.deinit();
-    const window_element = try client.elementFromHandle(controls.window.window_host.hwnd);
+    const window_element = try client.elementFromHandle(controls.window.window_host.main_hwnd);
     defer window_element.release();
     var buffer: [64]u8 = undefined;
 
@@ -1378,7 +1378,7 @@ test "toggling, setting a range, expanding and selecting through UI Automation e
     defer controls.close();
     var client: uia_client.Client = try .init();
     defer client.deinit();
-    const window_element = try client.elementFromHandle(controls.window.window_host.hwnd);
+    const window_element = try client.elementFromHandle(controls.window.window_host.main_hwnd);
     defer window_element.release();
     var buffer: [64]u8 = undefined;
 
@@ -1439,7 +1439,7 @@ test "a client listening for a property hears it change when a frame changes it"
     defer controls.close();
     var client: uia_client.Client = try .init();
     defer client.deinit();
-    const window_element = try client.elementFromHandle(controls.window.window_host.hwnd);
+    const window_element = try client.elementFromHandle(controls.window.window_host.main_hwnd);
     defer window_element.release();
     var changes: uia_client.PropertyChanges = .{};
     try changes.listen(&client, window_element, uia.UIA_ToggleToggleStatePropertyId);
@@ -1464,7 +1464,7 @@ test "a scroll container scrolls through UI Automation by a notch, and to a plac
     defer controls.close();
     var client: uia_client.Client = try .init();
     defer client.deinit();
-    const window_element = try client.elementFromHandle(controls.window.window_host.hwnd);
+    const window_element = try client.elementFromHandle(controls.window.window_host.main_hwnd);
     defer window_element.release();
 
     const log = try findNamed(&client, window_element, "Log");
@@ -1509,7 +1509,7 @@ test "through UI Automation a dialog closes, an element shows its menu, and a he
 
     var client: uia_client.Client = try .init();
     defer client.deinit();
-    const window_element = try client.elementFromHandle(window.window_host.hwnd);
+    const window_element = try client.elementFromHandle(window.window_host.main_hwnd);
     defer window_element.release();
 
     const heading = try findNamed(&client, window_element, "General");
@@ -1545,7 +1545,7 @@ test "a custom title bar leaves out the caption, keeps the client size asked for
     var window: HiddenWindow = .{};
     try window.openWithCustomTitleBar(1);
     defer window.close();
-    const hwnd = window.window_host.hwnd;
+    const hwnd = window.window_host.main_hwnd;
     var window_rect: win32.RECT = .{};
     _ = win32.GetWindowRect(hwnd, &window_rect);
     var client_origin: win32.POINT = .{};
@@ -1638,7 +1638,7 @@ test "the window manager is answered from a copy of the chrome regions at the wi
     try testing.expectEqual(@as(win32.LRESULT, win32.HTCLIENT), window.hitTest(.{ 100 * scale, 60 * scale }));
 
     var client: win32.RECT = .{};
-    _ = win32.GetClientRect(window.window_host.hwnd, &client);
+    _ = win32.GetClientRect(window.window_host.main_hwnd, &client);
     try testing.expectEqual(@as(win32.LRESULT, win32.HTTOP), window.hitTest(.{ @divTrunc(client.right, 2), 1 }));
     try testing.expectEqual(@as(win32.LRESULT, win32.HTLEFT), window.hitTest(.{ -2, @divTrunc(client.bottom, 2) }));
     try testing.expectEqual(@as(win32.LRESULT, win32.HTRIGHT), window.hitTest(.{ client.right + 1, @divTrunc(client.bottom, 2) }));
@@ -1705,7 +1705,7 @@ test "a release on another caption button than the press works neither" {
     window.send(win32.WM_NCLBUTTONUP, win32.HTMINBUTTON, window.screenLparam(clientPixelBelowTopResizeBand(titled.regions[2], 1)));
     try testing.io.sleep(.fromMilliseconds(50), .awake);
     try testing.expect(titled.polled.poll(&window.window_host));
-    try testing.expect(win32.IsZoomed(window.window_host.hwnd) == 0);
+    try testing.expect(win32.IsZoomed(window.window_host.main_hwnd) == 0);
 }
 
 test "under a custom title bar a native menu bar is unavailable, since the drawn bar would hide it" {
@@ -2002,7 +2002,7 @@ test "a wait for the next display frame ends by the next refresh, and a hidden w
     presentFrame(host, 2);
     try testing.io.sleep(.fromNanoseconds(120 * std.time.ns_per_ms), .awake);
     _ = polled.poll(host);
-    const sender = try std.Thread.spawn(.{}, sendKeyAfter, .{ host.hwnd, 150 * std.time.ns_per_ms });
+    const sender = try std.Thread.spawn(.{}, sendKeyAfter, .{ host.main_hwnd, 150 * std.time.ns_per_ms });
     defer sender.join();
     const started = host.now();
     host.zuiWait(.next_display_frame);
@@ -2027,13 +2027,13 @@ test "a new size, a DPI change and a paint each append one redraw to the next re
     try testing.expectEqual(@as(usize, 0), redrawsIn(&polled));
 
     const unchanged = win32.SWP_NOZORDER | win32.SWP_NOACTIVATE;
-    _ = win32.SetWindowPos(host.hwnd, null, 0, 0, 400, 300, unchanged | win32.SWP_NOMOVE);
-    _ = win32.SetWindowPos(host.hwnd, null, 0, 0, 420, 310, unchanged | win32.SWP_NOMOVE);
+    _ = win32.SetWindowPos(host.main_hwnd, null, 0, 0, 400, 300, unchanged | win32.SWP_NOMOVE);
+    _ = win32.SetWindowPos(host.main_hwnd, null, 0, 0, 420, 310, unchanged | win32.SWP_NOMOVE);
     window.send(win32.WM_PAINT, 0, 0);
     _ = polled.poll(host);
     try testing.expectEqual(@as(usize, 1), redrawsIn(&polled));
 
-    _ = win32.SetWindowPos(host.hwnd, null, 30, 40, 0, 0, unchanged | win32.SWP_NOSIZE);
+    _ = win32.SetWindowPos(host.main_hwnd, null, 30, 40, 0, 0, unchanged | win32.SWP_NOSIZE);
     _ = polled.poll(host);
     try testing.expectEqual(@as(usize, 0), redrawsIn(&polled));
 
@@ -2042,8 +2042,8 @@ test "a new size, a DPI change and a paint each append one redraw to the next re
     try testing.expectEqual(@as(usize, 1), redrawsIn(&polled));
 
     var client: win32.RECT = .{};
-    _ = win32.GetClientRect(host.hwnd, &client);
-    const dpi = win32.GetDpiForWindow(host.hwnd);
+    _ = win32.GetClientRect(host.main_hwnd, &client);
+    const dpi = win32.GetDpiForWindow(host.main_hwnd);
     var suggested: win32.RECT = .{ .right = client.right * 2, .bottom = client.bottom * 2 };
     _ = win32.AdjustWindowRectExForDpi(&suggested, win32.WS_OVERLAPPEDWINDOW, 0, 0, dpi);
     window.send(win32.WM_DPICHANGED, 2 * win32.USER_DEFAULT_SCREEN_DPI * 0x10001, @bitCast(@intFromPtr(&suggested)));
@@ -2064,7 +2064,7 @@ const PacedWindow = struct {
     }
 
     pub fn present(self: *PacedWindow, _: zui.WindowId, frame: zui.PresentedFrame) void {
-        const hwnd = self.window_host.hwnd;
+        const hwnd = self.window_host.main_hwnd;
         const hdc = GetDC(hwnd) orelse return;
         defer _ = ReleaseDC(hwnd, hdc);
         const brush = win32.GetStockObject(if (frame.frame % 2 == 0) win32.BLACK_BRUSH else 0) orelse return;

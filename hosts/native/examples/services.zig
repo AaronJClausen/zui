@@ -393,9 +393,9 @@ const Check = struct {
         if (!self.started) {
             const current = steps[self.step_index];
             if (builtin.os.tag == .windows and current.chooses_from_menu_bar) {
-                const bar = win32.GetMenu(app.host.hwnd) orelse return app.host.zuiWaker().wake();
+                const bar = win32.GetMenu(app.host.main_hwnd) orelse return app.host.zuiWaker().wake();
                 const file_menu = win32.GetSubMenu(bar, 0) orelse return app.host.zuiWaker().wake();
-                _ = win32.SendMessageW(app.host.hwnd, win32.WM_COMMAND, win32.GetMenuItemID(file_menu, 0), 0);
+                _ = win32.SendMessageW(app.host.main_hwnd, win32.WM_COMMAND, win32.GetMenuItemID(file_menu, 0), 0);
                 self.started = true;
                 return app.host.zuiWaker().wake();
             }
@@ -418,7 +418,7 @@ const Check = struct {
             const pixels_per_unit = app.host.pixelsPerUnit(.main);
             const point = win32.lparamFromPoint(@intFromFloat(position[0] * pixels_per_unit), @intFromFloat(position[1] * pixels_per_unit));
             for ([_]win32.UINT{ win32.WM_MOUSEMOVE, win32.WM_RBUTTONDOWN, win32.WM_RBUTTONUP }) |message| {
-                _ = win32.SendMessageW(app.host.hwnd, message, if (message == win32.WM_RBUTTONDOWN) win32.MK_RBUTTON else 0, point);
+                _ = win32.SendMessageW(app.host.main_hwnd, message, if (message == win32.WM_RBUTTONDOWN) win32.MK_RBUTTON else 0, point);
             }
         } else unreachable; // Only the Windows host has menus.
     }
@@ -434,8 +434,8 @@ const Check = struct {
         if (!shows(frame, current.shows)) return;
         if (builtin.os.tag == .windows) switch (current.menu_bar) {
             .untouched => {},
-            .shown => if (win32.GetMenu(app.host.hwnd) == null) return,
-            .removed => if (win32.GetMenu(app.host.hwnd) != null) return,
+            .shown => if (win32.GetMenu(app.host.main_hwnd) == null) return,
+            .removed => if (win32.GetMenu(app.host.main_hwnd) != null) return,
         };
         if (current.action == .open_url) {
             const opened = app.service_fake.openedUrl() orelse return;

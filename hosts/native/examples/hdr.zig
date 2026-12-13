@@ -109,7 +109,7 @@ fn report(host: *Host, frame: anytype, format: zui.OutputFormat, headroom: f32) 
         center.* = .{ @intFromFloat((rect.x + rect.width / 2) * pixels_per_unit), @intFromFloat((rect.y + rect.height / 2) * pixels_per_unit) };
     }
     var colors: [swatches.len][4]f32 = undefined;
-    try scrgb_capture.readScrgb(host.hwnd, &centers, &colors);
+    try scrgb_capture.readScrgb(host.main_hwnd, &centers, &colors);
     std.debug.print("output {t}, headroom {d:.2}; the desktop shows, in scRGB (1.0 is 80 nits):\n", .{ format, headroom });
     for (swatches, colors) |swatch, color| {
         std.debug.print("  {s:<10} {d:.3} {d:.3} {d:.3}, {d:.2}x SDR white\n", .{ swatch.label, color[0], color[1], color[2], color[1] / colors[0][1] });

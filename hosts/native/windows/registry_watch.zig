@@ -3,7 +3,7 @@ const win32 = @import("win32.zig");
 /// A missing key, or a watch Windows refuses, is never reported.
 ///
 /// ```zig
-/// watch.start(W("Software\\Microsoft\\Accessibility"), anchor, wm_text_scale_changed);
+/// watch.start(W("Software\\Microsoft\\Accessibility"), message_window, wm_text_scale_changed);
 /// // On `wm_text_scale_changed`, on the window's thread:
 /// watch.rearm();
 /// reread();

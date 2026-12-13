@@ -67,7 +67,7 @@ const TourOnHost = struct {
         const path = app.tour.options.screenshot_path orelse return;
         if (app.tour.frames_drawn != settling_frames) return;
         if (comptime builtin.os.tag == .windows) {
-            capture.saveClientArea(app.gpa, io, app.tour.host.hwnd, path) catch |err| std.log.err("could not save {s}: {t}", .{ path, err });
+            capture.saveClientArea(app.gpa, io, app.tour.host.main_hwnd, path) catch |err| std.log.err("could not save {s}: {t}", .{ path, err });
         } else {
             std.log.err("could not save {s}: this host does not capture its window yet", .{path});
         }

@@ -115,7 +115,7 @@ fn view(gpa: std.mem.Allocator, io: std.Io, port: u16, check_path: ?[]const u8) 
     while (client.poll(host)) {
         const now = client.builder.params.now;
         if (script.done) {
-            try capture.saveClientArea(gpa, io, host.hwnd, path);
+            try capture.saveClientArea(gpa, io, host.main_hwnd, path);
             std.debug.print("saved {s}\n", .{path});
             host.close();
         } else if (now.secondsSince(script.started_at) > Script.patience_seconds) {

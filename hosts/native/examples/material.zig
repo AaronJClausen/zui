@@ -123,7 +123,7 @@ pub fn main(init: std.process.Init) !void {
             if (frames == 3) {
                 // Long enough for the compositor to show the window and its backdrop.
                 try io.sleep(.fromMilliseconds(750), .awake);
-                try capture.saveScreenArea(gpa, io, host.hwnd, path);
+                try capture.saveScreenArea(gpa, io, host.main_hwnd, path);
                 std.debug.print("system material: {}\n", .{ui.environment().system_material});
                 break;
             }

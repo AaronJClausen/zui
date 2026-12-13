@@ -59,7 +59,7 @@ pub const Host = struct {
                 _ = std.unicode.utf8ToUtf16Le(destination[0..units], text) catch unreachable;
                 destination[units] = 0;
             }
-            if (win32.OpenClipboard(host.anchor) == 0) {
+            if (win32.OpenClipboard(host.message_window) == 0) {
                 _ = win32.GlobalFree(memory);
                 return error.Unavailable;
             }
@@ -74,7 +74,7 @@ pub const Host = struct {
 
         pub fn read(host: *Host, request: zui.ServiceRequest, sink: zui.ServiceSink) zui.ServiceError!void {
             try host.services.claimClipboardRead(request, sink);
-            if (win32.PostMessageW(host.anchor, wm_read_clipboard, 0, 0) == 0) {
+            if (win32.PostMessageW(host.message_window, wm_read_clipboard, 0, 0) == 0) {
                 host.services.releaseClipboardRead();
                 return error.Unavailable;
             }
@@ -85,7 +85,7 @@ pub const Host = struct {
     pub const zuiOpenUrl = struct {
         pub fn open(host: *Host, url: []const u8) zui.ServiceError!void {
             try host.services.claimUrl(url);
-            if (win32.PostMessageW(host.anchor, wm_open_url, 0, 0) == 0) {
+            if (win32.PostMessageW(host.message_window, wm_open_url, 0, 0) == 0) {
                 host.services.releaseUrl();
                 return error.Unavailable;
             }
@@ -97,7 +97,7 @@ pub const Host = struct {
     pub const zuiNotifications = struct {
         pub fn show(host: *Host, request: zui.ServiceRequest, notification: zui.Notification, sink: zui.ServiceSink) zui.ServiceError!void {
             try host.services.claimNotification(request, notification, sink);
-            if (win32.PostMessageW(host.anchor, wm_show_notification, 0, 0) == 0) {
+            if (win32.PostMessageW(host.message_window, wm_show_notification, 0, 0) == 0) {
                 host.services.releaseNotification();
                 return error.Unavailable;
             }
@@ -180,11 +180,10 @@ pub const Host = struct {
     text_scale_registry_key: [:0]const u16 = default_text_scale_registry_key,
     /// The longest the session's end waits for a poll to report it.
     session_end_wait_ms: u32 = default_session_end_wait_ms,
-    /// The main window's handle, while it is open.
-    hwnd: win32.HWND,
-    /// A message-only window that owns the clipboard and the notification icon,
-    /// so services work whichever windows are open.
-    anchor: win32.HWND,
+    /// Valid while the main window is open.
+    main_hwnd: win32.HWND,
+    /// Owns the clipboard, the notification icon and the registry watches, so services work whichever windows are open.
+    message_window: win32.HWND,
     window_thread: std.Thread,
     window_created: win32.HANDLE,
     woken: win32.HANDLE,
@@ -203,12 +202,12 @@ pub const Host = struct {
     windows: [max_windows]Window,
 
     // Only the window thread uses these, except that `init` reads
-    // `anchor_init_error` once `window_created` is set.
+    // `message_window_init_error` once `window_created` is set.
     dropped_path_utf16: [longest_path]u16,
-    anchor_init_error: ?anyerror,
+    message_window_init_error: ?anyerror,
     closing: bool,
     visibility: ApplicationVisibility,
-    anchor_destroyed: bool,
+    message_window_destroyed: bool,
 
     file_watches: file_watch.Watches,
     text_scale_watch: RegistryWatch,
@@ -794,8 +793,8 @@ pub const Host = struct {
             .text_scale_registry_key = text_scale_registry_key,
             .session_end_wait_ms = session_end_wait_ms,
             .forced_window_shows_frames = forced_window_shows_frames,
-            .hwnd = undefined,
-            .anchor = undefined,
+            .main_hwnd = undefined,
+            .message_window = undefined,
             .window_thread = undefined,
             .window_created = try manualResetEvent(),
             .woken = try manualResetEvent(),
@@ -810,10 +809,10 @@ pub const Host = struct {
             .lock = .{},
             .windows = undefined,
             .dropped_path_utf16 = undefined,
-            .anchor_init_error = null,
+            .message_window_init_error = null,
             .closing = false,
             .visibility = .{},
-            .anchor_destroyed = false,
+            .message_window_destroyed = false,
             .file_watches = .{},
             .text_scale_watch = .{},
             .scroll_bars_watch = .{},
@@ -826,12 +825,12 @@ pub const Host = struct {
         _ = win32.SetProcessDpiAwarenessContext(win32.DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         self.window_thread = try std.Thread.spawn(.{}, runWindowThread, .{self});
         if (win32.WaitForSingleObject(self.window_created, 10 * std.time.ms_per_s) != win32.WAIT_OBJECT_0) return error.WindowThreadDidNotStart;
-        const init_error: ?anyerror = if (self.anchor_init_error != null) self.anchor_init_error else self.windows[0].thread_state.init_error;
+        const init_error: ?anyerror = if (self.message_window_init_error != null) self.message_window_init_error else self.windows[0].thread_state.init_error;
         if (init_error) |err| {
             self.window_thread.join();
             return err;
         }
-        self.hwnd = self.windows[0].hwnd;
+        self.main_hwnd = self.windows[0].hwnd;
         _ = console_host.cmpxchgStrong(null, self, .acq_rel, .monotonic);
         _ = win32.SetConsoleCtrlHandler(onConsoleControl, 1);
     }
@@ -839,7 +838,7 @@ pub const Host = struct {
     pub fn deinit(self: *Host) void {
         if (console_host.cmpxchgStrong(self, null, .acq_rel, .monotonic) == null) _ = win32.SetConsoleCtrlHandler(onConsoleControl, 0);
         self.file_watches.stopAll();
-        _ = win32.PostMessageW(self.anchor, wm_close_host, 0, 0);
+        _ = win32.PostMessageW(self.message_window, wm_close_host, 0, 0);
         self.window_thread.join();
         self.text_scale_watch.stop();
         self.scroll_bars_watch.stop();
@@ -853,7 +852,7 @@ pub const Host = struct {
         const window = &self.windows[slot];
         const id: zui.WindowId = @enumFromInt(self.next_window_id);
         self.prepareWindow(window, id, options) catch return error.WindowNotCreated;
-        _ = win32.SendMessageW(self.anchor, wm_open_window, slot, 0);
+        _ = win32.SendMessageW(self.message_window, wm_open_window, slot, 0);
         if (window.thread_state.init_error != null) {
             window.accessibility.deinit();
             return error.WindowNotCreated;
@@ -1141,19 +1140,19 @@ pub const Host = struct {
     /// Closes the main window as its close button does: the next poll
     /// returns false.
     pub fn close(self: *Host) void {
-        _ = win32.SendMessageW(self.hwnd, win32.WM_CLOSE, 0, 0);
+        _ = win32.SendMessageW(self.main_hwnd, win32.WM_CLOSE, 0, 0);
     }
 
     /// Minimizes the main window as its minimize button does, for an
     /// application that works its drawn caption buttons from `clicked`, as
     /// the keyboard and Narrator press them.
     pub fn minimize(self: *Host) void {
-        _ = win32.PostMessageW(self.hwnd, win32.WM_SYSCOMMAND, win32.SC_MINIMIZE, 0);
+        _ = win32.PostMessageW(self.main_hwnd, win32.WM_SYSCOMMAND, win32.SC_MINIMIZE, 0);
     }
 
     /// Maximizes the main window, or restores it when it is maximized.
     pub fn toggleMaximized(self: *Host) void {
-        _ = win32.PostMessageW(self.hwnd, win32.WM_SYSCOMMAND, if (win32.IsZoomed(self.hwnd) != 0) win32.SC_RESTORE else win32.SC_MAXIMIZE, 0);
+        _ = win32.PostMessageW(self.main_hwnd, win32.WM_SYSCOMMAND, if (win32.IsZoomed(self.main_hwnd) != 0) win32.SC_RESTORE else win32.SC_MAXIMIZE, 0);
     }
 
     /// The main window's client area, in physical pixels.
@@ -1180,23 +1179,23 @@ pub const Host = struct {
     }
 
     const class_name = W("zui_host_window");
-    const anchor_class_name = W("zui_host_anchor");
+    const message_window_class_name = W("zui_host_message_window");
 
     fn runWindowThread(self: *Host) void {
         // The shell's dialogs need a single-threaded apartment.
         const com_initialized = win32.succeeded(win32.CoInitializeEx(null, win32.COINIT_APARTMENTTHREADED));
         defer if (com_initialized) win32.CoUninitialize();
-        self.anchor = self.createAnchor() catch |err| {
-            self.anchor_init_error = err;
+        self.message_window = self.createMessageWindow() catch |err| {
+            self.message_window_init_error = err;
             _ = win32.SetEvent(self.window_created);
             return;
         };
         self.createWindow(&self.windows[0]);
         if (self.windows[0].thread_state.init_error != null) {
-            _ = win32.DestroyWindow(self.anchor);
+            _ = win32.DestroyWindow(self.message_window);
         } else {
-            self.text_scale_watch.start(self.text_scale_registry_key, self.anchor, wm_text_scale_changed);
-            self.scroll_bars_watch.start(scroll_bars_registry_key, self.anchor, wm_scroll_bars_changed);
+            self.text_scale_watch.start(self.text_scale_registry_key, self.message_window, wm_text_scale_changed);
+            self.scroll_bars_watch.start(scroll_bars_registry_key, self.message_window, wm_scroll_bars_changed);
         }
         _ = win32.SetEvent(self.window_created);
 
@@ -1207,24 +1206,24 @@ pub const Host = struct {
         }
     }
 
-    fn createAnchor(self: *Host) !win32.HWND {
+    fn createMessageWindow(self: *Host) !win32.HWND {
         const instance = win32.GetModuleHandleW(null);
-        const class: win32.WNDCLASSEXW = .{ .lpfnWndProc = anchorProcedure, .hInstance = instance, .lpszClassName = anchor_class_name };
+        const class: win32.WNDCLASSEXW = .{ .lpfnWndProc = messageWindowProcedure, .hInstance = instance, .lpszClassName = message_window_class_name };
         // Fails harmlessly when an earlier host registered it.
         _ = win32.RegisterClassExW(&class);
-        const anchor = win32.CreateWindowExW(0, anchor_class_name, W("zui host"), 0, 0, 0, 0, 0, win32.HWND_MESSAGE, null, instance, null) orelse return error.WindowNotCreated;
-        _ = win32.SetWindowLongPtrW(anchor, win32.GWLP_USERDATA, @bitCast(@intFromPtr(self)));
-        return anchor;
+        const message_window = win32.CreateWindowExW(0, message_window_class_name, W("zui host"), 0, 0, 0, 0, 0, win32.HWND_MESSAGE, null, instance, null) orelse return error.WindowNotCreated;
+        _ = win32.SetWindowLongPtrW(message_window, win32.GWLP_USERDATA, @bitCast(@intFromPtr(self)));
+        return message_window;
     }
 
-    fn anchorProcedure(hwnd: win32.HWND, message: win32.UINT, wparam: win32.WPARAM, lparam: win32.LPARAM) callconv(.winapi) win32.LRESULT {
+    fn messageWindowProcedure(hwnd: win32.HWND, message: win32.UINT, wparam: win32.WPARAM, lparam: win32.LPARAM) callconv(.winapi) win32.LRESULT {
         const address: usize = @bitCast(win32.GetWindowLongPtrW(hwnd, win32.GWLP_USERDATA));
         if (address == 0) return win32.DefWindowProcW(hwnd, message, wparam, lparam);
         const self: *Host = @ptrFromInt(address);
-        return self.handleAnchorMessage(hwnd, message, wparam, lparam);
+        return self.handleMessageWindowMessage(hwnd, message, wparam, lparam);
     }
 
-    fn handleAnchorMessage(self: *Host, hwnd: win32.HWND, message: win32.UINT, wparam: win32.WPARAM, lparam: win32.LPARAM) win32.LRESULT {
+    fn handleMessageWindowMessage(self: *Host, hwnd: win32.HWND, message: win32.UINT, wparam: win32.WPARAM, lparam: win32.LPARAM) win32.LRESULT {
         switch (message) {
             wm_open_window => {
                 self.createWindow(&self.windows[wparam]);
@@ -1235,7 +1234,7 @@ pub const Host = struct {
                 for (&self.windows) |*window| if (window.in_use) {
                     _ = win32.SendMessageW(window.hwnd, wm_close_window, 0, 0);
                 };
-                self.destroyAnchorOnceEveryWindowIs();
+                self.destroyMessageWindowOnceEveryWindowIs();
                 return 0;
             },
             win32.WM_DESTROY => {
@@ -1280,7 +1279,7 @@ pub const Host = struct {
         window.in_use = false;
         window.has_something_to_poll = false;
         win32.ReleaseSRWLockExclusive(&self.lock);
-        if (self.closing) self.destroyAnchorOnceEveryWindowIs() else self.reportVisibility();
+        if (self.closing) self.destroyMessageWindowOnceEveryWindowIs() else self.reportVisibility();
     }
 
     fn reportVisibility(self: *Host) void {
@@ -1292,11 +1291,11 @@ pub const Host = struct {
         if (self.visibility.update(windows)) |change| self.deliverToEveryWindow(.{ .lifecycle = change });
     }
 
-    fn destroyAnchorOnceEveryWindowIs(self: *Host) void {
-        if (self.anchor_destroyed) return;
+    fn destroyMessageWindowOnceEveryWindowIs(self: *Host) void {
+        if (self.message_window_destroyed) return;
         for (self.windows) |window| if (window.in_use) return;
-        self.anchor_destroyed = true;
-        _ = win32.DestroyWindow(self.anchor);
+        self.message_window_destroyed = true;
+        _ = win32.DestroyWindow(self.message_window);
     }
 
     fn anyMenuBarOpen(self: *const Host) bool {

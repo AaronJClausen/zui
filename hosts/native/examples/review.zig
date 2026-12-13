@@ -233,7 +233,7 @@ const ReviewOnHost = struct {
         const path = app.review.options.screenshot_path orelse return;
         if (app.review.frames_drawn != zui_review.settling_frames) return;
         if (comptime builtin.os.tag == .windows) {
-            capture.saveClientArea(app.gpa, io, app.review.host.hwnd, path) catch |err| std.log.err("could not save {s}: {t}", .{ path, err });
+            capture.saveClientArea(app.gpa, io, app.review.host.main_hwnd, path) catch |err| std.log.err("could not save {s}: {t}", .{ path, err });
         } else {
             std.log.err("could not save {s}: this host does not capture its window yet", .{path});
         }

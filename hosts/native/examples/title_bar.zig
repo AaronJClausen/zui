@@ -228,8 +228,8 @@ const Check = struct {
                 .x = @intFromFloat(at[0] * pixels_per_unit),
                 .y = @intFromFloat(at[1] * pixels_per_unit),
             };
-            _ = win32.ClientToScreen(host.hwnd, &point);
-            return win32.SendMessageW(host.hwnd, win32.WM_NCHITTEST, 0, win32.lparamFromPoint(@intCast(point.x), @intCast(point.y)));
+            _ = win32.ClientToScreen(host.main_hwnd, &point);
+            return win32.SendMessageW(host.main_hwnd, win32.WM_NCHITTEST, 0, win32.lparamFromPoint(@intCast(point.x), @intCast(point.y)));
         } else {
             const surface_coordinates_per_unit = host.surfaceCoordinatesPerUnit(.main);
             return host.chromeKindAt(.main, .{ at[0] * surface_coordinates_per_unit, at[1] * surface_coordinates_per_unit });
