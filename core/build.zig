@@ -708,3 +708,54 @@ fn linkTracy(b: *std.Build, tracy_module: *std.Build.Module) void {
         for ([_][]const u8{ "ws2_32", "dbghelp", "advapi32", "user32", "secur32" }) |library| tracy_module.linkSystemLibrary(library, .{});
     }
 }
+
+/// The `zui_core` dependency's module of this name, built with the options the user gave.
+pub fn coreModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, core_options: CoreOptions, name: []const u8) *std.Build.Module {
+    return b.dependency("zui_core", core_options.on(target, optimize)).module(name);
+}
+
+/// Links through LLVM and LLD on Linux: Zig's ELF linker rejects GCC 16 crt1.o's
+/// `.sframe` relocations, and LLD crashes the compiler unless LLVM produced the objects.
+pub fn linkThroughLlvmOnLinux(compile: *std.Build.Step.Compile) void {
+    if (compile.rootModuleTarget().os.tag == .linux) {
+        compile.use_llvm = true;
+        compile.use_lld = true;
+    }
+}
+
+/// Core's options, each passed on only when given: core instantiated with other
+/// options is a second `zui` module, whose types match no one else's.
+pub const CoreOptions = struct {
+    debug: ?bool,
+    sanitize_thread: ?bool,
+    tracy: ?bool,
+    profile: ?bool,
+    profile_commit: ?bool,
+
+    /// Declares core's options on a package's build, so a user can give them there.
+    pub fn declare(b: *std.Build) CoreOptions {
+        return .{
+            .debug = b.option(bool, "zui-debug", "Keep id names for diagnostics, as core does"),
+            .sanitize_thread = b.option(bool, "zui-sanitize-thread", "Build zui and its modules with ThreadSanitizer, through LLVM (Linux)"),
+            .tracy = b.option(bool, "zui-tracy", "Link Tracy's client into zui, so zui_tracy.Tracer traces into the Tracy profiler"),
+            .profile = b.option(bool, "zui-profile", "Build zui_profile's collector into zui, so zui_profile.Tracer and zone(@src()) record into a trace"),
+            .profile_commit = b.option(bool, "zui-profile-commit", "Stamp a profiled build with git's commit, which every commit then rebuilds; false for builds that only check or test it"),
+        };
+    }
+
+    /// The arguments of `b.dependency` for a package on core, for this target and optimize mode.
+    pub fn on(options: CoreOptions, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) DependencyArguments {
+        return .{ .target = target, .optimize = optimize, .@"zui-debug" = options.debug, .@"zui-sanitize-thread" = options.sanitize_thread, .@"zui-tracy" = options.tracy, .@"zui-profile" = options.profile, .@"zui-profile-commit" = options.profile_commit };
+    }
+
+    /// What `on` returns: a target, an optimize mode and core's options, each null unless given.
+    pub const DependencyArguments = struct {
+        target: std.Build.ResolvedTarget,
+        optimize: std.builtin.OptimizeMode,
+        @"zui-debug": ?bool,
+        @"zui-sanitize-thread": ?bool,
+        @"zui-tracy": ?bool,
+        @"zui-profile": ?bool,
+        @"zui-profile-commit": ?bool,
+    };
+};
