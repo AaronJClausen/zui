@@ -3419,7 +3419,7 @@ fn present(renderer: *Renderer, surface: zui.Surface, frame: *const Ui.Frame) !v
       </article>
 
       <article class="feature" id="profile" data-title="Profiling with zui_profile">
-        <div class="feature-head"><h3>Profiling with zui_profile</h3><span class="pill shipped">Shipped</span></div>
+        <div class="feature-head"><h3>Profiling with <code>zui_profile</code></h3><span class="pill shipped">Shipped</span></div>
         <p><code class="z">zui_profile</code> is zui's own profiler. Its tracer records zui's zones into a ring for each thread, <code class="z">zone(@src())</code> and <code class="z">mark</code> record the application's, and a writer copies the rings to a raw trace through the application's <code class="z">Io</code>. A ring the writer has not emptied drops records and counts them, and never waits. Without <code>-Dzui-profile=true</code>, the tracer is <code class="z">void</code> and every call compiles to nothing.</p>
 <script type="text/x-zig" data-file="src/main.zig">
 const zui_profile = @import("zui_profile");
@@ -3457,7 +3457,7 @@ fn fillCache(cache: *ThumbnailCache) void {
       </article>
 
       <article class="feature" id="draw" data-title="The drawing stage, zui_draw">
-        <div class="feature-head"><h3>The drawing stage, zui_draw</h3><span class="pill shipped">Shipped</span></div>
+        <div class="feature-head"><h3>The drawing stage, <code>zui_draw</code></h3><span class="pill shipped">Shipped</span></div>
         <p><code class="z">zui_draw.SceneBuilder</code> builds a frame's commands into 64-byte primitives in batches, with clip, transform and texture tables. Its memory is fixed at <code class="z">init</code>. A command that does not fit is left out whole, and <code class="z">scene.diagnostics</code> counts it with what was lowered for the device. Every renderer that draws pixels builds its frames this way: the CPU reference and the GPU backends execute the same scenes.</p>
 <script type="text/x-zig" data-file="src/my_backend.zig">
 const zui_draw = @import("zui_draw");
@@ -3474,7 +3474,7 @@ for (scene.batches) |batch| myBackend.draw(scene, batch);
       </article>
 
       <article class="feature" id="gpu" data-title="The GPU contract, zui_gpu">
-        <div class="feature-head"><h3>The GPU contract, zui_gpu</h3><span class="pill shipped">Shipped</span></div>
+        <div class="feature-head"><h3>The GPU contract, <code>zui_gpu</code></h3><span class="pill shipped">Shipped</span></div>
         <p><code class="z">zui.checkGpu</code> checks a backend for a graphics API. <code class="z">zui_gpu.Gpu(.{ ... })</code> names a set of backends and keeps the first that starts at run time; <code class="z">report()</code> says why each earlier one failed. An image is a <code class="z">zui_gpu.Image</code> and a material a <code class="z">zui_gpu.Material</code>, made without naming a backend's types. <code class="z">zui_gpu.Recording</code> draws nothing and passes the contract's suite, <code class="z">zui_gpu.expectGpuConforms</code>.</p>
 <script type="text/x-zig" data-file="src/gpu.zig">
 const zui_gpu = @import("zui_gpu");
@@ -3513,7 +3513,7 @@ pub const Renderer = zui_gpu_renderer.Renderer(.{ .backends = &.{ zui_gpu_vulkan
       </article>
 
       <article class="feature" id="gpu-renderer" data-title="The GPU renderer, zui_gpu_renderer">
-        <div class="feature-head"><h3>The GPU renderer, zui_gpu_renderer</h3><span class="pill shipped">Shipped</span></div>
+        <div class="feature-head"><h3>The GPU renderer, <code>zui_gpu_renderer</code></h3><span class="pill shipped">Shipped</span></div>
         <p><code class="z">zui_gpu_renderer.Renderer(.{ .backends = ... })</code> keeps the renderer contract on a <code class="z">zui_gpu.Gpu</code> of those backends. The first that starts draws; where none starts, the CPU renderer draws. <code class="z">init</code> logs which backend started and why each earlier one did not, and nothing is allocated after it. <code class="z">Default</code> names this target's backends: Direct3D 12 then Vulkan on Windows; Vulkan, OpenGL, then OpenGL ES on Linux; OpenGL then OpenGL ES elsewhere. It draws gradients, shadows, backdrop blurs, transforms, materials, every corner shape and extended color, but not paths. <code>ZUI_GPU_BACKENDS=vulkan</code> in the environment switches a backend off. <code class="z">zui_webgl.Renderer</code> is the same renderer on <code class="z">zui_gpu_webgl.WebGl2</code> (<a href="#browser">in a browser</a>).</p>
 <script type="text/x-zig" data-file="src/main.zig">
 const zui_gpu_renderer = @import("zui_gpu_renderer");

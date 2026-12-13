@@ -4097,6 +4097,8 @@ gradient, a glyph, an image or a shadow. A violation names the kind of
 primitive, the scale, the pixel and both colors. `zui_draw.CpuRenderer`
 and the CPU, GPU and WebGL renderers pass this way.
 
+`src/conformance.zig`
+
 ```zig
 pub fn reference(harness: *Harness) *zui_draw.ConformanceReference {
     return &harness.cpu_reference; // try harness.cpu_reference.init(gpa, &fonts, zui_testing.largest_reference_target);
@@ -4270,6 +4272,8 @@ test "the settings screen draws its approved cells" {
     try std.testing.expectEqual(0, differing);
 }
 ```
+
+<a id="cpu-reference"></a>
 
 ### Pixels the same on every machine: the CPU reference · *shipped*
 
@@ -4724,6 +4728,8 @@ These names compile, but they don't do anything yet.
   The GPU renderers do not declare the `path` command, so a context on
   them has no paths.
 
+  `src/route.zig`
+
   ```zig
   const zui_curves = @import("zui_curves");
   const Ui = zui.Context(.{ .limits = .{ .max_path_points = 4096, .max_paths = 64 }, .commands = .initOne(.path) });
@@ -4747,6 +4753,8 @@ These names compile, but they don't do anything yet.
   `zui_assist.testing.expectModelConforms` runs the contract's suite.
   Nothing runs a model yet: the actions, plans and grants are to come.
 
+  `src/model.zig`
+
   ```zig
   test "the harbour's model answers from its recording" {
       var scratch: [4096]u8 = undefined;
@@ -4759,6 +4767,8 @@ These names compile, but they don't do anything yet.
   run's domains and steps, and `takeBack` undoes the run, one domain or
   one row. Nothing calls it yet: the runner of plans and actions, the
   storage that keeps runs, and the history page are to come.
+
+  `src/journal.zig`
 
   ```zig
   const Vessel = struct { id: u64, berth: u8 = 0 };
