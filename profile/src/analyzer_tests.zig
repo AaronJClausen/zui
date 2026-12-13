@@ -14,8 +14,6 @@ const symbols = @import("symbols.zig");
 const test_clock = @import("test_clock.zig");
 const view = @import("view.zig");
 
-/// A run of the injected fixture under the profiler, and both reports on
-/// its trace, on the clock the run read or on one the test sets.
 const InjectedRun = struct {
     arena_state: std.heap.ArenaAllocator,
     tmp: testing.TmpDir,
@@ -32,8 +30,7 @@ const InjectedRun = struct {
         try run.analyze();
     }
 
-    /// Starts a run whose trace is retimed onto `clock` before it is
-    /// analyzed, for a test whose verdict rests on how long things took.
+    /// Retimes the trace onto `clock` before analysis, for verdicts that rest on durations.
     fn startOnClock(run: *InjectedRun, injection: []const u8, extra: []const []const u8, clock: test_clock.Clock) !void {
         try run.record(injection, extra);
         errdefer run.deinit();
@@ -53,7 +50,7 @@ const InjectedRun = struct {
         var argv: std.ArrayList([]const u8) = .empty;
         try argv.appendSlice(arena, &.{ fixture.injected_path, "--trace", run.trace_path, "--data", run.directory, "--inject", injection });
         try argv.appendSlice(arena, extra);
-        // Without a PATH, the fixture's deinit finds no zui-profile to open a viewer with.
+        // No PATH, so the fixture's deinit opens no viewer.
         var environment: std.process.Environ.Map = .init(arena);
         const result = try std.process.run(arena, testing.io, .{ .argv = argv.items, .environ_map = &environment, .stdout_limit = .limited(1 << 16), .stderr_limit = .limited(1 << 16) });
         if (result.term != .exited or result.term.exited != 0) {
@@ -83,12 +80,10 @@ const InjectedRun = struct {
         return run.analyzed.trace.has(capability);
     }
 
-    /// The line of the application's zone `name`, from the zone table.
     fn zoneLine(run: *const InjectedRun, name: []const u8) !u32 {
         return (run.analyzed.trace.zoneNamed(name) orelse return error.TestExpectedZone).line;
     }
 
-    /// The first finding as `report.md` lists it.
     fn markdownLead(run: *const InjectedRun) ![]const u8 {
         const heading = "## 1. Findings\n\n";
         const start_at = (std.mem.indexOf(u8, run.markdown, heading) orelse return error.TestExpectedFindings) + heading.len;
@@ -109,8 +104,6 @@ const InjectedRun = struct {
     }
 };
 
-/// Checks that the injected problem leads both reports, in `function`
-/// of the fixture, at `line` or within `lines_after` of it.
 fn expectLeads(run: *const InjectedRun, kind: schema.FindingKind, function: []const u8, line: u32, lines_after: u32) !void {
     const findings = run.analyzed.report.findings;
     if (findings.len == 0 or findings[0].kind != kind) {
@@ -432,7 +425,6 @@ test "a module rebuilt since the run is refused, and the reports say why" {
     try testing.expectEqualStrings("?", run.analyzed.report.findings[0].location.function);
 }
 
-/// A context for the analyzer's commands, writing into `out`.
 fn commandContext(arena: std.mem.Allocator, out: *Io.Writer, answers: *Io.Reader) Context {
     return .{
         .io = testing.io,

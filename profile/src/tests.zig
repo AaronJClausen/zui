@@ -26,8 +26,7 @@ const FakeMachineOptions = struct {
     battery_status: ?[]const u8 = null,
 };
 
-/// A directory laid out like a Linux machine's `/sys` and `/proc`, and a
-/// context that runs a command against it, typing `answers`.
+/// A temporary directory laid out like a Linux machine's `/sys` and `/proc`.
 const FakeMachine = struct {
     arena_state: std.heap.ArenaAllocator,
     tmp: testing.TmpDir,
@@ -110,8 +109,6 @@ const FakeMachine = struct {
         return MachineState.readSysfs(testing.io, fake.arena_state.allocator(), fake.root);
     }
 
-    /// Runs a command typing `answers`, and returns its exit status; its
-    /// output is `fake.output`'s.
     fn run(fake: *FakeMachine, command: *const fn (*const Context, []const []const u8) anyerror!u8, answers: []const u8) !u8 {
         fake.answers = .fixed(answers);
         fake.output.clearRetainingCapacity();

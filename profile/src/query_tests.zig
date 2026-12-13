@@ -7,7 +7,6 @@ const query = @import("query.zig");
 const symbols = @import("symbols.zig");
 const test_clock = @import("test_clock.zig");
 
-/// A JSON number, which a float with no fraction is written as.
 fn numberOf(value: std.json.Value) f64 {
     return switch (value) {
         .float => |float| float,
@@ -16,8 +15,6 @@ fn numberOf(value: std.json.Value) f64 {
     };
 }
 
-/// A run of the injected fixture, its trace kept for queries, on the clock
-/// the run read or on one the test sets.
 const Traced = struct {
     arena_state: std.heap.ArenaAllocator,
     tmp: testing.TmpDir,
@@ -34,14 +31,13 @@ const Traced = struct {
         traced.arena_state.deinit();
     }
 
-    /// Runs the fixture with `arguments`, writing `name`, and returns its path.
     fn record(traced: *Traced, name: []const u8, arguments: []const []const u8) ![]const u8 {
         const arena = traced.arena_state.allocator();
         const path = try std.fs.path.join(arena, &.{ traced.directory, name });
         var argv: std.ArrayList([]const u8) = .empty;
         try argv.appendSlice(arena, &.{ fixture.injected_path, "--trace", path, "--data", traced.directory });
         try argv.appendSlice(arena, arguments);
-        // Without a PATH, the fixture's deinit finds no zui-profile to open a viewer with.
+        // No PATH, so the fixture's deinit opens no viewer.
         var environment: std.process.Environ.Map = .init(arena);
         const result = try std.process.run(arena, testing.io, .{ .argv = argv.items, .environ_map = &environment, .stdout_limit = .limited(1 << 16), .stderr_limit = .limited(1 << 16) });
         if (result.term != .exited or result.term.exited != 0) {
@@ -51,8 +47,7 @@ const Traced = struct {
         return path;
     }
 
-    /// Records as `record` does, with the trace retimed onto `clock`, for
-    /// a test whose verdict rests on how long things took.
+    /// Retimes the trace onto `clock`, for verdicts that rest on durations.
     fn recordOnClock(traced: *Traced, name: []const u8, arguments: []const []const u8, clock: test_clock.Clock) ![]const u8 {
         const arena = traced.arena_state.allocator();
         const path = try traced.record(name, arguments);

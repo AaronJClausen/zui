@@ -11,7 +11,6 @@ const Ui = zui.Context(.{
     .features = .{ .Tracer = Profiler.Tracer },
 });
 
-/// The problem a run injects, by `--inject`.
 const Injection = enum { none, slow_function, ui_thread_read, cache_hostile, serial_reads, near_limit, idle, pool_threads };
 
 const Options = struct {
@@ -121,8 +120,7 @@ pub fn main(init: std.process.Init) !void {
 
 const tugs = 40;
 
-/// Runs each tug's task on a thread of its own, which ends after it, as an
-/// `Io`'s pool may run each task on a thread no other task ran on.
+/// Each task runs on a thread that ends after it, as an `Io` pool may do.
 noinline fn mooringsOnThreadsThatComeAndGo(gpa: std.mem.Allocator) !void {
     var threaded: std.Io.Threaded = undefined;
     for (0..tugs) |_| {
@@ -139,8 +137,7 @@ noinline fn moorTug() void {
     defer zone.end();
 }
 
-/// Waits as a host waits for its next event between frames: in a system
-/// call of its own, which no `Io` sees.
+/// Waits between frames as a host does, in a system call no `Io` sees.
 noinline fn waitForEvents(own_io: std.Io) void {
     const waiting = Profiler.waitForEvents();
     defer waiting.end();
@@ -176,8 +173,6 @@ noinline fn chartCourse(io: std.Io) void {
     spinFor(io, 12 * std.time.ns_per_ms);
 }
 
-/// Sums `table_visits` entries a stride apart, from where the last call
-/// stopped.
 noinline fn sumTideTable(table: []const u64, stride: usize, position: *usize) u64 {
     const zone = Profiler.zone(@src());
     defer zone.end();
