@@ -8,8 +8,7 @@ const test_card = @import("zui_test_card");
 
 pub const cells: zui_glyphs.Placement = .{ .cells = .{ 8, 16 } };
 
-/// Draws nothing, and declares that it draws every optional command and
-/// corner shape, or none of them but round corners, in `placement`.
+/// Draws nothing, declaring every optional command and corner shape, or only round corners.
 pub fn FakeRenderer(comptime draws_every_command: bool, comptime placement: zui_glyphs.Placement) type {
     return struct {
         pub const zui_surfaces: zui.SurfaceKinds = .initOne(.offscreen);
@@ -24,11 +23,9 @@ pub fn FakeRenderer(comptime draws_every_command: bool, comptime placement: zui_
     };
 }
 
-/// A renderer's own material, which the card never draws.
 const FlatMaterial = struct { color: zui.Color };
 
-/// The card without a host: its text measures, and nothing is drawn. It
-/// keeps pointers into itself, so it is initialized where it stays.
+/// The card without a host, initialized where it stays.
 pub fn Harness(comptime Renderer: type) type {
     return struct {
         const Self = @This();
@@ -68,17 +65,13 @@ pub fn Harness(comptime Renderer: type) type {
             return harness.card.declareWithoutHost(&harness.ui, &harness.builder, scene, next);
         }
 
-        /// `scene` held for the frames it takes to settle; the caller
-        /// releases the last.
+        /// The caller releases the last.
         pub fn heldFrame(harness: *Self, scene: test_card.Scene) *const Ui.Frame {
             for (1..test_card.settling_frames) |_| harness.ui.release(harness.frame(scene, scene));
             return harness.frame(scene, scene);
         }
 
-        /// `drawn`, a scene held from the card's first frame, as
-        /// `zig build approve` writes it to `snapshots/`: in
-        /// `zui_truetype`'s text, its glyphs rasterized into an atlas as a
-        /// renderer on the pixel grid does.
+        /// Glyphs rasterized into an atlas on the pixel grid.
         pub fn writeSnapshot(harness: *Self, writer: *std.Io.Writer, drawn: *const Ui.Frame) !void {
             const placement = zui_glyphs.placementOf(Renderer);
             try zui_testing.writeFrameSnapshot(writer, drawn, snapshot_names, .{
@@ -90,8 +83,6 @@ pub fn Harness(comptime Renderer: type) type {
     };
 }
 
-/// Where the card's snapshots are taken, each on a renderer that draws
-/// every optional command, and the middle of each snapshot's name.
 pub const SnapshotPlacement = enum {
     pixels,
     cells,
@@ -104,13 +95,12 @@ pub const SnapshotPlacement = enum {
     }
 };
 
-/// The file `snapshots/` holds `scene`'s snapshot in: `rest.pixels.txt`.
+/// `(.rest, .pixels)` -> `rest.pixels.txt`
 pub fn snapshotFileName(buffer: []u8, scene: test_card.Scene, placement: SnapshotPlacement) error{NoSpaceLeft}![]const u8 {
     return std.fmt.bufPrint(buffer, "{t}.{t}.txt", .{ scene, placement });
 }
 
-/// `scene` held from the card's first frame and written to `writer` as the
-/// snapshot `placement` approves.
+/// `scene` held from the card's first frame.
 pub fn writeSceneSnapshot(gpa: std.mem.Allocator, io: std.Io, writer: *std.Io.Writer, scene: test_card.Scene, placement: SnapshotPlacement) !void {
     switch (placement) {
         inline else => |each| {
@@ -127,11 +117,8 @@ pub fn writeSceneSnapshot(gpa: std.mem.Allocator, io: std.Io, writer: *std.Io.Wr
     }
 }
 
-/// What approving a file did to it.
 pub const Approval = enum { unchanged, written };
 
-/// Writes `scene`'s snapshot in `placement` into `directory`, leaving the
-/// file untouched when it already holds it.
 pub fn approveSnapshot(gpa: std.mem.Allocator, io: std.Io, directory: std.Io.Dir, scene: test_card.Scene, placement: SnapshotPlacement) !Approval {
     var drawn: std.Io.Writer.Allocating = .init(gpa);
     defer drawn.deinit();
@@ -146,8 +133,7 @@ pub fn approveSnapshot(gpa: std.mem.Allocator, io: std.Io, directory: std.Io.Dir
     return .written;
 }
 
-/// The text of `scene`'s approved snapshot in `directory`, or null when the
-/// directory holds none; the caller frees it.
+/// The caller frees it.
 pub fn readApprovedSnapshot(gpa: std.mem.Allocator, io: std.Io, directory: std.Io.Dir, scene: test_card.Scene, placement: SnapshotPlacement) !?[]u8 {
     var name_buffer: [64]u8 = undefined;
     const name = try snapshotFileName(&name_buffer, scene, placement);
@@ -157,8 +143,6 @@ pub fn readApprovedSnapshot(gpa: std.mem.Allocator, io: std.Io, directory: std.I
     };
 }
 
-/// The card's regions, by their rectangles in `frame`, which a snapshot's
-/// differences are named by.
 pub fn regionsOf(frame: anytype) [std.enums.values(test_card.Region).len]zui_testing.SnapshotRegion {
     var regions: [std.enums.values(test_card.Region).len]zui_testing.SnapshotRegion = undefined;
     for (&regions, std.enums.values(test_card.Region)) |*region, card_region| {
@@ -167,7 +151,6 @@ pub fn regionsOf(frame: anytype) [std.enums.values(test_card.Region).len]zui_tes
     return regions;
 }
 
-/// The card's regions and the elements its scenes reach, by name.
 const snapshot_names = names: {
     const regions = std.enums.values(test_card.Region);
     const element_fields = @typeInfo(@TypeOf(test_card.ids)).@"struct".fields;
@@ -199,8 +182,6 @@ const snapshot_names = names: {
     break :names @as(@Struct(.auto, null, &field_names, &types, &attributes), .{});
 };
 
-/// Every glyph `frame`'s text needs, rasterized from `fonts` into an atlas
-/// in the order a renderer adds them, and the hash of the atlas.
 fn glyphCoverage(gpa: std.mem.Allocator, fonts: zui_glyphs.Fonts, frame: anytype) !zui_testing.GlyphCoverage {
     const atlas = try zui_glyphs.Atlas(.rg8).create(gpa);
     defer atlas.destroy(gpa);

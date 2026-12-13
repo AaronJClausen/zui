@@ -14,57 +14,48 @@ pub const window_size: [2]u32 = .{ 1040, 760 };
 const pane_size: [2]f32 = .{ 480, 288 };
 const row_height = 18;
 const unknown_list_height = 400;
-/// Frames a new scene's list asks for the focus: it can take it only once the frame before has shown it overflow.
+/// The list can take the focus only once the frame before showed it overflow.
 const focus_attempts = 8;
 
-/// The review's elements its tests reach by id.
 pub const ids = zui.ids(.{ "review", "previous", "next", "approve", "difference_toggle", "quit", "text_list", "approved_pane", "drawn_pane" });
 
-/// The pixels of one region of the card that differ between a scene's
-/// approved image and the one drawn now.
+/// The pixels of one region that differ from the approved image.
 pub const RegionDifference = struct {
-    /// Null for the pixels outside every region.
+    /// Null for pixels outside every region.
     region: ?Region,
     pixels: u32,
-    /// The largest difference of a channel, in levels of 8 bits.
+    /// In levels of an 8-bit channel.
     largest_difference: u8,
 };
 
 pub const LineChange = enum {
     unchanged,
-    /// Only in the approved text.
     approved_only,
-    /// Only in the drawn text.
     drawn_only,
     /// Unchanged lines left out: `number` says how many.
     gap,
 };
 
-/// A line of a snapshot's difference, or a gap of unchanged lines.
 pub const DifferingLine = struct {
     change: LineChange,
-    /// The line's number in its own file, counted from 1; for a gap, the lines left out.
+    /// Counted from 1 in its own file; for a gap, the lines left out.
     number: u32,
     text: []const u8,
 };
 
-/// One snapshot file's lines that differ, each with its neighbours.
 pub const FileDifference = struct {
     name: []const u8,
     lines: []const DifferingLine,
 };
 
-/// How the drawing of a scene is from its approved files, which the review
-/// shows and approving ends.
+/// How a scene's drawing differs from its approved files.
 pub const SceneDifference = struct {
     scene: Scene,
-    /// The directory holds no approved image of the scene.
     image_missing: bool = false,
     differing_pixels: u32 = 0,
     regions: []const RegionDifference = &.{},
-    /// The snapshots that differ, `pixels` and `cells`.
     files: []const FileDifference = &.{},
-    /// The scene's cells snapshot differs, so the terminal's own snapshot of it, which approving here leaves alone, will probably differ too.
+    /// The cells snapshot differs, so the terminal's probably does too.
     terminal_snapshot_stale: bool = false,
 
     pub fn differs(difference: SceneDifference) bool {
@@ -81,9 +72,8 @@ pub const SceneDifference = struct {
 const context_lines = 2;
 const longest_common_table = 4 << 20;
 
-/// The lines that differ between `approved` and `drawn`, two snapshots'
-/// texts, with `context_lines` of their neighbours and a gap standing for
-/// the rest; empty when they are the same. The lines point into the texts.
+/// The differing lines with `context_lines` of their neighbours, and gaps
+/// for the rest. The lines point into the texts.
 pub fn differingLines(gpa: std.mem.Allocator, approved: []const u8, drawn: []const u8) std.mem.Allocator.Error![]DifferingLine {
     const approved_lines = try splitLines(gpa, approved);
     defer gpa.free(approved_lines);
@@ -190,9 +180,8 @@ fn splitLines(gpa: std.mem.Allocator, text: []const u8) std.mem.Allocator.Error!
     return lines.toOwnedSlice(gpa);
 }
 
-/// The review drawn through `Ui`, a `zui.Context`: one scene at a time, its
-/// images side by side, the pixels that differ marked over them on request,
-/// where they differ by region, and the snapshots' differing lines.
+/// The review of one scene at a time: its images side by side, the
+/// differing pixels by region, and the snapshots' differing lines.
 ///
 /// ```zig
 /// var screen: review.Screen(Ui) = undefined;
@@ -207,11 +196,10 @@ pub fn Screen(comptime Ui: type) type {
 
         pub const Tokens = zui.design.Tokens(Ui, void);
         pub const Widgets = zui_widgets.Widgets(Ui, zui_widgets.DesignSkin(Ui));
-        /// The type of the images the renderer shows; `void` for one with none.
+        /// `void` for a renderer with no images.
         pub const ImageHandle = if (Ui.has_image) @FieldType(Ui.Image, "handle") else void;
 
-        /// A scene's three images, made by the target: its approved image,
-        /// the one drawn now, and the marks over the pixels that differ.
+        /// Made by the target.
         pub const Pictures = struct {
             approved: ?ImageHandle = null,
             drawn: ?ImageHandle = null,
@@ -232,14 +220,13 @@ pub fn Screen(comptime Ui: type) type {
         list_needs_reset: bool = true,
         list_focus_attempts: u8 = 0,
 
-        /// The screen styled by `tokens`, which outlive it, in place: it
-        /// keeps pointers into itself.
+        /// `tokens` outlive the screen.
         pub fn init(screen: *Self, tokens: *const Tokens) void {
             screen.* = .{ .tokens = tokens, .widgets = .{ .skin = .{ .tokens = tokens } } };
         }
 
-        /// The scenes to review, which the caller keeps until it sets others.
-        /// The selection stays on its scene when that scene is still there.
+        /// The caller keeps `differences` until it sets others. The
+        /// selection stays on its scene when that scene is still there.
         pub fn setDifferences(screen: *Self, differences: []const SceneDifference) void {
             const before = screen.selectedScene();
             screen.differences = differences;
@@ -254,7 +241,7 @@ pub fn Screen(comptime Ui: type) type {
             screen.pictures[@intFromEnum(scene)] = pictures;
         }
 
-        /// Shows `format`, filled in, under the scene until the next notice.
+        /// Shown under the scene until the next notice.
         pub fn showNotice(screen: *Self, comptime format: []const u8, arguments: anytype) void {
             const written: []const u8 = std.fmt.bufPrint(&screen.notice_buffer, format, arguments) catch screen.notice_buffer[0..];
             screen.notice_length = written.len;
@@ -264,8 +251,8 @@ pub fn Screen(comptime Ui: type) type {
             return screen.notice_buffer[0..screen.notice_length];
         }
 
-        /// The scene whose approval was asked for, once: the target approves
-        /// it between frames and sets the differences that remain.
+        /// Returns each request once: the target approves the scene between
+        /// frames and sets the differences that remain.
         pub fn takeApprovalRequest(screen: *Self) ?Scene {
             defer screen.approval_requested = null;
             return screen.approval_requested;
@@ -276,8 +263,6 @@ pub fn Screen(comptime Ui: type) type {
             return screen.differences[screen.selected].scene;
         }
 
-        /// Moves to the scene `steps` after the selected one, or before for a
-        /// negative count, stopping at either end.
         pub fn move(screen: *Self, steps: isize) void {
             if (screen.differences.len == 0) return;
             const last: isize = @intCast(screen.differences.len - 1);
@@ -316,8 +301,6 @@ pub fn Screen(comptime Ui: type) type {
             if (screen.selectedScene()) |scene| screen.approval_requested = scene;
         }
 
-        /// Declares the review of the selected scene, or says there is
-        /// nothing to review.
         pub fn declare(screen: *Self, ui: *Ui) void {
             screen.readKeys(ui);
             if (screen.approval_requested != null) ui.requestFrame();
@@ -500,7 +483,6 @@ pub fn Screen(comptime Ui: type) type {
     };
 }
 
-/// What a target names for the review: its host, renderer and font system.
 pub const Config = struct {
     Host: type,
     Renderer: type,
@@ -508,10 +490,8 @@ pub const Config = struct {
     Text: type,
 };
 
-/// The review as `zui_app` runs an application on `config.Host`, drawn by
-/// `config.Renderer`. A target holds an `App`, hands its `screen` the
-/// differences and the pictures, and approves what the screen asks to be
-/// approved between frames:
+/// The review as a `zui_app` application. A target holds an `App`, hands
+/// its `screen` the differences and pictures, and approves between frames:
 ///
 /// ```zig
 /// pub fn zuiLoader(app: *Target, ui: *const Ui, io: std.Io) void {
@@ -545,8 +525,7 @@ pub fn App(comptime config: Config) type {
             if (@hasField(Renderer, "background")) start.renderer.background = if (Ui.Color == zui.Color) background else background.toColor();
         }
 
-        /// `start`, a `zui_app.Start` of a target's application around this
-        /// one, as this one's.
+        /// `start` of a target's application around this one, as this one's.
         pub fn startOf(start: anytype) zui_app.Start(Self) {
             return .{ .gpa = start.gpa, .io = start.io, .process = start.process, .host = start.host, .renderer = start.renderer, .text = start.text, .waker = start.waker, .windows = {} };
         }
@@ -559,7 +538,6 @@ pub fn App(comptime config: Config) type {
             app.diagnostics_ok = app.diagnostics_ok and frame.diagnostics.ok();
         }
 
-        /// Counts the frame and closes the host once the screen asked to quit.
         pub fn zuiLoader(app: *Self, _: *const Ui, _: std.Io) void {
             app.frames_drawn += 1;
             if (app.screen.quit_requested) app.closeHost();

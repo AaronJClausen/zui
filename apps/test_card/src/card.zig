@@ -4,36 +4,29 @@ const zui_widgets = @import("zui_widgets");
 const zui_design = @import("zui_design");
 const zui_glyphs = @import("zui_glyphs");
 
-/// The card's size in layout units: 80×24 cells of 8×16, so a terminal
-/// lays out the same card.
-pub const size: [2]f32 = .{ 640, 384 };
+const terminal_cells: [2]f32 = .{ 80, 24 };
+const cell_size: [2]f32 = .{ 8, 16 };
+pub const size: [2]f32 = .{ terminal_cells[0] * cell_size[0], terminal_cells[1] * cell_size[1] };
 
-/// The card in one state. Each is a pure function of its state: drawn
-/// after any other scene, or held, its frame is the same.
+/// The card in one state; each frame depends only on its scene.
 pub const Scene = enum {
     rest,
-    /// The pointer over the `controls` region's button.
     hovered,
-    /// The primary button down on that button.
     pressed,
-    /// Tab pressed from nothing focused: the `layers` region's anchor has
-    /// focus, its ring and its tooltip.
+    /// Tab pressed from nothing focused: the `layers` region's anchor shows
+    /// its focus ring and its tooltip.
     focused,
-    /// The modal dialog open over the page.
     dialog,
-    /// The `clip_and_scroll` region's box scrolled further.
     scrolled,
 
     pub const count = std.enums.values(Scene).len;
 
-    /// The scene of frame `index` of a run that draws the scenes in turn.
     pub fn inTurn(index: u64) Scene {
         return @enumFromInt(index % count);
     }
 };
 
-/// The parts of the card, each there to make one check fail, each with
-/// its id.
+/// The parts of the card, each there to make one check fail.
 pub const Region = enum {
     identity,
     swatches,
@@ -49,7 +42,7 @@ pub const Region = enum {
         };
     }
 
-    /// What `id` is the id of, as a check names the region: `test_card.controls`.
+    /// `.controls` -> `test_card.controls`
     pub fn idName(region: Region) []const u8 {
         return switch (region) {
             inline else => |named| "test_card." ++ @tagName(named),
@@ -57,12 +50,9 @@ pub const Region = enum {
     }
 };
 
-/// The card's elements its scenes and checks reach by id, besides its
-/// regions.
 pub const ids = zui.ids(.{ "card", "scroll_box", "scroll_rows", "tooltip_anchor", "dialog", "dialog_cancel", "dialog_confirm", "button", "checkbox", "slider", "text_field" });
 
-/// The preferences the card's tokens are resolved for: zui's default
-/// design, light and compact, whatever the environment reports.
+/// Light and compact, whatever the environment reports.
 pub const preferences: zui_design.Preferences = compact: {
     var factors = zui_design.default.factors;
     factors.spacing = .compact;
@@ -77,24 +67,20 @@ pub const Identity = struct {
     placement: zui_glyphs.Placement,
 };
 
-/// What the `controls` region's controls hold, each printed beside it.
 pub const Values = struct {
     clicks: u32 = 0,
     checked: bool = true,
     level: f32 = 0.5,
 };
 
-/// Where the pointer rests in every scene that does not use it: over the
-/// `identity` region, which takes no input.
+/// Over `identity`, which takes no input.
 pub const resting_pointer: [2]f32 = .{ 4, 4 };
 
 /// Frames a held scene takes to settle: the first frame places what the
 /// second's input aims at.
 pub const settling_frames = 3;
 
-/// The environment every record carries from the card's first frame on,
-/// so no setting of the host's changes the card: no motion, so every
-/// overlay lands in the frame it opens.
+/// No motion, so every overlay lands in the frame it opens.
 const pinned_environment = [_]zui.EnvironmentChange{
     .{ .theme = preferences.theme },
     .{ .contrast = if (preferences.contrast >= 1) .high else .normal },
@@ -107,9 +93,7 @@ const pinned_environment = [_]zui.EnvironmentChange{
 
 const frame_nanoseconds = std.time.ns_per_s / 60;
 
-/// The test card declared through `Ui`, a `zui.Context`. It makes each
-/// scene's input itself: `prepareRecord` replaces the host's input with
-/// the scene's, and `declare` declares the scene.
+/// The test card, which makes each scene's input itself.
 ///
 /// ```zig
 /// var card: Card(Ui) = undefined;
@@ -131,21 +115,14 @@ pub fn Card(comptime Ui: type) type {
         field_buffer: [32]u8 = undefined,
         field: zui_widgets.EditableText,
 
-        /// Takes the host's input instead of making its scene's: the
-        /// record keeps it, and the dialog opens by the anchor and closes
-        /// by Escape, Cancel or Confirm.
+        /// Takes the host's input instead of making its scene's.
         scripted: bool = false,
-        /// What the `identity` region names the scene; the scene's name
-        /// when null.
         scene_caption: ?[]const u8 = null,
-        /// A broken button, for the check that the script catches one: a
-        /// scripted press on it never reaches it.
+        /// A broken button, for the check that the script catches one.
         button_ignores_press: bool = false,
         dialog_open: bool = false,
 
-        /// The scale a frame declared without a host is at: a display's
-        /// pixels, unless a dump into a terminal's cells, or a script's
-        /// reference for a scripted card on a terminal, sets the cells'.
+        /// A display's pixels, unless set to a terminal's cells.
         scale_without_host: [2]f32 = .{ 1, 1 },
         frames_recorded: u64 = 0,
         environment_pinned: bool = false,
@@ -154,15 +131,13 @@ pub fn Card(comptime Ui: type) type {
         button_rect: ?zui.Rect = null,
         anchor_focused: bool = false,
 
-        /// The card styled by `tokens`, which outlive it, in place: the card
-        /// keeps pointers into itself.
+        /// `tokens` outlive the card, which keeps pointers into itself.
         pub fn init(card: *Self, tokens: *const Tokens, identity: Identity) void {
             card.* = .{ .tokens = tokens, .widgets = .{ .skin = .{ .tokens = tokens } }, .identity = identity, .field = undefined };
             card.field = .init(&card.field_buffer, "zui");
         }
 
-        /// Writes the card's tokens: `preferences` over zui's default
-        /// design, set in `fonts`, a `Text`'s `fonts`.
+        /// `fonts` is a `Text`'s `fonts`.
         pub fn resolveTokens(tokens: *Tokens, fonts: anytype) void {
             var design = zui_design.default;
             design.type.fonts = .{
@@ -180,7 +155,6 @@ pub fn Card(comptime Ui: type) type {
             };
         }
 
-        /// The color the card's page is drawn on, for a renderer to clear to.
         pub fn background(card: *const Self) zui.Color {
             return encoded(card.color(.background));
         }
@@ -193,11 +167,11 @@ pub fn Card(comptime Ui: type) type {
             return card.tokens.colors.get(.idle).get(role);
         }
 
-        /// Replaces what the host measured and the input it gathered with
-        /// the card's: the card's size, a clock of 60 frames a second from
-        /// its first record, the pinned environment, and the input `scene`
-        /// is in. A lifecycle event is kept. A `scripted` card keeps the
-        /// host's input instead, each event at the card's clock.
+        /// Replaces the host's measurements and input with the card's: its
+        /// size, a clock of 60 frames a second, the pinned environment and
+        /// `scene`'s input. A lifecycle event is kept. A `scripted` card
+        /// keeps the host's input instead, its pointer, key and wheel events
+        /// at the card's clock.
         pub fn prepareRecord(card: *Self, scene: Scene, record: *zui.RecordBuilder) void {
             const at: zui.Instant = .fromNanoseconds(card.frames_recorded * frame_nanoseconds);
             card.frames_recorded += 1;
@@ -271,7 +245,7 @@ pub fn Card(comptime Ui: type) type {
             record.event_count = kept;
         }
 
-        /// A `scripted` card's dialog is open as its input left it, not as `scene` says.
+        /// A `scripted` card's dialog follows its input, not `scene`.
         pub fn declare(card: *Self, ui: *Ui, scene: Scene, next_scene_differs: bool) void {
             if (!card.scripted) card.dialog_open = scene == .dialog;
             {
@@ -301,15 +275,12 @@ pub fn Card(comptime Ui: type) type {
             if (next_scene_differs) ui.requestFocus(.none);
         }
 
-        /// Reads where the frame placed what the next record's input aims at.
         pub fn observe(card: *Self, ui: *const Ui, frame: *const Ui.Frame) void {
             card.button_rect = frame.rectOf(ids.button);
             card.anchor_focused = ui.focused(ids.tooltip_anchor);
         }
 
-        /// One frame of `scene` without a host, as a test or a dump draws
-        /// one, with `next` the scene of the frame after it. The caller
-        /// releases it.
+        /// The caller releases it.
         pub fn declareWithoutHost(card: *Self, ui: *Ui, builder: *zui.RecordBuilder, scene: Scene, next: Scene) *const Ui.Frame {
             builder.begin(.{ .now = .zero, .viewport = size, .scale = card.scale_without_host });
             card.prepareRecord(scene, builder);
@@ -320,8 +291,7 @@ pub fn Card(comptime Ui: type) type {
             return frame;
         }
 
-        /// One frame of a `scripted` card without a host, taking `events`
-        /// as a host's record would carry them. The caller releases it.
+        /// The caller releases it.
         pub fn declareScriptedWithoutHost(card: *Self, ui: *Ui, builder: *zui.RecordBuilder, events: []const zui.Event) *const Ui.Frame {
             std.debug.assert(card.scripted);
             builder.begin(.{ .now = .zero, .viewport = size, .scale = card.scale_without_host });
@@ -538,8 +508,7 @@ pub fn Card(comptime Ui: type) type {
     };
 }
 
-/// The roles the card shows a swatch of: every `ColorRole` but those the
-/// surface kinds added, so the card draws as it was approved.
+/// Leaves out the roles added after approval, so the card draws as it was approved.
 const roles_on_the_card = roles: {
     const added_with_the_kinds = [_]zui.design.ColorRole{ .surface_chrome, .surface_alternate };
     var roles: []const zui.design.ColorRole = &.{};
@@ -549,7 +518,6 @@ const roles_on_the_card = roles: {
     break :roles roles[0..roles.len].*;
 };
 
-/// The label of `role`'s swatch: `o` for `on_`, `c` for `_container`.
 pub fn swatchCode(role: zui.design.ColorRole) []const u8 {
     return switch (role) {
         .background => "bg",

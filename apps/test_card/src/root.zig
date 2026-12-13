@@ -1,6 +1,4 @@
 //! zui's test card, which every backend draws for the checks that run it.
-//! A target names its host, renderer and font system, and `run` runs it
-//! through `zui_app`:
 //!
 //! ```zig
 //! const App = zui_test_card.App(.{ .Host = zui_host.Host, .Renderer = zui_gpu_renderer.Default, .Text = zui_truetype.Text, .renderer_name = "gpu" });
@@ -18,11 +16,10 @@ const zui_glyphs = @import("zui_glyphs");
 const card_file = @import("card.zig");
 const text_file = @import("text.zig");
 
-/// The script `--script` runs, and its run.
+/// The script `--script` runs.
 pub const script = @import("script.zig");
 
-/// The review of the scenes that differ from their approved files, which
-/// `--review` runs.
+/// The review `--review` runs of the scenes that differ from their approved files.
 pub const review = @import("review.zig");
 
 pub const size = card_file.size;
@@ -37,33 +34,31 @@ pub const swatchCode = card_file.swatchCode;
 pub const Typeface = text_file.Typeface;
 pub const Text = text_file.Text;
 
-/// The window a target opens: the card's size.
 pub const window_size: [2]u32 = .{ @intFromFloat(size[0]), @intFromFloat(size[1]) };
 
-/// Frames a held scene takes to settle.
 pub const settling_frames = card_file.settling_frames;
 
 /// What a target names: the card's host, renderer and font system.
 pub const Config = struct {
     Host: type,
     Renderer: type,
-    /// A font system, such as `zui_truetype.Text`: it declares
-    /// `addFont(bytes) !FontId`, `zuiMeasure` and `zuiFingerprint`.
+    /// A font system, such as `zui_truetype.Text`.
     Text: type,
     /// The renderer as the `identity` region names it, such as "gpu".
     renderer_name: []const u8,
-    /// The host as the `identity` region names it; its type's name when
-    /// null.
+    /// The host as the `identity` region names it; its type's name when null.
     host_name: ?[]const u8 = null,
-    /// What hands `--script`'s input to the host through its own event
-    /// path: a type whose fields have defaults, declaring
-    /// `pub fn deliver(self: *ScriptDriver, host: *Host, delivery: script.Delivery) void`,
-    /// called once a frame while the script runs. `void` for a host that
-    /// cannot run the script, which says so and ends the run.
+    /// Hands `--script`'s input to the host through its own event path,
+    /// once a frame; its fields have defaults. `void` for a host that
+    /// cannot run the script.
+    ///
+    /// ```zig
+    /// pub fn deliver(self: *ScriptDriver, host: *Host, delivery: script.Delivery) void
+    /// ```
     ScriptDriver: type = void,
 };
 
-/// How a run of the card behaves, as its flags say:
+/// The card's flags:
 ///
 /// ```sh
 /// --scene <name>       hold one scene; without it, the scenes in turn, a frame each, while --frames is given, and rest otherwise
@@ -109,19 +104,14 @@ pub const Options = struct {
         return options;
     }
 
-    /// The scene of frame `index`, counted from 0.
     pub fn sceneOf(options: Options, index: u64) Scene {
         if (options.scene) |held| return held;
         return if (options.frame_limit != null) .inTurn(index) else .rest;
     }
 };
 
-/// The card as `zui_app` runs an application on `config.Host`, drawn by
-/// `config.Renderer` in `config.Text`'s fonts, laid out for the placement
-/// the renderer draws. It counts the renderer's `layer_overflows` and
-/// `glyphOverflows()` when the renderer counts them. Its `init` takes its
-/// `Options` from the process's arguments; a target that does more holds
-/// an `App` and calls `initWith`, with `startOf` its own `Start`.
+/// The card as a `zui_app` application, its `Options` taken from the
+/// process's arguments; a target that does more holds an `App` and calls `initWith`.
 pub fn App(comptime config: Config) type {
     return struct {
         const Self = @This();
@@ -182,8 +172,7 @@ pub fn App(comptime config: Config) type {
             app.script_run = try ScriptRun.create(start.gpa, start.io, start.text, &app.card);
         }
 
-        /// `start`, a `zui_app.Start` of a target's application around
-        /// this one, as this one's.
+        /// `start` of a target's application around this one, as this one's.
         pub fn startOf(start: anytype) zui_app.Start(Self) {
             return .{ .gpa = start.gpa, .io = start.io, .process = start.process, .host = start.host, .renderer = start.renderer, .text = start.text, .waker = start.waker, .windows = {} };
         }
@@ -237,8 +226,6 @@ pub fn App(comptime config: Config) type {
             if (script_run.finished()) app.closeHost();
         }
 
-        /// Hands the script's next input to the host, counts the frame and
-        /// closes the host at the frame limit.
         pub fn zuiLoader(app: *Self, _: *const Ui, _: std.Io) void {
             if (runs_script) if (app.pending_delivery) |delivery| {
                 app.script_driver.deliver(app.host, delivery);
@@ -250,27 +237,16 @@ pub fn App(comptime config: Config) type {
             if (app.options.frame_limit) |limit| if (app.frames_drawn == limit) app.closeHost();
         }
 
-        /// Ends the run after this frame, on a host that can close its window.
         pub fn closeHost(app: *Self) void {
             if (@hasDecl(Host, "close")) app.host.close() else std.log.err("zui_test_card: {s} cannot close its window, so the run goes on", .{@typeName(Host)});
         }
     };
 }
 
-/// Runs `Target`, a target's application around a card's `App` or the
-/// `App` itself, as `zui_app.run` does, then logs how its `--script`
-/// ended, once the host has given back the terminal or closed its window.
-/// Fails with `error.ScriptFailed` when a step failed or the run ended
-/// first, and then with `error.TestCardRunNotClean` when a `--frames` run
-/// had a frame that was not ok or an overflow. `Target` declares
-/// `pub fn scriptOutcome(*const Target) script.Outcome` and
-/// `pub fn runWasClean(*const Target) bool`.
-///
-/// ```zig
-/// pub fn main(init: std.process.Init) !void {
-///     try zui_test_card.run(App, init, .{ .title = "zui test card (gpu)", .size = zui_test_card.window_size });
-/// }
-/// ```
+/// Runs `Target`, an `App` or a target's application around one, as
+/// `zui_app.run` does, then logs how its `--script` ended. Fails with
+/// `error.ScriptFailed` or `error.TestCardRunNotClean`. `Target` declares
+/// `scriptOutcome` and `runWasClean`.
 pub fn run(comptime Target: type, init: std.process.Init, options: zui_app.Options) !void {
     const session = try init.gpa.create(zui_app.Session(Target));
     defer init.gpa.destroy(session);

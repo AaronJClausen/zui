@@ -19,15 +19,11 @@ pub const Action = union(enum) {
 
 /// Where the pointer goes.
 pub const Aim = union(enum) {
-    /// Over the `identity` region, which takes no input, where the scenes
-    /// rest it.
     resting,
-    /// The point at `fraction` of the element's width and height in the
-    /// last frame; past 1 is beyond its end.
+    /// `fraction` of the element's size in the last frame; past 1 is beyond its end.
     element: struct { id: zui.Id, fraction: [2]f32 = .{ 0.5, 0.5 } },
 };
 
-/// What the card shows once a step's actions have settled.
 pub const Expected = struct {
     values: Values = .{},
     field: []const u8 = "zui",
@@ -49,7 +45,7 @@ const clicked: Values = .{ .clicks = 1 };
 const unchecked: Values = .{ .clicks = 1, .checked = false };
 const slid: Values = .{ .clicks = 1, .checked = false, .level = 1 };
 
-/// The script `--script` runs, each step checked once its actions settle.
+/// The script `--script` runs.
 pub const steps = [_]Step{
     .{ .does = "hover the button", .actions = &.{pointAt(ids.button)}, .expected = .{ .matches_scene = .hovered } },
     .{ .does = "press the button", .actions = &.{.press}, .expected = .{ .focused = ids.button, .matches_scene = .pressed } },
@@ -75,8 +71,7 @@ pub const steps = [_]Step{
 
 pub const step_failed_by_broken_button = 1;
 
-/// One action as a host is handed it, its positions in the card's layout
-/// units.
+/// One action as a host is handed it, positions in the card's layout units.
 pub const Input = union(enum) {
     pointer_move: [2]f32,
     press: [2]f32,
@@ -85,20 +80,16 @@ pub const Input = union(enum) {
     text: []const u8,
 };
 
-/// What a host delivers before the card's next frame: the next input, if
-/// the script has one, and the pointer as the script holds it, which a host
-/// that samples its input's state reports every frame.
+/// What a host delivers before the card's next frame. The pointer is sent
+/// every frame for hosts that sample their input state.
 pub const Delivery = struct {
     input: ?Input = null,
     pointer: [2]f32,
     primary_down: bool,
 };
 
-/// What the identity region names the scene in a scripted run, in the
-/// card's frame and in the scene's it is compared with.
 pub const scene_caption = "script";
 
-/// Why a step failed.
 pub const Failure = struct {
     step_index: usize = 0,
     buffer: [2048]u8 = undefined,
@@ -111,7 +102,6 @@ pub const Failure = struct {
 
 /// How a scripted run ended.
 pub const Outcome = union(enum) {
-    /// No `--script`.
     not_asked,
     /// The host has no way to deliver the script's input.
     unsupported,
@@ -120,7 +110,6 @@ pub const Outcome = union(enum) {
     passed,
     failed: Failure,
 
-    /// Whether the run fails the process.
     pub fn fails(outcome: Outcome) bool {
         return outcome == .unfinished or outcome == .failed;
     }
@@ -136,11 +125,9 @@ pub const Outcome = union(enum) {
     }
 };
 
-/// The script run against `Card(Ui)`, in a scripted card's frames: each
-/// step's actions handed out one a frame for the host to deliver, then,
-/// once they settle, the values the `controls` region prints, the focus,
-/// and the step's scene, drawn with those values by a reference card in a
-/// context of its own, compared command by command with the card's frame.
+/// The script run against a scripted card, its actions handed to the host
+/// one a frame. Once they settle, the values, the focus and the frame are
+/// checked, the frame against a reference card's, command by command.
 pub fn Run(comptime Ui: type) type {
     return struct {
         const Self = @This();
@@ -162,8 +149,7 @@ pub fn Run(comptime Ui: type) type {
             text_bytes: [256]u8,
         };
 
-        /// A run of the script on `scripted`, which it makes scripted, its
-        /// reference card in `gpa` measuring with `text`.
+        /// A run of the script on `scripted`, which it makes scripted.
         pub fn create(gpa: std.mem.Allocator, io: std.Io, text: anytype, scripted: *CardOnUi) !*Self {
             const run = try gpa.create(Self);
             errdefer gpa.destroy(run);
@@ -187,8 +173,7 @@ pub fn Run(comptime Ui: type) type {
             return run.outcome != .unfinished;
         }
 
-        /// After each of the scripted card's frames: checks the step whose
-        /// actions have settled, and returns what the host delivers before
+        /// Checks a settled step and returns what the host delivers before
         /// the next frame, or null once the script has passed or failed.
         pub fn afterFrame(run: *Self, card: *const CardOnUi, ui: *const Ui, frame: *const Ui.Frame) ?Delivery {
             if (run.finished()) return null;
@@ -306,7 +291,6 @@ pub fn Run(comptime Ui: type) type {
     };
 }
 
-/// The values as the `controls` region prints them.
 fn printedValues(buffer: []u8, values: Values, field: []const u8) []const u8 {
     return std.fmt.bufPrint(buffer, "clicks {d}, {s}, {d:.2}, \"{s}\"", .{ values.clicks, if (values.checked) "on" else "off", values.level, field }) catch buffer;
 }

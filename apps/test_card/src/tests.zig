@@ -22,7 +22,6 @@ const renderers = .{
     FakeRenderer(false, cells),
 };
 
-/// The checks of the card's scenes on `Renderer`.
 fn SceneChecks(comptime Renderer: type) type {
     return struct {
         const Harness = headless.Harness(Renderer);
@@ -191,8 +190,6 @@ test "every scene's frame is its approved snapshot, in pixels and in cells" {
     }
 }
 
-/// The script run headlessly on `Renderer`, each input handed to the card
-/// as the event a host would make of it.
 fn ScriptChecks(comptime Renderer: type) type {
     return struct {
         const Harness = headless.Harness(Renderer);
@@ -282,8 +279,6 @@ test "the card's options are its flags" {
     try testing.expect((try test_card.Options.parse(&.{ "test-card", "--script", "--hidden" })).script);
 }
 
-/// Opens a window of the card's size that closes after five frames, and
-/// hands the card a pointer and a key of its own, which it ignores.
 const TestHost = struct {
     pub const zui_surfaces: zui.SurfaceKinds = .initOne(.offscreen);
 
@@ -343,7 +338,7 @@ test "a --frames run is clean when every frame was ok and nothing overflowed, an
         const App = test_card.App(.{ .Host = TestHost, .Renderer = Renderer, .Text = zui_truetype.Text, .renderer_name = "a fake renderer" });
         var session: zui_app.Session(App) = undefined;
         try session.start(.{ .gpa = testing.allocator, .io = testing.io }, .{ .notify = ignoreNotice });
-        // Past the host's five frames, so the card never asks a host that cannot close to close.
+        // Past the host's five frames.
         session.app.options.frame_limit = 6;
         while (try session.frame()) {}
         session.stop();
@@ -394,7 +389,6 @@ test "the lines that differ between two texts are named with their neighbours an
     try expectLines(&.{.{ .change = .drawn_only, .number = 1, .text = "only" }}, missing);
 }
 
-/// The review on `Renderer`'s context, declared without a host and driven by keys.
 fn ReviewChecks(comptime Renderer: type) type {
     return struct {
         const Harness = headless.Harness(Renderer);
