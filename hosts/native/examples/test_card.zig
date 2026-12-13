@@ -418,11 +418,11 @@ const ReviewOnHost = struct {
     fn approve(app: *ReviewOnHost, scene: zui_test_card.Scene) void {
         app.card_review.approve(app.snapshots, scene) catch |err| {
             std.log.err("the {t} scene was not approved: {t}", .{ scene, err });
-            return app.review.screen.say("the {t} scene was not approved: {t}", .{ scene, err });
+            return app.review.screen.showNotice("the {t} scene was not approved: {t}", .{ scene, err });
         };
         app.destroyPictures(scene);
         app.review.screen.approved_count += 1;
-        app.review.screen.say("approved the {t} scene: its image and snapshots are written", .{scene});
+        app.review.screen.showNotice("approved the {t} scene: its image and snapshots are written", .{scene});
         app.review.screen.setDifferences(app.card_review.differing());
     }
 

@@ -271,11 +271,8 @@ pub fn Card(comptime Ui: type) type {
             record.event_count = kept;
         }
 
-        /// Declares `scene`. When the next frame shows another scene,
-        /// `leaving` clears the focus for it, since a scene starts from
-        /// nothing focused. A `scripted` card's dialog is open as its
-        /// input left it, not as `scene` says.
-        pub fn declare(card: *Self, ui: *Ui, scene: Scene, leaving: bool) void {
+        /// A `scripted` card's dialog is open as its input left it, not as `scene` says.
+        pub fn declare(card: *Self, ui: *Ui, scene: Scene, next_scene_differs: bool) void {
             if (!card.scripted) card.dialog_open = scene == .dialog;
             {
                 ui.open(.{
@@ -301,7 +298,7 @@ pub fn Card(comptime Ui: type) type {
                 card.declareLayers(ui);
                 card.declareControls(ui);
             }
-            if (leaving) ui.requestFocus(.none);
+            if (next_scene_differs) ui.requestFocus(.none);
         }
 
         /// Reads where the frame placed what the next record's input aims at.

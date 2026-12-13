@@ -254,8 +254,7 @@ pub fn Screen(comptime Ui: type) type {
             screen.pictures[@intFromEnum(scene)] = pictures;
         }
 
-        /// Says `format`, filled in, under the scene, until the next notice.
-        pub fn say(screen: *Self, comptime format: []const u8, arguments: anytype) void {
+        pub fn showNotice(screen: *Self, comptime format: []const u8, arguments: anytype) void {
             const written: []const u8 = std.fmt.bufPrint(&screen.notice_buffer, format, arguments) catch screen.notice_buffer[0..];
             screen.notice_length = written.len;
         }

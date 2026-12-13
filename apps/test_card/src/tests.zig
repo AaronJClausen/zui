@@ -229,7 +229,7 @@ fn ScriptChecks(comptime Renderer: type) type {
         fn expectBrokenButtonFailsAtItsPress() !void {
             const outcome = try outcomeOf(true);
             try testing.expect(outcome == .failed);
-            try testing.expectEqual(test_card.script.press_step, outcome.failed.step_index);
+            try testing.expectEqual(test_card.script.step_failed_by_broken_button, outcome.failed.step_index);
             try testing.expect(std.mem.indexOf(u8, outcome.failed.message(), "press the button") != null);
         }
     };

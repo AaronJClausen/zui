@@ -32,8 +32,7 @@ pub const Expected = struct {
     values: Values = .{},
     field: []const u8 = "zui",
     focused: zui.Id = .none,
-    /// The scene whose frame, drawn with these values, the card's frame is.
-    scene: ?Scene = null,
+    matches_scene: ?Scene = null,
 };
 
 pub const Step = struct {
@@ -52,14 +51,14 @@ const slid: Values = .{ .clicks = 1, .checked = false, .level = 1 };
 
 /// The script `--script` runs, each step checked once its actions settle.
 pub const steps = [_]Step{
-    .{ .does = "hover the button", .actions = &.{pointAt(ids.button)}, .expected = .{ .scene = .hovered } },
-    .{ .does = "press the button", .actions = &.{.press}, .expected = .{ .focused = ids.button, .scene = .pressed } },
-    .{ .does = "release the button", .actions = &.{.release}, .expected = .{ .values = clicked, .focused = ids.button, .scene = .hovered } },
-    .{ .does = "rest the pointer", .actions = &.{.{ .point_at = .resting }}, .expected = .{ .values = clicked, .focused = ids.button, .scene = .rest } },
-    .{ .does = "click the page, which clears the focus", .actions = &.{ .press, .release }, .expected = .{ .values = clicked, .scene = .rest } },
-    .{ .does = "Tab to the anchor", .actions = &.{.{ .key = .tab }}, .expected = .{ .values = clicked, .focused = ids.tooltip_anchor, .scene = .focused } },
-    .{ .does = "open the dialog with Enter", .actions = &.{.{ .key = .enter }}, .expected = .{ .values = clicked, .scene = .dialog } },
-    .{ .does = "close the dialog with Escape", .actions = &.{.{ .key = .escape }}, .expected = .{ .values = clicked, .focused = ids.tooltip_anchor, .scene = .focused } },
+    .{ .does = "hover the button", .actions = &.{pointAt(ids.button)}, .expected = .{ .matches_scene = .hovered } },
+    .{ .does = "press the button", .actions = &.{.press}, .expected = .{ .focused = ids.button, .matches_scene = .pressed } },
+    .{ .does = "release the button", .actions = &.{.release}, .expected = .{ .values = clicked, .focused = ids.button, .matches_scene = .hovered } },
+    .{ .does = "rest the pointer", .actions = &.{.{ .point_at = .resting }}, .expected = .{ .values = clicked, .focused = ids.button, .matches_scene = .rest } },
+    .{ .does = "click the page, which clears the focus", .actions = &.{ .press, .release }, .expected = .{ .values = clicked, .matches_scene = .rest } },
+    .{ .does = "Tab to the anchor", .actions = &.{.{ .key = .tab }}, .expected = .{ .values = clicked, .focused = ids.tooltip_anchor, .matches_scene = .focused } },
+    .{ .does = "open the dialog with Enter", .actions = &.{.{ .key = .enter }}, .expected = .{ .values = clicked, .matches_scene = .dialog } },
+    .{ .does = "close the dialog with Escape", .actions = &.{.{ .key = .escape }}, .expected = .{ .values = clicked, .focused = ids.tooltip_anchor, .matches_scene = .focused } },
     .{ .does = "Tab to the button", .actions = &.{.{ .key = .tab }}, .expected = .{ .values = clicked, .focused = ids.button } },
     .{ .does = "Tab to the checkbox", .actions = &.{.{ .key = .tab }}, .expected = .{ .values = clicked, .focused = ids.checkbox } },
     .{ .does = "uncheck the checkbox with Space", .actions = &.{.{ .key = .space }}, .expected = .{ .values = unchecked, .focused = ids.checkbox } },
@@ -74,8 +73,7 @@ pub const steps = [_]Step{
     .{ .does = "type into the text field", .actions = &.{.{ .type_text = " ok" }}, .expected = .{ .values = slid, .field = "zui ok", .focused = ids.text_field } },
 };
 
-/// The step a broken button fails the script at.
-pub const press_step = 1;
+pub const step_failed_by_broken_button = 1;
 
 /// One action as a host is handed it, its positions in the card's layout
 /// units.
@@ -264,7 +262,7 @@ pub fn Run(comptime Ui: type) type {
                 run.fail("{s} has focus, expected {s}", .{ nameOf(focused), nameOf(expected.focused) });
                 return false;
             }
-            const scene = expected.scene orelse return true;
+            const scene = expected.matches_scene orelse return true;
             return run.matchesScene(scene, expected, frame);
         }
 
