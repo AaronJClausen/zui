@@ -91,6 +91,7 @@ const WindowCaptures = struct {
     }
 };
 
+// A global, because the session makes the application from its type alone.
 var window_captures: ?*WindowCaptures = null;
 
 // A host that paces frames by its display treats a window whose frame stays
@@ -190,6 +191,7 @@ const WindowCaptureApp = struct {
         captures.references[@intFromEnum(scene)] = try captures.check.captureReference(captures.gpa, size, frame);
     }
 
+    /// Runs after the frame is presented, because the run sets `render_thread = false`.
     pub fn zuiLoader(app: *WindowCaptureApp, _: *const Ui, _: std.Io) void {
         const captures = app.captures;
         defer captures.frames += 1;
@@ -329,6 +331,7 @@ const ReviewArguments = struct {
     }
 };
 
+// A global, because the session makes the application from its type alone.
 var review_arguments: ReviewArguments = undefined;
 
 fn reviewAgainstApproved(init: std.process.Init, arguments: []const [:0]const u8) !void {
