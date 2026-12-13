@@ -190,6 +190,7 @@ pub fn HostOn(comptime Platform: type) type {
 
         const PendingClipboardRead = struct { id: u32, request: zui.ServiceRequest, sink: zui.ServiceSink };
 
+        /// One read at a time: another while one waits is `Busy`.
         pub const zuiClipboard = struct {
             pub fn write(host: *Self, text: []const u8) zui.ServiceError!void {
                 if (text.len > clipboard_text_capacity) return error.TooLarge;

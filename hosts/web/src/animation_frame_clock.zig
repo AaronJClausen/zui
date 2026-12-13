@@ -72,6 +72,7 @@ pub const AnimationFrameClock = struct {
         return self.nextAnimationFrameAfterLocked(instant);
     }
 
+    /// Ready unless the last frame is unanswered; once it is overdue, `input_waits` makes it ready too.
     pub fn read(self: *AnimationFrameClock, now: zui.Instant, input_waits: bool) zui.FrameClock {
         self.acquire();
         defer self.lock.unlock();
