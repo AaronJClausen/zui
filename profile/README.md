@@ -231,6 +231,11 @@ zui-profile: the machine was set up on 2026-11-28 at 06:00 and not restored; run
 
 The date and time are UTC, as the file records them.
 
+It does not shield a core, take a hyperthread sibling offline or turn
+address randomization off (`setarch -R`); those stay with you, as
+[*Quieting the machine*](../docs/benchmarking.md#quieting-the-machine)
+says.
+
 Last, it lists what it cannot change and should be closed or paused:
 each process that used more than a twentieth of a core while it watched
 for a second, the compositor (Hyprland, KWin, Mutter, Weston, Sway and

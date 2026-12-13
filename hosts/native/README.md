@@ -28,6 +28,9 @@ const App = struct {
 };
 ```
 
+A host reports data dragged over its window as `drag_over` events. `Ui`
+ignores them and keeps `data_dropped`.
+
 The host must not move between `init` and `deinit`, since its window
 thread (on Windows) and the compositor's listeners (on Linux) hold a
 pointer to it, as does the Linux host's signal handler. `forced_scale`,
@@ -717,7 +720,10 @@ its level. Each offers the pattern that stands for what it does: Toggle
 on a checkbox, ExpandCollapse on a dropdown or disclosure, RangeValue on
 a slider, Value on a text field or dropdown, SelectionItem on an option
 or radio, Selection on a list, Scroll on a scroll container, Window on a
-dialog, and Invoke on what is left that clicks.
+dialog, and Invoke on what is left that clicks. A scroll container
+reports its view as `SemanticNode.scroll`, a `SemanticScroll` of the
+view's offset, its content's size, its viewport's size and its axes,
+which Scroll reads its percentages and view size from.
 
 A client's requests arrive in the next record as the actions that answer
 them: Invoke, Toggle, Expand, Collapse and Select as `invoke`, answered
