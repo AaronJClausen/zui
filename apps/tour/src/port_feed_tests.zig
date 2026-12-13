@@ -6,8 +6,6 @@ const port = tour.port;
 
 const testing = std.testing;
 
-/// A feed and the sources it publishes into, made once on the heap; from
-/// here on nothing allocates.
 const Fixture = struct {
     feed: port_feed.PortFeed,
     snapshot: port_feed.SnapshotSource = .{},
@@ -28,7 +26,6 @@ const Fixture = struct {
         testing.allocator.destroy(fixture);
     }
 
-    /// What a frame would read now.
     fn latest(fixture: *Fixture) *const port_feed.Snapshot {
         fixture.snapshot.zuiSwap();
         return fixture.snapshot.zuiView().getPtr().?;

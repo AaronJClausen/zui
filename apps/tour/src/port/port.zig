@@ -7,11 +7,9 @@ pub const Front = weather_model.Front;
 pub const Weather = weather_model.Weather;
 pub const scenarios = @import("scenarios.zig");
 
-/// Simulated seconds in one step of the model.
 pub const tick_seconds = 10;
 pub const seconds_per_day = 86_400;
 
-/// How much the model holds, fixed when it is made.
 pub const Capacity = struct {
     vessels: u16 = 96,
     events: u32 = 512,
@@ -23,8 +21,6 @@ pub const Capacity = struct {
 
 pub const Kind = enum(u8) { container, bulk, reefer, ro_ro };
 
-/// Where a vessel's call stands. The first four are planned by the
-/// harbourmaster; from `cleared` on, the ship reports them.
 pub const Phase = enum(u8) {
     announced,
     requested,
@@ -56,22 +52,20 @@ pub const VesselName = struct {
 };
 
 pub const Vessel = struct {
-    /// Unique for the run; commands name vessels by it.
     serial: u32,
     name: VesselName,
     kind: Kind,
     length_metres: u16,
     draft_decimetres: u16,
-    /// Cargo moves to discharge here.
+    /// Cargo moves to discharge.
     moves: u32,
     reefer_units: u16 = 0,
-    /// The master files the berth request from the captain portal, so the
-    /// model files none for this vessel.
+    /// The model files no berth request for her.
     master_files_request: bool = false,
     phase: Phase = .announced,
     motion: Motion = .at_sea,
     position_decimetres: [2]i32 = .{ 0, 0 },
-    /// The direction it last moved in, in thousandths.
+    /// In thousandths.
     heading: [2]i16 = .{ 0, -1000 },
     lane: u8 = 0,
     distance_to_pilot_station_decimetres: u32 = 0,
@@ -110,7 +104,6 @@ const berth_gap_decimetres = 200;
 const berth_lengths = [_]u16{ 300, 320, 280, 260, 200, 220 };
 const berth_depths = [_]u16{ 150, 150, 150, 155, 110, 125 };
 
-/// The six berths along the quay, west to east.
 pub const berth_plans: [berth_lengths.len]BerthPlan = plans: {
     var plans: [berth_lengths.len]BerthPlan = undefined;
     var west: i32 = -8_400;
@@ -124,7 +117,7 @@ pub const berth_plans: [berth_lengths.len]BerthPlan = plans: {
 pub const berth_count = berth_plans.len;
 
 pub const Berth = struct {
-    /// The serial of the vessel holding it, or 0.
+    /// 0 when free.
     occupant: u32 = 0,
     closed_until: u32 = 0,
 };
@@ -136,12 +129,11 @@ pub const pilot_count = 3;
 pub const pilot_station_decimetres: [2]i32 = .{ 0, 60_000 };
 pub const turning_basin_decimetres: [2]i32 = .{ 0, 4_000 };
 pub const anchorage_decimetres: [2]i32 = .{ 30_000, 70_000 };
-/// How far out the approach lanes are drawn: a vessel nearer than this is
-/// on the chart.
+/// A vessel nearer than this is on the chart.
 pub const lane_length_decimetres = 540_000;
-/// The approach lanes' directions from the pilot station, in thousandths.
+/// From the pilot station, in thousandths.
 pub const lane_directions = [_][2]i32{ .{ 0, 1000 }, .{ 707, 707 }, .{ -707, 707 } };
-/// The channel's charted depth, before the tide.
+/// Before the tide.
 pub const channel_depth_decimetres = 110;
 
 const anchoring_distance_decimetres = 120_000;
@@ -166,7 +158,6 @@ pub const ReeferStack = struct {
 };
 
 pub const reefer_stack_names = [_][]const u8{ "A", "B", "C", "D" };
-/// The coldest and warmest set points a reefer stack takes.
 pub const reefer_set_point_lowest_decidegrees = -300;
 pub const reefer_set_point_highest_decidegrees = 200;
 const reefer_hysteresis_decidegrees = 15;
@@ -179,8 +170,7 @@ pub const Grid = struct {
     load_kilowatts: u32 = 0,
     cranes_throttled: bool = false,
     breaker_open_until: u32 = 0,
-    /// The controller sheds cranes, not reefers, while the load is over
-    /// the soft cap.
+    /// The controller sheds cranes instead of deferring reefers.
     reefers_first: bool = false,
     shed_crane_bits: u8 = 0,
 
@@ -201,15 +191,7 @@ fn craneBit(crane: usize) u8 {
     return @as(u8, 1) << @intCast(crane);
 }
 
-/// What a `reefer_set_point_changed` event's value says: the stack and its
-/// new set point.
-///
-/// ```zig
-/// if (event.kind == .reefer_set_point_changed) {
-///     const change: port.SetPointChange = .fromValue(event.value);
-///     show(port.reefer_stack_names[change.stack], change.set_point_decidegrees);
-/// }
-/// ```
+/// Packed into a `reefer_set_point_changed` event's value.
 pub const SetPointChange = struct {
     stack: u8,
     set_point_decidegrees: i16,
@@ -234,7 +216,6 @@ pub const yard_block_count = yard_block_names.len;
 const truck_box_seconds = 60;
 const train_box_seconds = 150;
 
-/// The yard block a crane stacks its boxes in, when they are not reefers.
 pub fn yardBlockOfCrane(crane: usize) usize {
     return crane * yard_block_count / crane_count;
 }
@@ -242,8 +223,6 @@ pub fn yardBlockOfCrane(crane: usize) usize {
 pub const reefer_yard_part = yard_block_count;
 pub const yard_part_count = yard_block_count + 1;
 
-/// Boxes in a part of the yard, and how many it has sent on since the run
-/// began.
 pub const YardPart = struct {
     boxes: u32 = 0,
     to_gate: u32 = 0,
@@ -271,7 +250,6 @@ pub const YardPart = struct {
 
 pub const Commodity = enum(u8) { bunker_fuel, freight_index, grain, iron_ore };
 
-/// The port's rules, which the model, and so every page, follows.
 pub const Rules = struct {
     under_keel_clearance_decimetres: u16 = 8,
     berthing_wind_limit_deciknots: u16 = 350,
@@ -283,9 +261,8 @@ pub const Rules = struct {
     grid_soft_cap_kilowatts: u32 = 4_500,
     grid_rating_kilowatts: u32 = 5_000,
     deferral_warming_limit_decidegrees: i16 = 40,
-    /// The model accepts, queues, clears and releases vessels itself.
     automatic_planning: bool = true,
-    /// Seconds after midnight, in port time; trucks leave only between.
+    /// Seconds after midnight.
     gate_opens_at: u32 = 6 * 3600,
     gate_closes_at: u32 = 22 * 3600,
 
@@ -317,10 +294,7 @@ pub const Command = union(enum) {
     report_delay: struct { vessel: u32, seconds: u32 },
     assign_crane: struct { crane: u8, berth: u8 },
     pause_crane_shift: struct { paused: bool },
-    /// Restores every deferred reefer stack and has the grid's controller
-    /// shed cranes instead, or, with `first` false, defer reefers again.
     put_reefers_first: struct { first: bool },
-    /// Refused unless between the lowest and highest set points.
     set_reefer_set_point: struct { stack: u8, set_point_decidegrees: i16 },
     /// `vessel` 0: a box that came by road.
     raise_damage_claim: struct { vessel: u32, manifest_line: u32 },
@@ -328,9 +302,7 @@ pub const Command = union(enum) {
     set_conditions: Conditions,
 };
 
-/// How hard the training environment runs its scenario: how strong its
-/// fronts blow and how many ships it sends, against the scenario as
-/// written, which is 100%.
+/// Percent of the scenario as written.
 pub const Conditions = struct {
     weather_severity_percent: u16 = 100,
     traffic_percent: u16 = 100,
@@ -338,7 +310,6 @@ pub const Conditions = struct {
     pub const most_weather_severity_percent = 200;
     pub const most_traffic_percent = 300;
 
-    /// A front's share of the wind, the gusts or the waves, at this severity.
     pub fn scaledByWeather(conditions: Conditions, value: u32) u32 {
         return value * conditions.weather_severity_percent / 100;
     }
@@ -409,7 +380,7 @@ pub const EventKind = enum(u8) {
 pub const Event = struct {
     at: u32,
     kind: EventKind,
-    /// The vessel's serial, or 0.
+    /// 0 for none.
     vessel: u32 = 0,
     value: i32 = 0,
 };
@@ -435,8 +406,6 @@ pub const Incident = struct {
     wind_deciknots: u16 = 0,
 };
 
-/// When a vessel has the water she needs in the channel, in seconds of the
-/// scenario.
 pub const TideWindow = struct { opens: u32, closes: u32 };
 
 pub const shortest_tide_window_seconds = 1800;
@@ -464,13 +433,10 @@ pub fn nextTideWindowFrom(tide: Tide, rules: Rules, draft_decimetres: u16, from:
     return if (opens) |window_opens| .{ .opens = window_opens, .closes = at } else null;
 }
 
-/// A command and the tick it was applied at, so a run can be replayed.
 pub const LoggedCommand = struct { tick: u32, command: Command };
 
-/// A command a scenario gives at an instant, as a recorded run does.
 pub const ScriptedCommand = struct { at: u32, command: Command };
 
-/// A vessel a scenario starts with, at the stage of its call it gives.
 pub const StartingVessel = struct {
     name: VesselName,
     kind: Kind,
@@ -480,8 +446,7 @@ pub const StartingVessel = struct {
     reefer_units: u16 = 0,
     master_files_request: bool = false,
     phase: Phase,
-    /// For a vessel still at sea: seconds from the start until it reaches
-    /// the pilot station.
+    /// Until she reaches the pilot station.
     arrives_in_seconds: u32 = 0,
     berth: ?u8 = null,
     discharged_permille: u16 = 0,
@@ -504,8 +469,7 @@ pub const Scenario = struct {
     rules: Rules = .{},
 };
 
-/// A ring that keeps its newest `capacity` items, each numbered from 0 in
-/// the order written, so each reader keeps its own place.
+/// Keeps the newest `capacity` items; each reader keeps its own cursor.
 pub fn Ring(comptime Item: type, comptime capacity: u32) type {
     return struct {
         const Self = @This();
@@ -518,8 +482,7 @@ pub fn Ring(comptime Item: type, comptime capacity: u32) type {
             ring.written += 1;
         }
 
-        /// The items written since `cursor.*`, oldest first; those
-        /// overwritten before they were read are counted in `missed`.
+        /// Oldest first; items overwritten before they were read count in `missed`.
         pub fn read(ring: *const Self, cursor: *u64) Reader {
             const oldest = ring.written -| capacity;
             const missed = oldest -| cursor.*;
@@ -542,9 +505,7 @@ pub fn Ring(comptime Item: type, comptime capacity: u32) type {
     };
 }
 
-/// The Port of Saltmere: a pure function of its scenario, its seed and
-/// the commands it is given, stepped `tick_seconds` at a time, in
-/// storage fixed when it is made.
+/// The same scenario, seed and commands give the same run.
 ///
 /// ```zig
 /// var port: Port(.{}) = undefined;
@@ -612,7 +573,6 @@ pub fn Port(comptime capacity: Capacity) type {
             port.initWith(scenario, .{});
         }
 
-        /// `init`, with the scenario run under `conditions`.
         pub fn initWith(port: *Self, scenario: *const Scenario, conditions: Conditions) void {
             port.* = .{
                 .scenario = scenario,
@@ -635,8 +595,6 @@ pub fn Port(comptime capacity: Capacity) type {
             port.grid.load_kilowatts = port.gridLoad();
         }
 
-        /// Takes a command for the next tick; false when the queue is full,
-        /// which is counted.
         pub fn submit(port: *Self, command: Command) bool {
             if (port.pending_count == capacity.pending_commands) {
                 port.refused_commands += 1;
@@ -647,8 +605,6 @@ pub fn Port(comptime capacity: Capacity) type {
             return true;
         }
 
-        /// Steps the model through `seconds` of simulated time; what is left
-        /// of a tick waits for the next call.
         pub fn advance(port: *Self, seconds: u32) void {
             port.carried_seconds += seconds;
             while (port.carried_seconds >= tick_seconds) {
@@ -709,8 +665,7 @@ pub fn Port(comptime capacity: Capacity) type {
             return port.command_log[0..@min(port.logged_commands, capacity.command_log)];
         }
 
-        /// A hash of everything the model holds, written byte by byte in
-        /// little-endian order, so equal runs agree on every target.
+        /// Little-endian, so equal runs agree on every target.
         pub fn checksum(port: *const Self) u64 {
             var hasher = std.hash.Wyhash.init(port.scenario.seed);
             const hash = HashWriter{ .hasher = &hasher };
@@ -915,9 +870,6 @@ pub fn Port(comptime capacity: Capacity) type {
             port.emit(.cleared, serial, berth_index);
         }
 
-        /// The vessels bound in, from a request on to their clearance, that
-        /// have a tide window under the rules now and would have none under
-        /// `rules`.
         fn tideWindowsWithdrawnBy(port: *const Self, rules: Rules) u32 {
             var withdrawn: u32 = 0;
             for (port.vessels, port.vessel_in_use) |candidate, in_use| {
@@ -1122,8 +1074,7 @@ pub fn Port(comptime capacity: Capacity) type {
             }
         }
 
-        /// The free berth that fits it with the least room to spare, or the
-        /// fitting berth that frees first.
+        /// The shortest free berth that fits; failing that, the shortest occupied one.
         fn bestBerth(port: *const Self, candidate: Vessel) ?u8 {
             var best: ?u8 = null;
             for (berth_plans, 0..) |plan, index| {
@@ -1357,7 +1308,6 @@ pub fn Port(comptime capacity: Capacity) type {
             return active;
         }
 
-        /// The working crane the controller sheds next: the last by index.
         fn lastActiveCrane(port: *Self) ?usize {
             if (!port.cranesWorking()) return null;
             var crane: usize = crane_count;
@@ -1380,10 +1330,6 @@ pub fn Port(comptime capacity: Capacity) type {
             return load;
         }
 
-        /// Reefers cycle around their set points; when they and the cranes
-        /// draw more than the soft cap, the controller defers the coldest
-        /// stack, then slows the cranes, and restores both as load falls.
-        /// With the reefers first it defers none, and sheds cranes instead.
         fn balanceGrid(port: *Self) void {
             for (&port.reefers, 0..) |*stack, index| {
                 const deferred = stack.deferred_until > port.now;
@@ -1430,9 +1376,6 @@ pub fn Port(comptime capacity: Capacity) type {
             port.grid.load_kilowatts = load;
         }
 
-        /// Sheds one more working crane while the load is over the cap, or
-        /// puts the first shed one back once another crane fits under it;
-        /// the grid's load after.
         fn shedOrRestoreCrane(port: *Self, load: u32, cap: u32) u32 {
             if (load > cap) {
                 const crane = port.lastActiveCrane() orelse return load;
@@ -1478,7 +1421,6 @@ pub fn Port(comptime capacity: Capacity) type {
     };
 }
 
-/// Moves `moving` toward `target` by one tick at `speed`; true once it is there.
 fn moveToward(moving: *Vessel, target: [2]i32, speed: u16) bool {
     const step_decimetres: i64 = speed;
     const dx: i64 = target[0] - moving.position_decimetres[0];

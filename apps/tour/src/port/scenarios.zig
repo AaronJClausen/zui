@@ -6,9 +6,6 @@ fn at(hours: u32, minutes: u32) u32 {
     return hours * hour + minutes * 60;
 }
 
-/// A spring tide's morning: four vessels alongside or on their way, the
-/// captain portal's Aster Meridian due at the afternoon's high water, and
-/// a front from 11:00.
 pub const spring_tides: port.Scenario = .{
     .name = "Spring tides",
     .seed = 0x5A17_3E2E,
@@ -29,10 +26,7 @@ pub const spring_tides: port.Scenario = .{
 
 pub const night_gale_kestrel_ore_serial = 1;
 
-/// The night of the allision at berth 4, as recorded: Kestrel Ore cleared
-/// with two tugs at 02:41 in a rising gale, and one of them cast off at
-/// 03:08, under the rules of the time, which let a vessel under 250 m
-/// berth with one.
+/// Recorded allision: the 250 m large-vessel limit let Kestrel Ore (229 m) berth with one tug.
 pub const night_gale: port.Scenario = .{
     .name = "Night gale",
     .seed = 0x0312_B4B4,
@@ -54,7 +48,6 @@ pub const night_gale: port.Scenario = .{
     .rules = .{ .large_vessel_metres = 250, .automatic_planning = false },
 };
 
-/// The height of the season: forty arrivals a day and a tight grid.
 pub const peak_season: port.Scenario = .{
     .name = "Peak season",
     .seed = 0x9EA5_0040,
@@ -68,7 +61,6 @@ pub const peak_season: port.Scenario = .{
     .rules = .{ .grid_soft_cap_kilowatts = 4_000 },
 };
 
-/// A calm Sunday: three arrivals, light air, the gate shut.
 pub const quiet_sunday: port.Scenario = .{
     .name = "Quiet Sunday",
     .seed = 0x5_0DA7,

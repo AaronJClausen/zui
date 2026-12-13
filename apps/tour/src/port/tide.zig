@@ -1,8 +1,8 @@
 const std = @import("std");
 
-/// A fraction of a turn: a whole turn is this many.
+/// Phase units in a whole turn.
 pub const turn: u32 = 1 << 16;
-/// What `sine` returns at a quarter turn.
+/// `sine` at a quarter turn.
 pub const sine_scale: i64 = 1 << 20;
 
 const table_steps = 256;
@@ -17,8 +17,7 @@ const sine_table: [table_steps + 1]i64 = table: {
     break :table table;
 };
 
-/// The sine of `phase` turns in `turn`ths, times `sine_scale`, the same on
-/// every target and in every optimize mode.
+/// A table, so it is equal on every target and optimize mode.
 pub fn sine(phase: u32) i64 {
     const wrapped = phase % turn;
     const index = wrapped >> 8;
@@ -28,12 +27,10 @@ pub fn sine(phase: u32) i64 {
     return from + @divTrunc((to - from) * fraction, 256);
 }
 
-/// A semidiurnal tide: two high waters a day, 12 h 25 min apart.
 pub const Tide = struct {
     mean_millimetres: i32 = 2600,
     amplitude_millimetres: i32 = 1600,
     period_seconds: u32 = 44_712,
-    /// The first high water, in seconds of the scenario's first day.
     high_water_at: u32 = 0,
 
     pub fn heightAt(tide: Tide, seconds: u32) i32 {
@@ -41,7 +38,6 @@ pub const Tide = struct {
         return tide.mean_millimetres + @as(i32, @intCast(swing));
     }
 
-    /// Rising water is the flood, falling the ebb.
     pub fn isRising(tide: Tide, seconds: u32) bool {
         const phase = tide.phaseAt(seconds);
         return phase >= 3 * turn / 4 or phase < turn / 4;

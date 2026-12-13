@@ -1,4 +1,3 @@
-/// A front passing over the port: its wind rises, holds and eases.
 pub const Front = struct {
     starts_at: u32,
     rises_seconds: u32,
@@ -7,7 +6,7 @@ pub const Front = struct {
     peak_wind_deciknots: u16,
     gusts_deciknots: u16 = 0,
     waves_centimetres: u16 = 0,
-    /// The wind's direction while it blows, in degrees it comes from.
+    /// Where it blows from.
     direction_degrees: u16 = 250,
 
     pub fn endsAt(front: Front) u32 {
@@ -24,7 +23,6 @@ pub const Front = struct {
     }
 };
 
-/// What the port's weather station reads.
 pub const Weather = struct {
     wind_deciknots: u16 = 0,
     gusting_wind_deciknots: u16 = 0,
