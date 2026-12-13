@@ -8,9 +8,8 @@ const design = zui.design;
 const Tokens = design_checks.Tokens;
 const testing = std.testing;
 
-/// Every shipped design's tokens at each named density, in every scheme,
-/// as they were resolved before the factors replaced the density table;
-/// each a hash of every field, so any token that moves fails it.
+/// A hash of every token of each shipped design at each density and scheme,
+/// as resolved before the factors replaced the density table.
 const recorded = [_]Recorded{
     .{ .name = "zui_design.default", .density = .compact, .hash = 0x39a894c707de6579 },
     .{ .name = "zui_design.default", .density = .comfortable, .hash = 0x16e52b1ac4685c2f },

@@ -19,9 +19,8 @@ pub const shipped = [_]design.Design{
     zui_themes.futuristic,   zui_themes.dystopian, zui_themes.alien,
 };
 
-/// The sRGB colors a design language publishes, which its seeds are
-/// converted from. A null status is one whose hue the design moved, so the
-/// default's rules tell it apart under every color adjustment.
+/// The sRGB colors a design publishes, which its seeds are converted from.
+/// A null status is one whose hue the design moved.
 pub const Sources = struct {
     accent: u24,
     neutral: u24,
@@ -30,14 +29,12 @@ pub const Sources = struct {
     success: ?u24,
 };
 
-/// `language` with every surface opaque.
 pub fn withoutMaterials(language: design.Design) design.Design {
     var opaque_language = language;
     opaque_language.materials = .{};
     return opaque_language;
 }
 
-/// `language`'s presets at the spacing and text size `density` names.
 pub fn factorsAt(language: design.Design, density: design.Density) design.Factors {
     var factors = language.factors;
     const named = zui_design.density_factors.get(density);
@@ -46,18 +43,15 @@ pub fn factorsAt(language: design.Design, density: design.Density) design.Factor
     return factors;
 }
 
-/// The spacing step `density` names.
 pub fn spacingOf(density: design.Density) design.Spacing {
     return zui_design.density_factors.get(density).spacing;
 }
 
-/// `language` at `density` in `scheme`, with no color adjustment.
 pub fn preferencesOf(language: design.Design, scheme: zui_design.Scheme, density: design.Density) zui_design.Preferences {
     return preferencesFor(language, scheme, density, .off);
 }
 
-/// `language` at `density` in `scheme`, its end of the contrast dial,
-/// under `color_adjustment`.
+/// `scheme` sets the theme side and its end of the contrast dial.
 pub fn preferencesFor(language: design.Design, scheme: zui_design.Scheme, density: design.Density, color_adjustment: zui_design.ColorAdjustment) zui_design.Preferences {
     return .{
         .theme = scheme.side(),
@@ -68,8 +62,7 @@ pub fn preferencesFor(language: design.Design, scheme: zui_design.Scheme, densit
 }
 
 /// Fails the build, with the resolver's message naming the role, when a
-/// scheme or a density needs `language`'s own seeds repaired; otherwise
-/// counts what was kept, which a design checked this way never has.
+/// scheme or density repairs a seed; otherwise counts the repairs kept.
 pub fn repairsAtComptime(comptime language: design.Design) u32 {
     return comptime count: {
         @setEvalBranchQuota(20_000_000);
@@ -90,8 +83,6 @@ pub fn repairsAtComptime(comptime language: design.Design) u32 {
     };
 }
 
-/// Every checked pair meets its target in every scheme, density and
-/// color adjustment, none of them repaired for contrast.
 pub fn expectEveryPairMeetsItsTarget(language: design.Design) !void {
     for (std.enums.values(zui_design.ColorAdjustment)) |color_adjustment| {
         for (std.enums.values(zui_design.Scheme)) |scheme| {
@@ -116,9 +107,8 @@ pub fn expectEveryPairMeetsItsTarget(language: design.Design) !void {
     }
 }
 
-/// For every color adjustment the user may choose, in every scheme, the status
-/// fills stay apart in lightness under every simulation, none needing a
-/// cue that is not color.
+/// Under every color adjustment and scheme, the status fills stay apart in
+/// lightness under every simulation, with no cue that is not color.
 pub fn expectTheStatusRolesApartForEveryColorAdjustment(language: design.Design) !void {
     const status_roles = [_]design.ColorRole{ .danger, .warning, .success };
     const encoding_tolerance = 0.005;
@@ -141,27 +131,21 @@ pub fn expectTheStatusRolesApartForEveryColorAdjustment(language: design.Design)
     }
 }
 
-/// The hue of `first` and of `second` apart, the short way round, in
-/// degrees.
 pub fn hueDistance(first: f32, second: f32) f32 {
     const apart = @abs(first - second);
     return @min(apart, 360 - apart);
 }
 
-/// Each tween of `motion`, in the order the struct declares them.
 pub fn tweensOf(motion: design.Motion) [9]zui.motion.TweenOptions {
     return .{ motion.state, motion.press, motion.check, motion.popover_enter, motion.popover_exit, motion.dialog_enter, motion.dialog_exit, motion.toast_exit, motion.disclosure };
 }
 
-/// Each spring of `motion`, in the order the struct declares them.
 pub fn springsOf(motion: design.Motion) [4]zui.motion.SpringOptions {
     return .{ motion.toggle, motion.toast_enter, motion.drawer, motion.reorder };
 }
 
-/// A design changes its seeds and bases, never a rule: each role lies
-/// where the default's rules place it from the design's own pages, at the
-/// default's lightness and alpha there, in every scheme, with nothing
-/// repaired.
+/// Each role lies where the default's rules place it from the design's own
+/// bases, at the default's lightness and alpha, with nothing repaired.
 pub fn expectTheDefaultsRules(language: design.Design) !void {
     var default_on_these_bases = zui_design.default;
     default_on_these_bases.bases = language.bases;
@@ -187,8 +171,7 @@ pub fn expectSeedsConvertedFrom(language: design.Design, sources: Sources) !void
     if (sources.success) |success| try expectHueOf(success, language.seeds.success_hue.?);
 }
 
-/// A hue `language` moved from its source's by no more than `most_moved`
-/// degrees.
+/// `hue` is within `most_moved` degrees of `hex`'s.
 pub fn expectHueMovedFrom(hex: u24, hue: f32, most_moved: f32) !void {
     const converted: zui_color.Oklch = .fromColor(.rgb(hex));
     try testing.expect(@abs(converted.hue_degrees - hue) <= most_moved);
@@ -206,8 +189,7 @@ fn expectHueOf(hex: u24, hue: f32) !void {
     try testing.expectApproxEqAbs(converted.hue_degrees, hue, 0.05);
 }
 
-/// The system's accent replaces the seed's: the accent fill is the
-/// system's color, in its hue, in every scheme.
+/// The system's accent replaces the seed's hue in the accent fill.
 pub fn expectTheSystemsAccent(language: design.Design, system_accent: u24) !void {
     const chosen: zui_color.Oklch = .fromColor(.rgb(system_accent));
     for ([_]zui.Environment.Theme{ .light, .dark }) |theme| {
@@ -220,8 +202,6 @@ pub fn expectTheSystemsAccent(language: design.Design, system_accent: u24) !void
     }
 }
 
-/// What the design declares besides its colors reaches its tokens, at
-/// every spacing step, and its presets match its shapes.
 pub fn expectTheDesignsShapesTypeAndMotion(language: design.Design) !void {
     try testing.expectEqual(language.shapes.get(.control), language.factors.corner_radius);
     try testing.expectEqual(null, language.factors.accent);
@@ -244,10 +224,8 @@ pub fn expectTheDesignsShapesTypeAndMotion(language: design.Design) !void {
     }
 }
 
-/// In every scheme and density, the neutral kinds lie in the order of
-/// their depth, each lighter than the one below it or, where white stops
-/// it, as light and told apart by its elevation's rim; and the text of
-/// each emphasis meets its target on every kind.
+/// Each depth is lighter than the one below it or, where white stops it,
+/// as light with the elevation's rim; every emphasis of text meets its target.
 pub fn expectTheKinds(language: design.Design) !void {
     const deepest_first = [_]design.Depth{ .sunken, .page, .surface, .raised, .overlay };
     for (std.enums.values(zui_design.Scheme)) |scheme| {
@@ -285,8 +263,8 @@ fn lightnessOf(color: zui.Color) f32 {
     return zui_color.Oklch.fromColor(color).lightness;
 }
 
-/// Every check a design language passes, but the comptime resolve, which
-/// each language's test calls itself so a failure names it.
+/// Every check but the comptime resolve, which each design's test calls
+/// itself so a failure names it.
 pub fn expectAll(language: design.Design, sources: Sources, system_accent: u24) !void {
     try expectEveryPairMeetsItsTarget(language);
     try expectTheStatusRolesApartForEveryColorAdjustment(language);

@@ -14,8 +14,7 @@ const material_roles = [_]design.ColorRole{ .surface_chrome, .surface_overlay };
 const emphases = [_]design.ColorRole{ .on_surface, .on_surface_muted, .on_surface_accent };
 const opaque_scrim_alpha = 217;
 
-/// A material clearer than any text reads through, so the resolver must
-/// raise it.
+/// Clearer than text can read through, so the resolver must raise it.
 const clear_materials: design.Design.Materials = .{
     .chrome = .{ .blurred = .{ .alpha = 0.2, .radius = 30 } },
     .overlay = .{ .blurred = .{ .alpha = 0.2, .radius = 30 } },

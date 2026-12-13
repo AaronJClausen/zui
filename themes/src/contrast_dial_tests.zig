@@ -6,7 +6,6 @@ const design_checks = @import("design_checks.zig");
 const testing = std.testing;
 const design = zui.design;
 
-/// Nine positions between the contrast dial's ends.
 const between_the_ends = [_]f32{ 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9 };
 
 fn expectNotBelowNormal(target: zui_design.ContrastTarget, at_normal: zui_design.ContrastTarget) !void {

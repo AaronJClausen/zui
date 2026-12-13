@@ -1,29 +1,13 @@
 //! Designs an application resolves with `zui_design` in place of
-//! `zui_design.default`, each a `zui.design.Design` made from presets, seeds,
-//! type, shapes, spacing and motion alone: the design languages of the desktops
-//! zui runs on, Windows' Fluent, GNOME's libadwaita and KDE's Breeze; and
-//! fifteen for kinds of software: professional, tooling, colourful, for
-//! children, nerdy, social, angular, boring and hobby for applications,
-//! fun, maximalist and niche for websites, and futuristic, dystopian and
-//! alien for games. Each keeps the default's rules, so every
-//! one meets the same contrast targets in light, dark and high contrast,
-//! and follows the system's accent through `zui_design.Preferences`.
+//! `zui_design.default`: the design languages of the desktops zui runs on, and
+//! fifteen for kinds of software.
 //!
-//! A design is data and bundles no font: its presets name the
-//! `zui.design.Face` it sets its text in, whose fonts the application
-//! gives once as `zui.design.Typefaces`, such as
-//! `zui_fonts.comic_neue_regular` for `.comic_neue`. Beside each,
-//! `profiles` gives its `Profile`: the `Kind` of software it is for.
+//! A design bundles no font: the application gives the fonts of its
+//! `zui.design.Face` once, as `zui.design.Typefaces`.
 //!
 //! ```zig
-//! const app_design = design: {
-//!     var language = switch (builtin.os.tag) {
-//!         .windows => zui_themes.fluent,
-//!         else => zui_themes.libadwaita,
-//!     };
-//!     language.type.typefaces = &app_typefaces;
-//!     break :design language;
-//! };
+//! var app_design = zui_themes.libadwaita;
+//! app_design.type.typefaces = &app_typefaces;
 //!
 //! // Each frame, before declaring the UI:
 //! const preferences: zui_design.Preferences = .from(ui.environment(), app.choices);
@@ -78,7 +62,7 @@ pub const alien = @import("alien.zig").alien;
 /// Each design's `Profile`, under its design's name.
 ///
 /// ```zig
-/// const kind = @field(zui_themes.profiles, "for_children").kind; // .application
+/// const kind = zui_themes.profiles.for_children.kind; // .application
 /// ```
 pub const profiles = struct {
     pub const fluent: Profile = @import("fluent.zig").profile;
