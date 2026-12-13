@@ -28,4 +28,6 @@ order, each a commit.
 
 **Spec.** §19.
 
-**Status.** Not started. Opened 2026-12-13.
+**Status.** In progress. Opened 2026-12-13. Plan item 24 is built: the
+schedule screen uses `dashboard.Clock`; the tour's tests run at the end
+of the orchestrated run.
