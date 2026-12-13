@@ -27,8 +27,6 @@ pub const Services = struct {
     // Only the window thread uses these fields.
     popup_menu_running: bool = false,
     clipboard_text: [clipboard_text_capacity]u8 = undefined,
-    /// The notification showing, answered when the user clicks it, it times
-    /// out or is closed, or the next one replaces it.
     notification_shown: ?PendingAnswer = null,
     notify_icon_added: bool = false,
     file_dialog_shown: ?*file_dialog.IFileDialog = null,

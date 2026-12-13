@@ -1143,9 +1143,7 @@ pub const Host = struct {
         _ = win32.SendMessageW(self.main_hwnd, win32.WM_CLOSE, 0, 0);
     }
 
-    /// Minimizes the main window as its minimize button does, for an
-    /// application that works its drawn caption buttons from `clicked`, as
-    /// the keyboard and Narrator press them.
+    /// Minimizes the main window as its minimize button does.
     pub fn minimize(self: *Host) void {
         _ = win32.PostMessageW(self.main_hwnd, win32.WM_SYSCOMMAND, win32.SC_MINIMIZE, 0);
     }
