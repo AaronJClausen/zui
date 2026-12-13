@@ -1626,12 +1626,11 @@ mistakes are reported.
 
 The host fills a `RecordBuilder` with the time, viewport, scale and
 events. `beginFrame` applies the record and swaps in the sources. You
-declare, `endFrame` lays out and always returns a frame, the renderer
-draws it, and the host applies its requests. `release` hands the frame
-back, which lets a render thread hold one while the next is declared.
-Finally `nextFrame` tells the host whether to draw immediately, at the
-next display frame, at a time, or only on the next event.
-[zui_app](#zui-app) runs all of this for you.
+declare, and `endFrame` lays out and returns a frame. The renderer draws
+it, the host applies its requests, and `release` hands the frame back,
+so a render thread can hold one while the next is declared. `nextFrame`
+tells the host whether to draw at once, at the next display frame, at a
+time, or on the next event. [zui_app](#zui-app) runs this loop for you.
 
 `src/loop.zig`
 
@@ -1671,23 +1670,19 @@ Without sources, the record is `builder.record()`, and `beginFrame` and
 ### Timing, animation and idling at 0% CPU · *shipped*
 
 Each record carries two instants: `ui.now()`, when it was polled, and
-`ui.expectedOnScreen()`, when the host's frame clock expects its frame
-on screen, or `now` from a host that keeps none. Timers read `now`;
-`ui.dt()`, tweens and springs read the instant on screen, so motion is
-even however late input was polled. Both are in the record, so they
-replay identically. An app animates by asking for frames. `requestFrame`
-asks for the next display frame, which a host without a frame clock
-gives at once, and `requestFrameAt` schedules a wake-up. When nothing
-asks, `nextFrame` returns `.on_event` and the host sleeps until input
-arrives or a source publishes. When the platform asks for the window
-again, as after it was uncovered, a host appends a `.redraw` event, and
-the frame for it is declared and drawn like any other; zui's Linux host
-appends it, on Wayland for a configure and on X11 for an `Expose` or a
-new size, the terminal host on a resize, which also keeps a 60 Hz frame
-clock with each frame inside synchronized output, and the web host for a
-resize of the canvas, a page shown again and a restored WebGL context,
-whose frame clock is the page's animation frames, and its other hosts do
-not yet.
+`ui.expectedOnScreen()`, when the host's frame clock expects the frame
+on screen, or `now` from a host that keeps no frame clock. Timers read
+`now`. `ui.dt()`, tweens and springs read the on-screen instant, so
+motion stays even however late input was polled. Both instants are in
+the record, so a replay is identical. An app animates by asking for
+frames. `requestFrame` asks for the next display frame, which a host
+without a frame clock gives at once, and `requestFrameAt` schedules a
+wake-up. When nothing asks, `nextFrame` returns `.on_event` and the host
+sleeps until input arrives or a source publishes. When the platform asks
+for the window again, as after it was uncovered, a host appends a
+`.redraw` event, and that frame is declared and drawn like any other.
+The native, terminal and web hosts append it; each host's `README.md`
+says when.
 
 `src/ui/import_progress.zig`
 
@@ -1725,31 +1720,25 @@ fn blinkCaret(ui: *Ui, app: *App) bool {
 ### `zui.motion`: tweens and springs · *shipped*
 
 `zui.motion.tween(ui, id, T, target, options)` eases a value toward
-`target` over `duration` seconds with an `Easing` (`linear`, or cubic
-`ease_in`, `ease_out` and `ease_in_out`) and returns this frame's value.
-`zui.motion.spring` follows `target` with a critically damped spring
-instead, keeping its velocity when the target moves, which suits a value
-chasing a drag. The value is an `f32`, a `[N]f32`, a `zui.Color` (mixed
-per sRGB channel, as `Color.mix` and CSS transitions do), a
-`zui.ExtendedColor`, or a struct of them; anything else is a compile
-error. Each keeps its state in `ui.state`, so the first target it sees
-is where it starts, and a target that changes mid-flight starts again
-from the current value. While it moves it asks for the next frame, a
-`delay` asks for the instant it starts, and at rest it asks for nothing,
-so the app still idles. Under the environment's `reduced_motion` it
-lands on the target in the frame the target changes. When the state
-table is full it reports `.state_slots` and returns the target. They
-live in the core, so a widget reaches them through `zui` alone;
-`zui_motion` re-exports them under its own name.
+`target` over `duration` seconds with an `Easing` and returns this
+frame's value. `zui.motion.spring` follows `target` with a critically
+damped spring and keeps its velocity when the target moves, which suits
+a value chasing a drag. `T` is an `f32`, a `[N]f32`, a `zui.Color`
+(mixed per sRGB channel), a `zui.ExtendedColor`, or a struct of them;
+anything else is a compile error. Each keeps its state in `ui.state`:
+the first target it sees is where it starts, and a target that changes
+mid-flight starts again from the current value. While it moves it asks
+for the next frame, and at rest it asks for nothing, so the app still
+idles. A `delay` asks for a frame at the instant the move starts. Under
+the environment's `reduced_motion` it lands on the target in the frame
+the target changes. When the state table is full it reports
+`.state_slots` and returns the target. `zui_motion` re-exports both.
 
 A design declares how each kind of change moves in `Design.motion`, and
-`zui_design.resolve` copies it into `tokens.motion`: a `TweenOptions`
-for `state`, `press`, `check`, `popover_enter`, `popover_exit`,
-`dialog_enter`, `dialog_exit`, `toast_exit` and `disclosure`, a
-`SpringOptions` for `toggle`, `toast_enter`, `drawer` and `reorder`, and
-`press_scale`. `zui_design.default` presses a control to 0.97 over 0.08
-s, eases out a change of state over 0.12 s and springs a drawer at 20
-radians a second.
+`zui_design.resolve` copies it into `tokens.motion`. Each field of
+`zui.design.Motion` (`state`, `press`, `toggle`, `drawer`, and others)
+is a `TweenOptions` or a `SpringOptions`, except `press_scale`, the
+scale a pressed control draws at.
 
 `src/ui/import_progress.zig`
 
@@ -1778,20 +1767,19 @@ fn importToast(app: *App, ui: *Ui) void {
 ### Exit animations · *shipped*
 
 An element declared with `.exit = .{ .seconds = 0.25 }` keeps drawing
-for a quarter of a second after the frame it was last declared in, so a
-toast or a closed dialog leaves without the app declaring it any longer.
-Its ghost is the commands its subtree emitted in that frame, inside the
-clip and transforms around it, drawn at the end of its layer; it takes
-no space, so what was below it moves up at once, and it is never hit.
-`fade` is `.linear` by default, or a cubic `.ease_in`, `.ease_out` or
-`.ease_in_out`, which multiply the alpha of every color it draws;
-`.none` holds it unchanged, then drops it, asking only for a frame at
-that instant. A fade asks for the next frame while it lasts and for
-nothing after. The ghost is dropped when its element is declared again,
-and every ghost at once under `reduced_motion`. It needs an id, and
-`limits.exit_ghost_commands` set to the commands to keep, with up to
-`max_text_bytes` of their text; at 0, the default, `exit` is ignored and
-costs nothing, so a widget can declare it for every context. A ghost
+for that long after the frame it was last declared in, so a toast or a
+closed dialog leaves without the app declaring it any longer. Its ghost
+is the commands its subtree emitted in that frame, inside the clip and
+transforms around it, drawn at its `z`. It takes no space, so what was
+below it moves up at once, and it is never hit. `fade` is `.linear` by
+default, or a cubic `.ease_in`, `.ease_out` or `.ease_in_out`, which
+multiply the alpha of every color it draws; `.none` holds it unchanged,
+then drops it. The ghost asks for frames while it fades, and for a frame
+at its end with `.none`. It is dropped when its element is declared
+again, and every ghost at once under `reduced_motion`. `exit` needs an
+id and `limits.exit_ghost_commands` set to the commands to keep, with up
+to `max_text_bytes` of their text. At 0, the default, `exit` is ignored
+and costs nothing, so a widget can declare it for every context. A ghost
 that does not fit is not drawn, and the frame reports
 `.exit_ghost_commands`.
 
@@ -1818,25 +1806,18 @@ fn savedToast(app: *App, ui: *Ui) void {
 
 ### `zui_color`: color spaces and palettes · *shipped*
 
-`zui_color` builds palettes from a few colors, at comptime, so a theme's
+`zui_color` builds palettes from a few colors at comptime, so a theme's
 shades are constants. `Oklab`, `Oklch` and `Hsl` convert to and from
-`zui.Color` (`fromColor`, `toColor`), and `Oklab` and `Oklch` to and
-from a linear `zui.ExtendedColor` as well, each with a straight `alpha`.
-OKLab is where equal distances look equally different, so
-`zui_color.mix(from, to, amount)` mixes in it and its middle is neither
-muddy nor too dark; `mixOklch` keeps the chroma and takes the shorter
-way around the hue circle. `ramp(steps, from, to)` gives evenly spaced
-colors from one to the other, both ends included.
-`shiftLightness(color, change)` and `withLightness(color, lightness)`
-move a color's OKLCH lightness for a hovered or pressed shade, and
-`lightnessScale(steps, color, darkest, lightest)` gives a tonal scale of
-its hue. A color sRGB cannot show is brought in by reducing its chroma,
-keeping its lightness and hue, rather than by clipping each channel;
-`Oklch.toLinearInGamut` does it in linear light, `isInGamut` says
-whether linear sRGB needs it, `colorOfLinear` encodes linear sRGB as a
-`zui.Color`, and `linear_of_byte` decodes a channel's byte. `zui_design`
-takes its color math from these. `Hsl` follows CSS's `hsl()`. A ramp or
-scale of fewer than two steps is a compile error.
+`zui.Color`. `zui_color.mix(from, to, amount)` mixes in OKLab, where
+equal distances look about equally different. `mixOklch` interpolates
+chroma too and takes the shorter way around the hue circle.
+`ramp(steps, from, to)` gives evenly spaced colors, both ends included.
+`shiftLightness`, `withLightness` and
+`lightnessScale(steps, color, darkest, lightest)` move a color's OKLCH
+lightness, for a hovered or pressed shade or a tonal scale of its hue. A
+color that sRGB cannot show is brought in by reducing its chroma,
+keeping its lightness and hue, rather than by clipping each channel. A
+`ramp` or `lightnessScale` of fewer than two steps is a compile error.
 
 `src/theme/palette.zig`
 
@@ -1856,11 +1837,12 @@ pub const focus_ring = zui_color.mix(accent, .white, 0.35);
 
 ### Limits that fail softly: diagnostics · *shipped*
 
-Every limit fails the same way. zui keeps and draws what fits, and
-records in `frame.diagnostics` which limit was exceeded, how much the
-frame needed, and the first element dropped. Duplicate ids, unbalanced
-trees and publishes refused by full sources are reported here too. Apps
-that would rather stop call `check()`.
+A frame that exceeds a limit keeps and draws what fits.
+`frame.diagnostics` records which limits were exceeded, how much the
+frame needed of each, and the id of the first element dropped. It also
+reports duplicate ids, an unbalanced tree and publishes that full
+sources refused. `check()` turns all of these but duplicate ids into an
+error, for apps that would rather stop.
 
 `src/loop.zig`
 
@@ -1891,9 +1873,8 @@ fn strictFrame(ui: *Ui) !*const Ui.Frame {
 ### Frame queries · *shipped*
 
 Layout results from the previous frame are available while you declare:
-an element's rectangle, the pointer in an element's local coordinates,
-the viewport, and the primary pointer. This is how a canvas maps clicks
-to cells or a widget sizes a popup.
+an element's rectangle (`rectOf`), the pointer in an element's local
+coordinates (`pointerLocal`), the `viewport` and the `primaryPointer`.
 
 `src/ui/viewer.zig`
 
@@ -1910,11 +1891,9 @@ fn cropOverlay(app: *App, ui: *Ui) void {
 ```
 
 After `endFrame`, the frame has its own `rectOf`, `commands()` and
-`elementCount()`, and `inspect(index)` reports everything it kept of one
-element, in declaration order from the root at 0: its id and debug name,
-parent, laid-out rectangle, flags, layout, decoration, effects, floating
-and its text, image or custom content. That is enough to build your own
-inspector or a debug overlay.
+`elementCount()`. `inspect(index)` returns the `ElementView` of one
+element, numbered in declaration order from the root at 0. Use it to
+build an inspector or a debug overlay.
 
 `src/debug/outline.zig`
 
@@ -1933,14 +1912,11 @@ fn outlineHovered(frame: *const Ui.Frame, pointer: [2]f32) ?zui.Rect {
 
 ### Safety sweeps · *shipped*
 
-`frame.sweep()` checks what every laid-out frame must keep: sizes and
-positions finite and not negative, child lists that agree with their
-parents, free space and overflow shared as the sizing rules say,
-children starting inside their parent's content box, and commands in
-nondecreasing layers with balanced clips. It returns the first invariant
-broken, as a `zui.SweepFailure` naming the invariant and the element or
-command, or null. With `features.safety_sweeps`, on by default in Debug
-and ReleaseSafe, `endFrame` sweeps every frame and panics on a failure,
+`frame.sweep()` checks the invariants that every laid-out frame must
+keep, listed by `zui.Invariant`. It returns the first one broken, as a
+`zui.SweepFailure` naming the invariant and the element or command, or
+null. With `features.safety_sweeps`, on by default in Debug and
+ReleaseSafe, `endFrame` sweeps every frame and panics on a failure,
 naming the frame and the element, so a layout bug stops where it happens
 instead of drawing wrong.
 
@@ -1966,8 +1942,9 @@ test "the album grid keeps every layout invariant at any width" {
 
 `Config.features` turns capabilities on or off. A feature that is off
 generates no code and no memory, and calling its API fails to compile
-with a message naming the field to set. The same discipline runs through
-every contract. Each message below is pinned by a compile-error test.
+with a message naming the field to set. Contract and configuration
+mistakes are compile errors too. A compile-error test pins each message
+below; `compile_error_cases` in `core/build.zig` lists them all.
 
 `src/main.zig`
 
@@ -1984,19 +1961,12 @@ pub const Ui = zui.Context(.{
 });
 ```
 
-Some of the messages you'll see:
+Examples:
 
 ```text
 error: zui: manipulation() needs Config.features.gestures = true
-error: zui: wrapChildren() needs Config.features.flex_wrap = true
 error: zui: limits.state_slots must be a power of two, got 1000
-error: zui: text_unknown_declaration.Text declares unknown `zui_threadsafe`
-error: zui: state type state_type_too_large.History is 80 bytes, but a state slot holds at most 64; store an index into your own storage instead
-error: zui: host_and_renderer_share_no_surface.Host and host_and_renderer_share_no_surface.Renderer share no surface kind: the host gives .x11, the renderer draws into .win32, .wayland
-error: zui: sources_unknown_declaration.AppSources.quotes declares unknown `zuiPendng`
 error: zui_async: Stream capacity must be a power of two, got 100
-error: zui_widgets: slider needs a pointer to an integer or float, got *bool
-error: no field named 'volum' in struct 'zui_reflect.FieldOptionsOf(reflect_misspelled_option.Settings)'
 ```
 
 <a id="async"></a>
@@ -2006,18 +1976,18 @@ error: no field named 'volum' in struct 'zui_reflect.FieldOptionsOf(reflect_miss
 Getting data from other threads into an immediate-mode UI without locks
 in declaration. Producers publish from any thread, `beginFrame` swaps
 each source once, declaration reads a stable view, and a loader starts
-work for what the UI asked for. Every source is checked under
-ThreadSanitizer by `expectSourceConforms`.
+work for what the UI asked for. Every source passes
+`expectSourceConforms`, which also runs under ThreadSanitizer.
 
 <a id="sources"></a>
 
 ### Declaring sources · *shipped*
 
-`Config.Sources` is a struct whose fields are sources. Each is named by
-field in `ui.source(.field)`, and that field name also appears in
-diagnostics when a source fills up. `framesSinceRead` tells a loader
-whether anyone is still watching. It counts frames rather than time, so
-a sleeping UI never looks abandoned.
+`Config.Sources` is a struct whose fields are sources. A source is named
+by its field, in `ui.source(.field)` and in diagnostics when it fills
+up. `framesSinceRead` tells a loader whether anyone is still reading a
+source. It counts frames, not time, so a sleeping UI never looks
+abandoned.
 
 `src/sources.zig`
 
@@ -2045,17 +2015,16 @@ pub const Thumbnails = zui_async.KeyedLoads(u64, DecodeError!Texture, .{
 ### `Latest`: the newest value only · *shipped*
 
 A triple buffer for state where only the newest value matters, such as
-battery level, sync state or a download rate. A publish never waits.
-`publish` returns whether the host needs waking, so a hundred publishes
-between frames cost one wake.
+battery level or sync state. One producer publishes at a time, and a
+publish never waits. `publish` returns whether the host needs waking, so
+only the first publish since a swap wakes it.
 
 `src/power_monitor.zig`
 
 ```zig
 fn powerMonitor(sources: *AppSources, waker: zui.Waker, io: std.Io) void {
     while (true) {
-        const level = readBatteryLevel() catch continue;
-        waker.wakeIf(sources.battery.publish(level));
+        if (readBatteryLevel()) |level| waker.wakeIf(sources.battery.publish(level)) else |_| {}
         sleepSeconds(io, 30) catch return;
     }
 }
@@ -2142,12 +2111,12 @@ fn libraryStatus(app: *App, ui: *Ui) void {
 ### `KeyedLoads` and the loader · *shipped*
 
 This source handles many loads driven by what the UI asks for.
-Declaration calls `get(key)`, which records demand and returns a status,
-and starts nothing. After `endFrame`, the loader takes the wanted keys
-from `toStart` and starts their work. Keys that stop being read are
+Declaration calls `get(key)`, which records demand, returns a status and
+starts nothing. After `endFrame`, the loader takes the wanted keys from
+`toStart` and starts their work. Keys that stop being read are
 abandoned, and with `owns_resources` their results come back through
-`toRelease` to free. Scroll a grid of 10,000 photos and only the visible
-thumbnails load. The UI thread never waits.
+`toRelease` to free. Only the keys being read load, so a scrolled grid
+loads only its visible thumbnails.
 
 `src/thumbnails.zig`
 
@@ -2178,17 +2147,14 @@ pub fn runLoader(app: *App, ui: *const Ui, io: std.Io) void {
 }
 ```
 
-The tour loads its thumbnail grid this way, and idles at about 0.2% of a
-core on the native host.
-
 <a id="file-watch"></a>
 
 ### Watching files · *shipped*
 
 File watching is a host service. A host that offers it declares
 `zuiFileWatch`, and you point it at any source that takes
-`zui.FileChange`. the native hosts'`zig build theme` restyles its window
-a few milliseconds after the theme file is saved.
+`zui.FileChange`. `zig build theme` in `hosts/native/` restyles its
+window when the theme file is saved.
 
 `src/theme.zig`
 
@@ -2218,29 +2184,15 @@ notifications, file dialogs, opening a URL, menus. Each is an optional
 host declaration with a checked shape. They are work, so declaration
 only asks, with `ui.call`, and `zui_app` carries the call out once the
 frame has ended. Set `limits.max_service_calls` to the most one frame
-makes; at 0, the default, `call` is compiled out. Each call has a
+makes; at 0, the default, `call` is a compile error. Each call has a
 request of its own, and its answer is published into the source you
 name, or dropped for `null`; a service the host refuses or lacks answers
 `.failed`. A replay sees what the user chose without opening a dialog.
 Code that runs between frames, as `zuiLoader`, calls a service itself
 through `zui_app.ServicesOf(Host)`, whose `has_*` guards are known at
-compile time. the native Windows host reads and writes the clipboard,
-opens URLs, refusing paths and `file:` URLs, shows notifications as
-toasts, shows the shell's file dialogs, answering the paths chosen, and
-shows Windows' own context menus and menu bars, answering the item
-chosen. The native Linux host reads and writes the clipboard through the
-compositor's selection, shows notifications through the desktop's
-notification daemon, shows the desktop portal's file dialogs and hands
-URLs to the portal; Wayland has no native menus, so it declares none.
-The web host reads and writes the clipboard through the page's
-`navigator.clipboard`, a read answered once the page has it, and opens
-URLs in a new tab, refusing what `zui.isOpenableUrl` refuses. the native
-hosts'`zig build services` calls every one of them from a button and
-shows each answer beside it. The tour does the same for Berthline's
-*Copy IMO*, *Copy summary*, *Export shift report* and Manifests'
-*Import*: a page asks while it declares, the tour's `zuiLoader` calls
-the service, and the answer reaches the page through the tour's sources;
-on a host without the service, a toast says so.
+compile time. Each host's `README.md` lists the services it offers, and
+`zig build services` in `hosts/native/` calls every one of them from a
+button and shows each answer beside it.
 
 `src/app.zig`
 

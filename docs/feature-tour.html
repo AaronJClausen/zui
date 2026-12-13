@@ -1475,7 +1475,7 @@ try zui_app.run(App, init, .{ .title = "Notes", .material = .window, .title_bar 
 
       <article class="feature" id="loop-by-hand" data-title="The loop by hand">
         <div class="feature-head"><h3>The loop by hand</h3><span class="pill shipped">Shipped</span></div>
-        <p>The host fills a <code class="z">RecordBuilder</code> with the time, viewport, scale and events. <code class="z">beginFrame</code> applies the record and swaps in the sources. You declare, <code class="z">endFrame</code> lays out and always returns a frame, the renderer draws it, and the host applies its requests. <code class="z">release</code> hands the frame back, which lets a render thread hold one while the next is declared. Finally <code class="z">nextFrame</code> tells the host whether to draw immediately, at the next display frame, at a time, or only on the next event. <a href="#zui-app">zui_app</a> runs all of this for you.</p>
+        <p>The host fills a <code class="z">RecordBuilder</code> with the time, viewport, scale and events. <code class="z">beginFrame</code> applies the record and swaps in the sources. You declare, and <code class="z">endFrame</code> lays out and returns a frame. The renderer draws it, the host applies its requests, and <code class="z">release</code> hands the frame back, so a render thread can hold one while the next is declared. <code class="z">nextFrame</code> tells the host whether to draw at once, at the next display frame, at a time, or on the next event. <a href="#zui-app">zui_app</a> runs this loop for you.</p>
 <script type="text/x-zig" data-file="src/loop.zig">
 pub fn runLoop(app: *App, ui: *Ui, host: *Host, renderer: *Renderer) !void {
     comptime zui.checkHostAndRenderer(Host, Renderer);
@@ -1507,7 +1507,7 @@ pub fn runLoop(app: *App, ui: *Ui, host: *Host, renderer: *Renderer) !void {
 
       <article class="feature" id="timing" data-title="Timing and idling">
         <div class="feature-head"><h3>Timing, animation and idling at 0% CPU</h3><span class="pill shipped">Shipped</span></div>
-        <p>Each record carries two instants: <code class="z">ui.now()</code>, when it was polled, and <code class="z">ui.expectedOnScreen()</code>, when the host's frame clock expects its frame on screen, or <code class="z">now</code> from a host that keeps none. Timers read <code class="z">now</code>; <code class="z">ui.dt()</code>, tweens and springs read the instant on screen, so motion is even however late input was polled. Both are in the record, so they replay identically. An app animates by asking for frames. <code class="z">requestFrame</code> asks for the next display frame, which a host without a frame clock gives at once, and <code class="z">requestFrameAt</code> schedules a wake-up. When nothing asks, <code class="z">nextFrame</code> returns <code class="z">.on_event</code> and the host sleeps until input arrives or a source publishes. When the platform asks for the window again, as after it was uncovered, a host appends a <code class="z">.redraw</code> event, and the frame for it is declared and drawn like any other; zui's Linux host appends it, on Wayland for a configure and on X11 for an <code class="z">Expose</code> or a new size, the terminal host on a resize, which also keeps a 60 Hz frame clock with each frame inside synchronized output, and the web host for a resize of the canvas, a page shown again and a restored WebGL context, whose frame clock is the page's animation frames, and its other hosts do not yet.</p>
+        <p>Each record carries two instants: <code class="z">ui.now()</code>, when it was polled, and <code class="z">ui.expectedOnScreen()</code>, when the host's frame clock expects the frame on screen, or <code class="z">now</code> from a host that keeps no frame clock. Timers read <code class="z">now</code>. <code class="z">ui.dt()</code>, tweens and springs read the on-screen instant, so motion stays even however late input was polled. Both instants are in the record, so a replay is identical. An app animates by asking for frames. <code class="z">requestFrame</code> asks for the next display frame, which a host without a frame clock gives at once, and <code class="z">requestFrameAt</code> schedules a wake-up. When nothing asks, <code class="z">nextFrame</code> returns <code class="z">.on_event</code> and the host sleeps until input arrives or a source publishes. When the platform asks for the window again, as after it was uncovered, a host appends a <code class="z">.redraw</code> event, and that frame is declared and drawn like any other. The native, terminal and web hosts append it; each host's <code class="z">README.md</code> says when.</p>
 <script type="text/x-zig" data-file="src/ui/import_progress.zig">
 const Fade = struct { opacity: f32 };
 
@@ -1540,8 +1540,8 @@ fn blinkCaret(ui: *Ui, app: *App) bool {
 
       <article class="feature" id="zui-motion" data-title="zui.motion">
         <div class="feature-head"><h3><code>zui.motion</code>: tweens and springs</h3><span class="pill shipped">Shipped</span></div>
-        <p><code class="z">zui.motion.tween(ui, id, T, target, options)</code> eases a value toward <code class="z">target</code> over <code class="z">duration</code> seconds with an <code class="z">Easing</code> (<code class="z">linear</code>, or cubic <code class="z">ease_in</code>, <code class="z">ease_out</code> and <code class="z">ease_in_out</code>) and returns this frame's value. <code class="z">zui.motion.spring</code> follows <code class="z">target</code> with a critically damped spring instead, keeping its velocity when the target moves, which suits a value chasing a drag. The value is an <code class="z">f32</code>, a <code class="z">[N]f32</code>, a <code class="z">zui.Color</code> (mixed per sRGB channel, as <code class="z">Color.mix</code> and CSS transitions do), a <code class="z">zui.ExtendedColor</code>, or a struct of them; anything else is a compile error. Each keeps its state in <code class="z">ui.state</code>, so the first target it sees is where it starts, and a target that changes mid-flight starts again from the current value. While it moves it asks for the next frame, a <code class="z">delay</code> asks for the instant it starts, and at rest it asks for nothing, so the app still idles. Under the environment's <code class="z">reduced_motion</code> it lands on the target in the frame the target changes. When the state table is full it reports <code class="z">.state_slots</code> and returns the target. They live in the core, so a widget reaches them through <code class="z">zui</code> alone; <code class="z">zui_motion</code> re-exports them under its own name.</p>
-        <p>A design declares how each kind of change moves in <code class="z">Design.motion</code>, and <code class="z">zui_design.resolve</code> copies it into <code class="z">tokens.motion</code>: a <code class="z">TweenOptions</code> for <code class="z">state</code>, <code class="z">press</code>, <code class="z">check</code>, <code class="z">popover_enter</code>, <code class="z">popover_exit</code>, <code class="z">dialog_enter</code>, <code class="z">dialog_exit</code>, <code class="z">toast_exit</code> and <code class="z">disclosure</code>, a <code class="z">SpringOptions</code> for <code class="z">toggle</code>, <code class="z">toast_enter</code>, <code class="z">drawer</code> and <code class="z">reorder</code>, and <code class="z">press_scale</code>. <code class="z">zui_design.default</code> presses a control to 0.97 over 0.08 s, eases out a change of state over 0.12 s and springs a drawer at 20 radians a second.</p>
+        <p><code class="z">zui.motion.tween(ui, id, T, target, options)</code> eases a value toward <code class="z">target</code> over <code class="z">duration</code> seconds with an <code class="z">Easing</code> and returns this frame's value. <code class="z">zui.motion.spring</code> follows <code class="z">target</code> with a critically damped spring and keeps its velocity when the target moves, which suits a value chasing a drag. <code class="z">T</code> is an <code class="z">f32</code>, a <code class="z">[N]f32</code>, a <code class="z">zui.Color</code> (mixed per sRGB channel), a <code class="z">zui.ExtendedColor</code>, or a struct of them; anything else is a compile error. Each keeps its state in <code class="z">ui.state</code>: the first target it sees is where it starts, and a target that changes mid-flight starts again from the current value. While it moves it asks for the next frame, and at rest it asks for nothing, so the app still idles. A <code class="z">delay</code> asks for a frame at the instant the move starts. Under the environment's <code class="z">reduced_motion</code> it lands on the target in the frame the target changes. When the state table is full it reports <code class="z">.state_slots</code> and returns the target. <code class="z">zui_motion</code> re-exports both.</p>
+        <p>A design declares how each kind of change moves in <code class="z">Design.motion</code>, and <code class="z">zui_design.resolve</code> copies it into <code class="z">tokens.motion</code>. Each field of <code class="z">zui.design.Motion</code> (<code class="z">state</code>, <code class="z">press</code>, <code class="z">toggle</code>, <code class="z">drawer</code>, and others) is a <code class="z">TweenOptions</code> or a <code class="z">SpringOptions</code>, except <code class="z">press_scale</code>, the scale a pressed control draws at.</p>
 <script type="text/x-zig" data-file="src/ui/import_progress.zig">
 fn importToast(app: *App, ui: *Ui) void {
     const motion = app.tokens.motion;
@@ -1565,7 +1565,7 @@ fn importToast(app: *App, ui: *Ui) void {
 
       <article class="feature" id="exit-animations" data-title="Exit animations">
         <div class="feature-head"><h3>Exit animations</h3><span class="pill shipped">Shipped</span></div>
-        <p>An element declared with <code class="z">.exit = .{ .seconds = 0.25 }</code> keeps drawing for a quarter of a second after the frame it was last declared in, so a toast or a closed dialog leaves without the app declaring it any longer. Its ghost is the commands its subtree emitted in that frame, inside the clip and transforms around it, drawn at the end of its layer; it takes no space, so what was below it moves up at once, and it is never hit. <code class="z">fade</code> is <code class="z">.linear</code> by default, or a cubic <code class="z">.ease_in</code>, <code class="z">.ease_out</code> or <code class="z">.ease_in_out</code>, which multiply the alpha of every color it draws; <code class="z">.none</code> holds it unchanged, then drops it, asking only for a frame at that instant. A fade asks for the next frame while it lasts and for nothing after. The ghost is dropped when its element is declared again, and every ghost at once under <code class="z">reduced_motion</code>. It needs an id, and <code class="z">limits.exit_ghost_commands</code> set to the commands to keep, with up to <code class="z">max_text_bytes</code> of their text; at 0, the default, <code class="z">exit</code> is ignored and costs nothing, so a widget can declare it for every context. A ghost that does not fit is not drawn, and the frame reports <code class="z">.exit_ghost_commands</code>.</p>
+        <p>An element declared with <code class="z">.exit = .{ .seconds = 0.25 }</code> keeps drawing for that long after the frame it was last declared in, so a toast or a closed dialog leaves without the app declaring it any longer. Its ghost is the commands its subtree emitted in that frame, inside the clip and transforms around it, drawn at its <code class="z">z</code>. It takes no space, so what was below it moves up at once, and it is never hit. <code class="z">fade</code> is <code class="z">.linear</code> by default, or a cubic <code class="z">.ease_in</code>, <code class="z">.ease_out</code> or <code class="z">.ease_in_out</code>, which multiply the alpha of every color it draws; <code class="z">.none</code> holds it unchanged, then drops it. The ghost asks for frames while it fades, and for a frame at its end with <code class="z">.none</code>. It is dropped when its element is declared again, and every ghost at once under <code class="z">reduced_motion</code>. <code class="z">exit</code> needs an id and <code class="z">limits.exit_ghost_commands</code> set to the commands to keep, with up to <code class="z">max_text_bytes</code> of their text. At 0, the default, <code class="z">exit</code> is ignored and costs nothing, so a widget can declare it for every context. A ghost that does not fit is not drawn, and the frame reports <code class="z">.exit_ghost_commands</code>.</p>
 <script type="text/x-zig" data-file="src/ui/saved_toast.zig">
 pub const Ui = zui.Context(.{ .limits = .{ .exit_ghost_commands = 64 }, .Text = Text });
 
@@ -1586,7 +1586,7 @@ fn savedToast(app: *App, ui: *Ui) void {
 
       <article class="feature" id="zui-color" data-title="zui_color">
         <div class="feature-head"><h3><code>zui_color</code>: color spaces and palettes</h3><span class="pill shipped">Shipped</span></div>
-        <p><code class="z">zui_color</code> builds palettes from a few colors, at comptime, so a theme's shades are constants. <code class="z">Oklab</code>, <code class="z">Oklch</code> and <code class="z">Hsl</code> convert to and from <code class="z">zui.Color</code> (<code class="z">fromColor</code>, <code class="z">toColor</code>), and <code class="z">Oklab</code> and <code class="z">Oklch</code> to and from a linear <code class="z">zui.ExtendedColor</code> as well, each with a straight <code class="z">alpha</code>. OKLab is where equal distances look equally different, so <code class="z">zui_color.mix(from, to, amount)</code> mixes in it and its middle is neither muddy nor too dark; <code class="z">mixOklch</code> keeps the chroma and takes the shorter way around the hue circle. <code class="z">ramp(steps, from, to)</code> gives evenly spaced colors from one to the other, both ends included. <code class="z">shiftLightness(color, change)</code> and <code class="z">withLightness(color, lightness)</code> move a color's OKLCH lightness for a hovered or pressed shade, and <code class="z">lightnessScale(steps, color, darkest, lightest)</code> gives a tonal scale of its hue. A color sRGB cannot show is brought in by reducing its chroma, keeping its lightness and hue, rather than by clipping each channel; <code class="z">Oklch.toLinearInGamut</code> does it in linear light, <code class="z">isInGamut</code> says whether linear sRGB needs it, <code class="z">colorOfLinear</code> encodes linear sRGB as a <code class="z">zui.Color</code>, and <code class="z">linear_of_byte</code> decodes a channel's byte. <code class="z">zui_design</code> takes its color math from these. <code class="z">Hsl</code> follows CSS's <code class="z">hsl()</code>. A ramp or scale of fewer than two steps is a compile error.</p>
+        <p><code class="z">zui_color</code> builds palettes from a few colors at comptime, so a theme's shades are constants. <code class="z">Oklab</code>, <code class="z">Oklch</code> and <code class="z">Hsl</code> convert to and from <code class="z">zui.Color</code>. <code class="z">zui_color.mix(from, to, amount)</code> mixes in OKLab, where equal distances look about equally different. <code class="z">mixOklch</code> interpolates chroma too and takes the shorter way around the hue circle. <code class="z">ramp(steps, from, to)</code> gives evenly spaced colors, both ends included. <code class="z">shiftLightness</code>, <code class="z">withLightness</code> and <code class="z">lightnessScale(steps, color, darkest, lightest)</code> move a color's OKLCH lightness, for a hovered or pressed shade or a tonal scale of its hue. A color that sRGB cannot show is brought in by reducing its chroma, keeping its lightness and hue, rather than by clipping each channel. A <code class="z">ramp</code> or <code class="z">lightnessScale</code> of fewer than two steps is a compile error.</p>
 <script type="text/x-zig" data-file="src/theme/palette.zig">
 const zui_color = @import("zui_color");
 
@@ -1602,7 +1602,7 @@ pub const focus_ring = zui_color.mix(accent, .white, 0.35);
 
       <article class="feature" id="diagnostics" data-title="Diagnostics">
         <div class="feature-head"><h3>Limits that fail softly: diagnostics</h3><span class="pill shipped">Shipped</span></div>
-        <p>Every limit fails the same way. zui keeps and draws what fits, and records in <code class="z">frame.diagnostics</code> which limit was exceeded, how much the frame needed, and the first element dropped. Duplicate ids, unbalanced trees and publishes refused by full sources are reported here too. Apps that would rather stop call <code class="z">check()</code>.</p>
+        <p>A frame that exceeds a limit keeps and draws what fits. <code class="z">frame.diagnostics</code> records which limits were exceeded, how much the frame needed of each, and the id of the first element dropped. It also reports duplicate ids, an unbalanced tree and publishes that full sources refused. <code class="z">check()</code> turns all of these but duplicate ids into an error, for apps that would rather stop.</p>
 <script type="text/x-zig" data-file="src/loop.zig">
 const log = std.log.scoped(.darkroom);
 
@@ -1628,7 +1628,7 @@ fn strictFrame(ui: *Ui) !*const Ui.Frame {
 
       <article class="feature" id="queries" data-title="Frame queries">
         <div class="feature-head"><h3>Frame queries</h3><span class="pill shipped">Shipped</span></div>
-        <p>Layout results from the previous frame are available while you declare: an element's rectangle, the pointer in an element's local coordinates, the viewport, and the primary pointer. This is how a canvas maps clicks to cells or a widget sizes a popup.</p>
+        <p>Layout results from the previous frame are available while you declare: an element's rectangle (<code class="z">rectOf</code>), the pointer in an element's local coordinates (<code class="z">pointerLocal</code>), the <code class="z">viewport</code> and the <code class="z">primaryPointer</code>.</p>
 <script type="text/x-zig" data-file="src/ui/viewer.zig">
 fn cropOverlay(app: *App, ui: *Ui) void {
     const image_rect = ui.rectOf(.of("full_image")) orelse return;
@@ -1640,7 +1640,7 @@ fn cropOverlay(app: *App, ui: *Ui) void {
     app.columns = @max(2, @as(usize, @intFromFloat(viewport[0] / 220)));
 }
 </script>
-        <p>After <code class="z">endFrame</code>, the frame has its own <code class="z">rectOf</code>, <code class="z">commands()</code> and <code class="z">elementCount()</code>, and <code class="z">inspect(index)</code> reports everything it kept of one element, in declaration order from the root at 0: its id and debug name, parent, laid-out rectangle, flags, layout, decoration, effects, floating and its text, image or custom content. That is enough to build your own inspector or a debug overlay.</p>
+        <p>After <code class="z">endFrame</code>, the frame has its own <code class="z">rectOf</code>, <code class="z">commands()</code> and <code class="z">elementCount()</code>. <code class="z">inspect(index)</code> returns the <code class="z">ElementView</code> of one element, numbered in declaration order from the root at 0. Use it to build an inspector or a debug overlay.</p>
 <script type="text/x-zig" data-file="src/debug/outline.zig">
 fn outlineHovered(frame: *const Ui.Frame, pointer: [2]f32) ?zui.Rect {
     var hovered: ?zui.Rect = null;
@@ -1655,7 +1655,7 @@ fn outlineHovered(frame: *const Ui.Frame, pointer: [2]f32) ?zui.Rect {
 
       <article class="feature" id="sweeps" data-title="Safety sweeps">
         <div class="feature-head"><h3>Safety sweeps</h3><span class="pill shipped">Shipped</span></div>
-        <p><code class="z">frame.sweep()</code> checks what every laid-out frame must keep: sizes and positions finite and not negative, child lists that agree with their parents, free space and overflow shared as the sizing rules say, children starting inside their parent's content box, and commands in nondecreasing layers with balanced clips. It returns the first invariant broken, as a <code class="z">zui.SweepFailure</code> naming the invariant and the element or command, or null. With <code class="z">features.safety_sweeps</code>, on by default in Debug and ReleaseSafe, <code class="z">endFrame</code> sweeps every frame and panics on a failure, naming the frame and the element, so a layout bug stops where it happens instead of drawing wrong.</p>
+        <p><code class="z">frame.sweep()</code> checks the invariants that every laid-out frame must keep, listed by <code class="z">zui.Invariant</code>. It returns the first one broken, as a <code class="z">zui.SweepFailure</code> naming the invariant and the element or command, or null. With <code class="z">features.safety_sweeps</code>, on by default in Debug and ReleaseSafe, <code class="z">endFrame</code> sweeps every frame and panics on a failure, naming the frame and the element, so a layout bug stops where it happens instead of drawing wrong.</p>
 <script type="text/x-zig" data-file="src/tests/layout_test.zig">
 test "the album grid keeps every layout invariant at any width" {
     var ui = try Ui.init(std.testing.allocator, std.testing.io, &fonts);
@@ -1673,7 +1673,7 @@ test "the album grid keeps every layout invariant at any width" {
 
       <article class="feature" id="compile-errors" data-title="Features and compile errors">
         <div class="feature-head"><h3>Features and compile errors</h3><span class="pill shipped">Shipped</span></div>
-        <p><code class="z">Config.features</code> turns capabilities on or off. A feature that is off generates no code and no memory, and calling its API fails to compile with a message naming the field to set. The same discipline runs through every contract. Each message below is pinned by a compile-error test.</p>
+        <p><code class="z">Config.features</code> turns capabilities on or off. A feature that is off generates no code and no memory, and calling its API fails to compile with a message naming the field to set. Contract and configuration mistakes are compile errors too. A compile-error test pins each message below; <code class="z">compile_error_cases</code> in <code class="z">core/build.zig</code> lists them all.</p>
 <script type="text/x-zig" data-file="src/main.zig">
 const zui_tracy = @import("zui_tracy");
 
@@ -1686,29 +1686,22 @@ pub const Ui = zui.Context(.{
     },
 });
 </script>
-        <p>Some of the messages you'll see:</p>
+        <p>Examples:</p>
         <ul class="errors">
           <li><span>error:</span> zui: manipulation() needs Config.features.gestures = true</li>
-          <li><span>error:</span> zui: wrapChildren() needs Config.features.flex_wrap = true</li>
           <li><span>error:</span> zui: limits.state_slots must be a power of two, got 1000</li>
-          <li><span>error:</span> zui: text_unknown_declaration.Text declares unknown `zui_threadsafe`</li>
-          <li><span>error:</span> zui: state type state_type_too_large.History is 80 bytes, but a state slot holds at most 64; store an index into your own storage instead</li>
-          <li><span>error:</span> zui: host_and_renderer_share_no_surface.Host and host_and_renderer_share_no_surface.Renderer share no surface kind: the host gives .x11, the renderer draws into .win32, .wayland</li>
-          <li><span>error:</span> zui: sources_unknown_declaration.AppSources.quotes declares unknown `zuiPendng`</li>
           <li><span>error:</span> zui_async: Stream capacity must be a power of two, got 100</li>
-          <li><span>error:</span> zui_widgets: slider needs a pointer to an integer or float, got *bool</li>
-          <li><span>error:</span> no field named 'volum' in struct 'zui_reflect.FieldOptionsOf(reflect_misspelled_option.Settings)'</li>
         </ul>
       </article>
     </section>
 
     <section class="group" id="async" data-title="Async data">
       <div class="group-head"><span class="group-index">04</span><h2>Sources and <code>zui_async</code></h2></div>
-      <p class="group-intro">Getting data from other threads into an immediate-mode UI without locks in declaration. Producers publish from any thread, <code class="z">beginFrame</code> swaps each source once, declaration reads a stable view, and a loader starts work for what the UI asked for. Every source is checked under ThreadSanitizer by <code class="z">expectSourceConforms</code>.</p>
+      <p class="group-intro">Getting data from other threads into an immediate-mode UI without locks in declaration. Producers publish from any thread, <code class="z">beginFrame</code> swaps each source once, declaration reads a stable view, and a loader starts work for what the UI asked for. Every source passes <code class="z">expectSourceConforms</code>, which also runs under ThreadSanitizer.</p>
 
       <article class="feature" id="sources" data-title="Declaring sources">
         <div class="feature-head"><h3>Declaring sources</h3><span class="pill shipped">Shipped</span></div>
-        <p><code class="z">Config.Sources</code> is a struct whose fields are sources. Each is named by field in <code class="z">ui.source(.field)</code>, and that field name also appears in diagnostics when a source fills up. <code class="z">framesSinceRead</code> tells a loader whether anyone is still watching. It counts frames rather than time, so a sleeping UI never looks abandoned.</p>
+        <p><code class="z">Config.Sources</code> is a struct whose fields are sources. A source is named by its field, in <code class="z">ui.source(.field)</code> and in diagnostics when it fills up. <code class="z">framesSinceRead</code> tells a loader whether anyone is still reading a source. It counts frames, not time, so a sleeping UI never looks abandoned.</p>
 <script type="text/x-zig" data-file="src/sources.zig">
 const zui_async = @import("zui_async");
 
@@ -1731,12 +1724,11 @@ pub const Thumbnails = zui_async.KeyedLoads(u64, DecodeError!Texture, .{
 
       <article class="feature" id="latest" data-title="Latest">
         <div class="feature-head"><h3><code>Latest</code>: the newest value only</h3><span class="pill shipped">Shipped</span></div>
-        <p>A triple buffer for state where only the newest value matters, such as battery level, sync state or a download rate. A publish never waits. <code class="z">publish</code> returns whether the host needs waking, so a hundred publishes between frames cost one wake.</p>
+        <p>A triple buffer for state where only the newest value matters, such as battery level or sync state. One producer publishes at a time, and a publish never waits. <code class="z">publish</code> returns whether the host needs waking, so only the first publish since a swap wakes it.</p>
 <script type="text/x-zig" data-file="src/power_monitor.zig">
 fn powerMonitor(sources: *AppSources, waker: zui.Waker, io: std.Io) void {
     while (true) {
-        const level = readBatteryLevel() catch continue;
-        waker.wakeIf(sources.battery.publish(level));
+        if (readBatteryLevel()) |level| waker.wakeIf(sources.battery.publish(level)) else |_| {}
         sleepSeconds(io, 30) catch return;
     }
 }
@@ -1805,7 +1797,7 @@ fn libraryStatus(app: *App, ui: *Ui) void {
 
       <article class="feature" id="keyed-loads" data-title="KeyedLoads and the loader">
         <div class="feature-head"><h3><code>KeyedLoads</code> and the loader</h3><span class="pill shipped">Shipped</span></div>
-        <p>This source handles many loads driven by what the UI asks for. Declaration calls <code class="z">get(key)</code>, which records demand and returns a status, and starts nothing. After <code class="z">endFrame</code>, the loader takes the wanted keys from <code class="z">toStart</code> and starts their work. Keys that stop being read are abandoned, and with <code class="z">owns_resources</code> their results come back through <code class="z">toRelease</code> to free. Scroll a grid of 10,000 photos and only the visible thumbnails load. The UI thread never waits.</p>
+        <p>This source handles many loads driven by what the UI asks for. Declaration calls <code class="z">get(key)</code>, which records demand, returns a status and starts nothing. After <code class="z">endFrame</code>, the loader takes the wanted keys from <code class="z">toStart</code> and starts their work. Keys that stop being read are abandoned, and with <code class="z">owns_resources</code> their results come back through <code class="z">toRelease</code> to free. Only the keys being read load, so a scrolled grid loads only its visible thumbnails.</p>
 <script type="text/x-zig" data-file="src/thumbnails.zig">
 fn thumbnail(app: *App, ui: *Ui, photo: *const Photo) void {
     const element: zui.Element = .{ .layout = .{ .sizing = .{ .width = .fixed(200), .height = .fixed(150) } } };
@@ -1832,12 +1824,11 @@ pub fn runLoader(app: *App, ui: *const Ui, io: std.Io) void {
     if (ui.framesSinceRead(.library_scan) > 600) app.sources.library_scan.abandon();
 }
 </script>
-        <p>The tour loads its thumbnail grid this way, and idles at about 0.2% of a core on the native host.</p>
       </article>
 
       <article class="feature" id="file-watch" data-title="Watching files">
         <div class="feature-head"><h3>Watching files</h3><span class="pill shipped">Shipped</span></div>
-        <p>File watching is a host service. A host that offers it declares <code class="z">zuiFileWatch</code>, and you point it at any source that takes <code class="z">zui.FileChange</code>. the native hosts'<code class="z">zig build theme</code> restyles its window a few milliseconds after the theme file is saved.</p>
+        <p>File watching is a host service. A host that offers it declares <code class="z">zuiFileWatch</code>, and you point it at any source that takes <code class="z">zui.FileChange</code>. <code class="z">zig build theme</code> in <code class="z">hosts/native/</code> restyles its window when the theme file is saved.</p>
 <script type="text/x-zig" data-file="src/theme.zig">
 pub fn init(app: *App, start: zui_app.Start(App)) !void {
     if (@hasDecl(App.Host, "zuiFileWatch")) {
@@ -1858,7 +1849,7 @@ fn reloadThemeOnSave(app: *App, ui: *Ui) void {
 
       <article class="feature" id="services" data-title="Host services">
         <div class="feature-head"><h3>Host services</h3><span class="pill shipped">Shipped</span></div>
-        <p>Services are what the system does for an application: the clipboard, notifications, file dialogs, opening a URL, menus. Each is an optional host declaration with a checked shape. They are work, so declaration only asks, with <code class="z">ui.call</code>, and <code class="z">zui_app</code> carries the call out once the frame has ended. Set <code class="z">limits.max_service_calls</code> to the most one frame makes; at 0, the default, <code class="z">call</code> is compiled out. Each call has a request of its own, and its answer is published into the source you name, or dropped for <code class="z">null</code>; a service the host refuses or lacks answers <code class="z">.failed</code>. A replay sees what the user chose without opening a dialog. Code that runs between frames, as <code class="z">zuiLoader</code>, calls a service itself through <code class="z">zui_app.ServicesOf(Host)</code>, whose <code class="z">has_*</code> guards are known at compile time. the native Windows host reads and writes the clipboard, opens URLs, refusing paths and <code class="z">file:</code> URLs, shows notifications as toasts, shows the shell's file dialogs, answering the paths chosen, and shows Windows' own context menus and menu bars, answering the item chosen. The native Linux host reads and writes the clipboard through the compositor's selection, shows notifications through the desktop's notification daemon, shows the desktop portal's file dialogs and hands URLs to the portal; Wayland has no native menus, so it declares none. The web host reads and writes the clipboard through the page's <code class="z">navigator.clipboard</code>, a read answered once the page has it, and opens URLs in a new tab, refusing what <code class="z">zui.isOpenableUrl</code> refuses. the native hosts'<code class="z">zig build services</code> calls every one of them from a button and shows each answer beside it. The tour does the same for Berthline's <em>Copy IMO</em>, <em>Copy summary</em>, <em>Export shift report</em> and Manifests' <em>Import</em>: a page asks while it declares, the tour's <code class="z">zuiLoader</code> calls the service, and the answer reaches the page through the tour's sources; on a host without the service, a toast says so.</p>
+        <p>Services are what the system does for an application: the clipboard, notifications, file dialogs, opening a URL, menus. Each is an optional host declaration with a checked shape. They are work, so declaration only asks, with <code class="z">ui.call</code>, and <code class="z">zui_app</code> carries the call out once the frame has ended. Set <code class="z">limits.max_service_calls</code> to the most one frame makes; at 0, the default, <code class="z">call</code> is a compile error. Each call has a request of its own, and its answer is published into the source you name, or dropped for <code class="z">null</code>; a service the host refuses or lacks answers <code class="z">.failed</code>. A replay sees what the user chose without opening a dialog. Code that runs between frames, as <code class="z">zuiLoader</code>, calls a service itself through <code class="z">zui_app.ServicesOf(Host)</code>, whose <code class="z">has_*</code> guards are known at compile time. Each host's <code class="z">README.md</code> lists the services it offers, and <code class="z">zig build services</code> in <code class="z">hosts/native/</code> calls every one of them from a button and shows each answer beside it.</p>
 <script type="text/x-zig" data-file="src/app.zig">
 const AppSources = struct { replies: zui_async.Stream(zui.ServiceReply(16 * 1024), .{ .capacity = 8 }) = .{} };
 pub const Ui = zui.Context(zui_app.contextConfig(Renderer, .{ .limits = .{ .max_service_calls = 4 }, .Sources = AppSources }));
