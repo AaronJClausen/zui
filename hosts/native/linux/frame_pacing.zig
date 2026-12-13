@@ -153,13 +153,25 @@ pub fn takesFrame(window: anytype, now: zui.Instant) bool {
     return window.frame_answers.takesFrame(now, window.changed_since_poll);
 }
 
-pub fn openWindowFacts(windows: anytype, buffer: []WindowFacts) []const WindowFacts {
-    var open_count: usize = 0;
-    for (windows) |*window| if (window.in_use) {
-        buffer[open_count] = factsOf(window);
-        open_count += 1;
+/// Gathered once per turn of a wait, and again only after events are dispatched.
+pub fn OpenWindowFacts(comptime max_windows: usize) type {
+    return struct {
+        buffer: [max_windows]WindowFacts = undefined,
+        open_count: usize = 0,
+
+        pub fn gather(self: *@This(), windows: anytype) []const WindowFacts {
+            self.open_count = 0;
+            for (windows) |*window| if (window.in_use) {
+                self.buffer[self.open_count] = factsOf(window);
+                self.open_count += 1;
+            };
+            return self.open();
+        }
+
+        pub fn open(self: *const @This()) []const WindowFacts {
+            return self.buffer[0..self.open_count];
+        }
     };
-    return buffer[0..open_count];
 }
 
 pub fn soonestRefreshAfter(windows: anytype, instant: zui.Instant) ?zui.Instant {

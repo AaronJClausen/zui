@@ -241,12 +241,6 @@ pub const WaylandHost = struct {
             self.changed_since_poll = true;
         }
 
-        /// Without the poll after a terminate request, a wait would never end: a hidden
-        /// window's frames are held until the compositor answers one.
-        fn awaitsPollAtOnce(self: *const Window) bool {
-            return self.in_use and (self.closed or self.terminate_delivered);
-        }
-
         fn deliverText(self: *Window, utf8: []const u8) void {
             self.inbox.pushText(utf8);
             self.composing = false;
@@ -371,24 +365,7 @@ pub const WaylandHost = struct {
             return null;
         }
 
-        fn pacingFacts(self: *Window) frame_pacing.WindowFacts {
-            self.frame_lock.lockUncancelable(self.host.io);
-            defer self.frame_lock.unlock(self.host.io);
-            return .{
-                .awaits_poll_at_once = self.awaitsPollAtOnce(),
-                .changed_since_poll = self.changed_since_poll,
-                .held_until = self.frame_answers.heldUntil(),
-            };
-        }
-
-        fn takesFrame(self: *Window, now_instant: zui.Instant) bool {
-            if (self.awaitsPollAtOnce()) return true;
-            self.frame_lock.lockUncancelable(self.host.io);
-            defer self.frame_lock.unlock(self.host.io);
-            return self.frame_answers.takesFrame(now_instant, self.changed_since_poll);
-        }
-
-        fn nextRefreshAfter(self: *const Window, instant: zui.Instant) ?zui.Instant {
+        pub fn nextRefreshAfter(self: *const Window, instant: zui.Instant) ?zui.Instant {
             const presented_at = self.last_presented_at orelse return null;
             return frame_pacing.nextRefreshAfter(.{ .refresh_at = presented_at, .refresh_ns = self.refresh_ns }, instant);
         }
@@ -832,7 +809,7 @@ pub const WaylandHost = struct {
     }
 
     fn readAvailableEvents(self: *Host) void {
-        _ = self.waitForEvents(0);
+        _ = self.waitForEvents(0, null);
         self.deliverDueRepeats();
         self.deliverTerminationSignal();
     }
@@ -841,68 +818,55 @@ pub const WaylandHost = struct {
         return self.session.waker();
     }
 
-    fn openWindowFacts(self: *Host, buffer: *[max_windows]frame_pacing.WindowFacts) []const frame_pacing.WindowFacts {
-        var open_count: usize = 0;
-        for (&self.windows) |*window| if (window.in_use) {
-            buffer[open_count] = window.pacingFacts();
-            open_count += 1;
-        };
-        return buffer[0..open_count];
-    }
+    const OpenWindowFacts = frame_pacing.OpenWindowFacts(max_windows);
 
     pub fn zuiWait(self: *Host, next: zui.NextFrame) void {
         defer self.session.clearWake();
-        var facts_buffer: [max_windows]frame_pacing.WindowFacts = undefined;
+        var facts: OpenWindowFacts = .{};
         const started_at = self.now();
-        const frame_due: frame_pacing.FrameDue = .of(next, started_at, self.openWindowFacts(&facts_buffer), self.soonestRefreshAfter(started_at));
+        const frame_due: frame_pacing.FrameDue = .of(next, started_at, facts.gather(&self.windows), frame_pacing.soonestRefreshAfter(&self.windows, started_at));
         if (frame_due == .at_once) return;
         while (self.display_error == null) {
             self.deliverDueRepeats();
             self.deliverTerminationSignal();
-            const now_instant = self.now();
-            const pacing_wake_at = switch (frame_pacing.decide(now_instant, self.openWindowFacts(&facts_buffer), frame_due)) {
+            const other_deadline = earlier(self.nextRepeatAt(), self.data_device.nextDeadline());
+            switch (frame_pacing.waitStep(self.now(), facts.gather(&self.windows), frame_due, other_deadline)) {
                 .end_wait => return,
-                .wake_at => |instant| instant,
-            };
-            const wake_at = earlier(earlier(pacing_wake_at, self.nextRepeatAt()), self.data_device.nextDeadline());
-            const timeout_ns: ?u64 = if (wake_at) |instant| instant.nanoseconds -| now_instant.nanoseconds else null;
-            if (self.waitForEvents(timeout_ns) == .woken) return;
+                .wait_ns => |wait_ns| if (self.waitForEvents(wait_ns, &facts) == .woken) return,
+            }
         }
-    }
-
-    fn soonestRefreshAfter(self: *const Host, instant: zui.Instant) ?zui.Instant {
-        var soonest: ?zui.Instant = null;
-        for (&self.windows) |*window| if (window.in_use) {
-            soonest = earlier(soonest, window.nextRefreshAfter(instant));
-        };
-        return soonest;
     }
 
     const Waited = enum { events, woken, timed_out };
 
-    fn waitForEvents(self: *Host, timeout_ns: ?u64) Waited {
+    /// `turn_facts` are the open windows' facts the turn decided on, gathered again
+    /// once events queued before the read are dispatched.
+    fn waitForEvents(self: *Host, timeout_ns: ?u64, turn_facts: ?*OpenWindowFacts) Waited {
         self.session.publishPending();
         if (self.display_error != null) return .events;
         const display = self.display;
+        var dispatched_before_read = false;
         while (wayland.wl_display_prepare_read(display) != 0) {
-            if (wayland.wl_display_dispatch_pending(display) < 0) {
+            const dispatched = wayland.wl_display_dispatch_pending(display);
+            if (dispatched < 0) {
                 self.endAfterDisplayError();
                 return .events;
             }
+            if (dispatched > 0) dispatched_before_read = true;
         }
         self.drawWhatAwaitedBufferRelease();
         var wait_ns = timeout_ns;
-        if (timeout_ns != 0) {
+        if (timeout_ns != 0) if (turn_facts) |facts| {
             const now_instant = self.now();
-            var facts_buffer: [max_windows]frame_pacing.WindowFacts = undefined;
-            if (frame_pacing.pollWantedAt(now_instant, self.openWindowFacts(&facts_buffer))) |instant| {
+            const open_windows = if (dispatched_before_read) facts.gather(&self.windows) else facts.open();
+            if (frame_pacing.pollWantedAt(now_instant, open_windows)) |instant| {
                 if (!now_instant.isBefore(instant)) {
                     wayland.wl_display_cancel_read(display);
                     return .events;
                 }
                 wait_ns = @min(timeout_ns orelse std.math.maxInt(u64), instant.nanoseconds - now_instant.nanoseconds);
             }
-        }
+        };
         _ = wayland.wl_display_flush(display);
         const first_session = 1;
         const first_transfer = first_session + Session.descriptor_count;
@@ -976,7 +940,7 @@ pub const WaylandHost = struct {
         const window = self.windowById(id) orelse return .{};
         const now_instant = self.now();
         return .{
-            .ready = window.takesFrame(now_instant),
+            .ready = frame_pacing.takesFrame(window, now_instant),
             .predicted = window.nextRefreshAfter(now_instant),
             .refresh_ns = window.refresh_ns,
             .shown = window.shown,

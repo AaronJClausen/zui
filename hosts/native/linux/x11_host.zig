@@ -169,11 +169,6 @@ pub const X11Host = struct {
             self.changed_since_poll = true;
         }
 
-        /// Without the poll after a terminate request, a wait would never end.
-        fn awaitsPollAtOnce(self: *const Window) bool {
-            return self.in_use and (self.closed or self.terminate_delivered);
-        }
-
         fn serialOf(frame: u64) u32 {
             return @truncate(frame);
         }
@@ -195,24 +190,7 @@ pub const X11Host = struct {
             _ = x11.xcb_flush(host.connection);
         }
 
-        fn pacingFacts(self: *Window) frame_pacing.WindowFacts {
-            self.frame_lock.lockUncancelable(self.host.io);
-            defer self.frame_lock.unlock(self.host.io);
-            return .{
-                .awaits_poll_at_once = self.awaitsPollAtOnce(),
-                .changed_since_poll = self.changed_since_poll,
-                .held_until = self.frame_answers.heldUntil(),
-            };
-        }
-
-        fn takesFrame(self: *Window, now_instant: zui.Instant) bool {
-            if (self.awaitsPollAtOnce()) return true;
-            self.frame_lock.lockUncancelable(self.host.io);
-            defer self.frame_lock.unlock(self.host.io);
-            return self.frame_answers.takesFrame(now_instant, self.changed_since_poll);
-        }
-
-        fn nextRefreshAfter(self: *const Window, instant: zui.Instant) ?zui.Instant {
+        pub fn nextRefreshAfter(self: *const Window, instant: zui.Instant) ?zui.Instant {
             const blank = self.last_blank orelse return null;
             return frame_pacing.nextRefreshAfter(.{ .refresh_at = blank.at, .refresh_ns = self.refresh_ns }, instant);
         }
@@ -722,7 +700,7 @@ pub const X11Host = struct {
     }
 
     fn readAvailableEvents(self: *Host) void {
-        _ = self.waitForEvents(0);
+        _ = self.waitForEvents(0, null);
         self.deliverTerminationSignal();
     }
 
@@ -730,40 +708,22 @@ pub const X11Host = struct {
         return self.session.waker();
     }
 
-    fn openWindowFacts(self: *Host, buffer: *[max_windows]frame_pacing.WindowFacts) []const frame_pacing.WindowFacts {
-        var open_count: usize = 0;
-        for (&self.windows) |*window| if (window.in_use) {
-            buffer[open_count] = window.pacingFacts();
-            open_count += 1;
-        };
-        return buffer[0..open_count];
-    }
+    const OpenWindowFacts = frame_pacing.OpenWindowFacts(max_windows);
 
     pub fn zuiWait(self: *Host, next: zui.NextFrame) void {
         defer self.session.clearWake();
-        var facts_buffer: [max_windows]frame_pacing.WindowFacts = undefined;
+        var facts: OpenWindowFacts = .{};
         const started_at = self.now();
-        const frame_due: frame_pacing.FrameDue = .of(next, started_at, self.openWindowFacts(&facts_buffer), self.soonestRefreshAfter(started_at));
+        const frame_due: frame_pacing.FrameDue = .of(next, started_at, facts.gather(&self.windows), frame_pacing.soonestRefreshAfter(&self.windows, started_at));
         if (frame_due == .at_once) return;
         while (!self.connection_lost) {
             self.deliverTerminationSignal();
-            const now_instant = self.now();
-            const pacing_wake_at = switch (frame_pacing.decide(now_instant, self.openWindowFacts(&facts_buffer), frame_due)) {
+            const other_deadline = earlier(self.clipboard.deadline(), self.earliestDropDeadline());
+            switch (frame_pacing.waitStep(self.now(), facts.gather(&self.windows), frame_due, other_deadline)) {
                 .end_wait => return,
-                .wake_at => |instant| instant,
-            };
-            const wake_at = earlier(earlier(pacing_wake_at, self.clipboard.deadline()), self.earliestDropDeadline());
-            const timeout_ns: ?u64 = if (wake_at) |instant| instant.nanoseconds -| now_instant.nanoseconds else null;
-            if (self.waitForEvents(timeout_ns) == .woken) return;
+                .wait_ns => |wait_ns| if (self.waitForEvents(wait_ns, &facts) == .woken) return,
+            }
         }
-    }
-
-    fn soonestRefreshAfter(self: *const Host, instant: zui.Instant) ?zui.Instant {
-        var soonest: ?zui.Instant = null;
-        for (&self.windows) |*window| if (window.in_use) {
-            soonest = earlier(soonest, window.nextRefreshAfter(instant));
-        };
-        return soonest;
     }
 
     fn earliestDropDeadline(self: *const Host) ?zui.Instant {
@@ -776,19 +736,23 @@ pub const X11Host = struct {
 
     const Waited = enum { events, woken, timed_out };
 
-    fn waitForEvents(self: *Host, timeout_ns: ?u64) Waited {
+    /// `turn_facts` are the open windows' facts the turn decided on, gathered again
+    /// once events queued before the poll are dispatched.
+    fn waitForEvents(self: *Host, timeout_ns: ?u64, turn_facts: ?*OpenWindowFacts) Waited {
         self.session.publishPending();
         if (self.connection_lost) return .events;
         // Events xcb read while waiting for a reply are no longer on the socket.
-        self.dispatchQueuedEvents();
+        const dispatched_before_poll = self.dispatchQueuedEvents();
         if (self.connection_lost) return .events;
         var wait_ns = timeout_ns;
         if (timeout_ns != 0) {
             const now_instant = self.now();
-            var facts_buffer: [max_windows]frame_pacing.WindowFacts = undefined;
-            if (frame_pacing.pollWantedAt(now_instant, self.openWindowFacts(&facts_buffer))) |instant| {
-                if (!now_instant.isBefore(instant)) return .events;
-                wait_ns = @min(timeout_ns orelse std.math.maxInt(u64), instant.nanoseconds - now_instant.nanoseconds);
+            if (turn_facts) |facts| {
+                const open_windows = if (dispatched_before_poll) facts.gather(&self.windows) else facts.open();
+                if (frame_pacing.pollWantedAt(now_instant, open_windows)) |instant| {
+                    if (!now_instant.isBefore(instant)) return .events;
+                    wait_ns = @min(timeout_ns orelse std.math.maxInt(u64), instant.nanoseconds - now_instant.nanoseconds);
+                }
             }
             if (self.input_context.heldKeysDueAt()) |instant| {
                 wait_ns = @min(wait_ns orelse std.math.maxInt(u64), instant.nanoseconds -| now_instant.nanoseconds);
@@ -806,7 +770,7 @@ pub const X11Host = struct {
         if (wait_ns) |nanoseconds| timeout = Session.timespecOf(nanoseconds);
         const ready = linux.ppoll(&descriptors, descriptors.len, if (wait_ns != null) &timeout else null, null);
         const polled = linux.errno(ready) == .SUCCESS;
-        self.dispatchQueuedEvents();
+        _ = self.dispatchQueuedEvents();
         if (polled and descriptors[0].revents & (linux.POLL.HUP | linux.POLL.ERR) != 0) self.endAfterConnectionLoss();
         const now_instant = self.now();
         self.clipboard.expire(now_instant);
@@ -821,12 +785,15 @@ pub const X11Host = struct {
         return if (polled and ready > 0) .events else .timed_out;
     }
 
-    fn dispatchQueuedEvents(self: *Host) void {
+    fn dispatchQueuedEvents(self: *Host) bool {
+        var dispatched_any = false;
         while (x11.xcb_poll_for_event(self.connection)) |event| {
             defer x11.free(event);
             self.dispatch(event);
+            dispatched_any = true;
         }
         if (x11.xcb_connection_has_error(self.connection) != 0) self.endAfterConnectionLoss();
+        return dispatched_any;
     }
 
     /// The connection is never read again, so no wait spins on it.
@@ -1015,7 +982,7 @@ pub const X11Host = struct {
         const window = self.windowById(id) orelse return .{};
         const now_instant = self.now();
         return .{
-            .ready = window.takesFrame(now_instant),
+            .ready = frame_pacing.takesFrame(window, now_instant),
             .predicted = window.nextRefreshAfter(now_instant),
             .refresh_ns = window.refresh_ns,
             .shown = window.shown,
