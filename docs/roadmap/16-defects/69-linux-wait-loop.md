@@ -25,7 +25,16 @@ or more.
 
 **Spec.** §16.4.
 
-**Status.** Not started. Opened 2026-12-13. Baseline (item 01 of the
-plan, 2026-12-13, at `e924cd7`): `zig build tour -- --measure-idle` in
-`hosts/native/` under Wayland on Vulkan: 15.1 ms of CPU over 10 s
-(0.151% of one core), 6 frames, 5 wakes.
+**Status.** In progress. Opened 2026-12-13. Plan item 19 is built: a
+conformance test on each backend closes the focused window mid-compose,
+which caught Wayland keeping its compose state (now reset in
+`zuiCloseWindow`, as X11 does); `frame_pacing.waitStep` ends both hosts'
+waits, the facts gathered once per turn and again only after
+`waitForEvents` dispatches queued events; `awaitsPollAtOnce`, `factsOf`,
+`takesFrame`, `OpenWindowFacts` and `soonestRefreshAfter` are shared in
+`frame_pacing`. Next: `zig build test` and `smoke` in `hosts/native/`,
+and the idle measurement, at the end of the orchestrated run. Baseline
+(item 01 of the plan, 2026-12-13, at `e924cd7`):
+`zig build tour -- --measure-idle` in `hosts/native/` under Wayland on
+Vulkan: 15.1 ms of CPU over 10 s (0.151% of one core), 6 frames, 5
+wakes.
