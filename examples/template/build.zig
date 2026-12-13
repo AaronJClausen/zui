@@ -87,8 +87,6 @@ fn addScaffoldSteps(b: *std.Build, zui: *std.Build.Dependency) void {
 }
 
 // scaffold:template-only
-/// Tests an app made by the scaffold with every part added under another
-/// name, so that what an app is given always builds and passes.
 fn generatedAppTest(b: *std.Build, zui: *std.Build.Dependency) *std.Build.Step {
     const make = std.Build.Step.Run.create(b, "make an app with every part");
     make.addFileArg(zui.namedLazyPath("zui-scaffold"));

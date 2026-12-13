@@ -10,7 +10,6 @@ const work_types = @import("work.zig");
 const Ui = ui_types.Ui;
 const Kit = kit_types.Kit;
 
-/// The app's state, kept across frames, and the shell around its screens.
 /// It points into itself, so it stays where `init` found it.
 pub const App = struct {
     pub const ScreenName = std.meta.FieldEnum(Screens);
@@ -78,8 +77,6 @@ pub const App = struct {
         _ = kit.widgets.toasts(ui, .of("notices"), &app.notices);
     }
 
-    /// A kit with the whole window's room, in the look the user and the
-    /// system ask for this frame.
     pub fn kitFor(app: *App, ui: *Ui) Kit {
         if (app.appearance.follow(ui.environment()).pass_on) |change| app.environment_change = change;
         return .{
@@ -93,7 +90,6 @@ pub const App = struct {
         };
     }
 
-    /// The one place that decides how the navigation is arranged.
     const Navigation = union(enum) {
         none,
         sidebar: f32,
