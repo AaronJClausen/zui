@@ -217,7 +217,7 @@ test "a blocking read on the UI thread leads both reports with the call site of 
     var run: InjectedRun = undefined;
     try run.startOnClock("ui_thread_read", &.{}, .{});
     defer run.deinit();
-    if (!run.has(.io_wrapped) or !symbols.supported) return error.SkipZigTest;
+    if (!run.has(.io_wrapped) or !symbols.reads_debug_information) return error.SkipZigTest;
     try expectLeads(&run, .ui_thread_wait, "awaitTideReport", try run.zoneLine("awaitTideReport"), 4);
     const lead = run.analyzed.report.findings[0];
     try testing.expectEqualStrings("fileReadPositional", lead.evidence.io.?);
@@ -261,7 +261,7 @@ test "a function no zone marks appears with its share of the samples, its caller
     var run: InjectedRun = undefined;
     try run.start("slow_function", &.{});
     defer run.deinit();
-    if (!symbols.supported) return error.SkipZigTest;
+    if (!symbols.reads_debug_information) return error.SkipZigTest;
     if (!run.has(.sampling) or !run.has(.call_stacks)) {
         std.debug.print("skipped: the run had no sampling\n", .{});
         return error.SkipZigTest;
@@ -395,7 +395,7 @@ test "a module rebuilt since the run is refused, and the reports say why" {
     var run: InjectedRun = undefined;
     try run.startOnClock("ui_thread_read", &.{}, .{});
     defer run.deinit();
-    if (!run.has(.io_wrapped) or !symbols.supported) return error.SkipZigTest;
+    if (!run.has(.io_wrapped) or !symbols.reads_debug_information) return error.SkipZigTest;
     const arena = run.arena_state.allocator();
     var rewritten: Io.Writer.Allocating = .init(arena);
     try rewritten.writer.writeAll(run.bytes[0..@sizeOf(format.Header)]);

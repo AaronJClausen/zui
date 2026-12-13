@@ -2,9 +2,8 @@ const std = @import("std");
 const Io = std.Io;
 const sysfs = @import("sysfs.zig");
 
-/// The clock ticks `/proc/<pid>/stat` counts CPU time in, which Linux fixes
-/// at 100 a second for every program, whatever the kernel's own rate.
-const ticks_per_second = 100;
+/// Linux fixes this at 100 for every program, whatever the kernel's own rate.
+const proc_stat_ticks_per_second = 100;
 
 /// A process is busy when it uses more than this share of a core.
 const busy_share_of_core = 1.0 / 20.0;
@@ -64,7 +63,7 @@ pub fn busyProcesses(arena: std.mem.Allocator, before: []const ProcessTime, afte
             if (later.pid == own) continue;
         }
         const ticks = later.ticks -| before[before_index].ticks;
-        const share = @as(f64, @floatFromInt(ticks)) / ticks_per_second / elapsed_seconds;
+        const share = @as(f64, @floatFromInt(ticks)) / proc_stat_ticks_per_second / elapsed_seconds;
         if (share > busy_share_of_core) try busy.append(arena, .{ .pid = later.pid, .name = "", .share_of_core = share });
     }
     std.mem.sort(BusyProcess, busy.items, {}, busierFirst);

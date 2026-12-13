@@ -19,9 +19,7 @@ pub const Location = struct {
     }
 };
 
-/// Debug information is read from DWARF beside an ELF; Windows' PDB is not
-/// read yet.
-pub const supported = builtin.object_format == .elf;
+pub const reads_debug_information = builtin.object_format == .elf;
 
 /// A module whose symbols could not be read, and why.
 pub const Problem = struct {
@@ -68,15 +66,12 @@ pub const Symbolizer = struct {
         return symbolizer.locateInstruction(return_address -| 1);
     }
 
-    /// The function an instruction was compiled into, at its own last line
-    /// before the instruction, when the instruction's innermost source is
-    /// another function inlined into it; null when nothing was inlined
-    /// there.
-    pub fn locateHolder(symbolizer: *Symbolizer, address: u64) ?Location {
+    /// The location in the function the instruction was compiled into, at its last line before the inlined code; null when nothing was inlined at `address`.
+    pub fn locateInlinedInto(symbolizer: *Symbolizer, address: u64) ?Location {
         if (symbolizer.holders.get(address)) |found| return found;
         const index = symbolizer.moduleIndexOf(address) orelse return null;
         const loaded = symbolizer.load(index) orelse return null;
-        var location = loaded.locateHolder(address -% loaded.bias) orelse return null;
+        var location = loaded.locateInlinedInto(address -% loaded.bias) orelse return null;
         if (location.file) |path| location.file = symbolizer.relative(path);
         symbolizer.holders.put(symbolizer.arena, address, location) catch {};
         return location;
@@ -138,7 +133,7 @@ pub const Symbolizer = struct {
             .refused => return null,
             .unread => {},
         }
-        if (!supported) {
+        if (!reads_debug_information) {
             symbolizer.states[index] = .{ .refused = if (builtin.os.tag == .windows) "symbols: the PDB is not read yet" else "symbols: read only from DWARF beside an ELF" };
             return null;
         }
@@ -195,7 +190,7 @@ const Loaded = struct {
             .expected_build_id = try gpa.dupe(u8, module.build_id),
             .gpa = gpa,
         };
-        if (comptime !supported) return loaded;
+        if (comptime !reads_debug_information) return loaded;
         var file = std.Io.Dir.cwd().openFile(io, module.path, .{}) catch {
             loaded.refusal = try std.fmt.allocPrint(gpa, "symbols: {s} is gone", .{module.path});
             return loaded;
@@ -238,10 +233,7 @@ const Loaded = struct {
         return .{ .function = shortName(symbol.name orelse return null) };
     }
 
-    /// The function that holds `address` as compiled, at the last line
-    /// before `address` outside the code inlined into it; null when
-    /// `address` is in no inlined code.
-    fn locateHolder(loaded: *Loaded, address: u64) ?Location {
+    fn locateInlinedInto(loaded: *Loaded, address: u64) ?Location {
         const elf = &(loaded.elf orelse return null);
         if (!loaded.dwarf_open) return null;
         const dwarf = &elf.dwarf.?;

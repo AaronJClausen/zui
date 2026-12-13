@@ -203,7 +203,7 @@ fn buildRun(arena: std.mem.Allocator, analysis: *Analysis, trace_name: []const u
 }
 
 fn debugInformationReason(arena: std.mem.Allocator, analysis: *Analysis, executable_path: []const u8) ![]const u8 {
-    if (!symbols.supported) return "the executable's debug information: the PDB is not read yet";
+    if (!symbols.reads_debug_information) return "the executable's debug information: the PDB is not read yet";
     for (try analysis.symbolizer.problems(arena)) |problem| {
         if (std.mem.eql(u8, problem.path, executable_path)) return problem.reason;
     }

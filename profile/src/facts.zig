@@ -195,7 +195,7 @@ fn gatherZones(arena: std.mem.Allocator, analysis: *Analysis) ![]ZoneFacts {
         try facts.self_durations_ns.append(arena, own);
         try facts.instances.append(arena, @intCast(index));
         for (std.enums.values(format.Counter)) |counter| {
-            const value = instance.ownCounter(counter) orelse continue;
+            const value = instance.selfCounterDelta(counter) orelse continue;
             facts.own_counters[@intFromEnum(counter)] +%= value;
             facts.counted[@intFromEnum(counter)] += 1;
         }
@@ -384,8 +384,8 @@ fn gatherSamples(arena: std.mem.Allocator, analysis: *Analysis, facts: *Facts) !
             const location = analysis.symbolizer.locateInstruction(address);
             if (location.isUnknown()) continue;
             try frames.append(arena, .{ .location = location, .depth = depth, .address = return_address });
-            if (analysis.symbolizer.locateHolder(address)) |holder| {
-                if (!std.mem.eql(u8, holder.function, location.function)) try frames.append(arena, .{ .location = holder, .depth = depth + 1, .address = return_address });
+            if (analysis.symbolizer.locateInlinedInto(address)) |inlined_into| {
+                if (!std.mem.eql(u8, inlined_into.function, location.function)) try frames.append(arena, .{ .location = inlined_into, .depth = depth + 1, .address = return_address });
             }
         }
         for (frames.items, 0..) |frame, position| {

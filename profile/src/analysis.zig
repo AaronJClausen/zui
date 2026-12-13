@@ -40,8 +40,7 @@ pub const ZoneInstance = struct {
     end: u64,
     depth: u16,
     parent: ?u32,
-    /// Ended by a gap in the records, not by its own end.
-    cut: bool = false,
+    ended_by_gap: bool = false,
     children_ticks: u64 = 0,
     direct_children: u32 = 0,
     descendants: u32 = 0,
@@ -63,8 +62,7 @@ pub const ZoneInstance = struct {
         return at_end -% at_begin;
     }
 
-    /// The counter's change in the zone's own code.
-    pub fn ownCounter(instance: ZoneInstance, counter: format.Counter) ?u64 {
+    pub fn selfCounterDelta(instance: ZoneInstance, counter: format.Counter) ?u64 {
         const delta = instance.counterDelta(counter) orelse return null;
         return delta -| instance.children_counters[@intFromEnum(counter)];
     }
@@ -226,8 +224,8 @@ pub const Analysis = struct {
             if (location.isUnknown()) continue;
             if (first_known == null) first_known = location;
             if (!symbols.isLibraryFile(location.file orelse continue)) return location;
-            const holder = analysis.symbolizer.locateHolder(address -| 1) orelse continue;
-            if (!symbols.isLibraryFile(holder.file orelse continue)) return holder;
+            const inlined_into = analysis.symbolizer.locateInlinedInto(address -| 1) orelse continue;
+            if (!symbols.isLibraryFile(inlined_into.file orelse continue)) return inlined_into;
         }
         return first_known orelse .unknown;
     }
@@ -415,11 +413,11 @@ fn innermost(open_zones: []const OpenZone) ?u32 {
     return if (open_zones.len > 0) open_zones[open_zones.len - 1].instance else null;
 }
 
-fn closeZone(zones: []ZoneInstance, open_zones: *std.ArrayList(OpenZone), ticks: u64, cut: bool) void {
+fn closeZone(zones: []ZoneInstance, open_zones: *std.ArrayList(OpenZone), ticks: u64, ended_by_gap: bool) void {
     const closed_index = open_zones.pop().?.instance;
     const closed = &zones[closed_index];
     closed.end = @max(ticks, closed.begin);
-    closed.cut = cut;
+    closed.ended_by_gap = ended_by_gap;
     if (closed.parent) |parent_index| {
         const parent = &zones[parent_index];
         parent.children_ticks += closed.inclusiveTicks();

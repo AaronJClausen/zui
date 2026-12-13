@@ -141,7 +141,7 @@ test "the waits on the UI thread are one query: --top waits" {
     defer traced.deinit();
     const trace = try traced.record("wait.trace", &.{ "--inject", "ui_thread_read" });
     const waits = (try traced.askJson(&.{ trace, "--top", "waits", "--json" })).object.get("waits").?.array.items;
-    if (waits.len == 0 or !symbols.supported) return error.SkipZigTest;
+    if (waits.len == 0 or !symbols.reads_debug_information) return error.SkipZigTest;
     const wait = waits[0].object;
     try testing.expectEqualStrings("ui", wait.get("thread").?.string);
     try testing.expectEqualStrings("awaitTideReport", wait.get("location").?.object.get("function").?.string);
