@@ -26,7 +26,8 @@ const page = struct {
     extern "zui_webgl2" fn zuiWebgl2Execute(context: u32, passes: [*]const records.PassRecord, pass_count: usize, draws: [*]const records.DrawRecord, frame_slot: u32) Status;
 };
 
-/// On the registered `canvas` if free, else on an `OffscreenCanvas` of its own.
+/// On the registered `canvas` if free, else on an `OffscreenCanvas` of
+/// its own.
 pub fn start(power: u32, frame_slots: u32, canvas: u32, report: *records.StartReport) Status {
     return if (available) page.zuiWebgl2Start(power, frame_slots, canvas, report) else unreachable;
 }
@@ -48,7 +49,8 @@ pub fn createProgram(context: u32, pipeline: u32, vertex: []const u8, fragment: 
     return if (available) page.zuiWebgl2CreateProgram(context, pipeline, vertex.ptr, vertex.len, fragment.ptr, fragment.len, blend, attributes, stride, failed_stage) else unreachable;
 }
 
-/// The rejected program's log, cut to `into`; returns the bytes written.
+/// The rejected program's log, cut to `into`; returns the bytes
+/// written.
 pub fn takeLog(context: u32, into: []u8) usize {
     return if (available) page.zuiWebgl2TakeLog(context, into.ptr, into.len) else unreachable;
 }

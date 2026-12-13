@@ -87,7 +87,8 @@ fn gpuModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.buil
     return b.dependency("zui_gpu", core_options.on(target, optimize)).module("zui_gpu");
 }
 
-/// Passed on only when given: core built with other options is a second `zui` module whose types match no one's.
+/// Passed on only when given: core built with other options is a
+/// second `zui` module whose types match no one's.
 const CoreOptions = struct {
     debug: ?bool,
     sanitize_thread: ?bool,

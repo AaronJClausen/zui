@@ -5,9 +5,9 @@ const { status } = layout;
 const canvases = new Map();
 
 /**
- * Lends the backend the canvas (an `OffscreenCanvas` or a canvas element) for a
- * `.web` surface's id. Register it in the realm that instantiates the backend,
- * before the backend starts.
+ * Lends the backend the canvas (an `OffscreenCanvas` or a canvas element)
+ * for a `.web` surface's id. Register it in the realm that instantiates
+ * the backend, before the backend starts.
  *
  *   onmessage = ({ data }) => registerCanvas(data.canvasId, data.canvas);
  */
@@ -21,16 +21,17 @@ export function unregisterCanvas(id) {
 }
 
 /**
- * Whether the GPU is still drawing the last frame executed on canvas `id`.
- * A host that draws on a timer waits for it. The answer changes only between tasks.
+ * Whether the GPU is still drawing the last frame executed on canvas
+ * `id`. A host that draws on a timer waits for it. The answer changes
+ * only between tasks.
  */
 export function canvasIsBehind(id) {
   return canvases.get(id >>> 0)?.isBehind?.() ?? false;
 }
 
 /**
- * The imports through which `zui_gpu_webgl.WebGl2` draws; `memory()` answers the
- * instance's memory once it exists.
+ * The imports through which `zui_gpu_webgl.WebGl2` draws; `memory()`
+ * answers the instance's memory once it exists.
  *
  *   const { instance } = await WebAssembly.instantiate(bytes, webgl2Imports(() => instance.exports.memory));
  */
@@ -44,7 +45,8 @@ export function webgl2Imports(memory) {
   const textAt = (address, length) => decoder.decode(bytesAt(address, length).slice());
   const viewAt = (address, length) => new DataView(memory().buffer, address >>> 0, length);
 
-  // Copies when `address` is unaligned; writes to the copy do not reach memory.
+  // Copies when `address` is unaligned; writes to the copy do not reach
+  // memory.
   function arrayAt(ArrayType, address, length) {
     if (address % ArrayType.BYTES_PER_ELEMENT === 0) return new ArrayType(memory().buffer, address, length / ArrayType.BYTES_PER_ELEMENT);
     return new ArrayType(bytesAt(address, length).slice().buffer);
@@ -443,7 +445,8 @@ export function webgl2Imports(memory) {
         return statusAfter(state);
       },
 
-      // WebGL's longest client wait is often 0, so an unreached fence is waited for with `finish`.
+      // WebGL's longest client wait is often 0, so an unreached fence is
+      // waited for with `finish`.
       zuiWebgl2WaitForFrame(context, slot) {
         const state = contextOf(context);
         const { gl } = state;

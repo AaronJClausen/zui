@@ -144,7 +144,8 @@ pub const WebGl2 = struct {
         self.release();
     }
 
-    /// Keeps `message`, so a failed start says why; a second release does nothing.
+    /// Keeps `message`, so a failed start says why; a second release does
+    /// nothing.
     fn release(self: *WebGl2) void {
         defer {
             const message = self.message;
@@ -373,8 +374,9 @@ pub const WebGl2 = struct {
         self.swapchains[@intFromEnum(swapchain)] = null;
     }
 
-    /// The browser shows a canvas's frame when the drawing task returns, so draw and present it in one task.
-    /// An `offscreen` swapchain's present only counts it.
+    /// The browser shows a canvas's frame when the drawing task returns,
+    /// so draw and present it in one task. An `offscreen` swapchain's
+    /// present only counts it.
     pub fn zuiPresent(self: *WebGl2, swapchain: Swapchain) zui_gpu.PresentError!void {
         try self.expectRunning();
         const held = self.swapchainAt(swapchain);
@@ -386,7 +388,8 @@ pub const WebGl2 = struct {
         return self.swapchainAt(swapchain).presented;
     }
 
-    /// Reads `swapchain`'s image as `zuiReadTexture` reads a texture, rows from the top.
+    /// Reads `swapchain`'s image as `zuiReadTexture` reads a texture,
+    /// rows from the top.
     pub fn readSwapchain(self: *WebGl2, swapchain: Swapchain, region: PixelRegion, into: []u8) zui_gpu.ReadError!void {
         try self.expectRunning();
         const held = self.swapchainAt(swapchain);
@@ -562,7 +565,8 @@ pub const WebGl2 = struct {
         if (status != .ok) return self.lose(status);
     }
 
-    /// After a lost context or out-of-memory, WebGL's state is undefined, so the device is lost; other statuses are this backend's bug.
+    /// After a lost context or out-of-memory, WebGL's state is undefined,
+    /// so the device is lost; other statuses are this backend's bug.
     fn lose(self: *WebGl2, status: records.Status) error{DeviceLost} {
         switch (status) {
             .context_lost => self.message.set("the WebGL context was lost", .{}),

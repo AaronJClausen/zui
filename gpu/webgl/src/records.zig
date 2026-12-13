@@ -20,14 +20,16 @@ pub const Status = enum(u32) {
     raised_error,
 };
 
-/// `swapchain` holds an `offscreen` swapchain's texture or the canvas's drawing buffer.
+/// `swapchain` holds an `offscreen` swapchain's texture or the canvas's
+/// drawing buffer.
 pub const ImageTable = enum(u32) { texture, swapchain };
 
 pub const Load = enum(u32) { keep, clear };
 
 pub const FailedStage = enum(u32) { vertex, fragment, link };
 
-/// `float` for float formats; any color buffer reads as `unsigned_byte` RGBA.
+/// `float` for float formats; any color buffer reads as `unsigned_byte`
+/// RGBA.
 pub const ReadType = enum(u32) { unsigned_byte, float };
 
 pub const AttributeSet = enum(u32) { none, color, extended_color };
@@ -70,7 +72,8 @@ pub const BufferRangeRecord = extern struct {
     size: u32 = 0,
 };
 
-/// In WebGL's pixels: rows from the top for a texture, from the bottom for a canvas. `x` is `none` for no scissor.
+/// In WebGL's pixels: rows from the top for a texture, from the bottom
+/// for a canvas. `x` is `none` for no scissor.
 pub const ScissorRecord = extern struct {
     x: u32 = none,
     y: u32 = 0,

@@ -17,7 +17,8 @@ export fn zuiTestCount() u32 {
     return builtin.test_functions.len;
 }
 
-/// Reports each test to the page; its outcome is `passed`, `skipped` or `failed: <why>`; a panic is reported, then traps.
+/// Reports each test to the page; its outcome is `passed`, `skipped`
+/// or `failed: <why>`; a panic is reported, then traps.
 export fn zuiRunTest(index: u32) void {
     const test_function = builtin.test_functions[index];
     page.zuiTestStarted(test_function.name.ptr, test_function.name.len);

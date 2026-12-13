@@ -1,4 +1,5 @@
-//! Writes the layout module the executor imports, from the backend's records.
+//! Writes the layout module the executor imports, from the backend's
+//! records.
 //!
 //! ```sh
 //! write-webgl2-layout > webgl2_layout.mjs
@@ -97,7 +98,11 @@ fn writeEnum(writer: *std.Io.Writer, comptime Enum: type) !void {
 /// Writes, as a pass record:
 ///
 /// ```js
-/// { bytes: 36, target_table: 0, target_index: 4, load: 8, clear_color: { at: 12, stride: 4, count: 4 }, first_draw: 28, draw_count: 32 }
+/// {
+///   bytes: 36, target_table: 0, target_index: 4, load: 8,
+///   clear_color: { at: 12, stride: 4, count: 4 },
+///   first_draw: 28, draw_count: 32
+/// }
 /// ```
 fn writeRecord(writer: *std.Io.Writer, comptime Record: type) !void {
     try writer.print("{{ bytes: {d}", .{@sizeOf(Record)});
