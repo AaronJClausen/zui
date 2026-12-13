@@ -524,7 +524,7 @@ pub fn Using(comptime kit: type) type {
                 }
                 if (selected < port.berth_count) {
                     if (snapshot.vesselBySerial(snapshot.berths[selected].occupant)) |vessel| {
-                        var name_bytes: [messages_module.name_bytes]u8 = undefined;
+                        var name_bytes: [messages_module.vessel_name_bytes]u8 = undefined;
                         shell.label(ui, .caption, shell.message(.cargo_flow_vessel_moves, .{ .vessel = messages_module.textOf(vessel.name, &name_bytes), .discharged = vessel.discharged, .moves = vessel.moves }));
                     } else shell.label(ui, .caption, shell.message(.cargo_flow_berth_free, .{}));
                 } else if (selected >= yardNode(0) and selected < reefer_node) {

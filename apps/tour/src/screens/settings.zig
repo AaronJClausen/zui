@@ -534,9 +534,9 @@ pub fn Using(comptime kit: type) type {
             ui.close();
             ui.close();
             widgets.labeledRowWith(ui, shell.message(.settings_range_rings, .{}), .{ .description = shell.message(.settings_range_rings_description, .{}), .divider_above = true });
-            changed = widgets.slider(ui, stress_rings_id, &stress.overlays, .{ .min = 0, .max = shared.Stress.most_overlays, .step = stress_rings_step, .label = shell.message(.settings_range_rings, .{}) }) or changed;
+            changed = widgets.slider(ui, stress_rings_id, &stress.range_rings, .{ .min = 0, .max = shared.Stress.most_range_rings, .step = stress_rings_step, .label = shell.message(.settings_range_rings, .{}) }) or changed;
             ui.open(.{ .layout = .{ .sizing = .{ .width = .fixed(stress_value_width) }, .child_alignment = .{ .x = .end } } });
-            shell.print(ui, .caption, "{d}", .{stress.overlays});
+            shell.print(ui, .caption, "{d}", .{stress.range_rings});
             ui.close();
             ui.close();
             widgets.labeledRowWith(ui, "", .{ .divider_above = true });

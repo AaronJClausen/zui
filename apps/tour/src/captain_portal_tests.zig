@@ -182,7 +182,7 @@ test "a request the captain files by pointer and keyboard waits in the harbourma
         try testing.expectEqual(tour.port.Phase.requested, fixture.phaseOf(aster).?);
         try testing.expect(fixture.shows("Pending: with the harbourmaster"));
         try testing.expectEqual(filed_before + 1, app.requests_filed);
-        try testing.expectEqual(aster, app.latest_request);
+        try testing.expectEqual(aster, app.latest_request_serial);
 
         const before_switch = fixture.snapshot().now;
         try fixture.harness.click(parts.role_strip_switch_id);

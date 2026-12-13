@@ -948,7 +948,7 @@ pub fn Using(comptime kit: type) type {
                         for (bays, 0..) |*bay_node, bay| bay_node.* = .{ .title = page.bay_titles[hold * bays_per_hold + bay], .key = (Scope{ .serial = vessel.serial, .hold = @intCast(hold), .bay = @intCast(bay) }).key() };
                         hold_node.* = .{ .title = page.hold_titles[hold], .key = (Scope{ .serial = vessel.serial, .hold = @intCast(hold) }).key(), .children = bays };
                     }
-                    var name_bytes: [messages_module.name_bytes]u8 = undefined;
+                    var name_bytes: [messages_module.vessel_name_bytes]u8 = undefined;
                     const name = messages_module.textOf(vessel.name, &name_bytes);
                     const title = if (inPort(vessel)) std.fmt.bufPrint(&page.vessel_titles[slot], "{s}", .{name}) catch "" else messages.textInto(.manifests_vessel_inbound, .{ .vessel = name }, &page.vessel_titles[slot]);
                     page.vessel_nodes[slot] = .{ .title = title, .key = (Scope{ .serial = vessel.serial }).key(), .children = &page.hold_nodes[slot] };
@@ -999,7 +999,7 @@ pub fn Using(comptime kit: type) type {
                 const shown_vessel = vessel orelse return;
                 const lines = scope.lines(containerCount(shown_vessel));
                 ui.open(.{ .layout = .{ .sizing = .{ .width = .grow, .height = .fixed(caption_row_height) }, .child_alignment = .{ .y = .center } } });
-                var vessel_bytes: [messages_module.name_bytes]u8 = undefined;
+                var vessel_bytes: [messages_module.vessel_name_bytes]u8 = undefined;
                 shell.label(ui, .caption, shell.message(.manifests_containers_caption, .{ .vessel = messages_module.textOf(shown_vessel.name, &vessel_bytes), .rows = lines.count }));
                 ui.close();
                 const rows: ContainerRows = .{ .vessel = shown_vessel, .lines = lines, .descending = page.sort.descending, .ledger = &page.ledger, .messages = shell.messages, .imported = page.imported_lines.of(shown_vessel.serial) };
@@ -1221,7 +1221,7 @@ pub fn Using(comptime kit: type) type {
                 page.imported_count += 1;
                 page.choose(.{ .serial = vessel.serial });
                 page.import_open = false;
-                var vessel_bytes: [messages_module.name_bytes]u8 = undefined;
+                var vessel_bytes: [messages_module.vessel_name_bytes]u8 = undefined;
                 const vessel_name = messages_module.textOf(vessel.name, &vessel_bytes);
                 const parse = switch (page.import_source) {
                     .file => |parse| parse,
@@ -1255,7 +1255,7 @@ pub fn Using(comptime kit: type) type {
                 };
                 const snapshot = shell.port.snapshot;
                 widgets.readout(ui, status_readout_ids[1], .{ .widest = "8,888,888", .label = shell.message(.manifests_teu_label, .{}) }, "{f}", .{Thousands{ .value = page.manifestTeu(shown) }});
-                var name_bytes: [messages_module.name_bytes]u8 = undefined;
+                var name_bytes: [messages_module.vessel_name_bytes]u8 = undefined;
                 data.statusText(ui, shell.message(.manifests_teu_on, .{ .vessel = messages_module.textOf(shown.name, &name_bytes) }));
                 widgets.readout(ui, status_readout_ids[2], .{ .widest = "100", .unit = "%", .label = shell.message(.manifests_discharged_label, .{}) }, "{d}", .{shown.discharged * 100 / @max(1, shown.moves)});
                 data.statusText(ui, "·");
@@ -1304,7 +1304,7 @@ pub fn Using(comptime kit: type) type {
                     _ = page.toasts.push(.{ .tone = .danger, .message = shell.message(.manifests_port_busy_release, .{}) });
                     return;
                 }
-                var name_bytes: [messages_module.name_bytes]u8 = undefined;
+                var name_bytes: [messages_module.vessel_name_bytes]u8 = undefined;
                 _ = page.toasts.push(.{ .tone = .success, .message = shell.message(.manifests_released, .{ .moves = moves, .vessel = messages_module.textOf(shown.name, &name_bytes) }) });
             }
 
@@ -1329,7 +1329,7 @@ pub fn Using(comptime kit: type) type {
                 }
                 page.ledger = held;
                 page.ledger_changed = true;
-                var name_bytes: [messages_module.name_bytes]u8 = undefined;
+                var name_bytes: [messages_module.vessel_name_bytes]u8 = undefined;
                 _ = page.toasts.push(.{ .message = shell.message(.manifests_held_for_customs, .{ .count = added, .vessel = messages_module.textOf(shown.name, &name_bytes) }) });
             }
 

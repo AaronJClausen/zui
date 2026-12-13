@@ -818,7 +818,7 @@ pub fn Using(comptime kit: type) type {
                 for (port.berth_plans, snapshot.berths, 0..) |plan, state, index| {
                     const at = berthRect(self.camera, map_rect, plan);
                     const closed = state.closed_until > snapshot.now;
-                    var occupant_bytes: [messages_module.name_bytes]u8 = undefined;
+                    var occupant_bytes: [messages_module.vessel_name_bytes]u8 = undefined;
                     const occupant = if (snapshot.vesselBySerial(state.occupant)) |held| messages_module.textOf(held.name, &occupant_bytes) else null;
                     const number: u32 = @intCast(index + 1);
                     const length = plan.length_metres;
@@ -967,10 +967,10 @@ pub fn Using(comptime kit: type) type {
                 } else if (shell.stress.extra_vessels != 0) {
                     shell.label(ui, .caption, shell.message(.harbour_map_showing_vessels, .{ .shown = drawn, .total = tracked }));
                 }
-                if (shell.stress.overlays == 0) return;
+                if (shell.stress.range_rings == 0) return;
                 const dropped = stressRingsDropped(shell);
-                const kept = shell.stress.overlays - dropped;
-                const asked = shell.stress.overlays;
+                const kept = shell.stress.range_rings - dropped;
+                const asked = shell.stress.range_rings;
                 if (dropped != 0) {
                     shell.labelColored(ui, .caption, colors.get(.on_warning_container), shell.message(.harbour_map_showing_rings_limit, .{ .shown = kept, .total = asked }));
                 } else {
@@ -982,12 +982,12 @@ pub fn Using(comptime kit: type) type {
             /// tour declares after the rest of its frame, so that the frame's
             /// element limit drops them and nothing else.
             pub fn declareStressRings(_: *const HarbourMap, ui: *Ui, shell: *const Shell) void {
-                if (shell.stress.overlays == 0) return;
+                if (shell.stress.range_rings == 0) return;
                 const map_rect = ui.rectOf(map_id) orelse return;
                 const color = shell.colors.get(.outline);
                 const rows = @max(1, @as(u32, @intFromFloat(map_rect.height / stress_ring_side)));
                 const columns = @max(1, @as(u32, @intFromFloat(map_rect.width / stress_ring_side)));
-                for (0..shell.stress.overlays) |index| {
+                for (0..shell.stress.range_rings) |index| {
                     const cell: u32 = @intCast(index % (rows * columns));
                     ui.box(.{
                         .floating = .{ .attach_to = .{ .element = map_id }, .offset = .{ @as(f32, @floatFromInt(cell % columns)) * stress_ring_side, @as(f32, @floatFromInt(cell / columns)) * stress_ring_side }, .z = overlay_layer, .capture = false },
@@ -1028,7 +1028,7 @@ pub fn Using(comptime kit: type) type {
                 ui.close();
                 shell.widgets.tooltip(ui, id, label, .{});
                 if (!selected and self.camera.zoom < label_zoom) return;
-                var name_bytes: [messages_module.name_bytes]u8 = undefined;
+                var name_bytes: [messages_module.vessel_name_bytes]u8 = undefined;
                 const name = messages_module.textOf(listed.name, &name_bytes);
                 if (self.counts.labels_drawn == most_vessel_labels or !plate(ui, shell, map_rect, .{ local[0] + target_side / 2, local[1] - 8 }, name, look.label_corners, true)) {
                     self.counts.labels_left_out += 1;
@@ -1168,7 +1168,7 @@ pub fn Using(comptime kit: type) type {
             fn vesselPanel(self: *const HarbourMap, ui: *Ui, shell: *const Shell, selected: *const Vessel) void {
                 const widgets = shell.widgets;
                 const units = shell.units;
-                var name_bytes: [messages_module.name_bytes]u8 = undefined;
+                var name_bytes: [messages_module.vessel_name_bytes]u8 = undefined;
                 shell.label(ui, .heading, shell.message(.vessel_with_prefix, .{ .vessel = messages_module.textOf(selected.name, &name_bytes) }));
                 shell.label(ui, .caption, shell.message(.harbour_map_vessel_particulars, .{ .kind = kindName(shell.messages, selected.kind), .length = selected.length_metres, .draft = @as(f32, @floatFromInt(selected.draft_decimetres)) / 10 }));
                 const eta = clockOf(selected.estimated_eta % seconds_per_day, units);
@@ -1200,7 +1200,7 @@ pub fn Using(comptime kit: type) type {
                 for (self.selection.slice()) |serial| {
                     const listed = snapshot.vesselBySerial(serial) orelse continue;
                     if (holdable(listed)) any_holdable = true;
-                    var name_bytes: [messages_module.name_bytes]u8 = undefined;
+                    var name_bytes: [messages_module.vessel_name_bytes]u8 = undefined;
                     shell.label(ui, .caption, shell.message(.harbour_map_selected_line, .{ .vessel = messages_module.textOf(listed.name, &name_bytes), .phase = phaseWord(shell.messages, listed) }));
                 }
                 if (self.selection.left_out != 0) shell.label(ui, .caption, shell.message(.harbour_map_more_in_lasso, .{ .count = @as(u32, @intCast(self.selection.left_out)) }));
@@ -1245,7 +1245,7 @@ pub fn Using(comptime kit: type) type {
         fn stressRingsDropped(shell: *const Shell) u32 {
             const diagnostics = shell.perf.diagnostics;
             if (!diagnostics.exceeded.contains(.max_elements)) return 0;
-            return @min(shell.stress.overlays, diagnostics.needed.get(.max_elements) -| @as(u32, @intCast(Ui.limits.max_elements)));
+            return @min(shell.stress.range_rings, diagnostics.needed.get(.max_elements) -| @as(u32, @intCast(Ui.limits.max_elements)));
         }
 
         /// AIS's triangle turned to the heading where transforms are drawn;
@@ -1525,7 +1525,7 @@ pub fn Using(comptime kit: type) type {
                 .announced, .requested, .accepted, .departing, .departed => false,
                 else => listed.berth != null,
             };
-            var name_bytes: [messages_module.name_bytes]u8 = undefined;
+            var name_bytes: [messages_module.vessel_name_bytes]u8 = undefined;
             const vessel = messages_module.textOf(listed.name, &name_bytes);
             const kind = kindNoun(messages, listed.kind);
             if (!names_berth) return messages.text(.harbour_map_describe, .{ .vessel = vessel, .kind = kind, .doing = doing });

@@ -651,7 +651,7 @@ test "every setting of the Settings page is reached and changed by keyboard" {
     try testing.expectEqual(@as(u32, 100), app.settings.stress.extra_vessels);
     try testing.expect(try driven.tabReaches(.of("settings.stress.rings"), most));
     try driven.press(&.{.right});
-    try testing.expectEqual(@as(u32, 500), app.settings.stress.overlays);
+    try testing.expectEqual(@as(u32, 500), app.settings.stress.range_rings);
     try testing.expect(try driven.tabReaches(.of("settings.stress.reset"), most));
     try driven.press(&.{.enter});
     try testing.expect(!app.settings.stress.active());

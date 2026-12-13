@@ -599,7 +599,7 @@ pub fn Using(comptime kit: type) type {
                 if (needs.late) |late| {
                     openNeedRow(ui);
                     defer ui.close();
-                    var name_bytes: [messages_module.name_bytes]u8 = undefined;
+                    var name_bytes: [messages_module.vessel_name_bytes]u8 = undefined;
                     shell.label(ui, .body, shell.message(.dashboard_vessel_behind, .{ .vessel = messages_module.textOf(late.name, &name_bytes), .minutes = late.minutesLate() }));
                     shell.spacer(ui);
                     if (widgets.button(ui, open_late_vessel_id, shell.message(.dashboard_view, .{}), .{ .variant = .secondary, .size = .small })) {
@@ -682,7 +682,7 @@ pub fn Using(comptime kit: type) type {
                 const snapshot = shell.port.snapshot;
                 const row_id = berthRowId(index);
                 const focus_shown = occupant != null and ui.focused(row_id) and ui.focusVisible();
-                var vessel_label_bytes: [messages_module.name_bytes]u8 = undefined;
+                var vessel_label_bytes: [messages_module.vessel_name_bytes]u8 = undefined;
                 const label = if (occupant) |vessel| shell.message(.dashboard_berth_row_label, .{ .berth = port.berth_plans[index].name, .vessel = messages_module.textOf(vessel.name, &vessel_label_bytes), .phase = phaseWord(shell.messages, vessel) }) else port.berth_plans[index].name;
                 ui.open(.{
                     .id = row_id,
@@ -706,7 +706,7 @@ pub fn Using(comptime kit: type) type {
                         if (candidate.phase == .queued and candidate.berth == @as(u8, @intCast(index))) break candidate;
                     } else null;
                     if (next) |queued| {
-                        var queued_bytes: [messages_module.name_bytes]u8 = undefined;
+                        var queued_bytes: [messages_module.vessel_name_bytes]u8 = undefined;
                         shell.label(ui, .caption, shell.message(.dashboard_berth_free_next, .{ .vessel = messages_module.textOf(queued.name, &queued_bytes) }));
                     } else if (snapshot.berths[index].closed_until > snapshot.now) {
                         var time_bytes: [16]u8 = undefined;
@@ -907,7 +907,7 @@ pub fn Using(comptime kit: type) type {
                 lines += 1;
                 for (snapshot.berths, port.berth_plans) |berth, plan| {
                     if (snapshot.vesselBySerial(berth.occupant)) |vessel| {
-                        var name_bytes: [messages_module.name_bytes]u8 = undefined;
+                        var name_bytes: [messages_module.vessel_name_bytes]u8 = undefined;
                         written.print("{s}\n", .{shell.message(.dashboard_report_berth_vessel, .{ .berth = plan.name, .vessel = messages_module.textOf(vessel.name, &name_bytes), .phase = phaseWord(shell.messages, vessel), .discharged = vessel.discharged, .moves = vessel.moves })}) catch return;
                     } else written.print("{s}\n", .{shell.message(.dashboard_report_berth_free, .{ .berth = plan.name })}) catch return;
                     lines += 1;

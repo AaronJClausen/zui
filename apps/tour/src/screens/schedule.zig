@@ -706,7 +706,7 @@ pub fn Using(comptime kit: type) type {
                     const refusal: port.Refusal = @enumFromInt(event.value);
                     const vessel = shell.port.snapshot.vesselBySerial(event.vessel);
                     const reason = describeRefusal(shell.messages, refusal);
-                    var name_bytes: [messages_module.name_bytes]u8 = undefined;
+                    var name_bytes: [messages_module.vessel_name_bytes]u8 = undefined;
                     const written = if (vessel) |named|
                         shell.message(.schedule_refused_named, .{ .vessel = messages_module.textOf(named.name, &name_bytes), .reason = reason })
                     else
@@ -801,7 +801,7 @@ pub fn Using(comptime kit: type) type {
                 ui.open(.{ .id = id.child("room"), .layout = .{ .sizing = .{ .width = .grow, .height = if (room) |height| .fixed(height) else .fit } }, .clip = if (room != null) .vertical else .none });
                 defer ui.close();
 
-                var name_bytes: [messages_module.name_bytes]u8 = undefined;
+                var name_bytes: [messages_module.vessel_name_bytes]u8 = undefined;
                 const label = shell.message(.schedule_card_label, .{ .vessel = messages_module.textOf(vessel.name, &name_bytes), .column = column.title(shell.messages) });
                 const focused = ui.focused(id);
                 ui.open(.{
@@ -918,7 +918,7 @@ pub fn Using(comptime kit: type) type {
                 if (vessel.phase == .cleared and !vessel.pilot_aboard) {
                     page.send(shell, .{ .hold = .{ .vessel = serial } });
                 } else {
-                    var name_bytes: [messages_module.name_bytes]u8 = undefined;
+                    var name_bytes: [messages_module.vessel_name_bytes]u8 = undefined;
                     const message = shell.message(.schedule_too_late_to_undo, .{ .vessel = messages_module.textOf(vessel.name, &name_bytes) });
                     _ = page.toasts.push(.{ .message = message, .tone = .danger });
                 }
@@ -931,7 +931,7 @@ pub fn Using(comptime kit: type) type {
                     page.menu_serial = 0;
                     return;
                 };
-                var label_bytes: [messages_module.name_bytes]u8 = undefined;
+                var label_bytes: [messages_module.vessel_name_bytes]u8 = undefined;
                 const label = messages_module.textOf(vessel.name, &label_bytes);
                 const opened = shell.widgets.contextMenu(ui, card_menu_id, cardId(vessel.serial), &page.menu_open, .{ .label = label }) orelse return;
                 defer opened.end(ui);
@@ -964,7 +964,7 @@ pub fn Using(comptime kit: type) type {
                 } else null;
                 if (plan == null) page.dialog_open = false;
 
-                var name_bytes: [messages_module.name_bytes]u8 = undefined;
+                var name_bytes: [messages_module.vessel_name_bytes]u8 = undefined;
                 const title = if (vessel) |named| shell.message(.schedule_clear_title, .{ .vessel = messages_module.textOf(named.name, &name_bytes) }) else shell.message(.schedule_clear_to_approach, .{});
                 const opened = widgets.dialog(ui, clear_dialog_id, &page.dialog_open, .{ .title = title, .description = shell.message(.schedule_clear_description, .{}), .initial_focus = clear_confirm_id }) orelse return;
                 defer opened.end(ui);

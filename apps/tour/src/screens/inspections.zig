@@ -729,7 +729,7 @@ pub fn Using(comptime kit: type) type {
                         const container: Container = .{ .serial = @intCast(claim.key >> 32), .index = @truncate(claim.key) };
                         var time_bytes: [16]u8 = undefined;
                         var container_bytes: [24]u8 = undefined;
-                        var vessel_bytes: [messages_module.name_bytes]u8 = undefined;
+                        var vessel_bytes: [messages_module.vessel_name_bytes]u8 = undefined;
                         const time = messages_module.textOf(Clock.of(claim.at % std.time.s_per_day, shell.units), &time_bytes);
                         const container_text = messages_module.textOf(container, &container_bytes);
                         if (shell.port.snapshot.vesselBySerial(claim.serial)) |vessel| {
@@ -748,7 +748,7 @@ pub fn Using(comptime kit: type) type {
                 const muted = colors.get(.on_surface_muted);
                 if (capture.ledger_index != null) {
                     if (shell.port.snapshot.vesselBySerial(capture.container.serial)) |vessel| {
-                        var vessel_bytes: [messages_module.name_bytes]u8 = undefined;
+                        var vessel_bytes: [messages_module.vessel_name_bytes]u8 = undefined;
                         shell.labelColored(ui, .caption, muted, shell.message(.inspections_quay_camera_vessel, .{ .time = time, .vessel = messages_module.textOf(vessel.name, &vessel_bytes) }));
                     } else shell.labelColored(ui, .caption, muted, shell.message(.inspections_quay_camera, .{ .time = time }));
                 } else shell.labelColored(ui, .caption, muted, shell.message(.inspections_gate_camera, .{ .gate = capture.gate(), .time = time, .contents = capture.container.contents() }));

@@ -144,15 +144,13 @@ pub const Stress = struct {
     /// AIS targets tracked around the port besides its own vessels; the
     /// map draws them up to its display limit.
     extra_vessels: u32 = 0,
-    /// Range rings the map draws over the chart, declared after the rest
-    /// of the frame, so the frame's element limit drops them first.
-    overlays: u32 = 0,
+    range_rings: u32 = 0,
 
     pub const most_extra_vessels = 8_000;
-    pub const most_overlays = 24_000;
+    pub const most_range_rings = 24_000;
 
     pub fn active(stress: Stress) bool {
-        return stress.extra_vessels != 0 or stress.overlays != 0;
+        return stress.extra_vessels != 0 or stress.range_rings != 0;
     }
 };
 

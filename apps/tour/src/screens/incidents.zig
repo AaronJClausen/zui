@@ -378,7 +378,7 @@ pub fn Using(comptime kit: type) type {
                 switch (incident.kind) {
                     .allision => {
                         if (snapshot.vesselBySerial(incident.vessel)) |struck| {
-                            var name_buffer: [messages_module.name_bytes]u8 = undefined;
+                            var name_buffer: [messages_module.vessel_name_bytes]u8 = undefined;
                             shell.label(ui, .heading, shell.message(.incidents_allision_vessel_heading, .{ .berth = @as(u32, incident.berth) + 1, .moment = moment, .vessel = messages_module.textOf(struck.name, &name_buffer) }));
                         } else shell.label(ui, .heading, shell.message(.incidents_allision_label, .{ .berth = @as(u32, incident.berth) + 1, .moment = moment }));
                         shell.label(ui, .body, shell.message(.incidents_allision_closing, .{ .speed = metresPerSecond(incident.impact_millimetres_per_second), .gust = knots(incident.wind_deciknots) }));
@@ -396,7 +396,7 @@ pub fn Using(comptime kit: type) type {
                 defer ui.close();
                 if (self.recording.incident) |incident| {
                     var moment_buffer: [moment_bytes]u8 = undefined;
-                    var name_buffer: [messages_module.name_bytes]u8 = undefined;
+                    var name_buffer: [messages_module.vessel_name_bytes]u8 = undefined;
                     const kind = switch (incident.kind) {
                         .allision => shell.message(.incidents_kind_allision, .{}),
                         .breaker_trip => shell.message(.incidents_kind_breaker_trip, .{}),

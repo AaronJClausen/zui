@@ -58,7 +58,7 @@ test "a stress scenario past the limits keeps each frame within them, says on th
         }
         const stress = harness.tour.settings.stress;
         try testing.expectEqual(@as(u32, kit.Stress.most_extra_vessels), stress.extra_vessels);
-        try testing.expect(stress.overlays > kit.Ui.limits.max_elements);
+        try testing.expect(stress.range_rings > kit.Ui.limits.max_elements);
         try harness.click(.of("settings.stress.open_map"));
         try testing.expectEqual(tour.Screen.harbour_map, harness.tour.current);
 
@@ -79,7 +79,7 @@ test "a stress scenario past the limits keeps each frame within them, says on th
         const reported = observedFrame(&harness);
         var kept_buffer: [16]u8 = undefined;
         var asked_buffer: [16]u8 = undefined;
-        const expected = try std.fmt.bufPrint(&rings_notice_buffer, "showing {s} of {s} range rings: the frame's element limit, in Diagnostics", .{ groupedThousands(&kept_buffer, stress.overlays - dropped), groupedThousands(&asked_buffer, stress.overlays) });
+        const expected = try std.fmt.bufPrint(&rings_notice_buffer, "showing {s} of {s} range rings: the frame's element limit, in Diagnostics", .{ groupedThousands(&kept_buffer, stress.range_rings - dropped), groupedThousands(&asked_buffer, stress.range_rings) });
         try testing.expect(textStartingWith(reported, expected) != null);
         try testing.expect(textStartingWith(reported, "Diagnostics: 1 problem") != null);
         try testing.expect(reported.rectOf(tour.diagnostics_warning_id) != null);
@@ -139,7 +139,7 @@ test "Settings › Developer audits clean in light and dark with a stress scenar
     try harness.init();
     defer harness.deinit();
     harness.tour.screens.settings.section = .developer;
-    harness.tour.settings.stress = .{ .extra_vessels = 2_000, .overlays = 500 };
+    harness.tour.settings.stress = .{ .extra_vessels = 2_000, .range_rings = 500 };
     const room = try testing.allocator.alloc(zui_design.Finding, 256);
     defer testing.allocator.free(room);
     var finding_count: usize = 0;

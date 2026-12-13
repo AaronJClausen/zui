@@ -44,7 +44,7 @@ pub fn initIn(memory: *[memory_bytes]u8) Messages {
 }
 
 /// The most bytes of a vessel's name that a message takes.
-pub const name_bytes = 32;
+pub const vessel_name_bytes = 32;
 
 /// What `value`, which formats itself with `{f}`, writes into `buffer`, for
 /// a message's `text` placeholder.

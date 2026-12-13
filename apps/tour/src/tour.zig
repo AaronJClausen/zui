@@ -278,7 +278,7 @@ pub fn Tour(comptime kit: type) type {
         port_snapshot: *const port_feed.Snapshot = undefined,
         telemetry_frames_unread: u64 = std.math.maxInt(u64),
         /// A scenario to start the model on after this frame.
-        port_restart: ?u8 = null,
+        pending_scenario_index: ?u8 = null,
         screens: Screens,
         current: Screen = kit.offered_screens[0],
         requested_screen: ?Screen = null,
@@ -309,7 +309,7 @@ pub fn Tour(comptime kit: type) type {
         requests_filed: u32 = 0,
         requests_seen: u32 = 0,
         /// The serial of the vessel whose request was filed last, or 0.
-        latest_request: u32 = 0,
+        latest_request_serial: u32 = 0,
 
         zoom: f32 = 1,
         /// Refreshes the status bar once a second through `requestFrameAt`,
@@ -320,8 +320,7 @@ pub fn Tour(comptime kit: type) type {
         /// The performance panel, which the status bar's readout and Ctrl+I
         /// open and close.
         performance_open: bool = false,
-        /// Which of `port_names` the title bar's switcher shows.
-        port: usize = 0,
+        shown_port_index: usize = 0,
         palette_open: bool = false,
         palette_query_bytes: [64]u8 = undefined,
         palette_query: zui_widgets.EditableText = undefined,
@@ -332,11 +331,11 @@ pub fn Tour(comptime kit: type) type {
         about_open: bool = false,
         /// The command palette chose *About zui*, which opens once the
         /// palette has given the focus back.
-        about_chosen: bool = false,
+        open_about_after_palette: bool = false,
         /// Clicks on About zui's wave since it opened.
         wave_clicks: u8 = 0,
         /// The page Escape on Sea state 9 goes back to.
-        returns_to: Screen = kit.offered_screens[0],
+        screen_before_easter_egg: Screen = kit.offered_screens[0],
         view_options_open: bool = false,
         /// Dismissed for the rest of the session.
         banner_dismissed: bool = false,
@@ -437,7 +436,7 @@ pub fn Tour(comptime kit: type) type {
         /// Escape goes back to the page shown now; elsewhere, nothing.
         pub fn makeWaves(tour: *Self) void {
             if (comptime !kit.offers(.clickable_chaos)) return;
-            if (tour.current != .clickable_chaos) tour.returns_to = tour.current;
+            if (tour.current != .clickable_chaos) tour.screen_before_easter_egg = tour.current;
             tour.about_open = false;
             tour.requested_screen = .clickable_chaos;
         }
@@ -561,15 +560,15 @@ pub fn Tour(comptime kit: type) type {
         /// Starts the model on a scenario after this frame; the port
         /// switcher and the banner's *Scenario* dropdown ask for it.
         pub fn restartPort(tour: *Self, scenario_index: u8) void {
-            tour.port_restart = scenario_index;
+            tour.pending_scenario_index = scenario_index;
         }
 
         /// The loaders: start what this frame asked for, stop what it
         /// stopped reading, and keep the model stepping.
         pub fn afterFrame(tour: *Self, ui: *const Ui) void {
             tour.port_feed.followTelemetryDemand(tour.waker(), ui.framesSinceRead(.port_telemetry));
-            if (tour.port_restart) |scenario_index| {
-                tour.port_restart = null;
+            if (tour.pending_scenario_index) |scenario_index| {
+                tour.pending_scenario_index = null;
                 tour.port_feed.restart(scenario_index);
                 tour.waker().wake();
             }
@@ -625,7 +624,7 @@ pub fn Tour(comptime kit: type) type {
             if (ui.chordPressed(.{ .key = .page_up, .modifiers = control })) tour.requested_screen = pageAfter(tour.current, -1);
             if (ui.chordPressed(.{ .key = .f1 })) tour.requested_screen = .handbook;
             const overlay_open = tour.palette_open or tour.view_options_open or tour.performance_open or tour.about_open;
-            if (tour.current == .clickable_chaos and !overlay_open and ui.chordPressed(.{ .key = .escape })) tour.requested_screen = tour.returns_to;
+            if (tour.current == .clickable_chaos and !overlay_open and ui.chordPressed(.{ .key = .escape })) tour.requested_screen = tour.screen_before_easter_egg;
             if (ui.chordPressed(.{ .key = .equals, .modifiers = control })) tour.setZoom(tour.zoom + 0.1);
             if (ui.chordPressed(.{ .key = .minus, .modifiers = control })) tour.setZoom(tour.zoom - 0.1);
             if (ui.chordPressed(.{ .key = .i, .modifiers = control })) tour.performance_open = !tour.performance_open;
@@ -654,7 +653,7 @@ pub fn Tour(comptime kit: type) type {
             });
             defer ui.close();
             ui.text("Berthline", .{ .size = 18 * frame_shell.text_scale, .font = frame_shell.fonts.bold, .color = colors.get(.on_surface) });
-            if (widgets.dropdown(ui, ids.port, &tour.port, &port_names, .{ .label = frame_shell.message(.title_port_label, .{}) })) tour.restartPort(port_scenario_indices[tour.port]);
+            if (widgets.dropdown(ui, ids.port, &tour.shown_port_index, &port_names, .{ .label = frame_shell.message(.title_port_label, .{}) })) tour.restartPort(port_scenario_indices[tour.shown_port_index]);
             if (widgets.button(ui, ids.search, frame_shell.message(.title_search_button, .{}), .{ .variant = .secondary, .leading_icon = .search, .width = .grow })) tour.palette_open = true;
             portReadouts(ui, frame_shell);
             tour.notificationsBell(ui, frame_shell);
@@ -713,8 +712,8 @@ pub fn Tour(comptime kit: type) type {
         }
 
         fn requestNotice(tour: *const Self, ui: *Ui, frame_shell: *const Shell) void {
-            const vessel = frame_shell.port.snapshot.vesselBySerial(tour.latest_request) orelse return frame_shell.label(ui, .body, frame_shell.message(.notifications_nothing_new, .{}));
-            var name_bytes: [messages_module.name_bytes]u8 = undefined;
+            const vessel = frame_shell.port.snapshot.vesselBySerial(tour.latest_request_serial) orelse return frame_shell.label(ui, .body, frame_shell.message(.notifications_nothing_new, .{}));
+            var name_bytes: [messages_module.vessel_name_bytes]u8 = undefined;
             frame_shell.label(ui, .body, frame_shell.message(.notifications_request, .{ .vessel = messages_module.textOf(vessel.name, &name_bytes) }));
             frame_shell.label(ui, .caption, frame_shell.message(.notifications_counts, .{ .unseen = tour.unseenRequests(), .session = tour.requests_filed }));
         }
@@ -901,7 +900,7 @@ pub fn Tour(comptime kit: type) type {
             defer ui.close();
             ui.box(.{ .layout = .{ .sizing = .{ .width = .fixed(3), .height = .fixed(16) } }, .decoration = .{ .background = colors.get(.accent), .corner_radius = .all(1.5) } });
             if (captain_portal.captainVessel(frame_shell.port.snapshot)) |vessel| {
-                var name_bytes: [messages_module.name_bytes]u8 = undefined;
+                var name_bytes: [messages_module.vessel_name_bytes]u8 = undefined;
                 frame_shell.label(ui, .body, frame_shell.message(.role_strip_vessel, .{ .vessel = messages_module.textOf(vessel.name, &name_bytes) }));
             } else frame_shell.label(ui, .body, frame_shell.message(.section_captain, .{}));
             if (frame_shell.widgets.button(ui, captain_portal.role_strip_switch_id, frame_shell.message(.switch_to_harbourmaster, .{}), .{ .variant = .tertiary, .size = .small })) tour.settings.profile.role = .harbourmaster;
@@ -912,7 +911,7 @@ pub fn Tour(comptime kit: type) type {
             for (frame_shell.port.events) |event| {
                 if (event.kind != .request_filed) continue;
                 tour.requests_filed += 1;
-                tour.latest_request = event.vessel;
+                tour.latest_request_serial = event.vessel;
             }
         }
 
@@ -1026,8 +1025,8 @@ pub fn Tour(comptime kit: type) type {
         /// account menu opens and the toasts.
         fn overlays(tour: *Self, ui: *Ui, frame_shell: *const Shell) void {
             const widgets = frame_shell.widgets;
-            const about_chosen = tour.about_chosen;
-            tour.about_chosen = false;
+            const open_about_after_palette = tour.open_about_after_palette;
+            tour.open_about_after_palette = false;
             const making_waves = kit.offers(.clickable_chaos) and std.ascii.eqlIgnoreCase(std.mem.trim(u8, tour.palette_query.slice(), " "), make_waves_query);
             const make_waves_commands = [_]Command{.{ .label = frame_shell.message(.palette_make_waves, .{}), .group = frame_shell.message(.clickable_chaos_title, .{}) }};
             var command_room: [command_count]Command = undefined;
@@ -1035,7 +1034,7 @@ pub fn Tour(comptime kit: type) type {
             if (kit.zui_widgets_data.of(widgets).commandPalette(ui, ids.palette, &tour.palette_open, listed, .{ .query = &tour.palette_query, .placeholder = frame_shell.message(.palette_placeholder, .{}), .label = frame_shell.message(.palette_label, .{}) })) |index| {
                 if (making_waves) tour.makeWaves() else tour.runCommand(index);
             }
-            if (about_chosen) tour.openAbout();
+            if (open_about_after_palette) tour.openAbout();
             tour.aboutDialog(ui, frame_shell);
 
             if (widgets.dialog(ui, ids.shortcuts, &tour.shortcuts_open, .{ .title = frame_shell.message(.shortcuts_title, .{}) })) |dialog| {
@@ -1145,7 +1144,7 @@ pub fn Tour(comptime kit: type) type {
             } else widgets.readout(ui, ids.@"watch.arrival", .{ .widest = widest_arrival, .label = arrival_label }, "{s}", .{frame_shell.message(.watch_none_due, .{})});
             ui.close();
             if (nextArrival(snapshot)) |arriving| {
-                var name_bytes: [messages_module.name_bytes]u8 = undefined;
+                var name_bytes: [messages_module.vessel_name_bytes]u8 = undefined;
                 frame_shell.label(ui, .caption, frame_shell.message(.vessel_with_prefix, .{ .vessel = messages_module.textOf(arriving.name, &name_bytes) }));
             }
 
@@ -1200,7 +1199,7 @@ pub fn Tour(comptime kit: type) type {
                 .live_mode => tour.live = !tour.live,
                 .performance_panel => tour.performance_open = true,
                 .keyboard_shortcuts => tour.shortcuts_open = true,
-                .about_zui => tour.about_chosen = true,
+                .about_zui => tour.open_about_after_palette = true,
             }
         }
 

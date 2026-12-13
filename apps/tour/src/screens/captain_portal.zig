@@ -760,7 +760,7 @@ pub fn Using(comptime kit: type) type {
                     ui.open(.{ .layout = .{ .sizing = .{ .width = .grow }, .child_gap = 8, .child_alignment = .{ .y = .center } } });
                     defer ui.close();
                     const vessel = snapshot.vesselBySerial(request.form.serial);
-                    var name_bytes: [messages_module.name_bytes]u8 = undefined;
+                    var name_bytes: [messages_module.vessel_name_bytes]u8 = undefined;
                     if (vessel) |named| shell.label(ui, .body, messages_module.textOf(named.name, &name_bytes)) else shell.label(ui, .body, shell.message(.captain_vessel_gone, .{}));
                     shell.spacer(ui);
                     if (request.status == .draft) opened = widgets.button(ui, id.child("open"), shell.message(.captain_open, .{}), .{ .variant = .tertiary, .size = .small });
@@ -781,7 +781,7 @@ pub fn Using(comptime kit: type) type {
                 const area = widgets.scrollArea(ui, ids.@"captain.route", .{ .width = .fixed(voyage_column_width), .child_gap = 10, .label = shell.message(.captain_route, .{}) });
                 defer area.end(ui);
                 widgets.labelWith(ui, shell.message(.captain_route, .{}), .{ .role = .title });
-                var name_bytes: [messages_module.name_bytes]u8 = undefined;
+                var name_bytes: [messages_module.vessel_name_bytes]u8 = undefined;
                 shell.label(ui, .body, shell.message(.captain_route_line, .{ .vessel = messages_module.textOf(vessel.name, &name_bytes), .origin = last_ports[vessel.serial % last_ports.len] }));
                 _ = data.calendar(ui, passage_id, &portal.passage_last_chosen, .{ .range = &portal.passage, .today = dateOf(snapshot.now), .label = shell.message(.captain_passage, .{}) });
                 var start_bytes: [zui_widgets_data.iso_date_text_capacity]u8 = undefined;
