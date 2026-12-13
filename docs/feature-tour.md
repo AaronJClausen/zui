@@ -3881,32 +3881,15 @@ if (threads.render) |render_thread| scheduler.keepOff(render_thread);
 
 ## 06. The backend contracts
 
-zui draws nothing and opens no windows itself. Renderers and hosts are
-plain types checked at compile time, with conformance suites each runs
-in its package's CI job. Today there are the GPU renderer in
-`renderers/gpu/`, the CPU renderer in `renderers/cpu/`, the terminal
-renderer and host in `renderers/terminal/` (keys, the mouse's three
-buttons and wheel, focus and bracketed paste), and, in `hosts/native/`,
-the native Windows host (message loop on its own thread, per-monitor
-DPI, Mica, IME, clipboard, opening URLs, dropped files, file watching),
-and the native Linux host, which connects to Wayland where a compositor
-answers and to X11 otherwise (`ZUI_HOST_BACKEND=x11` or `wayland` forces
-one); on Wayland (many windows, fractional and buffer scale, pointer,
-wheel, keys through the compositor's keymap with their repeats, typed
-text, focus, cursor shapes or built-in cursor images, a title bar of its
-own where the compositor draws none, clipboard, dropped files, file
-watching through inotify, notifications, the portal's file dialogs and
-opening URLs, the environment from the desktop portal and UPower over
-D-Bus, and signals, sleep and waking as lifecycle events), and on X11
-many windows with the same pointer, wheel, keys, repeats, focus, cursor,
-scale from `Xft.dpi`, clipboard through `CLIPBOARD`, files dropped
-through XDND, environment, services and watching, drawn by the GPU
-renderer through Vulkan or EGL; and, in `hosts/web/`, the web host,
-which runs an application in a dedicated Web Worker drawing on the
-page's canvas through the WebGL renderer in `renderers/webgl/` (pointer,
-wheel, keys, text through a hidden field the IME composes in, cursor,
-the page's environment, visibility as lifecycle, a lost WebGL context,
-the clipboard and opening URLs).
+zui draws nothing and opens no windows itself: renderers and hosts are
+plain types that it checks at compile time. What each one draws or
+reports is in its README:
+[the GPU renderer](../renderers/gpu/README.md),
+[the CPU renderer](../renderers/cpu/README.md),
+[the WebGL renderer](../renderers/webgl/README.md),
+[the terminal](../renderers/terminal/README.md),
+[the native hosts](../hosts/native/README.md) and
+[the web host](../hosts/web/README.md).
 
 <a id="renderer"></a>
 
@@ -3917,7 +3900,8 @@ optionally the extra commands it supports and its payload types.
 `RenderCommand` is generated from exactly those declarations, so an
 exhaustive `switch` names only what this renderer draws. A terminal
 renderer handles five variants. A renderer declaring `zui_render_thread`
-is submitted from a thread of its own by zui_app.
+is submitted from a thread of its own by `zui_app`, when the `Config`
+has more than one frame in flight.
 
 `zui-d3d11/src/renderer.zig`
 
@@ -3964,12 +3948,12 @@ pub fn config(overrides: zui.Config) zui.Config {
 Declaring
 `pub const zui_commands: zui.CommandSet = .initMany(&.{ .gradient, .shadow, .backdrop_blur })`
 adds `gradient`, `shadow` and `backdrop_blur` arms to that switch, for
-the [effects](#effects) elements declare. A backdrop blur averages the
-pixels as the target stores them, sampling only inside its bounds. A
-gradient's `colorAt` gives its color at any point, in OKLab, for a
-renderer that draws it in strips. A renderer with shaders of its own
-sets `pub const MaterialHandle` and declares `.material`; its `material`
-arm gets the handle, the fallback color and the corner radius, for the
+the [effects](#effects) elements declare. A backdrop blur works on the
+pixels as the target stores them, inside its bounds. A gradient's
+`colorAt` gives its color at any point, in OKLab, for a renderer that
+draws it in strips. A renderer with shaders of its own sets
+`pub const MaterialHandle` and declares `.material`; its `material` arm
+gets the handle, the fallback color and the corner radius, for the
 [materials](#materials) elements declare.
 
 <a id="host"></a>
@@ -3982,10 +3966,10 @@ applies a frame's requests. Then it says who turns the loop: `zuiWait`,
 to sleep as `NextFrame` says while `zui_app.run` loops; `zuiRun`, when
 the platform owns the loop and the host calls the `zui.Driver` it is
 handed from its callbacks; or neither, for a window whose application
-steps a `Session` itself. A library that reports input as state rather
-than events uses `InputSampler` to turn snapshots into the event log.
-`checkHostAndRenderer` fails to compile when a host and renderer share
-no surface kind.
+steps a `zui_app.Session` itself. A library that reports input as state
+rather than events uses `InputSampler` to turn snapshots into the event
+log. `checkHostAndRenderer` fails to compile when a host and renderer
+share no surface kind.
 
 `zui-glfw/src/host.zig`
 
@@ -4058,17 +4042,19 @@ pub const Host = struct {
 
 ### Conformance suites · *shipped*
 
-A backend proves its contract by running zui's suite in its package's CI
-job, through a harness that does what only the backend knows how to do.
-The renderer suite draws a reference scene, deep clips and out-of-bounds
-commands, then reads the pixels back. The host suite checks event order,
-sticky and cross-thread wakes, and waits. A host whose platform owns the
-loop runs the pushed suite, which hands its `zuiRun` a scripted
-`zui.Driver` and checks that each step is scheduled as the one before
-asked and that a lost surface is reported and given back; a host its
-application steps runs the stepped suite, which checks that a poll never
-blocks. All three renderers pass. `findRendererViolation` and
-`findHostViolation` return the first violation instead of failing.
+A backend proves its contract by running zui's suite through a harness
+that does what only the backend knows how to do. The renderer suite
+draws a reference scene, deep clips and out-of-bounds commands, then
+reads the pixels back. The host suite checks event order, sticky and
+cross-thread wakes, and waits. A host whose platform owns the loop runs
+the pushed suite, which hands its `zuiRun` a scripted `zui.Driver` and
+checks that each step is scheduled as the one before asked and that a
+lost surface is reported and given back; a host its application steps
+runs the stepped suite, which checks that a poll never blocks.
+`findRendererViolation` and `findHostViolation` return the first
+violation instead of failing. Five packages run the renderer suite:
+`draw/`, `renderers/cpu/`, `renderers/gpu/`, `renderers/terminal/` and
+`renderers/webgl/`.
 
 `zui-d3d11/src/conformance.zig`
 
@@ -4079,12 +4065,14 @@ const zui_testing = @import("zui_testing");
 const Renderer = @import("renderer.zig").Renderer;
 
 const Harness = struct {
-    pub const config = Renderer.config;
-    renderer: Renderer,
+    pub const config = Renderer.config(.{});
+    backend: Renderer,
     target: OffscreenTarget,
 
-    pub fn beginDraw(self: *Harness) zui.Surface { return self.target.surface(); }
-    pub fn pixel(self: *Harness, point: [2]u32) zui.Color { return self.target.readPixel(point); }
+    pub fn renderer(self: *Harness) *Renderer { return &self.backend; }
+    pub fn beginDraw(self: *Harness, size: [2]u32) zui.Surface { return self.target.surface(size); }
+    pub fn pixel(self: *Harness, x: u32, y: u32) zui.Color { return self.target.readPixel(x, y); }
+    pub fn image(self: *Harness, color: zui.Color) Renderer.ImageHandle { return self.target.solidTexture(color); }
 };
 
 test "the D3D11 renderer passes zui's renderer suite" {
@@ -4095,20 +4083,19 @@ test "the D3D11 renderer passes zui's renderer suite" {
 }
 ```
 
-The harness method signatures above are simplified. The exact set of
-declarations a harness needs is listed in the doc comments of
-`expectRendererConforms` and `expectHostConforms`. `renderers/terminal/`
-and `renderers/gpu/` each have a `src/conformance.zig` you can copy.
+The doc comments of `expectRendererConforms` and `expectHostConforms`
+list every declaration a harness needs. `renderers/terminal/` and
+`renderers/gpu/` each have a `src/conformance.zig` you can copy.
 
-A harness may also hand the renderer suite a reference,
+A harness may also give the renderer suite a reference,
 `zui_draw.ConformanceReference`, the CPU reference drawing the same
-frames. Then each scene is drawn at scales of 1, 1.25, 1.5 and 2, text
-included, and every pixel is compared with the reference's within
-`zui_testing.reference_tolerances`: 1 level for a rectangle's interior,
-4 for an edge or a border, 2 for a gradient, a glyph, an image or a
-shadow. A violation names the kind of primitive, the scale, the pixel
-and both colors. `zui_draw.CpuRenderer` passes this way; the GPU
-renderers adopt it as they move onto `zui_draw`.
+frames. The suite then also draws shapes only the reference can check,
+at scales of 1, 1.25, 1.5 and 2, and holds every pixel the reference
+drew to the reference's within `zui_testing.reference_tolerances`: 1
+level for a rectangle's interior, 4 for an edge or a border, 2 for a
+gradient, a glyph, an image or a shadow. A violation names the kind of
+primitive, the scale, the pixel and both colors. `zui_draw.CpuRenderer`
+and the CPU, GPU and WebGL renderers pass this way.
 
 ```zig
 pub fn reference(harness: *Harness) *zui_draw.ConformanceReference {
@@ -4119,10 +4106,6 @@ pub fn reference(harness: *Harness) *zui_draw.ConformanceReference {
 <a id="tooling"></a>
 
 ## 07. Testing, remote rendering and profiling
-
-The strongest part of the developer experience today. UIs are tested by
-id and independent of fonts, sessions record and replay, frames travel
-over a socket, and every step of a frame shows up in Tracy.
 
 <a id="driver"></a>
 
@@ -4271,7 +4254,7 @@ test "the settings screen draws its approved cells" {
     defer drawn.deinit(gpa);
     try drawn.resize(gpa, 80, 24);
     drawn.fill(.{ .foreground = app.background, .background = app.background });
-    zui_terminal.render(&drawn, zui_terminal.default_cell_size, frame.commands());
+    zui_terminal.render(&drawn, zui_terminal.cellsPerUnit(frame.params), frame.commands());
 
     var approved: zui_terminal.CellBuffer = .{};
     defer approved.deinit(gpa);
@@ -4282,7 +4265,7 @@ test "the settings screen draws its approved cells" {
     };
     var report: std.Io.Writer.Allocating = .init(gpa);
     defer report.deinit();
-    const differing = try zui_terminal.writeSnapshotDifferences(&report.writer, &approved, &drawn, zui_terminal.default_cell_size, &regions, 20);
+    const differing = try zui_terminal.writeSnapshotDifferences(&report.writer, &approved, &drawn, zui_terminal.cellsPerUnit(frame.params), &regions, 20);
     if (differing != 0) std.debug.print("{s}", .{report.written()});
     try std.testing.expectEqual(0, differing);
 }
@@ -4291,15 +4274,13 @@ test "the settings screen draws its approved cells" {
 ### Pixels the same on every machine: the CPU reference · *shipped*
 
 `zui_draw.CpuRenderer` draws a frame on the processor into pixels of its
-own, for an `offscreen` surface: no GPU, no window and no display. It
-computes every pixel as the spec writes it, in the same order on every
-machine, so its pixels are identical in every optimize mode and on
-x86-64, 32-bit x86, ARM64 and WebAssembly, and a test compares them
-exactly, as the test card's approved images are. It draws gradients,
-shadows, transforms, every corner shape, and colors past SDR white into
-a half-float target; its images are `zui_draw.reference.Image`s, texels
-you hand it. `zui_draw.png` writes and reads its pixels as a PNG to
-commit.
+own, for an `offscreen` surface: no GPU, no window and no display. Its
+pixels are identical in every optimize mode and on x86-64, 32-bit x86,
+ARM64 and WebAssembly, so a test compares them exactly, as the test
+card's approved images are. It draws gradients, shadows, transforms,
+every corner shape and, into a half-float target, colors past SDR white.
+Its images are `zui_draw.reference.Image`s, texels you hand it, and
+`zui_draw.png` writes and reads its pixels as a PNG to commit.
 
 `tests/settings_pixels.zig`
 
@@ -4331,9 +4312,7 @@ test "the settings screen draws its approved pixels" {
 
 `ui.relayTo(listener)` hands a listener each record as it is applied,
 together with what each source delivered. `Recording` keeps them, and
-`driver.replay` runs them again with no loader. A recorded session of
-the tour replays to identical commands without starting any work. This
-makes a bug report a file you can step through.
+`driver.replay` runs them again with no loader.
 
 `tests/replay.zig`
 
@@ -4369,10 +4348,9 @@ test "a recorded import session replays to the same frames" {
 ### `zui_wire`: sessions as bytes · *shipped*
 
 `zui_wire` writes records in and frames out as bytes, with each frame
-encoded as the changes from the one before. The tour averages 240 bytes
-a frame against 24 KB for full frames. The header carries a fingerprint
-of the fonts, so a reader that measures with other fonts refuses the
-stream instead of drawing misplaced text.
+encoded as the changes from the one before. The header carries a
+fingerprint of the fonts, so a reader that measures with other fonts
+refuses the stream instead of drawing misplaced text.
 
 `src/session_recorder.zig`
 
@@ -4397,10 +4375,10 @@ const SessionRecorder = struct {
     }
 };
 
-fn playBack(gpa: std.mem.Allocator, reader: *std.Io.Reader, renderer: *Renderer, surface: zui.Surface) !void {
+fn playBack(gpa: std.mem.Allocator, reader: *std.Io.Reader, fonts: *const Fonts, renderer: *Renderer, surface: zui.Surface) !void {
     var decoder: zui_wire.Decoder(Ui) = try .init(gpa, .of(Ui));
     defer decoder.deinit(gpa);
-    try zui_wire.readHeader(reader, zui_wire.fingerprintOf(renderer));
+    try zui_wire.readHeader(reader, zui_wire.fingerprintOf(fonts));
     while (try decoder.next(reader)) |message| switch (message) {
         .record => {},
         .frame => |frame| try renderer.zuiSubmit(surface, frame),
@@ -4415,13 +4393,14 @@ fn playBack(gpa: std.mem.Allocator, reader: *std.Io.Reader, renderer: *Renderer,
 `zui_wire.Host(Ui)` is a host whose surface is a socket, and
 `zui_wire.Renderer(Ui)` writes frames into it. On the other end,
 `zui_wire.Client(Ui)` joins any real host and renderer to the socket,
-sending input one way and drawing frames that come back. the native
-hosts'`zig build remote` runs the tour this way. The wire renderer
-declares `Ui`'s commands, colors and payload types, so an application
+sending input one way and drawing frames that come back.
+`zig build remote` in `examples/` runs the remote sample this way; on
+Windows, the same step in `hosts/native/` runs the tour. The wire
+renderer declares `Ui`'s commands and payload types, so an application
 with images, custom payloads or materials runs over the wire unchanged.
-A frame carries its chrome regions, which the client hands to its own
-host, so a remote window can draw its own title bar. The wire host
-passes the host conformance suite.
+With `features.chrome_regions`, a frame carries its chrome regions,
+which the client hands to its own host, so a remote window can draw its
+own title bar. The wire host passes the host conformance suite.
 
 `tools/remote_viewer.zig`
 
@@ -4430,15 +4409,16 @@ pub fn main(init: std.process.Init) !void {
     var host: NativeHost = undefined;
     try host.init(init.io, .{ .title = "Darkroom (remote)", .size = .{ 1440, 900 } });
     defer host.deinit();
+    var fonts: Fonts = .{};
     var renderer: Renderer = undefined;
-    try renderer.init(.{ .gpa = init.gpa, .io = init.io, .surface = host.zuiSurface(.main) });
+    try renderer.init(.{ .gpa = init.gpa, .io = init.io, .surface = host.zuiSurface(.main) }, &fonts);
     defer renderer.deinit();
 
     const stream = try connectTo(init.io, "127.0.0.1:7420");
     var client: zui_wire.Client(Ui) = undefined;
     try client.init(init.gpa, init.io, stream, .{
         .waker = host.zuiWaker(),
-        .fingerprint = zui_wire.fingerprintOf(&renderer),
+        .fingerprint = zui_wire.fingerprintOf(&fonts),
     });
     defer client.deinit();
 
@@ -4461,20 +4441,14 @@ The web host, `zui_web.Host` in `hosts/web/`, runs an application in a
 browser, as the tour runs on the published page. The application is
 built for `wasm32-freestanding` with shared memory and runs in a
 dedicated Web Worker, drawing through `zui_webgl.Renderer` on the canvas
-its page transferred: the GPU renderer on WebGL 2, with the shaders
-every GPU backend draws with, its pixels the CPU reference's within the
-renderer suite's tolerance. The host's loop is the worker's event loop:
-`zuiRun` yields to it, and the worker takes each turn on an animation
-frame, at a timer or on the page's input as the application's
-`ui.nextFrame()` says, so the page sleeps between frames as a native
-host does. The page sends the canvas's input, its size and
-`devicePixelRatio`, its media queries, language, direction, focus and
-visibility, and shows the cursor the frame asks for. Tasks take turns on
-threads that are workers sharing the module's memory, which a browser
-allows only on a cross-origin isolated page, so the published page
-isolates itself with a service worker. Its tasks run only while a turn
-waits for them, on an `Io` that steps to the worker's clock, so the host
-also wakes when the earliest of their sleeps ends.
+its page transferred: the GPU renderer on WebGL 2. The host's loop is
+the worker's event loop: `zuiRun` yields to it, and the worker takes
+each turn on an animation frame, at a timer or on the page's input as
+the application's `ui.nextFrame()` says. Tasks take turns on threads
+that are workers sharing the module's memory, which a browser allows
+only on a cross-origin isolated page, so the published page isolates
+itself with a service worker. What the page reports to the host is in
+[its README](../hosts/web/README.md).
 
 `src/darkroom_worker.zig`
 
@@ -4538,8 +4512,6 @@ export fn sketchpadDraw() void {
 A tracer is a type with `zuiBegin` and `zuiEnd` that sees every step of
 `beginFrame` and `endFrame` as a zone. `zui_tracy.Tracer` sends them to
 Tracy. Without a tracer, zones are zero-sized and compile to nothing.
-Behind it, CI counts instructions per benchmark under Callgrind and
-fails on more than 2% growth over the parent commit.
 
 `src/main.zig`
 
@@ -4567,10 +4539,9 @@ profiler 0.14.1.
 `zui_profile` is zui's own profiler. Its tracer records zui's zones into
 a ring for each thread, `zone(@src())` and `mark` record the
 application's, and a writer copies the rings to a raw trace through the
-application's `Io`. Recording takes no lock and makes no system call; a
-ring the writer has not emptied drops records and counts them, and never
-waits. Without `-Dzui-profile=true`, the tracer is `void` and every call
-compiles to nothing.
+application's `Io`. A ring the writer has not emptied drops records and
+counts them, and never waits. Without `-Dzui-profile=true`, the tracer
+is `void` and every call compiles to nothing.
 
 `src/main.zig`
 
@@ -4598,8 +4569,8 @@ fn decodeThumbnail(bytes: []const u8, into: *Image) !void {
 `zui_profile.Io(init.io)` records each of the `Io`'s operations, the
 tasks it starts and every await, with the call stack it waited at, so a
 frame that blocks on a read is in the trace however asynchronous the
-code meant to be; on Linux the scheduler's switches join them. Build
-with `-Dzui-profile=true`. An application on `zui_app` writes
+code meant to be; on Linux the scheduler's switches join them. In a
+build with `-Dzui-profile=true`, an application on `zui_app` writes
 `zui-profile.trace` with no code of its own, and `zui_profile.format`
 reads a trace back.
 
@@ -4607,9 +4578,9 @@ On Linux, each zone's begin and end also read the hardware counters an
 application asks for in `Config.counters`, by `rdpmc` where the kernel
 allows it, so each zone has its instructions per cycle and its cache
 misses; each thread's cycles are sampled with their call stacks, so code
-no zone marks is in the trace too; and on Intel, loads that miss are
-sampled with the address they read, which `region` names. The trace says
-what the run could not have, and why.
+no zone marks is in the trace too; and where the processor can, loads
+that miss are sampled with the address they read, which `region` names.
+The trace says what the run could not have, and why.
 
 `src/thumbnails.zig`
 
@@ -4625,28 +4596,15 @@ fn fillCache(cache: *ThumbnailCache) void {
 ```
 
 After the run, `zui-profile report harbor.trace` writes `report.md`, for
-a person, and `report.json`, for an agent, beside the trace. Both lead
-with the findings, ranked by their time on the UI thread, each with its
-source location, the frames it happened in and what fixing it would
-save: a slow zone, a wait on the UI thread, loads that miss, a hot
-function, reads in series, a limit near or past its value, records
-dropped. Frame times, zones and functions, I/O and waits, cache
-behavior, limits and the collector's own cost, which is subtracted,
-follow. A machine that was not steady, or a capability the run lacked,
-is said at the top of both.
-
+a person, and `report.json`, for an agent, beside the trace, both led by
+findings ranked by their cost, each with its source location.
 `zui-profile query harbor.trace --explain-frame slowest` says what the
-slowest frame did, in order, and `--top`, `--zone`, `--frames` and
-`--compare` answer the rest, as text or, with `--json`, in the report's
-shapes; `--compare` judges a change between two runs by
-`bench-compare`'s statistics.
-
+slowest frame did, and `--top`, `--zone`, `--frames` and `--compare`
+answer the rest, as text or, with `--json`, as JSON.
 `zui-profile view harbor.trace` writes both reports and opens the viewer
-on the run: the findings, each linking to its source and its frames; a
-timeline of every thread, with zones nested as a flame chart, I/O, waits
-and marks; a frame explained; the frame times against the display frame;
-the zones and functions, sortable; and the limits' high-water marks. A
-run ends by starting it itself when `zui-profile` is on the `PATH`.
+on the run; a run ends by starting it itself when `zui-profile` is on
+the `PATH`. Every command and report section is in
+[the profiler's README](../profile/README.md).
 
 <a id="draw"></a>
 
