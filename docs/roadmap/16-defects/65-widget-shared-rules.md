@@ -26,10 +26,13 @@ order, each a commit.
 
 **Spec.** §18.
 
-**Status.** In progress: items 08 and 09 of the plan landed in the
-orchestrated run of 2026-12-13 (tests pinning the keys, paging, focus
+**Status.** In progress: items 08 to 10 of the plan are built in the
+orchestrated runs of 2026-12-13: tests pinning the keys, paging, focus
 ring and scrim; `zui_widgets` holding `decorationOf`, `focusShown`,
 `singleLine`, `faded`, `visibleRows`, `actionSteps`,
 `keyboard_scroll_step`, `page_share` and `ItemSource`, the data and
-views copies gone). Next: item 10, the roving choice and the overlay
-entrance.
+views copies gone; one private `rovingChoice` for `tabs`, `segmented`
+and `radioGroup`, and a public `scrim`, `entrance` and `animate` serving
+the dialog, the command palette and the tree's chevron. Next:
+`test-unit-2`, `test-compile-errors` and the review's `check`, run at
+the end of the run.
