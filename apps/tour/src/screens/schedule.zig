@@ -5,6 +5,7 @@ const schedule_file = @This();
 const port_feed = @import("../port_feed.zig");
 const port = port_feed.port;
 const Units = @import("../shared.zig").Units;
+const Clock = @import("dashboard.zig").Clock;
 const messages_module = @import("../messages.zig");
 const Messages = messages_module.Messages;
 
@@ -24,7 +25,6 @@ const refused_drop_seconds = 1.5;
 const departure_fade_seconds = 0.4;
 const auto_scroll_edge = 40;
 const auto_scroll_step = 10;
-const port_time_ahead_of_utc = Units.Clock.port_time_ahead_of_utc;
 const seconds_per_day = std.time.s_per_day;
 /// Two cranes, a move each 90 s.
 const planned_cranes_per_call = 2;
@@ -224,29 +224,6 @@ const Depth = struct {
         return switch (units.depth) {
             .metres => .{ .value = metres, .unit = "m" },
             .feet => .{ .value = metres * 3.28084, .unit = "ft" },
-        };
-    }
-};
-
-const Clock = struct {
-    hour: u32,
-    minute: u32,
-    suffix: []const u8,
-
-    pub fn format(clock: Clock, writer: *std.Io.Writer) std.Io.Writer.Error!void {
-        try writer.print("{d:0>2}:{d:0>2}{s}", .{ clock.hour, clock.minute, clock.suffix });
-    }
-
-    fn of(seconds: u32, units: Units) Clock {
-        const shown = switch (units.clock) {
-            .port_time => seconds,
-            .utc => seconds + seconds_per_day - port_time_ahead_of_utc,
-        } % seconds_per_day;
-        const hour = shown / std.time.s_per_hour;
-        const minute = shown / std.time.s_per_min % 60;
-        return switch (units.hours) {
-            .twenty_four => .{ .hour = hour, .minute = minute, .suffix = if (units.clock == .utc) " UTC" else "" },
-            .twelve => .{ .hour = if (hour % 12 == 0) 12 else hour % 12, .minute = minute, .suffix = if (hour < 12) " AM" else " PM" },
         };
     }
 };
