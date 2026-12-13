@@ -222,17 +222,14 @@ pub fn Renderer(comptime options: Options) type {
         glyph_atlas_written: bool = false,
         /// What building the last frame's scene left out and lowered.
         diagnostics: zui_draw.Diagnostics = .{},
-        /// Frames whose scene left out a command because a capacity was full.
-        frames_left_out: u32 = 0,
+        frames_over_scene_capacity: u32 = 0,
         /// Backdrop blurs drawn as their tint alone, past
         /// `Options.max_backdrop_blurs` in a frame.
         backdrop_blurs_lowered: u32 = 0,
         /// Batches whose runs did not fit `Options.variant_runs`, the rest
         /// of each drawn by the program that draws every primitive.
         batches_past_variant_runs: u32 = 0,
-        /// The backend that started made the narrow programs, so each batch
-        /// is drawn in runs of one of them.
-        draws_runs: bool = false,
+        draws_in_variant_runs: bool = false,
         last_frame: FrameCounts = .{},
         /// Presents that found their window's size changed since its
         /// swapchain was sized, each answered by resizing the swapchain and
@@ -268,8 +265,8 @@ pub fn Renderer(comptime options: Options) type {
             self.scene_memory = try .init(gpa, scene_capacities);
             self.uniform_bytes = try gpa.alignedAlloc(u8, .@"16", uniform_bytes_capacity);
             self.passes = try gpa.alloc(zui_gpu.Pass, pass_capacity);
-            self.draws_runs = self.gpu.narrow_pipelines_made;
-            self.draws = try gpa.alloc(zui_gpu.Draw, if (self.draws_runs) draw_capacity else draw_capacity_without_runs);
+            self.draws_in_variant_runs = self.gpu.narrow_pipelines_made;
+            self.draws = try gpa.alloc(zui_gpu.Draw, if (self.draws_in_variant_runs) draw_capacity else draw_capacity_without_runs);
             self.tables = try self.makeTables();
             self.streams = @as(Streams, undefined);
             self.streams.?.init(gpa) catch |err| {
@@ -329,7 +326,7 @@ pub fn Renderer(comptime options: Options) type {
             self.tables = null;
             self.glyph_atlas_written = false;
             try self.startGpu(surface);
-            self.draws_runs = self.gpu.narrow_pipelines_made and self.draws.len >= draw_capacity;
+            self.draws_in_variant_runs = self.gpu.narrow_pipelines_made and self.draws.len >= draw_capacity;
             self.tables = try self.makeTables();
             try self.streams.?.deviceStarted(&self.gpu);
             if (surface) |window| if (presentsTo(window)) try self.zuiAttachSurface(window);
@@ -573,7 +570,7 @@ pub fn Renderer(comptime options: Options) type {
             const scene = builder.scene();
             self.diagnostics = scene.diagnostics;
             self.diagnostics.streams.addReportsOf(self);
-            if (scene.diagnostics.exceeded.count() > 0) self.frames_left_out += 1;
+            if (scene.diagnostics.exceeded.count() > 0) self.frames_over_scene_capacity += 1;
 
             var counts: FrameCounts = .{};
             if (scene.diagnostics.streams.count > 0) {
@@ -598,7 +595,7 @@ pub fn Renderer(comptime options: Options) type {
             self.last_frame = .{};
             try cpu_renderer.zuiSubmit(surface, frame);
             self.diagnostics = cpu_renderer.diagnostics;
-            if (cpu_renderer.diagnostics.exceeded.count() > 0) self.frames_left_out += 1;
+            if (cpu_renderer.diagnostics.exceeded.count() > 0) self.frames_over_scene_capacity += 1;
         }
 
         fn drawsMaterials(colors: Colors, output: zui.OutputFormat) bool {
@@ -795,7 +792,7 @@ pub fn Renderer(comptime options: Options) type {
                     recorder.add(batch_draw);
                     continue;
                 }
-                if (!self.draws_runs) {
+                if (!self.draws_in_variant_runs) {
                     recorder.add(batch_draw);
                     continue;
                 }

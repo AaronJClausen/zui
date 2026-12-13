@@ -72,14 +72,15 @@ transforms, extended colors, backdrop blurs and materials.
   counted in `gpuDiagnostics().lowered_materials`.
 - On a backend whose capabilities say it **prefers narrow programs**,
   WebGL 2, each batch is drawn in runs of primitives that one variant of
-  the primitive program draws, in order, each run a draw (`draws_runs`);
-  a frame of the tour makes about 90 draws there instead of 2, and costs
-  SwiftShader about 45 ms at 1440 × 900 instead of 335.
-  `Options.variant_runs` reserves the draws past one a batch, 4,096 by
-  default where a backend named is WebGL 2 and none elsewhere, where no
-  variant is made; a batch whose runs do not fit draws the rest by the
-  one program, counted in `batches_past_variant_runs`. Every other
-  backend draws each batch in one draw, by the one program.
+  the primitive program draws, in order, each run a draw
+  (`draws_in_variant_runs`); a frame of the tour makes about 90 draws
+  there instead of 2, and costs SwiftShader about 45 ms at 1440 × 900
+  instead of 335. `Options.variant_runs` reserves the draws past one a
+  batch, 4,096 by default where a backend named is WebGL 2 and none
+  elsewhere, where no variant is made; a batch whose runs do not fit
+  draws the rest by the one program, counted in
+  `batches_past_variant_runs`. Every other backend draws each batch in
+  one draw, by the one program.
 - **Images** are `zui_gpu.Image` (`ImageHandle`), made once by
   `makeImage`, changed by `updateImage` and freed by `destroyImage`, up
   to `Options.max_images`; `MaterialHandle` is `zui_gpu.Material`.
@@ -160,8 +161,8 @@ renderer.zuiDetachSurface(inspector_window);
 ```
 
 What building a scene left out is in `diagnostics` and
-`frames_left_out`, the backend's in `gpuDiagnostics()`, and each frame's
-passes, draws and bytes uploaded in `last_frame`.
+`frames_over_scene_capacity`, the backend's in `gpuDiagnostics()`, and
+each frame's passes, draws and bytes uploaded in `last_frame`.
 
 ## With no backend starting
 

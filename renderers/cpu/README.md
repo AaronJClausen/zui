@@ -130,7 +130,7 @@ window's resize included.
   so the renderer declares no `zui_output_formats` and a host opens its
   windows in SDR. A `.scrgb_fp16` window it is handed anyway, as a GPU
   renderer that falls back would hand it one, is drawn in SDR and
-  counted in `presentation.sdr_in_place_of_scrgb`; an `offscreen`
+  counted in `presentation.scrgb_frames_drawn_in_sdr`; an `offscreen`
   surface of that format is refused with
   `error.OutputFormatNotReserved`.
 - **The system's material is not tested.** A host that shows Mica or

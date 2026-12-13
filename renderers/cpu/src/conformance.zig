@@ -343,7 +343,7 @@ test "a window resized, past the size reserved and back, is drawn at each size t
     }
     try testing.expectEqual(1, card.renderer.presentation.cropped_frames);
     try card.present(last_scene, window.surface(card_size, .scrgb_fp16));
-    try testing.expectEqual(1, card.renderer.presentation.sdr_in_place_of_scrgb);
+    try testing.expectEqual(1, card.renderer.presentation.scrgb_frames_drawn_in_sdr);
     try expectApprovedFromTopLeft(&card.renderer, approved_last.pixels(), card_size);
     try testing.expectEqual(allocations_at_init, failing.allocations);
 }

@@ -169,7 +169,7 @@ test "on a backend that prefers narrow programs, a batch is drawn in runs of pri
     try testing.expectEqual(1, renderer.last_frame.passes);
     try testing.expectEqual(3, renderer.last_frame.draws);
     try testing.expectEqual(0, renderer.batches_past_variant_runs);
-    try testing.expect(renderer.draws_runs);
+    try testing.expect(renderer.draws_in_variant_runs);
 }
 
 test "on a backend that does not prefer narrow programs, none is made and each batch is one draw" {
@@ -179,7 +179,7 @@ test "on a backend that does not prefer narrow programs, none is made and each b
     defer renderer.deinit();
     try submitThreeRectangles(R, &renderer);
     try testing.expect(!renderer.gpu.narrow_pipelines_made);
-    try testing.expect(!renderer.draws_runs);
+    try testing.expect(!renderer.draws_in_variant_runs);
     try testing.expectEqual(1, renderer.last_frame.draws);
     try testing.expectEqual(0, renderer.batches_past_variant_runs);
 }
@@ -211,7 +211,7 @@ test "a backend restarted after its device was lost draws again in the memory in
     try submitThreeRectangles(R, &renderer);
 
     try testing.expectEqual(3, renderer.last_frame.draws);
-    try testing.expect(renderer.draws_runs);
+    try testing.expect(renderer.draws_in_variant_runs);
     try testing.expectEqual(passes_reserved, renderer.passes.ptr);
     try testing.expectEqual(draws_reserved, renderer.draws.ptr);
     try testing.expectEqual(uniforms_reserved, renderer.uniform_bytes.ptr);

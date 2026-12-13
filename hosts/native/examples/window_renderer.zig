@@ -59,7 +59,7 @@ const GpuRenderer = struct {
     pub fn zuiSubmit(self: *GpuRenderer, surface: zui.Surface, frame: anytype) !void {
         self.gpu.clear_color = self.clear_color;
         try self.gpu.zuiSubmit(surface, frame);
-        self.layer_overflows = self.gpu.frames_left_out;
+        self.layer_overflows = self.gpu.frames_over_scene_capacity;
         self.sent.add(self.gpu.last_frame);
     }
 

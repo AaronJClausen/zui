@@ -35,9 +35,8 @@ pub const Presentation = struct {
     /// Frames of a window larger than `Options.target_size_limit`, drawn
     /// only as far as it reaches.
     cropped_frames: u64 = 0,
-    /// Frames of a `.scrgb_fp16` window, drawn in SDR, which is all the
-    /// platforms' 2D calls show.
-    sdr_in_place_of_scrgb: u64 = 0,
+    /// The platforms' 2D calls show SDR only.
+    scrgb_frames_drawn_in_sdr: u64 = 0,
     /// Frames drawn but not presented, as the compositor still held every
     /// buffer of the window, or the X server had not read the last frame,
     /// within the bound the renderer waits.
@@ -218,7 +217,7 @@ pub fn RendererWith(comptime options: Options) type {
             const drawn_size: [2]u32 = .{ @min(surface.pixel_size[0], target_size_limit[0]), @min(surface.pixel_size[1], target_size_limit[1]) };
             if (drawn_size[0] == 0 or drawn_size[1] == 0) return;
             if (!std.mem.eql(u32, &drawn_size, &surface.pixel_size)) self.presentation.cropped_frames += 1;
-            if (surface.format == .scrgb_fp16) self.presentation.sdr_in_place_of_scrgb += 1;
+            if (surface.format == .scrgb_fp16) self.presentation.scrgb_frames_drawn_in_sdr += 1;
             try self.drawing.zuiSubmit(.offscreen(.{ .window = surface.window, .pixel_size = drawn_size, .scale = surface.scale }), frame);
             self.diagnostics = self.drawing.diagnostics;
             const texels = self.drawing.sdrTarget().texels;

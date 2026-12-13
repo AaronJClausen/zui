@@ -150,7 +150,7 @@ pub fn RendererWith(comptime options: zui_gpu_renderer.Options) type {
         /// a capacity was full, and the backdrop blurs drawn as their tint
         /// alone because the frame's blurs were.
         pub fn sceneOverflows(self: *const Self) u32 {
-            return self.drawing.frames_left_out +% self.drawing.backdrop_blurs_lowered;
+            return self.drawing.frames_over_scene_capacity +% self.drawing.backdrop_blurs_lowered;
         }
 
         /// Since `init`, how often a frame left glyphs out because the
