@@ -18,7 +18,7 @@ pub fn textureFormatOf(output: zui.OutputFormat) zui_gpu.TextureFormat {
     };
 }
 
-/// The pipelines every backend is started with.
+/// The pipelines every backend is started with, in the order of their handles.
 pub const all: [2 * target_count + 1 + outputs.len]zui_gpu.PipelineDescription = made: {
     @setEvalBranchQuota(100_000);
     var descriptions: [2 * target_count + 1 + outputs.len]zui_gpu.PipelineDescription = undefined;

@@ -1,6 +1,7 @@
 const std = @import("std");
 const Outline = @import("outline.zig").Outline;
 
+/// How far a curve's straight pieces may stray from it.
 pub const flatness_pixels = 0.35;
 const max_subdivisions = 10;
 
@@ -97,7 +98,7 @@ const Band = struct {
     }
 };
 
-/// Left of the box covers every pixel; right of it covers none.
+/// Adds a line's piece within one row: left of the box it covers every pixel, right of it none.
 fn addClipped(cells: []f32, width: f32, x_top: f32, x_bottom: f32, height: f32) void {
     if (x_top == x_bottom) {
         if (x_top < width) addSpan(cells, @max(x_top, 0), @max(x_bottom, 0), height);
