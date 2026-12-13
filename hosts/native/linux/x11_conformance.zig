@@ -239,6 +239,23 @@ test "on X11 a dead acute and e type é once, Multi_key o c types ©, and a canc
     }.press);
 }
 
+test "on X11 closing the focused window in the middle of a compose sequence leaves no compose state" {
+    var window: UnmappedWindow = .{};
+    try window.open(1);
+    defer window.close();
+    const window_host = window.host();
+    const second = try window_host.zuiOpenWindow(second_window_options);
+    focusOn(window_host, window_host.windowById(second).?);
+    const compose_testing = @import("compose_testing.zig");
+    try compose_testing.startComposing(window_host, struct {
+        fn press(pressing_host: *X11Host, evdev_code: u32, pressed: bool) void {
+            pressing_host.onKey(@intCast(evdev_code + 8), pressed);
+        }
+    }.press);
+    window_host.zuiCloseWindow(second);
+    try testing.expectEqual(zui_host.linux.xkb.ComposeStatus.nothing, compose_testing.composeStatus(window_host));
+}
+
 test "on X11 a key the server repeats arrives as presses, each after the first a repeat that types again, until it is released or focus leaves" {
     var window: UnmappedWindow = .{};
     try window.open(1);

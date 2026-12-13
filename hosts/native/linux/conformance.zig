@@ -2758,6 +2758,23 @@ test "a dead acute and e type é once, Multi_key o c types ©, and a cancelled s
     }.press);
 }
 
+test "closing the focused window in the middle of a compose sequence leaves no compose state" {
+    var window: UnshownWindow = .{};
+    try window.open(1);
+    defer window.close();
+    const window_host = window.host();
+    const second = try window_host.zuiOpenWindow(second_window_options);
+    window_host.onKeyboardLeave();
+    window_host.onKeyboardEnter(window_host.windowById(second).?.surface);
+    try compose_testing.startComposing(window_host, struct {
+        fn press(pressing_host: *Host, evdev_code: u32, pressed: bool) void {
+            pressing_host.onKey(evdev_code, pressed);
+        }
+    }.press);
+    window_host.zuiCloseWindow(second);
+    try testing.expectEqual(xkb.ComposeStatus.nothing, compose_testing.composeStatus(window_host));
+}
+
 const compose_testing = @import("compose_testing.zig");
 
 test {

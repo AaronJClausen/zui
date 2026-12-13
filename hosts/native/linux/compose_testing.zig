@@ -41,6 +41,18 @@ fn keysDown(polled: *const zui_testing.PolledRecord) usize {
     return count;
 }
 
+/// Leaves a dead acute pressed in the window with the keyboard's focus, its sequence unfinished.
+pub fn startComposing(window_host: anytype, comptime press: anytype) !void {
+    try useComposingKeyboard(window_host);
+    press(window_host, evdev_apostrophe, true);
+    press(window_host, evdev_apostrophe, false);
+    try testing.expectEqual(xkb.ComposeStatus.composing, composeStatus(window_host));
+}
+
+pub fn composeStatus(window_host: anytype) xkb.ComposeStatus {
+    return xkb.xkb_compose_state_get_status(window_host.keyboard.compose.state.?);
+}
+
 pub fn expectComposes(window_host: anytype, comptime press: anytype) !void {
     try useComposingKeyboard(window_host);
     var polled: zui_testing.PolledRecord = .{};
