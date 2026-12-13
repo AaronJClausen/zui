@@ -98,17 +98,17 @@ still succeed.
 message loop runs on a thread of its own, so a window keeps drawing
 while the user drags its edges or moves it. It:
 
-- opens many windows (`zui_capabilities.windows = .many`): `init` opens
-  `.main`, and `zuiOpenWindow(options)` up to `Host.max_windows - 1`
-  more, each with an id never given twice, its own events, scale,
-  requests, chrome regions, accessibility bridge and menu bar, polled by
-  its id; `zuiCloseWindow(window)` closes any of them, `.main` included.
-  One wait covers them all. A message-only window anchors the window
-  thread and owns the clipboard and the notification icon, so every
-  service keeps working whichever windows are open, and the console's
-  terminate and low memory reach every window. Input for a window ends
-  every wait until that window is polled, whichever window is polled
-  first;
+- opens up to four windows (`Host.max_windows`;
+  `zui_capabilities.windows = .many`): `init` opens `.main`, and
+  `zuiOpenWindow(options)` up to `Host.max_windows - 1` more, each with
+  an id never given twice, its own events, scale, requests, chrome
+  regions, accessibility bridge and menu bar, polled by its id;
+  `zuiCloseWindow(window)` closes any of them, `.main` included. One
+  wait covers them all. A message-only window anchors the window thread
+  and owns the clipboard and the notification icon, so every service
+  keeps working whichever windows are open, and the console's terminate
+  and low memory reach every window. Input for a window ends every wait
+  until that window is polled, whichever window is polled first;
 - reports per-monitor scale (per-monitor DPI awareness v2), keeping the
   window's size in layout units when it moves to a monitor of another
   DPI;
@@ -269,18 +269,19 @@ buffer's size in pixels). It reads and dispatches the compositor's
 events on the thread that polls it, since a Wayland client has no modal
 loop to escape. So far it:
 
-- opens many windows (`zui_capabilities.windows = .many`): `init` opens
-  `.main`, and `zuiOpenWindow(options)` up to `Host.max_windows - 1`
-  more, returning once the compositor has configured it, each with an id
-  never given twice, its own surface, events, scale, requests and chrome
-  regions, polled by its id; `zuiCloseWindow(window)` destroys any of
-  them, `.main` included. The pointer's events reach the window whose
-  surface it entered, keys the one with the keyboard's focus, a drop the
-  one the drag entered and an input method's text the one with the
-  text-input focus. The seat, the clipboard, the watches and the
-  services belong to the host, so they keep working whichever windows
-  are open, and a terminate request, the system sleeping and the
-  desktop's settings reach every window. One wait covers them all;
+- opens up to four windows (`Host.max_windows`;
+  `zui_capabilities.windows = .many`): `init` opens `.main`, and
+  `zuiOpenWindow(options)` up to `Host.max_windows - 1` more, returning
+  once the compositor has configured it, each with an id never given
+  twice, its own surface, events, scale, requests and chrome regions,
+  polled by its id; `zuiCloseWindow(window)` destroys any of them,
+  `.main` included. The pointer's events reach the window whose surface
+  it entered, keys the one with the keyboard's focus, a drop the one the
+  drag entered and an input method's text the one with the text-input
+  focus. The seat, the clipboard, the watches and the services belong to
+  the host, so they keep working whichever windows are open, and a
+  terminate request, the system sleeping and the desktop's settings
+  reach every window. One wait covers them all;
 - reports the scale the compositor prefers: fractional
   (`wp_fractional_scale_v1`, in 120ths) where it also offers
   `wp_viewporter`, the buffer drawn at physical pixels and the viewport
@@ -536,19 +537,20 @@ each window's `x11` surface (the Xlib `Display` and the window's id, at
 the window's size in pixels), and reads and dispatches the server's
 events on the thread that polls it. So far it:
 
-- opens many windows (`zui_capabilities.windows = .many`): `init` opens
-  `.main`, and `zuiOpenWindow(options)` up to `Host.max_windows - 1`
-  more, each with an id never given twice, its own X window, events,
-  requests, cursor, chrome regions and drag, polled by its id;
-  `zuiCloseWindow(window)` destroys any of them, `.main` included, and
-  `WM_DELETE_WINDOW` closes only the window it names. Each X event names
-  its window: the pointer's reach the window it entered or pressed in,
-  keys the one with the keyboard's focus, which the input method
-  follows, and a drop the one it was dropped on. The clipboard is owned
-  by an unmapped input-only window of the host's own, so it keeps
-  working whichever windows are open, and a terminate request, the
-  system sleeping and the desktop's settings reach every window. The
-  scale is the screen's, so every window has the same;
+- opens up to four windows (`Host.max_windows`;
+  `zui_capabilities.windows = .many`): `init` opens `.main`, and
+  `zuiOpenWindow(options)` up to `Host.max_windows - 1` more, each with
+  an id never given twice, its own X window, events, requests, cursor,
+  chrome regions and drag, polled by its id; `zuiCloseWindow(window)`
+  destroys any of them, `.main` included, and `WM_DELETE_WINDOW` closes
+  only the window it names. Each X event names its window: the pointer's
+  reach the window it entered or pressed in, keys the one with the
+  keyboard's focus, which the input method follows, and a drop the one
+  it was dropped on. The clipboard is owned by an unmapped input-only
+  window of the host's own, so it keeps working whichever windows are
+  open, and a terminate request, the system sleeping and the desktop's
+  settings reach every window. The scale is the screen's, so every
+  window has the same;
 - opens each window at the requested size in layout units, titled
   through `_NET_WM_NAME` and `WM_NAME`, of class `zui`, with min and max
   sizes for one that is not resizable, and unmapped for
