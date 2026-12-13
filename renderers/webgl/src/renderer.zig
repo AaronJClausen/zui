@@ -5,15 +5,10 @@ const zui_glyphs = @import("zui_glyphs");
 const zui_gpu_renderer = @import("zui_gpu_renderer");
 const zui_gpu_webgl = @import("zui_gpu_webgl");
 
-/// The browser's renderer: `zui_gpu_renderer` on `zui_gpu_webgl.WebGl2`,
-/// drawing each frame through the drawing stage's GLSL ES pipelines into
-/// the page's canvas that a `.web` surface names. The realm that
-/// instantiates the module lends the backend the canvas first, by
-/// `registerCanvas(id, canvas)` from `webgl2_backend.mjs`.
-///
-/// A WebGL context the browser takes away loses the device: frames
-/// submitted while it is lost are dropped, and the surface attached again
-/// once the context comes back starts the backend anew on its canvas.
+/// The browser's renderer: `zui_gpu_renderer` on `zui_gpu_webgl.WebGl2`, drawing into the
+/// canvas a `.web` surface names, which the page must first register with `registerCanvas(id, canvas)`.
+/// Frames submitted while the browser has taken the WebGL context away are dropped, and
+/// attaching the surface again restarts the backend.
 ///
 /// ```zig
 /// const Ui = zui.Context(zui_app.contextConfig(zui_webgl.Renderer, .{ .Text = zui_truetype.Text }));
@@ -23,14 +18,9 @@ const zui_gpu_webgl = @import("zui_gpu_webgl");
 /// defer renderer.deinit();
 /// try renderer.zuiSubmit(canvas, ui.endFrame());
 /// ```
-///
-/// Its one material is zui's pattern material, the first, which
-/// `zui_gpu.Material.PatternMaterial` names.
 pub const Renderer = RendererWith(.{ .backends = &.{zui_gpu_webgl.WebGl2}, .materials = &.{zui_gpu.pipelines.patternMaterial(.color)} });
 
-/// The browser's renderer built with `options`: the application's
-/// materials, made with GLSL ES code, as `.materials`, or other backends,
-/// the first that starts drawing.
+/// `Renderer` built with other `options`, such as the application's `.materials`.
 ///
 /// ```zig
 /// const Renderer = zui_webgl.RendererWith(.{ .backends = &.{zui_gpu_webgl.WebGl2}, .materials = &.{aurora} });
@@ -39,7 +29,6 @@ pub fn RendererWith(comptime options: zui_gpu_renderer.Options) type {
     return struct {
         const Self = @This();
 
-        /// What draws every frame, and starts again after a lost device.
         pub const Drawing = zui_gpu_renderer.Renderer(options);
 
         pub const zui_surfaces = Drawing.zui_surfaces;
@@ -55,16 +44,11 @@ pub fn RendererWith(comptime options: zui_gpu_renderer.Options) type {
 
         drawing: Drawing = .{},
         fonts: zui_glyphs.Fonts = .none,
-        /// Frames dropped since `init` because the device was lost.
         frames_dropped_while_lost: u32 = 0,
-        /// Times the backend started again on a surface given back after
-        /// its device was lost.
         restarts_after_loss: u32 = 0,
 
-        /// Starts the first of the backends that starts, on `setup.surface`'s
-        /// canvas when it names one, reserving everything a frame needs.
-        /// `text` is the frames' text contract, or anything
-        /// `zui_glyphs.Fonts.of` erases, and must outlive the renderer.
+        /// Starts the first backend that starts, on `setup.surface`'s canvas when it names one.
+        /// `text` must outlive the renderer.
         pub fn init(self: *Self, setup: zui.RendererSetup, text: anytype) !void {
             self.* = .{ .fonts = .of(text) };
             try self.drawing.init(setup, &self.fonts);
@@ -74,8 +58,7 @@ pub fn RendererWith(comptime options: zui_gpu_renderer.Options) type {
             self.drawing.deinit();
         }
 
-        /// Draws `frame` into `surface` and presents it; a frame drawn on a
-        /// lost device is dropped and counted.
+        /// Drops and counts a frame submitted while the device is lost.
         pub fn zuiSubmit(self: *Self, surface: zui.Surface, frame: anytype) !void {
             self.drawing.zuiSubmit(surface, frame) catch |err| switch (err) {
                 error.DeviceLost => self.frames_dropped_while_lost +%= 1,
@@ -83,9 +66,7 @@ pub fn RendererWith(comptime options: zui_gpu_renderer.Options) type {
             };
         }
 
-        /// A surface given back, as after a lost WebGL context: on a device
-        /// found lost, the backend is stopped and started again on it, in
-        /// the memory `init` reserved.
+        /// Restarts the backend on `surface` when the device was lost.
         pub fn zuiAttachSurface(self: *Self, surface: zui.Surface) !void {
             if (!self.drawing.gpu.lost()) {
                 self.drawing.zuiAttachSurface(surface) catch |err| switch (err) {
@@ -106,8 +87,7 @@ pub fn RendererWith(comptime options: zui_gpu_renderer.Options) type {
             self.drawing.zuiDetachSurface(surface);
         }
 
-        /// An image of `pixels`, sRGB-encoded with straight alpha, for the
-        /// frames' `image` commands, until `destroyImage`.
+        /// An image of `pixels`, sRGB-encoded with straight alpha, until `destroyImage`.
         pub fn makeImage(self: *Self, pixels: zui_gpu.ImagePixels) !zui_gpu.Image {
             return self.drawing.makeImage(pixels);
         }
@@ -122,14 +102,10 @@ pub fn RendererWith(comptime options: zui_gpu_renderer.Options) type {
             self.drawing.destroyImage(image);
         }
 
-        /// A content stream whose `.cpu` producer's pixels are copied into a
-        /// texture.
         pub fn zuiMakeStream(self: *Self, stream_options: zui.StreamOptions) zui.StreamError!zui.StreamHandle {
             return self.drawing.zuiMakeStream(stream_options);
         }
 
-        /// Frees the stream's memory, once its producer has made its last
-        /// call.
         pub fn zuiDestroyStream(self: *Self, stream: zui.StreamId) void {
             self.drawing.zuiDestroyStream(stream);
         }
@@ -146,16 +122,12 @@ pub fn RendererWith(comptime options: zui_gpu_renderer.Options) type {
             return self.drawing.zuiStreamReport(stream);
         }
 
-        /// Since `init`, the frames whose scene left a command out because
-        /// a capacity was full, and the backdrop blurs drawn as their tint
-        /// alone because the frame's blurs were.
+        /// Since `init`: frames whose scene left a command out, plus backdrop blurs drawn as their tint alone.
         pub fn sceneOverflows(self: *const Self) u32 {
             return self.drawing.frames_over_scene_capacity +% self.drawing.backdrop_blurs_lowered;
         }
 
-        /// Since `init`, how often a frame left glyphs out because the
-        /// atlas was full, and glyphs that could not be rasterized or were
-        /// too large for it.
+        /// Since `init`: frames that left glyphs out because the atlas was full, plus glyphs it could not take.
         pub fn glyphOverflows(self: *const Self) u32 {
             return self.drawing.glyphOverflows();
         }

@@ -36,8 +36,6 @@ pub fn build(b: *std.Build) void {
     b.addNamedLazyPath("browser_conformance", browser_conformance.getEmittedBin());
 }
 
-/// The renderer suite a page runs, test by test, through the backend's test
-/// runner, with its executor's imports.
 fn browserConformance(b: *std.Build, browser_target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, core_options: CoreOptions, test_filters: []const []const u8) *std.Build.Step.Compile {
     const core_dependency = b.dependency("zui_core", core_options.on(browser_target, optimize));
     const backend_dependency = b.dependency("zui_gpu_webgl", core_options.on(browser_target, optimize));
@@ -67,9 +65,7 @@ fn browserConformance(b: *std.Build, browser_target: std.Build.ResolvedTarget, o
     return conformance;
 }
 
-/// Zig 0.16's own ELF linker rejects the R_X86_64_PC64 relocations in the
-/// `.sframe` section that GCC 16's crt1.o carries, and LLD crashes the
-/// compiler unless the LLVM backend produced the objects.
+/// Zig's ELF linker rejects GCC 16 crt1.o's `.sframe` relocations, and LLD crashes the compiler unless LLVM produced the objects.
 fn linkThroughLlvmOnLinux(compile: *std.Build.Step.Compile) void {
     if (compile.rootModuleTarget().os.tag == .linux) {
         compile.use_llvm = true;
@@ -88,8 +84,7 @@ fn webglModuleOptions(b: *std.Build, target: std.Build.ResolvedTarget, optimize:
     return .{ .root_source_file = b.path("src/root.zig"), .target = target, .optimize = optimize, .imports = imports };
 }
 
-/// Core's options as the package depending on this one gave them, each
-/// passed on only when given: core instantiated with other options is a
+/// Core's options, each passed on only when given: core instantiated with other options is a
 /// second `zui` module, whose types match no one else's.
 const CoreOptions = struct {
     debug: ?bool,
@@ -108,7 +103,6 @@ const CoreOptions = struct {
         };
     }
 
-    /// `b.dependency`'s arguments for a package on core.
     fn on(options: CoreOptions, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) DependencyArguments {
         return .{ .target = target, .optimize = optimize, .@"zui-debug" = options.debug, .@"zui-sanitize-thread" = options.sanitize_thread, .@"zui-tracy" = options.tracy, .@"zui-profile" = options.profile, .@"zui-profile-commit" = options.profile_commit };
     }
