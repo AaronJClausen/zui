@@ -23,4 +23,9 @@ or more.
 
 **Spec.** §16.4.
 
-**Status.** Not started. Opened 2026-12-13.
+**Status.** Built in the orchestrated run of 2026-12-13:
+`hosts/native/shared/watched_name.zig` holds the rule
+(`joinedPathIfNameable`), both file watches call it, and Windows
+converts strictly from UTF-16, a lone surrogate a `.rescan`;
+`zig build check` passes in `hosts/native/` for Windows. Waiting on
+Windows: its file-watch test of a lone surrogate runs only there.
