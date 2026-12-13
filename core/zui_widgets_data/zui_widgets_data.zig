@@ -19,7 +19,6 @@ const singleLine = zui_widgets.singleLine;
 const actionSteps = zui_widgets.actionSteps;
 const rowsBefore = zui_widgets.VisibleRows.rowsBefore;
 const heightOf = zui_widgets.VisibleRows.heightOf;
-const faded = zui_widgets.faded;
 const zui_color = @import("zui_color");
 
 /// Keys in storage the application owns, kept in order, such as a table's
@@ -603,7 +602,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             ui.open(.{ .id = chevron_id, .layout = .{ .sizing = .{ .width = .fixed(collapsed_look.size[0]), .height = .fixed(collapsed_look.size[0]) }, .child_alignment = .{ .x = .center, .y = .center } } });
             if (has_children) {
                 if (Ui.draws_transforms) {
-                    const quarter_turns = animate(ui, chevron_id.child("turn"), if (expanded) 1 else 0, collapsed_look.motion);
+                    const quarter_turns = Widgets.animate(ui, chevron_id.child("turn"), f32, if (expanded) 1 else 0, collapsed_look.motion);
                     const effects: Ui.Effects = .{ .transform = .{ .rotation = quarter_turns * std.math.pi / 2.0 } };
                     ui.open(.{ .effects = if (quarter_turns != 0) &effects else null, .layout = .{ .child_alignment = .{ .x = .center, .y = .center } } });
                     self.widgets.icon(ui, .chevron_right, collapsed_look);
@@ -984,18 +983,9 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             const viewport = ui.viewport();
             const scrim = self.widgets.style(ui, .command_palette_scrim, .idle);
             const look = self.widgets.style(ui, .command_palette, .idle);
-            const scrim_layer = scrim.layer;
-            const panel_layer = @max(look.layer, scrim_layer);
-            const scrim_shown = entrance(ui, scrim_id.child("enter"), opening, scrim.motion);
-            ui.box(.{
-                .id = scrim_id,
-                .interactive = !dismissed,
-                .floating = .{ .attach_to = .root, .z = scrim_layer, .stack = .frame },
-                .decoration = .{ .background = if (scrim.background) |color| (if (scrim_shown < 1) faded(color, scrim_shown) else color) else null },
-                .exit = scrim.exit,
-                .layout = .{ .sizing = .{ .width = .fixed(viewport[0]), .height = .fixed(viewport[1]) } },
-            });
-            const entered = entrance(ui, panel_id.child("enter"), opening, look.motion);
+            const panel_layer = @max(look.layer, scrim.layer);
+            Widgets.scrim(ui, scrim_id, scrim, opening, dismissed);
+            const entered = Widgets.entrance(ui, panel_id.child("enter"), opening, look.motion);
             const margin = look.padding.left + look.padding.right;
             const effects: Ui.Effects = .{ .shadow = look.shadow, .backdrop_blur = look.backdropBlur() };
             ui.open(.{
@@ -2026,24 +2016,6 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
 
         fn contextColor(color: zui.Color) Ui.Color {
             return if (Ui.Color == zui.Color) color else Ui.Color.fromColor(color);
-        }
-
-        /// How far an overlay has entered through `motion`: 0 in the frame it
-        /// opens, then toward 1.
-        fn entrance(ui: *Ui, id: zui.Id, opening: bool, motion: anytype) f32 {
-            if (opening) _ = switch (motion) {
-                .spring => |options| zui.motion.spring(ui, id, f32, 0, options),
-                .none, .tween => zui.motion.tween(ui, id, f32, 0, .{ .duration = 0 }),
-            };
-            return animate(ui, id, 1, motion);
-        }
-
-        fn animate(ui: *Ui, id: zui.Id, target: f32, motion: anytype) f32 {
-            return switch (motion) {
-                .none => target,
-                .tween => |options| zui.motion.tween(ui, id, f32, target, options),
-                .spring => |options| zui.motion.spring(ui, id, f32, target, options),
-            };
         }
 
         /// The pointer, at its last press, inside the element as it was

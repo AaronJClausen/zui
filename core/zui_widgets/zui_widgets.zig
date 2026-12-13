@@ -4640,23 +4640,9 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             const tags = comptime std.enums.values(Enum);
             const labels = labelsInTagOrder(Enum, options.labels);
             const current = std.mem.indexOfScalar(Enum, tags, selected.*) orelse 0;
-            var chosen = current;
-            for (0..tags.len) |index| {
-                if (ui.clicked(id.indexedChild("tab", index))) chosen = index;
-            }
-            if (ui.navigated(id.indexedChild("tab", current))) |direction| {
-                const forward = (direction == .right) != (ui.environment().direction == .right_to_left);
-                if (direction == .left or direction == .right) chosen = if (forward) (current + 1) % tags.len else (current + tags.len - 1) % tags.len;
-            }
-            if (ui.focused(id.indexedChild("tab", current))) {
-                if (ui.keyPressed(.home)) chosen = 0;
-                if (ui.keyPressed(.end)) chosen = tags.len - 1;
-            }
+            const chosen = rovingChoice(ui, id, "tab", current, tags.len, .horizontal, true);
             const changed = chosen != current;
-            if (changed) {
-                selected.* = tags[chosen];
-                ui.requestFocus(id.indexedChild("tab", chosen));
-            }
+            if (changed) selected.* = tags[chosen];
 
             const pill = options.style == .pill;
             const bar = self.style(ui, if (pill) .tabs_groove else .tabs, .idle);
@@ -4921,27 +4907,9 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             const tags = comptime std.enums.values(Enum);
             const labels = labelsInTagOrder(Enum, options.labels);
             const current = std.mem.indexOfScalar(Enum, tags, selected.*) orelse 0;
-            var chosen = current;
-            if (!options.disabled) {
-                for (0..tags.len) |index| {
-                    if (ui.clicked(id.indexedChild("option", index))) chosen = index;
-                }
-                if (ui.navigated(id.indexedChild("option", current))) |direction| {
-                    const mirrored = ui.environment().direction == .right_to_left;
-                    const forward = switch (direction) {
-                        .down => true,
-                        .up => false,
-                        .right => !mirrored,
-                        .left => mirrored,
-                    };
-                    chosen = if (forward) (current + 1) % tags.len else (current + tags.len - 1) % tags.len;
-                }
-            }
+            const chosen = if (options.disabled) current else rovingChoice(ui, id, "option", current, tags.len, .horizontal_and_vertical, false);
             const changed = chosen != current;
-            if (changed) {
-                selected.* = tags[chosen];
-                ui.requestFocus(id.indexedChild("option", chosen));
-            }
+            if (changed) selected.* = tags[chosen];
 
             const horizontal = options.direction == .left_to_right;
             const group = self.style(ui, if (horizontal) .radio_group_horizontal else .radio_group, .idle);
@@ -4981,6 +4949,35 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             return changed;
         }
 
+        const RovingAxes = enum { horizontal, horizontal_and_vertical };
+
+        /// The option among `count` children named `child_name` that a click,
+        /// an arrow key or, with `home_end`, Home or End chooses; focus follows
+        /// a changed choice.
+        fn rovingChoice(ui: *Ui, id: zui.Id, comptime child_name: []const u8, current: usize, count: usize, comptime axes: RovingAxes, comptime home_end: bool) usize {
+            var chosen = current;
+            for (0..count) |index| {
+                if (ui.clicked(id.indexedChild(child_name, index))) chosen = index;
+            }
+            const current_id = id.indexedChild(child_name, current);
+            if (ui.navigated(current_id)) |direction| {
+                const mirrored = ui.environment().direction == .right_to_left;
+                const forward: ?bool = switch (direction) {
+                    .right => !mirrored,
+                    .left => mirrored,
+                    .down => if (axes == .horizontal_and_vertical) true else null,
+                    .up => if (axes == .horizontal_and_vertical) false else null,
+                };
+                if (forward) |next| chosen = if (next) (current + 1) % count else (current + count - 1) % count;
+            }
+            if (home_end and ui.focused(current_id)) {
+                if (ui.keyPressed(.home)) chosen = 0;
+                if (ui.keyPressed(.end)) chosen = count - 1;
+            }
+            if (chosen != current) ui.requestFocus(id.indexedChild(child_name, chosen));
+            return chosen;
+        }
+
         pub fn SegmentedOptions(comptime Enum: type) type {
             return struct {
                 label: []const u8 = "",
@@ -5000,19 +4997,9 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             const tags = comptime std.enums.values(Enum);
             const labels = labelsInTagOrder(Enum, options.labels);
             const current = std.mem.indexOfScalar(Enum, tags, selected.*) orelse 0;
-            var chosen = current;
-            for (0..tags.len) |index| {
-                if (ui.clicked(id.indexedChild("segment", index))) chosen = index;
-            }
-            if (ui.navigated(id.indexedChild("segment", current))) |direction| {
-                const forward = (direction == .right) != (ui.environment().direction == .right_to_left);
-                if (direction == .left or direction == .right) chosen = if (forward) (current + 1) % tags.len else (current + tags.len - 1) % tags.len;
-            }
+            const chosen = rovingChoice(ui, id, "segment", current, tags.len, .horizontal, false);
             const changed = chosen != current;
-            if (changed) {
-                selected.* = tags[chosen];
-                ui.requestFocus(id.indexedChild("segment", chosen));
-            }
+            if (changed) selected.* = tags[chosen];
 
             const groove = self.style(ui, .segmented, .idle);
             const separator = self.style(ui, .segmented_separator, .idle);
@@ -6001,19 +5988,10 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 ui.requestFocus(if (!options.initial_focus.isNone()) options.initial_focus else if (options.dismissible) close_id else .none);
             }
 
-            const scrim = self.style(ui, .dialog_scrim, .idle);
+            const scrim_look = self.style(ui, .dialog_scrim, .idle);
             const look = self.style(ui, .dialog, .idle);
-            const scrim_layer = scrim.layer;
-            const panel_layer = @max(look.layer, scrim_layer);
-            const scrim_shown = entrance(ui, scrim_id.child("enter"), opening, scrim.motion);
-            ui.box(.{
-                .id = scrim_id,
-                .interactive = !dismissed,
-                .floating = .{ .attach_to = .root, .z = scrim_layer, .stack = .frame },
-                .decoration = .{ .background = if (scrim.background) |color| (if (scrim_shown < 1) faded(color, scrim_shown) else color) else null },
-                .exit = scrim.exit,
-                .layout = .{ .sizing = .{ .width = .fixed(viewport[0]), .height = .fixed(viewport[1]) } },
-            });
+            const panel_layer = @max(look.layer, scrim_look.layer);
+            scrim(ui, scrim_id, scrim_look, opening, dismissed);
             const sheet = state.sheet;
             const margin = look.padding.left;
             var decoration = overlayDecorationOf(look);
@@ -6953,7 +6931,24 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             return floating;
         }
 
-        fn entrance(ui: *Ui, id: zui.Id, opening: bool, motion: Motion) f32 {
+        /// A full-window backdrop in `look` behind a dialog-like overlay, fading
+        /// in while it enters and letting clicks through once it is dismissed.
+        pub fn scrim(ui: *Ui, id: zui.Id, look: SkinStyle, opening: bool, dismissed: bool) void {
+            const viewport = ui.viewport();
+            const shown = entrance(ui, id.child("enter"), opening, look.motion);
+            ui.box(.{
+                .id = id,
+                .interactive = !dismissed,
+                .floating = .{ .attach_to = .root, .z = look.layer, .stack = .frame },
+                .decoration = .{ .background = if (look.background) |color| (if (shown < 1) faded(color, shown) else color) else null },
+                .exit = look.exit,
+                .layout = .{ .sizing = .{ .width = .fixed(viewport[0]), .height = .fixed(viewport[1]) } },
+            });
+        }
+
+        /// How far an overlay has entered through `motion`: 0 in the frame it
+        /// opens, then toward 1.
+        pub fn entrance(ui: *Ui, id: zui.Id, opening: bool, motion: Motion) f32 {
             if (opening) _ = switch (motion) {
                 .spring => animate(ui, id, f32, 0, motion),
                 .none, .tween => animate(ui, id, f32, 0, .{ .tween = .{ .duration = 0 } }),
@@ -6979,7 +6974,8 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             return if (effects.shadow != null or effects.backdrop_blur != null or effects.transform != null) effects else null;
         }
 
-        fn animate(ui: *Ui, id: zui.Id, comptime T: type, target: T, motion: Motion) T {
+        /// `target`, reached through `motion` from where `id` last was.
+        pub fn animate(ui: *Ui, id: zui.Id, comptime T: type, target: T, motion: Motion) T {
             return switch (motion) {
                 .none => target,
                 .tween => |options| zui.motion.tween(ui, id, T, target, options),
