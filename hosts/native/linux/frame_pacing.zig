@@ -112,6 +112,64 @@ pub fn decide(now: zui.Instant, open_windows: []const WindowFacts, frame_due: Fr
     return .{ .wake_at = earlier(frame_wake_at, poll_at) };
 }
 
+pub const WaitStep = union(enum) {
+    end_wait,
+    /// Null waits for an event.
+    wait_ns: ?u64,
+};
+
+/// One turn of a host's wait: `other_deadline` is the soonest of the host's own timers.
+pub fn waitStep(now: zui.Instant, open_windows: []const WindowFacts, frame_due: FrameDue, other_deadline: ?zui.Instant) WaitStep {
+    const pacing_wake_at = switch (decide(now, open_windows, frame_due)) {
+        .end_wait => return .end_wait,
+        .wake_at => |instant| instant,
+    };
+    const wake_at = earlier(pacing_wake_at, other_deadline) orelse return .{ .wait_ns = null };
+    return .{ .wait_ns = wake_at.nanoseconds -| now.nanoseconds };
+}
+
+/// Without the poll after a close or a terminate request, a wait would never end: a hidden
+/// window's frames are held until the display answers one.
+pub fn awaitsPollAtOnce(window: anytype) bool {
+    return window.in_use and (window.closed or window.terminate_delivered);
+}
+
+pub fn factsOf(window: anytype) WindowFacts {
+    const io = window.host.io;
+    window.frame_lock.lockUncancelable(io);
+    defer window.frame_lock.unlock(io);
+    return .{
+        .awaits_poll_at_once = awaitsPollAtOnce(window),
+        .changed_since_poll = window.changed_since_poll,
+        .held_until = window.frame_answers.heldUntil(),
+    };
+}
+
+pub fn takesFrame(window: anytype, now: zui.Instant) bool {
+    if (awaitsPollAtOnce(window)) return true;
+    const io = window.host.io;
+    window.frame_lock.lockUncancelable(io);
+    defer window.frame_lock.unlock(io);
+    return window.frame_answers.takesFrame(now, window.changed_since_poll);
+}
+
+pub fn openWindowFacts(windows: anytype, buffer: []WindowFacts) []const WindowFacts {
+    var open_count: usize = 0;
+    for (windows) |*window| if (window.in_use) {
+        buffer[open_count] = factsOf(window);
+        open_count += 1;
+    };
+    return buffer[0..open_count];
+}
+
+pub fn soonestRefreshAfter(windows: anytype, instant: zui.Instant) ?zui.Instant {
+    var soonest: ?zui.Instant = null;
+    for (windows) |*window| if (window.in_use) {
+        soonest = earlier(soonest, window.nextRefreshAfter(instant));
+    };
+    return soonest;
+}
+
 pub fn nextRefreshAfter(last_shown: RefreshTiming, instant: zui.Instant) ?zui.Instant {
     if (last_shown.refresh_ns == 0) return null;
     // A compositor may report a frame shown slightly ahead of now.
@@ -231,6 +289,21 @@ test "a wait for an event wakes for no frame" {
     try testing.expectEqual(FrameDue.on_event, FrameDue.of(.on_event, now_in_tests, &.{unheld}, atMilliseconds(1010)));
     for ([_]WindowFacts{ unheld, held, overdue }) |window| try expectDecision(.{ .wake_at = null }, &.{window}, .on_event);
     try expectDecision(.{ .wake_at = null }, &.{}, .on_event);
+}
+
+test "waitStep ends the wait for a frame due, waits until a deadline sooner than the refresh, and without either waits for an event" {
+    try testing.expectEqual(WaitStep.end_wait, waitStep(now_in_tests, &.{unheld}, .at_once, null));
+    try testing.expectEqual(WaitStep.end_wait, waitStep(now_in_tests, &.{unheld}, .{ .at = atMilliseconds(999) }, atMilliseconds(1200)));
+
+    const refresh = atMilliseconds(1016);
+    try testing.expectEqual(WaitStep{ .wait_ns = 16 * std.time.ns_per_ms }, waitStep(now_in_tests, &.{unheld}, .{ .at = refresh }, null));
+    try testing.expectEqual(WaitStep{ .wait_ns = 5 * std.time.ns_per_ms }, waitStep(now_in_tests, &.{unheld}, .{ .at = refresh }, atMilliseconds(1005)));
+    try testing.expectEqual(WaitStep{ .wait_ns = 0 }, waitStep(now_in_tests, &.{unheld}, .{ .at = refresh }, atMilliseconds(990)));
+
+    try testing.expectEqual(WaitStep{ .wait_ns = null }, waitStep(now_in_tests, &.{unheld}, .on_event, null));
+    try testing.expectEqual(WaitStep{ .wait_ns = null }, waitStep(now_in_tests, &.{}, .on_event, null));
+    try testing.expectEqual(WaitStep{ .wait_ns = 200 * std.time.ns_per_ms }, waitStep(now_in_tests, &.{held}, .on_event, atMilliseconds(1200)));
+    try testing.expectEqual(WaitStep{ .wait_ns = 60 * std.time.ns_per_ms }, waitStep(now_in_tests, &.{withInput(held)}, .on_event, atMilliseconds(1200)));
 }
 
 test "the refresh that showed the last frame is never predicted, and an unknown refresh predicts nothing" {
