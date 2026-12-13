@@ -65,7 +65,7 @@ test "a scripted session keeps its verdicts, and a changed token makes stale exa
     defer testing.allocator.free(source);
     const outcome = read_back.read(source);
     try testing.expectEqual(null, outcome.problem);
-    try testing.expectEqual(Reviewed.count, outcome.in_file);
+    try testing.expectEqual(Reviewed.count, outcome.verdicts_in_file);
     var rewritten: std.Io.Writer.Allocating = .init(testing.allocator);
     defer rewritten.deinit();
     try read_back.write(&rewritten.writer);
@@ -148,6 +148,18 @@ test "a remark is dropped with Escape, and typing in one reaches neither the rev
     harness.press(.escape, null);
     try testing.expectEqual(null, harness.review.session().draft);
     try testing.expectEqual(Reviewed.count, harness.review.session().counts().unanswered);
+}
+
+test "a remark typed past its room is cut and counted" {
+    const harness = try startedHarness();
+    defer stopHarness(harness);
+    harness.frame(&.{});
+    harness.press(.r, "r");
+    harness.frame(&.{.{ .text = "x" ** (zui_review.max_remark_bytes + 44) }});
+    harness.press(.enter, null);
+    try testing.expectEqual(null, harness.review.session().draft);
+    try testing.expectEqual(1, harness.review.storage.verdicts.remarks_cut);
+    try testing.expectEqual(zui_review.max_remark_bytes, harness.review.session().verdictOf(0).?.remark().len);
 }
 
 test "examining twice hashes every permutation the same" {
@@ -241,7 +253,7 @@ test "verdicts past the room are left out and counted, and a long remark is cut 
     try source.writeByte(0);
     const outcome = verdicts.read(source.buffered()[0 .. source.buffered().len - 1 :0]);
     try testing.expectEqual(null, outcome.problem);
-    try testing.expectEqual(4, outcome.in_file);
+    try testing.expectEqual(4, outcome.verdicts_in_file);
     try testing.expectEqual(2, verdicts.len);
     try testing.expectEqual(2, verdicts.dropped);
 }
@@ -368,20 +380,20 @@ test "the workbench restyles every permutation when its design file is saved, an
     const wakes_before = harness.wakes;
     try testing.expectEqual(null, review.loadDesign(restyled_design_file));
     try testing.expect(harness.wakes > wakes_before);
-    try testing.expectEqual(2, bench.generation);
+    try testing.expectEqual(2, bench.restyle_count);
     for (0..count) |slot| {
         const before = drawn_before[slot * bench.grid.texelsPerImage() ..][0..bench.grid.texelsPerImage()];
         try testing.expect(!std.mem.eql(u8, std.mem.sliceAsBytes(before), std.mem.sliceAsBytes(bench.imageTexels(slot))));
     }
     harness.frameSeen(&.{}, &seen);
-    try testing.expectEqual(bench.generation, review.declared_generation);
+    try testing.expectEqual(bench.restyle_count, review.declared_restyle_count);
     try testing.expectEqual(0, seen.badges.count());
 
     try testing.expectEqual(.needed, harness.host.save("workbench.zon"));
     try testing.expect(review.designCheckDue());
     try testing.expectEqual(null, review.loadDesign(oversized_type_design_file));
     harness.frameSeen(&.{}, &seen);
-    try testing.expectEqual(bench.generation, review.declared_generation);
+    try testing.expectEqual(bench.restyle_count, review.declared_restyle_count);
     var failing: usize = 0;
     for (0..count) |slot| {
         const fails = review.examination().results[bench.first() + slot].failsAudit();
@@ -401,7 +413,7 @@ test "a design file that is not one keeps the last good design, and the workbenc
     try testing.expectEqual(null, review.loadDesign(restyled_design_file));
     const drawn = try testing.allocator.dupe([4]u8, bench.texels);
     defer testing.allocator.free(drawn);
-    const generation = bench.generation;
+    const restyles_before = bench.restyle_count;
 
     const problem = review.loadDesign(
         \\.{
@@ -411,7 +423,7 @@ test "a design file that is not one keeps the last good design, and the workbenc
     try testing.expectEqual(2, problem.line);
     try testing.expectEqual(27, problem.column);
     try testing.expectEqualStrings("`.square`, `.sharp`, `.smooth`, `.soft` or `.bubble`", problem.expected);
-    try testing.expectEqual(generation, bench.generation);
+    try testing.expectEqual(restyles_before, bench.restyle_count);
     try testing.expect(std.mem.eql(u8, std.mem.sliceAsBytes(drawn), std.mem.sliceAsBytes(bench.texels)));
     try testing.expectEqual(zui.design.CornerSize.square, bench.design.shapes.get(.control));
     harness.frame(&.{});
@@ -419,7 +431,7 @@ test "a design file that is not one keeps the last good design, and the workbenc
 
     try testing.expectEqual(null, review.loadDesign(".{}"));
     try testing.expectEqual(null, bench.problem);
-    try testing.expectEqual(generation + 1, bench.generation);
+    try testing.expectEqual(restyles_before + 1, bench.restyle_count);
 
     try testing.expectEqual(null, review.loadDesign(".{ .pins = .{ .{ .role = \"surface\", .light = .{ .checked = .rgb(0xf0f0f0) } } } }"));
     try testing.expect(review.loadDesign(".{ .pins = .{ .{ .role = \"accent\", .light = 2 } } }") != null);

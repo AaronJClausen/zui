@@ -92,8 +92,7 @@ pub fn Workbench(comptime Reviewed: type, comptime Examined: type) type {
         /// What kept the last design file read from being a design; the
         /// images show the design before it.
         problem: ?zon.Problem = null,
-        /// Each restyle counted, the first at 1.
-        generation: u64 = 0,
+        restyle_count: u64 = 0,
         /// Frames the scene builder left something out of.
         frames_drawn_incompletely: u32 = 0,
 
@@ -137,7 +136,7 @@ pub fn Workbench(comptime Reviewed: type, comptime Examined: type) type {
             self.problem = null;
             examination.examineRange(design, self.first(), self.first() + self.imageCount(), self);
             self.awaitDrawing();
-            self.generation += 1;
+            self.restyle_count += 1;
         }
 
         /// Builds permutation `index`'s examined frame into a scene, and

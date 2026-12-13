@@ -186,7 +186,7 @@ one without, every frame, which the workbench asks for every 10 ms
 (`design_poll_interval_ns`). On a renderer with images, the target makes
 an image of each permutation's texels, `Bench.imageTexels(slot)` at
 `Bench.grid.image_size`, gives it to `App.setImage`, and redraws it
-whenever `Bench.generation` moves.
+whenever `Bench.restyle_count` moves.
 
 The native host's target restyles within 16 ms of a save in Debug and 5
 ms in ReleaseFast on Linux, with a component of 19 permutations,

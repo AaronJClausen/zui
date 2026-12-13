@@ -47,7 +47,7 @@ pub const Given = struct {
 /// is not a verdict file, where it stopped being one. Every verdict before
 /// that point is kept.
 pub const ReadOutcome = struct {
-    in_file: u32 = 0,
+    verdicts_in_file: u32 = 0,
     problem: ?Problem = null,
 
     pub const Problem = zon.Problem;
@@ -163,7 +163,7 @@ pub const Verdicts = struct {
         verdicts.clear();
         var parser: Parser = .{ .cursor = .init(source), .verdicts = verdicts };
         parser.file() catch {};
-        return .{ .in_file = parser.in_file, .problem = parser.cursor.problem };
+        return .{ .verdicts_in_file = parser.verdicts_in_file, .problem = parser.cursor.problem };
     }
 };
 
@@ -189,7 +189,7 @@ fn withoutPartialCharacter(text: []const u8) []const u8 {
 const Parser = struct {
     cursor: zon.Cursor,
     verdicts: *Verdicts,
-    in_file: u32 = 0,
+    verdicts_in_file: u32 = 0,
 
     const Malformed = zon.Cursor.Malformed;
 
@@ -265,7 +265,7 @@ const Parser = struct {
             if (!parser.cursor.skipped(.comma) and parser.cursor.token.tag != .r_brace) return parser.cursor.fail("`,` or `}` after a verdict's field");
         }
         if (key == null or hash == null or judgement == null) return parser.cursor.fail("a verdict with `.key`, `.hash` and `.judgement`");
-        parser.in_file += 1;
+        parser.verdicts_in_file += 1;
         if (key_too_long) {
             parser.verdicts.keys_too_long += 1;
             return;

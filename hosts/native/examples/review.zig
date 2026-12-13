@@ -34,7 +34,7 @@ const ReviewOnHost = struct {
     design_modified: ?i96 = null,
     renderer: *Review.Renderer,
     workbench_images: [Review.Bench.most_images]?Review.Renderer.ImageHandle = @splat(null),
-    uploaded_generation: u64 = 0,
+    uploaded_restyle_count: u64 = 0,
     restyles: RestyleMeasurement = .{},
 
     pub fn init(app: *ReviewOnHost, start: zui_app.Start(ReviewOnHost)) !void {
@@ -48,7 +48,7 @@ const ReviewOnHost = struct {
         app.design_modified = null;
         app.renderer = start.renderer;
         app.workbench_images = @splat(null);
-        app.uploaded_generation = 0;
+        app.uploaded_restyle_count = 0;
         app.restyles = .{ .wanted = @min(app.review.options.restyle_measurements orelse 0, RestyleMeasurement.most) };
         if (app.review.workbench) |bench| {
             app.uploadWorkbenchImages(bench);
@@ -107,7 +107,7 @@ const ReviewOnHost = struct {
             return;
         };
         std.Io.Dir.cwd().writeFile(app.io, .{ .sub_path = path, .data = writer.buffered() }) catch |err| std.log.err("could not write {s}: {t}", .{ path, err });
-        app.review.session().changed = false;
+        app.review.session().verdicts_changed = false;
     }
 
     fn writeReport(app: *ReviewOnHost) !void {
@@ -134,7 +134,7 @@ const ReviewOnHost = struct {
             if (workbench_image.*) |previous| app.renderer.destroyImage(previous);
             workbench_image.* = image;
         }
-        app.uploaded_generation = bench.generation;
+        app.uploaded_restyle_count = bench.restyle_count;
     }
 
     fn loadDesignFileAndImagesIfChanged(app: *ReviewOnHost) void {
@@ -158,7 +158,7 @@ const ReviewOnHost = struct {
             }
             app.restyles.last_restyle_ns = app.now().nanoseconds - began.nanoseconds;
         }
-        if (app.uploaded_generation != bench.generation) app.uploadWorkbenchImages(bench);
+        if (app.uploaded_restyle_count != bench.restyle_count) app.uploadWorkbenchImages(bench);
     }
 
     fn now(app: *const ReviewOnHost) zui.Instant {
@@ -169,10 +169,10 @@ const ReviewOnHost = struct {
         const measurement = &app.restyles;
         const bench = app.review.workbench orelse return;
         const path = app.review.options.design_path orelse return;
-        if (measurement.awaited_generation) |awaited| {
-            if (app.review.declared_generation < awaited) return;
+        if (measurement.awaited_restyle_count) |awaited| {
+            if (app.review.declared_restyle_count < awaited) return;
             measurement.record(app.now().nanoseconds - measurement.saved_at.nanoseconds);
-            measurement.awaited_generation = null;
+            measurement.awaited_restyle_count = null;
             measurement.frames_at_rest = 0;
         }
         measurement.frames_at_rest += 1;
@@ -194,11 +194,11 @@ const ReviewOnHost = struct {
             std.process.exit(1);
         };
         measurement.saved_at = app.now();
-        measurement.awaited_generation = bench.generation + 1;
+        measurement.awaited_restyle_count = bench.restyle_count + 1;
     }
 
     pub fn deinit(app: *ReviewOnHost) void {
-        if (app.review.session().changed) app.writeVerdicts();
+        if (app.review.session().verdicts_changed) app.writeVerdicts();
         app.writeReport() catch |err| std.log.err("could not write the report: {t}", .{err});
         if (app.review.workbench != null) {
             for (app.workbench_images) |held| if (held) |image| app.renderer.destroyImage(image);
@@ -228,7 +228,7 @@ const ReviewOnHost = struct {
         app.review.zuiLoader(ui, io);
         if (app.review.designCheckDue()) app.loadDesignFileAndImagesIfChanged();
         if (app.restyles.wanted > 0) app.measureRestyle();
-        if (app.review.session().changed) app.writeVerdicts();
+        if (app.review.session().verdicts_changed) app.writeVerdicts();
         if (app.review.options.images_directory != null) app.review.closeHost();
         const path = app.review.options.screenshot_path orelse return;
         if (app.review.frames_drawn != zui_review.settling_frames) return;
@@ -280,7 +280,7 @@ const RestyleMeasurement = struct {
     count: u32 = 0,
     latencies_ns: [most]u64 = undefined,
     saved_at: zui.Instant = .zero,
-    awaited_generation: ?u64 = null,
+    awaited_restyle_count: ?u64 = null,
     frames_at_rest: u32 = 0,
     last_restyle_ns: u64 = 0,
     slowest_restyle_ns: u64 = 0,

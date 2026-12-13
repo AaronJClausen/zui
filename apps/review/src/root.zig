@@ -255,8 +255,7 @@ pub fn App(comptime config: Config) type {
         /// The component under work, with `Options.workbench_component`.
         workbench: ?*Bench = null,
         images: [Bench.most_images]?ImageHandle = @splat(null),
-        /// The workbench's restyle the last frame declared.
-        declared_generation: u64 = 0,
+        declared_restyle_count: u64 = 0,
         design_watch: if (services.has_file_watch) DesignFileWatch else void = if (services.has_file_watch) .{} else {},
         design_watch_started: bool = false,
 
@@ -425,7 +424,7 @@ pub fn App(comptime config: Config) type {
         /// Replaces the verdicts with those of `source`, a verdict file.
         pub fn readVerdicts(app: *Self, source: [:0]const u8) ReadOutcome {
             const outcome = app.storage.verdicts.read(source);
-            app.storage.session.changed = false;
+            app.storage.session.verdicts_changed = false;
             if (app.storage.session.nextAsked(Reviewed.count - 1)) |first| app.storage.session.cursor = first;
             return outcome;
         }
@@ -475,7 +474,7 @@ pub fn App(comptime config: Config) type {
             if (app.workbench) |bench| {
                 if (!services.has_file_watch or !app.design_watch_started) ui.requestFrameAt(ui.now().addNanoseconds(design_poll_interval_ns));
                 app.declareWorkbench(ui, bench);
-                app.declared_generation = bench.generation;
+                app.declared_restyle_count = bench.restyle_count;
                 return;
             }
             if (app.stage_tokens_for != index) {
@@ -632,7 +631,7 @@ pub fn App(comptime config: Config) type {
             for (app.storage.examination.results[first..][0..count]) |result| failing += @intFromBool(result.failsAudit());
             const source = app.options.design_path orelse "the review's design";
             app.print(ui, .title, .on_surface, "Workbench: {s}, {d} permutations at {t}, on {s}", .{ Reviewed.componentName(bench.component), count, Reviewed.level, config.renderer_name });
-            app.print(ui, .body, .on_surface_muted, "{s}, restyled {d} times; {d} fail the audit", .{ source, bench.generation, failing });
+            app.print(ui, .body, .on_surface_muted, "{s}, restyled {d} times; {d} fail the audit", .{ source, bench.restyle_count, failing });
             if (bench.problem) |problem| {
                 app.print(ui, .body_strong, .danger, "{s}:{d}:{d}: expected {s}; the last good design is kept", .{ source, problem.line, problem.column, problem.expected });
             }

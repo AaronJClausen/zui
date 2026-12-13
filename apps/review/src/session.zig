@@ -108,12 +108,9 @@ pub fn Session(comptime Reviewed: type) type {
         cursor: usize = 0,
         selector: Selector = .component,
         draft: ?Draft = null,
-        /// Verdicts changed since `changed` was last cleared, for a target
-        /// that writes them.
-        changed: bool = false,
-        /// The text of the key that started a remark, which arrives after
-        /// it in the same record.
-        swallow_text: bool = false,
+        verdicts_changed: bool = false,
+        /// Its text arrives after its key_down in the same record.
+        skip_text_of_remark_key: bool = false,
 
         /// Permutation `index`'s key, formatted into `buffer`.
         pub fn keyText(index: usize, buffer: []u8) []const u8 {
@@ -166,7 +163,7 @@ pub fn Session(comptime Reviewed: type) type {
             const remark = if (earlier) |verdict| copied(&remark_bytes, verdict.remark()) else "";
             const region = if (earlier) |verdict| verdict.region else null;
             _ = session.verdicts.put(.{ .key = key, .hash = session.hashes[session.cursor], .judgement = judgement, .remark = remark, .region = region });
-            session.changed = true;
+            session.verdicts_changed = true;
             if (session.nextAsked(session.cursor)) |next| session.cursor = next;
         }
 
@@ -179,7 +176,7 @@ pub fn Session(comptime Reviewed: type) type {
                 draft.region = verdict.region;
             }
             session.draft = draft;
-            session.swallow_text = true;
+            session.skip_text_of_remark_key = true;
         }
 
         /// Keeps the remark being written on the permutation under the
@@ -192,7 +189,8 @@ pub fn Session(comptime Reviewed: type) type {
             const hash = session.hashes[session.cursor];
             const judgement: verdicts_file.Judgement = if (session.verdicts.find(key)) |verdict| (if (verdict.hash == hash) verdict.judgement else .flagged) else .flagged;
             _ = session.verdicts.put(.{ .key = key, .hash = hash, .judgement = judgement, .remark = draft.text(), .region = draft.region });
-            session.changed = true;
+            if (draft.cut) session.verdicts.remarks_cut += 1;
+            session.verdicts_changed = true;
         }
 
         /// Drops the remark being written.
@@ -291,7 +289,7 @@ pub fn Session(comptime Reviewed: type) type {
         /// region, measured from `stage_origin`, where the stage was last
         /// drawn.
         pub fn takeInput(session: *Self, events: []zui.Event, stage_origin: ?[2]f32) usize {
-            session.swallow_text = false;
+            session.skip_text_of_remark_key = false;
             var kept: usize = 0;
             for (events) |event| {
                 if (!session.takes(event, stage_origin)) {
@@ -310,8 +308,8 @@ pub fn Session(comptime Reviewed: type) type {
                 },
                 .key_up => |released| return session.draft != null or isReviewKey(released.key),
                 .text => |typed| {
-                    if (session.swallow_text) {
-                        session.swallow_text = false;
+                    if (session.skip_text_of_remark_key) {
+                        session.skip_text_of_remark_key = false;
                         return true;
                     }
                     if (session.draft) |*draft| {
