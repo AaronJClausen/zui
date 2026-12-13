@@ -87,4 +87,53 @@ pub const PolledRecord = struct {
         for (self.builder.events()) |event| if (event == tag) return @field(event, @tagName(tag));
         return null;
     }
+
+    /// The text of every `text` event, joined in order into `buffer`.
+    pub fn typedText(self: *const PolledRecord, buffer: []u8) []const u8 {
+        var len: usize = 0;
+        for (self.builder.events()) |event| if (event == .text) {
+            @memcpy(buffer[len..][0..event.text.len], event.text);
+            len += event.text.len;
+        };
+        return buffer[0..len];
+    }
+
+    /// The environment as every `environment` event reported it, applied in order.
+    pub fn reportedEnvironment(self: *const PolledRecord) zui.Environment {
+        var environment: zui.Environment = .{};
+        for (self.builder.events()) |event| if (event == .environment) environment.apply(event.environment);
+        return environment;
+    }
+
+    /// The first `system_material` report, or null when none was made.
+    pub fn systemMaterialOf(self: *const PolledRecord) ?bool {
+        for (self.builder.events()) |event| if (event == .environment and event.environment == .system_material) return event.environment.system_material;
+        return null;
+    }
 };
+
+/// How long `host.zuiWait(next)` held, by the host's own clock.
+pub fn secondsWaitedFor(host: anytype, next: zui.NextFrame) f64 {
+    const started = host.now();
+    host.zuiWait(next);
+    return host.now().secondsSince(started);
+}
+
+/// The instant `nanoseconds` before the host's now.
+pub fn instantBefore(host: anytype, nanoseconds: u64) zui.Instant {
+    return .fromNanoseconds(host.now().nanoseconds - nanoseconds);
+}
+
+pub const title_bar_height = 20;
+
+/// The six regions of a custom title bar for a window of this size, in layout units.
+pub fn titleBarRegions(width: f32, height: f32) [6]zui.ChromeRegion {
+    return .{
+        .{ .id = 1, .bounds = .{ .width = width, .height = title_bar_height }, .kind = .title_bar },
+        .{ .id = 2, .bounds = .{ .x = 20, .y = 2, .width = 40, .height = 16 }, .kind = .client },
+        .{ .id = 3, .bounds = .{ .x = width - 69, .width = 23, .height = title_bar_height }, .kind = .minimize_button },
+        .{ .id = 4, .bounds = .{ .x = width - 46, .width = 23, .height = title_bar_height }, .kind = .maximize_button },
+        .{ .id = 5, .bounds = .{ .x = width - 23, .width = 23, .height = title_bar_height }, .kind = .close_button },
+        .{ .id = 6, .bounds = .{ .x = width - 8, .y = height - 8, .width = 8, .height = 8 }, .kind = .resize_bottom_right },
+    };
+}

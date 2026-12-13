@@ -24,15 +24,6 @@ const evdev_c = 46;
 const evdev_q = 16;
 const evdev_right_alt = 100;
 
-fn typedText(polled: *const zui_testing.PolledRecord, buffer: []u8) []const u8 {
-    var len: usize = 0;
-    for (polled.builder.events()) |event| if (event == .text) {
-        @memcpy(buffer[len..][0..event.text.len], event.text);
-        len += event.text.len;
-    };
-    return buffer[0..len];
-}
-
 fn keysDown(polled: *const zui_testing.PolledRecord) usize {
     var count: usize = 0;
     for (polled.builder.events()) |event| if (event == .key_down) {
@@ -65,7 +56,7 @@ pub fn expectComposes(window_host: anytype, comptime press: anytype) !void {
         press(window_host, code, false);
     }
     _ = polled.poll(window_host);
-    try testing.expectEqualStrings("\u{e9}", typedText(&polled, &buffer));
+    try testing.expectEqualStrings("\u{e9}", polled.typedText(&buffer));
     try testing.expectEqual(@as(usize, 2), keysDown(&polled));
 
     for ([_]u32{ evdev_right_alt, evdev_o, evdev_c }) |code| {
@@ -73,7 +64,7 @@ pub fn expectComposes(window_host: anytype, comptime press: anytype) !void {
         press(window_host, code, false);
     }
     _ = polled.poll(window_host);
-    try testing.expectEqualStrings("\u{a9}", typedText(&polled, &buffer));
+    try testing.expectEqualStrings("\u{a9}", polled.typedText(&buffer));
     try testing.expectEqual(@as(usize, 3), keysDown(&polled));
 
     for ([_]u32{ evdev_apostrophe, evdev_q }) |code| {
@@ -81,11 +72,11 @@ pub fn expectComposes(window_host: anytype, comptime press: anytype) !void {
         press(window_host, code, false);
     }
     _ = polled.poll(window_host);
-    try testing.expectEqualStrings("", typedText(&polled, &buffer));
+    try testing.expectEqualStrings("", polled.typedText(&buffer));
     try testing.expectEqual(@as(usize, 2), keysDown(&polled));
 
     press(window_host, evdev_e, true);
     press(window_host, evdev_e, false);
     _ = polled.poll(window_host);
-    try testing.expectEqualStrings("e", typedText(&polled, &buffer));
+    try testing.expectEqualStrings("e", polled.typedText(&buffer));
 }

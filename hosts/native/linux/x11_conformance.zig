@@ -144,15 +144,6 @@ fn keycodeOf(window_host: *const X11Host, key: zui.Key) ?u8 {
 
 const control_modifier_mask = 1 << 2;
 
-fn typedText(polled: *const zui_testing.PolledRecord, buffer: []u8) []const u8 {
-    var len: usize = 0;
-    for (polled.builder.events()) |event| if (event == .text) {
-        @memcpy(buffer[len..][0..event.text.len], event.text);
-        len += event.text.len;
-    };
-    return buffer[0..len];
-}
-
 fn countOf(polled: *const zui_testing.PolledRecord, comptime tag: std.meta.Tag(zui.Event)) usize {
     var count: usize = 0;
     for (polled.builder.events()) |event| if (event == tag) {
@@ -207,7 +198,7 @@ test "on X11 a key reports its key, its evdev code and the modifiers XKB reports
     }
     _ = polled.poll(window_host);
     var buffer: [32]u8 = undefined;
-    try testing.expectEqualStrings("hi", typedText(&polled, &buffer));
+    try testing.expectEqualStrings("hi", polled.typedText(&buffer));
     const pressed = polled.find(.key_down).?;
     try testing.expectEqual(zui.Key.h, pressed.key);
     try testing.expectEqual(@as(u32, keycodeOf(window_host, .h).? - 8), pressed.scancode);
@@ -217,7 +208,7 @@ test "on X11 a key reports its key, its evdev code and the modifiers XKB reports
     window_host.onXkbState(control_modifier_mask, 0, 0, 0, 0, 0);
     window_host.onKey(keycodeOf(window_host, .s).?, true);
     _ = polled.poll(window_host);
-    try testing.expectEqualStrings("", typedText(&polled, &buffer));
+    try testing.expectEqualStrings("", polled.typedText(&buffer));
     try testing.expect(polled.find(.key_down).?.modifiers.control);
 
     window_host.onXkbState(0, 0, 0, 0, 0, 0);
@@ -225,7 +216,7 @@ test "on X11 a key reports its key, its evdev code and the modifiers XKB reports
     window_host.onKey(keycodeOf(window_host, .s).?, true);
     _ = polled.poll(window_host);
     try testing.expect(!polled.find(.key_down).?.modifiers.control);
-    try testing.expectEqualStrings("s", typedText(&polled, &buffer));
+    try testing.expectEqualStrings("s", polled.typedText(&buffer));
 }
 
 test "on X11 a dead acute and e type é once, Multi_key o c types ©, and a cancelled sequence types nothing, each press still a key" {
@@ -278,7 +269,7 @@ test "on X11 a key the server repeats arrives as presses, each after the first a
     };
     try testing.expectEqual(@as(usize, 2), repeats);
     var buffer: [32]u8 = undefined;
-    if (window_host.keyboard.keymap != null) try testing.expectEqualStrings("aaa", typedText(&polled, &buffer));
+    if (window_host.keyboard.keymap != null) try testing.expectEqualStrings("aaa", polled.typedText(&buffer));
 
     window_host.onKey(a, false);
     window_host.onKey(a, true);
@@ -420,16 +411,6 @@ fn presentFrame(window_host: *X11Host, frame: u64) void {
     window_host.zuiPresenting(.main, .{ .frame = frame, .pixel_size = .{ 320, 240 } });
 }
 
-fn instantBefore(window_host: *X11Host, nanoseconds: u64) zui.Instant {
-    return .fromNanoseconds(window_host.now().nanoseconds - nanoseconds);
-}
-
-fn secondsWaitedFor(window_host: *X11Host, next: zui.NextFrame) f64 {
-    const started = window_host.now();
-    window_host.zuiWait(next);
-    return window_host.now().secondsSince(started);
-}
-
 test "on X11 the blank reported after a frame shows it, the refresh is measured between blanks, and the refresh after now is predicted" {
     var window: UnmappedWindow = .{};
     const main = try openWithBlanksByHand(&window);
@@ -441,7 +422,7 @@ test "on X11 the blank reported after a frame shows it, the refresh is measured 
     try testing.expectEqual(@as(?zui.Instant, null), polled.builder.params.predicted);
 
     const refresh_ns = 16 * std.time.ns_per_ms;
-    const first_blank_at = instantBefore(window_host, 72 * std.time.ns_per_ms);
+    const first_blank_at = zui_testing.instantBefore(window_host, 72 * std.time.ns_per_ms);
     presentFrame(window_host, 7);
     main.onBlankReported(7, 100, first_blank_at);
     var clock = window_host.zuiFrameClock(.main);
@@ -484,9 +465,9 @@ test "on X11 blanks far apart in time or in count, as Xwayland's still count giv
     defer window.close();
     const window_host = window.host();
     presentFrame(window_host, 1);
-    main.onBlankReported(1, 10, instantBefore(window_host, 900 * std.time.ns_per_ms));
+    main.onBlankReported(1, 10, zui_testing.instantBefore(window_host, 900 * std.time.ns_per_ms));
     presentFrame(window_host, 2);
-    main.onBlankReported(2, 11, instantBefore(window_host, 300 * std.time.ns_per_ms));
+    main.onBlankReported(2, 11, zui_testing.instantBefore(window_host, 300 * std.time.ns_per_ms));
     presentFrame(window_host, 3);
     main.onBlankReported(3, 20, window_host.now());
     try testing.expectEqual(@as(u64, 0), window_host.zuiFrameClock(.main).refresh_ns);
@@ -533,12 +514,12 @@ test "on X11 input that arrives while the blank after the last frame is unreport
     polled.init();
     _ = polled.poll(window_host);
     presentFrame(window_host, 1);
-    try testing.expect(secondsWaitedFor(window_host, .immediately) < 0.05);
+    try testing.expect(zui_testing.secondsWaitedFor(window_host, .immediately) < 0.05);
 
     main.onBlankReported(1, 10, window_host.now());
     presentFrame(window_host, 2);
     window_host.onPointerMotion(.{ 1, 1 });
-    const waited = secondsWaitedFor(window_host, .on_event);
+    const waited = zui_testing.secondsWaitedFor(window_host, .on_event);
     try testing.expect(waited >= 0.09 and waited < 0.5);
 
     _ = polled.poll(window_host);
@@ -546,7 +527,7 @@ test "on X11 input that arrives while the blank after the last frame is unreport
     presentFrame(window_host, 3);
     main.onBlankReported(3, 12, window_host.now());
     window_host.onPointerMotion(.{ 2, 2 });
-    try testing.expect(secondsWaitedFor(window_host, .on_event) < 0.05);
+    try testing.expect(zui_testing.secondsWaitedFor(window_host, .on_event) < 0.05);
 }
 
 test "on X11 with no frame awaiting its blank, a wait for the next display frame lasts until the refresh the clock predicts" {
@@ -557,13 +538,13 @@ test "on X11 with no frame awaiting its blank, a wait for the next display frame
     var polled: zui_testing.PolledRecord = .{};
     polled.init();
     _ = polled.poll(window_host);
-    try testing.expect(secondsWaitedFor(window_host, .next_display_frame) < 0.05);
+    try testing.expect(zui_testing.secondsWaitedFor(window_host, .next_display_frame) < 0.05);
 
     presentFrame(window_host, 1);
-    main.onBlankReported(1, 10, instantBefore(window_host, 80 * std.time.ns_per_ms));
+    main.onBlankReported(1, 10, zui_testing.instantBefore(window_host, 80 * std.time.ns_per_ms));
     presentFrame(window_host, 2);
     main.onBlankReported(2, 12, window_host.now());
-    const waited = secondsWaitedFor(window_host, .next_display_frame);
+    const waited = zui_testing.secondsWaitedFor(window_host, .next_display_frame);
     try testing.expect(waited >= 0.03 and waited < 0.3);
 }
 
@@ -580,8 +561,8 @@ test "on X11 without the Present extension the clock reports the defaults and a 
     _ = polled.poll(window_host);
     for (1..4) |frame| presentFrame(window_host, frame);
     try testing.expectEqual(zui.FrameClock{}, window_host.zuiFrameClock(.main));
-    try testing.expect(secondsWaitedFor(window_host, .next_display_frame) < 0.05);
-    try testing.expect(secondsWaitedFor(window_host, .immediately) < 0.05);
+    try testing.expect(zui_testing.secondsWaitedFor(window_host, .next_display_frame) < 0.05);
+    try testing.expect(zui_testing.secondsWaitedFor(window_host, .immediately) < 0.05);
 }
 
 fn exposeEvent(window: x11.Window) x11.GenericEvent {
@@ -606,7 +587,7 @@ test "on X11 an Expose or a new size appends one redraw to the next record, howe
     window_host.dispatch(&exposed);
     window_host.dispatch(&exposed);
     main.onConfigure(400, 300);
-    try testing.expect(secondsWaitedFor(window_host, .on_event) < 0.05);
+    try testing.expect(zui_testing.secondsWaitedFor(window_host, .on_event) < 0.05);
     _ = polled.poll(window_host);
     try testing.expectEqual(@as(usize, 1), countOf(&polled, .redraw));
 
@@ -1355,25 +1336,6 @@ test "on X11 a drop whose source refuses its files is finished unaccepted at tha
     try testing.expectEqual(@as(?zui.Instant, null), mainOf(window_host).drop.deadline());
 }
 
-fn reportedEnvironment(polled: *const zui_testing.PolledRecord) zui.Environment {
-    var environment: zui.Environment = .{};
-    for (polled.builder.events()) |event| if (event == .environment) environment.apply(event.environment);
-    return environment;
-}
-
-const title_bar_height = 20;
-
-fn titleBarRegions(width: f32, height: f32) [6]zui.ChromeRegion {
-    return .{
-        .{ .id = 1, .bounds = .{ .width = width, .height = title_bar_height }, .kind = .title_bar },
-        .{ .id = 2, .bounds = .{ .x = 20, .y = 2, .width = 40, .height = 16 }, .kind = .client },
-        .{ .id = 3, .bounds = .{ .x = width - 69, .width = 23, .height = title_bar_height }, .kind = .minimize_button },
-        .{ .id = 4, .bounds = .{ .x = width - 46, .width = 23, .height = title_bar_height }, .kind = .maximize_button },
-        .{ .id = 5, .bounds = .{ .x = width - 23, .width = 23, .height = title_bar_height }, .kind = .close_button },
-        .{ .id = 6, .bounds = .{ .x = width - 8, .y = height - 8, .width = 8, .height = 8 }, .kind = .resize_bottom_right },
-    };
-}
-
 const Part = enum(usize) { title_bar, search, minimize, maximize, close, grip };
 
 const window_origin_on_root: [2]i16 = .{ 1000, 500 };
@@ -1415,7 +1377,7 @@ const TitleBarWindow = struct {
         self.polled.init();
         _ = self.polled.poll(self.host());
         const viewport = self.polled.builder.params.viewport;
-        self.regions = titleBarRegions(viewport[0], viewport[1]);
+        self.regions = zui_testing.titleBarRegions(viewport[0], viewport[1]);
         var handed = self.regions;
         self.host().zuiChromeRegions(.main, &handed);
         @memset(std.mem.sliceAsBytes(&handed), 0xaa);
@@ -1481,7 +1443,7 @@ test "on X11 a custom title bar asks the window manager for no decorations and i
     const titled_host = titled.host();
     var hint: [5]u32 = undefined;
     try testing.expectEqualSlices(u32, &x11_chrome.WindowChrome.no_decorations_hint, x11.readCardinals(titled_host.connection, mainOf(titled_host).x_window, titled_host.atoms.motif_wm_hints, &hint));
-    const environment = reportedEnvironment(&titled.polled);
+    const environment = titled.polled.reportedEnvironment();
     try testing.expect(environment.custom_title_bar);
     try testing.expectEqual(zui.Environment.WindowState.normal, environment.window_state);
     try testing.expectEqual(zui.ChromeKind.title_bar, titled.kindAt(titled.pointIn(.title_bar)).?);
@@ -1497,8 +1459,8 @@ test "on X11 a custom title bar asks the window manager for no decorations and i
     var polled: zui_testing.PolledRecord = .{};
     polled.init();
     _ = polled.poll(window_host);
-    try testing.expect(!reportedEnvironment(&polled).custom_title_bar);
-    var regions = titleBarRegions(320, 240);
+    try testing.expect(!polled.reportedEnvironment().custom_title_bar);
+    var regions = zui_testing.titleBarRegions(320, 240);
     window_host.zuiChromeRegions(.main, &regions);
     try testing.expectEqual(@as(usize, 0), mainOf(window_host).window_chrome.snapshot.count);
     var press = pointerButtonEvent(x11.button_press, mainOf(window_host).x_window, 1, .{ 100, 10 });
@@ -1512,7 +1474,7 @@ test "on X11 a custom title bar is not reported where the window manager cannot 
     var unmovable: TitleBarWindow = .{ .window = .{ .title_bar = .custom, .forced_window_manager_support = .{ .window_menu = true } } };
     try unmovable.open(1);
     defer unmovable.close();
-    try testing.expect(!reportedEnvironment(&unmovable.polled).custom_title_bar);
+    try testing.expect(!unmovable.polled.reportedEnvironment().custom_title_bar);
     try testing.expectEqual(@as(?zui.ChromeKind, null), unmovable.kindAt(unmovable.pointIn(.title_bar)));
 
     var framed: TitleBarWindow = .{};
@@ -1763,7 +1725,7 @@ test "on X11 the window manager is sent each request as EWMH and ICCCM name it, 
     var titled: TitleBarWindow = .{ .window = .{ .title_bar = .custom } };
     try titled.open(1);
     defer titled.close();
-    try testing.expect(reportedEnvironment(&titled.polled).custom_title_bar);
+    try testing.expect(titled.polled.reportedEnvironment().custom_title_bar);
     const window_host = titled.host();
     const host_window = mainOf(window_host).x_window;
     const atoms = &window_manager.atoms;
@@ -2256,7 +2218,7 @@ const KeysHeldAtHangUp = struct {
         try testing.expectEqual(ibus.InputContext.Phase.closed, window_host.input_context.phase);
         _ = self.polled.poll(window_host);
         var buffer: [8]u8 = undefined;
-        try testing.expectEqualStrings("ab", typedText(&self.polled, &buffer));
+        try testing.expectEqualStrings("ab", self.polled.typedText(&buffer));
     }
 };
 
@@ -2313,11 +2275,11 @@ test "on X11 keys held as the focus moves are typed into the window they were pr
         window_host.onKey(keycodeOf(window_host, .c).?, true);
         var buffer: [8]u8 = undefined;
         _ = second_polled.pollWindow(window_host, second);
-        try testing.expectEqualStrings("c", typedText(&second_polled, &buffer));
+        try testing.expectEqualStrings("c", second_polled.typedText(&buffer));
         try testing.expectEqual(@as(usize, 1), countOf(&second_polled, .key_down));
         if (closes_first_window) continue;
         _ = tested.polled.poll(window_host);
-        try testing.expectEqualStrings("ab", typedText(&tested.polled, &buffer));
+        try testing.expectEqualStrings("ab", tested.polled.typedText(&buffer));
     }
 }
 
@@ -2342,7 +2304,7 @@ test "on X11 without an input method on the session bus, keys type through the k
     window_host.onKey(keycodeOf(window_host, .z).?, true);
     _ = polled.poll(window_host);
     var buffer: [8]u8 = undefined;
-    try testing.expectEqualStrings("z", typedText(&polled, &buffer));
+    try testing.expectEqualStrings("z", polled.typedText(&buffer));
 }
 
 test "with ZUI_HOST_TEST_SHOWN_WINDOW set, keys typed into a shown X11 window go through the session's input method, which answers each within the bound" {
@@ -2387,11 +2349,11 @@ test "with ZUI_HOST_TEST_SHOWN_WINDOW set, keys typed into a shown X11 window go
         if (!window_host.now().isBefore(give_up_at.addSeconds(2))) return error.Timeout;
         window_host.zuiWait(.{ .at = window_host.now().addSeconds(0.005) });
         _ = polled.poll(&window_host);
-        const text = typedText(&polled, typed[typed_len..]);
+        const text = polled.typedText(typed[typed_len..]);
         typed_len += text.len;
     }
     _ = polled.poll(&window_host);
-    typed_len += typedText(&polled, typed[typed_len..]).len;
+    typed_len += polled.typedText(typed[typed_len..]).len;
     try testing.expect(window_host.input_context.input_method_responsive);
     try testing.expectEqualStrings("zui", typed[0..typed_len]);
 }
@@ -2631,8 +2593,8 @@ test "on X11 each window keeps its own chrome regions, and a press on one window
     var second_polled: zui_testing.PolledRecord = .{};
     second_polled.init();
     _ = second_polled.pollWindow(window_host, second);
-    try testing.expect(reportedEnvironment(&second_polled).custom_title_bar);
-    var close_at_left = [_]zui.ChromeRegion{.{ .id = 1, .bounds = .{ .width = 30, .height = title_bar_height }, .kind = .close_button }};
+    try testing.expect(second_polled.reportedEnvironment().custom_title_bar);
+    var close_at_left = [_]zui.ChromeRegion{.{ .id = 1, .bounds = .{ .width = 30, .height = zui_testing.title_bar_height }, .kind = .close_button }};
     window_host.zuiChromeRegions(second, &close_at_left);
 
     const on_title_bar = titled.pointIn(.title_bar);
@@ -2658,11 +2620,6 @@ test "on X11 each window keeps its own chrome regions, and a press on one window
 }
 
 const blurring: BlurOffers = .{ .blur_behind_region = true, .compositing_manager = true };
-
-fn systemMaterialOf(polled: *const zui_testing.PolledRecord) ?bool {
-    for (polled.builder.events()) |event| if (event == .environment and event.environment == .system_material) return event.environment.system_material;
-    return null;
-}
 
 fn holdsAlpha(window_host: *X11Host, id: zui.WindowId) bool {
     return window_host.zuiSurface(id).path.native_window.x11.transparent;
@@ -2721,7 +2678,7 @@ test "on X11 a window with a material, where the desktop blurs, has a 32-bit vis
     try testing.expect(holdsAlpha(window_host, .main));
     try testing.expectEqual(@as(u8, 32), try depthOf(window_host, x_window));
     try testing.expectEqual(x11.alphaVisualOf(window_host.screen).?, try visualOf(window_host, x_window));
-    try testing.expectEqual(true, systemMaterialOf(&window.polled).?);
+    try testing.expectEqual(true, window.polled.systemMaterialOf().?);
     var region: [8]u32 = undefined;
     try testing.expectEqualSlices(u32, &.{ 0, 0, 320, 240 }, blurRegionOf(window_host, x_window, &region));
     try testing.expectEqual(@as(u32, 1), window.windowMaterial().blur_regions_sent);
@@ -2736,7 +2693,7 @@ test "on X11 a window with a material, where the desktop blurs, has a 32-bit vis
 
     _ = window.polled.poll(window_host);
     try testing.expectEqual(@as(u32, 2), window.windowMaterial().blur_regions_sent);
-    try testing.expectEqual(null, systemMaterialOf(&window.polled));
+    try testing.expectEqual(null, window.polled.systemMaterialOf());
 }
 
 test "on X11 without blur and a compositing manager both, with the material unavailable, or without a material, the window stays opaque on the root's visual and reports none" {
@@ -2756,7 +2713,7 @@ test "on X11 without blur and a compositing manager both, with the material unav
         try testing.expect(!holdsAlpha(window_host, .main));
         try testing.expectEqual(window_host.screen.root_depth, try depthOf(window_host, x_window));
         try testing.expectEqual(window_host.screen.root_visual, try visualOf(window_host, x_window));
-        try testing.expectEqual(false, systemMaterialOf(&window.polled).?);
+        try testing.expectEqual(false, window.polled.systemMaterialOf().?);
         var region: [8]u32 = undefined;
         try testing.expectEqual(@as(usize, 0), blurRegionOf(window_host, x_window, &region).len);
         try testing.expectEqual(@as(u32, 0), window.windowMaterial().blur_regions_sent);
@@ -2771,27 +2728,27 @@ test "on X11 reduced transparency, or the blur no longer announced, turns the sy
 
     window_host.onDesktopReport(.{ .reduced_transparency = true });
     _ = window.polled.poll(window_host);
-    try testing.expectEqual(false, systemMaterialOf(&window.polled).?);
-    try testing.expect(reportedEnvironment(&window.polled).reduced_transparency);
+    try testing.expectEqual(false, window.polled.systemMaterialOf().?);
+    try testing.expect(window.polled.reportedEnvironment().reduced_transparency);
     try testing.expect(holdsAlpha(window_host, .main));
     window_host.onDesktopReport(.{ .reduced_transparency = false });
     _ = window.polled.poll(window_host);
-    try testing.expectEqual(true, systemMaterialOf(&window.polled).?);
+    try testing.expectEqual(true, window.polled.systemMaterialOf().?);
 
     window_host.onBlurOffers(.{ .compositing_manager = true });
     _ = window.polled.poll(window_host);
-    try testing.expectEqual(false, systemMaterialOf(&window.polled).?);
+    try testing.expectEqual(false, window.polled.systemMaterialOf().?);
     try testing.expect(holdsAlpha(window_host, .main));
     window_host.onBlurOffers(blurring);
     _ = window.polled.poll(window_host);
-    try testing.expectEqual(true, systemMaterialOf(&window.polled).?);
+    try testing.expectEqual(true, window.polled.systemMaterialOf().?);
 
     var never: MaterialWindow = .{ .window = .{ .material = .window, .forced_blur_offers = .{} } };
     try never.open();
     defer never.close();
     never.host().onBlurOffers(blurring);
     _ = never.polled.poll(never.host());
-    try testing.expectEqual(null, systemMaterialOf(&never.polled));
+    try testing.expectEqual(null, never.polled.systemMaterialOf());
     try testing.expect(!holdsAlpha(never.host(), .main));
 }
 
@@ -2819,9 +2776,9 @@ test "on X11 each window chooses its own material when it opens" {
     var polled: zui_testing.PolledRecord = .{};
     polled.init();
     _ = polled.pollWindow(window_host, opaque_window);
-    try testing.expectEqual(false, systemMaterialOf(&polled).?);
+    try testing.expectEqual(false, polled.systemMaterialOf().?);
     _ = polled.pollWindow(window_host, blurred_window);
-    try testing.expectEqual(true, systemMaterialOf(&polled).?);
+    try testing.expectEqual(true, polled.systemMaterialOf().?);
     window_host.zuiCloseWindow(blurred_window);
     window_host.zuiCloseWindow(opaque_window);
 }
@@ -2833,7 +2790,7 @@ test "on X11, against the real desktop, a window with a material holds alpha exa
     const window_host = window.host();
     const blurs = window_host.blur_offers.blurs();
     try testing.expectEqual(blurs, holdsAlpha(window_host, .main));
-    try testing.expectEqual(blurs, systemMaterialOf(&window.polled).?);
+    try testing.expectEqual(blurs, window.polled.systemMaterialOf().?);
 }
 
 const Rectangle = extern struct { x: i16, y: i16, width: u16, height: u16 };

@@ -67,6 +67,10 @@ const harness_parts = @import("harness.zig");
 pub const RowOrder = harness_parts.RowOrder;
 pub const ReadBack = harness_parts.ReadBack;
 pub const PolledRecord = harness_parts.PolledRecord;
+pub const secondsWaitedFor = harness_parts.secondsWaitedFor;
+pub const instantBefore = harness_parts.instantBefore;
+pub const titleBarRegions = harness_parts.titleBarRegions;
+pub const title_bar_height = harness_parts.title_bar_height;
 
 const snapshot_module = @import("snapshot.zig");
 pub const snapshot = snapshot_module.snapshot;

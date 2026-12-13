@@ -161,15 +161,6 @@ test "the host passes zui's host suite on a window with a custom title bar" {
     try zui_testing.expectHostConforms(Host, &harness, .{ .io = testing.io });
 }
 
-fn typedText(polled: *const zui_testing.PolledRecord, buffer: []u8) []const u8 {
-    var len: usize = 0;
-    for (polled.builder.events()) |event| if (event == .text) {
-        @memcpy(buffer[len..][0..event.text.len], event.text);
-        len += event.text.len;
-    };
-    return buffer[0..len];
-}
-
 test "the first poll reports focus, and a viewport in layout units" {
     var window: UnshownWindow = .{};
     try window.open(2);
@@ -572,7 +563,7 @@ test "keys type their text, but not with Control held, and Enter types nothing" 
     }
     _ = polled.poll(window_host);
     var buffer: [32]u8 = undefined;
-    try testing.expectEqualStrings("hi", typedText(&polled, &buffer));
+    try testing.expectEqualStrings("hi", polled.typedText(&buffer));
     const pressed = polled.find(.key_down).?;
     try testing.expectEqual(zui.Key.h, pressed.key);
     try testing.expectEqual(evdevCodeOf(window_host, .h).?, pressed.scancode);
@@ -580,7 +571,7 @@ test "keys type their text, but not with Control held, and Enter types nothing" 
     window_host.keyboard.modifiers.control = true;
     window_host.onKey(evdevCodeOf(window_host, .s).?, true);
     _ = polled.poll(window_host);
-    try testing.expectEqualStrings("", typedText(&polled, &buffer));
+    try testing.expectEqualStrings("", polled.typedText(&buffer));
     try testing.expect(polled.find(.key_down).?.modifiers.control);
 }
 
@@ -600,13 +591,13 @@ test "without a keymap a key types nothing, and once the system's default keymap
     window_host.onKey(evdev_code_of_o, false);
     _ = polled.poll(window_host);
     try testing.expectEqual(zui.Key.o, polled.find(.key_down).?.key);
-    try testing.expectEqualStrings("", typedText(&polled, &buffer));
+    try testing.expectEqualStrings("", polled.typedText(&buffer));
 
     try window_host.useKeymap(null);
     window_host.onKey(evdev_code_of_o, true);
     window_host.onKey(evdev_code_of_o, false);
     _ = polled.poll(window_host);
-    try testing.expectEqualStrings("o", typedText(&polled, &buffer));
+    try testing.expectEqualStrings("o", polled.typedText(&buffer));
 }
 
 test "the close button closes the window at the next poll" {
@@ -789,19 +780,13 @@ test "a held key repeats after the delay at the compositor's rate, typing each t
     try testing.expectEqual(zui.Key.a, repeat.key);
     try testing.expect(repeat.at.secondsSince(pressed_at) >= 0.03);
     var buffer: [32]u8 = undefined;
-    try testing.expect(std.mem.startsWith(u8, typedText(&polled, &buffer), "a"));
+    try testing.expect(std.mem.startsWith(u8, polled.typedText(&buffer), "a"));
 
     window_host.onKey(a, false);
     try testing.expectEqual(@as(?zui.Instant, null), window_host.nextRepeatAt());
     window_host.zuiWait(.{ .at = window_host.now().addSeconds(0.1) });
     _ = polled.poll(window_host);
     try testing.expectEqual(@as(?zui.KeyEvent, null), findRepeat(&polled));
-}
-
-fn secondsWaitedFor(window_host: *Host, next: zui.NextFrame) f64 {
-    const started = window_host.now();
-    window_host.zuiWait(next);
-    return window_host.now().secondsSince(started);
 }
 
 /// The compositor answers requests in order, so it answers a sync as it
@@ -845,14 +830,14 @@ test "once the compositor answers a window's frames, a due frame waits for the a
     window_host.onRepeatInfo(10, 100);
     window_host.onKey(a, true);
     _ = polled.poll(window_host);
-    try testing.expect(secondsWaitedFor(window_host, .immediately) >= 0.09);
+    try testing.expect(zui_testing.secondsWaitedFor(window_host, .immediately) >= 0.09);
     try testing.expect(sync.answered);
     _ = polled.poll(window_host);
     try testing.expect(findRepeat(&polled) != null);
 
     window_host.onKey(a, false);
     window.main().onFrameDone();
-    try testing.expect(secondsWaitedFor(window_host, .immediately) < 0.05);
+    try testing.expect(zui_testing.secondsWaitedFor(window_host, .immediately) < 0.05);
 }
 
 test "a window the compositor has never answered a frame of, as one it never shows, is not held" {
@@ -864,8 +849,8 @@ test "a window the compositor has never answered a frame of, as one it never sho
     polled.init();
     _ = polled.poll(window_host);
     presentFrame(window_host, .main, 1);
-    try testing.expect(secondsWaitedFor(window_host, .immediately) < 0.05);
-    const waited = secondsWaitedFor(window_host, .{ .at = window_host.now().addSeconds(0.05) });
+    try testing.expect(zui_testing.secondsWaitedFor(window_host, .immediately) < 0.05);
+    const waited = zui_testing.secondsWaitedFor(window_host, .{ .at = window_host.now().addSeconds(0.05) });
     try testing.expect(waited >= 0.04 and waited < 0.5);
 }
 
@@ -884,9 +869,9 @@ test "a window whose frame goes unanswered, as a hidden one's does, holds anothe
         presentFrame(window_host, id, 1);
     }
     window_host.windowById(second).?.onFrameDone();
-    const waited = secondsWaitedFor(window_host, .immediately);
+    const waited = zui_testing.secondsWaitedFor(window_host, .immediately);
     try testing.expect(waited >= 0.09 and waited < 1);
-    try testing.expect(secondsWaitedFor(window_host, .immediately) < 0.05);
+    try testing.expect(zui_testing.secondsWaitedFor(window_host, .immediately) < 0.05);
 }
 
 fn drawUnansweredFrame(window: *UnshownWindow, polled: *zui_testing.PolledRecord) void {
@@ -916,7 +901,7 @@ test "moves within one refresh draw one frame for each answer, holding until it 
     for ([_]zui.NextFrame{ .on_event, .next_display_frame, .{ .at = window_host.now().addSeconds(60) } }) |next| {
         drawUnansweredFrame(&window, &polled);
         moveAcrossWithinOneRefresh(window_host, 50);
-        const held = secondsWaitedFor(window_host, next);
+        const held = zui_testing.secondsWaitedFor(window_host, next);
         try testing.expect(held >= 0.09 and held < 0.5);
         _ = polled.poll(window_host);
         try testing.expectEqual(@as(usize, 1), countOfKind(&polled, .pointer_move));
@@ -927,7 +912,7 @@ test "moves within one refresh draw one frame for each answer, holding until it 
         drawUnansweredFrame(&window, &polled);
         moveAcrossWithinOneRefresh(window_host, 50);
         window.main().onFrameDone();
-        try testing.expect(secondsWaitedFor(window_host, .on_event) < 0.05);
+        try testing.expect(zui_testing.secondsWaitedFor(window_host, .on_event) < 0.05);
         _ = polled.poll(window_host);
         try testing.expectEqual(@as(usize, 1), countOfKind(&polled, .pointer_move));
         try testing.expectEqual([2]f32{ 49, 10 }, polled.find(.pointer_move).?.pointer.position);
@@ -948,7 +933,7 @@ test "once the compositor answers the last frame, held moves end the wait at onc
     window_host.onPointerButton(keys.evdev_button_left, true);
     window_host.onPointerButton(keys.evdev_button_left, false);
     window.main().onFrameDone();
-    try testing.expect(secondsWaitedFor(window_host, .on_event) < 0.05);
+    try testing.expect(zui_testing.secondsWaitedFor(window_host, .on_event) < 0.05);
     _ = polled.poll(window_host);
     try testing.expectEqual(@as(usize, 1), countOfKind(&polled, .pointer_move));
     try testing.expectEqual(@as(usize, 1), countOfKind(&polled, .pointer_down));
@@ -969,7 +954,7 @@ test "with no frame awaiting an answer, a press ends an idle wait at once" {
     window.main().onFrameDone();
 
     window_host.onPointerButton(keys.evdev_button_left, true);
-    try testing.expect(secondsWaitedFor(window_host, .on_event) < 0.05);
+    try testing.expect(zui_testing.secondsWaitedFor(window_host, .on_event) < 0.05);
     _ = polled.poll(window_host);
     try testing.expectEqual(@as(usize, 1), countOfKind(&polled, .pointer_down));
 }
@@ -988,10 +973,6 @@ fn skipWithoutPresentation(window_host: *Host) !void {
     return error.SkipZigTest;
 }
 
-fn instantBefore(window_host: *Host, nanoseconds: u64) zui.Instant {
-    return .fromNanoseconds(window_host.now().nanoseconds - nanoseconds);
-}
-
 test "a frame the compositor shows is reported shown, with the display's refresh, and the refresh after now predicted" {
     var window: UnshownWindow = .{};
     try window.open(1);
@@ -1005,7 +986,7 @@ test "a frame the compositor shows is reported shown, with the display's refresh
 
     presentFrame(window_host, .main, 7);
     const refresh_ns = 16 * std.time.ns_per_ms;
-    const shown_at = instantBefore(window_host, 40 * std.time.ns_per_ms);
+    const shown_at = zui_testing.instantBefore(window_host, 40 * std.time.ns_per_ms);
     window.main().onFramePresented(try feedbackFor(window.main(), 7), shown_at, refresh_ns);
     const clock = window_host.zuiFrameClock(.main);
     try testing.expectEqual(zui.FrameShown{ .frame = 7, .at = shown_at }, clock.shown.?);
@@ -1080,12 +1061,12 @@ test "with no frame awaiting an answer, a wait for the next display frame lasts 
     var polled: zui_testing.PolledRecord = .{};
     polled.init();
     _ = polled.poll(window_host);
-    try testing.expect(secondsWaitedFor(window_host, .next_display_frame) < 0.05);
+    try testing.expect(zui_testing.secondsWaitedFor(window_host, .next_display_frame) < 0.05);
 
     presentFrame(window_host, .main, 1);
     window.main().onFrameDone();
     window.main().onFramePresented(try feedbackFor(window.main(), 1), window_host.now(), 100 * std.time.ns_per_ms);
-    const waited = secondsWaitedFor(window_host, .next_display_frame);
+    const waited = zui_testing.secondsWaitedFor(window_host, .next_display_frame);
     try testing.expect(waited >= 0.08 and waited < 0.3);
 }
 
@@ -1101,7 +1082,7 @@ test "a configure appends one redraw to the next record, however many come befor
 
     window.main().onConfigure(1);
     window.main().onConfigure(2);
-    try testing.expect(secondsWaitedFor(window_host, .on_event) < 0.05);
+    try testing.expect(zui_testing.secondsWaitedFor(window_host, .on_event) < 0.05);
     _ = polled.poll(window_host);
     try testing.expectEqual(@as(usize, 1), countOfKind(&polled, .redraw));
 }
@@ -1813,14 +1794,14 @@ test "text the input method commits arrives on done as one text event beside typ
     window_host.onCommitString("\u{65e5}\u{672c}");
     _ = polled.poll(window_host);
     var buffer: [32]u8 = undefined;
-    try testing.expectEqualStrings("a", typedText(&polled, &buffer));
+    try testing.expectEqualStrings("a", polled.typedText(&buffer));
 
     window_host.onTextInputDone(window_host.text_input.commits);
     const waited_from = window_host.now();
     window_host.zuiWait(.{ .at = waited_from.addSeconds(2) });
     try testing.expect(window_host.now().secondsSince(waited_from) < 1);
     _ = polled.poll(window_host);
-    try testing.expectEqualStrings("\u{65e5}\u{672c}", typedText(&polled, &buffer));
+    try testing.expectEqualStrings("\u{65e5}\u{672c}", polled.typedText(&buffer));
     var text_events: usize = 0;
     for (polled.builder.events()) |event| text_events += @intFromBool(event == .text);
     try testing.expectEqual(@as(usize, 1), text_events);
@@ -1842,7 +1823,7 @@ test "a done whose serial lags the commits still applies its text, as the protoc
     window_host.onTextInputDone(window_host.text_input.commits - 1);
     _ = polled.poll(window_host);
     var buffer: [32]u8 = undefined;
-    try testing.expectEqualStrings("late", typedText(&polled, &buffer));
+    try testing.expectEqualStrings("late", polled.typedText(&buffer));
 }
 
 test "composing text is reported with its caret and the clause being converted, ends a wait, and ends with an empty one unless text replaced it" {
@@ -1873,7 +1854,7 @@ test "composing text is reported with its caret and the clause being converted, 
     window_host.onTextInputDone(window_host.text_input.commits);
     _ = polled.poll(window_host);
     var buffer: [32]u8 = undefined;
-    try testing.expectEqualStrings("\u{4f60}", typedText(&polled, &buffer));
+    try testing.expectEqualStrings("\u{4f60}", polled.typedText(&buffer));
     try testing.expectEqual(null, polled.find(.composition));
 
     window_host.onPreeditString("h", 1, 1);
@@ -1987,29 +1968,10 @@ test "text-input focus on another surface leaves the input method alone" {
 const chrome = zui_host.linux.chrome;
 const WindowManagerRequest = chrome.WindowManagerRequest;
 
-fn reportedEnvironment(polled: *const zui_testing.PolledRecord) zui.Environment {
-    var environment: zui.Environment = .{};
-    for (polled.builder.events()) |event| if (event == .environment) environment.apply(event.environment);
-    return environment;
-}
-
 fn queued(window_host: *Host, comptime tag: std.meta.Tag(zui.Event)) bool {
     const inbox = &mainOf(window_host).inbox;
     for (inbox.events[0..inbox.event_count]) |event| if (event == tag) return true;
     return false;
-}
-
-const title_bar_height = 20;
-
-fn titleBarRegions(width: f32, height: f32) [6]zui.ChromeRegion {
-    return .{
-        .{ .id = 1, .bounds = .{ .width = width, .height = title_bar_height }, .kind = .title_bar },
-        .{ .id = 2, .bounds = .{ .x = 20, .y = 2, .width = 40, .height = 16 }, .kind = .client },
-        .{ .id = 3, .bounds = .{ .x = width - 69, .width = 23, .height = title_bar_height }, .kind = .minimize_button },
-        .{ .id = 4, .bounds = .{ .x = width - 46, .width = 23, .height = title_bar_height }, .kind = .maximize_button },
-        .{ .id = 5, .bounds = .{ .x = width - 23, .width = 23, .height = title_bar_height }, .kind = .close_button },
-        .{ .id = 6, .bounds = .{ .x = width - 8, .y = height - 8, .width = 8, .height = 8 }, .kind = .resize_bottom_right },
-    };
 }
 
 const Part = enum(usize) { title_bar, search, minimize, maximize, close, grip };
@@ -2028,7 +1990,7 @@ const TitleBarWindow = struct {
 
     fn handRegions(self: *TitleBarWindow) void {
         const viewport = self.polled.builder.params.viewport;
-        self.regions = titleBarRegions(viewport[0], viewport[1]);
+        self.regions = zui_testing.titleBarRegions(viewport[0], viewport[1]);
         var handed = self.regions;
         self.host().zuiChromeRegions(.main, &handed);
         @memset(std.mem.sliceAsBytes(&handed), 0xaa);
@@ -2085,7 +2047,7 @@ test "a custom title bar is reported, and a native one is not and keeps no chrom
     var titled: TitleBarWindow = .{};
     try titled.open(1);
     defer titled.close();
-    const environment = reportedEnvironment(&titled.polled);
+    const environment = titled.polled.reportedEnvironment();
     try testing.expect(environment.custom_title_bar);
     try testing.expectEqual(zui.Environment.WindowState.normal, environment.window_state);
 
@@ -2095,8 +2057,8 @@ test "a custom title bar is reported, and a native one is not and keeps no chrom
     var polled: zui_testing.PolledRecord = .{};
     polled.init();
     _ = polled.poll(window.host());
-    try testing.expect(!reportedEnvironment(&polled).custom_title_bar);
-    var regions = titleBarRegions(320, 240);
+    try testing.expect(!polled.reportedEnvironment().custom_title_bar);
+    var regions = zui_testing.titleBarRegions(320, 240);
     window.host().zuiChromeRegions(.main, &regions);
     try testing.expectEqual(@as(usize, 0), mainOf(window.host()).window_chrome.snapshot.count);
 
@@ -2159,7 +2121,7 @@ test "a window that is not resizable takes presses on its grips as zui's" {
     try window.open(1);
     defer window.close();
     mainOf(window.host()).window_chrome.resizable = false;
-    var regions = titleBarRegions(320, 240);
+    var regions = zui_testing.titleBarRegions(320, 240);
     window.host().zuiChromeRegions(.main, &regions);
     window.host().onPointerMotion(.{ 316, 236 });
     window.host().onPointerButton(keys.evdev_button_left, true);
@@ -2370,7 +2332,7 @@ test "a toplevel asks the compositor for the decorations its title bar needs, an
             try testing.expect(window_chrome.decoration_mode != null);
         }
         const client_side = window_chrome.decoration_mode != .server_side;
-        try testing.expectEqual(title_bar == .custom and client_side, reportedEnvironment(&polled).custom_title_bar);
+        try testing.expectEqual(title_bar == .custom and client_side, polled.reportedEnvironment().custom_title_bar);
     }
 }
 
@@ -2543,7 +2505,7 @@ test "each window keeps its own chrome regions, and a press on one window's titl
     var second_polled: zui_testing.PolledRecord = .{};
     second_polled.init();
     _ = second_polled.pollWindow(window_host, second);
-    var close_at_left = [_]zui.ChromeRegion{.{ .id = 1, .bounds = .{ .width = 30, .height = title_bar_height }, .kind = .close_button }};
+    var close_at_left = [_]zui.ChromeRegion{.{ .id = 1, .bounds = .{ .width = 30, .height = zui_testing.title_bar_height }, .kind = .close_button }};
     window_host.zuiChromeRegions(second, &close_at_left);
 
     const on_title_bar = titled.pointIn(.title_bar);
@@ -2573,11 +2535,6 @@ test "each window keeps its own chrome regions, and a press on one window's titl
 
 const material = zui_host.linux.material;
 const BlurOffers = material.BlurOffers;
-
-fn systemMaterialOf(polled: *const zui_testing.PolledRecord) ?bool {
-    for (polled.builder.events()) |event| if (event == .environment and event.environment == .system_material) return event.environment.system_material;
-    return null;
-}
 
 fn holdsAlpha(window_host: *Host, id: zui.WindowId) bool {
     return window_host.zuiSurface(id).path.native_window.wayland.transparent;
@@ -2619,12 +2576,12 @@ test "a window with a material, where the background effect blurs, holds alpha a
     try testing.expect(holdsAlpha(window.host(), .main));
     try testing.expectEqual(material.BlurProtocol.background_effect, window.windowMaterial().protocol.?);
     try testing.expectEqual([2]u32{ 320, 240 }, window.windowMaterial().blur_region_size.?);
-    try testing.expectEqual(true, systemMaterialOf(&window.polled).?);
+    try testing.expectEqual(true, window.polled.systemMaterialOf().?);
 
     window.resize(.{ 400, 300 }, 7);
     try testing.expectEqual([2]u32{ 400, 300 }, window.windowMaterial().blur_region_size.?);
     try testing.expectEqual(@as(u32, 2), window.windowMaterial().blur_regions_sent);
-    try testing.expectEqual(null, systemMaterialOf(&window.polled));
+    try testing.expectEqual(null, window.polled.systemMaterialOf());
     _ = window.polled.poll(window.host());
     try testing.expectEqual(@as(u32, 2), window.windowMaterial().blur_regions_sent);
 }
@@ -2636,7 +2593,7 @@ test "a transient material, where only KWin's blur is offered, is blurred throug
     try testing.expect(holdsAlpha(kde.host(), .main));
     try testing.expectEqual(material.BlurProtocol.kde_blur, kde.windowMaterial().protocol.?);
     try testing.expectEqual([2]u32{ 320, 240 }, kde.windowMaterial().blur_region_size.?);
-    try testing.expectEqual(true, systemMaterialOf(&kde.polled).?);
+    try testing.expectEqual(true, kde.polled.systemMaterialOf().?);
     kde.resize(.{ 500, 200 }, 3);
     try testing.expectEqual([2]u32{ 500, 200 }, kde.windowMaterial().blur_region_size.?);
 
@@ -2658,7 +2615,7 @@ test "where the compositor blurs through neither protocol, or the material is un
         try testing.expect(!holdsAlpha(window.host(), .main));
         try testing.expectEqual(null, window.windowMaterial().protocol);
         try testing.expectEqual(@as(u32, 0), window.windowMaterial().blur_regions_sent);
-        try testing.expectEqual(false, systemMaterialOf(&window.polled).?);
+        try testing.expectEqual(false, window.polled.systemMaterialOf().?);
     }
 }
 
@@ -2669,7 +2626,7 @@ test "a window opened without a material never asks for a blur, wherever one is 
     try testing.expect(!holdsAlpha(window.host(), .main));
     window.resize(.{ 400, 300 }, 2);
     try testing.expectEqual(@as(u32, 0), window.windowMaterial().blur_regions_sent);
-    try testing.expectEqual(false, systemMaterialOf(&window.polled) orelse reportedEnvironment(&window.polled).system_material);
+    try testing.expectEqual(false, window.polled.systemMaterialOf() orelse window.polled.reportedEnvironment().system_material);
 }
 
 test "reduced transparency turns the system material off, and its end turns it on again" {
@@ -2680,13 +2637,13 @@ test "reduced transparency turns the system material off, and its end turns it o
 
     window_host.onDesktopReport(.{ .reduced_transparency = true });
     _ = window.polled.poll(window_host);
-    try testing.expectEqual(false, systemMaterialOf(&window.polled).?);
-    try testing.expect(reportedEnvironment(&window.polled).reduced_transparency);
+    try testing.expectEqual(false, window.polled.systemMaterialOf().?);
+    try testing.expect(window.polled.reportedEnvironment().reduced_transparency);
     try testing.expect(holdsAlpha(window_host, .main));
 
     window_host.onDesktopReport(.{ .reduced_transparency = false });
     _ = window.polled.poll(window_host);
-    try testing.expectEqual(true, systemMaterialOf(&window.polled).?);
+    try testing.expectEqual(true, window.polled.systemMaterialOf().?);
 }
 
 test "a background effect that stops blurring turns the system material off until it blurs again; one that never blurred leaves the window opaque" {
@@ -2696,17 +2653,17 @@ test "a background effect that stops blurring turns the system material off unti
     const window_host = window.host();
     window_host.onBackgroundEffectCapabilities(0);
     _ = window.polled.poll(window_host);
-    try testing.expectEqual(false, systemMaterialOf(&window.polled).?);
+    try testing.expectEqual(false, window.polled.systemMaterialOf().?);
     window_host.onBackgroundEffectCapabilities(1);
     _ = window.polled.poll(window_host);
-    try testing.expectEqual(true, systemMaterialOf(&window.polled).?);
+    try testing.expectEqual(true, window.polled.systemMaterialOf().?);
 
     var never: MaterialWindow = .{ .window = .{ .material = .window, .forced_blur_offers = .{} } };
     try never.open();
     defer never.close();
     never.host().onBackgroundEffectCapabilities(1);
     _ = never.polled.poll(never.host());
-    try testing.expectEqual(null, systemMaterialOf(&never.polled));
+    try testing.expectEqual(null, never.polled.systemMaterialOf());
     try testing.expect(!holdsAlpha(never.host(), .main));
 }
 
@@ -2730,9 +2687,9 @@ test "each window's material is its own" {
     var polled: zui_testing.PolledRecord = .{};
     polled.init();
     _ = polled.pollWindow(window_host, opaque_window);
-    try testing.expectEqual(false, systemMaterialOf(&polled).?);
+    try testing.expectEqual(false, polled.systemMaterialOf().?);
     _ = polled.pollWindow(window_host, blurred_window);
-    try testing.expectEqual(true, systemMaterialOf(&polled).?);
+    try testing.expectEqual(true, polled.systemMaterialOf().?);
 }
 
 test "under the real compositor, a window with a material is blurred and holds alpha exactly where a blur protocol is bound" {
@@ -2743,7 +2700,7 @@ test "under the real compositor, a window with a material is blurred and holds a
     const blurs = window_host.blur_offers.preferred() != null;
     try testing.expectEqual(blurs, holdsAlpha(window_host, .main));
     try testing.expectEqual(blurs, window.windowMaterial().effect != null);
-    try testing.expectEqual(blurs, systemMaterialOf(&window.polled).?);
+    try testing.expectEqual(blurs, window.polled.systemMaterialOf().?);
     if (window_host.globals.kde_blur_manager == null and window_host.globals.background_effect_manager == null) try testing.expect(!blurs);
 }
 

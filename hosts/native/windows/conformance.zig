@@ -190,7 +190,7 @@ test "the accent is reported at the first poll, and again when the colorization 
     var polled: zui_testing.PolledRecord = .{};
     polled.init();
     _ = polled.poll(&window.window_host);
-    try testing.expectEqual(zui.Color.rgb(0x0078d4), reportedEnvironment(&polled).accent.?);
+    try testing.expectEqual(zui.Color.rgb(0x0078d4), polled.reportedEnvironment().accent.?);
 
     window.window_host.forced_accent = .rgb(0xc30052);
     _ = win32.SendMessageW(window.window_host.main_hwnd, win32.WM_DWMCOLORIZATIONCOLORCHANGED, 0, 0);
@@ -460,7 +460,7 @@ test "the text size, locale and reading direction are reported at the first poll
     var polled: zui_testing.PolledRecord = .{};
     polled.init();
     _ = polled.poll(&window.window_host);
-    const first = reportedEnvironment(&polled);
+    const first = polled.reportedEnvironment();
     try testing.expectEqual(@as(f32, 1.5), first.text_scale);
     try testing.expectEqualStrings("ar-EG", first.locale.tag());
     try testing.expectEqual(zui.ReadingDirection.right_to_left, first.direction);
@@ -497,7 +497,7 @@ test "the interaction settings Windows gives are reported at the first poll, and
         std.debug.print("{t} was not reported\n", .{setting});
         return error.SettingNotReported;
     };
-    const first = reportedEnvironment(&polled);
+    const first = polled.reportedEnvironment();
     try testing.expectEqual(@as(f32, @floatFromInt(win32.GetDoubleClickTime())) / 1000, first.double_click_seconds);
     try testing.expect(first.ui_font.family().len > 0 and first.ui_font.size > 0);
 
@@ -518,7 +518,7 @@ test "without a text size set, the text scale is 1, and the user's locale is rep
     var polled: zui_testing.PolledRecord = .{};
     polled.init();
     _ = polled.poll(&window.window_host);
-    const reported = reportedEnvironment(&polled);
+    const reported = polled.reportedEnvironment();
     try testing.expectEqual(@as(f32, 1), reported.text_scale);
     try testing.expect(reported.locale.tag().len > 0);
 }
@@ -1528,12 +1528,6 @@ test "through UI Automation a dialog closes, an element shows its menu, and a he
     try testing.expect(!try reset.closeWindow());
 }
 
-fn reportedEnvironment(polled: *const zui_testing.PolledRecord) zui.Environment {
-    var environment: zui.Environment = .{};
-    for (polled.builder.events()) |event| if (event == .environment) environment.apply(event.environment);
-    return environment;
-}
-
 test "the host passes zui's host suite on a window with a custom title bar" {
     var harness: MessageHarness = .{};
     try harness.window.openWith(1, .{ .title = "zui host suite", .size = .{ 320, 240 }, .visible = false, .semantics = .{ .nodes = 8, .text_bytes = 64 }, .title_bar = .custom });
@@ -1561,7 +1555,7 @@ test "a custom title bar leaves out the caption, keeps the client size asked for
     var polled: zui_testing.PolledRecord = .{};
     polled.init();
     _ = polled.poll(&window.window_host);
-    const environment = reportedEnvironment(&polled);
+    const environment = polled.reportedEnvironment();
     try testing.expect(environment.custom_title_bar);
     try testing.expectEqual(zui.Environment.WindowState.normal, environment.window_state);
 }
@@ -1573,26 +1567,13 @@ test "a native title bar is reported as the system's, keeps no chrome, and its h
     var polled: zui_testing.PolledRecord = .{};
     polled.init();
     _ = polled.poll(&window.window_host);
-    try testing.expect(!reportedEnvironment(&polled).custom_title_bar);
+    try testing.expect(!polled.reportedEnvironment().custom_title_bar);
 
     var regions = [_]zui.ChromeRegion{.{ .id = 1, .bounds = .{ .width = 320, .height = 240 }, .kind = .close_button }};
     window.window_host.zuiChromeRegions(.main, &regions);
     try testing.expectEqual(@as(usize, 0), window.main().chrome_snapshot.count);
     try testing.expectEqual(@as(win32.LRESULT, win32.HTCAPTION), window.hitTest(.{ 100, -10 }));
     try testing.expectEqual(@as(win32.LRESULT, win32.HTCLIENT), window.hitTest(.{ 100, 100 }));
-}
-
-const title_bar_height = 20;
-
-fn titleBarRegions(width: f32, height: f32) [6]zui.ChromeRegion {
-    return .{
-        .{ .id = 1, .bounds = .{ .width = width, .height = title_bar_height }, .kind = .title_bar },
-        .{ .id = 2, .bounds = .{ .x = 20, .y = 2, .width = 40, .height = 16 }, .kind = .client },
-        .{ .id = 3, .bounds = .{ .x = width - 69, .width = 23, .height = title_bar_height }, .kind = .minimize_button },
-        .{ .id = 4, .bounds = .{ .x = width - 46, .width = 23, .height = title_bar_height }, .kind = .maximize_button },
-        .{ .id = 5, .bounds = .{ .x = width - 23, .width = 23, .height = title_bar_height }, .kind = .close_button },
-        .{ .id = 6, .bounds = .{ .x = width - 8, .y = height - 8, .width = 8, .height = 8 }, .kind = .resize_bottom_right },
-    };
 }
 
 fn clientPixelBelowTopResizeBand(region: zui.ChromeRegion, scale: f32) [2]i32 {
@@ -1610,7 +1591,7 @@ const TitleBarWindow = struct {
         self.polled.init();
         _ = self.polled.poll(&self.window.window_host);
         const viewport = self.polled.builder.params.viewport;
-        self.regions = titleBarRegions(viewport[0], viewport[1]);
+        self.regions = zui_testing.titleBarRegions(viewport[0], viewport[1]);
         var handed = self.regions;
         self.window.window_host.zuiChromeRegions(.main, &handed);
         @memset(std.mem.sliceAsBytes(&handed), 0xaa);

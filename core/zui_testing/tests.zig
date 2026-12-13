@@ -61,6 +61,62 @@ test "a polled record finds the first event of each kind from the window it poll
     try testing.expect(!polled.pollWindow(&host, second));
 }
 
+const TypingHost = struct {
+    pub fn zuiPoll(_: *TypingHost, _: zui.WindowId, record: *zui.RecordBuilder) bool {
+        record.begin(.{ .now = .zero, .viewport = .{ 320, 240 } });
+        record.append(.{ .text = "ab" });
+        record.append(.{ .key_down = .{ .key = .enter, .at = .zero } });
+        record.append(.{ .environment = .{ .system_material = true } });
+        record.append(.{ .text = "\u{e9}" });
+        record.append(.{ .environment = .{ .system_material = false } });
+        return true;
+    }
+};
+
+test "a polled record joins its typed text, applies its environment reports and finds the first system material" {
+    var host: TypingHost = .{};
+    var polled: zui_testing.PolledRecord = .{};
+    polled.init();
+    var buffer: [16]u8 = undefined;
+
+    try testing.expectEqualStrings("", polled.typedText(&buffer));
+    try testing.expectEqual(null, polled.systemMaterialOf());
+    try testing.expect(polled.poll(&host));
+    try testing.expectEqualStrings("ab\u{e9}", polled.typedText(&buffer));
+    try testing.expectEqual(true, polled.systemMaterialOf().?);
+    try testing.expectEqual(false, polled.reportedEnvironment().system_material);
+}
+
+const SteppingClockHost = struct {
+    nanoseconds: u64 = 5 * std.time.ns_per_s,
+    waits_taken: usize = 0,
+
+    pub fn now(self: *const SteppingClockHost) zui.Instant {
+        return .fromNanoseconds(self.nanoseconds);
+    }
+
+    pub fn zuiWait(self: *SteppingClockHost, _: zui.NextFrame) void {
+        self.waits_taken += 1;
+        self.nanoseconds += 250 * std.time.ns_per_ms;
+    }
+};
+
+test "the time a host waited is read from its own clock, and an instant before now is counted back from it" {
+    var host: SteppingClockHost = .{};
+    try testing.expectEqual(@as(f64, 0.25), zui_testing.secondsWaitedFor(&host, .on_event));
+    try testing.expectEqual(@as(usize, 1), host.waits_taken);
+    try testing.expectEqual(zui.Instant.fromNanoseconds(5 * std.time.ns_per_s + 250 * std.time.ns_per_ms - 40 * std.time.ns_per_ms), zui_testing.instantBefore(&host, 40 * std.time.ns_per_ms));
+}
+
+test "a custom title bar's regions hang its buttons from the right edge and its grip from the bottom corner" {
+    const regions = zui_testing.titleBarRegions(320, 240);
+    try testing.expect(regions[0].kind == .title_bar);
+    try testing.expectEqual(@as(f32, zui_testing.title_bar_height), regions[0].bounds.height);
+    try testing.expectEqual(@as(f32, 320 - 23), regions[4].bounds.x);
+    try testing.expect(regions[4].kind == .close_button);
+    try testing.expectEqual(@as(f32, 232), regions[5].bounds.y);
+}
+
 const SnapshotUi = zui.Context(.{ .Text = zui_testing.FixedMetricsText(u16) });
 
 const Toolbar = struct {
