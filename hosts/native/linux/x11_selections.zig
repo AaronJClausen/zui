@@ -208,7 +208,6 @@ pub const Drop = struct {
         format: DropFormat,
         target: x11.Atom,
 
-        /// The one of `types` asked of the source, if any.
         fn preferredOf(types: []align(1) const u32, atoms: *const x11.Atoms) ?Offered {
             for ([_]Offered{
                 .{ .format = .uri_list, .target = atoms.uri_list },
