@@ -31,4 +31,8 @@ order, each a commit.
 `draw/` publishes `test_card_approved_images` beside
 `test_card_headless` and `zui_card_check`, and `renderers/gpu`,
 `renderers/cpu`, `hosts/web` and `gpu/{gl,vulkan,direct3d}` take them
-from `zui_draw`; its suites run at the end of the orchestrated run.
+from `zui_draw`; its suites run at the end of the orchestrated run. Plan
+item 12, the pilot, is built: `core/build.zig` exports `CoreOptions`,
+`coreModule` and `linkThroughLlvmOnLinux`, and `renderers/webgl` takes
+them through `@import("zui_core")`; `check-all` makes one `zui` module,
+and an empty cache fetches nothing.
