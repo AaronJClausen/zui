@@ -721,6 +721,149 @@ test "a segmented control slides its thumb to the chosen segment through the tog
     try testing.expectApproxEqAbs(frame.rectOf(Views.segment(2)).?.x, Views.thumbX(frame).?, 0.5);
 }
 
+const Seat = enum { window, aisle, middle, exit_row };
+
+const Chooser = enum { tabs, segmented, radio_group };
+
+const Choosers = struct {
+    const tabs_id: zui.Id = .of("choosers.tabs");
+    const segments_id: zui.Id = .of("choosers.segments");
+    const options_id: zui.Id = .of("choosers.options");
+
+    tab: Seat = .window,
+    segment: Seat = .window,
+    option: Seat = .window,
+    options_disabled: bool = false,
+
+    fn declare(app: *Choosers, ui: *Ui) void {
+        ui.open(.{ .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .fixed(400) }, .child_gap = 10 } });
+        _ = widgets.tabs(ui, tabs_id, &app.tab, .{});
+        _ = widgets.segmented(ui, segments_id, &app.segment, .{});
+        _ = widgets.radioGroup(ui, options_id, &app.option, .{ .disabled = app.options_disabled });
+        ui.close();
+    }
+
+    fn selection(app: *Choosers, chooser: Chooser) *Seat {
+        return switch (chooser) {
+            .tabs => &app.tab,
+            .segmented => &app.segment,
+            .radio_group => &app.option,
+        };
+    }
+
+    fn member(chooser: Chooser, seat: Seat) zui.Id {
+        const index = @intFromEnum(seat);
+        return switch (chooser) {
+            .tabs => tabs_id.indexedChild("tab", index),
+            .segmented => segments_id.indexedChild("segment", index),
+            .radio_group => options_id.indexedChild("option", index),
+        };
+    }
+
+    fn pressFrom(app: *Choosers, driver: *zui_testing.Driver(Ui), chooser: Chooser, start: Seat, key: zui.Key) !Seat {
+        app.selection(chooser).* = start;
+        _ = try driver.frame(app, declare, &.{});
+        _ = try driver.focus(app, declare, member(chooser, start));
+        _ = try driver.pressKeys(app, declare, &.{key});
+        return app.selection(chooser).*;
+    }
+};
+
+fn expectArrowsMove(driver: *zui_testing.Driver(Ui), app: *Choosers, chooser: Chooser, forward: zui.Key, backward: zui.Key) !void {
+    try testing.expectEqual(.aisle, try app.pressFrom(driver, chooser, .window, forward));
+    try testing.expectEqual(.middle, try app.pressFrom(driver, chooser, .aisle, forward));
+    try testing.expectEqual(.window, try app.pressFrom(driver, chooser, .exit_row, forward));
+    try testing.expectEqual(.window, try app.pressFrom(driver, chooser, .aisle, backward));
+    try testing.expectEqual(.exit_row, try app.pressFrom(driver, chooser, .window, backward));
+}
+
+test "the arrow keys step a tab strip, a segmented control and a radio group, and wrap at their ends" {
+    var fixture: Fixture(Ui) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    var app: Choosers = .{};
+    _ = try fixture.driver.frame(&app, Choosers.declare, &.{.{ .environment = .{ .reduced_motion = true } }});
+    for (std.enums.values(Chooser)) |chooser| {
+        try expectArrowsMove(&fixture.driver, &app, chooser, .right, .left);
+    }
+    try testing.expectEqual(.aisle, try app.pressFrom(&fixture.driver, .radio_group, .window, .down));
+    try testing.expectEqual(.window, try app.pressFrom(&fixture.driver, .radio_group, .exit_row, .down));
+    try testing.expectEqual(.window, try app.pressFrom(&fixture.driver, .radio_group, .aisle, .up));
+    try testing.expectEqual(.exit_row, try app.pressFrom(&fixture.driver, .radio_group, .window, .up));
+}
+
+test "right to left, the left arrow steps a tab strip, a segmented control and a radio group forward" {
+    var fixture: Fixture(Ui) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    var app: Choosers = .{};
+    _ = try fixture.driver.frame(&app, Choosers.declare, &.{ .{ .environment = .{ .reduced_motion = true } }, .{ .environment = .{ .direction = .right_to_left } } });
+    for (std.enums.values(Chooser)) |chooser| {
+        try expectArrowsMove(&fixture.driver, &app, chooser, .left, .right);
+    }
+    try testing.expectEqual(.aisle, try app.pressFrom(&fixture.driver, .radio_group, .window, .down));
+    try testing.expectEqual(.exit_row, try app.pressFrom(&fixture.driver, .radio_group, .window, .up));
+}
+
+test "Home and End move a tab strip's selection to its ends, and a segmented control and a radio group ignore them" {
+    var fixture: Fixture(Ui) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    var app: Choosers = .{};
+    _ = try driver.frame(&app, Choosers.declare, &.{.{ .environment = .{ .reduced_motion = true } }});
+    try testing.expectEqual(.window, try app.pressFrom(driver, .tabs, .middle, .home));
+    try testing.expectEqual(.exit_row, try app.pressFrom(driver, .tabs, .aisle, .end));
+    try testing.expectEqual(.window, try app.pressFrom(driver, .tabs, .window, .home));
+    try testing.expectEqual(.exit_row, try app.pressFrom(driver, .tabs, .exit_row, .end));
+    for ([_]Chooser{ .segmented, .radio_group }) |chooser| {
+        try testing.expectEqual(.middle, try app.pressFrom(driver, chooser, .middle, .home));
+        try testing.expectEqual(.middle, try app.pressFrom(driver, chooser, .middle, .end));
+    }
+
+    _ = try driver.frame(&app, Choosers.declare, &.{.{ .environment = .{ .direction = .right_to_left } }});
+    try testing.expectEqual(.window, try app.pressFrom(driver, .tabs, .middle, .home));
+    try testing.expectEqual(.exit_row, try app.pressFrom(driver, .tabs, .middle, .end));
+}
+
+test "Up and Down step a radio group only, and a tab strip and a segmented control leave them" {
+    var fixture: Fixture(Ui) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    var app: Choosers = .{};
+    _ = try driver.frame(&app, Choosers.declare, &.{.{ .environment = .{ .reduced_motion = true } }});
+    for ([_]Chooser{ .tabs, .segmented }) |chooser| {
+        try testing.expectEqual(.middle, try app.pressFrom(driver, chooser, .middle, .up));
+        try testing.expectEqual(.middle, try app.pressFrom(driver, chooser, .middle, .down));
+    }
+    try testing.expectEqual(.aisle, try app.pressFrom(driver, .radio_group, .window, .down));
+    try testing.expectEqual(.window, try app.pressFrom(driver, .radio_group, .aisle, .up));
+}
+
+test "a disabled radio group keeps its choice against the arrow keys and clicks" {
+    var fixture: Fixture(Ui) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    var app: Choosers = .{ .option = .aisle };
+    _ = try driver.frame(&app, Choosers.declare, &.{.{ .environment = .{ .reduced_motion = true } }});
+    _ = try driver.focus(&app, Choosers.declare, Choosers.member(.radio_group, .aisle));
+    app.options_disabled = true;
+    _ = try driver.frame(&app, Choosers.declare, &.{});
+    for ([_]zui.Key{ .down, .up, .right, .left }) |key| {
+        _ = try driver.pressKeys(&app, Choosers.declare, &.{key});
+        try testing.expectEqual(.aisle, app.option);
+    }
+    _ = try driver.click(&app, Choosers.declare, Choosers.member(.radio_group, .exit_row));
+    try testing.expectEqual(.aisle, app.option);
+
+    app.options_disabled = false;
+    _ = try driver.frame(&app, Choosers.declare, &.{});
+    _ = try driver.click(&app, Choosers.declare, Choosers.member(.radio_group, .exit_row));
+    try testing.expectEqual(.exit_row, app.option);
+}
+
 const Nights = struct {
     const id: zui.Id = .of("nights");
     const decrement = id.child("decrement");
@@ -1352,6 +1495,31 @@ test "a click's release hides the ring, its press does not, and a press Escape c
     try testing.expectEqual(1, app.saves);
     try testing.expect(fixture.ui.focused(Ringed.save));
     try testing.expect(!Ringed.ringed(&fixture.ui, frame, Ringed.save));
+}
+
+test "a focused button draws the focus ring alike a table row and a code view, in the focus color and the ring width" {
+    var fixture: Fixture(Ui) = .{};
+    var app: Ringed = .{};
+    try Ringed.start(&fixture, &app);
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+
+    var frame = try driver.tabTo(&app, Ringed.declare, Ringed.save);
+    const ring = borderOf(frame, Ringed.save) orelse return error.NoRing;
+    try testing.expectEqual(tokens.colors.get(.focused).get(.focus), ring.color);
+    try testing.expectEqual(zui.Edges.all(tokens.focus_ring_width), ring.widths);
+    const button = frame.rectOf(Ringed.save).?;
+    for (frame.commands()) |command| {
+        if (command.id == Ringed.save.hash and command.payload == .border) {
+            try testing.expectApproxEqAbs(button.x - 4, command.bounds.x, 0.5);
+            try testing.expectApproxEqAbs(button.y - 4, command.bounds.y, 0.5);
+            try testing.expectApproxEqAbs(button.width + 8, command.bounds.width, 0.5);
+            try testing.expectApproxEqAbs(button.height + 8, command.bounds.height, 0.5);
+        }
+    }
+
+    frame = try driver.click(&app, Ringed.declare, Ringed.share);
+    try testing.expect(borderOf(frame, Ringed.share) == null);
 }
 
 test "a focused control keeps its ring while hovered, the hover's fill drawn with it" {

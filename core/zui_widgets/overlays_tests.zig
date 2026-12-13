@@ -1513,3 +1513,27 @@ pub fn EveryOverlay(comptime SkinnedWidgets: type) type {
         }
     };
 }
+
+fn scrimAlphaAt(frame: anytype, scrim_id: zui.Id) ?@TypeOf(frame.commands()[0].payload.rectangle.color.a) {
+    for (frame.commands()) |command| {
+        if (command.id == scrim_id.hash and command.payload == .rectangle) return command.payload.rectangle.color.a;
+    }
+    return null;
+}
+
+test "a dialog's scrim fades in alike a command palette's, each quarter of dialog_enter, to the scrim's own alpha" {
+    var fixture: Fixture(Ui) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    var app: Booking = .{};
+    _ = try driver.frame(&app, Booking.declare, &.{});
+    _ = try driver.click(&app, Booking.declare, Booking.book);
+    driver.frame_interval_ns = @intFromFloat(tokens.motion.dialog_enter.duration * std.time.ns_per_s / 4);
+    const scrim_id = Booking.id.child("scrim");
+    try testing.expectEqual(158, color(.scrim).a);
+    for ([_]u8{ 91, 138, 156, 158, 158 }) |expected_alpha| {
+        const frame = try driver.frame(&app, Booking.declare, &.{});
+        try testing.expectEqual(expected_alpha, scrimAlphaAt(frame, scrim_id).?);
+    }
+}

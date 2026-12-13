@@ -989,3 +989,68 @@ test "a node graph audits clean with its selected node hovered, another hovered,
         }
     }
 }
+
+fn visibleLines(frame: *const Ui.Frame, lines: usize) struct { first: usize, last: usize } {
+    const body = frame.rectOf(log_body_id).?;
+    var first: usize = lines;
+    var last: usize = 0;
+    for (0..lines) |index| {
+        const line = frame.rectOf(lineId(index)) orelse continue;
+        if (line.y + line.height <= body.y + 0.5 or line.y >= body.y + body.height - 0.5) continue;
+        first = @min(first, index);
+        last = @max(last, index);
+    }
+    return .{ .first = first, .last = last };
+}
+
+test "Page Down in a code view 400 high scrolls by its height less a line" {
+    var fixture: Fixture = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    var console: Console = .{ .log = .{ .lines = 200 } };
+    _ = try driver.frame(&console, Console.declare, &.{});
+    _ = try driver.focus(&console, Console.declare, log_body_id);
+    const expected = [_]struct { first: usize, last: usize, offset: f32 }{
+        .{ .first = 14, .last = 30, .offset = 352 },
+        .{ .first = 29, .last = 44, .offset = 704 },
+        .{ .first = 44, .last = 59, .offset = 1056 },
+    };
+    for (expected) |page| {
+        _ = try driver.pressKeys(&console, Console.declare, &.{.page_down});
+        const frame = try driver.frame(&console, Console.declare, &.{});
+        const visible = visibleLines(frame, 200);
+        try testing.expectEqual(page.first, visible.first);
+        try testing.expectEqual(page.last, visible.last);
+        try testing.expectApproxEqAbs(page.offset, fixture.ui.scrollOffset(log_body_id)[1], 0.5);
+    }
+}
+
+test "a focused code view draws the focus ring alike a button and a table row, in the focus color and the ring width" {
+    var fixture: Fixture = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    var console: Console = .{ .log = .{ .lines = 40 } };
+    _ = try driver.frame(&console, Console.declare, &.{});
+    var frame = try driver.tabTo(&console, Console.declare, log_body_id);
+    const view = frame.rectOf(log_id).?;
+    var rings: usize = 0;
+    for (frame.commands()) |command| {
+        if (command.id != log_id.hash or command.payload != .border) continue;
+        rings += 1;
+        try testing.expectEqual(tokens.colors.get(.focused).get(.focus), command.payload.border.color);
+        try testing.expectEqual(zui.Edges.all(tokens.focus_ring_width), command.payload.border.widths);
+        try testing.expectApproxEqAbs(view.x - 4, command.bounds.x, 0.5);
+        try testing.expectApproxEqAbs(view.y - 4, command.bounds.y, 0.5);
+        try testing.expectApproxEqAbs(view.width + 8, command.bounds.width, 0.5);
+        try testing.expectApproxEqAbs(view.height + 8, command.bounds.height, 0.5);
+    }
+    try testing.expectEqual(1, rings);
+
+    _ = try driver.click(&console, Console.declare, lineId(2));
+    frame = try driver.focus(&console, Console.declare, log_body_id);
+    for (frame.commands()) |command| {
+        if (command.id == log_id.hash and command.payload == .border) try testing.expect(!command.payload.border.color.eql(tokens.colors.get(.focused).get(.focus)));
+    }
+}

@@ -2120,3 +2120,94 @@ test "every data component audits clean in every scheme and density" {
         }
     }
 }
+
+const VisibleRows = struct { first: usize, last: usize };
+
+fn visibleRows(frame: *const Ui.Frame, body: zui.Rect, rows: usize) VisibleRows {
+    var visible: VisibleRows = .{ .first = rows, .last = 0 };
+    for (0..rows) |index| {
+        const row = frame.rectOf(rowId(index)) orelse continue;
+        if (row.y + row.height <= body.y + 0.5 or row.y >= body.y + body.height - 0.5) continue;
+        visible.first = @min(visible.first, index);
+        visible.last = @max(visible.last, index);
+    }
+    return visible;
+}
+
+test "Page Down in a table 400 high moves its row by one page less a row, and scrolls only far enough to show it" {
+    var fixture: Fixture = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    var harbor: Harbor = undefined;
+    harbor.init(200);
+    _ = try driver.frame(&harbor, Harbor.declare, &.{});
+    _ = try driver.focus(&harbor, Harbor.declare, table_id.child("body"));
+    const expected = [_]struct { first: usize, last: usize, row: u64, offset: f32 }{
+        .{ .first = 0, .last = 8, .row = 7, .offset = 0 },
+        .{ .first = 6, .last = 14, .row = 14, .offset = 296 },
+        .{ .first = 13, .last = 21, .row = 21, .offset = 604 },
+    };
+    for (expected) |page| {
+        _ = try driver.pressKeys(&harbor, Harbor.declare, &.{.page_down});
+        const frame = try driver.frame(&harbor, Harbor.declare, &.{});
+        const visible = visibleRows(frame, frame.rectOf(table_id.child("body")).?, 200);
+        try testing.expectEqual(page.first, visible.first);
+        try testing.expectEqual(page.last, visible.last);
+        try testing.expectEqualSlices(u64, &.{page.row}, harbor.selection.keys());
+        try testing.expectApproxEqAbs(page.offset, fixture.ui.scrollOffset(table_id.child("body"))[1], 0.5);
+    }
+}
+
+test "a focused table row draws the focus ring alike a button and a code view, in the focus color and the ring width" {
+    var fixture: Fixture = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    var harbor: Harbor = undefined;
+    harbor.init(20);
+    _ = try driver.frame(&harbor, Harbor.declare, &.{});
+    _ = try driver.tabTo(&harbor, Harbor.declare, table_id.child("body"));
+    var frame = try driver.pressKeys(&harbor, Harbor.declare, &.{.down});
+    const row = frame.rectOf(rowId(0)).?;
+    var rings: usize = 0;
+    for (frame.commands()) |command| {
+        if (command.id != rowId(0).hash or command.payload != .border) continue;
+        rings += 1;
+        try testing.expectEqual(tokens.colors.get(.focused).get(.focus), command.payload.border.color);
+        try testing.expectEqual(zui.Edges.all(tokens.focus_ring_width), command.payload.border.widths);
+        try testing.expectApproxEqAbs(row.x - 4, command.bounds.x, 0.5);
+        try testing.expectApproxEqAbs(row.y - 4, command.bounds.y, 0.5);
+        try testing.expectApproxEqAbs(row.width + 8, command.bounds.width, 0.5);
+        try testing.expectApproxEqAbs(row.height + 8, command.bounds.height, 0.5);
+    }
+    try testing.expectEqual(1, rings);
+
+    _ = try driver.click(&harbor, Harbor.declare, rowId(1));
+    frame = try driver.frame(&harbor, Harbor.declare, &.{});
+    for (frame.commands()) |command| {
+        if (command.id == rowId(1).hash and command.payload == .border) try testing.expect(!command.payload.border.color.eql(tokens.colors.get(.focused).get(.focus)));
+    }
+}
+
+test "a command palette's scrim fades in alike a dialog's, each quarter of dialog_enter, to half the scrim's alpha" {
+    var fixture: Fixture = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    var studio: Studio = undefined;
+    studio.init();
+    _ = try driver.frame(&studio, Studio.declare, &.{});
+    _ = try driver.click(&studio, Studio.declare, .of("opener"));
+    driver.frame_interval_ns = @intFromFloat(tokens.motion.dialog_enter.duration * std.time.ns_per_s / 4);
+    try testing.expectEqual(158, tokens.colors.get(.idle).get(.scrim).a);
+    for ([_]u8{ 46, 69, 78, 79, 79 }) |expected_alpha| {
+        const frame = try driver.frame(&studio, Studio.declare, &.{});
+        for (frame.commands()) |command| {
+            if (command.id == palette_id.child("scrim").hash and command.payload == .rectangle) {
+                try testing.expectEqual(expected_alpha, command.payload.rectangle.color.a);
+                break;
+            }
+        } else return error.ScrimNotDrawn;
+    }
+}
