@@ -292,7 +292,6 @@ const Node = struct {
         return !self.state.disabled and self.actions.contains(action);
     }
 
-    /// A radio or an option is chosen, not toggled.
     fn offersToggle(self: *const Node) bool {
         return self.state.checked != null and !self.offersSelectionItem();
     }
@@ -1090,7 +1089,6 @@ const Element = struct {
         return win32.S_OK;
     }
 
-    /// An enabled text field is editable from the keyboard.
     fn textIsReadOnly(value: *uia.IValueProvider, read_only: *win32.BOOL) callconv(.winapi) HRESULT {
         return Value.object(value).answerFromNode(win32.BOOL, read_only, struct {
             fn answer(node: *const Node) win32.BOOL {
