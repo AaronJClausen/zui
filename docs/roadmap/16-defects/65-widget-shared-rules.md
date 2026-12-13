@@ -26,4 +26,10 @@ order, each a commit.
 
 **Spec.** §18.
 
-**Status.** Not started. Opened 2026-12-13.
+**Status.** In progress: items 08 and 09 of the plan landed in the
+orchestrated run of 2026-12-13 (tests pinning the keys, paging, focus
+ring and scrim; `zui_widgets` holding `decorationOf`, `focusShown`,
+`singleLine`, `faded`, `visibleRows`, `actionSteps`,
+`keyboard_scroll_step`, `page_share` and `ItemSource`, the data and
+views copies gone). Next: item 10, the roving choice and the overlay
+entrance.

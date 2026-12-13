@@ -84,7 +84,7 @@ slices it then.
 | `16-defects:62-windows-watched-names` The Windows file watch reports only UTF-8 names | waiting on Windows |
 | `16-defects:63-gpu-contract-checks` One set of contract checks for every GPU backend | not started |
 | `16-defects:64-gpu-test-support` One test window and test support for the GPU backends | not started |
-| `16-defects:65-widget-shared-rules` The widget modules share their focus, rows and keys | not started |
+| `16-defects:65-widget-shared-rules` The widget modules share their focus, rows and keys | in progress |
 | `16-defects:66-shared-build-helpers` Packages take core's options and the test card's modules from one place | not started |
 | `16-defects:67-app-text-adapter` The apps share one Text adapter | not started |
 | `16-defects:68-shared-bench-policy` Core and draw measure by one policy | not started |
