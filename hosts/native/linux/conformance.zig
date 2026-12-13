@@ -46,7 +46,6 @@ const UnshownWindow = struct {
             else => return err,
         };
         if (self.window_host.keyboard.keymap == null) try self.window_host.useKeymap(null);
-        // Places the pointer and the keyboard in the window without enter events.
         self.window_host.pointer_window = self.main();
         self.window_host.keyboard_window = self.main();
     }

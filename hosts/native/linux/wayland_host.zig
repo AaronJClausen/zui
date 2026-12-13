@@ -131,8 +131,7 @@ pub const WaylandHost = struct {
     const most_repeats_at_once = 4;
     const highest_keys_per_second = 1000;
 
-    /// What the events of one `wl_pointer.frame` say of the wheel, each pair by
-    /// `wl_pointer.axis`.
+    /// The wheel events of one `wl_pointer.frame`; each pair is indexed by `wl_pointer.axis`.
     const WheelFrame = struct {
         source: ?wayland.PointerAxisSource = null,
         notches: [2]?f32 = .{ null, null },
@@ -1232,7 +1231,6 @@ pub const WaylandHost = struct {
         self.wheel_frame.stopped[axis] = true;
     }
 
-    /// Ends the group of events that happened together.
     pub fn onPointerFrame(self: *Host) void {
         const frame = self.wheel_frame;
         self.wheel_frame = .{};
