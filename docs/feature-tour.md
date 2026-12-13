@@ -1,4 +1,4 @@
-AaronJClausen/zui · **main** @ 075fbbd · Zig 0.16
+AaronJClausen/zui · Zig 0.16
 
 # zui Feature Tour
 
@@ -7,13 +7,7 @@ each shown in the code you would write. The examples follow one running
 application: **Darkroom**, a photo library with albums, a thumbnail
 grid, a viewer and a settings panel.
 
-- **7** modules beside core
-- **3** renderers + 1 native host
-- **0** allocations after init
-- 4,096 boxes: ~57 µs declare, ~109 µs layout, at 3.7 GHz
-
-> **How to read the snippets.** Every zui name and signature is checked
-> against the source at this commit. Application names (`App`, `Photo`,
+> **How to read the snippets.** Application names (`App`, `Photo`,
 > `Fonts`, `decodeThumbnail` and so on) are made up for the example, and
 > the snippets were not compiled as a whole program.
 
@@ -78,9 +72,8 @@ pub fn main(init: std.process.Init) !void {
 }
 ```
 
-Limits are validated at compile time. For example, `state_slots` must be
-a power of two, and the message says so (see
-[compile errors](#compile-errors)).
+A limit that must be a power of two, such as `state_slots`, is checked
+at compile time (see [compile errors](#compile-errors)).
 
 <a id="elements"></a>
 
@@ -91,11 +84,9 @@ Each frame you declare a tree. `open` and `close` bracket a container,
 struct literal: `layout` sets direction, sizing, padding, gap and
 alignment, and `decoration` sets background, border and corner radius. A
 border's `between_children` draws a divider between each two children,
-centered in the gap, over the children and under the border; with no
-`widths` it draws the dividers alone. A border's `offset` draws it that
-far outside the element, as a focus ring, taking no space. Because
-`defer ui.close()` keeps the tree balanced, a helper function reads like
-markup.
+centered in the gap; with no `widths` it draws the dividers alone. A
+border's `offset` draws it that far outside the element, as a focus
+ring, taking no space. `defer ui.close()` keeps the tree balanced.
 
 `src/ui/shell.zig`
 
@@ -161,10 +152,10 @@ you want to query it, keep state on it, scroll it, or focus it.
 
 ### Sizing rules · *shipped*
 
-Each axis takes one `Sizing` rule, with optional `min` and `max`. The
-grow basis landed in `06-text-and-layout:07-grow-basis`: `grow` starts
-from the content and adds a share of the free space, and `grow_equal`
-shares the whole width, so columns come out equal whatever they hold.
+Each axis takes one `Sizing` rule, with optional `min` and `max`. `grow`
+starts from the content and adds a share of the free space, and
+`grow_equal` shares the whole width, so columns come out equal whatever
+they hold.
 
 | Rule | Behaves like | Use it for |
 |---|---|---|
@@ -261,8 +252,7 @@ its line. The row's fit width is one line, but it narrows to its widest
 child, and its height follows its lines, so it scrolls like any other
 content. Dividers go between the children of a line and between lines.
 Breakpoints need nothing more: branch on `ui.viewport()` or `rectOf` in
-your own code. Without the feature, `wrapChildren` fails to compile, and
-none of this is in your binary.
+your own code. Without the feature, `wrapChildren` fails to compile.
 
 `src/ui/tags.zig`
 
@@ -290,8 +280,7 @@ right, in Arabic).
 `zui.static` builds a `Style` at comptime and stores it in read-only
 memory. Elements reference it instead of copying it, so it costs one
 pointer per element. A `layout` or `decoration` set beside `style`
-replaces the style's. This is what brought 4,096 styled boxes down to
-about 28 µs to declare.
+replaces the style's.
 
 `src/ui/styles.zig`
 
@@ -332,23 +321,18 @@ fn photoCard(app: *App, ui: *Ui, photo: *const Photo, index: usize) void {
 `effects` points at a `zui.Effects`: a linear `gradient`, interpolated
 in OKLab, and a `shadow`, which with no offset is a glow. They take the
 shape of the element's decoration and its corner radius, and paint from
-the bottom up as shadow, background, gradient, then the element's
-content. A `backdrop_blur` is frosted glass: it blurs what zui drew
-beneath the element, within its rounded box, and lays its `tint` over
-it, painted between the shadow and the background. A renderer that does
-not declare `.backdrop_blur` draws the tint alone, so pick a tint that
-reads well unblurred. The GPU renderer blurs it; the terminal renderer
-draws the tint. The effects are copied when the element is declared, so
-a pointer to a local works, and an element without effects pays nothing
-for them, nor does a frame without any. Up to `limits.max_effects`
-elements a frame keep their effects, 256 by default; past it, an element
-is drawn without them and the diagnostics name the limit. A renderer
-that declares `.gradient` and `.shadow` in `zui_commands` gets those
-commands. For any other renderer, a gradient is lowered to a rectangle
-in its middle color and a shadow to nothing, and
-`frame.diagnostics.lowered` names what was lowered. The GPU renderer
-draws both and the backdrop blur, and the tour shows them on its Light &
-Depth screen; the terminal renderer draws the lowered forms.
+the bottom up as shadow, backdrop blur, background, gradient, then the
+element's content. A `backdrop_blur` is frosted glass: it blurs what zui
+drew beneath the element, within its rounded box, and lays its `tint`
+over it. The effects are copied when the element is declared, so a
+pointer to a local works. Up to `limits.max_effects` elements a frame
+keep their effects, 256 by default; past it, an element is drawn without
+them and the diagnostics name the limit. A renderer that declares
+`.gradient` and `.shadow` in `zui_commands` gets those commands. For any
+other renderer, a gradient is lowered to a rectangle in its middle color
+and a shadow to nothing, and `frame.diagnostics.lowered` names what was
+lowered. A renderer that does not declare `.backdrop_blur` draws the
+tint alone, so pick a tint that reads well unblurred.
 
 `src/ui/viewer.zig`
 
@@ -397,15 +381,13 @@ fn photoCard(ui: *Ui, photo: *const Photo) void {
 rotation about an `origin` inside the element's box, applied to the
 element, its other effects and everything inside it as they are painted.
 Layout ignores it, so `rectOf` is still the box the element was laid out
-in and its neighbours stay put, which suits animation: a dialog that
-grows in, a card that tilts while dragged. A pointer hits a transformed
-element where it is drawn, through nested transforms and the clips
-around them. A renderer that declares `.transform` gets
-`transform_begin` and `transform_end` around the element's commands, and
-`affine(bounds)` maps its units to its parent's; for any other, the
-element is drawn and hit as laid out, and `frame.diagnostics.lowered`
-names `.transform`. The GPU renderer draws transforms, on the tour's
-Transforms screen; the terminal renderer draws the element as laid out.
+in and its neighbours stay put. A pointer hits a transformed element
+where it is drawn, through nested transforms and the clips around them.
+A renderer that declares `.transform` gets `transform_begin` and
+`transform_end` around the element's commands, and
+`Transform.affine(bounds)` maps the element as laid out to where it is
+painted. For any other renderer, the element is drawn and hit as laid
+out, and `frame.diagnostics.lowered` names `.transform`.
 
 `src/ui/import.zig`
 
@@ -443,13 +425,11 @@ gradient and over the shadow and backdrop blur, and a static style can
 carry one. Without a `MaterialHandle` the field is `void` and
 `Ui.Element`, `Ui.Decoration` and `Ui.Style` are `zui.Element`,
 `zui.Decoration` and `zui.Style`; with one they are the context's own,
-so a helper that returns an element names `Ui.Element`. The GPU
-renderers, `zui_gpu_renderer.Default` natively and `zui_webgl.Renderer`
-on the page, draw a pattern between two colors (`solid`, `sheen`,
-`aurora`) moved by a phase the application turns, as on the tour's
-Harbour map under *Satellite*, as `zui_gpu.Material`s, through
-`zui_gpu.Material.PatternMaterial`'s `material()`; Direct3D 12 still
-draws its fallback. The terminal renderer draws the fallback.
+so a helper that returns an element names `Ui.Element`.
+`zui_gpu_renderer.Default` and `zui_webgl.Renderer` take a
+`zui_gpu.Material`: a pattern between two colors (`solid`, `sheen`,
+`aurora`) moved by a phase the application turns, made by
+`zui_gpu.Material.PatternMaterial`'s `material()`.
 
 `src/ui/panels.zig`
 
@@ -489,9 +469,6 @@ commands as before. A shape the renderer does not draw is drawn round,
 and `frame.diagnostics.lowered_corner_shapes` names it.
 `zui.cornerShapeOf(payload)` reads a command's shape either way.
 `Tokens.look` gives each part its shape role's shape with its radius.
-The GPU renderers, native and the page's, trace all three, point for
-point alike; the terminal renderer draws them round. The renderer suite
-reads pixels near each shape's corners, where the three differ.
 
 `src/ui/albums.zig`
 
@@ -521,20 +498,17 @@ at the element's inset from that corner, the larger of its distances
 from the two sides, as laid out: `round` and `continuous` take the
 ancestor's drawn radius less the inset, so a card of radius 16 with
 padding 6 gives its filling child 10, and `chamfer` shortens its cut by
-(2 − √2) × the inset, keeping the cuts parallel. A corner the element
-does not reach, one farther in than the ancestor's radius, takes
-`minimum`, as does any radius below it; a child touching only a card's
-top edge follows only the top corners. A row or column without a
-decoration is passed over, and nested elements resolve outermost first,
-so a thumbnail in a panel in a card follows the panel. Emission resolves
-it, since only it knows both boxes, and every effect and border on the
-element takes the resolved corners. With the feature off the field holds
-nothing, a context's `Decoration` keeps its size and its frames cost the
-same, and declaring the field fails to compile with "zui:
-Decoration.nested_corners needs Config.features.nested_corners = true".
-With it on, `Ui.Decoration` is the context's own type, as it is with
-materials, so a `zui.Decoration` such as a look's is copied in field by
-field.
+(2 − √2) × the inset. A corner the element does not reach, one farther
+in than the ancestor's radius, takes `minimum`, as does any radius below
+it; a child touching only a card's top edge follows only the top
+corners. A row or column without a decoration is passed over, and nested
+elements resolve outermost first, so a thumbnail in a panel in a card
+follows the panel. Every effect and border on the element takes the
+resolved corners. With the feature off, declaring the field fails to
+compile with "zui: Decoration.nested_corners needs
+Config.features.nested_corners = true". With it on, `Ui.Decoration` is
+the context's own type, as it is with materials, so a `zui.Decoration`
+such as a look's is copied in field by field.
 
 `src/ui/library.zig`
 
@@ -542,7 +516,7 @@ field.
 const Ui = zui.Context(zui_app.contextConfig(Renderer, .{ .features = .{ .nested_corners = true } }));
 
 fn albumCard(ui: *Ui, album: *const Album) void {
-    ui.open(.{ .id = .of(album.name), .decoration = .{ .background = .rgb(0x23232d), .corner_radius = .all(16) }, .layout = .{ .direction = .top_to_bottom, .padding = .all(6), .gap = 6 } });
+    ui.open(.{ .id = .of(album.name), .decoration = .{ .background = .rgb(0x23232d), .corner_radius = .all(16) }, .layout = .{ .direction = .top_to_bottom, .padding = .all(6), .child_gap = 6 } });
     defer ui.close();
     ui.box(.{ .decoration = .{ .background = album.tint, .nested_corners = .{} }, .layout = .{ .sizing = .{ .width = .grow, .height = .fixed(120) } } });
     ui.box(.{ .decoration = .{ .background = .rgb(0x2e2e3a), .nested_corners = .{ .minimum = 4 } }, .layout = .{ .sizing = .{ .width = .grow, .height = .fixed(28) } } });
@@ -564,15 +538,9 @@ Every type that holds a color follows it: `Ui.Decoration`, `Ui.Border`,
 them. A host and a renderer that both declare `.scrgb_fp16` in
 `zui_output_formats` open the window with it in
 `WindowOptions.output_formats`, and the host picks it while its display
-shows HDR; `surface.format` says which it chose. the native Windows host
-picks it on a monitor in HDR and reports
-`ui.environment().hdr_headroom`, the monitor's peak over SDR white (1 in
-SDR), so a theme can tell how bright a highlight may go. The GPU
-renderer draws that window into a half-float scRGB swapchain, with SDR
-white where other windows show theirs, and the native
-hosts'`zig build hdr` shows two and four times SDR white beside it,
-measured off the desktop at 2.00× and 4.00×. The renderer suite reads an
-FP16 target back and expects HDR white there at four times SDR white.
+shows HDR; `surface.format` says which it chose. The host reports
+`ui.environment().hdr_headroom`, the display's peak over SDR white (1 in
+SDR), so a theme can tell how bright a highlight may go.
 
 `src/ui/exposure.zig`
 
@@ -638,10 +606,8 @@ fn tagChip(ui: *Ui, tag: []const u8) void {
 `ui.text` copies its bytes into the frame, so the caller's buffer can be
 reused immediately. A `TextStyle` carries font, size, letter spacing,
 line height, color, wrap mode and alignment. Measurements go through two
-caches, one per segment and one per whole string, so warm text costs one
-lookup. Text that fits on one line is laid out without walking its
-words. With a thread-safe text contract, a cold frame with many misses
-measures them in parallel, which is 4.3× as fast on 10 cores.
+caches, one per segment and one per whole string. With a thread-safe
+text contract, a cold frame with many misses measures them in parallel.
 
 - `ui.text`
 - `Ui.TextStyle`
@@ -688,9 +654,10 @@ reaches the text contract.
 zui's core never touches fonts. You give it a type with `zuiMeasure`,
 and optionally `zui_thread_safe` to allow parallel measurement and
 `zuiSegment` to report where a paragraph may break. Without
-`zuiSegment`, text breaks after spaces. With it, CJK and Thai wrap
-between characters. A misspelled declaration such as `zui_threadsafe` is
-a compile error rather than silently ignored.
+`zuiSegment`, text breaks after spaces. With it, the type chooses the
+break points, so CJK and Thai can wrap between characters. A misspelled
+declaration such as `zui_threadsafe` is a compile error rather than
+silently ignored.
 
 `src/fonts.zig`
 
@@ -726,19 +693,19 @@ pub const Fonts = struct {
 read and rasterized in Zig, laid out through `zui_glyphs`, whose one
 layout both measures a run and tells every renderer where to draw each
 glyph, so text is drawn where it was measured. Given no fonts it draws
-in Atkinson Hyperlegible Regular as font 0; `zui_fonts` bundles that,
-its bold, italic and bold italic, and Liberation Mono, and only the ones
+in Atkinson Hyperlegible Regular as font 0. `zui_fonts` bundles Atkinson
+Hyperlegible in regular, bold, italic and bold italic, Liberation Mono,
+Comic Neue regular and bold, and a subset of Tabler Icons; only the ones
 you reference are embedded. Each renderer declares how it places glyphs,
 on the pixel grid or one per terminal cell, and the text lays out for
-it; a renderer has no fonts of its own, so the same typefaces draw on
-the GPU and CPU renderers, the browser and the terminal, and text in a
-font the text lacks is not drawn. Its fingerprint covers its fonts and
-placement, so a remote renderer with other fonts refuses your stream.
-The `zui` dependency re-exports it: `zui.module("zui_truetype")`. Every
-face of a collection loads: `Face.countIn(bytes)` says how many a `.ttc`
-holds and `text.addFontInCollection(bytes, 1)` adds its second. Bytes
-that are not a font are refused with `error.InvalidFont`, and a
-malformed glyph is drawn blank, never read past the font's end.
+it; a renderer has no fonts of its own. Its fingerprint covers its fonts
+and placement, so a remote renderer with other fonts refuses your
+stream. The `zui` dependency re-exports it:
+`zui.module("zui_truetype")`. Every face of a collection loads:
+`Face.countIn(bytes)` says how many a `.ttc` holds and
+`text.addFontInCollection(bytes, 1)` adds its second. Bytes that are not
+a font are refused with `error.InvalidFont`, and a malformed glyph is
+drawn blank, never read past the font's end.
 
 `src/typefaces.zig`
 
@@ -783,14 +750,14 @@ and hit-test like any box. Give an image its `natural_size` and a `fit`
 image takes it, keeping its proportions when its width grows or is
 squeezed. Its `tint` is multiplied into its pixels and its
 `corner_radius` rounds each corner; both reach the renderer in the
-`image` command, and the GPU renderer draws them.
+`image` command.
 
 `src/ui/viewer.zig`
 
 ```zig
 const HistogramPayload = struct { photo_id: u64, channel: Channel };
 
-pub const Ui = zui.Context(.{ .Text = Fonts, .ImageHandle = Texture, .CustomData = HistogramPayload });
+pub const Ui = zui.Context(.{ .Text = Fonts, .ImageHandle = Texture, .CustomData = HistogramPayload, .FontId = Fonts.Face });
 
 fn viewer(app: *App, ui: *Ui, photo: *const Photo, texture: Texture) void {
     ui.open(.{ .id = .of("viewer"), .layout = .{ .direction = .top_to_bottom, .sizing = .grow_both, .child_alignment = .{ .x = .center } } });
@@ -824,8 +791,8 @@ finished frame, and a new one wakes an idle UI, which draws it at the
 next display frame. The GPU, CPU and WebGL renderers show pixels written
 on the processor. With `.streams = .{ .on_device = 1 }` in the GPU
 renderer's options, a `.gpu` producer draws straight into the stream's
-textures with Vulkan, OpenGL or Direct3D 12, on the device `make`
-returns.
+textures with Vulkan, OpenGL, OpenGL ES or Direct3D 12, on the `device`
+that `make` returns.
 
 `src/minimap.zig`
 
