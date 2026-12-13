@@ -1,6 +1,3 @@
-//! The tour declaring a frame on `wasm32-freestanding`, as a browser's
-//! worker runs it, drawn by a renderer that draws every command.
-
 const std = @import("std");
 const zui = @import("zui");
 const zui_truetype = @import("zui_truetype");

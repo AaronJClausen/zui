@@ -1,5 +1,4 @@
 .{
-    // The shell: the title bar.
     .title_port_label = "Port",
     .title_search_button = "Search   Ctrl+K",
     .clock_label = "Port clock",
@@ -23,7 +22,6 @@
     .caption_restore = "Restore",
     .close_button = "Close",
 
-    // The shell: the banner, the page header, the rail and the role strip.
     .banner_message = "TRAINING ENVIRONMENT · {speed:text.24} · scenario \"{scenario:text.24}\"",
     .banner_scenario_label = "Scenario",
     .view_options_label = "View options",
@@ -31,7 +29,6 @@
     .role_strip_vessel = "Captain portal · MV {vessel:text.32}",
     .vessel_with_prefix = "MV {vessel:text.32}",
 
-    // The shell: the status bar and the performance readout.
     .status_label = "Status",
     .status_diagnostics_ok = "Diagnostics ok",
     .status_diagnostics_problems = .{
@@ -53,7 +50,6 @@
     .performance_loop_wait = "wait",
     .performance_loop_live = "live",
 
-    // The shell: the command palette and the dialogs.
     .palette_placeholder = "Search pages and commands",
     .palette_label = "Commands",
     .palette_group_pages = "Pages",
@@ -83,7 +79,6 @@
     .about_frame_label = "A frame: declare, lay out, draw, then sleep until something changes",
     .about_wave_label = "A wave",
 
-    // The shell: the watch.
     .watch_title = "Watch",
     .watch_compare = "Compare",
     .watch_compare_label = "Compare with a game loop",
@@ -97,7 +92,6 @@
         .other = "{count:int} frames in the last minute · a 60 Hz loop would have drawn {loop:int}",
     },
 
-    // The rail's sections and the roles.
     .section_operations = "Operations",
     .section_cargo = "Cargo",
     .section_systems = "Systems",
@@ -107,7 +101,6 @@
     .role_harbourmaster = "Harbourmaster",
     .role_captain = "Captain",
 
-    // The pages' names and what each is for.
     .dashboard_title = "Dashboard",
     .dashboard_tagline = "What the shift needs to know right now",
     .schedule_title = "Schedule",
@@ -137,7 +130,6 @@
     .voyage_plan_title = "Voyage plan",
     .voyage_plan_tagline = "Her passage as the model sails it, and a delay reported",
 
-    // Sea state 9.
     .clickable_chaos_pause = "Pause the wave",
     .clickable_chaos_resume = "Resume the wave",
     .clickable_chaos_outline_layout = "Outline where layout put them",
@@ -157,7 +149,6 @@
     },
     .clickable_chaos_explanation = "Layout never moves: each card is painted turned and scaled, and zui inverts the same transform to find which card the pointer is over, so a corner that swings into a neighbour's box still belongs to its own card.",
 
-    // Incidents.
     .incidents_recorded_heading = "RECORDED",
     .incidents_live_heading = "IN THIS RUN",
     .incidents_none_yet = "None yet.",
@@ -219,7 +210,6 @@
         .other = "From {from:text.8} with {tugs:int} tugs: not yet alongside at {until:text.8}",
     },
 
-    // Handbook.
     .handbook_sections_label = "Sections",
     .handbook_views_label = "View",
     .handbook_compact_cards = "Compact cards",
@@ -334,7 +324,6 @@
     .handbook_for_developers_example_body = "Its sections are tabs, its views a groove, and the trail above it follows both.",
     .handbook_for_developers_example_note = "Below its procedures: what each page leans on, and a log of the gestures made on its pad.",
 
-    // Settings.
     .settings_sections_label = "Settings sections",
     .settings_section_profile = "Profile",
     .settings_section_appearance = "Appearance",
@@ -546,7 +535,6 @@
     .settings_version = "Version 1.0, training environment",
     .settings_zui_description = "The UI engine Berthline is built with.",
 
-    // Dashboard.
     .dashboard_kpi_in_port = "In port",
     .dashboard_kpi_waiting = "Waiting",
     .dashboard_kpi_berth_use = "Berth use",
@@ -684,7 +672,6 @@
     .dashboard_report_berth_vessel = "{berth:text.24} MV {vessel:text.32}, {phase:text.32}, {discharged:int} of {moves:int} moves",
     .dashboard_report_berth_free = "{berth:text.24} free",
 
-    // Telemetry.
     .telemetry_feed_ais = "AIS",
     .telemetry_feed_weather = "Weather",
     .telemetry_feed_crane = "Cranes",
@@ -736,7 +723,6 @@
     .telemetry_stream_kept = "{kept:int} kept of 4,096 · {published:int} published this run ·",
     .telemetry_stream_dropped = "{dropped:int} dropped, the stream full",
 
-    // Cargo flow.
     .cargo_flow_berth_title = "Berth {berth:text.24}",
     .cargo_flow_crane_title = "Crane {number:int}",
     .cargo_flow_yard_title = "Yard {block:text.8}",
@@ -794,7 +780,6 @@
     .cargo_flow_jam_deferred_by_grid = "deferred by the grid",
     .cargo_flow_jam_warming = "warming past its set point",
 
-    // Dues statement.
     .dues_introduction = "As the master sees it: each view is declared under her settings, as parameters of its subtree, while Berthline's stay as they are.",
     .dues_view_dark = "Dark",
     .dues_view_light = "Light",
@@ -816,7 +801,6 @@
     .dues_undo_settlement = "Undo the settlement",
     .dues_settle = "Settle {amount:text.32}",
 
-    // Vessels.
     .vessels_filter_in_port = "In port",
     .vessels_filter_inbound = "Inbound",
     .vessels_filter_anchored = "Anchored",
@@ -928,7 +912,6 @@
     .vessels_history_line = "{time:text.16}  {said:text.384}",
     .vessels_nothing_reported = "Nothing reported since you came on shift.",
 
-    // Schedule.
     .schedule_column_requested = "Requested",
     .schedule_column_inbound = "Inbound",
     .schedule_column_approach_queue = "Approach queue",
@@ -1037,7 +1020,6 @@
     .schedule_outbound_pilot_aboard = "outbound, pilot aboard",
     .schedule_outbound_pilot_away = "outbound, pilot away",
 
-    // Manifests.
     .manifests_status_on_board = "On board",
     .manifests_status_released = "Released",
     .manifests_status_discharged = "Discharged",
@@ -1145,7 +1127,6 @@
     .manifests_group_go = "Go",
     .manifests_group_view = "View",
 
-    // Inspections.
     .inspections_defect_dent = "dent, left side, 40 cm",
     .inspections_defect_door_seal = "door seal torn",
     .inspections_defect_corner_casting = "corner casting cracked",
@@ -1201,7 +1182,6 @@
     .inspections_decoding = "Decoding",
     .inspections_not_decoded = "not decoded",
 
-    // Captain portal.
     .captain_request_heading = "Request a berth at Saltmere",
     .captain_vessel = "Vessel",
     .captain_loa = "LOA",
@@ -1333,7 +1313,6 @@
     .captain_water_needed = "Water she needs",
     .captain_tide_chart = "Tide at Saltmere around her arrival, against the water she needs",
 
-    // Harbour map.
     .harbour_map_layer_traffic = "Traffic",
     .harbour_map_layer_tide = "Tide",
     .harbour_map_layer_weather = "Weather",

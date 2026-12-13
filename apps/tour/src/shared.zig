@@ -1,6 +1,3 @@
-//! What every screen of the tour shares, whatever draws it: its sources,
-//! screens and sections, typefaces and colors, and the text it measures with.
-
 const std = @import("std");
 const zui_glyphs = @import("zui_glyphs");
 const zui_fonts = @import("zui_fonts");
@@ -32,9 +29,6 @@ pub const Sources = struct {
     host_replies: host_services.ReplySource = .{},
 };
 
-/// Every screen of the tour, in the order the rail lists them, which
-/// Ctrl+1 to Ctrl+0 and Ctrl+PgUp/PgDn follow. A renderer that does not
-/// draw what a screen needs is not offered it: `Kit.offered_screens`.
 pub const Screen = enum {
     dashboard,
     schedule,
@@ -49,7 +43,6 @@ pub const Screen = enum {
     handbook,
     request_berth,
     voyage_plan,
-    /// Sea state 9, the easter egg, which no rail lists.
     clickable_chaos,
 
     pub const Info = struct {
@@ -58,21 +51,15 @@ pub const Screen = enum {
     };
 };
 
-/// The rail's headed sections, in its order.
 pub const Section = enum {
     operations,
     cargo,
     systems,
     more,
-    /// The captain portal's pages, which the rail shows alone, with More,
-    /// while a ship's master uses Berthline.
     captain,
-    /// What no rail and no list of pages shows.
     easter_egg,
 };
 
-/// What the Settings page sets that the tokens do not follow: the profile,
-/// the notifications, the units and where the performance readout shows.
 pub const Settings = struct {
     profile: Profile = .{},
     notifications: Notifications = .{},
@@ -80,8 +67,7 @@ pub const Settings = struct {
     performance_readout: PerformanceReadout = .status_bar,
     stress: Stress = .{},
 
-    /// Points the profile's fields at their buffers; `settings` stays put
-    /// from here on.
+    /// `settings` must stay put from here on.
     pub fn init(settings: *Settings) void {
         settings.* = .{};
         settings.profile.name = .init(&settings.profile.name_bytes, "Alex Sorensen");
@@ -97,8 +83,6 @@ pub const Profile = struct {
     role: Role = .harbourmaster,
 };
 
-/// Who is using Berthline: the duty harbourmaster, or a ship's master on
-/// the captain portal.
 pub const Role = enum {
     harbourmaster,
     captain,
@@ -119,7 +103,6 @@ pub const NotificationCategory = enum {
 
 pub const Delivery = enum { in_app, desktop, both, none };
 
-/// How the port's readouts show speed, depth and the time of day.
 pub const Units = struct {
     speed: Speed = .knots,
     depth: Depth = .metres,
@@ -128,21 +111,18 @@ pub const Units = struct {
 
     pub const Speed = enum { knots, kilometres_per_hour };
     pub const Depth = enum { metres, feet };
-    /// Port time is UTC+1.
-    pub const Clock = enum { port_time, utc };
+    pub const Clock = enum {
+        port_time,
+        utc,
+
+        pub const port_time_ahead_of_utc = std.time.s_per_hour;
+    };
     pub const Hours = enum { twenty_four, twelve };
 };
 
-/// Where the frame's performance shows.
 pub const PerformanceReadout = enum { hidden, status_bar, status_bar_and_strip };
 
-/// What *Settings › Developer › Stress scenarios* loads the Harbour map
-/// with, past the limits of what it draws and of the frame: the map draws
-/// what fits and says what it left out, and the frame's `Diagnostics`
-/// report what it dropped.
 pub const Stress = struct {
-    /// AIS targets tracked around the port besides its own vessels; the
-    /// map draws them up to its display limit.
     extra_vessels: u32 = 0,
     range_rings: u32 = 0,
 
@@ -154,9 +134,7 @@ pub const Stress = struct {
     }
 };
 
-/// A producer that runs only while the UI reads its source: the UI demands
-/// it each frame it reads, releases it once it stops, and the producer
-/// checks `keepGoing` before each publication.
+/// A producer that runs only while the UI reads its source.
 pub const DemandedProducer = struct {
     const Phase = enum(u8) { stopped, running, stopping };
 
@@ -189,8 +167,6 @@ pub const DemandedProducer = struct {
     }
 };
 
-/// The typefaces the tour's text is set in, each given to the font system
-/// once, in this order.
 pub const Typeface = enum {
     body,
     bold,
@@ -200,7 +176,6 @@ pub const Typeface = enum {
     comic_neue,
     comic_neue_bold,
 
-    /// The typeface's family name, as a screen shows it.
     pub fn name(typeface: Typeface) []const u8 {
         return switch (typeface) {
             .body => "Atkinson Hyperlegible",
@@ -226,15 +201,11 @@ pub const Typeface = enum {
     }
 };
 
-/// The font id `Renderer`'s contexts name a font by.
 pub fn FontIdOf(comptime Renderer: type) type {
     return if (@hasDecl(Renderer, "FontId")) Renderer.FontId else u16;
 }
 
-/// The tour's text contract: `FontSystem`, a font system's text such as
-/// `zui_truetype.Text`, given every `Typeface` by `init` and laid out
-/// for the placement `Renderer` draws. Its `fonts` are the ids adding them
-/// returned.
+/// `FontSystem`, such as `zui_truetype.Text`, given every `Typeface` and laid out for the placement `Renderer` draws.
 pub fn Text(comptime FontSystem: type, comptime Renderer: type) type {
     comptime checkFontSystem(FontSystem);
     const FontId = FontIdOf(Renderer);
@@ -242,7 +213,6 @@ pub fn Text(comptime FontSystem: type, comptime Renderer: type) type {
         const Self = @This();
         pub const zui_thread_safe = @hasDecl(FontSystem, "zui_thread_safe") and FontSystem.zui_thread_safe;
 
-        /// The id of each `Typeface` in the font system.
         pub const Fonts = std.enums.EnumFieldStruct(Typeface, FontId, null);
 
         font_system: FontSystem = .{},
@@ -270,7 +240,6 @@ pub fn Text(comptime FontSystem: type, comptime Renderer: type) type {
             return self.font_system.zuiFingerprint();
         }
 
-        /// The font system's fonts, for a renderer that draws them.
         pub fn glyphFonts(self: *const Self) zui_glyphs.Fonts {
             return .of(&self.font_system);
         }
@@ -285,9 +254,6 @@ fn checkFontSystem(comptime FontSystem: type) void {
     }
 }
 
-/// What the Harbour map's sea is drawn with: `Material` itself, or the
-/// `PatternMaterial` it declares, which makes a `Material` with
-/// `material()`, as `zui_gpu.Material` does.
 pub fn PatternMaterialOf(comptime Material: type) type {
     const declares_pattern = switch (@typeInfo(Material)) {
         .@"struct", .@"union", .@"enum", .@"opaque" => @hasDecl(Material, "PatternMaterial"),
@@ -296,9 +262,7 @@ pub fn PatternMaterialOf(comptime Material: type) type {
     return if (declares_pattern) Material.PatternMaterial else Material;
 }
 
-/// Whether `Material` is a pattern between two colors, as the Harbour map
-/// draws one: `.pattern` from its `Pattern` enum, `.first` and
-/// `.second`, `.phase` in turns and `.scale` in layout units.
+/// Whether `Material` is a pattern between two colors: `.pattern` from its `Pattern` enum, `.first` and `.second`, `.phase` in turns and `.scale` in layout units.
 pub fn offersPatterns(comptime Material: type) bool {
     if (@typeInfo(Material) != .@"struct" or !@hasDecl(Material, "Pattern") or @typeInfo(Material.Pattern) != .@"enum") return false;
     for ([_][]const u8{ "pattern", "first", "second", "phase", "scale" }) |field| {
@@ -307,12 +271,8 @@ pub fn offersPatterns(comptime Material: type) bool {
     return @FieldType(Material, "pattern") == Material.Pattern;
 }
 
-/// Each color role's color at rest, from the tokens the tour resolved:
-/// `colors.get(.on_surface)`.
 pub const Colors = std.EnumArray(zui.design.ColorRole, zui.Color);
 
-/// What a color marks, with the roles that draw it as a fill, as a
-/// container with text on it, or as text on a surface.
 pub const Emphasis = enum {
     neutral,
     accent,
@@ -340,7 +300,6 @@ pub const Emphasis = enum {
         });
     }
 
-    /// Text on `container`.
     pub fn onContainer(emphasis: Emphasis, colors: Colors) zui.Color {
         return colors.get(switch (emphasis) {
             .neutral => .on_secondary_container,
@@ -351,7 +310,6 @@ pub const Emphasis = enum {
         });
     }
 
-    /// Text on any surface.
     pub fn text(emphasis: Emphasis, colors: Colors) zui.Color {
         return colors.get(switch (emphasis) {
             .neutral => .on_surface_muted,
@@ -383,8 +341,6 @@ pub const Tone = enum {
     }
 };
 
-/// Environment changes the application makes up, for the host to append to
-/// the next frame record's events as if the OS had reported them.
 pub const EnvironmentQueue = struct {
     changes: [16]zui.EnvironmentChange = undefined,
     count: usize = 0,
@@ -402,8 +358,7 @@ pub const EnvironmentQueue = struct {
     }
 };
 
-/// A color around the hue wheel, for things that should look different
-/// from their neighbours. `hue` wraps at 1.
+/// `hue` wraps at 1.
 pub fn hueColor(hue: f32, saturation: f32, value: f32) zui.Color {
     const wrapped = hue - @floor(hue);
     const sector = wrapped * 6;

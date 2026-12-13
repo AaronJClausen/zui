@@ -1,7 +1,3 @@
-//! Berthline's shell: a title bar, the training banner, a rail of pages in
-//! sections, the page with its header, and a status bar whose performance
-//! readout opens the performance panel.
-
 const std = @import("std");
 const zui = @import("zui");
 const zui_widgets = @import("zui_widgets");
@@ -24,11 +20,8 @@ const caption_glyph_side = 10;
 /// A caption glyph's line, drawn as an icon is, which no border width thins.
 const caption_glyph_stroke = 1;
 const loop_dot_side = 8;
-/// The performance panel's counters scroll in no less than this, however
-/// short the window.
 const performance_panel_least_room = 120;
-/// What the panel takes around its counters above the readout: its title,
-/// its padding, its gap to the readout and the window's margin.
+/// The panel's title, padding, gap to the readout and window margin.
 const performance_panel_chrome = 120;
 const strip_sparkline_height = 28;
 const shortcut_keys_width = 190;
@@ -37,10 +30,8 @@ const frame_step_link_width = 12;
 const wave_height = 28;
 const wave_bars = 24;
 
-const port_time_ahead_of_utc = std.time.s_per_hour;
 const seconds_per_day = std.time.s_per_day;
 const port_names = [_][]const u8{ "Port of Saltmere", "Brennock" };
-/// The scenario each of `port_names` loads.
 const port_scenario_indices = [port_names.len]u8{ scenarioIndex(&port_model.scenarios.spring_tides), scenarioIndex(&port_model.scenarios.quiet_sunday) };
 const scenario_names = names: {
     var names: [port_model.scenarios.all.len][]const u8 = undefined;
@@ -107,85 +98,41 @@ const ids = zui.ids(.{
     "watch.frames",
 });
 
-/// The id of the area every screen lays out in.
 pub const stage_id = ids.stage;
-/// The id of the rail's `navigationList` of screens; its row for a screen
-/// is `rail_screens_id.indexedChild("item", RailRows(kit).rowOf(screen))`.
 pub const rail_screens_id = ids.@"rail.screens";
-/// The id of the tour's outermost element.
 pub const root_id = ids.root;
-/// The id of the rail of pages along the window's leading side.
 pub const rail_id = ids.rail;
-/// The id of the title bar along the top of the window.
 pub const title_bar_id = ids.title_bar;
-/// The id of the training environment's banner below the title bar.
 pub const banner_id = ids.banner;
-/// The id of the title bar's search box, which opens the command palette.
 pub const search_id = ids.search;
-/// The id of the command palette, which the search box and Ctrl+K open.
 pub const palette_id = ids.palette;
-/// The id of the title bar's port clock, tide and wind readouts.
 pub const port_readout_ids = [_]zui.Id{ ids.clock, ids.tide, ids.wind };
-/// The id of the button around the user's avatar, which opens the account
-/// menu, `account_menu_id`.
 pub const account_id = ids.account;
 pub const account_menu_id = ids.@"account.menu";
-/// The id of the dialog listing every keyboard shortcut.
 pub const shortcuts_dialog_id = ids.shortcuts;
-/// The id of the dialog *Sign out* opens.
 pub const sign_out_dialog_id = ids.sign_out;
-/// The id of the *About zui* dialog, which the account menu, the command
-/// palette and Settings › About open.
 pub const about_dialog_id = ids.about;
-/// The wave in *About zui*: three clicks show Sea state 9 where the
-/// renderer draws transforms.
 pub const about_wave_id = ids.@"about.wave";
-/// How many clicks on the wave show Sea state 9.
 pub const wave_clicks_to_make_waves = 3;
-/// What, typed into the command palette, offers Sea state 9.
 pub const make_waves_query = "make waves";
-/// The id of the page header's button that opens the screen's own
-/// toggles, in the popover `view_options_panel_id`.
 pub const view_options_id = ids.view_options;
 pub const view_options_panel_id = ids.@"view_options.panel";
-/// The id of the strip of the last frames, docked above the status bar.
 pub const strip_id = ids.strip;
-/// The id of the status bar along the bottom of every screen.
 pub const status_bar_id = ids.status_bar;
-/// The status bar's amber warning, shown while the last frame's
-/// `Diagnostics` are not ok, which opens the performance panel.
 pub const diagnostics_warning_id = ids.@"status.diagnostics";
-/// The status bar's port readouts: the connection, the vessels tracked and
-/// the grid's load.
 pub const port_status_ids = [_]zui.Id{ ids.@"status.connection", ids.@"status.vessels", ids.@"status.grid" };
-/// The id of the banner's *Scenario* dropdown, which restarts the model.
 pub const scenario_dropdown_id = ids.@"banner.scenario";
-/// The id of the title bar's port switcher.
 pub const port_switcher_id = ids.port;
-/// The id of the status bar's performance readout, which opens the
-/// performance panel. Its readouts are `performance_readout_ids`.
 pub const performance_readout_id = ids.performance;
-/// The readouts in the performance readout: the loop's state, the last
-/// frame's time and the frames of the last second.
 pub const performance_readout_ids = [_]zui.Id{ ids.@"performance.loop", ids.@"performance.frame_time", ids.@"performance.frame_rate" };
-/// The id of the performance panel's `popover`; its panel is
-/// `performance_panel_id.child("panel")`.
 pub const performance_panel_id = ids.@"performance.panel";
-/// The id of the performance panel's `scrollArea`, which holds its counters.
 pub const performance_counters_id = ids.@"performance.scroll";
 
-/// The watch's pinned `popover` above the status bar; its panel is
-/// `watch_id.child("panel")`.
 pub const watch_id = ids.watch;
 pub const watch_close_id = ids.@"watch.close";
-/// The watch's *Compare* toggle, which declares a frame at every refresh.
 pub const watch_compare_id = ids.@"watch.compare";
-/// The watch's readouts: the port clock, the tide, the wind, the next
-/// arrival's countdown and the grid's load.
 pub const watch_readout_ids = [_]zui.Id{ ids.@"watch.clock", ids.@"watch.tide", ids.@"watch.wind", ids.@"watch.arrival", ids.@"watch.grid" };
 
-/// The frames declared in each of the last 60 seconds of the tour's
-/// clock, as the watch counts them.
 pub const FramesPerMinute = struct {
     per_second: [60]u32 = @splat(0),
     /// The whole second the newest count is of.
@@ -214,13 +161,8 @@ pub const FramesPerMinute = struct {
     }
 };
 
-/// What a custom title bar's caption button asks of the window, for
-/// whoever holds the host.
 pub const WindowRequest = enum { minimize, toggle_maximized, close };
 
-/// The keys that reach `screen`, as the rail and the command palette
-/// show them: Ctrl+, for Settings, F1 for the Handbook, a digit for the
-/// first ten.
 pub fn ShortcutOf(comptime kit: type) type {
     return struct {
         pub fn of(comptime screen: Screen) []const u8 {
@@ -231,9 +173,7 @@ pub fn ShortcutOf(comptime kit: type) type {
     };
 }
 
-/// The tour's state and its declaration of a frame, through `kit`, a
-/// `Kit`. Whoever runs it hands it the frames: `zui_tour.App` through
-/// `zui_app`, or a test or a worker that begins and ends them itself.
+/// The tour's state and its declaration of each frame it is handed, through `kit`, a `Kit`.
 pub fn Tour(comptime kit: type) type {
     const Ui = kit.Ui;
     const Shell = kit.Shell;
@@ -254,10 +194,10 @@ pub fn Tour(comptime kit: type) type {
         settings: ScreenOf(.settings, "SettingsPage", @import("screens/settings.zig")),
         handbook: ScreenOf(.handbook, "Handbook", @import("screens/handbook.zig")),
         clickable_chaos: ScreenOf(.clickable_chaos, "ClickableChaos", @import("screens/clickable_chaos.zig")),
-        /// Both of the captain portal's pages, which share her vessel and her draft.
+        /// Both captain portal pages, which share one vessel and draft.
         captain_portal: ScreenOf(.request_berth, "CaptainPortal", @import("screens/captain_portal.zig")),
 
-        /// `void` for a screen the renderer is not offered, so it costs nothing.
+        /// `void` for a screen the renderer is not offered.
         fn ScreenOf(comptime screen: Screen, comptime name: []const u8, comptime file: type) type {
             return if (kit.offers(screen)) @field(file.Using(kit), name) else void;
         }
@@ -274,10 +214,8 @@ pub fn Tour(comptime kit: type) type {
         io: std.Io,
         sources: shared.Sources = .{},
         port_feed: port_feed.PortFeed = undefined,
-        /// This frame's snapshot, read as the frame began.
         port_snapshot: *const port_feed.Snapshot = undefined,
         telemetry_frames_unread: u64 = std.math.maxInt(u64),
-        /// A scenario to start the model on after this frame.
         pending_scenario_index: ?u8 = null,
         screens: Screens,
         current: Screen = kit.offered_screens[0],
@@ -285,40 +223,30 @@ pub fn Tour(comptime kit: type) type {
         perf: Perf = .{},
         environment_changes: shared.EnvironmentQueue = .{},
         wakes: std.atomic.Value(u32) = .init(0),
-        /// The tour's messages, in the language the environment's locale
-        /// names.
         messages: Messages = undefined,
         messages_memory: [messages_module.memory_bytes]u8 = undefined,
-        /// The host's waker, which a producer's wake is passed on to.
         host_waker: ?zui.Waker = null,
         started_at: zui.Instant,
         fonts: kit.Fonts,
-        /// The tour's fonts of each face, which every design is set in.
         typefaces: zui.design.Typefaces = .initFill(null),
-        /// Set in `typefaces` from `init` on.
+        /// `appearance.typefaces` points at `typefaces` after `init`.
         appearance: kit.AppearanceState = kit.appearance_offered,
-        /// The environment as the host reported it, the system's, which
-        /// the tour's own environment changes do not reach. Dark until a
-        /// host reports a theme, so the tour opens dark where none does.
+        /// As the host reported it, without the tour's own changes.
+        /// Dark until a host reports a theme, so the tour opens dark where none does.
         system_environment: zui.Environment = .{ .theme = .dark },
         settings: shared.Settings = .{},
-        /// The role the rail last showed the pages of.
         shown_role: shared.Role = .harbourmaster,
-        /// Berth requests filed this session, and how many of them the
-        /// harbourmaster had when the notifications were last open.
         requests_filed: u32 = 0,
+        /// `requests_filed` when the harbourmaster last had the notifications open.
         requests_seen: u32 = 0,
         /// The serial of the vessel whose request was filed last, or 0.
         latest_request_serial: u32 = 0,
 
         zoom: f32 = 1,
-        /// Refreshes the status bar once a second through `requestFrameAt`,
-        /// so an idle tour still shows its counters moving.
+        /// Asks for a frame each second, so an idle tour's counters still move.
         heartbeat: bool = true,
-        /// Declares a frame at every display refresh, to watch the costs live.
+        /// Asks for a frame at every display refresh.
         live: bool = false,
-        /// The performance panel, which the status bar's readout and Ctrl+I
-        /// open and close.
         performance_open: bool = false,
         shown_port_index: usize = 0,
         palette_open: bool = false,
@@ -329,40 +257,27 @@ pub fn Tour(comptime kit: type) type {
         shortcuts_open: bool = false,
         sign_out_open: bool = false,
         about_open: bool = false,
-        /// The command palette chose *About zui*, which opens once the
-        /// palette has given the focus back.
         open_about_after_palette: bool = false,
-        /// Clicks on About zui's wave since it opened.
         wave_clicks: u8 = 0,
-        /// The page Escape on Sea state 9 goes back to.
         screen_before_easter_egg: Screen = kit.offered_screens[0],
         view_options_open: bool = false,
-        /// Dismissed for the rest of the session.
         banner_dismissed: bool = false,
-        /// The watch, a panel pinned above the status bar where the tour
-        /// opens no window of its own.
         watch_open: bool = false,
-        /// Declares a frame at every refresh while the watch is open, as a
-        /// game loop would.
+        /// Asks for a frame at every refresh while the watch is open.
         watch_compare: bool = false,
         watch_frames: FramesPerMinute = .{},
         toast_storage: [4]zui_widgets.ToastEntry = undefined,
         toasts: zui_widgets.ToastQueue = undefined,
-        /// What a caption button asked of the window in this frame, for
-        /// whoever holds the host to do and clear.
+        /// For whoever holds the host to do and clear.
         window_request: ?WindowRequest = null,
-        /// What the pages asked of the host's clipboard and file dialogs,
-        /// for whoever holds the host to call.
         host_services: shared.host_services.HostServices = .{},
-        /// `zui_debug`'s panel over the tour, which F12 toggles.
         zui_debug_open: bool = false,
         zui_debug_inspector: kit.Inspector = if (kit.Inspector == void) {} else .{},
-        /// Advances to the next screen every this many zui frames, for smoke tests.
+        /// Frames on each screen before the next, for smoke tests.
         cycle_every: ?u32 = null,
         frames_on_screen: u32 = 0,
 
-        /// `fonts` are the ids `kit.Text.init` gave the tour's typefaces.
-        /// The tour stays where it is from here on.
+        /// The tour must stay put from here on.
         pub fn init(tour: *Self, io: std.Io, started_at: zui.Instant, fonts: kit.Fonts) void {
             tour.* = .{ .io = io, .started_at = started_at, .fonts = fonts, .screens = undefined, .typefaces = kit.typefacesOf(fonts) };
             tour.appearance.typefaces = &tour.typefaces;
@@ -378,18 +293,14 @@ pub fn Tour(comptime kit: type) type {
             }
         }
 
-        /// Shows the tour in the language `tag` names, now and against the
-        /// host's locale: the same locale is also asked for as an environment
-        /// change, which the messages follow after any the host reported.
+        /// Also asks for the locale as an environment change, so it outlasts any the host reported.
         pub fn chooseLanguage(tour: *Self, tag: []const u8) void {
             tour.messages.select(tag);
             tour.environment_changes.push(.{ .locale = zui.Locale.parse(tag) catch .default });
         }
 
-        /// Keeps the environment the host reports in `events`, before the
-        /// tour's own changes are appended to them, and follows each change
-        /// of reduced motion the user fixed with the user's value, since
-        /// core reads it from the environment.
+        /// Call before the tour's own changes are appended to `events`.
+        /// Reasserts a reduced motion the user fixed, since core reads it from the environment.
         pub fn followSystem(tour: *Self, events: []const zui.Event) void {
             for (events) |event| switch (event) {
                 .environment => |change| {
@@ -403,7 +314,6 @@ pub fn Tour(comptime kit: type) type {
             };
         }
 
-        /// Stops every producer, so the sources outlive them.
         pub fn deinit(tour: *Self) void {
             tour.port_feed.deinit();
             inline for (@typeInfo(Screens).@"struct".fields) |field| {
@@ -411,29 +321,22 @@ pub fn Tour(comptime kit: type) type {
             }
         }
 
-        /// Shows `screen`, or the first in the rail if this renderer is not
-        /// offered it.
         pub fn show(tour: *Self, screen: Screen) void {
             tour.current = if (std.mem.indexOfScalar(Screen, kit.offered_screens, screen) != null) screen else kit.offered_screens[0];
             tour.frames_on_screen = 0;
             tour.view_options_open = false;
         }
 
-        /// Opens the watch: the port clock, the tide, the wind, the next
-        /// arrival and the grid, in a panel pinned above the status bar.
         pub fn openWatch(tour: *Self) void {
             if (!tour.watch_open) tour.watch_frames = .{};
             tour.watch_open = true;
         }
 
-        /// Opens the *About zui* dialog.
         pub fn openAbout(tour: *Self) void {
             tour.about_open = true;
             tour.wave_clicks = 0;
         }
 
-        /// Shows Sea state 9 where the renderer draws transforms, until
-        /// Escape goes back to the page shown now; elsewhere, nothing.
         pub fn makeWaves(tour: *Self) void {
             if (comptime !kit.offers(.clickable_chaos)) return;
             if (tour.current != .clickable_chaos) tour.screen_before_easter_egg = tour.current;
@@ -441,7 +344,6 @@ pub fn Tour(comptime kit: type) type {
             tour.requested_screen = .clickable_chaos;
         }
 
-        /// Shows the Settings page, at `section` when one is given.
         pub fn openSettings(tour: *Self, section: ?SettingsSection) void {
             if (section) |shown| tour.screens.settings.section = shown;
             tour.requested_screen = .settings;
@@ -455,8 +357,6 @@ pub fn Tour(comptime kit: type) type {
             return .{ .context = tour, .wakeFn = countWake };
         }
 
-        /// Counts each wake, and passes it on to the host, which sleeps
-        /// between frames; a headless test has none to wake.
         fn countWake(context: *anyopaque) void {
             const tour: *Self = @ptrCast(@alignCast(context));
             _ = tour.wakes.fetchAdd(1, .monotonic);
@@ -470,8 +370,7 @@ pub fn Tour(comptime kit: type) type {
             return .init(&tour.messages, tour.io, seconds, tour.fonts, &tour.appearance, tour.settings.units, tour.settings.stress, &tour.perf, tour.port_feed.viewOf(tour.port_snapshot, tour.telemetry_frames_unread), &tour.sources, tour.waker(), &tour.environment_changes, &tour.requested_screen, &tour.host_services);
         }
 
-        /// The color the tour's page is drawn on, for a renderer to clear
-        /// to; valid once a frame has been declared.
+        /// Valid once a frame has been declared.
         pub fn background(tour: *const Self) zui.Color {
             return tour.appearance.tokens.colors.get(.idle).get(.background);
         }
@@ -493,12 +392,9 @@ pub fn Tour(comptime kit: type) type {
                 ui.open(.{ .layout = .{ .sizing = .grow_both } });
                 defer ui.close();
                 tour.rail(ui, &frame_shell);
-                // Scrolling, not just clipping: a scrolled axis does not pass its
-                // content's minimum size up, so a screen too wide for a small
-                // window scrolls instead of pushing the title bar off screen. Not
-                // vertically: along a scrolled main axis zui never shrinks
-                // children, so the screens' own scroll containers would stop
-                // fitting the window.
+                // A scrolled axis passes no minimum size up, so a too-wide screen scrolls
+                // instead of pushing the title bar off. Not vertically: zui never shrinks
+                // children along a scrolled main axis, so screens' own scrolls would overflow.
                 ui.open(.{
                     .id = ids.stage,
                     .layout = .{ .direction = .top_to_bottom, .sizing = .grow_both, .padding = .all(16), .child_gap = 12 },
@@ -531,20 +427,17 @@ pub fn Tour(comptime kit: type) type {
             }
         }
 
-        /// Copies what `zui_debug`'s panel shows out of `frame`, while it is open.
         pub fn observe(tour: *Self, ui: *const Ui, frame: *const Ui.Frame) void {
             if (kit.Inspector == void or !tour.zui_debug_open) return;
             tour.zui_debug_inspector.observe(frame, if (ui.primaryPointer()) |pointer| pointer.position else null);
         }
 
-        /// This frame's snapshot and the model's events since the frame before.
         fn readPort(tour: *Self, ui: *Ui) void {
             tour.telemetry_frames_unread = ui.framesSinceRead(.port_telemetry);
             const view = tour.port_feed.view(ui.source(.port_snapshot), ui.source(.port_events).items(), tour.telemetry_frames_unread);
             tour.port_snapshot = view.snapshot;
         }
 
-        /// Hands each of the host's answers to the page that asked.
         fn receiveHostReplies(tour: *Self, ui: *Ui) void {
             var replies = ui.source(.host_replies).items();
             while (replies.next()) |reply| {
@@ -557,14 +450,10 @@ pub fn Tour(comptime kit: type) type {
             }
         }
 
-        /// Starts the model on a scenario after this frame; the port
-        /// switcher and the banner's *Scenario* dropdown ask for it.
         pub fn restartPort(tour: *Self, scenario_index: u8) void {
             tour.pending_scenario_index = scenario_index;
         }
 
-        /// The loaders: start what this frame asked for, stop what it
-        /// stopped reading, and keep the model stepping.
         pub fn afterFrame(tour: *Self, ui: *const Ui) void {
             tour.port_feed.followTelemetryDemand(tour.waker(), ui.framesSinceRead(.port_telemetry));
             if (tour.pending_scenario_index) |scenario_index| {
@@ -587,16 +476,12 @@ pub fn Tour(comptime kit: type) type {
             tour.requested_screen = offeredAfter(tour.current, 1);
         }
 
-        /// The page `steps` places further along the pages a list shows,
-        /// wrapping around, past the easter egg.
         fn pageAfter(screen: Screen, steps: isize) Screen {
             const count: isize = @intCast(palette_screens.len);
             const position: isize = @intCast(std.mem.indexOfScalar(Screen, palette_screens, screen) orelse 0);
             return palette_screens[@intCast(@mod(position + steps, count))];
         }
 
-        /// The screen `steps` places further along `kit.offered_screens`, wrapping
-        /// around.
         fn offeredAfter(screen: Screen, steps: isize) Screen {
             const count: isize = @intCast(kit.offered_screens.len);
             const position: isize = @intCast(kit.positionOf(screen));
@@ -638,9 +523,6 @@ pub fn Tour(comptime kit: type) type {
             }
         }
 
-        /// Berthline's wordmark, the port switcher, the search box, the port's
-        /// clock, tide and wind, the notifications and the account menu, and
-        /// the caption buttons where the tour draws the window's title bar.
         fn titleBar(tour: *Self, ui: *Ui, frame_shell: *const Shell) void {
             const colors = frame_shell.colors;
             const widgets = frame_shell.widgets;
@@ -661,8 +543,6 @@ pub fn Tour(comptime kit: type) type {
             if (custom) tour.captionButtons(ui, frame_shell);
         }
 
-        /// The port clock, then the tide and the wind, from the model's
-        /// snapshot, each in a slot of its own width.
         fn portReadouts(ui: *Ui, frame_shell: *const Shell) void {
             const widgets = frame_shell.widgets;
             const units = frame_shell.units;
@@ -672,7 +552,7 @@ pub fn Tour(comptime kit: type) type {
 
             const shown = switch (units.clock) {
                 .port_time => snapshot.timeOfDay(),
-                .utc => snapshot.timeOfDay() + seconds_per_day - port_time_ahead_of_utc,
+                .utc => snapshot.timeOfDay() + seconds_per_day - shared.Units.Clock.port_time_ahead_of_utc,
             } % seconds_per_day;
             const hour = shown / std.time.s_per_hour;
             const minute = shown / std.time.s_per_min % 60;
@@ -718,8 +598,6 @@ pub fn Tour(comptime kit: type) type {
             frame_shell.label(ui, .caption, frame_shell.message(.notifications_counts, .{ .unseen = tour.unseenRequests(), .session = tour.requests_filed }));
         }
 
-        /// The user's initials, opening a menu of their profile, the role,
-        /// Settings, the shortcuts, About zui and signing out.
         fn accountMenu(tour: *Self, ui: *Ui, frame_shell: *const Shell) void {
             const widgets = frame_shell.widgets;
             const profile = &tour.settings.profile;
@@ -759,9 +637,8 @@ pub fn Tour(comptime kit: type) type {
             if (captionButton(ui, frame_shell, ids.close, .close_button, frame_shell.message(.close_button, .{}), false)) tour.window_request = .close;
         }
 
-        /// True for the keyboard's click or an assistive technology's
-        /// invoke. A pointer's press on a caption button is the host's,
-        /// which works the button and ends the press without a click.
+        /// True for the keyboard's click or an assistive technology's invoke.
+        /// A pointer's press on a caption button is the host's, which ends it without a click.
         fn captionButton(ui: *Ui, frame_shell: *const Shell, id: zui.Id, kind: zui.ChromeKind, label: []const u8, restoring: bool) bool {
             const colors = frame_shell.colors;
             const state = ui.widgetState(id);
@@ -791,9 +668,7 @@ pub fn Tour(comptime kit: type) type {
             return ui.clicked(id);
         }
 
-        /// What the simulator runs and at which speed, with a *Scenario*
-        /// dropdown beside its close button that starts the model again on
-        /// another. The dropdown floats, so the banner keeps its height.
+        /// The *Scenario* dropdown floats, so the banner keeps its height.
         fn trainingBanner(tour: *Self, ui: *Ui, frame_shell: *const Shell) void {
             if (tour.banner_dismissed) return;
             const widgets = frame_shell.widgets;
@@ -815,8 +690,6 @@ pub fn Tour(comptime kit: type) type {
             if (widgets.dropdown(ui, ids.@"banner.scenario", &chosen, &scenario_names, .{ .label = scenario_label })) tour.restartPort(@intCast(chosen));
         }
 
-        /// The page's title and tagline, and the button that opens its own
-        /// toggles when it has any.
         fn pageHeader(tour: *Self, ui: *Ui, frame_shell: *const Shell) void {
             const widgets = frame_shell.widgets;
             ui.open(.{ .id = ids.page_header, .layout = .{ .sizing = .{ .width = .grow }, .child_gap = 12, .child_alignment = .{ .y = .center } } });
@@ -832,7 +705,6 @@ pub fn Tour(comptime kit: type) type {
             tour.declareScreenMenuToggles(ui, frame_shell);
         }
 
-        /// The open screen's own toggles, from its `declareMenuToggles`.
         fn declareScreenMenuToggles(tour: *Self, ui: *Ui, frame_shell: *const Shell) void {
             switch (tour.current) {
                 .request_berth, .voyage_plan => {},
@@ -873,8 +745,6 @@ pub fn Tour(comptime kit: type) type {
             }
         }
 
-        /// Opens the first page of a role switched to, unless the new
-        /// role's rail lists the page shown.
         fn followRole(tour: *Self) void {
             const role = tour.settings.profile.role;
             if (role == tour.shown_role) return;
@@ -887,8 +757,6 @@ pub fn Tour(comptime kit: type) type {
             }
         }
 
-        /// While the captain's portal shows: which role and vessel, and the
-        /// way back to the harbourmaster's pages.
         fn roleStrip(tour: *Self, ui: *Ui, frame_shell: *const Shell) void {
             if (tour.settings.profile.role != .captain) return;
             const colors = frame_shell.colors;
@@ -906,7 +774,6 @@ pub fn Tour(comptime kit: type) type {
             if (frame_shell.widgets.button(ui, captain_portal.role_strip_switch_id, frame_shell.message(.switch_to_harbourmaster, .{}), .{ .variant = .tertiary, .size = .small })) tour.settings.profile.role = .harbourmaster;
         }
 
-        /// Counts this frame's berth requests for the notifications bell.
         fn countRequests(tour: *Self, frame_shell: *const Shell) void {
             for (frame_shell.port.events) |event| {
                 if (event.kind != .request_filed) continue;
@@ -915,14 +782,10 @@ pub fn Tour(comptime kit: type) type {
             }
         }
 
-        /// The berth requests filed since the harbourmaster last opened the
-        /// notifications, which the bell counts.
         pub fn unseenRequests(tour: *const Self) u32 {
             return tour.requests_filed - tour.requests_seen;
         }
 
-        /// The performance panel's sparkline and the last frame's costs,
-        /// docked above the status bar.
         fn strip(tour: *Self, ui: *Ui, frame_shell: *const Shell) void {
             const colors = frame_shell.colors;
             const latest = tour.perf.latest();
@@ -948,10 +811,6 @@ pub fn Tour(comptime kit: type) type {
             frame_shell.widgets.readout(ui, .of("strip." ++ name), options, format, arguments);
         }
 
-        /// The bar along the bottom of every screen: the port's connection,
-        /// vessels and grid, and how the frames stand, on its leading side,
-        /// and at its trailing end the performance readout, which opens the
-        /// performance panel, unless Settings hides it.
         fn statusBar(tour: *Self, ui: *Ui, frame_shell: *const Shell) void {
             const data = kit.zui_widgets_data.of(frame_shell.widgets);
             data.statusBar(ui, ids.status_bar, .{ .label = frame_shell.message(.status_label, .{}) });
@@ -970,9 +829,6 @@ pub fn Tour(comptime kit: type) type {
             tour.performancePanel(ui, frame_shell);
         }
 
-        /// The status bar's warning that the last frame dropped or refused
-        /// something, in amber; a click or Enter opens the performance
-        /// panel, which lists what.
         fn diagnosticsWarning(ui: *Ui, frame_shell: *const Shell, text: []const u8) bool {
             const colors = frame_shell.colors;
             const focus_shown = ui.focused(ids.@"status.diagnostics") and ui.focusVisible();
@@ -994,9 +850,7 @@ pub fn Tour(comptime kit: type) type {
             return ui.clicked(ids.@"status.diagnostics");
         }
 
-        /// "● Connected · 41 vessels tracked · grid 72%", each number in a
-        /// readout, then a feed no page reads, which the model stopped
-        /// publishing.
+        /// "● Connected · 41 vessels tracked · grid 72%", then a feed no page reads, which the model stopped publishing.
         fn portStatus(ui: *Ui, frame_shell: *const Shell) void {
             const widgets = frame_shell.widgets;
             const data = kit.zui_widgets_data.of(widgets);
@@ -1021,8 +875,6 @@ pub fn Tour(comptime kit: type) type {
             }
         }
 
-        /// What floats over the page: the command palette, the dialogs the
-        /// account menu opens and the toasts.
         fn overlays(tour: *Self, ui: *Ui, frame_shell: *const Shell) void {
             const widgets = frame_shell.widgets;
             const open_about_after_palette = tour.open_about_after_palette;
@@ -1064,7 +916,6 @@ pub fn Tour(comptime kit: type) type {
             _ = widgets.toasts(ui, ids.toasts, &tour.toasts);
         }
 
-        /// One row of the shortcuts dialog: the keys, then what they do.
         fn shortcutRow(ui: *Ui, frame_shell: *const Shell, keys: []const u8, action: []const u8) void {
             ui.open(.{ .layout = .{ .sizing = .{ .width = .grow }, .child_gap = 12 } });
             defer ui.close();
@@ -1074,8 +925,6 @@ pub fn Tour(comptime kit: type) type {
             frame_shell.label(ui, .body, action);
         }
 
-        /// The palette's commands in the language shown: the pages, then
-        /// what a `ShellCommand` runs.
         fn paletteCommands(messages: *Messages, room: *[command_count]Command) []const Command {
             const pages = messages.text(.palette_group_pages, .{});
             inline for (palette_screens, 0..) |screen, index| {
@@ -1091,8 +940,6 @@ pub fn Tour(comptime kit: type) type {
             return room;
         }
 
-        /// The readings a duty officer glances at, each in a slot of its
-        /// own width, and how few frames showing them took.
         fn watch(tour: *Self, ui: *Ui, frame_shell: *const Shell) void {
             if (!tour.watch_open) return;
             tour.watch_frames.count(frame_shell.seconds);
@@ -1159,8 +1006,7 @@ pub fn Tour(comptime kit: type) type {
             frame_shell.label(ui, .tiny, frame_shell.message(.watch_frames, .{ .count = frames, .loop = @as(u32, 3_600) }));
         }
 
-        /// Opens a row of the watch with its name; declare the reading, then
-        /// `ui.close()`.
+        /// Declare the reading, then `ui.close()`.
         fn watchRow(ui: *Ui, frame_shell: *const Shell, name: []const u8) void {
             ui.open(.{ .layout = .{ .sizing = .{ .width = .grow }, .child_gap = 16, .child_alignment = .{ .y = .center } } });
             ui.open(.{ .layout = .{ .sizing = .{ .width = .grow } } });
@@ -1185,7 +1031,7 @@ pub fn Tour(comptime kit: type) type {
         fn clockOf(time_of_day: u32, units: shared.Units) WatchClock {
             const shown = switch (units.clock) {
                 .port_time => time_of_day,
-                .utc => time_of_day + seconds_per_day - port_time_ahead_of_utc,
+                .utc => time_of_day + seconds_per_day - shared.Units.Clock.port_time_ahead_of_utc,
             } % seconds_per_day;
             return .{ .hour = shown / std.time.s_per_hour, .minute = shown / std.time.s_per_min % 60, .zone = if (units.clock == .utc) "UTC" else "" };
         }
@@ -1203,8 +1049,6 @@ pub fn Tour(comptime kit: type) type {
             }
         }
 
-        /// One paragraph on zui, a picture of its frame, and the wave
-        /// where Sea state 9 starts.
         fn aboutDialog(tour: *Self, ui: *Ui, frame_shell: *const Shell) void {
             const widgets = frame_shell.widgets;
             const dialog = widgets.dialog(ui, ids.about, &tour.about_open, .{ .title = frame_shell.message(.about_title, .{}), .description = frame_shell.message(.about_paragraph, .{}), .initial_focus = ids.@"about.close" }) orelse return;
@@ -1219,7 +1063,6 @@ pub fn Tour(comptime kit: type) type {
             ui.close();
         }
 
-        /// Declare, lay out, draw and sleep, each a step of the frame.
         fn frameLoop(ui: *Ui, frame_shell: *const Shell) void {
             const colors = frame_shell.colors;
             const frame_steps = [_][]const u8{ frame_shell.message(.about_step_declare, .{}), frame_shell.message(.about_step_layout, .{}), frame_shell.message(.about_step_draw, .{}), frame_shell.message(.about_step_sleep, .{}) };
@@ -1236,8 +1079,6 @@ pub fn Tour(comptime kit: type) type {
             }
         }
 
-        /// The wave beneath the picture; a click on it counts where the
-        /// renderer draws Sea state 9, and does nothing elsewhere.
         fn wave(ui: *Ui, frame_shell: *const Shell) bool {
             const colors = frame_shell.colors;
             const clickable = comptime kit.offers(.clickable_chaos);
@@ -1257,9 +1098,7 @@ pub fn Tour(comptime kit: type) type {
             return clickable and ui.clicked(ids.@"about.wave");
         }
 
-        /// The loop's state, the last frame's time and the frames of the
-        /// last second, each in a slot of its own width, so nothing beside
-        /// them moves as they change. A click opens the performance panel.
+        /// Each readout has a slot of its own width, so nothing beside them moves as they change.
         fn performanceReadout(tour: *Self, ui: *Ui, frame_shell: *const Shell) void {
             const widgets = frame_shell.widgets;
             const colors = frame_shell.colors;
@@ -1290,8 +1129,6 @@ pub fn Tour(comptime kit: type) type {
             widgets.readout(ui, ids.@"performance.frame_rate", .{ .widest = "999", .unit = "/s", .overflow = "999+", .label = frame_shell.message(.performance_frame_rate_label, .{}) }, "{d}", .{perf.frames_last_second});
         }
 
-        /// What the loop is doing: sleeping until input, waiting for a
-        /// deadline, or declaring every refresh.
         const LoopState = enum {
             idle,
             wait,
@@ -1318,15 +1155,12 @@ pub fn Tour(comptime kit: type) type {
             }
         };
 
-        /// The widest a tide readout's text can be: the wider of the tide's
-        /// two words, then the widest height.
         fn widestTide(ui: *Ui, frame_shell: *const Shell, buffer: *[tide_widest_capacity]u8) []const u8 {
             const words = [_][]const u8{ frame_shell.message(.tide_flood, .{}), frame_shell.message(.tide_ebb, .{}) };
             const widest_word = widestOf(ui, frame_shell.widgets, &words);
             return std.fmt.bufPrint(buffer, "{s} 88.8", .{widest_word}) catch widest_word;
         }
 
-        /// The one of `candidates` that is widest in a readout's type.
         fn widestOf(ui: *Ui, widgets: kit.Widgets, candidates: []const []const u8) []const u8 {
             const value_style = widgets.style(ui, .readout, .idle).text;
             var widest = candidates[0];
@@ -1341,10 +1175,8 @@ pub fn Tour(comptime kit: type) type {
             return widest;
         }
 
-        /// The strip's counters and the frame inspector together, pinned
-        /// above the status bar's readout, or the status bar while the
-        /// readout is hidden, so the screen beside it keeps
-        /// taking input.
+        /// Pinned above the status bar's readout, or the status bar while the readout is hidden,
+        /// so the screen beside it keeps taking input.
         fn performancePanel(tour: *Self, ui: *Ui, frame_shell: *const Shell) void {
             const widgets = frame_shell.widgets;
             const colors = frame_shell.colors;
@@ -1458,14 +1290,11 @@ pub fn Tour(comptime kit: type) type {
             break :reasons described;
         };
 
-        /// The height the panel's contents may take above the readout
-        /// before they scroll.
         fn performancePanelRoom(ui: *const Ui) f32 {
             const readout_top = if (ui.rectOf(ids.performance)) |readout| readout.y else if (ui.rectOf(ids.status_bar)) |bar| bar.y else ui.viewport()[1];
             return @max(performance_panel_least_room, readout_top - performance_panel_chrome);
         }
 
-        /// A counter's name, then its value at the row's end.
         fn statRow(ui: *Ui, frame_shell: *const Shell, comptime name: []const u8, options: kit.Widgets.ReadoutOptions, comptime format: []const u8, arguments: anytype) void {
             ui.open(.{ .layout = .{ .sizing = .{ .width = .grow }, .child_gap = 8, .child_alignment = .{ .y = .center } } });
             defer ui.close();
@@ -1481,7 +1310,6 @@ pub fn Tour(comptime kit: type) type {
             };
         }
 
-        /// One bar per zui frame, scaled to the tallest: green under 0.5 ms, red over 4 ms.
         fn sparkline(ui: *Ui, frame_shell: *const Shell, perf: *const Perf, height: f32) void {
             const colors = frame_shell.colors;
             var tallest: f32 = 50;
@@ -1503,17 +1331,11 @@ pub fn Tour(comptime kit: type) type {
     };
 }
 
-/// The rail's rows for `kit`'s screens while the harbourmaster uses
-/// Berthline.
 pub fn RailRows(comptime kit: type) type {
     return RailRowsFor(kit, .harbourmaster);
 }
 
-/// The rail's rows for `kit`'s screens while `role` uses Berthline: a
-/// heading for each of the role's sections, then that section's screens in
-/// the order Ctrl+PgDn steps through them, each showing the shortcut that
-/// reaches it. The captain sees the portal and More; the harbourmaster
-/// every section but the portal.
+/// A heading for each of `role`'s sections, then that section's screens in `kit.offered_screens` order.
 pub fn RailRowsFor(comptime kit: type, comptime role: shared.Role) type {
     const NavigationItem = kit.zui_widgets.NavigationItem;
     const sections: []const shared.Section = switch (role) {
@@ -1529,9 +1351,8 @@ pub fn RailRowsFor(comptime kit: type, comptime role: shared.Role) type {
     };
     const shortcut = ShortcutOf(kit);
     return struct {
-        /// The screen each row shows; a heading's is the first of its section.
+        /// A heading's screen is the first of its section.
         pub const screens: [row_count]Screen = rows.screens;
-        /// Whether each row is its section's heading.
         pub const headings: [row_count]bool = rows.headings;
 
         const rows = rows: {
@@ -1559,9 +1380,6 @@ pub fn RailRowsFor(comptime kit: type, comptime role: shared.Role) type {
             break :rows listed;
         };
 
-        /// The rows' items in the language `messages` shows: a heading for each
-        /// of the role's sections, then that section's screens with the keys
-        /// that reach them.
         pub fn itemsIn(messages: *Messages) [row_count]NavigationItem {
             var items: [row_count]NavigationItem = undefined;
             for (&items, screens, headings, rows.shortcuts) |*item, screen, heading, keys| {
@@ -1573,12 +1391,10 @@ pub fn RailRowsFor(comptime kit: type, comptime role: shared.Role) type {
             return items;
         }
 
-        /// The row that shows `screen`.
         pub fn rowOf(screen: Screen) usize {
             return findRow(screen).?;
         }
 
-        /// The row that shows `screen`, or null when this rail lists it not.
         pub fn findRow(screen: Screen) ?usize {
             for (screens, headings, 0..) |listed, heading, row| {
                 if (listed == screen and !heading) return row;
@@ -1588,8 +1404,6 @@ pub fn RailRowsFor(comptime kit: type, comptime role: shared.Role) type {
     };
 }
 
-/// The pages `kit` offers that the command palette lists, which leaves
-/// out the easter egg.
 fn listedPages(comptime kit: type) []const Screen {
     var pages: []const Screen = &.{};
     for (kit.offered_screens) |screen| {

@@ -1,7 +1,3 @@
-//! `Kit`: the `Ui` the tour declares through, made for one renderer and
-//! one font system, which screens that renderer is offered, and the
-//! `Shell` each screen declares with.
-
 const std = @import("std");
 const zui_app = @import("zui_app");
 const zui_debug = @import("zui_debug");
@@ -16,15 +12,13 @@ pub const Spec = struct {
     Renderer: type,
     /// A font system, such as `zui_truetype.Text`.
     FontSystem: type,
-    /// `zui_debug`'s inspector, and its zone timer, which passes each zone
-    /// on to Tracy.
+    /// `zui_debug`'s inspector and its zone timer.
     inspector: bool,
     /// The renderer as the tour names it to the user.
     renderer_name: []const u8,
 };
 
-/// The `Ui` the tour declares through for `spec`, which screens it offers,
-/// and the `Shell` each screen declares with.
+/// The `Ui` the tour declares through for `spec`, the screens it offers, and the `Shell` each screen declares with.
 pub fn Kit(comptime spec: Spec) type {
     return struct {
         pub const zui = @import("zui");
@@ -36,9 +30,7 @@ pub fn Kit(comptime spec: Spec) type {
         pub const zui_reflect = @import("zui_reflect");
         pub const zui_async = @import("zui_async");
         pub const zui_motion = @import("zui_motion");
-        /// The port model's types: vessels, berths, rules, commands and events.
         pub const port = port_feed.port;
-        /// The model as the tour runs it, and what pages see of it.
         pub const port_feed = @import("port_feed.zig");
         pub const PortView = port_feed.PortView;
         pub const Messages = messages_module.Messages;
@@ -61,10 +53,7 @@ pub fn Kit(comptime spec: Spec) type {
         pub const renderer_name = spec.renderer_name;
         pub const Text = shared.Text(spec.FontSystem, spec.Renderer);
         pub const Fonts = Text.Fonts;
-        /// Times each zone for `zui_debug`'s panel, and passes it on to Tracy.
         pub const ZoneTimer = if (spec.inspector) zui_debug.ZoneTimer(zui_tracy.Tracer) else void;
-        /// Records each zone into `zui_profile`'s trace when a build asks
-        /// for it, and passes it on to the zone timer.
         pub const Tracer = zui_profile.TracerOver(ZoneTimer);
 
         pub const config = zui_app.contextConfig(Renderer, .{
@@ -89,25 +78,18 @@ pub fn Kit(comptime spec: Spec) type {
 
         pub const draws_frost = config.commands.contains(.backdrop_blur);
         pub const draws_every_corner_shape = config.corner_shapes.eql(.initFull());
-        /// Of every card and panel. A renderer that draws only round
-        /// corners draws these round and reports it in `Diagnostics`.
+        /// Of every card and panel.
         pub const panel_corner_shape: zui.CornerShape = .continuous;
         pub const draws_transforms = config.commands.contains(.transform);
-        /// The renderer's materials, which the Harbour map's *Satellite*
-        /// sea shows only when they offer the patterns it picks between.
         pub const Material = config.MaterialHandle;
-        /// The patterns the renderer's materials offer: its material
-        /// handle itself, or the `PatternMaterial` the handle declares.
         pub const PatternMaterial = shared.PatternMaterialOf(Material);
         pub const draws_material_patterns = config.commands.contains(.material) and shared.offersPatterns(PatternMaterial);
 
-        /// `pattern` as the renderer's material handle.
         pub fn materialOfPattern(pattern: PatternMaterial) Material {
             return if (PatternMaterial == Material) pattern else pattern.material();
         }
 
-        /// The screens this renderer draws everything of, in the order
-        /// Ctrl+PgDn steps through them.
+        /// The screens this renderer draws everything of, in `--cycle` order, the easter egg included.
         pub const offered_screens: []const Screen = offered: {
             var screens: []const Screen = &.{};
             for (std.enums.values(Screen)) |screen| {
@@ -123,18 +105,14 @@ pub fn Kit(comptime spec: Spec) type {
             };
         }
 
-        /// The rail's rows for these screens, and the id of the list they
-        /// are the rows of.
         pub const rail = @import("tour.zig").RailRows(@This());
         pub const rail_screens_id = @import("tour.zig").rail_screens_id;
 
-        /// The screen's place in `offered_screens`.
         pub fn positionOf(screen: Screen) usize {
             return std.mem.indexOfScalar(Screen, offered_screens, screen) orelse 0;
         }
 
-        /// Ctrl+1 to Ctrl+9, then Ctrl+0, reach the first ten screens; the
-        /// rest have no digit.
+        /// The digit of the Ctrl+digit chord that reaches `screen`: 1 to 9, then 0, for the first ten.
         pub fn shortcutDigit(screen: Screen) ?u8 {
             const position = positionOf(screen);
             return if (position < 10) @intCast((position + 1) % 10) else null;
@@ -161,39 +139,28 @@ pub fn Kit(comptime spec: Spec) type {
 
         pub const Tokens = zui.design.Tokens(Ui, void);
 
-        /// Every design the tour can be drawn in, zui's default first.
         pub const designs = tour_designs;
 
-        /// What the tour keeps of its appearance: the user's choices, the
-        /// design chosen from `designs.all`, and the tokens the tour and its
-        /// widgets are styled from.
         pub const AppearanceState = zui_appearance.State(Tokens);
 
-        /// The appearance of a tour that has not followed an environment
-        /// yet, offering every design in `designs.all`.
         pub const appearance_offered: AppearanceState = .{ .designs = designs.all_designs, .design_labels = designs.labels };
 
-        /// The text scales the tour's layout still fits.
+        /// The text scales the tour's layout fits.
         pub const text_scale_range: [2]f32 = .{ 0.5, 2 };
 
-        /// `environment` with its text scale held where the tour's layout
-        /// still fits.
         pub fn fittedEnvironment(environment: *const zui.Environment) zui.Environment {
             var fitted = environment.*;
             fitted.text_scale = std.math.clamp(fitted.text_scale, text_scale_range[0], text_scale_range[1]);
             return fitted;
         }
 
-        /// The tour's background under `environment`'s preferences, in the
-        /// design it starts in, for a renderer to clear to before the tour
-        /// has declared a frame.
+        /// The background a renderer clears to before the tour declares its first frame.
         pub fn backgroundOf(environment: *const zui.Environment) zui.Color {
             var tokens: Tokens = .{};
             _ = zui_design.resolve(designs.all[0].design, .from(&fittedEnvironment(environment), .{}), &tokens);
             return tokens.colors.get(.idle).get(.background);
         }
 
-        /// The tour's `fonts` of each face.
         pub fn typefacesOf(fonts: Fonts) zui.design.Typefaces {
             const mono = fontIndex(fonts.mono);
             return .init(.{
@@ -216,41 +183,31 @@ pub fn Kit(comptime spec: Spec) type {
             };
         }
 
-        /// Everything a screen needs besides its own state, rebuilt each
-        /// frame from the environment the host last reported and the
-        /// tokens resolved for it.
+        /// Everything a screen needs besides its own state, rebuilt each frame.
         pub const Shell = struct {
             io: std.Io,
             tokens: *const Tokens,
             colors: Colors,
-            /// The preferences the tokens were resolved for.
             preferences: zui_design.Preferences,
-            /// The tour's, which the Settings page changes.
             appearance: *AppearanceState,
-            /// How the port's readouts show their values.
             units: Units,
-            /// What the stress scenarios load the Harbour map with.
             stress: Stress,
             widgets: Widgets,
             fonts: Fonts,
             text_scale: f32,
             reduced_motion: bool,
-            /// Seconds since the tour started, from the frame record's clock.
+            /// Since the tour started, by the frame record's clock.
             seconds: f64,
             perf: *const Perf,
-            /// The port as this frame sees it: its snapshot, its events
-            /// and the way to send it commands.
             port: PortView,
             sources: *Sources,
             waker: zui.Waker,
             environment_changes: *EnvironmentQueue,
             requested_screen: *?Screen,
-            /// What the page asks of the host's clipboard and file dialogs.
             host_services: *shared.host_services.HostServices,
-            /// The tour's messages, in the language this frame shows.
             messages: *Messages,
 
-            /// `appearance` has followed the environment of this frame.
+            /// `appearance` must have followed this frame's environment.
             pub fn init(messages: *Messages, io: std.Io, seconds: f64, fonts: Fonts, appearance: *AppearanceState, units: Units, stress: Stress, perf: *const Perf, port_view: PortView, sources: *Sources, waker: zui.Waker, environment_changes: *EnvironmentQueue, requested_screen: *?Screen, host_services: *shared.host_services.HostServices) Shell {
                 const preferences = appearance.preferences.?;
                 return .{
@@ -277,7 +234,7 @@ pub fn Kit(comptime spec: Spec) type {
                 };
             }
 
-            /// The message `key` in the language this frame shows.
+            /// The message `key` in this frame's language.
             ///
             /// ```zig
             /// shell.label(ui, .caption, shell.message(.incidents_none_yet, .{}));
@@ -286,10 +243,7 @@ pub fn Kit(comptime spec: Spec) type {
                 return self.messages.text(key, arguments);
             }
 
-            /// The labels of `Enum`'s tags for `tabs`, `segmented`,
-            /// `radioGroup` and `dropdownEnum` in the language this frame
-            /// shows: each the message `prefix`, the tag's name with `-`
-            /// as `_`, and `suffix`.
+            /// Labels of `Enum`'s tags, each the message `prefix ++ tag ++ suffix` with `-` as `_`.
             ///
             /// ```zig
             /// _ = widgets.tabs(ui, tabs_id, &page.tab, .{ .labels = shell.tagLabels(Tab, "schedule_tab_", "") });
@@ -343,23 +297,21 @@ pub fn Kit(comptime spec: Spec) type {
                 ui.text(content, self.style(tone, color));
             }
 
-            /// The formatted text is copied by `ui.text`, so the stack buffer may die here.
             pub fn print(self: *const Shell, ui: *Ui, tone: Tone, comptime format: []const u8, arguments: anytype) void {
                 self.printColored(ui, tone, self.defaultColor(tone), format, arguments);
             }
 
             pub fn printColored(self: *const Shell, ui: *Ui, tone: Tone, color: zui.Color, comptime format: []const u8, arguments: anytype) void {
                 var buffer: [512]u8 = undefined;
+                // copied by `ui.text`, so the stack buffer may die
                 ui.text(std.fmt.bufPrint(&buffer, format, arguments) catch format, self.style(tone, color));
             }
 
-            /// Opens a titled panel; declare its contents, then `ui.close()`.
+            /// Declare its contents, then `ui.close()`.
             pub fn openCard(self: *const Shell, ui: *Ui, title: []const u8, sizing: zui.Sizing2) void {
                 self.openCardWith(ui, .{ .layout = .{ .sizing = sizing } }, title);
             }
 
-            /// `openCard` that scrolls its contents vertically when the
-            /// window is too short, instead of making the whole screen taller.
             pub fn openScrollingCard(self: *const Shell, ui: *Ui, id: zui.Id, title: []const u8, sizing: zui.Sizing2) void {
                 self.openCardWith(ui, .{ .id = id, .layout = .{ .sizing = sizing }, .scroll = .{} }, title);
             }
@@ -372,7 +324,6 @@ pub fn Kit(comptime spec: Spec) type {
                 if (title.len != 0) self.label(ui, .heading, title);
             }
 
-            /// Shows `screen` from the next frame on.
             pub fn requestScreen(self: *const Shell, screen: Screen) void {
                 self.requested_screen.* = screen;
             }
@@ -386,7 +337,6 @@ pub fn Kit(comptime spec: Spec) type {
                 ui.close();
             }
 
-            /// A labeled slider with its value printed in `format` beside it.
             pub fn sliderRow(self: *const Shell, ui: *Ui, id: zui.Id, name: []const u8, value: *f32, minimum: f64, maximum: f64, step: f64, comptime format: []const u8) void {
                 self.widgets.labeledRow(ui, name);
                 defer ui.close();
@@ -417,13 +367,11 @@ pub fn Kit(comptime spec: Spec) type {
                 ui.close();
             }
 
-            /// Asks the next frame for an environment change, as an OS
-            /// would report one; the tokens follow it.
             pub fn changeEnvironment(self: *const Shell, change: zui.EnvironmentChange) void {
                 self.environment_changes.push(change);
             }
 
-            /// 0 under reduced motion, so animations hold still.
+            /// 0 under reduced motion.
             pub fn motionSeconds(self: *const Shell) f32 {
                 return if (self.reduced_motion) 0 else @floatCast(self.seconds);
             }

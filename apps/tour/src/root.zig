@@ -1,6 +1,4 @@
-//! zui's tour, for any host, renderer and font system: Berthline, a harbour
-//! management app for the simulated Port of Saltmere. A target names the
-//! three, and `run` runs it through `zui_app`:
+//! zui's tour, Berthline, on any host, renderer and font system a target names:
 //!
 //! ```zig
 //! const App = zui_tour.App(.{ .Host = zui_host.Host, .Renderer = zui_gpu_renderer.Default, .Text = zui_truetype.Text, .renderer_name = "gpu" });
@@ -9,14 +7,6 @@
 //!     try zui_tour.run(App, init, .{ .title = "zui tour (gpu)", .size = .{ 1440, 900 } });
 //! }
 //! ```
-//!
-//! The tour gives the font system Atkinson Hyperlegible, its bold and
-//! Liberation Mono from `zui_fonts`, and lays text out for the placement
-//! the renderer draws. A screen is offered only when the renderer draws
-//! what it needs: `clickable_chaos`, the easter egg, needs `.transform`.
-//! The Harbour map draws a material only for a `MaterialHandle` of
-//! patterns, and frost only with `.backdrop_blur`; otherwise it shows what
-//! they lower to.
 
 const std = @import("std");
 const builtin = @import("builtin");
@@ -28,11 +18,7 @@ const shared = @import("shared.zig");
 const host_services = @import("host_services.zig");
 const perf = @import("perf.zig");
 const messages_module = @import("messages.zig");
-/// Every design the tour can be drawn in, zui's default first.
 pub const designs = @import("designs.zig");
-
-/// The tour's messages: a `zui_locale.Catalog` of English with the
-/// pseudo-locales `en-XA` and `ar-XB`, and the languages `--locale` takes.
 pub const messages = messages_module;
 pub const Screen = shared.Screen;
 pub const Typeface = shared.Typeface;
@@ -46,8 +32,6 @@ pub const FrameReason = perf.FrameReason;
 pub const Perf = perf.Perf;
 pub const Stopwatch = perf.Stopwatch;
 pub const Kit = @import("kit.zig").Kit;
-/// The port model the tour simulates, and the feed that runs it for the
-/// tour and shows it to its pages.
 pub const port_feed = @import("port_feed.zig");
 pub const port = port_feed.port;
 pub const Tour = @import("tour.zig").Tour;
@@ -68,7 +52,6 @@ pub const about_dialog_id = @import("tour.zig").about_dialog_id;
 pub const about_wave_id = @import("tour.zig").about_wave_id;
 pub const wave_clicks_to_make_waves = @import("tour.zig").wave_clicks_to_make_waves;
 pub const make_waves_query = @import("tour.zig").make_waves_query;
-/// The Handbook's ids: its sections, views, trail, cards and gesture pad.
 pub const handbook = @import("screens/handbook.zig");
 pub const view_options_id = @import("tour.zig").view_options_id;
 pub const view_options_panel_id = @import("tour.zig").view_options_panel_id;
@@ -104,18 +87,13 @@ pub const Config = struct {
     /// A font system, such as `zui_truetype.Text`: it declares
     /// `addFont(bytes) !FontId`, `zuiMeasure` and `zuiFingerprint`.
     Text: type,
-    /// `zui_debug`'s inspector, which F12 toggles, and its zone timer,
-    /// which passes each zone on to Tracy when zui is built with
-    /// `-Dzui-tracy`. Off, neither is compiled in.
+    /// `zui_debug`'s inspector, which F12 toggles, and its zone timer; off, neither is compiled in.
     inspector: bool = true,
     /// The renderer as the tour names it on its screens, such as "gpu".
     renderer_name: []const u8,
 };
 
-/// How a run of the tour behaves: the start screen, a smoke test's cycle
-/// and frame limit, and what a target does around the tour, as its flags
-/// say. A run with a frame limit fails, by its exit code, when a frame's
-/// diagnostics were not ok or anything overflowed.
+/// How a run of the tour behaves, as these flags set it:
 ///
 /// ```sh
 /// --screen <name>              start on one screen
@@ -140,8 +118,6 @@ pub const Options = struct {
     locale: ?[]const u8 = null,
     frame_limit: ?u64 = null,
     cycle_every: ?u32 = null,
-    /// Frames to show each offered screen for, in a run that ends once
-    /// it has shown them all.
     visit_every_screen: ?u32 = null,
     list_screens: bool = false,
     zui_debug: bool = false,
@@ -206,21 +182,11 @@ pub const Options = struct {
     }
 };
 
-/// The frames a run takes to show each of `screen_count` screens for
-/// `frames_on_each` frames.
 pub fn framesToVisitEveryScreen(frames_on_each: u32, screen_count: usize) u64 {
     return @as(u64, frames_on_each) * screen_count;
 }
 
-/// The tour as `zui_app` runs an application on `config.Host`, drawn by
-/// `config.Renderer` in `config.Text`'s fonts. It times each frame for the
-/// strip on its `stopwatch`, and reads the renderer's `layer_overflows`
-/// and `glyphOverflows()` when it counts them, and `submitMicroseconds()`
-/// when the renderer reports how long drawing took, as one whose frames a
-/// page draws after `zuiSubmit` has returned does. Its `init` takes its `Options`
-/// from the process's arguments; a target that does more around the tour
-/// holds an `App` and calls `initWith`, with `startOf` its own `Start`,
-/// and each hook itself.
+/// The tour as a `zui_app` application; a target that does more around it calls `initWith`, with `startOf` its own `Start`.
 pub fn App(comptime config: Config) type {
     return struct {
         const Self = @This();
@@ -264,8 +230,6 @@ pub fn App(comptime config: Config) type {
         measure_calls_seen: u64 = 0,
         idle_measurement: ?IdleMeasurement = null,
         every_frame_ok: bool = true,
-        /// Whether a run with a frame limit ended with every frame ok and
-        /// nothing overflowed; set by `deinit`.
         run_was_clean: bool = true,
 
         const Observed = struct {
@@ -315,13 +279,10 @@ pub fn App(comptime config: Config) type {
             if (options.screenshot_path != null) app.tour.live = true;
         }
 
-        /// `start`, a `zui_app.Start` of a target's application around
-        /// this one, as this one's.
         pub fn startOf(start: anytype) zui_app.Start(Self) {
             return .{ .gpa = start.gpa, .io = start.io, .process = start.process, .host = start.host, .renderer = start.renderer, .text = start.text, .waker = start.waker, .windows = {} };
         }
 
-        /// Stops the tour's producers, so the sources outlive them.
         pub fn deinit(app: *Self) void {
             app.tour.deinit();
             if (app.options.frame_limit == null) return;
@@ -334,8 +295,7 @@ pub fn App(comptime config: Config) type {
             }
         }
 
-        /// Whether the run, once it has ended, was clean: true without a
-        /// frame limit.
+        /// Whether a run with a frame limit ended with every frame ok and nothing overflowed; true without a limit.
         pub fn runWasClean(app: *const Self) bool {
             return app.run_was_clean;
         }
@@ -360,8 +320,7 @@ pub fn App(comptime config: Config) type {
             defer declare_zone.end();
             if (app.idle_measurement) |*measurement| {
                 if (measurement.reportAt(ui.now(), app.frames_drawn, app.tour.wakes.load(.monotonic))) |report| {
-                    // Measuring idle is a native target's flag, and a
-                    // freestanding build has no stderr to print to.
+                    // freestanding has no stderr
                     if (builtin.os.tag != .freestanding) std.debug.print("{f}\n", .{report});
                     app.idle_measurement = null;
                     app.closeHost();
@@ -387,8 +346,6 @@ pub fn App(comptime config: Config) type {
             app.tour.observe(ui, frame);
         }
 
-        /// After each frame: records what it cost, runs the tour's
-        /// loaders, and closes the host at the frame limit.
         pub fn zuiLoader(app: *Self, ui: *const Ui, _: std.Io) void {
             const loader_zone = zui_profile.zone(@src());
             defer loader_zone.end();
@@ -408,9 +365,6 @@ pub fn App(comptime config: Config) type {
             };
         }
 
-        /// Makes the clipboard and file dialog calls the pages asked for.
-        /// A call the host refuses is answered as failed, through the
-        /// source the host answers into.
         fn callHostServices(app: *Self) void {
             const asked = &app.tour.host_services;
             if (comptime services.has_clipboard) if (asked.takeCopy()) |copy| {
@@ -425,8 +379,6 @@ pub fn App(comptime config: Config) type {
             app.tour.waker().wakeIf(app.sources.host_replies.publish(.{ .request = request.serviceRequest(), .kind = .failed }) catch .already_pending);
         }
 
-        /// The files the host's dialogs chose, read and written in the
-        /// working directory's file system.
         const HostFiles = struct {
             fn read(context: *anyopaque, path: []const u8, buffer: []u8) host_services.FileError![]u8 {
                 const app: *Self = @ptrCast(@alignCast(context));
@@ -451,8 +403,6 @@ pub fn App(comptime config: Config) type {
             }
         };
 
-        /// Does what a caption button of the tour's title bar asked, on a
-        /// host that can.
         fn applyWindowRequest(app: *Self, request: WindowRequest) void {
             switch (request) {
                 .minimize => if (@hasDecl(Host, "minimize")) app.host.minimize(),
@@ -461,7 +411,6 @@ pub fn App(comptime config: Config) type {
             }
         }
 
-        /// Ends the run after this frame, on a host that can close its window.
         pub fn closeHost(app: *Self) void {
             if (@hasDecl(Host, "close")) app.host.close() else std.log.err("zui_tour: {s} cannot close its window, so the run goes on", .{@typeName(Host)});
         }
@@ -470,7 +419,6 @@ pub fn App(comptime config: Config) type {
             return app.stopwatch.read(app.io);
         }
 
-        /// What ended the host's wait for this frame.
         fn frameReason(app: *const Self, record: *const zui.RecordBuilder) FrameReason {
             const previous = app.previous_params orelse return .first;
             if (record.events().len != 0) return .input;
@@ -545,8 +493,6 @@ const IdleMeasurement = struct {
         return self.launched_at.addSeconds(warm_up_seconds);
     }
 
-    /// Called in every frame; the frame at the end of the measurement
-    /// counts toward it.
     fn reportAt(self: *IdleMeasurement, at: zui.Instant, frames: u64, wakes: u32) ?Report {
         if (at.isBefore(self.nextCheckpoint())) return null;
         const checkpoint: Checkpoint = .{ .at = at, .cpu_nanoseconds = processCpuNanoseconds(), .frames = frames, .wakes = wakes };
@@ -566,8 +512,7 @@ const IdleMeasurement = struct {
 const windows = std.os.windows;
 extern "kernel32" fn GetProcessTimes(process: windows.HANDLE, creation: *windows.FILETIME, exit: *windows.FILETIME, kernel: *windows.FILETIME, user: *windows.FILETIME) callconv(.winapi) windows.BOOL;
 
-/// User and kernel time of every thread of this process; 0 where the
-/// system keeps no account of it.
+/// This process's user and kernel time; 0 where the system keeps no account of it.
 fn processCpuNanoseconds() u64 {
     switch (builtin.os.tag) {
         .windows => {
@@ -591,11 +536,7 @@ fn timevalNanoseconds(time: anytype) u64 {
     return @as(u64, @intCast(time.sec)) * std.time.ns_per_s + @as(u64, @intCast(time.usec)) * std.time.ns_per_us;
 }
 
-/// Runs `Target`, a target's application around a tour's `App` or the
-/// `App` itself, as `zui_app.run` does, and fails with
-/// `error.TourRunNotClean` when a run with a frame limit had a frame that
-/// was not ok or anything overflowed. `Target` declares
-/// `pub fn runWasClean(*const Target) bool`.
+/// Runs `Target`, an `App` or a target's application around one, as `zui_app.run` does, failing with `error.TourRunNotClean` when its `runWasClean` is false.
 ///
 /// ```zig
 /// pub fn main(init: std.process.Init) !void {

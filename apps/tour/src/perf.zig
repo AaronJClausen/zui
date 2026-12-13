@@ -1,7 +1,6 @@
 const std = @import("std");
 const zui = @import("zui");
 
-/// Why zui_app declared a frame: what ended the host's last wait.
 pub const FrameReason = enum {
     first,
     input,
@@ -22,16 +21,11 @@ pub const FrameReason = enum {
     }
 };
 
-/// What the tour's frames are timed by for the performance readouts.
 pub const Stopwatch = union(enum) {
-    /// The `Io`'s awake clock.
     io,
-    /// Milliseconds since a fixed instant, such as a page's
-    /// `performance.now()`, for an `Io` that holds one instant for all of a
-    /// frame, as one a page steps does.
+    /// Milliseconds since a fixed instant, such as `performance.now()`, for an `Io` that holds one instant for a whole frame.
     clock: *const fn () callconv(.c) f64,
-    /// Moves on `step_nanoseconds` each time it is read, so every run times
-    /// its frames alike and draws the same timings.
+    /// Moves on each read, so every run draws the same timings.
     steady: struct { step_nanoseconds: u64 = std.time.ns_per_us, reads: u64 = 0 },
 
     pub fn read(self: *Stopwatch, io: std.Io) zui.Instant {
@@ -46,9 +40,7 @@ pub const Stopwatch = union(enum) {
     }
 };
 
-/// What the tour measured of each zui frame, kept for the status bar and the
-/// performance panel. They show the frame before the one being declared,
-/// since a frame cannot time its own declaration.
+/// The readouts show the frame before the one being declared, which cannot time its own declaration.
 pub const Perf = struct {
     pub const history_length = 120;
 
@@ -71,12 +63,10 @@ pub const Perf = struct {
     recorded: usize = 0,
 
     zui_frames: u64 = 0,
-    /// Frames declared in the last whole second of the clock.
     frames_last_second: u32 = 0,
     frames_this_second: u32 = 0,
     this_second: u64 = 0,
     submit_us: f32 = 0,
-    /// What the renderer had to leave out, when it counts it.
     layer_overflows: u32 = 0,
     glyph_overflows: u32 = 0,
     measure_calls_total: u64 = 0,
@@ -92,7 +82,6 @@ pub const Perf = struct {
         self.recorded = @min(self.recorded + 1, history_length);
     }
 
-    /// Counts a frame declared at `seconds` into the second it falls in.
     pub fn countFrameAt(self: *Perf, seconds: f64) void {
         const second: u64 = @intFromFloat(@max(0, @floor(seconds)));
         if (second != self.this_second) {
@@ -107,7 +96,7 @@ pub const Perf = struct {
         return self.history[self.newest];
     }
 
-    /// Oldest first, `history_length` long; unrecorded samples are zero.
+    /// Oldest first; unrecorded samples are zero.
     pub fn sampleAt(self: *const Perf, age_from_oldest: usize) Sample {
         return self.history[(self.newest + 1 + age_from_oldest) % history_length];
     }

@@ -3,20 +3,14 @@ const zui = @import("zui");
 const zui_design = @import("zui_design");
 const zui_themes = @import("zui_themes");
 
-/// A design the tour can be drawn in, as its Settings page and `--design`
-/// name it.
 pub const Named = struct {
-    /// `--design`'s name for it: the declaration's in `zui_themes`.
     name: []const u8,
-    /// The Settings page's.
     label: []const u8,
     design: zui.design.Design,
     profile: zui_themes.Profile,
 };
 
-/// zui's default design, then every design `zui_themes` declares, those of
-/// each `zui_themes.Kind` together in the kind's order and in
-/// `zui_themes`' order within it.
+/// zui's default design, then every design `zui_themes` declares, grouped by `zui_themes.Kind` in the kind's order.
 pub const all: []const Named = listed: {
     var named: []const Named = &.{.{ .name = "default", .label = "Default", .design = zui_design.default, .profile = .{ .kind = .application } }};
     for (std.enums.values(zui_themes.Kind)) |kind| {
@@ -31,7 +25,6 @@ pub const all: []const Named = listed: {
     break :listed named;
 };
 
-/// Each design, in `all`'s order, for `zui_design.designIndexOf`.
 pub const all_designs: []const zui.design.Design = listed: {
     var listed: [all.len]zui.design.Design = undefined;
     for (all, &listed) |named, *design| design.* = named.design;
@@ -39,7 +32,6 @@ pub const all_designs: []const zui.design.Design = listed: {
     break :listed &frozen;
 };
 
-/// Each design's label, in `all`'s order.
 pub const labels: []const []const u8 = listed: {
     var listed: [all.len][]const u8 = undefined;
     for (all, &listed) |named, *label| label.* = named.label;
@@ -47,7 +39,6 @@ pub const labels: []const []const u8 = listed: {
     break :listed &frozen;
 };
 
-/// The place in `all` of the design `--design` names `name`.
 pub fn indexOf(name: []const u8) ?usize {
     for (all, 0..) |named, index| {
         if (std.mem.eql(u8, named.name, name)) return index;
