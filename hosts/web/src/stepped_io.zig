@@ -1,14 +1,13 @@
 const std = @import("std");
 const Io = std.Io;
 
-/// An `Io` for a loop that owns the clock: every clock reads the instant the
-/// last `step` set. Tasks started with `Group.concurrent` run one at a time,
-/// and only while the loop waits for them. So the same instants and input
-/// draw the same frames on any machine.
+/// An `Io` whose clocks all read the instant the last `step` set, so the same
+/// instants and input draw the same frames on any machine.
 ///
-/// A task the loop starts runs at once until it first waits, if a thread is
-/// idle. The owner starts the threads before the first step. They block on
-/// the futex of `thread_futex_io`.
+/// Tasks started with `Group.concurrent` run one at a time, only while the loop
+/// waits for them. A task runs at once until it first waits, if a thread is
+/// idle. Start the threads before the first step; they block on the futex of
+/// `thread_futex_io`.
 ///
 /// ```zig
 /// var stepped: SteppedIo = try .init(gpa, threaded.io(), .{ .thread_count = 4 });
@@ -105,7 +104,6 @@ pub const SteppedIo = struct {
         return .{ .userdata = self, .vtable = &vtable };
     }
 
-    /// Null when `stepped_or_not` is another `Io`.
     pub fn behind(stepped_or_not: Io) ?*SteppedIo {
         return if (stepped_or_not.vtable == &vtable) of(stepped_or_not.userdata) else null;
     }

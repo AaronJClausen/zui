@@ -3,8 +3,7 @@ const zui = @import("zui");
 
 pub const BrowserPointerKind = enum(u32) { mouse = 0, touch = 1, pen = 2, eraser = 3 };
 
-/// A `PointerEvent`. `kind` is 0 for a mouse, 1 for touch, 2 for a pen and 3
-/// for a pen's eraser. `position` is in CSS pixels from the canvas's top-left.
+/// A `PointerEvent`, its `position` in CSS pixels from the canvas's top-left.
 pub const BrowserPointer = struct {
     id: u32,
     kind: u32,
@@ -88,8 +87,6 @@ pub fn wheel(css_position: [2]f32, delta: [2]f32, browser_delta_mode: u32, modif
     };
 }
 
-/// `browser_phase` and `kind_bits` are the values of `zui.DragOver.Phase` and,
-/// each a bit, of `zui.DataKind`.
 pub fn dragOver(browser_phase: u32, kind_bits: u32, css_position: [2]f32, modifier_bits: u32, at_milliseconds: f64) ?zui.DragOver {
     var kinds: zui.DataKinds = .initEmpty();
     for (std.enums.values(zui.DataKind)) |kind| {
@@ -113,6 +110,8 @@ pub const DroppedData = struct {
 
     pub const Format = enum(u32) { text, uri_list };
     pub const bytes_most = 4096;
+    /// The kind byte and the 0 byte `writeItems` adds to each item.
+    pub const item_framing_bytes = 2;
 
     pub const Written = struct {
         items: []const u8,
@@ -121,15 +120,14 @@ pub const DroppedData = struct {
         fn append(self: *Written, buffer: []u8, kind: zui.DataKind, bytes: []const u8) void {
             if (bytes.len == 0) return;
             const start = self.items.len;
-            const kind_and_end_len = 2;
-            if (bytes.len + kind_and_end_len > buffer.len - start) {
+            if (bytes.len + item_framing_bytes > buffer.len - start) {
                 self.left_out_bytes += bytes.len;
                 return;
             }
             buffer[start] = @intFromEnum(kind);
             @memcpy(buffer[start + 1 ..][0..bytes.len], bytes);
             buffer[start + 1 + bytes.len] = 0;
-            self.items = buffer[0 .. start + bytes.len + kind_and_end_len];
+            self.items = buffer[0 .. start + bytes.len + item_framing_bytes];
         }
     };
 
@@ -156,8 +154,6 @@ pub const DroppedData = struct {
     }
 };
 
-/// Converts the positions and distances of the events a page sends, its
-/// pointers, wheel, drags and drops, from CSS pixels.
 pub fn inLayoutUnits(in_css_pixels: zui.Event, css_pixels_per_unit: f32) zui.Event {
     var converted = in_css_pixels;
     switch (converted) {
@@ -183,9 +179,7 @@ fn divideByZoom(css_pixels: *[2]f32, css_pixels_per_unit: f32) void {
     css_pixels.* = .{ css_pixels[0] / css_pixels_per_unit, css_pixels[1] / css_pixels_per_unit };
 }
 
-/// From the lowest bit: Shift, Control, Alt, Meta, AltGraph, CapsLock and
-/// NumLock, as in `zui.Modifiers`. Control and Alt together with AltGraph are
-/// the AltGr key alone, as a Windows layout has it.
+/// Control and Alt with AltGraph are the AltGr key alone, as a Windows layout reports it.
 pub fn modifiers(modifier_bits: u32) zui.Modifiers {
     var held: zui.Modifiers = @bitCast(@as(u8, @as(u7, @truncate(modifier_bits))));
     if (held.alt_graph and held.control and held.alt) {

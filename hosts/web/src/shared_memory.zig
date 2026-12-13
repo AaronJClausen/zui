@@ -73,10 +73,9 @@ fn futexWake(_: ?*anyopaque, futex: *const u32, max_waiters: u32) void {
     );
 }
 
-/// Takes memory from the end of the module's, growing it, and frees none,
-/// for a module that allocates only as it starts, on the one worker that
-/// starts it. A module that also allocates through
-/// `std.heap.page_allocator` names this one as its root's
+/// Grows the module's memory and frees nothing, for a module that allocates
+/// only as it starts, on the one worker that starts it. A module that also
+/// uses `std.heap.page_allocator` names this one as its root's
 /// `os.heap.page_allocator`, so nothing else grows the memory under it.
 pub const never_freeing_allocator: std.mem.Allocator = .{ .ptr = undefined, .vtable = &.{
     .alloc = neverFreeingAlloc,

@@ -11,8 +11,7 @@ comptime {
     std.debug.assert(!builtin.single_threaded);
 }
 
-/// The exports through which `session_worker.mjs` steps `Session`, a
-/// `PageSession`.
+/// The worker's exports that step `Session`, a `PageSession`.
 pub fn SessionWorker(comptime Session: type) type {
     return struct {
         const thread_count = Session.thread_count;

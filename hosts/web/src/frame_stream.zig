@@ -26,11 +26,10 @@ pub fn FrameStream(comptime Ui: type) type {
 
         pub const Options = struct {
             capacity: zui_wire.Capacity = .of(Ui),
-            /// The most bytes held of messages that have not arrived whole,
-            /// so at least the largest message the stream carries.
+            /// Bytes held of messages not yet whole: at least the largest message.
             max_pending_bytes: usize = largest_frame_bytes,
-            /// `zui_wire.fingerprintOf(&text)` of the fonts this end draws with. A
-            /// stream measured with others is refused.
+            /// `zui_wire.fingerprintOf(&text)` of this end's fonts; a stream measured
+            /// with other fonts is refused.
             fingerprint: ?u64 = null,
         };
 

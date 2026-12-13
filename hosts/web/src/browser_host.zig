@@ -8,7 +8,6 @@ const browser_input = @import("browser_input.zig");
 /// Its `zuiRun` never returns: it yields to the worker's event loop.
 pub const Host = host.HostOn(BrowserPlatform);
 
-/// The first argument of `zuiWebHostSchedule`.
 pub const ScheduleKind = enum(u32) { animation_frame = 0, timer = 1, input = 2, ended = 3 };
 
 pub const BrowserPlatform = struct {
@@ -81,8 +80,7 @@ var last_error: ?anyerror = null;
 const key_name_bytes_most = 64;
 var key_names: [2 * key_name_bytes_most]u8 = undefined;
 var typed_text: [Host.inbox_text_capacity]u8 = undefined;
-/// Room is left for the kind and the 0 byte of a text's item.
-var dropped_data: [Host.dropped_data_capacity - 2]u8 = undefined;
+var dropped_data: [Host.dropped_data_capacity - browser_input.DroppedData.item_framing_bytes]u8 = undefined;
 var clipboard_text: [Host.clipboard_text_capacity]u8 = undefined;
 const setting_word_bytes_most = 64;
 var setting_words: [2 * setting_word_bytes_most]u8 = undefined;
@@ -190,15 +188,13 @@ const exports = struct {
         if (running()) |web_host| web_host.typed(typed_text[0..@min(count, typed_text.len)]);
     }
 
-    /// The text is the first `count` bytes at `zuiWebTypedText`.
-    export fn zuiWebCompose(field: u64, count: usize, caret: u32, replaces: bool, replace_start: u32, replace_end: u32, at_milliseconds: f64) void {
+    export fn zuiWebCompose(field: u64, typed_text_bytes: usize, caret: u32, replaces: bool, replace_start: u32, replace_end: u32, at_milliseconds: f64) void {
         const replace: ?[2]u32 = if (replaces) .{ replace_start, replace_end } else null;
-        if (running()) |web_host| web_host.compose(field, typed_text[0..@min(count, typed_text.len)], caret, replace, at_milliseconds);
+        if (running()) |web_host| web_host.compose(field, typed_text[0..@min(typed_text_bytes, typed_text.len)], caret, replace, at_milliseconds);
     }
 
-    /// The text is the first `count` bytes at `zuiWebTypedText`.
-    export fn zuiWebEditText(field: u64, revision: u32, count: usize, replace_start: u32, replace_end: u32, selection_anchor: u32, selection_active: u32, at_milliseconds: f64) void {
-        if (running()) |web_host| web_host.editText(.{ .field = field, .revision = revision, .replace = .{ replace_start, replace_end }, .selection = .{ selection_anchor, selection_active }, .at_milliseconds = at_milliseconds }, typed_text[0..@min(count, typed_text.len)]);
+    export fn zuiWebEditText(field: u64, revision: u32, typed_text_bytes: usize, replace_start: u32, replace_end: u32, selection_anchor: u32, selection_active: u32, at_milliseconds: f64) void {
+        if (running()) |web_host| web_host.editText(.{ .field = field, .revision = revision, .replace = .{ replace_start, replace_end }, .selection = .{ selection_anchor, selection_active }, .at_milliseconds = at_milliseconds }, typed_text[0..@min(typed_text_bytes, typed_text.len)]);
     }
 
     export fn zuiWebDragOver(browser_phase: u32, kind_bits: u32, x: f32, y: f32, modifier_bits: u32, at_milliseconds: f64) void {
@@ -213,9 +209,8 @@ const exports = struct {
         return dropped_data.len;
     }
 
-    /// The first `count` of the drop's `whole_bytes` are at `zuiWebDroppedData`.
-    export fn zuiWebDropData(is_uri_list: bool, count: usize, whole_bytes: usize, x: f32, y: f32, at_milliseconds: f64) void {
-        const data: host.DroppedData = .{ .format = if (is_uri_list) .uri_list else .text, .utf8 = dropped_data[0..@min(count, dropped_data.len)], .whole_bytes = whole_bytes };
+    export fn zuiWebDropData(is_uri_list: bool, dropped_data_kept_bytes: usize, whole_bytes: usize, x: f32, y: f32, at_milliseconds: f64) void {
+        const data: host.DroppedData = .{ .format = if (is_uri_list) .uri_list else .text, .utf8 = dropped_data[0..@min(dropped_data_kept_bytes, dropped_data.len)], .whole_bytes = whole_bytes };
         if (running()) |web_host| web_host.dropData(data, .{ x, y }, at_milliseconds);
     }
 

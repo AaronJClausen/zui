@@ -1,9 +1,8 @@
 const std = @import("std");
 const zui = @import("zui");
 
-/// A page's frame clock, kept from the timestamps of its animation frames.
-/// The first animation frame that begins once a frame was presented shows it:
-/// what the page draws during one frame reaches the screen with the next.
+/// A page's frame clock, kept from its animation frames' timestamps.
+/// The first animation frame that begins after a frame was presented shows it.
 /// Any thread may call any method.
 pub const AnimationFrameClock = struct {
     lock: std.atomic.Mutex = .unlocked,
@@ -14,16 +13,15 @@ pub const AnimationFrameClock = struct {
     unanswered_frame: ?PresentedFrame = null,
     shown: ?zui.FrameShown = null,
 
-    /// A frame unanswered for longer means the page shows nothing, as a covered
-    /// page does. The clock is then ready only for input.
+    /// A frame unanswered for longer means the page shows nothing, as a covered page does.
     pub const answer_expected_within_ns = 100 * std.time.ns_per_ms;
     /// 500 Hz. A shorter interval is two callbacks of the same frame.
     pub const shortest_refresh_ns = 2 * std.time.ns_per_ms;
     /// 20 Hz. A longer interval spans a hidden or throttled page.
     pub const longest_refresh_ns = 50 * std.time.ns_per_ms;
 
-    /// So many promptly requested animation frames in a row, each as many
-    /// refreshes after the last, are a slower display's, not missed ones.
+    /// This many promptly requested frames in a row, each spanning the same number
+    /// of refreshes, mean a slower display, not missed frames.
     pub const late_frames_of_a_slower_display = 30;
 
     const SlowerDisplayEvidence = struct { refreshes_spanned: u64, late_frames: u32 };
@@ -43,7 +41,6 @@ pub const AnimationFrameClock = struct {
         return self.unanswered_frame != null;
     }
 
-    /// Call when the page asks for its next animation frame.
     pub fn requestingAnimationFrame(self: *AnimationFrameClock, at: zui.Instant) void {
         self.acquire();
         defer self.lock.unlock();
@@ -69,15 +66,12 @@ pub const AnimationFrameClock = struct {
         return self.unanswered_frame != null;
     }
 
-    /// Null before the refresh has been measured.
     pub fn nextAnimationFrameAfter(self: *AnimationFrameClock, instant: zui.Instant) ?zui.Instant {
         self.acquire();
         defer self.lock.unlock();
         return self.nextAnimationFrameAfterLocked(instant);
     }
 
-    /// Ready unless the last frame is unanswered. After
-    /// `answer_expected_within_ns`, `input_waits` makes it ready too.
     pub fn read(self: *AnimationFrameClock, now: zui.Instant, input_waits: bool) zui.FrameClock {
         self.acquire();
         defer self.lock.unlock();
@@ -104,10 +98,9 @@ pub const AnimationFrameClock = struct {
         return latest.addNanoseconds((refreshes_since + 1) * self.refresh_ns);
     }
 
-    /// An interval that is a whole number of the refresh, as frames the
-    /// page missed make, averages in as one refresh, until a slower display
-    /// explains it better; one that is not, as a move to another display
-    /// makes, replaces it.
+    /// An interval of whole refreshes, as missed frames make, averages in as one
+    /// refresh until a slower display explains it better. Any other interval, as a
+    /// move to another display makes, replaces the refresh.
     fn measureRefresh(self: *AnimationFrameClock, at: zui.Instant) void {
         const latest = self.latest_animation_frame_at orelse {
             self.latest_animation_frame_at = at;

@@ -24,8 +24,7 @@ pub var last_error: ?anyerror = null;
 const key_name_bytes_most = 64;
 var key_names: [2 * key_name_bytes_most]u8 = undefined;
 var typed_text: [DemoUi.limits.max_text_input_bytes]u8 = undefined;
-/// Room is left for the kind and the 0 byte of a text's item.
-var dropped_data: [browser_input.DroppedData.bytes_most - 2]u8 = undefined;
+var dropped_data: [browser_input.DroppedData.bytes_most - browser_input.DroppedData.item_framing_bytes]u8 = undefined;
 var dropped_items: [browser_input.DroppedData.bytes_most]u8 = undefined;
 var taken_record: []const u8 = &.{};
 var page_shown = true;

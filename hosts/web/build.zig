@@ -293,7 +293,7 @@ const tour_fonts = [_][]const u8{
 const tour_font_licences = [_][]const u8{ "OFL.txt", "LiberationMono-LICENSE.txt", "ComicNeue-OFL.txt" };
 
 /// Checks that `worker`'s frames are the ones `native_frames` writes on the
-/// same ticks; `check_worker.mjs` knows `application`'s input by its name.
+/// same ticks; the check picks `application`'s input by its name.
 fn runInWorker(b: *std.Build, application: []const u8, client: *std.Build.Step.Compile, worker: *std.Build.Step.Compile, native_frames: *std.Build.Step.Compile) *std.Build.Step {
     const run_in_worker = b.addSystemCommand(&.{"node"});
     run_in_worker.addFileArg(b.path("web/check_worker.mjs"));
@@ -306,7 +306,6 @@ fn runInWorker(b: *std.Build, application: []const u8, client: *std.Build.Step.C
     return &run_in_worker.step;
 }
 
-/// What a `PageSession` of the application `application` imports.
 fn sessionImports(b: *std.Build, application: []const u8, truetype_dependency: *std.Build.Dependency, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, core_options: CoreOptions) []const std.Build.Module.Import {
     const core_dependency = b.dependency("zui_core", core_options.on(target, optimize));
     return b.allocator.dupe(std.Build.Module.Import, &.{

@@ -38,10 +38,9 @@ pub const BrowserTextEdit = struct {
     at_milliseconds: f64,
 };
 
-/// The page's settings, which it sends as text: a `bool` as `"true"` or
-/// `"false"`, an enum by its tag name, a locale as its BCP 47 tag, a color as
-/// `#rrggbb` or `"none"`, an hour cycle or a first weekday by its tag name or
-/// `"none"`, a text scale as a finite decimal above 0.
+/// The page's settings, sent as text: a `bool` as `"true"` or `"false"`, an enum
+/// by its tag name, an unset optional as `"none"`, a locale as its BCP 47 tag, a
+/// color as `#rrggbb`, and a text scale as a finite decimal above 0.
 ///
 /// ```zig
 /// host.changeSetting("theme", "dark");
@@ -97,7 +96,6 @@ pub const PageEnvironment = struct {
         return if (std.math.isFinite(scale) and scale > 0) scale else null;
     }
 
-    /// The outer null refuses `text`; the inner null is `"none"`.
     fn colorOrNone(text: []const u8) ??zui.Color {
         if (std.mem.eql(u8, text, "none")) return @as(?zui.Color, null);
         if (text.len != 7 or text[0] != '#') return null;
@@ -106,7 +104,6 @@ pub const PageEnvironment = struct {
         return zui.Color.rgb(hex);
     }
 
-    /// The outer null refuses `text`; the inner null is `"none"`.
     fn tagOrNone(comptime Tag: type, text: []const u8) ??Tag {
         if (std.mem.eql(u8, text, "none")) return @as(?Tag, null);
         const tag = std.meta.stringToEnum(Tag, text) orelse return null;
@@ -159,9 +156,7 @@ pub fn HostOn(comptime Platform: type) type {
 
         pub const zui_surfaces: zui.SurfaceKinds = .initOne(.web);
 
-        /// The most events held between two polls.
         pub const inbox_event_capacity = 256;
-        /// The most bytes of typed text held between two polls.
         pub const inbox_text_capacity = 1024;
         pub const dropped_data_capacity = DroppedData.bytes_most;
         pub const clipboard_text_capacity = 64 * 1024;
@@ -195,7 +190,6 @@ pub fn HostOn(comptime Platform: type) type {
 
         const PendingClipboardRead = struct { id: u32, request: zui.ServiceRequest, sink: zui.ServiceSink };
 
-        /// One read at a time: another while one waits is `Busy`.
         pub const zuiClipboard = struct {
             pub fn write(host: *Self, text: []const u8) zui.ServiceError!void {
                 if (text.len > clipboard_text_capacity) return error.TooLarge;
@@ -256,8 +250,6 @@ pub fn HostOn(comptime Platform: type) type {
             dropped_events: u32 = 0,
             dropped_text_bytes: u32 = 0,
 
-            /// A full inbox drops its oldest move, so a flood of moves loses no press or
-            /// release.
             fn push(self: *Inbox, event: zui.Event) void {
                 if (event == .pointer_move and self.event_count > 0) {
                     const last = &self.events_in_css_pixels[self.event_count - 1];
@@ -281,6 +273,7 @@ pub fn HostOn(comptime Platform: type) type {
                 self.event_count += 1;
             }
 
+            /// Drops the oldest move, so a flood of moves loses no press or release.
             fn makeRoom(self: *Inbox) bool {
                 if (self.event_count < inbox_event_capacity) return true;
                 const queued = self.events_in_css_pixels[0..self.event_count];
@@ -493,7 +486,6 @@ pub fn HostOn(comptime Platform: type) type {
             self.needTurn();
         }
 
-        /// Ignores what `PageEnvironment.set` refuses.
         pub fn changeSetting(self: *Self, name: []const u8, text: []const u8) void {
             const before = self.page_environment;
             if (!self.page_environment.set(name, text)) return;
@@ -1556,7 +1548,6 @@ test "a record predicts the page's next animation frame once the refresh is meas
     try testing.expectEqual(@as(?zui.Instant, at(1032)), clock.predicted);
 }
 
-/// Each turn ends `turn_ms` after its animation frame began.
 fn drawFrames(host: *ScriptedHost, after_ms: f64, interval_ms: f64, turn_ms: f64, count: u32) !f64 {
     var began_ms = after_ms;
     for (0..count) |_| {
