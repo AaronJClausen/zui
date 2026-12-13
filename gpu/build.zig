@@ -10,7 +10,24 @@ pub fn build(b: *std.Build) void {
     const test_filters = b.option([]const []const u8, "test-filter", "Compile and run only the tests whose names contain this text; given more than once, those that contain any") orelse &.{};
     const core_options: CoreOptions = .declare(b);
 
-    _ = b.addModule("zui_gpu", gpuModuleOptions(b, target, optimize, core_options));
+    const gpu_module = b.addModule("zui_gpu", gpuModuleOptions(b, target, optimize, core_options));
+    const core_module = b.dependency("zui_core", core_options.on(target, optimize)).module("zui");
+    _ = b.addModule("zui_gpu_test_support", .{
+        .root_source_file = b.path("src/test_support.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{
+            .{ .name = "zui", .module = core_module },
+            .{ .name = "zui_gpu", .module = gpu_module },
+        },
+    });
+    _ = b.addModule("zui_gpu_test_windows", .{
+        .root_source_file = b.path("src/test_windows.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{.{ .name = "zui", .module = core_module }},
+        .link_libc = if (target.result.os.tag == .linux) true else null, // for dlopen of the system's Wayland and X11 clients
+    });
 
     const formatted_paths: []const []const u8 = &.{ "build.zig", "build.zig.zon", "src" };
     b.step("fmt", "Format all Zig sources").dependOn(&b.addFmt(.{ .paths = formatted_paths }).step);

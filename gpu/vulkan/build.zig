@@ -19,6 +19,7 @@ pub fn build(b: *std.Build) void {
 
     const unit_tests_module = b.createModule(backendModuleOptions(b, target, optimize, core_options));
     unit_tests_module.addImport("zui_draw", drawModule(b, target, optimize, core_options));
+    unit_tests_module.addImport("zui_gpu_test_support", gpuModule(b, target, optimize, core_options, "zui_gpu_test_support"));
     const unit_tests = b.addTest(.{ .filters = test_filters, .root_module = unit_tests_module });
     linkThroughLlvmOnLinux(unit_tests);
     test_step.dependOn(&b.addRunArtifact(unit_tests).step);
@@ -29,7 +30,9 @@ pub fn build(b: *std.Build) void {
     test_step.dependOn(&b.addRunArtifact(card_tests).step);
     check_step.dependOn(&card_tests.step);
 
-    const conformance_tests = b.addTest(.{ .filters = test_filters, .name = "zui-gpu-vulkan-conformance", .root_module = testCardModule(b, target, optimize, core_options, backend_module, "src/conformance.zig") });
+    const conformance_module = testCardModule(b, target, optimize, core_options, backend_module, "src/conformance.zig");
+    conformance_module.addImport("zui_gpu_test_windows", gpuModule(b, target, optimize, core_options, "zui_gpu_test_windows"));
+    const conformance_tests = b.addTest(.{ .filters = test_filters, .name = "zui-gpu-vulkan-conformance", .root_module = conformance_module });
     linkThroughLlvmOnLinux(conformance_tests);
     const conformance_step = b.step("conformance", "On Vulkan 1.3, run the GPU contract's conformance suite on a window's swapchain, and draw every scene of the test card into the window, read back before each present and compared with its approved image (Win32 on Windows, where a window resized and one destroyed are checked too; elsewhere Wayland, or X11 with ZUI_HOST_BACKEND=x11; skipped without the display server or a Vulkan device)");
     conformance_step.dependOn(&b.addRunArtifact(conformance_tests).step);
@@ -58,6 +61,10 @@ fn backendModuleOptions(b: *std.Build, target: std.Build.ResolvedTarget, optimiz
         .imports = imports,
         .link_libc = if (target.result.os.tag == .linux) true else null, // for dlopen
     };
+}
+
+fn gpuModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, core_options: CoreOptions, name: []const u8) *std.Build.Module {
+    return b.dependency("zui_gpu", core_options.on(target, optimize)).module(name);
 }
 
 fn drawModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, core_options: CoreOptions) *std.Build.Module {

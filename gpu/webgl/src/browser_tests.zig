@@ -2,6 +2,7 @@ const std = @import("std");
 const zui = @import("zui");
 const zui_gpu = @import("zui_gpu");
 const WebGl2 = @import("zui_gpu_webgl").WebGl2;
+const materialPipeline = @import("zui_gpu_test_support").materialPipeline;
 
 const testing = std.testing;
 const pipelines = zui_gpu.pipelines;
@@ -259,8 +260,4 @@ test "the present pass copies an SDR scene exactly, and decodes a half-float one
     var decoded: [16 * 8 * 4]f16 = undefined;
     try backend.zuiReadTexture(targets[1], .whole(size), std.mem.sliceAsBytes(&decoded));
     try testing.expectEqualSlices(f16, &.{ 2.5, 2.5, 2.5, 1, 0, 0, 0, 0 }, decoded[0..8]);
-}
-
-fn materialPipeline(material: zui_gpu.MaterialDescription) zui_gpu.PipelineDescription {
-    return .{ .name = material.name, .shaders = material.shaders, .target_format = .rgba8_unorm, .instance_stride = pipelines.instanceStride(.color) };
 }

@@ -2,12 +2,18 @@ const std = @import("std");
 const zui = @import("zui");
 const zui_gpu = @import("zui_gpu");
 const zui_draw = @import("zui_draw");
+const test_support = @import("zui_gpu_test_support");
 const OpenGl = @import("open_gl.zig").OpenGl;
 const OpenGlEs = @import("open_gl.zig").OpenGlEs;
 
 const testing = std.testing;
 const pipelines = zui_gpu.pipelines;
 const Primitive = zui_draw.Primitives(zui.Color).Primitive;
+const materialPipeline = test_support.materialPipeline;
+const rectangle = test_support.rectangle;
+const writeInstances = test_support.writeInstances;
+const Tables = test_support.Tables;
+const Uniforms = test_support.Uniforms;
 
 const offscreen: zui.Surface = .offscreen(.{ .pixel_size = .{ 16, 16 } });
 
@@ -231,7 +237,7 @@ fn Suite(comptime Backend: type) type {
             var uniforms: Uniforms = try .init(&backend, size);
             const taps: zui_draw.BlurTaps = .gaussian(3);
             try uniforms.write(&backend, 1, pipelines.BlurUniforms.init(region, taps.offsets[0..taps.count], taps.weights[0..taps.count]));
-            const instances = try writeInstances(&backend, &.{rectangle(region, .rgba(0xffffffff))});
+            const instances = try writeInstances(&backend, Primitive, &.{rectangle(Primitive, region, .rgba(0xffffffff))});
 
             try backend.zuiCreatePipeline(@enumFromInt(0), &pipelines.blurHorizontally(.{}));
             try backend.zuiCreatePipeline(@enumFromInt(1), &pipelines.blurredBackdrop(.{}));
@@ -281,7 +287,7 @@ fn Suite(comptime Backend: type) type {
             const tables: Tables = try .init(&backend, size, 1);
             var uniforms: Uniforms = try .init(&backend, size);
             try uniforms.write(&backend, 1, zui_gpu.MaterialParameters{ 1, 1, 1, 1, 0.25, 0, 0, 0 });
-            const instances = try writeInstances(&backend, &.{rectangle(.{ .x = 4, .y = 4, .width = 8, .height = 8 }, .rgb(0x204080))});
+            const instances = try writeInstances(&backend, Primitive, &.{rectangle(Primitive, .{ .x = 4, .y = 4, .width = 8, .height = 8 }, .rgb(0x204080))});
             try backend.zuiCreatePipeline(@enumFromInt(0), &materialPipeline(pipelines.sheenMaterial(.color)));
             var draw: zui_gpu.Draw = .{ .pipeline = @enumFromInt(0), .instances = instances };
             tables.bind(&draw);
@@ -294,76 +300,3 @@ fn Suite(comptime Backend: type) type {
         }
     };
 }
-
-fn materialPipeline(material: zui_gpu.MaterialDescription) zui_gpu.PipelineDescription {
-    return .{ .name = material.name, .shaders = material.shaders, .target_format = .rgba8_unorm, .instance_stride = pipelines.instanceStride(.color) };
-}
-
-fn rectangle(region: zui_gpu.PixelRegion, color: zui.Color) Primitive {
-    const left: f32 = @floatFromInt(region.x);
-    const top: f32 = @floatFromInt(region.y);
-    return .{ .rectangle = .{
-        .header = .{ .kind = .rectangle, .clip = 0, .transform = 0 },
-        .bounds = .{ left, top, left + @as(f32, @floatFromInt(region.width)), top + @as(f32, @floatFromInt(region.height)) },
-        .radii = @splat(0),
-        .edge = .{ .border_widths = @splat(0) },
-        .first = color,
-        .second = .transparent,
-    } };
-}
-
-const instance_buffer: zui_gpu.Buffer = @enumFromInt(1);
-
-fn writeInstances(backend: anytype, primitives: []const Primitive) !zui_gpu.BufferRange {
-    const bytes = std.mem.sliceAsBytes(primitives);
-    try backend.zuiCreateBuffer(instance_buffer, .{ .size = @intCast(bytes.len), .use = .instances });
-    try backend.zuiWriteBuffer(instance_buffer, 0, bytes);
-    return .{ .buffer = instance_buffer, .size = @intCast(bytes.len) };
-}
-
-/// The clips' table, entry 0 the whole target, and an empty transforms
-/// table.
-const Tables = struct {
-    clips: zui_gpu.Texture,
-    transforms: zui_gpu.Texture,
-
-    fn init(backend: anytype, size: [2]u32, first_texture: u32) !Tables {
-        const tables: Tables = .{ .clips = @enumFromInt(first_texture), .transforms = @enumFromInt(first_texture + 1) };
-        try backend.zuiCreateTexture(tables.clips, .{ .size = .{ 1, 1 }, .format = .rgba32_float });
-        const whole: [4]f32 = .{ 0, 0, @floatFromInt(size[0]), @floatFromInt(size[1]) };
-        try backend.zuiWriteTexture(tables.clips, .whole(.{ 1, 1 }), std.mem.asBytes(&whole));
-        try backend.zuiCreateTexture(tables.transforms, .{ .size = .{ 3, 1 }, .format = .rgba32_float });
-        return tables;
-    }
-
-    fn bind(tables: Tables, draw: *zui_gpu.Draw) void {
-        draw.textures[pipelines.texture_slots.clips] = tables.clips;
-        draw.textures[pipelines.texture_slots.transforms] = tables.transforms;
-    }
-};
-
-/// `DrawUniforms` at range 0 and a pass's own at range 1.
-const Uniforms = struct {
-    const buffer: zui_gpu.Buffer = @enumFromInt(0);
-    const pass_offset = zui_gpu.uniform_alignment;
-
-    pass_size: u32 = 0,
-
-    fn init(backend: anytype, size: [2]u32) !Uniforms {
-        try backend.zuiCreateBuffer(buffer, .{ .size = pass_offset + @sizeOf(pipelines.BlurUniforms), .use = .uniforms });
-        const draw_uniforms: pipelines.DrawUniforms = .{ .target_size = .{ @floatFromInt(size[0]), @floatFromInt(size[1]) } };
-        try backend.zuiWriteBuffer(buffer, 0, std.mem.asBytes(&draw_uniforms));
-        return .{};
-    }
-
-    fn write(uniforms: *Uniforms, backend: anytype, comptime range: u32, value: anytype) !void {
-        comptime std.debug.assert(range == pipelines.uniform_ranges.pass);
-        try backend.zuiWriteBuffer(buffer, pass_offset, std.mem.asBytes(&value));
-        uniforms.pass_size = @sizeOf(@TypeOf(value));
-    }
-
-    fn bind(uniforms: Uniforms, draw: *zui_gpu.Draw) void {
-        draw.uniforms[pipelines.uniform_ranges.draw] = .{ .buffer = buffer, .size = @sizeOf(pipelines.DrawUniforms) };
-        if (uniforms.pass_size != 0) draw.uniforms[pipelines.uniform_ranges.pass] = .{ .buffer = buffer, .offset = pass_offset, .size = uniforms.pass_size };
-    }
-};

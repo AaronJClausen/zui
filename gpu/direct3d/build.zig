@@ -19,6 +19,7 @@ pub fn build(b: *std.Build) void {
 
     const unit_tests_module = b.createModule(backendModuleOptions(b, target, optimize, core_options));
     unit_tests_module.addImport("zui_draw", drawModule(b, target, optimize, core_options));
+    unit_tests_module.addImport("zui_gpu_test_support", gpuModule(b, target, optimize, core_options, "zui_gpu_test_support"));
     const unit_tests = b.addTest(.{ .filters = test_filters, .root_module = unit_tests_module });
     test_step.dependOn(&b.addRunArtifact(unit_tests).step);
     check_step.dependOn(&unit_tests.step);
@@ -27,10 +28,24 @@ pub fn build(b: *std.Build) void {
     test_step.dependOn(&b.addRunArtifact(card_tests).step);
     check_step.dependOn(&card_tests.step);
 
-    const conformance_tests = b.addTest(.{ .filters = test_filters, .name = "zui-gpu-direct3d-conformance", .root_module = testCardModule(b, target, optimize, core_options, backend_module, "src/conformance.zig") });
+    const conformance_module = testCardModule(b, target, optimize, core_options, backend_module, "src/conformance.zig");
+    conformance_module.addImport("zui_gpu_test_windows", gpuModule(b, target, optimize, core_options, "zui_gpu_test_windows"));
+    conformance_module.addImport("zui_gpu_test_support", gpuModule(b, target, optimize, core_options, "zui_gpu_test_support"));
+    const conformance_tests = b.addTest(.{ .filters = test_filters, .name = "zui-gpu-direct3d-conformance", .root_module = conformance_module });
+    linkThroughLlvmOnLinux(conformance_tests);
     const conformance_step = b.step("conformance", "On Direct3D 12, run the GPU contract's conformance suite on a Win32 window's swapchain, draw every scene of the test card into the window, read back before each present and compared with its approved image, and check a transparent and an scRGB swapchain, a window resized behind its swapchain's back and one destroyed; skipped on any system but Windows and where no adapter starts");
     conformance_step.dependOn(&b.addRunArtifact(conformance_tests).step);
     check_step.dependOn(&conformance_tests.step);
+}
+
+/// Zig's ELF linker rejects GCC 16 crt1.o's `.sframe` relocations, and LLD
+/// crashes the compiler unless LLVM produced the objects; the test windows
+/// link libc on Linux.
+fn linkThroughLlvmOnLinux(compile: *std.Build.Step.Compile) void {
+    if (compile.rootModuleTarget().os.tag == .linux) {
+        compile.use_llvm = true;
+        compile.use_lld = true;
+    }
 }
 
 fn backendModuleOptions(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, core_options: CoreOptions) std.Build.Module.CreateOptions {
@@ -44,6 +59,10 @@ fn backendModuleOptions(b: *std.Build, target: std.Build.ResolvedTarget, optimiz
         .optimize = optimize,
         .imports = imports,
     };
+}
+
+fn gpuModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, core_options: CoreOptions, name: []const u8) *std.Build.Module {
+    return b.dependency("zui_gpu", core_options.on(target, optimize)).module(name);
 }
 
 fn drawModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, core_options: CoreOptions) *std.Build.Module {

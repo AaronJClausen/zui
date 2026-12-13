@@ -44,6 +44,7 @@ fn browserTests(b: *std.Build, optimize: std.builtin.OptimizeMode, core_options:
                 .{ .name = "zui", .module = b.dependency("zui_core", core_options.on(browser_target, optimize)).module("zui") },
                 .{ .name = "zui_gpu", .module = gpuModule(b, browser_target, optimize, core_options) },
                 .{ .name = "zui_gpu_webgl", .module = backend },
+                .{ .name = "zui_gpu_test_support", .module = b.dependency("zui_gpu", core_options.on(browser_target, optimize)).module("zui_gpu_test_support") },
             },
         }),
         .test_runner = .{ .path = b.path("src/browser_test_runner.zig"), .mode = .simple },

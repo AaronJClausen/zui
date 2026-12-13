@@ -5,83 +5,22 @@ const zui_gpu = @import("zui_gpu");
 const zui_gpu_direct3d = @import("zui_gpu_direct3d");
 const approved = @import("test_card_approved_images");
 const card_drawing = @import("card_drawing.zig");
+const test_windows = @import("zui_gpu_test_windows");
+const expectNoValidationErrors = @import("zui_gpu_test_support").expectNoValidationErrors;
 
 const testing = std.testing;
 const pipelines = zui_gpu.pipelines;
 const Direct3D12 = zui_gpu_direct3d.Direct3D12;
 const is_windows = builtin.os.tag == .windows;
 
-/// Never shown; DirectComposition composes it all the same.
-const Window = struct {
-    handle: ?*anyopaque,
-    instance: ?*anyopaque,
-
-    const class_name = std.unicode.utf8ToUtf16LeStringLiteral("zui_gpu_direct3d_conformance");
-    const popup_style = 0x80000000;
-
-    fn open() !Window {
-        if (!is_windows) {
-            std.debug.print("skipped, as a Win32 window is Windows' own\n", .{});
-            return error.SkipZigTest;
-        }
-        const instance = user32.GetModuleHandleW(null);
-        const class: user32.WindowClass = .{ .lpfnWndProc = user32.DefWindowProcW, .hInstance = instance, .lpszClassName = class_name };
-        if (user32.RegisterClassExW(&class) == 0) return error.WindowClassNotRegistered;
-        errdefer _ = user32.UnregisterClassW(class_name, instance);
-        const size = card_drawing.card_size;
-        const handle = user32.CreateWindowExW(0, class_name, class_name, popup_style, 0, 0, @intCast(size[0]), @intCast(size[1]), null, null, instance, null) orelse return error.WindowNotMade;
-        return .{ .handle = handle, .instance = instance };
+/// Skipped off Windows, where no Win32 window opens.
+fn openWindow() !test_windows.Win32Window {
+    if (!is_windows) {
+        std.debug.print("skipped, as a Win32 window is Windows' own\n", .{});
+        return error.SkipZigTest;
     }
-
-    fn surface(window: *const Window, format: zui.OutputFormat) zui.Surface {
-        return .{ .window = .main, .pixel_size = card_drawing.card_size, .scale = 1, .format = format, .path = .{ .native_window = .{ .win32 = .{ .hwnd = window.handle.? } } } };
-    }
-
-    fn resize(window: *const Window, size: [2]u32) !void {
-        if (!is_windows) unreachable;
-        const no_move_no_z_order_no_activate = 0x2 | 0x4 | 0x10;
-        if (user32.SetWindowPos(window.handle.?, null, 0, 0, @intCast(size[0]), @intCast(size[1]), no_move_no_z_order_no_activate) == 0) return error.WindowNotResized;
-    }
-
-    fn destroy(window: *Window) void {
-        if (!is_windows) unreachable;
-        if (window.handle) |handle| _ = user32.DestroyWindow(handle);
-        window.handle = null;
-    }
-
-    fn close(window: *Window) void {
-        if (!is_windows) unreachable;
-        window.destroy();
-        _ = user32.UnregisterClassW(class_name, window.instance);
-    }
-};
-
-const user32 = if (is_windows) struct {
-    const WindowProcedure = *const fn (window: *anyopaque, message: u32, w_param: usize, l_param: isize) callconv(.winapi) isize;
-
-    const WindowClass = extern struct {
-        cbSize: u32 = @sizeOf(WindowClass),
-        style: u32 = 0,
-        lpfnWndProc: WindowProcedure,
-        cbClsExtra: i32 = 0,
-        cbWndExtra: i32 = 0,
-        hInstance: ?*anyopaque,
-        hIcon: ?*anyopaque = null,
-        hCursor: ?*anyopaque = null,
-        hbrBackground: ?*anyopaque = null,
-        lpszMenuName: ?[*:0]const u16 = null,
-        lpszClassName: [*:0]const u16,
-        hIconSm: ?*anyopaque = null,
-    };
-
-    extern "kernel32" fn GetModuleHandleW(name: ?[*:0]const u16) callconv(.winapi) ?*anyopaque;
-    extern "user32" fn RegisterClassExW(class: *const WindowClass) callconv(.winapi) u16;
-    extern "user32" fn UnregisterClassW(name: [*:0]const u16, instance: ?*anyopaque) callconv(.winapi) i32;
-    extern "user32" fn CreateWindowExW(extended_style: u32, class: [*:0]const u16, title: [*:0]const u16, style: u32, x: i32, y: i32, width: i32, height: i32, parent: ?*anyopaque, menu: ?*anyopaque, instance: ?*anyopaque, parameter: ?*anyopaque) callconv(.winapi) ?*anyopaque;
-    extern "user32" fn DestroyWindow(window: *anyopaque) callconv(.winapi) i32;
-    extern "user32" fn DefWindowProcW(window: *anyopaque, message: u32, w_param: usize, l_param: isize) callconv(.winapi) isize;
-    extern "user32" fn SetWindowPos(window: *anyopaque, insert_after: ?*anyopaque, x: i32, y: i32, width: i32, height: i32, flags: u32) callconv(.winapi) i32;
-} else struct {};
+    return .open(card_drawing.card_size);
+}
 
 const capacities: zui_gpu.Capacities = .{ .textures = 4, .buffers = 2, .pipelines = 2, .swapchains = 1, .passes = 2, .draws = 2 };
 const swapchain: zui_gpu.Swapchain = @enumFromInt(0);
@@ -95,25 +34,18 @@ fn startOrSkip(backend: *Direct3D12, surface: zui.Surface) !void {
     };
 }
 
-fn expectNoValidationErrors(backend: *Direct3D12) !void {
-    const errors = backend.validationErrorCount();
-    if (errors == 0) return;
-    std.debug.print("the debug layer reported {d} errors: {s}\n", .{ errors, backend.failureMessage() });
-    return error.TestUnexpectedResult;
-}
-
 fn clear(backend: *Direct3D12, color: [4]f32) !void {
     try backend.zuiExecute(&.{.{ .target = .{ .swapchain = swapchain }, .load = .{ .clear = color } }});
 }
 
 test "Direct3D 12 keeps the GPU contract on a window's swapchain" {
-    var window = try Window.open();
+    var window = try openWindow();
     defer window.close();
     try zui_gpu.expectGpuConforms(Direct3D12, testing.allocator, .{ .pipeline = pipelines.primitives(.{}), .surface = window.surface(.sdr) });
 }
 
 test "every scene of the test card, drawn into a window by Direct3D 12, is its approved image within the reference's tolerance for each kind" {
-    var window = try Window.open();
+    var window = try openWindow();
     defer window.close();
     const card = try testing.allocator.create(card_drawing.CardOn(Direct3D12));
     defer testing.allocator.destroy(card);
@@ -133,7 +65,7 @@ test "every scene of the test card, drawn into a window by Direct3D 12, is its a
 }
 
 test "a transparent window's swapchain keeps the alpha drawn into it, through a resize" {
-    var window = try Window.open();
+    var window = try openWindow();
     defer window.close();
     var backend: Direct3D12 = .{};
     try startOrSkip(&backend, window.surface(.sdr));
@@ -154,7 +86,7 @@ test "a transparent window's swapchain keeps the alpha drawn into it, through a 
 }
 
 test "an scRGB window's swapchain holds the half floats the present pass decodes into it" {
-    var window = try Window.open();
+    var window = try openWindow();
     defer window.close();
     const surface = window.surface(.scrgb_fp16);
     var backend: Direct3D12 = .{};
@@ -191,7 +123,7 @@ test "an scRGB window's swapchain holds the half floats the present pass decodes
 }
 
 test "a window resized behind its swapchain's back is out of date until the swapchain is resized, and a window destroyed is lost" {
-    var window = try Window.open();
+    var window = try openWindow();
     defer window.close();
     const surface = window.surface(.sdr);
     var backend: Direct3D12 = .{};
