@@ -245,8 +245,7 @@ pub fn App(comptime config: Config) type {
         environment_for: ?usize = null,
         frames_since_change: u32 = 0,
         stage_origin: ?[2]f32 = null,
-        /// Frames drawn so far.
-        frames: u64 = 0,
+        frames_drawn: u64 = 0,
         diagnostics_ok: bool = true,
         layer_overflows: u32 = 0,
         glyph_overflows: u32 = 0,
@@ -314,9 +313,9 @@ pub fn App(comptime config: Config) type {
             if (app.options.frame_limit != null) {
                 app.run_was_clean = app.diagnosticsOk() and app.layer_overflows == 0 and app.glyph_overflows == 0;
                 if (counts_layer_overflows or counts_glyph_overflows) {
-                    std.log.info("drew {d} frames, {d} layer overflows, {d} glyph atlas overflows, diagnostics ok: {}", .{ app.frames, app.layer_overflows, app.glyph_overflows, app.diagnosticsOk() });
+                    std.log.info("drew {d} frames, {d} layer overflows, {d} glyph atlas overflows, diagnostics ok: {}", .{ app.frames_drawn, app.layer_overflows, app.glyph_overflows, app.diagnosticsOk() });
                 } else {
-                    std.log.info("drew {d} frames, diagnostics ok: {}", .{ app.frames, app.diagnosticsOk() });
+                    std.log.info("drew {d} frames, diagnostics ok: {}", .{ app.frames_drawn, app.diagnosticsOk() });
                 }
             }
             if (app.workbench) |bench| {
@@ -495,11 +494,11 @@ pub fn App(comptime config: Config) type {
         /// workbench, on a host with a file watch, it starts watching the
         /// design file's directory.
         pub fn zuiLoader(app: *Self, _: *const Ui, _: std.Io) void {
-            app.frames += 1;
+            app.frames_drawn += 1;
             if (services.has_file_watch and app.workbench != null and !app.design_watch_started) app.watchDesignFile();
             if (counts_layer_overflows) app.layer_overflows = app.renderer.layer_overflows;
             if (counts_glyph_overflows) app.glyph_overflows = app.renderer.glyphOverflows();
-            if (app.options.frame_limit) |limit| if (app.frames == limit) app.closeHost();
+            if (app.options.frame_limit) |limit| if (app.frames_drawn == limit) app.closeHost();
         }
 
         /// Ends the run after this frame, on a host that can close its window.

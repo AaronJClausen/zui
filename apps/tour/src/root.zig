@@ -252,8 +252,7 @@ pub fn App(comptime config: Config) type {
         io: std.Io,
         options: Options,
         stopwatch: Stopwatch = .io,
-        /// Frames drawn so far.
-        frames: u64 = 0,
+        frames_drawn: u64 = 0,
         next: zui.NextFrame = .immediately,
         previous_params: ?zui.FrameParams = null,
         reason: FrameReason = .first,
@@ -329,9 +328,9 @@ pub fn App(comptime config: Config) type {
             const tour_perf = &app.tour.perf;
             app.run_was_clean = app.every_frame_ok and tour_perf.layer_overflows == 0 and tour_perf.glyph_overflows == 0;
             if (counts_layer_overflows or counts_glyph_overflows) {
-                std.log.info("drew {d} frames, {d} layer overflows, {d} glyph atlas overflows, diagnostics ok: {}", .{ app.frames, tour_perf.layer_overflows, tour_perf.glyph_overflows, app.every_frame_ok });
+                std.log.info("drew {d} frames, {d} layer overflows, {d} glyph atlas overflows, diagnostics ok: {}", .{ app.frames_drawn, tour_perf.layer_overflows, tour_perf.glyph_overflows, app.every_frame_ok });
             } else {
-                std.log.info("drew {d} frames, diagnostics ok: {}", .{ app.frames, app.every_frame_ok });
+                std.log.info("drew {d} frames, diagnostics ok: {}", .{ app.frames_drawn, app.every_frame_ok });
             }
         }
 
@@ -360,7 +359,7 @@ pub fn App(comptime config: Config) type {
             const declare_zone = zui_profile.zone(@src());
             defer declare_zone.end();
             if (app.idle_measurement) |*measurement| {
-                if (measurement.reportAt(ui.now(), app.frames, app.tour.wakes.load(.monotonic))) |report| {
+                if (measurement.reportAt(ui.now(), app.frames_drawn, app.tour.wakes.load(.monotonic))) |report| {
                     // Measuring idle is a native target's flag, and a
                     // freestanding build has no stderr to print to.
                     if (builtin.os.tag != .freestanding) std.debug.print("{f}\n", .{report});
@@ -398,8 +397,8 @@ pub fn App(comptime config: Config) type {
             app.callHostServices();
             zui_tracy.frameMark();
 
-            app.frames += 1;
-            if (app.options.frame_limit) |limit| if (app.frames == limit) app.closeHost();
+            app.frames_drawn += 1;
+            if (app.options.frame_limit) |limit| if (app.frames_drawn == limit) app.closeHost();
 
             app.next = ui.nextFrame(app.sources);
             app.tour.perf.next_frame = app.next;

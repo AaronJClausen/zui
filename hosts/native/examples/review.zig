@@ -176,7 +176,7 @@ const ReviewOnHost = struct {
             measurement.frames_at_rest = 0;
         }
         measurement.frames_at_rest += 1;
-        if (app.review.frames < zui_review.settling_frames or measurement.frames_at_rest < 3) return;
+        if (app.review.frames_drawn < zui_review.settling_frames or measurement.frames_at_rest < 3) return;
         if (measurement.count == measurement.wanted) {
             measurement.report();
             app.review.closeHost();
@@ -231,7 +231,7 @@ const ReviewOnHost = struct {
         if (app.review.session().changed) app.writeVerdicts();
         if (app.review.options.images_directory != null) app.review.closeHost();
         const path = app.review.options.screenshot_path orelse return;
-        if (app.review.frames != zui_review.settling_frames) return;
+        if (app.review.frames_drawn != zui_review.settling_frames) return;
         if (comptime builtin.os.tag == .windows) {
             capture.saveClientArea(app.gpa, io, app.review.host.hwnd, path) catch |err| std.log.err("could not save {s}: {t}", .{ path, err });
         } else {

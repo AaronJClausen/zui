@@ -446,6 +446,6 @@ const ReviewOnHost = struct {
     pub fn zuiLoader(app: *ReviewOnHost, ui: *const Review.Ui, io: std.Io) void {
         app.review.zuiLoader(ui, io);
         if (app.review.screen.takeApprovalRequest()) |scene| app.approve(scene);
-        if (app.frame_limit) |limit| if (app.review.frames >= limit) app.review.closeHost();
+        if (app.frame_limit) |limit| if (app.review.frames_drawn >= limit) app.review.closeHost();
     }
 };

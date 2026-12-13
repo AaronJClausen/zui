@@ -533,8 +533,7 @@ pub fn App(comptime config: Config) type {
         screen: ScreenOnUi,
         tokens: ScreenOnUi.Tokens,
         host: *Host,
-        /// Frames drawn so far.
-        frames: u64 = 0,
+        frames_drawn: u64 = 0,
         diagnostics_ok: bool = true,
 
         pub fn init(app: *Self, start: zui_app.Start(Self)) !void {
@@ -562,7 +561,7 @@ pub fn App(comptime config: Config) type {
 
         /// Counts the frame and closes the host once the screen asked to quit.
         pub fn zuiLoader(app: *Self, _: *const Ui, _: std.Io) void {
-            app.frames += 1;
+            app.frames_drawn += 1;
             if (app.screen.quit_requested) app.closeHost();
         }
 

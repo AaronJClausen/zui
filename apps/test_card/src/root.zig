@@ -142,8 +142,7 @@ pub fn App(comptime config: Config) type {
         host: *Host,
         renderer: *Renderer,
         options: Options,
-        /// Frames drawn so far.
-        frames: u64 = 0,
+        frames_drawn: u64 = 0,
         diagnostics_ok: bool = true,
         layer_overflows: u32 = 0,
         glyph_overflows: u32 = 0,
@@ -197,14 +196,14 @@ pub fn App(comptime config: Config) type {
             }
             if (app.options.frame_limit == null) return;
             if (counts_layer_overflows or counts_glyph_overflows) {
-                std.log.info("drew {d} frames, {d} layer overflows, {d} glyph atlas overflows, diagnostics ok: {}", .{ app.frames, app.layer_overflows, app.glyph_overflows, app.diagnostics_ok });
+                std.log.info("drew {d} frames, {d} layer overflows, {d} glyph atlas overflows, diagnostics ok: {}", .{ app.frames_drawn, app.layer_overflows, app.glyph_overflows, app.diagnostics_ok });
             } else {
-                std.log.info("drew {d} frames, diagnostics ok: {}", .{ app.frames, app.diagnostics_ok });
+                std.log.info("drew {d} frames, diagnostics ok: {}", .{ app.frames_drawn, app.diagnostics_ok });
             }
         }
 
         pub fn zuiRecord(app: *Self, record: *zui.RecordBuilder) void {
-            app.card.prepareRecord(app.options.sceneOf(app.frames), record);
+            app.card.prepareRecord(app.options.sceneOf(app.frames_drawn), record);
         }
 
         /// How `--script` ended, once the run has.
@@ -224,9 +223,9 @@ pub fn App(comptime config: Config) type {
                 ui.requestFrame();
                 return app.card.declare(ui, .rest, false);
             }
-            if (app.options.frame_limit != null or app.frames < settling_frames) ui.requestFrame();
-            const scene = app.options.sceneOf(app.frames);
-            app.card.declare(ui, scene, app.options.sceneOf(app.frames + 1) != scene);
+            if (app.options.frame_limit != null or app.frames_drawn < settling_frames) ui.requestFrame();
+            const scene = app.options.sceneOf(app.frames_drawn);
+            app.card.declare(ui, scene, app.options.sceneOf(app.frames_drawn + 1) != scene);
         }
 
         pub fn zuiObserve(app: *Self, ui: *const Ui, frame: *const Ui.Frame) void {
@@ -245,10 +244,10 @@ pub fn App(comptime config: Config) type {
                 app.script_driver.deliver(app.host, delivery);
                 app.pending_delivery = null;
             };
-            app.frames += 1;
+            app.frames_drawn += 1;
             if (counts_layer_overflows) app.layer_overflows = app.renderer.layer_overflows;
             if (counts_glyph_overflows) app.glyph_overflows = app.renderer.glyphOverflows();
-            if (app.options.frame_limit) |limit| if (app.frames == limit) app.closeHost();
+            if (app.options.frame_limit) |limit| if (app.frames_drawn == limit) app.closeHost();
         }
 
         /// Ends the run after this frame, on a host that can close its window.

@@ -175,8 +175,7 @@ pub fn App(comptime config: Config) type {
         hidden_boxes: u32 = 0,
         /// A finding whose source the host is to open, between frames.
         source_to_open: ?usize = null,
-        /// Frames drawn so far.
-        frames: u64 = 0,
+        frames_drawn: u64 = 0,
         frames_on_screen: u32 = 0,
         diagnostics_ok: bool = true,
         /// Whether every frame of each screen was ok, for those shown.
@@ -243,7 +242,7 @@ pub fn App(comptime config: Config) type {
         pub fn deinit(app: *Self) void {
             if (app.options.frame_limit != null or app.options.frames_per_screen != null) {
                 app.run_was_clean = app.diagnosticsOk();
-                std.log.info("drew {d} frames, diagnostics ok: {}", .{ app.frames, app.diagnosticsOk() });
+                std.log.info("drew {d} frames, diagnostics ok: {}", .{ app.frames_drawn, app.diagnosticsOk() });
             }
             app.gpa.free(app.track_ranges);
             app.gpa.free(app.track_markers);
@@ -321,7 +320,7 @@ pub fn App(comptime config: Config) type {
         /// `--visit-every-screen`, closes the host at the frame limit, and
         /// hands the host a finding's source to open.
         pub fn zuiLoader(app: *Self, _: *const Ui, _: std.Io) void {
-            app.frames += 1;
+            app.frames_drawn += 1;
             app.frames_on_screen += 1;
             if (app.source_to_open) |index| {
                 app.source_to_open = null;
@@ -333,7 +332,7 @@ pub fn App(comptime config: Config) type {
                 if (next == std.enums.values(Screen).len) return app.closeHost();
                 app.show(@enumFromInt(next));
             };
-            if (app.options.frame_limit) |limit| if (app.frames == limit) app.closeHost();
+            if (app.options.frame_limit) |limit| if (app.frames_drawn == limit) app.closeHost();
         }
 
         /// Ends the run after this frame, on a host that can close its window.

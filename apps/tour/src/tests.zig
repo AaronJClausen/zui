@@ -1734,7 +1734,7 @@ test "zui_app runs the tour through every screen it is offered, and stops at the
         if (!try session.frame()) break;
         frames_shown_of.getPtr(screen_declared).* += 1;
     }
-    try testing.expectEqual(frame_limit, session.app.frames);
+    try testing.expectEqual(frame_limit, session.app.frames_drawn);
     for (std.enums.values(tour.Screen)) |screen| {
         const offered = std.mem.indexOfScalar(tour.Screen, App.kit.offered_screens, screen) != null;
         try testing.expectEqual(@as(u64, if (offered) cycle_every else 0), frames_shown_of.get(screen));

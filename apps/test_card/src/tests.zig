@@ -328,7 +328,7 @@ test "a target runs the card through zui_app at its own size, ignoring the host'
         try session.start(.{ .gpa = testing.allocator, .io = testing.io }, .{ .notify = ignoreNotice });
         defer session.stop();
         while (try session.frame()) {}
-        try testing.expectEqual(5, session.app.frames);
+        try testing.expectEqual(5, session.app.frames_drawn);
         try testing.expect(session.app.diagnostics_ok);
         try testing.expectEqual(zui.Rect{ .width = test_card.size[0], .height = test_card.size[1] }, session.ui.rectOf(test_card.ids.card).?);
         try testing.expectEqual(session.app.card.background(), session.renderer.clear_color);

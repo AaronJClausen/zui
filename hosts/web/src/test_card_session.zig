@@ -20,5 +20,5 @@ pub const TestCardSession = page_session.PageSession(struct {
 
 pub fn newestScene(session: *const TestCardSession) Scene {
     const app = &session.session.app;
-    return app.options.sceneOf(app.frames -| 1);
+    return app.options.sceneOf(app.frames_drawn -| 1);
 }
