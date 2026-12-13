@@ -39,7 +39,7 @@ fn runWithCommands(scenario: *const port.Scenario) !u64 {
         if (model.tick == 2_600) try testing.expect(model.submit(.{ .put_reefers_first = .{ .first = true } }));
         if (model.tick == 3_000) try testing.expect(model.submit(.{ .put_reefers_first = .{ .first = false } }));
         if (model.tick == 3_200) try testing.expect(model.submit(.{ .set_reefer_set_point = .{ .stack = 2, .set_point_decidegrees = -120 } }));
-        if (model.tick == 3_400) try testing.expect(model.submit(.{ .raise_damage_claim = .{ .vessel = 0, .container = 17 } }));
+        if (model.tick == 3_400) try testing.expect(model.submit(.{ .raise_damage_claim = .{ .vessel = 0, .manifest_line = 17 } }));
         model.step();
     }
     return model.checksum();
@@ -117,11 +117,11 @@ fn allisions(scenario: *const port.Scenario) !u16 {
     var count: u16 = 0;
     for (model.incidentList()) |incident| {
         if (incident.kind != .allision) continue;
-        try testing.expectEqual(scenarios.night_gale_kestrel_ore, incident.vessel);
+        try testing.expectEqual(scenarios.night_gale_kestrel_ore_serial, incident.vessel);
         try testing.expectEqual(@as(u8, 3), incident.berth);
         count += 1;
     }
-    const kestrel = model.vesselBySerial(scenarios.night_gale_kestrel_ore).?;
+    const kestrel = model.vesselBySerial(scenarios.night_gale_kestrel_ore_serial).?;
     try testing.expectEqual(port.Phase.working, kestrel.phase);
     return count;
 }
@@ -169,7 +169,7 @@ test "a command the model cannot take is refused and says why" {
     const model = try made(&scenarios.night_gale);
     defer testing.allocator.destroy(model);
     var cursor = model.events.written;
-    try testing.expect(model.submit(.{ .accept = .{ .vessel = scenarios.night_gale_kestrel_ore } }));
+    try testing.expect(model.submit(.{ .accept = .{ .vessel = scenarios.night_gale_kestrel_ore_serial } }));
     try testing.expect(model.submit(.{ .accept = .{ .vessel = 999 } }));
     model.step();
     var reasons: [2]port.Refusal = undefined;
@@ -254,9 +254,9 @@ test "a damage claim is her event and counted, a claim on a box by road is the p
         if (in_use and candidate.phase == .working) break candidate.serial;
     } else return error.NoVesselWorking;
     var cursor = model.events.written;
-    try testing.expect(model.submit(.{ .raise_damage_claim = .{ .vessel = working, .container = 4_321 } }));
-    try testing.expect(model.submit(.{ .raise_damage_claim = .{ .vessel = 0, .container = 12 } }));
-    try testing.expect(model.submit(.{ .raise_damage_claim = .{ .vessel = 999, .container = 1 } }));
+    try testing.expect(model.submit(.{ .raise_damage_claim = .{ .vessel = working, .manifest_line = 4_321 } }));
+    try testing.expect(model.submit(.{ .raise_damage_claim = .{ .vessel = 0, .manifest_line = 12 } }));
+    try testing.expect(model.submit(.{ .raise_damage_claim = .{ .vessel = 999, .manifest_line = 1 } }));
     model.step();
     var claims: [2]port.Event = undefined;
     var claim_count: usize = 0;
@@ -363,7 +363,7 @@ test "the yard takes every box the cranes discharge and sends them by road only 
     var crane_moves: u64 = 0;
     for (model.crane_moves) |moves| crane_moves += moves;
     try testing.expectEqual(yard_before + crane_moves, yardTotal(model));
-    try testing.expectEqual(@as(u32, 0), model.yard[port.reefer_rows].to_rail);
+    try testing.expectEqual(@as(u32, 0), model.yard[port.reefer_yard_part].to_rail);
     try testing.expectEqual(@as(u64, 0), sent_by_road_while_shut);
     try testing.expect(sent_by_road > 0);
     try testing.expect(sent_by_rail_while_shut > 0);
@@ -518,6 +518,6 @@ test "conditions scale the scenario's fronts and its arrivals, and at 100% leave
     stepUntil(as_written, front_peaks);
     stepUntil(harder, front_peaks);
     try testing.expectEqual(written.checksum(), as_written.checksum());
-    try testing.expect(harder.weather.wind > written.weather.wind);
+    try testing.expect(harder.weather.wind_deciknots > written.weather.wind_deciknots);
     try testing.expect(harder.next_serial > written.next_serial);
 }

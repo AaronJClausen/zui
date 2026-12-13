@@ -211,7 +211,7 @@ pub fn checkApproach(snapshot: *const port_feed.Snapshot, vessel: port.Vessel) A
     const window = snapshot.nextTideWindow(vessel.draft_decimetres, @max(snapshot.now, vessel.estimated_eta)) orelse
         return .{ .refused = .{ .no_tide_window = .{ .needed_decimetres = snapshot.rules.requiredDepthDecimetres(vessel.draft_decimetres) } } };
     const forecast = snapshot.forecastWindAt(window.opens);
-    if (forecast > snapshot.rules.berthing_wind_limit) return .{ .refused = .{ .wind_over_limit = .{ .at = window.opens, .forecast = forecast, .limit = snapshot.rules.berthing_wind_limit } } };
+    if (forecast > snapshot.rules.berthing_wind_limit_deciknots) return .{ .refused = .{ .wind_over_limit = .{ .at = window.opens, .forecast = forecast, .limit = snapshot.rules.berthing_wind_limit_deciknots } } };
     const needed = @max(snapshot.minimumTugsAt(vessel.length_metres, window.opens), snapshot.minimumTugsNow(vessel.length_metres));
     const free = port.tug_count -| snapshot.tugs_in_use;
     if (needed > free) return .{ .refused = .{ .too_few_tugs = .{ .free = free, .needed = needed } } };
@@ -1001,7 +1001,7 @@ pub fn Using(comptime kit: type) type {
                 const occupant = snapshot.berths[berth].occupant;
                 if (occupant != 0 and occupant != named.serial) {
                     shell.labelColored(ui, .caption, shell.colors.get(.on_warning_container), shell.message(.schedule_berth_still_taken, .{}));
-                } else if (snapshot.weather.wind > snapshot.rules.berthing_wind_limit) {
+                } else if (snapshot.weather.wind_deciknots > snapshot.rules.berthing_wind_limit_deciknots) {
                     shell.labelColored(ui, .caption, shell.colors.get(.on_warning_container), shell.message(.schedule_berthing_suspended, .{}));
                 }
 

@@ -691,7 +691,7 @@ pub fn Tour(comptime kit: type) type {
             widgets.readout(ui, ids.tide, tide, "{s} {d:.1}", .{ tide_word, tide_millimetres / if (units.depth == .metres) @as(f32, 1000) else 304.8 });
 
             const weather = snapshot.weather;
-            const knots = @as(f32, @floatFromInt(weather.wind)) / 10;
+            const knots = @as(f32, @floatFromInt(weather.wind_deciknots)) / 10;
             const speed = if (units.speed == .knots) knots else knots * 1.852;
             const widest_wind = comptime .{ "NE 888", "SE 888", "SW 888", "NW 888" };
             widgets.readout(ui, ids.wind, .{ .widest = widestOf(ui, widgets, &widest_wind), .unit = if (units.speed == .knots) "kn" else "km/h", .overflow = frame_shell.message(.wind_high, .{}), .label = frame_shell.message(.wind_label, .{}) }, "{s} {d:.0}", .{ compass_points[(@as(u32, weather.direction_degrees) + 22) / 45 % compass_points.len], speed });
@@ -1127,7 +1127,7 @@ pub fn Tour(comptime kit: type) type {
             widgets.readout(ui, ids.@"watch.tide", .{ .widest = widestTide(ui, frame_shell, &widest_tide_bytes), .unit = if (units.depth == .metres) "m" else "ft", .label = tide_label }, "{s} {d:.1}", .{ if (snapshot.tide_rising) frame_shell.message(.tide_flood, .{}) else frame_shell.message(.tide_ebb, .{}), tide_millimetres / if (units.depth == .metres) @as(f32, 1000) else 304.8 });
             ui.close();
 
-            const knots = @as(f32, @floatFromInt(snapshot.weather.wind)) / 10;
+            const knots = @as(f32, @floatFromInt(snapshot.weather.wind_deciknots)) / 10;
             const wind_label = frame_shell.message(.wind_label, .{});
             watchRow(ui, frame_shell, wind_label);
             widgets.readout(ui, ids.@"watch.wind", .{ .widest = "NW 888", .unit = if (units.speed == .knots) "kn" else "km/h", .overflow = frame_shell.message(.wind_high, .{}), .label = wind_label }, "{s} {d:.0}", .{ compass_points[(@as(u32, snapshot.weather.direction_degrees) + 22) / 45 % compass_points.len], if (units.speed == .knots) knots else knots * 1.852 });

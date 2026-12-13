@@ -14,7 +14,7 @@ pub const ReplayModel = port.Port(replay_capacity);
 /// The run the page keeps a recording of: the night of the allision at
 /// berth 4, from the scenario's start.
 pub const recorded_scenario = &scenarios.night_gale;
-pub const recorded_vessel = scenarios.night_gale_kestrel_ore;
+pub const recorded_vessel = scenarios.night_gale_kestrel_ore_serial;
 pub const recording_ticks = 240;
 pub const recording_seconds = recording_ticks * port.tick_seconds;
 /// The tugs a branch may keep fast: none can be added to those the
@@ -107,7 +107,7 @@ pub const Recorded = struct {
             .metres_to_quay = metresToQuay(vessel.*),
             .closing_millimetres_per_second = if (vessel.phase == .berthing or vessel.phase == .working) vessel.closing_speed_millimetres_per_second else 0,
             .tugs_fast = vessel.tugs_fast,
-            .gust = model.weather.gust,
+            .gust = model.weather.gust_deciknots,
         };
     }
 };
@@ -288,9 +288,9 @@ pub fn Using(comptime kit: type) type {
                             .vessel = event.vessel,
                             .berth = if (snapshot.vesselBySerial(event.vessel)) |struck| struck.berth orelse 0 else 0,
                             .impact_millimetres_per_second = @intCast(@max(0, event.value)),
-                            .wind = snapshot.weather.gust,
+                            .wind_deciknots = snapshot.weather.gust_deciknots,
                         },
-                        .breaker_tripped => .{ .at = event.at, .kind = .breaker_trip, .wind = snapshot.weather.gust },
+                        .breaker_tripped => .{ .at = event.at, .kind = .breaker_trip, .wind_deciknots = snapshot.weather.gust_deciknots },
                         else => continue,
                     };
                     self.live[self.live_count] = incident;
@@ -381,7 +381,7 @@ pub fn Using(comptime kit: type) type {
                             var name_buffer: [messages_module.name_bytes]u8 = undefined;
                             shell.label(ui, .heading, shell.message(.incidents_allision_vessel_heading, .{ .berth = @as(u32, incident.berth) + 1, .moment = moment, .vessel = messages_module.textOf(struck.name, &name_buffer) }));
                         } else shell.label(ui, .heading, shell.message(.incidents_allision_label, .{ .berth = @as(u32, incident.berth) + 1, .moment = moment }));
-                        shell.label(ui, .body, shell.message(.incidents_allision_closing, .{ .speed = metresPerSecond(incident.impact_millimetres_per_second), .gust = knots(incident.wind) }));
+                        shell.label(ui, .body, shell.message(.incidents_allision_closing, .{ .speed = metresPerSecond(incident.impact_millimetres_per_second), .gust = knots(incident.wind_deciknots) }));
                     },
                     .breaker_trip => {
                         shell.label(ui, .heading, shell.message(.incidents_breaker_label, .{ .moment = moment }));
@@ -402,7 +402,7 @@ pub fn Using(comptime kit: type) type {
                         .breaker_trip => shell.message(.incidents_kind_breaker_trip, .{}),
                     };
                     shell.label(ui, .heading, shell.message(.incidents_recorded_incident, .{ .kind = kind, .berth = @as(u32, incident.berth) + 1, .moment = momentText(incident.at, &moment_buffer), .vessel = messages_module.textOf(recorded_scenario.fleet[0].name, &name_buffer) }));
-                    shell.label(ui, .caption, shell.message(.incidents_recorded_struck, .{ .speed = metresPerSecond(incident.impact_millimetres_per_second), .gust = knots(incident.wind) }));
+                    shell.label(ui, .caption, shell.message(.incidents_recorded_struck, .{ .speed = metresPerSecond(incident.impact_millimetres_per_second), .gust = knots(incident.wind_deciknots) }));
                 }
                 self.approach(ui, shell);
                 self.scrubber(ui, shell);

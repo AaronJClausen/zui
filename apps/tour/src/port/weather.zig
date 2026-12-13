@@ -4,10 +4,8 @@ pub const Front = struct {
     rises_seconds: u32,
     holds_seconds: u32,
     eases_seconds: u32,
-    /// Above the base wind at its height, in tenths of a knot.
-    peak_wind: u16,
-    /// The most a gust adds at its height, in tenths of a knot.
-    gusts: u16 = 0,
+    peak_wind_deciknots: u16,
+    gusts_deciknots: u16 = 0,
     waves_centimetres: u16 = 0,
     /// The wind's direction while it blows, in degrees it comes from.
     direction_degrees: u16 = 250,
@@ -16,8 +14,7 @@ pub const Front = struct {
         return front.starts_at + front.rises_seconds + front.holds_seconds + front.eases_seconds;
     }
 
-    /// How hard it blows at `seconds`, in thousandths of its height.
-    pub fn strengthAt(front: Front, seconds: u32) u32 {
+    pub fn strengthPermilleAt(front: Front, seconds: u32) u32 {
         if (seconds < front.starts_at or seconds >= front.endsAt()) return 0;
         const into = seconds - front.starts_at;
         if (into < front.rises_seconds) return into * 1000 / front.rises_seconds;
@@ -29,10 +26,8 @@ pub const Front = struct {
 
 /// What the port's weather station reads.
 pub const Weather = struct {
-    /// Tenths of a knot.
-    wind: u16 = 0,
-    /// The wind with this tick's gust, in tenths of a knot.
-    gust: u16 = 0,
+    wind_deciknots: u16 = 0,
+    gust_deciknots: u16 = 0,
     direction_degrees: u16 = 0,
     waves_centimetres: u16 = 0,
 };

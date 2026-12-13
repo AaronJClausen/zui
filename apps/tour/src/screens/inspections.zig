@@ -542,7 +542,7 @@ pub fn Using(comptime kit: type) type {
             }
 
             fn raiseClaim(page: *Inspections, shell: *const Shell, capture: Capture) void {
-                if (!shell.port.submit(.{ .raise_damage_claim = .{ .vessel = capture.container.serial, .container = capture.container.index } })) {
+                if (!shell.port.submit(.{ .raise_damage_claim = .{ .vessel = capture.container.serial, .manifest_line = capture.container.index } })) {
                     _ = page.toasts.push(.{ .tone = .danger, .message = shell.message(.inspections_port_busy_claim, .{}) });
                     return;
                 }

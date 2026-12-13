@@ -578,7 +578,7 @@ pub fn Using(comptime kit: type) type {
                 defer ui.close();
                 if (needs.front) |front| {
                     var time_bytes: [16]u8 = undefined;
-                    const message = shell.message(.dashboard_front_message, .{ .time = messages_module.textOf(Clock.of(front.starts_at % seconds_per_day, shell.units), &time_bytes), .peak = needs.front_peak / 10, .limit = snapshot.rules.berthing_wind_limit / 10 });
+                    const message = shell.message(.dashboard_front_message, .{ .time = messages_module.textOf(Clock.of(front.starts_at % seconds_per_day, shell.units), &time_bytes), .peak = needs.front_peak / 10, .limit = snapshot.rules.berthing_wind_limit_deciknots / 10 });
                     const shown = widgets.banner(ui, front_banner_id, .{ .tone = .warning, .title = if (needs.front_peak >= gale_tenths_of_a_knot) shell.message(.dashboard_gale_warning, .{}) else shell.message(.dashboard_wind_warning, .{}), .message = message, .action = shell.message(.dashboard_review, .{}) });
                     if (shown.acted) {
                         tour.screens.schedule.tab = .timeline;

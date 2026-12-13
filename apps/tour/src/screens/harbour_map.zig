@@ -1103,8 +1103,8 @@ pub fn Using(comptime kit: type) type {
                     ui.close();
                 }
                 if (self.layers.get(.weather)) {
-                    const wind = if (self.weather_readings == 0) snapshot.weather.wind else self.wind_tenths;
-                    const gust = if (self.weather_readings == 0) snapshot.weather.gust else self.gust_tenths;
+                    const wind = if (self.weather_readings == 0) snapshot.weather.wind_deciknots else self.wind_tenths;
+                    const gust = if (self.weather_readings == 0) snapshot.weather.gust_deciknots else self.gust_tenths;
                     legendRow(ui, shell, shell.message(.harbour_map_wind, .{}));
                     widgets.readout(ui, .of("harbour_map.wind"), .{ .widest = "888", .overflow = "high", .label = shell.message(.harbour_map_wind, .{}) }, "{d:.0}", .{speedIn(units, @as(f32, @floatFromInt(wind)) / 10)});
                     legendLabel(ui, shell, speedUnit(units));

@@ -808,7 +808,7 @@ pub fn Using(comptime kit: type) type {
                 ui.close();
                 const weather = snapshot.weather;
                 widgets.labeledRow(ui, shell.message(.captain_weather, .{}));
-                widgets.readout(ui, ids.@"captain.wind", .{ .widest = "NW 88", .unit = "kn", .overflow = "gale", .label = shell.message(.captain_wind, .{}) }, "{s} {d}", .{ compass_points[(@as(u32, weather.direction_degrees) + 22) / 45 % compass_points.len], weather.wind / 10 });
+                widgets.readout(ui, ids.@"captain.wind", .{ .widest = "NW 88", .unit = "kn", .overflow = "gale", .label = shell.message(.captain_wind, .{}) }, "{s} {d}", .{ compass_points[(@as(u32, weather.direction_degrees) + 22) / 45 % compass_points.len], weather.wind_deciknots / 10 });
                 shell.label(ui, .caption, shell.message(.captain_sea, .{}));
                 const sea: Depth = .ofMillimetres(@as(i64, weather.waves_centimetres) * 10, shell.units);
                 widgets.readout(ui, ids.@"captain.sea", .{ .widest = "88.8", .unit = sea.unit, .label = shell.message(.captain_waves, .{}) }, "{d:.1}", .{sea.value});
@@ -919,7 +919,7 @@ pub fn Using(comptime kit: type) type {
             }
 
             fn distanceToGo(vessel: *const port.Vessel) u64 {
-                if (vessel.motion == .at_sea) return vessel.voyage_remaining_decimetres;
+                if (vessel.motion == .at_sea) return vessel.distance_to_pilot_station_decimetres;
                 const dx: i64 = vessel.position_decimetres[0] - port.pilot_station_decimetres[0];
                 const dy: i64 = vessel.position_decimetres[1] - port.pilot_station_decimetres[1];
                 return std.math.sqrt(@as(u64, @intCast(dx * dx + dy * dy)));

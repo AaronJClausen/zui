@@ -74,8 +74,7 @@ pub const Vessel = struct {
     /// The direction it last moved in, in thousandths.
     heading: [2]i16 = .{ 0, -1000 },
     lane: u8 = 0,
-    /// Sea still to cover before the pilot station.
-    voyage_remaining_decimetres: u32 = 0,
+    distance_to_pilot_station_decimetres: u32 = 0,
     planned_speed_centimetres_per_second: u16 = 0,
     speed_centimetres_per_second: u16 = 0,
     booked_eta: u32 = 0,
@@ -173,8 +172,7 @@ pub const reefer_set_point_highest_decidegrees = 200;
 const reefer_hysteresis_decidegrees = 15;
 pub const reefer_kilowatts_per_unit = 4;
 pub const crane_kilowatts = 350;
-/// What the quay draws with every crane and reefer off.
-pub const base_kilowatts = 1500;
+pub const idle_quay_kilowatts = 1500;
 const reefer_deferral_seconds = 90;
 
 pub const Grid = struct {
@@ -184,19 +182,18 @@ pub const Grid = struct {
     /// The controller sheds cranes, not reefers, while the load is over
     /// the soft cap.
     reefers_first: bool = false,
-    /// A bit per crane, by its index, that the controller has shed.
-    shed_cranes: u8 = 0,
+    shed_crane_bits: u8 = 0,
 
     comptime {
         std.debug.assert(crane_count <= @bitSizeOf(u8));
     }
 
     pub fn craneShed(grid: Grid, crane: usize) bool {
-        return grid.shed_cranes & craneBit(crane) != 0;
+        return grid.shed_crane_bits & craneBit(crane) != 0;
     }
 
     pub fn shedCraneCount(grid: Grid) u8 {
-        return @popCount(grid.shed_cranes);
+        return @popCount(grid.shed_crane_bits);
     }
 };
 
@@ -242,10 +239,7 @@ pub fn yardBlockOfCrane(crane: usize) usize {
     return crane * yard_block_count / crane_count;
 }
 
-/// The yard's parts: a block for each pair of cranes, then the reefer
-/// rows, which leave by road alone. Trucks take boxes from each part while
-/// the gate is open; trains take from each block at any hour.
-pub const reefer_rows = yard_block_count;
+pub const reefer_yard_part = yard_block_count;
 pub const yard_part_count = yard_block_count + 1;
 
 /// Boxes in a part of the yard, and how many it has sent on since the run
@@ -280,18 +274,15 @@ pub const Commodity = enum(u8) { bunker_fuel, freight_index, grain, iron_ore };
 /// The port's rules, which the model, and so every page, follows.
 pub const Rules = struct {
     under_keel_clearance_decimetres: u16 = 8,
-    /// Above it, berthing is suspended; tenths of a knot.
-    berthing_wind_limit: u16 = 350,
+    berthing_wind_limit_deciknots: u16 = 350,
     tugs_for_small_vessels: u8 = 1,
     tugs_for_large_vessels: u8 = 2,
     large_vessel_metres: u16 = 200,
-    /// Above this wind every vessel needs `tugs_in_high_wind`, if that is more.
-    high_wind: u16 = 250,
+    high_wind_threshold_deciknots: u16 = 250,
     tugs_in_high_wind: u8 = 0,
     grid_soft_cap_kilowatts: u32 = 4_500,
     grid_rating_kilowatts: u32 = 5_000,
-    /// How far above its set point a deferred reefer stack may warm.
-    reefer_allowance_decidegrees: i16 = 40,
+    deferral_warming_limit_decidegrees: i16 = 40,
     /// The model accepts, queues, clears and releases vessels itself.
     automatic_planning: bool = true,
     /// Seconds after midnight, in port time; trucks leave only between.
@@ -304,7 +295,7 @@ pub const Rules = struct {
 
     pub fn minimumTugs(rules: Rules, length_metres: u16, wind: u16) u8 {
         const by_length = if (length_metres > rules.large_vessel_metres) rules.tugs_for_large_vessels else rules.tugs_for_small_vessels;
-        return if (wind > rules.high_wind) @max(by_length, rules.tugs_in_high_wind) else by_length;
+        return if (wind > rules.high_wind_threshold_deciknots) @max(by_length, rules.tugs_in_high_wind) else by_length;
     }
 
     pub fn requiredDepthDecimetres(rules: Rules, draft_decimetres: u16) u32 {
@@ -331,9 +322,8 @@ pub const Command = union(enum) {
     put_reefers_first: struct { first: bool },
     /// Refused unless between the lowest and highest set points.
     set_reefer_set_point: struct { stack: u8, set_point_decidegrees: i16 },
-    /// For a box an inspector found damaged; `vessel` is 0 for a box that
-    /// came by road, and `container` its line of her manifest.
-    raise_damage_claim: struct { vessel: u32, container: u32 },
+    /// `vessel` 0: a box that came by road.
+    raise_damage_claim: struct { vessel: u32, manifest_line: u32 },
     set_rules: Rules,
     set_conditions: Conditions,
 };
@@ -442,12 +432,37 @@ pub const Incident = struct {
     vessel: u32 = 0,
     berth: u8 = 0,
     impact_millimetres_per_second: u32 = 0,
-    wind: u16 = 0,
+    wind_deciknots: u16 = 0,
 };
 
 /// When a vessel has the water she needs in the channel, in seconds of the
 /// scenario.
 pub const TideWindow = struct { opens: u32, closes: u32 };
+
+pub const shortest_tide_window_seconds = 1800;
+pub const tide_window_search_seconds = 2 * seconds_per_day;
+const tide_window_step_seconds = 600;
+
+pub fn channelHasWater(tide: Tide, rules: Rules, draft_decimetres: u16, seconds: u32) bool {
+    const depth: i64 = @as(i64, channel_depth_decimetres) * 100 + tide.heightAt(seconds);
+    return depth >= @as(i64, rules.requiredDepthDecimetres(draft_decimetres)) * 100;
+}
+
+pub fn nextTideWindowFrom(tide: Tide, rules: Rules, draft_decimetres: u16, from: u32) ?TideWindow {
+    var at = from;
+    var opens: ?u32 = null;
+    while (at < from + tide_window_search_seconds) : (at += tide_window_step_seconds) {
+        const water = channelHasWater(tide, rules, draft_decimetres, at);
+        if (water and opens == null) opens = at;
+        if (!water) {
+            if (opens) |window_opens| {
+                if (at - window_opens >= shortest_tide_window_seconds) return .{ .opens = window_opens, .closes = at };
+                opens = null;
+            }
+        }
+    }
+    return if (opens) |window_opens| .{ .opens = window_opens, .closes = at } else null;
+}
 
 /// A command and the tick it was applied at, so a run can be replayed.
 pub const LoggedCommand = struct { tick: u32, command: Command };
@@ -479,7 +494,7 @@ pub const Scenario = struct {
     seed: u64,
     starts_at: u32,
     tide: Tide = .{},
-    base_wind: u16 = 120,
+    base_wind_deciknots: u16 = 120,
     base_direction_degrees: u16 = 230,
     base_waves_centimetres: u16 = 60,
     fronts: []const Front = &.{},
@@ -678,37 +693,12 @@ pub fn Port(comptime capacity: Capacity) type {
             return port.scenario.tide.heightAt(port.now);
         }
 
-        /// Whether a vessel of `draft_decimetres` has water in the channel at `seconds`.
         pub fn hasWater(port: *const Self, draft_decimetres: u16, seconds: u32) bool {
-            return port.hasWaterUnder(port.rules, draft_decimetres, seconds);
+            return channelHasWater(port.scenario.tide, port.rules, draft_decimetres, seconds);
         }
 
-        fn hasWaterUnder(port: *const Self, rules: Rules, draft_decimetres: u16, seconds: u32) bool {
-            const depth: i64 = @as(i64, channel_depth_decimetres) * 100 + port.scenario.tide.heightAt(seconds);
-            return depth >= @as(i64, rules.requiredDepthDecimetres(draft_decimetres)) * 100;
-        }
-
-        /// The next span of at least half an hour from `from` in which a vessel
-        /// of `draft_decimetres` has water, looking two days ahead.
         pub fn nextTideWindow(port: *const Self, draft_decimetres: u16, from: u32) ?TideWindow {
-            return port.nextTideWindowUnder(port.rules, draft_decimetres, from);
-        }
-
-        fn nextTideWindowUnder(port: *const Self, rules: Rules, draft_decimetres: u16, from: u32) ?TideWindow {
-            const step_seconds = 600;
-            var at = from;
-            var opens: ?u32 = null;
-            while (at < from + 2 * seconds_per_day) : (at += step_seconds) {
-                const water = port.hasWaterUnder(rules, draft_decimetres, at);
-                if (water and opens == null) opens = at;
-                if (!water) {
-                    if (opens) |window_opens| {
-                        if (at - window_opens >= 1800) return .{ .opens = window_opens, .closes = at };
-                        opens = null;
-                    }
-                }
-            }
-            return if (opens) |window_opens| .{ .opens = window_opens, .closes = at } else null;
+            return nextTideWindowFrom(port.scenario.tide, port.rules, draft_decimetres, from);
         }
 
         pub fn incidentList(port: *const Self) []const Incident {
@@ -725,10 +715,10 @@ pub fn Port(comptime capacity: Capacity) type {
             var hasher = std.hash.Wyhash.init(port.scenario.seed);
             const hash = HashWriter{ .hasher = &hasher };
             hash.ints(.{ port.now, port.tick, port.next_serial, port.next_arrival_at, port.tugs_in_use, port.pilots_in_use, port.grid.load_kilowatts, port.grid.breaker_open_until, port.events.written, port.telemetry.written, port.incident_count, port.refused_vessels, port.refused_commands });
-            hash.ints(.{ port.weather.wind, port.weather.gust, port.weather.waves_centimetres, @intFromBool(port.grid.cranes_throttled), @intFromBool(port.crane_shift_paused), @intFromBool(port.grid.reefers_first), port.grid.shed_cranes });
+            hash.ints(.{ port.weather.wind_deciknots, port.weather.gust_deciknots, port.weather.waves_centimetres, @intFromBool(port.grid.cranes_throttled), @intFromBool(port.crane_shift_paused), @intFromBool(port.grid.reefers_first), port.grid.shed_crane_bits });
             for (port.vessels, port.vessel_in_use) |hashed, in_use| {
                 if (!in_use) continue;
-                hash.ints(.{ hashed.serial, @intFromEnum(hashed.phase), @intFromEnum(hashed.motion), hashed.position_decimetres[0], hashed.position_decimetres[1], hashed.voyage_remaining_decimetres, hashed.speed_centimetres_per_second, hashed.estimated_eta, hashed.booked_eta, hashed.berth orelse 0xff, hashed.tugs_fast, hashed.berthing_distance_millimetres, hashed.closing_speed_millimetres_per_second, hashed.released, hashed.discharged, hashed.customs_holds, @intFromBool(hashed.damaged) });
+                hash.ints(.{ hashed.serial, @intFromEnum(hashed.phase), @intFromEnum(hashed.motion), hashed.position_decimetres[0], hashed.position_decimetres[1], hashed.distance_to_pilot_station_decimetres, hashed.speed_centimetres_per_second, hashed.estimated_eta, hashed.booked_eta, hashed.berth orelse 0xff, hashed.tugs_fast, hashed.berthing_distance_millimetres, hashed.closing_speed_millimetres_per_second, hashed.released, hashed.discharged, hashed.customs_holds, @intFromBool(hashed.damaged) });
             }
             for (port.berths) |hashed_berth| hash.ints(.{ hashed_berth.occupant, hashed_berth.closed_until });
             for (port.reefers) |stack| hash.ints(.{ stack.set_point_decidegrees, stack.temperature_decidegrees, @intFromBool(stack.cooling), stack.deferred_until });
@@ -840,7 +830,7 @@ pub fn Port(comptime capacity: Capacity) type {
                 .release_tug => |release| {
                     const releasing = port.vesselBySerial(release.vessel) orelse return port.refuse(release.vessel, .no_such_vessel);
                     if (releasing.tugs_fast == 0) return port.refuse(release.vessel, .wrong_phase);
-                    if (releasing.tugs_fast <= port.rules.minimumTugs(releasing.length_metres, port.weather.gust)) return port.refuse(release.vessel, .too_few_tugs);
+                    if (releasing.tugs_fast <= port.rules.minimumTugs(releasing.length_metres, port.weather.gust_deciknots)) return port.refuse(release.vessel, .too_few_tugs);
                     releasing.tugs_fast -= 1;
                     port.tugs_in_use -= 1;
                     port.emit(.tug_released, releasing.serial, releasing.tugs_fast);
@@ -862,7 +852,7 @@ pub fn Port(comptime capacity: Capacity) type {
                 .report_delay => |delay| {
                     const delayed = port.vesselBySerial(delay.vessel) orelse return port.refuse(delay.vessel, .no_such_vessel);
                     if (delayed.motion != .at_sea) return port.refuse(delay.vessel, .wrong_phase);
-                    delayed.voyage_remaining_decimetres += delay.seconds / tick_seconds * delayed.planned_speed_centimetres_per_second;
+                    delayed.distance_to_pilot_station_decimetres += delay.seconds / tick_seconds * delayed.planned_speed_centimetres_per_second;
                     port.emit(.delay_reported, delayed.serial, @intCast(delay.seconds));
                 },
                 .assign_crane => |assignment| {
@@ -877,8 +867,8 @@ pub fn Port(comptime capacity: Capacity) type {
                     port.grid.reefers_first = priority.first;
                     if (priority.first) {
                         for (&port.reefers) |*stack| stack.deferred_until = @min(stack.deferred_until, port.now);
-                    } else if (port.grid.shed_cranes != 0) {
-                        port.grid.shed_cranes = 0;
+                    } else if (port.grid.shed_crane_bits != 0) {
+                        port.grid.shed_crane_bits = 0;
                         port.emit(.cranes_shed, 0, 0);
                     }
                     port.emit(.reefer_priority_changed, 0, @intFromBool(priority.first));
@@ -894,7 +884,7 @@ pub fn Port(comptime capacity: Capacity) type {
                 .raise_damage_claim => |claim| {
                     if (claim.vessel != 0 and port.vesselBySerial(claim.vessel) == null) return port.refuse(claim.vessel, .no_such_vessel);
                     port.damage_claims += 1;
-                    port.emit(.damage_claim_raised, claim.vessel, @intCast(@min(claim.container, std.math.maxInt(i32))));
+                    port.emit(.damage_claim_raised, claim.vessel, @intCast(@min(claim.manifest_line, std.math.maxInt(i32))));
                 },
                 .set_rules => |rules| {
                     const withdrawn = port.tideWindowsWithdrawnBy(rules);
@@ -912,9 +902,9 @@ pub fn Port(comptime capacity: Capacity) type {
             const occupant = port.berths[berth_index].occupant;
             if (occupant != 0 and occupant != serial) return port.refuse(serial, .berth_taken);
             if (port.berths[berth_index].closed_until > port.now) return port.refuse(serial, .berth_closed);
-            if (tugs < port.rules.minimumTugs(cleared.length_metres, port.weather.wind)) return port.refuse(serial, .too_few_tugs);
+            if (tugs < port.rules.minimumTugs(cleared.length_metres, port.weather.wind_deciknots)) return port.refuse(serial, .too_few_tugs);
             if (port.tugs_in_use + tugs > tug_count) return port.refuse(serial, .not_enough_tugs_in_port);
-            if (port.weather.wind > port.rules.berthing_wind_limit) return port.refuse(serial, .wind_over_limit);
+            if (port.weather.wind_deciknots > port.rules.berthing_wind_limit_deciknots) return port.refuse(serial, .wind_over_limit);
             port.berths[berth_index].occupant = serial;
             port.tugs_in_use += tugs;
             cleared.tugs_requested = tugs;
@@ -934,7 +924,7 @@ pub fn Port(comptime capacity: Capacity) type {
                 if (!in_use or candidate.phase == .announced or !candidate.phase.isPlanned()) continue;
                 const from = @max(port.now, candidate.estimated_eta);
                 if (port.nextTideWindow(candidate.draft_decimetres, from) == null) continue;
-                if (port.nextTideWindowUnder(rules, candidate.draft_decimetres, from) == null) withdrawn += 1;
+                if (nextTideWindowFrom(port.scenario.tide, rules, candidate.draft_decimetres, from) == null) withdrawn += 1;
             }
             return withdrawn;
         }
@@ -969,15 +959,15 @@ pub fn Port(comptime capacity: Capacity) type {
 
         fn updateWeather(port: *Self) void {
             const scenario = port.scenario;
-            var wind: u32 = scenario.base_wind;
+            var wind: u32 = scenario.base_wind_deciknots;
             var gusts: u32 = 0;
             var waves: u32 = scenario.base_waves_centimetres;
             var direction: u16 = scenario.base_direction_degrees;
             var strongest: u32 = 0;
             for (scenario.fronts, 0..) |front, index| {
-                const strength = front.strengthAt(port.now);
-                wind += port.conditions.scaledByWeather(front.peak_wind * strength / 1000);
-                gusts += port.conditions.scaledByWeather(front.gusts * strength / 1000);
+                const strength = front.strengthPermilleAt(port.now);
+                wind += port.conditions.scaledByWeather(front.peak_wind_deciknots * strength / 1000);
+                gusts += port.conditions.scaledByWeather(front.gusts_deciknots * strength / 1000);
                 waves += port.conditions.scaledByWeather(front.waves_centimetres * strength / 1000);
                 if (strength > strongest) {
                     strongest = strength;
@@ -993,7 +983,7 @@ pub fn Port(comptime capacity: Capacity) type {
                 }
             }
             const gust = if (gusts == 0) 0 else port.randomness().uintAtMost(u32, gusts);
-            port.weather = .{ .wind = @intCast(wind), .gust = @intCast(wind + gust), .direction_degrees = direction, .waves_centimetres = @intCast(waves) };
+            port.weather = .{ .wind_deciknots = @intCast(wind), .gust_deciknots = @intCast(wind + gust), .direction_degrees = direction, .waves_centimetres = @intCast(waves) };
         }
 
         fn scheduleNextArrival(port: *Self) void {
@@ -1072,7 +1062,7 @@ pub fn Port(comptime capacity: Capacity) type {
                 .lane = starting.lane,
                 .planned_speed_centimetres_per_second = speed,
                 .speed_centimetres_per_second = speed,
-                .voyage_remaining_decimetres = starting.arrives_in_seconds / tick_seconds * speed,
+                .distance_to_pilot_station_decimetres = starting.arrives_in_seconds / tick_seconds * speed,
                 .booked_eta = eta,
                 .estimated_eta = eta,
                 .reported_eta = eta,
@@ -1088,7 +1078,7 @@ pub fn Port(comptime capacity: Capacity) type {
             placed.berth = starting.berth;
             if (starting.phase == .queued) placed.queue_position = port.queueLength() - 1;
             if (starting.at_pilot_station) {
-                placed.voyage_remaining_decimetres = 0;
+                placed.distance_to_pilot_station_decimetres = 0;
                 placed.motion = .waiting_for_pilot;
                 placed.position_decimetres = pilot_station_decimetres;
             }
@@ -1097,7 +1087,7 @@ pub fn Port(comptime capacity: Capacity) type {
                     const berth_index = starting.berth.?;
                     port.berths[berth_index].occupant = placed.serial;
                     placed.motion = .alongside;
-                    placed.voyage_remaining_decimetres = 0;
+                    placed.distance_to_pilot_station_decimetres = 0;
                     placed.position_decimetres = berth_plans[berth_index].centre_decimetres;
                     placed.released = placed.moves;
                     placed.discharged = placed.moves * starting.discharged_permille / 1000;
@@ -1126,8 +1116,8 @@ pub fn Port(comptime capacity: Capacity) type {
                 const planned_berth = planned.berth orelse continue;
                 if (planned.estimated_eta > port.now + 2 * 3600) continue;
                 if (port.berths[planned_berth].occupant != 0 or port.berths[planned_berth].closed_until > port.now) continue;
-                const tugs = port.rules.minimumTugs(planned.length_metres, port.weather.gust);
-                if (port.tugs_in_use + tugs > tug_count or port.weather.wind > port.rules.berthing_wind_limit) continue;
+                const tugs = port.rules.minimumTugs(planned.length_metres, port.weather.gust_deciknots);
+                if (port.tugs_in_use + tugs > tug_count or port.weather.wind_deciknots > port.rules.berthing_wind_limit_deciknots) continue;
                 port.clear(planned.serial, tugs, default_approach_speed);
             }
         }
@@ -1174,16 +1164,16 @@ pub fn Port(comptime capacity: Capacity) type {
             const swell = port.randomness().uintAtMost(u32, 40);
             const speed: u32 = @as(u32, sailing.planned_speed_centimetres_per_second) * (1000 - head_sea_permille + swell) / 1000;
             sailing.speed_centimetres_per_second = @intCast(speed);
-            sailing.voyage_remaining_decimetres -|= speed;
-            sailing.estimated_eta = port.now + sailing.voyage_remaining_decimetres / @max(1, speed) * tick_seconds;
+            sailing.distance_to_pilot_station_decimetres -|= speed;
+            sailing.estimated_eta = port.now + sailing.distance_to_pilot_station_decimetres / @max(1, speed) * tick_seconds;
             const drift: i64 = @as(i64, sailing.estimated_eta) - sailing.reported_eta;
             if (@abs(drift) >= eta_report_step_seconds) {
                 sailing.reported_eta = sailing.estimated_eta;
                 port.emit(.eta_changed, sailing.serial, sailing.minutesLate());
             }
-            if (sailing.voyage_remaining_decimetres <= lane_length_decimetres) {
+            if (sailing.distance_to_pilot_station_decimetres <= lane_length_decimetres) {
                 sailing.motion = .underway;
-                sailing.position_decimetres = lanePoint(sailing.lane, sailing.voyage_remaining_decimetres);
+                sailing.position_decimetres = lanePoint(sailing.lane, sailing.distance_to_pilot_station_decimetres);
             }
         }
 
@@ -1246,7 +1236,7 @@ pub fn Port(comptime capacity: Capacity) type {
         fn bringAlongside(port: *Self, berthing: *Vessel) void {
             const berth_index = berthing.berth.?;
             const target = berth_plans[berth_index].centre_decimetres;
-            const wind: u64 = port.weather.gust;
+            const wind: u64 = port.weather.gust_deciknots;
             const push = @as(u64, berthing.length_metres) * wind * wind / 100;
             const hold = @as(u64, berthing.tugs_fast) * tug_hold;
             const distance_left = berthing.berthing_distance_millimetres;
@@ -1277,7 +1267,7 @@ pub fn Port(comptime capacity: Capacity) type {
             if (impact > contact_speed_limit_millimetres_per_second) {
                 berthing.damaged = true;
                 port.berths[berth_index].closed_until = port.now + 18 * 3600;
-                port.recordIncident(.{ .at = port.now, .kind = .allision, .vessel = berthing.serial, .berth = berth_index, .impact_millimetres_per_second = impact, .wind = port.weather.gust });
+                port.recordIncident(.{ .at = port.now, .kind = .allision, .vessel = berthing.serial, .berth = berth_index, .impact_millimetres_per_second = impact, .wind_deciknots = port.weather.gust_deciknots });
                 port.emit(.allision, berthing.serial, @intCast(impact));
             }
             port.emit(.alongside, berthing.serial, berth_index);
@@ -1335,7 +1325,7 @@ pub fn Port(comptime capacity: Capacity) type {
                 progress.* = 0;
                 moves.* += 1;
                 working.discharged += 1;
-                port.yard[if (working.kind == .reefer) reefer_rows else yardBlockOfCrane(crane)].boxes += 1;
+                port.yard[if (working.kind == .reefer) reefer_yard_part else yardBlockOfCrane(crane)].boxes += 1;
                 port.report(.crane, @intCast(crane), @intCast(moves.*), @intCast(working.serial));
             }
             for (&port.ramp_progress, crane_served, 0..) |*progress, served, berth_index| {
@@ -1383,7 +1373,7 @@ pub fn Port(comptime capacity: Capacity) type {
         }
 
         fn gridLoad(port: *Self) u32 {
-            var load: u32 = base_kilowatts + port.activeCranes() * crane_kilowatts * @as(u32, if (port.grid.cranes_throttled) 1 else 2) / 2;
+            var load: u32 = idle_quay_kilowatts + port.activeCranes() * crane_kilowatts * @as(u32, if (port.grid.cranes_throttled) 1 else 2) / 2;
             for (port.reefers) |stack| {
                 if (stack.cooling) load += @as(u32, stack.units) * reefer_kilowatts_per_unit;
             }
@@ -1397,7 +1387,7 @@ pub fn Port(comptime capacity: Capacity) type {
         fn balanceGrid(port: *Self) void {
             for (&port.reefers, 0..) |*stack, index| {
                 const deferred = stack.deferred_until > port.now;
-                const too_warm = stack.temperature_decidegrees > stack.set_point_decidegrees + port.rules.reefer_allowance_decidegrees;
+                const too_warm = stack.temperature_decidegrees > stack.set_point_decidegrees + port.rules.deferral_warming_limit_decidegrees;
                 if (deferred and too_warm) stack.deferred_until = port.now;
                 const was_cooling = stack.cooling;
                 if (stack.deferred_until > port.now) {
@@ -1425,14 +1415,14 @@ pub fn Port(comptime capacity: Capacity) type {
                 port.grid.cranes_throttled = true;
                 port.emit(.cranes_throttled, 0, @intCast(load));
                 load = port.gridLoad();
-            } else if (port.grid.cranes_throttled and port.grid.shed_cranes == 0 and load + crane_kilowatts * 2 < cap) {
+            } else if (port.grid.cranes_throttled and port.grid.shed_crane_bits == 0 and load + crane_kilowatts * 2 < cap) {
                 port.grid.cranes_throttled = false;
                 port.emit(.cranes_restored, 0, @intCast(load));
             }
             if (port.grid.reefers_first) load = port.shedOrRestoreCrane(load, cap);
             if (load > port.rules.grid_rating_kilowatts and port.grid.breaker_open_until <= port.now) {
                 port.grid.breaker_open_until = port.now + 300;
-                port.recordIncident(.{ .at = port.now, .kind = .breaker_trip, .wind = port.weather.wind });
+                port.recordIncident(.{ .at = port.now, .kind = .breaker_trip, .wind_deciknots = port.weather.wind_deciknots });
                 port.emit(.breaker_tripped, 0, @intCast(load));
                 load = port.gridLoad();
             }
@@ -1446,10 +1436,10 @@ pub fn Port(comptime capacity: Capacity) type {
         fn shedOrRestoreCrane(port: *Self, load: u32, cap: u32) u32 {
             if (load > cap) {
                 const crane = port.lastActiveCrane() orelse return load;
-                port.grid.shed_cranes |= craneBit(crane);
+                port.grid.shed_crane_bits |= craneBit(crane);
             } else {
-                if (port.grid.shed_cranes == 0 or load + port.kilowattsPerCrane() >= cap) return load;
-                port.grid.shed_cranes &= ~craneBit(@ctz(port.grid.shed_cranes));
+                if (port.grid.shed_crane_bits == 0 or load + port.kilowattsPerCrane() >= cap) return load;
+                port.grid.shed_crane_bits &= ~craneBit(@ctz(port.grid.shed_crane_bits));
             }
             port.emit(.cranes_shed, 0, port.grid.shedCraneCount());
             return port.gridLoad();
@@ -1473,8 +1463,8 @@ pub fn Port(comptime capacity: Capacity) type {
                 const every: u32 = if (reporting.motion == .underway or reporting.phase == .berthing) 3 else 18;
                 if ((port.tick + reporting.serial) % every == 0) port.report(.ais, reporting.serial, reporting.position_decimetres[0], reporting.position_decimetres[1]);
             }
-            const stormy = port.weather.gust > port.scenario.base_wind + 60;
-            if (stormy or port.tick % 6 == 0) port.report(.weather, 0, port.weather.wind, port.weather.gust);
+            const stormy = port.weather.gust_deciknots > port.scenario.base_wind_deciknots + 60;
+            if (stormy or port.tick % 6 == 0) port.report(.weather, 0, port.weather.wind_deciknots, port.weather.gust_deciknots);
             if (port.tick % 6 == 3) port.report(.tide, 0, port.tideMillimetres(), @intFromBool(port.scenario.tide.isRising(port.now)));
             if (port.tick % 3 == 0) port.report(.grid, 0, @intCast(port.grid.load_kilowatts), @intCast(port.rules.grid_soft_cap_kilowatts));
             if (port.tick % 30 == 0) {

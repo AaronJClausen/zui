@@ -71,7 +71,7 @@ fn textStartingWith(frame: anytype, prefix: []const u8) ?[]const u8 {
 
 /// What the quay draws with no crane working: its base and the reefers cooling.
 fn loadWithoutCranes(snapshot: *const tour.port_feed.Snapshot) u32 {
-    var load: u32 = port.base_kilowatts;
+    var load: u32 = port.idle_quay_kilowatts;
     for (snapshot.reefers) |stack| {
         if (stack.cooling) load += @as(u32, stack.units) * port.reefer_kilowatts_per_unit;
     }

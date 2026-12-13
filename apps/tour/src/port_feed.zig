@@ -147,42 +147,24 @@ pub const Snapshot = struct {
         return snapshot.grid.load_kilowatts * 100 / @max(1, snapshot.rules.grid_soft_cap_kilowatts);
     }
 
-    /// Whether a vessel of `draft_decimetres` has water in the channel at
-    /// `seconds`, under the rules of this snapshot.
     pub fn hasWater(snapshot: *const Snapshot, draft_decimetres: u16, seconds: u32) bool {
-        const depth: i64 = @as(i64, port.channel_depth_decimetres) * 100 + snapshot.scenario().tide.heightAt(seconds);
-        return depth >= @as(i64, snapshot.rules.requiredDepthDecimetres(draft_decimetres)) * 100;
+        return port.channelHasWater(snapshot.scenario().tide, snapshot.rules, draft_decimetres, seconds);
     }
 
-    /// The next span of at least half an hour from `from` in which a vessel
-    /// of `draft_decimetres` has water, looking two days ahead.
     pub fn nextTideWindow(snapshot: *const Snapshot, draft_decimetres: u16, from: u32) ?TideWindow {
-        const step_seconds = 600;
-        var at = from;
-        var opens: ?u32 = null;
-        while (at < from + 2 * port.seconds_per_day) : (at += step_seconds) {
-            const water = snapshot.hasWater(draft_decimetres, at);
-            if (water and opens == null) opens = at;
-            if (!water) {
-                if (opens) |window_opens| {
-                    if (at - window_opens >= 1800) return .{ .opens = window_opens, .closes = at };
-                    opens = null;
-                }
-            }
-        }
-        return if (opens) |window_opens| .{ .opens = window_opens, .closes = at } else null;
+        return port.nextTideWindowFrom(snapshot.scenario().tide, snapshot.rules, draft_decimetres, from);
     }
 
     pub fn nextHighWater(snapshot: *const Snapshot) u32 {
         return snapshot.scenario().tide.nextHighWater(snapshot.now);
     }
 
-    /// The scenario's wind at `seconds` without gusts, in tenths of a knot:
-    /// what the forecast says it will be.
+    /// The scenario's wind at `seconds` without gusts: what the forecast
+    /// says it will be.
     pub fn forecastWindAt(snapshot: *const Snapshot, seconds: u32) u16 {
         const forecast = snapshot.scenario();
-        var wind: u32 = forecast.base_wind;
-        for (forecast.fronts) |front| wind += snapshot.conditions.scaledByWeather(@as(u32, front.peak_wind) * front.strengthAt(seconds) / 1000);
+        var wind: u32 = forecast.base_wind_deciknots;
+        for (forecast.fronts) |front| wind += snapshot.conditions.scaledByWeather(@as(u32, front.peak_wind_deciknots) * front.strengthPermilleAt(seconds) / 1000);
         return @intCast(@min(wind, std.math.maxInt(u16)));
     }
 
@@ -194,7 +176,7 @@ pub const Snapshot = struct {
 
     /// The tugs the rules ask of a vessel of `length_metres` in the wind now.
     pub fn minimumTugsNow(snapshot: *const Snapshot, length_metres: u16) u8 {
-        return snapshot.rules.minimumTugs(length_metres, snapshot.weather.wind);
+        return snapshot.rules.minimumTugs(length_metres, snapshot.weather.wind_deciknots);
     }
 };
 
@@ -437,7 +419,7 @@ pub const PortFeed = struct {
                 .run = snapshot.run,
                 .minute = snapshot.now / 60,
                 .vessel_count = snapshot.vessel_count,
-                .wind_knots = snapshot.weather.wind / 10,
+                .wind_knots = snapshot.weather.wind_deciknots / 10,
                 .incident_count = snapshot.incident_count,
                 .speed = snapshot.speed,
             };

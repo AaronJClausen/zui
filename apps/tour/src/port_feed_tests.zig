@@ -88,8 +88,8 @@ test "the snapshot's rule checks agree with the model's own, across a day of tid
             if (expected) |opened| try testing.expectEqual(opened.opens, window.?.opens);
         }
     }
-    try testing.expectEqual(model.rules.minimumTugs(294, model.weather.wind), snapshot.minimumTugsNow(294));
-    try testing.expectEqual(model.weather.wind, snapshot.forecastWindAt(snapshot.now));
+    try testing.expectEqual(model.rules.minimumTugs(294, model.weather.wind_deciknots), snapshot.minimumTugsNow(294));
+    try testing.expectEqual(model.weather.wind_deciknots, snapshot.forecastWindAt(snapshot.now));
 }
 
 test "the producer steps the model on the Io's clock, wakes the frame, and restarts on another scenario" {

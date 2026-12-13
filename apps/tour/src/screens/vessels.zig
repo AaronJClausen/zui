@@ -859,7 +859,7 @@ pub fn Using(comptime kit: type) type {
                     page.speed.push(@as(f32, @floatFromInt(shown.speed_centimetres_per_second)) / centimetres_per_second_per_knot);
                 }
                 const nominal: f32 = @as(f32, @floatFromInt(shown.planned_speed_centimetres_per_second)) * nominal_voyage_seconds / 10;
-                const progress: f32 = if (@intFromEnum(shown.phase) >= @intFromEnum(port.Phase.berthing)) 1 else if (shown.motion == .at_sea and nominal > 0) 1 - std.math.clamp(@as(f32, @floatFromInt(shown.voyage_remaining_decimetres)) / nominal, 0, 1) else 0.97;
+                const progress: f32 = if (@intFromEnum(shown.phase) >= @intFromEnum(port.Phase.berthing)) 1 else if (shown.motion == .at_sea and nominal > 0) 1 - std.math.clamp(@as(f32, @floatFromInt(shown.distance_to_pilot_station_decimetres)) / nominal, 0, 1) else 0.97;
                 {
                     ui.open(.{ .layout = .{ .sizing = .{ .width = .grow }, .child_gap = 10, .child_alignment = .{ .y = .center } } });
                     defer ui.close();
@@ -881,7 +881,7 @@ pub fn Using(comptime kit: type) type {
                     ui.close();
                     widgets.readout(ui, ids.@"vessels.voyage.speed", .{ .widest = "88.8", .unit = "kn", .overflow = "99+", .label = shell.message(.vessels_speed, .{}) }, "{d:.1}", .{@as(f32, @floatFromInt(shown.speed_centimetres_per_second)) / centimetres_per_second_per_knot});
                     const weather = snapshot.weather;
-                    shell.label(ui, .caption, shell.message(.vessels_weather, .{ .direction = compass_points[(@as(u32, weather.direction_degrees) + 22) / 45 % compass_points.len], .wind = weather.wind / 10, .waves = @as(f32, @floatFromInt(weather.waves_centimetres)) / 100 }));
+                    shell.label(ui, .caption, shell.message(.vessels_weather, .{ .direction = compass_points[(@as(u32, weather.direction_degrees) + 22) / 45 % compass_points.len], .wind = weather.wind_deciknots / 10, .waves = @as(f32, @floatFromInt(weather.waves_centimetres)) / 100 }));
                     shell.label(ui, .caption, shell.message(.vessels_new_eta, .{}));
                     const widest = if (shell.units.hours == .twelve) "88:88 PM" else if (shell.units.clock == .utc) "88:88 UTC" else "88:88";
                     widgets.readout(ui, eta_id, .{ .widest = widest, .label = shell.message(.vessels_new_eta_label, .{}) }, "{f}", .{Clock.of(shown.estimated_eta % seconds_per_day, shell.units)});

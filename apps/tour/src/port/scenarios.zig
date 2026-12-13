@@ -14,7 +14,7 @@ pub const spring_tides: port.Scenario = .{
     .seed = 0x5A17_3E2E,
     .starts_at = at(5, 40),
     .tide = .{ .amplitude_millimetres = 2000, .high_water_at = at(14, 10) },
-    .fronts = &.{.{ .starts_at = at(11, 0), .rises_seconds = hour, .holds_seconds = 2 * hour, .eases_seconds = 2 * hour, .peak_wind = 100, .gusts = 40, .waves_centimetres = 80 }},
+    .fronts = &.{.{ .starts_at = at(11, 0), .rises_seconds = hour, .holds_seconds = 2 * hour, .eases_seconds = 2 * hour, .peak_wind_deciknots = 100, .gusts_deciknots = 40, .waves_centimetres = 80 }},
     .arrivals_per_day = 10,
     .fleet = &.{
         .{ .name = .{ .first = 2, .second = 2 }, .kind = .bulk, .length_metres = 229, .draft_decimetres = 139, .moves = 600, .phase = .working, .berth = 3, .discharged_permille = 620 },
@@ -27,8 +27,7 @@ pub const spring_tides: port.Scenario = .{
     },
 };
 
-/// The serial `night_gale` gives Kestrel Ore, its first vessel.
-pub const night_gale_kestrel_ore = 1;
+pub const night_gale_kestrel_ore_serial = 1;
 
 /// The night of the allision at berth 4, as recorded: Kestrel Ore cleared
 /// with two tugs at 02:41 in a rising gale, and one of them cast off at
@@ -39,18 +38,18 @@ pub const night_gale: port.Scenario = .{
     .seed = 0x0312_B4B4,
     .starts_at = at(2, 40),
     .tide = .{ .amplitude_millimetres = 2000, .high_water_at = at(3, 0) },
-    .base_wind = 140,
+    .base_wind_deciknots = 140,
     .base_direction_degrees = 300,
     .base_waves_centimetres = 120,
-    .fronts = &.{.{ .starts_at = at(1, 30), .rises_seconds = hour, .holds_seconds = 2 * hour, .eases_seconds = hour, .peak_wind = 140, .gusts = 40, .waves_centimetres = 150, .direction_degrees = 310 }},
+    .fronts = &.{.{ .starts_at = at(1, 30), .rises_seconds = hour, .holds_seconds = 2 * hour, .eases_seconds = hour, .peak_wind_deciknots = 140, .gusts_deciknots = 40, .waves_centimetres = 150, .direction_degrees = 310 }},
     .arrivals_per_day = 4,
     .fleet = &.{
         .{ .name = .{ .first = 2, .second = 2 }, .kind = .bulk, .length_metres = 229, .draft_decimetres = 139, .moves = 650, .phase = .queued, .berth = 3, .at_pilot_station = true },
         .{ .name = .{ .first = 9, .second = 7 }, .kind = .container, .length_metres = 220, .draft_decimetres = 110, .moves = 700, .phase = .working, .berth = 1, .discharged_permille = 450 },
     },
     .script = &.{
-        .{ .at = at(2, 41), .command = .{ .clear_to_approach = .{ .vessel = night_gale_kestrel_ore, .tugs = 2 } } },
-        .{ .at = at(3, 8), .command = .{ .release_tug = .{ .vessel = night_gale_kestrel_ore } } },
+        .{ .at = at(2, 41), .command = .{ .clear_to_approach = .{ .vessel = night_gale_kestrel_ore_serial, .tugs = 2 } } },
+        .{ .at = at(3, 8), .command = .{ .release_tug = .{ .vessel = night_gale_kestrel_ore_serial } } },
     },
     .rules = .{ .large_vessel_metres = 250, .automatic_planning = false },
 };
@@ -75,7 +74,7 @@ pub const quiet_sunday: port.Scenario = .{
     .seed = 0x5_0DA7,
     .starts_at = at(7, 0),
     .tide = .{ .amplitude_millimetres = 1200, .high_water_at = at(9, 15) },
-    .base_wind = 50,
+    .base_wind_deciknots = 50,
     .base_waves_centimetres = 20,
     .arrivals_per_day = 3,
     .fleet = &.{

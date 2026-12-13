@@ -147,7 +147,7 @@ pub fn lineOf(reading: port.Telemetry, snapshot: *const port_feed.Snapshot) Line
             .init(.info, .ais, at, "ais         MV {f} at {d:.2}, {d:.2} km", .{ vessel.name, kilometres(reading.value), kilometres(reading.detail) })
         else
             .init(.info, .ais, at, "ais         vessel {d} at {d:.2}, {d:.2} km", .{ reading.subject, kilometres(reading.value), kilometres(reading.detail) }),
-        .weather => .init(if (reading.detail > snapshot.rules.berthing_wind_limit) .warn else .info, .weather, at, "weather     wind {d:.1} kn, gusts {d:.1} kn", .{ tenths(reading.value), tenths(reading.detail) }),
+        .weather => .init(if (reading.detail > snapshot.rules.berthing_wind_limit_deciknots) .warn else .info, .weather, at, "weather     wind {d:.1} kn, gusts {d:.1} kn", .{ tenths(reading.value), tenths(reading.detail) }),
         .crane => if (snapshot.vesselBySerial(@intCast(@max(0, reading.detail)))) |vessel|
             .init(.info, .crane, at, "crane.Q{d}    move {d} for MV {f}", .{ reading.subject + 1, reading.value, vessel.name })
         else
@@ -162,7 +162,7 @@ pub fn lineOf(reading: port.Telemetry, snapshot: *const port_feed.Snapshot) Line
 fn reeferLine(reading: port.Telemetry, snapshot: *const port_feed.Snapshot) Line {
     const stack_index = @min(reading.subject, port.reefer_stack_names.len - 1);
     const stack = snapshot.reefers[stack_index];
-    const warm = reading.value > stack.set_point_decidegrees + snapshot.rules.reefer_allowance_decidegrees;
+    const warm = reading.value > stack.set_point_decidegrees + snapshot.rules.deferral_warming_limit_decidegrees;
     return .init(if (warm) .warn else .info, .reefer, reading.at, "reefer.{s}    {d:.1} °C, set point {d:.1} °C, cooling {s}", .{ port.reefer_stack_names[stack_index], tenths(reading.value), tenths(stack.set_point_decidegrees), if (reading.detail != 0) "on" else "off" });
 }
 
@@ -672,7 +672,7 @@ pub fn Using(comptime kit: type) type {
             fn gridState(shell: *const Shell, snapshot: *const port_feed.Snapshot) struct { []const u8, kit.Emphasis } {
                 const grid = snapshot.grid;
                 if (grid.breaker_open_until > snapshot.now) return .{ shell.message(.telemetry_grid_breaker_open, .{}), .danger };
-                if (grid.shed_cranes != 0) return .{ shell.message(.telemetry_grid_shedding_cranes, .{}), .warning };
+                if (grid.shed_crane_bits != 0) return .{ shell.message(.telemetry_grid_shedding_cranes, .{}), .warning };
                 if (grid.cranes_throttled) return .{ shell.message(.telemetry_grid_cranes_slowed, .{}), .warning };
                 for (snapshot.reefers) |stack| {
                     if (stack.deferred_until > snapshot.now) return .{ shell.message(.telemetry_grid_deferring_reefers, .{}), .warning };

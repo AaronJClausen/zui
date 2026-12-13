@@ -321,10 +321,10 @@ pub fn Using(comptime kit: type) type {
         /// grid marks a rule changed from it.
         const RulesForm = struct {
             under_keel_clearance: f32 = metresOf(default_rules.under_keel_clearance_decimetres),
-            berthing_wind_limit: f32 = knotsOf(default_rules.berthing_wind_limit),
+            berthing_wind_limit: f32 = knotsOf(default_rules.berthing_wind_limit_deciknots),
             tugs_for_small_vessels: u8 = default_rules.tugs_for_small_vessels,
             tugs_for_large_vessels: u8 = default_rules.tugs_for_large_vessels,
-            high_wind: f32 = knotsOf(default_rules.high_wind),
+            high_wind: f32 = knotsOf(default_rules.high_wind_threshold_deciknots),
             tugs_in_high_wind: u8 = default_rules.tugs_in_high_wind,
             grid_priority: GridPriority = .cranes_working,
             grid_soft_cap: u32 = default_rules.grid_soft_cap_kilowatts,
@@ -353,10 +353,10 @@ pub fn Using(comptime kit: type) type {
             fn of(rules: kit.port.Rules, reefers_first: bool) RulesForm {
                 return .{
                     .under_keel_clearance = metresOf(rules.under_keel_clearance_decimetres),
-                    .berthing_wind_limit = knotsOf(rules.berthing_wind_limit),
+                    .berthing_wind_limit = knotsOf(rules.berthing_wind_limit_deciknots),
                     .tugs_for_small_vessels = rules.tugs_for_small_vessels,
                     .tugs_for_large_vessels = rules.tugs_for_large_vessels,
-                    .high_wind = knotsOf(rules.high_wind),
+                    .high_wind = knotsOf(rules.high_wind_threshold_deciknots),
                     .tugs_in_high_wind = rules.tugs_in_high_wind,
                     .grid_priority = if (reefers_first) .reefers_cold else .cranes_working,
                     .grid_soft_cap = rules.grid_soft_cap_kilowatts,
@@ -368,10 +368,10 @@ pub fn Using(comptime kit: type) type {
             fn applyTo(form: RulesForm, rules: kit.port.Rules) kit.port.Rules {
                 var applied = rules;
                 applied.under_keel_clearance_decimetres = @intFromFloat(std.math.clamp(@round(form.under_keel_clearance * 10), least_under_keel_clearance_decimetres, most_under_keel_clearance_decimetres));
-                applied.berthing_wind_limit = tenthsOfKnots(form.berthing_wind_limit);
+                applied.berthing_wind_limit_deciknots = tenthsOfKnots(form.berthing_wind_limit);
                 applied.tugs_for_small_vessels = @min(form.tugs_for_small_vessels, kit.port.tug_count);
                 applied.tugs_for_large_vessels = @min(form.tugs_for_large_vessels, kit.port.tug_count);
-                applied.high_wind = tenthsOfKnots(form.high_wind);
+                applied.high_wind_threshold_deciknots = tenthsOfKnots(form.high_wind);
                 applied.tugs_in_high_wind = @min(form.tugs_in_high_wind, kit.port.tug_count);
                 applied.grid_soft_cap_kilowatts = std.math.clamp(form.grid_soft_cap, least_grid_soft_cap_kilowatts, most_grid_soft_cap_kilowatts);
                 return applied;

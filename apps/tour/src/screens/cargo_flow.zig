@@ -119,7 +119,7 @@ const Counts = struct {
     reefers_to_gate: u32 = 0,
 
     fn of(snapshot: *const port_feed.Snapshot) Counts {
-        var counts: Counts = .{ .crane_moves = snapshot.crane_moves, .reefers_to_gate = snapshot.yard[port.reefer_rows].to_gate };
+        var counts: Counts = .{ .crane_moves = snapshot.crane_moves, .reefers_to_gate = snapshot.yard[port.reefer_yard_part].to_gate };
         for (snapshot.yard[0..port.yard_block_count], &counts.yard_to_gate, &counts.yard_to_rail) |block, *to_gate, *to_rail| {
             to_gate.* = block.to_gate;
             to_rail.* = block.to_rail;
@@ -267,7 +267,7 @@ pub const Flows = struct {
     fn reeferJam(snapshot: *const port_feed.Snapshot) ?Jam {
         for (snapshot.reefers) |stack| {
             if (stack.deferred_until > snapshot.now) return .deferred_by_grid;
-            if (stack.temperature_decidegrees > stack.set_point_decidegrees + @divTrunc(snapshot.rules.reefer_allowance_decidegrees, 2)) return .warming;
+            if (stack.temperature_decidegrees > stack.set_point_decidegrees + @divTrunc(snapshot.rules.deferral_warming_limit_decidegrees, 2)) return .warming;
         }
         return null;
     }
@@ -530,7 +530,7 @@ pub fn Using(comptime kit: type) type {
                 } else if (selected >= yardNode(0) and selected < reefer_node) {
                     shell.label(ui, .caption, shell.message(.cargo_flow_boxes_stacked, .{ .count = snapshot.yard[selected - yardNode(0)].boxes }));
                 } else if (selected == reefer_node) {
-                    shell.label(ui, .caption, shell.message(.cargo_flow_boxes_plugged_in, .{ .count = snapshot.yard[port.reefer_rows].boxes }));
+                    shell.label(ui, .caption, shell.message(.cargo_flow_boxes_plugged_in, .{ .count = snapshot.yard[port.reefer_yard_part].boxes }));
                 } else if (selected == gate_node) {
                     const rules = snapshot.rules;
                     var opens_bytes: [16]u8 = undefined;
