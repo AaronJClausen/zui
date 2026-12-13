@@ -22,8 +22,6 @@ const StreamUi = zui.Context(.{
 
 const Content = union(enum) { none, image: reference.Image, stream: zui.StreamHandle };
 
-/// A frame that shows `content` turned and scaled, with rounded corners,
-/// cut off by a clip.
 fn declare(ui: *StreamUi, content: Content) *const StreamUi.Frame {
     ui.beginFrame(&.{ .params = .{ .now = .zero, .viewport = .{ viewport[0], viewport[1] } } });
     const element: StreamUi.Element = .{
@@ -80,7 +78,6 @@ fn testTexels(seed: u8) [image_size[0] * image_size[1]][4]u8 {
     return texels;
 }
 
-/// The producer drawing `texels` in the top-left of the frame it is given.
 fn produce(producer: zui.StreamProducer, texels: []const [4]u8) !void {
     const frame = producer.acquire() orelse return error.NoFrame;
     for (0..image_size[1]) |row| {

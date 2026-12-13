@@ -4,12 +4,8 @@ const primitives = @import("primitives.zig");
 const scene_ = @import("scene.zig");
 const scene_builder = @import("scene_builder.zig");
 
-/// A scene builder's memory, reserved by `init` before the commands it
-/// builds are known, for a renderer that takes any context's frames: its
-/// records hold either color type, and its textures images of
-/// `ImageHandle` or none. The builder over it keeps its state, its texts
-/// and its glyph atlas from one frame to the next, while its frames are of
-/// one command type.
+/// A scene builder's memory, reserved before the command type is known,
+/// for a renderer that takes any context's frames.
 ///
 /// ```zig
 /// var memory: zui_draw.SceneMemory(MyImage) = try .init(gpa, .{});
@@ -23,9 +19,7 @@ pub fn SceneMemory(comptime ImageHandle: type) type {
     return SceneMemoryOf(ImageHandle, false);
 }
 
-/// `SceneMemory` that also reserves the edge table of `capacities.edges`
-/// when `draws_paths`, for builders whose commands draw paths, as a
-/// renderer declaring the `path` command needs:
+/// `SceneMemory` that also reserves the edge table when `draws_paths`.
 ///
 /// ```zig
 /// var memory: zui_draw.SceneMemoryOf(MyImage, true) = try .init(gpa, .{ .edges = 1 << 14 });
@@ -38,7 +32,6 @@ pub fn SceneMemoryOf(comptime ImageHandle: type, comptime draws_paths: bool) typ
         const alignment: std.mem.Alignment = .@"8";
         const largest_primitive = @sizeOf(primitives.Primitives(zui.ExtendedColor).Primitive);
         const largest_texture = @max(@sizeOf(scene_.Texture(ImageHandle)), @sizeOf(scene_.Texture(void)));
-        /// A transform stack's entry: an affine map and its index.
         const largest_transform_level = 32;
         const largest_kept_text = 192;
         const largest_builder = 1024;
@@ -55,9 +48,8 @@ pub fn SceneMemoryOf(comptime ImageHandle: type, comptime draws_paths: bool) typ
         kept_texts: []align(8) u8,
         glyph_atlas: *scene_.GlyphAtlas,
         text_store: *scene_.TextStore,
-        /// The builder `builder` last gave, and the name of its type.
-        builder_bytes: [largest_builder]u8 align(16) = undefined,
-        builder_type: ?[]const u8 = null,
+        last_builder_bytes: [largest_builder]u8 align(16) = undefined,
+        last_builder_type_name: ?[]const u8 = null,
 
         pub fn init(gpa: std.mem.Allocator, capacities: scene_builder.Capacities) error{OutOfMemory}!Self {
             const clip_count = @max(1, capacities.clips);
@@ -127,15 +119,15 @@ pub fn SceneMemoryOf(comptime ImageHandle: type, comptime draws_paths: bool) typ
                 @compileError("zui_draw: a builder that draws paths needs a SceneMemoryOf(" ++ @typeName(ImageHandle) ++ ", true)");
             }
             comptime std.debug.assert(@sizeOf(Builder) <= largest_builder and @alignOf(Builder) <= 16);
-            const kept: *Builder = @ptrCast(@alignCast(&self.builder_bytes));
+            const kept: *Builder = @ptrCast(@alignCast(&self.last_builder_bytes));
             const name = @typeName(Builder);
-            if (self.builder_type) |built_for| if (std.mem.eql(u8, built_for, name)) return kept;
+            if (self.last_builder_type_name) |built_for| if (std.mem.eql(u8, built_for, name)) return kept;
             const TransformLevel = @typeInfo(@FieldType(Builder, "transform_stack")).pointer.child;
             const KeptText = @typeInfo(@FieldType(Builder, "kept_texts")).pointer.child;
             comptime std.debug.assert(@sizeOf(TransformLevel) <= largest_transform_level);
             comptime std.debug.assert(@sizeOf(KeptText) <= largest_kept_text);
             const kept_texts = viewAs(KeptText, self.kept_texts, self.capacities.text_store.runs);
-            for (kept_texts) |*kept_text| kept_text.frame = KeptText.never;
+            for (kept_texts) |*kept_text| kept_text.drawn_in_frame = KeptText.never;
             kept.* = .{
                 .primitive_storage = viewAs(Builder.Primitive, self.primitives, self.capacities.primitives),
                 .clip_storage = self.clips,
@@ -149,7 +141,7 @@ pub fn SceneMemoryOf(comptime ImageHandle: type, comptime draws_paths: bool) typ
                 .glyph_atlas = self.glyph_atlas,
                 .text_store = self.text_store,
             };
-            self.builder_type = name;
+            self.last_builder_type_name = name;
             return kept;
         }
 

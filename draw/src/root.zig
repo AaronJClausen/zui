@@ -1,6 +1,4 @@
-//! The drawing stage: a frame's commands built into primitives, in paint
-//! order and cut into batches, with the clip, transform and texture tables
-//! they index, for every output that draws pixels.
+//! The drawing stage: a frame's commands built into batched primitives.
 //!
 //! ```zig
 //! const zui_draw = @import("zui_draw");
@@ -69,7 +67,6 @@ pub const ConformanceReference = @import("conformance_reference.zig").Conformanc
 pub const ConformanceReferenceOf = @import("conformance_reference.zig").ConformanceReferenceOf;
 pub const png = @import("png.zig");
 
-/// What a test of a scene, or of an executor of one, checks it with.
 pub const testing = @import("testing.zig");
 
 test {

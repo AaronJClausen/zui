@@ -20,8 +20,8 @@ pub const max_texture_slots = 8;
 pub const Batch = struct {
     first_primitive: u32,
     primitive_count: u32,
-    /// Indices into the scene's textures, which its glyphs and images
-    /// sample, in the order a backend binds them to its slots.
+    /// Indices into the scene's textures, in the order a backend binds
+    /// them to its slots.
     texture_slots: [max_texture_slots]u16 = @splat(0),
     texture_slot_count: u8 = 0,
     /// What runs after its primitives, before the next batch's.
@@ -33,8 +33,7 @@ pub const Batch = struct {
     /// command whose blurred backdrop the renderer draws inside this
     /// batch's one rectangle, its tint, before drawing it.
     backdrop_blur_command: ?u32 = null,
-    /// The backdrop blur's radius in pixels, the standard deviation of
-    /// its Gaussian, as `BlurTaps.gaussian` takes it.
+    /// Its Gaussian's standard deviation, in pixels.
     backdrop_blur_radius: f32 = 0,
     /// Its one rectangle is the hole of a content stream's layer below,
     /// drawn with `replace` blending: each channel beneath, alpha included,
@@ -75,7 +74,6 @@ pub const CustomCommand = struct {
 /// What a texture of the scene is.
 pub fn Texture(comptime ImageHandle: type) type {
     return union(enum) {
-        /// The glyph atlas, `Scene.glyph_atlas`; its only page is 0.
         glyph_atlas_page: u16,
         image: ImageHandle,
         /// The newest finished frame of a content stream, bound as the scene
@@ -145,9 +143,7 @@ pub fn Scene(comptime Color: type, comptime ImageHandle: type) type {
     };
 }
 
-/// Where a primitive paints, in its own pixels: its bounds, a blurred
-/// shadow's grown by its reach, and a segment's as `segmentPaintedArea`
-/// finds it.
+/// Where a primitive paints, in its own pixels.
 pub fn paintedArea(comptime Color: type, primitive: *const primitives.Primitives(Color).Primitive) [4]f32 {
     return switch (primitive.header.kind) {
         .rectangle => primitive.rectangle.bounds,
@@ -180,8 +176,6 @@ pub fn mitreReach(before: [2]f32, joint: [2]f32, after: [2]f32) f32 {
     return 2 / @sqrt(turn_sum[0] * turn_sum[0] + turn_sum[1] * turn_sum[1]);
 }
 
-/// The sum of the unit directions of the pieces from `before` to
-/// `joint` and from `joint` to `after`.
 pub fn directionSum(before: [2]f32, joint: [2]f32, after: [2]f32) [2]f32 {
     const earlier = unitDirection(before, joint);
     const later = unitDirection(joint, after);

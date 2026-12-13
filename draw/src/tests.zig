@@ -6,8 +6,6 @@ const zui_draw = @import("root.zig");
 const testing = std.testing;
 const BoxFonts = zui_glyphs.testing.BoxFonts;
 
-/// A context whose renderer draws every command and corner shape, with
-/// images numbered and custom commands carrying a byte.
 const Every = zui.Context(.{
     .commands = .initFull(),
     .corner_shapes = .initFull(),
@@ -55,8 +53,6 @@ const transform_end = command(0, .{}, .transform_end);
 const red: zui.Color = .rgb(0xff0000);
 const blue: zui.Color = .rgb(0x0000ff);
 
-/// A builder reserved once for every test that keeps the default
-/// capacities, so each test does not reserve the glyph atlas again.
 fn built(builder: *Builder, commands: []const Command, device: zui_draw.Device) Builder.Scene {
     builder.build(commands, params, &fonts, device);
     const scene = builder.scene();
@@ -64,6 +60,7 @@ fn built(builder: *Builder, commands: []const Command, device: zui_draw.Device) 
     return scene;
 }
 
+/// Reserved once, so each test does not reserve the glyph atlas again.
 var shared_builder: ?Builder = null;
 
 fn sharedBuilder() !*Builder {
@@ -136,7 +133,7 @@ test "text is a glyph for each glyph that covers a pixel, at its atlas texels, i
         const glyph = primitive.glyph;
         try testing.expectEqual(zui_draw.Kind.glyph, glyph.header.kind);
         try testing.expectEqual(zui.Color.white, glyph.color);
-        try testing.expectEqual(0, glyph.page);
+        try testing.expectEqual(0, glyph.texture);
         const atlas_glyph = scene.glyph_atlas.find(.{ .font = 0, .pixel_size = 32, .codepoint = codepoint }).?;
         try testing.expectEqual([4]u16{ atlas_glyph.x, atlas_glyph.y, atlas_glyph.width, atlas_glyph.height }, glyph.atlas);
         try testing.expectApproxEqAbs(@as(f32, @floatFromInt(atlas_glyph.width)), glyph.bounds[2] - glyph.bounds[0], 1e-4);
@@ -174,7 +171,6 @@ test "a text kept from the last frame, or with no room to be kept, makes the pri
     }
 }
 
-/// A frame's commands and how it is built.
 fn KeptFrame(comptime RenderCommand: type) type {
     return struct {
         commands: []const RenderCommand,
@@ -184,11 +180,9 @@ fn KeptFrame(comptime RenderCommand: type) type {
     };
 }
 
-/// Builds `frames` in order with a builder that keeps each text's records
-/// and one that keeps none, expecting the same scene from both. With
-/// `poison_kept`, the keeping builder's records are overwritten after each
-/// frame, so a text it copies into the next frame shows: `reused` says
-/// whether the last frame is expected to show one.
+/// Builds `frames` with a keeping builder and a non-keeping one and expects
+/// the same scenes. `poison_kept` overwrites kept records so a reuse shows;
+/// `reused` says whether the last frame shows one.
 fn expectKeptTextsExact(comptime SceneBuilder: type, frames: []const KeptFrame(@typeInfo(@typeInfo(@TypeOf(SceneBuilder.build)).@"fn".params[1].type.?).pointer.child), poison_kept: bool, reused: bool) !void {
     return expectKeptTextsExactWithin(SceneBuilder, .{ .primitives = 256 }, frames, poison_kept, reused);
 }
@@ -723,7 +717,6 @@ test "an ExtendedColor past what the target holds is clamped, and listed as lowe
     try testing.expectEqual(1, builder.scene().diagnostics.lowered.get(.extended_color));
 }
 
-/// One of each kind, under a clip and a transform.
 const every_kind = [_]Command{
     command(1, rect(10, 10, 100, 40), .{ .shadow = .{ .color = .rgba(0x00000080), .offset = .{ 0, 2 }, .blur = 6, .corner_radius = .all(6) } }),
     command(2, rect(10, 10, 100, 40), .{ .gradient = .{ .from = red, .to = blue, .angle = 0.4, .corner_radius = .all(6), .corner_shape = .continuous } }),
@@ -749,7 +742,7 @@ test "every byte a kind does not name is zero" {
         try testing.expectEqual(0, primitive.header.reserved);
         const named_end: usize = switch (primitive.header.kind) {
             .rectangle => @sizeOf(Builder.Primitive),
-            .glyph => @offsetOf(zui_draw.Primitives(zui.Color).Glyph, "page") + 2,
+            .glyph => @offsetOf(zui_draw.Primitives(zui.Color).Glyph, "texture") + 2,
             .image => @offsetOf(zui_draw.Primitives(zui.Color).Image, "texture") + 2,
             .shadow => @offsetOf(zui_draw.Primitives(zui.Color).Shadow, "color") + 4,
             .segment => @sizeOf(Builder.Primitive),

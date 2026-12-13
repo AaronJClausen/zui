@@ -30,8 +30,7 @@ fn strokeOf(width: f32, color: zui.Color, join: zui.Join, cap: zui.Cap) Paint.St
     return .{ .width = width, .color = color, .join = join, .mitre_limit = 4, .cap = cap, .dashes = .none, .dash_offset = 0, .trail = .none };
 }
 
-/// A frame's path columns and the commands that index them, each path's
-/// bounds the whole viewport.
+/// Each path's bounds are the whole viewport.
 const Paths = struct {
     points: [256][2]f32 = undefined,
     point_count: u32 = 0,
@@ -69,8 +68,6 @@ const Paths = struct {
         paths.command_count += 1;
     }
 
-    /// A move and a line to each point after the first, closed when
-    /// `closed`.
     fn polyline(paths: *Paths, points: []const [2]f32, closed: bool, paint: Paint) void {
         var verbs: [64]zui.PathVerb = undefined;
         verbs[0] = .move;
@@ -91,8 +88,6 @@ const Paths = struct {
         paths.polyline(points, true, .{ .fill = .{ .color = color, .rule = rule } });
     }
 
-    /// An open polyline whose stroke takes a width and a color at each
-    /// point.
     fn trail(paths: *Paths, points: []const [2]f32, widths: []const f32, colors: []const zui.Color, paint: Paint.Stroke) void {
         @memcpy(paths.widths[paths.point_count..][0..widths.len], widths);
         @memcpy(paths.colors[paths.point_count..][0..colors.len], colors);
@@ -883,9 +878,8 @@ test "building paths allocates nothing after init" {
     try testing.expect(builder.scene().primitives.len >= 4);
 }
 
-/// One of each part of a path: every join and cap, a mitre past its
-/// limit, dashes, a trail of widths and colors, translucent strokes over
-/// each other, curves, both fill rules and a fill under a transform.
+/// Every join and cap, a mitre past its limit, dashes, a trail, overlapping
+/// translucent strokes, curves, both fill rules and a transformed fill.
 fn everyPart(scale: f32) Paths {
     var paths: Paths = .{ .scale = scale };
     paths.stroke(&.{ .{ 4, 6 }, .{ 20, 6 }, .{ 12, 16 } }, false, strokeOf(3, .rgb(0xff4020), .round, .round));

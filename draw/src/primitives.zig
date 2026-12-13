@@ -4,7 +4,6 @@ const zui = @import("zui");
 pub const Kind = enum(u8) { rectangle, glyph, image, shadow, segment, fill };
 pub const Fill = enum(u8) { solid, linear_gradient };
 
-/// At offset 0 of every kind.
 pub const Header = extern struct {
     kind: Kind,
     corner_shape: zui.CornerShape = .round,
@@ -20,12 +19,10 @@ pub const Header = extern struct {
 /// Left, top, right and bottom, in device pixels.
 pub const Clip = [4]f32;
 
-/// An affine map as `[6]f32` a, b, c, d, e, f, taking (x, y) to
-/// (a·x + c·y + e, b·x + d·y + f).
+/// `[a, b, c, d, e, f]`: (x, y) → (a·x + c·y + e, b·x + d·y + f).
 pub const AffineMap = [6]f32;
 
-/// One straight edge of a fill's outline in device pixels, x0, y0, x1,
-/// y1, as the scene's edge table holds it.
+/// One straight edge of a fill's outline: x0, y0, x1, y1, in device pixels.
 pub const FillEdge = [4]f32;
 
 /// How a segment ends at `from` or at `to`: a cap, where its line or one
@@ -66,9 +63,8 @@ pub const Transform = extern struct {
     }
 };
 
-/// The six kinds of record a scene holds, and their union, with colors of
-/// `Color`: `zui.Color` makes every record 64 bytes, `zui.ExtendedColor`
-/// 72. Every byte a kind does not name is zero.
+/// The records a scene holds, with colors of `Color`. Every byte a kind
+/// does not name is zero.
 pub fn Primitives(comptime Color: type) type {
     comptime {
         if (Color != zui.Color and Color != zui.ExtendedColor) {
@@ -105,8 +101,7 @@ pub fn Primitives(comptime Color: type) type {
             atlas: [4]u16,
             reserved: [24]u8 = @splat(0),
             color: Color,
-            /// Into the scene's textures.
-            page: u16,
+            texture: u16,
             tail: [primitive_size - 58 - @sizeOf(Color)]u8 = @splat(0),
         };
 
@@ -117,7 +112,6 @@ pub fn Primitives(comptime Color: type) type {
             /// Left, top, right, bottom, from 0 to 1 of the image.
             source: [4]f32,
             tint: Color,
-            /// Into the scene's textures.
             texture: u16,
             tail: [primitive_size - 58 - @sizeOf(Color)]u8 = @splat(0),
         };
@@ -185,7 +179,7 @@ pub fn Primitives(comptime Color: type) type {
                 std.debug.assert(@offsetOf(Record, "bounds") == 8);
             }
             std.debug.assert(@offsetOf(Rectangle, "edge") == 40 and @offsetOf(Rectangle, "first") == 56 and @offsetOf(Rectangle, "second") == 56 + @sizeOf(Color));
-            std.debug.assert(@offsetOf(Glyph, "atlas") == 24 and @offsetOf(Glyph, "color") == 56 and @offsetOf(Glyph, "page") == 56 + @sizeOf(Color));
+            std.debug.assert(@offsetOf(Glyph, "atlas") == 24 and @offsetOf(Glyph, "color") == 56 and @offsetOf(Glyph, "texture") == 56 + @sizeOf(Color));
             std.debug.assert(@offsetOf(Image, "source") == 40 and @offsetOf(Image, "tint") == 56 and @offsetOf(Image, "texture") == 56 + @sizeOf(Color));
             std.debug.assert(@offsetOf(Shadow, "blur") == 40 and @offsetOf(Shadow, "color") == 56);
             std.debug.assert(@sizeOf(SegmentHeader) == @sizeOf(Header) and @offsetOf(SegmentHeader, "clip") == @offsetOf(Header, "clip") and @offsetOf(SegmentHeader, "transform") == @offsetOf(Header, "transform"));

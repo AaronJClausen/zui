@@ -9,8 +9,6 @@ const tour = @import("zui_tour");
 
 const testing = std.testing;
 
-/// `frame` built into primitives with nothing left out, every one of its
-/// commands consumed and every guarantee kept.
 fn expectBuiltWhole(builder: anytype, frame: anytype, text: anytype) !void {
     builder.build(frame.commands(), frame.params, text, .{});
     const scene = builder.scene();

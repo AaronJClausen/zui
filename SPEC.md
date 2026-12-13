@@ -3177,7 +3177,7 @@ pub const Glyph = extern struct {
     atlas: [4]u16,                          // 24: x, y, width, height, in texels of its atlas page
     reserved: [24]u8 = @splat(0),           // 32
     color: Color,                           // 56
-    page: u16,                              // 56 + @sizeOf(Color): into the frame's textures
+    texture: u16,                           // 56 + @sizeOf(Color): into the frame's textures
 };
 
 pub const Image = extern struct {

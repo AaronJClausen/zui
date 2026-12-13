@@ -35,7 +35,7 @@ pub fn expectGuarantees(scene: anytype) !void {
         if (batch.replaces) try testing.expect(batch.primitive_count == 1 and scene.primitives[batch.first_primitive].header.kind == .rectangle);
         for (scene.primitives[batch.first_primitive..][0..batch.primitive_count]) |*primitive| {
             switch (primitive.header.kind) {
-                .glyph => try testing.expect(batch.slotOf(primitive.glyph.page) != null),
+                .glyph => try testing.expect(batch.slotOf(primitive.glyph.texture) != null),
                 .image => try testing.expect(batch.slotOf(primitive.image.texture) != null),
                 .rectangle, .shadow, .segment, .fill => {},
             }
@@ -56,7 +56,7 @@ pub fn expectGuarantees(scene: anytype) !void {
             },
             .glyph => {
                 try expectShape(primitive.glyph.bounds, @splat(0));
-                try testing.expect(primitive.glyph.page < scene.textures.len);
+                try testing.expect(primitive.glyph.texture < scene.textures.len);
                 try testing.expectEqual(header.fill, .solid);
             },
             .image => {

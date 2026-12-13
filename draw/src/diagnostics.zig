@@ -17,9 +17,7 @@ pub const Lowering = enum {
     /// An `ExtendedColor` past what the device's target holds, clamped to
     /// 0 and 1.
     extended_color,
-    /// A path on a device that draws no segments or bands, drawn as
-    /// rectangles: its fill a rectangle for each run of each pixel row
-    /// inside it, its stroke dots along its line.
+    /// Drawn as rectangles: a fill's pixel-row runs, a stroke's dots.
     path,
 };
 
@@ -29,7 +27,6 @@ pub const DrawnStream = struct {
     /// `layer`, or the texture path the renderer made it on; null from a
     /// scene builder alone, which does not know that path.
     path: ?zui.StreamPath,
-    /// Why it is not a layer.
     not_layer: zui.StreamNotLayer,
     /// Why its texture path is not an earlier one.
     reason: zui.StreamPathReason = .first,
@@ -76,13 +73,10 @@ pub const Diagnostics = struct {
     /// out: commands inside a clip or transform that was left out are not
     /// asked of, so with one this is at least what the frame needs.
     needed: std.EnumArray(Capacity, u32) = .initFill(0),
-    /// The most each capacity was asked of by any frame since the builder's
-    /// `init`, at whatever scale: what to size the capacities by for the
-    /// densest display the application meets.
+    /// The most each capacity needed since `init`: size capacities by this.
     peak_needed: std.EnumArray(Capacity, u32) = .initFill(0),
     /// Commands left out because a capacity was full, by that capacity.
     left_out: std.EnumArray(Capacity, u32) = .initFill(0),
-    /// The id of the first command each capacity left out.
     first_left_out_id: std.EnumArray(Capacity, u64) = .initFill(0),
     /// Primitives drawn another way, by how.
     lowered: std.EnumArray(Lowering, u32) = .initFill(0),
@@ -98,13 +92,10 @@ pub const Diagnostics = struct {
     /// Text in a font the text it was built with has no face for, which
     /// makes no glyphs. Not a failure.
     texts_without_font: u32 = 0,
-    /// Texts this frame laid out again because the texts kept from one
-    /// frame to the next filled their store: each was drawn the same, more
-    /// slowly. Not a failure.
+    /// Texts laid out again because the text store was full. Drawn the
+    /// same; not a failure.
     texts_not_stored: u32 = 0,
-    /// The segments this frame's strokes made.
     segments: u32 = 0,
-    /// The bands this frame's fills made.
     bands: u32 = 0,
     /// Primitives not made because they touch no pixel or are transparent.
     /// Not a failure.

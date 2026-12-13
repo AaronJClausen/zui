@@ -24,9 +24,10 @@ pub const ProducerLink = struct {
     /// The window whose last frame placed it.
     placed_in: ?zui.WindowId = null,
 
-    /// Publishes where `commands`, the frame about to be drawn into
-    /// `window`, shows the stream; false when it does not. The newest
-    /// frame is held after this, so one finished later wakes again.
+    /// Submitting thread. Publishes where `commands`, the frame about to be
+    /// drawn into `window`, shows the stream; false when it does not. Hold
+    /// the newest frame after this call: a frame finished later then wakes
+    /// the submitter.
     pub fn placeIn(link: *ProducerLink, window: zui.WindowId, id: zui.StreamId, commands: anytype, params: zui.FrameParams) bool {
         const Command = @typeInfo(@TypeOf(commands)).pointer.child;
         const placement = if (@hasField(Command.Payload, "stream")) placementIn(commands, params, id) else null;
@@ -51,12 +52,13 @@ pub const ProducerLink = struct {
         return null;
     }
 
-    /// Asks for another frame, for a frame of the stream's that this one
-    /// could not show.
+    /// Submitting thread. Wakes the submitter for a frame this one could
+    /// not show.
     pub fn wakeAgain(link: *const ProducerLink) void {
         if (link.waker) |waker| waker.wake();
     }
 
+    /// Submitting thread.
     pub fn report(link: *const ProducerLink, path: zui.StreamPath, reason: zui.StreamPathReason) zui.StreamReport {
         return .{
             .path = path,
@@ -66,23 +68,25 @@ pub const ProducerLink = struct {
         };
     }
 
-    /// The producer's.
+    /// Producer thread.
     pub fn newestPlacement(link: *ProducerLink) ?zui.StreamPlacement {
         link.placement.zuiSwap();
         return link.placement.zuiView().get() orelse null;
     }
 
-    /// The producer's, as every call below.
+    /// Producer thread.
     pub fn frameFinished(link: *ProducerLink) void {
         _ = link.frames_finished.fetchAdd(1, .monotonic);
         const waker = link.waker orelse return;
         if (!link.wake_is_pending.swap(true, .acq_rel)) waker.wake();
     }
 
+    /// Producer thread.
     pub fn acquireRefused(link: *ProducerLink) void {
         _ = link.acquires_refused.fetchAdd(1, .monotonic);
     }
 
+    /// Either thread.
     pub fn close(link: *ProducerLink) void {
         link.closed.store(true, .monotonic);
     }
