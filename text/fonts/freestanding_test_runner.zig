@@ -5,8 +5,8 @@ const builtin = @import("builtin");
 /// capture stack traces with.
 pub const std_options_debug_io: std.Io = .failing;
 
-/// Exported so that every test compiles for `wasm32-freestanding`; nothing
-/// runs it, since the tests run natively.
+/// Exported so every test compiles for `wasm32-freestanding`. Nothing calls it:
+/// the tests run natively.
 export fn zuiRunTests() u32 {
     var failed: u32 = 0;
     for (builtin.test_functions) |test_function| {

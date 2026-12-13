@@ -1,5 +1,5 @@
-//! The typefaces zui bundles, each the bytes of its TrueType file. Only
-//! what an application references is embedded in it.
+//! The typefaces zui bundles, as TrueType bytes. An application embeds only
+//! those it references.
 //!
 //! ```zig
 //! var text: zui_truetype.Text = .{};
@@ -30,8 +30,7 @@ pub const atkinson_hyperlegible_bold_italic: []const u8 = @embedFile("AtkinsonHy
 pub const liberation_mono_regular: []const u8 = @embedFile("LiberationMono-Regular.ttf");
 
 /// Comic Neue Regular 2.003, by Craig Rozynski and Hrant Papazian, under
-/// the SIL Open Font License 1.1 (`ComicNeue-OFL.txt`): rounded, informal
-/// letters in the shapes a child learns to write. From
+/// the SIL Open Font License 1.1 (`ComicNeue-OFL.txt`). From
 /// github.com/google/fonts at 23bf052, `ofl/comicneue/ComicNeue-Regular.ttf`,
 /// SHA-256 a0ee5a37c8b27c4db0700137d928598b1e23b0089e1546a8961909176b779360.
 pub const comic_neue_regular: []const u8 = @embedFile("ComicNeue-Regular.ttf");
@@ -54,8 +53,7 @@ pub const comic_neue_bold: []const u8 = @embedFile("ComicNeue-Bold.ttf");
 /// ```
 pub const tabler_icons: []const u8 = @embedFile("TablerIcons-Subset.ttf");
 
-/// The licence each font is distributed under, to ship beside an
-/// application that embeds the font.
+/// Each font's licence text, to ship beside an application that embeds the font.
 pub const licences = struct {
     pub const atkinson_hyperlegible: []const u8 = @embedFile("OFL.txt");
     pub const liberation_mono: []const u8 = @embedFile("LiberationMono-LICENSE.txt");
