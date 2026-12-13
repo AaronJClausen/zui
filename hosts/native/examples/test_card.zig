@@ -77,7 +77,6 @@ const WindowCheck = struct { compared: usize, differing: usize };
 
 const scenes = std.enums.values(zui_test_card.Scene);
 
-/// What the window's run keeps, which outlives the application it is kept by.
 const WindowCaptures = struct {
     check: *Check,
     gpa: std.mem.Allocator,
@@ -92,14 +91,11 @@ const WindowCaptures = struct {
     }
 };
 
-/// Where the application finds what to keep its captures in.
 var window_captures: ?*WindowCaptures = null;
 
-/// Runs the card in a window and compares what it drew with the reference.
-/// A host that paces its frames by what its display answers takes a window
-/// whose frame stays unanswered for 100 ms to be hidden and draws no more
-/// of them, so the work after a frame's presenting is only reading the window
-/// back, and what the reference drew is compared once the window is closed.
+// A host that paces frames by its display treats a window whose frame stays
+// unanswered for 100 ms as hidden and draws no more, so the run only reads the
+// window back and compares with the reference after the window closes.
 fn checkWindow(init: std.process.Init) !WindowCheck {
     const check = try init.gpa.create(Check);
     defer init.gpa.destroy(check);
@@ -139,9 +135,6 @@ fn checkWindow(init: std.process.Init) !WindowCheck {
     return result;
 }
 
-/// The card's scenes drawn into the window, each held until it settles: the
-/// reference's drawing of the settled frame is kept before it is presented,
-/// and the window read back after.
 const WindowCaptureApp = struct {
     const Card = zui_test_card.App(.{ .Host = zui_host.Host, .Renderer = window_renderer.WindowRenderer, .Text = zui_truetype.Text, .renderer_name = window_renderer.name, .host_name = "zui_host" });
 
@@ -197,8 +190,6 @@ const WindowCaptureApp = struct {
         captures.references[@intFromEnum(scene)] = try captures.check.captureReference(captures.gpa, size, frame);
     }
 
-    /// Runs once the frame has been drawn and presented, which the run's
-    /// `render_thread = false` makes happen before it.
     pub fn zuiLoader(app: *WindowCaptureApp, _: *const Ui, _: std.Io) void {
         const captures = app.captures;
         defer captures.frames += 1;
@@ -338,8 +329,6 @@ const ReviewArguments = struct {
     }
 };
 
-/// What the review's application reads, since the session makes it by its type
-/// alone.
 var review_arguments: ReviewArguments = undefined;
 
 fn reviewAgainstApproved(init: std.process.Init, arguments: []const [:0]const u8) !void {
@@ -349,8 +338,6 @@ fn reviewAgainstApproved(init: std.process.Init, arguments: []const [:0]const u8
 
 const Review = zui_test_card.review.App(.{ .Host = zui_host.Host, .Renderer = window_renderer.WindowRenderer, .Text = zui_truetype.Text });
 
-/// The review of the scenes the reference draws differently from the files in a
-/// directory, approving the one asked for by writing its files there.
 const ReviewOnHost = struct {
     pub const Host = Review.Host;
     pub const Renderer = Review.Renderer;
