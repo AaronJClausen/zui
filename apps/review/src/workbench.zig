@@ -6,24 +6,22 @@ const catalog_file = @import("catalog.zig");
 
 const stage_size = catalog_file.stage_size;
 
-/// The space between the workbench's tiles, in layout units.
 pub const tile_gap: f32 = 12;
 
 /// A tile's line of axes above its image, with its gap.
 pub const tile_caption_height: f32 = 22;
 
-/// The outline around each tile's image, on each side.
 pub const tile_outline: f32 = 1;
 
-/// How the workbench lays its tiles out: in `columns`, each image
-/// `image_size` pixels, its stage drawn at `scale` pixels a unit.
+/// Each image is `image_size` pixels, its stage drawn at `scale` pixels a
+/// unit.
 pub const Grid = struct {
     columns: usize,
     scale: f32,
     image_size: [2]u32,
 
-    /// The columns that show `count` stages largest in `area`, in layout
-    /// units, and the scale they are drawn at, at most 1.
+    /// The columns that show `count` stages largest in `area`, at a scale of
+    /// at most 1.
     pub fn fitting(count: usize, area: [2]f32) Grid {
         var columns_best: usize = 1;
         var scale_best: f32 = 0;
@@ -47,17 +45,13 @@ pub const Grid = struct {
         };
     }
 
-    /// The texels of one image.
     pub fn texelsPerImage(grid: Grid) usize {
         return @as(usize, grid.image_size[0]) * grid.image_size[1];
     }
 };
 
-/// One component of `Reviewed`, a `Catalog`, under work: each of its
-/// permutations examined by `Examined`, an `Examination`, and drawn by
-/// zui's CPU reference into an image of its own, at the scale its grid
-/// shows it, each time the design changes. Its memory is reserved at
-/// `init`.
+/// One component's permutations, each drawn by zui's CPU reference into
+/// an image each time the design changes.
 ///
 /// ```zig
 /// var bench: Bench = try .init(gpa, io, Reviewed.componentNamed("Button").?, &examination.text, .{ 1152, 592 });
@@ -68,14 +62,13 @@ pub fn Workbench(comptime Reviewed: type, comptime Examined: type) type {
     return struct {
         const Self = @This();
 
-        /// The most images a workbench of any of `Reviewed`'s components holds.
         pub const most_images = Reviewed.most_permutations_of_a_component;
 
         const Builder = zui_draw.SceneBuilder(Examined.Ui.RenderCommand);
         const Scene = @typeInfo(@TypeOf(Builder.scene)).@"fn".return_type.?;
 
-        /// The images drawn at once, each from a scene builder of its own,
-        /// while the examination goes on to the next permutation.
+        /// Images drawn at once, each by its own scene builder, while the
+        /// examination goes on.
         const drawing_lanes = 8;
 
         component: usize,
@@ -84,21 +77,16 @@ pub fn Workbench(comptime Reviewed: type, comptime Examined: type) type {
         builders: [drawing_lanes]Builder,
         drawing: [drawing_lanes]?std.Io.Future(void) = @splat(null),
         text: *Examined.Text,
-        /// Each image's texels, 8 bits a channel in RGBA, premultiplied by
-        /// alpha, the top row first.
+        /// RGBA8, premultiplied, the top row first.
         texels: [][4]u8,
-        /// The design the images show, before the review's fonts are set.
+        /// Before the review's fonts.
         design: zui.design.Design = undefined,
-        /// What kept the last design file read from being a design; the
-        /// images show the design before it.
+        /// Why the last design file read was not a design; the images keep
+        /// the design before it.
         problem: ?zon.Problem = null,
         restyle_count: u64 = 0,
-        /// Frames the scene builder left something out of.
         frames_drawn_incompletely: u32 = 0,
 
-        /// Reserves an image for each permutation of `component`, at the
-        /// scale that shows them all in `area`, drawn in `text`'s fonts,
-        /// the examination's `Text`, as many at once as `io` runs.
         pub fn init(gpa: std.mem.Allocator, io: std.Io, component: usize, text: *Examined.Text, area: [2]f32) !Self {
             const image_count = Reviewed.starts[component + 1] - Reviewed.starts[component];
             const grid: Grid = .fitting(image_count, area);
@@ -120,7 +108,6 @@ pub fn Workbench(comptime Reviewed: type, comptime Examined: type) type {
             for (&self.builders) |*builder| builder.deinit(gpa);
         }
 
-        /// The permutation shown first, by its index in `Reviewed`.
         pub fn first(self: *const Self) usize {
             return Reviewed.starts[self.component];
         }
@@ -129,8 +116,6 @@ pub fn Workbench(comptime Reviewed: type, comptime Examined: type) type {
             return Reviewed.starts[self.component + 1] - Reviewed.starts[self.component];
         }
 
-        /// Examines and draws every permutation of the component under
-        /// `design`, which the images show from now on.
         pub fn restyle(self: *Self, examination: *Examined, design: zui.design.Design) void {
             self.design = design;
             self.problem = null;
@@ -139,8 +124,7 @@ pub fn Workbench(comptime Reviewed: type, comptime Examined: type) type {
             self.restyle_count += 1;
         }
 
-        /// Builds permutation `index`'s examined frame into a scene, and
-        /// draws it into its image beside what the examination does next.
+        /// Draws into the image while the examination goes on.
         pub fn paint(self: *Self, index: usize, frame: anytype) void {
             const slot = index - self.first();
             const lane = slot % drawing_lanes;
@@ -174,8 +158,7 @@ pub fn Workbench(comptime Reviewed: type, comptime Examined: type) type {
             };
         }
 
-        /// The image of the component's permutation `slot`, counted from
-        /// its first.
+        /// `slot` counts from the component's first permutation.
         pub fn imageTexels(self: *const Self, slot: usize) []const [4]u8 {
             return self.texels[slot * self.grid.texelsPerImage() ..][0..self.grid.texelsPerImage()];
         }

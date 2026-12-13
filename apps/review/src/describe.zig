@@ -6,8 +6,8 @@ const examination_file = @import("examination.zig");
 const StoredFinding = examination_file.StoredFinding;
 const Writer = std.Io.Writer;
 
-/// One finding as the review shows it: what was measured, and the token or
-/// part to change where the frame tells it.
+/// What was measured, and the token or part to change when the frame
+/// tells it.
 pub fn writeFinding(writer: *Writer, stored: StoredFinding) Writer.Error!void {
     switch (stored.finding.measured) {
         .text_contrast => |measured| {

@@ -1,12 +1,3 @@
-//! Examines every `zui_widgets`, `zui_widgets_data` and
-//! `zui_widgets_views` permutation at `glance` against a verdict file, prints each one stale, unanswered,
-//! flagged or failing the audit, and fails when there is one:
-//!
-//! ```sh
-//! zig build check-verdicts -- review.zon                   # fail on a permutation that needs work
-//! zig build check-verdicts -- review.zon --report review   # and write review/review.md and review/review.html
-//! ```
-
 const std = @import("std");
 const zui_design = @import("zui_design");
 const zui_review = @import("zui_review");

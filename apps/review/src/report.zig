@@ -9,42 +9,35 @@ const Writer = std.Io.Writer;
 const StoredFinding = examination_file.StoredFinding;
 const Status = session_file.Status;
 
-/// What a report is called and where it finds its images.
 pub const ReportOptions = struct {
     title: []const u8 = "Appearance review",
-    /// Where the report finds each permutation's image, relative to the
-    /// report, as `imageFileName` names it.
+    /// Relative to the report.
     image_directory: []const u8 = "images",
 };
 
-/// The file permutation `index`'s image is saved in: the hash of its key,
-/// so it keeps its name while the components around it change.
+/// The hash of the permutation's key, so the name holds while the
+/// components around it change.
 pub fn imageFileName(comptime Reviewed: type, index: usize, buffer: *[20]u8) []const u8 {
     var key_buffer: [verdicts_file.max_key_bytes + 1]u8 = undefined;
     const key = session_file.Session(Reviewed).keyText(index, &key_buffer);
     return std.fmt.bufPrint(buffer, "{x:0>16}.png", .{std.hash.Wyhash.hash(0, key)}) catch unreachable;
 }
 
-/// What `writeCheck` found: the permutations it fails on, by why.
 pub const CheckSummary = struct {
     checked: u32 = 0,
-    /// Without a verdict, or with one given when it drew something else.
+    /// Unanswered or stale.
     asked: u32 = 0,
     flagged: u32 = 0,
     failing_audit: u32 = 0,
-    /// Verdicts or findings left out for want of room.
     left_out: u32 = 0,
 
-    /// True when every permutation is accepted, the audit found nothing
-    /// and nothing was left out.
     pub fn passes(summary: CheckSummary) bool {
         return summary.asked == 0 and summary.flagged == 0 and summary.failing_audit == 0 and summary.left_out == 0;
     }
 };
 
-/// Writes a line for every permutation that is stale, unanswered, flagged
-/// or failing the audit, with its findings, and the totals: what a CI step
-/// prints before it fails.
+/// Writes each permutation that keeps the review from passing, and the
+/// totals.
 pub fn writeCheck(comptime Reviewed: type, examination: anytype, session: *const session_file.Session(Reviewed), writer: *Writer) Writer.Error!CheckSummary {
     var summary: CheckSummary = .{ .checked = Reviewed.count };
     for (0..Reviewed.count) |index| {
@@ -69,15 +62,12 @@ pub fn writeCheck(comptime Reviewed: type, examination: anytype, session: *const
     return summary;
 }
 
-/// The report of a review in Markdown: what needs work, by component and
-/// then by the axes that bring it, each permutation with its image, its
-/// verdict and the findings it does not share with its defaults.
+/// What needs work, by component and then by axes.
 pub fn writeMarkdown(comptime Reviewed: type, examination: anytype, session: *const session_file.Session(Reviewed), writer: *Writer, options: ReportOptions) Writer.Error!void {
     var document: Document = .{ .writer = writer, .format = .markdown };
     try writeReport(Reviewed, examination, session, &document, options);
 }
 
-/// The same report as `writeMarkdown`, as an HTML page.
 pub fn writeHtml(comptime Reviewed: type, examination: anytype, session: *const session_file.Session(Reviewed), writer: *Writer, options: ReportOptions) Writer.Error!void {
     var document: Document = .{ .writer = writer, .format = .html };
     try writeReport(Reviewed, examination, session, &document, options);
@@ -118,10 +108,10 @@ fn writeReport(comptime Reviewed: type, examination: anytype, session: *const se
         });
         var listed_any = false;
         for (first..end) |group_start| {
-            if (!listed(Reviewed, examination, session, group_start)) continue;
+            if (!needsWork(Reviewed, examination, session, group_start)) continue;
             const axes = Reviewed.permutation(group_start).axes;
             const seen_before = for (first..group_start) |earlier| {
-                if (listed(Reviewed, examination, session, earlier) and std.meta.eql(Reviewed.permutation(earlier).axes, axes)) break true;
+                if (needsWork(Reviewed, examination, session, earlier) and std.meta.eql(Reviewed.permutation(earlier).axes, axes)) break true;
             } else false;
             if (seen_before) continue;
             listed_any = true;
@@ -131,7 +121,7 @@ fn writeReport(comptime Reviewed: type, examination: anytype, session: *const se
             if (std.meta.eql(axes, zui_design.Axes{})) try document.heading(3, "At the defaults", .{}) else try document.heading(3, "Under {s}", .{label.buffered()});
             try document.beginList();
             for (group_start..end) |index| {
-                if (!listed(Reviewed, examination, session, index) or !std.meta.eql(Reviewed.permutation(index).axes, axes)) continue;
+                if (!needsWork(Reviewed, examination, session, index) or !std.meta.eql(Reviewed.permutation(index).axes, axes)) continue;
                 try writeEntry(Reviewed, examination, session, document, options, index);
             }
             try document.endList();
@@ -147,16 +137,14 @@ fn failingAudit(examination: anytype, first: usize, end: usize) usize {
     return failing;
 }
 
-fn listed(comptime Reviewed: type, examination: anytype, session: *const session_file.Session(Reviewed), index: usize) bool {
+fn needsWork(comptime Reviewed: type, examination: anytype, session: *const session_file.Session(Reviewed), index: usize) bool {
     if (session.status(index) != .accepted) return true;
     if (examination.results[index].findings_dropped != 0) return true;
-    for (examination.findingsOf(index)) |stored| if (!atDefaultsToo(Reviewed, examination, index, stored)) return true;
+    for (examination.findingsOf(index)) |stored| if (!foundAtDefaultsToo(Reviewed, examination, index, stored)) return true;
     return false;
 }
 
-/// True when the permutation's defaults, of the same preview, find the same
-/// check on the same element: the trouble is not its axes'.
-fn atDefaultsToo(comptime Reviewed: type, examination: anytype, index: usize, stored: StoredFinding) bool {
+fn foundAtDefaultsToo(comptime Reviewed: type, examination: anytype, index: usize, stored: StoredFinding) bool {
     const defaults = Reviewed.defaultsOf(index) orelse return false;
     if (defaults == index) return false;
     for (examination.findingsOf(defaults)) |at_defaults| {
@@ -182,7 +170,7 @@ fn writeEntry(comptime Reviewed: type, examination: anytype, session: *const ses
     var shared: usize = 0;
     var opened = false;
     for (findings) |stored| {
-        if (atDefaultsToo(Reviewed, examination, index, stored)) {
+        if (foundAtDefaultsToo(Reviewed, examination, index, stored)) {
             shared += 1;
             continue;
         }
@@ -226,7 +214,6 @@ const Document = struct {
     writer: *Writer,
     format: enum { markdown, html },
     list_depth: u8 = 0,
-    /// A Markdown block ended, so the next one starts after a blank line.
     block_ended: bool = false,
 
     fn startBlock(document: *Document) Writer.Error!void {

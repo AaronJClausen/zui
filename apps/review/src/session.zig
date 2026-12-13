@@ -9,21 +9,18 @@ const Verdict = verdicts_file.Verdict;
 
 /// Where a permutation stands in a review.
 pub const Status = enum {
-    /// No verdict has its key.
     unanswered,
-    /// Its verdict was given when it drew something else.
     stale,
     accepted,
     flagged,
 
-    /// True when the review asks about it again.
     pub fn asked(status: Status) bool {
         return status == .unanswered or status == .stale;
     }
 };
 
-/// What `[` and `]` choose between: the component, or one of a
-/// permutation's axes, which the up and down arrows then move along.
+/// What `[` and `]` choose between: the component, or an axis the up and
+/// down arrows move along.
 pub const Selector = enum {
     component,
     theme,
@@ -38,7 +35,6 @@ pub const Selector = enum {
     state,
     preview,
 
-    /// The axis this selects; null for the component.
     pub fn axis(selector: Selector) ?zui_design.Axis {
         if (selector == .component) return null;
         return @enumFromInt(@intFromEnum(selector) - 1);
@@ -51,7 +47,6 @@ comptime {
     }
 }
 
-/// How many permutations stand where.
 pub const Counts = std.enums.EnumFieldStruct(Status, u32, 0);
 
 /// A remark being written: its text, and the part of the stage dragged
@@ -64,7 +59,6 @@ pub const Draft = struct {
     /// Text typed past the room, left out.
     cut: bool = false,
 
-    /// What has been typed so far.
     pub fn text(draft: *const Draft) []const u8 {
         return draft.bytes[0..draft.len];
     }
@@ -95,15 +89,11 @@ pub const Draft = struct {
 /// | Left, Right | the permutation before or after |
 /// | Up, Down | along the chosen axis: the nearest permutation with its next value, or the next component |
 /// | [, ] | chooses the axis before or after |
-///
-/// A remark keeps the verdict's judgement, or flags a permutation that
-/// had none.
 pub fn Session(comptime Reviewed: type) type {
     return struct {
         const Self = @This();
 
         verdicts: *Verdicts,
-        /// Each permutation's command hash, as the examination found it.
         hashes: *const [Reviewed.count]u64,
         cursor: usize = 0,
         selector: Selector = .component,
@@ -112,19 +102,16 @@ pub fn Session(comptime Reviewed: type) type {
         /// Its text arrives after its key_down in the same record.
         skip_text_of_remark_key: bool = false,
 
-        /// Permutation `index`'s key, formatted into `buffer`.
         pub fn keyText(index: usize, buffer: []u8) []const u8 {
             return std.fmt.bufPrint(buffer, "{f}", .{Reviewed.key(index)}) catch buffer[0..0];
         }
 
-        /// The verdict on permutation `index`, current or stale.
+        /// Current or stale.
         pub fn verdictOf(session: *const Self, index: usize) ?*const Verdict {
             var buffer: [verdicts_file.max_key_bytes + 1]u8 = undefined;
             return session.verdicts.find(keyText(index, &buffer));
         }
 
-        /// Where permutation `index` stands, its verdict's hash compared
-        /// with the one it draws now.
         pub fn status(session: *const Self, index: usize) Status {
             const verdict = session.verdictOf(index) orelse return .unanswered;
             if (verdict.hash != session.hashes[index]) return .stale;
@@ -134,7 +121,6 @@ pub fn Session(comptime Reviewed: type) type {
             };
         }
 
-        /// How many permutations stand where.
         pub fn counts(session: *const Self) Counts {
             var result: Counts = .{};
             for (0..Reviewed.count) |index| switch (session.status(index)) {
@@ -143,8 +129,7 @@ pub fn Session(comptime Reviewed: type) type {
             return result;
         }
 
-        /// The first permutation after `from`, going round, that the review
-        /// asks about.
+        /// Wraps around.
         pub fn nextAsked(session: *const Self, from: usize) ?usize {
             for (1..Reviewed.count + 1) |offset| {
                 const index = (from + offset) % Reviewed.count;
@@ -153,8 +138,7 @@ pub fn Session(comptime Reviewed: type) type {
             return null;
         }
 
-        /// Gives the permutation under the cursor `judgement`, keeping its
-        /// remark, and moves to the next one asked.
+        /// Keeps the remark, and moves to the next permutation asked.
         pub fn judge(session: *Self, judgement: verdicts_file.Judgement) void {
             var buffer: [verdicts_file.max_key_bytes + 1]u8 = undefined;
             const key = keyText(session.cursor, &buffer);
@@ -167,8 +151,7 @@ pub fn Session(comptime Reviewed: type) type {
             if (session.nextAsked(session.cursor)) |next| session.cursor = next;
         }
 
-        /// Starts a remark on the permutation under the cursor, from its
-        /// verdict's remark and region.
+        /// Starts from the verdict's remark and region.
         pub fn beginRemark(session: *Self) void {
             var draft: Draft = .{};
             if (session.verdictOf(session.cursor)) |verdict| {
@@ -179,8 +162,6 @@ pub fn Session(comptime Reviewed: type) type {
             session.skip_text_of_remark_key = true;
         }
 
-        /// Keeps the remark being written on the permutation under the
-        /// cursor.
         pub fn commitRemark(session: *Self) void {
             const draft = session.draft orelse return;
             session.draft = null;
@@ -193,25 +174,23 @@ pub fn Session(comptime Reviewed: type) type {
             session.verdicts_changed = true;
         }
 
-        /// Drops the remark being written.
         pub fn cancelRemark(session: *Self) void {
             session.draft = null;
         }
 
-        /// Moves by `delta` permutations, going round.
         pub fn step(session: *Self, delta: i32) void {
             session.cursor = wrapped(session.cursor, delta, Reviewed.count);
         }
 
-        /// Chooses the selector `delta` away, going round.
         pub fn chooseAxis(session: *Self, delta: i32) void {
             const choices = std.enums.values(Selector).len;
             session.selector = @enumFromInt(wrapped(@intFromEnum(session.selector), delta, choices));
         }
 
-        /// Moves along the chosen axis: to the first permutation of the
-        /// component `delta` away, or to the nearest permutation of this
-        /// component whose value of the axis is the next one listed.
+        /// With the component selected, moves to the first permutation of the
+        /// component `delta` away. With an axis, moves to the permutation of
+        /// this component that has the axis's next value and differs least in
+        /// the other axes.
         pub fn moveAlong(session: *Self, delta: i32) void {
             const component = Reviewed.componentOf(session.cursor);
             const axis = session.selector.axis() orelse {
@@ -256,8 +235,7 @@ pub fn Session(comptime Reviewed: type) type {
             return differences;
         }
 
-        /// Does what `key` does in the review; false when it is not one of
-        /// the review's, so the stage gets it.
+        /// False when `key` is not the review's, so the stage gets it.
         pub fn pressKey(session: *Self, key: zui.Key) bool {
             if (session.draft) |*draft| {
                 switch (key) {
@@ -283,11 +261,8 @@ pub fn Session(comptime Reviewed: type) type {
             return true;
         }
 
-        /// Takes the review's own input from `events`, a record's, and
-        /// keeps the rest in order, returning how many are kept. While a
-        /// remark is written, text goes into it and the pointer drags its
-        /// region, measured from `stage_origin`, where the stage was last
-        /// drawn.
+        /// Takes the review's input out of `events` and returns how many events
+        /// are kept; `stage_origin` is where the stage was last drawn.
         pub fn takeInput(session: *Self, events: []zui.Event, stage_origin: ?[2]f32) usize {
             session.skip_text_of_remark_key = false;
             var kept: usize = 0;
@@ -359,7 +334,6 @@ fn stageLocal(position: [2]f32, stage_origin: ?[2]f32) ?[2]f32 {
     };
 }
 
-/// The rectangle between two corners, in whole units.
 fn regionBetween(first: [2]f32, second: [2]f32) zui.Rect {
     const left = @round(@min(first[0], second[0]));
     const top = @round(@min(first[1], second[1]));

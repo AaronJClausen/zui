@@ -2,17 +2,14 @@ const std = @import("std");
 const zui = @import("zui");
 const zon = @import("zon.zig");
 
-/// The longest key a verdict keeps.
 pub const max_key_bytes = 384;
 
 /// The longest remark a verdict keeps; a longer one is cut.
 pub const max_remark_bytes = 256;
 
-/// What a reviewer said of a permutation.
 pub const Judgement = enum { accepted, flagged };
 
-/// A reviewer's verdict on one permutation, as drawn when it was given:
-/// its command hash. A verdict whose hash no longer matches is stale.
+/// A verdict whose hash no longer matches is stale.
 pub const Verdict = struct {
     key_bytes: [max_key_bytes]u8 = undefined,
     key_len: u16 = 0,
@@ -20,21 +17,17 @@ pub const Verdict = struct {
     judgement: Judgement,
     remark_bytes: [max_remark_bytes]u8 = undefined,
     remark_len: u16 = 0,
-    /// The part of the stage the remark is about, in stage units.
     region: ?zui.Rect = null,
 
-    /// The `PermutationKey`, formatted, the verdict was given under.
     pub fn key(verdict: *const Verdict) []const u8 {
         return verdict.key_bytes[0..verdict.key_len];
     }
 
-    /// What the reviewer wrote, or nothing.
     pub fn remark(verdict: *const Verdict) []const u8 {
         return verdict.remark_bytes[0..verdict.remark_len];
     }
 };
 
-/// A verdict as given to `Verdicts.put`, its texts copied in.
 pub const Given = struct {
     key: []const u8,
     hash: u64,
@@ -43,9 +36,7 @@ pub const Given = struct {
     region: ?zui.Rect = null,
 };
 
-/// What `Verdicts.read` found: how many verdicts the file held and, if it
-/// is not a verdict file, where it stopped being one. Every verdict before
-/// that point is kept.
+/// Every verdict before `problem` is kept.
 pub const ReadOutcome = struct {
     verdicts_in_file: u32 = 0,
     problem: ?Problem = null,
@@ -53,9 +44,7 @@ pub const ReadOutcome = struct {
     pub const Problem = zon.Problem;
 };
 
-/// The verdicts of a review, in room given at `init`, sorted by key. A
-/// file or a session with more than fits keeps the first and counts the
-/// rest in `dropped`, as every limit does. The file is ZON:
+/// Sorted by key, kept in the room given at `init`, and stored as ZON:
 ///
 /// ```zig
 /// .{
@@ -68,35 +57,27 @@ pub const ReadOutcome = struct {
 pub const Verdicts = struct {
     room: []Verdict,
     len: usize = 0,
-    /// Verdicts left out for want of room.
     dropped: u32 = 0,
-    /// Verdicts left out because their key was longer than `max_key_bytes`.
     keys_too_long: u32 = 0,
-    /// Remarks cut at `max_remark_bytes`.
     remarks_cut: u32 = 0,
 
-    /// No verdicts, in `room`, which outlives them.
     pub fn init(room: []Verdict) Verdicts {
         return .{ .room = room };
     }
 
-    /// Forgets every verdict and every count.
     pub fn clear(verdicts: *Verdicts) void {
         verdicts.* = .init(verdicts.room);
     }
 
-    /// Every verdict kept, sorted by key.
     pub fn slice(verdicts: *const Verdicts) []const Verdict {
         return verdicts.room[0..verdicts.len];
     }
 
-    /// True when every verdict given or read was kept whole.
     pub fn keptEverything(verdicts: *const Verdicts) bool {
         return verdicts.dropped == 0 and verdicts.keys_too_long == 0 and verdicts.remarks_cut == 0;
     }
 
-    /// The verdict on the permutation `key` names, a `PermutationKey`
-    /// formatted.
+    /// `key` is a formatted `PermutationKey`.
     pub fn find(verdicts: *const Verdicts, key: []const u8) ?*const Verdict {
         const place = verdicts.placeOf(key);
         return if (place.found) &verdicts.room[place.index] else null;
@@ -118,8 +99,7 @@ pub const Verdicts = struct {
         return .{ .index = low, .found = false };
     }
 
-    /// Keeps `given`, replacing the verdict of its key; false when it is
-    /// left out, as `dropped` or `keys_too_long` count.
+    /// Replaces the verdict of the same key; false when `given` is left out.
     pub fn put(verdicts: *Verdicts, given: Given) bool {
         if (given.key.len > max_key_bytes) {
             verdicts.keys_too_long += 1;
@@ -145,7 +125,6 @@ pub const Verdicts = struct {
         return true;
     }
 
-    /// Writes every verdict, sorted by key, one to a line.
     pub fn write(verdicts: *const Verdicts, writer: *std.Io.Writer) std.Io.Writer.Error!void {
         if (verdicts.len == 0) return writer.writeAll(".{\n    .verdicts = .{},\n}\n");
         try writer.writeAll(".{\n    .verdicts = .{\n");
@@ -158,7 +137,6 @@ pub const Verdicts = struct {
         try writer.writeAll("    },\n}\n");
     }
 
-    /// Replaces the verdicts with those `source`, a verdict file, holds.
     pub fn read(verdicts: *Verdicts, source: [:0]const u8) ReadOutcome {
         verdicts.clear();
         var parser: Parser = .{ .cursor = .init(source), .verdicts = verdicts };
@@ -167,7 +145,6 @@ pub const Verdicts = struct {
     }
 };
 
-/// `text` cut to at most `limit` bytes, at a character's start.
 pub fn cutAtCharacter(text: []const u8, limit: usize) []const u8 {
     if (text.len <= limit) return text;
     var kept = limit;

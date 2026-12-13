@@ -181,7 +181,6 @@ test "every component's glance permutations pass the audit in zui's default and 
     try expectGlanceAuditClean(AtBorderWidth(WidgetPermutations, .thick));
 }
 
-/// `Catalogued` with every permutation at `step`.
 fn AtBorderWidth(comptime Catalogued: type, comptime step: zui_design.BorderWidthStep) type {
     return struct {
         pub const count = Catalogued.count;
@@ -330,7 +329,6 @@ fn stopWorkbench(harness: *WorkbenchHarness) void {
     testing.allocator.destroy(harness);
 }
 
-/// A frame's tiles and badges, as the workbench drew them.
 const WorkbenchSeen = struct {
     tiles: std.StaticBitSet(64) = .initEmpty(),
     badges: std.StaticBitSet(64) = .initEmpty(),

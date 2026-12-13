@@ -3,18 +3,15 @@ const zui = @import("zui");
 const zui_widgets = @import("zui_widgets");
 const zui_design = @import("zui_design");
 
-/// The size of the stage a permutation is declared on, in layout units.
+/// In layout units.
 pub const stage_size: [2]f32 = .{ 560, 400 };
 
-/// The stage's padding around the component.
 pub const stage_padding: f32 = 16;
 
-/// The element a permutation is declared inside.
 pub const stage_id: zui.Id = .of("zui_review.stage");
 
-/// A reviewed component is a type with `declare`, which declares it
-/// through any `zui_widgets.Widgets`: with one of its `zuiPreviews` when
-/// it declares them, and with nothing more when it does not.
+/// A reviewed component is a struct with `declare`, and `zuiPreviews` when
+/// it has content to show.
 ///
 /// ```zig
 /// pub const Badge = struct {
@@ -33,9 +30,8 @@ pub fn checkComponent(comptime Component: type) void {
     if (@hasDecl(Component, "zuiPreviews")) zui.checkPreviews(Component);
 }
 
-/// `Widgets`' skin over zui's design, styling every part in `state`
-/// unless it is `.idle`, so a permutation shows its `WidgetState` without
-/// input.
+/// Styles every part in `state` unless it is `.idle`, so a permutation
+/// shows its `WidgetState` without input.
 pub fn PermutationSkin(comptime Ui: type) type {
     return struct {
         const Skin = @This();
@@ -53,9 +49,7 @@ pub fn PermutationSkin(comptime Ui: type) type {
     };
 }
 
-/// Every permutation of `components` at `level`, one after another,
-/// each component's in `zui_design.Permutations`' order: what a review
-/// steps through, by a flat index.
+/// Every permutation of `components` at `level`, by a flat index.
 ///
 /// ```zig
 /// const Reviewed = zui_review.Catalog(&.{ zui_widgets.previews.Button, zui_widgets.previews.Chip }, .glance);
@@ -68,7 +62,7 @@ pub fn Catalog(comptime reviewed: []const type, comptime reviewed_level: zui_des
         pub const level = reviewed_level;
         pub const component_count = reviewed.len;
 
-        /// Where each component's permutations start, and past the last, `count`.
+        /// The last entry is `count`.
         pub const starts: [component_count + 1]usize = starts: {
             var result: [component_count + 1]usize = undefined;
             var next: usize = 0;
@@ -82,15 +76,13 @@ pub fn Catalog(comptime reviewed: []const type, comptime reviewed_level: zui_des
 
         pub const count = starts[component_count];
 
-        /// The most permutations one component has.
         pub const most_permutations_of_a_component: usize = most: {
             var most: usize = 0;
             for (0..component_count) |component| most = @max(most, starts[component + 1] - starts[component]);
             break :most most;
         };
 
-        /// The first component whose type name is `name` or ends in `.`
-        /// and `name`, so `Button` names `zui_widgets.previews.Button`.
+        /// `Button` names `zui_widgets.previews.Button`.
         pub fn componentNamed(name: []const u8) ?usize {
             for (0..component_count) |component| {
                 const full = componentName(component);
@@ -100,7 +92,6 @@ pub fn Catalog(comptime reviewed: []const type, comptime reviewed_level: zui_des
             return null;
         }
 
-        /// The component of permutation `index`, by its place in `components`.
         pub fn componentOf(index: usize) usize {
             std.debug.assert(index < count);
             var component: usize = 0;
@@ -108,7 +99,6 @@ pub fn Catalog(comptime reviewed: []const type, comptime reviewed_level: zui_des
             return component;
         }
 
-        /// The type name of the component at `component` in `components`.
         pub fn componentName(component: usize) []const u8 {
             inline for (reviewed, 0..) |Component, candidate| {
                 if (candidate == component) return @typeName(Component);
@@ -116,7 +106,6 @@ pub fn Catalog(comptime reviewed: []const type, comptime reviewed_level: zui_des
             unreachable;
         }
 
-        /// Permutation `index`'s axes and preview.
         pub fn permutation(index: usize) zui_design.Permutation {
             const component = componentOf(index);
             inline for (reviewed, 0..) |Component, candidate| {
@@ -125,7 +114,6 @@ pub fn Catalog(comptime reviewed: []const type, comptime reviewed_level: zui_des
             unreachable;
         }
 
-        /// Permutation `index`'s key, under its component's type name.
         pub fn key(index: usize) zui_design.PermutationKey {
             const component = componentOf(index);
             inline for (reviewed, 0..) |Component, candidate| {
@@ -137,8 +125,8 @@ pub fn Catalog(comptime reviewed: []const type, comptime reviewed_level: zui_des
             unreachable;
         }
 
-        /// The permutation of the same component and preview at every
-        /// default axis, if the level lists it.
+        /// The same preview at every default axis; null when the level lacks
+        /// it.
         pub fn defaultsOf(index: usize) ?usize {
             const component = componentOf(index);
             const preview = permutation(index).preview;
@@ -149,8 +137,7 @@ pub fn Catalog(comptime reviewed: []const type, comptime reviewed_level: zui_des
             return null;
         }
 
-        /// Declares permutation `index`'s component in `ui`, styled by
-        /// `tokens`, a `zui.design.Tokens` of `ui`'s context, in its state.
+        /// `tokens` is a `zui.design.Tokens` of `ui`'s context.
         pub fn declare(ui: anytype, tokens: anytype, index: usize) void {
             const Ui = @typeInfo(@TypeOf(ui)).pointer.child;
             const shown = permutation(index);
@@ -169,9 +156,7 @@ pub fn Catalog(comptime reviewed: []const type, comptime reviewed_level: zui_des
             unreachable;
         }
 
-        /// Opens the stage permutation `index` is declared on, in its
-        /// page's color and reading direction; the caller declares it and
-        /// closes the stage.
+        /// The caller declares the permutation and closes the stage.
         pub fn openStage(ui: anytype, tokens: anytype, index: usize) void {
             const shown = permutation(index);
             ui.open(.{
@@ -189,8 +174,7 @@ pub fn Catalog(comptime reviewed: []const type, comptime reviewed_level: zui_des
     };
 }
 
-/// `tuple`, a tuple of types such as `zui_widgets.previews.all`, as a
-/// slice, which `Catalog` and `Config.components` take.
+/// A tuple of types, such as `zui_widgets.previews.all`, as a slice.
 pub fn typesOf(comptime tuple: anytype) []const type {
     comptime {
         var types: [tuple.len]type = undefined;

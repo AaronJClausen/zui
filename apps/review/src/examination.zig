@@ -6,9 +6,8 @@ const zui_glyphs = @import("zui_glyphs");
 const text_file = @import("text.zig");
 const catalog_file = @import("catalog.zig");
 
-/// The renderer every permutation is examined for: one that draws every
-/// optional command and corner shape on the pixel grid, so a permutation
-/// hashes the same whichever renderer shows it.
+/// Draws every optional command and corner shape on the pixel grid, so a
+/// permutation hashes the same on every renderer.
 pub const ExaminedRenderer = struct {
     pub const zui_surfaces: zui.SurfaceKinds = .initOne(.offscreen);
     pub const zui_commands: zui.CommandSet = .initFull();
@@ -28,45 +27,37 @@ pub const StoredFinding = struct {
     background_role: ?zui.design.ColorRole = null,
 };
 
-/// What examining one permutation found: its command hash and where its
-/// findings are kept.
 pub const Result = struct {
     hash: u64 = 0,
     first_finding: u32 = 0,
     finding_count: u16 = 0,
-    /// Found but past the room, in the permutation's own or in the
-    /// examination's.
+    /// Past the room of the permutation or of the examination.
     findings_dropped: u16 = 0,
     diagnostics_ok: bool = true,
 
-    /// True when the audit found anything, kept or not.
     pub fn failsAudit(result: Result) bool {
         return result.finding_count != 0 or result.findings_dropped != 0;
     }
 };
 
-/// The frames an examination declares before a permutation, empty, so
-/// nothing a permutation before it left in the context's state reaches it.
+/// Empty frames before each permutation, so no state of the one before it
+/// reaches it.
 pub const clearing_frames = 3;
 
-/// The frames a permutation is declared for before its last is examined,
-/// so what it places in one frame is where the next aims.
+/// Frames declared before the examined one, so what a frame places is
+/// where the next aims.
 pub const settling_frames = 3;
 
-/// The most findings one permutation keeps.
 pub const findings_per_permutation = 32;
 
-/// The environment every permutation's frames carry besides its own axes:
-/// no motion, so every overlay lands in the frame it opens, and the
-/// design's own accent.
+/// No motion, so overlays land in the frame they open, and the design's
+/// own accent.
 pub const pinned_environment = [_]zui.EnvironmentChange{ .{ .reduced_motion = true }, .{ .accent = null } };
 
-/// The changes that put a context in `axes`' environment.
 pub fn environmentOf(axes: zui_design.Axes) [zui_design.Axes.environment_change_count + pinned_environment.len]zui.EnvironmentChange {
     return axes.environmentChanges() ++ pinned_environment;
 }
 
-/// `design` set in `fonts`, a review `Text`'s `fonts`.
 pub fn designInFonts(design: zui.design.Design, fonts: anytype) zui.design.Design {
     var result = design;
     result.type.fonts = .{
@@ -84,11 +75,7 @@ fn fontIndex(font: anytype) u32 {
     };
 }
 
-/// Every permutation of `Reviewed`, a `Catalog`, declared alone on the
-/// stage in a context of its own, measured in `FontSystem`'s fonts: each
-/// one's command hash and the audit's findings. It keeps pointers into
-/// itself, so it is initialized where it stays, and allocates only at
-/// `init`.
+/// Keeps pointers into itself, so `init` it in place.
 ///
 /// ```zig
 /// const Examined = zui_review.Examination(Reviewed, zui_truetype.Text);
@@ -111,11 +98,9 @@ pub fn Examination(comptime Reviewed: type, comptime FontSystem: type) type {
         results: [Reviewed.count]Result,
         finding_room: []StoredFinding,
         findings_kept: u32,
-        /// Findings past `finding_room`, of every permutation.
         findings_dropped: u32,
 
-        /// Adds the review's fonts and makes the context, keeping findings
-        /// in `finding_room`, which outlives the examination.
+        /// `finding_room` outlives the examination.
         pub fn init(examination: *Self, gpa: std.mem.Allocator, io: std.Io, finding_room: []StoredFinding) !void {
             examination.* = .{ .text = .{}, .ui = undefined, .tokens = .{}, .results = @splat(.{}), .finding_room = finding_room, .findings_kept = 0, .findings_dropped = 0 };
             try examination.text.init();
@@ -123,45 +108,31 @@ pub fn Examination(comptime Reviewed: type, comptime FontSystem: type) type {
             examination.ui = try .init(gpa, io, &examination.text);
         }
 
-        /// Frees the context and the fonts.
         pub fn deinit(examination: *Self, gpa: std.mem.Allocator) void {
             examination.ui.deinit(gpa);
             examination.text.deinit();
         }
 
-        /// The application's design, set in the examination's fonts.
-        pub fn designOf(examination: *const Self, design: zui.design.Design) zui.design.Design {
-            return designInFonts(design, examination.text.fonts);
-        }
-
-        /// Examines every permutation under `design`, forgetting what an
-        /// earlier examination found.
         pub fn examineAll(examination: *Self, design: zui.design.Design) void {
             examination.examineRange(design, 0, Reviewed.count, {});
         }
 
-        /// Examines the permutations from `first` to before `end` under
-        /// `design`, forgetting what an earlier examination found of every
-        /// permutation, and hands each one's examined frame to
-        /// `painter.paint(index, frame)` before it is released, unless
-        /// `painter` is `{}`.
+        /// Hands each examined frame to `painter.paint(index, frame)` before it
+        /// is released, unless `painter` is `{}`.
         pub fn examineRange(examination: *Self, design: zui.design.Design, first: usize, end: usize, painter: anytype) void {
             examination.findings_kept = 0;
             examination.findings_dropped = 0;
             for (examination.results[0..first]) |*result| result.* = .{};
             for (examination.results[end..]) |*result| result.* = .{};
-            const fonted = examination.designOf(design);
+            const fonted = designInFonts(design, examination.text.fonts);
             for (first..end) |index| examination.examine(fonted, index, painter);
         }
 
-        /// The findings kept of permutation `index`.
         pub fn findingsOf(examination: *const Self, index: usize) []const StoredFinding {
             const result = examination.results[index];
             return examination.finding_room[result.first_finding..][0..result.finding_count];
         }
 
-        /// True when no permutation's frame reported trouble in its
-        /// `Diagnostics`.
         pub fn diagnosticsOk(examination: *const Self) bool {
             for (examination.results) |result| if (!result.diagnostics_ok) return false;
             return true;
@@ -207,9 +178,7 @@ pub fn Examination(comptime Reviewed: type, comptime FontSystem: type) type {
             return result;
         }
 
-        /// Declares `index`'s permutation for `settling_frames`, after
-        /// `clearing_frames` with nothing in them; the caller releases the
-        /// last.
+        /// The caller releases the frame.
         fn settledFrame(examination: *Self, index: usize) *const Ui.Frame {
             const params: zui.FrameParams = .{ .now = .zero, .viewport = catalog_file.stage_size };
             for (0..clearing_frames) |_| {
@@ -232,7 +201,6 @@ pub fn Examination(comptime Reviewed: type, comptime FontSystem: type) type {
     };
 }
 
-/// The color role `tokens` draw `color` in, in `state` or at rest.
 pub fn roleOf(tokens: anytype, state: zui.WidgetState, color: zui.Color) ?zui.design.ColorRole {
     for ([_]zui.WidgetState{ state, .idle }) |looked_in| {
         const colors = tokens.colors.get(looked_in);

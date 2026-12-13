@@ -7,15 +7,13 @@ const Pin = zui.design.Pin;
 const Cursor = zon.Cursor;
 const Malformed = Cursor.Malformed;
 
-/// What `readDesign` made of a design file: the design, or where the file
-/// stopped being one.
 pub const DesignRead = union(enum) {
     design: Design,
     problem: zon.Problem,
 };
 
-/// Where a design file's pins are kept, with their roles' names and
-/// reasons, so the design read from it outlives the file's bytes.
+/// Holds a design file's pins, so the design read outlives the file's
+/// bytes.
 pub const DesignPins = struct {
     pub const capacity = 64;
     pub const text_capacity = 4096;
@@ -26,12 +24,8 @@ pub const DesignPins = struct {
     text_used: usize = 0,
 };
 
-/// `base` with every field `source`, a design file in ZON, sets: any
-/// field of `zui.design.Design` but its name, each struct and table given
-/// in part, the rest of it kept from `base`. Its pins, given whole, replace
-/// the base's and are kept in `pins`, with their names and reasons, which
-/// the design read points into until `pins` is read into again. A color is `.rgb(0x2a2f3a)`, `.rgba(…)`
-/// or its fields. It allocates nothing.
+/// `base` with each field `source` sets; the design points into `pins`
+/// until `pins` is read into again.
 ///
 /// ```zig
 /// .{
@@ -60,9 +54,6 @@ fn isEnumArray(comptime T: type) bool {
     return @hasDecl(T, "Indexer") and @hasDecl(T, "Key") and @hasDecl(T, "Value") and @hasField(T, "values");
 }
 
-/// True when a design file can give a `T`: a number, a bool, an enum, a
-/// string, a pinned color or the pins, or a struct or table of them,
-/// optional or not.
 fn settable(comptime T: type) bool {
     if (T == []const u8 or T == []const Pin) return true;
     return switch (@typeInfo(T)) {
@@ -76,14 +67,12 @@ fn settable(comptime T: type) bool {
     };
 }
 
-/// A design's name is the declaration's, never a design file's.
 fn settableField(comptime T: type, comptime field: std.builtin.Type.StructField) bool {
     if (T == Design and std.mem.eql(u8, field.name, "name")) return false;
     return settable(field.type);
 }
 
-/// `.a`, `.b` or `.c`, of each name in `names`.
-fn listed(comptime names: []const []const u8) []const u8 {
+fn enumLiteralChoices(comptime names: []const []const u8) []const u8 {
     comptime {
         var text: []const u8 = "";
         for (names, 0..) |name, index| {
@@ -140,7 +129,7 @@ const Reader = struct {
                 cursor.advance();
             },
             .@"enum" => {
-                const expected = comptime listed(std.meta.fieldNames(T));
+                const expected = comptime enumLiteralChoices(std.meta.fieldNames(T));
                 try cursor.expect(.period, expected);
                 if (cursor.token.tag != .identifier) return cursor.fail(expected);
                 target.* = std.meta.stringToEnum(T, cursor.text()) orelse return cursor.fail(expected);
@@ -162,13 +151,11 @@ const Reader = struct {
         }
     }
 
-    /// A struct's fields, or a table's entries by their key's name, each
-    /// given at most once and in any order.
     fn readFields(reader: Reader, comptime T: type, target: *T) Malformed!void {
         const cursor = reader.cursor;
         const names = comptime settableFieldNames(T);
-        const opening = "`.{` opening " ++ comptime listed(names);
-        const field_expected = "one of " ++ comptime listed(names);
+        const opening = "`.{` opening " ++ comptime enumLiteralChoices(names);
+        const field_expected = "one of " ++ comptime enumLiteralChoices(names);
         try cursor.expect(.period, opening);
         try cursor.expect(.l_brace, opening);
         while (!cursor.skipped(.r_brace)) {
@@ -198,10 +185,9 @@ const Reader = struct {
         }
     }
 
-    /// `.{ .tag = value }`, one of the union's fields.
     fn readUnion(reader: Reader, comptime T: type, target: *T) Malformed!void {
         const cursor = reader.cursor;
-        const tags = comptime listed(std.meta.fieldNames(T));
+        const tags = comptime enumLiteralChoices(std.meta.fieldNames(T));
         const opening = "`.{` opening one of " ++ tags;
         try cursor.expect(.period, opening);
         try cursor.expect(.l_brace, opening);
@@ -222,8 +208,7 @@ const Reader = struct {
         return cursor.fail("one of " ++ tags);
     }
 
-    /// `.rgb(0x2a2f3a)` or `.rgba(0x2a2f3aff)`; false, reading nothing, for
-    /// a color given by its fields.
+    /// False, reading nothing, for a color given by its fields.
     fn readColorCall(reader: Reader, target: *zui.Color) Malformed!bool {
         const cursor = reader.cursor;
         if (cursor.token.tag != .period) return false;
@@ -250,7 +235,6 @@ const Reader = struct {
         return true;
     }
 
-    /// A string literal, kept in the pins' room.
     fn readString(reader: Reader, target: *[]const u8) Malformed!void {
         const cursor = reader.cursor;
         const expected = "a string";
@@ -265,7 +249,6 @@ const Reader = struct {
         cursor.advance();
     }
 
-    /// `.{ .{ .role = "…", … }, … }`, every pin of the design.
     fn readPins(reader: Reader, target: *[]const Pin) Malformed!void {
         const cursor = reader.cursor;
         const opening = "`.{` opening the pins";

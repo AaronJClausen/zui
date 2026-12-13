@@ -1,8 +1,8 @@
 const std = @import("std");
 
-/// Misuse that must fail to compile with the review's own message. The
-/// build system matches the *end* of an error line, so each
-/// `expected_error` is a complete message.
+/// Misuse that must fail to compile with the review's own message; the
+/// build matches the end of an error line, so each `expected_error` is a
+/// whole message.
 const compile_error_cases = [_]struct { name: []const u8, expected_error: []const u8 }{
     .{ .name = "component_without_declare", .expected_error = "zui_review: component_without_declare.Swatch has no `declare`; a reviewed component declares itself through any zui_widgets.Widgets, as fn (widgets: anytype, ui: anytype, content: Preview) void with `zuiPreviews` or fn (widgets: anytype, ui: anytype) void without" },
     .{ .name = "text_without_add_font", .expected_error = "zui_review: text_without_add_font.MeasuringOnly has no `addFont`; the review's Text is a font system that adds font files and measures with them, such as zui_truetype.Text" },
@@ -129,9 +129,8 @@ fn reviewModuleOptions(b: *std.Build, target: std.Build.ResolvedTarget, optimize
     return .{ .root_source_file = b.path("src/root.zig"), .target = target, .optimize = optimize, .imports = imports };
 }
 
-/// Core's options as the package depending on this one gave them, each
-/// passed on only when given: core instantiated with other options is a
-/// second `zui` module, whose types match no one else's.
+/// Core's options, each passed on only when given: other options
+/// instantiate core again, as a second `zui` module whose types differ.
 const CoreOptions = struct {
     debug: ?bool,
     sanitize_thread: ?bool,
@@ -149,7 +148,6 @@ const CoreOptions = struct {
         };
     }
 
-    /// `b.dependency`'s arguments for a package on core.
     fn on(options: CoreOptions, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) DependencyArguments {
         return .{ .target = target, .optimize = optimize, .@"zui-debug" = options.debug, .@"zui-sanitize-thread" = options.sanitize_thread, .@"zui-tracy" = options.tracy, .@"zui-profile" = options.profile, .@"zui-profile-commit" = options.profile_commit };
     }

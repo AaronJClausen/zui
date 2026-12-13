@@ -1,20 +1,3 @@
-//! zui's appearance review: every permutation of an application's
-//! components, each with its axis values and what the audit found, judged
-//! one at a time and kept as verdicts. A target names its host, renderer
-//! and font system, and `zui_app` runs it:
-//!
-//! ```zig
-//! const App = zui_review.App(.{ .Host = zui_host.Host, .Renderer = zui_gpu_renderer.Default, .Text = zui_truetype.Text, .renderer_name = "gpu" });
-//!
-//! pub fn main(init: std.process.Init) !void {
-//!     try zui_app.run(App, init, .{ .title = "zui review (gpu)", .size = zui_review.window_size });
-//! }
-//! ```
-//!
-//! The module reads and writes no file: a target gives it the verdict
-//! file's bytes, `readVerdicts`, and takes the verdicts and the report as
-//! it writes them, `writeVerdicts` and `writeMarkdownReport`.
-
 const std = @import("std");
 const builtin = @import("builtin");
 const zui = @import("zui");
@@ -73,56 +56,36 @@ pub const Workbench = workbench_file.Workbench;
 pub const WorkbenchGrid = workbench_file.Grid;
 pub const Problem = zon.Problem;
 
-/// Every component `zui_widgets`, `zui_widgets_data` and
-/// `zui_widgets_views` preview: what the
-/// review shows when an application names none.
+/// Every component the widget modules preview, reviewed when an
+/// application names none.
 pub const widget_components = typesOf(zui_widgets.previews.all ++ zui_widgets_data.previews.all ++ zui_widgets_views.previews.all);
 
-/// The window a target opens.
 pub const window_size: [2]u32 = .{ 1200, 760 };
 
-/// What a target names: the review's host, renderer and font system, and
-/// what it reviews.
+/// The host, renderer and font system a target names, and what it reviews.
 pub const Config = struct {
     Host: type,
     Renderer: type,
-    /// A font system, such as `zui_truetype.Text`: it declares
+    /// A font system, such as `zui_truetype.Text`, that declares
     /// `addFont(bytes) !FontId`, `zuiMeasure` and `zuiFingerprint`.
     Text: type,
-    /// The renderer as the review names it, such as "gpu".
     renderer_name: []const u8,
-    /// Each a type with `declare`, and `zuiPreviews` when it has
-    /// content to show, as `Catalog` takes.
+    /// Each a type with `declare`, and `zuiPreviews` when it has content.
     components: []const type = widget_components,
     level: zui_design.Level = .glance,
-    /// The design the components are styled by; its fonts are the review's.
+    /// Its fonts are replaced by the review's.
     design: zui.design.Design = zui_design.default,
-    /// The most verdicts the review keeps.
     verdict_capacity: usize = 2048,
-    /// The most findings the review keeps, of every permutation.
     finding_capacity: usize = 8192,
 };
 
 /// The longest design file a target reads for the workbench.
 pub const max_design_file_bytes = 64 * 1024;
 
-/// How often the workbench asks for a frame, for its target to look at
-/// the design file, on a host without a file watch.
+/// How often the workbench asks for a frame, so its target looks at the
+/// design file, on a host whose file watch is not running.
 pub const design_poll_interval_ns = 10 * std.time.ns_per_ms;
 
-/// How a run of the review behaves, as its flags say:
-///
-/// ```sh
-/// --frames <count>     quit after this many frames, printing whether every frame was ok
-/// --hidden             for the target: keep the window hidden
-/// --screenshot <path>  for the target: save the window once the review settles, then quit
-/// --verdicts <path>    for the target: read the verdicts from this file, and write them back as they change
-/// --report <dir>       for the target: write review.md and review.html into this directory as the review ends
-/// --images <dir>       for the target: save an image of each permutation, drawn by the CPU reference, into this directory, then quit
-/// --workbench <name>   show one component's permutations in a grid, by its type name or its last part, such as Button
-/// --design <path>      for the target: the workbench's design file, read again each time it is saved
-/// --measure-restyle <count>  for the target: save the design file this many times, then print how soon each save was drawn, and quit
-/// ```
 pub const Options = struct {
     frame_limit: ?u64 = null,
     hidden: bool = false,
@@ -136,7 +99,7 @@ pub const Options = struct {
 
     pub const usage = "--frames <count>, --hidden, --screenshot <path>, --verdicts <path>, --report <dir>, --images <dir>, --workbench <component>, --design <path> or --measure-restyle <count>";
 
-    /// The options `arguments` give, the program's name first.
+    /// `arguments` starts with the program's name.
     pub fn parse(arguments: []const [:0]const u8) error{ UnknownArgument, InvalidCharacter, Overflow }!Options {
         var options: Options = .{};
         var index: usize = 1;
@@ -179,26 +142,19 @@ pub const Options = struct {
     }
 };
 
-/// Frames a permutation takes to settle on the review's stage.
+/// Frames a permutation takes to settle on the stage.
 pub const settling_frames = examination_file.settling_frames;
 
-/// The review as `zui_app` runs an application on `config.Host`, drawn by
-/// `config.Renderer` in `config.Text`'s fonts. Every permutation is
-/// examined at `init`, alone on a stage in a context of its own; the
-/// review shows the one under the cursor on its own stage, in the
-/// permutation's environment, and keeps its own text in the default look
-/// and reading direction. Its `init` takes its `Options` from the
-/// process's arguments; a target that does more holds an `App` and calls
-/// `initWith`, with `startOf` its own `Start`.
+/// The review as an application `zui_app` runs; a target that does more
+/// holds an `App` and calls `initWith`.
 ///
-/// With `Options.workbench_component`, it is the workbench instead: that
-/// component's permutations in a grid, each drawn by zui's CPU reference
-/// into an image, under a design the target reads from a file and hands to
-/// `loadDesign` each time it is saved, with a badge on each permutation
-/// the audit finds fault with. The target shows the images through
-/// `setImage`, on a renderer with images; on a host with a file watch, the
-/// review watches the design file's directory and `designCheckDue` says
-/// when it changed.
+/// ```zig
+/// const App = zui_review.App(.{ .Host = zui_host.Host, .Renderer = zui_gpu_renderer.Default, .Text = zui_truetype.Text, .renderer_name = "gpu" });
+///
+/// pub fn main(init: std.process.Init) !void {
+///     try zui_app.run(App, init, .{ .title = "zui review (gpu)", .size = zui_review.window_size });
+/// }
+/// ```
 pub fn App(comptime config: Config) type {
     return struct {
         const Self = @This();
@@ -214,12 +170,9 @@ pub fn App(comptime config: Config) type {
         pub const Bench = Workbench(Reviewed, Examined);
 
         const services = zui_app.ServicesOf(Host);
-        /// True when the renderer draws images, so the workbench's grid
-        /// shows its permutations' images.
         pub const shows_images = @hasDecl(Renderer, "ImageHandle");
         const ImageHandle = if (shows_images) Renderer.ImageHandle else void;
 
-        /// What the review keeps beside the context, allocated at `init`.
         pub const Storage = struct {
             examination: Examined,
             verdict_room: [config.verdict_capacity]Verdict,
@@ -227,8 +180,7 @@ pub fn App(comptime config: Config) type {
             hashes: [Reviewed.count]u64,
             verdicts: Verdicts,
             session: ReviewSession,
-            /// The pins of the design file read last and of the one being
-            /// read, so a file that is not one keeps the design before it.
+            /// Two, so a bad file keeps the last good design's pins.
             design_pins: [2]DesignPins,
             design_pins_read_last: u1,
         };
@@ -252,7 +204,6 @@ pub fn App(comptime config: Config) type {
         run_was_clean: bool = true,
         waker: zui.Waker,
         io: std.Io,
-        /// The component under work, with `Options.workbench_component`.
         workbench: ?*Bench = null,
         images: [Bench.most_images]?ImageHandle = @splat(null),
         declared_restyle_count: u64 = 0,
@@ -302,8 +253,7 @@ pub fn App(comptime config: Config) type {
             if (@hasField(Renderer, "background")) start.renderer.background = page;
         }
 
-        /// `start`, a `zui_app.Start` of a target's application around
-        /// this one, as this one's.
+        /// The `start` of a target's application around this one, as this one's.
         pub fn startOf(start: anytype) zui_app.Start(Self) {
             return .{ .gpa = start.gpa, .io = start.io, .process = start.process, .host = start.host, .renderer = start.renderer, .text = start.text, .waker = start.waker, .windows = {} };
         }
@@ -325,8 +275,7 @@ pub fn App(comptime config: Config) type {
             app.gpa.destroy(app.storage);
         }
 
-        /// Whether the run, once it has ended, was clean: true without a
-        /// frame limit.
+        /// True without a frame limit.
         pub fn runWasClean(app: *const Self) bool {
             return app.run_was_clean;
         }
@@ -346,11 +295,8 @@ pub fn App(comptime config: Config) type {
             };
         }
 
-        /// Reads `source`, a design file, over `Config.design`, and
-        /// restyles every permutation of the workbench by it: each examined,
-        /// audited and drawn again before the next frame. A file that is not
-        /// a design file keeps the design before it, and the workbench shows
-        /// its problem, which this returns.
+        /// Restyles the workbench by `source`, a design file over
+        /// `Config.design`, or keeps the last good design and returns the problem.
         pub fn loadDesign(app: *Self, source: [:0]const u8) ?Problem {
             const bench = app.workbench orelse return null;
             const storage = app.storage;
@@ -367,10 +313,8 @@ pub fn App(comptime config: Config) type {
             return bench.problem;
         }
 
-        /// True when the target should look at the workbench's design file
-        /// again: on a host with a file watch, once after each change in
-        /// its directory that names it; on another, every frame, which the
-        /// workbench asks for every `design_poll_interval_ns`.
+        /// True after each change to the design file the file watch reports,
+        /// or every frame on a host whose file watch is not running.
         pub fn designCheckDue(app: *Self) bool {
             if (app.workbench == null) return false;
             if (services.has_file_watch) {
@@ -379,9 +323,7 @@ pub fn App(comptime config: Config) type {
             return true;
         }
 
-        /// Shows the workbench's image `slot`, counted from its
-        /// component's first permutation, as `handle`, which the target
-        /// fills from `Bench.imageTexels(slot)` after each restyle.
+        /// The target fills `handle` from `Bench.imageTexels(slot)` after each restyle.
         pub fn setImage(app: *Self, slot: usize, handle: ImageHandle) void {
             app.images[slot] = handle;
         }
@@ -396,24 +338,19 @@ pub fn App(comptime config: Config) type {
             };
         }
 
-        /// True when every frame the review drew, and every permutation it
-        /// examined, reported no trouble.
+        /// True when no frame drawn and no permutation examined reported trouble.
         pub fn diagnosticsOk(app: *const Self) bool {
             return app.diagnostics_ok and app.storage.examination.diagnosticsOk();
         }
 
-        /// The cursor, the verdicts and the keys.
         pub fn session(app: *Self) *ReviewSession {
             return &app.storage.session;
         }
 
-        /// Each permutation's hash and findings.
         pub fn examination(app: *const Self) *const Examined {
             return &app.storage.examination;
         }
 
-        /// Examines every permutation again, under `design` in the
-        /// review's fonts: what restyling the components does to them.
         pub fn examine(app: *Self, design: zui.design.Design) void {
             app.design = designInFonts(design, app.storage.examination.text.fonts);
             app.storage.examination.examineAll(design);
@@ -434,32 +371,28 @@ pub fn App(comptime config: Config) type {
             return app.storage.verdicts.write(writer);
         }
 
-        /// The report, in Markdown.
         pub fn writeMarkdown(app: *const Self, writer: *std.Io.Writer, options: ReportOptions) std.Io.Writer.Error!void {
             return writeMarkdownReport(Reviewed, &app.storage.examination, &app.storage.session, writer, options);
         }
 
-        /// The report, as an HTML page.
         pub fn writeHtml(app: *const Self, writer: *std.Io.Writer, options: ReportOptions) std.Io.Writer.Error!void {
             return writeHtmlReport(Reviewed, &app.storage.examination, &app.storage.session, writer, options);
         }
 
-        /// Examines every permutation again under the review's design, in
-        /// the examination's own context, and hands each one's frame to
-        /// `painter.paint(index, frame)`: the permutation alone on its
-        /// stage, as `--images` saves it.
+        /// Hands each permutation's frame, alone on its stage, to
+        /// `painter.paint(index, frame)`.
         pub fn paintEachPermutation(app: *Self, painter: anytype) void {
             app.storage.examination.examineRange(config.design, 0, Reviewed.count, painter);
         }
 
         pub fn zuiRecord(app: *Self, record: *zui.RecordBuilder) void {
             if (app.workbench != null) {
-                keepEnvironmentUnpinned(record);
+                dropHostEnvironmentTheReviewSets(record);
                 return;
             }
             const review_session = &app.storage.session;
             record.event_count = review_session.takeInput(record.event_buffer[0..record.event_count], app.stage_origin);
-            keepEnvironmentUnpinned(record);
+            dropHostEnvironmentTheReviewSets(record);
             if (app.environment_for != review_session.cursor) {
                 for (environmentOf(Reviewed.permutation(review_session.cursor).axes)) |change| record.append(.{ .environment = change });
                 app.environment_for = review_session.cursor;
@@ -489,9 +422,6 @@ pub fn App(comptime config: Config) type {
             app.stage_origin = if (frame.rectOf(stage_id)) |rect| .{ rect.x, rect.y } else null;
         }
 
-        /// Counts the frame and closes the host at the frame limit; in the
-        /// workbench, on a host with a file watch, it starts watching the
-        /// design file's directory.
         pub fn zuiLoader(app: *Self, _: *const Ui, _: std.Io) void {
             app.frames_drawn += 1;
             if (services.has_file_watch and app.workbench != null and !app.design_watch_started) app.watchDesignFile();
@@ -500,7 +430,6 @@ pub fn App(comptime config: Config) type {
             if (app.options.frame_limit) |limit| if (app.frames_drawn == limit) app.closeHost();
         }
 
-        /// Ends the run after this frame, on a host that can close its window.
         pub fn closeHost(app: *Self) void {
             if (@hasDecl(Host, "close")) app.host.close() else std.log.err("zui_review: {s} cannot close its window, so the run goes on", .{@typeName(Host)});
         }
@@ -724,9 +653,7 @@ const AxisValue = struct {
     }
 };
 
-/// Drops what the host says of the settings a permutation sets, so the
-/// stage shows the permutation's and not the user's.
-fn keepEnvironmentUnpinned(record: *zui.RecordBuilder) void {
+fn dropHostEnvironmentTheReviewSets(record: *zui.RecordBuilder) void {
     var kept: usize = 0;
     for (record.event_buffer[0..record.event_count]) |event| {
         const pinned = switch (event) {
@@ -747,28 +674,23 @@ fn encoded(color: anytype) zui.Color {
     return if (@TypeOf(color) == zui.Color) color else color.toColor();
 }
 
-/// The element of the badge on the workbench's permutation `slot`,
-/// counted from its component's first.
+/// `slot` counts from the component's first permutation.
 pub fn workbenchBadgeId(slot: usize) zui.Id {
     return .indexed("zui_review.workbench_badge", slot);
 }
 
 /// The title, the line under it, a problem's line and the caption below
-/// the grid, with the gaps between them.
+/// the grid, with their gaps.
 const workbench_header_height: f32 = 120;
 
-/// The space around the workbench's page.
 const workbench_padding: f32 = 24;
 
-/// Where the workbench's grid is laid out in a window of `size`.
 fn workbenchArea(size: [2]u32) [2]f32 {
     return .{ @as(f32, @floatFromInt(size[0])) - 2 * workbench_padding, @as(f32, @floatFromInt(size[1])) - 2 * workbench_padding - workbench_header_height };
 }
 
-/// Where a host's file watch says a change in the design file's directory
-/// happened, from the host's thread: a flag the target's next look takes.
+/// Set from the host's file-watch thread.
 const DesignFileWatch = struct {
-    /// The design file's name in its directory.
     name: []const u8 = "",
     changed: std.atomic.Value(bool) = .init(false),
 
@@ -790,11 +712,8 @@ fn ComponentNames(comptime Reviewed: type) type {
     };
 }
 
-/// Runs `Target`, a target's application around a review's `App` or the
-/// `App` itself, as `zui_app.run` does, and fails with
-/// `error.ReviewRunNotClean` when a run with a frame limit had a frame that
-/// was not ok or anything overflowed. `Target` declares
-/// `pub fn runWasClean(*const Target) bool`.
+/// `zui_app.run`, failing with `error.ReviewRunNotClean` when
+/// `Target.runWasClean` is false.
 ///
 /// ```zig
 /// pub fn main(init: std.process.Init) !void {
