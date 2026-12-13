@@ -2,19 +2,18 @@ const std = @import("std");
 
 pub const Error = error{InvalidFont};
 
-/// The big-endian `T` at `offset`, or null when it would end past `bytes`.
+/// Big-endian; null when it would end past `bytes`.
 pub fn readInt(comptime T: type, bytes: []const u8, offset: usize) ?T {
     if (offset > bytes.len or bytes.len - offset < @sizeOf(T)) return null;
     return std.mem.readInt(T, bytes[offset..][0..@sizeOf(T)], .big);
 }
 
-/// `length` bytes from `offset`, or null when they do not all lie in `bytes`.
+/// Null when the range does not lie in `bytes`.
 pub fn sliceAt(bytes: []const u8, offset: u64, length: u64) ?[]const u8 {
     if (offset > bytes.len or bytes.len - offset < length) return null;
     return bytes[@intCast(offset)..][0..@intCast(length)];
 }
 
-/// Reads forward through `bytes`, refusing to read past their end.
 pub const Cursor = struct {
     bytes: []const u8,
     position: usize = 0,
@@ -39,8 +38,6 @@ fn tagValue(comptime tag: *const [4]u8) u32 {
     return std.mem.readInt(u32, tag, .big);
 }
 
-/// How many fonts `data` holds: 1 for a TrueType font, a collection's
-/// count of the fonts whose offsets fit in `data`, and 0 for anything else.
 pub fn fontCount(data: []const u8) u32 {
     const tag = readInt(u32, data, 0) orelse return 0;
     if (tag == truetype_version or tag == apple_truetype_version) return 1;
@@ -84,7 +81,6 @@ const TableDirectory = struct {
     }
 };
 
-/// Where in the `cmap` table a codepoint's glyph is looked up.
 pub const CharacterMap = union(enum) {
     byte_encoding: []const u8,
     trimmed: struct { first_code: u16, glyphs: []const u8 },
@@ -96,8 +92,7 @@ pub const CharacterMap = union(enum) {
         end_codes: []const u8,
         start_codes: []const u8,
         deltas: []const u8,
-        /// From the segments' range offsets to the end of the table, since
-        /// each offset counts from where it is stored.
+        /// Each range offset counts from where it is stored, so this runs to the end of the table.
         range_offsets_onward: []const u8,
 
         fn glyphOf(self: Segments, codepoint: u21) u32 {
@@ -124,8 +119,6 @@ pub const CharacterMap = union(enum) {
 
     const group_size = 12;
 
-    /// The subtable at `offset` in `table`, or null when its format is not
-    /// one read here or its header does not fit.
     fn at(table: []const u8, offset: u32) ?CharacterMap {
         const subtable = sliceAt(table, offset, table.len -| offset) orelse return null;
         return switch (readInt(u16, subtable, 0) orelse return null) {
@@ -161,8 +154,7 @@ pub const CharacterMap = union(enum) {
         } };
     }
 
-    /// The glyph `codepoint` maps to, 0 when none, unchecked against the
-    /// font's glyph count.
+    /// Unchecked against the font's glyph count.
     fn glyphOf(self: CharacterMap, codepoint: u21) u32 {
         switch (self) {
             .byte_encoding => |glyphs| return if (codepoint < 256) glyphs[codepoint] else 0,
@@ -194,8 +186,6 @@ pub const CharacterMap = union(enum) {
     }
 };
 
-/// How strongly a `cmap` encoding record is preferred: full Unicode over
-/// the Basic Multilingual Plane, Microsoft's records over Unicode's alike.
 fn preferenceOf(platform: u16, encoding: u16) u8 {
     const unicode_platform = 0;
     const microsoft_platform = 3;
@@ -228,11 +218,9 @@ fn characterMapOf(table: []const u8) Error!CharacterMap {
     return chosen orelse error.InvalidFont;
 }
 
-/// A glyph's bounding box in font units, from its `glyf` header.
+/// In font units.
 pub const Bounds = struct { x_min: i16, y_min: i16, x_max: i16, y_max: i16 };
 
-/// One TrueType font's tables, as slices of the file's bytes, each checked
-/// to lie inside them when the font is read.
 pub const Font = struct {
     glyph_count: u16,
     long_offsets: bool,
@@ -246,7 +234,6 @@ pub const Font = struct {
     line_gap: i16,
     os2: ?[]const u8,
 
-    /// The font `data` holds, or a collection's font numbered `font_index`.
     pub fn init(data: []const u8, font_index: u32) Error!Font {
         const directory: TableDirectory = try .at(data, try fontStart(data, font_index));
         const head = directory.find("head") orelse return error.InvalidFont;
@@ -291,15 +278,12 @@ pub const Font = struct {
         return if (glyph < self.glyph_count) @intCast(glyph) else 0;
     }
 
-    /// In font units; glyphs past the last horizontal metric share its
-    /// advance.
+    /// Glyphs past the last horizontal metric share its advance.
     pub fn advanceWidth(self: *const Font, glyph: u32) u16 {
         const metric = @min(glyph, self.long_metric_count - 1);
         return readInt(u16, self.hmtx, 4 * @as(usize, metric)).?;
     }
 
-    /// The glyph's bytes in `glyf`, or null when it has none or its `loca`
-    /// entries do not describe a range inside the table.
     pub fn glyphData(self: *const Font, glyph: u32) ?[]const u8 {
         if (glyph >= self.glyph_count) return null;
         const start: u64, const end: u64 = if (self.long_offsets)

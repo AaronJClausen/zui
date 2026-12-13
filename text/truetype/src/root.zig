@@ -1,7 +1,3 @@
-//! zui's default font system: the text contract on its own TrueType
-//! reader and rasterizer, laying text out through `zui_glyphs`, so a
-//! renderer draws each glyph where it was measured.
-
 const std = @import("std");
 const zui = @import("zui");
 const zui_glyphs = @import("zui_glyphs");
@@ -13,14 +9,10 @@ const GlyphBox = zui_glyphs.GlyphBox;
 
 pub const Face = @import("face.zig").Face;
 
-/// The text contract on TrueType fonts. `FontId` 0, 1, … are the fonts in
-/// the order `addFont` added them; given none, font 0 is Atkinson
-/// Hyperlegible Regular, the only font then embedded. Text is laid out for
-/// `placement`, which is the placement of the renderer that draws it.
-/// Measuring and rasterizing only read the fonts, so zui may measure on
-/// several threads while a renderer draws; add every font before the first
-/// frame. Nothing here allocates: a renderer's atlas holds the scratch a
-/// glyph is rasterized with.
+/// The text contract on TrueType fonts. `FontId` 0, 1, … are the fonts in the
+/// order `addFont` added them; with none added, font 0 is Atkinson Hyperlegible Regular.
+/// Measuring and rasterizing only read the fonts, so threads may measure while
+/// a renderer draws; add every font before the first frame.
 ///
 /// ```zig
 /// var text: zui_truetype.Text = .{ .placement = zui_glyphs.placementOf(Renderer) };
@@ -37,15 +29,14 @@ pub const Text = struct {
     faces: [max_fonts]Face = undefined,
     face_count: u8 = 0,
 
-    /// Returns the font's `FontId`. `data` is the font file's bytes, which
-    /// must outlive the `Text`: an `@embedFile`, such as one of
-    /// `zui_fonts`', or memory reserved for fonts that arrive at run time.
+    /// `data` must outlive the `Text`: an `@embedFile`, or memory reserved for
+    /// fonts that arrive at run time.
     pub fn addFont(self: *Text, data: []const u8) error{ InvalidFont, TooManyFonts }!FontId {
         return self.addFontInCollection(data, 0);
     }
 
-    /// As `addFont`, for the font numbered `face_index` of the collection
-    /// `data` holds; `Face.countIn(data)` says how many it holds.
+    /// As `addFont`, for font `face_index` of the collection in `data`;
+    /// `Face.countIn(data)` says how many it holds.
     pub fn addFontInCollection(self: *Text, data: []const u8, face_index: u32) error{ InvalidFont, TooManyFonts }!FontId {
         if (self.face_count == max_fonts) return error.TooManyFonts;
         self.faces[self.face_count] = try .initInCollection(data, face_index);
@@ -57,8 +48,7 @@ pub const Text = struct {
         return zui_glyphs.measure(self, run, key, self.placement) orelse .{ 0, key.size };
     }
 
-    /// Covers every font's bytes, in order, and the placement, which is all
-    /// that changes a measurement.
+    /// Covers every font's bytes, in order, and the placement: all that changes a measurement.
     pub fn zuiFingerprint(self: *const Text) u64 {
         if (self.face_count == 0) return fingerprintOf(self.placement, &.{defaultFace().content_hash});
         return self.addedFontsFingerprint();

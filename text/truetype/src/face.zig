@@ -8,18 +8,14 @@ const FontMetrics = zui_glyphs.FontMetrics;
 const GlyphBox = zui_glyphs.GlyphBox;
 const GlyphId = zui_glyphs.GlyphId;
 
-/// One TrueType font, read in place, with what measuring needs most read
-/// once. Every read of the font's bytes is checked against their end, so
-/// bytes that are not a font are refused or drawn blank, never read past.
-/// Measuring and rasterizing only read it, so both are safe from many
-/// threads at once.
+/// One TrueType font, read in place. Every read is checked against the bytes'
+/// end, so bytes that are not a font are refused or drawn blank.
+/// Measuring and rasterizing only read it, so many threads may do both at once.
 pub const Face = struct {
     font: sfnt.Font,
     metrics: FontMetrics,
     ascii_advances: [128]f32,
     ascii_glyphs: [128]GlyphId,
-    /// Of the font's bytes and its number in its collection, for a text's
-    /// fingerprint.
     content_hash: u64,
 
     /// The font in `data`, or the first of a collection's. `data` must
@@ -28,10 +24,9 @@ pub const Face = struct {
         return initInCollection(data, 0);
     }
 
-    /// The font numbered `face_index` of the collection in `data`, which
-    /// must outlive the face; a font that is not in a collection is
-    /// numbered 0. An index past the collection's last font is
-    /// `error.InvalidFont`.
+    /// The font numbered `face_index` of the collection in `data`, which must
+    /// outlive the face; a lone font is numbered 0. An index past the
+    /// collection's last font is `error.InvalidFont`.
     pub fn initInCollection(data: []const u8, face_index: u32) error{InvalidFont}!Face {
         var face: Face = undefined;
         face.font = try .init(data, face_index);
@@ -123,8 +118,6 @@ fn pixelOf(coordinate: f32) i32 {
 
 const TypographicHeights = struct { x_height: f32, cap_height: f32 };
 
-/// The OS/2 table's, which version 2 and later carry; else the tops of the
-/// `x` and `H` glyphs; else shares of the ascent typical of text faces.
 fn typographicHeightsOf(font: *const sfnt.Font, ascent: f32) TypographicHeights {
     if (os2HeightsOf(font.os2)) |heights| return heights;
     const estimated_from_ascent = heightsEstimatedFromAscent(ascent);

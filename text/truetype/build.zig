@@ -42,9 +42,8 @@ fn truetypeModuleOptions(b: *std.Build, target: std.Build.ResolvedTarget, optimi
     return .{ .root_source_file = b.path("src/root.zig"), .target = target, .optimize = optimize, .imports = imports };
 }
 
-/// Core's options as the package depending on this one gave them, each
-/// passed on only when given: core instantiated with other options is a
-/// second `zui` module, whose types match no one else's.
+/// Core's options, each passed on only when given: other options instantiate
+/// core again, as a second `zui` module whose types differ.
 const CoreOptions = struct {
     debug: ?bool,
     sanitize_thread: ?bool,
@@ -62,7 +61,6 @@ const CoreOptions = struct {
         };
     }
 
-    /// `b.dependency`'s arguments for a package on core.
     fn on(options: CoreOptions, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) DependencyArguments {
         return .{ .target = target, .optimize = optimize, .@"zui-debug" = options.debug, .@"zui-sanitize-thread" = options.sanitize_thread, .@"zui-tracy" = options.tracy, .@"zui-profile" = options.profile, .@"zui-profile-commit" = options.profile_commit };
     }

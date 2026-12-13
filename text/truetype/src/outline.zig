@@ -4,7 +4,7 @@ const Font = sfnt.Font;
 const Cursor = sfnt.Cursor;
 const Error = sfnt.Error;
 
-/// A point of an outline, in font units, y up.
+/// In font units, y up.
 pub const Point = struct {
     x: f32,
     y: f32,
@@ -26,8 +26,6 @@ pub const Point = struct {
     }
 };
 
-/// A glyph's contours, with its components' placed as their composite
-/// places them.
 pub const Outline = struct {
     points: []const Point,
     /// One past each contour's last point.

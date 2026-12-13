@@ -3,8 +3,7 @@ const zui_fonts = @import("zui_fonts");
 const Face = @import("../face.zig").Face;
 const Text = @import("../root.zig").Text;
 
-/// A TrueType collection of `fonts`, each font's tables copied after its
-/// table directory, their offsets counted from the start of the file.
+/// Each font's tables are copied after its table directory.
 pub fn collectionOf(gpa: std.mem.Allocator, fonts: []const []const u8) ![]u8 {
     var bytes: std.ArrayList(u8) = .empty;
     errdefer bytes.deinit(gpa);

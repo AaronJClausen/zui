@@ -13,7 +13,6 @@ const Pin = struct {
     stb_coverage_total: u64,
 };
 
-/// As stb_truetype read and drew them before the face replaced it.
 const pins = [_]Pin{
     .{ .font = zui_fonts.atkinson_hyperlegible_regular, .codepoint = 0x41, .pixel_size = 11, .glyph = 15, .advance = 626, .box = .{ .offset_from_pen = .{ 0, -6 }, .width = 6, .height = 6 }, .stb_coverage_total = 2877 },
     .{ .font = zui_fonts.atkinson_hyperlegible_regular, .codepoint = 0x41, .pixel_size = 16, .glyph = 15, .advance = 626, .box = .{ .offset_from_pen = .{ 0, -9 }, .width = 8, .height = 9 }, .stb_coverage_total = 6085 },
@@ -65,9 +64,8 @@ const pins = [_]Pin{
     .{ .font = zui_fonts.tabler_icons, .codepoint = 0xeb54, .pixel_size = 48, .glyph = 0, .advance = 0, .box = .{ .offset_from_pen = .{ 0, 0 }, .width = 0, .height = 0 }, .stb_coverage_total = 0 },
 };
 
-/// Coverage is exact where stb_truetype's scanlines approximate edges that
-/// cross several pixels of a row, which moved no bundled glyph's total by
-/// more than this share.
+/// stb_truetype's scanlines approximate edges that cross several pixels of a
+/// row; the face's coverage is exact. No bundled glyph's total differs by more than this share.
 const coverage_total_tolerance = 0.04;
 
 test "glyphs are indexed, advanced, boxed and covered as stb_truetype did" {

@@ -7,7 +7,6 @@ const collectionOf = @import("collections.zig").collectionOf;
 const max_side = 2 * zui_glyphs.max_pixel_size;
 const scratch_bytes = 256 * 1024;
 
-/// What reading and drawing a font needs, made once for many fonts.
 const Workspace = struct {
     coverage: []u8,
     scratch: []align(16) u8,
@@ -23,11 +22,9 @@ const Workspace = struct {
         gpa.free(self.scratch);
     }
 
-    /// Reads every face `data` holds and, of each one that loads, measures
-    /// and rasterizes the glyphs `glyphs` names at two sizes: a box too
-    /// large for an atlas is cut to one that fits, so its outline still
-    /// reaches past it. A malformed font must fail here only by a panic,
-    /// which Debug and ReleaseSafe raise on any read past the bytes.
+    /// A malformed font must fail here only by a panic, which Debug and
+    /// ReleaseSafe raise on any read past the bytes. A box cut to fit the
+    /// atlas leaves its outline reaching past it.
     fn exercise(self: Workspace, data: []const u8, glyphs: anytype) void {
         const face_count = @min(Face.countIn(data), 4);
         for (0..face_count + 1) |face_index| {
@@ -47,7 +44,6 @@ const Workspace = struct {
     }
 };
 
-/// Every glyph id below the count it is given.
 const EveryGlyph = struct {
     next_glyph: u32 = 0,
 
@@ -58,7 +54,7 @@ const EveryGlyph = struct {
     }
 };
 
-/// Where a table lies in a font, read without the parser under test.
+/// Read without the parser under test.
 const TableLocation = struct { record: usize, start: usize, length: usize };
 
 fn tableIn(font: []const u8, comptime tag: *const [4]u8) TableLocation {
@@ -83,7 +79,6 @@ fn writeAt(font: []u8, comptime T: type, offset: usize, value: T) void {
     std.mem.writeInt(T, font[offset..][0..@sizeOf(T)], value, .big);
 }
 
-/// Where glyph `glyph`'s bytes start in `font`.
 fn glyphStart(font: []const u8, glyph: u32) usize {
     const face = Face.init(font) catch unreachable;
     return @intFromPtr(face.font.glyphData(glyph).?.ptr) - @intFromPtr(font.ptr);
@@ -110,8 +105,6 @@ fn glyphsWith(font: []const u8, count: i16, found: []u32) void {
     unreachable;
 }
 
-/// A copy of `base` for one case to break, kept to be read until the test
-/// ends.
 const Corpus = struct {
     gpa: std.mem.Allocator,
     workspace: Workspace,
@@ -337,8 +330,6 @@ fn mutate(font: []u8, choices: anytype) []u8 {
     return font[0..length];
 }
 
-/// A seeded generator with the methods `mutate` and `SampledGlyphs` ask
-/// of a `std.testing.Smith`.
 const RandomChoices = struct {
     random: std.Random,
 
@@ -351,7 +342,6 @@ const RandomChoices = struct {
     }
 };
 
-/// The first glyphs, then a few chosen anywhere below the count.
 fn SampledGlyphs(comptime Choices: type) type {
     return struct {
         choices: Choices,
@@ -377,7 +367,6 @@ fn breakAndRead(gpa: std.mem.Allocator, workspace: Workspace, choices: anytype) 
     workspace.exercise(mutate(font, choices), SampledGlyphs(@TypeOf(choices)){ .choices = choices });
 }
 
-/// Enough to run in a few seconds in Debug.
 const seeded_iterations = 6000;
 
 test "fonts broken at random are refused, or read and drawn without reading past their bytes" {
