@@ -1962,3 +1962,53 @@ export fn zuiCheckLocale(count: i32, bytes: [*]const u8, len: usize) usize {
     messages.diagnostics().check() catch return total + 1;
     return total;
 }
+
+const CheckGlyphs = struct {
+    pub const Placement = enum { pixel_grid };
+    pub const Fonts = struct {
+        provider: *const anyopaque,
+
+        pub fn of(provider: anytype) Fonts {
+            return .{ .provider = provider };
+        }
+    };
+
+    pub fn placementOf(comptime _: type) Placement {
+        return .pixel_grid;
+    }
+};
+
+const CheckFontSystem = struct {
+    placement: CheckGlyphs.Placement = .pixel_grid,
+    added: u16 = 0,
+
+    pub fn addFont(self: *CheckFontSystem, _: []const u8) error{InvalidFont}!u16 {
+        self.added += 1;
+        return self.added - 1;
+    }
+
+    pub fn zuiMeasure(_: *CheckFontSystem, text: []const u8, key: zui.MeasureKey(u16)) [2]f32 {
+        return .{ @as(f32, @floatFromInt(text.len)) * key.size, key.size };
+    }
+
+    pub fn zuiFingerprint(self: *const CheckFontSystem) u64 {
+        return self.added;
+    }
+};
+
+const CheckTypeface = enum {
+    regular,
+
+    pub fn bytes(typeface: CheckTypeface) []const u8 {
+        return @tagName(typeface);
+    }
+};
+
+export fn zuiCheckAppText() u64 {
+    var text: zui_app.Text(CheckFontSystem, Ui, CheckTypeface, CheckGlyphs, "zui_check", "the check's") = undefined;
+    text.init() catch return 0;
+    defer text.deinit();
+    _ = text.zuiMeasure("check", .{ .font = text.fonts.regular, .size = 10, .letter_spacing = 0 });
+    _ = text.glyphFonts();
+    return text.zuiFingerprint();
+}
