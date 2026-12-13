@@ -15,14 +15,12 @@ const dues_statement = @import("dues_statement.zig");
 const Clock = dashboard.Clock;
 const vessels_file = @This();
 
-/// The vessels of the regional AIS register outside the port's care.
 pub const register_size = 12_400;
 const register_capacity = register_size + port_feed.capacity.vessels;
-/// A live vessel's key in the register: this bit and her serial.
+/// A live vessel's key in the register is this bit OR her serial.
 const live_key_flag: u64 = 1 << 32;
 const seconds_per_day = std.time.s_per_day;
 const centimetres_per_second_per_knot = 51.4444;
-/// A voyage is drawn as three days at her planned speed.
 const nominal_voyage_seconds = 3 * seconds_per_day;
 const search_width = 300;
 const selection_capacity = 64;
@@ -61,50 +59,37 @@ const ids = zui.ids(.{
 });
 
 pub const search_id = ids.@"vessels.search";
-/// The register's `table`.
 pub const table_id = ids.@"vessels.table";
-/// Opens the one vessel selected.
 pub const open_id = ids.@"vessels.open";
 pub const crumbs_id = ids.@"vessels.crumbs";
 pub const copy_imo_id = ids.@"vessels.copy_imo";
-/// Shows a vessel in the port's care on the Harbour map.
 pub const on_map_id = ids.@"vessels.on_map";
 pub const tabs_id = ids.@"vessels.tabs";
-/// The Voyage tab's readout of the minutes she is behind her booking.
 pub const late_id = ids.@"vessels.voyage.late";
 pub const eta_id = ids.@"vessels.voyage.eta";
-/// The Ship link tab's engine-room log.
 pub const log_id = ids.@"vessels.log";
 pub const fuel_id = ids.@"vessels.fuel";
-/// The Papers tab's three panels.
 pub const crew_id = ids.@"vessels.papers.crew";
 pub const goods_id = ids.@"vessels.papers.goods";
 pub const plan_id = ids.@"vessels.papers.plan";
-/// The Papers tab's button that shows her port dues statement as her
-/// master sees it, in six views, and back.
 pub const master_preview_id = ids.@"vessels.papers.master_preview";
-/// The six views of her port dues statement.
 pub const dues = dues_statement;
 pub const history_id = ids.@"vessels.history";
 pub const toasts_id = ids.@"vessels.toasts";
 
-/// A filter chip of the register.
 pub fn filterId(filter: Filter) zui.Id {
     return .indexed("vessels.filter", @intFromEnum(filter));
 }
 
-/// What a vessel's papers load: her crew, the dangerous goods she
-/// carries and her cargo plan.
 pub const Papers = struct {
     crew: u8,
-    /// UN hazard classes; 0 ends the list.
+    /// 0 ends the list.
     dangerous_goods: [3]u8,
     moves: u32,
     reefer_units: u16,
     bays: u8,
 };
 
-/// Each vessel's papers by her register key, loaded as her Papers tab asks.
 pub const PaperLoads = zui_async.KeyedLoads(u64, Papers, .{ .capacity = 16 });
 
 pub const Filter = enum {
@@ -120,7 +105,6 @@ pub const Filter = enum {
     }
 };
 
-/// Where a vessel stands, as the register says it.
 pub const Status = enum(u8) {
     at_sea,
     announced,
@@ -193,7 +177,6 @@ const log_entries = [_][]const u8{
     "engine room: purifier 2 running",
 };
 
-/// The engine room's log, line after line; a few are warnings and failures.
 const EngineLog = struct {
     lines: usize,
     offset: usize,
@@ -223,7 +206,7 @@ fn mix(value: u32) u32 {
     return hashed;
 }
 
-/// Six digits and the check digit the IMO's scheme gives them.
+/// Appends the IMO check digit.
 fn imoOf(six_digits: u32) u32 {
     var sum: u32 = 0;
     var rest = six_digits;
@@ -235,7 +218,7 @@ fn imoOf(six_digits: u32) u32 {
     return six_digits * 10 + sum % 10;
 }
 
-/// Whether an IMO number's last digit is the check digit of the six before it.
+/// Whether the last digit is the IMO check digit.
 pub fn isImoNumber(imo: u32) bool {
     return imo >= 1_000_000 and imo < 10_000_000 and imoOf(imo / 10) == imo;
 }
@@ -256,11 +239,8 @@ fn kindPhrase(kind: port.Kind, messages: *const Messages) []const u8 {
     };
 }
 
-/// A vessel of the register: one in the port's care, from the model, or
-/// one known from AIS alone, made from her place in the register.
 pub const Entry = struct {
     key: u64,
-    /// Her serial while she is in the port's care; 0 otherwise.
     serial: u32 = 0,
     name: port.VesselName,
     imo: u32,
@@ -276,7 +256,6 @@ pub const Entry = struct {
     eta: u32 = 0,
     minutes_late: i32 = 0,
     units: Units = .{},
-    /// The language the table's words are said in; null before the table asks.
     messages: ?*const Messages = null,
 
     pub fn isLive(entry: *const Entry) bool {
@@ -390,8 +369,6 @@ fn live(vessel: *const port.Vessel, units: Units) Entry {
     };
 }
 
-/// The register's row `code`: a vessel outside the port's care below
-/// `register_size`, one of the snapshot's vessels from there on.
 fn entryOf(code: u16, snapshot: *const port_feed.Snapshot, units: Units) Entry {
     if (code < register_size) {
         var entry = generated(code);
@@ -401,7 +378,6 @@ fn entryOf(code: u16, snapshot: *const port_feed.Snapshot, units: Units) Entry {
     return live(&snapshot.vesselList()[code - register_size], units);
 }
 
-/// The vessel `key` names, while the register still has her.
 pub fn entryForKey(key: u64, snapshot: *const port_feed.Snapshot, units: Units) ?Entry {
     if (key & live_key_flag == 0) {
         if (key >= register_size) return null;
@@ -413,7 +389,6 @@ pub fn entryForKey(key: u64, snapshot: *const port_feed.Snapshot, units: Units) 
     return live(vessel, units);
 }
 
-/// The key a vessel in the port's care has in the register.
 pub fn liveKey(serial: u32) u64 {
     return live_key_flag | serial;
 }
@@ -464,8 +439,6 @@ const SortContext = struct {
     }
 };
 
-/// The register as the table shows it: the rows the search and the
-/// filters keep, in the sort's order.
 const RegisterRows = struct {
     order: []const u16,
     snapshot: *const port_feed.Snapshot,
@@ -485,7 +458,6 @@ const RegisterRows = struct {
 
 const Tab = enum { voyage, ship_link, papers, history };
 
-/// What the register's order was made for.
 const Inputs = struct {
     run: u32 = 0,
     live_signature: u64 = 0,
@@ -565,25 +537,17 @@ const PendingPapers = struct { load: PaperLoads.Load, due: zui.Instant };
 
 const compass_points = [_][]const u8{ "N", "NE", "E", "SE", "S", "SW", "W", "NW" };
 
-/// The page, declared through `kit`, the tour's `Kit`.
 pub fn Using(comptime kit: type) type {
     const Ui = kit.Ui;
     const Shell = kit.Shell;
     const views_of = kit.zui_widgets_views.of;
     return struct {
-        /// The register of every vessel the regional AIS knows, made row
-        /// by row as the table asks, to search, filter and sort; and a
-        /// vessel's own page, of her voyage, her ship's link, her papers
-        /// and her history at Saltmere.
         pub const Vessels = struct {
-            /// The page's ids and its register, for a test that reaches
-            /// into Vessels.
             pub const parts = vessels_file;
 
             run: u32 = 0,
             order: [register_capacity]u16 = undefined,
             order_len: usize = 0,
-            /// What `order` was made for; null before it is made.
             ordered_for: ?Inputs = null,
             sort: zui_widgets_data.Sort = .{},
             filters: std.EnumArray(Filter, bool) = .initFill(false),
@@ -592,11 +556,8 @@ pub fn Using(comptime kit: type) type {
             selection_storage: [selection_capacity]u64 = undefined,
             selection: zui_widgets_data.KeySet = undefined,
             column_widths: [column_count]f32 = @splat(0),
-            /// The vessel whose page is open; null shows the register.
             open_key: ?u64 = null,
             tab: Tab = .voyage,
-            /// The Papers tab shows her port dues statement as her master
-            /// sees it, instead of her papers.
             master_preview: bool = false,
             dues: dues_statement.Using(kit).DuesStatement = .{},
             following: bool = true,
@@ -616,8 +577,6 @@ pub fn Using(comptime kit: type) type {
                 page.toasts = .init(&page.toast_storage);
             }
 
-            /// Opens the page of `serial`, a vessel in the port's care, at
-            /// her Voyage.
             pub fn openLive(page: *Vessels, serial: u32) void {
                 page.openKey(liveKey(serial));
             }
@@ -631,13 +590,10 @@ pub fn Using(comptime kit: type) type {
                 page.speed = .{};
             }
 
-            /// The rows the register shows, in its order, as the table
-            /// last asked for them.
             pub fn shownRows(page: *const Vessels, snapshot: *const port_feed.Snapshot, units: Units, messages: *const Messages) RegisterRows {
                 return .{ .order = page.order[0..page.order_len], .snapshot = snapshot, .units = units, .messages = messages };
             }
 
-            /// `tour` is the tour, whose Harbour map shows a vessel.
             pub fn declare(page: *Vessels, ui: *Ui, shell: *const Shell, tour: anytype) void {
                 const snapshot = shell.port.snapshot;
                 if (snapshot.run != page.run) page.restart(snapshot.run);
@@ -651,8 +607,6 @@ pub fn Using(comptime kit: type) type {
                 _ = shell.widgets.toasts(ui, toasts_id, &page.toasts);
             }
 
-            /// Keeps the vessels' events while another page is shown, and
-            /// loads the papers asked for.
             pub fn afterFrame(page: *Vessels, ui: *const Ui, shell: *const Shell) void {
                 const snapshot = shell.port.snapshot;
                 if (snapshot.run != page.run) page.restart(snapshot.run);
@@ -729,9 +683,6 @@ pub fn Using(comptime kit: type) type {
                 return matchesQuery(entry, query);
             }
 
-            /// Makes the register's order again when what it was made for
-            /// changed: the search, a filter, the sort, the vessels in the
-            /// port's care, or, while they decide it, their phases.
             fn arrange(page: *Vessels, snapshot: *const port_feed.Snapshot) void {
                 const inputs = page.inputsOf(snapshot);
                 if (page.ordered_for) |made_for| if (sameInputs(&made_for, &inputs)) return;
@@ -789,7 +740,6 @@ pub fn Using(comptime kit: type) type {
                 if (shown.activated) |index| if (index < page.order_len) page.openKey(entryOf(page.order[index], snapshot, .{}).key);
             }
 
-            /// Copies `imo` through the host's clipboard, or says the host has none.
             fn copyImo(page: *Vessels, shell: *const Shell, imo: u32) void {
                 var imo_bytes: [16]u8 = undefined;
                 const imo_text = std.fmt.bufPrint(&imo_bytes, "{d}", .{imo}) catch unreachable;
@@ -800,7 +750,6 @@ pub fn Using(comptime kit: type) type {
                 _ = page.toasts.push(.{ .message = message });
             }
 
-            /// The host's answer to *Copy IMO*: only a refusal needs saying.
             pub fn receiveHostReply(page: *Vessels, messages: *Messages, reply: *const host_services.Reply) void {
                 if (reply.kind == .failed) _ = page.toasts.push(.{ .tone = .danger, .message = messages.text(.vessels_clipboard_refused, .{}) });
             }

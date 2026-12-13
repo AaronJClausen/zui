@@ -5,20 +5,13 @@ const zui_design = @import("zui_design");
 const messages_module = @import("../messages.zig");
 const Messages = messages_module.Messages;
 
-/// What the Harbour map draws of the effects a renderer may offer, as
-/// Settings › Appearance › Map rendering chooses.
 pub const MapRendering = enum {
-    /// Every effect the renderer draws.
     full,
-    /// Without the costliest of them: frost and glows.
     reduced,
-    /// What a renderer offered none of the optional commands is given: a
-    /// gradient's middle color, a frost's tint, a material's fallback, no
-    /// shadows, round corners and vessels as eight-way glyphs.
+    /// Gradients as their middle color, frost as its tint, materials as their fallback, no shadows, and vessels as eight-way glyphs.
     flat,
 };
 
-/// The chart's layers, which the chips above the map turn on and off.
 pub const Layer = enum {
     traffic,
     tide,
@@ -33,17 +26,12 @@ pub const Layer = enum {
     }
 };
 
-/// The sea as a chart, or as the renderer's material.
 pub const MapStyle = enum { chart, satellite };
 
-/// The chart: pans, zooms, lassos and opens its menu.
 pub const map_id: zui.Id = .of("harbour_map.map");
-/// The `splitPane` of the map and the side panel.
 pub const split_id: zui.Id = .of("harbour_map.split");
-/// The side panel's `scrollArea`, which shows the selected vessels.
 pub const side_panel_id: zui.Id = .of("harbour_map.panel");
 pub const minimap_id: zui.Id = .of("harbour_map.minimap");
-/// The chart's context menu, opened by a right click or a long press.
 pub const chart_menu_id: zui.Id = .of("harbour_map.menu");
 pub const hold_id: zui.Id = .of("harbour_map.hold");
 pub const hold_all_id: zui.Id = .of("harbour_map.hold_all");
@@ -53,32 +41,23 @@ pub const zoom_in_id: zui.Id = .of("harbour_map.zoom_in");
 pub const zoom_out_id: zui.Id = .of("harbour_map.zoom_out");
 pub const lasso_tool_id: zui.Id = .of("harbour_map.lasso_tool");
 pub const map_style_id: zui.Id = .of("harbour_map.map_style");
-/// The readouts of what the map left out this frame; the count of each
-/// row is `left_out_id.indexedChild("count", row)`.
 pub const left_out_id: zui.Id = .of("harbour_map.left_out");
-/// The line under the toolbar saying what a stress scenario left out.
 pub const stress_notice_id: zui.Id = .of("harbour_map.stress_notice");
 
-/// The chip that turns `layer` on and off.
 pub fn layerId(layer: Layer) zui.Id {
     return .indexed("harbour_map.layer", @intFromEnum(layer));
 }
 
-/// The vessel the model numbers `serial`, a button on the chart.
 pub fn vesselId(serial: u32) zui.Id {
     return .indexed("harbour_map.vessel", serial);
 }
 
-/// The berth `index` into `port.berth_plans`, west to east.
 pub fn berthId(index: usize) zui.Id {
     return .indexed("harbour_map.berth", index);
 }
 
-/// The world in metres, east and south of the quay's middle: the model's
-/// decimetres, with north turned up the screen.
-const chart_world: zui.Rect = .{ .x = -8000, .y = -9000, .width = 16000, .height = 10000 };
-/// What Fit shows: the quay, the channel, the pilot station and the anchorage.
-const fit_world: zui.Rect = .{ .x = -2500, .y = -7700, .width = 7500, .height = 8300 };
+const chart_world_metres: zui.Rect = .{ .x = -8000, .y = -9000, .width = 16000, .height = 10000 };
+const fit_world_metres: zui.Rect = .{ .x = -2500, .y = -7700, .width = 7500, .height = 8300 };
 const most_zoom = 1.5;
 const zoom_step = 1.25;
 const double_tap_zoom = 2;
@@ -86,9 +65,8 @@ const default_map_rect: zui.Rect = .{ .width = 820, .height = 560 };
 const default_panel_width = 400;
 const least_pane_width = 240;
 
-/// Every vessel the model can hold.
 const most_vessels_drawn = 96;
-/// The stress scenarios' AIS targets the map draws at most: its display limit.
+/// The display limit.
 pub const most_stress_targets_drawn = 4096;
 const stress_target_side = 4;
 const stress_ring_side = 28;
@@ -97,13 +75,11 @@ const most_selected_vessels = 16;
 const most_minimap_items = most_vessels_drawn + 8;
 const speed_history_length = 32;
 const lasso_capacity = 256;
-/// A dot of the lasso's path is drawn for every this many of its points.
 const lasso_dot_stride = 4;
 const most_measure_dots = 24;
 const most_lane_dots = 12;
 const most_wave_rows = 24;
 
-/// Vessels' names show from this zoom, in layout units per metre.
 const label_zoom = 0.2;
 const vessel_marker_side = 12;
 const vessel_target_side = 24;
@@ -119,10 +95,8 @@ const buoy_side = 6;
 const anchorage_radius_metres = 1500;
 const turning_basin_radius_metres = 400;
 const lane_dot_spacing_metres = 1000;
-/// The safe band is the channel's whole width with this much water to spare.
 const full_band_margin_millimetres = 3000;
 const reference_draft_decimetres = 120;
-/// A berthing vessel closing faster than this is in trouble.
 const trouble_closing_millimetres_per_second = 150;
 const centimetres_per_second_per_knot = 51.444;
 
@@ -146,8 +120,6 @@ const port_buoy: zui.Color = .rgb(0xe5484d);
 const starboard_buoy: zui.Color = .rgb(0x3fb950);
 const boom_shadow: zui.Color = .rgba(0x00000060);
 
-/// The port's light at a time of day: how much daylight, and how warm the
-/// low sun makes it.
 const Light = struct {
     daylight: f32,
     warmth: f32,
@@ -181,25 +153,21 @@ const Light = struct {
     }
 };
 
-/// Where the map shows the world: its center in metres, and layout units
-/// per metre.
 const Camera = struct {
-    center: [2]f32 = .{ fit_world.x + fit_world.width / 2, fit_world.y + fit_world.height / 2 },
-    /// 0 until the first frame fits the view to the map.
+    center: [2]f32 = .{ fit_world_metres.x + fit_world_metres.width / 2, fit_world_metres.y + fit_world_metres.height / 2 },
     zoom: f32 = 0,
 
     fn fit(map: zui.Rect) Camera {
         return .{
-            .center = .{ fit_world.x + fit_world.width / 2, fit_world.y + fit_world.height / 2 },
-            .zoom = @max(@min(map.width / fit_world.width, map.height / fit_world.height), leastZoom(map)),
+            .center = .{ fit_world_metres.x + fit_world_metres.width / 2, fit_world_metres.y + fit_world_metres.height / 2 },
+            .zoom = @max(@min(map.width / fit_world_metres.width, map.height / fit_world_metres.height), leastZoom(map)),
         };
     }
 
     fn leastZoom(map: zui.Rect) f32 {
-        return 0.9 * @min(map.width / chart_world.width, map.height / chart_world.height);
+        return 0.9 * @min(map.width / chart_world_metres.width, map.height / chart_world_metres.height);
     }
 
-    /// From the map's top-left, in layout units.
     fn toLocal(camera: Camera, map: zui.Rect, world: [2]f32) [2]f32 {
         return .{ (world[0] - camera.center[0]) * camera.zoom + map.width / 2, (world[1] - camera.center[1]) * camera.zoom + map.height / 2 };
     }
@@ -213,7 +181,6 @@ const Camera = struct {
         return .{ .x = top_left[0], .y = top_left[1], .width = world.width * camera.zoom, .height = world.height * camera.zoom };
     }
 
-    /// The part of the world in view.
     fn visible(camera: Camera, map: zui.Rect) zui.Rect {
         const top_left = camera.toWorld(map, .{ 0, 0 });
         return .{ .x = top_left[0], .y = top_left[1], .width = map.width / camera.zoom, .height = map.height / camera.zoom };
@@ -228,13 +195,12 @@ const Camera = struct {
 
     fn keepOnChart(camera: *Camera) void {
         camera.center = .{
-            std.math.clamp(camera.center[0], chart_world.x, chart_world.x + chart_world.width),
-            std.math.clamp(camera.center[1], chart_world.y, chart_world.y + chart_world.height),
+            std.math.clamp(camera.center[0], chart_world_metres.x, chart_world_metres.x + chart_world_metres.width),
+            std.math.clamp(camera.center[1], chart_world_metres.y, chart_world_metres.y + chart_world_metres.height),
         };
     }
 };
 
-/// The model's decimetres, north up the screen, in metres.
 fn worldOf(position_decimetres: [2]i32) [2]f32 {
     return .{ @as(f32, @floatFromInt(position_decimetres[0])) / 10, -@as(f32, @floatFromInt(position_decimetres[1])) / 10 };
 }
@@ -262,10 +228,6 @@ fn insidePolygon(point: [2]f32, polygon: []const [2]f32) bool {
     return inside;
 }
 
-/// The one of eight ways, clockwise from north, nearest a heading in
-/// thousandths with north positive.
-/// Where the stress scenario's target `index` lies on the chart: the same
-/// place in every frame and every run.
 fn stressTargetWorld(index: u32) [2]f32 {
     var mixed = index *% 0x9E37_79B1 +% 0x7F4A_7C15;
     mixed ^= mixed >> 15;
@@ -273,17 +235,15 @@ fn stressTargetWorld(index: u32) [2]f32 {
     mixed ^= mixed >> 13;
     const across: f32 = @floatFromInt(mixed & 0xffff);
     const down: f32 = @floatFromInt(mixed >> 16);
-    return .{ chart_world.x + chart_world.width * across / 0x10000, chart_world.y + chart_world.height * down / 0x10000 };
+    return .{ chart_world_metres.x + chart_world_metres.width * across / 0x10000, chart_world_metres.y + chart_world_metres.height * down / 0x10000 };
 }
 
-fn eighthOf(heading: [2]i16) u3 {
+fn nearestCompassEighth(heading: [2]i16) u3 {
     const angle = std.math.atan2(@as(f32, @floatFromInt(heading[0])), @as(f32, @floatFromInt(heading[1])));
     const turns = angle / (2 * std.math.pi) + 1;
     return @intFromFloat(@mod(@round(turns * 8), 8));
 }
 
-/// The rotation, clockwise from pointing up the screen, of a heading in
-/// thousandths with north positive.
 fn rotationOf(heading: [2]i16) f32 {
     return std.math.atan2(@as(f32, @floatFromInt(heading[0])), @as(f32, @floatFromInt(heading[1])));
 }
@@ -291,7 +251,6 @@ fn rotationOf(heading: [2]i16) f32 {
 const eighth_arrows = [8][]const u8{ "↑", "↗", "→", "↘", "↓", "↙", "←", "↖" };
 const eighth_directions = [8][2]f32{ .{ 0, -1 }, .{ 0.707, -0.707 }, .{ 1, 0 }, .{ 0.707, 0.707 }, .{ 0, 1 }, .{ -0.707, 0.707 }, .{ -1, 0 }, .{ -0.707, -0.707 } };
 
-/// The page, declared through `kit`, the tour's `Kit`.
 pub fn Using(comptime kit: type) type {
     const Ui = kit.Ui;
     const Shell = kit.Shell;
@@ -305,8 +264,6 @@ pub fn Using(comptime kit: type) type {
     const offered = kit.config.commands;
 
     return struct {
-        /// What this frame draws of the effects, from the renderer's
-        /// commands and Map rendering.
         const Look = struct {
             gradient: bool,
             shadows: bool,
@@ -335,7 +292,6 @@ pub fn Using(comptime kit: type) type {
         const Selection = struct {
             serials: [most_selected_vessels]u32 = undefined,
             count: u8 = 0,
-            /// Vessels a lasso closed around past `most_selected_vessels`.
             left_out: u32 = 0,
 
             fn slice(selection: *const Selection) []const u32 {
@@ -379,11 +335,8 @@ pub fn Using(comptime kit: type) type {
             }
         };
 
-        /// The vessels as this frame drew them, for the next frame's clicks
-        /// and lassos.
         const Placed = struct {
             serials: [most_vessels_drawn]u32 = undefined,
-            /// From the window's top-left.
             points: [most_vessels_drawn][2]f32 = undefined,
             count: usize = 0,
 
@@ -392,23 +345,16 @@ pub fn Using(comptime kit: type) type {
             }
         };
 
-        /// What the map drew and left out of the last frame, each bounded by
-        /// a named limit.
         pub const Counts = struct {
             vessels_drawn: u32 = 0,
-            /// At sea beyond the chart.
             vessels_off_chart: u32 = 0,
-            /// On the chart but outside the view.
             vessels_out_of_view: u32 = 0,
-            /// Past `most_vessels_drawn`.
             vessels_over_the_limit: u32 = 0,
             labels_drawn: u32 = 0,
             /// Past `most_vessel_labels`, or with no room in the view.
             labels_left_out: u32 = 0,
-            /// The stress scenarios' AIS targets, inside the view.
             stress_targets_drawn: u32 = 0,
             stress_targets_out_of_view: u32 = 0,
-            /// Past `most_stress_targets_drawn`.
             stress_targets_over_the_limit: u32 = 0,
         };
 
@@ -432,16 +378,12 @@ pub fn Using(comptime kit: type) type {
             }
         };
 
-        /// From the chart's menu to the next click on the water, in metres.
         const Measure = struct {
             from: ?[2]f32 = null,
             to: ?[2]f32 = null,
         };
 
-        /// Harbour, the live map: the port from the model's snapshots, the
-        /// vessels gliding between them, beside a panel of the selected ones.
         pub const HarbourMap = struct {
-            /// The page's ids, as a test reaches them through the tour's screens.
             pub const map = map_id;
             pub const split = split_id;
             pub const side_panel = side_panel_id;
@@ -465,22 +407,15 @@ pub fn Using(comptime kit: type) type {
             camera: Camera = .{},
             layers: std.EnumArray(Layer, bool) = .init(.{ .traffic = true, .tide = true, .weather = true, .cranes = false, .grid = false }),
             map_style: MapStyle = .chart,
-            /// Settings › Appearance › Map rendering sets it.
             rendering: MapRendering = .full,
-            /// The first pane's width: the map's.
             split_width: f32 = default_map_rect.width,
-            /// The side panel's width with the divider's, which dragging the
-            /// divider changes.
             panel_width: f32 = default_panel_width,
             selection: Selection = .{},
             speed: SpeedHistory = .{},
             lasso: LassoPath = .{},
-            /// A press with the mouse lassos instead of panning.
             lasso_by_mouse: bool = false,
-            /// Shift was pressed, so the next press lassos.
             lasso_armed: bool = false,
             chart_menu_open: bool = false,
-            /// Where the chart's menu was asked for, in metres.
             chart_menu_at: [2]f32 = .{ 0, 0 },
             measure: Measure = .{},
             placed: Placed = .{},
@@ -489,7 +424,6 @@ pub fn Using(comptime kit: type) type {
             gust_tenths: u16 = 0,
             weather_readings: u32 = 0,
 
-            /// Declares the page into the tour's stage.
             pub fn declare(self: *HarbourMap, ui: *Ui, shell: *const Shell) void {
                 const map_rect = ui.rectOf(map_id) orelse default_map_rect;
                 if (self.camera.zoom == 0) self.camera = .fit(map_rect);
@@ -545,7 +479,7 @@ pub fn Using(comptime kit: type) type {
                     } else self.select(.{});
                 }
                 const snapshot = shell.port.snapshot;
-                if (ui.clicked(hold_id)) if (self.primary(snapshot)) |held| {
+                if (ui.clicked(hold_id)) if (self.soleSelectedVessel(snapshot)) |held| {
                     if (holdable(held)) _ = shell.port.submit(.{ .hold = .{ .vessel = held.serial } });
                 };
                 if (ui.clicked(hold_all_id)) for (self.selection.slice()) |serial| {
@@ -560,8 +494,7 @@ pub fn Using(comptime kit: type) type {
                 self.speed = .{};
             }
 
-            /// Selects the vessel `serial` alone, so the side panel shows her
-            /// when the map is next declared.
+            /// Selects `serial` alone, so the side panel shows her when the map is next declared.
             ///
             /// ```zig
             /// tour.screens.harbour_map.showVessel(berth.occupant);
@@ -571,15 +504,11 @@ pub fn Using(comptime kit: type) type {
                 self.select(.only(serial));
             }
 
-            /// The one vessel selected, while the snapshot still has it.
-            fn primary(self: *const HarbourMap, snapshot: *const Snapshot) ?*const Vessel {
+            fn soleSelectedVessel(self: *const HarbourMap, snapshot: *const Snapshot) ?*const Vessel {
                 if (self.selection.count != 1) return null;
                 return snapshot.vesselBySerial(self.selection.serials[0]);
             }
 
-            /// A pen, or the mouse after Shift or with the lasso chip, draws
-            /// a lasso; every other press is declined, so it pans, zooms,
-            /// taps or asks for the menu as it would without one.
             fn recognizeLasso(self: *HarbourMap, ui: *Ui) void {
                 var events = ui.pointerEvents(map_id);
                 while (events.next()) |event| switch (event) {
@@ -626,7 +555,7 @@ pub fn Using(comptime kit: type) type {
             }
 
             fn sampleSpeed(self: *HarbourMap, snapshot: *const Snapshot) void {
-                const sampled = self.primary(snapshot) orelse return;
+                const sampled = self.soleSelectedVessel(snapshot) orelse return;
                 if (self.speed.serial != sampled.serial) self.speed = .{ .serial = sampled.serial };
                 if (self.speed.count != 0 and self.speed.sampled_at == snapshot.now) return;
                 self.speed.sampled_at = snapshot.now;
@@ -693,10 +622,9 @@ pub fn Using(comptime kit: type) type {
                 zoomButtons(ui, shell);
             }
 
-            /// In cells the sea is its deep color alone, since no text color keeps
-            /// its contrast along a whole gradient.
+            /// In cells, no text color keeps its contrast along a gradient.
             fn water(self: *const HarbourMap, ui: *Ui, map_rect: zui.Rect, look: Look, light: Light) void {
-                const at = self.camera.rectToLocal(map_rect, .{ .x = chart_world.x, .y = chart_world.y, .width = chart_world.width, .height = -chart_world.y });
+                const at = self.camera.rectToLocal(map_rect, .{ .x = chart_world_metres.x, .y = chart_world_metres.y, .width = chart_world_metres.width, .height = -chart_world_metres.y });
                 const gradient: Ui.Gradient = .{ .from = light.sea(true), .to = light.sea(false), .angle = std.math.pi / 2.0 };
                 var decoration: Ui.Decoration = .{ .background = if (look.gradient or in_cells) gradient.from else gradient.meanColor() };
                 var effects: Ui.Effects = .{};
@@ -712,7 +640,6 @@ pub fn Using(comptime kit: type) type {
                 placeBox(ui, at, decoration, if (effects.gradient != null) &effects else null, 1);
             }
 
-            /// In cells, the sea as a coarse chart: rows of waves.
             fn waveGlyphs(self: *const HarbourMap, ui: *Ui, shell: *const Shell, map_rect: zui.Rect, light: Light) void {
                 const glyph = cellSize();
                 const quay = self.camera.toLocal(map_rect, .{ 0, 0 })[1];
@@ -733,8 +660,8 @@ pub fn Using(comptime kit: type) type {
             fn land(self: *const HarbourMap, ui: *Ui, shell: *const Shell, map_rect: zui.Rect, look: Look, light: Light) void {
                 const colors = shell.colors;
                 const ground = light.land();
-                placeBox(ui, self.camera.rectToLocal(map_rect, .{ .x = chart_world.x, .y = 0, .width = chart_world.width, .height = chart_world.y + chart_world.height }), .{ .background = ground }, null, 1);
-                const quay_line = self.camera.rectToLocal(map_rect, .{ .x = chart_world.x, .y = 0, .width = chart_world.width, .height = 0 });
+                placeBox(ui, self.camera.rectToLocal(map_rect, .{ .x = chart_world_metres.x, .y = 0, .width = chart_world_metres.width, .height = chart_world_metres.y + chart_world_metres.height }), .{ .background = ground }, null, 1);
+                const quay_line = self.camera.rectToLocal(map_rect, .{ .x = chart_world_metres.x, .y = 0, .width = chart_world_metres.width, .height = 0 });
                 placeBox(ui, .{ .x = quay_line.x, .y = quay_line.y, .width = quay_line.width, .height = 2 }, .{ .background = colors.get(.outline) }, null, 1);
                 const block = ground.mix(.black, 0.18);
                 for (0..2) |row| for (0..4) |column| {
@@ -780,10 +707,8 @@ pub fn Using(comptime kit: type) type {
                 }
             }
 
-            /// The draft the safe band is drawn for: the selected vessel's,
-            /// or that of the deepest bound in.
             fn referenceDraft(self: *const HarbourMap, snapshot: *const Snapshot) u16 {
-                if (self.primary(snapshot)) |selected| return selected.draft_decimetres;
+                if (self.soleSelectedVessel(snapshot)) |selected| return selected.draft_decimetres;
                 var deepest: u16 = 0;
                 for (snapshot.vesselList()) |listed| {
                     if (listed.motion == .at_sea or listed.phase == .working or listed.phase == .departing) continue;
@@ -900,7 +825,7 @@ pub fn Using(comptime kit: type) type {
                 var pulsing = false;
                 for (shell.port.snapshot.vesselList()) |*listed| {
                     const target = worldOf(listed.position_decimetres);
-                    if (listed.motion == .at_sea or !chart_world.contains(target)) {
+                    if (listed.motion == .at_sea or !chart_world_metres.contains(target)) {
                         self.counts.vessels_off_chart += 1;
                         continue;
                     }
@@ -928,9 +853,7 @@ pub fn Using(comptime kit: type) type {
                 if (pulsing and look.glows and !shell.reduced_motion) ui.requestFrame();
             }
 
-            /// The stress scenario's AIS targets, each where its number scatters
-            /// it on the chart, unclipped so that thousands of them start no
-            /// layer of their own on a renderer that starts one at each clip.
+            /// Unclipped: a renderer that starts a layer per clip would start thousands.
             fn stressTargets(self: *HarbourMap, ui: *Ui, shell: *const Shell, map_rect: zui.Rect) void {
                 const color = shell.colors.get(.on_surface_muted);
                 const inset = stress_target_side;
@@ -953,8 +876,6 @@ pub fn Using(comptime kit: type) type {
                 }
             }
 
-            /// The vessels the map tracks against those it draws, and the
-            /// stress scenario's rings against those the frame kept.
             fn stressNotice(self: *const HarbourMap, ui: *Ui, shell: *const Shell) void {
                 const colors = shell.colors;
                 const counts = self.counts;
@@ -978,9 +899,7 @@ pub fn Using(comptime kit: type) type {
                 }
             }
 
-            /// The stress scenario's range rings over the chart, which the
-            /// tour declares after the rest of its frame, so that the frame's
-            /// element limit drops them and nothing else.
+            /// Declared after the rest of the frame, so the element limit drops only the rings.
             pub fn declareStressRings(_: *const HarbourMap, ui: *Ui, shell: *const Shell) void {
                 if (shell.stress.range_rings == 0) return;
                 const map_rect = ui.rectOf(map_id) orelse return;
@@ -1066,9 +985,7 @@ pub fn Using(comptime kit: type) type {
                 _ = plate(ui, shell, map_rect, .{ end[0] + 6, end[1] + 6 }, text, look.label_corners, true);
             }
 
-            /// The tide, the safe band and the wind, frosted over the water. Its
-            /// captions and units are in the strongest text color, since the
-            /// water beneath shows through the frost.
+            /// The strongest text color, since the water shows through the frost.
             fn legend(self: *const HarbourMap, ui: *Ui, shell: *const Shell, look: Look, snapshot: *const Snapshot) void {
                 const colors = shell.colors;
                 const widgets = shell.widgets;
@@ -1117,29 +1034,29 @@ pub fn Using(comptime kit: type) type {
 
             fn minimapOverlay(self: *HarbourMap, ui: *Ui, shell: *const Shell, map_rect: zui.Rect) void {
                 var items: [most_minimap_items]zui.Rect = undefined;
-                items[0] = .{ .x = 0, .y = -chart_world.y, .width = chart_world.width, .height = chart_world.y + chart_world.height };
-                items[1] = .{ .x = -channel_half_width_metres - chart_world.x, .y = -channel_outer_metres - chart_world.y, .width = 2 * channel_half_width_metres, .height = channel_outer_metres };
+                items[0] = .{ .x = 0, .y = -chart_world_metres.y, .width = chart_world_metres.width, .height = chart_world_metres.y + chart_world_metres.height };
+                items[1] = .{ .x = -channel_half_width_metres - chart_world_metres.x, .y = -channel_outer_metres - chart_world_metres.y, .width = 2 * channel_half_width_metres, .height = channel_outer_metres };
                 var count: usize = 2;
                 for (port.berth_plans) |plan| {
                     const centre = worldOf(plan.centre_decimetres);
                     const length: f32 = @floatFromInt(plan.length_metres);
-                    items[count] = .{ .x = centre[0] - length / 2 - chart_world.x, .y = -berth_reach_metres / 2 - chart_world.y, .width = length, .height = berth_reach_metres };
+                    items[count] = .{ .x = centre[0] - length / 2 - chart_world_metres.x, .y = -berth_reach_metres / 2 - chart_world_metres.y, .width = length, .height = berth_reach_metres };
                     count += 1;
                 }
                 for (self.placed.points[0..self.placed.count]) |point| {
                     if (count == items.len) break;
                     const at = self.camera.toWorld(map_rect, .{ point[0] - map_rect.x, point[1] - map_rect.y });
-                    items[count] = .{ .x = at[0] - 100 - chart_world.x, .y = at[1] - 100 - chart_world.y, .width = 200, .height = 200 };
+                    items[count] = .{ .x = at[0] - 100 - chart_world_metres.x, .y = at[1] - 100 - chart_world_metres.y, .width = 200, .height = 200 };
                     count += 1;
                 }
                 const visible = self.camera.visible(map_rect);
-                var view: zui.Rect = .{ .x = visible.x - chart_world.x, .y = visible.y - chart_world.y, .width = visible.width, .height = visible.height };
+                var view: zui.Rect = .{ .x = visible.x - chart_world_metres.x, .y = visible.y - chart_world_metres.y, .width = visible.width, .height = visible.height };
                 ui.open(.{ .floating = .{ .anchor = .bottom_left, .attach_point = .bottom_left, .offset = .{ 12, -12 }, .z = overlay_layer, .clip = .target } });
                 defer ui.close();
                 const views = kit.zui_widgets_views.of(shell.widgets);
-                const moved = views.minimap(ui, minimap_id, .{ .size = .{ chart_world.width, chart_world.height }, .items = items[0..count] }, &view, .{ .label = shell.message(.harbour_map_chart_overview, .{}) });
+                const moved = views.minimap(ui, minimap_id, .{ .size = .{ chart_world_metres.width, chart_world_metres.height }, .items = items[0..count] }, &view, .{ .label = shell.message(.harbour_map_chart_overview, .{}) });
                 const moved_by_user = ui.pressed(minimap_id) or ui.focused(minimap_id) or ui.adjusted(minimap_id) != null;
-                if (moved and moved_by_user) self.camera.center = .{ view.x + chart_world.x + view.width / 2, view.y + chart_world.y + view.height / 2 };
+                if (moved and moved_by_user) self.camera.center = .{ view.x + chart_world_metres.x + view.width / 2, view.y + chart_world_metres.y + view.height / 2 };
             }
 
             fn sidePanel(self: *HarbourMap, ui: *Ui, shell: *const Shell, look: Look) void {
@@ -1152,7 +1069,7 @@ pub fn Using(comptime kit: type) type {
                 const area = shell.widgets.scrollArea(ui, side_panel_id, .{ .padding = .all(14), .child_gap = 8, .label = shell.message(.harbour_map_selected_vessels, .{}) });
                 defer area.end(ui);
                 const snapshot = shell.port.snapshot;
-                if (self.primary(snapshot)) |selected| {
+                if (self.soleSelectedVessel(snapshot)) |selected| {
                     self.vesselPanel(ui, shell, selected);
                 } else if (self.selection.count > 1) {
                     self.selectionPanel(ui, shell, snapshot);
@@ -1240,19 +1157,15 @@ pub fn Using(comptime kit: type) type {
             }
         };
 
-        /// The range rings the last frame's element limit dropped: those
-        /// past it, since the rings are the frame's last elements.
+        /// Assumes the rings are the frame's last elements.
         fn stressRingsDropped(shell: *const Shell) u32 {
             const diagnostics = shell.perf.diagnostics;
             if (!diagnostics.exceeded.contains(.max_elements)) return 0;
             return @min(shell.stress.range_rings, diagnostics.needed.get(.max_elements) -| @as(u32, @intCast(Ui.limits.max_elements)));
         }
 
-        /// AIS's triangle turned to the heading where transforms are drawn;
-        /// otherwise an eight-way glyph: a hull and its bow, or an arrow in
-        /// cells, on a fill of its own.
         fn marker(ui: *Ui, shell: *const Shell, look: Look, listed: *const Vessel) void {
-            const eighth = eighthOf(listed.heading);
+            const eighth = nearestCompassEighth(listed.heading);
             if (in_cells) {
                 const arrow_colors = cellMarkerColors(shell.colors, listed);
                 ui.open(.{ .decoration = .{ .background = arrow_colors.fill } });
@@ -1295,8 +1208,6 @@ pub fn Using(comptime kit: type) type {
             _ = shell.widgets.button(ui, zoom_out_id, "-", .{ .width = .fixed(34), .variant = .secondary });
         }
 
-        /// A label on a plate at `at`, from the map's top-left, when it fits
-        /// inside the map; false, with nothing declared, when it does not.
         fn plate(ui: *Ui, shell: *const Shell, map_rect: zui.Rect, at: [2]f32, content: []const u8, corners: zui.CornerShape, strong: bool) bool {
             const style = withoutWrap(shell.style(if (strong) .caption else .tiny, shell.colors.get(.on_surface)));
             const padding: [2]f32 = if (in_cells) .{ 0, 0 } else .{ 4, 1 };
@@ -1314,8 +1225,6 @@ pub fn Using(comptime kit: type) type {
             return true;
         }
 
-        /// A caption, then whatever the caller declares at the row's end,
-        /// then `ui.close()`.
         fn panelRow(ui: *Ui, shell: *const Shell, name: []const u8) void {
             ui.open(.{ .layout = .{ .sizing = .{ .width = .grow }, .child_gap = 6, .child_alignment = .{ .y = .center } } });
             ui.open(.{ .layout = .{ .sizing = .{ .width = .grow } } });
@@ -1323,8 +1232,6 @@ pub fn Using(comptime kit: type) type {
             ui.close();
         }
 
-        /// A caption, then whatever the caller declares beside it, then
-        /// `ui.close()`.
         fn legendRow(ui: *Ui, shell: *const Shell, name: []const u8) void {
             ui.open(.{ .layout = .{ .child_gap = 6, .child_alignment = .{ .y = .center } } });
             legendLabel(ui, shell, name);
@@ -1348,8 +1255,6 @@ pub fn Using(comptime kit: type) type {
             });
         }
 
-        /// A berth on the map, from its top-left: its length along the quay,
-        /// across the quay's line, so a vessel alongside lies inside it.
         fn berthRect(camera: Camera, map_rect: zui.Rect, plan: port.BerthPlan) zui.Rect {
             const local = camera.toLocal(map_rect, worldOf(plan.centre_decimetres));
             const height = @max(berth_reach_metres * camera.zoom, berth_least_height);
@@ -1412,9 +1317,6 @@ pub fn Using(comptime kit: type) type {
 
         const SafeBand = struct { open: bool, share: f32 };
 
-        /// The share of the channel's width a vessel of `draft_decimetres`
-        /// may use now: all of it with water to spare, narrowing as the tide
-        /// falls, and none without water.
         fn safeBand(snapshot: *const Snapshot, draft_decimetres: u16) SafeBand {
             if (!snapshot.hasWater(draft_decimetres, snapshot.now)) return .{ .open = false, .share = 0 };
             const depth: i64 = @as(i64, port.channel_depth_decimetres) * 100 + snapshot.tide_millimetres;
@@ -1507,7 +1409,6 @@ pub fn Using(comptime kit: type) type {
             return messages_module.plainText(messages, key);
         }
 
-        /// "MV Aster Meridian, container ship, approaching berth 3".
         fn describe(messages: *Messages, listed: *const Vessel) []const u8 {
             const doing = messages_module.plainText(messages, switch (listed.phase) {
                 .announced, .requested, .accepted => Messages.Key.harbour_map_doing_inbound,

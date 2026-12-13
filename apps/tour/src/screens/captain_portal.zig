@@ -13,7 +13,6 @@ const Date = zui_widgets_data.Date;
 const Time = zui_widgets_data.Time;
 const TideWindow = port_feed.TideWindow;
 
-/// The port counts its seconds from midnight of this day.
 pub const first_port_day: Date = .{ .year = 2026, .month = 12, .day = 1 };
 const seconds_per_day = port.seconds_per_day;
 const seconds_per_hour = std.time.s_per_hour;
@@ -21,8 +20,6 @@ const port_time_ahead_of_utc = seconds_per_hour;
 const arrival_step_minutes = 15;
 const captain_vessels_most = 8;
 const vessel_label_capacity = 40;
-/// The requests and drafts *My requests* keeps; a new one past them takes
-/// the oldest one's place.
 pub const requests_most = 4;
 const contact_capacity = 96;
 const notes_capacity = 240;
@@ -36,7 +33,7 @@ const side_column_width = 360;
 const voyage_column_width = 320;
 const centimetres_per_second_per_knot = 51.444;
 const decimetres_per_nautical_mile = 18_520;
-/// Within this many minutes of her booking a ship is on schedule.
+/// Minutes early or late that still count as on schedule.
 const on_schedule_minutes = 5;
 const tariff_url = "https://saltmere.example/tariff";
 
@@ -94,51 +91,37 @@ const ids = zui.ids(.{
     "captain.line_color",
 });
 
-/// The request form's scroll area, holding every field.
 pub const request_form_id = ids.@"captain.request";
-/// The *Vessel* dropdown of the captain's own vessels.
 pub const vessel_id = ids.@"captain.vessel";
 pub const arrival_date_id = ids.@"captain.arrival_date";
 pub const arrival_time_id = ids.@"captain.arrival_time";
 pub const cargo_id = ids.@"captain.cargo";
-/// The `numberStepper` of the tugs she asks for.
 pub const tugs_id = ids.@"captain.tugs";
-/// The disclosure of the dangerous goods, and the drop zone it opens for
-/// their manifest.
 pub const dangerous_goods_id = ids.@"captain.dangerous_goods";
 pub const manifest_drop_id = ids.@"captain.dg_manifest";
-/// The contact's `textField`.
 pub const contact_id = ids.@"captain.contact";
 pub const notes_id = ids.@"captain.notes";
-/// The checkbox accepting the tariff, and its link.
 pub const tariff_id = ids.@"captain.tariff";
 pub const tariff_link_id = ids.@"captain.tariff_link";
 pub const save_id = ids.@"captain.save";
 pub const submit_id = ids.@"captain.submit";
-/// *My requests*, the side column; each entry is `requestEntryId(index)`.
 pub const requests_id = ids.@"captain.requests";
 pub const tide_chart_id = ids.@"captain.tide_chart";
-/// The voyage plan's `calendar` of the passage.
 pub const passage_id = ids.@"captain.passage";
 pub const delay_reason_id = ids.@"captain.delay_reason";
 pub const delay_date_id = ids.@"captain.delay_date";
 pub const delay_time_id = ids.@"captain.delay_time";
 pub const report_delay_id = ids.@"captain.report_delay";
 pub const speed_chart_id = ids.@"captain.speed_chart";
-/// The `colorPicker` of the operator's line color.
 pub const line_color_id = ids.@"captain.line_color";
 
-/// The strip under the title bar that shows while the portal does, and its
-/// button back to the harbourmaster's pages.
 pub const role_strip_id: zui.Id = .of("role_strip");
 pub const role_strip_switch_id = role_strip_id.child("switch");
 
-/// An entry of *My requests*; a draft's *Open* button is its `child("open")`.
 pub fn requestEntryId(index: usize) zui.Id {
     return .indexed("captain.request_entry", index);
 }
 
-/// What she carries, as the request names it.
 pub const Cargo = enum {
     containers,
     bulk,
@@ -155,11 +138,9 @@ pub const Cargo = enum {
     }
 };
 
-/// Why a master reports her ship late.
 pub const DelayReason = enum { weather, engine, cargo_work, waiting_for_orders };
 
-/// Text kept in fixed bytes, cut at a character boundary when it is longer.
-fn Kept(comptime capacity: usize) type {
+fn FixedUtf8Text(comptime capacity: usize) type {
     return struct {
         const Self = @This();
 
@@ -179,7 +160,6 @@ fn Kept(comptime capacity: usize) type {
     };
 }
 
-/// The fields of a berth request that are not its texts.
 pub const Form = struct {
     serial: u32 = 0,
     arrival_date: Date = first_port_day,
@@ -190,36 +170,28 @@ pub const Form = struct {
     fresh_water: bool = false,
     shore_power: bool = true,
     dangerous_goods_open: bool = false,
-    manifest: Kept(manifest_name_capacity) = .{},
+    manifest: FixedUtf8Text(manifest_name_capacity) = .{},
     tariff_accepted: bool = false,
 };
 
-/// A draft is kept for the session only; a sent request is the port's.
 pub const RequestStatus = enum { draft, sent };
 
-/// The berth and the time the harbourmaster gave a request.
 pub const Confirmation = struct { berth: u8, at: u32 };
 
-/// A request of *My requests*: a draft kept for the session, or one sent
-/// to the port, whose state the model reports.
 pub const Request = struct {
     status: RequestStatus,
     form: Form,
-    contact: Kept(contact_capacity) = .{},
-    notes: Kept(notes_capacity) = .{},
+    contact: FixedUtf8Text(contact_capacity) = .{},
+    notes: FixedUtf8Text(notes_capacity) = .{},
     arrival: u32,
     refusal: ?port.Refusal = null,
     confirmation: ?Confirmation = null,
 };
 
-/// What a reported delay did to her tide window.
 pub const DelayOutcome = union(enum) {
     none,
-    /// She still arrives before the window she had closes.
     kept: TideWindow,
-    /// She arrives after it closes; `next` is the one she makes instead.
     lost: struct { window: TideWindow, next: ?TideWindow },
-    /// She had no tide window before the delay either.
     no_window,
     refused: port.Refusal,
 };
@@ -246,7 +218,6 @@ const SpeedSamples = struct {
     }
 };
 
-/// The vessels whose masters use the portal, in the snapshot's order.
 const CaptainVessels = struct {
     vessels: [captain_vessels_most]*const port.Vessel = undefined,
     count: usize = 0,
@@ -278,14 +249,11 @@ const CaptainVessels = struct {
     }
 };
 
-/// The captain's vessel, as the role strip names her: the first whose
-/// master uses the portal, or none.
 pub fn captainVessel(snapshot: *const port_feed.Snapshot) ?*const port.Vessel {
     const found: CaptainVessels = .of(snapshot);
     return if (found.count == 0) null else found.vessels[0];
 }
 
-/// `seconds` of port time as the clock shows them under `units`.
 const Clock = struct {
     hour: u32,
     minute: u32,
@@ -330,7 +298,6 @@ fn knotsOf(centimetres_per_second: u16) f32 {
     return @as(f32, @floatFromInt(centimetres_per_second)) / centimetres_per_second_per_knot;
 }
 
-/// The port's seconds at `time` on `date`; null before the port's first day.
 fn secondsAt(date: Date, time: Time) ?u32 {
     const day = date.dayNumber() - first_port_day.dayNumber();
     if (day < 0) return null;
@@ -364,14 +331,7 @@ pub fn Using(comptime kit: type) type {
     const Shell = kit.Shell;
     const views_of = kit.zui_widgets_views.of;
     return struct {
-        /// The captain portal: the same Berthline in the master's role.
-        /// *Request a berth* files her request with the port, and *My
-        /// requests* follows it to the harbourmaster's confirmation; the
-        /// *Voyage plan* shows her passage as the model sails it, and
-        /// reports a delay. Both pages share her vessel and her draft.
         pub const CaptainPortal = struct {
-            /// The pages' element ids and types, for a test or a page that
-            /// reaches into the portal.
             pub const parts = portal_file;
 
             run: u32 = 0,
@@ -382,7 +342,6 @@ pub fn Using(comptime kit: type) type {
             notes: zui_widgets.EditableText = .{ .buffer = &.{} },
             requests: [requests_most]Request = undefined,
             request_count: usize = 0,
-            /// The tour's command ring was full when *Submit* was chosen.
             submit_refused: bool = false,
             tariff_opened: bool = false,
             choosing_manifest: bool = false,
@@ -393,35 +352,26 @@ pub fn Using(comptime kit: type) type {
             delay_reason: DelayReason = .weather,
             delay_date: Date = first_port_day,
             delay_time: Time = .{ .hour = 12, .minute = 0 },
-            /// The delay sent and not yet answered, with the window she had.
             delay_pending: ?struct { serial: u32, window: ?TideWindow } = null,
             delay_outcome: DelayOutcome = .none,
             speeds: SpeedSamples = .{},
-            /// The operator's line color, which the Harbour map draws her
-            /// track in.
             line_color: zui.Color = line_colors[0],
             followed_this_frame: bool = false,
 
-            /// Points the texts at their buffers; the portal stays put from
-            /// here on.
             pub fn init(portal: *CaptainPortal) void {
                 portal.contact = .init(&portal.contact_bytes, "");
                 portal.notes = .init(&portal.notes_bytes, "");
             }
 
-            /// The requests and drafts *My requests* lists, oldest first.
             pub fn requestList(portal: *const CaptainPortal) []const Request {
                 return portal.requests[0..portal.request_count];
             }
 
-            /// Follows the port on frames that showed neither page.
             pub fn afterFrame(portal: *CaptainPortal, _: *const Ui, shell: *const Shell) void {
                 if (!portal.followed_this_frame) portal.follow(shell);
                 portal.followed_this_frame = false;
             }
 
-            /// *Request a berth*: her vessel, arrival, cargo, services,
-            /// dangerous goods and contact, with *My requests* beside.
             pub fn declareRequest(portal: *CaptainPortal, ui: *Ui, shell: *const Shell) void {
                 portal.followOnce(shell);
                 var vessels: CaptainVessels = .of(shell.port.snapshot);
@@ -433,8 +383,6 @@ pub fn Using(comptime kit: type) type {
                 portal.requestsColumn(ui, shell, vessel);
             }
 
-            /// *Voyage plan*: her route and passage, her progress as the
-            /// model sails her, a delay to report, and her speed.
             pub fn declareVoyagePlan(portal: *CaptainPortal, ui: *Ui, shell: *const Shell) void {
                 portal.followOnce(shell);
                 var vessels: CaptainVessels = .of(shell.port.snapshot);
@@ -452,8 +400,6 @@ pub fn Using(comptime kit: type) type {
                 portal.followed_this_frame = true;
             }
 
-            /// Takes in the port's events and state since the frame before:
-            /// refusals, the delay's answer, confirmations and her speed.
             fn follow(portal: *CaptainPortal, shell: *const Shell) void {
                 const snapshot = shell.port.snapshot;
                 if (snapshot.run != portal.run) portal.restart(snapshot.run);
@@ -648,7 +594,7 @@ pub fn Using(comptime kit: type) type {
                     ui.open(.{ .layout = .{ .sizing = .{ .width = .grow }, .child_gap = 8, .child_alignment = .{ .y = .center } } });
                     defer ui.close();
                     shell.spacer(ui);
-                    if (widgets.button(ui, save_id, shell.message(.captain_save_draft, .{}), .{ .variant = .secondary })) portal.keep(.draft, arrival orelse snapshot.now);
+                    if (widgets.button(ui, save_id, shell.message(.captain_save_draft, .{}), .{ .variant = .secondary })) portal.keepFormAsRequest(.draft, arrival orelse snapshot.now);
                     if (widgets.button(ui, submit_id, shell.message(.captain_submit, .{}), .{ .disabled = !problems.none() })) portal.submit(shell, arrival.?);
                 }
                 if (problems.already_filed) widgets.labelWith(ui, shell.message(.captain_already_filed, .{}), .{ .role = .caption, .tone = .muted });
@@ -690,12 +636,10 @@ pub fn Using(comptime kit: type) type {
 
             fn submit(portal: *CaptainPortal, shell: *const Shell, arrival: u32) void {
                 portal.submit_refused = !shell.port.submit(.{ .request_berth = .{ .vessel = portal.form.serial, .eta = arrival, .tugs = portal.form.tugs } });
-                if (!portal.submit_refused) portal.keep(.sent, arrival);
+                if (!portal.submit_refused) portal.keepFormAsRequest(.sent, arrival);
             }
 
-            /// Keeps the form in *My requests*, in place of the vessel's
-            /// draft, or of the oldest entry once they are full.
-            fn keep(portal: *CaptainPortal, status: RequestStatus, arrival: u32) void {
+            fn keepFormAsRequest(portal: *CaptainPortal, status: RequestStatus, arrival: u32) void {
                 const slot = for (portal.requests[0..portal.request_count], 0..) |request, index| {
                     if (request.form.serial == portal.form.serial and request.status == .draft) break index;
                 } else slot: {
@@ -736,14 +680,11 @@ pub fn Using(comptime kit: type) type {
                 tideChart(ui, shell, vessel, portal.chartedTime(charted) orelse snapshot.now);
             }
 
-            /// The confirmed time of `charted`, else its arrival, else the
-            /// form's arrival.
             fn chartedTime(portal: *const CaptainPortal, charted: ?*const Request) ?u32 {
                 const request = charted orelse return secondsAt(portal.form.arrival_date, portal.form.arrival_time);
                 return if (request.confirmation) |confirmation| confirmation.at else request.arrival;
             }
 
-            /// True when its *Open* is chosen.
             fn requestEntry(ui: *Ui, shell: *const Shell, request: *const Request, index: usize) bool {
                 const widgets = shell.widgets;
                 const colors = shell.colors;
@@ -832,8 +773,6 @@ pub fn Using(comptime kit: type) type {
                 portal.delayReport(ui, shell, vessel);
             }
 
-            /// How much of her passage she has sailed, in whole percent, so
-            /// the bar moves only as often as that changes.
             fn passageDone(portal: *const CaptainPortal, snapshot: *const port_feed.Snapshot, vessel: *const port.Vessel) f32 {
                 const departed: i64 = (portal.passage.start.dayNumber() - first_port_day.dayNumber()) * seconds_per_day;
                 const passage = @as(i64, vessel.estimated_eta) - departed;
@@ -956,7 +895,6 @@ pub fn Using(comptime kit: type) type {
             };
         }
 
-        /// The longest of the readout's three sayings, to reserve its width.
         fn runningWidest(messages: *const Messages, behind_bytes: *[Messages.capacity(.captain_minutes_behind)]u8, ahead_bytes: *[Messages.capacity(.captain_minutes_ahead)]u8) []const u8 {
             var widest = messages_module.plainText(messages, .captain_on_schedule);
             for ([_][]const u8{ messages.textInto(.captain_minutes_behind, .{ .minutes = 888 }, behind_bytes), messages.textInto(.captain_minutes_ahead, .{ .minutes = 888 }, ahead_bytes) }) |candidate| {
@@ -970,9 +908,6 @@ pub fn Using(comptime kit: type) type {
             shell.widgets.readout(ui, id, .{ .widest = Clock.widest(shell.units), .label = label }, "{d:0>2}:{d:0>2}{s}", .{ clock.hour, clock.minute, clock.suffix });
         }
 
-        /// The tide over twelve hours around `around` against the water
-        /// she needs, from the same rule the harbourmaster's Schedule
-        /// plans by.
         fn tideChart(ui: *Ui, shell: *const Shell, vessel: *const port.Vessel, around: u32) void {
             const snapshot = shell.port.snapshot;
             const tide = snapshot.scenario().tide;

@@ -26,25 +26,19 @@ const auto_scroll_edge = 40;
 const auto_scroll_step = 10;
 const port_time_ahead_of_utc = std.time.s_per_hour;
 const seconds_per_day = std.time.s_per_day;
-/// What the berth plan assumes of a call it books: two cranes, each moving
-/// a container in a minute and a half.
+/// Two cranes, a move each 90 s.
 const planned_cranes_per_call = 2;
 const planned_seconds_per_crane_move = 90;
-/// The Timeline's deep-water row shows when a vessel of this draft has water.
 const deep_water_draft_decimetres = 130;
 const timeline_markers_most = 8;
-/// The timeline labels its unit as minutes and seconds; given the day's
-/// minutes, its labels read as the clock.
+/// Timeline labels read minutes:seconds; fed the day's minutes they read as the clock.
 const minutes_per_day = seconds_per_day / 60;
 const timeline_ranges_most = 12;
 
-/// A berth takes a vessel this much shorter than its quay, and this much
-/// shallower than its depth alongside, as the port's planner allows.
+/// Matches the port planner's margins.
 const quay_margin_metres = 20;
 const berth_depth_margin_decimetres = 5;
 
-/// The board's columns, left to right: the three the harbourmaster plans,
-/// then the four the ships report.
 pub const Column = enum(u8) {
     requested,
     inbound,
@@ -57,8 +51,6 @@ pub const Column = enum(u8) {
     pub const planned = [_]Column{ .requested, .inbound, .approach_queue };
     pub const reported = [_]Column{ .pilot, .berthing, .working_cargo, .departing };
 
-    /// The column a vessel in `phase` shows in: none before its master
-    /// files a request, nor once it has sailed.
     pub fn of(phase: port.Phase) ?Column {
         return switch (phase) {
             .announced, .departed => null,
@@ -78,7 +70,6 @@ pub const Column = enum(u8) {
         };
     }
 
-    /// The harbourmaster moves these cards; the ships move the others.
     pub fn isPlanned(column: Column) bool {
         return column.index() <= Column.approach_queue.index();
     }
@@ -111,52 +102,35 @@ const ids = zui.ids(.{
     "schedule.toasts",
 });
 
-/// The Board: both halves and their columns.
 pub const board_id = ids.@"schedule.board";
-/// The tabs that choose between the Board and the Timeline.
 pub const tabs_id = ids.@"schedule.tabs";
-/// The Timeline: a row for deep water, then one per berth.
 pub const timeline_id = ids.@"schedule.timeline";
-/// The *Clear to approach* dialog; its panel is `clear_dialog_id.child("panel")`.
 pub const clear_dialog_id = ids.@"schedule.clear";
-/// The dialog's `dropdown` of the berths long and deep enough.
 pub const clear_berth_id = ids.@"schedule.clear.berth";
-/// The dialog's `numberStepper` of tugs, from the rules' least.
 pub const clear_tugs_id = ids.@"schedule.clear.tugs";
-/// The dialog's buttons: cancel withdraws, queue gives the vessel its
-/// berth and its place, confirm clears it to approach.
 pub const clear_cancel_id = ids.@"schedule.clear.cancel";
 pub const clear_queue_id = ids.@"schedule.clear.queue";
 pub const clear_confirm_id = ids.@"schedule.clear.confirm";
-/// The banner that says why the port refused one of this page's commands.
 pub const refusal_banner_id = ids.@"schedule.refusal";
-/// A card's `contextMenu`.
 pub const card_menu_id = ids.@"schedule.menu";
-/// The page's toasts: *Undo* after a clearance, and messages sent.
 pub const toasts_id = ids.@"schedule.toasts";
 
-/// A column of the Board, as wide as every other, whatever it holds.
 pub fn columnId(column: Column) zui.Id {
     return .indexed("schedule.column", column.index());
 }
 
-/// A column's list of cards, which scrolls on its own and takes drops.
 pub fn columnListId(column: Column) zui.Id {
     return columnId(column).child("list");
 }
 
-/// Why a drop on `column` is refused, while the refusal shows.
 pub fn refusedDropId(column: Column) zui.Id {
     return columnId(column).child("refused");
 }
 
-/// A vessel's card, whichever column it is in.
 pub fn cardId(serial: u32) zui.Id {
     return .indexed("schedule.card", serial);
 }
 
-/// A berth that takes the vessel, and the window, the tugs and the pilots
-/// clearing it to approach needs.
 pub const ApproachPlan = struct {
     fitting_berths: [port.berth_count]u8 = undefined,
     fitting_count: u8 = 0,
@@ -169,7 +143,6 @@ pub const ApproachPlan = struct {
     }
 };
 
-/// Why a vessel cannot be planned in: the first rule it fails.
 pub const ApproachConflict = union(enum) {
     too_long: struct { longest_taken_metres: u16 },
     too_deep: struct { deepest_taken_decimetres: u16 },
@@ -188,10 +161,6 @@ pub fn berthFits(vessel: port.Vessel, berth: u8) bool {
     return vessel.length_metres + quay_margin_metres <= plan.length_metres and vessel.draft_decimetres + berth_depth_margin_decimetres <= plan.depth_decimetres;
 }
 
-/// The conflict check a drop into the Approach queue runs: the berths'
-/// length and depth against the vessel's, its draft against the tide, the
-/// forecast wind at its window against the berthing limit, and the tugs
-/// free against those the rules ask in that wind.
 pub fn checkApproach(snapshot: *const port_feed.Snapshot, vessel: port.Vessel) ApproachCheck {
     var fitting: [port.berth_count]u8 = undefined;
     var fitting_count: u8 = 0;
@@ -220,7 +189,6 @@ pub fn checkApproach(snapshot: *const port_feed.Snapshot, vessel: port.Vessel) A
     return .{ .clear = plan };
 }
 
-/// The conflict as a harbourmaster would say it, in the catalog's own buffer.
 pub fn describeConflict(messages: *Messages, conflict: ApproachConflict, units: Units) []const u8 {
     switch (conflict) {
         .too_long => |too_long| return messages.text(.schedule_conflict_too_long, .{ .length = too_long.longest_taken_metres }),
@@ -240,7 +208,6 @@ pub fn describeConflict(messages: *Messages, conflict: ApproachConflict, units: 
     }
 }
 
-/// What a refusal of the model means for the vessel, as the banner says it.
 pub fn describeRefusal(messages: *const Messages, refusal: port.Refusal) []const u8 {
     return switch (refusal) {
         inline else => |named| messages_module.plainText(messages, @field(Messages.Key, "schedule_refusal_" ++ @tagName(named))),
@@ -287,8 +254,6 @@ const CardDrag = struct { serial: u32 };
 
 const Tab = enum { board, timeline };
 
-/// Each column's vessels this frame, in the order the column shows them,
-/// as indices into the snapshot's vessels.
 const Board = struct {
     lists: [column_count][vessel_capacity]u16 = undefined,
     counts: [column_count]u16 = @splat(0),
@@ -331,7 +296,6 @@ const Board = struct {
 
 const Place = struct { column: Column, position: usize };
 
-/// The serials each column showed last frame, to see a card leave it.
 const Shown = struct {
     serials: [column_count][vessel_capacity]u32 = undefined,
     counts: [column_count]u16 = @splat(0),
@@ -341,17 +305,14 @@ const Shown = struct {
     }
 };
 
-/// The room a card left in its column, closing on a spring.
 const Gap = struct {
     column: Column,
     serial: u32,
-    /// The card it stood before, or 0 at the column's end.
     before: u32,
     height: f32,
     started: bool = false,
 };
 
-/// Where a card arrived, and whether it is still opening its room there.
 const CardMotion = struct {
     column_after_one: u8,
     entering: bool,
@@ -389,7 +350,6 @@ const RefusedDrop = struct {
     }
 };
 
-/// The page, declared through `kit`, the tour's `Kit`.
 pub fn Using(comptime kit: type) type {
     const Ui = kit.Ui;
     const Shell = kit.Shell;
@@ -400,13 +360,7 @@ pub fn Using(comptime kit: type) type {
         else => false,
     };
     return struct {
-        /// Berthline's berth plan. The harbourmaster plans the first three
-        /// columns, by dragging cards or by keyboard, under the port's
-        /// conflict check; the ships move their own cards through the
-        /// other four, from the phases the model reports.
         pub const Schedule = struct {
-            /// The page's columns, element ids and conflict check, for a
-            /// test or a page that reaches into the Schedule.
             pub const parts = schedule_file;
 
             tab: Tab = .board,
@@ -420,15 +374,11 @@ pub fn Using(comptime kit: type) type {
             refused: RefusedDrop = .{},
             refusal_bytes: [refusal_capacity]u8 = undefined,
             refusal_len: u16 = 0,
-            /// The vessels this page sent commands for, newest last, whose
-            /// refusals the banner reports.
             commanded: [commanded_capacity]u32 = @splat(0),
             commanded_next: usize = 0,
             menu_open: bool = false,
             menu_serial: u32 = 0,
-            /// The queue position a drag over the Approach queue would take.
             drop_position: usize = 0,
-            /// A card the keyboard moved focus to, scrolled into view.
             focus_serial: ?u32 = null,
             toast_storage: [4]zui_widgets.ToastEntry = undefined,
             toasts: zui_widgets.ToastQueue = undefined,
@@ -483,8 +433,6 @@ pub fn Using(comptime kit: type) type {
                 frontWarning(ui, shell);
             }
 
-            /// The next front the forecast holds, while it is still to come
-            /// or blowing.
             fn frontWarning(ui: *Ui, shell: *const Shell) void {
                 const snapshot = shell.port.snapshot;
                 const front = for (snapshot.scenario().fronts) |candidate| {
@@ -529,8 +477,6 @@ pub fn Using(comptime kit: type) type {
 
             const Verdict = enum { none, accepts, refused };
 
-            /// Whether `column` takes the vessel `serial` dragged over it, and
-            /// if the conflict check refuses it, why.
             fn verdictOf(shell: *const Shell, serial: u32, column: Column) struct { Verdict, []const u8 } {
                 const vessel = shell.port.snapshot.vesselBySerial(serial) orelse return .{ .none, "" };
                 return switch (column) {
@@ -612,9 +558,6 @@ pub fn Using(comptime kit: type) type {
                 return dragged;
             }
 
-            /// Where a drag would land among the queue's cards, from their
-            /// places last frame, and scrolls the list while the pointer
-            /// rests near its top or bottom.
             fn trackDrop(page: *Schedule, ui: *Ui, shell: *const Shell, column: Column, dragged_serial: u32) void {
                 const pointer = ui.primaryPointer() orelse return;
                 if (column == .approach_queue) {
@@ -640,8 +583,7 @@ pub fn Using(comptime kit: type) type {
                 ui.requestFrame();
             }
 
-            /// Before any column is declared, so a card a drop moved is
-            /// declared once, where it went.
+            /// Runs before any column is declared, so a moved card is declared once, where it went.
             fn takeDrops(page: *Schedule, ui: *Ui, shell: *const Shell) void {
                 for (Column.planned) |column| {
                     const drop = ui.dropped(columnListId(column), CardDrag) orelse continue;
@@ -657,8 +599,6 @@ pub fn Using(comptime kit: type) type {
                 }
             }
 
-            /// Runs the conflict check, and opens the dialog for a vessel
-            /// that passes it or shows why one does not.
             fn planIn(page: *Schedule, ui: *Ui, shell: *const Shell, vessel: *const port.Vessel) void {
                 switch (vessel.phase) {
                     .requested, .accepted, .queued => {},
@@ -717,8 +657,6 @@ pub fn Using(comptime kit: type) type {
                 }
             }
 
-            /// Makes room close on a spring where a card left a column,
-            /// and remembers each column's cards for the next frame.
             fn openGapsWhereCardsLeft(page: *Schedule, ui: *Ui, shell: *const Shell) void {
                 const vessel_list = shell.port.snapshot.vesselList();
                 if (page.tab == .board and !shell.reduced_motion) {
@@ -752,8 +690,6 @@ pub fn Using(comptime kit: type) type {
                 return false;
             }
 
-            /// The gaps in `column` that stood before the card `serial`, or
-            /// with 0, those left at its end.
             fn declareGapsBefore(page: *Schedule, ui: *Ui, column: Column, serial: u32) void {
                 var index: usize = 0;
                 while (index < page.gap_count) {
@@ -781,7 +717,6 @@ pub fn Using(comptime kit: type) type {
                 return false;
             }
 
-            /// Returns where a pointer drags the card, if one does.
             fn declareCard(page: *Schedule, ui: *Ui, shell: *const Shell, column: Column, vessel: *const port.Vessel) ?[2]f32 {
                 const colors = shell.colors;
                 const id = cardId(vessel.serial);
@@ -832,8 +767,6 @@ pub fn Using(comptime kit: type) type {
                 return if (drag) |moving| moving.position else null;
             }
 
-            /// The height a card that just arrived in `column` opens to on
-            /// a spring, or null once it has its room.
             fn roomFor(ui: *Ui, shell: *const Shell, column: Column, id: zui.Id) ?f32 {
                 const motion = ui.state(id.child("motion"), CardMotion);
                 const arrived = motion.column_after_one != 0 and motion.column_after_one != column.index() + 1;
@@ -850,9 +783,6 @@ pub fn Using(comptime kit: type) type {
                 return height;
             }
 
-            /// Ctrl+Right moves a planned card on; Ctrl+Up and Down move a
-            /// queued one through the queue; Enter opens *Clear to
-            /// approach*; the arrows alone move between cards.
             fn handleCardKeys(page: *Schedule, ui: *Ui, shell: *const Shell) void {
                 const vessel_list = shell.port.snapshot.vesselList();
                 const place = for (vessel_list) |*vessel| {
@@ -875,8 +805,6 @@ pub fn Using(comptime kit: type) type {
                 }
             }
 
-            /// A requested vessel is accepted; an accepted or queued one
-            /// goes through the conflict check toward the dialog.
             fn advance(page: *Schedule, ui: *Ui, shell: *const Shell, vessel: *const port.Vessel) void {
                 switch (vessel.phase) {
                     .requested => page.send(shell, .{ .accept = .{ .vessel = vessel.serial } }),
@@ -901,7 +829,6 @@ pub fn Using(comptime kit: type) type {
                 ui.requestFocus(cardId(serial));
             }
 
-            /// The nearest column beside `place` that holds a card.
             fn focusBeside(page: *Schedule, ui: *Ui, shell: *const Shell, place: Place, direction: i8) void {
                 var column_index: isize = @intCast(place.column.index());
                 while (true) {
@@ -1021,15 +948,11 @@ pub fn Using(comptime kit: type) type {
                 ui.close();
             }
 
-            /// Accepts a vessel still requested, and queues it for `berth`.
             fn sendPlan(page: *Schedule, shell: *const Shell, vessel: *const port.Vessel, berth: u8) void {
                 if (vessel.phase == .requested) page.send(shell, .{ .accept = .{ .vessel = vessel.serial } });
                 if (vessel.phase != .queued or vessel.berth != berth) page.send(shell, .{ .queue = .{ .vessel = vessel.serial, .berth = berth } });
             }
 
-            /// A row of deep water for the day, then a row per berth: its
-            /// bookings as ranges, high waters and fronts as markers, and
-            /// the playhead at now.
             fn declareTimeline(ui: *Ui, shell: *const Shell) void {
                 const snapshot = shell.port.snapshot;
                 const views = views_of(shell.widgets);
@@ -1078,8 +1001,6 @@ pub fn Using(comptime kit: type) type {
 
             const Booking = struct { start: u32, end: u32 };
 
-            /// When a vessel holds its berth, as the plan expects it: from its
-            /// ETA, or its discharge so far, until its cargo is worked.
             fn bookingOf(snapshot: *const kit.port_feed.Snapshot, vessel: port.Vessel) ?Booking {
                 var cranes: u32 = 0;
                 for (snapshot.crane_berths) |crane_berth| cranes += @intFromBool(vessel.berth == crane_berth);
@@ -1103,8 +1024,6 @@ pub fn Using(comptime kit: type) type {
                 _ = views.timeline(ui, timeline_id.indexedChild("row", row), &playhead, .{ .duration = minutes_per_day, .ranges = ranges, .markers = markers, .step = 15, .label = label });
             }
 
-            /// `at` as minutes into the day that starts at `day_starts`, held
-            /// to that day.
             fn minuteOfDay(at: u32, day_starts: u32) f64 {
                 return @as(f64, @floatFromInt(@min(at -| day_starts, seconds_per_day))) / 60;
             }

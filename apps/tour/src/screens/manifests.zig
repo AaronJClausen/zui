@@ -11,12 +11,9 @@ const messages_module = @import("../messages.zig");
 const Messages = messages_module.Messages;
 const manifests_file = @This();
 
-/// Every crane move works a thousand of the manifest's lines, so a big
-/// ship's manifest runs to a million rows.
 pub const containers_per_move = 1000;
 pub const holds_per_vessel = 4;
 pub const bays_per_hold = 3;
-/// The containers customs holds or has looked at, across the port.
 pub const ledger_capacity = 64;
 const vessels_shown = 12;
 const selection_capacity = 64;
@@ -25,12 +22,8 @@ const seconds_per_crane_move = 90;
 const seconds_per_ramp_move = 60;
 const import_seconds = 1.5;
 const import_frame_seconds = 0.1;
-/// The most lines of an imported manifest Berthline keeps; past them, her
-/// manifest stays as the port has it.
 pub const imported_lines_capacity = 256;
-/// The largest manifest file Berthline reads.
 pub const import_file_capacity = 16 * 1024;
-/// Lines parsed after each frame, so a long file shows its progress.
 const import_lines_per_step = 32;
 const imported_contents_capacity = 24;
 const byte_order_mark = "\xEF\xBB\xBF";
@@ -71,35 +64,25 @@ const ids = zui.ids(.{
 });
 
 pub const toolbar_id = ids.@"manifests.toolbar";
-/// Opens the import panel, with its drop zone, `drop_id`.
 pub const import_id = ids.@"manifests.import";
 pub const release_id = ids.@"manifests.release";
 pub const hold_id = ids.@"manifests.hold";
 pub const weigh_id = ids.@"manifests.weigh";
 pub const seal_id = ids.@"manifests.seal";
 pub const commands_id = ids.@"manifests.commands";
-/// The holds of each vessel in port, in a `tree`.
 pub const holds_id = ids.@"manifests.holds";
-/// The chosen hold's containers, in a `table`.
 pub const table_id = ids.@"manifests.containers";
 pub const properties_id = ids.@"manifests.properties";
 pub const drop_id = ids.@"manifests.drop";
 pub const status_id = ids.@"manifests.status";
-/// The status bar's readouts: selected, TEU, discharged, cranes and the
-/// estimated finish.
 pub const status_readout_ids = [_]zui.Id{ ids.@"manifests.status.selected", ids.@"manifests.status.teu", ids.@"manifests.status.discharged", ids.@"manifests.status.cranes", ids.@"manifests.status.finish" };
 pub const toasts_id = ids.@"manifests.toasts";
 
-/// What a manifest's import runs as: parsing, with its progress.
 pub const ImportTask = zui_async.Task(void, .{ .Progress = f32 });
 
-/// How far customs has got with a container it holds.
 pub const Inspection = enum(u8) {
-    /// Held, its photos not yet looked at.
     awaiting,
-    /// Held, and the inspector confirmed the hold.
     held,
-    /// Held, with a claim raised for damage.
     damaged,
     cleared,
 
@@ -108,13 +91,11 @@ pub const Inspection = enum(u8) {
     }
 };
 
-/// A container customs holds or has looked at.
 pub const LedgerEntry = struct {
     serial: u32 = 0,
     index: u32 = 0,
     kind: port.Kind = .container,
     inspection: Inspection = .awaiting,
-    /// When the hold was set, in port time.
     held_at: u32 = 0,
 
     pub fn container(entry: LedgerEntry) Container {
@@ -122,21 +103,11 @@ pub const LedgerEntry = struct {
     }
 };
 
-/// The containers customs holds or has looked at, which Manifests holds
-/// and Inspections clears; the model counts only how many each vessel has
-/// on hold. Published through `CustomsLedgerSource`, so a recorded frame
-/// carries it.
-///
-/// ```zig
-/// var ledger = manifests.ledgerOf(ui.source(.customs_ledger).get(), snapshot.run);
-/// if (ledger.hold(container, snapshot.now)) _ = shell.sources.customs_ledger.publish(ledger);
-/// ```
+/// Published through `CustomsLedgerSource` so a recorded frame carries it.
 pub const CustomsLedger = struct {
-    /// The run of the model it was kept for.
     run: u32 = 0,
     count: u8 = 0,
     entries: [ledger_capacity]LedgerEntry = @splat(.{}),
-    /// Holds refused because every entry was in use.
     refused: u32 = 0,
 
     pub fn slice(ledger: *const CustomsLedger) []const LedgerEntry {
@@ -155,8 +126,6 @@ pub const CustomsLedger = struct {
         return ledger.entries[index].inspection;
     }
 
-    /// Holds `container`, awaiting inspection, reusing a cleared entry once
-    /// every one is in use; false, counted in `refused`, when none is free.
     pub fn hold(ledger: *CustomsLedger, container: Container, at: u32) bool {
         const entry: LedgerEntry = .{ .serial = container.serial, .index = container.index, .kind = container.kind, .held_at = at };
         if (ledger.indexOf(container)) |index| {
@@ -178,7 +147,6 @@ pub const CustomsLedger = struct {
         return false;
     }
 
-    /// The containers of `serial` it holds.
     pub fn heldOf(ledger: *const CustomsLedger, serial: u32) u16 {
         var held: u16 = 0;
         for (ledger.slice()) |entry| held += @intFromBool(entry.serial == serial and entry.inspection.holds());
@@ -186,18 +154,13 @@ pub const CustomsLedger = struct {
     }
 };
 
-/// The ledger as the frames see it, which Manifests and Inspections each
-/// publish whole when they change it.
 pub const CustomsLedgerSource = zui_async.Latest(CustomsLedger);
 
-/// The ledger `view` carries, or an empty one when it was kept for
-/// another run of the model.
 pub fn ledgerOf(view: ?CustomsLedger, run: u32) CustomsLedger {
     if (view) |ledger| if (ledger.run == run) return ledger;
     return .{ .run = run };
 }
 
-/// An ISO container's length, height and kind, as its type code says them.
 pub const Size = enum(u8) {
     twenty_gp,
     forty_gp,
@@ -238,12 +201,10 @@ fn sizesFor(kind: port.Kind) *const [10]Size {
     return if (kind == .reefer) &reefer_sizes else &dry_sizes;
 }
 
-/// The lines of a vessel's manifest.
 pub fn containerCount(vessel: *const port.Vessel) u32 {
     return vessel.moves * containers_per_move;
 }
 
-/// The TEU of a manifest's first `count` lines.
 pub fn teuOf(kind: port.Kind, count: u32) u64 {
     const sizes = sizesFor(kind);
     var per_ten: u64 = 0;
@@ -256,14 +217,12 @@ pub fn teuOf(kind: port.Kind, count: u32) u64 {
 const owner_codes = [_]*const [4]u8{ "MSKU", "TGHU", "CMAU", "HLXU", "OOLU", "SEGU", "TCNU", "BMOU", "CSQU", "TRHU" };
 const dry_goods = [_][]const u8{ "Machinery", "Textiles", "Steel coils", "Furniture", "Tyres", "Paper rolls", "Electronics", "Ceramic tiles", "Timber", "Auto parts" };
 const reefer_goods = [_][]const u8{ "Frozen fish", "Frozen prawns", "Frozen meat", "Vaccines", "Ice cream" };
-/// The UN classes the manifests' dangerous goods are in.
 const hazmat_classes = [_]u8{ 2, 3, 4, 5, 6, 8, 9 };
 const hazmat_names = [_]Messages.Key{ .manifests_hazmat_1, .manifests_hazmat_2, .manifests_hazmat_3, .manifests_hazmat_4, .manifests_hazmat_5, .manifests_hazmat_6, .manifests_hazmat_7, .manifests_hazmat_8, .manifests_hazmat_9 };
 
-/// A container, made from its vessel's serial and its line of her
-/// manifest whenever it is asked for, so a million cost nothing.
+/// Made from its vessel's serial and manifest line on demand, so a million cost nothing.
 pub const Container = struct {
-    /// The vessel's, or 0 for a box that came in by road.
+    /// 0 for a box that came by road.
     serial: u32,
     index: u32,
     kind: port.Kind = .container,
@@ -280,7 +239,6 @@ pub const Container = struct {
         return mixed;
     }
 
-    /// Its owner's code and its category, in the ISO 6346 shape: "MSKU".
     pub fn owner(container: Container) []const u8 {
         return owner_codes[pick(container.bits(), owner_codes.len)];
     }
@@ -293,7 +251,7 @@ pub const Container = struct {
         return checkDigitOf(container.owner(), container.serialNumber());
     }
 
-    /// "MSKU 418820 3".
+    /// "MSKU 418820 5".
     pub fn format(container: Container, writer: *std.Io.Writer) std.Io.Writer.Error!void {
         try writer.print("{s} {d:0>6} {d}", .{ container.owner(), container.serialNumber(), container.checkDigit() });
     }
@@ -302,7 +260,6 @@ pub const Container = struct {
         return sizesFor(container.kind)[container.index % 10];
     }
 
-    /// Its gross weight, in tenths of a tonne.
     pub fn grossDecitonnes(container: Container) u32 {
         const spread: u32 = @intCast((container.bits() >> 20) % 160);
         return if (container.size().teu() == 1) 60 + spread else 90 + spread;
@@ -313,20 +270,16 @@ pub const Container = struct {
         return dry_goods[pick(container.bits() >> 32, dry_goods.len)];
     }
 
-    /// The reefer stack it plugs into in the yard, whose set point it is
-    /// kept at; null for a dry box.
     pub fn reeferStack(container: Container) ?u8 {
         if (!container.size().isReefer()) return null;
         return @intCast(pick(container.bits() >> 52, port.reefer_stack_names.len));
     }
 
-    /// Its UN hazard class, or 0 for none.
     pub fn hazmatClass(container: Container) u8 {
         if (container.size().isReefer() or (container.bits() >> 40) % 40 != 0) return 0;
         return hazmat_classes[pick(container.bits() >> 46, hazmat_classes.len)];
     }
 
-    /// Its hold and bay in its vessel, of `total` lines.
     pub fn place(container: Container, total: u32) Place {
         const per_hold = @max(1, total / holds_per_vessel);
         const hold_index = @min(holds_per_vessel - 1, container.index / per_hold);
@@ -336,7 +289,6 @@ pub const Container = struct {
     }
 };
 
-/// A line of an imported manifest: a container as the file names it.
 pub const ImportedLine = struct {
     owner: [4]u8,
     serial_number: u32,
@@ -346,13 +298,10 @@ pub const ImportedLine = struct {
     contents_bytes: [imported_contents_capacity]u8,
     contents_len: u8,
 
-    /// The container `text` names, its fields an ISO 6346 ID, a size code,
-    /// the gross weight in tonnes and the contents; null when it names none,
-    /// or its check digit is wrong. Contents past what a line keeps are cut
-    /// at a character.
+    /// Null when the line names no container or its check digit is wrong.
     ///
     /// ```zig
-    /// const line = ImportedLine.parse("MSKU 418820 3,40HC,24.5,Machinery").?;
+    /// const line = ImportedLine.parse("MSKU 418820 5,40HC,24.5,Machinery").?;
     /// ```
     pub fn parse(text: []const u8) ?ImportedLine {
         var fields = std.mem.splitScalar(u8, text, ',');
@@ -397,7 +346,7 @@ pub const ImportedLine = struct {
         return line.contents_bytes[0..line.contents_len];
     }
 
-    /// "MSKU 418820 3".
+    /// "MSKU 418820 5".
     pub fn format(line: ImportedLine, writer: *std.Io.Writer) std.Io.Writer.Error!void {
         try writer.print("{s} {d:0>6} {d}", .{ &line.owner, line.serial_number, line.check_digit });
     }
@@ -413,7 +362,7 @@ pub const ImportedLine = struct {
         return null;
     }
 
-    /// "24.5" as 245: whole tonnes, and at most one place after the point.
+    /// "24.5" -> 245
     fn decitonnesOf(weight: []const u8) ?u32 {
         const most_tonnes = 100;
         const point = std.mem.indexOfScalar(u8, weight, '.');
@@ -428,8 +377,6 @@ pub const ImportedLine = struct {
     }
 };
 
-/// The lines a manifest file gave the vessel it was imported for, which
-/// take the place of the first of her manifest's lines.
 pub const ImportedLines = struct {
     serial: u32 = 0,
     count: u32 = 0,
@@ -440,16 +387,12 @@ pub const ImportedLines = struct {
     }
 };
 
-/// Where an import's lines come from: the port's own manifest, where the
-/// host reads no files; the file, as it is parsed; or nowhere, the file
-/// unread.
 const ImportSource = union(enum) {
     generated,
     file: FileParse,
     unreadable: host_services.FileError,
 };
 
-/// How far parsing a manifest file has got.
 const FileParse = struct {
     file_len: usize,
     offset: usize = 0,
@@ -458,15 +401,13 @@ const FileParse = struct {
     left_out: u32 = 0,
 };
 
-/// Where a container is stowed: a hold of its vessel, and a bay of it.
 pub const Place = struct { hold: u8, bay: u8 };
 
 fn pick(bits: u64, choices: usize) usize {
     return @intCast(bits % choices);
 }
 
-/// ISO 6346's check digit: each letter's value and each digit, doubled at
-/// each place, summed, then modulo 11 and 10.
+/// The ISO 6346 check digit.
 pub fn checkDigitOf(owner: []const u8, serial_number: u32) u8 {
     var sum: u32 = 0;
     var weight: u32 = 1;
@@ -492,7 +433,6 @@ fn letterValue(letter: u8) u32 {
     return value;
 }
 
-/// Where a container stands, as its row says it.
 pub const Status = enum(u8) {
     on_board,
     released,
@@ -514,8 +454,6 @@ pub const Status = enum(u8) {
     }
 };
 
-/// What customs holds of `container`, or else how far its vessel's
-/// discharge has reached it.
 pub fn statusOf(container: Container, vessel: *const port.Vessel, ledger: *const CustomsLedger) Status {
     if (ledger.inspectionOf(container)) |inspection| return switch (inspection) {
         .awaiting => .awaiting_customs,
@@ -529,7 +467,7 @@ pub fn statusOf(container: Container, vessel: *const port.Vessel, ledger: *const
     return .on_board;
 }
 
-/// A count with a comma between each three digits: "12,496".
+/// 12496 -> "12,496"
 pub const Thousands = struct {
     value: u64,
 
@@ -540,8 +478,6 @@ pub const Thousands = struct {
     }
 };
 
-/// What the tree chose: a vessel, one of her holds, or a bay of one, as
-/// the tree keys it.
 pub const Scope = struct {
     serial: u32,
     hold: ?u8 = null,
@@ -559,7 +495,6 @@ pub const Scope = struct {
         return .{ .serial = @intCast(scope_key >> 16), .hold = if (hold == 0) null else hold - 1, .bay = if (bay == 0) null else bay - 1 };
     }
 
-    /// Its lines, of a manifest of `total`.
     pub fn lines(scope: Scope, total: u32) Lines {
         const hold = scope.hold orelse return .{ .first = 0, .count = total };
         const per_hold = total / holds_per_vessel;
@@ -572,7 +507,6 @@ pub const Scope = struct {
     }
 };
 
-/// A run of a manifest's lines.
 pub const Lines = struct { first: u32, count: u32 };
 
 const HoldNode = struct {
@@ -599,14 +533,10 @@ const bay_title_capacity = Messages.capacity(.manifests_bay_title);
 const vessel_title_capacity = Messages.capacity(.manifests_vessel_inbound);
 const hazmat_class_capacity = Messages.capacity(.manifests_hazmat_class);
 
-/// One line of the containers table.
 pub const Row = struct {
     container: Container,
     status: Status,
-    /// The line of an imported manifest that names it, shown in place of
-    /// the line the port made.
     imported: ?*const ImportedLine = null,
-    /// The language the table's words are said in.
     messages: *const Messages,
 
     fn key(row: *const Row) u64 {
@@ -650,15 +580,12 @@ fn columnsIn(messages: *const Messages) [column_count]zui_widgets_data.Column(Ro
     };
 }
 
-/// The lines of the chosen scope, in manifest order or reversed, made as
-/// the table asks for each.
 pub const ContainerRows = struct {
     vessel: *const port.Vessel,
     lines: Lines,
     descending: bool,
     ledger: *const CustomsLedger,
     messages: *const Messages,
-    /// The vessel's imported lines, which stand for her first lines.
     imported: []const ImportedLine = &.{},
 
     pub fn count(rows: ContainerRows) usize {
@@ -675,7 +602,6 @@ pub const ContainerRows = struct {
 
 const Customs = enum { none, hold, cleared };
 
-/// What the property grid shows of a dry container.
 const Papers = struct {
     id: []const u8 = "",
     size: []const u8 = "",
@@ -692,7 +618,6 @@ const Papers = struct {
     } };
 };
 
-/// What the property grid shows of a reefer, with its set point.
 const ReeferPapers = struct {
     id: []const u8 = "",
     size: []const u8 = "",
@@ -715,7 +640,6 @@ const PaperTexts = struct {
     hazmat_class: [hazmat_class_capacity]u8 = undefined,
 };
 
-/// A set point sent to the port, shown until the port's snapshot has it.
 const SentSetPoint = struct { stack: u8, celsius: i8, sent_at: u32 };
 
 const PapersPlacement = enum { beside, beneath };
@@ -736,24 +660,12 @@ fn paletteCommandsIn(messages: *const Messages) [@typeInfo(PaletteCommand).@"enu
     };
 }
 
-/// The page, declared through `kit`, the tour's `Kit`.
 pub fn Using(comptime kit: type) type {
     const Ui = kit.Ui;
     const Shell = kit.Shell;
     const data_of = kit.zui_widgets_data.of;
     return struct {
-        /// What is on each ship in port and what happens to it here: her
-        /// holds in a tree, the chosen hold's containers in a table of up
-        /// to a million rows that declares only those in view, the
-        /// selected container's papers in a property grid, and a status
-        /// bar of the vessel's TEU, discharge, cranes and finish. Its
-        /// toolbar, which spills into *More* as the window narrows,
-        /// releases cargo for discharge and holds containers for customs
-        /// through the port's commands, and imports a manifest dropped on
-        /// it. A reefer's papers set its stack's set point in the port.
         pub const Manifests = struct {
-            /// The page's ids, its containers and its ledger, for a test
-            /// that reaches into Manifests.
             pub const parts = manifests_file;
 
             run: u32 = 0,
@@ -801,7 +713,6 @@ pub fn Using(comptime kit: type) type {
             query: zui_widgets.EditableText = undefined,
             toast_storage: [4]zui_widgets.ToastEntry = undefined,
             toasts: zui_widgets.ToastQueue = undefined,
-            /// This frame's copy of the ledger, published once it changes.
             ledger: CustomsLedger = .{},
             ledger_changed: bool = false,
 
@@ -847,7 +758,6 @@ pub fn Using(comptime kit: type) type {
                 }
             }
 
-            /// Works an import's parsing, on whichever page is shown.
             pub fn afterFrame(page: *Manifests, ui: *const Ui, shell: *const Shell) void {
                 const task = &shell.sources.manifest_import;
                 switch (page.import_phase) {
@@ -888,13 +798,11 @@ pub fn Using(comptime kit: type) type {
                 }
             }
 
-            /// Chooses `scope` in the tree, as a click on its row does.
             pub fn choose(page: *Manifests, scope: Scope) void {
                 page.chosen.only(scope.key());
                 page.selected.clear();
             }
 
-            /// The scope the tree has chosen, or the first vessel listed.
             pub fn chosenScope(page: *Manifests, snapshot: *const port_feed.Snapshot) ?Scope {
                 if (page.chosen.len == 1) {
                     const scope: Scope = .ofKey(page.chosen.keys()[0]);
@@ -1112,8 +1020,6 @@ pub fn Using(comptime kit: type) type {
                 return path[slash + 1 ..];
             }
 
-            /// Starts importing the manifest at `path`, as a drop on the
-            /// import panel or the host's file dialog does.
             pub fn startImport(page: *Manifests, path: []const u8) void {
                 if (page.import_phase != .idle) return;
                 const name = fileName(path);
@@ -1124,7 +1030,6 @@ pub fn Using(comptime kit: type) type {
                 page.import_phase = .requested;
             }
 
-            /// The host's answer to the import's file dialog.
             pub fn receiveHostReply(page: *Manifests, messages: *Messages, reply: *const host_services.Reply) void {
                 switch (reply.kind) {
                     .files_chosen => {
@@ -1136,8 +1041,6 @@ pub fn Using(comptime kit: type) type {
                 }
             }
 
-            /// Reads the manifest's file where the host reads files for
-            /// the tour; elsewhere its lines are the port's own.
             fn readImport(page: *Manifests, shell: *const Shell) void {
                 page.import_source = .generated;
                 const files = shell.host_services.files orelse return;
@@ -1155,9 +1058,6 @@ pub fn Using(comptime kit: type) type {
                 page.import_source = .{ .file = .{ .file_len = read.len, .offset = offset } };
             }
 
-            /// Parses the file's next lines into `imported_lines`. A first
-            /// line that names no container is its header; any other is
-            /// refused, and those past the lines kept are left out.
             fn parseSome(page: *Manifests, parse: *FileParse) void {
                 const file = page.import_file_bytes[0..parse.file_len];
                 const imported = &page.imported_lines;
@@ -1182,13 +1082,11 @@ pub fn Using(comptime kit: type) type {
                 }
             }
 
-            /// The imported line that names `container`, if any.
             fn importedLineOf(page: *const Manifests, container: Container) ?*const ImportedLine {
                 const lines = page.imported_lines.of(container.serial);
                 return if (container.index < lines.len) &lines[container.index] else null;
             }
 
-            /// `vessel`'s TEU, her imported lines counted as the file sizes them.
             fn manifestTeu(page: *const Manifests, vessel: *const port.Vessel) u64 {
                 const lines = page.imported_lines.of(vessel.serial);
                 var teu = teuOf(vessel.kind, containerCount(vessel)) - teuOf(vessel.kind, @intCast(lines.len));
@@ -1277,9 +1175,6 @@ pub fn Using(comptime kit: type) type {
                 return cranes;
             }
 
-            /// The moves *Release for discharge* would release: up to the
-            /// last selected container, or else to the end of the chosen
-            /// hold, past what is released already.
             pub fn movesToRelease(page: *const Manifests, chosen: ?Scope, vessel: ?*const port.Vessel) u32 {
                 const scope = chosen orelse return 0;
                 const shown = vessel orelse return 0;
@@ -1369,8 +1264,6 @@ pub fn Using(comptime kit: type) type {
                 if (sealed) _ = page.sealed.insert(key) else page.sealed.remove(key);
             }
 
-            /// The set point of reefer stack `stack`, in degrees: the one
-            /// sent, until the port has stepped past it, then the port's.
             pub fn shownSetPoint(page: *Manifests, snapshot: *const port_feed.Snapshot, stack: u8) i8 {
                 const modelled: i8 = @intCast(@divTrunc(snapshot.reefers[stack].set_point_decidegrees, 10));
                 const sent = page.sent_set_point orelse return modelled;

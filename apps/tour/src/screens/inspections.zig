@@ -13,12 +13,8 @@ const Container = manifests.Container;
 const CustomsLedger = manifests.CustomsLedger;
 const inspections_file = @This();
 
-/// The boxes the gate's cameras photographed today, before the shift.
 pub const gate_capture_count = 4980;
 
-/// One gate camera's photo of a container, as its made-up decode paints
-/// it: the sky, the apron, the box and its ribs, and a dent where the
-/// capture shows damage. Lengths are fractions of the photo.
 pub const GatePhoto = struct {
     sky_top: zui.Color,
     sky_bottom: zui.Color,
@@ -36,24 +32,20 @@ pub const GatePhoto = struct {
 pub const Dent = struct { across: f32, down: f32, size: f32 };
 
 pub const PhotoError = error{
-    /// The capture scrolled away before its decode finished.
     Canceled,
-    /// The `Io` had no thread to spare, and decoding inline would block the UI.
+    /// No thread to spare, and decoding inline would block the UI.
     NoThreadAvailable,
 };
 
-/// Each capture's photo, by its container's key. Enough slots for a
-/// screenful plus what waits to be released after a fast scroll.
+/// A screenful plus what waits for release after a fast scroll.
 pub const PhotoLoads = zui_async.KeyedLoads(u64, PhotoError!GatePhoto, .{ .capacity = 512, .unread_frames_before_release = 20, .Progress = f32 });
 
-/// What became of every decode since the tour started.
 pub const PhotoOutcomes = struct {
     loaded: u32 = 0,
     abandoned: u32 = 0,
 };
 
-/// The counts come through a source rather than straight from the
-/// decoders, so a recorded frame carries them and replays the same.
+/// A source, so a recorded frame carries the counts.
 pub const PhotoOutcomesSource = zui_async.Latest(PhotoOutcomes);
 
 /// `Latest.publish` takes one producer at a time; counting and publishing
@@ -91,15 +83,12 @@ fn mix(key: u64) u64 {
 
 const defects = [_]Messages.Key{ .inspections_defect_dent, .inspections_defect_door_seal, .inspections_defect_corner_casting, .inspections_defect_roof, .inspections_defect_hole, .inspections_defect_forklift };
 
-/// What the capture of `key` shows wrong with its box, as the message that
-/// says it; null for none.
 pub fn defectOf(key: u64) ?Messages.Key {
     const bits = mix(key);
     if (bits % 128 != 0) return null;
     return defects[@intCast((bits >> 8) % defects.len)];
 }
 
-/// The gate captures a defect flagged, in the order they were taken.
 pub const flagged_gate_captures = flagged: {
     @setEvalBranchQuota(200_000);
     var count: usize = 0;
@@ -114,8 +103,6 @@ pub const flagged_gate_captures = flagged: {
     break :flagged indices;
 };
 
-/// A slow, made-up decode: sleeps in steps, reporting progress and stopping
-/// early once nobody shows the capture, then paints it from its key.
 fn decodePhoto(io: std.Io, load: PhotoLoads.Load) PhotoError!GatePhoto {
     var prng: std.Random.DefaultPrng = .init(load.key *% 0x9E37_79B9_7F4A_7C15 +% 11);
     const random = prng.random();
@@ -154,17 +141,12 @@ fn paint(random: std.Random, damaged: bool) GatePhoto {
     };
 }
 
-/// Which captures the grid shows.
 pub const Filter = enum { all, flagged, held };
 
-/// What the inspector made of a capture.
 pub const Verdict = enum(u8) { unsorted, clear, damage, hold };
 
-/// One capture in the grid: a gate camera's photo of a box that came by
-/// road, or a quay camera's of one customs holds.
 pub const Capture = struct {
     container: Container,
-    /// Its entry in the ledger, for a box customs holds.
     ledger_index: ?u8 = null,
 
     pub fn key(capture: Capture) u64 {
@@ -175,7 +157,6 @@ pub const Capture = struct {
         return @intCast(1 + (mix(capture.key()) >> 16) % 3);
     }
 
-    /// When it was taken, in port time.
     pub fn takenAt(capture: Capture, ledger: *const CustomsLedger) u32 {
         if (capture.ledger_index) |index| return ledger.entries[index].held_at;
         return 60 + capture.container.index * 4;
@@ -186,8 +167,6 @@ pub const Capture = struct {
     }
 };
 
-/// The captures `filter` shows: the boxes customs holds first, then the
-/// gate's.
 pub const CaptureList = struct {
     filter: Filter,
     ledger: *const CustomsLedger,
@@ -212,8 +191,6 @@ pub const CaptureList = struct {
         return .{ .container = .{ .serial = 0, .index = gate_index } };
     }
 
-    /// Where the capture of `key` is in the list; null when the filter
-    /// leaves it out.
     pub fn positionOf(list: CaptureList, key: u64) ?u32 {
         const container: Container = .{ .serial = @intCast(key >> 32), .index = @truncate(key) };
         if (container.serial != 0) return if (list.ledger.indexOf(container)) |index| @intCast(index) else null;
@@ -228,8 +205,6 @@ pub const CaptureList = struct {
 
 const CaptureDrag = struct { key: u64 };
 
-/// The last verdicts given, newest last, so Ctrl+Z takes them back in
-/// order; the oldest falls off once it is full.
 const UndoRing = struct {
     const capacity = 64;
 
@@ -254,8 +229,6 @@ const UndoRing = struct {
     }
 };
 
-/// A damage claim raised on a capture, as the page lists it; the port
-/// keeps the claim itself.
 pub const Claim = struct {
     key: u64,
     serial: u32,
@@ -294,19 +267,15 @@ const ids = zui.ids(.{
 
 pub const grid_id = ids.@"inspections.grid";
 pub const filter_id = ids.@"inspections.filter";
-/// The bins a capture is dragged onto: Clear, Damage and Hold.
 pub const clear_bin_id = ids.@"inspections.clear";
 pub const damage_bin_id = ids.@"inspections.damage";
 pub const hold_bin_id = ids.@"inspections.hold";
 pub const undo_id = ids.@"inspections.undo";
-/// The enlarged capture Space opens.
 pub const loupe_id = ids.@"inspections.loupe";
-/// The decoder's counts: decoded, in flight, abandoned and waiting.
 pub const decoder_readout_ids = [_]zui.Id{ ids.@"inspections.decoded", ids.@"inspections.in_flight", ids.@"inspections.abandoned", ids.@"inspections.waiting" };
 pub const claims_id = ids.@"inspections.claims";
 pub const toasts_id = ids.@"inspections.toasts";
 
-/// The id of the capture at `position` in the grid.
 pub fn captureId(position: u32) zui.Id {
     return .indexed("inspections.capture", position);
 }
@@ -322,22 +291,11 @@ const track_width = 10;
 const picture_height = 190;
 const loupe_size: [2]f32 = .{ 480, 360 };
 
-/// The page, declared through `kit`, the tour's `Kit`.
 pub fn Using(comptime kit: type) type {
     const Ui = kit.Ui;
     const Shell = kit.Shell;
     return struct {
-        /// Clearing the containers customs or the gate flagged, from their
-        /// photos: a virtual grid of the day's captures, each decoded
-        /// through `KeyedLoads` on other threads with progress and
-        /// cancelled once scrolled away; bins to drag a capture onto, or
-        /// C, D and H, Ctrl+Z to undo, and Space for the loupe. Clearing a
-        /// held box clears its customs hold in the port, so its vessel may
-        /// sail once her last is cleared; finding one damaged raises a
-        /// claim in the port, which her History lists.
         pub const Inspections = struct {
-            /// The page's ids and its captures, for a test that reaches
-            /// into Inspections.
             pub const parts = inspections_file;
 
             run: u32 = 0,
@@ -350,8 +308,6 @@ pub fn Using(comptime kit: type) type {
             filter: Filter = .all,
             selected: u32 = 0,
             columns: u32 = 1,
-            /// Set when the keyboard moves the selection, so the grid
-            /// scrolls it into view once.
             reveal_selected: bool = false,
             loupe_open: bool = false,
             claims: [claim_capacity]Claim = undefined,
@@ -360,7 +316,6 @@ pub fn Using(comptime kit: type) type {
             claims_raised: u32 = 0,
             toast_storage: [4]zui_widgets.ToastEntry = undefined,
             toasts: zui_widgets.ToastQueue = undefined,
-            /// This frame's copy of the ledger, published once it changes.
             ledger: CustomsLedger = .{},
             ledger_changed: bool = false,
 
@@ -397,8 +352,7 @@ pub fn Using(comptime kit: type) type {
                 }
             }
 
-            /// The decoder. Runs after every frame, on whichever page, so
-            /// decodes finish and release even once the page is left.
+            /// Runs on every page, so decodes finish after the page is left.
             pub fn afterFrame(page: *Inspections, _: *const Ui, shell: *const Shell) void {
                 var to_start = shell.sources.gate_photos.toStart(shell.waker);
                 while (to_start.next()) |load| {
@@ -411,12 +365,10 @@ pub fn Using(comptime kit: type) type {
                 page.tasks.cancel(io);
             }
 
-            /// The captures the grid shows, in its order.
             pub fn captures(page: *const Inspections) CaptureList {
                 return .{ .filter = page.filter, .ledger = &page.ledger };
             }
 
-            /// What the inspector made of `capture`.
             pub fn verdictOf(page: *const Inspections, capture: Capture) Verdict {
                 if (capture.ledger_index) |index| return switch (page.ledger.entries[index].inspection) {
                     .awaiting => .unsorted,
@@ -427,7 +379,6 @@ pub fn Using(comptime kit: type) type {
                 return page.gate_verdicts[capture.container.index];
             }
 
-            /// The claims raised, newest first.
             pub fn claimAt(page: *const Inspections, age: usize) ?Claim {
                 if (age >= page.claims_count) return null;
                 return page.claims[(page.claims_newest + claim_capacity - age) % claim_capacity];
@@ -502,8 +453,6 @@ pub fn Using(comptime kit: type) type {
                 page.judge(shell, list.at(page.selected), verdict);
             }
 
-            /// Gives `capture` `verdict`, as a key or a drop on a bin does:
-            /// a held box cleared or held again tells the port.
             pub fn judge(page: *Inspections, shell: *const Shell, capture: Capture, verdict: Verdict) void {
                 const before = page.verdictOf(capture);
                 if (before == verdict) return;
@@ -636,7 +585,6 @@ pub fn Using(comptime kit: type) type {
                 if (page.loupe_open and list.count() != 0) page.loupe(ui, shell, list.at(page.selected), photos.get(list.at(page.selected).key()));
             }
 
-            /// Returns whether a pointer is dragging the capture.
             fn tile(page: *Inspections, ui: *Ui, shell: *const Shell, position: u32, capture: Capture, status: PhotoLoads.Status) bool {
                 const colors = shell.colors;
                 const id = captureId(position);
@@ -834,7 +782,6 @@ pub fn Using(comptime kit: type) type {
             }
         };
 
-        /// The capture once decoded, and a placeholder of its size until then.
         fn picture(ui: *Ui, shell: *const Shell, id: zui.Id, status: PhotoLoads.Status, size: [2]f32, radius: f32) void {
             const colors = shell.colors;
             switch (status) {
@@ -917,8 +864,7 @@ pub fn Using(comptime kit: type) type {
             shell.print(ui, .tiny, "{f}", .{capture.container});
         }
 
-        /// A scrollbar zui does not draw for you: the thumb follows the
-        /// offset, and pressing or dragging on the track sets it.
+        /// A scrollbar zui does not draw for you.
         fn scrollTrack(ui: *Ui, shell: *const Shell, offset: f32, visible_height: f32, content_height: f32) void {
             const colors = shell.colors;
             const track_id = ids.@"inspections.track";

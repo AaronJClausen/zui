@@ -6,22 +6,17 @@ const port = port_feed.port;
 const scenarios = port.scenarios;
 const incidents_file = @This();
 
-/// What a replay steps: as many vessels as the tour's model keeps, so a
-/// replay is the same run, and rings only as deep as the page reads them.
+/// As many vessels as the tour's model keeps, so a replay is the same run.
 pub const replay_capacity: port.Capacity = .{ .vessels = port_feed.capacity.vessels, .events = 256, .telemetry = 64, .command_log = 64 };
 pub const ReplayModel = port.Port(replay_capacity);
 
-/// The run the page keeps a recording of: the night of the allision at
-/// berth 4, from the scenario's start.
 pub const recorded_scenario = &scenarios.night_gale;
 pub const recorded_vessel = scenarios.night_gale_kestrel_ore_serial;
 pub const recording_ticks = 240;
 pub const recording_seconds = recording_ticks * port.tick_seconds;
-/// The tugs a branch may keep fast: none can be added to those the
-/// recording cleared her with.
+/// No more than the recording cleared her with.
 pub const most_tugs_kept = 2;
-/// A branch with more tugs berths slower than the recording, so it runs
-/// on for as long as this.
+/// More tugs berth her slower than the recording, so a branch runs this long.
 pub const branch_most_ticks = 3 * 3600 / port.tick_seconds;
 const replay_seconds_per_second = 60;
 const most_markers = 8;
@@ -52,30 +47,23 @@ const ids = zui.ids(.{
 });
 
 pub const approach_id = ids.@"incidents.approach";
-/// The scrubber, a `timeline`; its track, which takes the keys, is
-/// `timeline_id.child("track")`.
 pub const timeline_id = ids.@"incidents.timeline";
 pub const previous_id = ids.@"incidents.previous";
 pub const play_id = ids.@"incidents.play";
 pub const next_id = ids.@"incidents.next";
-/// The line saying whether the replay matches the recording.
 pub const proof_id = ids.@"incidents.proof";
-/// The *What if*'s stepper of the tugs kept fast, and its button.
 pub const tugs_id = ids.@"incidents.tugs";
 pub const run_id = ids.@"incidents.run";
 pub const outcome_id = ids.@"incidents.outcome";
 
-/// The button that jumps the replay to a marker.
 pub fn markerId(index: usize) zui.Id {
     return .indexed("incidents.marker", index);
 }
 
-/// The incident list's row: 0 is the recorded one, then the live run's.
 pub fn incidentRowId(index: usize) zui.Id {
     return .indexed("incidents.row", index);
 }
 
-/// The moment the recording reaches after `tick` steps, in the port's time.
 pub fn instantOf(tick: u32) u32 {
     return recorded_scenario.starts_at + tick * port.tick_seconds;
 }
@@ -88,11 +76,8 @@ pub const MarkerKind = enum {
     alongside,
 };
 
-/// What happened at `at` in the port's time, first seen in the state at `tick`.
 pub const Marker = struct { tick: u32, at: u32, kind: MarkerKind };
 
-/// One tick of the recorded approach: the model's checksum, and what the
-/// replay draws of her.
 pub const Recorded = struct {
     checksum: u64 = 0,
     metres_to_quay: u32 = 0,
@@ -120,8 +105,6 @@ fn metresToQuay(vessel: port.Vessel) u32 {
     };
 }
 
-/// The run as it happened, tick by tick, with its markers and the incident
-/// it ended in.
 pub const Recording = struct {
     ticks: [recording_ticks + 1]Recorded = undefined,
     markers: [most_markers]Marker = undefined,
@@ -129,7 +112,6 @@ pub const Recording = struct {
     marker_count: usize = 0,
     incident: ?port.Incident = null,
 
-    /// Runs the scenario on `model` from its start for the recording's length.
     pub fn record(recording: *Recording, model: *ReplayModel) void {
         recording.* = .{};
         model.init(recorded_scenario);
@@ -175,21 +157,15 @@ pub const Recording = struct {
     }
 };
 
-/// What a branch of the recording came to: whether she touched the quay,
-/// when she lay alongside, and how fast she closed it.
 pub const Outcome = struct {
     from_tick: u32,
     tugs_kept: u8,
-    /// The port's time she lay alongside, or null if she had not after
-    /// `branch_most_ticks`.
     alongside_at: ?u32 = null,
     impact_millimetres_per_second: u32 = 0,
     contact: bool = false,
-    /// The branch's model at `from_tick`, before it changed anything.
     checksum_at_branch: u64 = 0,
 };
 
-/// A time of day in the port, to the second.
 const Moment = struct {
     seconds: u32,
 
@@ -207,33 +183,23 @@ fn knots(tenths: u16) f32 {
     return @as(f32, @floatFromInt(tenths)) / 10;
 }
 
-/// A moment as the messages' `text` placeholders take it.
 const moment_bytes = 8;
 
 fn momentText(seconds: u32, buffer: *[moment_bytes]u8) []const u8 {
     return messages_module.textOf(Moment{ .seconds = seconds }, buffer);
 }
 
-/// The page, declared through `kit`, the tour's `Kit`.
 pub fn Using(comptime kit: type) type {
     const Ui = kit.Ui;
     const Shell = kit.Shell;
     const views_of = kit.zui_widgets_views.of;
     return struct {
-        /// *Night gale*'s allision, replayed from its scenario: a scrubber
-        /// with the approach's markers, a checksum at every instant that
-        /// proves the replay is the recording, and a *What if* that runs a
-        /// copy from the scrubber's instant with other tugs. The live run's
-        /// incidents are listed beside it.
         pub const Incidents = struct {
-            /// The page's ids and its recording, for a test that reaches
-            /// into Incidents.
             pub const parts = incidents_file;
 
             recorded: bool = false,
             recording: Recording = .{},
             replay: ReplayModel = undefined,
-            /// Seconds into the recording the scrubber stands at.
             playhead: f64 = 0,
             playing: bool = false,
             branch: ReplayModel = undefined,
@@ -241,9 +207,7 @@ pub fn Using(comptime kit: type) type {
             branch_script: [recorded_scenario.script.len]port.ScriptedCommand = undefined,
             tugs_kept: u8 = most_tugs_kept,
             outcome: ?Outcome = null,
-            /// 0 for the recorded incident, then the live run's from 1.
             selected: usize = 0,
-            /// The live run's incidents, from its events.
             live: [most_live_incidents]port.Incident = undefined,
             live_count: usize = 0,
             live_run: u32 = 0,
@@ -261,13 +225,11 @@ pub fn Using(comptime kit: type) type {
                 if (self.selected == 0) self.recordedIncident(ui, shell) else self.liveIncident(ui, shell);
             }
 
-            /// Keeps the live run's incidents while another page is shown.
             pub fn afterFrame(self: *Incidents, _: *const Ui, shell: *const Shell) void {
                 if (!self.events_taken) self.takeIncidents(shell);
                 self.events_taken = false;
             }
 
-            /// The live run's incidents, oldest first.
             pub fn liveIncidents(self: *const Incidents) []const port.Incident {
                 return self.live[0..self.live_count];
             }
@@ -304,20 +266,16 @@ pub fn Using(comptime kit: type) type {
                 self.seek(0);
             }
 
-            /// The tick the scrubber stands at.
             pub fn playheadTick(self: *const Incidents) u32 {
                 return @min(recording_ticks, @as(u32, @intFromFloat(@round(self.playhead / port.tick_seconds))));
             }
 
-            /// Steps the replay to `tick`: on from where it is, or again from
-            /// the scenario's start when the tick is behind it.
             pub fn seek(self: *Incidents, tick: u32) void {
                 const target: u32 = @min(tick, recording_ticks);
                 if (target < self.replay.tick) self.replay.init(recorded_scenario);
                 while (self.replay.tick < target) self.replay.step();
             }
 
-            /// Whether the replay at its tick is the model the recording held there.
             pub fn replayMatches(self: *const Incidents) bool {
                 return self.replay.checksum() == self.recording.ticks[self.replay.tick].checksum;
             }
@@ -410,8 +368,6 @@ pub fn Using(comptime kit: type) type {
                 self.whatIf(ui, shell);
             }
 
-            /// Her approach as the replay stands: the channel on the left,
-            /// the last 400 m to the quay on the right.
             fn approach(self: *const Incidents, ui: *Ui, shell: *const Shell) void {
                 const colors = shell.colors;
                 const recorded = self.recording.ticks[self.replay.tick];
@@ -459,8 +415,6 @@ pub fn Using(comptime kit: type) type {
                 });
             }
 
-            /// The time, the transport and the timeline with its markers,
-            /// and a button per marker that jumps to it.
             fn scrubber(self: *Incidents, ui: *Ui, shell: *const Shell) void {
                 const widgets = shell.widgets;
                 const tick = self.playheadTick();
@@ -532,8 +486,6 @@ pub fn Using(comptime kit: type) type {
                 shell.label(ui, .caption, shell.message(.incidents_checksum, .{ .checksum = checksum, .now = momentText(self.replay.now, &now_bytes), .start = momentText(recorded_scenario.starts_at, &start_bytes) }));
             }
 
-            /// A copy of the run from the scrubber's instant, with the
-            /// recorded commands from then on replaced by the tugs kept fast.
             fn whatIf(self: *Incidents, ui: *Ui, shell: *const Shell) void {
                 const widgets = shell.widgets;
                 const colors = shell.colors;
@@ -569,9 +521,6 @@ pub fn Using(comptime kit: type) type {
                 }
             }
 
-            /// Runs the scenario to `from_tick` with the commands recorded
-            /// before it, then on with `tugs_kept` tugs fast instead of the
-            /// rest.
             pub fn runBranch(self: *Incidents, from_tick: u32, tugs_kept: u8) void {
                 const from = instantOf(from_tick);
                 var kept: usize = 0;
