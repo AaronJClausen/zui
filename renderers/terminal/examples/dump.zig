@@ -1,18 +1,12 @@
-//! What the terminal targets share: `--dump`, which draws frames into
-//! cells without a terminal and prints their glyphs, and the notices they
-//! keep off the screen.
-
 const std = @import("std");
 const zui = @import("zui");
 const zui_app = @import("zui_app");
 const zui_terminal = @import("zui_terminal");
 
-/// The arguments without `--dump`, when `--dump` is among them.
 pub fn dumpArguments(arena: std.mem.Allocator, arguments: []const [:0]const u8) !?[]const [:0]const u8 {
     return withoutFlag(arena, arguments, "--dump");
 }
 
-/// The arguments without `flag`, when `flag` is among them.
 pub fn withoutFlag(arena: std.mem.Allocator, arguments: []const [:0]const u8, flag: []const u8) !?[]const [:0]const u8 {
     var others: std.ArrayList([:0]const u8) = .empty;
     var found = false;
@@ -22,8 +16,6 @@ pub fn withoutFlag(arena: std.mem.Allocator, arguments: []const [:0]const u8, fl
     return if (found) others.items else null;
 }
 
-/// The value after `option` and the arguments without either, when
-/// `option` and a value are among them.
 pub fn withoutOption(arena: std.mem.Allocator, arguments: []const [:0]const u8, option: []const u8) !?struct { value: [:0]const u8, others: []const [:0]const u8 } {
     const index = for (arguments, 0..) |argument, index| {
         if (std.mem.eql(u8, argument, option)) break index;
@@ -35,18 +27,13 @@ pub fn withoutOption(arena: std.mem.Allocator, arguments: []const [:0]const u8, 
     return .{ .value = arguments[index + 1], .others = others.items };
 }
 
-/// The terminal's host, whose run Ctrl+Q ends as well as Ctrl+C.
 pub const Host = zui_terminal.HostWith(.{ .closing_chords = &.{.{ .key = .q, .modifiers = .{ .control = true } }} });
 
-/// The terminal is the screen: a line logged on it would stay among the
-/// cells until they change.
+/// A line logged on the terminal stays among the cells until they change.
 pub fn noticeAfterStarting(notice: zui_app.Notice) void {
     if (notice != .started) zui_app.logNotice(notice);
 }
 
-/// A terminal of `size` cells that is not there: frames declared at
-/// `zui_terminal.scale` are drawn into its cells, and `print` writes their
-/// glyphs to stdout.
 pub const Cells = struct {
     buffer: zui_terminal.CellBuffer = .{},
     size: [2]u16,
@@ -61,7 +48,6 @@ pub const Cells = struct {
         self.buffer.deinit(gpa);
     }
 
-    /// The terminal's size in layout units at `zui_terminal.scale`.
     pub fn viewport(self: *const Cells) [2]f32 {
         return .{ @as(f32, @floatFromInt(self.size[0])) / zui_terminal.scale[0], @as(f32, @floatFromInt(self.size[1])) / zui_terminal.scale[1] };
     }

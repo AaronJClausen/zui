@@ -132,8 +132,6 @@ pub fn build(b: *std.Build) void {
     smoke_step.dependOn(&smoke_script.step);
 }
 
-/// Whether the test card's arguments check or approve its snapshots, which
-/// are read from and written into the card's own `snapshots/`.
 fn namesSnapshotAction(arguments: []const []const u8) bool {
     for (arguments) |argument| {
         if (std.mem.eql(u8, argument, "--check") or std.mem.eql(u8, argument, "--approve")) return true;
@@ -161,7 +159,6 @@ const CoreOptions = struct {
         };
     }
 
-    /// `b.dependency`'s arguments for a package on core.
     fn on(options: CoreOptions, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) DependencyArguments {
         return .{ .target = target, .optimize = optimize, .@"zui-debug" = options.debug, .@"zui-sanitize-thread" = options.sanitize_thread, .@"zui-tracy" = options.tracy, .@"zui-profile" = options.profile, .@"zui-profile-commit" = options.profile_commit };
     }

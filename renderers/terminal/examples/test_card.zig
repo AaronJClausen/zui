@@ -1,6 +1,3 @@
-//! zui's test card in this terminal, in TrueType fonts laid out one glyph
-//! per cell: 80×24 cells.
-//!
 //! ```sh
 //! zig build test-card                            # in this terminal, at rest; Ctrl+C or Ctrl+Q quits
 //! zig build test-card -- --scene dialog          # hold one scene
@@ -11,9 +8,6 @@
 //! zig build test-card -- --dump --script         # run the script as a terminal's bytes through InputDecoder, checking each step
 //! zig build test-card -- --script                # the same in this terminal, through its host's decoder
 //! ```
-//!
-//! The build step names the card's `snapshots/` directory in
-//! `--snapshots <dir>` when `--check` or `--approve` is given.
 
 const std = @import("std");
 const zui = @import("zui");
@@ -61,8 +55,6 @@ pub fn main(init: std.process.Init) !void {
     try zui_test_card.run(App, init, .{ .title = "zui test card (terminal)", .notify = dump.noticeAfterStarting });
 }
 
-/// The script as the bytes this terminal would send, fed to the host's
-/// own decoder before its next poll.
 const ScriptThroughDecoder = struct {
     pub fn deliver(_: *ScriptThroughDecoder, host: *dump.Host, delivery: zui_test_card.script.Delivery) void {
         const input = delivery.input orelse return;
@@ -71,8 +63,6 @@ const ScriptThroughDecoder = struct {
     }
 };
 
-/// What a terminal sends for `input`: an SGR mouse report at the cell
-/// under its position, or the key's or the text's bytes.
 fn terminalBytes(buffer: []u8, input: zui_test_card.script.Input, primary_down: bool) []const u8 {
     const report = "\x1b[<{d};{d};{d}{c}";
     return switch (input) {
@@ -100,9 +90,6 @@ fn mouseReport(buffer: []u8, comptime format: []const u8, button_code: u32, posi
     return std.fmt.bufPrint(buffer, format, .{ button_code, column, row, final_byte }) catch unreachable;
 }
 
-/// Runs the script on a card drawn into cells with no terminal, each input
-/// fed as a terminal's bytes through `zui_terminal.InputDecoder`, then
-/// prints the last frame's glyphs.
 fn runScriptWithoutTerminal(init: std.process.Init) !void {
     const gpa = init.gpa;
     const text = try gpa.create(App.Text);
@@ -145,9 +132,6 @@ fn runScriptWithoutTerminal(init: std.process.Init) !void {
     if (script_run.outcome.fails()) return error.ScriptFailed;
 }
 
-/// Draws the frames `options` ask for into cells without a terminal,
-/// printing each scene's glyphs as it leaves it: every scene once, in
-/// turn, unless `--scene` holds one, until it settles.
 fn dumpScenes(init: std.process.Init, options: zui_test_card.Options) !void {
     const gpa = init.gpa;
     var run = options;
@@ -202,13 +186,8 @@ const SnapshotAction = enum { check, approve };
 const columns = 80;
 const rows = 24;
 
-/// The card's regions by their rectangles in a frame, which a differing
-/// cell is named by.
 pub const Regions = [std.enums.values(zui_test_card.Region).len]zui_terminal.SnapshotRegion;
 
-/// Checks the cells of every scene, or of `options.scene`, each drawn from
-/// a card of its own once it settles, against its approved snapshot in
-/// `snapshots_path`, or writes them there.
 fn checkOrApproveSnapshots(init: std.process.Init, options: zui_test_card.Options, action: SnapshotAction, snapshots_path: []const u8) !void {
     const gpa = init.gpa;
     var directory = try std.Io.Dir.cwd().openDir(init.io, snapshots_path, .{});
@@ -259,14 +238,10 @@ fn checkOrApproveSnapshots(init: std.process.Init, options: zui_test_card.Option
     if (!diagnostics_ok) return error.DiagnosticsNotOk;
 }
 
-/// The file the card's `snapshots/` holds `scene`'s cells in: `rest.terminal.txt`.
 pub fn snapshotFileName(buffer: []u8, scene: zui_test_card.Scene) error{NoSpaceLeft}![]const u8 {
     return std.fmt.bufPrint(buffer, "{t}.terminal.txt", .{scene});
 }
 
-/// Draws `scene` into `cells` from a card and a context of its own, held
-/// until it settles, and fills `regions` from its last frame. Returns
-/// whether every frame's diagnostics were clean.
 pub fn drawSettledScene(init: std.process.Init, text: *App.Text, scene: zui_test_card.Scene, cells: *dump.Cells, regions: *Regions) !bool {
     var ui: App.Ui = try .init(init.gpa, init.io, text);
     defer ui.deinit(init.gpa);
@@ -294,10 +269,6 @@ pub fn drawSettledScene(init: std.process.Init, text: *App.Text, scene: zui_test
     return diagnostics_ok and frame.diagnostics.ok();
 }
 
-/// Compares `drawn`, `scene`'s cells, with its approved snapshot in
-/// `directory`, read into `approved`, a buffer of their size. Writes to
-/// `writer` the cells that differ, each with the region of `regions`
-/// holding it, and returns whether every cell looks alike.
 pub fn matchesApprovedSnapshot(
     io: std.Io,
     gpa: std.mem.Allocator,

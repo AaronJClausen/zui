@@ -1,6 +1,3 @@
-//! zui's tour in this terminal, in TrueType fonts laid out one glyph per
-//! cell. Screens whose commands a terminal does not draw are left out.
-//!
 //! ```sh
 //! zig build tour                                 # in this terminal; Ctrl+C or Ctrl+Q quits
 //! zig build tour -- --screen incidents           # start on one screen
@@ -52,7 +49,7 @@ pub fn main(init: std.process.Init) !void {
             return error.ScreenNotOffered;
         }
         const design = options.design orelse 0;
-        const lines_cut_short = try dumpScreen(init, screen, design, locale);
+        const lines_cut_short = try printScreenAndCountLinesCutShort(init, screen, design, locale);
         if (lines_cut_short > 0) {
             logCutShort(screen, design, locale, lines_cut_short);
             return error.TextCutShort;
@@ -62,7 +59,6 @@ pub fn main(init: std.process.Init) !void {
     try zui_tour.run(App, init, .{ .title = "zui tour (terminal)", .notify = dump.noticeAfterStarting });
 }
 
-/// Frames drawn before the glyphs are printed, so the screen has settled.
 const settling_frames = 10;
 
 fn dumpEveryScreen(init: std.process.Init, locale: []const u8) !void {
@@ -70,7 +66,7 @@ fn dumpEveryScreen(init: std.process.Init, locale: []const u8) !void {
     for (0..zui_tour.designs.all.len) |design| {
         for (App.kit.offered_screens) |screen| {
             std.log.info("{t} in {s}, {s}:", .{ screen, zui_tour.designs.all[design].name, locale });
-            const lines_cut_short = try dumpScreen(init, screen, design, locale);
+            const lines_cut_short = try printScreenAndCountLinesCutShort(init, screen, design, locale);
             if (lines_cut_short > 0) {
                 logCutShort(screen, design, locale, lines_cut_short);
                 any_cut_short = true;
@@ -84,11 +80,7 @@ fn logCutShort(screen: zui_tour.Screen, design: usize, locale: []const u8, lines
     std.log.err("{t} in {s}, {s}, cuts {d} line(s) of text short at the side of its clip", .{ screen, zui_tour.designs.all[design].name, locale, lines_cut_short });
 }
 
-/// Prints `screen` in the design at `design` in `zui_tour.designs.all` and
-/// the language `locale` names, at 180×56 cells, the default window's size
-/// in layout units, and returns how many of its last frame's text lines
-/// were cut short.
-fn dumpScreen(init: std.process.Init, screen: zui_tour.Screen, design: usize, locale: []const u8) !usize {
+fn printScreenAndCountLinesCutShort(init: std.process.Init, screen: zui_tour.Screen, design: usize, locale: []const u8) !usize {
     const gpa = init.gpa;
     const text = try gpa.create(App.Text);
     defer gpa.destroy(text);
