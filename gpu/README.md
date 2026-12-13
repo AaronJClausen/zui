@@ -56,6 +56,7 @@ package.
 | `Capabilities` | what this device can do, which the renderer makes `zui_draw.Device` |
 | `TextureRing`, `SharedHandle`, `Shareable` | content drawn on another thread or in another process: textures marked finished by a fence, and handles to share them by, which no backend gives yet |
 | `NativeDevice`, `NativeTexture`, `QueueLock` | the API's device, queue or context and textures as integers, for a content stream's producer that draws with the API on its own thread (SPEC.md §16.9.4); made only when `StartOptions.sharing` asks |
+| `validation` | the contract's checks, each giving a `Violation` (why a call breaks the contract, printed as a backend's panic prints it) or null, and `Table`, the slots a backend holds a kind of resource in, refusing a handle past its capacity, not made or made twice |
 
 ## The set of backends
 
@@ -192,7 +193,10 @@ default), and answers read-back from what was written and cleared; it
 rasterizes nothing. It can be made to report another API, to fail at
 start, to refuse a pipeline by name, and, with `loseDevice()`, to lose
 its device. It panics on a call the contract forbids, such as sampling a
-pass's own target.
+pass's own target. Its checks, and its tables of resources, are
+`zui_gpu.validation`'s, which every backend is to make, each panicking
+with its own text; the recording backend makes them, and the other
+backends follow.
 
 ## Conformance
 
@@ -212,7 +216,7 @@ Run from `gpu/`:
 
 | Command | What it does |
 |---|---|
-| `zig build test` | the recording backend through the conformance suite, and the set of backends, the handles, a lost device, the capacities, the embedding types and the drawing stage's pipelines |
+| `zig build test` | the recording backend through the conformance suite, the contract's checks, and the set of backends, the handles, a lost device, the capacities, the embedding types and the drawing stage's pipelines |
 | `zig build check` | compiles the tests, natively and for `wasm32-freestanding` |
 | `zig build fmt` | formats the package |
 | `zig build shaders-check` | runs `shaders-check-glsl`, `shaders-check-hlsl` and `shaders-check-wgsl`, and on macOS `shaders-check-msl`; neither `test` nor `check` runs any of the shader steps, which need their tools on the path |

@@ -1,6 +1,7 @@
 const std = @import("std");
 const zui = @import("zui");
 const contract = @import("contract.zig");
+const validation = @import("validation.zig");
 
 const Allocator = std.mem.Allocator;
 const Texture = contract.Texture;
@@ -8,6 +9,8 @@ const Buffer = contract.Buffer;
 const Pipeline = contract.Pipeline;
 const Swapchain = contract.Swapchain;
 const PixelRegion = contract.PixelRegion;
+const Violation = validation.Violation;
+const Table = validation.Table;
 
 /// How a recording backend behaves, so a test can make it fail as a
 /// device would.
@@ -69,17 +72,17 @@ pub fn Recording(comptime behaviour: RecordingBehaviour) type {
         capacities: contract.Capacities = .{},
         memory: []u8 = &.{},
         used_blocks: std.DynamicBitSetUnmanaged = .{},
-        textures: []?Image = &.{},
-        buffers: []?Bytes = &.{},
-        swapchains: []?SwapchainImage = &.{},
-        pipelines: []?contract.TextureFormat = &.{},
+        textures: Table(.texture, Image) = .{},
+        buffers: Table(.buffer, Bytes) = .{},
+        swapchains: Table(.swapchain, SwapchainImage) = .{},
+        pipelines: Table(.pipeline, contract.TextureFormat) = .{},
         call_storage: []Call = &.{},
         call_count: u32 = 0,
         calls_dropped: u32 = 0,
         staged_bytes: u32 = 0,
         executes: u64 = 0,
         shares: bool = false,
-        fences: []?FenceState = &.{},
+        fences: Table(.fence, FenceState) = .{},
 
         const FenceState = struct {
             /// What a producer's thread stores to signal it.
@@ -110,21 +113,15 @@ pub fn Recording(comptime behaviour: RecordingBehaviour) type {
             errdefer self.release();
             self.memory = try gpa.alloc(u8, behaviour.memory_bytes);
             self.used_blocks = try .initEmpty(gpa, behaviour.memory_bytes / block_bytes);
-            self.textures = try reserveTable(Image, gpa, capacities.textures);
-            self.buffers = try reserveTable(Bytes, gpa, capacities.buffers);
-            self.swapchains = try reserveTable(SwapchainImage, gpa, capacities.swapchains);
-            self.pipelines = try reserveTable(contract.TextureFormat, gpa, capacities.pipelines);
-            self.fences = try reserveTable(FenceState, gpa, capacities.fences);
+            self.textures = try .reserve(gpa, capacities.textures);
+            self.buffers = try .reserve(gpa, capacities.buffers);
+            self.swapchains = try .reserve(gpa, capacities.swapchains);
+            self.pipelines = try .reserve(gpa, capacities.pipelines);
+            self.fences = try .reserve(gpa, capacities.fences);
             self.call_storage = try gpa.alloc(Call, behaviour.call_capacity);
             self.shares = options.sharing.contains(.within_device);
             self.device = .running;
             self.record(.start);
-        }
-
-        fn reserveTable(comptime Entry: type, gpa: Allocator, capacity: u32) Allocator.Error![]?Entry {
-            const table = try gpa.alloc(?Entry, capacity);
-            @memset(table, null);
-            return table;
         }
 
         pub fn zuiStop(self: *Self) void {
@@ -136,11 +133,11 @@ pub fn Recording(comptime behaviour: RecordingBehaviour) type {
             const gpa = self.gpa orelse return;
             gpa.free(self.memory);
             self.used_blocks.deinit(gpa);
-            gpa.free(self.textures);
-            gpa.free(self.buffers);
-            gpa.free(self.swapchains);
-            gpa.free(self.pipelines);
-            gpa.free(self.fences);
+            self.textures.deinit(gpa);
+            self.buffers.deinit(gpa);
+            self.swapchains.deinit(gpa);
+            self.pipelines.deinit(gpa);
+            self.fences.deinit(gpa);
             gpa.free(self.call_storage);
         }
 
@@ -184,15 +181,12 @@ pub fn Recording(comptime behaviour: RecordingBehaviour) type {
         pub fn zuiCreateFence(self: *Self, fence: contract.Fence) contract.ResourceError!void {
             try self.expectRunning();
             if (!self.shares) return error.Unsupported;
-            const slot = &self.fences[@intFromEnum(fence)];
-            if (slot.* != null) violation("fence {d} is made twice", .{@intFromEnum(fence)});
-            slot.* = .{};
+            self.fences.vacantSlot(fence).foundOr(refuse).* = .{};
         }
 
         pub fn zuiDestroyFence(self: *Self, fence: contract.Fence) void {
             if (self.device == .lost) return;
-            _ = self.fenceAt(fence);
-            self.fences[@intFromEnum(fence)] = null;
+            _ = self.fences.remove(fence).foundOr(refuse);
         }
 
         pub fn zuiFenceCompleted(self: *Self, fence: contract.Fence) u64 {
@@ -220,22 +214,18 @@ pub fn Recording(comptime behaviour: RecordingBehaviour) type {
 
         /// Every value signalled so far is reached.
         pub fn completeExecutes(self: *Self) void {
-            for (self.fences) |*slot| if (slot.*) |*fence| {
+            for (self.fences.entries) |*slot| if (slot.*) |*fence| {
                 if (fence.signalled_in_flight > fence.reached.load(.monotonic)) fence.reached.store(@intCast(fence.signalled_in_flight), .release);
             };
         }
 
         fn fenceAt(self: *const Self, fence: contract.Fence) *FenceState {
-            const index = @intFromEnum(fence);
-            if (index >= self.fences.len) violation("fence {d} is past its capacity of {d}", .{ index, self.fences.len });
-            if (self.fences[index]) |*held| return held;
-            violation("fence {d} was not made", .{index});
+            return self.fences.at(fence).foundOr(refuse);
         }
 
         pub fn zuiCreatePipeline(self: *Self, pipeline: Pipeline, description: *const contract.PipelineDescription) contract.PipelineError!void {
             try self.expectRunning();
-            const slot = &self.pipelines[@intFromEnum(pipeline)];
-            if (slot.* != null) violation("pipeline {d} is made twice", .{@intFromEnum(pipeline)});
+            const slot = self.pipelines.vacantSlot(pipeline).foundOr(refuse);
             if (!description.hasAnyCode()) return error.ShaderMissing;
             if (behaviour.reject_pipeline) |rejected| {
                 if (std.mem.eql(u8, rejected, description.name)) return error.PipelineRejected;
@@ -246,8 +236,7 @@ pub fn Recording(comptime behaviour: RecordingBehaviour) type {
 
         pub fn zuiCreateTexture(self: *Self, texture: Texture, description: contract.TextureDescription) contract.ResourceError!void {
             try self.expectRunning();
-            const slot = &self.textures[@intFromEnum(texture)];
-            if (slot.* != null) violation("texture {d} is made twice", .{@intFromEnum(texture)});
+            const slot = self.textures.vacantSlot(texture).foundOr(refuse);
             if (!self.zuiCapabilities().allows(description)) return error.Unsupported;
             slot.* = .{ .description = description, .texels = try self.take(description.byteCount()) };
             self.record(.{ .create_texture = texture });
@@ -263,15 +252,13 @@ pub fn Recording(comptime behaviour: RecordingBehaviour) type {
 
         pub fn zuiDestroyTexture(self: *Self, texture: Texture) void {
             if (self.device == .lost) return;
-            self.give(self.textureAt(texture).texels);
-            self.textures[@intFromEnum(texture)] = null;
+            self.give(self.textures.remove(texture).foundOr(refuse).texels);
             self.record(.{ .destroy_texture = texture });
         }
 
         pub fn zuiCreateBuffer(self: *Self, buffer: Buffer, description: contract.BufferDescription) contract.ResourceError!void {
             try self.expectRunning();
-            const slot = &self.buffers[@intFromEnum(buffer)];
-            if (slot.* != null) violation("buffer {d} is made twice", .{@intFromEnum(buffer)});
+            const slot = self.buffers.vacantSlot(buffer).foundOr(refuse);
             if (description.size == 0) return error.Unsupported;
             slot.* = .{ .description = description, .bytes = try self.take(description.size) };
             self.record(.{ .create_buffer = buffer });
@@ -280,7 +267,7 @@ pub fn Recording(comptime behaviour: RecordingBehaviour) type {
         pub fn zuiWriteBuffer(self: *Self, buffer: Buffer, offset: u32, bytes: []const u8) contract.WriteError!void {
             try self.expectRunning();
             const held = self.bufferAt(buffer);
-            if (offset > held.bytes.len or bytes.len > held.bytes.len - offset) violation("a write of {d} bytes at {d} into buffer {d} of {d}", .{ bytes.len, offset, @intFromEnum(buffer), held.bytes.len });
+            if (validation.writeViolation(buffer, held.bytes.len, offset, bytes.len)) |reason| refuse(reason);
             try self.stage(bytes.len);
             @memcpy(held.bytes[offset..][0..bytes.len], bytes);
             self.record(.{ .write_buffer = .{ .buffer = buffer, .offset = offset, .size = @intCast(bytes.len) } });
@@ -288,16 +275,14 @@ pub fn Recording(comptime behaviour: RecordingBehaviour) type {
 
         pub fn zuiDestroyBuffer(self: *Self, buffer: Buffer) void {
             if (self.device == .lost) return;
-            self.give(self.bufferAt(buffer).bytes);
-            self.buffers[@intFromEnum(buffer)] = null;
+            self.give(self.buffers.remove(buffer).foundOr(refuse).bytes);
             self.record(.{ .destroy_buffer = buffer });
         }
 
         pub fn zuiCreateSwapchain(self: *Self, swapchain: Swapchain, surface: zui.Surface, description: contract.SwapchainDescription) contract.SwapchainError!void {
             try self.expectRunning();
             if (!zui_surfaces.contains(surface.kind())) return error.SurfaceUnsupported;
-            const slot = &self.swapchains[@intFromEnum(swapchain)];
-            if (slot.* != null) violation("swapchain {d} is made twice", .{@intFromEnum(swapchain)});
+            const slot = self.swapchains.vacantSlot(swapchain).foundOr(refuse);
             slot.* = .{ .description = description, .image = try self.swapchainImage(description) };
             self.record(.{ .create_swapchain = swapchain });
         }
@@ -322,14 +307,13 @@ pub fn Recording(comptime behaviour: RecordingBehaviour) type {
 
         pub fn zuiDestroySwapchain(self: *Self, swapchain: Swapchain) void {
             if (self.device == .lost) return;
-            self.give(self.swapchainAt(swapchain).image.texels);
-            self.swapchains[@intFromEnum(swapchain)] = null;
+            self.give(self.swapchains.remove(swapchain).foundOr(refuse).image.texels);
             self.record(.{ .destroy_swapchain = swapchain });
         }
 
         pub fn zuiExecute(self: *Self, passes: []const contract.Pass) contract.ExecuteError!void {
             try self.expectRunning();
-            if (passes.len > self.capacities.passes) violation("an execute of {d} passes, past its capacity of {d}", .{ passes.len, self.capacities.passes });
+            if (validation.passCountViolation(passes.len, self.capacities)) |reason| refuse(reason);
             var draws: u32 = 0;
             for (passes) |*pass| {
                 const target = self.targetOf(pass.target);
@@ -348,7 +332,7 @@ pub fn Recording(comptime behaviour: RecordingBehaviour) type {
                     .clear => |color| clear(target, color),
                 }
             }
-            if (draws > self.capacities.draws) violation("an execute of {d} draws, past its capacity of {d}", .{ draws, self.capacities.draws });
+            if (validation.drawCountViolation(draws, self.capacities)) |reason| refuse(reason);
             if (!behaviour.executes_stay_in_flight) self.completeExecutes();
             self.staged_bytes = 0;
             self.executes += 1;
@@ -364,7 +348,7 @@ pub fn Recording(comptime behaviour: RecordingBehaviour) type {
         pub fn zuiReadTexture(self: *Self, texture: Texture, region: PixelRegion, into: []u8) contract.ReadError!void {
             try self.expectRunning();
             const image = self.textureAt(texture);
-            if (!image.description.uses.contains(.read_back)) violation("texture {d} is read back without .read_back", .{@intFromEnum(texture)});
+            if (validation.readBackViolation(texture, image.description.uses)) |reason| refuse(reason);
             readRegion(image, region, into);
             self.record(.{ .read_texture = texture });
         }
@@ -416,24 +400,15 @@ pub fn Recording(comptime behaviour: RecordingBehaviour) type {
         }
 
         fn textureAt(self: *const Self, texture: Texture) *Image {
-            const index = @intFromEnum(texture);
-            if (index >= self.textures.len) violation("texture {d} is past its capacity of {d}", .{ index, self.textures.len });
-            if (self.textures[index]) |*image| return @constCast(image);
-            violation("texture {d} was not made", .{index});
+            return self.textures.at(texture).foundOr(refuse);
         }
 
         fn bufferAt(self: *const Self, buffer: Buffer) *Bytes {
-            const index = @intFromEnum(buffer);
-            if (index >= self.buffers.len) violation("buffer {d} is past its capacity of {d}", .{ index, self.buffers.len });
-            if (self.buffers[index]) |*held| return @constCast(held);
-            violation("buffer {d} was not made", .{index});
+            return self.buffers.at(buffer).foundOr(refuse);
         }
 
         fn swapchainAt(self: *const Self, swapchain: Swapchain) *SwapchainImage {
-            const index = @intFromEnum(swapchain);
-            if (index >= self.swapchains.len) violation("swapchain {d} is past its capacity of {d}", .{ index, self.swapchains.len });
-            if (self.swapchains[index]) |*held| return @constCast(held);
-            violation("swapchain {d} was not made", .{index});
+            return self.swapchains.at(swapchain).foundOr(refuse);
         }
 
         fn targetOf(self: *const Self, target: contract.Target) *Image {
@@ -441,43 +416,39 @@ pub fn Recording(comptime behaviour: RecordingBehaviour) type {
                 .swapchain => |swapchain| &self.swapchainAt(swapchain).image,
                 .texture => |texture| image: {
                     const image = self.textureAt(texture);
-                    if (!image.description.uses.contains(.render_target)) violation("texture {d} is drawn into without .render_target", .{@intFromEnum(texture)});
+                    if (validation.renderTargetViolation(texture, image.description.uses)) |reason| refuse(reason);
                     break :image image;
                 },
             };
         }
 
         fn expectDrawable(self: *const Self, draw: *const contract.Draw, target: *const Image) void {
-            const pipeline = @intFromEnum(draw.pipeline);
-            if (pipeline >= self.pipelines.len or self.pipelines[pipeline] == null) violation("pipeline {d} was not made", .{pipeline});
+            _ = self.pipelines.at(draw.pipeline).foundOr(refuse);
             for (draw.textures) |bound| {
-                const image = self.textureAt(bound orelse continue);
-                if (!image.description.uses.contains(.sampled)) violation("texture {d} is sampled without .sampled", .{@intFromEnum(bound.?)});
-                if (image.texels.ptr == target.texels.ptr) violation("texture {d} is sampled by the pass that draws into it", .{@intFromEnum(bound.?)});
+                const texture = bound orelse continue;
+                const image = self.textureAt(texture);
+                if (validation.samplingViolation(texture, image.description.uses, image.texels.ptr == target.texels.ptr)) |reason| refuse(reason);
             }
             if (draw.instances) |range| self.expectRange(range, .instances);
             for (draw.uniforms) |bound| {
                 const range = bound orelse continue;
                 self.expectRange(range, .uniforms);
-                if (range.offset % contract.uniform_alignment != 0 or range.size > contract.max_uniform_range) violation("uniforms at {d}, {d} long", .{ range.offset, range.size });
+                if (validation.uniformsViolation(range)) |reason| refuse(reason);
             }
             if (draw.scissor) |scissor| {
-                if (!scissor.fitsIn(target.description.size)) violation("a scissor outside its target", .{});
+                if (validation.scissorViolation(scissor, target.description.size)) |reason| refuse(reason);
             }
         }
 
         fn expectRange(self: *const Self, range: contract.BufferRange, use: contract.BufferUse) void {
-            const held = self.bufferAt(range.buffer);
-            if (held.description.use != use) violation("buffer {d} holds {t}, not {t}", .{ @intFromEnum(range.buffer), held.description.use, use });
-            if (range.offset > held.bytes.len or range.size > held.bytes.len - range.offset) violation("a range past buffer {d}", .{@intFromEnum(range.buffer)});
+            if (validation.rangeViolation(range, use, self.bufferAt(range.buffer).description)) |reason| refuse(reason);
         }
     };
 }
 
 fn writeRegion(image: anytype, region: PixelRegion, texels: []const u8) void {
     const description = image.description;
-    if (!region.fitsIn(description.size)) violation("a region outside its texture", .{});
-    if (texels.len != region.byteCount(description.format)) violation("{d} bytes for a region of {d}", .{ texels.len, region.byteCount(description.format) });
+    if (validation.regionViolation(region, description.size, description.format, texels.len)) |reason| refuse(reason);
     const texel_bytes = description.format.bytesPerTexel();
     const row_bytes = region.width * texel_bytes;
     for (0..region.height) |row| {
@@ -488,8 +459,7 @@ fn writeRegion(image: anytype, region: PixelRegion, texels: []const u8) void {
 
 fn readRegion(image: anytype, region: PixelRegion, into: []u8) void {
     const description = image.description;
-    if (!region.fitsIn(description.size)) violation("a region outside its texture", .{});
-    if (into.len != region.byteCount(description.format)) violation("{d} bytes for a region of {d}", .{ into.len, region.byteCount(description.format) });
+    if (validation.regionViolation(region, description.size, description.format, into.len)) |reason| refuse(reason);
     const texel_bytes = description.format.bytesPerTexel();
     const row_bytes = region.width * texel_bytes;
     for (0..region.height) |row| {
@@ -511,6 +481,10 @@ fn clear(image: anytype, color: [4]f32) void {
     }
     var offset: usize = 0;
     while (offset < image.texels.len) : (offset += texel_bytes) @memcpy(image.texels[offset..][0..texel_bytes], texel[0..texel_bytes]);
+}
+
+fn refuse(reason: Violation) noreturn {
+    violation("{f}", .{reason});
 }
 
 fn violation(comptime format: []const u8, arguments: anytype) noreturn {

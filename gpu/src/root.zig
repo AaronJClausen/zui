@@ -22,6 +22,9 @@ const producer_conformance = @import("producer_conformance.zig");
 /// binding layout they share.
 pub const pipelines = @import("pipelines.zig");
 
+/// The contract's checks, each giving why a call breaks the contract, and the tables a backend addresses its resources in.
+pub const validation = @import("validation.zig");
+
 pub const Api = contract.Api;
 pub const Texture = contract.Texture;
 pub const Buffer = contract.Buffer;
@@ -117,5 +120,6 @@ test {
     _ = embedding;
     _ = conformance;
     _ = pipelines;
+    _ = validation;
     _ = @import("tests.zig");
 }

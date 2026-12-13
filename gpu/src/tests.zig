@@ -1013,3 +1013,88 @@ test "the recording backend makes every drawing pipeline and the sheen material,
         .surface = .offscreen(.{ .pixel_size = .{ 16, 16 } }),
     });
 }
+
+fn expectViolationText(expected: []const u8, reason: ?zui_gpu.validation.Violation) !void {
+    var text: [128]u8 = undefined;
+    try testing.expectEqualStrings(expected, try std.fmt.bufPrint(&text, "{f}", .{reason.?}));
+}
+
+const validation = zui_gpu.validation;
+const some_buffer: zui_gpu.Buffer = @enumFromInt(3);
+const some_texture: zui_gpu.Texture = @enumFromInt(5);
+const sampled_only: zui_gpu.TextureUses = .initOne(.sampled);
+
+test "a validated range is refused when its buffer holds another use or the range runs past its end" {
+    const uniforms: zui_gpu.BufferDescription = .{ .size = 512, .use = .uniforms };
+    try testing.expectEqual(null, validation.rangeViolation(.{ .buffer = some_buffer, .offset = 256, .size = 256 }, .uniforms, uniforms));
+    try expectViolationText("buffer 3 holds uniforms, not instances", validation.rangeViolation(.{ .buffer = some_buffer, .size = 16 }, .instances, uniforms));
+    try expectViolationText("a range past buffer 3", validation.rangeViolation(.{ .buffer = some_buffer, .offset = 256, .size = 257 }, .uniforms, uniforms));
+    try expectViolationText("a range past buffer 3", validation.rangeViolation(.{ .buffer = some_buffer, .offset = 513, .size = 0 }, .uniforms, uniforms));
+}
+
+test "a validated region is refused outside its texture or with the wrong byte count" {
+    const region: zui_gpu.PixelRegion = .{ .x = 2, .y = 2, .width = 2, .height = 2 };
+    try testing.expectEqual(null, validation.regionViolation(region, .{ 4, 4 }, .rgba8_unorm, 16));
+    try expectViolationText("a region outside its texture", validation.regionViolation(region, .{ 3, 4 }, .rgba8_unorm, 16));
+    try expectViolationText("15 bytes for a region of 16", validation.regionViolation(region, .{ 4, 4 }, .rgba8_unorm, 15));
+}
+
+test "a validated buffer write is refused past the buffer's end" {
+    try testing.expectEqual(null, validation.writeViolation(some_buffer, 64, 32, 32));
+    try expectViolationText("a write of 33 bytes at 32 into buffer 3 of 64", validation.writeViolation(some_buffer, 64, 32, 33));
+    try testing.expect(validation.writeViolation(some_buffer, 64, 65, 0) != null);
+}
+
+test "a validated read back is refused from a texture without .read_back" {
+    try testing.expectEqual(null, validation.readBackViolation(some_texture, .initMany(&.{ .sampled, .read_back })));
+    try expectViolationText("texture 5 is read back without .read_back", validation.readBackViolation(some_texture, sampled_only));
+}
+
+test "a validated pass target is refused for a texture without .render_target" {
+    try testing.expectEqual(null, validation.renderTargetViolation(some_texture, .initOne(.render_target)));
+    try expectViolationText("texture 5 is drawn into without .render_target", validation.renderTargetViolation(some_texture, sampled_only));
+}
+
+test "a validated execute is refused past its pass and draw capacities" {
+    const capacities: zui_gpu.Capacities = .{ .passes = 2, .draws = 10 };
+    try testing.expectEqual(null, validation.passCountViolation(2, capacities));
+    try testing.expectEqual(null, validation.drawCountViolation(10, capacities));
+    try expectViolationText("an execute of 3 passes, past its capacity of 2", validation.passCountViolation(3, capacities));
+    try expectViolationText("an execute of 11 draws, past its capacity of 10", validation.drawCountViolation(11, capacities));
+}
+
+test "validated uniforms are refused off their alignment or longer than a uniform range" {
+    try testing.expectEqual(null, validation.uniformsViolation(.{ .buffer = some_buffer, .offset = zui_gpu.uniform_alignment, .size = zui_gpu.max_uniform_range }));
+    try expectViolationText("uniforms at 16, 64 long", validation.uniformsViolation(.{ .buffer = some_buffer, .offset = 16, .size = 64 }));
+    try testing.expect(validation.uniformsViolation(.{ .buffer = some_buffer, .size = zui_gpu.max_uniform_range + 1 }) != null);
+}
+
+test "a validated scissor is refused outside its target" {
+    try testing.expectEqual(null, validation.scissorViolation(.{ .x = 8, .width = 8, .height = 8 }, .{ 16, 8 }));
+    try expectViolationText("a scissor outside its target", validation.scissorViolation(.{ .x = 9, .width = 8, .height = 8 }, .{ 16, 8 }));
+}
+
+test "a validated sampled texture is refused without .sampled or when its own pass draws into it" {
+    try testing.expectEqual(null, validation.samplingViolation(some_texture, sampled_only, false));
+    try expectViolationText("texture 5 is sampled without .sampled", validation.samplingViolation(some_texture, .initOne(.render_target), false));
+    try expectViolationText("texture 5 is sampled by the pass that draws into it", validation.samplingViolation(some_texture, sampled_only, true));
+}
+
+test "a validated table refuses a handle past its capacity, an entry not made and an entry made twice" {
+    var table: validation.Table(.texture, u32) = try .reserve(testing.allocator, 2);
+    defer table.deinit(testing.allocator);
+    const first: zui_gpu.Texture = @enumFromInt(1);
+    const past: zui_gpu.Texture = @enumFromInt(2);
+
+    try expectViolationText("texture 2 is past its capacity of 2", table.slot(past).refused);
+    try expectViolationText("texture 2 is past its capacity of 2", table.at(past).refused);
+    try expectViolationText("texture 1 was not made", table.at(first).refused);
+    try testing.expectEqual(null, table.slot(first).found.*);
+
+    table.vacantSlot(first).found.* = 7;
+    try testing.expectEqual(7, table.at(first).found.*);
+    try expectViolationText("texture 1 is made twice", table.vacantSlot(first).refused);
+
+    try testing.expectEqual(7, table.remove(first).found);
+    try expectViolationText("texture 1 was not made", table.remove(first).refused);
+}
