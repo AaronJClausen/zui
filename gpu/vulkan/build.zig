@@ -76,31 +76,7 @@ fn drawModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.bui
 fn testCardModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, core_options: CoreOptions, backend_module: *std.Build.Module, root_path: []const u8) *std.Build.Module {
     const test_card_dependency = b.dependency("zui_test_card", core_options.on(target, optimize));
     const test_card_module = test_card_dependency.module("zui_test_card");
-    const zui_glyphs = b.dependency("zui_glyphs", .{ .target = target, .optimize = optimize }).module("zui_glyphs");
-    const zui_truetype = b.dependency("zui_truetype", core_options.on(target, optimize)).module("zui_truetype");
-    const headless = b.createModule(.{
-        .root_source_file = test_card_dependency.path("src/headless.zig"),
-        .target = target,
-        .optimize = optimize,
-        .imports = &.{
-            .{ .name = "zui", .module = coreModule(b, target, optimize, core_options, "zui") },
-            .{ .name = "zui_app", .module = coreModule(b, target, optimize, core_options, "zui_app") },
-            .{ .name = "zui_testing", .module = coreModule(b, target, optimize, core_options, "zui_testing") },
-            .{ .name = "zui_glyphs", .module = zui_glyphs },
-            .{ .name = "zui_truetype", .module = zui_truetype },
-            .{ .name = "zui_test_card", .module = test_card_module },
-        },
-    });
-    const approved_images = b.addWriteFiles();
-    _ = approved_images.addCopyDirectory(test_card_dependency.path("snapshots"), "", .{ .include_extensions = &.{".reference.png"} });
-    const approved_root = approved_images.add("approved.zig",
-        \\/// The image `zig build approve` in draw/ wrote of the test card's
-        \\/// scene named `scene`.
-        \\pub fn of(comptime scene: []const u8) []const u8 {
-        \\    return @embedFile(scene ++ ".reference.png");
-        \\}
-        \\
-    );
+    const draw_dependency = b.dependency("zui_draw", core_options.on(target, optimize));
     return b.createModule(.{
         .root_source_file = b.path(root_path),
         .target = target,
@@ -112,8 +88,8 @@ fn testCardModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std
             .{ .name = "zui_draw", .module = drawModule(b, target, optimize, core_options) },
             .{ .name = "zui_gpu_vulkan", .module = backend_module },
             .{ .name = "zui_test_card", .module = test_card_module },
-            .{ .name = "test_card_headless", .module = headless },
-            .{ .name = "test_card_approved_images", .module = b.createModule(.{ .root_source_file = approved_root }) },
+            .{ .name = "test_card_headless", .module = draw_dependency.module("test_card_headless") },
+            .{ .name = "test_card_approved_images", .module = draw_dependency.module("test_card_approved_images") },
         },
     });
 }

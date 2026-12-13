@@ -73,16 +73,6 @@ fn conformanceModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
     const test_card_dependency = b.dependency("zui_test_card", core_options.on(target, optimize));
     const test_card_module = test_card_dependency.module("zui_test_card");
     const draw_dependency = b.dependency("zui_draw", core_options.on(target, optimize));
-    const approved_images = b.addWriteFiles();
-    _ = approved_images.addCopyDirectory(test_card_dependency.path("snapshots"), "", .{ .include_extensions = &.{".reference.png"} });
-    const approved_root = approved_images.add("approved.zig",
-        \\/// The image `zig build approve` in draw/ wrote of the test card's
-        \\/// scene named `scene`.
-        \\pub fn of(comptime scene: []const u8) []const u8 {
-        \\    return @embedFile(scene ++ ".reference.png");
-        \\}
-        \\
-    );
     return b.createModule(.{
         .root_source_file = b.path("src/conformance.zig"),
         .target = target,
@@ -98,7 +88,7 @@ fn conformanceModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
             .{ .name = "zui_cpu_renderer", .module = renderer_module },
             .{ .name = "zui_test_card", .module = test_card_module },
             .{ .name = "test_card_headless", .module = draw_dependency.module("test_card_headless") },
-            .{ .name = "test_card_approved_images", .module = b.createModule(.{ .root_source_file = approved_root }) },
+            .{ .name = "test_card_approved_images", .module = draw_dependency.module("test_card_approved_images") },
         },
     });
 }

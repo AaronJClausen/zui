@@ -170,7 +170,7 @@ pub fn build(b: *std.Build) void {
         .{ .name = "image_frame", .module = image_frame },
         .{ .name = "zui_webgl", .module = webglDependency(b, target, optimize, core_options).module("zui_webgl") },
         .{ .name = "zui_test_card", .module = testCardDependency(b, target, optimize, core_options).module("zui_test_card") },
-        .{ .name = "test_card_headless", .module = testCardHeadless(b, target, optimize, core_options) },
+        .{ .name = "test_card_headless", .module = b.dependency("zui_draw", core_options.on(target, optimize)).module("test_card_headless") },
     }, target, optimize);
     check_step.dependOn(&draw_reference.step);
     const reference_with_text = drawReference(b, draw_reference, stream, "with-text");
@@ -180,7 +180,7 @@ pub fn build(b: *std.Build) void {
 
     const draw_check = browserModule(b, "zui-web-draw-check", "src/browser_draw_check.zig", browser_target, optimize, core_options);
     draw_check.root_module.addImport("zui_test_card", testCardDependency(b, browser_target, optimize, core_options).module("zui_test_card"));
-    draw_check.root_module.addImport("test_card_headless", testCardHeadless(b, browser_target, optimize, core_options));
+    draw_check.root_module.addImport("test_card_headless", b.dependency("zui_draw", core_options.on(browser_target, optimize)).module("test_card_headless"));
     check_step.dependOn(&draw_check.step);
     const draw_in_browser = b.addSystemCommand(&.{"node"});
     draw_in_browser.addFileArg(b.path("web/check_draw.mjs"));
@@ -239,24 +239,6 @@ fn webglDependency(b: *std.Build, target: std.Build.ResolvedTarget, optimize: st
 
 fn testCardDependency(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, core_options: CoreOptions) *std.Build.Dependency {
     return b.dependency("zui_test_card", core_options.on(target, optimize));
-}
-
-fn testCardHeadless(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, core_options: CoreOptions) *std.Build.Module {
-    const core_dependency = b.dependency("zui_core", core_options.on(target, optimize));
-    const test_card_dependency = testCardDependency(b, target, optimize, core_options);
-    return b.createModule(.{
-        .root_source_file = test_card_dependency.path("src/headless.zig"),
-        .target = target,
-        .optimize = optimize,
-        .imports = &.{
-            .{ .name = "zui", .module = core_dependency.module("zui") },
-            .{ .name = "zui_app", .module = core_dependency.module("zui_app") },
-            .{ .name = "zui_testing", .module = core_dependency.module("zui_testing") },
-            .{ .name = "zui_glyphs", .module = b.dependency("zui_glyphs", .{ .target = target, .optimize = optimize }).module("zui_glyphs") },
-            .{ .name = "zui_truetype", .module = b.dependency("zui_truetype", core_options.on(target, optimize)).module("zui_truetype") },
-            .{ .name = "zui_test_card", .module = test_card_dependency.module("zui_test_card") },
-        },
-    });
 }
 
 fn drawReference(b: *std.Build, draw_reference: *std.Build.Step.Compile, stream: std.Build.LazyPath, drawn: []const u8) std.Build.LazyPath {
