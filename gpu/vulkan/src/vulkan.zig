@@ -14,13 +14,11 @@ const Swapchain = zui_gpu.Swapchain;
 const PixelRegion = zui_gpu.PixelRegion;
 const TextureFormat = zui_gpu.TextureFormat;
 
-/// How long the backend waits for one of its own executes before the
-/// device is taken as lost.
-const frame_wait_nanoseconds = 5 * std.time.ns_per_s;
+const longest_wait_nanoseconds = 5 * std.time.ns_per_s;
 const max_texture_side = 16384;
 const widest_row_bytes = max_texture_side * 16;
-/// A multiple of every texel's size, as a copy between a buffer and an
-/// image needs its buffer offset to be.
+/// A multiple of every texel size, as a buffer-image copy's buffer offset
+/// must be.
 const staging_alignment = 16;
 const required_version = vk.makeApiVersion(1, 3, 0);
 const max_physical_devices = 16;
@@ -38,9 +36,8 @@ const swapchain_extension = "VK_KHR_swapchain";
 const max_swapchain_images = 8;
 const max_surface_formats = 64;
 const max_present_modes = 16;
-/// Windows whose acquired images one submit may wait for.
 const max_pending_acquires = 4;
-/// The backend's timeline, and a window's image made presentable.
+/// The timeline, and a window's `presentable`.
 const own_signal_count = 2;
 const spirv_magic = 0x07230203;
 const texture_set = pipelines.vulkan_bindings.texture_set;
@@ -48,20 +45,16 @@ const uniform_set = pipelines.vulkan_bindings.uniform_set;
 
 const is_windows = builtin.os.tag == .windows;
 
-/// Where the system's Vulkan loader is, or null where it is not opened
-/// yet.
-const library_name: ?[:0]const u8 = switch (builtin.os.tag) {
+const loader_library_name: ?[:0]const u8 = switch (builtin.os.tag) {
     .linux, .freebsd, .netbsd, .openbsd, .dragonfly => "libvulkan.so.1",
     .windows => "vulkan-1.dll",
     else => null,
 };
 
-/// `std.DynLib` where it opens libraries, `System32Library` on Windows,
-/// where it does not, and void where there is no library to open.
-const Library = if (is_windows) System32Library else if (library_name != null) std.DynLib else void;
+const Library = if (is_windows) System32Library else if (loader_library_name != null) std.DynLib else void;
 
-/// A library of Windows' own directory, never one planted beside the
-/// program or in its working directory, opened as `std.DynLib` opens one.
+/// Loads only from System32, never a DLL planted beside the program or in
+/// its working directory.
 const System32Library = struct {
     module: *anyopaque,
 
@@ -90,18 +83,7 @@ const kernel32 = if (is_windows) struct {
 const color_attributes = vertexAttributes(.color);
 const extended_color_attributes = vertexAttributes(.extended_color);
 
-/// zui's GPU backend on Vulkan 1.3, which opens the system's loader,
-/// `libvulkan.so.1` or Windows' `vulkan-1.dll`, at run time and links
-/// nothing of it: every other entry point comes through the
-/// `vkGetInstanceProcAddr` it finds there, then `vkGetDeviceProcAddr`. It
-/// draws into textures of its own: an `offscreen` surface's swapchain is
-/// one, and a Wayland, X11 or Win32 window's swapchain presents copies of
-/// one, through `VK_KHR_wayland_surface`, `VK_KHR_xlib_surface` or
-/// `VK_KHR_win32_surface` where the loader offers them; each pipeline is
-/// made from its `spirv` code with dynamic rendering, through one pipeline
-/// layout of the two descriptor sets `zui_gpu.pipelines.vulkan_bindings` names.
-/// Every object it makes is held in a table reserved at start and freed
-/// by `zuiStop`, and it waits only on its own timeline semaphore.
+/// zui's GPU backend on Vulkan 1.3, with the loader opened at run time.
 ///
 /// ```zig
 /// var gpu: zui_gpu.Gpu(.{ zui_gpu_vulkan.Vulkan, zui_gpu.Recording(.{}) }) = .{};
@@ -125,52 +107,40 @@ pub const Vulkan = struct {
     wayland_surface_functions: ?vk.WaylandSurfaceFunctions = null,
     xlib_surface_functions: ?vk.XlibSurfaceFunctions = null,
     win32_surface_functions: ?vk.Win32SurfaceFunctions = null,
-    /// Whether the instance has `VK_EXT_swapchain_colorspace`, which an
-    /// scRGB window needs.
-    extended_color_space: bool = false,
+    has_swapchain_colorspace_extension: bool = false,
     swapchain_functions: ?vk.SwapchainFunctions = null,
     messenger: vk.DebugUtilsMessenger = .null_handle,
-    /// Where the validation layer's errors are counted; reserved at start
-    /// only where the layer is enabled, so its address stays put.
+    /// On the heap, because the messenger's callback holds its address.
     validation_log: ?*ValidationLog = null,
     physical_device: ?vk.PhysicalDevice = null,
     device: ?vk.Device = null,
     functions: vk.DeviceFunctions = undefined,
     queue: ?vk.Queue = null,
     queue_family: u32 = 0,
-    /// What streams' producers submit to: a second queue of the family, or
-    /// the backend's own, guarded, where the family has one. Null unless
-    /// the start asked to share.
+    /// The family's second queue, or else `queue` behind `queue_guard`; null
+    /// unless the start asked to share.
     producer_queue: ?vk.Queue = null,
-    /// Its address stays put while a producer holds the lock it is.
+    /// On the heap, because producers hold its address through
+    /// `NativeDevice.queue_lock`.
     queue_guard: ?*QueueGuard = null,
     fences: []?FenceObject = &.{},
-    /// The fences the next submit waits for and signals.
     fence_waits: []vk.SemaphoreSubmitInfo = &.{},
     fence_wait_count: usize = 0,
     fence_signals: []vk.SemaphoreSubmitInfo = &.{},
     fence_signal_count: usize = 0,
     memory_properties: vk.PhysicalDeviceMemoryProperties = undefined,
-    /// Signalled with each execute's value, so a value reached is an
-    /// execute finished.
     timeline: vk.Semaphore = .null_handle,
     sampler: vk.Sampler = .null_handle,
     set_layouts: [2]vk.DescriptorSetLayout = @splat(.null_handle),
     pipeline_layout: vk.PipelineLayout = .null_handle,
-    /// A region of `slot_bytes` for each frame, written while it records.
     upload: ?MappedBuffer = null,
     readback: ?MappedBuffer = null,
-    /// Zeros, at every texture slot and uniform range a draw leaves
-    /// unbound.
     unbound_texture: ?ImageState = null,
     unbound_uniforms: ?BufferMemory = null,
     slot_bytes: u64 = 0,
     frames: []Frame = &.{},
     current_frame: usize = 0,
-    /// What the current frame's command buffer holds while it records;
-    /// null while it is not recording.
     recording: ?Recording = null,
-    /// The acquired window images the next submit waits for.
     pending_acquires: [max_pending_acquires]*AcquireSemaphore = undefined,
     pending_acquire_count: usize = 0,
     last_signaled: u64 = 0,
@@ -178,7 +148,6 @@ pub const Vulkan = struct {
     buffers: []?BufferObject = &.{},
     pipeline_objects: []?PipelineObject = &.{},
     swapchains: []?SwapchainObject = &.{},
-    /// Objects destroyed while an execute that uses them may still run.
     retired: []Retired = &.{},
     retired_count: usize = 0,
     capacities: zui_gpu.Capacities = .{},
@@ -188,8 +157,6 @@ pub const Vulkan = struct {
     render_target_formats: zui_gpu.TextureFormats = .initEmpty(),
     adapter_name: [vk.max_physical_device_name_size]u8 = undefined,
     adapter_name_len: usize = 0,
-    /// Why the last call that failed did, with the validation layer's
-    /// errors where it is enabled.
     message: Message = .{},
 
     const Loader = struct {
@@ -205,11 +172,10 @@ pub const Vulkan = struct {
 
     const FenceObject = struct {
         semaphore: vk.Semaphore,
-        /// The timeline value of the last submit that uses it.
         last_use: u64 = 0,
     };
 
-    /// Held only around a submit or a present.
+    /// A spin lock, held only around a queue submit or present.
     const QueueGuard = struct {
         locked: std.atomic.Value(bool) = .init(false),
 
@@ -248,13 +214,11 @@ pub const Vulkan = struct {
         bytes: [*]u8,
     };
 
-    /// An image with the layout the commands recorded so far leave it in.
     const ImageState = struct {
         image: vk.Image,
         memory: vk.DeviceMemory,
         view: vk.ImageView,
-        layout: vk.ImageLayout = .undefined,
-        /// The timeline value of the last execute that uses it.
+        recorded_layout: vk.ImageLayout = .undefined,
         last_use: u64 = 0,
     };
 
@@ -277,27 +241,23 @@ pub const Vulkan = struct {
 
     const SwapchainObject = struct {
         description: zui_gpu.SwapchainDescription,
-        /// What its passes draw into; a window's image is a copy of it.
-        image: ImageState,
+        drawn_image: ImageState,
         window: ?WindowSwapchain = null,
         presented: u32 = 0,
     };
 
-    /// A window's surface and its swapchain. An image is acquired by the
-    /// first pass that targets the swapchain, and waited for by the
-    /// submit that copies the drawn image into it.
+    /// The first pass that targets the swapchain acquires an image; the submit
+    /// that copies into it waits for it.
     const WindowSwapchain = struct {
         surface: vk.SurfaceKHR,
         surface_format: vk.SurfaceFormatKHR = undefined,
         /// Null while the window has no area.
         swapchain: vk.SwapchainKHR = .null_handle,
         extent: vk.Extent2D = .{ .width = 0, .height = 0 },
-        /// Whether its images may be copied from, so the window is read
-        /// back from them.
-        readable: bool = false,
+        images_readable: bool = false,
         images: [max_swapchain_images]ImageState = undefined,
-        /// Signalled by the submit that leaves an image, by its index,
-        /// ready to present.
+        /// By image index: signalled by the submit that leaves that image ready
+        /// to present.
         presentable: [max_swapchain_images]vk.Semaphore = @splat(.null_handle),
         acquire_semaphores: [max_swapchain_images + 1]AcquireSemaphore = @splat(.{}),
         next_acquire_semaphore: usize = 0,
@@ -307,7 +267,6 @@ pub const Vulkan = struct {
 
     const AcquireSemaphore = struct {
         semaphore: vk.Semaphore = .null_handle,
-        /// The timeline value of the last submit that waited for it.
         waited_by: u64 = 0,
     };
 
@@ -330,12 +289,11 @@ pub const Vulkan = struct {
         format: TextureFormat,
     };
 
-    /// What a call to the device came to: memory it lacks, a lost
-    /// device, or a refusal `message` says the reason for.
+    /// `Refused` leaves its reason in `message`.
     const DeviceError = error{ OutOfMemory, DeviceLost, Refused };
 
-    /// A memory barrier over every command before and after it, and the
-    /// layout transitions gathered with it, recorded together.
+    /// Batches layout transitions; each flush also records a memory barrier
+    /// over every command.
     const Barriers = struct {
         backend: *Self,
         command_buffer: vk.CommandBuffer,
@@ -344,19 +302,19 @@ pub const Vulkan = struct {
 
         fn transition(barriers: *Barriers, state: *ImageState, layout: vk.ImageLayout, use: u64) void {
             state.last_use = use;
-            if (state.layout == layout) return;
+            if (state.recorded_layout == layout) return;
             if (barriers.count == barriers.pending.len) barriers.flush();
             barriers.pending[barriers.count] = .{
                 .srcStageMask = vk.pipeline_stage_2.all_commands,
                 .srcAccessMask = vk.access_2.memory_write,
                 .dstStageMask = vk.pipeline_stage_2.all_commands,
                 .dstAccessMask = vk.access_2.memory_read | vk.access_2.memory_write,
-                .oldLayout = state.layout,
+                .oldLayout = state.recorded_layout,
                 .newLayout = layout,
                 .image = state.image,
             };
             barriers.count += 1;
-            state.layout = layout;
+            state.recorded_layout = layout;
         }
 
         fn flush(barriers: *Barriers) void {
@@ -376,17 +334,9 @@ pub const Vulkan = struct {
         }
     };
 
-    /// Where `StartOptions.validation` finds `VK_LAYER_KHRONOS_validation`
-    /// and `VK_EXT_debug_utils`, the instance is made with them and the
-    /// layer's errors are read into `failureMessage()`; where it does not,
-    /// the backend starts without them. `StartOptions.power` orders the
-    /// physical devices of Vulkan 1.3; a device below it, or without
-    /// dynamic rendering, synchronization2 or timeline semaphores, is
-    /// passed over, and `error.FeatureMissing` says why where none is
-    /// left.
     pub fn zuiStart(self: *Self, gpa: Allocator, options: *const zui_gpu.StartOptions) zui_gpu.StartError!void {
         self.* = .{ .capacities = options.capacities };
-        if (comptime library_name == null) {
+        if (comptime loader_library_name == null) {
             self.message.set("zui opens no Vulkan loader on this system yet", .{});
             return error.DriverMissing;
         } else {
@@ -419,7 +369,7 @@ pub const Vulkan = struct {
     }
 
     fn openLoader(self: *Self) zui_gpu.StartError!void {
-        const name = library_name.?;
+        const name = loader_library_name.?;
         var library = Library.openZ(name) catch {
             self.message.set("{s} is not there or does not load", .{name});
             return error.DriverMissing;
@@ -511,8 +461,6 @@ pub const Vulkan = struct {
         };
     }
 
-    /// A table whose entry points the instance lacks is left null, and
-    /// the windows that need it are refused.
     fn loadWindowFunctions(self: *Self, offered: WindowExtensions) void {
         const get = self.loader.?.get_instance_proc_addr;
         var missing: []const u8 = "";
@@ -520,7 +468,7 @@ pub const Vulkan = struct {
         if (offered.wayland) self.wayland_surface_functions = loadFunctions(vk.WaylandSurfaceFunctions, ?vk.Instance, get, self.instance, &missing);
         if (offered.xlib) self.xlib_surface_functions = loadFunctions(vk.XlibSurfaceFunctions, ?vk.Instance, get, self.instance, &missing);
         if (offered.win32) self.win32_surface_functions = loadFunctions(vk.Win32SurfaceFunctions, ?vk.Instance, get, self.instance, &missing);
-        self.extended_color_space = offered.swapchain_colorspace;
+        self.has_swapchain_colorspace_extension = offered.swapchain_colorspace;
     }
 
     fn hasValidationLayer(self: *Self) bool {
@@ -651,8 +599,7 @@ pub const Vulkan = struct {
         return families[family].queueCount;
     }
 
-    /// Lower is chosen first; devices of one rank keep the order the
-    /// loader lists them in.
+    /// Lower is chosen first.
     fn rank(kind: vk.PhysicalDeviceType, power: zui_gpu.PowerPreference) u8 {
         return switch (power) {
             .default => if (kind == .cpu) 1 else 0,
@@ -723,8 +670,7 @@ pub const Vulkan = struct {
         }, null, &self.timeline), "making the timeline semaphore"));
     }
 
-    /// Listed into memory of `gpa`'s, freed before it returns: a device
-    /// may offer hundreds of extensions.
+    /// On the heap: a device may offer more extensions than `max_extensions`.
     fn deviceOffers(self: *Self, gpa: Allocator, physical_device: vk.PhysicalDevice, name: []const u8) Allocator.Error!bool {
         const enumerate = self.instance_functions.vkEnumerateDeviceExtensionProperties;
         var count: u32 = 0;
@@ -756,9 +702,6 @@ pub const Vulkan = struct {
         return table;
     }
 
-    /// A command pool, its command buffer and a descriptor pool for each
-    /// frame, the pool holding a set of each layout for every draw of an
-    /// execute.
     fn makeFrames(self: *Self) DeviceError!void {
         const device = self.device.?;
         const draws = @max(1, self.capacities.draws);
@@ -776,8 +719,6 @@ pub const Vulkan = struct {
         }
     }
 
-    /// The one sampler, bilinear and clamped to the edge, immutable in the
-    /// textures' set, and the one pipeline layout of both sets.
     fn makeLayouts(self: *Self) DeviceError!void {
         const device = self.device.?;
         try self.check(self.functions.vkCreateSampler(device, &.{
@@ -815,21 +756,19 @@ pub const Vulkan = struct {
         return .{ .allocation = allocation, .bytes = @ptrCast(bytes.?) };
     }
 
-    /// A 1 × 1 texture of transparent black and a range of uniforms of
-    /// zeros, cleared once before anything else runs.
     fn makeUnboundResources(self: *Self) DeviceError!void {
         self.unbound_texture = try self.makeImage(.{ 1, 1 }, .rgba8_unorm, vk.image_usage.sampled | vk.image_usage.transfer_dst);
         self.unbound_uniforms = try self.makeBuffer(zui_gpu.max_uniform_range, vk.buffer_usage.uniform_buffer | vk.buffer_usage.transfer_dst, vk.memory_property.device_local, 0);
         const command_buffer = try self.record();
         const image = &self.unbound_texture.?;
         var barriers: Barriers = .{ .backend = self, .command_buffer = command_buffer };
-        barriers.transition(image, .transfer_dst_optimal, self.pendingValue());
+        barriers.transition(image, .transfer_dst_optimal, self.nextSignalValue());
         barriers.flush();
         const transparent: vk.ClearColorValue = .{ .float32 = @splat(0) };
         const whole: vk.ImageSubresourceRange = .{};
         self.functions.vkCmdClearColorImage(command_buffer, image.image, .transfer_dst_optimal, &transparent, 1, (&whole)[0..1]);
         self.functions.vkCmdFillBuffer(command_buffer, self.unbound_uniforms.?.buffer, 0, zui_gpu.max_uniform_range, 0);
-        barriers.transition(image, .shader_read_only_optimal, self.pendingValue());
+        barriers.transition(image, .shader_read_only_optimal, self.nextSignalValue());
         barriers.flush();
         try self.submit();
     }
@@ -838,9 +777,8 @@ pub const Vulkan = struct {
         self.release();
     }
 
-    /// Waits for its own executes, destroys everything and leaves the
-    /// backend stopped, its message kept, so a start that failed says why
-    /// and a second release does nothing.
+    /// Keeps `message`, so a failed start says why; a second release does
+    /// nothing.
     fn release(self: *Self) void {
         defer {
             const message = self.message;
@@ -861,7 +799,7 @@ pub const Vulkan = struct {
             for (self.textures) |held| if (held) |texture| self.destroyImage(texture.state);
             for (self.swapchains) |*held| if (held.*) |*swapchain| {
                 if (swapchain.window) |*window| self.destroyWindowSwapchain(window);
-                self.destroyImage(swapchain.image);
+                self.destroyImage(swapchain.drawn_image);
             };
             for (self.buffers) |held| if (held) |buffer| self.destroyBuffer(buffer.allocation);
             for (self.fences) |held| if (held) |fence| functions.vkDestroySemaphore(device, fence.semaphore, null);
@@ -902,15 +840,13 @@ pub const Vulkan = struct {
         if (self.queue_guard) |guard| gpa.destroy(guard);
     }
 
-    /// Why the last call that failed did: start's reason, a pipeline the
-    /// device refused, or a lost device's. Valid until the next call.
+    /// Why the last failed call failed; valid until the next call.
     pub fn failureMessage(self: *const Self) []const u8 {
         return self.message.text();
     }
 
-    /// The errors the validation layer has reported since the backend
-    /// started with `StartOptions.validation`, or since the last call
-    /// that failed; 0 without the layer.
+    /// The validation layer's errors since start or the last failed call; 0
+    /// without the layer.
     pub fn validationErrorCount(self: *Self) u64 {
         const log = self.validation_log orelse return 0;
         return log.error_count;
@@ -995,11 +931,9 @@ pub const Vulkan = struct {
         violation("fence {d} was not made", .{@intFromEnum(fence)});
     }
 
-    /// Adds `value` to what the next submit waits for or signals, the
-    /// highest of each fence kept.
     fn gatherFence(self: *Self, gathered: []vk.SemaphoreSubmitInfo, count: *usize, value: zui_gpu.FenceValue) void {
         const held = self.fenceAt(value.fence);
-        held.last_use = self.pendingValue();
+        held.last_use = self.nextSignalValue();
         for (gathered[0..count.*]) |*info| if (info.semaphore == held.semaphore) {
             info.value = @max(info.value, value.value);
             return;
@@ -1016,8 +950,6 @@ pub const Vulkan = struct {
         if (self.queue_guard) |guard| QueueGuard.unlock(guard);
     }
 
-    /// Each stage's SPIR-V is checked to be SPIR-V, 4-byte words starting
-    /// with its magic number, before the device sees it.
     pub fn zuiCreatePipeline(self: *Self, pipeline: Pipeline, description: *const zui_gpu.PipelineDescription) zui_gpu.PipelineError!void {
         try self.expectRunning();
         const index = @intFromEnum(pipeline);
@@ -1092,7 +1024,7 @@ pub const Vulkan = struct {
         if (result.isOutOfMemory()) return error.OutOfMemory;
         if (result == .error_device_lost) return self.lose("making a pipeline", result);
         self.message.set("{s}: the device refused it ({f})", .{ name, result });
-        self.appendValidationMessages();
+        self.moveValidationLogIntoMessage();
         return error.PipelineRejected;
     }
 
@@ -1117,18 +1049,16 @@ pub const Vulkan = struct {
         };
     }
 
-    /// A producer on another queue is lent the image in the layout it must
-    /// leave it in, so the change is over before it may start.
+    /// A producer on another queue gets the image already in its sampled
+    /// layout, so the transition must finish first.
     fn makeSampleableNow(self: *Self, state: *ImageState) error{DeviceLost}!void {
         var barriers: Barriers = .{ .backend = self, .command_buffer = try self.record() };
-        barriers.transition(state, .shader_read_only_optimal, self.pendingValue());
+        barriers.transition(state, .shader_read_only_optimal, self.nextSignalValue());
         barriers.flush();
         try self.submit();
         try self.waitFor(self.last_signaled);
     }
 
-    /// The texels reach the texture in order with the executes around the
-    /// write.
     pub fn zuiWriteTexture(self: *Self, texture: Texture, region: PixelRegion, texels: []const u8) zui_gpu.WriteError!void {
         try self.expectRunning();
         const held = self.textureAt(texture);
@@ -1152,7 +1082,7 @@ pub const Vulkan = struct {
             const band_bytes = @as(usize, rows) * row_bytes;
             @memcpy(upload.bytes[offset..][0..band_bytes], texels[@as(usize, row) * row_bytes ..][0..band_bytes]);
             var barriers: Barriers = .{ .backend = self, .command_buffer = command_buffer };
-            barriers.transition(&held.state, .transfer_dst_optimal, self.pendingValue());
+            barriers.transition(&held.state, .transfer_dst_optimal, self.nextSignalValue());
             barriers.flush();
             const copy = [1]vk.BufferImageCopy{.{
                 .bufferOffset = offset,
@@ -1210,7 +1140,7 @@ pub const Vulkan = struct {
             const upload = self.upload.?;
             const source_offset = self.current_frame * self.slot_bytes + start;
             @memcpy(upload.bytes[source_offset..][0..chunk], bytes[written..][0..chunk]);
-            held.last_use = self.pendingValue();
+            held.last_use = self.nextSignalValue();
             var barriers: Barriers = .{ .backend = self, .command_buffer = command_buffer };
             barriers.flush();
             const copy = [1]vk.BufferCopy{.{ .srcOffset = source_offset, .dstOffset = offset + written, .size = chunk }};
@@ -1226,14 +1156,6 @@ pub const Vulkan = struct {
         self.retire(.{ .buffer = held.allocation, .last_use = held.last_use });
     }
 
-    /// An `offscreen` surface's swapchain is a texture of its own, read
-    /// with `readSwapchain`: `rgba8_unorm` for `sdr`, `rgba16_float` for
-    /// `scrgb_fp16`. A Wayland, X11 or Win32 window's swapchain draws into such
-    /// a texture too, copied into the window's image when it is presented:
-    /// `rgba8` or `bgra8` in sRGB for `sdr`, and `rgba16_float` in
-    /// extended linear sRGB for `scrgb_fp16`, where the window offers it.
-    /// A window whose format, alpha or queue does not fit is refused,
-    /// `failureMessage()` saying why.
     pub fn zuiCreateSwapchain(self: *Self, swapchain: Swapchain, surface: zui.Surface, description: zui_gpu.SwapchainDescription) zui_gpu.SwapchainError!void {
         try self.expectRunning();
         const index = @intFromEnum(swapchain);
@@ -1245,10 +1167,10 @@ pub const Vulkan = struct {
             return error.SurfaceUnsupported;
         }
         const native_window = surface.nativeWindow();
-        slot.* = .{ .description = description, .image = try self.makeSwapchainImage(description) };
+        slot.* = .{ .description = description, .drawn_image = try self.makeSwapchainImage(description) };
         const window = native_window orelse return;
         self.makeWindowSwapchain(&slot.*.?, window) catch |err| {
-            self.destroyImage(slot.*.?.image);
+            self.destroyImage(slot.*.?.drawn_image);
             slot.* = null;
             return err;
         };
@@ -1332,9 +1254,6 @@ pub const Vulkan = struct {
         return surface;
     }
 
-    /// The first the window offers of the formats `output` is drawn in
-    /// that the device copies into it: the drawn format itself, or one a
-    /// blit converts it to.
     fn chooseSurfaceFormat(self: *Self, surface: vk.SurfaceKHR, output: zui.OutputFormat) zui_gpu.SwapchainError!vk.SurfaceFormatKHR {
         var offered: [max_surface_formats]vk.SurfaceFormatKHR = undefined;
         var count: u32 = offered.len;
@@ -1342,7 +1261,7 @@ pub const Vulkan = struct {
         const drawn = vulkanFormat(swapchainTextureFormat(output));
         const wanted: []const vk.SurfaceFormatKHR = switch (output) {
             .sdr => &.{ .{ .format = .r8g8b8a8_unorm, .colorSpace = .srgb_nonlinear }, .{ .format = .b8g8r8a8_unorm, .colorSpace = .srgb_nonlinear } },
-            .scrgb_fp16 => if (self.extended_color_space) &.{.{ .format = .r16g16b16a16_sfloat, .colorSpace = .extended_srgb_linear_ext }} else &.{},
+            .scrgb_fp16 => if (self.has_swapchain_colorspace_extension) &.{.{ .format = .r16g16b16a16_sfloat, .colorSpace = .extended_srgb_linear_ext }} else &.{},
         };
         for (wanted) |candidate| {
             const is_offered = for (offered[0..count]) |format| {
@@ -1352,7 +1271,7 @@ pub const Vulkan = struct {
         }
         switch (output) {
             .sdr => self.message.set("the window offers no rgba8 or bgra8 format in sRGB that {s} copies into", .{self.adapter_name[0..self.adapter_name_len]}),
-            .scrgb_fp16 => self.message.set("the window offers no rgba16_float format in extended linear sRGB{s}", .{if (self.extended_color_space) "" else ", as the Vulkan loader offers no " ++ swapchain_colorspace_extension}),
+            .scrgb_fp16 => self.message.set("the window offers no rgba16_float format in extended linear sRGB{s}", .{if (self.has_swapchain_colorspace_extension) "" else ", as the Vulkan loader offers no " ++ swapchain_colorspace_extension}),
         }
         return error.SurfaceUnsupported;
     }
@@ -1367,11 +1286,6 @@ pub const Vulkan = struct {
         return source_properties.optimalTilingFeatures & vk.format_feature.blit_src != 0 and destination_properties.optimalTilingFeatures & vk.format_feature.blit_dst != 0;
     }
 
-    /// Made at the window's size where the window has one, and otherwise
-    /// at `description.size` within the sizes it takes, retiring the
-    /// swapchain before it, whose images no execute may still use. The
-    /// host's frame clock paces presents, so mailbox is chosen where it is
-    /// offered, which never blocks, and FIFO elsewhere.
     fn buildWindowSwapchain(self: *Self, window: *WindowSwapchain, description: zui_gpu.SwapchainDescription) zui_gpu.SwapchainError!void {
         const device = self.device.?;
         const swapchain_functions = &self.swapchain_functions.?;
@@ -1382,7 +1296,7 @@ pub const Vulkan = struct {
         window.swapchain = .null_handle;
         window.acquired = null;
         window.condition = .current;
-        window.extent = if (capabilities.currentExtent.width == vk.SurfaceCapabilitiesKHR.special_extent) .{
+        window.extent = if (capabilities.currentExtent.width == vk.SurfaceCapabilitiesKHR.extent_chosen_by_swapchain) .{
             .width = std.math.clamp(description.size[0], capabilities.minImageExtent.width, capabilities.maxImageExtent.width),
             .height = std.math.clamp(description.size[1], capabilities.minImageExtent.height, capabilities.maxImageExtent.height),
         } else capabilities.currentExtent;
@@ -1391,7 +1305,7 @@ pub const Vulkan = struct {
             self.message.set("the window's images cannot be copied into", .{});
             return error.SurfaceUnsupported;
         }
-        window.readable = capabilities.supportedUsageFlags & vk.image_usage.transfer_src != 0;
+        window.images_readable = capabilities.supportedUsageFlags & vk.image_usage.transfer_src != 0;
         const alpha = compositeAlpha(capabilities.supportedCompositeAlpha, description.transparent) orelse {
             self.message.set("the window's compositor takes neither opaque nor premultiplied alpha", .{});
             return error.SurfaceUnsupported;
@@ -1408,7 +1322,7 @@ pub const Vulkan = struct {
             .imageFormat = window.surface_format.format,
             .imageColorSpace = window.surface_format.colorSpace,
             .imageExtent = window.extent,
-            .imageUsage = vk.image_usage.transfer_dst | if (window.readable) vk.image_usage.transfer_src else 0,
+            .imageUsage = vk.image_usage.transfer_dst | if (window.images_readable) vk.image_usage.transfer_src else 0,
             .preTransform = capabilities.currentTransform,
             .compositeAlpha = alpha,
             .presentMode = try self.choosePresentMode(window.surface),
@@ -1429,6 +1343,8 @@ pub const Vulkan = struct {
         var modes: [max_present_modes]vk.PresentModeKHR = undefined;
         var count: u32 = modes.len;
         try self.surfaceCheck(self.surface_functions.?.vkGetPhysicalDeviceSurfacePresentModesKHR(self.physical_device.?, surface, &count, &modes), "listing a window's present modes");
+        // The host's frame clock paces presents, so mailbox, which never
+        // blocks, wins.
         return if (std.mem.indexOfScalar(vk.PresentModeKHR, modes[0..count], .mailbox) != null) .mailbox else .fifo;
     }
 
@@ -1446,7 +1362,7 @@ pub const Vulkan = struct {
         if (result.isOutOfMemory()) return error.OutOfMemory;
         if (result == .error_device_lost) return self.lose(what, result);
         self.message.set(what ++ " failed ({f})", .{result});
-        self.appendValidationMessages();
+        self.moveValidationLogIntoMessage();
         return if (result == .error_surface_lost_khr) error.SurfaceLost else error.SurfaceUnsupported;
     }
 
@@ -1462,15 +1378,14 @@ pub const Vulkan = struct {
         window.condition = .lost;
     }
 
-    /// The window's next image, where none is acquired yet; one the
-    /// window does not give within 5 s, or gives out of date, leaves the
-    /// swapchain out of date until it is resized.
+    /// An image not given in time, or out of date, leaves the swapchain out of
+    /// date until resized.
     fn acquireImage(self: *Self, window: *WindowSwapchain) error{DeviceLost}!void {
         if (window.acquired != null or window.condition != .current or window.swapchain == .null_handle) return;
         const acquire = &window.acquire_semaphores[window.next_acquire_semaphore];
         try self.waitFor(acquire.waited_by);
         var image_index: u32 = 0;
-        const result = self.swapchain_functions.?.vkAcquireNextImageKHR(self.device.?, window.swapchain, frame_wait_nanoseconds, acquire.semaphore, .null_handle, &image_index);
+        const result = self.swapchain_functions.?.vkAcquireNextImageKHR(self.device.?, window.swapchain, longest_wait_nanoseconds, acquire.semaphore, .null_handle, &image_index);
         switch (result) {
             .success, .suboptimal_khr => {},
             .error_out_of_date_khr, .timeout, .not_ready => {
@@ -1483,30 +1398,28 @@ pub const Vulkan = struct {
             else => return self.lose("acquiring a window's image", result),
         }
         window.next_acquire_semaphore = (window.next_acquire_semaphore + 1) % window.acquire_semaphores.len;
-        window.images[image_index].layout = .undefined;
+        window.images[image_index].recorded_layout = .undefined;
         window.acquired = .{ .index = image_index, .semaphore = acquire };
     }
 
-    /// Records the copy of the drawn image into the acquired one, which
-    /// the next submit waits for.
     fn recordCopyIntoWindow(self: *Self, held: *SwapchainObject, window: *WindowSwapchain) error{DeviceLost}!*ImageState {
         const acquired = &window.acquired.?;
         try self.waitInNextSubmit(acquired);
         const command_buffer = try self.record();
         const destination = &window.images[acquired.index];
-        const use = self.pendingValue();
+        const use = self.nextSignalValue();
         var barriers: Barriers = .{ .backend = self, .command_buffer = command_buffer };
-        barriers.transition(&held.image, .transfer_src_optimal, use);
+        barriers.transition(&held.drawn_image, .transfer_src_optimal, use);
         barriers.transition(destination, .transfer_dst_optimal, use);
         barriers.flush();
         const extent: vk.Extent3D = .{ .width = @min(held.description.size[0], window.extent.width), .height = @min(held.description.size[1], window.extent.height) };
         if (window.surface_format.format == vulkanFormat(swapchainTextureFormat(held.description.format))) {
             const region = [1]vk.ImageCopy{.{ .extent = extent }};
-            self.functions.vkCmdCopyImage(command_buffer, held.image.image, .transfer_src_optimal, destination.image, .transfer_dst_optimal, region.len, &region);
+            self.functions.vkCmdCopyImage(command_buffer, held.drawn_image.image, .transfer_src_optimal, destination.image, .transfer_dst_optimal, region.len, &region);
         } else {
             const corners: [2]vk.Offset3D = .{ .{}, .{ .x = @intCast(extent.width), .y = @intCast(extent.height), .z = 1 } };
             const region = [1]vk.ImageBlit{.{ .srcOffsets = corners, .dstOffsets = corners }};
-            self.functions.vkCmdBlitImage(command_buffer, held.image.image, .transfer_src_optimal, destination.image, .transfer_dst_optimal, region.len, &region, .nearest);
+            self.functions.vkCmdBlitImage(command_buffer, held.drawn_image.image, .transfer_src_optimal, destination.image, .transfer_dst_optimal, region.len, &region, .nearest);
         }
         return destination;
     }
@@ -1537,9 +1450,6 @@ pub const Vulkan = struct {
         self.surface_functions.?.vkDestroySurfaceKHR(self.instance.?, window.surface, null);
     }
 
-    /// The image is made again at `size`, the old one destroyed once its
-    /// last execute has finished; a window's swapchain is made again once
-    /// every execute that uses its images has.
     pub fn zuiResizeSwapchain(self: *Self, swapchain: Swapchain, size: [2]u32) zui_gpu.SwapchainError!void {
         try self.expectRunning();
         const held = self.swapchainAt(swapchain);
@@ -1547,8 +1457,8 @@ pub const Vulkan = struct {
         var description = held.description;
         description.size = size;
         const resized = try self.makeSwapchainImage(description);
-        self.retire(.{ .image = held.image, .last_use = held.image.last_use });
-        held.image = resized;
+        self.retire(.{ .image = held.drawn_image, .last_use = held.drawn_image.last_use });
+        held.drawn_image = resized;
         held.description = description;
         if (held.window) |*window| {
             try self.settleWindow(window);
@@ -1562,18 +1472,11 @@ pub const Vulkan = struct {
             if (self.device_state == .running) self.settleWindow(window) catch {};
             self.destroyWindowSwapchain(window);
         }
-        const image = held.image;
+        const image = held.drawn_image;
         self.swapchains[@intFromEnum(swapchain)] = null;
         self.retire(.{ .image = image, .last_use = image.last_use });
     }
 
-    /// An `offscreen` swapchain's image is drawn once its execute runs, so
-    /// presenting it only counts it. A window's acquired image is drawn,
-    /// copied from the swapchain's own, and queued to present once that
-    /// submit has run, its wait the API's own; a window with no area
-    /// presents nothing. A swapchain the window no longer fits is
-    /// `error.OutOfDate` until it is resized, and one whose window is gone
-    /// `error.SurfaceLost`; neither presents.
     pub fn zuiPresent(self: *Self, swapchain: Swapchain) zui_gpu.PresentError!void {
         try self.expectRunning();
         const held = self.swapchainAt(swapchain);
@@ -1592,7 +1495,7 @@ pub const Vulkan = struct {
         const image = try self.recordCopyIntoWindow(held, window);
         const index = window.acquired.?.index;
         var barriers: Barriers = .{ .backend = self, .command_buffer = try self.record() };
-        barriers.transition(image, .present_src_khr, self.pendingValue());
+        barriers.transition(image, .present_src_khr, self.nextSignalValue());
         barriers.flush();
         try self.submitSignalling(window.presentable[index]);
         window.acquired = null;
@@ -1624,19 +1527,18 @@ pub const Vulkan = struct {
         }
     }
 
+    /// How many times the swapchain was presented.
     pub fn presentedCount(self: *const Self, swapchain: Swapchain) u32 {
         return self.swapchainAt(swapchain).presented;
     }
 
-    /// What was last drawn into `swapchain`'s image, as `zuiReadTexture`
-    /// reads a texture. A window's is copied into its acquired image and
-    /// read from there, before it is presented, where its images may be
-    /// read and are the swapchain's size.
+    /// Reads what was last drawn into the swapchain, from the window's acquired
+    /// image where it is readable and the same size.
     pub fn readSwapchain(self: *Self, swapchain: Swapchain, region: PixelRegion, into: []u8) zui_gpu.ReadError!void {
         try self.expectRunning();
         const held = self.swapchainAt(swapchain);
         const format = swapchainTextureFormat(held.description.format);
-        if (held.window) |*window| if (window.readable and window.extent.width == held.description.size[0] and window.extent.height == held.description.size[1]) {
+        if (held.window) |*window| if (window.images_readable and window.extent.width == held.description.size[0] and window.extent.height == held.description.size[1]) {
             try self.acquireImage(window);
             if (window.acquired != null) {
                 const image = try self.recordCopyIntoWindow(held, window);
@@ -1647,11 +1549,9 @@ pub const Vulkan = struct {
                 return;
             }
         };
-        try self.readTexels(&held.image, held.description.size, format, region, into);
+        try self.readTexels(&held.drawn_image, held.description.size, format, region, into);
     }
 
-    /// Waits for every execute before it, through the backend's own
-    /// timeline semaphore.
     pub fn zuiReadTexture(self: *Self, texture: Texture, region: PixelRegion, into: []u8) zui_gpu.ReadError!void {
         try self.expectRunning();
         const held = self.textureAt(texture);
@@ -1659,8 +1559,6 @@ pub const Vulkan = struct {
         try self.readTexels(&held.state, held.description.size, held.description.format, region, into);
     }
 
-    /// Copied into the readback buffer as many rows at a time as it holds,
-    /// each band waited for.
     fn readTexels(self: *Self, state: *ImageState, size: [2]u32, format: TextureFormat, region: PixelRegion, into: []u8) error{DeviceLost}!void {
         expectRegion(size, format, region, into.len);
         if (region.width == 0 or region.height == 0) return;
@@ -1672,7 +1570,7 @@ pub const Vulkan = struct {
             const rows = @min(region.height - row, rows_per_band);
             const command_buffer = try self.record();
             var barriers: Barriers = .{ .backend = self, .command_buffer = command_buffer };
-            barriers.transition(state, .transfer_src_optimal, self.pendingValue());
+            barriers.transition(state, .transfer_src_optimal, self.nextSignalValue());
             barriers.flush();
             const copy = [1]vk.BufferImageCopy{.{
                 .bufferOffset = 0,
@@ -1695,10 +1593,6 @@ pub const Vulkan = struct {
         }
     }
 
-    /// Records the passes after the writes before them, and submits them
-    /// with a signal of the backend's timeline semaphore. The next execute
-    /// past `Capacities.frames_in_flight` waits for the oldest, at most
-    /// 5 s before the device is taken as lost.
     pub fn zuiExecute(self: *Self, passes: []const zui_gpu.Pass) zui_gpu.ExecuteError!void {
         try self.expectRunning();
         if (passes.len > self.capacities.passes) violation("an execute of {d} passes, past its capacity of {d}", .{ passes.len, self.capacities.passes });
@@ -1723,7 +1617,7 @@ pub const Vulkan = struct {
             .swapchain => |swapchain| if (self.swapchainAt(swapchain).window) |*window| try self.acquireImage(window),
             .texture => {},
         }
-        const use = self.pendingValue();
+        const use = self.nextSignalValue();
         const target = self.targetOf(pass.target);
         var barriers: Barriers = .{ .backend = self, .command_buffer = command_buffer };
         barriers.transition(target.state, .color_attachment_optimal, use);
@@ -1820,8 +1714,6 @@ pub const Vulkan = struct {
         self.functions.vkCmdBindDescriptorSets(command_buffer, .graphics, self.pipeline_layout, uniform_set, 1, (&set)[0..1], 0, null);
     }
 
-    /// A set from the current frame's pool, which holds two for every
-    /// draw an execute may make.
     fn allocateSet(self: *Self, set_index: u32) error{DeviceLost}!vk.DescriptorSet {
         var set: [1]vk.DescriptorSet = .{.null_handle};
         const layout = [1]vk.DescriptorSetLayout{self.set_layouts[set_index]};
@@ -1833,8 +1725,7 @@ pub const Vulkan = struct {
         return set[0];
     }
 
-    /// The current frame's command buffer, recording once that frame's
-    /// last execute has finished.
+    /// Waits for this frame's last submit before it begins recording.
     fn record(self: *Self) error{DeviceLost}!vk.CommandBuffer {
         const frame = &self.frames[self.current_frame];
         const command_buffer = frame.command_buffer.?;
@@ -1853,15 +1744,11 @@ pub const Vulkan = struct {
         return self.submitSignalling(null);
     }
 
-    /// Ends and submits what was recorded, after the window images it
-    /// copies into are acquired, with a signal of the timeline semaphore
-    /// and of `presentable` where there is one, and moves to the next
-    /// frame.
     fn submitSignalling(self: *Self, presentable: ?vk.Semaphore) error{DeviceLost}!void {
         const frame = &self.frames[self.current_frame];
         self.recording = null;
         try self.lostOnFailure(self.functions.vkEndCommandBuffer(frame.command_buffer.?), "recording the commands");
-        const value = self.pendingValue();
+        const value = self.nextSignalValue();
         const command_buffers = [1]vk.CommandBufferSubmitInfo{.{ .commandBuffer = frame.command_buffer.? }};
         const acquires = self.pending_acquires[0..self.pending_acquire_count];
         const own_signals: usize = if (presentable != null) own_signal_count else own_signal_count - 1;
@@ -1893,8 +1780,7 @@ pub const Vulkan = struct {
         self.current_frame = (self.current_frame + 1) % self.frames.len;
     }
 
-    /// The value the commands now recorded signal.
-    fn pendingValue(self: *const Self) u64 {
+    fn nextSignalValue(self: *const Self) u64 {
         return self.last_signaled + 1;
     }
 
@@ -1908,17 +1794,15 @@ pub const Vulkan = struct {
         if (value == 0 or try self.completedValue() >= value) return;
         const semaphores = [1]vk.Semaphore{self.timeline};
         const values = [1]u64{value};
-        const result = self.functions.vkWaitSemaphores(self.device.?, &.{ .semaphoreCount = 1, .pSemaphores = &semaphores, .pValues = &values }, frame_wait_nanoseconds);
+        const result = self.functions.vkWaitSemaphores(self.device.?, &.{ .semaphoreCount = 1, .pSemaphores = &semaphores, .pValues = &values }, longest_wait_nanoseconds);
         if (result == .timeout) {
-            self.message.set("an execute did not finish within {d} s", .{frame_wait_nanoseconds / std.time.ns_per_s});
+            self.message.set("an execute did not finish within {d} s", .{longest_wait_nanoseconds / std.time.ns_per_s});
             self.device_state = .lost;
             return error.DeviceLost;
         }
         try self.lostOnFailure(result, "waiting for an execute");
     }
 
-    /// Destroyed at once where no execute that may still run uses it, and
-    /// otherwise once its last has finished.
     fn retire(self: *Self, retired: Retired) void {
         const finished = self.device_state != .running or (self.completedValue() catch std.math.maxInt(u64)) >= retired.last_use;
         if (finished) return self.destroyRetired(retired);
@@ -2001,8 +1885,6 @@ pub const Vulkan = struct {
         self.functions.vkFreeMemory(self.device.?, allocation.memory, null);
     }
 
-    /// Of the first memory type with every `required` and `preferred`
-    /// property, or else the first with every `required` one.
     fn allocateMemory(self: *Self, requirements: vk.MemoryRequirements, required: vk.Flags, preferred: vk.Flags) DeviceError!vk.DeviceMemory {
         const type_index = self.memoryType(requirements.memoryTypeBits, required | preferred) orelse self.memoryType(requirements.memoryTypeBits, required) orelse {
             self.message.set("the device has no memory of the properties 0x{x} for a resource", .{required});
@@ -2027,7 +1909,7 @@ pub const Vulkan = struct {
         if (result.isOutOfMemory()) return error.OutOfMemory;
         if (result == .error_device_lost) return self.lose(what, result);
         self.message.set(what ++ " failed ({f})", .{result});
-        self.appendValidationMessages();
+        self.moveValidationLogIntoMessage();
         return error.Refused;
     }
 
@@ -2037,14 +1919,12 @@ pub const Vulkan = struct {
 
     fn lose(self: *Self, comptime what: []const u8, result: vk.Result) error{DeviceLost} {
         self.message.set(what ++ " failed ({f})", .{result});
-        self.appendValidationMessages();
+        self.moveValidationLogIntoMessage();
         self.device_state = .lost;
         return error.DeviceLost;
     }
 
-    /// The validation layer's errors since the last, each on a line of its
-    /// own.
-    fn appendValidationMessages(self: *Self) void {
+    fn moveValidationLogIntoMessage(self: *Self) void {
         const log = self.validation_log orelse return;
         self.message.append("{s}", .{log.message.text()});
         log.* = .{};
@@ -2099,7 +1979,7 @@ pub const Vulkan = struct {
         switch (target) {
             .swapchain => |swapchain| {
                 const held = self.swapchainAt(swapchain);
-                return .{ .state = &held.image, .size = held.description.size, .format = swapchainTextureFormat(held.description.format) };
+                return .{ .state = &held.drawn_image, .size = held.description.size, .format = swapchainTextureFormat(held.description.format) };
             },
             .texture => |texture| {
                 const held = self.textureAt(texture);
@@ -2117,7 +1997,6 @@ pub const Vulkan = struct {
         return held;
     }
 
-    /// A region within the texture, with exactly its texels' bytes.
     fn expectRegion(size: [2]u32, format: TextureFormat, region: PixelRegion, byte_count: usize) void {
         if (!region.fitsIn(size)) violation("a region outside its texture", .{});
         if (byte_count != region.byteCount(format)) violation("{d} bytes for a region of {d}", .{ byte_count, region.byteCount(format) });
@@ -2128,8 +2007,8 @@ pub const Vulkan = struct {
     }
 };
 
-/// Each field of `Table` found by `get` under its own name, or null with
-/// `missing` naming the first that is not there.
+/// Looks up each field of `Table` by its own name, so field names must be
+/// the entry points' names.
 pub fn loadFunctions(comptime Table: type, comptime Handle: type, get: anytype, handle: Handle, missing: *[]const u8) ?Table {
     var table: Table = undefined;
     inline for (@typeInfo(Table).@"struct".fields) |field| {
@@ -2148,8 +2027,6 @@ fn hasExtension(extensions: []const vk.ExtensionProperties, name: []const u8) bo
     } else false;
 }
 
-/// `code` as SPIR-V's words, or null where it is not whole words starting
-/// with SPIR-V's magic number.
 fn spirvWords(code: []const u8) ?[]const u32 {
     if (code.len < 20 or code.len % 4 != 0 or @intFromPtr(code.ptr) % 4 != 0) return null;
     const words: []const u32 = @alignCast(std.mem.bytesAsSlice(u32, code));

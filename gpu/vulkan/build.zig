@@ -46,7 +46,6 @@ fn linkThroughLlvmOnLinux(compile: *std.Build.Step.Compile) void {
     }
 }
 
-/// Links libc alone, for `dlopen`, where there is a Vulkan loader to open.
 fn backendModuleOptions(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, core_options: CoreOptions) std.Build.Module.CreateOptions {
     const imports = b.allocator.dupe(std.Build.Module.Import, &.{
         .{ .name = "zui", .module = coreModule(b, target, optimize, core_options, "zui") },
@@ -57,7 +56,7 @@ fn backendModuleOptions(b: *std.Build, target: std.Build.ResolvedTarget, optimiz
         .target = target,
         .optimize = optimize,
         .imports = imports,
-        .link_libc = if (target.result.os.tag == .linux) true else null,
+        .link_libc = if (target.result.os.tag == .linux) true else null, // for dlopen
     };
 }
 
@@ -65,9 +64,8 @@ fn drawModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.bui
     return b.dependency("zui_draw", core_options.on(target, optimize)).module("zui_draw");
 }
 
-/// A module rooted at `root_path` with the test card's scenes as `draw/`
-/// holds its approved images: its headless harness, and each
-/// `<scene>.reference.png` embedded.
+/// A test module importing the test card's headless harness and its
+/// approved images.
 fn testCardModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, core_options: CoreOptions, backend_module: *std.Build.Module, root_path: []const u8) *std.Build.Module {
     const test_card_dependency = b.dependency("zui_test_card", core_options.on(target, optimize));
     const test_card_module = test_card_dependency.module("zui_test_card");
@@ -117,9 +115,8 @@ fn coreModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.bui
     return b.dependency("zui_core", core_options.on(target, optimize)).module(name);
 }
 
-/// Core's options as the package depending on this one gave them, each
-/// passed on only when given: core instantiated with other options is a
-/// second `zui` module, whose types match no one else's.
+/// Each passed on only when given: other options make a second `zui` module
+/// whose types match no one else's.
 const CoreOptions = struct {
     debug: ?bool,
     sanitize_thread: ?bool,
@@ -137,7 +134,6 @@ const CoreOptions = struct {
         };
     }
 
-    /// `b.dependency`'s arguments for a package on core.
     fn on(options: CoreOptions, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) DependencyArguments {
         return .{ .target = target, .optimize = optimize, .@"zui-debug" = options.debug, .@"zui-sanitize-thread" = options.sanitize_thread, .@"zui-tracy" = options.tracy, .@"zui-profile" = options.profile, .@"zui-profile-commit" = options.profile_commit };
     }

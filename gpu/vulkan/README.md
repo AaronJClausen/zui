@@ -94,9 +94,10 @@ waits for each band.
 
 With `StartOptions.sharing`, a content stream's producer draws on the
 same device from its own thread: `zuiNativeDevice` gives it a second
-queue of the family, or, where the family has one, zui's own with a lock
-both hold around each submission. A shared texture is lent and returned
-in `SHADER_READ_ONLY_OPTIMAL`, finished by a timeline semaphore.
+queue of the family, or, where the family has only one, zui's own with a
+lock both hold around each submission. A shared texture is lent and
+returned in `SHADER_READ_ONLY_OPTIMAL`, finished by a timeline
+semaphore.
 
 ## Presenting to windows
 

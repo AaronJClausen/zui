@@ -28,8 +28,7 @@ pub const Device = *opaque {};
 pub const Queue = *opaque {};
 pub const CommandBuffer = *opaque {};
 
-/// A handle that is 64 bits on every target, a type of its own for each
-/// name.
+/// The unused name makes each handle its own type.
 fn NonDispatchable(comptime _: []const u8) type {
     return enum(u64) { null_handle = 0, _ };
 }
@@ -83,7 +82,6 @@ pub const Result = enum(i32) {
         return result == .error_out_of_host_memory or result == .error_out_of_device_memory;
     }
 
-    /// Its name in lower case, or its number where it has none here.
     pub fn format(result: Result, writer: *std.Io.Writer) std.Io.Writer.Error!void {
         if (std.enums.tagName(Result, result)) |name| return writer.writeAll(name);
         try writer.print("VkResult {d}", .{@intFromEnum(result)});
@@ -454,8 +452,7 @@ pub const QueueFamilyProperties = extern struct {
     minImageTransferGranularity: Extent3D,
 };
 
-/// Vulkan 1.0's 55 features, each a `Bool32` in the header's order;
-/// none is read or enabled.
+/// Vulkan 1.0's 55 feature flags, opaque: none is read or enabled.
 pub const PhysicalDeviceFeatures = extern struct {
     flags: [55]Bool32 = @splat(0),
 };
@@ -1050,8 +1047,6 @@ pub const SurfaceCapabilitiesKHR = extern struct {
     minImageCount: u32,
     /// 0 where there is no limit.
     maxImageCount: u32,
-    /// Its `width` is `special_extent` where the swapchain sets the
-    /// surface's size, as on Wayland.
     currentExtent: Extent2D,
     minImageExtent: Extent2D,
     maxImageExtent: Extent2D,
@@ -1061,7 +1056,7 @@ pub const SurfaceCapabilitiesKHR = extern struct {
     supportedCompositeAlpha: Flags,
     supportedUsageFlags: Flags,
 
-    pub const special_extent = ~@as(u32, 0);
+    pub const extent_chosen_by_swapchain = ~@as(u32, 0);
 };
 
 pub const SurfaceFormatKHR = extern struct {
@@ -1101,7 +1096,6 @@ pub const PresentInfoKHR = extern struct {
     pResults: ?[*]Result = null,
 };
 
-/// libwayland-client's `wl_display` and `wl_surface`.
 pub const WaylandSurfaceCreateInfoKHR = extern struct {
     sType: StructureType = .wayland_surface_create_info_khr,
     pNext: ?*const anyopaque = null,
@@ -1110,7 +1104,6 @@ pub const WaylandSurfaceCreateInfoKHR = extern struct {
     surface: *anyopaque,
 };
 
-/// Xlib's `Display` and a window's XID.
 pub const XlibSurfaceCreateInfoKHR = extern struct {
     sType: StructureType = .xlib_surface_create_info_khr,
     pNext: ?*const anyopaque = null,
@@ -1119,7 +1112,6 @@ pub const XlibSurfaceCreateInfoKHR = extern struct {
     window: c_ulong,
 };
 
-/// The module that made a Win32 window, and the window.
 pub const Win32SurfaceCreateInfoKHR = extern struct {
     sType: StructureType = .win32_surface_create_info_khr,
     pNext: ?*const anyopaque = null,
@@ -1198,8 +1190,6 @@ const Callbacks = ?*const AllocationCallbacks;
 
 pub const GetInstanceProcAddr = *const fn (instance: ?Instance, name: [*:0]const u8) callconv(call_convention) ?*const anyopaque;
 
-/// What `vkGetInstanceProcAddr` gives with no instance. Each field is
-/// the Vulkan function of its name.
 pub const GlobalFunctions = struct {
     vkCreateInstance: *const fn (info: *const InstanceCreateInfo, allocator: Callbacks, instance: *?Instance) callconv(call_convention) Result,
     vkEnumerateInstanceVersion: *const fn (version: *u32) callconv(call_convention) Result,
@@ -1207,7 +1197,6 @@ pub const GlobalFunctions = struct {
     vkEnumerateInstanceExtensionProperties: *const fn (layer: ?[*:0]const u8, count: *u32, properties: ?[*]ExtensionProperties) callconv(call_convention) Result,
 };
 
-/// What `vkGetInstanceProcAddr` gives for an instance.
 pub const InstanceFunctions = struct {
     vkDestroyInstance: *const fn (instance: Instance, allocator: Callbacks) callconv(call_convention) void,
     vkEnumeratePhysicalDevices: *const fn (instance: Instance, count: *u32, devices: ?[*]PhysicalDevice) callconv(call_convention) Result,
@@ -1221,7 +1210,6 @@ pub const InstanceFunctions = struct {
     vkEnumerateDeviceExtensionProperties: *const fn (device: PhysicalDevice, layer: ?[*:0]const u8, count: *u32, properties: ?[*]ExtensionProperties) callconv(call_convention) Result,
 };
 
-/// `VK_KHR_surface`'s, where the instance was made with it.
 pub const SurfaceFunctions = struct {
     vkDestroySurfaceKHR: *const fn (instance: Instance, surface: SurfaceKHR, allocator: Callbacks) callconv(call_convention) void,
     vkGetPhysicalDeviceSurfaceSupportKHR: *const fn (device: PhysicalDevice, family: u32, surface: SurfaceKHR, supported: *Bool32) callconv(call_convention) Result,
@@ -1230,22 +1218,18 @@ pub const SurfaceFunctions = struct {
     vkGetPhysicalDeviceSurfacePresentModesKHR: *const fn (device: PhysicalDevice, surface: SurfaceKHR, count: *u32, modes: ?[*]PresentModeKHR) callconv(call_convention) Result,
 };
 
-/// `VK_KHR_wayland_surface`'s, where the instance was made with it.
 pub const WaylandSurfaceFunctions = struct {
     vkCreateWaylandSurfaceKHR: *const fn (instance: Instance, info: *const WaylandSurfaceCreateInfoKHR, allocator: Callbacks, surface: *SurfaceKHR) callconv(call_convention) Result,
 };
 
-/// `VK_KHR_win32_surface`'s, where the instance was made with it.
 pub const Win32SurfaceFunctions = struct {
     vkCreateWin32SurfaceKHR: *const fn (instance: Instance, info: *const Win32SurfaceCreateInfoKHR, allocator: Callbacks, surface: *SurfaceKHR) callconv(call_convention) Result,
 };
 
-/// `VK_KHR_xlib_surface`'s, where the instance was made with it.
 pub const XlibSurfaceFunctions = struct {
     vkCreateXlibSurfaceKHR: *const fn (instance: Instance, info: *const XlibSurfaceCreateInfoKHR, allocator: Callbacks, surface: *SurfaceKHR) callconv(call_convention) Result,
 };
 
-/// `VK_KHR_swapchain`'s, where the device was made with it.
 pub const SwapchainFunctions = struct {
     vkCreateSwapchainKHR: *const fn (device: Device, info: *const SwapchainCreateInfoKHR, allocator: Callbacks, swapchain: *SwapchainKHR) callconv(call_convention) Result,
     vkDestroySwapchainKHR: *const fn (device: Device, swapchain: SwapchainKHR, allocator: Callbacks) callconv(call_convention) void,
@@ -1254,13 +1238,11 @@ pub const SwapchainFunctions = struct {
     vkQueuePresentKHR: *const fn (queue: Queue, info: *const PresentInfoKHR) callconv(call_convention) Result,
 };
 
-/// `VK_EXT_debug_utils`'s, where the instance was made with it.
 pub const DebugUtilsFunctions = struct {
     vkCreateDebugUtilsMessengerEXT: *const fn (instance: Instance, info: *const DebugUtilsMessengerCreateInfo, allocator: Callbacks, messenger: *DebugUtilsMessenger) callconv(call_convention) Result,
     vkDestroyDebugUtilsMessengerEXT: *const fn (instance: Instance, messenger: DebugUtilsMessenger, allocator: Callbacks) callconv(call_convention) void,
 };
 
-/// What `vkGetDeviceProcAddr` gives for a device of Vulkan 1.3.
 pub const DeviceFunctions = struct {
     vkDestroyDevice: *const fn (device: Device, allocator: Callbacks) callconv(call_convention) void,
     vkGetDeviceQueue: *const fn (device: Device, family: u32, index: u32, queue: *?Queue) callconv(call_convention) void,
@@ -1322,7 +1304,6 @@ pub const DeviceFunctions = struct {
     vkCmdDraw: *const fn (buffer: CommandBuffer, vertex_count: u32, instance_count: u32, first_vertex: u32, first_instance: u32) callconv(call_convention) void,
 };
 
-/// A name the driver wrote into a fixed array, up to its terminator.
 pub fn nameOf(bytes: []const u8) []const u8 {
     return std.mem.sliceTo(bytes, 0);
 }

@@ -20,8 +20,6 @@ const capacities: zui_gpu.Capacities = .{
     .staging_bytes = 1 << 20,
 };
 
-/// Started with the validation layer where it is installed, or the test
-/// skipped, saying why, where no loader or physical device starts.
 fn startOrSkip(backend: *Vulkan, gpa: std.mem.Allocator, start_capacities: zui_gpu.Capacities) !void {
     return startWithOrSkip(backend, gpa, &.{ .capacities = start_capacities, .validation = true });
 }
@@ -311,8 +309,6 @@ fn writeInstances(backend: anytype, primitives: []const Primitive) !zui_gpu.Buff
     return .{ .buffer = instance_buffer, .size = @intCast(bytes.len) };
 }
 
-/// The clips' table, entry 0 the whole target, and an empty table of
-/// transforms, as textures made after the first `first_texture`.
 const Tables = struct {
     clips: zui_gpu.Texture,
     transforms: zui_gpu.Texture,
@@ -332,8 +328,6 @@ const Tables = struct {
     }
 };
 
-/// One buffer of uniforms: `DrawUniforms` for a target of `size` at range
-/// 0, and a pass's own at range 1.
 const Uniforms = struct {
     const buffer: zui_gpu.Buffer = @enumFromInt(0);
     const pass_offset = zui_gpu.uniform_alignment;

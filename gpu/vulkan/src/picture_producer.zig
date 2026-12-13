@@ -6,17 +6,16 @@ const loadFunctions = @import("vulkan.zig").loadFunctions;
 
 const longest_wait_nanoseconds = 5 * std.time.ns_per_s;
 
-/// A content stream's producer that copies a picture into each texture with
-/// Vulkan itself, on its own thread, as a program's own drawing would: what
-/// the tests of streams produce with. It waits for each picture before it
-/// copies the next.
+/// A stream producer that copies each picture into its texture with Vulkan,
+/// on its own thread, waiting for the last copy first.
 ///
 /// ```zig
 /// var pictures: zui_gpu_vulkan.PictureProducer = try .init(gpa, renderer.nativeDevice().?, .{ 64, 64 });
 /// defer pictures.deinit();
-/// var frame = producer.acquire().?;
+/// const stream_producer = renderer.zuiStreamProducer(stream.id);
+/// var frame = stream_producer.acquire().?;
 /// try pictures.draw(&frame.texture, picture, .{ 64, 64 });
-/// producer.finish(frame, .{ 64, 64 });
+/// stream_producer.finish(frame, .{ 64, 64 });
 /// ```
 pub const PictureProducer = struct {
     device: vk.Device,
