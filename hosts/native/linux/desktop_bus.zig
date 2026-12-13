@@ -20,7 +20,6 @@ pub const Report = union(enum) {
     hour_cycle: zui.HourCycle,
     on_battery: bool,
     power_saver: bool,
-    /// False once the system wakes.
     preparing_for_sleep: bool,
 };
 

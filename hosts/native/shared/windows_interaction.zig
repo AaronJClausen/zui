@@ -33,12 +33,10 @@ fn seconds(milliseconds: u32) f32 {
     return @as(f32, @floatFromInt(milliseconds)) / std.time.ms_per_s;
 }
 
-/// Steps 0 to 3 are 250 ms apart, from 250 ms.
 pub fn keyRepeatDelaySeconds(step: u32) f32 {
     return 0.25 * @as(f32, @floatFromInt(@as(u32, @min(step, 3)) + 1));
 }
 
-/// Steps 0 to 31 run evenly from 2.5 repeats a second to 30.
 pub fn keyRepeatIntervalSeconds(step: u32) f32 {
     const fastest_step = 31;
     const share = @as(f32, @floatFromInt(@min(step, fastest_step))) / fastest_step;

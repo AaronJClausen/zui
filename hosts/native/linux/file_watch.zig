@@ -152,7 +152,6 @@ pub const Watches = struct {
         refused,
     };
 
-    /// Adds a watch for the directory at `relative` from root `root_index`.
     fn addDirectory(self: *Watches, root_index: usize, relative: []const u8) Added {
         if (self.directory_count == directory_capacity or relative.len > zui.FileChange.Path.capacity) return .refused;
         var path: [longest_directory + 1 + zui.FileChange.Path.capacity:0]u8 = undefined;
@@ -167,10 +166,8 @@ pub const Watches = struct {
         return .watching;
     }
 
-    /// A directory that is not one, or is gone, was reported by the watch
-    /// of its parent as the entry it was, so only a refusal that hides
-    /// changes is reported: the system's limit of watches, a lack of
-    /// memory, a directory that may not be read.
+    /// A directory that is not one, or is gone, was already reported by its
+    /// parent's watch. Any other failure hides changes.
     fn addedAfterFailure(failure: linux.E) Added {
         return switch (failure) {
             .NOTDIR, .NOENT => .nothing_to_watch,
@@ -178,8 +175,7 @@ pub const Watches = struct {
         };
     }
 
-    /// Adds a watch as `addDirectory` does, and tells the root to rescan when
-    /// the directory could not be watched.
+    /// Tells the root to rescan when the directory could not be watched.
     fn watchSubdirectory(self: *Watches, root_index: usize, relative: []const u8) bool {
         const added = self.addDirectory(root_index, relative);
         if (added == .refused) self.roots[root_index].publish(.{ .kind = .rescan });

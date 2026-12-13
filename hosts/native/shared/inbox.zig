@@ -17,9 +17,9 @@ pub const Inbox = struct {
     pub const text_capacity = 1024;
     pub const dropped_item_capacity = 16 * 1024;
 
-    /// A drag outside the window can send a leave after every move.
-    /// Collapsing them, and dropping the oldest from a full inbox, keeps
-    /// such a flood from costing a press or a release.
+    /// A drag outside the window can send a leave after every move. Collapsing
+    /// them, and dropping the oldest event from a full inbox, keeps such a flood
+    /// from costing a press or a release.
     pub fn push(self: *Inbox, event: zui.Event) void {
         switch (event) {
             .redraw => for (self.events[0..self.event_count]) |queued| if (queued == .redraw) return,

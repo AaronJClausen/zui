@@ -33,7 +33,7 @@ const portal = struct {
     const response_ended_otherwise: u32 = 2;
 };
 
-/// A file dialog's answer needs the room.
+/// Large enough for a file dialog's answer.
 pub const Connection = dbus.ConnectionOf(64 * 1024);
 
 /// Only the polling thread uses it. A call only sends; the poll or the
@@ -604,8 +604,7 @@ fn percentDecodedLength(encoded: []const u8) ?usize {
     return len;
 }
 
-/// Fills `out`, which is `percentDecodedLength(encoded)` long, a length that
-/// is not null.
+/// Fills `out`, which must be `percentDecodedLength(encoded)` long.
 fn percentDecode(encoded: []const u8, out: []u8) void {
     var len: usize = 0;
     var index: usize = 0;
@@ -1122,7 +1121,6 @@ fn dialogAwaitsPortal(services: *const Services) bool {
     return services.file_dialog != null and services.file_dialog.?.awaiting_portal;
 }
 
-/// The bus has routed the signal once it answers a call sent after it.
 fn sendSignalAndSync(connection: *dbus.Connection, io: std.Io, header: dbus.Header, body: []const u8, deadline: zui.Instant) !void {
     _ = try connection.send(io, header, body, deadline);
     _ = try callBus(connection, io, "GetId", "", "", deadline);
