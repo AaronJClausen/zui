@@ -11,9 +11,6 @@ const restore_file = @import("restore_file.zig");
 const SavedFile = restore_file.SavedFile;
 const sysfs = @import("sysfs.zig");
 
-/// `zui-profile setup`: reads the machine's state, says what it would
-/// change and why, saves what it found, and changes it only once the user
-/// says yes; then lists what it cannot change.
 pub fn run(context: *const Context, arguments: []const []const u8) !u8 {
     const out = context.out;
     if (arguments.len != 0) {
@@ -55,8 +52,7 @@ pub fn writeState(out: *Io.Writer, state: *const MachineState) !void {
     try out.print("  power source   {t}\n", .{state.power_source});
 }
 
-/// Each governor and the cores that run it, such as
-/// `powersave on cpu0-9, performance on cpu10-19`.
+/// `powersave on cpu0-9, performance on cpu10-19`
 fn writeGovernors(out: *Io.Writer, governors: []const machine_state.CoreGovernor) !void {
     var buffer: [4096]u32 = undefined;
     for (governors, 0..) |core, index| {
@@ -76,8 +72,7 @@ fn writeGovernors(out: *Io.Writer, governors: []const machine_state.CoreGovernor
     }
 }
 
-/// What `setup` would write on Linux: each file's value as found, and the
-/// value it wants, in the same order.
+/// `found` and `wanted` list the same files in the same order.
 pub const SysfsPlan = struct {
     found: []const SavedFile,
     wanted: []const SavedFile,
@@ -163,7 +158,6 @@ fn setUpSysfs(context: *const Context, state: *const MachineState) !u8 {
     return 0;
 }
 
-/// After a failed change, keeps the restore file only if something changed.
 fn keepOrRemoveAfterFailure(context: *const Context, found: []const SavedFile) !u8 {
     if ((try differingFiles(context, found)).len == 0) {
         try restore_file.remove(context.io, context.restore_path);
@@ -179,7 +173,6 @@ pub const Differing = struct {
     actual: ?[]const u8,
 };
 
-/// The files whose value, read again, is not the one given.
 pub fn differingFiles(context: *const Context, files: []const SavedFile) ![]const Differing {
     var differing: std.ArrayList(Differing) = .empty;
     for (files) |expected| {
@@ -204,12 +197,10 @@ fn now(context: *const Context) ![]const u8 {
 
 pub const PlanChoice = struct {
     active: powercfg.Plan,
-    /// High performance where the machine has it, which some machines do
-    /// not; the active plan otherwise.
+    /// High performance if the machine has it, else the active plan.
     changed: powercfg.Plan,
 };
 
-/// The active plan, and the plan `setup` makes active and changes.
 pub fn choosePlans(plans: []const powercfg.Plan) ?PlanChoice {
     const active = for (plans) |plan| {
         if (plan.active) break plan;
@@ -220,7 +211,7 @@ pub fn choosePlans(plans: []const powercfg.Plan) ?PlanChoice {
     return .{ .active = active, .changed = changed };
 }
 
-/// The changed plan, active, with boost off and the cap at 100%.
+/// A boost mode of 0 is off.
 pub fn wantedPowerSettings(changed_plan: []const u8) powercfg.PowerSettings {
     return .{
         .active_plan = changed_plan,
@@ -289,7 +280,6 @@ fn setUpWindows(context: *const Context, state: *const MachineState) !u8 {
     return 0;
 }
 
-/// Whether the power settings, read again, are `expected`.
 pub fn powerSettingsAre(context: *const Context, expected: powercfg.PowerSettings) !bool {
     const active = (try powercfg.activePlan(context.io, context.arena)) orelse return false;
     const actual = (try powercfg.readSettings(context.io, context.arena, active.guid, expected.changed_plan)) orelse return false;

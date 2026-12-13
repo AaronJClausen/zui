@@ -3,25 +3,23 @@ const builtin = @import("builtin");
 const Io = std.Io;
 const PowerSettings = @import("powercfg.zig").PowerSettings;
 
-/// A file's value as `setup` found it, its path absolute on the machine.
+/// `path` is absolute on the machine.
 pub const SavedFile = struct {
     path: []const u8,
     value: []const u8,
 };
 
-/// What `setup` found before it changed anything, and `restore` puts back.
 pub const Saved = struct {
     /// UTC, as `2026-11-28T06:00:00Z`.
     set_up_at: []const u8,
-    /// Linux: each file `setup` changes.
+    /// Linux only.
     files: []const SavedFile = &.{},
-    /// Windows: the power plan and its settings.
+    /// Windows only.
     power: ?PowerSettings = null,
 };
 
-/// The directory the restore file is kept in: `$XDG_STATE_HOME/zui-profile`,
-/// `~/.local/state/zui-profile` without it, and on Windows
-/// `%LOCALAPPDATA%\zui-profile`.
+/// `$XDG_STATE_HOME/zui-profile`, else `~/.local/state/zui-profile`; on
+/// Windows `%LOCALAPPDATA%\zui-profile`.
 pub fn directory(arena: std.mem.Allocator, environ: *const std.process.Environ.Map) ![]const u8 {
     if (builtin.os.tag == .windows) {
         const local_app_data = nonEmpty(environ.get("LOCALAPPDATA")) orelse return error.NoLocalAppData;
@@ -41,7 +39,6 @@ pub fn pathIn(arena: std.mem.Allocator, restore_directory: []const u8) ![]const 
     return std.fs.path.join(arena, &.{ restore_directory, "restore.json" });
 }
 
-/// The saved state, or null when there is no restore file.
 pub fn load(io: Io, arena: std.mem.Allocator, path: []const u8) !?Saved {
     const contents = Io.Dir.cwd().readFileAlloc(io, path, arena, .limited(1 << 20)) catch |err| switch (err) {
         error.FileNotFound => return null,
@@ -60,7 +57,6 @@ pub fn remove(io: Io, path: []const u8) !void {
     try Io.Dir.cwd().deleteFile(io, path);
 }
 
-/// `seconds` since the Unix epoch as UTC, `2026-11-28T06:00:00Z`.
 pub fn timestamp(arena: std.mem.Allocator, seconds: i64) ![]const u8 {
     const epoch_seconds: std.time.epoch.EpochSeconds = .{ .secs = @intCast(@max(seconds, 0)) };
     const year_day = epoch_seconds.getEpochDay().calculateYearDay();
@@ -76,8 +72,7 @@ pub fn timestamp(arena: std.mem.Allocator, seconds: i64) ![]const u8 {
     });
 }
 
-/// The date and the time to the minute of a timestamp `timestamp` wrote,
-/// or the whole text and nothing when it is not one.
+/// `2026-11-28T06:00:00Z` gives `.{ "2026-11-28", "06:00" }`.
 pub fn dateAndTime(set_up_at: []const u8) struct { []const u8, []const u8 } {
     if (set_up_at.len < 16 or set_up_at[10] != 'T') return .{ set_up_at, "an unknown time" };
     return .{ set_up_at[0..10], set_up_at[11..16] };

@@ -7,10 +7,9 @@ const report = @import("report.zig");
 
 pub const usage = "report <trace> [--out <dir>]";
 
-/// The largest trace read: a run of hours at the default capacities.
+/// A run of hours at the default capacities.
 const most_trace_bytes = 8 << 30;
 
-/// Reads the trace a command names, or says why it cannot.
 pub fn readTrace(context: *const Context, path: []const u8) !?[]const u8 {
     return Io.Dir.cwd().readFileAlloc(context.io, path, context.arena, .limited(most_trace_bytes)) catch |err| {
         try context.out.print("zui-profile: cannot read {s}: {t}\n", .{ path, err });
@@ -18,7 +17,6 @@ pub fn readTrace(context: *const Context, path: []const u8) !?[]const u8 {
     };
 }
 
-/// Analyzes the trace `bytes` read from `path`, or says why it refuses.
 pub fn analyzeOrRefuse(context: *const Context, path: []const u8, bytes: []const u8) !?report.Analyzed {
     return report.analyze(context.arena, context.io, bytes, std.fs.path.basename(path)) catch |err| switch (err) {
         error.NotATrace, error.UnknownVersion => |refused| {
@@ -62,7 +60,6 @@ pub fn run(context: *const Context, arguments: []const []const u8) !u8 {
     return 0;
 }
 
-/// Writes `report.md` and `report.json` into `directory`, made if need be.
 pub fn writeReports(io: Io, arena: std.mem.Allocator, analyzed_report: *const report.Report, directory: []const u8) !void {
     try Io.Dir.cwd().createDirPath(io, directory);
     var written: Io.Writer.Allocating = .init(arena);

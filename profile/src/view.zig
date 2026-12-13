@@ -5,14 +5,10 @@ const report_command = @import("report_command.zig");
 
 pub const usage = "view <trace>";
 
-/// The viewer's program, which `view` looks for beside zui-profile and
-/// then on the `PATH`.
 pub const viewer_name = "zui-profile-viewer" ++ builtin.target.exeFileExt();
 
-/// Writes the trace's reports beside it, as `report` does, then opens the
-/// viewer on the trace and its `report.json` and waits for it to close;
-/// its exit status is the command's. Without the viewer it says how to
-/// build it and the command to run, and exits with status 1.
+/// Returns the viewer's exit status. Without the viewer, says how to build it
+/// and exits with status 1.
 pub fn run(context: *const Context, arguments: []const []const u8) !u8 {
     if (arguments.len != 1 or std.mem.startsWith(u8, arguments[0], "--")) {
         try context.out.print("usage: zui-profile {s}\n", .{usage});
@@ -41,8 +37,7 @@ pub fn run(context: *const Context, arguments: []const []const u8) !u8 {
     };
 }
 
-/// The viewer beside zui-profile's own executable when it is there, its
-/// name alone otherwise, for the `PATH` to find.
+/// Beside this executable when it is there, else the bare name for the `PATH`.
 pub fn locateViewer(io: std.Io, arena: std.mem.Allocator) ![]const u8 {
     const own_directory = std.process.executableDirPathAlloc(io, arena) catch return viewer_name;
     const beside = try std.fs.path.join(arena, &.{ own_directory, viewer_name });

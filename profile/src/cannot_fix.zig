@@ -2,13 +2,11 @@ const std = @import("std");
 const Io = std.Io;
 const sysfs = @import("sysfs.zig");
 
-/// Linux fixes this at 100 for every program, whatever the kernel's own rate.
+/// Fixed at 100 for every program, whatever the kernel's own rate.
 const proc_stat_ticks_per_second = 100;
 
-/// A process is busy when it uses more than this share of a core.
 const busy_share_of_core = 1.0 / 20.0;
 
-/// A thermal zone this close to a trip point is reported.
 const thermal_headroom_millicelsius = 10_000;
 
 pub const ProcessTime = struct {
@@ -22,9 +20,7 @@ pub const BusyProcess = struct {
     share_of_core: f64,
 };
 
-/// The CPU time, user and system, in a `/proc/<pid>/stat` line: its 14th and
-/// 15th fields, counted after the name, which may hold spaces and
-/// parentheses of its own.
+/// The name may hold spaces and parentheses, so fields count from the last `)`.
 pub fn parseStatTicks(stat: []const u8) ?u64 {
     const name_end = std.mem.lastIndexOfScalar(u8, stat, ')') orelse return null;
     var fields = std.mem.tokenizeScalar(u8, stat[name_end + 1 ..], ' ');
@@ -49,9 +45,7 @@ pub fn processTimes(io: Io, arena: std.mem.Allocator, root: []const u8) ![]const
     return times.items;
 }
 
-/// The processes, other than `own_pid`, that used more than a twentieth of
-/// a core between the two readings, the busiest first; both are sorted by
-/// pid, as `processTimes` gives them.
+/// Both readings must be sorted by pid, as `processTimes` gives them.
 pub fn busyProcesses(arena: std.mem.Allocator, before: []const ProcessTime, after: []const ProcessTime, elapsed_seconds: f64, own_pid: ?u32) ![]BusyProcess {
     var busy: std.ArrayList(BusyProcess) = .empty;
     if (elapsed_seconds <= 0) return busy.items;
@@ -74,7 +68,6 @@ fn busierFirst(_: void, a: BusyProcess, b: BusyProcess) bool {
     return a.share_of_core > b.share_of_core;
 }
 
-/// Compositors by the name `/proc/<pid>/comm` gives their process.
 const compositors = [_]struct { process: []const u8, name: []const u8 }{
     .{ .process = "Hyprland", .name = "Hyprland" },
     .{ .process = "kwin_wayland", .name = "KWin" },
@@ -104,7 +97,6 @@ fn processName(io: Io, arena: std.mem.Allocator, root: []const u8, pid: u32) ![]
     return sysfs.readTrimmed(io, arena, try sysfs.under(arena, root, try std.fmt.allocPrint(arena, "/proc/{d}/comm", .{pid}))) orelse "";
 }
 
-/// The first compositor running, by its name.
 pub fn findCompositor(io: Io, arena: std.mem.Allocator, root: []const u8) !?[]const u8 {
     for (try sysfs.numberedEntries(io, arena, try sysfs.under(arena, root, "/proc"), "")) |pid| {
         if (compositorOf(try processName(io, arena, root, pid))) |name| return name;
@@ -119,8 +111,7 @@ pub const HotZone = struct {
     trip_kind: []const u8,
 };
 
-/// The thermal zones within ten degrees of a trip point that slows or stops
-/// the machine: a `passive`, `hot` or `critical` one. A trip point at or
+/// Only `passive`, `hot` and `critical` trip points count. A trip point at or
 /// below zero is disabled.
 pub fn hotZones(io: Io, arena: std.mem.Allocator, root: []const u8) ![]const HotZone {
     const thermal = try sysfs.under(arena, root, "/sys/class/thermal");
@@ -147,8 +138,7 @@ pub fn hotZones(io: Io, arena: std.mem.Allocator, root: []const u8) ![]const Hot
     return hot.items;
 }
 
-/// Lists what `setup` cannot change and should be closed or paused, after
-/// watching the processes for `watch`.
+/// Watches the processes for `watch`, then lists what `setup` cannot change.
 pub fn write(io: Io, arena: std.mem.Allocator, root: []const u8, watch: Io.Duration, own_pid: ?u32, thermal_throttling_events: ?u64, writer: *Io.Writer) !void {
     const before = try processTimes(io, arena, root);
     const started = Io.Clock.awake.now(io);

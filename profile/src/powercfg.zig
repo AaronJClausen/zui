@@ -22,10 +22,10 @@ pub const Plan = struct {
     active: bool,
 };
 
-/// The plans in `powercfg /list`'s output, one a line, such as
+/// A `powercfg /list` line reads
 /// `Power Scheme GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (Balanced) *`,
-/// the active one marked with a star. Only the GUID, the parentheses and the
-/// star are read, so a translated Windows reads the same.
+/// the star marking the active plan. Only the GUID, the parentheses and the
+/// star are read, so a translated Windows parses the same.
 pub const PlanIterator = struct {
     lines: std.mem.TokenIterator(u8, .any),
 
@@ -69,7 +69,7 @@ pub fn isGuid(text: []const u8) bool {
     return true;
 }
 
-/// A setting's index when on mains (AC) and on battery (DC).
+/// AC is mains and DC is battery.
 pub const Indices = struct {
     ac: u32,
     dc: u32,
@@ -79,9 +79,8 @@ pub const Indices = struct {
     }
 };
 
-/// The current indices in `powercfg /qh <plan> SUB_PROCESSOR <setting>`'s
-/// output: its last two hexadecimal numbers, the AC index and then the DC
-/// index, whatever language their labels are in.
+/// The last two hexadecimal numbers of `powercfg /qh` output are the AC
+/// index and then the DC index, whatever language the labels are in.
 pub fn parseIndices(query_output: []const u8) ?Indices {
     var last: ?u32 = null;
     var before_last: ?u32 = null;
@@ -101,8 +100,7 @@ pub fn parseIndices(query_output: []const u8) ?Indices {
     return .{ .ac = before_last orelse return null, .dc = last orelse return null };
 }
 
-/// Turbo Boost as the boost mode and the processor's cap leave it: below
-/// 100%, Windows keeps the clock at or under its base frequency.
+/// Below a 100% cap, Windows keeps the clock at or under its base frequency.
 pub fn turboOf(boost_mode: ?u32, processor_cap_percent: ?u32) Turbo {
     if (boost_mode) |mode| {
         if (mode == 0) return .off;
@@ -114,8 +112,8 @@ pub fn turboOf(boost_mode: ?u32, processor_cap_percent: ?u32) Turbo {
     return .unknown;
 }
 
-/// What `setup` sets and `restore` puts back on Windows: the plan to make
-/// active, and the boost mode and processor cap of the plan it changed.
+/// `active_plan` is made active; `changed_plan` has its boost mode and
+/// processor cap set.
 pub const PowerSettings = struct {
     active_plan: []const u8,
     changed_plan: []const u8,
@@ -130,8 +128,7 @@ pub const PowerSettings = struct {
             a.processor_cap_ac == b.processor_cap_ac and a.processor_cap_dc == b.processor_cap_dc;
     }
 
-    /// The `powercfg` commands that set them, the plan made active last, so
-    /// the changed values take effect.
+    /// The plan is made active last, so the changed values take effect.
     pub fn commands(settings: PowerSettings, arena: std.mem.Allocator) ![]const []const []const u8 {
         var list: std.ArrayList([]const []const u8) = .empty;
         const values = [_]struct { Setting, u32, u32 }{
@@ -172,8 +169,6 @@ pub fn querySetting(io: Io, arena: std.mem.Allocator, plan_guid: []const u8, set
     return parseIndices(try runPowercfg(io, arena, &.{ "powercfg", "/qh", plan_guid, "SUB_PROCESSOR", setting.alias() }));
 }
 
-/// Reads the settings `setup` would change: the active plan, and the boost
-/// mode and cap of `changed_plan`.
 pub fn readSettings(io: Io, arena: std.mem.Allocator, active_plan: []const u8, changed_plan: []const u8) !?PowerSettings {
     const boost = (try querySetting(io, arena, changed_plan, .boost_mode)) orelse return null;
     const cap = (try querySetting(io, arena, changed_plan, .processor_cap)) orelse return null;
@@ -187,7 +182,7 @@ pub fn readSettings(io: Io, arena: std.mem.Allocator, active_plan: []const u8, c
     };
 }
 
-/// Sets them, as the elevated copy of zui-profile does.
+/// Runs in the elevated copy of zui-profile.
 pub fn apply(io: Io, arena: std.mem.Allocator, settings: PowerSettings) !void {
     for (try settings.commands(arena)) |argv| _ = try runPowercfg(io, arena, argv);
 }

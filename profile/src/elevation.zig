@@ -5,17 +5,12 @@ const PowerSettings = powercfg.PowerSettings;
 const SavedFile = @import("restore_file.zig").SavedFile;
 const sysfs = @import("sysfs.zig");
 
-/// How `setup` and `restore` write what only an administrator may: on
-/// Linux, by piping each value into `tee` through `sudo`; on Windows,
-/// through an elevated copy of zui-profile.
 pub const Elevation = struct {
-    /// The command a value is piped into, followed by the files it goes to.
     /// A test names `tee` alone, writing into its own directory.
     tee: []const []const u8,
 
     pub const sudo: Elevation = .{ .tee = &.{ "sudo", "tee" } };
 
-    /// Writes each file under `root`, one command for each value.
     pub fn writeFiles(elevation: Elevation, io: Io, arena: std.mem.Allocator, root: []const u8, writes: []const SavedFile) !void {
         for (try groupByValue(arena, writes)) |group| {
             var argv: std.ArrayList([]const u8) = .empty;
@@ -32,7 +27,6 @@ pub const Elevation = struct {
         }
     }
 
-    /// Writes the commands `writeFiles` runs, as a shell would take them.
     pub fn writeCommands(elevation: Elevation, arena: std.mem.Allocator, writer: *Io.Writer, writes: []const SavedFile) !void {
         for (try groupByValue(arena, writes)) |group| {
             try writer.print("  echo {s} |", .{group.value});
@@ -85,7 +79,6 @@ pub fn powerArguments(arena: std.mem.Allocator, settings: PowerSettings) ![]cons
     });
 }
 
-/// The settings `powerArguments` gave, or null when they are not its.
 pub fn parsePowerArguments(arguments: []const []const u8) ?PowerSettings {
     if (arguments.len != 7 or !std.mem.eql(u8, arguments[0], elevated_power_command)) return null;
     if (!powercfg.isGuid(arguments[1]) or !powercfg.isGuid(arguments[2])) return null;
@@ -101,8 +94,7 @@ pub fn parsePowerArguments(arguments: []const []const u8) ?PowerSettings {
     };
 }
 
-/// The PowerShell command that starts `executable` elevated, through
-/// Windows' consent prompt, and waits for it.
+/// Starts `executable` through Windows' consent prompt and waits for it.
 pub fn powerShellCommand(arena: std.mem.Allocator, executable: []const u8, arguments: []const []const u8) ![]const u8 {
     var command: Io.Writer.Allocating = .init(arena);
     const writer = &command.writer;
@@ -126,7 +118,6 @@ fn writeQuoted(writer: *Io.Writer, text: []const u8) Io.Writer.Error!void {
     try writer.writeByte('\'');
 }
 
-/// Applies the settings through an elevated copy of this executable.
 pub fn applyPowerElevated(io: Io, arena: std.mem.Allocator, settings: PowerSettings) !void {
     const executable = try std.process.executablePathAlloc(io, arena);
     const command = try powerShellCommand(arena, executable, try powerArguments(arena, settings));

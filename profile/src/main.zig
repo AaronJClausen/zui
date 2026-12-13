@@ -12,8 +12,7 @@ const restore_file = @import("restore_file.zig");
 const setup = @import("setup.zig");
 const view = @import("view.zig");
 
-/// One of zui-profile's commands. Each runs on the arguments after its
-/// name and returns the process's exit status.
+/// `run` takes the arguments after the name and returns the exit status.
 pub const Command = struct {
     name: []const u8,
     usage: []const u8,

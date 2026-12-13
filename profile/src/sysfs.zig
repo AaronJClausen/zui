@@ -1,14 +1,11 @@
 const std = @import("std");
 const Io = std.Io;
 
-/// `path`, absolute on the machine, under the directory that stands for its
-/// root: `/` itself, or a test's directory laid out like it.
 pub fn under(arena: std.mem.Allocator, root: []const u8, path: []const u8) ![]const u8 {
     return std.fs.path.join(arena, &.{ root, std.mem.trimStart(u8, path, "/") });
 }
 
-/// Reads a file whose reported size cannot be trusted, as with `/proc` and
-/// `/sys`; null when it cannot be read.
+/// `/proc` and `/sys` files report a size that cannot be trusted.
 pub fn readTrimmed(io: Io, arena: std.mem.Allocator, path: []const u8) ?[]const u8 {
     const file = Io.Dir.cwd().openFile(io, path, .{}) catch return null;
     defer file.close(io);
@@ -26,7 +23,6 @@ pub fn readSignedNumber(io: Io, arena: std.mem.Allocator, path: []const u8) ?i64
     return std.fmt.parseInt(i64, readTrimmed(io, arena, path) orelse return null, 10) catch null;
 }
 
-/// The names in a directory, sorted.
 pub fn entries(io: Io, arena: std.mem.Allocator, path: []const u8) ![]const []const u8 {
     var directory = try Io.Dir.cwd().openDir(io, path, .{ .iterate = true });
     defer directory.close(io);
@@ -41,8 +37,7 @@ fn lessThan(_: void, a: []const u8, b: []const u8) bool {
     return std.mem.order(u8, a, b) == .lt;
 }
 
-/// The numbers of the directories in `path` named `prefix` and a number,
-/// such as each `cpu<n>` of `/sys/devices/system/cpu`, in order.
+/// With prefix `cpu`, `cpu0` and `cpu10` give 0 and 10, in order.
 pub fn numberedEntries(io: Io, arena: std.mem.Allocator, path: []const u8, prefix: []const u8) ![]const u32 {
     const names = entries(io, arena, path) catch return &.{};
     var numbers: std.ArrayList(u32) = .empty;
@@ -55,12 +50,11 @@ pub fn numberedEntries(io: Io, arena: std.mem.Allocator, path: []const u8, prefi
     return numbers.items;
 }
 
-/// Each logical CPU's number, as `/sys/devices/system/cpu` lists them.
 pub fn cores(io: Io, arena: std.mem.Allocator, root: []const u8) ![]const u32 {
     return numberedEntries(io, arena, try under(arena, root, "/sys/devices/system/cpu"), "cpu");
 }
 
-/// Writes cores as ranges, such as `cpu0-3,8,10-11`.
+/// Writes `cpu0-3,8,10-11`.
 pub fn writeCoreRanges(writer: *Io.Writer, sorted_cores: []const u32) Io.Writer.Error!void {
     try writer.writeAll("cpu");
     var index: usize = 0;

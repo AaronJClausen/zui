@@ -8,9 +8,7 @@ pub const Turbo = enum { on, off, unknown };
 
 pub const PowerSource = enum { mains, battery, unknown };
 
-/// The file that switches Turbo Boost on Linux: Intel's `intel_pstate`
-/// driver's `no_turbo`, or the generic `cpufreq` driver's `boost`, whose
-/// values mean the opposite.
+/// `no_turbo` and `boost` have opposite values.
 pub const TurboSwitch = enum {
     intel_pstate,
     cpufreq_boost,
@@ -44,13 +42,11 @@ pub const CoreGovernor = struct {
     governor: []const u8,
 };
 
-/// Windows: a power plan, by its GUID and the name Windows gives it.
 pub const PowerPlan = struct {
     guid: []const u8,
     name: []const u8,
 };
 
-/// Why a machine's state does not give measurements that repeat.
 pub const UnsteadyReason = enum {
     turbo_on,
     turbo_unknown,
@@ -71,32 +67,26 @@ pub const UnsteadyReason = enum {
 
 pub const UnsteadyReasons = std.EnumSet(UnsteadyReason);
 
-/// The settings that decide whether a run's times repeat, as `setup` reads
-/// them and a trace records them. A field the platform does not have, or
-/// could not be read, is null or empty.
+/// A field the platform does not have, or that could not be read, is null,
+/// empty or unknown.
 pub const MachineState = struct {
     turbo: Turbo = .unknown,
-    /// Linux: the file that switches Turbo Boost.
+    /// Linux only.
     turbo_switch: ?TurboSwitch = null,
-    /// Linux: each core's cpufreq governor, by core number; a core without
-    /// cpufreq, such as one offline, has none.
+    /// Linux only. A core without cpufreq, such as one offline, has none.
     governors: []const CoreGovernor = &.{},
     power_source: PowerSource = .unknown,
-    /// Windows: the active power plan.
+    /// Windows only.
     power_plan: ?PowerPlan = null,
-    /// Windows: the active plan's `PERFBOOSTMODE` for the power source in
-    /// use; 0 turns Turbo Boost off.
+    /// Windows only. `PERFBOOSTMODE` for the power source in use; 0 turns
+    /// Turbo Boost off.
     boost_mode: ?u32 = null,
-    /// Windows: the active plan's `PROCTHROTTLEMAX` for the power source in
-    /// use, the maximum processor state.
+    /// Windows only. `PROCTHROTTLEMAX` for the power source in use.
     processor_cap_percent: ?u32 = null,
-    /// Linux: the CPU's thermal throttling events since boot, each core's
-    /// and each package's counted once.
+    /// Linux only. Since boot, each core's and each package's counted once.
     thermal_throttling_events: ?u64 = null,
 
-    /// Reads the state of the machine this runs on. `root` is `/` except in
-    /// tests, which read a directory laid out like `/sys`; Windows reads its
-    /// power settings through `powercfg` and ignores it.
+    /// Windows reads `powercfg` and ignores `root`.
     pub fn read(io: Io, arena: std.mem.Allocator, root: []const u8) !MachineState {
         return switch (builtin.os.tag) {
             .windows => readWindows(io, arena),
@@ -104,7 +94,6 @@ pub const MachineState = struct {
         };
     }
 
-    /// The state as Linux's `/sys` gives it, under `root`.
     pub fn readSysfs(io: Io, arena: std.mem.Allocator, root: []const u8) !MachineState {
         var state: MachineState = .{};
         for ([_]TurboSwitch{ .intel_pstate, .cpufreq_boost }) |turbo_switch| {
@@ -119,8 +108,7 @@ pub const MachineState = struct {
         return state;
     }
 
-    /// The governor every core runs, or null when the cores differ or none
-    /// has one.
+    /// Null when the cores differ or none has one.
     pub fn governor(state: *const MachineState) ?[]const u8 {
         if (state.governors.len == 0) return null;
         const first = state.governors[0].governor;
@@ -130,8 +118,7 @@ pub const MachineState = struct {
         return first;
     }
 
-    /// Each reason this state, read once, is not steady. Throttling needs two
-    /// readings, and is `steadinessOfRun`'s.
+    /// Throttling needs two readings: see `steadinessOfRun`.
     pub fn steadiness(state: *const MachineState) UnsteadyReasons {
         var reasons: UnsteadyReasons = .initEmpty();
         switch (state.turbo) {
@@ -146,8 +133,6 @@ pub const MachineState = struct {
         return reasons;
     }
 
-    /// Each reason a run between the two readings, as a trace records them at
-    /// its start and its end, was not steady.
     pub fn steadinessOfRun(at_start: *const MachineState, at_end: *const MachineState) UnsteadyReasons {
         var reasons = at_start.steadiness();
         reasons.setUnion(at_end.steadiness());
@@ -170,8 +155,6 @@ fn readGovernors(io: Io, arena: std.mem.Allocator, root: []const u8) ![]const Co
     return governors.items;
 }
 
-/// A peripheral's battery, such as a wireless mouse's, has the scope
-/// `Device` and says nothing of the machine's power.
 fn readPowerSource(io: Io, arena: std.mem.Allocator, root: []const u8) !PowerSource {
     const supplies_path = try sysfs.under(arena, root, "/sys/class/power_supply");
     const supplies = sysfs.entries(io, arena, supplies_path) catch return .unknown;
@@ -184,6 +167,7 @@ fn readPowerSource(io: Io, arena: std.mem.Allocator, root: []const u8) !PowerSou
             if (sysfs.readNumber(io, arena, try std.fs.path.join(arena, &.{ directory, "online" })) == 1) mains_online = true;
         } else if (std.mem.eql(u8, kind, "Battery")) {
             const scope = sysfs.readTrimmed(io, arena, try std.fs.path.join(arena, &.{ directory, "scope" })) orelse "System";
+            // A wireless mouse's battery says nothing of the machine's power
             if (std.mem.eql(u8, scope, "Device")) continue;
             const status = sysfs.readTrimmed(io, arena, try std.fs.path.join(arena, &.{ directory, "status" })) orelse continue;
             if (std.mem.eql(u8, status, "Discharging")) battery_discharging = true;

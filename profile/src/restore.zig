@@ -5,9 +5,7 @@ const elevation = @import("elevation.zig");
 const restore_file = @import("restore_file.zig");
 const setup = @import("setup.zig");
 
-/// `zui-profile restore`: writes back what `setup` found, through the same
-/// elevation, reads each value again, and removes the restore file once
-/// every value is back.
+/// Removes the restore file only once every value reads back.
 pub fn run(context: *const Context, arguments: []const []const u8) !u8 {
     const out = context.out;
     defer out.flush() catch {};
