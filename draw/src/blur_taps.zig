@@ -4,7 +4,6 @@ const std = @import("std");
 /// standard deviations: the pixel itself, then each pair of neighbouring
 /// pixels on either side taken by one linearly filtered sample between
 /// them, placed so the filter splits it as the two pixels' weights do.
-/// The weights sum to one.
 ///
 /// ```zig
 /// const taps: zui_draw.BlurTaps = .gaussian(radius * pixels_per_unit);
@@ -26,8 +25,6 @@ pub const BlurTaps = struct {
     weights: [max_count]f32 = undefined,
     count: usize = 0,
 
-    /// No blur, for a `sigma_pixels` of 0 or less, is one tap of the pixel
-    /// itself.
     pub fn gaussian(sigma_pixels: f32) BlurTaps {
         var taps: BlurTaps = .{};
         const sigma = @min(sigma_pixels, max_sigma);

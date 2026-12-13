@@ -3,11 +3,7 @@
 //! zig build bench-reference -- --frames 3  # draw each screen three times
 //! ```
 //!
-//! Always ReleaseFast. Times `CpuRenderer.zuiSubmit` on every screen of
-//! the tour the CPU reference is offered, at the tour's window of
-//! 1440 × 900 and a scale of 1: building the frame's scene, clearing the
-//! target and executing every primitive. Each screen is declared and laid
-//! out first, untimed, and fails on any allocation after `init`.
+//! Times `CpuRenderer.zuiSubmit` on every tour screen at 1440 × 900.
 
 const std = @import("std");
 const zui = @import("zui");
@@ -21,28 +17,27 @@ const window: [2]u32 = .{ 1440, 900 };
 const kit = tour.Kit(.{ .Renderer = zui_draw.CpuRenderer, .FontSystem = zui_truetype.Text, .inspector = false, .renderer_name = "the CPU reference" });
 const Ui = kit.Ui;
 
-/// The tour without a host, its frames declared from its own clock. It
-/// keeps pointers into itself, so it is initialized where it stays.
-const Tour = struct {
+/// It keeps pointers into itself: initialize it in place.
+const HostlessTour = struct {
     text: kit.Text = .{},
     ui: Ui = undefined,
     tour: *tour.Tour(kit) = undefined,
     frame_number: u64 = 0,
 
-    fn init(self: *Tour, gpa: std.mem.Allocator, io: Io) !void {
+    fn init(self: *HostlessTour, gpa: std.mem.Allocator, io: Io) !void {
         try self.text.init();
         self.ui = try .init(gpa, io, &self.text);
         self.tour = try gpa.create(tour.Tour(kit));
         self.tour.init(io, .zero, self.text.fonts);
     }
 
-    fn deinit(self: *Tour, gpa: std.mem.Allocator) void {
+    fn deinit(self: *HostlessTour, gpa: std.mem.Allocator) void {
         self.tour.deinit();
         gpa.destroy(self.tour);
         self.ui.deinit(gpa);
     }
 
-    fn frame(self: *Tour) *const Ui.Frame {
+    fn frame(self: *HostlessTour) *const Ui.Frame {
         self.frame_number += 1;
         var events: [16]zui.Event = undefined;
         var event_count: usize = 0;
@@ -59,7 +54,7 @@ const Tour = struct {
         return result;
     }
 
-    fn settledFrame(self: *Tour, screen: tour.Screen) *const Ui.Frame {
+    fn settledFrame(self: *HostlessTour, screen: tour.Screen) *const Ui.Frame {
         self.tour.show(screen);
         for (0..3) |_| self.ui.release(self.frame());
         return self.frame();
@@ -78,7 +73,7 @@ pub fn main(init: std.process.Init) !void {
         return error.InvalidArgument;
     }
 
-    const host = try gpa.create(Tour);
+    const host = try gpa.create(HostlessTour);
     defer gpa.destroy(host);
     host.* = .{};
     try host.init(gpa, io);

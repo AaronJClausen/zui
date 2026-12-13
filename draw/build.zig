@@ -1,8 +1,7 @@
 const std = @import("std");
 
-/// Misuse that must fail to compile with zui_draw's own message. The build
-/// system matches the *end* of an error line, so each `expected_error` is a
-/// complete message.
+/// The build system matches the *end* of an error line, so each
+/// `expected_error` is a complete message.
 const compile_error_cases = [_]struct { name: []const u8, expected_error: []const u8 }{
     .{ .name = "builder_not_on_commands", .expected_error = "zui_draw: SceneBuilder takes a context's command type, such as Ui.RenderCommand, got u32" },
     .{ .name = "primitive_color_not_a_color", .expected_error = "zui_draw: a primitive's color is zui.Color or zui.ExtendedColor, got [4]u8" },
@@ -91,7 +90,7 @@ pub fn build(b: *std.Build) void {
     const wasm_step = b.step("test-wasm", "Run the tests that hold the reference's pixels exactly, built for wasm32-wasi, in Node");
     const wasm_target = b.resolveTargetQuery(.{ .cpu_arch = .wasm32, .os_tag = .wasi });
     const wasm_unit_tests = b.addTest(.{ .filters = test_filters, .name = "zui-draw-wasm", .root_module = unitTestsModule(b, wasm_target, optimize, core_options) });
-    wasm_step.dependOn(&runInNode(b, wasm_unit_tests).step);
+    wasm_step.dependOn(&runWasiTestInNode(b, wasm_unit_tests).step);
 
     const truetype_dependency = b.dependency("zui_truetype", core_options.on(target, optimize));
     const card = testCardModules(b, target, optimize, core_options, truetype_dependency);
@@ -108,13 +107,13 @@ pub fn build(b: *std.Build) void {
     test_step.dependOn(&b.addRunArtifact(frame_tests).step);
     check_step.dependOn(&frame_tests.step);
 
-    const approved_images_tests = b.addTest(.{ .filters = test_filters, .name = "zui-draw-approved-images", .root_module = approvedImagesModule(b, card, draw_module, true) });
+    const approved_images_tests = b.addTest(.{ .filters = test_filters, .name = "zui-draw-approved-images", .root_module = approvedImagesTestModule(b, card, draw_module) });
     const run_approved_images = b.addRunArtifact(approved_images_tests);
     test_step.dependOn(&run_approved_images.step);
     exactness_step.dependOn(&run_approved_images.step);
     check_step.dependOn(&approved_images_tests.step);
 
-    const approve_images = b.addExecutable(.{ .name = "approve-images", .root_module = approvedImagesModule(b, card, draw_module, false) });
+    const approve_images = b.addExecutable(.{ .name = "approve-images", .root_module = approveImagesProgramModule(b, card, draw_module) });
     const write_images = b.addRunArtifact(approve_images);
     write_images.addDirectoryArg(card.snapshots);
     b.step("approve", "Write each scene of the test card, drawn by the reference, into apps/test_card/snapshots/ as <scene>.reference.png, where its pixels changed").dependOn(&write_images.step);
@@ -135,13 +134,11 @@ pub fn build(b: *std.Build) void {
     const wasm_truetype = b.dependency("zui_truetype", core_options.on(wasm_target, optimize));
     const wasm_card = testCardModules(b, wasm_target, optimize, core_options, wasm_truetype);
     const wasm_draw_module = b.createModule(drawModuleOptions(b, wasm_target, optimize, core_options));
-    const wasm_approved_images_tests = b.addTest(.{ .filters = test_filters, .name = "zui-draw-approved-images-wasm", .root_module = approvedImagesModule(b, wasm_card, wasm_draw_module, true) });
-    wasm_step.dependOn(&runInNode(b, wasm_approved_images_tests).step);
+    const wasm_approved_images_tests = b.addTest(.{ .filters = test_filters, .name = "zui-draw-approved-images-wasm", .root_module = approvedImagesTestModule(b, wasm_card, wasm_draw_module) });
+    wasm_step.dependOn(&runWasiTestInNode(b, wasm_approved_images_tests).step);
 }
 
-/// Runs a test built for wasm32-wasi with Node's WASI, which prints each
-/// test and fails on any failure.
-fn runInNode(b: *std.Build, tests: *std.Build.Step.Compile) *std.Build.Step.Run {
+fn runWasiTestInNode(b: *std.Build, tests: *std.Build.Step.Compile) *std.Build.Step.Run {
     const run = b.addSystemCommand(&.{ "node", "--no-warnings" });
     run.addFileArg(b.path("tools/run_wasi.mjs"));
     run.addArtifactArg(tests);
@@ -175,8 +172,6 @@ fn conformanceModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
     });
 }
 
-/// The test card's modules for a target, its headless harness among
-/// them, and where its snapshots are.
 const TestCardModules = struct {
     target: std.Build.ResolvedTarget,
     optimize: std.builtin.OptimizeMode,
@@ -235,11 +230,19 @@ fn frameTestsModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: s
     });
 }
 
-/// The test card drawn by the reference: its approved images' test, which
-/// embeds them from the card's snapshots, or the program that writes them.
-fn approvedImagesModule(b: *std.Build, card: TestCardModules, draw_module: *std.Build.Module, comptime is_test: bool) *std.Build.Module {
-    const module = b.createModule(.{
-        .root_source_file = b.path(if (is_test) "src/approved_images_tests.zig" else "src/approve_images.zig"),
+fn approvedImagesTestModule(b: *std.Build, card: TestCardModules, draw_module: *std.Build.Module) *std.Build.Module {
+    const module = cardDrawingModule(b, "src/approved_images_tests.zig", card, draw_module);
+    module.addImport("test_card_approved_images", embeddedApprovedImages(b, card));
+    return module;
+}
+
+fn approveImagesProgramModule(b: *std.Build, card: TestCardModules, draw_module: *std.Build.Module) *std.Build.Module {
+    return cardDrawingModule(b, "src/approve_images.zig", card, draw_module);
+}
+
+fn cardDrawingModule(b: *std.Build, root_source_file: []const u8, card: TestCardModules, draw_module: *std.Build.Module) *std.Build.Module {
+    return b.createModule(.{
+        .root_source_file = b.path(root_source_file),
         .target = card.target,
         .optimize = card.optimize,
         .imports = &.{
@@ -248,12 +251,8 @@ fn approvedImagesModule(b: *std.Build, card: TestCardModules, draw_module: *std.
             .{ .name = "test_card_headless", .module = card.headless },
         },
     });
-    if (is_test) module.addImport("test_card_approved_images", embeddedApprovedImages(b, card));
-    return module;
 }
 
-/// The module with each scene's approved image embedded, from the card's
-/// snapshots.
 fn embeddedApprovedImages(b: *std.Build, card: TestCardModules) *std.Build.Module {
     const approved_images = b.addWriteFiles();
     _ = approved_images.addCopyDirectory(card.snapshots, "", .{ .include_extensions = &.{".reference.png"} });
@@ -268,9 +267,6 @@ fn embeddedApprovedImages(b: *std.Build, card: TestCardModules) *std.Build.Modul
     return b.createModule(.{ .root_source_file = approved_root });
 }
 
-/// `zui_card_images`: the card's scenes drawn by the reference, compared
-/// with the approved files of a directory at run time, and approved there:
-/// what `zig build approve` and the hosts' `test-card -- --review` share.
 fn cardImagesModuleOptions(b: *std.Build, card: TestCardModules, draw_module: *std.Build.Module) std.Build.Module.CreateOptions {
     const imports = b.allocator.dupe(std.Build.Module.Import, &.{
         .{ .name = "zui_draw", .module = draw_module },
@@ -280,8 +276,6 @@ fn cardImagesModuleOptions(b: *std.Build, card: TestCardModules, draw_module: *s
     return .{ .root_source_file = b.path("src/test_card_images.zig"), .target = card.target, .optimize = card.optimize, .imports = imports };
 }
 
-/// `zui_card_check`: the card's scenes drawn by a renderer and compared
-/// with the reference's, for the packages of renderers and hosts.
 fn cardCheckModuleOptions(b: *std.Build, card: TestCardModules, draw_module: *std.Build.Module, core_options: CoreOptions, card_images_module: *std.Build.Module) std.Build.Module.CreateOptions {
     const imports = b.allocator.dupe(std.Build.Module.Import, &.{
         .{ .name = "zui_card_images", .module = card_images_module },
@@ -295,7 +289,6 @@ fn cardCheckModuleOptions(b: *std.Build, card: TestCardModules, draw_module: *st
     return .{ .root_source_file = b.path("src/card_check.zig"), .target = card.target, .optimize = card.optimize, .imports = imports };
 }
 
-/// The benchmarks always measure ReleaseFast, on the core's own scenes.
 fn benchModule(b: *std.Build, root_source_file: []const u8, target: std.Build.ResolvedTarget, core_options: CoreOptions) *std.Build.Module {
     const core = b.dependency("zui_core", core_options.on(target, .ReleaseFast));
     const scenes = b.createModule(.{
@@ -322,7 +315,6 @@ fn benchModule(b: *std.Build, root_source_file: []const u8, target: std.Build.Re
     });
 }
 
-/// The tour on the CPU reference's renderer, always in ReleaseFast.
 fn referenceBenchModule(b: *std.Build, target: std.Build.ResolvedTarget, core_options: CoreOptions, truetype_dependency: *std.Build.Dependency) *std.Build.Module {
     return b.createModule(.{
         .root_source_file = b.path("bench/reference.zig"),
@@ -361,7 +353,6 @@ const CoreOptions = struct {
         };
     }
 
-    /// `b.dependency`'s arguments for a package on core.
     fn on(options: CoreOptions, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) DependencyArguments {
         return .{ .target = target, .optimize = optimize, .@"zui-debug" = options.debug, .@"zui-sanitize-thread" = options.sanitize_thread, .@"zui-tracy" = options.tracy, .@"zui-profile" = options.profile, .@"zui-profile-commit" = options.profile_commit };
     }

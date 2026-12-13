@@ -4,9 +4,7 @@ const ProducerLink = @import("producer_link.zig").ProducerLink;
 const reference = @import("reference.zig");
 const target_side_limit = @import("scene_builder.zig").target_side_limit;
 
-/// How many content streams are kept at once, and the pixels their rings
-/// hold together, reserved at `init`: each stream takes its
-/// `max_pixel_size` times its `ring`.
+/// Reserved at `init`; each stream takes `max_pixel_size × ring` texels.
 pub const StreamCapacities = struct {
     count: u16 = 8,
     texels: u32 = 1 << 20,
@@ -28,14 +26,12 @@ pub const PixelStreams = struct {
     made: u32 = 0,
 
     const Slot = struct {
-        /// Null for a slot free to make a stream in.
         id: ?zui.StreamId = null,
         ring: zui.StreamRing = .init(zui.StreamRing.min_length),
         max_pixel_size: [2]u32 = .{ 0, 0 },
         texels: [][4]u8 = &.{},
-        /// The pixels of each frame its producer drew, from the top-left.
-        drawn: [zui.StreamRing.max_length][2]u32 = @splat(.{ 0, 0 }),
-        /// Which of the producer's frames each holds, counted from 1.
+        drawn_sizes: [zui.StreamRing.max_length][2]u32 = @splat(.{ 0, 0 }),
+        /// Counted from 1.
         ordinals: [zui.StreamRing.max_length]usize = @splat(0),
         link: ProducerLink = .{},
         held_frame: ?u8 = null,
@@ -66,9 +62,7 @@ pub const PixelStreams = struct {
         gpa.free(streams.texels);
     }
 
-    /// A stream for a `.cpu` producer of SDR pixels; `error.TooLarge` when
-    /// its ring is more than all the texels reserved, and
-    /// `error.OutOfMemory` when it is more than other streams leave.
+    /// A stream for a `.cpu` producer of SDR pixels.
     pub fn make(streams: *PixelStreams, options: zui.StreamOptions) zui.StreamError!zui.StreamHandle {
         if (options.ring < zui.StreamRing.min_length or options.ring > zui.StreamRing.max_length) return error.RingOutOfRange;
         if (options.producer != .cpu or options.format != .sdr) return error.Unsupported;
@@ -93,14 +87,12 @@ pub const PixelStreams = struct {
         return .{ .id = id, .layer = .none };
     }
 
-    /// Frees the stream's slot and pixels. Its producer's thread has made
-    /// its last call.
+    /// Call only after its producer's last call.
     pub fn destroy(streams: *PixelStreams, id: zui.StreamId) void {
         const slot = streams.slotOf(id) orelse return;
         slot.* = .{};
     }
 
-    /// The stream's producer, or `.none` for one destroyed or never made.
     pub fn producer(streams: *PixelStreams, id: zui.StreamId) zui.StreamProducer {
         const slot = streams.slotOf(id) orelse return .none;
         return .{ .context = slot, .calls = &producer_calls };
@@ -128,25 +120,20 @@ pub const PixelStreams = struct {
         }
     }
 
-    /// The part its producer drew of the frame held for the stream; null
-    /// before its first is finished.
+    /// Null before the first finished frame.
     pub fn frameOf(streams: *const PixelStreams, id: zui.StreamId) ?reference.Image {
         const slot = streams.slotOf(id) orelse return null;
         const index = slot.held_frame orelse return null;
-        const width, const height = slot.drawn[index];
+        const width, const height = slot.drawn_sizes[index];
         if (width == 0 or height == 0) return null;
         return .{ .width = width, .height = height, .texels = slot.frameTexels(index), .texels_per_row = slot.max_pixel_size[0] };
     }
 
-    /// Rows of a held frame to copy into a texture of the stream's
-    /// `max_pixel_size`.
     pub const RowsToCopy = struct {
-        /// The producer's frames counted from 1: a frame already copied has
-        /// the ordinal it had.
+        /// Counted from 1; a frame already copied keeps its ordinal.
         ordinal: usize,
-        drawn: [2]u32,
+        drawn_size: [2]u32,
         row_count: u32,
-        /// Whole rows of `max_pixel_size[0]`, packed.
         texels: []const [4]u8,
     };
 
@@ -157,7 +144,7 @@ pub const PixelStreams = struct {
     pub fn rowsToCopy(streams: *PixelStreams, id: zui.StreamId) ?RowsToCopy {
         const slot = streams.slotOf(id) orelse return null;
         const index = slot.held_frame orelse return null;
-        const width, const height = slot.drawn[index];
+        const width, const height = slot.drawn_sizes[index];
         if (width == 0 or height == 0) return null;
         const stride = slot.max_pixel_size[0];
         const texels = slot.frameTexels(index);
@@ -167,10 +154,9 @@ pub const PixelStreams = struct {
         const repeats_last_row = height < slot.max_pixel_size[1];
         if (repeats_last_row) @memcpy(texels[height * stride ..][0..stride], texels[(height - 1) * stride ..][0..stride]);
         const row_count = height + @intFromBool(repeats_last_row);
-        return .{ .ordinal = slot.ordinals[index], .drawn = .{ width, height }, .row_count = row_count, .texels = texels[0 .. row_count * stride] };
+        return .{ .ordinal = slot.ordinals[index], .drawn_size = .{ width, height }, .row_count = row_count, .texels = texels[0 .. row_count * stride] };
     }
 
-    /// Its producer's link; null for a stream destroyed or never made.
     pub fn linkOf(streams: *PixelStreams, id: zui.StreamId) ?*ProducerLink {
         const slot = streams.slotOf(id) orelse return null;
         return &slot.link;
@@ -231,7 +217,7 @@ pub const PixelStreams = struct {
         if (frame != .pixels or slot.link.isClosed()) return;
         const index = slot.indexOf(frame.pixels.bytes) orelse return;
         if (!slot.ring.isDrawing(index)) return;
-        slot.drawn[index] = .{ @min(drawn[0], slot.max_pixel_size[0]), @min(drawn[1], slot.max_pixel_size[1]) };
+        slot.drawn_sizes[index] = .{ @min(drawn[0], slot.max_pixel_size[0]), @min(drawn[1], slot.max_pixel_size[1]) };
         slot.ordinals[index] = slot.link.frames_finished.load(.monotonic) + 1;
         _ = slot.ring.finish(index);
         slot.link.frameFinished();

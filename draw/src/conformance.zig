@@ -7,10 +7,7 @@ const zui_draw = @import("zui_draw");
 const CpuRenderer = zui_draw.CpuRenderer;
 const testing = std.testing;
 
-/// `Renderer`, the CPU reference's renderer or a mutation of it, drawing
-/// into its own target of `format`, read back as it holds it, and
-/// compared with the reference. It keeps pointers into itself, so it is
-/// initialized where it stays.
+/// It keeps pointers into itself: initialize it in place.
 fn OffscreenHarness(comptime Renderer: type, comptime format: zui.OutputFormat) type {
     return struct {
         const Harness = @This();
@@ -70,7 +67,6 @@ fn OffscreenHarness(comptime Renderer: type, comptime format: zui.OutputFormat) 
     };
 }
 
-/// On the heap, since its targets' slices are its own.
 fn violationOf(comptime Renderer: type, comptime format: zui.OutputFormat) !?zui_testing.RendererViolation {
     const harness = try testing.allocator.create(OffscreenHarness(Renderer, format));
     defer testing.allocator.destroy(harness);

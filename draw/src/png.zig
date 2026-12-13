@@ -1,25 +1,13 @@
 const std = @import("std");
 const flate = std.compress.flate;
 
-/// The reference's snapshot format: an 8-bit RGBA PNG, its rows filtered
-/// and compressed the same way on every machine, so writing the same
-/// pixels twice writes the same bytes.
-///
-/// ```zig
-/// var encoded: std.Io.Writer.Allocating = .init(gpa);
-/// defer encoded.deinit();
-/// try zui_draw.png.write(gpa, &encoded.writer, .{ .width = 640, .height = 384, .texels = target.texels });
-/// const decoded = try zui_draw.png.read(gpa, encoded.written());
-/// defer decoded.deinit(gpa);
-/// ```
 pub const Pixels = struct {
     width: u32,
     height: u32,
-    /// The top row first, each texel red, green, blue and alpha.
+    /// Top row first, RGBA.
     texels: []const [4]u8,
 };
 
-/// A PNG read back, its texels the reader's to free.
 pub const Decoded = struct {
     width: u32,
     height: u32,
@@ -42,6 +30,15 @@ const rgba_with_8_bits: [5]u8 = .{ 8, 6, 0, 0, 0 };
 
 const Filter = enum(u8) { none, sub, up, average, paeth };
 
+/// Writes an 8-bit RGBA PNG; the same pixels always give the same bytes.
+///
+/// ```zig
+/// var encoded: std.Io.Writer.Allocating = .init(gpa);
+/// defer encoded.deinit();
+/// try zui_draw.png.write(gpa, &encoded.writer, .{ .width = 640, .height = 384, .texels = target.texels });
+/// const decoded = try zui_draw.png.read(gpa, encoded.written());
+/// defer decoded.deinit(gpa);
+/// ```
 pub fn write(gpa: std.mem.Allocator, writer: *std.Io.Writer, image: Pixels) (std.Io.Writer.Error || error{OutOfMemory})!void {
     std.debug.assert(image.texels.len == @as(usize, image.width) * image.height);
     try writer.writeAll(signature);
@@ -96,8 +93,7 @@ fn writeChunk(writer: *std.Io.Writer, comptime kind: *const [4]u8, data: []const
     try writer.writeInt(u32, crc.final(), .big);
 }
 
-/// The sum of each filtered byte's distance from zero, as a signed byte:
-/// the row a compressor is likeliest to shrink has the smallest.
+/// Smallest cost is likeliest to compress best.
 fn filteredCost(filtered: []const u8) u64 {
     var cost: u64 = 0;
     for (filtered) |byte| cost += @abs(@as(i8, @bitCast(byte)));

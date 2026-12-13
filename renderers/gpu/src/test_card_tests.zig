@@ -51,7 +51,7 @@ fn CardThroughRenderer(comptime Backend: type) type {
             errdefer card.harness.deinit();
             try card.reference.init(gpa, &card.harness.text, card_size, .{});
             errdefer card.reference.deinit(gpa);
-            card.reference.drawn.clear_color = card.harness.card.background();
+            card.reference.renderer.clear_color = card.harness.card.background();
             try backend_under_test.initOrSkip(&card.renderer, card.failing_after_init.allocator(), testing.io, null, &card.harness.text);
             card.renderer.clear_color = card.harness.card.background();
             card.failing_after_init.fail_index = card.failing_after_init.alloc_index;

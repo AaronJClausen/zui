@@ -8,15 +8,8 @@ const Diagnostics = @import("diagnostics.zig").Diagnostics;
 const PixelStreams = @import("pixel_streams.zig").PixelStreams;
 const StreamCapacities = @import("pixel_streams.zig").StreamCapacities;
 
-/// The renderer for `offscreen` surfaces: each frame built into a scene
-/// and executed by the CPU reference into a target of its own, reserved
-/// at `init`, which the caller reads back. Its pixels are the same on
-/// every machine and in every optimize mode. Its images are
-/// `zui_draw.reference.Image`s, made with no GPU; it draws every corner
-/// shape, gradients, shadows, transforms and paths, and colors past SDR white
-/// into a `.scrgb_fp16` target. A content stream is drawn from the pixels its
-/// producer writes on the processor. Text is drawn on the pixel grid, in the
-/// fonts it is given at `init`.
+/// An offscreen renderer whose pixels are identical on every machine and
+/// optimize mode; text sits on the pixel grid.
 ///
 /// ```zig
 /// const Ui = zui.Context(zui_app.contextConfig(zui_draw.CpuRenderer, .{ .Text = MyText }));
@@ -27,16 +20,14 @@ const StreamCapacities = @import("pixel_streams.zig").StreamCapacities;
 /// ```
 pub const CpuRenderer = CpuRendererWith(.{});
 
-/// `CpuRenderer` drawing with `options`, for a test that shows a suite
-/// catches a mutation of the reference.
+/// `CpuRenderer` with a deliberate mistake, for testing a suite.
 pub fn CpuRendererWith(comptime draw_options: reference.DrawOptions) type {
     return CpuRendererOf(void, draw_options);
 }
 
-/// `CpuRenderer` drawing frames whose images are `Images.Handle`, each
-/// resolved to its texels by `fn imageOf(images: Images, handle:
-/// Images.Handle) reference.Image`: a reference for a backend whose images
-/// are its own. `Images` void draws `reference.Image`s.
+/// `CpuRenderer` whose image handles are `Images.Handle`, resolved by `fn
+/// imageOf(images: Images, handle: Images.Handle) reference.Image`;
+/// `Images` void draws `reference.Image`s.
 ///
 /// ```zig
 /// const SolidImages = struct {
@@ -64,35 +55,27 @@ pub fn CpuRendererOf(comptime Images: type, comptime draw_options: reference.Dra
         pub const glyph_placement: zui_glyphs.Placement = .pixel_grid;
 
         pub const Options = struct {
-            /// The largest surface it draws, on each side, in pixels.
             target_size_limit: [2]u32 = .{ 1440, 900 },
-            /// The targets it reserves, one for each format: a surface of a
-            /// format not reserved is refused.
+            /// A surface of a format not reserved is refused.
             output_formats: zui.OutputFormats = .initOne(.sdr),
             capacities: scene_builder.Capacities = .{},
             streams: StreamCapacities = .{},
         };
 
-        /// What every frame's target is cleared to before it is drawn.
         clear_color: zui.Color = .black,
         fonts: zui_glyphs.Fonts,
-        /// What resolves each image handle to its texels; set after `init`.
+        /// Set after `init`.
         images: Images = if (Images == void) {} else undefined,
         storage: Memory,
         streams: PixelStreams,
         sdr_texels: [][4]u8,
         half_float_texels: [][4]f16,
         target_size_limit: [2]u32,
-        /// The last surface drawn: its size and format.
         drawn_size: [2]u32 = .{ 0, 0 },
         drawn_format: zui.OutputFormat = .sdr,
-        /// What building the last frame left out, culled and lowered.
         diagnostics: Diagnostics = .{},
 
-        /// Reserves the targets and the scene builder's memory; nothing is
-        /// allocated after it. `text` is the text contract the frames are
-        /// measured with, or anything `zui_glyphs.Fonts.of` erases, and
-        /// outlives the renderer.
+        /// Nothing is allocated after `init`; `text` must outlive the renderer.
         pub fn init(gpa: std.mem.Allocator, text: anytype, options: Options) error{OutOfMemory}!Self {
             const texel_count = @as(usize, options.target_size_limit[0]) * options.target_size_limit[1];
             const sdr_texels = try gpa.alloc([4]u8, if (options.output_formats.contains(.sdr)) texel_count else 0);
@@ -118,14 +101,10 @@ pub fn CpuRendererOf(comptime Images: type, comptime draw_options: reference.Dra
             gpa.free(self.sdr_texels);
         }
 
-        /// A content stream whose producer, on the processor, writes SDR
-        /// pixels into memory reserved at `init`.
         pub fn zuiMakeStream(self: *Self, options: zui.StreamOptions) zui.StreamError!zui.StreamHandle {
             return self.streams.make(options);
         }
 
-        /// Frees the stream's memory, once its producer has made its last
-        /// call.
         pub fn zuiDestroyStream(self: *Self, stream: zui.StreamId) void {
             self.streams.destroy(stream);
         }
@@ -144,8 +123,6 @@ pub fn CpuRendererOf(comptime Images: type, comptime draw_options: reference.Dra
             return self.streams.report(stream);
         }
 
-        /// What the reference samples: the frame's images, and the newest
-        /// frame of each stream.
         const Sampled = struct {
             images: Images,
             streams: *const PixelStreams,
@@ -159,15 +136,13 @@ pub fn CpuRendererOf(comptime Images: type, comptime draw_options: reference.Dra
             }
         };
 
-        /// Builds `frame`, a `*const Ui.Frame`, into a scene and draws it into
-        /// the target of the surface's size and format, cleared to
-        /// `clear_color` first.
+        /// `frame` is a `*const Ui.Frame`.
         pub fn zuiSubmit(self: *Self, surface: zui.Surface, frame: anytype) !void {
             return self.drawFrame(surface, frame, null);
         }
 
-        /// `zuiSubmit`, then every kind that drew each pixel marked in
-        /// `kinds`, cleared first, which holds at least the surface's pixels.
+        /// `zuiSubmit`, then marks what drew each pixel in `kinds`, which holds
+        /// at least the surface's pixels.
         pub fn submitMarkingKinds(self: *Self, surface: zui.Surface, frame: anytype, kinds: []reference.PixelKinds) !void {
             return self.drawFrame(surface, frame, kinds);
         }
@@ -213,28 +188,25 @@ pub fn CpuRendererOf(comptime Images: type, comptime draw_options: reference.Dra
             return .{ .texels = texels[0 .. @as(usize, size[0]) * size[1]], .width = size[0], .height = size[1] };
         }
 
-        /// The last `.sdr` frame drawn: each texel 8 bits a channel, its color
-        /// premultiplied by its alpha.
+        /// The last `.sdr` frame drawn, premultiplied.
         pub fn sdrTarget(self: *Self) reference.SdrTarget {
             std.debug.assert(self.drawn_format == .sdr);
             return self.targetOf(.sdr, self.drawn_size).?;
         }
 
-        /// The last `.scrgb_fp16` frame drawn: each texel in half floats, in
-        /// sRGB's encoding extended past SDR white, premultiplied by its alpha.
+        /// The last `.scrgb_fp16` frame drawn, sRGB-encoded past SDR white and
+        /// premultiplied.
         pub fn halfFloatTarget(self: *Self) reference.HalfFloatTarget {
             std.debug.assert(self.drawn_format == .scrgb_fp16);
             return self.targetOf(.scrgb_fp16, self.drawn_size).?;
         }
 
-        /// The color drawn at `x`, `y` of the last `.sdr` frame, as stored.
         pub fn pixel(self: *Self, x: u32, y: u32) zui.Color {
             const texel = self.sdrTarget().texel(x, y);
             return .{ .r = texel[0], .g = texel[1], .b = texel[2], .a = texel[3] };
         }
 
-        /// The color drawn at `x`, `y` of the last `.scrgb_fp16` frame, as the
-        /// display shows it: decoded to linear scRGB, its alpha straight.
+        /// Decoded to linear scRGB, its alpha straight.
         pub fn extendedPixel(self: *Self, x: u32, y: u32) zui.ExtendedColor {
             const texel = self.halfFloatTarget().texel(x, y);
             const alpha: f32 = texel[3];

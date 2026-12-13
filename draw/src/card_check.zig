@@ -1,7 +1,5 @@
-//! The test card's scenes compared with the CPU reference's drawing of
-//! them: a renderer's pixels beyond what `zui_testing.reference_tolerances`
-//! allow for the kinds that drew them are named by region, and written
-//! with the reference's and a diff image where a directory is given.
+//! Compares a renderer's test-card scenes with the CPU reference and the
+//! approved images.
 //!
 //! ```zig
 //! var check: zui_card_check.CardCheck(Renderer) = undefined;
@@ -33,7 +31,6 @@ pub fn openFailures(io: std.Io, path: ?[]const u8) !?std.Io.Dir {
     return try std.Io.Dir.cwd().createDirPathOpen(io, named, .{});
 }
 
-/// The card's size in pixels at `scale`.
 pub fn targetSizeAt(scale: f32) [2]u32 {
     return .{
         @intFromFloat(@round(@as(f32, @floatFromInt(test_card.window_size[0])) * scale)),
@@ -41,13 +38,11 @@ pub fn targetSizeAt(scale: f32) [2]u32 {
     };
 }
 
-/// The scales every scene is drawn at.
 pub const scales = zui_testing.reference_scales;
 
-/// The largest target the card is drawn into, at the last of
-/// `zui_testing.reference_scales`.
 pub const largest_target: [2]u32 = targetSizeAt(zui_testing.reference_scales[zui_testing.reference_scales.len - 1]);
 
+/// The card draws no image, so the reference resolves none.
 fn NoImages(comptime Image: type) type {
     return struct {
         pub const Handle = Image;
@@ -86,10 +81,7 @@ pub const Captured = struct {
     }
 };
 
-/// The test card's scenes drawn by `Renderer`, compared with the CPU
-/// reference's drawing of the same frames. The card draws no image, so the
-/// reference resolves none. It keeps pointers into itself, so it is
-/// initialized where it stays.
+/// It keeps pointers into itself: initialize it in place.
 pub fn CardCheck(comptime Renderer: type) type {
     return struct {
         const Check = @This();
@@ -98,13 +90,11 @@ pub fn CardCheck(comptime Renderer: type) type {
 
         harness: Harness = .{},
         reference: ReferenceOf(Renderer) = undefined,
-        /// What a renderer's frame is read into, for `compare`.
-        drawn: [][4]u8 = &.{},
+        drawn_texels: [][4]u8 = &.{},
         diff: [][4]u8 = &.{},
         gpa: std.mem.Allocator = undefined,
         io: std.Io = undefined,
         failures: ?std.Io.Dir = null,
-        /// The last comparison with the reference.
         last_comparison: zui_testing.ImageComparison = .{},
 
         pub fn init(check: *Check, gpa: std.mem.Allocator, io: std.Io, failures: ?std.Io.Dir) !void {
@@ -117,15 +107,15 @@ pub fn CardCheck(comptime Renderer: type) type {
                 try check.reference.init(gpa, &check.harness.text, largest_target, .{});
             }
             errdefer check.reference.deinit(gpa);
-            check.reference.drawn.clear_color = check.harness.card.background();
-            check.drawn = try gpa.alloc([4]u8, largest_target[0] * largest_target[1]);
-            errdefer gpa.free(check.drawn);
+            check.reference.renderer.clear_color = check.harness.card.background();
+            check.drawn_texels = try gpa.alloc([4]u8, largest_target[0] * largest_target[1]);
+            errdefer gpa.free(check.drawn_texels);
             check.diff = try gpa.alloc([4]u8, largest_target[0] * largest_target[1]);
         }
 
         pub fn deinit(check: *Check) void {
             check.gpa.free(check.diff);
-            check.gpa.free(check.drawn);
+            check.gpa.free(check.drawn_texels);
             check.reference.deinit(check.gpa);
             check.harness.deinit();
             if (check.failures) |*directory| directory.close(check.io);
@@ -142,13 +132,10 @@ pub fn CardCheck(comptime Renderer: type) type {
             check.harness.ui.release(frame);
         }
 
-        /// Every scene, in the order the approved images were drawn in, at
-        /// each scale of `zui_testing.reference_scales`, drawn by `drawing`
-        /// and compared with the reference and, at a scale of 1, the
-        /// approved image; how many of them differ from either. `drawing`
-        /// declares `fn drawInto(drawing, size: [2]u32, frame, texels:
-        /// [][4]u8) !void`, which draws `frame` into a target of `size` and
-        /// reads it back into `texels`, its top row first.
+        /// How many scenes, at every scale, differ from the reference or,
+        /// at scale 1, the approved image. `drawing` declares
+        /// `fn drawInto(drawing, size: [2]u32, frame, texels: [][4]u8) !void`,
+        /// reading the frame back top row first.
         pub fn checkEveryScene(check: *Check, drawing: anytype) !usize {
             var differing: usize = 0;
             for (zui_testing.reference_scales) |scale| for (std.enums.values(test_card.Scene)) |scene| {
@@ -156,7 +143,7 @@ pub fn CardCheck(comptime Renderer: type) type {
                 defer check.releaseFrame(frame);
                 try frame.diagnostics.check();
                 const size = targetSizeAt(scale);
-                const drawn = check.drawn[0 .. size[0] * size[1]];
+                const drawn = check.drawn_texels[0 .. size[0] * size[1]];
                 try drawing.drawInto(size, frame, drawn);
                 var agrees = try check.compare(scene, size, frame, drawn);
                 if (scale == 1) agrees = try check.compareApproved(scene, headless.regionsOf(frame), drawn) and agrees;
@@ -165,22 +152,20 @@ pub fn CardCheck(comptime Renderer: type) type {
             return differing;
         }
 
-        /// Whether `drawn`, `size`'s texels, is what the reference draws of
-        /// `frame`, a frame of `scene`, within the tolerance of the kinds
-        /// that drew each pixel. What differs is printed by region, and
-        /// written to the failures directory, if there is one.
+        /// Whether `drawn` matches the reference within each kind's
+        /// tolerance; what differs is printed by region and written to the
+        /// failures directory, if any.
         pub fn compare(check: *Check, scene: test_card.Scene, size: [2]u32, frame: anytype, drawn: []const [4]u8) !bool {
             try check.reference.draw(frame, size, .sdr);
             const texel_count = @as(usize, size[0]) * size[1];
-            check.last_comparison = try check.judge(scene, size, frame.params.scale, &headless.regionsOf(frame), &check.reference, "reference", drawn, check.reference.drawn.sdrTarget().texels[0..texel_count]);
+            check.last_comparison = try check.judge(scene, size, frame.params.scale, &headless.regionsOf(frame), &check.reference, "reference", drawn, check.reference.renderer.sdrTarget().texels[0..texel_count]);
             return check.last_comparison.passes();
         }
 
-        /// The reference's drawing of `frame`, in `size` pixels, kept.
         pub fn captureReference(check: *Check, gpa: std.mem.Allocator, size: [2]u32, frame: anytype) !Captured {
             try check.reference.draw(frame, size, .sdr);
             const texel_count = @as(usize, size[0]) * size[1];
-            const texels = try gpa.dupe([4]u8, check.reference.drawn.sdrTarget().texels[0..texel_count]);
+            const texels = try gpa.dupe([4]u8, check.reference.renderer.sdrTarget().texels[0..texel_count]);
             errdefer gpa.free(texels);
             return .{
                 .size = size,
@@ -191,15 +176,14 @@ pub fn CardCheck(comptime Renderer: type) type {
             };
         }
 
-        /// `compare` with what `captureReference` kept of the frame.
+        /// `compare` against a `captureReference` result.
         pub fn compareCaptured(check: *Check, scene: test_card.Scene, captured: *const Captured, drawn: []const [4]u8) !bool {
             const comparison = try check.judge(scene, captured.size, captured.scale, &captured.areas, captured, "reference", drawn, captured.texels);
             return comparison.passes();
         }
 
-        /// Whether `drawn`, the card's size in pixels at a scale of 1, is
-        /// `scene`'s approved image, within the tolerance of the kinds that the
-        /// last reference drawing says drew each pixel.
+        /// Whether `drawn`, at scale 1, matches `scene`'s approved image
+        /// within the tolerances of the last reference drawing's kinds.
         pub fn compareApproved(check: *Check, scene: test_card.Scene, areas: [std.enums.values(test_card.Region).len]zui_testing.SnapshotRegion, drawn: []const [4]u8) !bool {
             const decoded = try zui_draw.png.read(check.gpa, switch (scene) {
                 inline else => |each| approved.of(@tagName(each)),
@@ -289,18 +273,18 @@ test "a corner a level off passes the tolerance, which only the exact check agai
     const frame = check.holdScene(.rest, 1);
     defer check.releaseFrame(frame);
     const drawing: OffscreenDrawing(zui_draw.CpuRenderer) = .{ .renderer = &checked.renderer };
-    try drawing.drawInto(test_card.window_size, frame, check.drawn[0..texel_count]);
+    try drawing.drawInto(test_card.window_size, frame, check.drawn_texels[0..texel_count]);
     const decoded = try zui_draw.png.read(std.testing.allocator, approved.of("rest"));
     defer decoded.deinit(std.testing.allocator);
     const approved_pixels = decoded.pixels();
-    try std.testing.expectEqual(null, card_images.difference(approved_pixels, .{ .width = approved_pixels.width, .height = approved_pixels.height, .texels = check.drawn[0..texel_count] }));
+    try std.testing.expectEqual(null, card_images.difference(approved_pixels, .{ .width = approved_pixels.width, .height = approved_pixels.height, .texels = check.drawn_texels[0..texel_count] }));
 
-    check.drawn[0][0] +%= 1;
-    const found = card_images.difference(approved_pixels, .{ .width = approved_pixels.width, .height = approved_pixels.height, .texels = check.drawn[0..texel_count] }).?;
+    check.drawn_texels[0][0] +%= 1;
+    const found = card_images.difference(approved_pixels, .{ .width = approved_pixels.width, .height = approved_pixels.height, .texels = check.drawn_texels[0..texel_count] }).?;
     try std.testing.expectEqual(1, found.count);
     try std.testing.expectEqual([2]u32{ 0, 0 }, found.first);
-    try std.testing.expect(try check.compare(.rest, test_card.window_size, frame, check.drawn[0..texel_count]));
-    try std.testing.expect(try check.compareApproved(.rest, headless.regionsOf(frame), check.drawn[0..texel_count]));
+    try std.testing.expect(try check.compare(.rest, test_card.window_size, frame, check.drawn_texels[0..texel_count]));
+    try std.testing.expect(try check.compareApproved(.rest, headless.regionsOf(frame), check.drawn_texels[0..texel_count]));
 }
 
 test "a renderer whose corners are rounder than the card's fails naming a rectangle's edge, and writes its image, the reference's and their difference" {
@@ -315,8 +299,8 @@ test "a renderer whose corners are rounder than the card's fails naming a rectan
 
     const frame = check.holdScene(.rest, 1);
     defer check.releaseFrame(frame);
-    try OffscreenDrawing(Rounder).drawInto(.{ .renderer = &checked.renderer }, test_card.window_size, frame, check.drawn[0 .. test_card.window_size[0] * test_card.window_size[1]]);
-    try std.testing.expect(!try check.compare(.rest, test_card.window_size, frame, check.drawn[0 .. test_card.window_size[0] * test_card.window_size[1]]));
+    try OffscreenDrawing(Rounder).drawInto(.{ .renderer = &checked.renderer }, test_card.window_size, frame, check.drawn_texels[0 .. test_card.window_size[0] * test_card.window_size[1]]);
+    try std.testing.expect(!try check.compare(.rest, test_card.window_size, frame, check.drawn_texels[0 .. test_card.window_size[0] * test_card.window_size[1]]));
 
     const comparison = check.last_comparison;
     var found_edge = false;

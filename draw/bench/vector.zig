@@ -5,14 +5,8 @@
 //! zig build bench-vector -- --builds-only # the paths' builds at a scale of 1, for a profiler
 //! ```
 //!
-//! Always ReleaseFast. Builds the six scenes of lines, curves, shapes and
-//! trails as the views draw them today, in boxes, and as paths, at scales
-//! of 1, 1.25, 1.5 and 2: building the primitives, their bytes, the memory
-//! fixed at `init`, and the CPU reference executing them; for paths also
-//! the segments, bands and edges each scene needs, its batches, and its
-//! build at a scale of 1 against its budget. Each frame is declared and
-//! laid out first, untimed, and fails on any allocation after `init` and
-//! on anything left out.
+//! Boxes versus paths for six scenes at four scales; fails on allocation
+//! after `init` or anything left out.
 
 const std = @import("std");
 const zui = @import("zui");
@@ -30,7 +24,6 @@ const PathUi = zui.Context(.{ .limits = path_limits, .Text = scenes.GlyphTableTe
 
 const Primitive = zui_draw.Primitives(zui.Color).Primitive;
 
-/// How a scene is declared and built.
 const Drawing = enum {
     boxes,
     paths,
@@ -43,9 +36,7 @@ const Drawing = enum {
     }
 };
 
-/// SPEC.md's provisional budget for building each scene's paths at a
-/// scale of 1, in microseconds.
-fn budgetMicroseconds(kind: vector_scenes.Kind) f64 {
+fn provisionalPathBuildBudgetMicroseconds(kind: vector_scenes.Kind) f64 {
     return switch (kind) {
         .chart => 150,
         .sparklines => 150,
@@ -56,7 +47,6 @@ fn budgetMicroseconds(kind: vector_scenes.Kind) f64 {
     };
 }
 
-/// The scales every scene is built and drawn at.
 pub const scales = [_]f32{ 1, 1.25, 1.5, 2 };
 
 const largest_target: [2]u32 = .{ @intFromFloat(vector_scenes.viewport[0] * scales[scales.len - 1]), @intFromFloat(vector_scenes.viewport[1] * scales[scales.len - 1]) };
@@ -213,10 +203,10 @@ pub fn main(init: std.process.Init) !void {
             const measured = try measure(.paths, gpa, io, &scene, scale, frames, texels, !builds_only);
             var verdict_buffer: [32]u8 = undefined;
             const verdict = if (scale != 1) "" else verdict: {
-                const meets = microseconds(measured.build_median_ns) < budgetMicroseconds(kind) and measured.batches == 1;
+                const meets = microseconds(measured.build_median_ns) < provisionalPathBuildBudgetMicroseconds(kind) and measured.batches == 1;
                 budgets_judged += 1;
                 if (meets) budgets_met += 1;
-                break :verdict try std.fmt.bufPrint(&verdict_buffer, "{s} < {d:.0}us", .{ if (meets) "met," else "OVER,", budgetMicroseconds(kind) });
+                break :verdict try std.fmt.bufPrint(&verdict_buffer, "{s} < {d:.0}us", .{ if (meets) "met," else "OVER,", provisionalPathBuildBudgetMicroseconds(kind) });
             };
             try out.print("{s:<30} {d:>5.2} {d:>8} {d:>10} {d:>8} {d:>6} {d:>7} {d:>7} {d:>9.1}us {d:>9.1}us {s:>14} {d:>10.2} ms {d:>9}\n", .{
                 kind.title(),

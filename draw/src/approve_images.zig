@@ -1,7 +1,3 @@
-//! Writes each scene of the test card, drawn by the CPU reference, into
-//! the directory given, as `<scene>.reference.png`, leaving each file
-//! whose pixels are already the same untouched.
-//!
 //! ```sh
 //! zig build approve
 //! ```
@@ -28,7 +24,7 @@ pub fn main(init: std.process.Init) !void {
 
     var name_buffer: [64]u8 = undefined;
     for (std.enums.values(test_card.Scene)) |scene| {
-        const name = try card_images.fileName(&name_buffer, scene);
+        const name = try card_images.approvedImageFileName(&name_buffer, scene);
         std.debug.print("{s}: {t}\n", .{ name, try card_images.approveImage(gpa, io, directory, scene, try images.draw(scene)) });
     }
 }

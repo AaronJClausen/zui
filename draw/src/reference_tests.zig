@@ -9,9 +9,7 @@ const Image = reference.Image;
 
 const fonts: zui_glyphs.testing.BoxFonts = .{};
 
-/// A context whose renderer draws every command the reference draws, its
-/// images the reference's own.
-fn Drawn(comptime Color: type) type {
+fn ReferenceContext(comptime Color: type) type {
     return zui.Context(.{
         .Color = Color,
         .extended_color = Color == zui.ExtendedColor,
@@ -21,8 +19,8 @@ fn Drawn(comptime Color: type) type {
     });
 }
 
-const Command = Drawn(zui.Color).RenderCommand;
-const ExtendedCommand = Drawn(zui.ExtendedColor).RenderCommand;
+const Command = ReferenceContext(zui.Color).RenderCommand;
+const ExtendedCommand = ReferenceContext(zui.ExtendedColor).RenderCommand;
 
 fn rect(x: f32, y: f32, width: f32, height: f32) zui.Rect {
     return .{ .x = x, .y = y, .width = width, .height = height };
@@ -32,8 +30,6 @@ fn command(comptime RenderCommand: type, bounds: zui.Rect, payload: RenderComman
     return .{ .bounds = bounds, .id = 1, .payload = payload };
 }
 
-/// `commands` built at `scale` and drawn into a target of `format`, of
-/// the scene's size, cleared to `clear_color`.
 fn Drawing(comptime RenderCommand: type, comptime format: zui.OutputFormat) type {
     return struct {
         const Self = @This();
@@ -230,10 +226,6 @@ test "a half-float target keeps a color past SDR white, and an SDR one holds it 
     try testing.expectEqual([4]u8{ 255, 255, 255, 255 }, sdr.texel(1, 1));
 }
 
-/// One of everything the reference draws: each corner shape, borders of
-/// unequal widths, a gradient at an angle, text, a tinted rounded image,
-/// shadows with and without blur, nested clips, a rotated transform with
-/// a clip inside it, and translucent colors over each other.
 fn everyKind(comptime RenderCommand: type, picture: Image) [24]RenderCommand {
     const Color = @FieldType(RenderCommand.Rectangle, "color");
     const P = RenderCommand.Payload;
@@ -271,18 +263,17 @@ fn everyKind(comptime RenderCommand: type, picture: Image) [24]RenderCommand {
     };
 }
 
-/// A 3 × 3 image of every corner and edge of a color cube, half of it
-/// translucent.
-const checker_texels = [_][4]u8{
+/// The color cube's eight corners and a grey; four are translucent.
+const color_cube_texels = [_][4]u8{
     .{ 255, 0, 0, 255 },   .{ 0, 255, 0, 128 },     .{ 0, 0, 255, 255 },
     .{ 255, 255, 0, 64 },  .{ 255, 255, 255, 255 }, .{ 0, 255, 255, 0 },
     .{ 255, 0, 255, 255 }, .{ 0, 0, 0, 200 },       .{ 128, 128, 128, 255 },
 };
-const checker: Image = .{ .width = 3, .height = 3, .texels = &checker_texels };
+const color_cube_image: Image = .{ .width = 3, .height = 3, .texels = &color_cube_texels };
 
 fn everyKindHash(comptime Color: type, comptime format: zui.OutputFormat, scale: f32) !u64 {
-    const RenderCommand = Drawn(Color).RenderCommand;
-    const commands = everyKind(RenderCommand, checker);
+    const RenderCommand = ReferenceContext(Color).RenderCommand;
+    const commands = everyKind(RenderCommand, color_cube_image);
     const viewport: [2]f32 = .{ 160, 120 };
     var drawing: Drawing(RenderCommand, format) = try .init(viewport, scale);
     defer drawing.deinit();

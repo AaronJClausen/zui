@@ -1,39 +1,32 @@
 const std = @import("std");
 const zui = @import("zui");
 
-/// A point in layout units, x to the right and y down.
+/// Layout units, y down.
 pub const Point = [2]f32;
 
-/// A line through `count` points of the scene's `points` from `first`.
 pub const Polyline = struct { first: u32, count: u32, width: f32, color: zui.Color };
 
-/// A closed polygon through `count` points of the scene's `points`, filled
-/// by the non-zero rule.
+/// Filled by the non-zero rule.
 pub const Polygon = struct { first: u32, count: u32, color: zui.Color };
 
-/// A cubic Bézier from its first control point to its last.
 pub const Cubic = struct { controls: [4]Point, width: f32, color: zui.Color };
 
-/// An outline of the scene's `icon_outlines`, filled in a square of
-/// `size` units from `origin`.
-pub const Icon = struct { origin: Point, size: f32, outline: u8, color: zui.Color };
+/// Filled in a square of `size` units from `origin`.
+pub const Icon = struct { origin: Point, size: f32, outline_index: u8, color: zui.Color };
 
-/// A quadratic piece of an icon's outline in the unit square: from, control
-/// and to. A straight piece has its control at its middle.
+/// From, control, to, in the unit square. A straight piece has its control
+/// at its middle.
 pub const Quadratic = [3]Point;
 
-/// The pieces of one icon's closed contours, filled by the non-zero rule.
+/// Closed contours, filled by the non-zero rule.
 pub const Outline = []const Quadratic;
 
-/// A line whose width and alpha change at every point, newest last.
+/// Width and alpha change at every point, newest last.
 pub const Trail = struct { first: u32, count: u32, color: zui.Color };
 
-/// An element a shape between elements is anchored to: left, top, right,
-/// bottom.
+/// Left, top, right, bottom.
 pub const Element = [4]f32;
 
-/// The six scenes of lines, curves, shapes and trails that the drawing
-/// stage's vector benchmark builds.
 pub const Kind = enum {
     chart,
     sparklines,
@@ -42,7 +35,6 @@ pub const Kind = enum {
     trail,
     connectors,
 
-    /// The name the benchmark prints.
     pub fn title(kind: Kind) []const u8 {
         return switch (kind) {
             .chart => "chart, 16 x 2000 points",
@@ -55,7 +47,6 @@ pub const Kind = enum {
     }
 };
 
-/// The scenes' viewport, in layout units.
 pub const viewport: [2]f32 = .{ 1440, 900 };
 
 const chart_series = 16;
@@ -72,16 +63,11 @@ const trail_widest = 12;
 const connector_count = 100;
 const element_count = 200;
 
-/// One scene's geometry in layout units, made once at `init` and the same
-/// on every run.
 pub const Scene = struct {
     kind: Kind,
     points: std.ArrayList(Point) = .empty,
-    /// A trail's width at each of its points; empty in every other scene.
-    widths: std.ArrayList(f32) = .empty,
-    /// A trail's alpha at each of its points, from 0 to 1.
-    alphas: std.ArrayList(f32) = .empty,
-    /// A trail's color at each of its points, its alpha among them.
+    trail_widths: std.ArrayList(f32) = .empty,
+    trail_alphas: std.ArrayList(f32) = .empty,
     trail_colors: std.ArrayList(zui.Color) = .empty,
     polylines: std.ArrayList(Polyline) = .empty,
     polygons: std.ArrayList(Polygon) = .empty,
@@ -90,7 +76,6 @@ pub const Scene = struct {
     trails: std.ArrayList(Trail) = .empty,
     elements: std.ArrayList(Element) = .empty,
 
-    /// The scene of `kind`, its geometry allocated from `gpa`.
     pub fn init(gpa: std.mem.Allocator, kind: Kind) !Scene {
         var scene: Scene = .{ .kind = kind };
         errdefer scene.deinit(gpa);
@@ -108,8 +93,8 @@ pub const Scene = struct {
 
     pub fn deinit(scene: *Scene, gpa: std.mem.Allocator) void {
         scene.points.deinit(gpa);
-        scene.widths.deinit(gpa);
-        scene.alphas.deinit(gpa);
+        scene.trail_widths.deinit(gpa);
+        scene.trail_alphas.deinit(gpa);
         scene.trail_colors.deinit(gpa);
         scene.polylines.deinit(gpa);
         scene.polygons.deinit(gpa);
@@ -119,22 +104,18 @@ pub const Scene = struct {
         scene.elements.deinit(gpa);
     }
 
-    /// The points `line` goes through.
     pub fn polylinePoints(scene: *const Scene, line: Polyline) []const Point {
         return scene.points.items[line.first..][0..line.count];
     }
 
-    /// The points around `area`.
     pub fn polygonPoints(scene: *const Scene, area: Polygon) []const Point {
         return scene.points.items[area.first..][0..area.count];
     }
 
-    /// The points a path of this scene would carry: every polyline's,
-    /// polygon's and trail's, four for each cubic, and each icon's
-    /// outline's three a piece.
+    /// Four per cubic, three per outline piece.
     pub fn pointCount(scene: *const Scene) usize {
         var count = scene.points.items.len + scene.cubics.items.len * 4;
-        for (scene.icons.items) |icon| count += icon_outlines[icon.outline].len * 3;
+        for (scene.icons.items) |icon| count += icon_outlines[icon.outline_index].len * 3;
         return count;
     }
 
@@ -197,7 +178,7 @@ pub const Scene = struct {
             try scene.icons.append(gpa, .{
                 .origin = .{ @as(f32, @floatFromInt(index % grid_columns)) * pitch[0] + 20, @as(f32, @floatFromInt(index / grid_columns)) * pitch[1] + 16 },
                 .size = icon_size,
-                .outline = @intCast(index % icon_outlines.len),
+                .outline_index = @intCast(index % icon_outlines.len),
                 .color = palette[index % palette.len],
             });
         }
@@ -209,11 +190,11 @@ pub const Scene = struct {
             const angle = t * 6 * std.math.pi;
             const radius = 80 + 320 * t;
             try scene.points.append(gpa, .{ viewport[0] / 2 + @cos(angle) * radius * 1.4, viewport[1] / 2 + @sin(angle * 1.5) * radius });
-            try scene.widths.append(gpa, 1 + (trail_widest - 1) * t);
-            try scene.alphas.append(gpa, t);
+            try scene.trail_widths.append(gpa, 1 + (trail_widest - 1) * t);
+            try scene.trail_alphas.append(gpa, t);
         }
         const trail: Trail = .{ .first = 0, .count = trail_points, .color = .rgb(0x40a0ff) };
-        for (scene.alphas.items) |alpha| {
+        for (scene.trail_alphas.items) |alpha| {
             var color = trail.color;
             color.a = @intFromFloat(@round(alpha * 255));
             try scene.trail_colors.append(gpa, color);
@@ -221,10 +202,6 @@ pub const Scene = struct {
         try scene.trails.append(gpa, trail);
     }
 
-    /// Elements in a grid, and between pairs of them a route from the
-    /// middle of one's right side to the middle of the other's left side:
-    /// every other one orthogonal, the rest a curve, each ending in an
-    /// arrowhead.
     fn makeConnectors(scene: *Scene, gpa: std.mem.Allocator, random: *Random) !void {
         const grid_columns = 20;
         const pitch: [2]f32 = .{ viewport[0] / grid_columns, viewport[1] / (element_count / grid_columns) };
@@ -278,8 +255,6 @@ const Random = struct {
     }
 };
 
-/// The icons' outlines: a ring, a five-pointed star, a rounded square with
-/// a square hole, and a drop, each in the unit square.
 pub const icon_outlines = [_]Outline{ &ring, &star, &framed_square, &drop };
 
 const ring = circle(.{ 0.5, 0.5 }, 0.45, false) ++ circle(.{ 0.5, 0.5 }, 0.28, true);
@@ -348,11 +323,7 @@ fn roundedSquare(low: f32, high: f32, radius: f32) [8]Quadratic {
     };
 }
 
-/// Declares `scene` as the views draw lines and curves today: a line that
-/// is a function of x as a column of boxes every 2 units, at most 240 to a
-/// line, any other line and every curve as a box over each short piece of
-/// it, at most 64 to a curve, an icon as a glyph, and an element as a
-/// rounded, bordered box.
+/// Declares `scene` as the views draw lines and curves today, in boxes.
 pub fn declareInBoxes(scene: *const Scene, ui: anytype) void {
     ui.open(.{ .layout = .{ .sizing = .grow_both } });
     defer ui.close();
@@ -394,8 +365,8 @@ pub fn declareInBoxes(scene: *const Scene, ui: anytype) void {
         const points = scene.points.items[trail.first..][0..trail.count];
         for (1..points.len) |index| {
             var color = trail.color;
-            color.a = @intFromFloat(@round(scene.alphas.items[trail.first + index] * 255));
-            pieceBox(ui, points[index - 1], points[index], scene.widths.items[trail.first + index], color);
+            color.a = @intFromFloat(@round(scene.trail_alphas.items[trail.first + index] * 255));
+            pieceBox(ui, points[index - 1], points[index], scene.trail_widths.items[trail.first + index], color);
         }
     }
     for (scene.icons.items) |icon| {
@@ -405,12 +376,7 @@ pub fn declareInBoxes(scene: *const Scene, ui: anytype) void {
     }
 }
 
-/// Declares `scene` as paths in a context whose `Config.limits` hold its
-/// points and paths and whose features include trails: a line as a
-/// stroke, an area or an arrowhead as a fill by the non-zero rule, a curve
-/// as a cubic, an icon as a fill of its outline's contours, a trail with a
-/// width and a color at each point, and an element as a rounded, bordered
-/// box, as in boxes.
+/// Needs a context whose `Config.limits` hold the scene's points and paths.
 pub fn declareAsPaths(scene: *const Scene, ui: anytype) void {
     ui.open(.{ .layout = .{ .sizing = .grow_both } });
     defer ui.close();
@@ -436,14 +402,14 @@ pub fn declareAsPaths(scene: *const Scene, ui: anytype) void {
     for (scene.trails.items) |trail| {
         ui.path(scene.points.items[trail.first..][0..trail.count], .{ .stroke = .{
             .color = trail.color,
-            .widths = scene.widths.items[trail.first..][0..trail.count],
+            .widths = scene.trail_widths.items[trail.first..][0..trail.count],
             .colors = scene.trail_colors.items[trail.first..][0..trail.count],
         } });
     }
     for (scene.icons.items) |icon| {
         var path = ui.beginPath(.{ .fill = .{ .color = icon.color } });
         var contour_end: ?Point = null;
-        for (icon_outlines[icon.outline]) |piece| {
+        for (icon_outlines[icon.outline_index]) |piece| {
             const from, const control, const to = piece;
             if (contour_end == null or !std.meta.eql(contour_end.?, from)) {
                 if (contour_end != null) path.close();
@@ -461,8 +427,6 @@ fn placed(icon: Icon, unit_point: Point) Point {
     return .{ icon.origin[0] + unit_point[0] * icon.size, icon.origin[1] + unit_point[1] * icon.size };
 }
 
-/// A line that is a function of x, or the area beneath it down to `floor`,
-/// as one box per column of at least 2 units, at most 240.
 fn columnsOf(ui: anytype, points: []const Point, width: f32, floor: ?f32, color: zui.Color) void {
     const start = points[0][0];
     const span = points[points.len - 1][0] - start;

@@ -164,7 +164,7 @@ test "a frame copied into a texture repeats its last column and row, and keeps i
             defer streams.endFrame();
             const rows = streams.rowsToCopy(stream.id).?;
             try testing.expectEqual(ordinal, rows.ordinal);
-            try testing.expectEqual(image_size, rows.drawn);
+            try testing.expectEqual(image_size, rows.drawn_size);
             try testing.expectEqual(image_size[1] + 1, rows.row_count);
             const last = texels[texels.len - 1];
             try testing.expectEqualSlices([4]u8, &.{ last, last }, rows.texels[8 * 2 + 4 ..][0..2]);

@@ -9,14 +9,11 @@ const Harness = headless.Harness(CpuRenderer);
 const review = test_card.review;
 const Areas = @TypeOf(headless.regionsOf(@as(*const Harness.Ui.Frame, undefined)));
 
-/// Every scene of the test card, each held until it settles and drawn by
-/// the CPU reference at the card's size and a scale of 1, cleared to the
-/// card's background: the card's approved images. It keeps pointers into
-/// itself, so it is initialized where it stays.
+/// The CPU reference's drawing of each test-card scene at scale 1: the
+/// approved images. It keeps pointers into itself: initialize it in place.
 pub const CardImages = struct {
     harness: Harness = .{},
     renderer: CpuRenderer = undefined,
-    /// The card's regions as the scene last drawn placed them.
     areas: Areas = undefined,
 
     pub fn init(images: *CardImages, gpa: std.mem.Allocator, io: std.Io) !void {
@@ -45,8 +42,7 @@ pub const CardImages = struct {
     }
 };
 
-/// The file `apps/test_card/snapshots/` holds `scene`'s approved image in.
-pub fn fileName(buffer: []u8, scene: test_card.Scene) error{NoSpaceLeft}![]const u8 {
+pub fn approvedImageFileName(buffer: []u8, scene: test_card.Scene) error{NoSpaceLeft}![]const u8 {
     return std.fmt.bufPrint(buffer, "{t}.reference.png", .{scene});
 }
 
@@ -58,7 +54,6 @@ pub const Difference = struct {
     drawn: [4]u8 = @splat(0),
 };
 
-/// Null when `drawn` is `approved`, pixel for pixel.
 pub fn difference(approved: zui_draw.png.Pixels, drawn: zui_draw.png.Pixels) ?Difference {
     if (approved.width != drawn.width or approved.height != drawn.height) return .{ .count = @max(approved.texels.len, drawn.texels.len) };
     var found: Difference = .{};
@@ -74,14 +69,13 @@ pub fn difference(approved: zui_draw.png.Pixels, drawn: zui_draw.png.Pixels) ?Di
     return if (found.count == 0) null else found;
 }
 
-/// What approving a file did to it.
 pub const Approval = headless.Approval;
 
 /// The image `directory` holds for `scene`, or null when it holds none or
 /// not one that reads; its texels are the caller's to free.
 pub fn readApprovedImage(gpa: std.mem.Allocator, io: std.Io, directory: std.Io.Dir, scene: test_card.Scene) !?zui_draw.png.Decoded {
     var name_buffer: [64]u8 = undefined;
-    const name = try fileName(&name_buffer, scene);
+    const name = try approvedImageFileName(&name_buffer, scene);
     const bytes = directory.readFileAlloc(io, name, gpa, .limited(64 << 20)) catch |err| switch (err) {
         error.FileNotFound => return null,
         else => return err,
@@ -98,7 +92,7 @@ pub fn approveImage(gpa: std.mem.Allocator, io: std.Io, directory: std.Io.Dir, s
         if (difference(decoded.pixels(), drawn) == null) return .unchanged;
     }
     var name_buffer: [64]u8 = undefined;
-    const name = try fileName(&name_buffer, scene);
+    const name = try approvedImageFileName(&name_buffer, scene);
     var encoded: std.Io.Writer.Allocating = .init(gpa);
     defer encoded.deinit();
     try zui_draw.png.write(gpa, &encoded.writer, drawn);
@@ -164,7 +158,6 @@ fn regionDifferences(arena: std.mem.Allocator, areas: Areas, approved: zui_draw.
     return .{ .total = total, .regions = try differing.toOwnedSlice(arena) };
 }
 
-/// A scene's images for the review to show, each the card's size.
 pub const Pictures = struct {
     /// Empty when the directory holds no approved image.
     approved: []const [4]u8,
@@ -173,12 +166,9 @@ pub const Pictures = struct {
     marks: []const [4]u8,
 };
 
-/// The test card's scenes drawn by the reference, in the order the approved
-/// images were drawn in, and compared with the files of a directory: what
-/// differs in each, by region and by line, and its images. Approving a
-/// scene writes its image and snapshots through the code `zig build approve`
-/// uses and compares it again. It keeps pointers into itself, so it is
-/// initialized where it stays.
+/// The reference's drawing of each scene compared with a directory's
+/// files, by region and by line; approving writes a scene's files. It
+/// keeps pointers into itself: initialize it in place.
 pub const CardReview = struct {
     gpa: std.mem.Allocator = undefined,
     io: std.Io = undefined,
@@ -239,7 +229,6 @@ pub const CardReview = struct {
         return .{ .width = test_card.window_size[0], .height = test_card.window_size[1], .texels = card_review.drawn[@intFromEnum(scene)] };
     }
 
-    /// Compares every scene with the files in `directory`.
     pub fn compareAll(card_review: *CardReview, directory: std.Io.Dir) !void {
         for (std.enums.values(test_card.Scene)) |scene| try card_review.compare(directory, scene);
     }
@@ -256,7 +245,6 @@ pub const CardReview = struct {
         return card_review.differing_buffer[0..count];
     }
 
-    /// The images of `scene` when it differs, as of its last comparison.
     pub fn picturesOf(card_review: *const CardReview, scene: test_card.Scene) ?Pictures {
         return card_review.pictures[@intFromEnum(scene)];
     }
@@ -268,8 +256,7 @@ pub const CardReview = struct {
         card_review.pictures[@intFromEnum(scene)] = null;
     }
 
-    /// Compares what the reference drew of `scene`, its image and its two
-    /// snapshots, with the files in `directory`.
+    /// Compares `scene`'s image and its two snapshots with `directory`.
     pub fn compare(card_review: *CardReview, directory: std.Io.Dir, scene: test_card.Scene) !void {
         const slot = @intFromEnum(scene);
         card_review.freePictures(scene);
@@ -340,12 +327,16 @@ const scene_files = struct {
 
     fn names(buffer: *[count][64]u8, scene: test_card.Scene) ![count][]const u8 {
         return .{
-            try fileName(&buffer[0], scene),
+            try approvedImageFileName(&buffer[0], scene),
             try headless.snapshotFileName(&buffer[1], scene, .pixels),
             try headless.snapshotFileName(&buffer[2], scene, .cells),
         };
     }
 };
+
+fn skipWithoutDirectories() !void {
+    if (builtin.os.tag == .wasi) return error.SkipZigTest; // Node's WASI here preopens no directory.
+}
 
 fn readAll(directory: std.Io.Dir, name: []const u8) ![]u8 {
     return directory.readFileAlloc(testing.io, name, testing.allocator, .limited(64 << 20));
@@ -355,7 +346,7 @@ fn approveEverything(card_review: *CardReview, directory: std.Io.Dir) !void {
     for (std.enums.values(test_card.Scene)) |scene| try card_review.approve(directory, scene);
 }
 
-/// Changes `scene`'s three files as a change to the card's geometry region and its first text line would: a pixel of the image there and a line of each snapshot.
+/// Alters one pixel and one line of each file, as a geometry change would.
 fn tamper(directory: std.Io.Dir, scene: test_card.Scene) !void {
     var name_buffers: [scene_files.count][64]u8 = undefined;
     const names = try scene_files.names(&name_buffers, scene);
@@ -407,7 +398,7 @@ fn freeFiles(files: *const [scene_files.count][]u8) void {
 }
 
 test "approving a scene of the review writes its files alone, after which every comparison passes" {
-    if (builtin.os.tag == .wasi) return error.SkipZigTest; // `run_wasi.mjs` gives the tests no directory.
+    try skipWithoutDirectories();
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
     const card_review = try testing.allocator.create(CardReview);
@@ -459,7 +450,7 @@ test "approving a scene of the review writes its files alone, after which every 
 }
 
 test "a directory without a scene's files reviews it as new, and approving writes them" {
-    if (builtin.os.tag == .wasi) return error.SkipZigTest; // `run_wasi.mjs` gives the tests no directory.
+    try skipWithoutDirectories();
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
     const card_review = try testing.allocator.create(CardReview);

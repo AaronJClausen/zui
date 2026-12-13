@@ -4,11 +4,9 @@
 //! zig build counts -- --compare parent.json    # fail on more than 2% growth over a saved run
 //! ```
 //!
-//! Needs x86_64 Linux with Valgrind. The executable is always built for one
-//! CPU model, so the counts are the same on every machine that runs it.
-//! Callgrind also simulates caches of a fixed geometry and a branch
-//! predictor; their misses are printed and saved beside the instructions,
-//! but only the instructions can fail `--compare`.
+//! Needs x86_64 Linux with Valgrind. One CPU model, so counts match on
+//! every machine. Only instructions can fail `--compare`: the simulated
+//! misses only show direction.
 
 const std = @import("std");
 const callgrind = std.valgrind.callgrind;
@@ -19,8 +17,7 @@ const warmup_frames = 4;
 const counted_frames = 10;
 const growth_tolerance = 1.02;
 
-/// Runs one scenario, with Callgrind collecting only while the counted
-/// frames build their primitives.
+/// Callgrind collects only while the counted frames build.
 fn runCounted(comptime Scenario: type, io: Io, gpa: std.mem.Allocator) !void {
     const frames = try gpa.create(scenarios.Frames(Scenario));
     defer gpa.destroy(frames);
@@ -47,12 +44,9 @@ fn runScenario(name: []const u8, io: Io, gpa: std.mem.Allocator) !void {
 const Count = struct {
     key: []const u8,
     per_frame: u64,
-    /// Instructions are gated on; the simulated misses come from a model
-    /// too simple to price them, so they only show direction.
-    gated: bool,
+    can_fail_compare: bool,
 };
 
-/// Each counted event, per frame.
 const Events = struct {
     instructions: u64,
     i1_misses: u64,
@@ -65,8 +59,6 @@ const Events = struct {
 /// caches and the miss counts would differ from runner to runner.
 const cache_geometry = [_][]const u8{ "--I1=32768,8,64", "--D1=32768,8,64", "--LL=8388608,16,64" };
 
-/// Runs this executable under Callgrind for one scenario, and
-/// reads what Callgrind collected from its summary.
 fn countUnderCallgrind(io: Io, arena: std.mem.Allocator, self_path: []const u8, name: []const u8) !Events {
     // The environment and the executable's path are copied onto the initial
     // stack, so their lengths move every stack address and with them the
@@ -169,7 +161,7 @@ pub fn main(init: std.process.Init) !void {
     inline for (scenarios.Scenarios) |Scenario| {
         const key = try std.fmt.allocPrint(arena, "{s}, build", .{Scenario.name});
         const events = try countUnderCallgrind(io, arena, arguments[0], Scenario.name);
-        try counts.append(arena, .{ .key = key, .per_frame = events.instructions, .gated = true });
+        try counts.append(arena, .{ .key = key, .per_frame = events.instructions, .can_fail_compare = true });
         const misses = [_]struct { []const u8, u64 }{
             .{ "I1 misses", events.i1_misses },
             .{ "D1 misses", events.d1_misses },
@@ -177,7 +169,7 @@ pub fn main(init: std.process.Init) !void {
             .{ "branch misses", events.branch_misses },
         };
         for (misses) |miss| {
-            try counts.append(arena, .{ .key = try std.fmt.allocPrint(arena, "{s}, {s}", .{ key, miss[0] }), .per_frame = miss[1], .gated = false });
+            try counts.append(arena, .{ .key = try std.fmt.allocPrint(arena, "{s}, {s}", .{ key, miss[0] }), .per_frame = miss[1], .can_fail_compare = false });
         }
     }
 
@@ -208,9 +200,8 @@ fn writeJson(io: Io, path: []const u8, counts: []const Count) !void {
     try writer.flush();
 }
 
-/// Prints each count's change against the baseline and returns whether any
-/// instruction count grew by more than `growth_tolerance`. A count missing
-/// from the baseline is new and only printed.
+/// Returns whether any count that can fail grew past `growth_tolerance`;
+/// a count missing from the baseline is only printed.
 fn compare(io: Io, arena: std.mem.Allocator, out: *Io.Writer, path: []const u8, counts: []const Count) !bool {
     const contents = try Io.Dir.cwd().readFileAlloc(io, path, arena, .limited(256 * 1024));
     const baseline = try std.json.parseFromSliceLeaky(std.json.ArrayHashMap(u64), arena, contents, .{});
@@ -225,7 +216,7 @@ fn compare(io: Io, arena: std.mem.Allocator, out: *Io.Writer, path: []const u8, 
             (if (count.per_frame == 0) @as(f64, 1) else std.math.inf(f64))
         else
             @as(f64, @floatFromInt(count.per_frame)) / @as(f64, @floatFromInt(before));
-        const too_much = count.gated and ratio > growth_tolerance;
+        const too_much = count.can_fail_compare and ratio > growth_tolerance;
         if (too_much) grew = true;
         try out.print("  {s:<62} {d:>14} -> {d:>14}  {s}{d:.2}%{s}\n", .{
             count.key,

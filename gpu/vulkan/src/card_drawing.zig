@@ -80,7 +80,7 @@ pub fn CardOn(comptime Backend: type) type {
             errdefer card.harness.deinit();
             try card.reference.init(gpa, &card.harness.text, card_size);
             errdefer card.reference.deinit(gpa);
-            card.reference.drawn.clear_color = card.harness.card.background();
+            card.reference.renderer.clear_color = card.harness.card.background();
             card.memory = try .init(gpa, scene_capacities);
             errdefer card.memory.deinit(gpa);
             card.drawn = try gpa.alloc([4]u8, card_size[0] * card_size[1]);

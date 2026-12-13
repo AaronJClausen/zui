@@ -283,7 +283,7 @@ pub fn Streams(comptime Gpu: type, comptime capacities: StreamCapacities) type {
                 if (copy.texture == null) copy.texture = try makeTexture(gpu, copy.size, .initOne(.sampled));
                 try gpu.writeTexture(copy.texture.?, .{ .width = copy.size[0], .height = rows.row_count }, bytes);
                 copied += bytes.len;
-                copy.drawn = rows.drawn;
+                copy.drawn = rows.drawn_size;
                 copy.ordinal = rows.ordinal;
                 copy.last_copy_refused = false;
             }

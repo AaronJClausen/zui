@@ -16,10 +16,9 @@ pub const Image = struct {
     width: u32,
     height: u32,
     texels: []const [4]u8,
-    /// From one row to the next, when that is not `width`.
+    /// Null means `width`.
     texels_per_row: ?u32 = null,
 
-    /// The texel at `x`, `y`, each clamped to the nearest edge.
     fn texelClamped(image: Image, x: i32, y: i32) [4]u8 {
         const column: u32 = @intCast(std.math.clamp(x, 0, @as(i32, @intCast(image.width)) - 1));
         const row: u32 = @intCast(std.math.clamp(y, 0, @as(i32, @intCast(image.height)) - 1));
@@ -27,11 +26,8 @@ pub const Image = struct {
     }
 };
 
-/// Pixels the reference draws into, which the caller owns: `width ×
-/// height` texels, the top row first, each a working color premultiplied
-/// by its alpha. A `.sdr` target holds 8 bits a channel; a `.scrgb_fp16`
-/// target holds half floats, its colors past SDR white and outside sRGB's
-/// gamut kept.
+/// Caller-owned pixels, top row first, premultiplied; `.scrgb_fp16` keeps
+/// values past SDR white.
 ///
 /// ```zig
 /// var texels: [640 * 384][4]u8 = undefined;
@@ -81,13 +77,9 @@ pub fn clear(target: anytype, color: anytype) void {
     @memset(target.texels[0 .. target.width * target.height], texel);
 }
 
-/// What drew a pixel, for a suite that holds another drawing to the
-/// reference's within a tolerance for each kind: a solid rectangle's fill
-/// wholly covering the pixel or only partly, a border, a gradient, a
-/// glyph, an image, a shadow, a stroke's segment or a fill's band.
+/// What drew a pixel, so a suite can allow a tolerance for each kind.
 pub const CoverageKind = enum(u4) { rectangle_interior, rectangle_edge, border, gradient, glyph, image, shadow, segment, fill };
 
-/// Every kind that drew a pixel, and the last of them.
 pub const PixelKinds = packed struct(u16) {
     rectangle_interior: bool = false,
     rectangle_edge: bool = false,
@@ -117,8 +109,6 @@ pub const PixelKinds = packed struct(u16) {
     }
 };
 
-/// What drew each of `width × height` pixels, the top row first, which
-/// the caller owns.
 pub const KindMap = struct {
     kinds: []PixelKinds,
     width: u32,
@@ -137,19 +127,12 @@ pub const KindMap = struct {
 /// suite catches it; `.none` is the reference.
 pub const Mutation = enum {
     none,
-    /// A solid rectangle's corners a quarter rounder.
     corner_radius,
-    /// A border half as wide.
     border_width,
-    /// A gradient run from its end to its start.
     gradient_direction,
-    /// A glyph a pixel to the right.
     glyph_offset,
-    /// An image's texels past its edges transparent, not clamped.
     image_sampling,
-    /// A shadow faded linearly, not by smoothstep.
     shadow_fade,
-    /// A translucent color premultiplied by its alpha twice.
     blend,
 };
 
@@ -157,21 +140,18 @@ pub const DrawOptions = struct {
     mutation: Mutation = .none,
 };
 
-/// Executes every primitive of `scene`, a `Scene`, in paint order into
-/// `target`, an `SdrTarget` or a `HalfFloatTarget`, over what it holds.
-/// Pixels past either the scene's target or `target` are not drawn. A
-/// custom command at a batch's end is not drawn: it is the renderer's.
+/// Executes `scene`'s primitives in paint order over `target`; a custom
+/// command is left to the renderer.
 ///
-/// `images` says what each image handle's texels are: `{}` when the
-/// scene's handles are `Image`s, or have no images, and otherwise a value
-/// with `fn imageOf(images, handle) zui_draw.reference.Image`. A content
-/// stream is drawn when `images` also has `fn streamFrameOf(images, stream:
-/// zui.StreamId) ?zui_draw.reference.Image`, its newest finished frame.
+/// `images` is `{}` when the scene's handles are `Image`s or absent, and
+/// otherwise has `fn imageOf(images, handle) zui_draw.reference.Image`.
+/// Streams draw only when it also has `fn streamFrameOf(images, stream:
+/// zui.StreamId) ?zui_draw.reference.Image`.
 pub fn drawScene(scene: anytype, target: anytype, images: anytype) void {
     executeScene(scene, target, images, null, .{});
 }
 
-/// `drawScene` with `options`' mistake made, for a test of a suite.
+/// `drawScene` with a deliberate mistake.
 pub fn drawSceneWith(scene: anytype, target: anytype, images: anytype, comptime options: DrawOptions) void {
     executeScene(scene, target, images, null, options);
 }
@@ -180,13 +160,8 @@ pub fn drawSceneWith(scene: anytype, target: anytype, images: anytype, comptime 
 /// GPU renderer holds it in its `rgba16_float` intermediate.
 pub const BlurredTexel = [4]f16;
 
-/// `drawScene`, and before each backdrop blur's tint, what lies beneath
-/// its touched pixels blurred as a GPU renderer blurs it: a Gaussian of the
-/// blur's radius along rows into `blurred_rows`, then along columns, drawn
-/// times the tint's coverage. Each tap's sample is clamped to the region's
-/// first and last pixel centres and interpolated between the two pixels
-/// either side. `blurred_rows` holds at least the target's pixels; a scene
-/// built without `Device.backdrop_blurs` has no blur to draw.
+/// `drawScene` that also blurs what lies beneath each backdrop blur, as a
+/// GPU renderer does. `blurred_rows` holds at least the target's pixels.
 ///
 /// ```zig
 /// const blurred_rows = try gpa.alloc(zui_draw.reference.BlurredTexel, width * height);
@@ -197,10 +172,8 @@ pub fn drawSceneBlurringBackdrops(scene: anytype, target: anytype, images: anyty
     executeScene(scene, target, images, blurred_rows, .{});
 }
 
-/// Marks in `map` every kind each primitive of `scene` draws over each
-/// pixel with a coverage and an alpha above zero, as `drawScene` would
-/// draw it, over what `map` holds; a backdrop blur's blurred pixels as
-/// its tint's rectangle.
+/// Marks in `map` each kind `drawScene` would draw over each pixel; a
+/// backdrop blur marks as its tint's rectangle.
 pub fn markKinds(scene: anytype, map: KindMap, images: anytype) void {
     executeScene(scene, map, images, null, .{});
 }
@@ -283,8 +256,6 @@ fn within(box: PixelBox, width: u32, height: u32) PixelBox {
     };
 }
 
-/// Draws one primitive's touched pixels into `Destination`, a `Target`, or
-/// marks what drew them in a `KindMap`.
 fn PrimitiveExecutor(comptime Destination: type, comptime Color: type, comptime options: DrawOptions) type {
     const Records = primitives.Primitives(Color);
     const marks_kinds = Destination == KindMap;
@@ -510,10 +481,8 @@ fn PrimitiveExecutor(comptime Destination: type, comptime Color: type, comptime 
             }
         }
 
-        /// What lies beneath `tint`'s touched pixels, blurred along rows
-        /// into `blurred_rows` and then along columns, drawn times the
-        /// tint's coverage; with no `blurred_rows`, or too few, nothing is
-        /// drawn but the kinds marked.
+        /// With no `blurred_rows`, or too few, nothing is drawn but the kinds
+        /// marked.
         fn blurredBackdrop(self: Self, tint: *const Records.Rectangle, shape: zui.CornerShape, radius_pixels: f32, blurred_rows: ?[]BlurredTexel) void {
             const region = self.touched;
             const region_width: usize = @intCast(region.right - region.left);
@@ -558,15 +527,13 @@ fn PrimitiveExecutor(comptime Destination: type, comptime Color: type, comptime 
             return if (mutation == .shadow_fade) x else smoothstep(x);
         }
 
-        /// `color`, straight, covering `coverage` of the pixel: its alpha
-        /// times the coverage, and its color premultiplied by that.
-        fn overCovered(self: Self, x: i32, y: i32, color: [4]f32, coverage: f32, comptime kind: CoverageKind) void {
-            const alpha = color[3] * coverage;
+        fn overCovered(self: Self, x: i32, y: i32, straight_color: [4]f32, coverage: f32, comptime kind: CoverageKind) void {
+            const alpha = straight_color[3] * coverage;
             if (marks_kinds) {
                 if (alpha > 0) self.mark(x, y, kind);
                 return;
             }
-            self.over(x, y, .{ color[0] * alpha, color[1] * alpha, color[2] * alpha, alpha });
+            self.over(x, y, .{ straight_color[0] * alpha, straight_color[1] * alpha, straight_color[2] * alpha, alpha });
         }
 
         fn mark(self: Self, x: i32, y: i32, kind: CoverageKind) void {
@@ -574,14 +541,13 @@ fn PrimitiveExecutor(comptime Destination: type, comptime Color: type, comptime 
             self.target.kinds[index] = self.target.kinds[index].with(kind);
         }
 
-        /// The premultiplied `source` over the pixel at `x`, `y`.
-        fn over(self: Self, x: i32, y: i32, source: [4]f32) void {
+        fn over(self: Self, x: i32, y: i32, premultiplied_source: [4]f32) void {
             const index = @as(usize, @intCast(y)) * self.target.width + @as(usize, @intCast(x));
             const texel = &self.target.texels[index];
-            const remaining = 1 - source[3];
+            const remaining = 1 - premultiplied_source[3];
             var blended: [4]f32 = undefined;
-            for (&blended, source, texel.*, 0..) |*channel, from_source, held, channel_index| {
-                const premultiplied = if (mutation == .blend and channel_index < 3) from_source * source[3] else from_source;
+            for (&blended, premultiplied_source, texel.*, 0..) |*channel, from_source, held, channel_index| {
+                const premultiplied = if (mutation == .blend and channel_index < 3) from_source * premultiplied_source[3] else from_source;
                 channel.* = premultiplied + loaded(held) * remaining;
             }
             texel.* = stored(Destination.format, blended);
@@ -649,7 +615,6 @@ fn halved(widths: [4]f32) [4]f32 {
     return .{ widths[0] * 0.5, widths[1] * 0.5, widths[2] * 0.5, widths[3] * 0.5 };
 }
 
-/// Each radius a quarter larger, kept within half the shorter side.
 fn rounder(radii: [4]f32, bounds: [4]f32) [4]f32 {
     const half_shorter = @min(bounds[2] - bounds[0], bounds[3] - bounds[1]) * 0.5;
     var grown: [4]f32 = undefined;
@@ -672,14 +637,12 @@ fn storedUnorm(value: f32) u8 {
     return @intFromFloat(@floor(clamp(value, 0, 1) * 255 + 0.5));
 }
 
-/// Each 8-bit level as the fraction it stands for.
 const unorm: [256]f32 = table: {
     var levels: [256]f32 = undefined;
     for (&levels, 0..) |*level, index| level.* = @as(f32, @floatFromInt(index)) / 255;
     break :table levels;
 };
 
-/// A coverage from 0 to 1 as an 8-bit level.
 fn quantize(coverage: f32) u8 {
     return @intFromFloat(@floor(clamp(coverage, 0, 1) * 255 + 0.5));
 }
@@ -692,9 +655,8 @@ fn smoothstep(x: f32) f32 {
     return x * x * (3 - 2 * x);
 }
 
-/// A color as the target blends it: a `zui.Color`'s channels over 255,
-/// and a `zui.ExtendedColor`'s encoded, past SDR white and outside sRGB's
-/// gamut. Alpha is straight.
+/// A `zui.Color` or `zui.ExtendedColor` as the target blends it, alpha
+/// straight.
 pub fn workingColor(color: anytype) [4]f32 {
     if (@TypeOf(color) == zui.Color) return .{ unorm[color.r], unorm[color.g], unorm[color.b], unorm[color.a] };
     return .{ encode(color.r), encode(color.g), encode(color.b), color.a };
@@ -710,18 +672,15 @@ pub fn encode(linear: f32) f32 {
     return if (linear < 0) -encoded else encoded;
 }
 
-/// The linear channel `encode` makes `encoded` of.
+/// Inverse of `encode`.
 pub fn decode(encoded: f32) f32 {
     const magnitude = @abs(encoded);
     const linear = if (magnitude <= 0.04045) magnitude / 12.92 else std.math.pow(f32, (magnitude + 0.055) / 1.055, decoding_exponent);
     return if (encoded < 0) -linear else linear;
 }
 
-/// A rectangle of texels, in a glyph atlas or an image.
 const TexelRectangle = struct { x: u16, y: u16, width: u16, height: u16 };
 
-/// A glyph's coverage texel at `column`, `row` of its rectangle, 0 outside
-/// it.
 fn glyphCoverageTexel(rectangle: TexelRectangle, atlas: *const GlyphAtlas, column: i32, row: i32) [1]f32 {
     if (column < 0 or row < 0 or column >= rectangle.width or row >= rectangle.height) return .{0};
     const atlas_x = @as(usize, rectangle.x) + @as(usize, @intCast(column));
@@ -739,8 +698,6 @@ fn imageTexel(texels: Image, _: void, column: i32, row: i32) [4]f32 {
     return .{ @floatFromInt(texel[0]), @floatFromInt(texel[1]), @floatFromInt(texel[2]), @floatFromInt(texel[3]) };
 }
 
-/// The texels around `u`, `v` mixed by its distance from each, each
-/// channel from 0 to 255.
 fn bilinear(u: f32, v: f32, source: anytype, context: anytype, comptime texelAt: anytype) @typeInfo(@TypeOf(texelAt)).@"fn".return_type.? {
     const column_float = @floor(u);
     const row_float = @floor(v);
@@ -767,7 +724,6 @@ fn texelIndex(floor: f32) i32 {
     return @intFromFloat(clamp(floor, -0x1p20, 0x1p20));
 }
 
-/// The overlap of the pixel at `centre` and the clip's rectangle.
 fn clipCoverage(centre: [2]f32, clip: primitives.Clip) f32 {
     const left, const top, const right, const bottom = clip;
     const across = clamp(@min(centre[0] + 0.5, right) - @max(centre[0] - 0.5, left), 0, 1);
@@ -825,8 +781,7 @@ fn cornerDistance(shape: zui.CornerShape, q: [2]f32, r: f32) struct { f32, [2]f3
     }
 }
 
-/// `q` for each corner, in the order of the radii.
-fn fromCorner(corner: usize, p: [2]f32, bounds: [4]f32, r: f32) [2]f32 {
+fn pointFromCornerCentre(corner: usize, p: [2]f32, bounds: [4]f32, r: f32) [2]f32 {
     const left, const top, const right, const bottom = bounds;
     return switch (corner) {
         0 => .{ (left + r) - p[0], (top + r) - p[1] },
@@ -836,7 +791,6 @@ fn fromCorner(corner: usize, p: [2]f32, bounds: [4]f32, r: f32) [2]f32 {
     };
 }
 
-/// The fraction of the pixel inside a rectangle with shaped corners.
 fn shapeCoverage(p: [2]f32, bounds: [4]f32, radii: [4]f32, shape: zui.CornerShape, to_local: ?AffineMap) f32 {
     const left, const top, const right, const bottom = bounds;
     if (!(left < right and top < bottom)) return 0;
@@ -845,7 +799,7 @@ fn shapeCoverage(p: [2]f32, bounds: [4]f32, radii: [4]f32, shape: zui.CornerShap
     var coverage = across * down;
     for (radii, 0..) |r, corner| {
         if (r == 0) continue;
-        const q = fromCorner(corner, p, bounds, r);
+        const q = pointFromCornerCentre(corner, p, bounds, r);
         if (!(q[0] > 0 and q[1] > 0 and q[0] < r + 1 and q[1] < r + 1)) continue;
         const d, const n = cornerDistance(shape, q, r);
         const curve = deviceEdge(d, n, to_local);
@@ -863,7 +817,7 @@ fn shadowDistance(p: [2]f32, bounds: [4]f32, radii: [4]f32, shape: zui.CornerSha
     const is_top = p[1] < (top + bottom) * 0.5;
     const corner: usize = if (is_top) (if (is_left) 0 else 1) else (if (is_left) 3 else 2);
     const r = radii[corner];
-    const q = fromCorner(corner, p, bounds, r);
+    const q = pointFromCornerCentre(corner, p, bounds, r);
     const sides = @max(q[0], q[1]) - r;
     if (!(q[0] > 0 and q[1] > 0)) return sides;
     return @max(sides, cornerDistance(shape, q, r)[0]);
@@ -885,7 +839,6 @@ fn flipped(plane: Plane) Plane {
     return .{ .normal = .{ -plane.normal[0], -plane.normal[1] }, .offset = -plane.offset };
 }
 
-/// A segment's unit direction from `from` to `to` and its length.
 fn segmentDirection(from: [2]f32, to: [2]f32) struct { unit: [2]f32, length: f32 } {
     const d: [2]f32 = .{ to[0] - from[0], to[1] - from[1] };
     const length = @sqrt(dot(d, d));
@@ -941,8 +894,6 @@ fn clippedArea(pixel: [4][2]f32, area_scale: f32, planes: []const Plane, cuts: [
     return @abs(twice_area) * 0.5 * area_scale;
 }
 
-/// A piece from `a` to `b`, from the pixel's centre, with its half
-/// widths.
 const Piece = struct {
     a: [2]f32,
     b: [2]f32,
@@ -1076,10 +1027,9 @@ fn isJoin(end: primitives.End) bool {
     return end == .round_join or end == .mitre_join or end == .bevel_join;
 }
 
-/// A segment's coverage: the exact area of the pixel inside the stroke,
-/// the joint's whole stroke drawn by the piece whose side of the joint's
-/// line the pixel's centre is on. `p` is the pixel's centre through
-/// `to_local`, and every point is taken from it.
+/// The joint's whole stroke is drawn by the piece on whose side of the
+/// joint's line the centre lies. `p` is the pixel's centre through
+/// `to_local`; every point is taken from it.
 fn segmentCoverage(segment: anytype, p: [2]f32, pixel: [4][2]f32, area_scale: f32) f32 {
     var points: [4][2]f32 = undefined;
     for (segment.points, 0..) |point, i| points[i] = .{ point[0] - p[0], point[1] - p[1] };
@@ -1159,9 +1109,8 @@ fn edgeWinding(pixel_left: f32, pixel_top: f32, edge: primitives.FillEdge) f32 {
     return direction * ((lower - upper) * meanCovered(at_upper, at_lower));
 }
 
-/// The outline's mean winding over the pixel, summed edge by edge in the
-/// table's order, then the fill rule: non-zero its magnitude, at most 1,
-/// and even-odd its distance from the nearest even number.
+/// Summed edge by edge in the table's order; even-odd is the distance from
+/// the nearest even number.
 fn fillCoverage(rule: zui.FillRule, edges: []const primitives.FillEdge, pixel_left: f32, pixel_top: f32) f32 {
     var winding: f32 = 0;
     for (edges) |edge| winding += edgeWinding(pixel_left, pixel_top, edge);
@@ -1173,9 +1122,8 @@ fn fillCoverage(rule: zui.FillRule, edges: []const primitives.FillEdge, pixel_le
 
 const Shape = struct { bounds: [4]f32, radii: [4]f32 };
 
-/// A solid rectangle's bounds moved in by its border widths, each radius
-/// moved in by the larger of its two sides' widths, as far as the shape
-/// grown by it moves.
+/// Each radius moves in by the larger of its two sides' widths, as far as
+/// the grown shape moves.
 fn innerShape(bounds: [4]f32, radii: [4]f32, widths: [4]f32, shape: zui.CornerShape) Shape {
     const left, const top, const right, const bottom = widths;
     const inner: [4]f32 = .{ bounds[0] + left, bounds[1] + top, bounds[2] - right, bounds[3] - bottom };

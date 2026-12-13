@@ -5,8 +5,7 @@
 //! zig build bench -- --core 3              # pin to core 3 and raise the priority
 //! ```
 //!
-//! Always ReleaseFast. Times only the scene builder's phase: each frame is
-//! declared and laid out first, untimed.
+//! Times only the scene builder's phase; declaring and layout are untimed.
 
 const std = @import("std");
 const zui = @import("zui");
@@ -160,8 +159,7 @@ pub fn main(init: std.process.Init) !void {
     if (options.check_targets and missed) return error.TargetMissed;
 }
 
-/// Prints the table and the per-frame budgets of SPEC.md §20.2, and returns
-/// whether any was missed.
+/// Returns whether any budget was missed.
 fn printMeasurements(out: *Io.Writer, measurements: []const Measurement) !bool {
     var missed = false;
     try out.print("{s:<26} {s:>8} {s:>10} {s:>10} {s:>7} {s:>11} {s:>11} {s:>11} {s:>8} {s:>13} {s:>10}\n", .{ "scenario", "commands", "rectangles", "glyphs", "batches", "build min", "build med", "build p95", "ns/prim", "build budget", "one batch" });
