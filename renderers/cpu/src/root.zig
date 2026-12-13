@@ -9,6 +9,11 @@ pub const PresentedPixels = renderer.PresentedPixels;
 pub const ImageCapacities = image_table.ImageCapacities;
 pub const ImageTable = image_table.ImageTable;
 
+/// The Wayland client bindings the renderer loads at run time, which its test windows share.
+pub const wayland = @import("wayland.zig");
+/// The run-time loading of a shared library's functions, which the Wayland bindings and the test windows share.
+pub const library = @import("library.zig");
+
 test {
     _ = @import("tests.zig");
 }

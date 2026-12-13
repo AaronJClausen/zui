@@ -7,7 +7,7 @@ const PresentedPixels = @import("pixel_layout.zig").PresentedPixels;
 pub const Proxy = opaque {};
 const EventQueue = opaque {};
 
-const Interface = extern struct {
+pub const Interface = extern struct {
     name: [*:0]const u8,
     version: c_int,
     method_count: c_int,
@@ -40,14 +40,22 @@ pub const Client = struct {
     wl_buffer_interface: *const Interface,
 };
 
+pub const RegistryListener = extern struct {
+    global: *const fn (data: ?*anyopaque, registry: *Proxy, name: u32, interface: [*:0]const u8, version: u32) callconv(.c) void,
+    global_remove: *const fn (data: ?*anyopaque, registry: *Proxy, name: u32) callconv(.c) void,
+};
+pub const CallbackListener = extern struct {
+    done: *const fn (data: ?*anyopaque, callback: *Proxy, serial: u32) callconv(.c) void,
+};
+
 /// The host's process has it loaded already, so its proxies are the ones
 /// this library makes requests on.
 pub const ClientLibrary = library.SharedLibrary(Client);
 pub const client_library_name = "libwayland-client.so.0";
 
-const display_sync = 0;
-const display_get_registry = 1;
-const registry_bind = 0;
+pub const display_sync = 0;
+pub const display_get_registry = 1;
+pub const registry_bind = 0;
 const shm_create_pool = 0;
 const shm_pool_create_buffer = 0;
 const shm_pool_destroy = 1;
@@ -56,7 +64,7 @@ const surface_attach = 1;
 const surface_damage = 2;
 const surface_commit = 6;
 const surface_damage_buffer = 9;
-const marshal_flag_destroy = 1;
+pub const marshal_flag_destroy = 1;
 const argb8888 = 0;
 const xrgb8888 = 1;
 
@@ -90,13 +98,6 @@ pub const Window = struct {
         held_by_compositor: bool = false,
     };
 
-    const RegistryListener = extern struct {
-        global: *const fn (data: ?*anyopaque, registry: *Proxy, name: u32, interface: [*:0]const u8, version: u32) callconv(.c) void,
-        global_remove: *const fn (data: ?*anyopaque, registry: *Proxy, name: u32) callconv(.c) void,
-    };
-    const CallbackListener = extern struct {
-        done: *const fn (data: ?*anyopaque, callback: *Proxy, serial: u32) callconv(.c) void,
-    };
     const BufferListener = extern struct {
         release: *const fn (data: ?*anyopaque, buffer: *Proxy) callconv(.c) void,
     };

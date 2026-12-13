@@ -1,7 +1,9 @@
 const std = @import("std");
 const zui = @import("zui");
 
-const answer_timeout_milliseconds = 5000;
+const zui_cpu_renderer = @import("zui_cpu_renderer");
+const shared_library = zui_cpu_renderer.library;
+const client_bindings = zui_cpu_renderer.wayland;
 
 pub const Backend = enum { wayland, x11 };
 
@@ -82,57 +84,29 @@ pub const Window = union(Backend) {
     }
 };
 
-pub const WaylandProxy = opaque {};
+const WaylandProxy = client_bindings.Proxy;
 
-const WaylandInterface = extern struct {
-    name: [*:0]const u8,
-    version: c_int,
-    method_count: c_int,
-    methods: ?*const anyopaque,
-    event_count: c_int,
-    events: ?*const anyopaque,
-};
-
-const WaylandClient = struct {
+const Connection = struct {
     wl_display_connect: *const fn (name: ?[*:0]const u8) callconv(.c) ?*WaylandProxy,
     wl_display_disconnect: *const fn (display: *WaylandProxy) callconv(.c) void,
-    wl_display_get_fd: *const fn (display: *WaylandProxy) callconv(.c) c_int,
-    wl_display_flush: *const fn (display: *WaylandProxy) callconv(.c) c_int,
     wl_display_prepare_read: *const fn (display: *WaylandProxy) callconv(.c) c_int,
-    wl_display_read_events: *const fn (display: *WaylandProxy) callconv(.c) c_int,
-    wl_display_cancel_read: *const fn (display: *WaylandProxy) callconv(.c) void,
     wl_display_dispatch_pending: *const fn (display: *WaylandProxy) callconv(.c) c_int,
-    wl_proxy_marshal_flags: *const fn (proxy: *WaylandProxy, opcode: u32, interface: ?*const WaylandInterface, version: u32, flags: u32, ...) callconv(.c) ?*WaylandProxy,
-    wl_proxy_add_listener: *const fn (proxy: *WaylandProxy, implementation: *const anyopaque, data: ?*anyopaque) callconv(.c) c_int,
-    wl_proxy_destroy: *const fn (proxy: *WaylandProxy) callconv(.c) void,
-    wl_registry_interface: *const WaylandInterface,
-    wl_compositor_interface: *const WaylandInterface,
-    wl_surface_interface: *const WaylandInterface,
-    wl_callback_interface: *const WaylandInterface,
+    wl_compositor_interface: *const client_bindings.Interface,
+    wl_surface_interface: *const client_bindings.Interface,
 };
 
-const display_sync = 0;
-const display_get_registry = 1;
-const registry_bind = 0;
 const compositor_create_surface = 0;
 const surface_destroy = 0;
-const marshal_flag_destroy = 1;
 
 pub const WaylandDisplay = struct {
-    library: std.DynLib,
-    client: WaylandClient,
+    client_library: client_bindings.ClientLibrary,
+    connection_library: shared_library.SharedLibrary(Connection),
+    client: client_bindings.Client,
+    connection: Connection,
     display: *WaylandProxy,
     registry: *WaylandProxy,
     compositor: *WaylandProxy,
     compositor_version: u32,
-
-    const RegistryListener = extern struct {
-        global: *const fn (data: ?*anyopaque, registry: *WaylandProxy, name: u32, interface: [*:0]const u8, version: u32) callconv(.c) void,
-        global_remove: *const fn (data: ?*anyopaque, registry: *WaylandProxy, name: u32) callconv(.c) void,
-    };
-    const CallbackListener = extern struct {
-        done: *const fn (data: ?*anyopaque, callback: *WaylandProxy, serial: u32) callconv(.c) void,
-    };
 
     fn onGlobal(data: ?*anyopaque, _: *WaylandProxy, name: u32, interface: [*:0]const u8, version: u32) callconv(.c) void {
         const compositor: *?[2]u32 = @ptrCast(@alignCast(data.?));
@@ -143,65 +117,74 @@ pub const WaylandDisplay = struct {
         const done: *bool = @ptrCast(@alignCast(data.?));
         done.* = true;
     }
-    const registry_listener: RegistryListener = .{ .global = onGlobal, .global_remove = onGlobalRemove };
-    const callback_listener: CallbackListener = .{ .done = onDone };
+    const registry_listener: client_bindings.RegistryListener = .{ .global = onGlobal, .global_remove = onGlobalRemove };
+    const callback_listener: client_bindings.CallbackListener = .{ .done = onDone };
 
     fn open() !?WaylandDisplay {
         if (std.c.getenv("WAYLAND_DISPLAY") == null) {
             std.debug.print("skipped, as WAYLAND_DISPLAY names no compositor\n", .{});
             return null;
         }
-        var library = std.DynLib.openZ("libwayland-client.so.0") catch {
-            std.debug.print("skipped, as libwayland-client.so.0 does not load\n", .{});
+        var missing: shared_library.Missing = undefined;
+        var client_library = client_bindings.ClientLibrary.open(client_bindings.client_library_name, &missing) orelse {
+            reportMissing(missing);
             return null;
         };
-        errdefer library.close();
-        var client: WaylandClient = undefined;
-        inline for (@typeInfo(WaylandClient).@"struct".fields) |field| {
-            @field(client, field.name) = library.lookup(field.type, field.name) orelse {
-                std.debug.print("libwayland-client.so.0 has no {s}\n", .{field.name});
-                return error.WaylandClientIncomplete;
-            };
-        }
-        const display = client.wl_display_connect(null) orelse {
+        errdefer client_library.close();
+        var connection_library = shared_library.SharedLibrary(Connection).open(client_bindings.client_library_name, &missing) orelse {
+            reportMissing(missing);
+            return error.WaylandClientIncomplete;
+        };
+        errdefer connection_library.close();
+        const client = client_library.functions;
+        const connection = connection_library.functions;
+        const display = connection.wl_display_connect(null) orelse {
             std.debug.print("skipped, as no Wayland compositor accepts a connection\n", .{});
-            library.close();
+            connection_library.close();
+            client_library.close();
             return null;
         };
-        errdefer client.wl_display_disconnect(display);
-        const registry = client.wl_proxy_marshal_flags(display, display_get_registry, client.wl_registry_interface, 1, 0, @as(?*anyopaque, null)) orelse return error.WaylandRequestFailed;
+        errdefer connection.wl_display_disconnect(display);
+        const registry = client.wl_proxy_marshal_flags(display, client_bindings.display_get_registry, client.wl_registry_interface, 1, 0, @as(?*anyopaque, null)) orelse return error.WaylandRequestFailed;
         var compositor_global: ?[2]u32 = null;
         _ = client.wl_proxy_add_listener(registry, &registry_listener, &compositor_global);
-        try roundtrip(&client, display);
+        try roundtrip(&client, &connection, display);
         const global = compositor_global orelse return error.NoWaylandCompositorGlobal;
         const version: u32 = @min(global[1], 4);
-        const compositor = client.wl_proxy_marshal_flags(registry, registry_bind, client.wl_compositor_interface, version, 0, global[0], client.wl_compositor_interface.name, version, @as(?*anyopaque, null)) orelse return error.WaylandRequestFailed;
-        return .{ .library = library, .client = client, .display = display, .registry = registry, .compositor = compositor, .compositor_version = version };
+        const compositor = client.wl_proxy_marshal_flags(registry, client_bindings.registry_bind, connection.wl_compositor_interface, version, 0, global[0], connection.wl_compositor_interface.name, version, @as(?*anyopaque, null)) orelse return error.WaylandRequestFailed;
+        return .{ .client_library = client_library, .connection_library = connection_library, .client = client, .connection = connection, .display = display, .registry = registry, .compositor = compositor, .compositor_version = version };
+    }
+
+    fn reportMissing(missing: shared_library.Missing) void {
+        switch (missing) {
+            .library => |name| std.debug.print("skipped, as {s} does not load\n", .{name}),
+            .entry_point => |name| std.debug.print("{s} has no {s}\n", .{ client_bindings.client_library_name, name }),
+        }
     }
 
     fn createSurface(display: *WaylandDisplay) !*WaylandProxy {
         const client = &display.client;
-        const surface = client.wl_proxy_marshal_flags(display.compositor, compositor_create_surface, client.wl_surface_interface, display.compositor_version, 0, @as(?*anyopaque, null)) orelse return error.WaylandRequestFailed;
-        try roundtrip(client, display.display);
+        const surface = client.wl_proxy_marshal_flags(display.compositor, compositor_create_surface, display.connection.wl_surface_interface, display.compositor_version, 0, @as(?*anyopaque, null)) orelse return error.WaylandRequestFailed;
+        try roundtrip(client, &display.connection, display.display);
         return surface;
     }
 
     fn destroySurface(display: *WaylandDisplay, surface: *WaylandProxy) void {
-        _ = display.client.wl_proxy_marshal_flags(surface, surface_destroy, null, 1, marshal_flag_destroy);
+        _ = display.client.wl_proxy_marshal_flags(surface, surface_destroy, null, 1, client_bindings.marshal_flag_destroy);
         _ = display.client.wl_display_flush(display.display);
     }
 
-    fn roundtrip(client: *const WaylandClient, display: *WaylandProxy) !void {
-        const callback = client.wl_proxy_marshal_flags(display, display_sync, client.wl_callback_interface, 1, 0, @as(?*anyopaque, null)) orelse return error.WaylandRequestFailed;
+    fn roundtrip(client: *const client_bindings.Client, connection: *const Connection, display: *WaylandProxy) !void {
+        const callback = client.wl_proxy_marshal_flags(display, client_bindings.display_sync, client.wl_callback_interface, 1, 0, @as(?*anyopaque, null)) orelse return error.WaylandRequestFailed;
         defer client.wl_proxy_destroy(callback);
         var done = false;
         _ = client.wl_proxy_add_listener(callback, &callback_listener, &done);
         var waited_milliseconds: i64 = 0;
         while (!done) {
-            if (client.wl_display_dispatch_pending(display) < 0) return error.WaylandConnectionLost;
+            if (connection.wl_display_dispatch_pending(display) < 0) return error.WaylandConnectionLost;
             if (done) break;
-            while (client.wl_display_prepare_read(display) != 0) {
-                if (client.wl_display_dispatch_pending(display) < 0) return error.WaylandConnectionLost;
+            while (connection.wl_display_prepare_read(display) != 0) {
+                if (connection.wl_display_dispatch_pending(display) < 0) return error.WaylandConnectionLost;
             }
             _ = client.wl_display_flush(display);
             var descriptors = [_]std.posix.pollfd{.{ .fd = client.wl_display_get_fd(display), .events = std.posix.POLL.IN, .revents = 0 }};
@@ -210,7 +193,7 @@ pub const WaylandDisplay = struct {
             if (ready == 0) {
                 client.wl_display_cancel_read(display);
                 waited_milliseconds += step_milliseconds;
-                if (waited_milliseconds >= answer_timeout_milliseconds) return error.CompositorDidNotAnswer;
+                if (waited_milliseconds >= client_bindings.answer_timeout_milliseconds) return error.CompositorDidNotAnswer;
                 continue;
             }
             if (client.wl_display_read_events(display) < 0) return error.WaylandConnectionLost;
@@ -221,8 +204,9 @@ pub const WaylandDisplay = struct {
         const client = &display.client;
         client.wl_proxy_destroy(display.compositor);
         client.wl_proxy_destroy(display.registry);
-        client.wl_display_disconnect(display.display);
-        display.library.close();
+        display.connection.wl_display_disconnect(display.display);
+        display.connection_library.close();
+        display.client_library.close();
     }
 };
 
