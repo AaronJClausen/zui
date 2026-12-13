@@ -35,4 +35,14 @@ from `zui_draw`; its suites run at the end of the orchestrated run. Plan
 item 12, the pilot, is built: `core/build.zig` exports `CoreOptions`,
 `coreModule` and `linkThroughLlvmOnLinux`, and `renderers/webgl` takes
 them through `@import("zui_core")`; `check-all` makes one `zui` module,
-and an empty cache fetches nothing.
+and an empty cache fetches nothing. Plan item 13, the review, is
+written: `renderers/webgl/build.zig` reads whole, its `core_build`
+naming core's build file at the top, and core's helper serves all 20
+other copies unchanged. Eighteen are the same as core's but for `pub`
+and doc comments (`coreModule` in ten, `linkThroughLlvmOnLinux` in
+nine); `hosts/native` names `on` `dependencyArguments`, which its 11
+calls rename; the template keeps its own copy, with a shorter
+`zui-debug` text and no `zui_core` in its `build.zig.zon` to import
+from. The root's `build.zig` declares core's options without a
+`CoreOptions` and stays as it is. No change to `core/build.zig` was
+needed.
