@@ -123,7 +123,7 @@ pub const Vulkan = struct {
     /// On the heap, because producers hold its address through
     /// `NativeDevice.queue_lock`.
     queue_guard: ?*QueueGuard = null,
-    fences: []?FenceObject = &.{},
+    fences: zui_gpu.validation.Table(.fence, FenceObject) = .{},
     fence_waits: []vk.SemaphoreSubmitInfo = &.{},
     fence_wait_count: usize = 0,
     fence_signals: []vk.SemaphoreSubmitInfo = &.{},
@@ -144,10 +144,10 @@ pub const Vulkan = struct {
     pending_acquires: [max_pending_acquires]*AcquireSemaphore = undefined,
     pending_acquire_count: usize = 0,
     last_signaled: u64 = 0,
-    textures: []?TextureObject = &.{},
-    buffers: []?BufferObject = &.{},
-    pipeline_objects: []?PipelineObject = &.{},
-    swapchains: []?SwapchainObject = &.{},
+    textures: zui_gpu.validation.Table(.texture, TextureObject) = .{},
+    buffers: zui_gpu.validation.Table(.buffer, BufferObject) = .{},
+    pipeline_objects: zui_gpu.validation.Table(.pipeline, PipelineObject) = .{},
+    swapchains: zui_gpu.validation.Table(.swapchain, SwapchainObject) = .{},
     retired: []Retired = &.{},
     retired_count: usize = 0,
     capacities: zui_gpu.Capacities = .{},
@@ -683,23 +683,17 @@ pub const Vulkan = struct {
 
     fn reserveTables(self: *Self, gpa: Allocator, shares: bool) Allocator.Error!void {
         const capacities = self.capacities;
-        self.textures = try reserveTable(TextureObject, gpa, capacities.textures);
-        self.buffers = try reserveTable(BufferObject, gpa, capacities.buffers);
-        self.pipeline_objects = try reserveTable(PipelineObject, gpa, capacities.pipelines);
-        self.swapchains = try reserveTable(SwapchainObject, gpa, capacities.swapchains);
+        self.textures = try .reserve(gpa, capacities.textures);
+        self.buffers = try .reserve(gpa, capacities.buffers);
+        self.pipeline_objects = try .reserve(gpa, capacities.pipelines);
+        self.swapchains = try .reserve(gpa, capacities.swapchains);
         self.frames = try gpa.alloc(Frame, @max(1, capacities.frames_in_flight));
         @memset(self.frames, .{});
         const fence_count = if (shares) capacities.fences else 0;
-        self.fences = try reserveTable(FenceObject, gpa, fence_count);
+        self.fences = try .reserve(gpa, fence_count);
         self.fence_waits = try gpa.alloc(vk.SemaphoreSubmitInfo, if (shares) fence_count + max_pending_acquires else 0);
         self.fence_signals = try gpa.alloc(vk.SemaphoreSubmitInfo, if (shares) fence_count + own_signal_count else 0);
         self.retired = try gpa.alloc(Retired, @as(usize, capacities.textures) + capacities.buffers + capacities.swapchains + fence_count + 1);
-    }
-
-    fn reserveTable(comptime Entry: type, gpa: Allocator, capacity: u32) Allocator.Error![]?Entry {
-        const table = try gpa.alloc(?Entry, capacity);
-        @memset(table, null);
-        return table;
     }
 
     fn makeFrames(self: *Self) DeviceError!void {
@@ -788,7 +782,7 @@ pub const Vulkan = struct {
         if (self.device) |device| {
             const functions = &self.functions;
             if (self.device_state == .running) {
-                for (self.swapchains) |*held| if (held.*) |*swapchain| if (swapchain.window) |*window| self.settleWindow(window) catch {};
+                for (self.swapchains.entries) |*held| if (held.*) |*swapchain| if (swapchain.window) |*window| self.settleWindow(window) catch {};
             }
             if (self.recording != null) {
                 _ = functions.vkEndCommandBuffer(self.frames[self.current_frame].command_buffer.?);
@@ -796,14 +790,14 @@ pub const Vulkan = struct {
             }
             if (self.device_state == .running) self.waitFor(self.last_signaled) catch {};
             for (self.retired[0..self.retired_count]) |retired| self.destroyRetired(retired);
-            for (self.textures) |held| if (held) |texture| self.destroyImage(texture.state);
-            for (self.swapchains) |*held| if (held.*) |*swapchain| {
+            for (self.textures.entries) |held| if (held) |texture| self.destroyImage(texture.state);
+            for (self.swapchains.entries) |*held| if (held.*) |*swapchain| {
                 if (swapchain.window) |*window| self.destroyWindowSwapchain(window);
                 self.destroyImage(swapchain.drawn_image);
             };
-            for (self.buffers) |held| if (held) |buffer| self.destroyBuffer(buffer.allocation);
-            for (self.fences) |held| if (held) |fence| functions.vkDestroySemaphore(device, fence.semaphore, null);
-            for (self.pipeline_objects) |held| if (held) |pipeline| functions.vkDestroyPipeline(device, pipeline.pipeline, null);
+            for (self.buffers.entries) |held| if (held) |buffer| self.destroyBuffer(buffer.allocation);
+            for (self.fences.entries) |held| if (held) |fence| functions.vkDestroySemaphore(device, fence.semaphore, null);
+            for (self.pipeline_objects.entries) |held| if (held) |pipeline| functions.vkDestroyPipeline(device, pipeline.pipeline, null);
             if (self.unbound_texture) |image| self.destroyImage(image);
             if (self.unbound_uniforms) |allocation| self.destroyBuffer(allocation);
             if (self.upload) |mapped| self.destroyBuffer(mapped.allocation);
@@ -828,13 +822,13 @@ pub const Vulkan = struct {
             if (self.loader) |*loader| loader.library.close();
         }
         if (self.validation_log) |log| gpa.destroy(log);
-        gpa.free(self.textures);
-        gpa.free(self.buffers);
-        gpa.free(self.pipeline_objects);
-        gpa.free(self.swapchains);
+        self.textures.deinit(gpa);
+        self.buffers.deinit(gpa);
+        self.pipeline_objects.deinit(gpa);
+        self.swapchains.deinit(gpa);
         gpa.free(self.frames);
         gpa.free(self.retired);
-        gpa.free(self.fences);
+        self.fences.deinit(gpa);
         gpa.free(self.fence_waits);
         gpa.free(self.fence_signals);
         if (self.queue_guard) |guard| gpa.destroy(guard);
@@ -871,8 +865,7 @@ pub const Vulkan = struct {
     pub fn zuiCreateFence(self: *Self, fence: zui_gpu.Fence) zui_gpu.ResourceError!void {
         try self.expectRunning();
         if (self.producer_queue == null) return error.Unsupported;
-        const slot = self.fenceSlot(fence);
-        if (slot.* != null) violation("fence {d} is made twice", .{@intFromEnum(fence)});
+        const slot = self.fences.vacantSlot(fence).foundOr(refuse);
         var semaphore: vk.Semaphore = .null_handle;
         self.check(self.functions.vkCreateSemaphore(self.device.?, &.{
             .pNext = &vk.SemaphoreTypeCreateInfo{ .semaphoreType = .timeline },
@@ -885,8 +878,7 @@ pub const Vulkan = struct {
     }
 
     pub fn zuiDestroyFence(self: *Self, fence: zui_gpu.Fence) void {
-        const held = self.fenceAt(fence).*;
-        self.fenceSlot(fence).* = null;
+        const held = self.fences.remove(fence).foundOr(refuse);
         self.retire(.{ .semaphore = held.semaphore, .last_use = held.last_use });
     }
 
@@ -920,15 +912,8 @@ pub const Vulkan = struct {
         return self.zuiFenceCompleted(signal.fence) >= signal.value;
     }
 
-    fn fenceSlot(self: *const Self, fence: zui_gpu.Fence) *?FenceObject {
-        const index = @intFromEnum(fence);
-        if (index >= self.fences.len) violation("fence {d} is past its capacity of {d}", .{ index, self.fences.len });
-        return &self.fences[index];
-    }
-
     fn fenceAt(self: *const Self, fence: zui_gpu.Fence) *FenceObject {
-        if (self.fenceSlot(fence).*) |*held| return held;
-        violation("fence {d} was not made", .{@intFromEnum(fence)});
+        return self.fences.at(fence).foundOr(refuse);
     }
 
     fn gatherFence(self: *Self, gathered: []vk.SemaphoreSubmitInfo, count: *usize, value: zui_gpu.FenceValue) void {
@@ -952,10 +937,7 @@ pub const Vulkan = struct {
 
     pub fn zuiCreatePipeline(self: *Self, pipeline: Pipeline, description: *const zui_gpu.PipelineDescription) zui_gpu.PipelineError!void {
         try self.expectRunning();
-        const index = @intFromEnum(pipeline);
-        if (index >= self.pipeline_objects.len) violation("pipeline {d} is past its capacity of {d}", .{ index, self.pipeline_objects.len });
-        const slot = &self.pipeline_objects[index];
-        if (slot.* != null) violation("pipeline {d} is made twice", .{index});
+        const slot = self.pipeline_objects.vacantSlot(pipeline).foundOr(refuse);
         const code = description.codeFor(.spirv) orelse return error.ShaderMissing;
         const attributes: []const vk.VertexInputAttributeDescription = switch (description.instance_stride) {
             0 => &.{},
@@ -1030,8 +1012,7 @@ pub const Vulkan = struct {
 
     pub fn zuiCreateTexture(self: *Self, texture: Texture, description: zui_gpu.TextureDescription) zui_gpu.ResourceError!void {
         try self.expectRunning();
-        const slot = self.textureSlot(texture);
-        if (slot.* != null) violation("texture {d} is made twice", .{@intFromEnum(texture)});
+        const slot = self.textures.vacantSlot(texture).foundOr(refuse);
         if (!self.zuiCapabilities().allows(description)) return error.Unsupported;
         var usage: vk.Flags = vk.image_usage.transfer_src | vk.image_usage.transfer_dst;
         if (description.uses.contains(.sampled)) usage |= vk.image_usage.sampled;
@@ -1062,7 +1043,7 @@ pub const Vulkan = struct {
     pub fn zuiWriteTexture(self: *Self, texture: Texture, region: PixelRegion, texels: []const u8) zui_gpu.WriteError!void {
         try self.expectRunning();
         const held = self.textureAt(texture);
-        expectRegion(held.description.size, held.description.format, region, texels.len);
+        if (zui_gpu.validation.regionViolation(region, held.description.size, held.description.format, texels.len)) |reason| refuse(reason);
         try self.countStaged(texels.len);
         if (region.width == 0 or region.height == 0) return;
         const row_bytes = region.width * held.description.format.bytesPerTexel();
@@ -1096,17 +1077,13 @@ pub const Vulkan = struct {
     }
 
     pub fn zuiDestroyTexture(self: *Self, texture: Texture) void {
-        const held = self.textureAt(texture).*;
-        self.textures[@intFromEnum(texture)] = null;
+        const held = self.textures.remove(texture).foundOr(refuse);
         self.retire(.{ .image = held.state, .last_use = held.state.last_use });
     }
 
     pub fn zuiCreateBuffer(self: *Self, buffer: Buffer, description: zui_gpu.BufferDescription) zui_gpu.ResourceError!void {
         try self.expectRunning();
-        const index = @intFromEnum(buffer);
-        if (index >= self.buffers.len) violation("buffer {d} is past its capacity of {d}", .{ index, self.buffers.len });
-        const slot = &self.buffers[index];
-        if (slot.* != null) violation("buffer {d} is made twice", .{index});
+        const slot = self.buffers.vacantSlot(buffer).foundOr(refuse);
         if (description.size == 0) return error.Unsupported;
         // Every range of uniforms is bound max_uniform_range long, so one near the end must not reach past the buffer.
         const size: u64, const usage = switch (description.use) {
@@ -1124,8 +1101,7 @@ pub const Vulkan = struct {
     pub fn zuiWriteBuffer(self: *Self, buffer: Buffer, offset: u32, bytes: []const u8) zui_gpu.WriteError!void {
         try self.expectRunning();
         const held = self.bufferAt(buffer);
-        const size = held.description.size;
-        if (offset > size or bytes.len > size - offset) violation("a write of {d} bytes at {d} into buffer {d} of {d}", .{ bytes.len, offset, @intFromEnum(buffer), size });
+        if (zui_gpu.validation.writeViolation(buffer, held.description.size, offset, bytes.len)) |reason| refuse(reason);
         try self.countStaged(bytes.len);
         var written: usize = 0;
         while (written < bytes.len) {
@@ -1151,17 +1127,13 @@ pub const Vulkan = struct {
     }
 
     pub fn zuiDestroyBuffer(self: *Self, buffer: Buffer) void {
-        const held = self.bufferAt(buffer).*;
-        self.buffers[@intFromEnum(buffer)] = null;
+        const held = self.buffers.remove(buffer).foundOr(refuse);
         self.retire(.{ .buffer = held.allocation, .last_use = held.last_use });
     }
 
     pub fn zuiCreateSwapchain(self: *Self, swapchain: Swapchain, surface: zui.Surface, description: zui_gpu.SwapchainDescription) zui_gpu.SwapchainError!void {
         try self.expectRunning();
-        const index = @intFromEnum(swapchain);
-        if (index >= self.swapchains.len) violation("swapchain {d} is past its capacity of {d}", .{ index, self.swapchains.len });
-        const slot = &self.swapchains[index];
-        if (slot.* != null) violation("swapchain {d} is made twice", .{index});
+        const slot = self.swapchains.vacantSlot(swapchain).foundOr(refuse);
         if (!zui_surfaces.contains(surface.kind())) {
             self.message.set("a {t} surface is not one Vulkan presents to", .{surface.kind()});
             return error.SurfaceUnsupported;
@@ -1473,7 +1445,7 @@ pub const Vulkan = struct {
             self.destroyWindowSwapchain(window);
         }
         const image = held.drawn_image;
-        self.swapchains[@intFromEnum(swapchain)] = null;
+        self.swapchains.slot(swapchain).foundOr(refuse).* = null;
         self.retire(.{ .image = image, .last_use = image.last_use });
     }
 
@@ -1555,12 +1527,12 @@ pub const Vulkan = struct {
     pub fn zuiReadTexture(self: *Self, texture: Texture, region: PixelRegion, into: []u8) zui_gpu.ReadError!void {
         try self.expectRunning();
         const held = self.textureAt(texture);
-        if (!held.description.uses.contains(.read_back)) violation("texture {d} is read back without .read_back", .{@intFromEnum(texture)});
+        if (zui_gpu.validation.readBackViolation(texture, held.description.uses)) |reason| refuse(reason);
         try self.readTexels(&held.state, held.description.size, held.description.format, region, into);
     }
 
     fn readTexels(self: *Self, state: *ImageState, size: [2]u32, format: TextureFormat, region: PixelRegion, into: []u8) error{DeviceLost}!void {
-        expectRegion(size, format, region, into.len);
+        if (zui_gpu.validation.regionViolation(region, size, format, into.len)) |reason| refuse(reason);
         if (region.width == 0 or region.height == 0) return;
         const row_bytes = region.width * format.bytesPerTexel();
         const rows_per_band: u32 = @intCast(self.slot_bytes / row_bytes);
@@ -1595,12 +1567,12 @@ pub const Vulkan = struct {
 
     pub fn zuiExecute(self: *Self, passes: []const zui_gpu.Pass) zui_gpu.ExecuteError!void {
         try self.expectRunning();
-        if (passes.len > self.capacities.passes) violation("an execute of {d} passes, past its capacity of {d}", .{ passes.len, self.capacities.passes });
+        if (zui_gpu.validation.passCountViolation(passes.len, self.capacities)) |reason| refuse(reason);
         var draw_count: usize = 0;
         for (passes) |*pass| {
             draw_count += pass.draws.len;
         }
-        if (draw_count > self.capacities.draws) violation("an execute of {d} draws, past its capacity of {d}", .{ draw_count, self.capacities.draws });
+        if (zui_gpu.validation.drawCountViolation(draw_count, self.capacities)) |reason| refuse(reason);
         self.staged_bytes = 0;
         if (passes.len == 0 and self.recording == null) return;
         const command_buffer = try self.record();
@@ -1625,8 +1597,7 @@ pub const Vulkan = struct {
             for (draw.textures) |bound| {
                 const texture = bound orelse continue;
                 const held = self.textureAt(texture);
-                if (!held.description.uses.contains(.sampled)) violation("texture {d} is sampled without .sampled", .{@intFromEnum(texture)});
-                if (&held.state == target.state) violation("texture {d} is sampled by the pass that draws into it", .{@intFromEnum(texture)});
+                if (zui_gpu.validation.samplingViolation(texture, held.description.uses, &held.state == target.state)) |reason| refuse(reason);
                 barriers.transition(&held.state, .shader_read_only_optimal, use);
             }
             for (draw.uniforms) |bound| {
@@ -1668,7 +1639,7 @@ pub const Vulkan = struct {
             recording.pipeline = pipeline.pipeline;
         }
         const scissor = draw.scissor orelse PixelRegion.whole(target.size);
-        if (!scissor.fitsIn(target.size)) violation("a scissor outside its target", .{});
+        if (zui_gpu.validation.scissorViolation(scissor, target.size)) |reason| refuse(reason);
         const rectangle = [1]vk.Rect2D{.{ .offset = .{ .x = @intCast(scissor.x), .y = @intCast(scissor.y) }, .extent = .{ .width = scissor.width, .height = scissor.height } }};
         functions.vkCmdSetScissor(command_buffer, 0, rectangle.len, &rectangle);
         if (recording.textures == null or !std.mem.eql(?Texture, &recording.textures.?, &draw.textures)) {
@@ -1705,7 +1676,7 @@ pub const Vulkan = struct {
         var ranges: [zui_gpu.max_uniform_bindings]vk.DescriptorBufferInfo = undefined;
         for (uniforms, &ranges) |bound, *range| {
             range.* = if (bound) |uniform_range| bound: {
-                if (uniform_range.offset % zui_gpu.uniform_alignment != 0 or uniform_range.size > zui_gpu.max_uniform_range) violation("uniforms at {d}, {d} long", .{ uniform_range.offset, uniform_range.size });
+                if (zui_gpu.validation.uniformsViolation(uniform_range)) |reason| refuse(reason);
                 break :bound .{ .buffer = self.expectRange(uniform_range, .uniforms).allocation.buffer, .offset = uniform_range.offset, .range = zui_gpu.max_uniform_range };
             } else .{ .buffer = self.unbound_uniforms.?.buffer, .offset = 0, .range = zui_gpu.max_uniform_range };
         }
@@ -1943,36 +1914,20 @@ pub const Vulkan = struct {
         self.staged_bytes += @intCast(byte_count);
     }
 
-    fn textureSlot(self: *const Self, texture: Texture) *?TextureObject {
-        const index = @intFromEnum(texture);
-        if (index >= self.textures.len) violation("texture {d} is past its capacity of {d}", .{ index, self.textures.len });
-        return &self.textures[index];
-    }
-
     fn textureAt(self: *const Self, texture: Texture) *TextureObject {
-        if (self.textureSlot(texture).*) |*held| return held;
-        violation("texture {d} was not made", .{@intFromEnum(texture)});
+        return self.textures.at(texture).foundOr(refuse);
     }
 
     fn bufferAt(self: *const Self, buffer: Buffer) *BufferObject {
-        const index = @intFromEnum(buffer);
-        if (index >= self.buffers.len) violation("buffer {d} is past its capacity of {d}", .{ index, self.buffers.len });
-        if (self.buffers[index]) |*held| return held;
-        violation("buffer {d} was not made", .{index});
+        return self.buffers.at(buffer).foundOr(refuse);
     }
 
     fn pipelineAt(self: *const Self, pipeline: Pipeline) *const PipelineObject {
-        const index = @intFromEnum(pipeline);
-        if (index >= self.pipeline_objects.len) violation("pipeline {d} is past its capacity of {d}", .{ index, self.pipeline_objects.len });
-        if (self.pipeline_objects[index]) |*held| return held;
-        violation("pipeline {d} was not made", .{index});
+        return self.pipeline_objects.at(pipeline).foundOr(refuse);
     }
 
     fn swapchainAt(self: *const Self, swapchain: Swapchain) *SwapchainObject {
-        const index = @intFromEnum(swapchain);
-        if (index >= self.swapchains.len) violation("swapchain {d} is past its capacity of {d}", .{ index, self.swapchains.len });
-        if (self.swapchains[index]) |*held| return held;
-        violation("swapchain {d} was not made", .{index});
+        return self.swapchains.at(swapchain).foundOr(refuse);
     }
 
     fn targetOf(self: *const Self, target: zui_gpu.Target) RenderTarget {
@@ -1983,7 +1938,7 @@ pub const Vulkan = struct {
             },
             .texture => |texture| {
                 const held = self.textureAt(texture);
-                if (!held.description.uses.contains(.render_target)) violation("texture {d} is drawn into without .render_target", .{@intFromEnum(texture)});
+                if (zui_gpu.validation.renderTargetViolation(texture, held.description.uses)) |reason| refuse(reason);
                 return .{ .state = &held.state, .size = held.description.size, .format = held.description.format };
             },
         }
@@ -1991,15 +1946,12 @@ pub const Vulkan = struct {
 
     fn expectRange(self: *const Self, range: zui_gpu.BufferRange, use: zui_gpu.BufferUse) *BufferObject {
         const held = self.bufferAt(range.buffer);
-        if (held.description.use != use) violation("buffer {d} holds {t}, not {t}", .{ @intFromEnum(range.buffer), held.description.use, use });
-        const size = held.description.size;
-        if (range.offset > size or range.size > size - range.offset) violation("a range past buffer {d}", .{@intFromEnum(range.buffer)});
+        if (zui_gpu.validation.rangeViolation(range, use, held.description)) |reason| refuse(reason);
         return held;
     }
 
-    fn expectRegion(size: [2]u32, format: TextureFormat, region: PixelRegion, byte_count: usize) void {
-        if (!region.fitsIn(size)) violation("a region outside its texture", .{});
-        if (byte_count != region.byteCount(format)) violation("{d} bytes for a region of {d}", .{ byte_count, region.byteCount(format) });
+    fn refuse(reason: zui_gpu.validation.Violation) noreturn {
+        violation("{f}", .{reason});
     }
 
     fn violation(comptime format: []const u8, arguments: anytype) noreturn {
