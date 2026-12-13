@@ -52,7 +52,11 @@ each is a defect, the rest to merge copies and correct the feature tour,
 are not started, but for the last, which is done; and
 `16-defects:62-windows-watched-names` to
 `16-defects:71-shared-test-helpers`, added on 2026-12-13 from
-`SEAM-AUDIT-2026-12-13-a61d5d3a.md`, are not started.
+`SEAM-AUDIT-2026-12-13-a61d5d3a.md`, are not started; and
+`16-defects:72-gpu-renderer-paths` to
+`16-defects:79-table-super-modifier`, added on 2026-12-13 from the
+documentation audit of `docs/`, each to find out first whether it is a
+defect, are not started.
 
 Each item's Grounding is the audit's, at `dbdf313`; the session that
 takes an item confirms it, as CLAUDE.md says, and researches, plans and
@@ -91,3 +95,11 @@ slices it then.
 | `16-defects:69-linux-wait-loop` The Linux hosts end a wait by one loop | not started |
 | `16-defects:70-host-shared-rules` The hosts count visibility and keep chrome regions by one rule | not started |
 | `16-defects:71-shared-test-helpers` Suites and test files share their helpers | not started |
+| `16-defects:72-gpu-renderer-paths` Paths reach the GPU renderer | not started |
+| `16-defects:73-comptime-repair-checks` A comptime design is checked at every dial | not started |
+| `16-defects:74-appearance-typefaces` A typeface change resolves the design again | not started |
+| `16-defects:75-tracy-app-zones` An application traces its own zones through zui_tracy | not started |
+| `16-defects:76-terminal-release-run` The terminal renderer runs in a release mode | not started |
+| `16-defects:77-clean-trim-docstring` clean.py says who trims the caches | not started |
+| `16-defects:78-direct3d-materials` Direct3D 12 draws materials in a window | not started |
+| `16-defects:79-table-super-modifier` A table adds to its selection by one documented key | not started |

@@ -189,6 +189,14 @@ last package has landed.
 | `16-defects:69-linux-wait-loop` | `hosts/native/linux/` | | |
 | `16-defects:70-host-shared-rules` | `hosts/native/` | `16-defects:69-linux-wait-loop` | |
 | `16-defects:71-shared-test-helpers` | `core/zui_testing/`, `core/src/tests/`, `core/zui_widgets*/`, `hosts/native/`, `renderers/cpu/`, `apps/tour/` | `16-defects:65-widget-shared-rules`, `16-defects:69-linux-wait-loop` | |
+| `16-defects:72-gpu-renderer-paths` | `renderers/gpu/` | | |
+| `16-defects:73-comptime-repair-checks` | `core/zui_design/` | | |
+| `16-defects:74-appearance-typefaces` | `core/zui_appearance/` | | |
+| `16-defects:75-tracy-app-zones` | `core/zui_tracy/`, `docs/benchmarking.md` | | |
+| `16-defects:76-terminal-release-run` | `.github/workflows/full.yml`, `.github/scripts/` | | |
+| `16-defects:77-clean-trim-docstring` | `tools/clean.py` | | |
+| `16-defects:78-direct3d-materials` | `renderers/gpu/`, `gpu/direct3d/` | | waiting on Windows: the run of the material on Direct3D 12 |
+| `16-defects:79-table-super-modifier` | `core/zui_widgets_data/` | | |
 | `11-polish:72-surface-kinds` | `core/src/design.zig`, `core/zui_design/`, `core/zui_widgets/`, `core/zui_widgets_data/`, `apps/tour/` | `11-polish:66-colors-from-bases` | waiting on the owner's review of 16 permutations: Toolbar, StatusBar and Table/alternate_rows at `glance` |
 | `11-polish:73-translucent-surfaces` | `core/src/design.zig`, `core/zui_design/`, `core/zui_widgets/`, `apps/review/` | `11-polish:65-factors-and-presets`, `11-polish:72-surface-kinds` | waiting on the owner's review of `zui_themes.fluent`'s overlays, toolbars and status bars, now translucent |
 | `11-polish:74-automatic-colors` | `core/zui_design/`, `themes/` | `11-polish:66-colors-from-bases` | waiting on the owner's review of `zui_themes.boring`, `.breeze`, `.dystopian`, `.futuristic`, `.hobby`, `.professional` and `.tooling`: their status colors |
