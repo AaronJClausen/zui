@@ -121,9 +121,10 @@ named present to: `win32` through Direct3D 12 and Vulkan, `wayland` and
 canvas, through WebGL 2, as [`zui_webgl.Renderer`](../webgl/README.md)
 draws the page. The window `init` is given in `setup.surface` is the one
 a backend that needs a display starts on, as OpenGL starts on that
-window's EGL display and WebGL 2 on that canvas, and gets its swapchain
-there; each later one, on the same display, at `zuiAttachSurface`, and
-`zuiDetachSurface` frees it, all within `max_surfaces`.
+window's EGL display and WebGL 2 on that canvas, and each window has a
+swapchain of its own on the one device: the first window's at `init`,
+each later one's, on the same display, at `zuiAttachSurface`, and
+`zuiDetachSurface` frees it, all within `max_surfaces` (8).
 
 - A window's frame is drawn into its texture, then copied into its
   swapchain by the present pipeline; `readFrame` reads the frame before

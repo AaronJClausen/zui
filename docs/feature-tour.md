@@ -1,4 +1,4 @@
-AaronJClausen/zui · **main** @ 075fbbd · Zig 0.16
+AaronJClausen/zui · Zig 0.16
 
 # zui Feature Tour
 
@@ -7,13 +7,7 @@ each shown in the code you would write. The examples follow one running
 application: **Darkroom**, a photo library with albums, a thumbnail
 grid, a viewer and a settings panel.
 
-- **7** modules beside core
-- **3** renderers + 1 native host
-- **0** allocations after init
-- 4,096 boxes: ~57 µs declare, ~109 µs layout, at 3.7 GHz
-
-> **How to read the snippets.** Every zui name and signature is checked
-> against the source at this commit. Application names (`App`, `Photo`,
+> **How to read the snippets.** Application names (`App`, `Photo`,
 > `Fonts`, `decodeThumbnail` and so on) are made up for the example, and
 > the snippets were not compiled as a whole program.
 
@@ -78,9 +72,8 @@ pub fn main(init: std.process.Init) !void {
 }
 ```
 
-Limits are validated at compile time. For example, `state_slots` must be
-a power of two, and the message says so (see
-[compile errors](#compile-errors)).
+A limit that must be a power of two, such as `state_slots`, is checked
+at compile time (see [compile errors](#compile-errors)).
 
 <a id="elements"></a>
 
@@ -91,11 +84,9 @@ Each frame you declare a tree. `open` and `close` bracket a container,
 struct literal: `layout` sets direction, sizing, padding, gap and
 alignment, and `decoration` sets background, border and corner radius. A
 border's `between_children` draws a divider between each two children,
-centered in the gap, over the children and under the border; with no
-`widths` it draws the dividers alone. A border's `offset` draws it that
-far outside the element, as a focus ring, taking no space. Because
-`defer ui.close()` keeps the tree balanced, a helper function reads like
-markup.
+centered in the gap; with no `widths` it draws the dividers alone. A
+border's `offset` draws it that far outside the element, as a focus
+ring, taking no space. `defer ui.close()` keeps the tree balanced.
 
 `src/ui/shell.zig`
 
@@ -161,10 +152,10 @@ you want to query it, keep state on it, scroll it, or focus it.
 
 ### Sizing rules · *shipped*
 
-Each axis takes one `Sizing` rule, with optional `min` and `max`. The
-grow basis landed in `06-text-and-layout:07-grow-basis`: `grow` starts
-from the content and adds a share of the free space, and `grow_equal`
-shares the whole width, so columns come out equal whatever they hold.
+Each axis takes one `Sizing` rule, with optional `min` and `max`. `grow`
+starts from the content and adds a share of the free space, and
+`grow_equal` shares the whole width, so columns come out equal whatever
+they hold.
 
 | Rule | Behaves like | Use it for |
 |---|---|---|
@@ -261,8 +252,7 @@ its line. The row's fit width is one line, but it narrows to its widest
 child, and its height follows its lines, so it scrolls like any other
 content. Dividers go between the children of a line and between lines.
 Breakpoints need nothing more: branch on `ui.viewport()` or `rectOf` in
-your own code. Without the feature, `wrapChildren` fails to compile, and
-none of this is in your binary.
+your own code. Without the feature, `wrapChildren` fails to compile.
 
 `src/ui/tags.zig`
 
@@ -290,8 +280,7 @@ right, in Arabic).
 `zui.static` builds a `Style` at comptime and stores it in read-only
 memory. Elements reference it instead of copying it, so it costs one
 pointer per element. A `layout` or `decoration` set beside `style`
-replaces the style's. This is what brought 4,096 styled boxes down to
-about 28 µs to declare.
+replaces the style's.
 
 `src/ui/styles.zig`
 
@@ -332,23 +321,18 @@ fn photoCard(app: *App, ui: *Ui, photo: *const Photo, index: usize) void {
 `effects` points at a `zui.Effects`: a linear `gradient`, interpolated
 in OKLab, and a `shadow`, which with no offset is a glow. They take the
 shape of the element's decoration and its corner radius, and paint from
-the bottom up as shadow, background, gradient, then the element's
-content. A `backdrop_blur` is frosted glass: it blurs what zui drew
-beneath the element, within its rounded box, and lays its `tint` over
-it, painted between the shadow and the background. A renderer that does
-not declare `.backdrop_blur` draws the tint alone, so pick a tint that
-reads well unblurred. The GPU renderer blurs it; the terminal renderer
-draws the tint. The effects are copied when the element is declared, so
-a pointer to a local works, and an element without effects pays nothing
-for them, nor does a frame without any. Up to `limits.max_effects`
-elements a frame keep their effects, 256 by default; past it, an element
-is drawn without them and the diagnostics name the limit. A renderer
-that declares `.gradient` and `.shadow` in `zui_commands` gets those
-commands. For any other renderer, a gradient is lowered to a rectangle
-in its middle color and a shadow to nothing, and
-`frame.diagnostics.lowered` names what was lowered. The GPU renderer
-draws both and the backdrop blur, and the tour shows them on its Light &
-Depth screen; the terminal renderer draws the lowered forms.
+the bottom up as shadow, backdrop blur, background, gradient, then the
+element's content. A `backdrop_blur` is frosted glass: it blurs what zui
+drew beneath the element, within its rounded box, and lays its `tint`
+over it. The effects are copied when the element is declared, so a
+pointer to a local works. Up to `limits.max_effects` elements a frame
+keep their effects, 256 by default; past it, an element is drawn without
+them and the diagnostics name the limit. A renderer that declares
+`.gradient` and `.shadow` in `zui_commands` gets those commands. For any
+other renderer, a gradient is lowered to a rectangle in its middle color
+and a shadow to nothing, and `frame.diagnostics.lowered` names what was
+lowered. A renderer that does not declare `.backdrop_blur` draws the
+tint alone, so pick a tint that reads well unblurred.
 
 `src/ui/viewer.zig`
 
@@ -397,15 +381,13 @@ fn photoCard(ui: *Ui, photo: *const Photo) void {
 rotation about an `origin` inside the element's box, applied to the
 element, its other effects and everything inside it as they are painted.
 Layout ignores it, so `rectOf` is still the box the element was laid out
-in and its neighbours stay put, which suits animation: a dialog that
-grows in, a card that tilts while dragged. A pointer hits a transformed
-element where it is drawn, through nested transforms and the clips
-around them. A renderer that declares `.transform` gets
-`transform_begin` and `transform_end` around the element's commands, and
-`affine(bounds)` maps its units to its parent's; for any other, the
-element is drawn and hit as laid out, and `frame.diagnostics.lowered`
-names `.transform`. The GPU renderer draws transforms, on the tour's
-Transforms screen; the terminal renderer draws the element as laid out.
+in and its neighbours stay put. A pointer hits a transformed element
+where it is drawn, through nested transforms and the clips around them.
+A renderer that declares `.transform` gets `transform_begin` and
+`transform_end` around the element's commands, and
+`Transform.affine(bounds)` maps the element as laid out to where it is
+painted. For any other renderer, the element is drawn and hit as laid
+out, and `frame.diagnostics.lowered` names `.transform`.
 
 `src/ui/import.zig`
 
@@ -443,13 +425,11 @@ gradient and over the shadow and backdrop blur, and a static style can
 carry one. Without a `MaterialHandle` the field is `void` and
 `Ui.Element`, `Ui.Decoration` and `Ui.Style` are `zui.Element`,
 `zui.Decoration` and `zui.Style`; with one they are the context's own,
-so a helper that returns an element names `Ui.Element`. The GPU
-renderers, `zui_gpu_renderer.Default` natively and `zui_webgl.Renderer`
-on the page, draw a pattern between two colors (`solid`, `sheen`,
-`aurora`) moved by a phase the application turns, as on the tour's
-Harbour map under *Satellite*, as `zui_gpu.Material`s, through
-`zui_gpu.Material.PatternMaterial`'s `material()`; Direct3D 12 still
-draws its fallback. The terminal renderer draws the fallback.
+so a helper that returns an element names `Ui.Element`.
+`zui_gpu_renderer.Default` and `zui_webgl.Renderer` take a
+`zui_gpu.Material`: a pattern between two colors (`solid`, `sheen`,
+`aurora`) moved by a phase the application turns, made by
+`zui_gpu.Material.PatternMaterial`'s `material()`.
 
 `src/ui/panels.zig`
 
@@ -489,9 +469,6 @@ commands as before. A shape the renderer does not draw is drawn round,
 and `frame.diagnostics.lowered_corner_shapes` names it.
 `zui.cornerShapeOf(payload)` reads a command's shape either way.
 `Tokens.look` gives each part its shape role's shape with its radius.
-The GPU renderers, native and the page's, trace all three, point for
-point alike; the terminal renderer draws them round. The renderer suite
-reads pixels near each shape's corners, where the three differ.
 
 `src/ui/albums.zig`
 
@@ -521,20 +498,17 @@ at the element's inset from that corner, the larger of its distances
 from the two sides, as laid out: `round` and `continuous` take the
 ancestor's drawn radius less the inset, so a card of radius 16 with
 padding 6 gives its filling child 10, and `chamfer` shortens its cut by
-(2 − √2) × the inset, keeping the cuts parallel. A corner the element
-does not reach, one farther in than the ancestor's radius, takes
-`minimum`, as does any radius below it; a child touching only a card's
-top edge follows only the top corners. A row or column without a
-decoration is passed over, and nested elements resolve outermost first,
-so a thumbnail in a panel in a card follows the panel. Emission resolves
-it, since only it knows both boxes, and every effect and border on the
-element takes the resolved corners. With the feature off the field holds
-nothing, a context's `Decoration` keeps its size and its frames cost the
-same, and declaring the field fails to compile with "zui:
-Decoration.nested_corners needs Config.features.nested_corners = true".
-With it on, `Ui.Decoration` is the context's own type, as it is with
-materials, so a `zui.Decoration` such as a look's is copied in field by
-field.
+(2 − √2) × the inset. A corner the element does not reach, one farther
+in than the ancestor's radius, takes `minimum`, as does any radius below
+it; a child touching only a card's top edge follows only the top
+corners. A row or column without a decoration is passed over, and nested
+elements resolve outermost first, so a thumbnail in a panel in a card
+follows the panel. Every effect and border on the element takes the
+resolved corners. With the feature off, declaring the field fails to
+compile with "zui: Decoration.nested_corners needs
+Config.features.nested_corners = true". With it on, `Ui.Decoration` is
+the context's own type, as it is with materials, so a `zui.Decoration`
+such as a look's is copied in field by field.
 
 `src/ui/library.zig`
 
@@ -542,7 +516,7 @@ field.
 const Ui = zui.Context(zui_app.contextConfig(Renderer, .{ .features = .{ .nested_corners = true } }));
 
 fn albumCard(ui: *Ui, album: *const Album) void {
-    ui.open(.{ .id = .of(album.name), .decoration = .{ .background = .rgb(0x23232d), .corner_radius = .all(16) }, .layout = .{ .direction = .top_to_bottom, .padding = .all(6), .gap = 6 } });
+    ui.open(.{ .id = .of(album.name), .decoration = .{ .background = .rgb(0x23232d), .corner_radius = .all(16) }, .layout = .{ .direction = .top_to_bottom, .padding = .all(6), .child_gap = 6 } });
     defer ui.close();
     ui.box(.{ .decoration = .{ .background = album.tint, .nested_corners = .{} }, .layout = .{ .sizing = .{ .width = .grow, .height = .fixed(120) } } });
     ui.box(.{ .decoration = .{ .background = .rgb(0x2e2e3a), .nested_corners = .{ .minimum = 4 } }, .layout = .{ .sizing = .{ .width = .grow, .height = .fixed(28) } } });
@@ -564,15 +538,9 @@ Every type that holds a color follows it: `Ui.Decoration`, `Ui.Border`,
 them. A host and a renderer that both declare `.scrgb_fp16` in
 `zui_output_formats` open the window with it in
 `WindowOptions.output_formats`, and the host picks it while its display
-shows HDR; `surface.format` says which it chose. the native Windows host
-picks it on a monitor in HDR and reports
-`ui.environment().hdr_headroom`, the monitor's peak over SDR white (1 in
-SDR), so a theme can tell how bright a highlight may go. The GPU
-renderer draws that window into a half-float scRGB swapchain, with SDR
-white where other windows show theirs, and the native
-hosts'`zig build hdr` shows two and four times SDR white beside it,
-measured off the desktop at 2.00× and 4.00×. The renderer suite reads an
-FP16 target back and expects HDR white there at four times SDR white.
+shows HDR; `surface.format` says which it chose. The host reports
+`ui.environment().hdr_headroom`, the display's peak over SDR white (1 in
+SDR), so a theme can tell how bright a highlight may go.
 
 `src/ui/exposure.zig`
 
@@ -638,10 +606,8 @@ fn tagChip(ui: *Ui, tag: []const u8) void {
 `ui.text` copies its bytes into the frame, so the caller's buffer can be
 reused immediately. A `TextStyle` carries font, size, letter spacing,
 line height, color, wrap mode and alignment. Measurements go through two
-caches, one per segment and one per whole string, so warm text costs one
-lookup. Text that fits on one line is laid out without walking its
-words. With a thread-safe text contract, a cold frame with many misses
-measures them in parallel, which is 4.3× as fast on 10 cores.
+caches, one per segment and one per whole string. With a thread-safe
+text contract, a cold frame with many misses measures them in parallel.
 
 - `ui.text`
 - `Ui.TextStyle`
@@ -688,9 +654,10 @@ reaches the text contract.
 zui's core never touches fonts. You give it a type with `zuiMeasure`,
 and optionally `zui_thread_safe` to allow parallel measurement and
 `zuiSegment` to report where a paragraph may break. Without
-`zuiSegment`, text breaks after spaces. With it, CJK and Thai wrap
-between characters. A misspelled declaration such as `zui_threadsafe` is
-a compile error rather than silently ignored.
+`zuiSegment`, text breaks after spaces. With it, the type chooses the
+break points, so CJK and Thai can wrap between characters. A misspelled
+declaration such as `zui_threadsafe` is a compile error rather than
+silently ignored.
 
 `src/fonts.zig`
 
@@ -726,19 +693,19 @@ pub const Fonts = struct {
 read and rasterized in Zig, laid out through `zui_glyphs`, whose one
 layout both measures a run and tells every renderer where to draw each
 glyph, so text is drawn where it was measured. Given no fonts it draws
-in Atkinson Hyperlegible Regular as font 0; `zui_fonts` bundles that,
-its bold, italic and bold italic, and Liberation Mono, and only the ones
+in Atkinson Hyperlegible Regular as font 0. `zui_fonts` bundles Atkinson
+Hyperlegible in regular, bold, italic and bold italic, Liberation Mono,
+Comic Neue regular and bold, and a subset of Tabler Icons; only the ones
 you reference are embedded. Each renderer declares how it places glyphs,
 on the pixel grid or one per terminal cell, and the text lays out for
-it; a renderer has no fonts of its own, so the same typefaces draw on
-the GPU and CPU renderers, the browser and the terminal, and text in a
-font the text lacks is not drawn. Its fingerprint covers its fonts and
-placement, so a remote renderer with other fonts refuses your stream.
-The `zui` dependency re-exports it: `zui.module("zui_truetype")`. Every
-face of a collection loads: `Face.countIn(bytes)` says how many a `.ttc`
-holds and `text.addFontInCollection(bytes, 1)` adds its second. Bytes
-that are not a font are refused with `error.InvalidFont`, and a
-malformed glyph is drawn blank, never read past the font's end.
+it; a renderer has no fonts of its own. Its fingerprint covers its fonts
+and placement, so a remote renderer with other fonts refuses your
+stream. The `zui` dependency re-exports it:
+`zui.module("zui_truetype")`. Every face of a collection loads:
+`Face.countIn(bytes)` says how many a `.ttc` holds and
+`text.addFontInCollection(bytes, 1)` adds its second. Bytes that are not
+a font are refused with `error.InvalidFont`, and a malformed glyph is
+drawn blank, never read past the font's end.
 
 `src/typefaces.zig`
 
@@ -783,14 +750,14 @@ and hit-test like any box. Give an image its `natural_size` and a `fit`
 image takes it, keeping its proportions when its width grows or is
 squeezed. Its `tint` is multiplied into its pixels and its
 `corner_radius` rounds each corner; both reach the renderer in the
-`image` command, and the GPU renderer draws them.
+`image` command.
 
 `src/ui/viewer.zig`
 
 ```zig
 const HistogramPayload = struct { photo_id: u64, channel: Channel };
 
-pub const Ui = zui.Context(.{ .Text = Fonts, .ImageHandle = Texture, .CustomData = HistogramPayload });
+pub const Ui = zui.Context(.{ .Text = Fonts, .ImageHandle = Texture, .CustomData = HistogramPayload, .FontId = Fonts.Face });
 
 fn viewer(app: *App, ui: *Ui, photo: *const Photo, texture: Texture) void {
     ui.open(.{ .id = .of("viewer"), .layout = .{ .direction = .top_to_bottom, .sizing = .grow_both, .child_alignment = .{ .x = .center } } });
@@ -824,8 +791,8 @@ finished frame, and a new one wakes an idle UI, which draws it at the
 next display frame. The GPU, CPU and WebGL renderers show pixels written
 on the processor. With `.streams = .{ .on_device = 1 }` in the GPU
 renderer's options, a `.gpu` producer draws straight into the stream's
-textures with Vulkan, OpenGL or Direct3D 12, on the device `make`
-returns.
+textures with Vulkan, OpenGL, OpenGL ES or Direct3D 12, on the `device`
+that `make` returns.
 
 `src/minimap.zig`
 
@@ -927,8 +894,8 @@ fn importButton(app: *App, ui: *Ui) void {
 }
 ```
 
-There's no built-in keyboard activation here. [zui_widgets](#widgets)
-adds Enter and Space activation on top of this.
+Enter or Space on a focused element clicks it, so the button works from
+the keyboard.
 
 <a id="focus"></a>
 
@@ -938,18 +905,11 @@ adds Enter and Space activation on top of this.
 order. `focus_scope` keeps Tab cycling inside a subtree, as a dialog
 needs. `requestFocus` moves focus programmatically.
 
-The focus ring shows only for navigation without a pointer, as browsers
-decide `:focus-visible`: `ui.focusVisible()` turns on at Tab, an arrow
-or a gamepad's directional pad, an accessibility action that moves
-focus, or any key but a shortcut, so Space on a clicked button shows its
-ring and Ctrl+S does not; a pointer's release turns it off. A focused
-control keeps its ring while hovered or pressed, and a text field shows
-it however it was focused. `widgetState` answers `.focused` only while
-it is on, and a custom control asks for it beside `focused`, as the
-button above does. The ring is drawn after the rest of its layer, so a
-later neighbour's hover never covers it, as far from the control's fill
-on every side in whole pixels, and its corners follow the control's at
-any `offset`, inside the control when it is negative.
+The focus ring shows only for navigation without a pointer, as
+`:focus-visible` does in browsers. `ui.focusVisible()` says whether it
+is on, and `widgetState` answers `.focused` only while it is, so a
+custom control asks for both `focused` and `focusVisible`, as the button
+above does.
 
 `src/ui/rename_dialog.zig`
 
@@ -1016,14 +976,10 @@ within the system's double-click interval and distance, the modifiers
 held at the press, and the pointer's kind. Enter, Space and an `invoke`
 action click as the primary button with a count of 1. A click's
 `origin`, and `inputOrigins(id)` for anything else that acted on an
-element, say whether the user, the application or an agent did it. A key
+element, say whether the host, the application or an agent did it. A key
 also says where it is, `physical`, by its USB HID usage, so a binding by
-position holds on any layout. The hosts report pointer modifiers and
-physical keys with `20-input:04-hosts-adopt`; `zui_testing.Driver` makes
-them today. `lastPressDevice()` says what made the last press, a key or
-a pointer of one kind, until the next: `dialog` asks it as it opens, and
-is a sheet along the bottom only in a window under 600 units that a
-touch opened it in, whatever the window does while it is open.
+position holds on any layout. `lastPressDevice()` says what made the
+last press, a key or a pointer of one kind, until the next.
 
 `src/ui/library.zig`
 
@@ -1086,37 +1042,26 @@ fn photoGrid(app: *App, ui: *Ui) void {
 
 ### Gestures and intents · *shipped*
 
-An element declares what it accepts from pointers with `gestures`. Once
-a pointer moves 8 units from where it pressed, or as far as the system
-says (`drag_threshold` in the environment), its axis locks, and it goes
-to the innermost element under the press that pans on that axis and can
-still move that way. So a vertical swipe on a horizontal filmstrip
-scrolls the page around it, a swipe past the strip's end does too, and
-the button it started on loses the press: no click. Scroll containers
-pan by touch and pen on their scrolled axes; the mouse keeps the wheel,
-so a mouse drag in a list stays with what it pressed.
-`ui.manipulation(id)` reports what pans and the wheel did to an element
-this frame. Declaring a gesture makes the element interactive, and
-without `features.gestures` it is ignored, so widgets declare it for
-every context: `zui_widgets`' slider keeps a horizontal drag. Two
-pointers pressed inside an element with `.gestures.zoom` zoom the
-innermost one, even when the pinch starts on a list inside it, and
-`manipulation` adds their scale, rotation and pivot. A touchpad's pinch
-that the OS recognized does the same, and Control with the wheel scales
-by 1.2 a notch about the pointer, so the code below zooms with all
-three. An element with `.long_press` turns a press held still for half a
-second (`long_press_seconds`) into `contextRequested`, as a right click
-and the menu key do, and one with `.double_tap` reports `doubleTapped`,
-delaying only its own single tap until the window
-(`double_click_seconds`) passes. `dismissed`, `adjusted` and `navigated`
-read Escape and the arrows on the focused element. A flick coasts on
-after the finger lifts, slowing down, through the same `manipulation`
-and scrolling, with `nextFrame` asking for each frame until it stops. An
-element with `.custom` runs your own recognizer: `ui.pointerEvents(id)`
-gives it the pointers pressed on it, and every other gesture waits until
-it calls `ui.claim(pointer)` or `ui.decline(pointer)`, which apply a
-frame later, a declined pointer keeping all its motion. `zui_widgets`'
-`lasso` is one, drawing with a pen over a map that fingers still pan.
+An element declares what it accepts from pointers with `gestures`:
+`pan`, `zoom`, `drag`, `long_press`, `double_tap` and `custom`.
+Declaring any makes the element interactive, and without
+`features.gestures` it is ignored, so widgets declare it for every
+context. Once a pointer moves `drag_threshold` (8 units by default) from
+where it pressed, it goes to the innermost element under the press that
+accepts that motion. So a vertical swipe on a horizontal filmstrip
+scrolls the page around it, and the button it started on loses the
+press: no click. `ui.manipulation(id)` reports the translation, scale,
+rotation and pivot that pans, pinches and Control with the wheel did to
+an element this frame, and a flick coasts on after the finger lifts. A
+press held still for `long_press_seconds` is `contextRequested`, as a
+right click and the menu key are. `.double_tap` reports `doubleTapped`,
+delaying only its own single tap until `double_click_seconds` passes.
+`dismissed` is Escape in the element's focus scope, `adjusted` the steps
+of the arrows, and `navigated` the last arrow, on the focused element.
+With `.custom`, `ui.pointerEvents(id)` gives your own recognizer the
+pointers pressed on it, and every other gesture waits until it calls
+`ui.claim(pointer)` or `ui.decline(pointer)`. `zui_widgets`' `lasso` is
+one.
 
 `src/ui/album.zig`
 
@@ -1158,21 +1103,19 @@ fn viewer(app: *App, ui: *Ui) void {
 
 A card that declares `.gestures.drag` is arbitrated with every other
 gesture: once the pointer passes the drag threshold, the card takes it
-on the axes no element around it pans on, so in a list that scrolls
+on the axes no element around it pans on. So in a list that scrolls
 vertically a sideways swipe drags the card and a vertical one scrolls
 the list, while the mouse, which scrolls lists with its wheel, drags on
 both. `ui.dragging(id)` reports the pointer and how far it has moved,
 and you draw what follows it, a floating element with `.capture = false`
 so the hit test sees what lies beneath. `ui.startDrag(id, payload)`
 gives the drag a payload of your own type, kept in the state table under
-the card while the drag lasts, even if the card leaves its list
-meanwhile; called on a card still pressed, after a long press say, it
+the card; called on a card still pressed, after a long press say, it
 lifts the card itself. A target asks `ui.dropped(id, Payload)` in the
 frame of the release, and `ui.draggedOver(id, Payload)` while a drag is
-over it: any element with a hit region, the list and the card under the
-pointer alike, receives it, and a payload of another type is `null`,
-never reinterpreted. Files dropped from the OS are `dataDropped`, not
-this.
+over it. Any element with a hit region receives it, and a payload of
+another type is `null`, never reinterpreted. Files dropped from the OS
+are `dataDropped`, not this.
 
 `src/ui/board.zig`
 
@@ -1322,11 +1265,12 @@ fn photoCard(app: *App, ui: *Ui, photo: *const Photo) void {
 ### Per-element state across frames · *shipped*
 
 `ui.state(id, T)` returns a zeroed `*T` keyed by id and type that
-persists while the element keeps being declared. It is evicted a couple
-of frames after the element stops being declared. A slot holds at most
-64 bytes, and a larger type is a compile error that tells you to store
-an index instead. When the table is full you get scratch memory and a
-diagnostic. Nothing is corrupted.
+persists while the element keeps being declared. It is evicted 2 frames
+after the element stops being declared
+(`limits.state_frames_until_eviction`). A slot holds at most 64 bytes,
+and a larger type is a compile error that tells you to store an index
+instead. When the table is full you get scratch memory and a diagnostic.
+Nothing is corrupted.
 
 `src/ui/album_header.zig`
 
@@ -1366,33 +1310,20 @@ has none), and whether the system material (Mica on Windows, a
 compositor's blur on Wayland or X11) shows behind the window. It also
 holds how the user works, where the system says: the double click, the
 drag threshold, the caret's blink, key repeat, the wheel's lines, the
-scroll bars, the UI font, the clock and the first weekday. Gestures
-follow them, a focused field's caret blinks by them, waking an idle
-application only when it flips, and a held stepper button repeats by
-them. Windows gives all of these; GNOME's settings give all but the
-double click's distance and the wheel's lines; a browser gives the clock
-and the first weekday, and a terminal none. The settings the hosts will
-report with stages 21, 24 and 33 stay at defaults that change nothing
-until then: safe-area insets and the on-screen keyboard's area, how the
-user points, and the device, its mode, its fold and its monitors. An
+scroll bars, the UI font, the clock and the first weekday. Gestures and
+`zui_widgets` follow them: a focused field's caret blinks by them,
+waking an idle application only when it flips, and a held stepper button
+repeats by them. A host reports what its system gives, and the rest
+stays at defaults that change nothing. The READMEs of
+[the native hosts](../hosts/native/README.md),
+[the web host](../hosts/web/README.md) and
+[the terminal](../renderers/terminal/README.md) list which. No shipped
+host reports the safe-area insets, the on-screen keyboard's area, how
+the user points, or the device, its mode, its fold and its monitors. An
 application that knows one appends it itself, as
 `.{ .environment = .{ .drag_threshold = 4 } }`, and the gestures follow
-it. The native Windows host reads them from the system, the accent from
-`DwmGetColorizationColor`, and the native Linux host reads the theme,
-contrast, reduced motion, accent and text scale from the XDG desktop
-portal and power from UPower and power-profiles-daemon, over D-Bus, the
-locale and its reading direction from `LC_ALL`, `LC_MESSAGES` or `LANG`
-once at the start, and shows the material where the compositor offers
-`ext_background_effect_v1` or KWin's blur, on X11 through
-`_KDE_NET_WM_BLUR_BEHIND_REGION` on a 32-bit window; where no portal
-answers, they stay at their defaults. The web host reads the theme,
-contrast, reduced motion and transparency from the page's media queries,
-the locale from `navigator.language`, the direction from the document's,
-the text scale from the root's font size over the browser's default, the
-window's focus, power from the battery where the browser gives it, and
-the accent from the CSS `AccentColor`. `zui_design.Preferences.from`
-takes the environment's accent as the design's accent unless the
-application's choices name one.
+it. `zui_design.Preferences.from` carries the environment's accent as
+`system_accent`.
 
 `src/ui/palette.zig`
 
@@ -1429,34 +1360,27 @@ what differs. Placeholders are typed (`text`, `int`, `number`,
 `percent`, `date`, `time` and `datetime`), so a call's arguments are
 checked where it is written, and a plural message names the `int` that
 chooses its form. Selecting a locale resolves its fallback chain
-(`fr-CA`, `fr`, then the base) once, so a message without placeholders
-is one index; one with them is written into its key's own buffer, sized
-at comptime for the longest result in any language. A catalog for one of
+(`fr-CA`, `fr`, then the base) once. A catalog for one of
 `runtime.locales` is loaded between frames from bytes the application
 read: one that fails the check is refused whole and reported in
-`messages.diagnostics()`, and a key it lacks falls back alone. The root
-takes its `mirrored` from the language shown.
+`messages.diagnostics()`, and a key it lacks falls back alone.
+`mirrored()` gives a layout's `mirrored` from the language shown.
 
-Plurals, numbers and dates are CLDR's, generated into a table for each
-locale of its modern coverage, of which only the declared ones are
+Plurals, numbers and dates are CLDR's, and only the declared locales are
 compiled. A plural message takes the form its language's cardinal or
 ordinal rules give its `int`, and one lacking a form they choose, or
-having one they never choose, is a compile error naming the count that
-needs it. `number`, `percent`, `date`, `time` and `dateTime` write a
-value in the locale's digits, symbols and patterns, as `1 234 567,89`
-and `7 mars 2026` in French, into a buffer whose size comptime knows,
-and `dateNames` gives a date picker the locale's month and weekday names
-and its first weekday.
+having one they never choose, is a compile error naming the form.
+`number`, `percent`, `date`, `time` and `dateTime` write a value in the
+locale's digits, symbols and patterns, as `1 234 567,89` and
+`7 mars 2026` in French, and `dateNames` gives a date picker the
+locale's month and weekday names and its first weekday.
 
 With `pseudo = true` the catalog also declares `en-XA` and `ar-XB`, made
 at comptime from the base, to show where a layout fails before any
 translation exists. `en-XA` accents each letter, lengthens each message
 by 40% of its codepoints with `~` and brackets it, so `Save` reads
-`[Šåvé~~]`; text cut short loses its closing bracket, and a
-placeholder's result is written as the base's inside the brackets.
-`ar-XB` has the same text and reads right to left, so the layout
-mirrors. Both take the base's plurals, numbers and dates, and `capacity`
-counts the lengthening.
+`[Šåvé~~]`. `ar-XB` has the same text and reads right to left, so the
+layout mirrors. Both take the base's plurals, numbers and dates.
 
 `src/ui/messages.zig`
 
@@ -1506,19 +1430,14 @@ pub fn declareStorageRow(ui: *Ui, messages: *const Messages, share: f64, checked
 ### Dropped files and lifecycle events · *shipped*
 
 Files, links and text dropped onto the window arrive with their drop
-position as items, each a path, a link or text, and the host's
-`drag_over` events follow them while they are dragged over it. Lifecycle
-events cover suspend, resume, background, foreground, a termination
-request (Ctrl+C, a closing console, the session ending) and low memory.
-The native Windows host reports all of them, and dropped files, without
-`drag_over`; the native Linux host reports drops, SIGINT, SIGTERM and
-SIGHUP as termination requests, the system sleeping and waking as
-suspend and resume, and its windows hidden and seen again as background
-and foreground; the terminal host reports Ctrl+C as the key and then a
-termination request, and puts the terminal back on SIGTERM, SIGHUP,
-SIGINT, SIGQUIT and, with `pub const panic = zui_terminal.panic;`, a
-panic; the web host reports dropped links and text, and the page hidden
-as background, drawing nothing until it is shown again, as foreground.
+position as items, each a path, a link, a lent file (`grant`) or text.
+Hosts also send `drag_over` events in the record while data is dragged
+over the window. Lifecycle events cover suspend, resume, background,
+foreground, a termination request (Ctrl+C, a closing console, the
+session ending) and low memory. Which of them a host reports differs:
+see the READMEs of [the native hosts](../hosts/native/README.md),
+[the web host](../hosts/web/README.md) and
+[the terminal](../renderers/terminal/README.md).
 
 `src/ui/system.zig`
 
@@ -1547,7 +1466,7 @@ fn handleSystemEvents(app: *App, ui: *Ui) void {
 ### Requests to the host: cursor and text input · *shipped*
 
 A frame asks the host for things the renderer doesn't handle. The
-pointer shape comes from the hot element's `cursor`. The text-input
+pointer shape comes from the hovered element's `cursor`. The text-input
 session comes from `requestTextInput`, which a focused editable calls
 each frame with the element it draws as its caret, its text, its
 selection, its revision and what it is for, so the host can place the
@@ -1555,9 +1474,8 @@ IME window and an on-screen keyboard can offer the right keys and
 predict from the text around the caret; a `password` or `pin` field
 sends none of its text. The host's preedit arrives as `ui.composition()`
 and its own edits as `ui.textEdits()`, beside `typedText()`. The host
-reads the requests with `frame.requests()`. The web host places a hidden
-text field over the caret, so the browser's IME composes there and its
-committed text reaches the record.
+reads the requests with `frame.requests()` and applies them as its
+platform allows; its README says how.
 
 `src/ui/search.zig`
 
@@ -1599,23 +1517,15 @@ each with its id, its laid-out bounds and the index of the node around
 it, its labels copied into the frame. A host bridges the list to the
 platform's accessibility API and reports what the screen reader asks as
 `action` events; each one is answered by the query of the input it
-stands in for, so `invoke` is a `clicked`, `adjust` an `adjusted`,
-`scroll` a `manipulation` and a scroll, `show_menu` a `contextRequested`
-and `dismiss` a `dismissed`. Every `zui_widgets` control declares its
-own. Without the feature, `semantics` is ignored and none of it is
-compiled. A host that declares `zuiSemantics` is handed the list with
-each frame, on the UI thread, and copies what fits into room it took
-when the window opened. the native Windows host bridges it to UI
-Automation, so Narrator reads each control's name, role, bounds and
-state, hears it change, and acts on it through the control's own
-pattern: Toggle on a checkbox, Expand and Collapse on a dropdown or
-disclosure, SetValue on a slider, Select on an option, and Invoke on a
-button, each arriving as the `action` event that answers it. A scroll
-container scrolls by a notch, a page or to a place in its content, as
-`SemanticScroll` says where its view lies; a dialog closes as a
-`dismiss`; an element's context menu is a `show_menu`; and a heading
-tells its `level`. A text field's text reads through its Value pattern
-and is typed with the keyboard.
+stands in for: `invoke` is a `clicked`, `focus` moves focus as Tab does,
+`adjust` an `adjusted`, `scroll` a `manipulation` and a scroll,
+`show_menu` a `contextRequested` and `dismiss` a `dismissed`. The
+`zui_widgets` controls declare their own. Without the feature,
+`semantics` is ignored and none of it is compiled. A host that declares
+`zuiSemantics` is handed the list with each frame, on the UI thread, and
+copies what fits into room it took when the window opened. Only
+[the native Windows host](../hosts/native/README.md) does so yet,
+bridging it to UI Automation for Narrator.
 
 `src/ui/toolbar.zig`
 
@@ -1666,27 +1576,19 @@ With `features.chrome_regions`, a window opened with
 you draw with `chrome`: a `.title_bar`, which the OS drags, maximizes on
 a double click and opens the window menu on; `.minimize_button`,
 `.maximize_button` and `.close_button`, which the host works when a
-press and its release land on them, as the system's own (hovering
-maximize shows snap layouts); and `.resize_*` edges and grips.
-`frame.chromeRegions()` lists them in tree order, and every interactive
-element inside a title bar, a search field or a tab, stays yours as a
-`.client` region. `zui_app` hands the list to the host's
-`zuiChromeRegions` each frame. The pointer still reaches the caption
-buttons, so they show hover and press, but the host ends a press it
-works as `pointer_cancel`, so `clicked` comes only from the keyboard and
-Narrator: act on it through the host's `minimize`, `toggleMaximized` and
-`close`, and each button works once. `ui.environment().window_state`
-picks the restore glyph. The native Windows host does all of it, keeping
-the system's border, rounded corners and shadow; there `zuiMenus.setBar`
-is `error.Unavailable`, so draw your menus in the title bar. The Wayland
-host asks the compositor for client-side decorations and hands presses
-on the title bar and the edges to it; it draws no border, so declare the
-`.resize_*` grips you want resized from. A compositor that insists on
-drawing its own title bar, as Hyprland does, gets it, and
-`custom_title_bar` is false. On X11 the host asks the window manager for
-no decorations through `_MOTIF_WM_HINTS` and hands presses to it through
-`_NET_WM_MOVERESIZE`; `custom_title_bar` is true only where the window
-manager supports that and frames the window with nothing of its own.
+press and its release land on them, as the system's own; and `.resize_*`
+edges and grips. `frame.chromeRegions()` lists them in tree order, and
+every interactive element inside a title bar, a search field or a tab,
+stays yours as a `.client` region. `zui_app` hands the list to the
+host's `zuiChromeRegions` each frame. The pointer still reaches the
+caption buttons, so they show hover and press, but the host ends a press
+it works as `pointer_cancel`, so `clicked` comes only from the keyboard
+and Narrator: act on it through the host's `minimize`, `toggleMaximized`
+and `close`, and each button works once. `ui.environment().window_state`
+picks the restore glyph. What a host does where the system draws the
+title bar itself, or has no custom one, is in
+[the native hosts' README](../hosts/native/README.md), *A custom title
+bar*.
 
 `src/ui/title_bar.zig`
 
@@ -1724,12 +1626,11 @@ mistakes are reported.
 
 The host fills a `RecordBuilder` with the time, viewport, scale and
 events. `beginFrame` applies the record and swaps in the sources. You
-declare, `endFrame` lays out and always returns a frame, the renderer
-draws it, and the host applies its requests. `release` hands the frame
-back, which lets a render thread hold one while the next is declared.
-Finally `nextFrame` tells the host whether to draw immediately, at the
-next display frame, at a time, or only on the next event.
-[zui_app](#zui-app) runs all of this for you.
+declare, and `endFrame` lays out and returns a frame. The renderer draws
+it, the host applies its requests, and `release` hands the frame back,
+so a render thread can hold one while the next is declared. `nextFrame`
+tells the host whether to draw at once, at the next display frame, at a
+time, or on the next event. [zui_app](#zui-app) runs this loop for you.
 
 `src/loop.zig`
 
@@ -1769,23 +1670,19 @@ Without sources, the record is `builder.record()`, and `beginFrame` and
 ### Timing, animation and idling at 0% CPU · *shipped*
 
 Each record carries two instants: `ui.now()`, when it was polled, and
-`ui.expectedOnScreen()`, when the host's frame clock expects its frame
-on screen, or `now` from a host that keeps none. Timers read `now`;
-`ui.dt()`, tweens and springs read the instant on screen, so motion is
-even however late input was polled. Both are in the record, so they
-replay identically. An app animates by asking for frames. `requestFrame`
-asks for the next display frame, which a host without a frame clock
-gives at once, and `requestFrameAt` schedules a wake-up. When nothing
-asks, `nextFrame` returns `.on_event` and the host sleeps until input
-arrives or a source publishes. When the platform asks for the window
-again, as after it was uncovered, a host appends a `.redraw` event, and
-the frame for it is declared and drawn like any other; zui's Linux host
-appends it, on Wayland for a configure and on X11 for an `Expose` or a
-new size, the terminal host on a resize, which also keeps a 60 Hz frame
-clock with each frame inside synchronized output, and the web host for a
-resize of the canvas, a page shown again and a restored WebGL context,
-whose frame clock is the page's animation frames, and its other hosts do
-not yet.
+`ui.expectedOnScreen()`, when the host's frame clock expects the frame
+on screen, or `now` from a host that keeps no frame clock. Timers read
+`now`. `ui.dt()`, tweens and springs read the on-screen instant, so
+motion stays even however late input was polled. Both instants are in
+the record, so a replay is identical. An app animates by asking for
+frames. `requestFrame` asks for the next display frame, which a host
+without a frame clock gives at once, and `requestFrameAt` schedules a
+wake-up. When nothing asks, `nextFrame` returns `.on_event` and the host
+sleeps until input arrives or a source publishes. When the platform asks
+for the window again, as after it was uncovered, a host appends a
+`.redraw` event, and that frame is declared and drawn like any other.
+The native, terminal and web hosts append it; each host's `README.md`
+says when.
 
 `src/ui/import_progress.zig`
 
@@ -1823,31 +1720,25 @@ fn blinkCaret(ui: *Ui, app: *App) bool {
 ### `zui.motion`: tweens and springs · *shipped*
 
 `zui.motion.tween(ui, id, T, target, options)` eases a value toward
-`target` over `duration` seconds with an `Easing` (`linear`, or cubic
-`ease_in`, `ease_out` and `ease_in_out`) and returns this frame's value.
-`zui.motion.spring` follows `target` with a critically damped spring
-instead, keeping its velocity when the target moves, which suits a value
-chasing a drag. The value is an `f32`, a `[N]f32`, a `zui.Color` (mixed
-per sRGB channel, as `Color.mix` and CSS transitions do), a
-`zui.ExtendedColor`, or a struct of them; anything else is a compile
-error. Each keeps its state in `ui.state`, so the first target it sees
-is where it starts, and a target that changes mid-flight starts again
-from the current value. While it moves it asks for the next frame, a
-`delay` asks for the instant it starts, and at rest it asks for nothing,
-so the app still idles. Under the environment's `reduced_motion` it
-lands on the target in the frame the target changes. When the state
-table is full it reports `.state_slots` and returns the target. They
-live in the core, so a widget reaches them through `zui` alone;
-`zui_motion` re-exports them under its own name.
+`target` over `duration` seconds with an `Easing` and returns this
+frame's value. `zui.motion.spring` follows `target` with a critically
+damped spring and keeps its velocity when the target moves, which suits
+a value chasing a drag. `T` is an `f32`, a `[N]f32`, a `zui.Color`
+(mixed per sRGB channel), a `zui.ExtendedColor`, or a struct of them;
+anything else is a compile error. Each keeps its state in `ui.state`:
+the first target it sees is where it starts, and a target that changes
+mid-flight starts again from the current value. While it moves it asks
+for the next frame, and at rest it asks for nothing, so the app still
+idles. A `delay` asks for a frame at the instant the move starts. Under
+the environment's `reduced_motion` it lands on the target in the frame
+the target changes. When the state table is full it reports
+`.state_slots` and returns the target. `zui_motion` re-exports both.
 
 A design declares how each kind of change moves in `Design.motion`, and
-`zui_design.resolve` copies it into `tokens.motion`: a `TweenOptions`
-for `state`, `press`, `check`, `popover_enter`, `popover_exit`,
-`dialog_enter`, `dialog_exit`, `toast_exit` and `disclosure`, a
-`SpringOptions` for `toggle`, `toast_enter`, `drawer` and `reorder`, and
-`press_scale`. `zui_design.default` presses a control to 0.97 over 0.08
-s, eases out a change of state over 0.12 s and springs a drawer at 20
-radians a second.
+`zui_design.resolve` copies it into `tokens.motion`. Each field of
+`zui.design.Motion` (`state`, `press`, `toggle`, `drawer`, and others)
+is a `TweenOptions` or a `SpringOptions`, except `press_scale`, the
+scale a pressed control draws at.
 
 `src/ui/import_progress.zig`
 
@@ -1876,20 +1767,19 @@ fn importToast(app: *App, ui: *Ui) void {
 ### Exit animations · *shipped*
 
 An element declared with `.exit = .{ .seconds = 0.25 }` keeps drawing
-for a quarter of a second after the frame it was last declared in, so a
-toast or a closed dialog leaves without the app declaring it any longer.
-Its ghost is the commands its subtree emitted in that frame, inside the
-clip and transforms around it, drawn at the end of its layer; it takes
-no space, so what was below it moves up at once, and it is never hit.
-`fade` is `.linear` by default, or a cubic `.ease_in`, `.ease_out` or
-`.ease_in_out`, which multiply the alpha of every color it draws;
-`.none` holds it unchanged, then drops it, asking only for a frame at
-that instant. A fade asks for the next frame while it lasts and for
-nothing after. The ghost is dropped when its element is declared again,
-and every ghost at once under `reduced_motion`. It needs an id, and
-`limits.exit_ghost_commands` set to the commands to keep, with up to
-`max_text_bytes` of their text; at 0, the default, `exit` is ignored and
-costs nothing, so a widget can declare it for every context. A ghost
+for that long after the frame it was last declared in, so a toast or a
+closed dialog leaves without the app declaring it any longer. Its ghost
+is the commands its subtree emitted in that frame, inside the clip and
+transforms around it, drawn at its `z`. It takes no space, so what was
+below it moves up at once, and it is never hit. `fade` is `.linear` by
+default, or a cubic `.ease_in`, `.ease_out` or `.ease_in_out`, which
+multiply the alpha of every color it draws; `.none` holds it unchanged,
+then drops it. The ghost asks for frames while it fades, and for a frame
+at its end with `.none`. It is dropped when its element is declared
+again, and every ghost at once under `reduced_motion`. `exit` needs an
+id and `limits.exit_ghost_commands` set to the commands to keep, with up
+to `max_text_bytes` of their text. At 0, the default, `exit` is ignored
+and costs nothing, so a widget can declare it for every context. A ghost
 that does not fit is not drawn, and the frame reports
 `.exit_ghost_commands`.
 
@@ -1916,25 +1806,18 @@ fn savedToast(app: *App, ui: *Ui) void {
 
 ### `zui_color`: color spaces and palettes · *shipped*
 
-`zui_color` builds palettes from a few colors, at comptime, so a theme's
+`zui_color` builds palettes from a few colors at comptime, so a theme's
 shades are constants. `Oklab`, `Oklch` and `Hsl` convert to and from
-`zui.Color` (`fromColor`, `toColor`), and `Oklab` and `Oklch` to and
-from a linear `zui.ExtendedColor` as well, each with a straight `alpha`.
-OKLab is where equal distances look equally different, so
-`zui_color.mix(from, to, amount)` mixes in it and its middle is neither
-muddy nor too dark; `mixOklch` keeps the chroma and takes the shorter
-way around the hue circle. `ramp(steps, from, to)` gives evenly spaced
-colors from one to the other, both ends included.
-`shiftLightness(color, change)` and `withLightness(color, lightness)`
-move a color's OKLCH lightness for a hovered or pressed shade, and
-`lightnessScale(steps, color, darkest, lightest)` gives a tonal scale of
-its hue. A color sRGB cannot show is brought in by reducing its chroma,
-keeping its lightness and hue, rather than by clipping each channel;
-`Oklch.toLinearInGamut` does it in linear light, `isInGamut` says
-whether linear sRGB needs it, `colorOfLinear` encodes linear sRGB as a
-`zui.Color`, and `linear_of_byte` decodes a channel's byte. `zui_design`
-takes its color math from these. `Hsl` follows CSS's `hsl()`. A ramp or
-scale of fewer than two steps is a compile error.
+`zui.Color`. `zui_color.mix(from, to, amount)` mixes in OKLab, where
+equal distances look about equally different. `mixOklch` interpolates
+chroma too and takes the shorter way around the hue circle.
+`ramp(steps, from, to)` gives evenly spaced colors, both ends included.
+`shiftLightness`, `withLightness` and
+`lightnessScale(steps, color, darkest, lightest)` move a color's OKLCH
+lightness, for a hovered or pressed shade or a tonal scale of its hue. A
+color that sRGB cannot show is brought in by reducing its chroma,
+keeping its lightness and hue, rather than by clipping each channel. A
+`ramp` or `lightnessScale` of fewer than two steps is a compile error.
 
 `src/theme/palette.zig`
 
@@ -1954,11 +1837,12 @@ pub const focus_ring = zui_color.mix(accent, .white, 0.35);
 
 ### Limits that fail softly: diagnostics · *shipped*
 
-Every limit fails the same way. zui keeps and draws what fits, and
-records in `frame.diagnostics` which limit was exceeded, how much the
-frame needed, and the first element dropped. Duplicate ids, unbalanced
-trees and publishes refused by full sources are reported here too. Apps
-that would rather stop call `check()`.
+A frame that exceeds a limit keeps and draws what fits.
+`frame.diagnostics` records which limits were exceeded, how much the
+frame needed of each, and the id of the first element dropped. It also
+reports duplicate ids, an unbalanced tree and publishes that full
+sources refused. `check()` turns all of these but duplicate ids into an
+error, for apps that would rather stop.
 
 `src/loop.zig`
 
@@ -1989,9 +1873,8 @@ fn strictFrame(ui: *Ui) !*const Ui.Frame {
 ### Frame queries · *shipped*
 
 Layout results from the previous frame are available while you declare:
-an element's rectangle, the pointer in an element's local coordinates,
-the viewport, and the primary pointer. This is how a canvas maps clicks
-to cells or a widget sizes a popup.
+an element's rectangle (`rectOf`), the pointer in an element's local
+coordinates (`pointerLocal`), the `viewport` and the `primaryPointer`.
 
 `src/ui/viewer.zig`
 
@@ -2008,11 +1891,9 @@ fn cropOverlay(app: *App, ui: *Ui) void {
 ```
 
 After `endFrame`, the frame has its own `rectOf`, `commands()` and
-`elementCount()`, and `inspect(index)` reports everything it kept of one
-element, in declaration order from the root at 0: its id and debug name,
-parent, laid-out rectangle, flags, layout, decoration, effects, floating
-and its text, image or custom content. That is enough to build your own
-inspector or a debug overlay.
+`elementCount()`. `inspect(index)` returns the `ElementView` of one
+element, numbered in declaration order from the root at 0. Use it to
+build an inspector or a debug overlay.
 
 `src/debug/outline.zig`
 
@@ -2031,14 +1912,11 @@ fn outlineHovered(frame: *const Ui.Frame, pointer: [2]f32) ?zui.Rect {
 
 ### Safety sweeps · *shipped*
 
-`frame.sweep()` checks what every laid-out frame must keep: sizes and
-positions finite and not negative, child lists that agree with their
-parents, free space and overflow shared as the sizing rules say,
-children starting inside their parent's content box, and commands in
-nondecreasing layers with balanced clips. It returns the first invariant
-broken, as a `zui.SweepFailure` naming the invariant and the element or
-command, or null. With `features.safety_sweeps`, on by default in Debug
-and ReleaseSafe, `endFrame` sweeps every frame and panics on a failure,
+`frame.sweep()` checks the invariants that every laid-out frame must
+keep, listed by `zui.Invariant`. It returns the first one broken, as a
+`zui.SweepFailure` naming the invariant and the element or command, or
+null. With `features.safety_sweeps`, on by default in Debug and
+ReleaseSafe, `endFrame` sweeps every frame and panics on a failure,
 naming the frame and the element, so a layout bug stops where it happens
 instead of drawing wrong.
 
@@ -2064,8 +1942,9 @@ test "the album grid keeps every layout invariant at any width" {
 
 `Config.features` turns capabilities on or off. A feature that is off
 generates no code and no memory, and calling its API fails to compile
-with a message naming the field to set. The same discipline runs through
-every contract. Each message below is pinned by a compile-error test.
+with a message naming the field to set. Contract and configuration
+mistakes are compile errors too. A compile-error test pins each message
+below; `compile_error_cases` in `core/build.zig` lists them all.
 
 `src/main.zig`
 
@@ -2082,19 +1961,12 @@ pub const Ui = zui.Context(.{
 });
 ```
 
-Some of the messages you'll see:
+Examples:
 
 ```text
 error: zui: manipulation() needs Config.features.gestures = true
-error: zui: wrapChildren() needs Config.features.flex_wrap = true
 error: zui: limits.state_slots must be a power of two, got 1000
-error: zui: text_unknown_declaration.Text declares unknown `zui_threadsafe`
-error: zui: state type state_type_too_large.History is 80 bytes, but a state slot holds at most 64; store an index into your own storage instead
-error: zui: host_and_renderer_share_no_surface.Host and host_and_renderer_share_no_surface.Renderer share no surface kind: the host gives .x11, the renderer draws into .win32, .wayland
-error: zui: sources_unknown_declaration.AppSources.quotes declares unknown `zuiPendng`
 error: zui_async: Stream capacity must be a power of two, got 100
-error: zui_widgets: slider needs a pointer to an integer or float, got *bool
-error: no field named 'volum' in struct 'zui_reflect.FieldOptionsOf(reflect_misspelled_option.Settings)'
 ```
 
 <a id="async"></a>
@@ -2104,18 +1976,18 @@ error: no field named 'volum' in struct 'zui_reflect.FieldOptionsOf(reflect_miss
 Getting data from other threads into an immediate-mode UI without locks
 in declaration. Producers publish from any thread, `beginFrame` swaps
 each source once, declaration reads a stable view, and a loader starts
-work for what the UI asked for. Every source is checked under
-ThreadSanitizer by `expectSourceConforms`.
+work for what the UI asked for. Every source passes
+`expectSourceConforms`, which also runs under ThreadSanitizer.
 
 <a id="sources"></a>
 
 ### Declaring sources · *shipped*
 
-`Config.Sources` is a struct whose fields are sources. Each is named by
-field in `ui.source(.field)`, and that field name also appears in
-diagnostics when a source fills up. `framesSinceRead` tells a loader
-whether anyone is still watching. It counts frames rather than time, so
-a sleeping UI never looks abandoned.
+`Config.Sources` is a struct whose fields are sources. A source is named
+by its field, in `ui.source(.field)` and in diagnostics when it fills
+up. `framesSinceRead` tells a loader whether anyone is still reading a
+source. It counts frames, not time, so a sleeping UI never looks
+abandoned.
 
 `src/sources.zig`
 
@@ -2143,17 +2015,16 @@ pub const Thumbnails = zui_async.KeyedLoads(u64, DecodeError!Texture, .{
 ### `Latest`: the newest value only · *shipped*
 
 A triple buffer for state where only the newest value matters, such as
-battery level, sync state or a download rate. A publish never waits.
-`publish` returns whether the host needs waking, so a hundred publishes
-between frames cost one wake.
+battery level or sync state. One producer publishes at a time, and a
+publish never waits. `publish` returns whether the host needs waking, so
+only the first publish since a swap wakes it.
 
 `src/power_monitor.zig`
 
 ```zig
 fn powerMonitor(sources: *AppSources, waker: zui.Waker, io: std.Io) void {
     while (true) {
-        const level = readBatteryLevel() catch continue;
-        waker.wakeIf(sources.battery.publish(level));
+        if (readBatteryLevel()) |level| waker.wakeIf(sources.battery.publish(level)) else |_| {}
         sleepSeconds(io, 30) catch return;
     }
 }
@@ -2240,12 +2111,12 @@ fn libraryStatus(app: *App, ui: *Ui) void {
 ### `KeyedLoads` and the loader · *shipped*
 
 This source handles many loads driven by what the UI asks for.
-Declaration calls `get(key)`, which records demand and returns a status,
-and starts nothing. After `endFrame`, the loader takes the wanted keys
-from `toStart` and starts their work. Keys that stop being read are
+Declaration calls `get(key)`, which records demand, returns a status and
+starts nothing. After `endFrame`, the loader takes the wanted keys from
+`toStart` and starts their work. Keys that stop being read are
 abandoned, and with `owns_resources` their results come back through
-`toRelease` to free. Scroll a grid of 10,000 photos and only the visible
-thumbnails load. The UI thread never waits.
+`toRelease` to free. Only the keys being read load, so a scrolled grid
+loads only its visible thumbnails.
 
 `src/thumbnails.zig`
 
@@ -2276,17 +2147,14 @@ pub fn runLoader(app: *App, ui: *const Ui, io: std.Io) void {
 }
 ```
 
-The tour loads its thumbnail grid this way, and idles at about 0.2% of a
-core on the native host.
-
 <a id="file-watch"></a>
 
 ### Watching files · *shipped*
 
 File watching is a host service. A host that offers it declares
 `zuiFileWatch`, and you point it at any source that takes
-`zui.FileChange`. the native hosts'`zig build theme` restyles its window
-a few milliseconds after the theme file is saved.
+`zui.FileChange`. `zig build theme` in `hosts/native/` restyles its
+window when the theme file is saved.
 
 `src/theme.zig`
 
@@ -2316,29 +2184,15 @@ notifications, file dialogs, opening a URL, menus. Each is an optional
 host declaration with a checked shape. They are work, so declaration
 only asks, with `ui.call`, and `zui_app` carries the call out once the
 frame has ended. Set `limits.max_service_calls` to the most one frame
-makes; at 0, the default, `call` is compiled out. Each call has a
+makes; at 0, the default, `call` is a compile error. Each call has a
 request of its own, and its answer is published into the source you
 name, or dropped for `null`; a service the host refuses or lacks answers
 `.failed`. A replay sees what the user chose without opening a dialog.
 Code that runs between frames, as `zuiLoader`, calls a service itself
 through `zui_app.ServicesOf(Host)`, whose `has_*` guards are known at
-compile time. the native Windows host reads and writes the clipboard,
-opens URLs, refusing paths and `file:` URLs, shows notifications as
-toasts, shows the shell's file dialogs, answering the paths chosen, and
-shows Windows' own context menus and menu bars, answering the item
-chosen. The native Linux host reads and writes the clipboard through the
-compositor's selection, shows notifications through the desktop's
-notification daemon, shows the desktop portal's file dialogs and hands
-URLs to the portal; Wayland has no native menus, so it declares none.
-The web host reads and writes the clipboard through the page's
-`navigator.clipboard`, a read answered once the page has it, and opens
-URLs in a new tab, refusing what `zui.isOpenableUrl` refuses. the native
-hosts'`zig build services` calls every one of them from a button and
-shows each answer beside it. The tour does the same for Berthline's
-*Copy IMO*, *Copy summary*, *Export shift report* and Manifests'
-*Import*: a page asks while it declares, the tour's `zuiLoader` calls
-the service, and the answer reaches the page through the tour's sources;
-on a host without the service, a toast says so.
+compile time. Each host's `README.md` lists the services it offers, and
+`zig build services` in `hosts/native/` calls every one of them from a
+button and shows each answer beside it.
 
 `src/app.zig`
 
@@ -2375,11 +2229,15 @@ import.
 
 ### `zui_widgets` · *shipped*
 
-Button, checkbox, slider (for any integer or float, with step snapping
-and keyboard control), single-line text field with caret and IME
-support, dropdown (from a list of labels or straight from an enum),
-disclosure, labeled row and labels. Each takes the context and an id and
-returns what changed this frame.
+`button`, `checkbox`, `slider` (any integer or float, with step snapping
+and keyboard control), `dropdown` (from a list of labels) and
+`dropdownEnum` (from an enum) take the context and an id and return
+`true` in the frame they are clicked or changed. `disclosure` returns
+`true` when it toggles. `textField`, a single-line field with a caret
+and input-method support, returns a `TextFieldResult` with `changed` and
+`submitted`. `label`, `labelWith` and `divider` take no id and return
+nothing. `labeledRow` also takes none; it opens a row that you close
+with `ui.close()`.
 
 `src/ui/settings.zig`
 
@@ -2431,24 +2289,18 @@ fn settingsPanel(app: *App, ui: *Ui) void {
 }
 ```
 
-`labeledRow` opens a row that you close yourself after declaring the
-control. That's flexible, but it's an easy thing to forget, and an
-unbalanced tree is caught only at the end of the frame.
-
 <a id="widget-containers"></a>
 
 ### Containers and navigation · *shipped*
 
-Cards at the raised elevation, which can act as buttons; dividers with
-an inset or a label; scroll areas whose scrollbar is thin at rest,
-widens under the pointer and fades when scrolling stops, or stays where
-the user's system keeps scroll bars shown; group boxes of settings rows;
-tabs over an enum, underlined or in a pill groove; a sidebar's
-navigation list with section headings, counts and shortcuts, its rows a
-density's `xs` spacing tier apart; and breadcrumbs that return the crumb
-chosen, past four folding the middle ones into a menu. The arrow keys
-move the selection of tabs and the list, and a focused scroll area
-scrolls with the arrows, Page Up and Down, Home and End.
+Cards, which can act as buttons; dividers with an inset or a label;
+scroll areas whose scrollbar follows the environment's `scroll_bars`
+setting; group boxes of settings rows; tabs over an enum, underlined or
+in a pill groove; a navigation list with section headings, counts and
+shortcuts; and breadcrumbs that return the crumb chosen and fold the
+middle ones into a menu past four. The arrow keys move the selection of
+tabs and of the list. A focused scroll area scrolls with the arrows,
+Page Up and Down, Home and End.
 
 `src/ui/library.zig`
 
@@ -2495,25 +2347,19 @@ whatever the setting.
 ### Inputs · *shipped*
 
 Radio groups and segmented controls over an enum, a number stepper over
-any integer or float, a search field with its shortcut and a clear
-button, filter chips and closable tags, and switches beside the
-checkbox, the slider, the text field and the dropdown. The arrow keys
-move a radio group's or a segmented control's choice and the focus with
-it; a number stepper steps with Up and Down, repeats while a button is
-held, takes typed digits and scrubs when its value is dragged sideways;
-Escape clears a search field and a second Escape leaves it. A text field
-shows its label above it, its help or its error below it, an icon at its
-start and a unit at its end; while focused it holds the host's
-text-input session, so it applies the input method's and the on-screen
-keyboard's edits and draws the text being composed, underlined, at the
-caret, and its `purpose` chooses the keyboard, a `password` keeping its
-text from the input method; a dragged slider shows its value in a bubble
-and may tick each step; the dropdown checks its selected option. Tabs,
-segmented controls, radio groups and enum dropdowns label each of the
-enum's tags from its identifier, or from `.labels`, a
-`zui_widgets.TagLabels(Enum)` with a field for every tag, so a
-translation of each comes from a catalog and a tag left without one is a
-compile error.
+any integer or float, a search field with a clear button, filter chips
+and closable tags, and switches. The arrow keys move a radio group's or
+a segmented control's choice and its focus. A number stepper steps with
+Up and Down, repeats while a button is held, takes typed digits and
+scrubs when dragged sideways. Escape clears a search field, and a second
+Escape leaves it. A text field takes a label, help or error text, a
+leading icon and a trailing unit; its `purpose` chooses the on-screen
+keyboard, and `password` keeps the text from the input method. A dragged
+slider shows its value in a bubble, and `ticks` marks each step. Tabs,
+segmented controls, radio groups and enum dropdowns label each tag from
+its identifier, or from `.labels`, a `zui_widgets.TagLabels(Enum)` with
+a field for every tag, so a catalog can translate each and a tag left
+without a label is a compile error.
 
 `src/ui/booking.zig`
 
@@ -2550,10 +2396,6 @@ fn booking(app: *App, ui: *Ui) void {
 }
 ```
 
-The captain portal's *Request a berth* page is a form like it: her
-arrival, her tugs in a number stepper, her services, and a contact that
-says what is wrong until it is a whole address.
-
 <a id="widget-actions"></a>
 
 ### Buttons, links, labels and icons · *shipped*
@@ -2561,13 +2403,12 @@ says what is wrong until it is a whole address.
 A button takes a size, `small`, `medium` or `large`, which sets its
 height and its label's type, and a leading icon; a pressed button
 shrinks through the design's press motion. An icon button is a square of
-its size, its accessible label required. A link returns true when
-followed and leaves opening the address to the host's `open_url`
-service. `labelWith` draws text in any type role and tone, and a
-disclosure's chevron turns as it opens. Icons come from the design's
-icon font through the skin's `zuiIcon`; under a design without one, a
-widget's own chevrons fall back to text, and any other icon is not drawn
-and is counted in `Diagnostics.missing_icons`.
+its size; its label is required and is also its tooltip. A link returns
+true when clicked and leaves opening the address to the host's
+`open_url` service. `labelWith` draws text in any type role and tone.
+Icons come from the design's icon font through the skin's `zuiIcon`.
+Without one, a widget's own chevrons fall back to text, and any other
+icon is not drawn and is counted in `Diagnostics.missing_icons`.
 
 `src/ui/toolbar.zig`
 
@@ -2577,7 +2418,7 @@ fn toolbar(app: *App, ui: *Ui) void {
     widgets.labelWith(ui, "Saved 2 minutes ago", .{ .role = .caption, .tone = .muted });
     if (widgets.iconButton(ui, .of("close"), .close, .{ .label = "Close", .size = .small })) app.closePanel();
     if (widgets.button(ui, .of("book"), "Book", .{ .size = .large, .leading_icon = .check })) app.book();
-    if (widgets.link(ui, .of("policy"), "Cancellation policy", policy_url)) app.services.open_url(policy_url) catch {};
+    if (widgets.link(ui, .of("policy"), "Cancellation policy", policy_url)) _ = ui.call(.{ .open_url = policy_url }, null);
 }
 ```
 
@@ -2586,21 +2427,16 @@ fn toolbar(app: *App, ui: *Ui) void {
 ### Overlays · *shipped*
 
 Tooltips, menus, context menus, popovers, dialogs and toasts. A tooltip
-shows after half a second of hover, at once on keyboard focus, and an
-icon button shows its label as one. A menu opens from its anchor or, as
-a context menu, at the pointer on a right click, a long press or the
-menu key; its items take shortcuts, icons, checks and the danger colors,
-the arrows, Home and End move through them, and a letter jumps to the
-next that starts with it. A popover opens on its side of its anchor and
-flips to stay inside the window, and can be pinned beside a page that
-still takes the pointer. A dialog stands over a scrim, keeps Tab inside
-it and gives focus back to what opened it. An overlay opened inside
-another, such as a dropdown's list in a popover, floats above it, and a
-click on the one beneath closes the list first. Toasts wait in a queue
-in storage you own, show for five seconds unless hovered, and offer an
-action such as Undo. Each enters and leaves through the design's motion,
-at once under reduced motion, and a timer asks an idle application only
-for a frame at its deadline.
+shows after half a second of hover, and at once on keyboard focus; an
+icon button shows its label as one. A menu opens from its anchor, and a
+context menu at the pointer when the user asks for it. A menu's items
+take shortcuts, icons, checks and the danger colors. A popover opens on
+its side of its anchor, flipped where it would leave the window, and can
+be pinned so that a click outside does not close it. A dialog stands
+over a scrim, keeps Tab inside it and gives focus back to what opened
+it. One opened by touch in a window under 600 units wide is a sheet
+along the bottom. Toasts wait in a queue in storage you own, show for
+five seconds unless hovered, and offer an action such as Undo.
 
 `src/ui/board.zig`
 
@@ -2638,32 +2474,25 @@ fn board(app: *App, ui: *Ui) void {
 }
 ```
 
-The tour's Handbook has a menu, a context menu on each procedure and a
-popover; its Schedule asks *Clear to approach* in a dialog and answers
-with a toast whose Undo withdraws the clearance.
-
 <a id="widget-feedback"></a>
 
 ### Feedback and media · *shipped*
 
 Banners, badges, readouts, spinners, skeletons, progress bars and empty
 states tell the user how things stand; avatars and async images show who
-and what. A banner spans the page in its tone's container with an icon,
-a title, one action and a close button, and is announced as it appears.
-A badge is a label or a count in a pill, past 99 shown as "99+", or a
-dot over a corner. A readout is a live value that never moves what is
-beside it: in a slot as wide as the widest text its format can make, in
-tabular figures, at the slot's end with its unit after it, showing a
-fixed overflow text for a value too wide, and changing at most four
-times a second. A spinner turns, a skeleton shimmers where content will
-be, and an indeterminate progress bar slides; under reduced motion each
-holds still and asks for no frame. An avatar without its picture shows
-the initials of a name on the container of the category the name falls
-in, one of eight hues of `Tokens.categories`, so a name has the same
-colors wherever it is drawn, each meeting its text's contrast in every
-scheme. An async image takes any status with a `ready` image, such as a
-source's, shimmers while it loads, fades in, and shows a broken image
-once it fails.
+and what. A banner spans the page in its tone's colors with an icon, a
+title, one action and a close button, and is announced as it appears. A
+badge is a label or a count in a pill, shown as "99+" past 99, or a dot
+over a corner. A readout is a live value in a slot as wide as its
+`widest` text, so it never moves what is beside it; it shows `overflow`
+for a value too wide and changes at most once in `hold_seconds`, 0.25 by
+default. A spinner and an indeterminate progress bar ask for every frame
+unless motion is reduced. An avatar without its picture shows the
+initials of a name on one of eight `Tokens.categories` colors, the same
+wherever the name is drawn. An async image takes a
+`zui.Status(ImageHandle)` or a value whose `status()` returns one,
+shimmers while it loads, fades in, and shows a broken image once it
+fails.
 
 `src/ui/inbox.zig`
 
@@ -2690,34 +2519,23 @@ fn inbox(app: *App, ui: *Ui) void {
 }
 ```
 
-The tour's title bar counts the berth requests waiting in a badge and
-puts the user's initials in an avatar, a vessel's page puts her operator
-in one, and the Dashboard warns of the forecast wind in a banner;
-Inspections shows a gate photo decoding with its progress, and a
-vessel's Papers load behind skeletons. The tour's status bar ends in
-three readouts, the loop's state, the last frame's time and the frames
-of the last second, which open its performance panel.
-
 <a id="widget-data"></a>
 
 ### Tables, trees and split panes · *shipped*
 
 `zui_widgets_data` holds the components of data-heavy tools, drawn
-through any `zui_widgets.Widgets` and styled by its skin. A table
-declares only the rows in view, so a million rows cost what a hundred
-do: its header stays put as they scroll, a click on a column's title
+through any `zui_widgets.Widgets`. A table declares only the rows in
+view. Its header stays put as they scroll, a click on a column's title
 sorts by it, its handles resize the columns, and numeric cells sit at
 their trailing edge. A click selects a row, Ctrl-click adds one to the
 selection or takes it away, Shift-click selects the rows from the last
 one clicked, and a double click activates a row as Enter does. Rows are
-a slice or anything with `count()` and `row(index)`, made as they are
-asked for. A tree opens and closes its rows by their chevrons or the
-arrow keys, and marks the branch the keyboard is in. A split pane's
+a slice or a value with `count()` and `row(index)`. A tree opens and
+closes its rows by their chevrons or the arrow keys. A split pane's
 divider drags, or moves by 16 with the arrows, each pane kept to its
-least size. Selections and expanded nodes are `KeySet`s over storage you
-own, which refuse a key past their capacity. A table that asks for
-`alternate_rows` draws every second row on `surface_alternate`, and a
-toolbar and a status bar stand on `surface_chrome`, the window's chrome.
+`least_pane_size`. Selections and expanded nodes are `KeySet`s over
+storage you own, which refuse a key past their capacity. A table that
+sets `alternate_rows` draws every second row on `surface_alternate`.
 
 `src/ui/library.zig`
 
@@ -2756,22 +2574,17 @@ fn library(app: *App, ui: *Ui) void {
 }
 ```
 
-The tour's Manifests page shows them, with a million containers in its
-table.
-
 <a id="widget-data-tools"></a>
 
 ### Toolbars, status bars, the command palette and property grids · *shipped*
 
-A toolbar holds tertiary buttons in groups; as the window narrows, the
-items it has no room for move into a More menu at its end. A status bar
-sets short captions along the bottom. A command palette opens over
-everything at the topmost elevation, lists the commands whose name holds
-what is typed, the match in the accent, under group headings with their
-shortcuts, and returns the one chosen with Enter or a click; focus goes
-back to where it was. A property grid edits any struct in rows of a name
-and an editor, reads its `zui_inspector` for labels, ranges and hidden
-fields, and marks each value changed from its default with a dot;
+A toolbar holds tertiary buttons in groups; the items it has no room for
+move into a More menu at its end. A status bar sets short captions along
+the bottom. A command palette opens over a scrim, lists the commands
+whose label holds what is typed, and returns the index of the one chosen
+with Enter or a click. A property grid edits any struct in rows of a
+name and an editor, reads its `zui_inspector` for labels, ranges and
+hidden fields, and marks each value changed from its default with a dot;
 `zui_reflect.inspector` draws its rows the same way.
 
 `src/ui/darkroom.zig`
@@ -2800,31 +2613,22 @@ fn darkroom(app: *App, ui: *Ui) void {
 }
 ```
 
-The tour's Manifests page puts six of them together: a million
-containers in a table beside a tree of holds under a toolbar, the
-selected container's papers in a property grid, and a status bar; the
-shell's command palette opens on Ctrl+K, and *Settings › Port rules* is
-a property grid over the port's rules.
-
 <a id="widget-pickers"></a>
 
 ### Pickers · *shipped*
 
 Pickers choose a color, a date, a time or a file. A color picker sets
-lightness up and chroma across a field in OKLCh at the chosen hue, with
-sRGB's edge drawn as a line, under a strip of hues and one of opacity
-over a checkerboard, a row of swatches, and fields for the color in hex
-and in OKLCh; a grey keeps the hue it had. A calendar shows a month in
-weeks under the weekdays' names, today ringed, and chooses a day by a
-click or the keyboard, or a range by two, banding the days between; it
-takes its month and weekday names and its first weekday from you, in
-English when you give none. A date picker holds the date as ISO 8601
-writes it in a field, with the calendar in a popover. A time picker
+lightness and chroma across a field in OKLCh at the chosen hue, under a
+strip of hues and one of opacity, with a row of swatches and fields for
+the color in hex and in OKLCh. A calendar shows a month under the
+weekdays' names and chooses a day by a click or the keyboard, or a range
+by two; its month and weekday names and first weekday come from
+`DateNames`, in English by default. A date picker holds a date as ISO
+8601 text in a field, with the calendar in a popover. A time picker
 edits hours and minutes in two segments, by the arrows or typed digits,
-and lists the day's times at its step, declaring only those in view. A
-drop zone takes the files dropped on it, of the types it accepts, and a
-dragged value of the type you name, drawn in the accent while one is
-over it and in the danger color when it refuses a drop.
+and lists the day's times at its step. A drop zone takes the files
+dropped on it, of the types it accepts, and a dragged value of the type
+you name.
 
 `src/ui/voyage.zig`
 
@@ -2848,32 +2652,23 @@ fn voyage(app: *App, ui: *Ui) void {
 }
 ```
 
-The tour's captain portal uses all five: *Request a berth* takes her
-arrival in a date picker and a time picker and her dangerous goods
-manifest in a drop zone, and *Voyage plan* shows her passage in a
-calendar and her line on the Harbour map in a color picker; Manifests
-takes a .csv dropped on its drop zone.
-
 <a id="widget-views"></a>
 
 ### Views: code, sparklines, charts, timelines, node graphs and minimaps · *shipped*
 
 `zui_widgets_views` holds views that show data rather than edit it,
 drawn through your `zui_widgets.Widgets`. A code view shows lines in the
-code type with their numbers in a gutter, declaring only the lines in
-view, so a log of a million lines costs what one of a hundred does; it
-highlights lines, tints the current one, tags each line's level, and
-follows the tail as lines arrive until you scroll up, when a "Jump to
-latest" chip brings it back. A sparkline draws a run of values as a line
-over its shaded area with a dot at the last. A chart draws up to six
-series as bars or lines over a grid at round values, in the accent and
-then the categorical palette, with a tooltip of each series' value at
-the point under the pointer or the keyboard; a seventh series fails to
-compile. A timeline scrubs a playhead along a track of ranges and
-markers, Ctrl and the arrows jumping between markers. A node graph joins
-the ports of its nodes with curved edges on a canvas you pan and zoom,
-and drags its nodes; a minimap shows the whole of any content with the
-part in view, which you drag.
+code type with their numbers in a gutter, and declares only the lines in
+view. It highlights lines, tints the current one, tags each line's
+level, and follows the tail as lines arrive until you scroll up, when a
+"Jump to latest" chip brings it back. A sparkline draws a run of values
+as a line over a shaded area. A chart draws up to six series as bars or
+lines, with a tooltip of each series' value at the point under the
+pointer or the keyboard; a seventh series fails to compile. A timeline
+scrubs a playhead along a track of ranges and markers. A node graph
+joins the ports of its nodes with curved edges on a canvas you pan and
+zoom, and drags its nodes. A minimap shows the whole of any content with
+the part in view, which you drag.
 
 `src/ui/bridge.zig`
 
@@ -2897,29 +2692,23 @@ fn bridge(app: *App, ui: *Ui) void {
 }
 ```
 
-The tour uses all six: a vessel's *Ship link* tab follows her engine
-room's log in a code view beside a fuel chart, the Dashboard's cards
-draw sparklines, the Schedule's Timeline a timeline per berth, Cargo
-flow the terminal as a node graph, and the Harbour map a minimap.
-
 <a id="widget-theme"></a>
 
 ### Theming widgets · *shipped*
 
-A widget set is styled by a skin: any struct that declares
+A skin styles a widget set: any struct that declares
 `zuiStyle(part, state, environment)` and returns a
 `zui_widgets.Style(Ui)` for each element a widget draws, so a theme pack
 restyles every widget without forking it. The skin reads the
-environment, so it follows dark mode, contrast and text size, and the
-style's `focus_ring` is drawn while a control has focus. A mistake in a
-skin fails to compile with a message naming it.
+environment, so it can follow dark mode, contrast and text size. A
+widget draws the style's `focus_ring` while a control has focus. A
+mistake in a skin fails to compile with a message naming it.
 `zui_widgets.DesignSkin(Ui)` is zui's own skin: every part drawn in the
-roles, tiers and shapes of the default design, from `zui.design.Tokens`
-you resolve again when a preference changes, so the widgets follow the
-theme, contrast, density, text size and color adjustment. Its focus ring
-is drawn 2 units outside the control, so it shows on an accent-filled
-button or a checked box as well as on the page. A button takes a
-variant, `primary`, `secondary`, `tonal`, `tertiary` or `danger`.
+roles, tiers and shapes of a `zui.design.Design`, through the
+`zui.design.Tokens` you resolve again when a preference changes. Its
+focus ring stands 2 units outside the control, so it shows on a filled
+button or a checked box. A button takes a variant, `primary`,
+`secondary`, `tonal`, `tertiary` or `danger`.
 
 `src/ui/settings.zig`
 
@@ -3003,9 +2792,9 @@ must not look alike. A raw color is allowed only as
 `.unchecked(color, reason)`, and the appearance lists each one with its
 reason. `tokens.look(Component, part, state)` answers a part's
 decoration, padding, gap, text style and least size from a
-`zui.design.Tokens`, checking the contract the first time it reads a
-component. `zui_design` resolves the tokens from a `Design`'s seeds and
-the user's preferences (below), or they can be filled by hand.
+`zui.design.Tokens`, and checks the component's contract at compile
+time. `zui_design` resolves the tokens from a `Design`'s seeds and the
+user's preferences (below), or you can fill them by hand.
 
 `src/ui/album_chip.zig`
 
@@ -3063,118 +2852,80 @@ pub var tokens: zui.design.Tokens(Ui, DarkroomRoles) = .{};
 
 ### `zui_design`: tokens from seeds and preferences · *shipped*
 
-`zui_design` makes the `zui.design.Tokens` that `look` reads, from a
-`Design` and the user's `Preferences`. Every color is placed by rules
-from the design's page in light or in dark, `Design.bases`, an OKLCH
-color whose lightness is read too: the surfaces, their text and
-outlines, and the containers lie at offsets from the page, the neutral
-ones on its hue and chroma, and the fills lie on their seeds' tonal
-ramps. A page at L 0.70 or above takes light's rules and a darker one
-dark's, the contrast dial moves the page toward white or black, and a
-design that gives no page has zui's, L 0.979 and 0.185 on its neutral. A
-hovered, focused or pressed fill moves toward the role drawn on it, and
-a disabled one greys and fades. Spacing comes from the spacing step, one
-of five, which moves the small tiers further than the large so grouping
-survives a compact layout; corners come from the design's shape table,
-every role moved with the control's corner radius; target floors stay at
-24 units, 44 for a coarse pointer, and the focus ring at 2 wide and 2
-out from the part it rings, at every spacing; and a part that draws text
-pads by half of the user's text scale past 1, so large text has room,
-and a control grows to hold its line of text with that room around it.
-Each type role is a step of the design's scale, sized by its font's
-x-height when the design is given the face's metrics
-(`.faces.regular = .of(text.fontMetrics(body).?)`), so two faces look
-one size, and each has an italic for emphasis in `italic_text_styles`,
-set in the design's `italic` or `strong_italic` font and sized by that
-face, or the role's upright style where the design gives no italic; its
-line height sits on the 4-unit grid, its tracking tightens as it grows,
-and at twice the text size body text doubles while display grows by √2.
-Your own roles take the colors of the roles their pairs name. `resolve`
-allocates nothing, and runs at comptime as well as at run time, so a
-design's dark high-contrast tokens can be a constant. Every pair of a
-role on its partner is held to APCA's lightness contrast and WCAG 2's
-ratio at once: Lc 75 and 4.5:1 for text, Lc 45 and 3:1 for outlines and
-the focus ring, and up to Lc 90 and 7:1, and Lc 60 and 4.5:1, at high
-contrast, in every state's layer. A design whose own seeds or pages miss
-a target fails to compile with a message naming the pair, the scheme and
-the lightness that would pass, as does a light page below L 0.70 or a
-dark one at or above it; a color that arrives at run time, such as the
-user's accent, keeps its own lightness and is moved until it passes, and
-`resolve` returns each repair. Under simulated protanopia, deuteranopia,
-tritanopia and achromatopsia, the danger, warning and success fills stay
-at least 0.15 apart in lightness, so they can be told apart without
-their hue; a user who turned on a color adjustment
-(`Preferences.color_adjustment`: `red_green_protan`, `red_green_deutan`,
-`blue_yellow` or `monochrome`; `off` by default) gets status hues moved
-off the axis they confuse, or the fills held further apart. Pairs your
-components list in `zuiDistinguish` are checked against your design with
-`zui_design.checkDistinguished`, and one that would look alike without
-color fails to compile unless a part names its `.cue`.
+`zui_design.resolve(design, preferences, &tokens)` writes the
+`zui.design.Tokens` that `look` reads, from a `Design` and the user's
+`Preferences`. It allocates nothing and runs at comptime as well as at
+run time, so a design's dark high-contrast tokens can be a constant.
+Your own roles take the colors of the roles their `zuiPairs` name. Give
+the design its font's metrics,
+`app_design.type.faces.regular = .of(text.fontMetrics(body).?)`, and
+each type role is sized by the design's x-height in that font, so two
+faces look one size. Every pair of a role on its partner is held to
+APCA's lightness contrast and WCAG 2's ratio at once: Lc 75 and 4.5:1
+for text, Lc 45 and 3:1 for icons, state outlines and the focus ring,
+and more at high contrast. At comptime, a design whose own seeds or
+pages miss a target fails to compile with a message naming the pair, the
+scheme and the lightness that would pass. At run time, a color the user
+chose, such as the accent, is moved until it passes, and `resolve`
+returns each move in `Repairs`.
 
-Each preference the system reports, the theme, contrast, text size,
-reduced motion, transparency and accent, follows the system while its
-field of `zui_design.Choices` is null and is the user's once set:
+Under simulated protanopia, deuteranopia, tritanopia and achromatopsia,
+the danger, warning and success fills stay at least 0.15 apart in
+lightness, so they can be told apart without their hue. A user who
+turned on `Preferences.color_adjustment` (`red_green_protan`,
+`red_green_deutan`, `blue_yellow` or `monochrome`; `off` by default)
+gets status hues moved off the axis they confuse, or the fills held
+further apart. Pairs your components list in `zuiDistinguish` are
+checked against your design with `zui_design.checkDistinguished`, and
+one that would look alike without color fails to compile unless a part
+names its `.cue`.
+
+`Preferences.from(environment, choices)` fills each preference the
+system reports, the theme, contrast, text scale, reduced motion and
+transparency, from `ui.environment()` while its field of
+`zui_design.Choices` is null. Once set, the field is the user's:
 `choices.theme = .dark` fixes the theme, and `choices.theme = null`
-follows the system's again from the next `Preferences.from`, whatever
-the system says by then. Contrast is a dial, `Preferences.contrast` from
-0, normal contrast, to 1, high contrast: between them every target and
-every rule lies in proportion, so at 0.5 body text needs Lc 82.5 and
-5.75:1, and no value asks less than normal's. Following the system it is
-1 where the system asks for high contrast and 0 where it does not;
-`choices.contrast = 0.5` stays 0.5 whatever the system says. A design is
-proved at both ends when it is resolved at comptime; a value between is
-repaired at run time, each repair giving the contrast it was solved at,
-and `zui_appearance` draws the setting as a slider with "System" beside
-it.
+follows the system again from the next `Preferences.from`. The accent
+follows the system while `Factors.accent` is null, and arrives as
+`Preferences.system_accent`.
 
-Transparency is a dial too, `Preferences.transparency` from 0, every
-surface opaque, to 1, all the design's `materials` allow; it is 0 where
-the system asks for reduced transparency, and contrast wins over it, so
-at a contrast of 1 every surface is opaque. A design gives its chrome
-and its overlays a material, opaque, translucent or blurred:
+Contrast and transparency are dials from 0 to 1. `Preferences.contrast`
+runs from 0, normal contrast, to 1, high contrast, and every target lies
+in proportion between them: at 0.5, body text needs Lc 82.5 and 5.75:1.
+Following the system, it is 1 where the system asks for high contrast
+and 0 where it does not; `choices.contrast = 0.5` stays 0.5 whatever the
+system says. `Preferences.transparency` runs from 0, every surface
+opaque, to 1, all the design's `materials` allow. It is 0 where the
+system asks for reduced transparency, and a contrast of 1 makes every
+surface opaque.
+
+A design gives its chrome and its overlays a material, opaque,
+translucent or blurred:
 `.materials = .{ .chrome = .{ .translucent = .{ .alpha = 0.9 } }, .overlay = .{ .blurred = .{ .alpha = 0.85, .radius = 24 } } }`.
-Text on them is solved to meet its target over black and over white,
-whatever lies beneath, and an alpha too clear for that is raised, as
-`Repairs` says. `DesignSkin` declares the blur for menus, popovers,
-dialogs and bars, and a renderer that does not blur draws the tint
-alone. Of the shipped designs, Fluent is translucent.
+Text on a translucent surface is solved to meet its target over black
+and over white, and an alpha too clear for that is raised, as `Repairs`
+says. `DesignSkin` declares the blur for menus, popovers, dialogs and
+bars, and a renderer that does not blur draws the tint alone. Of the
+shipped designs, Fluent is blurred.
 
 Core's motion and the widgets read reduced motion from the environment,
 so an application that fixes it also sends it there, as a
 `zui.EnvironmentChange` in its next record.
 
-A user chooses the page as they choose the accent:
-`choices.page = .rgb(0xf7f1e3)` draws every page on that warm paper. Its
-lightness decides light's rules or dark's, whatever the theme, so
-`Preferences.from` makes `theme` the side it made, and its hue and
-chroma tint every surface. A page near the middle of lightness, on which
-no text would pass, moves away from its text, keeping its side, until
-text passes, and the move is returned in `Repairs` as a `.page` repair,
-never a compile error. Choosing a theme, or the system's, through
-`zui_design.choose` writes `page` null, and the design's page returns;
-`zui_appearance` draws the setting as swatches and a picker, "Design's
-own" first.
+A user can choose the page: `choices.page = .rgb(0xf7f1e3)` draws every
+page on that warm paper. Its lightness decides light's rules or dark's,
+whatever the theme, so `Preferences.from` makes `theme` the side it
+made, and its hue and chroma tint every surface. A page near the middle
+of lightness, on which no text would pass, moves away from its text,
+keeping its side, until text passes, and the move is returned in
+`Repairs` as a `.page` repair, never a compile error. Choosing a theme
+through `zui_design.choose` writes `page` null, and the design's page
+returns.
 
 An accent alone is a whole design. Leave out `Seeds.neutral` and the
-neutral is the accent's hue at a twentieth of its chroma, as the default
-design's is, and the pages follow from it. In such a design each role's
-chroma falls off toward white and black by what its lightness can carry
-in sRGB, and the depths of its page, from sunken to overlay, stand equal
-steps apart in contrast, as a page the user chose does, so the ladder
-looks the same in light, in dark and on a page between. Every status
-color's chroma follows the design's accent, held between 0.10 and 0.16,
-so a quiet design's warnings are quiet and still read as warnings; a
-chosen accent leaves them as they are. A design that gives its neutral
-or its pages keeps the rules' offsets and shares.
-
-`src/harbor.zig`
-
-```zig
-pub const harbor: zui.design.Design = .{
-    .name = "app.harbor",
-    .seeds = .{ .accent = .{ .lightness = 0.55, .chroma = 0.14, .hue = 250 } },
-};
-```
+neutral is the accent's hue at a twentieth of its chroma, and the pages
+follow from it. Status colors take the accent's chroma, held between
+0.10 and 0.16, so a quiet design's warnings still read as warnings.
 
 `src/appearance.zig`
 
@@ -3238,9 +2989,9 @@ one of your own roles', so a design that knows no application can pin a
 built-in one. A pinned color never moves: the role drawn with it is
 solved against it, a pinned surface's text and a pinned fill's
 background, and its hovered, focused and pressed layers derive from it.
-A pin whose partner had to move, or a pair both of whose roles are
-pinned, fails to compile with the pair, the scheme and the lightness
-that would pass. A pin marked `.unchecked`, with its reason, is drawn as
+A pair that a pin keeps from its contrast target, such as a pair with
+both roles pinned, fails to compile with a message naming the pair and
+the scheme. A pin marked `.unchecked`, with its reason, is drawn as
 given in every state, outside every check and not held apart from the
 other status fills, and `zui_design.uncheckedPins(design)` lists it with
 its reason, as an appearance's `unchecked_colors` lists a part's. A pin
@@ -3257,7 +3008,7 @@ pub const darkroom_pinned: zui.design.Design = pinned: {
         // The darkroom's safelight red for raised panels; their text is solved against it.
         .{ .role = "surface_raised", .dark = .{ .checked = .rgb(0x2a1714) } },
         // The studio's logo, exactly as the brand book prints it.
-        .{ .role = "brand", .light = .{ .unchecked = .{ .color = .rgb(0xd62f1f), .reason = "the studio's logo" } }, .dark = .{ .unchecked = .{ .color = .rgb(0xd62f1f), .reason = "the studio's logo" } } },
+        .{ .role = "film_strip", .light = .{ .unchecked = .{ .color = .rgb(0xd62f1f), .reason = "the studio's logo" } }, .dark = .{ .unchecked = .{ .color = .rgb(0xd62f1f), .reason = "the studio's logo" } } },
     };
     break :pinned design;
 };
@@ -3316,13 +3067,9 @@ and 2. `Tokens.outline_width` is the factor's: a muted edge, an
 elevation's rim and a divider follow it down to none, and an outline of
 width 0 draws no border. Every other outline shows a state, a checkbox's
 edge or a selected radio's ring, and is drawn at
-`Tokens.state_outline_width`, never below 1; the focus ring is the wider
-of 2 and that width and 1 more, so it never reads as a border. At a
-contrast of c no outline is narrower than c, so none is narrower than 1
-at high contrast. The widgets' own widths, a checkbox's 1.5 or a slider
-thumb's 2, are multiples of the tokens, so at `thin` every command is
-what it was. The review sees each component at `none`, `thin` and
-`thick`.
+`Tokens.state_outline_width`, never below 1. The focus ring is the wider
+of 2 and that width plus 1. At a contrast of c no outline is narrower
+than c, so none is narrower than 1 at high contrast.
 
 `src/sidebar.zig`
 
@@ -3348,21 +3095,15 @@ pub fn openSidebar(ui: *Ui, tokens: *const Tokens) void {
 the control its kind deserves: a segmented control for a choice among
 few, a dropdown for one among many, a slider with a stop at each step, a
 slider for a range, swatches with a color picker in a popover, and a
-switch. A setting the system also reports offers "System" first, with
-what the system says, and a name read from others, the density or the
-design, reads "Custom" while the factors match none. Offer one setting
-in a toolbar, a row on a page of your own, or a panel of those you list,
-laid out in zui's order and groups with a reset. You keep one `State`:
-each frame `follow` resolves the tokens when a choice or the environment
-changed and hands back the reduced motion to pass on to the environment.
-A row without the room for its control, as in a window 360 units wide or
-at large text, puts the control under its label, then in a narrower
-form: a dropdown whose label wraps for a choice, a color's buttons and
-swatches in lines, a slider's "System" checkbox above it. Its words are
-a struct of English you replace a field at a time, and a panel that
-lists a setting twice, or none, fails to compile. The tour's Settings ›
-Appearance and Accessibility are two such panels, in the tour's own
-words.
+switch. A setting the system also reports offers "System" first, and a
+name read from others, the density or the design, reads "Custom" while
+the factors match none. Offer one setting in a toolbar, a row on a page
+of your own, or a panel of those you list, laid out in zui's order and
+groups with a reset. You keep one `State`: each frame `follow` resolves
+the tokens when a choice or the environment changed and hands back the
+reduced motion to pass on to the environment. Its words are a struct of
+English you replace a field at a time, and a panel that lists a setting
+twice, or none, fails to compile.
 
 `src/settings_page.zig`
 
@@ -3388,15 +3129,14 @@ pub fn declare(app: *App, ui: *Ui) void {
 A surface is described by what it is for: a neutral depth, `sunken`,
 `page`, `surface`, `raised` or `overlay`, or a tint, neutral, the
 accent, a status or a category, at a strength, `faint`, `subtle`,
-`strong` or `solid`. Every surface role is a name for one, and each
-resolves to the color it had. Two roles join them: `surface_chrome`, a
-window's title bar, rail, toolbar and status bar, at the page's depth, a
-step from content on `surface`; and `surface_alternate`, a list's
-alternate rows, half a step from `surface` toward its text. The tokens
-hold every kind's color with its `regular`, `muted` and `accent` text,
-each meeting its target, so a part of yours reads a kind no role names
-as a plain value; and a role of your own declares a kind in `zuiKinds`
-instead of a pair, and is colored as that kind, layered as a fill.
+`strong` or `solid`. Two roles join the built-in ones: `surface_chrome`,
+a window's title bar, rail, toolbar and status bar, and
+`surface_alternate`, a list's alternate rows. The tokens hold every
+kind's color with its `regular`, `muted` and `accent` text, each meeting
+its target, so a part of yours reads a kind no role names as a plain
+value with `tokens.kind`; and a role of your own declares a kind in
+`zuiKinds` instead of a pair, and is colored as that kind, layered as a
+fill.
 
 `src/ui/vessel_card.zig`
 
@@ -3439,13 +3179,6 @@ none below 44 for a touch pointer. It resolves in every scheme with
 nothing repaired, and so does each of its eight accent presets. Its
 fonts are yours to fill from your `FontId`s.
 
-Your own drawing takes its colors from the same tokens, each role by
-what it is for: a panel in `surface` with an `outline_muted` border, its
-text in `on_surface`, a status as a `success_container` pill with
-`on_success_container` text. It then meets its contrast targets in every
-scheme, contrast and color vision, as the widgets do; zui's tour and
-test card draw every color this way.
-
 `src/appearance.zig`
 
 ```zig
@@ -3481,14 +3214,11 @@ pub fn emphasized(ui: *Ui, tokens: *const zui.design.Tokens(Ui, void), content: 
 
 ### `zui_icons`: icons drawn as text · *shipped*
 
-`zui_icons` names 51 icons of Tabler Icons, which `zui_fonts` bundles as
-`tabler_icons`, a 12 KB subset under the MIT licence: the chevrons,
-check, close, search, alert and status glyphs, sort arrows, broken image
-and spinner arc that zui's components draw, and the ones an app reaches
-for first, such as `plus`, `settings`, `trash`, `user`, `folder`, `eye`
-and `star`. An icon is text: `zui_icons.utf8(.trash)` in the icon font,
-at the tokens' icon size for the control. Name the font in your design
-with `zui_icons.tabler`, and `tokens.icon(.success)` gives the font and
+`zui_icons` names the Tabler Icons that `zui_fonts` bundles as
+`tabler_icons`, a subset under the MIT licence. An icon is text:
+`zui_icons.utf8(.trash)` in the icon font, at the tokens' icon size for
+the control. Give your design `icons = zui_icons.tabler` and the font in
+`type.fonts.icons`, and `tokens.icon(.success)` gives the font and
 codepoint of each icon a component draws, or null when the design has no
 icon font, so nothing is drawn. A design resolved at comptime with the
 font and not the icons, or the icons and not the font, fails to compile
@@ -3529,15 +3259,13 @@ pub fn albumSynced(ui: *Ui, tokens: *const zui.design.Tokens(Ui, void)) void {
 each a plain `zui.design.Design` you resolve in place of
 `zui_design.default`: `zui_themes.fluent` for Windows 11,
 `zui_themes.libadwaita` for GNOME and `zui_themes.breeze` for KDE
-Plasma. Each takes its language's accent, neutral and status hues, its
-type ramp's ratio and body size, its corner radii as shape roles, its
-spacing and its motion from the language's own documentation and
-stylesheets, and keeps the default's tones, so every one meets the same
-contrast targets in light, dark and high contrast at every density. The
-user's accent, which the hosts report, replaces the language's at run
-time. The fonts stay yours: none of Segoe UI, Adwaita Sans or Noto Sans
-is bundled, so text is sized to the language's x-height in your own
-font.
+Plasma. Each is re-created from its language's public documentation and
+open-source stylesheets, and meets every contrast target in light, dark
+and high contrast, under every color vision and at every density, with
+nothing repaired. The user's accent, which the hosts report, replaces
+the language's at run time. The fonts stay yours: none of Segoe UI,
+Adwaita Sans or Noto Sans is bundled, so text is sized to the language's
+x-height in your own font.
 
 `src/appearance.zig`
 
@@ -3563,11 +3291,7 @@ pub fn resolveOnChange(self: *Appearance, environment: *const zui.Environment) v
 }
 ```
 
-The tour offers each one: *Settings › Appearance › Design* lists zui's
-default and every design `zui_themes` declares, and switching resolves
-the tokens again for the next frame, so the running tour restyles at
-once; `--design <name>` starts it in one. An application can list them
-the same way, from the module's declarations:
+An application can list them from the module's declarations:
 
 `src/appearance.zig`
 
@@ -3588,25 +3312,16 @@ pub const designs: []const zui.design.Design = listed: {
 
 Beside the desktops' languages, `zui_themes` has fifteen designs made
 from seeds, type and shape alone, each pushing a different part of the
-vocabulary. For applications: `professional` (compact and neutral, a
-restrained accent), `tooling` (compact, square corners, monospace for
-data), `colourful` (high chroma, an accent in every role),
-`for_children` (roomy, round, large targets, in Comic Neue), `nerdy`
-(monospace throughout, terminal-like tones), `social` (round avatars and
-chips, a bright accent), `angular` (every corner a 45 degree cut),
-`boring` (grey on grey, no animation) and `hobby` (walnut and linen,
-earth-toned categories). For websites: `fun` (a sunny orange, squashing
-controls), `maximalist` (the most saturated accent, towering headings)
-and `niche` (chartreuse on mauve, status hues off the traffic light).
-For games: `futuristic` (electric cyan, crisp squircles), `dystopian`
-(sulfur on concrete, in monospace, with heavy motion) and `alien` (acid
-green on violet, organic corners, swaying motion). Each meets every
-contrast target in light, dark and high contrast, under every color
-vision and at every density, with nothing repaired. A design is data and
-embeds no font, so it presets the face it sets its text in,
-`factors.face`, and you give the fonts you have of each face once, as
-`zui.design.Typefaces`; beside it in `zui_themes.profiles` is the kind
-of software it is for, which a list of designs groups by.
+vocabulary. For applications: `professional`, `tooling`, `colourful`,
+`for_children`, `nerdy`, `social`, `angular`, `boring` and `hobby`. For
+websites: `fun`, `maximalist` and `niche`. For games: `futuristic`,
+`dystopian` and `alien`. Each meets every contrast target in light, dark
+and high contrast, under every color vision and at every density, with
+nothing repaired. A design is data and embeds no font, so it presets the
+face it sets its text in, `factors.face`, and you give the fonts you
+have of each face once, as `zui.design.Typefaces`; beside it in
+`zui_themes.profiles` is the kind of software it is for, which a list of
+designs groups by.
 
 `src/appearance.zig`
 
@@ -3667,15 +3382,14 @@ pub fn auditFrame(app: *App, frame: *const Ui.Frame) void {
 is seen: every theme, contrast, density, text scale, color adjustment,
 reading direction, corner preference, border width, transparency and
 widget state, and the content it declares in `zuiPreviews`. `glance` is
-the defaults and the extremes together, about five; `sweep` moves one
-axis at a time; `pairs` is a covering array made at comptime, so every
-pair of two axes' values is seen at least once in under thirty; and
-`full` is every combination, decoded by index. Each permutation's axes
-become the `Preferences` to resolve, the environment changes to send and
-the state to look up. Its `PermutationKey` prints as a short line and
-parses back, and `zui_design.hashCommands` hashes the frame it draws the
-same in every build mode and on every target, so a verdict kept by key
-goes stale exactly when what the permutation draws changes.
+the defaults and the extremes together; `sweep` moves one axis at a
+time; `pairs` is a covering array made at comptime, so every pair of two
+axes' values is seen at least once; and `full` is every combination,
+decoded by index. Each permutation's axes become the `Preferences` to
+resolve, the environment changes to send and the state to look up. Its
+`PermutationKey` prints as a short line and parses back, and
+`zui_design.hashCommands` hashes a frame's commands, so a verdict kept
+by key goes stale exactly when what the permutation draws changes.
 
 `src/review.zig`
 
@@ -3693,7 +3407,7 @@ pub fn reviewAlbumChip(app: *App, ui: *Ui) !void {
     const Pairs = zui_design.Permutations(AlbumChip, .pairs);
     for (0..Pairs.count) |index| {
         const permutation = Pairs.at(index);
-        _ = zui_design.resolve(darkroom, permutation.axes.preferences(.{}), &app.review_tokens);
+        _ = zui_design.resolve(darkroom, permutation.axes.preferences(darkroom.factors, .{}), &app.review_tokens);
         var events: [zui_design.Axes.environment_change_count]zui.Event = undefined;
         for (permutation.axes.environmentChanges(), &events) |change, *event| event.* = .{ .environment = change };
         ui.beginFrame(&.{ .params = app.reviewParams(), .events = &events });
@@ -3718,9 +3432,9 @@ down move along. Verdicts are kept in a ZON file by key and command
 hash, so a permutation whose drawing changes is asked again. The report,
 in Markdown and HTML, groups what needs work by component and by the
 axes that bring it, with each permutation's image and the color roles to
-change; `writeCheck` fails CI on a permutation stale, flagged or failing
-the audit. Run it with `zig build review` from `hosts/native/` or
-`hosts/web/`.
+change. `writeCheck` returns whether the review passes, for a CI step to
+print before it fails. `zig build review` in `hosts/native/` runs the
+review; in `hosts/web/` it writes the review's page.
 
 `src/review_main.zig`
 
@@ -3759,10 +3473,10 @@ read from a ZON file that sets any part of your design over
 audited and drawn again; the next frame shows the new images with a
 badge on each the audit finds fault with, naming its checks. A file that
 is not a design keeps the last good one and shows its line and column.
-On the native host a save is drawn within 16 ms in Debug. Run it with
-`zig build review -- --workbench AlbumChip --design $PWD/darkroom.zon`;
-your own target hands the file's bytes to `loadDesign` when
-`designCheckDue` says so.
+Run it with
+`zig build review -- --workbench AlbumChip --design $PWD/darkroom.zon`
+in `hosts/native/`; your own target hands the file's bytes to
+`loadDesign` when `designCheckDue` says so.
 
 `darkroom.zon`
 
@@ -3838,18 +3552,17 @@ fn debugPanel(app: *App, ui: *Ui) void {
 ### `zui_debug`: the element tree and what's under the pointer · *shipped*
 
 `zui_debug.Inspector(Ui)` is a panel over `Frame.inspect`, floating at
-the right edge of the window. It opens with the frame's diagnostics:
-each limit exceeded, named by its `limits` field with what the frame
-needed, the first element past it, repeated ids, an unbalanced tree and
-refused publishes. Then come the fallbacks in effect: each optional
-command the renderer does not draw and what was drawn instead, colors
-clamped for a renderer without `zui_extended_color`, and whatever you
-hand `setRunReport`, such as `zui_app`'s `Report` of what the host and
-renderer lack. Below them it lists the element tree, one row per
-element, indented by depth, with its name (its id in a build without
-`-Dzui-debug`), kind and size, and above it the element under the
-pointer: its rectangle, flags, and each field of its layout, decoration,
-effects, floating and text style that differs from the default.
+the right edge of the window. It lists the frame's diagnostics, each
+limit exceeded, named by its `limits` field with what the frame needed,
+the first element past it, repeated ids, an unbalanced tree and refused
+publishes; the fallbacks in effect, each optional command the renderer
+does not draw and what was drawn instead, colors clamped for a renderer
+without `zui_extended_color`, and whatever you hand `setRunReport`, such
+as `zui_app`'s `Report` of what the host and renderer lack; the element
+under the pointer, its rectangle, flags, and each field of its layout,
+decoration, effects, floating and text style that differs from the
+default; and the element tree, one row per element, indented by depth,
+with its name (its id in a build without `-Dzui-debug`), kind and size.
 `observe` copies what it shows out of a frame after `endFrame`, so the
 frame is released as usual, and `declare` declares the panel in the next
 frame. Its own rows never appear in the tree, and while the pointer is
@@ -4035,8 +3748,8 @@ pub fn main(init: std.process.Init) !void {
 ```
 
 Some of the notices it logs: *"limits.max_elements is 4096, but a frame
-needed 5210; what fit was drawn"*, and *"the full source `import_log`
-refused 12 publishes; raise its capacity"*.
+needed 5210; what fit was drawn (first dropped id 0x1f)"*, and *"the
+full source `import_log` refused 12 publishes; raise its capacity"*.
 
 <a id="many-windows"></a>
 
@@ -4110,11 +3823,8 @@ pub const App = struct {
 };
 ```
 
-On the native Windows and Linux hosts, Wayland and X11 alike, up to four
-windows open at once, and the GPU renderer draws each through its own
-swapchain on one device: two windows animating at once each draw at the
-rate one alone does, a 144 Hz display's on Windows, and two idle windows
-use next to no CPU.
+The native Windows and Linux hosts open up to four windows at once
+(`Host.max_windows`).
 
 <a id="own-loop"></a>
 
@@ -4171,32 +3881,15 @@ if (threads.render) |render_thread| scheduler.keepOff(render_thread);
 
 ## 06. The backend contracts
 
-zui draws nothing and opens no windows itself. Renderers and hosts are
-plain types checked at compile time, with conformance suites each runs
-in its package's CI job. Today there are the GPU renderer in
-`renderers/gpu/`, the CPU renderer in `renderers/cpu/`, the terminal
-renderer and host in `renderers/terminal/` (keys, the mouse's three
-buttons and wheel, focus and bracketed paste), and, in `hosts/native/`,
-the native Windows host (message loop on its own thread, per-monitor
-DPI, Mica, IME, clipboard, opening URLs, dropped files, file watching),
-and the native Linux host, which connects to Wayland where a compositor
-answers and to X11 otherwise (`ZUI_HOST_BACKEND=x11` or `wayland` forces
-one); on Wayland (many windows, fractional and buffer scale, pointer,
-wheel, keys through the compositor's keymap with their repeats, typed
-text, focus, cursor shapes or built-in cursor images, a title bar of its
-own where the compositor draws none, clipboard, dropped files, file
-watching through inotify, notifications, the portal's file dialogs and
-opening URLs, the environment from the desktop portal and UPower over
-D-Bus, and signals, sleep and waking as lifecycle events), and on X11
-many windows with the same pointer, wheel, keys, repeats, focus, cursor,
-scale from `Xft.dpi`, clipboard through `CLIPBOARD`, files dropped
-through XDND, environment, services and watching, drawn by the GPU
-renderer through Vulkan or EGL; and, in `hosts/web/`, the web host,
-which runs an application in a dedicated Web Worker drawing on the
-page's canvas through the WebGL renderer in `renderers/webgl/` (pointer,
-wheel, keys, text through a hidden field the IME composes in, cursor,
-the page's environment, visibility as lifecycle, a lost WebGL context,
-the clipboard and opening URLs).
+zui draws nothing and opens no windows itself: renderers and hosts are
+plain types that it checks at compile time. What each one draws or
+reports is in its README:
+[the GPU renderer](../renderers/gpu/README.md),
+[the CPU renderer](../renderers/cpu/README.md),
+[the WebGL renderer](../renderers/webgl/README.md),
+[the terminal](../renderers/terminal/README.md),
+[the native hosts](../hosts/native/README.md) and
+[the web host](../hosts/web/README.md).
 
 <a id="renderer"></a>
 
@@ -4207,7 +3900,8 @@ optionally the extra commands it supports and its payload types.
 `RenderCommand` is generated from exactly those declarations, so an
 exhaustive `switch` names only what this renderer draws. A terminal
 renderer handles five variants. A renderer declaring `zui_render_thread`
-is submitted from a thread of its own by zui_app.
+is submitted from a thread of its own by `zui_app`, when the `Config`
+has more than one frame in flight.
 
 `zui-d3d11/src/renderer.zig`
 
@@ -4254,12 +3948,12 @@ pub fn config(overrides: zui.Config) zui.Config {
 Declaring
 `pub const zui_commands: zui.CommandSet = .initMany(&.{ .gradient, .shadow, .backdrop_blur })`
 adds `gradient`, `shadow` and `backdrop_blur` arms to that switch, for
-the [effects](#effects) elements declare. A backdrop blur averages the
-pixels as the target stores them, sampling only inside its bounds. A
-gradient's `colorAt` gives its color at any point, in OKLab, for a
-renderer that draws it in strips. A renderer with shaders of its own
-sets `pub const MaterialHandle` and declares `.material`; its `material`
-arm gets the handle, the fallback color and the corner radius, for the
+the [effects](#effects) elements declare. A backdrop blur works on the
+pixels as the target stores them, inside its bounds. A gradient's
+`colorAt` gives its color at any point, in OKLab, for a renderer that
+draws it in strips. A renderer with shaders of its own sets
+`pub const MaterialHandle` and declares `.material`; its `material` arm
+gets the handle, the fallback color and the corner radius, for the
 [materials](#materials) elements declare.
 
 <a id="host"></a>
@@ -4272,10 +3966,10 @@ applies a frame's requests. Then it says who turns the loop: `zuiWait`,
 to sleep as `NextFrame` says while `zui_app.run` loops; `zuiRun`, when
 the platform owns the loop and the host calls the `zui.Driver` it is
 handed from its callbacks; or neither, for a window whose application
-steps a `Session` itself. A library that reports input as state rather
-than events uses `InputSampler` to turn snapshots into the event log.
-`checkHostAndRenderer` fails to compile when a host and renderer share
-no surface kind.
+steps a `zui_app.Session` itself. A library that reports input as state
+rather than events uses `InputSampler` to turn snapshots into the event
+log. `checkHostAndRenderer` fails to compile when a host and renderer
+share no surface kind.
 
 `zui-glfw/src/host.zig`
 
@@ -4348,17 +4042,19 @@ pub const Host = struct {
 
 ### Conformance suites · *shipped*
 
-A backend proves its contract by running zui's suite in its package's CI
-job, through a harness that does what only the backend knows how to do.
-The renderer suite draws a reference scene, deep clips and out-of-bounds
-commands, then reads the pixels back. The host suite checks event order,
-sticky and cross-thread wakes, and waits. A host whose platform owns the
-loop runs the pushed suite, which hands its `zuiRun` a scripted
-`zui.Driver` and checks that each step is scheduled as the one before
-asked and that a lost surface is reported and given back; a host its
-application steps runs the stepped suite, which checks that a poll never
-blocks. All three renderers pass. `findRendererViolation` and
-`findHostViolation` return the first violation instead of failing.
+A backend proves its contract by running zui's suite through a harness
+that does what only the backend knows how to do. The renderer suite
+draws a reference scene, deep clips and out-of-bounds commands, then
+reads the pixels back. The host suite checks event order, sticky and
+cross-thread wakes, and waits. A host whose platform owns the loop runs
+the pushed suite, which hands its `zuiRun` a scripted `zui.Driver` and
+checks that each step is scheduled as the one before asked and that a
+lost surface is reported and given back; a host its application steps
+runs the stepped suite, which checks that a poll never blocks.
+`findRendererViolation` and `findHostViolation` return the first
+violation instead of failing. Five packages run the renderer suite:
+`draw/`, `renderers/cpu/`, `renderers/gpu/`, `renderers/terminal/` and
+`renderers/webgl/`.
 
 `zui-d3d11/src/conformance.zig`
 
@@ -4369,12 +4065,14 @@ const zui_testing = @import("zui_testing");
 const Renderer = @import("renderer.zig").Renderer;
 
 const Harness = struct {
-    pub const config = Renderer.config;
-    renderer: Renderer,
+    pub const config = Renderer.config(.{});
+    backend: Renderer,
     target: OffscreenTarget,
 
-    pub fn beginDraw(self: *Harness) zui.Surface { return self.target.surface(); }
-    pub fn pixel(self: *Harness, point: [2]u32) zui.Color { return self.target.readPixel(point); }
+    pub fn renderer(self: *Harness) *Renderer { return &self.backend; }
+    pub fn beginDraw(self: *Harness, size: [2]u32) zui.Surface { return self.target.surface(size); }
+    pub fn pixel(self: *Harness, x: u32, y: u32) zui.Color { return self.target.readPixel(x, y); }
+    pub fn image(self: *Harness, color: zui.Color) Renderer.ImageHandle { return self.target.solidTexture(color); }
 };
 
 test "the D3D11 renderer passes zui's renderer suite" {
@@ -4385,20 +4083,21 @@ test "the D3D11 renderer passes zui's renderer suite" {
 }
 ```
 
-The harness method signatures above are simplified. The exact set of
-declarations a harness needs is listed in the doc comments of
-`expectRendererConforms` and `expectHostConforms`. `renderers/terminal/`
-and `renderers/gpu/` each have a `src/conformance.zig` you can copy.
+The doc comments of `expectRendererConforms` and `expectHostConforms`
+list every declaration a harness needs. `renderers/terminal/` and
+`renderers/gpu/` each have a `src/conformance.zig` you can copy.
 
-A harness may also hand the renderer suite a reference,
+A harness may also give the renderer suite a reference,
 `zui_draw.ConformanceReference`, the CPU reference drawing the same
-frames. Then each scene is drawn at scales of 1, 1.25, 1.5 and 2, text
-included, and every pixel is compared with the reference's within
-`zui_testing.reference_tolerances`: 1 level for a rectangle's interior,
-4 for an edge or a border, 2 for a gradient, a glyph, an image or a
-shadow. A violation names the kind of primitive, the scale, the pixel
-and both colors. `zui_draw.CpuRenderer` passes this way; the GPU
-renderers adopt it as they move onto `zui_draw`.
+frames. The suite then also draws shapes only the reference can check,
+at scales of 1, 1.25, 1.5 and 2, and holds every pixel the reference
+drew to the reference's within `zui_testing.reference_tolerances`: 1
+level for a rectangle's interior, 4 for an edge or a border, 2 for a
+gradient, a glyph, an image or a shadow. A violation names the kind of
+primitive, the scale, the pixel and both colors. `zui_draw.CpuRenderer`
+and the CPU, GPU and WebGL renderers pass this way.
+
+`src/conformance.zig`
 
 ```zig
 pub fn reference(harness: *Harness) *zui_draw.ConformanceReference {
@@ -4409,10 +4108,6 @@ pub fn reference(harness: *Harness) *zui_draw.ConformanceReference {
 <a id="tooling"></a>
 
 ## 07. Testing, remote rendering and profiling
-
-The strongest part of the developer experience today. UIs are tested by
-id and independent of fonts, sessions record and replay, frames travel
-over a socket, and every step of a frame shows up in Tracy.
 
 <a id="driver"></a>
 
@@ -4561,7 +4256,7 @@ test "the settings screen draws its approved cells" {
     defer drawn.deinit(gpa);
     try drawn.resize(gpa, 80, 24);
     drawn.fill(.{ .foreground = app.background, .background = app.background });
-    zui_terminal.render(&drawn, zui_terminal.default_cell_size, frame.commands());
+    zui_terminal.render(&drawn, zui_terminal.cellsPerUnit(frame.params), frame.commands());
 
     var approved: zui_terminal.CellBuffer = .{};
     defer approved.deinit(gpa);
@@ -4572,24 +4267,24 @@ test "the settings screen draws its approved cells" {
     };
     var report: std.Io.Writer.Allocating = .init(gpa);
     defer report.deinit();
-    const differing = try zui_terminal.writeSnapshotDifferences(&report.writer, &approved, &drawn, zui_terminal.default_cell_size, &regions, 20);
+    const differing = try zui_terminal.writeSnapshotDifferences(&report.writer, &approved, &drawn, zui_terminal.cellsPerUnit(frame.params), &regions, 20);
     if (differing != 0) std.debug.print("{s}", .{report.written()});
     try std.testing.expectEqual(0, differing);
 }
 ```
 
+<a id="cpu-reference"></a>
+
 ### Pixels the same on every machine: the CPU reference · *shipped*
 
 `zui_draw.CpuRenderer` draws a frame on the processor into pixels of its
-own, for an `offscreen` surface: no GPU, no window and no display. It
-computes every pixel as the spec writes it, in the same order on every
-machine, so its pixels are identical in every optimize mode and on
-x86-64, 32-bit x86, ARM64 and WebAssembly, and a test compares them
-exactly, as the test card's approved images are. It draws gradients,
-shadows, transforms, every corner shape, and colors past SDR white into
-a half-float target; its images are `zui_draw.reference.Image`s, texels
-you hand it. `zui_draw.png` writes and reads its pixels as a PNG to
-commit.
+own, for an `offscreen` surface: no GPU, no window and no display. Its
+pixels are identical in every optimize mode and on x86-64, 32-bit x86,
+ARM64 and WebAssembly, so a test compares them exactly, as the test
+card's approved images are. It draws gradients, shadows, transforms,
+every corner shape and, into a half-float target, colors past SDR white.
+Its images are `zui_draw.reference.Image`s, texels you hand it, and
+`zui_draw.png` writes and reads its pixels as a PNG to commit.
 
 `tests/settings_pixels.zig`
 
@@ -4621,9 +4316,7 @@ test "the settings screen draws its approved pixels" {
 
 `ui.relayTo(listener)` hands a listener each record as it is applied,
 together with what each source delivered. `Recording` keeps them, and
-`driver.replay` runs them again with no loader. A recorded session of
-the tour replays to identical commands without starting any work. This
-makes a bug report a file you can step through.
+`driver.replay` runs them again with no loader.
 
 `tests/replay.zig`
 
@@ -4659,10 +4352,9 @@ test "a recorded import session replays to the same frames" {
 ### `zui_wire`: sessions as bytes · *shipped*
 
 `zui_wire` writes records in and frames out as bytes, with each frame
-encoded as the changes from the one before. The tour averages 240 bytes
-a frame against 24 KB for full frames. The header carries a fingerprint
-of the fonts, so a reader that measures with other fonts refuses the
-stream instead of drawing misplaced text.
+encoded as the changes from the one before. The header carries a
+fingerprint of the fonts, so a reader that measures with other fonts
+refuses the stream instead of drawing misplaced text.
 
 `src/session_recorder.zig`
 
@@ -4687,10 +4379,10 @@ const SessionRecorder = struct {
     }
 };
 
-fn playBack(gpa: std.mem.Allocator, reader: *std.Io.Reader, renderer: *Renderer, surface: zui.Surface) !void {
+fn playBack(gpa: std.mem.Allocator, reader: *std.Io.Reader, fonts: *const Fonts, renderer: *Renderer, surface: zui.Surface) !void {
     var decoder: zui_wire.Decoder(Ui) = try .init(gpa, .of(Ui));
     defer decoder.deinit(gpa);
-    try zui_wire.readHeader(reader, zui_wire.fingerprintOf(renderer));
+    try zui_wire.readHeader(reader, zui_wire.fingerprintOf(fonts));
     while (try decoder.next(reader)) |message| switch (message) {
         .record => {},
         .frame => |frame| try renderer.zuiSubmit(surface, frame),
@@ -4705,13 +4397,14 @@ fn playBack(gpa: std.mem.Allocator, reader: *std.Io.Reader, renderer: *Renderer,
 `zui_wire.Host(Ui)` is a host whose surface is a socket, and
 `zui_wire.Renderer(Ui)` writes frames into it. On the other end,
 `zui_wire.Client(Ui)` joins any real host and renderer to the socket,
-sending input one way and drawing frames that come back. the native
-hosts'`zig build remote` runs the tour this way. The wire renderer
-declares `Ui`'s commands, colors and payload types, so an application
+sending input one way and drawing frames that come back.
+`zig build remote` in `examples/` runs the remote sample this way; on
+Windows, the same step in `hosts/native/` runs the tour. The wire
+renderer declares `Ui`'s commands and payload types, so an application
 with images, custom payloads or materials runs over the wire unchanged.
-A frame carries its chrome regions, which the client hands to its own
-host, so a remote window can draw its own title bar. The wire host
-passes the host conformance suite.
+With `features.chrome_regions`, a frame carries its chrome regions,
+which the client hands to its own host, so a remote window can draw its
+own title bar. The wire host passes the host conformance suite.
 
 `tools/remote_viewer.zig`
 
@@ -4720,15 +4413,16 @@ pub fn main(init: std.process.Init) !void {
     var host: NativeHost = undefined;
     try host.init(init.io, .{ .title = "Darkroom (remote)", .size = .{ 1440, 900 } });
     defer host.deinit();
+    var fonts: Fonts = .{};
     var renderer: Renderer = undefined;
-    try renderer.init(.{ .gpa = init.gpa, .io = init.io, .surface = host.zuiSurface(.main) });
+    try renderer.init(.{ .gpa = init.gpa, .io = init.io, .surface = host.zuiSurface(.main) }, &fonts);
     defer renderer.deinit();
 
     const stream = try connectTo(init.io, "127.0.0.1:7420");
     var client: zui_wire.Client(Ui) = undefined;
     try client.init(init.gpa, init.io, stream, .{
         .waker = host.zuiWaker(),
-        .fingerprint = zui_wire.fingerprintOf(&renderer),
+        .fingerprint = zui_wire.fingerprintOf(&fonts),
     });
     defer client.deinit();
 
@@ -4751,20 +4445,14 @@ The web host, `zui_web.Host` in `hosts/web/`, runs an application in a
 browser, as the tour runs on the published page. The application is
 built for `wasm32-freestanding` with shared memory and runs in a
 dedicated Web Worker, drawing through `zui_webgl.Renderer` on the canvas
-its page transferred: the GPU renderer on WebGL 2, with the shaders
-every GPU backend draws with, its pixels the CPU reference's within the
-renderer suite's tolerance. The host's loop is the worker's event loop:
-`zuiRun` yields to it, and the worker takes each turn on an animation
-frame, at a timer or on the page's input as the application's
-`ui.nextFrame()` says, so the page sleeps between frames as a native
-host does. The page sends the canvas's input, its size and
-`devicePixelRatio`, its media queries, language, direction, focus and
-visibility, and shows the cursor the frame asks for. Tasks take turns on
-threads that are workers sharing the module's memory, which a browser
-allows only on a cross-origin isolated page, so the published page
-isolates itself with a service worker. Its tasks run only while a turn
-waits for them, on an `Io` that steps to the worker's clock, so the host
-also wakes when the earliest of their sleeps ends.
+its page transferred: the GPU renderer on WebGL 2. The host's loop is
+the worker's event loop: `zuiRun` yields to it, and the worker takes
+each turn on an animation frame, at a timer or on the page's input as
+the application's `ui.nextFrame()` says. Tasks take turns on threads
+that are workers sharing the module's memory, which a browser allows
+only on a cross-origin isolated page, so the published page isolates
+itself with a service worker. What the page reports to the host is in
+[its README](../hosts/web/README.md).
 
 `src/darkroom_worker.zig`
 
@@ -4828,8 +4516,6 @@ export fn sketchpadDraw() void {
 A tracer is a type with `zuiBegin` and `zuiEnd` that sees every step of
 `beginFrame` and `endFrame` as a zone. `zui_tracy.Tracer` sends them to
 Tracy. Without a tracer, zones are zero-sized and compile to nothing.
-Behind it, CI counts instructions per benchmark under Callgrind and
-fails on more than 2% growth over the parent commit.
 
 `src/main.zig`
 
@@ -4857,10 +4543,9 @@ profiler 0.14.1.
 `zui_profile` is zui's own profiler. Its tracer records zui's zones into
 a ring for each thread, `zone(@src())` and `mark` record the
 application's, and a writer copies the rings to a raw trace through the
-application's `Io`. Recording takes no lock and makes no system call; a
-ring the writer has not emptied drops records and counts them, and never
-waits. Without `-Dzui-profile=true`, the tracer is `void` and every call
-compiles to nothing.
+application's `Io`. A ring the writer has not emptied drops records and
+counts them, and never waits. Without `-Dzui-profile=true`, the tracer
+is `void` and every call compiles to nothing.
 
 `src/main.zig`
 
@@ -4888,8 +4573,8 @@ fn decodeThumbnail(bytes: []const u8, into: *Image) !void {
 `zui_profile.Io(init.io)` records each of the `Io`'s operations, the
 tasks it starts and every await, with the call stack it waited at, so a
 frame that blocks on a read is in the trace however asynchronous the
-code meant to be; on Linux the scheduler's switches join them. Build
-with `-Dzui-profile=true`. An application on `zui_app` writes
+code meant to be; on Linux the scheduler's switches join them. In a
+build with `-Dzui-profile=true`, an application on `zui_app` writes
 `zui-profile.trace` with no code of its own, and `zui_profile.format`
 reads a trace back.
 
@@ -4897,9 +4582,9 @@ On Linux, each zone's begin and end also read the hardware counters an
 application asks for in `Config.counters`, by `rdpmc` where the kernel
 allows it, so each zone has its instructions per cycle and its cache
 misses; each thread's cycles are sampled with their call stacks, so code
-no zone marks is in the trace too; and on Intel, loads that miss are
-sampled with the address they read, which `region` names. The trace says
-what the run could not have, and why.
+no zone marks is in the trace too; and where the processor can, loads
+that miss are sampled with the address they read, which `region` names.
+The trace says what the run could not have, and why.
 
 `src/thumbnails.zig`
 
@@ -4915,69 +4600,135 @@ fn fillCache(cache: *ThumbnailCache) void {
 ```
 
 After the run, `zui-profile report harbor.trace` writes `report.md`, for
-a person, and `report.json`, for an agent, beside the trace. Both lead
-with the findings, ranked by their time on the UI thread, each with its
-source location, the frames it happened in and what fixing it would
-save: a slow zone, a wait on the UI thread, loads that miss, a hot
-function, reads in series, a limit near or past its value, records
-dropped. Frame times, zones and functions, I/O and waits, cache
-behavior, limits and the collector's own cost, which is subtracted,
-follow. A machine that was not steady, or a capability the run lacked,
-is said at the top of both.
-
+a person, and `report.json`, for an agent, beside the trace, both led by
+findings ranked by their cost, each with its source location.
 `zui-profile query harbor.trace --explain-frame slowest` says what the
-slowest frame did, in order, and `--top`, `--zone`, `--frames` and
-`--compare` answer the rest, as text or, with `--json`, in the report's
-shapes; `--compare` judges a change between two runs by
-`bench-compare`'s statistics.
-
+slowest frame did, and `--top`, `--zone`, `--frames` and `--compare`
+answer the rest, as text or, with `--json`, as JSON.
 `zui-profile view harbor.trace` writes both reports and opens the viewer
-on the run: the findings, each linking to its source and its frames; a
-timeline of every thread, with zones nested as a flame chart, I/O, waits
-and marks; a frame explained; the frame times against the display frame;
-the zones and functions, sortable; and the limits' high-water marks. A
-run ends by starting it itself when `zui-profile` is on the `PATH`.
+on the run; a run ends by starting it itself when `zui-profile` is on
+the `PATH`. Every command and report section is in
+[the profiler's README](../profile/README.md).
+
+<a id="draw"></a>
+
+### The drawing stage, `zui_draw` · *shipped*
+
+`zui_draw.SceneBuilder` builds a frame's commands into 64-byte
+primitives in batches, with clip, transform and texture tables. Its
+memory is fixed at `init`. A command that does not fit is left out
+whole, and `scene.diagnostics` counts it with what was lowered for the
+device. Every renderer that draws pixels builds its frames this way: the
+CPU reference and the GPU backends execute the same scenes.
+
+`src/my_backend.zig`
+
+```zig
+const zui_draw = @import("zui_draw");
+
+var builder: zui_draw.SceneBuilder(Ui.RenderCommand) = try .init(gpa, .{});
+defer builder.deinit(gpa);
+
+const frame = ui.endFrame();
+builder.build(frame.commands(), frame.params, &text, .{ .corner_shapes = .initOne(.round) });
+const scene = builder.scene();
+try scene.diagnostics.check();
+for (scene.batches) |batch| myBackend.draw(scene, batch);
+```
+
+<a id="gpu"></a>
+
+### The GPU contract, `zui_gpu` · *shipped*
+
+`zui.checkGpu` checks a backend for a graphics API.
+`zui_gpu.Gpu(.{ ... })` names a set of backends and keeps the first that
+starts at run time; `report()` says why each earlier one failed. An
+image is a `zui_gpu.Image` and a material a `zui_gpu.Material`, made
+without naming a backend's types. `zui_gpu.Recording` draws nothing and
+passes the contract's suite, `zui_gpu.expectGpuConforms`.
+
+`src/gpu.zig`
+
+```zig
+const zui_gpu = @import("zui_gpu");
+const Ui = zui.Context(.{ .ImageHandle = zui_gpu.Image, .MaterialHandle = zui_gpu.Material, .commands = .initOne(.material) });
+
+var gpu: zui_gpu.Gpu(.{ zui_gpu.Recording(.{ .api = .vulkan, .fail_at_start = error.DriverMissing }), zui_gpu.Recording(.{}) }) = .{};
+try gpu.start(gpa, .{ .pipelines = &drawing_pipelines, .materials = &.{aurora} });
+defer gpu.stop();
+const report = gpu.report(); // the second started; the first failed with error.DriverMissing
+
+const portrait = try gpu.makeImage(.{ .size = .{ 64, 64 }, .rgba = &pixels });
+const glow: zui_gpu.Material = .{ .description = 0, .parameters = .{ phase, 0, 0, 0, 0, 0, 0, 0 } };
+ui.image(.{ .handle = portrait }, .{});
+ui.open(.{ .decoration = .{ .background = .rgb(0x10304a), .material = glow } });
+```
+
+<a id="gpu-backends"></a>
+
+### GPU backends · *shipped*
+
+| Backend | API | Draws into |
+|---|---|---|
+| `zui_gpu_gl.OpenGl` | OpenGL 3.3 | textures, Wayland and X11 windows |
+| `zui_gpu_gl.OpenGlEs` | OpenGL ES 3.0 | textures, Wayland and X11 windows |
+| `zui_gpu_direct3d.Direct3D12` | Direct3D 12 | textures, Win32 windows |
+| `zui_gpu_vulkan.Vulkan` | Vulkan 1.3 | textures; Wayland and X11 windows on Linux, Win32 windows on Windows |
+| `zui_gpu_webgl.WebGl2` | WebGL 2 | textures, the page's canvas |
+
+`src/renderer.zig`
+
+```zig
+const zui_gpu_gl = @import("zui_gpu_gl");
+const zui_gpu_vulkan = @import("zui_gpu_vulkan");
+
+pub const Renderer = zui_gpu_renderer.Renderer(.{ .backends = &.{ zui_gpu_vulkan.Vulkan, zui_gpu_gl.OpenGl } });
+```
+
+<a id="gpu-renderer"></a>
+
+### The GPU renderer, `zui_gpu_renderer` · *shipped*
+
+`zui_gpu_renderer.Renderer(.{ .backends = ... })` keeps the renderer
+contract on a `zui_gpu.Gpu` of those backends. The first that starts
+draws; where none starts, the CPU renderer draws. `init` logs which
+backend started and why each earlier one did not, and nothing is
+allocated after it. `Default` names this target's backends: Direct3D 12
+then Vulkan on Windows; Vulkan, OpenGL, then OpenGL ES on Linux; OpenGL
+then OpenGL ES elsewhere. It draws gradients, shadows, backdrop blurs,
+transforms, materials, every corner shape and extended color, but not
+paths. `ZUI_GPU_BACKENDS=vulkan` in the environment switches a backend
+off. `zui_webgl.Renderer` is the same renderer on `zui_gpu_webgl.WebGl2`
+([in a browser](#browser)).
+
+`src/main.zig`
+
+```zig
+const zui_gpu_renderer = @import("zui_gpu_renderer");
+const Ui = zui.Context(zui_app.contextConfig(zui_gpu_renderer.Default, .{ .Text = zui_truetype.Text }));
+
+var renderer: zui_gpu_renderer.Default = .{};
+try renderer.init(.{ .gpa = gpa, .io = io, .surface = null }, &text);
+defer renderer.deinit();
+
+const logo = try renderer.makeImage(.{ .size = .{ 64, 64 }, .rgba = logo_rgba });
+try renderer.zuiSubmit(.offscreen(.{ .pixel_size = .{ 640, 384 } }), frame);
+try renderer.readFrame(.main, pixels);
+```
 
 <a id="gaps"></a>
 
 ## 08. Declared but not working yet
 
-These names compile, but they don't do anything yet. This list is from
-`ARCHITECTURE.md` §7 and the roadmap.
+These names compile, but they don't do anything yet.
 
-- **A host that runs its own loop**: `zuiRun` and the `zui.Driver` it is
-  handed, with `suspendSurfaces` and `resumeSurfaces` for a surface the
-  platform takes away, compile and pass `zui_app`'s tests against a
-  scripted host, but no shipped host declares `zuiRun` yet; macOS, iOS
-  and Android's are to come.
+- **Paths on the GPU**: `ui.path`, `ui.beginPath` and the NURBS,
+  Catmull-Rom and Hermite curves of `zui_curves` draw on
+  `zui_draw.CpuRenderer` and `zui_cpu_renderer`, as segments and bands.
+  The GPU renderers do not declare the `path` command, so a context on
+  them has no paths.
 
-- **The drawing stage, `zui_draw`**: `SceneBuilder` builds any frame's
-  commands into 64-byte primitives in batches, with clip, transform and
-  texture tables, in memory fixed at `init`, and reports what it left
-  out and what it lowered for the device in its own `Diagnostics`. The
-  CPU reference executes its scenes on the processor (above), but no
-  window's renderer draws through it yet, and no GPU backend executes
-  its scenes yet.
-
-  ```zig
-  const zui_draw = @import("zui_draw");
-
-  var builder: zui_draw.SceneBuilder(Ui.RenderCommand) = try .init(gpa, .{});
-  defer builder.deinit(gpa);
-
-  const frame = ui.endFrame();
-  builder.build(frame.commands(), frame.params, &text, .{ .corner_shapes = .initOne(.round) });
-  const scene = builder.scene();
-  try scene.diagnostics.check();
-  for (scene.batches) |batch| myBackend.draw(scene, batch);
-  ```
-
-- **Paths, and curves from `zui_curves`**: `ui.path` and `ui.beginPath`
-  draw lines, curves, fills, dashes and trails in an element, and
-  `zui_curves` writes NURBS, Catmull-Rom and Hermite curves onto a
-  path's builder. The CPU reference draws them as segments and bands;
-  every GPU backend still gets each path as rectangles, and building
-  them is slower than their budgets.
+  `src/route.zig`
 
   ```zig
   const zui_curves = @import("zui_curves");
@@ -4995,56 +4746,16 @@ These names compile, but they don't do anything yet. This list is from
   a stream the system composites as a layer of its own, are to come. A
   stream drawn in your own process [works now](#content-streams).
 
-- **The GPU contract, `zui_gpu`**: a backend for each graphics API is
-  checked by `zui.checkGpu`; `Gpu(.{ ... })` names a set of them and
-  keeps the first that starts at run time, reporting why each earlier
-  one failed; an image and a material are `zui_gpu`'s own handles, made
-  without naming any backend's types. Besides the recording backend,
-  which draws nothing, `zui_gpu_gl.OpenGl` draws on OpenGL 3.3 and
-  `zui_gpu_gl.OpenGlEs` on OpenGL ES 3.0, into textures and into the
-  Wayland or X11 window named as `StartOptions.surface`;
-  `zui_gpu_direct3d.Direct3D12` draws on Direct3D 12 into textures and
-  Win32 windows, and `zui_gpu_vulkan.Vulkan` on Vulkan 1.3 into textures
-  and Wayland, X11 and Win32 windows; `zui_gpu_webgl.WebGl2` draws on
-  WebGL 2 in a page, and `zui_gpu_renderer` draws through them; zui's
-  own WebGPU and Metal backends are to come.
+- **WebGPU and Metal**: zui's own backends for them are to come.
+
+- **Running a model, `zui_assist`**: `zui_assist.checkModel` checks a
+  model, `RecordingModel` answers from a file of JSON lines, and
+  `zui_assist.testing.expectModelConforms` runs the contract's suite.
+  Nothing runs a model yet: the actions, plans and grants are to come.
+
+  `src/model.zig`
 
   ```zig
-  const zui_gpu = @import("zui_gpu");
-  const Ui = zui.Context(.{ .ImageHandle = zui_gpu.Image, .MaterialHandle = zui_gpu.Material, .commands = .initOne(.material) });
-
-  var gpu: zui_gpu.Gpu(.{ zui_gpu.Recording(.{}) }) = .{};
-  try gpu.start(gpa, .{ .pipelines = &drawing_pipelines, .materials = &.{aurora} });
-  defer gpu.stop();
-
-  const portrait = try gpu.makeImage(.{ .size = .{ 64, 64 }, .rgba = &pixels });
-  const glow: zui_gpu.Material = .{ .description = 0, .parameters = .{ phase, 0, 0, 0, 0, 0, 0, 0 } };
-  ui.image(.{ .handle = portrait });
-  ui.open(.{ .decoration = .{ .background = .rgb(0x10304a), .material = glow } });
-  ```
-
-- **A model for an application's actions, `zui_assist`**: a model from
-  any provider is checked by `zui_assist.checkModel`, answers a
-  `Conversation` in pieces through an `AnswerSink` into
-  `zui_assist.Answers`, a source that relays and replays, and has each
-  tool call checked against its tool's JSON Schema by `ToolCallChecker`.
-  `RecordingModel` answers from a file of JSON lines, and
-  `zui_assist.testing.expectModelConforms` runs the contract's suite on
-  any model. Nothing runs a model yet: the actions, plans and grants
-  that would are to come.
-
-  ```zig
-  const zui_assist = @import("zui_assist");
-
-  const HarbourModel = struct {
-      pub fn zuiTurn(self: *HarbourModel, io: std.Io, conversation: *const zui_assist.Conversation, answer: zui_assist.AnswerSink) zui_assist.TurnError!void {
-          try self.client.start(io, conversation, answer);
-      }
-      pub fn zuiCancel(self: *HarbourModel, turn: zui_assist.TurnId) void {
-          self.client.cancel(turn);
-      }
-  };
-
   test "the harbour's model answers from its recording" {
       var scratch: [4096]u8 = undefined;
       var model: zui_assist.RecordingModel = .init(@embedFile("plan-week.jsonl"), &scratch);
@@ -5052,17 +4763,12 @@ These names compile, but they don't do anything yet. This list is from
   }
   ```
 
-- **The journal of an agent's runs, `zui_assist.Journal`**: an
-  application's `zuiJournal` names its domains, checked by
-  `zui_assist.checkJournal`: plain data is taken by name, its schema
-  written once, and anything else by its own `zuiSnapshot` and
-  `zuiRestore`, rows by a `u64` key. A run's domains are taken before
-  and after it, its steps recorded, and `takeBack` undoes it whole or
-  takes back one domain or one row, in this session or from the run's
-  bytes in another, asking before it overwrites what changed since, and
-  journaling itself as the person's run. Nothing calls it yet: the
-  runner of plans and actions, the storage that keeps runs for days and
-  the history page are to come.
+- **The journal of an agent's runs, `zui_assist.Journal`**: it records a
+  run's domains and steps, and `takeBack` undoes the run, one domain or
+  one row. Nothing calls it yet: the runner of plans and actions, the
+  storage that keeps runs, and the history page are to come.
+
+  `src/journal.zig`
 
   ```zig
   const Vessel = struct { id: u64, berth: u8 = 0 };
@@ -5076,58 +4782,12 @@ These names compile, but they don't do anything yet. This list is from
   pub fn zuiJournal(app: *App) struct { vessels: *VesselTable } {
       return .{ .vessels = &app.vessels };
   }
-
-  var journal: zui_assist.Journal(App, .{ .application_name = "Harbour" }) = try .init(gpa);
-  _ = try journal.beginRun(.{ .agent_id = 3, .agent_name = "Claude Code", .what = "Berth the arrivals" });
-  journal.touch(app, .vessels);
-  app.berthArrivals();
-  const run = journal.endRun(app, .done, now_ns);
-
-  try journal.open(run);
-  _ = try journal.takeBack(app, .{ .item = .{ .domain = .vessels, .key = harbour_light } }, .{});
   ```
 
 - **The profiler's later parts**: `zui-profile record` and `run`, and
-  the reports' startup and closing, are to come; `zui-profile` names
-  addresses only from DWARF, and on Windows nothing is sampled yet.
+  the reports' startup and closing, are to come. `zui-profile` reads
+  symbols only from DWARF, and nothing is sampled on Windows yet.
 
-- **Still to come**: Multi-line text editing, the inspector over the
-  wire, and more hosts (Linux and web; macOS later).
-
-<a id="dx"></a>
-
-## 09. How the DX is coming along
-
-### Working well
-
-- The declaration API is small: four calls and struct literals cover
-  most layouts, and `defer ui.close()` keeps helpers tidy.
-- Mistakes surface at compile time with exact, actionable messages, down
-  to a misspelled inspector option.
-- No surprises at run time: no allocation after init, limits that draw
-  what fits and say which number to raise, and zui_app reports each one
-  once.
-- Sources are a clean answer to async data in immediate mode. Reading
-  records demand, the loader starts work, and nobody blocks.
-- Testing is unusually strong: tests by id that don't depend on fonts,
-  golden snapshots, record and replay, and conformance suites for
-  backends.
-
-### Rough edges
-
-- Writing UI by hand in core is verbose. Nested
-  `.layout = .{ .sizing = .{ .width = ... } }` literals pile up, and
-  static styles are the main relief today.
-- Interactive elements take three steps: declare, query by id, then pick
-  colors from the state yourself. Widgets hide it, but there is nothing
-  in between.
-- `labeledRow` leaves you to close the row, an asymmetry that's easy to
-  get wrong.
-- Only the GPU and CPU renderers draw gradients, shadows and transforms
-  so far; the terminal renderer shows a gradient as one flat color and
-  no shadow, and draws an element as laid out. Only the GPU renderers
-  blur a backdrop or draw a material; the others draw its tint or its
-  fallback background.
-- There are no samples yet. Start an app with `zig build new`; the tour,
-  in `apps/tour/`, which every renderer and host runs, is the fullest
-  reference.
+- **Still to come**: multi-line text editing, and hosts for macOS, iOS
+  and Android, which run their own loop through `zuiRun` as the web host
+  does.

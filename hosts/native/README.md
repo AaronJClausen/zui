@@ -28,6 +28,9 @@ const App = struct {
 };
 ```
 
+A host reports data dragged over its window as `drag_over` events. `Ui`
+ignores them and keeps `data_dropped`.
+
 The host must not move between `init` and `deinit`, since its window
 thread (on Windows) and the compositor's listeners (on Linux) hold a
 pointer to it, as does the Linux host's signal handler. `forced_scale`,
@@ -70,7 +73,7 @@ starts:
 | `zig build profile-viewer` | run the [profile viewer](../../apps/profile/README.md) on a trace, drawn by the renderer the tour is: `-- <trace> [<report.json>]`, the report beside the trace by default; `-- --screen <name>` starts on a screen, `-- --frames <n>` quits after `n` frames, and `-- --visit-every-screen 30` shows every screen for 30 frames and quits, failing unless every frame was clean. It installs `zui-profile-viewer`, which `zui-profile view` starts |
 | `zig build material` | show the system material, or its fallback; `-- --transient` asks for Acrylic, `-- --no-system-material` shows the fallback, `-- --check` reports a hidden window's material and quits, `-- --frames 120` quits after 120 frames, `-- --screenshot <path>` saves what the screen shows and quits (Windows) |
 | `zig build hdr` | show HDR white beside SDR white; `-- --measure` reads them back off the desktop and quits (Windows) |
-| `zig build remote` | run the tour in another process and draw it here, over `zui_wire`; `-- --check <path.bmp>` switches screens, saves the window and quits, `-- --serve <port>` runs only the tour, `-- --connect <port>` only the viewer (Windows) |
+| `zig build remote` | run the tour in another process and draw it here, over `zui_wire`; `-- --check <path.bmp>` switches screens, saves the window and quits, `-- --serve <port>` runs only the tour, `-- --connect <port>` only the viewer; Windows only |
 | `zig build theme` | a window styled by a theme file, restyled when it changes; `-- --theme <path>` watches another file, `-- --check` scripts it and prints the frame it restyled in |
 | `zig build accessible` | `zui_widgets` controls for Narrator and Accessibility Insights; `-- --frames 30` quits after 30 frames (Windows) |
 | `zig build services` | every host service from buttons, each answer shown; `-- --check` runs it against the fake and prints that every service answered; it needs a desktop session, which CI has not |
@@ -95,17 +98,17 @@ still succeed.
 message loop runs on a thread of its own, so a window keeps drawing
 while the user drags its edges or moves it. It:
 
-- opens many windows (`zui_capabilities.windows = .many`): `init` opens
-  `.main`, and `zuiOpenWindow(options)` up to `Host.max_windows - 1`
-  more, each with an id never given twice, its own events, scale,
-  requests, chrome regions, accessibility bridge and menu bar, polled by
-  its id; `zuiCloseWindow(window)` closes any of them, `.main` included.
-  One wait covers them all. A message-only window anchors the window
-  thread and owns the clipboard and the notification icon, so every
-  service keeps working whichever windows are open, and the console's
-  terminate and low memory reach every window. Input for a window ends
-  every wait until that window is polled, whichever window is polled
-  first;
+- opens up to four windows (`Host.max_windows`;
+  `zui_capabilities.windows = .many`): `init` opens `.main`, and
+  `zuiOpenWindow(options)` up to `Host.max_windows - 1` more, each with
+  an id never given twice, its own events, scale, requests, chrome
+  regions, accessibility bridge and menu bar, polled by its id;
+  `zuiCloseWindow(window)` closes any of them, `.main` included. One
+  wait covers them all. A message-only window anchors the window thread
+  and owns the clipboard and the notification icon, so every service
+  keeps working whichever windows are open, and the console's terminate
+  and low memory reach every window. Input for a window ends every wait
+  until that window is polled, whichever window is polled first;
 - reports per-monitor scale (per-monitor DPI awareness v2), keeping the
   window's size in layout units when it moves to a monitor of another
   DPI;
@@ -267,18 +270,19 @@ buffer's size in pixels). It reads and dispatches the compositor's
 events on the thread that polls it, since a Wayland client has no modal
 loop to escape. So far it:
 
-- opens many windows (`zui_capabilities.windows = .many`): `init` opens
-  `.main`, and `zuiOpenWindow(options)` up to `Host.max_windows - 1`
-  more, returning once the compositor has configured it, each with an id
-  never given twice, its own surface, events, scale, requests and chrome
-  regions, polled by its id; `zuiCloseWindow(window)` destroys any of
-  them, `.main` included. The pointer's events reach the window whose
-  surface it entered, keys the one with the keyboard's focus, a drop the
-  one the drag entered and an input method's text the one with the
-  text-input focus. The seat, the clipboard, the watches and the
-  services belong to the host, so they keep working whichever windows
-  are open, and a terminate request, the system sleeping and the
-  desktop's settings reach every window. One wait covers them all;
+- opens up to four windows (`Host.max_windows`;
+  `zui_capabilities.windows = .many`): `init` opens `.main`, and
+  `zuiOpenWindow(options)` up to `Host.max_windows - 1` more, returning
+  once the compositor has configured it, each with an id never given
+  twice, its own surface, events, scale, requests and chrome regions,
+  polled by its id; `zuiCloseWindow(window)` destroys any of them,
+  `.main` included. The pointer's events reach the window whose surface
+  it entered, keys the one with the keyboard's focus, a drop the one the
+  drag entered and an input method's text the one with the text-input
+  focus. The seat, the clipboard, the watches and the services belong to
+  the host, so they keep working whichever windows are open, and a
+  terminate request, the system sleeping and the desktop's settings
+  reach every window. One wait covers them all;
 - reports the scale the compositor prefers: fractional
   (`wp_fractional_scale_v1`, in 120ths) where it also offers
   `wp_viewporter`, the buffer drawn at physical pixels and the viewport
@@ -534,19 +538,20 @@ each window's `x11` surface (the Xlib `Display` and the window's id, at
 the window's size in pixels), and reads and dispatches the server's
 events on the thread that polls it. So far it:
 
-- opens many windows (`zui_capabilities.windows = .many`): `init` opens
-  `.main`, and `zuiOpenWindow(options)` up to `Host.max_windows - 1`
-  more, each with an id never given twice, its own X window, events,
-  requests, cursor, chrome regions and drag, polled by its id;
-  `zuiCloseWindow(window)` destroys any of them, `.main` included, and
-  `WM_DELETE_WINDOW` closes only the window it names. Each X event names
-  its window: the pointer's reach the window it entered or pressed in,
-  keys the one with the keyboard's focus, which the input method
-  follows, and a drop the one it was dropped on. The clipboard is owned
-  by an unmapped input-only window of the host's own, so it keeps
-  working whichever windows are open, and a terminate request, the
-  system sleeping and the desktop's settings reach every window. The
-  scale is the screen's, so every window has the same;
+- opens up to four windows (`Host.max_windows`;
+  `zui_capabilities.windows = .many`): `init` opens `.main`, and
+  `zuiOpenWindow(options)` up to `Host.max_windows - 1` more, each with
+  an id never given twice, its own X window, events, requests, cursor,
+  chrome regions and drag, polled by its id; `zuiCloseWindow(window)`
+  destroys any of them, `.main` included, and `WM_DELETE_WINDOW` closes
+  only the window it names. Each X event names its window: the pointer's
+  reach the window it entered or pressed in, keys the one with the
+  keyboard's focus, which the input method follows, and a drop the one
+  it was dropped on. The clipboard is owned by an unmapped input-only
+  window of the host's own, so it keeps working whichever windows are
+  open, and a terminate request, the system sleeping and the desktop's
+  settings reach every window. The scale is the screen's, so every
+  window has the same;
 - opens each window at the requested size in layout units, titled
   through `_NET_WM_NAME` and `WM_NAME`, of class `zui`, with min and max
   sizes for one that is not resizable, and unmapped for
@@ -718,7 +723,10 @@ its level. Each offers the pattern that stands for what it does: Toggle
 on a checkbox, ExpandCollapse on a dropdown or disclosure, RangeValue on
 a slider, Value on a text field or dropdown, SelectionItem on an option
 or radio, Selection on a list, Scroll on a scroll container, Window on a
-dialog, and Invoke on what is left that clicks.
+dialog, and Invoke on what is left that clicks. A scroll container
+reports its view as `SemanticNode.scroll`, a `SemanticScroll` of the
+view's offset, its content's size, its viewport's size and its axes,
+which Scroll reads its percentages and view size from.
 
 A client's requests arrive in the next record as the actions that answer
 them: Invoke, Toggle, Expand, Collapse and Select as `invoke`, answered
@@ -1059,15 +1067,16 @@ cannot run the script and quits without failing.
 
 ## The tour in another process
 
-`zig build remote` runs the same tour in a second process, declared for
-the GPU renderer that draws it here and measured in the same fonts,
-added in the same order, so the stream's fingerprint matches, on
-`zui_wire`'s host and renderer, and draws it here: a `zui_wire.Client`
-joins this host and the GPU renderer to it over a loopback TCP
-connection, sending this window's input and drawing the frames that come
-back, each written as the changes from the one before. A frame's chrome
-regions come with it and are handed to this host, so a remote window can
-draw its own title bar. Closing the window ends the tour's process.
+On Windows only, `zig build remote` runs the same tour in a second
+process, declared for the GPU renderer that draws it here and measured
+in the same fonts, added in the same order, so the stream's fingerprint
+matches, on `zui_wire`'s host and renderer, and draws it here: a
+`zui_wire.Client` joins this host and the GPU renderer to it over a
+loopback TCP connection, sending this window's input and drawing the
+frames that come back, each written as the changes from the one before.
+A frame's chrome regions come with it and are handed to this host, so a
+remote window can draw its own title bar. Closing the window ends the
+tour's process.
 
 ```sh
 zig build remote                         # the tour runs in a second process; this one draws it

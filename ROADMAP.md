@@ -179,7 +179,6 @@ last package has landed.
 | `16-defects:58-shared-message` | `gpu/`, `gpu/gl/`, `gpu/vulkan/`, `gpu/direct3d/`, `gpu/webgl/` | | |
 | `16-defects:59-shared-card-drawing` | `gpu/gl/`, `gpu/vulkan/`, `gpu/direct3d/`, `core/zui_testing/` | | |
 | `16-defects:60-shared-counting-allocator` | `core/zui_testing/`, `core/bench/`, `draw/bench/`, `apps/profile/` | | |
-| `16-defects:61-feature-tour-gpu` | `docs/feature-tour.md`, `docs/feature-tour.html` | | |
 | `16-defects:62-windows-watched-names` | `hosts/native/` | | waiting on Windows: its file-watch test of a lone surrogate |
 | `16-defects:63-gpu-contract-checks` | `gpu/`, `gpu/gl/`, `gpu/vulkan/`, `gpu/direct3d/`, `gpu/webgl/`, `SPEC.md` | | waiting on Windows: `test` and `conformance` in `gpu/direct3d/`, also with WARP; and the nightly full matrix |
 | `16-defects:64-gpu-test-support` | `gpu/`, `gpu/gl/`, `gpu/vulkan/`, `gpu/direct3d/`, `CLAUDE.md` | `16-defects:63-gpu-contract-checks` | waiting on Windows: `conformance` in `gpu/direct3d/` and Vulkan's Win32 window |

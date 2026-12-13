@@ -2,8 +2,7 @@
 
 `zui_test_card` is a small, fixed application every backend draws, built
 for the checks that run it: the picture a station broadcasts so every
-receiver can be compared against it and its faults show
-([docs/plans/test-card.md](../../docs/plans/test-card.md)).
+receiver can be compared against it and its faults show.
 
 ```zig
 const App = zui_test_card.App(.{ .Host = zui_host.Host, .Renderer = zui_gpu_renderer.Default, .Text = zui_truetype.Text, .renderer_name = "gpu" });

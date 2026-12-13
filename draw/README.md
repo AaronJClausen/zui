@@ -9,8 +9,9 @@ on the processor. Pure Zig, importing only `zui`, `zui_async` and
 `zui_glyphs`, for every target the core builds for,
 `wasm32-freestanding` among them. The scene builder and the CPU
 reference, with its renderer for `offscreen` surfaces, are here; the GPU
-contract comes next (`18-gpu:01-contract`), and no window's renderer
-draws through it yet.
+contract is `zui_gpu` (`gpu/`), and the GPU renderer (`renderers/gpu/`)
+and the CPU renderer (`renderers/cpu/`) draw windows through the scene
+builder.
 
 ```zig
 const zui_draw = @import("zui_draw");
@@ -75,8 +76,9 @@ renderer draws what lies there blurred before the tint's rectangle, and
 whether it draws `paths` as segments and bands; without, each path is
 drawn as rectangles, a fill's runs a pixel tall and a stroke's dots,
 listed in `Diagnostics.lowered` as `path`. The defaults draw everything
-but blurs and paths, which no GPU backend draws yet; the CPU reference
-builds with `materials` false and `paths` true.
+but blurs and paths. The GPU renderer asks for blurs where its device
+renders `rgba16_float`, and not for paths, which it does not declare;
+the CPU reference builds with `materials` false and `paths` true.
 
 **Paths.** `buildWithPaths` flattens each `path` command through the
 core's `zui.paths.Flattening`, so a path is drawn where the core hits

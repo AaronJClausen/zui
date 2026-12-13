@@ -1,20 +1,17 @@
 # Benchmarking and profiling
 
-`zig build bench` times every scenario, `zig build counts` counts its
-instructions under Callgrind, which no machine's noise can move, and
-`zig build bench-compare -- <base>` judges a change in time between two
-commits on one machine, which two runs of `bench` cannot;
-[development.md](development.md#the-roots-steps) lists their flags. This
-page is how to get numbers worth trusting out of them.
+How to profile an application, and how to get numbers worth trusting out
+of `bench`, `counts` and `bench-compare`, whose flags
+[development.md](development.md#the-roots-steps) lists.
 
 ## Profiling
 
-This section is for an application built on zui: how to see where its
-frames go, and why it wakes when it should sleep. Every frame passes
-through one tracer, `Config.features.Tracer`, which zui calls at the
-start and end of each step of `beginFrame` and `endFrame`. Tracy is one
-tracer, `zui_debug`'s inspector times zones with another, and an
-application can write its own.
+How to see where an application's frames go, and why it wakes when it
+should sleep. Every frame passes through one tracer,
+`Config.features.Tracer`, which zui calls at the start and end of each
+step of `beginFrame` and `endFrame`. Tracy is one tracer, `zui_debug`'s
+inspector times zones with another, and an application can write its
+own.
 
 ### Tracing into Tracy
 
@@ -76,27 +73,10 @@ tracy-csvexport app.tracy         # each zone's count, total, mean, minimum and 
 `zig build tour -Dzui-tracy=true`, run from `hosts/native/`, is the tour
 traced this way.
 
-These are the zones zui emits, the `zui.TraceZone` values. The steps
-nest in `begin_frame` and `end_frame`:
-
-| Zone | Covers |
-|---|---|
-| `begin_frame` | all of `beginFrame` |
-| `wait_for_frame` | waiting for a frame the renderer has released, when every frame in flight is still held |
-| `evict_state` | dropping the state of elements no longer declared |
-| `apply_events` | applying the record's input events |
-| `swap_sources` | taking what each source published; only when `Sources` has a field |
-| `relay` | handing the record to a relay listener, such as a session being recorded; only while one is attached |
-| `end_frame` | all of `endFrame` |
-| `measure_text` | measuring, through the text contract, text that is in no cache |
-| `fit_widths` | each element's width from its content, children first |
-| `distribute_widths` | growing and shrinking children to their parent's width |
-| `wrap_text` | breaking text into lines at its final width |
-| `fit_heights` | each element's height from its content, children first |
-| `distribute_heights` | growing and shrinking children to their parent's height |
-| `position` | placing each element |
-| `emit` | writing the render commands, lowering what the renderer does not draw |
-| `sort_layers` | ordering the commands by layer; only when a frame draws outside layer 0 |
+`zui.TraceZone` lists the zones, and `begin_frame` and `end_frame`
+enclose the rest. `wait_for_frame` is long when the renderer still holds
+every frame in flight, and `sort_layers` appears only when a frame needs
+sorting.
 
 The application's own declaration is no zone: in Tracy it is the gap
 between `begin_frame` and `end_frame`. A frame that is slow in
@@ -152,9 +132,8 @@ A tracer is a struct with two plain functions. `zuiBegin` takes the zone
 at comptime and returns a span of any type; `zuiEnd` takes exactly that
 span. There is no tracer value: both are called on the thread running
 the frame, zones nest, and whatever the tracer keeps lives in its
-container's variables. A mistake in either signature is a compile error
-naming it. With `Tracer = void`, the default, no tracing code is
-analyzed at all.
+container's variables. With `Tracer = void`, the default, no tracing
+code is analyzed at all.
 
 This one logs each frame that takes longer than its budget, from the
 start of `beginFrame` to the end of `endFrame`, declaration included:
@@ -193,12 +172,7 @@ SlowFrameLog.clock = io;
 ### The inspector and its zone timer
 
 `zui_debug.Inspector(Ui)` is a panel the application declares over its
-own UI. It lists the last frame's diagnostics (each limit exceeded and
-what the frame needed, the first element dropped, duplicate ids, an
-unbalanced tree, refused publishes), the fallbacks in effect, the time
-each zone took, the element tree, and the layout and decoration of the
-element under the pointer. Its context needs a `Config.Text`, which
-draws the panel.
+own UI. Its context needs a `Config.Text`, which draws the panel.
 
 Zone times come from `zui_debug.ZoneTimer(Inner)`, a tracer that times
 each zone and passes it on to `Inner`: `zui_tracy.Tracer` to trace into
@@ -276,29 +250,16 @@ publishes faster than it needs to. `.at` comes from the earliest
 `ui.requestFrameAt`, such as a caret's blink. `zui_app` logs each limit
 exceeded, the first time it happens in a run, through `Options.notify`.
 
-To measure idling, do what the tour's `--measure-idle` does: after a few
-seconds of warm-up, read the process's CPU time (`getrusage` on Linux
-and macOS, `GetProcessTimes` on Windows) at a frame asked for with
-`ui.requestFrameAt`, again ten seconds later, and count the frames
-between. An idle application declares no frame in that time, and zui's
-budget for it is 0% CPU. Run from `hosts/native/`,
-`zig build tour -- --measure-idle` prints the tour's.
+To measure the tour's idle CPU time, run
+`zig build tour -- --measure-idle` in `hosts/native/`.
 
-### What a zone of `zui_profile` costs
+## What a zone of `zui_profile` costs
 
-`zig build profile-zone-cost` builds a small program in ReleaseFast with
-the collector on, starts a run into memory, and prints the clock it
-reads, its ticks per nanosecond, and what one zone costs, its begin and
-end recorded: the median of the ten batches of a hundred empty zones
-that `init` times, which the analyzer subtracts from every zone. It
-prints the same with no counters and no sampling, and, where the
-counters can be read, with `suggested_counters`, with each counter
-alone, and with `suggested_counters` read by a system call in place of
-`rdpmc`, from the second thousand zones `init` times. SPEC.md §20.2
-holds a zone without counters under 20 ns; a zone with counters has no
-budget, and both reports state its cost in benchmarking mode, so put the
-machine in it first (*Quieting the machine*, below): Turbo Boost off and
-the `performance` governor on every core. Then:
+`zig build profile-zone-cost` prints what one zone costs, its begin and
+end recorded, with and without counters. Put the machine in benchmarking
+mode first ([Quieting the machine](#quieting-the-machine)): SPEC.md
+§20.2 holds a zone without counters under 20 ns, and a zone with
+counters has no budget.
 
 ```sh
 cat /sys/devices/system/cpu/intel_pstate/no_turbo            # 1: Turbo Boost is off
@@ -306,39 +267,24 @@ cat /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor | sort -u   # performa
 zig build profile-zone-cost
 ```
 
-On an i9-10900K in normal mode, a zone costs about 51 ticks of the
-timestamp counter, which counts at 3.7 GHz: 13.8 ns. With
-`suggested_counters` read by `rdpmc` it costs about 600 ticks, 162 ns;
-with one counter alone, about 45 ns; and with `suggested_counters` read
-by a system call, about 750 ns. In benchmarking mode, where the core
-runs nearer the counter's rate, the same zone costs about 69 ticks, 18.6
-ns; with `suggested_counters` by `rdpmc` 220 ns, with one counter alone
-about 62 ns, and by a system call about 1,020 ns.
-
-### Measuring a change
+## Measuring a change
 
 A profile shows where time goes; whether a change made a frame faster
 needs a measurement that the machine's noise cannot fake:
 
 - pin the process to one core (`taskset -c 2` on Linux,
   `start /affinity 4` on Windows) and keep other work off it;
-- fix the CPU frequency, as [the next section](#quieting-the-machine)
-  describes;
+- fix the CPU frequency, as
+  [Quieting the machine](#quieting-the-machine) describes;
 - run the two builds alternately, A, B, A, B, many times, never all of
   one and then all of the other, and compare the medians of the same
   measure, such as `ZoneTimer`'s frame times over the same input;
 - compare the zones, not only the whole frame, to see where a change
   lands.
 
-A change to zui itself is measured with zui's own steps:
-`zig build bench-compare -- <base>` alternates two commits, pinned to
-the highest-numbered logical CPU or the one `--core` names, and judges
-each scenario's change against the machine's noise, and
-`zig build counts` counts instructions under Callgrind, which no noise
-can move: its executable is built for one CPU model, `x86_64_v3`, and
-simulates caches of a fixed geometry, so its counts match on every
-machine. [development.md](development.md#the-roots-steps) lists their
-flags, and the sections below how to trust their numbers.
+For zui itself, `zig build bench-compare -- <base>` and
+`zig build counts` do this; their flags are in
+[development.md](development.md#the-roots-steps).
 
 The drawing stage is measured from its own package, since the core never
 names it: from `draw/`, `zig build bench` times only the scene builder's
@@ -391,25 +337,9 @@ budgets hold.
 
 ## What a build spends its time on
 
-A test binary or an application that is slow to compile is measured with
-`tools/time_report.py`, which runs one compilation with the compiler's
-`--time-report` and prints its CPU time in semantic analysis, code
-generation and linking, then the declarations and files that took the
-longest, each declaration with the number of times it was analysed. Give
-it the compiler's command, which `zig build <step> --verbose` prints for
-each compilation it runs, so make an edit first if the step is cached:
-
-```sh
-zig build test-unit-2 --verbose 2>&1 | grep -- '-Mroot=[^ ]*zui_widgets.zig' > command.txt
-python3 tools/time_report.py --top 10 -- $(cat command.txt)
-```
-
-`--sema-only` ranks by semantic analysis alone and skips code
-generation. Comptime work is charged to the declaration that runs it, so
-a generic function analysed thousands of times, once per comptime
-argument, stands at the top: `DesignSkin.styled`, which took its part at
-comptime, was 94 of the widgets' tests' 101 s until
-`16-defects:13-test-compile-time`.
+`tools/time_report.py` prints where one compilation spends its time, by
+declaration and file; `python3 tools/time_report.py --help` shows how to
+run it.
 
 ## Quieting the machine
 
@@ -428,11 +358,9 @@ powercfg /setacvalueindex scheme_current sub_processor PROCTHROTTLEMAX 100
 powercfg /setactive scheme_current
 ```
 
-The first line picks the High Performance plan. A boost mode of 0 turns
-Turbo Boost off, and a maximum processor state of 100% leaves the clock
-free to reach its base frequency, which a lower cap would hold it under.
-This is the change `zui-profile setup` makes, and `zui-profile restore`
-puts back what it found.
+`SCHEME_MIN` is the High Performance plan, boost mode 0 turns Turbo
+Boost off, and a maximum processor state of 100% lets the clock reach
+its base frequency. `zui-profile setup` makes this change.
 
 On Linux:
 
@@ -453,16 +381,9 @@ on this setup are judged against its own noise.
 
 ### With `zui-profile setup`
 
-`zui-profile setup`, built from [`profile/`](../profile/README.md),
-makes the first changes above for you and puts them back afterwards. It
-reads Turbo Boost, each core's governor and the power source on Linux,
-and the power plan, its boost mode and the processor's cap on Windows;
-says what it would change and why; saves what it found; and, once you
-answer yes, writes the changes through `sudo tee` on Linux or an
-elevated copy of itself on Windows, both named before it asks. Then it
-lists what it cannot change: the busy processes, the compositor, and the
-thermal limits and throttling. `zui-profile restore` puts every value
-back:
+`zui-profile setup`, built from
+[`profile/`](../profile/README.md#setup), makes the first changes above
+for you; `zui-profile restore` puts every value back:
 
 ```sh
 cd profile && zig build
@@ -487,20 +408,5 @@ zig build bench-install -Dtarget=aarch64-linux                      # or build f
 zig build bench-report -- ~/zui-results
 ```
 
-Each result lands in `<dir>/<machine fingerprint>/<commit>.json`, with
-the OS and its version, the CPU, its cores and caches, the target the
-benchmark was built for, and the power settings. `bench-report` divides
-each machine's times by its own box tree's, phase by phase, and lists
-the scenarios whose relative cost differs most between machines: the
-ones a platform treats differently.
-
-Hardware counters come from `perf_event_open` on Linux, on x86-64 and
-ARM alike, but only on bare metal: WSL2, Docker on Windows and GitHub's
-hosted runners hide them. Windows has no public user-mode API for them:
-Windows Performance Recorder can record them into a trace, from an
-administrator prompt (`wpr -pmcsources` lists the counters a profile can
-name), and Intel VTune and AMD uProf read them too. `bench` then records
-the time and the clock speed alone.
-
-On macOS, they come from the private kperf framework and need `sudo`, as
-the macOS fork of poop reads them; `--counters` does not read them yet.
+Hardware counters need Linux on bare metal; where they cannot be read,
+`bench` records the time and the clock speed alone.
