@@ -18,10 +18,10 @@ test "every scene of the test card, drawn by Vulkan, is its approved image withi
         try card.draw(scene, draws);
         const distance = try card.distanceFromApproved(testing.allocator, approved.of(@tagName(scene)));
         if (!distance.passes()) failed = true;
-        if (failed or report_distances) distance.report(scene, card.backend.zuiCapabilities());
+        if (failed or print_distance_of_passing_scenes) distance.report(scene, card.backend.zuiCapabilities());
     }
     if (failed) return error.TestUnexpectedResult;
     try testing.expectEqual(0, card.backend.validationErrorCount());
 }
 
-const report_distances = false;
+const print_distance_of_passing_scenes = false;
