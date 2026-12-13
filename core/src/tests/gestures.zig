@@ -14,21 +14,19 @@ const button: zui.Id = .of("button");
 const slider: zui.Id = .of("slider");
 const map: zui.Id = .of("map");
 
-fn fixed(width: f32, height: f32) zui.Layout {
-    return .{ .sizing = .{ .width = .fixed(width), .height = .fixed(height) } };
-}
+const fixedLayout = support.fixedLayout;
 
 /// A 200×300 list that scrolls vertically over 1,100 units of rows: a
 /// carousel 100 tall at the top, scrolling horizontally over five 150-wide
 /// cards, then a button and a slider 50 tall each, then filler.
 fn feed(ui: *Ui) void {
     ui.open(.{ .id = list, .scroll = .{}, .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .fixed(200), .height = .fixed(300) } } });
-    ui.open(.{ .id = carousel, .scroll = .{ .horizontal = true, .vertical = false }, .layout = fixed(200, 100) });
-    for (0..5) |_| ui.box(.{ .layout = fixed(150, 100) });
+    ui.open(.{ .id = carousel, .scroll = .{ .horizontal = true, .vertical = false }, .layout = fixedLayout(200, 100) });
+    for (0..5) |_| ui.box(.{ .layout = fixedLayout(150, 100) });
     ui.close();
-    ui.box(.{ .id = button, .interactive = true, .layout = fixed(200, 50) });
-    ui.box(.{ .id = slider, .gestures = .{ .pan = .horizontal }, .layout = fixed(200, 50) });
-    for (0..9) |_| ui.box(.{ .layout = fixed(200, 100) });
+    ui.box(.{ .id = button, .interactive = true, .layout = fixedLayout(200, 50) });
+    ui.box(.{ .id = slider, .gestures = .{ .pan = .horizontal }, .layout = fixedLayout(200, 50) });
+    for (0..9) |_| ui.box(.{ .layout = fixedLayout(200, 100) });
     ui.close();
 }
 
@@ -170,8 +168,8 @@ test "the mouse scrolls a list with the wheel, not by dragging" {
 
 /// A 400×300 map that pans on both axes, with a pin button on it.
 fn mapView(ui: *Ui) void {
-    ui.open(.{ .id = map, .gestures = .{ .pan = .both }, .layout = fixed(400, 300) });
-    ui.box(.{ .id = button, .interactive = true, .layout = fixed(40, 40) });
+    ui.open(.{ .id = map, .gestures = .{ .pan = .both }, .layout = fixedLayout(400, 300) });
+    ui.box(.{ .id = button, .interactive = true, .layout = fixedLayout(40, 40) });
     ui.close();
 }
 
@@ -231,7 +229,7 @@ test "without the feature, gestures are ignored and a touch drag scrolls nothing
         const events: []const zui.Event = if (frame_number == 1) &.{ down(1, .{ 100, 200 }), move(1, .{ 100, 150 }) } else &.{};
         ui.beginFrame(&.{ .params = .{ .now = now, .viewport = .{ 800, 600 } }, .events = events });
         ui.open(.{ .id = list, .scroll = .{}, .gestures = .{ .pan = .both }, .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .fixed(200), .height = .fixed(300) } } });
-        ui.box(.{ .layout = fixed(200, 1000) });
+        ui.box(.{ .layout = fixedLayout(200, 1000) });
         ui.close();
         if (frame_number == 2) {
             try testing.expectEqual([2]f32{ 0, 0 }, ui.scrollOffset(list));
@@ -251,8 +249,8 @@ const place: zui.Id = .of("place");
 fn atlasView(ui: *Ui) void {
     ui.open(.{ .id = atlas, .gestures = .{ .pan = .both, .zoom = true }, .layout = .{ .sizing = .{ .width = .fixed(400), .height = .fixed(400) }, .padding = .all(100) } });
     ui.open(.{ .id = places, .scroll = .{}, .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .fixed(200), .height = .fixed(200) } } });
-    ui.box(.{ .id = place, .interactive = true, .layout = fixed(200, 50) });
-    ui.box(.{ .layout = fixed(200, 550) });
+    ui.box(.{ .id = place, .interactive = true, .layout = fixedLayout(200, 50) });
+    ui.box(.{ .layout = fixedLayout(200, 550) });
     ui.close();
     ui.close();
 }
@@ -436,10 +434,10 @@ const dialog: zui.Id = .of("dialog");
 fn photoActions(ui: *Ui) void {
     ui.open(.{ .id = dialog, .focus_scope = true, .layout = .{ .direction = .top_to_bottom } });
     ui.open(.{});
-    ui.box(.{ .id = single, .focusable = true, .layout = fixed(100, 40) });
-    ui.box(.{ .id = double, .focusable = true, .gestures = .{ .double_tap = true }, .layout = fixed(100, 40) });
+    ui.box(.{ .id = single, .focusable = true, .layout = fixedLayout(100, 40) });
+    ui.box(.{ .id = double, .focusable = true, .gestures = .{ .double_tap = true }, .layout = fixedLayout(100, 40) });
     ui.close();
-    ui.box(.{ .id = held, .gestures = .{ .long_press = true }, .layout = fixed(200, 50) });
+    ui.box(.{ .id = held, .gestures = .{ .long_press = true }, .layout = fixedLayout(200, 50) });
     ui.close();
 }
 
@@ -713,10 +711,10 @@ const tool: zui.Id = .of("tool");
 /// recognizer, holding a 50×50 tool button, then filler.
 fn sketchbook(ui: *Ui) void {
     ui.open(.{ .id = list, .scroll = .{}, .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .fixed(200), .height = .fixed(300) } } });
-    ui.open(.{ .id = canvas, .gestures = .{ .custom = true }, .layout = fixed(200, 200) });
-    ui.box(.{ .id = tool, .interactive = true, .layout = fixed(50, 50) });
+    ui.open(.{ .id = canvas, .gestures = .{ .custom = true }, .layout = fixedLayout(200, 200) });
+    ui.box(.{ .id = tool, .interactive = true, .layout = fixedLayout(50, 50) });
     ui.close();
-    ui.box(.{ .layout = fixed(200, 800) });
+    ui.box(.{ .layout = fixedLayout(200, 800) });
     ui.close();
 }
 
@@ -779,7 +777,7 @@ fn pinchFrame(harness: *Harness, events: []const zui.Event, decision: Decision) 
         },
         else => {},
     };
-    ui.box(.{ .id = board, .gestures = .{ .zoom = true, .custom = true }, .layout = fixed(400, 400) });
+    ui.box(.{ .id = board, .gestures = .{ .zoom = true, .custom = true }, .layout = fixedLayout(400, 400) });
     _ = try harness.end();
     return ui;
 }

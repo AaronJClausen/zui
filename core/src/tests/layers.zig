@@ -6,13 +6,9 @@ const testing = std.testing;
 const Ui = support.Ui;
 const expectRect = support.expectRect;
 
-fn fixed(width: f32, height: f32) zui.Layout {
-    return .{ .sizing = .{ .width = .fixed(width), .height = .fixed(height) } };
-}
+const fixedLayout = support.fixedLayout;
 
-fn fixedColumn(width: f32, height: f32) zui.Layout {
-    return .{ .direction = .top_to_bottom, .sizing = .{ .width = .fixed(width), .height = .fixed(height) } };
-}
+const fixedColumn = support.fixedColumn;
 
 test "clipping emits a clip pair and skips what is fully hidden" {
     var harness: support.Harness = .{};
@@ -21,9 +17,9 @@ test "clipping emits a clip pair and skips what is fully hidden" {
 
     const ui = harness.begin();
     ui.open(.{ .layout = fixedColumn(100, 50), .clip = .both });
-    ui.box(.{ .layout = fixed(100, 40), .decoration = .{ .background = .rgb(0x111111) } });
-    ui.box(.{ .layout = fixed(100, 40), .decoration = .{ .background = .rgb(0x222222) } }); // half visible
-    ui.box(.{ .layout = fixed(100, 40), .decoration = .{ .background = .rgb(0x333333) } }); // fully below the clip
+    ui.box(.{ .layout = fixedLayout(100, 40), .decoration = .{ .background = .rgb(0x111111) } });
+    ui.box(.{ .layout = fixedLayout(100, 40), .decoration = .{ .background = .rgb(0x222222) } }); // half visible
+    ui.box(.{ .layout = fixedLayout(100, 40), .decoration = .{ .background = .rgb(0x333333) } }); // fully below the clip
     ui.close();
 
     var buffer: [512]u8 = undefined;
@@ -43,7 +39,7 @@ test "nested clips are intersected before they are emitted" {
 
     const ui = harness.begin();
     ui.open(.{ .layout = .{ .sizing = .{ .width = .fixed(100), .height = .fixed(100) }, .padding = .{ .left = 50 } }, .clip = .both });
-    ui.box(.{ .layout = fixed(100, 20), .clip = .both });
+    ui.box(.{ .layout = fixedLayout(100, 20), .clip = .both });
     ui.close();
 
     var buffer: [512]u8 = undefined;
@@ -61,7 +57,7 @@ test "clipping one axis leaves the other to the enclosing clip" {
     try harness.init();
     defer harness.deinit();
 
-    harness.begin().box(.{ .layout = fixed(100, 20), .clip = .horizontal });
+    harness.begin().box(.{ .layout = fixedLayout(100, 20), .clip = .horizontal });
     var buffer: [512]u8 = undefined;
     try testing.expectEqualStrings("clip 0 0 100 600\nclip_end\n", try support.snapshot(try harness.end(), &buffer));
 }
@@ -71,7 +67,7 @@ const list: zui.Id = .of("list");
 /// Content 100 high in a 50-high container, so the largest offset is 50.
 fn scrollList(ui: *Ui) void {
     ui.open(.{ .id = list, .layout = fixedColumn(100, 50), .scroll = .{} });
-    for (0..5) |row| ui.box(.{ .id = .indexed("row", row), .layout = fixed(100, 20), .decoration = .{ .background = .white } });
+    for (0..5) |row| ui.box(.{ .id = .indexed("row", row), .layout = fixedLayout(100, 20), .decoration = .{ .background = .white } });
     ui.close();
 }
 
@@ -115,9 +111,9 @@ test "the wheel scrolls the innermost container that can still move" {
         try testing.expectEqual(offsets[1], ui.scrollOffset(outer)[1]);
         ui.open(.{ .id = outer, .layout = fixedColumn(200, 100), .scroll = .{} });
         ui.open(.{ .id = inner, .layout = fixedColumn(200, 50), .scroll = .{} });
-        for (0..5) |_| ui.box(.{ .layout = fixed(200, 20) });
+        for (0..5) |_| ui.box(.{ .layout = fixedLayout(200, 20) });
         ui.close();
-        ui.box(.{ .layout = fixed(200, 200) });
+        ui.box(.{ .layout = fixedLayout(200, 200) });
         ui.close();
         _ = try harness.end();
     }
@@ -174,7 +170,7 @@ test "a wheel's line is the system's UI font's once the host reports one" {
 
 fn declareTallList(ui: *support.Ui, list_id: zui.Id) void {
     ui.open(.{ .id = list_id, .layout = fixedColumn(200, 100), .scroll = .{} });
-    ui.box(.{ .layout = fixed(200, 1000) });
+    ui.box(.{ .layout = fixedLayout(200, 1000) });
     ui.close();
 }
 
@@ -204,8 +200,8 @@ test "a floating element takes no space in its parent" {
 
     const ui = harness.begin();
     ui.open(.{ .id = .of("anchor") });
-    ui.box(.{ .layout = fixed(50, 20) });
-    ui.box(.{ .id = .of("float"), .layout = fixed(30, 30), .floating = .{} });
+    ui.box(.{ .layout = fixedLayout(50, 20) });
+    ui.box(.{ .id = .of("float"), .layout = fixedLayout(30, 30), .floating = .{} });
     ui.close();
 
     const frame = try harness.end();
@@ -219,8 +215,8 @@ test "anchor and attach points place a tooltip under its button" {
     defer harness.deinit();
 
     const ui = harness.begin();
-    ui.open(.{ .layout = fixed(100, 40) });
-    ui.box(.{ .id = .of("tip"), .layout = fixed(60, 20), .floating = .{ .anchor = .top_center, .attach_point = .bottom_center, .offset = .{ 0, 4 } } });
+    ui.open(.{ .layout = fixedLayout(100, 40) });
+    ui.box(.{ .id = .of("tip"), .layout = fixedLayout(60, 20), .floating = .{ .anchor = .top_center, .attach_point = .bottom_center, .offset = .{ 0, 4 } } });
     ui.close();
 
     try expectRect(try harness.end(), .of("tip"), 20, 44, 60, 20);
@@ -231,7 +227,7 @@ test "attaching to the root centers in the viewport" {
     try harness.init();
     defer harness.deinit();
 
-    harness.begin().box(.{ .id = .of("modal"), .layout = fixed(100, 100), .floating = .{ .attach_to = .root, .anchor = .center, .attach_point = .center } });
+    harness.begin().box(.{ .id = .of("modal"), .layout = fixedLayout(100, 100), .floating = .{ .attach_to = .root, .anchor = .center, .attach_point = .center } });
     try expectRect(try harness.end(), .of("modal"), 350, 250, 100, 100);
 }
 
@@ -241,10 +237,10 @@ test "attaching to another element by id" {
     defer harness.deinit();
 
     const ui = harness.begin();
-    ui.box(.{ .layout = fixed(800, 100) });
-    ui.open(.{ .id = .of("target"), .layout = fixed(50, 50) });
+    ui.box(.{ .layout = fixedLayout(800, 100) });
+    ui.open(.{ .id = .of("target"), .layout = fixedLayout(50, 50) });
     ui.close();
-    ui.box(.{ .id = .of("menu"), .layout = fixed(40, 10), .floating = .{ .attach_to = .{ .element = .of("target") }, .attach_point = .bottom_right } });
+    ui.box(.{ .id = .of("menu"), .layout = fixedLayout(40, 10), .floating = .{ .attach_to = .{ .element = .of("target") }, .attach_point = .bottom_right } });
 
     try expectRect(try harness.end(), .of("menu"), 50, 150, 40, 10);
 }
@@ -255,18 +251,18 @@ test "a target declared later places the floating subtree after it" {
     defer harness.deinit();
 
     const ui = harness.begin();
-    ui.box(.{ .layout = fixed(800, 100) });
-    ui.open(.{ .id = .of("panel"), .layout = fixed(200, 60) });
+    ui.box(.{ .layout = fixedLayout(800, 100) });
+    ui.open(.{ .id = .of("panel"), .layout = fixedLayout(200, 60) });
     ui.open(.{
         .id = .of("menu"),
         .layout = .{ .direction = .top_to_bottom, .padding = .all(5) },
         .floating = .{ .attach_to = .{ .element = .of("later") }, .attach_point = .bottom_right },
     });
-    ui.box(.{ .id = .of("item"), .layout = fixed(40, 10) });
-    ui.box(.{ .id = .of("pinned"), .layout = fixed(10, 10), .floating = .{ .attach_to = .root, .anchor = .bottom_right, .attach_point = .bottom_right } });
+    ui.box(.{ .id = .of("item"), .layout = fixedLayout(40, 10) });
+    ui.box(.{ .id = .of("pinned"), .layout = fixedLayout(10, 10), .floating = .{ .attach_to = .root, .anchor = .bottom_right, .attach_point = .bottom_right } });
     ui.close();
     ui.close();
-    ui.box(.{ .id = .of("later"), .layout = fixed(50, 50) });
+    ui.box(.{ .id = .of("later"), .layout = fixedLayout(50, 50) });
 
     const frame = try harness.end();
     try expectRect(frame, .of("later"), 0, 160, 50, 50);
@@ -282,7 +278,7 @@ test "a later target inside a scrolled list is followed where the scroll put it"
 
     const ui = harness.begin();
     ui.setScrollOffset(list, .{ 0, 30 });
-    ui.box(.{ .id = .of("badge"), .layout = fixed(10, 10), .floating = .{ .attach_to = .{ .element = .indexed("row", 2) }, .anchor = .top_right, .attach_point = .top_right } });
+    ui.box(.{ .id = .of("badge"), .layout = fixedLayout(10, 10), .floating = .{ .attach_to = .{ .element = .indexed("row", 2) }, .anchor = .top_right, .attach_point = .top_right } });
     scrollList(ui);
 
     try expectRect(try harness.end(), .of("badge"), 90, 10, 10, 10);
@@ -294,10 +290,10 @@ test "a target inside the floating element's own subtree falls back to the paren
     defer harness.deinit();
 
     const ui = harness.begin();
-    ui.box(.{ .layout = fixed(800, 100) });
-    ui.open(.{ .id = .of("panel"), .layout = fixed(200, 60) });
+    ui.box(.{ .layout = fixedLayout(800, 100) });
+    ui.open(.{ .id = .of("panel"), .layout = fixedLayout(200, 60) });
     ui.open(.{ .id = .of("menu"), .floating = .{ .attach_to = .{ .element = .of("inner") }, .attach_point = .bottom_right } });
-    ui.box(.{ .id = .of("inner"), .layout = fixed(40, 10) });
+    ui.box(.{ .id = .of("inner"), .layout = fixedLayout(40, 10) });
     ui.close();
     ui.close();
 
@@ -312,8 +308,8 @@ test "a floating element clipped to its target is cut off where the target's chi
     defer harness.deinit();
 
     const ui = harness.begin();
-    ui.open(.{ .layout = fixed(100, 50), .clip = .both, .decoration = .{ .background = .rgb(0x111111) } });
-    ui.box(.{ .layout = fixed(20, 20), .decoration = .{ .background = .rgb(0x333333) }, .floating = .{ .offset = .{ 90, 0 }, .clip = .target } });
+    ui.open(.{ .layout = fixedLayout(100, 50), .clip = .both, .decoration = .{ .background = .rgb(0x111111) } });
+    ui.box(.{ .layout = fixedLayout(20, 20), .decoration = .{ .background = .rgb(0x333333) }, .floating = .{ .offset = .{ 90, 0 }, .clip = .target } });
     ui.close();
 
     var buffer: [512]u8 = undefined;
@@ -337,7 +333,7 @@ test "a floating element clipped to a row in a scrolled list keeps its own clip 
     ui.setScrollOffset(list, .{ 0, 30 });
     scrollList(ui);
     ui.box(.{
-        .layout = fixed(10, 10),
+        .layout = fixedLayout(10, 10),
         .clip = .both,
         .decoration = .{ .background = .rgb(0x333333), .border = .{ .color = .rgb(0x444444), .widths = .all(1) } },
         .floating = .{ .attach_to = .{ .element = .indexed("row", 2) }, .anchor = .top_right, .attach_point = .top_right, .offset = .{ 0, -15 }, .clip = .target },
@@ -364,8 +360,8 @@ test "a floating element clipped to a target outside every clip is cut off by th
     defer harness.deinit();
 
     const ui = harness.begin();
-    ui.box(.{ .id = .of("target"), .layout = fixed(50, 50) });
-    ui.box(.{ .layout = fixed(20, 20), .decoration = .{ .background = .rgb(0x333333) }, .floating = .{ .attach_to = .{ .element = .of("target") }, .attach_point = .bottom_right, .clip = .target } });
+    ui.box(.{ .id = .of("target"), .layout = fixedLayout(50, 50) });
+    ui.box(.{ .layout = fixedLayout(20, 20), .decoration = .{ .background = .rgb(0x333333) }, .floating = .{ .attach_to = .{ .element = .of("target") }, .attach_point = .bottom_right, .clip = .target } });
 
     var buffer: [512]u8 = undefined;
     try testing.expectEqualStrings(
@@ -382,7 +378,7 @@ test "grow on a root-attached floating element fills the viewport" {
     defer harness.deinit();
 
     const ui = harness.begin();
-    ui.open(.{ .layout = fixed(10, 10) });
+    ui.open(.{ .layout = fixedLayout(10, 10) });
     ui.box(.{ .id = .of("overlay"), .layout = .{ .sizing = .grow_both }, .floating = .{ .attach_to = .root } });
     ui.close();
     try expectRect(try harness.end(), .of("overlay"), 0, 0, 800, 600);
@@ -394,10 +390,10 @@ test "floating layers paint last and escape their ancestors' clip" {
     defer harness.deinit();
 
     const ui = harness.begin();
-    ui.open(.{ .layout = fixed(100, 50), .clip = .both, .decoration = .{ .background = .rgb(0x111111) } });
-    ui.box(.{ .layout = fixed(20, 20), .decoration = .{ .background = .rgb(0x333333) }, .floating = .{ .offset = .{ 200, 0 } } });
+    ui.open(.{ .layout = fixedLayout(100, 50), .clip = .both, .decoration = .{ .background = .rgb(0x111111) } });
+    ui.box(.{ .layout = fixedLayout(20, 20), .decoration = .{ .background = .rgb(0x333333) }, .floating = .{ .offset = .{ 200, 0 } } });
     ui.close();
-    ui.box(.{ .layout = fixed(10, 10), .decoration = .{ .background = .rgb(0x222222) } });
+    ui.box(.{ .layout = fixedLayout(10, 10), .decoration = .{ .background = .rgb(0x222222) } });
 
     var buffer: [512]u8 = undefined;
     try testing.expectEqualStrings(
@@ -416,14 +412,14 @@ test "layers paint in order of z, each in declaration order, whatever order they
     defer harness.deinit();
 
     const ui = harness.begin();
-    ui.box(.{ .layout = fixed(1, 1), .decoration = .{ .background = .rgb(0x000003) }, .floating = .{ .z = 3 } });
-    ui.box(.{ .layout = fixed(2, 2), .decoration = .{ .background = .rgb(0x000001) }, .floating = .{ .z = 1 } });
-    ui.box(.{ .layout = fixed(3, 3), .decoration = .{ .background = .rgb(0x000000) } });
-    ui.box(.{ .layout = fixed(4, 4), .decoration = .{ .background = .rgb(0x0000fe) }, .floating = .{ .z = -2 } });
-    ui.box(.{ .layout = fixed(5, 5), .decoration = .{ .background = .rgb(0x000000) } });
-    ui.box(.{ .layout = fixed(6, 6), .decoration = .{ .background = .rgb(0x000001) }, .floating = .{ .z = 1 } });
-    ui.box(.{ .layout = fixed(7, 7), .decoration = .{ .background = .rgb(0x0000ff) }, .floating = .{ .z = -1 } });
-    ui.box(.{ .layout = fixed(8, 8), .decoration = .{ .background = .rgb(0x0000fe) }, .floating = .{ .z = -2 } });
+    ui.box(.{ .layout = fixedLayout(1, 1), .decoration = .{ .background = .rgb(0x000003) }, .floating = .{ .z = 3 } });
+    ui.box(.{ .layout = fixedLayout(2, 2), .decoration = .{ .background = .rgb(0x000001) }, .floating = .{ .z = 1 } });
+    ui.box(.{ .layout = fixedLayout(3, 3), .decoration = .{ .background = .rgb(0x000000) } });
+    ui.box(.{ .layout = fixedLayout(4, 4), .decoration = .{ .background = .rgb(0x0000fe) }, .floating = .{ .z = -2 } });
+    ui.box(.{ .layout = fixedLayout(5, 5), .decoration = .{ .background = .rgb(0x000000) } });
+    ui.box(.{ .layout = fixedLayout(6, 6), .decoration = .{ .background = .rgb(0x000001) }, .floating = .{ .z = 1 } });
+    ui.box(.{ .layout = fixedLayout(7, 7), .decoration = .{ .background = .rgb(0x0000ff) }, .floating = .{ .z = -1 } });
+    ui.box(.{ .layout = fixedLayout(8, 8), .decoration = .{ .background = .rgb(0x0000fe) }, .floating = .{ .z = -2 } });
 
     var buffer: [512]u8 = undefined;
     try testing.expectEqualStrings(
@@ -448,7 +444,7 @@ test "a frame of many short layers sorts the same as one of few" {
     for (0..200) |index| {
         const z: i16 = @intCast(index % 5);
         const layer: ?zui.Floating = if (z == 0) null else .{ .z = 3 - z };
-        ui.box(.{ .id = .indexed("box", @intCast(index)), .layout = fixed(1, 1), .decoration = .{ .background = .black }, .floating = layer });
+        ui.box(.{ .id = .indexed("box", @intCast(index)), .layout = fixedLayout(1, 1), .decoration = .{ .background = .black }, .floating = layer });
     }
     const frame = try harness.end();
 
@@ -473,12 +469,12 @@ const dialog_part: zui.Id = .of("dialog part");
 const dialog_button: zui.Id = .of("dialog button");
 
 fn declareDialog(ui: *Ui) void {
-    ui.box(.{ .layout = fixed(200, 200), .decoration = .{ .background = .rgb(0x000000) } });
-    ui.open(.{ .id = dialog, .layout = fixed(100, 100), .decoration = .{ .background = .rgb(0x000032) }, .floating = .{ .attach_to = .root, .z = 50, .stack = .frame } });
-    ui.box(.{ .id = dialog_part, .interactive = true, .layout = fixed(40, 40), .decoration = .{ .background = .rgb(0x000033) }, .floating = .{} });
-    ui.box(.{ .id = dialog_button, .interactive = true, .layout = fixed(100, 100), .decoration = .{ .background = .rgb(0x000034) } });
+    ui.box(.{ .layout = fixedLayout(200, 200), .decoration = .{ .background = .rgb(0x000000) } });
+    ui.open(.{ .id = dialog, .layout = fixedLayout(100, 100), .decoration = .{ .background = .rgb(0x000032) }, .floating = .{ .attach_to = .root, .z = 50, .stack = .frame } });
+    ui.box(.{ .id = dialog_part, .interactive = true, .layout = fixedLayout(40, 40), .decoration = .{ .background = .rgb(0x000033) }, .floating = .{} });
+    ui.box(.{ .id = dialog_button, .interactive = true, .layout = fixedLayout(100, 100), .decoration = .{ .background = .rgb(0x000034) } });
     ui.close();
-    ui.box(.{ .layout = fixed(10, 10), .decoration = .{ .background = .rgb(0x00000a) }, .floating = .{ .attach_to = .root, .z = 10 } });
+    ui.box(.{ .layout = fixedLayout(10, 10), .decoration = .{ .background = .rgb(0x00000a) }, .floating = .{ .attach_to = .root, .z = 10 } });
 }
 
 test "a floating element with z = 1 inside a dialog paints and is hit above the dialog, with no layer counted from the dialog's" {
@@ -509,11 +505,11 @@ const card_sibling: zui.Id = .of("card sibling");
 
 fn declareIsolatedCard(ui: *Ui) void {
     ui.open(.{ .isolate = true, .layout = fixedColumn(100, 100), .decoration = .{ .background = .rgb(0x000010) } });
-    ui.box(.{ .layout = fixed(30, 30), .decoration = .{ .background = .rgb(0x000011) }, .floating = .{} });
-    ui.box(.{ .id = tooltip, .interactive = true, .layout = fixed(20, 20), .decoration = .{ .background = .rgb(0x000012) }, .floating = .{ .offset = .{ 0, 100 }, .stack = .frame } });
-    ui.box(.{ .layout = fixed(100, 100), .decoration = .{ .background = .rgb(0x000013) } });
+    ui.box(.{ .layout = fixedLayout(30, 30), .decoration = .{ .background = .rgb(0x000011) }, .floating = .{} });
+    ui.box(.{ .id = tooltip, .interactive = true, .layout = fixedLayout(20, 20), .decoration = .{ .background = .rgb(0x000012) }, .floating = .{ .offset = .{ 0, 100 }, .stack = .frame } });
+    ui.box(.{ .layout = fixedLayout(100, 100), .decoration = .{ .background = .rgb(0x000013) } });
     ui.close();
-    ui.box(.{ .id = card_sibling, .interactive = true, .layout = fixed(100, 100), .decoration = .{ .background = .rgb(0x000014) } });
+    ui.box(.{ .id = card_sibling, .interactive = true, .layout = fixedLayout(100, 100), .decoration = .{ .background = .rgb(0x000014) } });
 }
 
 test "an element with .stack = .frame inside an isolated card paints and is hit above the card's siblings, while the card's own part stays in the card" {
@@ -545,12 +541,12 @@ test "a negative z paints beneath its context's own content, and above what come
     defer harness.deinit();
 
     const ui = harness.begin();
-    ui.box(.{ .layout = fixed(10, 10), .decoration = .{ .background = .rgb(0x000020) } });
-    ui.open(.{ .layout = fixed(50, 50), .decoration = .{ .background = .rgb(0x000021) }, .floating = .{} });
-    ui.box(.{ .layout = fixed(5, 5), .decoration = .{ .background = .rgb(0x000022) }, .floating = .{ .z = -1 } });
-    ui.box(.{ .layout = fixed(6, 6), .decoration = .{ .background = .rgb(0x000023) } });
+    ui.box(.{ .layout = fixedLayout(10, 10), .decoration = .{ .background = .rgb(0x000020) } });
+    ui.open(.{ .layout = fixedLayout(50, 50), .decoration = .{ .background = .rgb(0x000021) }, .floating = .{} });
+    ui.box(.{ .layout = fixedLayout(5, 5), .decoration = .{ .background = .rgb(0x000022) }, .floating = .{ .z = -1 } });
+    ui.box(.{ .layout = fixedLayout(6, 6), .decoration = .{ .background = .rgb(0x000023) } });
     ui.close();
-    ui.box(.{ .layout = fixed(10, 10), .decoration = .{ .background = .rgb(0x000024) } });
+    ui.box(.{ .layout = fixedLayout(10, 10), .decoration = .{ .background = .rgb(0x000024) } });
 
     var buffer: [512]u8 = undefined;
     try testing.expectEqualStrings(
@@ -569,18 +565,18 @@ test "each context's commands stay together, whatever the z of what floats insid
     defer harness.deinit();
 
     const ui = harness.begin();
-    ui.open(.{ .layout = fixed(10, 10), .decoration = .{ .background = .rgb(0x0000a0) }, .floating = .{ .z = 2 } });
-    ui.box(.{ .layout = fixed(1, 1), .decoration = .{ .background = .rgb(0x0000a1) }, .floating = .{ .z = -3 } });
-    ui.box(.{ .layout = fixed(2, 2), .decoration = .{ .background = .rgb(0x0000a2) }, .floating = .{ .z = 7 } });
+    ui.open(.{ .layout = fixedLayout(10, 10), .decoration = .{ .background = .rgb(0x0000a0) }, .floating = .{ .z = 2 } });
+    ui.box(.{ .layout = fixedLayout(1, 1), .decoration = .{ .background = .rgb(0x0000a1) }, .floating = .{ .z = -3 } });
+    ui.box(.{ .layout = fixedLayout(2, 2), .decoration = .{ .background = .rgb(0x0000a2) }, .floating = .{ .z = 7 } });
     ui.close();
-    ui.open(.{ .layout = fixed(20, 20), .decoration = .{ .background = .rgb(0x0000b0) }, .floating = .{ .z = 1 } });
-    ui.box(.{ .layout = fixed(3, 3), .decoration = .{ .background = .rgb(0x0000b1) }, .floating = .{ .z = 5 } });
-    ui.open(.{ .layout = fixed(4, 4), .decoration = .{ .background = .rgb(0x0000b2) }, .floating = .{ .z = 0 } });
-    ui.box(.{ .layout = fixed(5, 5), .decoration = .{ .background = .rgb(0x0000b3) }, .floating = .{ .z = -1 } });
+    ui.open(.{ .layout = fixedLayout(20, 20), .decoration = .{ .background = .rgb(0x0000b0) }, .floating = .{ .z = 1 } });
+    ui.box(.{ .layout = fixedLayout(3, 3), .decoration = .{ .background = .rgb(0x0000b1) }, .floating = .{ .z = 5 } });
+    ui.open(.{ .layout = fixedLayout(4, 4), .decoration = .{ .background = .rgb(0x0000b2) }, .floating = .{ .z = 0 } });
+    ui.box(.{ .layout = fixedLayout(5, 5), .decoration = .{ .background = .rgb(0x0000b3) }, .floating = .{ .z = -1 } });
     ui.close();
-    ui.box(.{ .layout = fixed(6, 6), .decoration = .{ .background = .rgb(0x0000b4) } });
+    ui.box(.{ .layout = fixedLayout(6, 6), .decoration = .{ .background = .rgb(0x0000b4) } });
     ui.close();
-    ui.box(.{ .layout = fixed(30, 30), .decoration = .{ .background = .rgb(0x000000) } });
+    ui.box(.{ .layout = fixedLayout(30, 30), .decoration = .{ .background = .rgb(0x000000) } });
 
     var buffer: [512]u8 = undefined;
     try testing.expectEqualStrings(
@@ -610,8 +606,8 @@ test "a floating element that draws nothing still takes the pointer above what i
             try testing.expect(ui.hovered(backdrop));
             try testing.expect(!ui.hovered(later));
         }
-        ui.box(.{ .id = backdrop, .interactive = true, .layout = fixed(50, 50), .floating = .{ .z = 3 } });
-        ui.box(.{ .id = later, .interactive = true, .layout = fixed(50, 50), .decoration = .{ .background = .rgb(0x000001) } });
+        ui.box(.{ .id = backdrop, .interactive = true, .layout = fixedLayout(50, 50), .floating = .{ .z = 3 } });
+        ui.box(.{ .id = later, .interactive = true, .layout = fixedLayout(50, 50), .decoration = .{ .background = .rgb(0x000001) } });
         _ = try harness.end();
     }
 }
@@ -623,9 +619,9 @@ test "floating children add no gap to their parent's flow" {
 
     const ui = harness.begin();
     ui.open(.{ .id = .of("row"), .layout = .{ .child_gap = 10 } });
-    ui.box(.{ .layout = fixed(20, 20) });
-    ui.box(.{ .layout = fixed(5, 5), .floating = .{} });
-    ui.box(.{ .layout = fixed(20, 20) });
+    ui.box(.{ .layout = fixedLayout(20, 20) });
+    ui.box(.{ .layout = fixedLayout(5, 5), .floating = .{} });
+    ui.box(.{ .layout = fixedLayout(20, 20) });
     ui.close();
 
     try expectRect(try harness.end(), .of("row"), 0, 0, 50, 20);
@@ -638,7 +634,7 @@ test "alignment centers children inside the padding" {
 
     const ui = harness.begin();
     ui.open(.{ .layout = .{ .sizing = .{ .width = .fixed(100), .height = .fixed(60) }, .padding = .all(10), .child_alignment = .{ .x = .center, .y = .end } } });
-    ui.box(.{ .id = .of("child"), .layout = fixed(20, 10) });
+    ui.box(.{ .id = .of("child"), .layout = fixedLayout(20, 10) });
     ui.close();
 
     try expectRect(try harness.end(), .of("child"), 40, 40, 20, 10);
@@ -662,7 +658,7 @@ const strip: zui.Id = .of("strip");
 
 fn scrollingRow(ui: *Ui) void {
     ui.open(.{ .id = strip, .scroll = .{}, .layout = .{ .sizing = .{ .width = .fixed(100), .height = .fixed(30) }, .padding = .{ .bottom = 5 } } });
-    ui.box(.{ .layout = fixed(20, 50) });
-    ui.box(.{ .layout = fixed(20, 80) });
+    ui.box(.{ .layout = fixedLayout(20, 50) });
+    ui.box(.{ .layout = fixedLayout(20, 80) });
     ui.close();
 }

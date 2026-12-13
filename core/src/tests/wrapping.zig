@@ -5,9 +5,7 @@ const support = @import("support.zig");
 const expectRect = support.expectRect;
 const testing = std.testing;
 
-fn fixed(width: f32, height: f32) zui.Sizing2 {
-    return .{ .width = .fixed(width), .height = .fixed(height) };
-}
+const fixedSizing = support.fixedSizing;
 
 const child_ids = [_]zui.Id{ .of("a"), .of("b"), .of("c"), .of("d") };
 const child_sizes = [_][2]f32{ .{ 60, 20 }, .{ 70, 30 }, .{ 50, 10 }, .{ 100, 16 } };
@@ -17,14 +15,14 @@ const child_sizes = [_][2]f32{ .{ 60, 20 }, .{ 70, 30 }, .{ 50, 10 }, .{ 100, 16
 fn alignmentScene(harness: *support.Harness, alignment: zui.Alignment2, mirrored: zui.Mirrored) !*const support.Ui.Frame {
     const ui = harness.begin();
     ui.open(.{ .id = .of("row"), .layout = .{
-        .sizing = fixed(200, 150),
+        .sizing = fixedSizing(200, 150),
         .padding = .{ .left = 10, .right = 20, .top = 5, .bottom = 5 },
         .child_gap = 4,
         .child_alignment = alignment,
         .mirrored = mirrored,
     } });
     ui.wrapChildren();
-    for (child_ids, child_sizes) |id, size| ui.box(.{ .id = id, .layout = .{ .sizing = fixed(size[0], size[1]) } });
+    for (child_ids, child_sizes) |id, size| ui.box(.{ .id = id, .layout = .{ .sizing = fixedSizing(size[0], size[1]) } });
     ui.close();
     return harness.end();
 }
@@ -91,7 +89,7 @@ test "growing children share each line's free space, not the row's" {
     ui.open(.{ .id = .of("row"), .layout = .{ .sizing = .{ .width = .fixed(300) } } });
     ui.wrapChildren();
     ui.box(.{ .id = .of("a"), .layout = .{ .sizing = .{ .width = .grow, .height = .fixed(10) }, .padding = .{ .left = 100 } } });
-    ui.box(.{ .id = .of("b"), .layout = .{ .sizing = fixed(150, 20) } });
+    ui.box(.{ .id = .of("b"), .layout = .{ .sizing = fixedSizing(150, 20) } });
     ui.box(.{ .id = .of("c"), .layout = .{ .sizing = .{ .width = .grow, .height = .fixed(10) }, .padding = .{ .left = 100 } } });
     ui.close();
     const frame = try harness.end();
@@ -109,9 +107,9 @@ test "a child wider than the row takes a line of its own and shrinks to it" {
     const ui = harness.begin();
     ui.open(.{ .id = .of("row"), .layout = .{ .sizing = .{ .width = .fixed(100) } } });
     ui.wrapChildren();
-    ui.box(.{ .id = .of("before"), .layout = .{ .sizing = fixed(30, 10) } });
+    ui.box(.{ .id = .of("before"), .layout = .{ .sizing = fixedSizing(30, 10) } });
     ui.text("abcdefghij abcdefghij", .{});
-    ui.box(.{ .id = .of("after"), .layout = .{ .sizing = fixed(30, 10) } });
+    ui.box(.{ .id = .of("after"), .layout = .{ .sizing = fixedSizing(30, 10) } });
     ui.close();
     const frame = try harness.end();
     try expectRect(frame, .of("before"), 0, 0, 30, 10);
@@ -134,13 +132,13 @@ test "a fit wrapping row is as wide as one line, but narrows to its widest child
     ui.open(.{ .layout = .{ .direction = .top_to_bottom } });
     ui.open(.{ .id = .of("wide"), .layout = .{ .child_gap = 10 } });
     ui.wrapChildren();
-    for (0..3) |_| ui.box(.{ .layout = .{ .sizing = fixed(50, 20) } });
+    for (0..3) |_| ui.box(.{ .layout = .{ .sizing = fixedSizing(50, 20) } });
     ui.close();
     ui.close();
     ui.open(.{ .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .fixed(120) } } });
     ui.open(.{ .id = .of("narrow"), .layout = .{ .child_gap = 10 } });
     ui.wrapChildren();
-    for (0..3) |index| ui.box(.{ .id = .indexed("cell", @intCast(index)), .layout = .{ .sizing = fixed(50, 20) } });
+    for (0..3) |index| ui.box(.{ .id = .indexed("cell", @intCast(index)), .layout = .{ .sizing = fixedSizing(50, 20) } });
     ui.close();
     ui.close();
     const frame = try harness.end();
@@ -158,7 +156,7 @@ test "a growing height stretches to its line, and the row is as tall as its line
     const ui = harness.begin();
     ui.open(.{ .id = .of("row"), .layout = .{ .sizing = .{ .width = .fixed(170) } } });
     ui.wrapChildren();
-    ui.box(.{ .id = .of("a"), .layout = .{ .sizing = fixed(80, 40) } });
+    ui.box(.{ .id = .of("a"), .layout = .{ .sizing = fixedSizing(80, 40) } });
     ui.box(.{ .id = .of("b"), .layout = .{ .sizing = .{ .width = .fixed(80), .height = .grow } } });
     ui.box(.{ .id = .of("c"), .layout = .{ .sizing = .{ .width = .fixed(80), .height = .grow }, .padding = .{ .top = 10 } } });
     ui.close();
@@ -176,9 +174,9 @@ test "a floating child takes no part in the lines" {
     const ui = harness.begin();
     ui.open(.{ .id = .of("row"), .layout = .{ .sizing = .{ .width = .fixed(100) } } });
     ui.wrapChildren();
-    ui.box(.{ .id = .of("a"), .layout = .{ .sizing = fixed(60, 10) } });
-    ui.box(.{ .id = .of("badge"), .layout = .{ .sizing = fixed(90, 90) }, .floating = .{ .offset = .{ 5, 5 } } });
-    ui.box(.{ .id = .of("b"), .layout = .{ .sizing = fixed(60, 10) } });
+    ui.box(.{ .id = .of("a"), .layout = .{ .sizing = fixedSizing(60, 10) } });
+    ui.box(.{ .id = .of("badge"), .layout = .{ .sizing = fixedSizing(90, 90) }, .floating = .{ .offset = .{ 5, 5 } } });
+    ui.box(.{ .id = .of("b"), .layout = .{ .sizing = fixedSizing(60, 10) } });
     ui.close();
     const frame = try harness.end();
     try expectRect(frame, .of("b"), 0, 10, 60, 10);
@@ -192,10 +190,10 @@ test "a column does not wrap" {
     defer harness.deinit();
 
     const ui = harness.begin();
-    ui.open(.{ .id = .of("column"), .layout = .{ .direction = .top_to_bottom, .sizing = fixed(100, 30) } });
+    ui.open(.{ .id = .of("column"), .layout = .{ .direction = .top_to_bottom, .sizing = fixedSizing(100, 30) } });
     ui.wrapChildren();
-    ui.box(.{ .id = .of("a"), .layout = .{ .sizing = fixed(50, 20) } });
-    ui.box(.{ .id = .of("b"), .layout = .{ .sizing = fixed(50, 20) } });
+    ui.box(.{ .id = .of("a"), .layout = .{ .sizing = fixedSizing(50, 20) } });
+    ui.box(.{ .id = .of("b"), .layout = .{ .sizing = fixedSizing(50, 20) } });
     ui.close();
     const frame = try harness.end();
     try expectRect(frame, .of("b"), 0, 20, 50, 20);
@@ -210,17 +208,17 @@ test "a wrapping row scrolls through its lines" {
     for (0..2) |_| {
         const ui = harness.begin();
         ui.setScrollOffset(gallery, .{ 0, 1000 });
-        ui.open(.{ .id = gallery, .scroll = .{}, .layout = .{ .sizing = fixed(100, 30), .child_gap = 10 } });
+        ui.open(.{ .id = gallery, .scroll = .{}, .layout = .{ .sizing = fixedSizing(100, 30), .child_gap = 10 } });
         ui.wrapChildren();
-        for (0..6) |index| ui.box(.{ .id = .indexed("photo", @intCast(index)), .layout = .{ .sizing = fixed(40, 20) } });
+        for (0..6) |index| ui.box(.{ .id = .indexed("photo", @intCast(index)), .layout = .{ .sizing = fixedSizing(40, 20) } });
         ui.close();
         _ = try harness.end();
     }
     try testing.expectEqual([2]f32{ 0, 50 }, harness.ui.scrollOffset(gallery));
     const ui = harness.begin();
-    ui.open(.{ .id = gallery, .scroll = .{}, .layout = .{ .sizing = fixed(100, 30), .child_gap = 10 } });
+    ui.open(.{ .id = gallery, .scroll = .{}, .layout = .{ .sizing = fixedSizing(100, 30), .child_gap = 10 } });
     ui.wrapChildren();
-    for (0..6) |index| ui.box(.{ .id = .indexed("photo", @intCast(index)), .layout = .{ .sizing = fixed(40, 20) } });
+    for (0..6) |index| ui.box(.{ .id = .indexed("photo", @intCast(index)), .layout = .{ .sizing = fixedSizing(40, 20) } });
     ui.close();
     const frame = try harness.end();
     try expectRect(frame, .indexed("photo", 5), 50, 10, 40, 20);
@@ -237,7 +235,7 @@ test "dividers sit between the children of a line and between the lines" {
         .decoration = .{ .border = .{ .color = .rgb(0x2c2c38), .between_children = 2 } },
     });
     ui.wrapChildren();
-    for (0..3) |_| ui.box(.{ .layout = .{ .sizing = fixed(40, 20) } });
+    for (0..3) |_| ui.box(.{ .layout = .{ .sizing = fixedSizing(40, 20) } });
     ui.close();
     const frame = try harness.end();
     var buffer: [256]u8 = undefined;

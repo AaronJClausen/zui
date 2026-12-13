@@ -64,9 +64,7 @@ fn Fixture(comptime Ui: type) type {
     };
 }
 
-fn fixed(width: f32, height: f32) zui.Layout {
-    return .{ .sizing = .{ .width = .fixed(width), .height = .fixed(height) } };
-}
+const fixedLayout = support.fixedLayout;
 
 fn rectangles(frame: anytype, color: zui.Color) usize {
     var count: usize = 0;
@@ -88,7 +86,7 @@ fn alphaOf(frame: anytype, color: zui.Color) ?u8 {
 }
 
 fn declareToast(ui: anytype, exit: zui.Exit) void {
-    ui.box(.{ .id = ids.toast, .layout = fixed(100, 40), .decoration = .{ .background = red }, .exit = exit });
+    ui.box(.{ .id = ids.toast, .layout = fixedLayout(100, 40), .decoration = .{ .background = red }, .exit = exit });
 }
 
 test "an element that stops being declared keeps drawing, fading linearly, for its seconds and then not" {
@@ -156,15 +154,15 @@ test "a ghost takes no space and no hits" {
 
     var ui = fixture.beginEvents(&.{pointer});
     ui.open(.{ .id = ids.backdrop, .interactive = true, .layout = .{ .direction = .top_to_bottom, .sizing = .grow_both } });
-    ui.box(.{ .id = ids.toast, .interactive = true, .layout = fixed(100, 40), .decoration = .{ .background = red }, .exit = .{ .seconds = 1 } });
-    ui.box(.{ .id = ids.below, .layout = fixed(100, 40) });
+    ui.box(.{ .id = ids.toast, .interactive = true, .layout = fixedLayout(100, 40), .decoration = .{ .background = red }, .exit = .{ .seconds = 1 } });
+    ui.box(.{ .id = ids.below, .layout = fixedLayout(100, 40) });
     ui.close();
     _ = fixture.end();
 
     ui = fixture.begin();
     try testing.expect(ui.hovered(ids.toast));
     ui.open(.{ .id = ids.backdrop, .interactive = true, .layout = .{ .direction = .top_to_bottom, .sizing = .grow_both } });
-    ui.box(.{ .id = ids.below, .layout = fixed(100, 40) });
+    ui.box(.{ .id = ids.below, .layout = fixedLayout(100, 40) });
     ui.close();
     const frame = fixture.end();
     try testing.expectEqual(1, rectangles(frame, red));
@@ -183,7 +181,7 @@ test "a ghost's text outlives the frame it came from" {
     defer fixture.deinit();
 
     var ui = fixture.begin();
-    ui.open(.{ .id = ids.toast, .layout = fixed(100, 40), .exit = .{ .seconds = 1 } });
+    ui.open(.{ .id = ids.toast, .layout = fixedLayout(100, 40), .exit = .{ .seconds = 1 } });
     ui.text("bye", .{});
     ui.close();
     _ = fixture.end();
@@ -209,15 +207,15 @@ test "a ghost keeps its layer and the clip around it" {
 
     var ui = fixture.begin();
     ui.open(.{ .id = ids.list, .clip = .vertical, .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .fixed(100), .height = .fixed(50) } } });
-    ui.box(.{ .id = ids.first, .layout = fixed(100, 40), .decoration = .{ .background = blue } });
-    ui.box(.{ .id = ids.toast, .layout = fixed(100, 40), .decoration = .{ .background = red }, .exit = .{ .seconds = 1 } });
+    ui.box(.{ .id = ids.first, .layout = fixedLayout(100, 40), .decoration = .{ .background = blue } });
+    ui.box(.{ .id = ids.toast, .layout = fixedLayout(100, 40), .decoration = .{ .background = red }, .exit = .{ .seconds = 1 } });
     ui.close();
-    ui.box(.{ .id = ids.outer, .floating = .{ .z = 3 }, .layout = fixed(10, 10), .decoration = .{ .background = blue }, .exit = .{ .seconds = 1 } });
+    ui.box(.{ .id = ids.outer, .floating = .{ .z = 3 }, .layout = fixedLayout(10, 10), .decoration = .{ .background = blue }, .exit = .{ .seconds = 1 } });
     _ = fixture.end();
 
     ui = fixture.begin();
     ui.open(.{ .id = ids.list, .clip = .vertical, .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .fixed(100), .height = .fixed(50) } } });
-    ui.box(.{ .id = ids.first, .layout = fixed(100, 40), .decoration = .{ .background = blue } });
+    ui.box(.{ .id = ids.first, .layout = fixedLayout(100, 40), .decoration = .{ .background = blue } });
     ui.close();
     const frame = fixture.end();
     try testing.expectEqual(null, frame.sweep());
@@ -247,13 +245,13 @@ test "a ghost inside a transform begins it again, and fades every color it draws
     const shaded: TransformGhostUi.Effects = .{ .gradient = .{ .from = red, .to = blue } };
 
     var ui = fixture.begin();
-    ui.open(.{ .id = ids.backdrop, .effects = &moved, .layout = fixed(200, 200) });
-    ui.box(.{ .id = ids.toast, .effects = &shaded, .layout = fixed(100, 40), .exit = .{ .seconds = 0.032 } });
+    ui.open(.{ .id = ids.backdrop, .effects = &moved, .layout = fixedLayout(200, 200) });
+    ui.box(.{ .id = ids.toast, .effects = &shaded, .layout = fixedLayout(100, 40), .exit = .{ .seconds = 0.032 } });
     ui.close();
     _ = fixture.end();
 
     ui = fixture.begin();
-    ui.box(.{ .id = ids.backdrop, .effects = &moved, .layout = fixed(200, 200) });
+    ui.box(.{ .id = ids.backdrop, .effects = &moved, .layout = fixedLayout(200, 200) });
     const frame = fixture.end();
     try testing.expectEqual(null, frame.sweep());
     const commands = frame.commands();
@@ -272,8 +270,8 @@ test "an exiting element inside another that exits with it is drawn once" {
     defer fixture.deinit();
 
     var ui = fixture.begin();
-    ui.open(.{ .id = ids.outer, .layout = fixed(100, 100), .decoration = .{ .background = blue }, .exit = .{ .seconds = 1 } });
-    ui.box(.{ .id = ids.inner, .layout = fixed(50, 50), .decoration = .{ .background = red }, .exit = .{ .seconds = 1 } });
+    ui.open(.{ .id = ids.outer, .layout = fixedLayout(100, 100), .decoration = .{ .background = blue }, .exit = .{ .seconds = 1 } });
+    ui.box(.{ .id = ids.inner, .layout = fixedLayout(50, 50), .decoration = .{ .background = red }, .exit = .{ .seconds = 1 } });
     ui.close();
     _ = fixture.end();
 
@@ -331,8 +329,8 @@ test "a full ghost store keeps what fits and reports the limit" {
     defer fixture.deinit();
 
     var ui = fixture.begin();
-    ui.box(.{ .id = ids.first, .layout = fixed(10, 10), .decoration = .{ .background = red }, .exit = .{ .seconds = 1 } });
-    ui.box(.{ .id = ids.second, .layout = fixed(10, 10), .decoration = .{ .background = blue }, .exit = .{ .seconds = 1 } });
+    ui.box(.{ .id = ids.first, .layout = fixedLayout(10, 10), .decoration = .{ .background = red }, .exit = .{ .seconds = 1 } });
+    ui.box(.{ .id = ids.second, .layout = fixedLayout(10, 10), .decoration = .{ .background = blue }, .exit = .{ .seconds = 1 } });
     const declared = fixture.end();
     try testing.expect(declared.diagnostics.exceeded.contains(.exit_ghost_commands));
     try testing.expectEqual(6, declared.diagnostics.needed.get(.exit_ghost_commands));
@@ -356,13 +354,13 @@ test "a ghost whose text does not fit the store is not kept, and is reported" {
     defer fixture.deinit();
 
     var ui = fixture.begin();
-    ui.open(.{ .id = ids.first, .layout = fixed(100, 20), .exit = .{ .seconds = 1 } });
+    ui.open(.{ .id = ids.first, .layout = fixedLayout(100, 20), .exit = .{ .seconds = 1 } });
     ui.text("abcdefgh", .{});
     ui.close();
     _ = fixture.end();
 
     ui = fixture.begin();
-    ui.open(.{ .id = ids.second, .layout = fixed(100, 20), .exit = .{ .seconds = 1 } });
+    ui.open(.{ .id = ids.second, .layout = fixedLayout(100, 20), .exit = .{ .seconds = 1 } });
     ui.text("12345678", .{});
     ui.close();
     const frame = fixture.end();

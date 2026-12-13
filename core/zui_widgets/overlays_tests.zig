@@ -60,35 +60,17 @@ fn Fixture(comptime ContextType: type) type {
     };
 }
 
-fn nodeOf(frame: anytype, id: zui.Id) !zui.SemanticNode {
-    for (frame.semantics()) |listed| {
-        if (listed.id == id.hash) return listed;
-    }
-    return error.NotListed;
-}
+const nodeOf = zui_testing.frame_queries.nodeOf;
 
-fn textCommand(frame: anytype, content: []const u8) ?@TypeOf(frame.commands()[0]) {
-    for (frame.commands()) |command| {
-        if (command.payload == .text and std.mem.eql(u8, command.payload.text.content, content)) return command;
-    }
-    return null;
-}
+const textCommand = zui_testing.frame_queries.textCommand;
 
-fn rectangles(frame: anytype, fill: zui.Color) usize {
-    var count: usize = 0;
-    for (frame.commands()) |command| {
-        if (command.payload == .rectangle and command.payload.rectangle.color.eql(fill)) count += 1;
-    }
-    return count;
-}
+const rectangles = zui_testing.frame_queries.rectanglesOf;
 
 fn color(role: zui.design.ColorRole) zui.Color {
     return tokens.colors.get(.idle).get(role);
 }
 
-fn mouse(driver: anytype, position: [2]f32) zui.Pointer {
-    return .{ .id = .mouse, .kind = .mouse, .position = position, .at = driver.now };
-}
+const mouse = zui_testing.frame_queries.mouse;
 
 fn moveTo(driver: anytype, app: anytype, comptime declare: anytype, position: [2]f32) !*const @TypeOf(driver.ui.*).Frame {
     return driver.frame(app, declare, &.{.{ .pointer_move = .{ .pointer = mouse(driver, position) } }});
@@ -107,12 +89,7 @@ fn reducedMotion(driver: anytype, app: anytype, comptime declare: anytype) !void
     _ = try driver.frame(app, declare, &.{.{ .environment = .{ .reduced_motion = true } }});
 }
 
-fn waitFor(driver: anytype, app: anytype, comptime declare: anytype, seconds: f64) !*const @TypeOf(driver.ui.*).Frame {
-    const interval = driver.frame_interval_ns;
-    defer driver.frame_interval_ns = interval;
-    driver.frame_interval_ns = @intFromFloat(seconds * std.time.ns_per_s);
-    return driver.frame(app, declare, &.{});
-}
+const waitFor = zui_testing.frame_queries.waitFor;
 
 fn expectFrameAt(ui: anytype, instant: zui.Instant) !void {
     switch (ui.nextFrame()) {
@@ -1383,7 +1360,7 @@ fn auditGlanceIn(comptime ContextType: type, audited_design: *const zui.design.D
     const options: zui_design.AuditOptions = .fromTokens(&resolved, permutation.axes.contrast);
     var room: [page_room]zui_design.Finding = undefined;
     const findings = zui_design.audit(frame, options, &room);
-    for (findings.slice()) |finding| std.debug.print("{s} {any}: {any}\n", .{ @typeName(Component), permutation.axes, finding.measured });
+    for (findings.slice()) |finding| std.debug.print("{s} {d} {any}: element {?d} {any}\n", .{ @typeName(Component), permutation.preview, permutation.axes, finding.element, finding.measured });
     try testing.expectEqual(0, findings.slice().len + findings.dropped);
     var blurs: usize = 0;
     for (frame.commands()) |command| blurs += @intFromBool(std.mem.eql(u8, @tagName(command.payload), "backdrop_blur"));

@@ -65,6 +65,18 @@ pub const Harness = struct {
     }
 };
 
+pub fn fixedLayout(width: f32, height: f32) zui.Layout {
+    return .{ .sizing = .{ .width = .fixed(width), .height = .fixed(height) } };
+}
+
+pub fn fixedColumn(width: f32, height: f32) zui.Layout {
+    return .{ .direction = .top_to_bottom, .sizing = .{ .width = .fixed(width), .height = .fixed(height) } };
+}
+
+pub fn fixedSizing(width: f32, height: f32) zui.Sizing2 {
+    return .{ .width = .fixed(width), .height = .fixed(height) };
+}
+
 pub fn primaryDown() std.EnumSet(zui.Button) {
     return .initOne(.primary);
 }

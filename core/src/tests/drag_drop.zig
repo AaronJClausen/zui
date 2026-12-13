@@ -11,9 +11,7 @@ const Harness = support.Harness;
 const Card = struct { number: u8 };
 const Note = struct { number: u8 };
 
-fn fixed(width: f32, height: f32) zui.Layout {
-    return .{ .sizing = .{ .width = .fixed(width), .height = .fixed(height) } };
-}
+const fixedLayout = support.fixedLayout;
 
 fn columnId(column: usize) zui.Id {
     return .indexed("column", column);
@@ -48,7 +46,7 @@ const Board = struct {
                 }
                 if (drag != null and board.hide_dragged) continue;
                 const gestures: zui.Gestures = if (board.lift_on_long_press) .{ .long_press = true } else .{ .drag = true };
-                ui.box(.{ .id = card, .gestures = gestures, .layout = fixed(200, 60) });
+                ui.box(.{ .id = card, .gestures = gestures, .layout = fixedLayout(200, 60) });
             }
             ui.close();
             if (ui.dropped(columnId(column), Card)) |card| board.moved = .{ .card = card, .to = column };

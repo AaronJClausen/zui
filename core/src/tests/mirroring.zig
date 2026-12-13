@@ -17,9 +17,7 @@ fn beginIn(harness: *support.Harness, mode: Mode) *support.Ui {
     return harness.beginEvents(if (mode == .environment) &right_to_left_environment else &left_to_right_environment);
 }
 
-fn fixed(width: f32, height: f32) zui.Sizing2 {
-    return .{ .width = .fixed(width), .height = .fixed(height) };
-}
+const fixedSizing = support.fixedSizing;
 
 fn openOuter(ui: *support.Ui, mode: Mode) void {
     ui.open(.{ .id = .of("outer"), .layout = .{
@@ -41,12 +39,12 @@ fn alignmentScene(harness: *support.Harness, mode: Mode, column: bool, alignment
     openOuter(ui, mode);
     ui.open(.{ .id = .of("parent"), .layout = .{
         .direction = if (column) .top_to_bottom else rowDirection(mode),
-        .sizing = fixed(300, 200),
+        .sizing = fixedSizing(300, 200),
         .padding = .{ .left = 10, .right = 30, .top = 5, .bottom = 7 },
         .child_gap = 4,
         .child_alignment = alignment,
     } });
-    for (child_ids, child_sizes) |id, size| ui.box(.{ .id = id, .layout = .{ .sizing = fixed(size[0], size[1]) } });
+    for (child_ids, child_sizes) |id, size| ui.box(.{ .id = id, .layout = .{ .sizing = fixedSizing(size[0], size[1]) } });
     ui.close();
     ui.close();
     return harness.end();
@@ -101,11 +99,11 @@ const floating_id: zui.Id = .of("floating");
 fn anchorScene(harness: *support.Harness, mode: Mode, attach_to: zui.AttachTo, anchor: zui.AnchorPoint, attach_point: zui.AnchorPoint) !*const support.Ui.Frame {
     const ui = beginIn(harness, mode);
     openOuter(ui, mode);
-    ui.box(.{ .id = target_id, .layout = .{ .sizing = fixed(120, 60) } });
-    ui.open(.{ .id = .of("parent"), .layout = .{ .direction = rowDirection(mode), .sizing = fixed(200, 100) } });
+    ui.box(.{ .id = target_id, .layout = .{ .sizing = fixedSizing(120, 60) } });
+    ui.open(.{ .id = .of("parent"), .layout = .{ .direction = rowDirection(mode), .sizing = fixedSizing(200, 100) } });
     ui.box(.{
         .id = floating_id,
-        .layout = .{ .sizing = fixed(30, 16) },
+        .layout = .{ .sizing = fixedSizing(30, 16) },
         .floating = .{ .attach_to = attach_to, .anchor = anchor, .attach_point = attach_point, .offset = .{ 7, 3 } },
     });
     ui.close();
@@ -180,14 +178,14 @@ test "mirrored = .no and .yes override the parent, and right_to_left in a mirror
 
     const ui = harness.beginEvents(&right_to_left_environment);
     ui.open(.{ .layout = .{ .sizing = .{ .width = .fixed(200) }, .mirrored = .no } });
-    ui.box(.{ .id = .of("first"), .layout = .{ .sizing = fixed(20, 10) } });
+    ui.box(.{ .id = .of("first"), .layout = .{ .sizing = fixedSizing(20, 10) } });
     ui.open(.{ .layout = .{ .sizing = .{ .width = .fixed(100) }, .mirrored = .yes } });
-    ui.box(.{ .id = .of("inner"), .layout = .{ .sizing = fixed(20, 10) } });
+    ui.box(.{ .id = .of("inner"), .layout = .{ .sizing = fixedSizing(20, 10) } });
     ui.close();
     ui.close();
     ui.open(.{ .layout = .{ .direction = .right_to_left, .sizing = .{ .width = .fixed(200) } } });
-    ui.box(.{ .id = .indexed("reversed", 0), .layout = .{ .sizing = fixed(20, 10) } });
-    ui.box(.{ .id = .indexed("reversed", 1), .layout = .{ .sizing = fixed(20, 10) } });
+    ui.box(.{ .id = .indexed("reversed", 0), .layout = .{ .sizing = fixedSizing(20, 10) } });
+    ui.box(.{ .id = .indexed("reversed", 1), .layout = .{ .sizing = fixedSizing(20, 10) } });
     ui.close();
     const frame = try harness.end();
 
@@ -210,8 +208,8 @@ test "a mirrored row scrolls from its right edge, and the wheel moves it the way
     for (wheels, offsets) |wheel, offset| {
         const ui = harness.beginWith(.{ .pointer = .{ 700, 10 }, .wheel = wheel });
         try testing.expectEqual(offset, ui.scrollOffset(list)[0]);
-        ui.open(.{ .id = list, .layout = .{ .sizing = fixed(200, 50) }, .scroll = .{ .horizontal = true, .vertical = false } });
-        for (0..5) |index| ui.box(.{ .id = .indexed("item", @intCast(index)), .layout = .{ .sizing = fixed(100, 50) } });
+        ui.open(.{ .id = list, .layout = .{ .sizing = fixedSizing(200, 50) }, .scroll = .{ .horizontal = true, .vertical = false } });
+        for (0..5) |index| ui.box(.{ .id = .indexed("item", @intCast(index)), .layout = .{ .sizing = fixedSizing(100, 50) } });
         ui.close();
         const frame = try harness.end();
         try expectRect(frame, list, 600, 0, 200, 50);
@@ -227,7 +225,7 @@ test "a mirrored row's dividers sit in its gaps" {
 
     const ui = harness.beginEvents(&right_to_left_environment);
     ui.open(.{
-        .layout = .{ .sizing = fixed(100, 20), .child_gap = 10 },
+        .layout = .{ .sizing = fixedSizing(100, 20), .child_gap = 10 },
         .decoration = .{ .border = .{ .color = .rgb(0x222222), .widths = .all(1), .between_children = 2 } },
     });
     for (0..3) |_| ui.box(.{ .layout = .{ .sizing = .{ .width = .fixed(20), .height = .grow } }, .decoration = .{ .background = .rgb(0x333333) } });
@@ -251,7 +249,7 @@ test "a frame that cannot mirror leaves every element unmirrored" {
     defer harness.deinit();
 
     const ui = harness.begin();
-    ui.open(.{ .id = .of("row"), .layout = .{ .sizing = fixed(100, 20) } });
+    ui.open(.{ .id = .of("row"), .layout = .{ .sizing = fixedSizing(100, 20) } });
     ui.text("ab", .{});
     ui.close();
     const frame = try harness.end();

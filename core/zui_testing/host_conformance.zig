@@ -90,8 +90,8 @@ pub const HostViolation = DescribedViolation(HostError);
 const kept_zoom = 1.5;
 /// Unlike any system's default, so a host's first report cannot match it.
 const posted_accent: zui.Color = .rgb(0x1f7a5c);
-const at_wait_ns = 30 * std.time.ns_per_ms;
-const other_thread_wake_ns = 20 * std.time.ns_per_ms;
+pub const at_wait_ns = 30 * std.time.ns_per_ms;
+pub const other_thread_wake_ns = 20 * std.time.ns_per_ms;
 
 /// Runs a host through the loop's calls without a `Context`, and fails
 /// on its first breach of the host contract. `conformance` bounds every wait.

@@ -48,12 +48,7 @@ fn Fixture(comptime ContextType: type) type {
     };
 }
 
-fn nodeOf(frame: anytype, id: zui.Id) !zui.SemanticNode {
-    for (frame.semantics()) |listed| {
-        if (listed.id == id.hash) return listed;
-    }
-    return error.NotListed;
-}
+const nodeOf = zui_testing.frame_queries.nodeOf;
 
 fn rectangleOf(frame: anytype, id: zui.Id) ?@TypeOf(frame.commands()[0].payload.rectangle) {
     for (frame.commands()) |command| {
@@ -975,7 +970,7 @@ fn auditGlance(comptime Component: type, permutation: zui_design.Permutation, pr
     const options: zui_design.AuditOptions = .fromTokens(&resolved, permutation.axes.contrast);
     var room: [page_room]zui_design.Finding = undefined;
     const findings = zui_design.audit(frame, options, &room);
-    for (findings.slice()) |finding| std.debug.print("{s} {any}: {any}\n", .{ @typeName(Component), permutation.axes, finding.measured });
+    for (findings.slice()) |finding| std.debug.print("{s} {d} {any}: element {?d} {any}\n", .{ @typeName(Component), permutation.preview, permutation.axes, finding.element, finding.measured });
     try testing.expectEqual(0, findings.slice().len + findings.dropped);
 }
 

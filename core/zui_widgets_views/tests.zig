@@ -44,28 +44,11 @@ const Fixture = struct {
     }
 };
 
-fn nodeOf(frame: anytype, id: zui.Id) !zui.SemanticNode {
-    for (frame.semantics()) |listed| {
-        if (listed.id == id.hash) return listed;
-    }
-    return error.NotListed;
-}
+const nodeOf = zui_testing.frame_queries.nodeOf;
 
-fn textCommand(frame: anytype, content: []const u8) ?@TypeOf(frame.commands()[0]) {
-    for (frame.commands()) |command| {
-        if (command.payload == .text and std.mem.eql(u8, command.payload.text.content, content)) return command;
-    }
-    return null;
-}
+const textCommand = zui_testing.frame_queries.textCommand;
 
-fn rectangleColorAt(frame: anytype, bounds: zui.Rect) ?zui.Color {
-    for (frame.commands()) |command| {
-        const drawn = command.bounds;
-        const covers = @abs(drawn.x - bounds.x) < 1 and @abs(drawn.y - bounds.y) < 1 and @abs(drawn.width - bounds.width) < 1 and @abs(drawn.height - bounds.height) < 1;
-        if (command.payload == .rectangle and covers) return command.payload.rectangle.color;
-    }
-    return null;
-}
+const rectangleColorAt = zui_testing.frame_queries.rectangleColorAt;
 
 fn paintedAt(frame: anytype, point: [2]f32, color: zui.Color) bool {
     for (frame.commands()) |command| {
@@ -92,21 +75,13 @@ fn extentOf(frame: anytype, color: zui.Color, narrower_than: f32) ?zui.Rect {
     return extent;
 }
 
-fn rectanglesOf(frame: anytype, color: zui.Color) usize {
-    var count: usize = 0;
-    for (frame.commands()) |command| {
-        if (command.payload == .rectangle and std.meta.eql(command.payload.rectangle.color, color)) count += 1;
-    }
-    return count;
-}
+const rectanglesOf = zui_testing.frame_queries.rectanglesOf;
 
 fn skinColor(part: zui_widgets.Part) zui.Color {
     return widgets.skin.zuiStyle(part, .idle, &.{}).background.?;
 }
 
-fn mouse(driver: anytype, position: [2]f32) zui.Pointer {
-    return .{ .id = .mouse, .kind = .mouse, .position = position, .at = driver.now };
-}
+const mouse = zui_testing.frame_queries.mouse;
 
 fn hoverAt(driver: anytype, app: anytype, comptime declare: anytype, id: zui.Id, fractions: [2]f32) !*const Ui.Frame {
     const position = try driver.pointOn(id, fractions);

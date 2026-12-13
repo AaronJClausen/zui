@@ -47,19 +47,9 @@ fn Fixture(comptime ContextType: type) type {
     };
 }
 
-fn nodeOf(frame: anytype, id: zui.Id) !zui.SemanticNode {
-    for (frame.semantics()) |listed| {
-        if (listed.id == id.hash) return listed;
-    }
-    return error.NotListed;
-}
+const nodeOf = zui_testing.frame_queries.nodeOf;
 
-fn textCommand(frame: anytype, content: []const u8) ?@TypeOf(frame.commands()[0]) {
-    for (frame.commands()) |command| {
-        if (command.payload == .text and std.mem.eql(u8, command.payload.text.content, content)) return command;
-    }
-    return null;
-}
+const textCommand = zui_testing.frame_queries.textCommand;
 
 fn rectanglesIn(frame: anytype, fill: zui.Color, found: []zui.Rect) []zui.Rect {
     var count: usize = 0;
@@ -72,19 +62,9 @@ fn rectanglesIn(frame: anytype, fill: zui.Color, found: []zui.Rect) []zui.Rect {
     return found[0..count];
 }
 
-fn rectangles(frame: anytype, fill: zui.Color) usize {
-    var room: [64]zui.Rect = undefined;
-    return rectanglesIn(frame, fill, &room).len;
-}
+const rectangles = zui_testing.frame_queries.rectanglesOf;
 
-fn rectangleAt(frame: anytype, bounds: zui.Rect) ?zui.Color {
-    for (frame.commands()) |command| {
-        const drawn = command.bounds;
-        const covers = @abs(drawn.x - bounds.x) < 1 and @abs(drawn.y - bounds.y) < 1 and @abs(drawn.width - bounds.width) < 1 and @abs(drawn.height - bounds.height) < 1;
-        if (command.payload == .rectangle and covers) return command.payload.rectangle.color;
-    }
-    return null;
-}
+const rectangleAt = zui_testing.frame_queries.rectangleColorAt;
 
 fn imageCommand(frame: anytype) ?@TypeOf(frame.commands()[0]) {
     for (frame.commands()) |command| {
@@ -101,12 +81,7 @@ fn reducedMotion(driver: anytype, app: anytype, comptime declare: anytype) !void
     _ = try driver.frame(app, declare, &.{.{ .environment = .{ .reduced_motion = true } }});
 }
 
-fn waitFor(driver: anytype, app: anytype, comptime declare: anytype, seconds: f64) !*const @TypeOf(driver.ui.*).Frame {
-    const interval = driver.frame_interval_ns;
-    defer driver.frame_interval_ns = interval;
-    driver.frame_interval_ns = @intFromFloat(seconds * std.time.ns_per_s);
-    return driver.frame(app, declare, &.{});
-}
+const waitFor = zui_testing.frame_queries.waitFor;
 
 fn centerOf(rect: zui.Rect) [2]f32 {
     return .{ rect.x + rect.width / 2, rect.y + rect.height / 2 };
@@ -827,7 +802,7 @@ fn auditGlance(comptime Component: type, permutation: zui_design.Permutation, pr
     const options: zui_design.AuditOptions = .fromTokens(&resolved, permutation.axes.contrast);
     var room: [page_room]zui_design.Finding = undefined;
     const findings = zui_design.audit(frame, options, &room);
-    for (findings.slice()) |finding| std.debug.print("{s} {any}: {any}\n", .{ @typeName(Component), permutation.axes, finding.measured });
+    for (findings.slice()) |finding| std.debug.print("{s} {d} {any}: element {?d} {any}\n", .{ @typeName(Component), permutation.preview, permutation.axes, finding.element, finding.measured });
     try testing.expectEqual(0, findings.slice().len + findings.dropped);
 }
 

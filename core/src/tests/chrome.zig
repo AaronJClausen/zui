@@ -12,9 +12,7 @@ const ids = zui.ids(.{ "title_bar", "search", "tabs", "tab", "caption_close", "l
 
 const title_height = 32;
 
-fn fixed(width: f32, height: f32) zui.Layout {
-    return .{ .sizing = .{ .width = .fixed(width), .height = .fixed(height) } };
-}
+const fixedLayout = support.fixedLayout;
 
 /// A title bar with a search field, an interactive tab strip holding a
 /// caption button, a label and a close button; then content with a resize grip.
@@ -23,19 +21,19 @@ fn declareWindow(ui: anytype) void {
     {
         ui.open(.{ .id = ids.title_bar, .chrome = .title_bar, .layout = .{ .sizing = .{ .width = .grow, .height = .fixed(title_height) } } });
         defer ui.close();
-        ui.box(.{ .id = ids.search, .focusable = true, .layout = fixed(120, 24) });
+        ui.box(.{ .id = ids.search, .focusable = true, .layout = fixedLayout(120, 24) });
         {
-            ui.open(.{ .id = ids.tabs, .interactive = true, .layout = fixed(80, 24) });
+            ui.open(.{ .id = ids.tabs, .interactive = true, .layout = fixedLayout(80, 24) });
             defer ui.close();
-            ui.box(.{ .id = ids.tab, .interactive = true, .chrome = .maximize_button, .layout = fixed(20, 24) });
+            ui.box(.{ .id = ids.tab, .interactive = true, .chrome = .maximize_button, .layout = fixedLayout(20, 24) });
         }
-        ui.box(.{ .id = ids.label, .layout = fixed(60, 24) });
-        ui.box(.{ .id = ids.caption_close, .interactive = true, .chrome = .close_button, .layout = fixed(46, title_height) });
+        ui.box(.{ .id = ids.label, .layout = fixedLayout(60, 24) });
+        ui.box(.{ .id = ids.caption_close, .interactive = true, .chrome = .close_button, .layout = fixedLayout(46, title_height) });
     }
     {
         ui.open(.{ .id = ids.content, .interactive = true, .layout = .{ .sizing = .grow_both } });
         defer ui.close();
-        ui.box(.{ .id = ids.grip, .chrome = .resize_bottom_right, .layout = fixed(16, 16) });
+        ui.box(.{ .id = ids.grip, .chrome = .resize_bottom_right, .layout = fixedLayout(16, 16) });
     }
     ui.close();
 }
@@ -72,12 +70,12 @@ test "declared chrome is listed in tree order with its laid-out bounds, and a ti
 }
 
 fn declareTitleBarWithScrollingAndDisabled(ui: anytype) void {
-    ui.open(.{ .id = ids.title_bar, .chrome = .title_bar, .layout = fixed(300, title_height) });
-    ui.box(.{ .id = ids.scroller, .scroll = .{ .horizontal = true, .vertical = false }, .layout = fixed(40, 20) });
-    ui.box(.{ .id = ids.locked, .disabled = true, .layout = fixed(40, 20) });
-    ui.box(.{ .id = ids.label, .layout = fixed(40, 20) });
+    ui.open(.{ .id = ids.title_bar, .chrome = .title_bar, .layout = fixedLayout(300, title_height) });
+    ui.box(.{ .id = ids.scroller, .scroll = .{ .horizontal = true, .vertical = false }, .layout = fixedLayout(40, 20) });
+    ui.box(.{ .id = ids.locked, .disabled = true, .layout = fixedLayout(40, 20) });
+    ui.box(.{ .id = ids.label, .layout = fixedLayout(40, 20) });
     ui.close();
-    ui.box(.{ .id = ids.content, .interactive = true, .layout = fixed(40, 20) });
+    ui.box(.{ .id = ids.content, .interactive = true, .layout = fixedLayout(40, 20) });
 }
 
 test "a scrolling or disabled element inside a title bar is the application's, and one outside every title bar is not listed" {
@@ -92,7 +90,7 @@ test "a scrolling or disabled element inside a title bar is the application's, a
 }
 
 fn declareNoChrome(ui: anytype) void {
-    ui.box(.{ .id = ids.content, .interactive = true, .layout = fixed(40, 20) });
+    ui.box(.{ .id = ids.content, .interactive = true, .layout = fixedLayout(40, 20) });
 }
 
 test "a frame that declares no chrome lists none, even after one that did" {

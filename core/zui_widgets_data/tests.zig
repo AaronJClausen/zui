@@ -52,19 +52,9 @@ fn FixtureOf(comptime ContextType: type) type {
     };
 }
 
-fn nodeOf(frame: anytype, id: zui.Id) !zui.SemanticNode {
-    for (frame.semantics()) |listed| {
-        if (listed.id == id.hash) return listed;
-    }
-    return error.NotListed;
-}
+const nodeOf = zui_testing.frame_queries.nodeOf;
 
-fn textCommand(frame: anytype, content: []const u8) ?@TypeOf(frame.commands()[0]) {
-    for (frame.commands()) |command| {
-        if (command.payload == .text and std.mem.eql(u8, command.payload.text.content, content)) return command;
-    }
-    return null;
-}
+const textCommand = zui_testing.frame_queries.textCommand;
 
 fn textWithin(frame: anytype, rect: zui.Rect, content: []const u8) ?@TypeOf(frame.commands()[0]) {
     for (frame.commands()) |command| {
@@ -75,25 +65,13 @@ fn textWithin(frame: anytype, rect: zui.Rect, content: []const u8) ?@TypeOf(fram
     return null;
 }
 
-fn rectangleColorAt(frame: anytype, bounds: zui.Rect) ?zui.Color {
-    for (frame.commands()) |command| {
-        const drawn = command.bounds;
-        const covers = @abs(drawn.x - bounds.x) < 1 and @abs(drawn.y - bounds.y) < 1 and @abs(drawn.width - bounds.width) < 1 and @abs(drawn.height - bounds.height) < 1;
-        if (command.payload == .rectangle and covers) return command.payload.rectangle.color;
-    }
-    return null;
-}
+const rectangleColorAt = zui_testing.frame_queries.rectangleColorAt;
 
 fn skinColor(part: zui_widgets.Part, state: zui.WidgetState) zui.Color {
     return widgets.skin.zuiStyle(part, state, &.{}).background.?;
 }
 
-fn waitFor(driver: anytype, app: anytype, comptime declare: anytype, seconds: f64) !*const Ui.Frame {
-    const interval = driver.frame_interval_ns;
-    defer driver.frame_interval_ns = interval;
-    driver.frame_interval_ns = @intFromFloat(seconds * std.time.ns_per_s);
-    return driver.frame(app, declare, &.{});
-}
+const waitFor = zui_testing.frame_queries.waitFor;
 
 test "a key set keeps its keys in order and refuses one past its storage" {
     var storage: [3]u64 = undefined;
@@ -1881,9 +1859,7 @@ fn Quay(comptime QuayWidgets: type) type {
     };
 }
 
-fn mouse(driver: anytype, position: [2]f32) zui.Pointer {
-    return .{ .id = .mouse, .kind = .mouse, .position = position, .at = driver.now };
-}
+const mouse = zui_testing.frame_queries.mouse;
 
 fn dragCrateOntoZone(driver: anytype, quay: anytype, comptime declare: anytype) !*const Ui.Frame {
     const frame = try driver.frame(quay, declare, &.{});
@@ -2062,7 +2038,7 @@ fn auditGlanceIn(comptime ContextType: type, audited_design: *const zui.design.D
     const options: zui_design.AuditOptions = .fromTokens(&resolved, permutation.axes.contrast);
     var room: [page_room]zui_design.Finding = undefined;
     const findings = zui_design.audit(frame, options, &room);
-    for (findings.slice()) |finding| std.debug.print("{s} {any}: {any}\n", .{ @typeName(Component), permutation.axes, finding.measured });
+    for (findings.slice()) |finding| std.debug.print("{s} {d} {any}: element {?d} {any}\n", .{ @typeName(Component), permutation.preview, permutation.axes, finding.element, finding.measured });
     try testing.expectEqual(0, findings.slice().len + findings.dropped);
     var blurs: usize = 0;
     for (frame.commands()) |command| blurs += @intFromBool(std.mem.eql(u8, @tagName(command.payload), "backdrop_blur"));

@@ -7,8 +7,8 @@ const HostViolation = host_conformance.HostViolation;
 const now = host_conformance.now;
 const milliseconds = host_conformance.milliseconds;
 
-const at_wait_ns = 30 * std.time.ns_per_ms;
-const other_thread_wake_ns = 20 * std.time.ns_per_ms;
+const at_wait_ns = host_conformance.at_wait_ns;
+const other_thread_wake_ns = host_conformance.other_thread_wake_ns;
 const empty_polls = 3;
 
 /// Runs a host that declares `zuiRun` through its platform's loop, and
@@ -291,14 +291,8 @@ fn PushedRun(comptime Host: type, comptime HarnessPointer: type) type {
         fn poll(self: *Self) ?zui.Instant {
             if (self.builder == null) self.builder = .init(&self.event_buffer, &self.text_buffer);
             const builder = &self.builder.?;
-            const started = now(self.conformance.io);
-            if (!self.host.zuiPoll(.main, builder)) {
-                self.fail(.init(error.WindowClosed, "closed its window during the run", .{}));
-                return null;
-            }
-            const polled_for = now(self.conformance.io).nanoseconds -| started.nanoseconds;
-            if (polled_for > self.conformance.prompt_ns) {
-                self.fail(.init(error.PollBlocked, "took {d} ms to poll; a poll never blocks", .{milliseconds(polled_for)}));
+            if (expectPromptPoll(self.host, builder, self.conformance, "during the run")) |violation| {
+                self.fail(violation);
                 return null;
             }
             return builder.params.now;
@@ -438,7 +432,7 @@ pub fn findSteppedHostViolation(comptime Host: type, harness: anytype, conforman
     var builder: zui.RecordBuilder = .init(&event_buffer, &text_buffer);
 
     for (0..empty_polls) |_| {
-        if (try expectPromptPoll(host, &builder, conformance, "with nothing to report")) |violation| return violation;
+        if (expectPromptPoll(host, &builder, conformance, "with nothing to report")) |violation| return violation;
     }
     const surface_kind = host.zuiSurface(.main).kind();
     if (!Host.zui_surfaces.contains(surface_kind)) {
@@ -448,7 +442,7 @@ pub fn findSteppedHostViolation(comptime Host: type, harness: anytype, conforman
     var group: std.Io.Group = .init;
     try group.concurrent(io, wakeFromAnotherThread, .{host.zuiWaker()});
     group.await(io) catch {};
-    if (try expectPromptPoll(host, &builder, conformance, "after a wake from another thread")) |violation| return violation;
+    if (expectPromptPoll(host, &builder, conformance, "after a wake from another thread")) |violation| return violation;
 
     if (try host_conformance.expectPostedEvents(host, harness, &builder, conformance)) |violation| return violation;
     if (@hasDecl(Harness, "close")) {
@@ -458,7 +452,7 @@ pub fn findSteppedHostViolation(comptime Host: type, harness: anytype, conforman
     return null;
 }
 
-fn expectPromptPoll(host: anytype, builder: *zui.RecordBuilder, conformance: HostConformance, comptime context: []const u8) !?HostViolation {
+fn expectPromptPoll(host: anytype, builder: *zui.RecordBuilder, conformance: HostConformance, comptime context: []const u8) ?HostViolation {
     const started = now(conformance.io);
     if (!host.zuiPoll(.main, builder)) return .init(error.WindowClosed, "closed its window when polled " ++ context, .{});
     const polled_for = now(conformance.io).nanoseconds -| started.nanoseconds;
