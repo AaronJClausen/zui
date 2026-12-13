@@ -236,6 +236,10 @@ pub const WaylandHost = struct {
             frame: u64 = 0,
         };
 
+        fn isSeen(self: *const Window) bool {
+            return !self.suspended;
+        }
+
         fn deliver(self: *Window, event: zui.Event) void {
             self.inbox.push(event);
             self.changed_since_poll = true;
@@ -989,11 +993,7 @@ pub const WaylandHost = struct {
     }
 
     fn reportVisibility(self: *Host) void {
-        var windows: ApplicationVisibility.Windows = .{};
-        for (&self.windows) |*window| if (window.in_use) {
-            windows.open += 1;
-            windows.seen += @intFromBool(!window.suspended);
-        };
+        const windows = ApplicationVisibility.Windows.count(&self.windows, Window.isSeen);
         if (self.visibility.update(windows)) |change| self.deliverToEveryWindow(.{ .lifecycle = change });
     }
 

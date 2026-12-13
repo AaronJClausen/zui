@@ -14,6 +14,7 @@ pub const regional = @import("regional.zig");
 pub const frame_clock = @import("frame_clock.zig");
 const Inbox = @import("../shared/inbox.zig").Inbox;
 const ApplicationVisibility = @import("../shared/application_visibility.zig").ApplicationVisibility;
+const chrome_regions = @import("../shared/chrome_regions.zig");
 const field_defaults = @import("../shared/field_defaults.zig");
 const refresh_timing = @import("../shared/refresh_timing.zig");
 const environment_changes = @import("../shared/environment_changes.zig");
@@ -295,6 +296,10 @@ pub const Host = struct {
         thread_state: WindowThreadState = .{},
         accessibility: accessibility.Bridge = undefined,
         menu_bar: services.MenuBar = .{},
+
+        fn isSeen(self: *const Window) bool {
+            return self.thread_state.environment.window_state != .minimized;
+        }
 
         fn deliver(self: *Window, event_to_queue: zui.Event) void {
             win32.AcquireSRWLockExclusive(&self.host.lock);
@@ -580,10 +585,8 @@ pub const Host = struct {
                     return win32.HTTOP;
                 }
             }
-            const kind = self.chrome_snapshot.kindAt(point) orelse return win32.HTCLIENT;
-            const code = chrome.hitTestCode(kind);
-            if (!resizable and chrome.isResizeCode(code)) return win32.HTCLIENT;
-            return code;
+            const kind = chrome_regions.windowManagerKind(self.chrome_snapshot.kindAt(point), resizable) orelse return win32.HTCLIENT;
+            return chrome.hitTestCode(kind);
         }
 
         fn reportSessionEnding(self: *Window) void {
@@ -1281,11 +1284,7 @@ pub const Host = struct {
     }
 
     fn reportVisibility(self: *Host) void {
-        var windows: ApplicationVisibility.Windows = .{};
-        for (&self.windows) |*window| if (window.in_use) {
-            windows.open += 1;
-            windows.seen += @intFromBool(window.thread_state.environment.window_state != .minimized);
-        };
+        const windows = ApplicationVisibility.Windows.count(&self.windows, Window.isSeen);
         if (self.visibility.update(windows)) |change| self.deliverToEveryWindow(.{ .lifecycle = change });
     }
 

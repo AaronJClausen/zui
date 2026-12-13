@@ -164,6 +164,10 @@ pub const X11Host = struct {
             at: zui.Instant,
         };
 
+        fn isSeen(self: *const Window) bool {
+            return !self.hidden;
+        }
+
         fn deliver(self: *Window, event: zui.Event) void {
             self.inbox.push(event);
             self.changed_since_poll = true;
@@ -1011,11 +1015,7 @@ pub const X11Host = struct {
     }
 
     fn reportVisibility(self: *Host) void {
-        var windows: ApplicationVisibility.Windows = .{};
-        for (&self.windows) |*window| if (window.in_use) {
-            windows.open += 1;
-            windows.seen += @intFromBool(!window.hidden);
-        };
+        const windows = ApplicationVisibility.Windows.count(&self.windows, Window.isSeen);
         if (self.visibility.update(windows)) |change| self.deliverToEveryWindow(.{ .lifecycle = change });
     }
 

@@ -2,30 +2,21 @@ const std = @import("std");
 const zui = @import("zui");
 const wayland = @import("wayland.zig");
 const Proxy = wayland.Proxy;
+const chrome_regions = @import("../shared/chrome_regions.zig");
 
 pub const ChromeSnapshot = struct {
-    pub const capacity = 256;
+    pub const capacity = chrome_regions.capacity;
 
     regions: [capacity]SurfaceRegion = undefined,
     count: usize = 0,
     dropped: usize = 0,
 
-    pub const SurfaceRegion = struct {
-        left: f32,
-        top: f32,
-        right: f32,
-        bottom: f32,
-        kind: zui.ChromeKind,
-
-        fn contains(self: SurfaceRegion, point: [2]f32) bool {
-            return point[0] >= self.left and point[0] < self.right and point[1] >= self.top and point[1] < self.bottom;
-        }
-    };
+    pub const SurfaceRegion = chrome_regions.Region(f32);
 
     /// Copies `regions`, which are valid only during the call.
     pub fn publish(self: *ChromeSnapshot, regions: []const zui.ChromeRegion, surface_coordinates_per_unit: f32) void {
-        const kept = @min(regions.len, capacity);
-        for (regions[0..kept], self.regions[0..kept]) |region, *in_surface| {
+        const counts = chrome_regions.Kept.of(regions.len);
+        for (regions[0..counts.kept], self.regions[0..counts.kept]) |region, *in_surface| {
             const bounds = region.bounds;
             in_surface.* = .{
                 .left = bounds.x * surface_coordinates_per_unit,
@@ -35,23 +26,16 @@ pub const ChromeSnapshot = struct {
                 .kind = region.kind,
             };
         }
-        self.count = kept;
-        self.dropped = regions.len - kept;
+        self.count = counts.kept;
+        self.dropped = counts.dropped;
     }
 
     pub fn kindAt(self: *const ChromeSnapshot, point: [2]f32) ?zui.ChromeKind {
-        var index = self.count;
-        while (index > 0) {
-            index -= 1;
-            if (self.regions[index].contains(point)) return self.regions[index].kind;
-        }
-        return null;
+        return chrome_regions.kindAt(f32, self.regions[0..self.count], point);
     }
 
     pub fn windowManagerKindAt(self: *const ChromeSnapshot, resizable: bool, point: [2]f32) ?zui.ChromeKind {
-        const kind = self.kindAt(point) orelse return null;
-        if (!resizable and isResizeKind(kind)) return null;
-        return if (kind == .client) null else kind;
+        return chrome_regions.windowManagerKind(self.kindAt(point), resizable);
     }
 
     pub fn clear(self: *ChromeSnapshot) void {
@@ -59,13 +43,6 @@ pub const ChromeSnapshot = struct {
         self.dropped = 0;
     }
 };
-
-pub fn isResizeKind(kind: zui.ChromeKind) bool {
-    return switch (kind) {
-        .resize_top, .resize_bottom, .resize_left, .resize_right, .resize_top_left, .resize_top_right, .resize_bottom_left, .resize_bottom_right => true,
-        .title_bar, .minimize_button, .maximize_button, .close_button, .client => false,
-    };
-}
 
 pub const ChromeGesture = union(enum) {
     move,

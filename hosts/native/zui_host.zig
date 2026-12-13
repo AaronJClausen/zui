@@ -12,6 +12,7 @@ pub const linux = if (builtin.os.tag == .linux) @import("linux/host.zig") else s
 
 test {
     _ = @import("shared/application_visibility.zig");
+    _ = @import("shared/chrome_regions.zig");
     _ = @import("shared/environment_changes.zig");
     _ = @import("shared/field_defaults.zig");
     _ = @import("shared/inbox.zig");

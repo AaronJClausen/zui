@@ -1,33 +1,24 @@
 const std = @import("std");
 const zui = @import("zui");
 const win32 = @import("win32.zig");
+const chrome_regions = @import("../shared/chrome_regions.zig");
 
 /// The UI thread publishes the regions while the window thread reads them.
 pub const ChromeSnapshot = struct {
-    pub const capacity = 256;
+    pub const capacity = chrome_regions.capacity;
 
     lock: win32.SRWLOCK = .{},
     regions: [capacity]PixelRegion = undefined,
     count: usize = 0,
     dropped: usize = 0,
 
-    pub const PixelRegion = struct {
-        left: i32,
-        top: i32,
-        right: i32,
-        bottom: i32,
-        kind: zui.ChromeKind,
-
-        fn contains(self: PixelRegion, point: win32.POINT) bool {
-            return point.x >= self.left and point.x < self.right and point.y >= self.top and point.y < self.bottom;
-        }
-    };
+    pub const PixelRegion = chrome_regions.Region(i32);
 
     pub fn publish(self: *ChromeSnapshot, regions: []const zui.ChromeRegion, pixels_per_unit: f32) void {
-        const kept = @min(regions.len, capacity);
+        const counts = chrome_regions.Kept.of(regions.len);
         win32.AcquireSRWLockExclusive(&self.lock);
         defer win32.ReleaseSRWLockExclusive(&self.lock);
-        for (regions[0..kept], self.regions[0..kept]) |region, *in_pixels| {
+        for (regions[0..counts.kept], self.regions[0..counts.kept]) |region, *in_pixels| {
             const bounds = region.bounds;
             in_pixels.* = .{
                 .left = pixel(bounds.x, pixels_per_unit),
@@ -37,20 +28,14 @@ pub const ChromeSnapshot = struct {
                 .kind = region.kind,
             };
         }
-        self.count = kept;
-        self.dropped = regions.len - kept;
+        self.count = counts.kept;
+        self.dropped = counts.dropped;
     }
 
-    /// The last region is on top.
     pub fn kindAt(self: *ChromeSnapshot, point: win32.POINT) ?zui.ChromeKind {
         win32.AcquireSRWLockShared(&self.lock);
         defer win32.ReleaseSRWLockShared(&self.lock);
-        var index = self.count;
-        while (index > 0) {
-            index -= 1;
-            if (self.regions[index].contains(point)) return self.regions[index].kind;
-        }
-        return null;
+        return chrome_regions.kindAt(i32, self.regions[0..self.count], .{ point.x, point.y });
     }
 
     fn pixel(units: f32, pixels_per_unit: f32) i32 {
