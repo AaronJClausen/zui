@@ -28,12 +28,9 @@ pub const TexelLayout = enum {
     }
 };
 
-/// Glyphs rasterized on first use and packed into rows of one square
-/// image, `side` texels wide, in the texels the renderer's texture takes.
-/// Every byte it uses, the rasterizer's scratch among them, is reserved by
-/// `create`. When a frame's glyphs do not fit
-/// beside glyphs it no longer uses, it starts over with only that frame's;
-/// when they would not fit even then, it keeps what fit.
+/// Glyphs rasterized on first use into one square image of `side` texels, in
+/// the layout the renderer's texture takes, with all memory reserved by
+/// `create`.
 ///
 /// ```zig
 /// const atlas: *zui_glyphs.Atlas(.rgba8) = try .create(gpa);
@@ -174,13 +171,10 @@ pub fn Atlas(comptime texel_layout: TexelLayout) type {
             return glyph;
         }
 
-        /// Rasterizes every glyph that `commands`' text in `fonts` needs
-        /// before any is drawn, so the texels are uploaded at most once a
-        /// frame. If they do not all fit and the atlas holds glyphs this
-        /// frame does not use, it starts over with only this frame's. If
-        /// they still do not fit, the ones that did are kept and the frame
-        /// is counted in `overflows`; the next frame with the same glyphs
-        /// rasterizes nothing.
+        /// Adds the glyphs of `commands`' text before any is drawn. If they do not
+        /// fit beside glyphs this frame does not use, the atlas starts over
+        /// with this frame's; if they still do not fit, it keeps what fit and
+        /// counts the frame in `overflows`.
         pub fn addFrameGlyphs(self: *Self, fonts: anytype, commands: anytype, pixels_per_unit: f32) void {
             self.startFrame();
             if (self.addGlyphs(fonts, commands, pixels_per_unit)) return;
@@ -191,9 +185,8 @@ pub fn Atlas(comptime texel_layout: TexelLayout) type {
             self.overflows += 1;
         }
 
-        /// Begins a frame's use of glyphs, for a caller that adds them
-        /// itself instead of through `addFrameGlyphs`, with `findOrAdd`
-        /// and `markUsed`.
+        /// Begins a frame, for a caller that adds glyphs with `findOrAdd` and
+        /// `markUsed` instead of `addFrameGlyphs`.
         pub fn startFrame(self: *Self) void {
             self.frame +%= 1;
             self.glyphs_used_this_frame = 0;
@@ -205,8 +198,6 @@ pub fn Atlas(comptime texel_layout: TexelLayout) type {
             if (self.slotIndex(key)) |index| _ = self.useSlot(index);
         }
 
-        /// Whether starting over would make room: the atlas holds glyphs
-        /// that this frame has not used.
         pub fn holdsGlyphsThisFrameDoesNotUse(self: *const Self) bool {
             return self.glyphs_used_this_frame < self.glyph_count;
         }
@@ -310,8 +301,6 @@ const TestCommand = struct {
     }
 };
 
-/// One font whose glyphs are squares of one side, one of them too large for
-/// the atlas, counting what it rasterizes.
 const SquareFonts = struct {
     square_side: u32,
     oversize_codepoint: ?u21 = null,

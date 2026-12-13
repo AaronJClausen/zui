@@ -1,7 +1,6 @@
 const std = @import("std");
 
-/// The number a text style names its font by, as zui's `FontId` is by
-/// default.
+/// The number a text style names its font by.
 pub const FontId = u16;
 /// A glyph's number in its font.
 pub const GlyphId = u32;
@@ -36,10 +35,8 @@ pub const GlyphBox = struct {
     height: u32 = 0,
 };
 
-/// A font system's fonts, for a renderer that must not name the font
-/// system's type: any value with the methods below, erased behind a
-/// pointer. `layOut`, the atlas and `glyphQuads` take either the font
-/// system itself or this.
+/// A font system's fonts behind a pointer, for a renderer that must not name
+/// the font system's type.
 ///
 /// ```zig
 /// // A font system provides, on `*const Self`:

@@ -12,34 +12,26 @@ const BoxFonts = @import("box_fonts.zig").BoxFonts;
 pub const FontsViolation = error{
     NoFontZero,
     MetricsInverted,
+    /// Not `0 < x_height <= cap_height <= ascent`.
     HeightsOutOfOrder,
     LineHeightNotTheFonts,
     CellsNotOneCellWide,
+    /// A run's width is not the sum of its parts' widths, split around its spaces.
     NotAdditive,
     DrawnOtherwiseThanMeasured,
+    /// A part's glyphs differ from the same glyphs in the whole run.
     ShapedAcrossBreak,
     GlyphOutsideRun,
+    /// A glyph's cluster is out of order or is not the first byte of a character.
     ClusterNotACharacter,
+    /// `zuiShape` given too little room does not write only what fits and count every glyph.
     ShapedPastItsGlyphs,
     GlyphNotRasterized,
     UnknownFontAnswered,
 };
 
-/// What every font system must do for text to be drawn where it was
-/// measured, checked on its font 0. The run it draws is the run it
-/// measures: `zuiShape`'s, or, for a font system that declares none,
-/// `layOut`'s for its `placement`. That run's size is exactly what
-/// `zuiMeasure` gives (`layout.measure`'s without it), its glyphs stand
-/// inside it, and each names the first byte of a character as its
-/// cluster, in order. Split where a line may break, around its spaces, a
-/// run measures as its parts do and draws as its parts drawn end to end;
-/// between breaks its glyphs may kern, join and change as the font
-/// shapes them. `zuiShape` given too little room writes only what fits
-/// and still counts every glyph. In cells every glyph is one cell, a
-/// glyph rasterizes into an atlas, an id it has no font for is not
-/// answered, and the x-height is above the baseline and no higher than
-/// the cap height, which is no higher than the ascent. `text` is a
-/// pointer to the font system.
+/// What every font system must do for text to be drawn where it was measured,
+/// checked on its font 0; `text` is a pointer to the font system.
 ///
 /// ```zig
 /// test "the fonts conform" {
@@ -199,8 +191,7 @@ fn expectShapingStopsAtItsRoom(text: anytype, key: Key) FontsViolation!void {
     }
 }
 
-/// Box fonts that shape: `l` before `d` kerns closer, within a word.
-/// Each misbehaviour breaks one rule of the suite.
+/// Box fonts that shape: `l` before `d` kerns closer.
 const ShapingBoxFonts = struct {
     boxes: BoxFonts = .{},
     misbehaviour: Misbehaviour = .none,
@@ -274,8 +265,6 @@ const ShapingBoxFonts = struct {
     }
 };
 
-/// Measures the kerned run `ShapingBoxFonts` shapes, but declares no
-/// `zuiShape`, so it is drawn by the pen, which does not kern.
 const PenDrawnKerningFonts = struct {
     shaping: ShapingBoxFonts = .{},
 

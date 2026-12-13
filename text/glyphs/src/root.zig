@@ -1,10 +1,3 @@
-//! What font systems and renderers share, so that text is drawn where it
-//! was measured: the glyphs a run lays out into, the one pen that places
-//! them for measuring and for drawing, the placement a renderer declares,
-//! a type-erased handle to a font system's fonts, the atlas that
-//! rasterized glyphs are drawn from, and the store that keeps each text's
-//! glyphs from one frame to the next.
-
 const fonts = @import("fonts.zig");
 const layout = @import("layout.zig");
 const pixel_grid = @import("pixel_grid.zig");

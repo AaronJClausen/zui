@@ -17,15 +17,10 @@ pub const RunStoreCapacities = struct {
     bytes: u32 = 1 << 17,
 };
 
-/// Each text's glyphs on the pixel grid, laid out and found in the atlas
-/// once and kept from one frame to the next, so that a frame whose texts
-/// have not changed lays none of them out. A text is kept by its bytes,
-/// its style's `font`, `size` and `letter_spacing`, and the pixels per
-/// unit; one the atlas started over without is laid out again. Every byte
-/// is reserved by `init`. A text that does not fit beside the frame's
-/// others is drawn as `glyphQuads` draws it and counted in
-/// `texts_not_stored`. Its fonts are the same from frame to frame, as
-/// the atlas's are.
+/// Each text's pixel-grid glyphs, laid out once and kept from frame to frame,
+/// so an unchanged text is not laid out again; its fonts must not change
+/// between frames. A text that does not fit is drawn as `glyphQuads` draws it
+/// and counted in `texts_not_stored`.
 ///
 /// ```zig
 /// var store: zui_glyphs.RunStore(Atlas) = try .init(gpa, .{});
@@ -131,13 +126,12 @@ pub fn RunStore(comptime AtlasType: type) type {
         /// The text commands of the pass before, whose runs `frame_runs`
         /// holds past `frame_text_count`.
         previous_text_count: u32 = 0,
-        /// Where compaction moved each run.
         moved_runs: []u32,
         compacted_this_pass: bool = false,
         frame: u32 = 0,
         next_run_id: u32 = 0,
-        /// The last frame's texts drawn without the store, which their
-        /// frame filled: each was drawn the same, laid out again.
+        /// The last frame's texts that did not fit beside its others; each is
+        /// drawn with `glyphQuads`.
         texts_not_stored: u32 = 0,
 
         pub fn init(gpa: std.mem.Allocator, capacities: RunStoreCapacities) error{OutOfMemory}!Self {
@@ -165,9 +159,8 @@ pub fn RunStore(comptime AtlasType: type) type {
             gpa.free(self.runs);
         }
 
-        /// What `atlas.addFrameGlyphs` does, adding the glyphs of every
-        /// text the store does not hold, and finding each of the frame's
-        /// texts for `frameRun`.
+        /// `atlas.addFrameGlyphs` for the store: adds the glyphs of texts it does
+        /// not hold, and finds each of the frame's texts for `frameRun`.
         pub fn addFrameGlyphs(self: *Self, atlas: *AtlasType, fonts: anytype, commands: anytype, pixels_per_unit: f32) void {
             atlas.startFrame();
             self.frame +%= 1;
@@ -292,10 +285,9 @@ pub fn RunStore(comptime AtlasType: type) type {
             return hasher.final();
         }
 
-        /// The run the pass before found for the text command with as many
-        /// before it as this one, when it is still the run `find` would
-        /// find for this text: a frame like the last finds each of its
-        /// texts without hashing it.
+        /// The run the pass before found for the text command at this ordinal,
+        /// if it is still what `find` would return: a frame like the last finds
+        /// its texts without hashing them.
         fn previousPassRun(self: *const Self, atlas: *const AtlasType, text_key: TextKey, content: []const u8) ?u32 {
             if (self.frame_text_count >= self.previous_text_count) return null;
             const index = self.frame_runs[self.frame_text_count];
@@ -391,7 +383,6 @@ const TestCommand = struct {
 
 const TestStyle = struct { font: FontId = 0, size: f32 = 16, letter_spacing: f32 = 0 };
 
-/// The box fonts, counting the advances asked of them.
 const CountingFonts = struct {
     boxes: BoxFonts = .{},
     advances: u32 = 0,
@@ -420,8 +411,6 @@ const CountingFonts = struct {
 
 const test_bounds = .{ .x = 10.3, .y = 5.2, .width = 200, .height = 30 };
 
-/// Every text of the frame the store holds draws as `glyphQuads` draws
-/// it, and each that it lacks is one of `not_stored`.
 fn expectQuadsOfGlyphQuads(store: *const Store, atlas: *const Atlas, fonts: Fonts, commands: []const TestCommand, pixels_per_unit: f32, not_stored: u32) !void {
     var text_ordinal: u32 = 0;
     var lacking: u32 = 0;
@@ -548,8 +537,6 @@ test "a text the atlas started over without is laid out again" {
     try std.testing.expectEqual(3, store.run_count);
 }
 
-/// One font whose glyphs are squares too large for more than nine to fit
-/// in an atlas.
 const LargeSquareFonts = struct {
     pub fn fontMetrics(_: *const LargeSquareFonts, font: FontId) ?fonts_.FontMetrics {
         return if (font == 0) BoxFonts.metrics else null;

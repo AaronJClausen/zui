@@ -69,12 +69,11 @@ pub fn PlacedGlyph(comptime AtlasGlyph: type) type {
     };
 }
 
-/// Where an atlas's `glyph` is drawn, its pen `pen_x` units along a run
-/// that starts at `origin_x`, and the texels it shows. The quad reaches
-/// half a texel past the glyph's coverage on every side, into the blank
-/// texels the atlas keeps between glyphs: a filtered sample at the quad's
-/// edge is blank, so a pixel whose centre lies on a turned or scaled
-/// glyph's edge looks the same whether a rasterizer counts it in or out.
+/// Where an atlas's `glyph` is drawn, its pen `pen_x` units along a run that
+/// starts at `origin_x`, and the texels it shows. The quad reaches half a
+/// texel past the coverage into the blank texels between glyphs, so a
+/// filtered sample at its edge is blank and a pixel centred on a turned or
+/// scaled glyph's edge looks the same whether a rasterizer counts it in or out.
 pub fn glyphQuadAt(comptime atlas_side: u32, glyph: anytype, pen_x: f32, origin_x: f32, baseline: f32, units_per_raster_pixel: f32, pixels_per_unit: f32) GlyphQuad {
     const texel: f32 = 1.0 / @as(f32, atlas_side);
     const texture_left = @as(f32, @floatFromInt(glyph.x)) * texel;
@@ -147,7 +146,6 @@ pub fn GlyphQuads(comptime FontSource: type, comptime AtlasType: type) type {
             return glyphQuadAt(AtlasType.side, placed.glyph, placed.pen_x, self.origin_x, self.baseline, self.units_per_raster_pixel, self.pixels_per_unit);
         }
 
-        /// The glyph `next` would place, unplaced.
         pub fn nextGlyph(self: *Self) ?PlacedGlyph(AtlasType.Glyph) {
             while (self.layout.next()) |placed| {
                 const glyph = self.atlas.find(.{ .font = placed.font, .pixel_size = self.pixel_size, .codepoint = placed.codepoint }) orelse continue;

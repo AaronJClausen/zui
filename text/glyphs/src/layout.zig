@@ -26,10 +26,8 @@ pub const PositionedGlyph = struct {
     pen_x: f32,
 };
 
-/// The glyphs of a run, one after another from `next`, each advancing the
-/// pen by its own advance and the letter spacing after it. Without kerning,
-/// so a run measures as its parts do wherever it is split. Made by
-/// `layOut`.
+/// The glyphs of a run, from `next`, without kerning, so a run measures as its
+/// parts do wherever it is split. Made by `layOut`.
 pub fn Layout(comptime FontSource: type) type {
     return struct {
         const Self = @This();
@@ -99,10 +97,9 @@ pub fn Layout(comptime FontSource: type) type {
     };
 }
 
-/// `run` laid out in the style `key` names (its `font`, `size` and
-/// `letter_spacing`, as zui's `MeasureKey` has them) for `placement`, from
-/// `fonts`: a font system, `Fonts`, or `{}` for `.cells` alone. Null when
-/// the font is not one of `fonts`.
+/// `run` laid out for `placement` in `key`'s `font`, `size` and `letter_spacing`,
+/// from `fonts`: a font system, `Fonts`, or `{}` in `.cells`; null when `fonts`
+/// lack the font.
 ///
 /// ```zig
 /// pub fn zuiMeasure(self: *Text, run: []const u8, key: zui.MeasureKey(u16)) [2]f32 {
