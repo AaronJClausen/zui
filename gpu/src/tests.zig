@@ -112,8 +112,6 @@ test "a lost device is reported by every call after it, and by the set of backen
     _ = try gpu.createTexture(.{ .size = .{ 4, 4 }, .format = .rgba8_unorm });
 }
 
-/// An application's own code: it names `zui_gpu`'s handles and no
-/// backend's types, so the backend that started may be any.
 fn makePortraitAndAurora(gpu: anytype, phase: f32) !struct { zui_gpu.Image, zui_gpu.Material } {
     var pixels: [2 * 2 * 4]u8 = undefined;
     for (&pixels, 0..) |*byte, index| byte.* = @intCast(index * 16);
@@ -620,7 +618,6 @@ const WgslLayout = struct {
     alignment: u32,
     size: u32,
 
-    /// Each type's alignment and size in WGSL's uniform address space.
     fn ofType(type_name: []const u8) !WgslLayout {
         if (std.mem.eql(u8, type_name, "f32") or std.mem.eql(u8, type_name, "u32") or std.mem.eql(u8, type_name, "i32")) return .{ .alignment = 4, .size = 4 };
         if (std.mem.startsWith(u8, type_name, "vec")) {
@@ -640,9 +637,6 @@ const WgslLayout = struct {
     }
 };
 
-/// Fails unless each member of the WGSL struct `struct_name` in `code`
-/// lies at the offset, with the size, of the field of `Zig` it is paired
-/// with, and the struct fits in `Zig`'s bytes.
 fn expectWgslStructMatches(comptime Zig: type, code: []const u8, struct_name: []const u8, wgsl_to_zig: []const [2][]const u8) !void {
     const header = try std.mem.concat(testing.allocator, u8, &.{ "struct ", struct_name, " {\n" });
     defer testing.allocator.free(header);
@@ -823,9 +817,6 @@ const MslLayout = struct {
     }
 };
 
-/// Fails unless each member of the MSL struct `struct_name` in `code`
-/// lies at the offset, with the size, of the field of `Zig` it is paired
-/// with, and the struct fits in `Zig`'s bytes.
 fn expectMslStructMatches(comptime Zig: type, code: []const u8, struct_name: []const u8, msl_to_zig: []const [2][]const u8) !void {
     const header = try std.mem.concat(testing.allocator, u8, &.{ "struct ", struct_name, " {\n" });
     defer testing.allocator.free(header);

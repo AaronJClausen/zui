@@ -2,12 +2,8 @@ const std = @import("std");
 const zui = @import("zui");
 const contract = @import("contract.zig");
 
-/// A content stream's textures, which a producer on another thread draws
-/// into in turn with the graphics API itself. The renderer holds the
-/// newest one the producer's fence says is finished, until a newer one is
-/// and a fence of the renderer's own reaches the value its last frame with
-/// it signals, and no texture held is lent. Neither side waits for the
-/// other.
+/// A content stream's textures, drawn in turn by a producer on another
+/// thread; neither side waits.
 ///
 /// ```zig
 /// // The producer's thread:
@@ -20,7 +16,6 @@ const contract = @import("contract.zig");
 /// ```
 pub const TextureRing = struct {
     order: zui.StreamRing,
-    /// Reached at a frame's value once its producer has drawn it.
     fence: contract.Fence,
     textures: [max_length]contract.Texture,
     /// Each texture as the API's object.
@@ -28,19 +23,15 @@ pub const TextureRing = struct {
     /// The fence as the API's object, or 0 where the producer makes one for
     /// each frame, as OpenGL's does.
     native_fence: u64 = 0,
-    /// The fence's value that marks each texture finished.
     finished_at: [max_length]u64 = @splat(0),
-    /// What the producer signalled each texture with.
     producer_fences: [max_length]u64 = @splat(0),
-    /// The producer's.
-    next_value: u64 = 1,
+    next_fence_value: u64 = 1,
     /// The renderer's: the value of its own fence each texture held is held
     /// until, or 0.
     held_until: [max_length]u64 = @splat(0),
     /// The renderer's: the texture last held, kept while the newer ones are
     /// unfinished.
     shown: ?u8 = null,
-    /// A texture newer than the one last held was not finished yet.
     newer_is_unfinished: bool = false,
 
     pub const max_length = zui.StreamRing.max_length;
@@ -58,8 +49,8 @@ pub const TextureRing = struct {
     /// which it deletes, or 0.
     pub fn acquire(ring: *TextureRing) ?zui.NativeStreamTexture {
         const index = ring.order.acquire() orelse return null;
-        const value = ring.next_value;
-        ring.next_value += 1;
+        const value = ring.next_fence_value;
+        ring.next_fence_value += 1;
         ring.finished_at[index] = value;
         const unused_sync = ring.producer_fences[index];
         ring.producer_fences[index] = 0;
@@ -110,8 +101,8 @@ pub const TextureRing = struct {
         return index;
     }
 
-    /// Holds what was held until `value` until `later` instead, for passes
-    /// executed again.
+    /// Holds what was held until `value` until `later`, for passes executed
+    /// again.
     pub fn extendHold(ring: *TextureRing, value: u64, later: u64) void {
         for (&ring.held_until) |*until| if (until.* == value) {
             until.* = later;
@@ -123,9 +114,8 @@ pub const TextureRing = struct {
         return std.mem.indexOfScalar(u64, ring.held_until[0..ring.order.length], 0) == null;
     }
 
-    /// Gives back each texture but the one shown that was held until
-    /// `completed`, the value the renderer's own fence has reached, or
-    /// before.
+    /// Gives back each texture but the one shown whose hold the renderer's
+    /// fence value `completed` has reached.
     pub fn releaseThrough(ring: *TextureRing, completed: u64) void {
         for (ring.held_until[0..ring.order.length], 0..) |*until, each| {
             const index: u8 = @intCast(each);

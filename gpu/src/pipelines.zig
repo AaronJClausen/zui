@@ -23,24 +23,18 @@ const gpu = @import("gpu.zig");
 const shader_sources = @import("shader_sources.zig");
 const Variant = shader_sources.Variant;
 
-/// The color type of the primitives a pipeline draws: `zui.Color` or
-/// `zui.ExtendedColor`, as the context declares (`Ui.Color`).
+/// The primitives' color type, `zui.Color` or `zui.ExtendedColor`, as
+/// the context's `Ui.Color`.
 pub const Colors = shader_sources.Colors;
 
 pub const PrimitiveOptions = struct {
     colors: Colors = .color,
     target_format: contract.TextureFormat = .rgba8_unorm,
-    /// `replace` draws a content stream's hole: a transparent, square
-    /// rectangle that clears the target by its coverage.
     blend: contract.Blend = .premultiplied_over,
 };
 
-/// The pipeline that draws a batch of `zui_draw`'s primitives, every
-/// kind and corner shape, as the CPU reference computes them: one
-/// instance per primitive, `vertex_count` vertices each, bound as
-/// `texture_slots`, `uniform_ranges` and `instanceAttributes` say.
-/// `primitiveVariant`'s pipelines draw the same pixels, each for fewer
-/// primitives and at less cost where a GPU runs every branch.
+/// Draws a batch of `zui_draw`'s primitives, every kind and corner shape,
+/// one instance per primitive.
 pub fn primitives(comptime options: PrimitiveOptions) contract.PipelineDescription {
     const blending: shader_sources.Blending = switch (options.blend) {
         .premultiplied_over => .premultiplied_over,
@@ -65,10 +59,8 @@ pub const PrimitiveVariantOptions = struct {
     variant: PrimitiveVariant,
 };
 
-/// A pipeline that draws the primitives `options.variant` describes as
-/// `primitives` draws them, blending over the target, bound as it is, its
-/// fragment stage holding only their work. In GLSL, GLSL ES, SPIR-V and
-/// WGSL; its HLSL and MSL are `primitives`' own.
+/// Draws only the primitives `options.variant` describes, as `primitives`
+/// draws them; its HLSL and MSL are `primitives`' own.
 ///
 /// ```zig
 /// const rounded_cards = zui_gpu.pipelines.primitiveVariant(.{ .variant = .{ .drawn = .solid_rectangles, .rounded = true } });
@@ -84,23 +76,16 @@ pub fn primitiveVariant(comptime options: PrimitiveVariantOptions) contract.Pipe
 }
 
 pub const BlurHorizontallyOptions = struct {
-    /// The intermediate texture's. Half floats carry the first pass's sums
-    /// to the second unrounded; `rgba8_unorm` rounds them to 8 bits.
+    /// Half floats carry the first pass's sums to the second unrounded;
+    /// `rgba8_unorm` rounds them to 8 bits.
     target_format: contract.TextureFormat = .rgba16_float,
 };
 
-/// The first of a backdrop blur's two passes, which `blurredBackdrop`
-/// finishes. The scene's pass ends before the blur's batch; then a pass
-/// into an intermediate texture of the scene's size, cleared to
-/// transparent, makes one draw of this pipeline: `vertex_count`
-/// vertices, one instance and no instance buffer; the scene at
-/// `texture_slots.source`; `DrawUniforms` for the intermediate at
-/// `uniform_ranges.draw` and `BlurUniforms` at `uniform_ranges.pass`; and
-/// the blur's region as its `scissor`. Each pixel of the region becomes
-/// the sum, over the taps, of the scene along its row at the tap's
-/// offset, clamped to the region's first and last pixel centres and
-/// interpolated linearly between the pixels either side, times the tap's
-/// weight.
+/// The first of a backdrop blur's two passes, blurring the scene along
+/// rows. The scene's pass ends before the blur's batch. Then one draw, in
+/// a pass into an intermediate of the scene's size cleared to transparent,
+/// reads the scene at `texture_slots.source` and `BlurUniforms` at
+/// `uniform_ranges.pass`, its `scissor` the blur's region.
 pub fn blurHorizontally(comptime options: BlurHorizontallyOptions) contract.PipelineDescription {
     return .{
         .name = "blur horizontally, " ++ @tagName(options.target_format),
@@ -111,20 +96,15 @@ pub fn blurHorizontally(comptime options: BlurHorizontallyOptions) contract.Pipe
 
 pub const BlurredBackdropOptions = struct {
     colors: Colors = .color,
-    /// The scene's.
     target_format: contract.TextureFormat = .rgba8_unorm,
 };
 
-/// The second of a backdrop blur's passes, drawn when the scene's pass
-/// resumes, keeping what it held, before the blur's batch: its one
-/// rectangle, the tint, as the instance; the clips, the transforms and
-/// the intermediate `blurHorizontally` drew at `texture_slots.clips`,
-/// `texture_slots.transforms` and `texture_slots.source`; `DrawUniforms`
-/// at `uniform_ranges.draw` and the same `BlurUniforms` at
-/// `uniform_ranges.pass`. It blurs the intermediate along each column as
-/// `blurHorizontally` blurs along rows, and draws the result times the
-/// rectangle's coverage over the scene, premultiplied; then the batch is
-/// drawn by `primitives`, its tint over the blur.
+/// The second of a backdrop blur's passes, blurring the intermediate
+/// along columns and drawing it by the rectangle's coverage. The scene's
+/// pass resumes with `.keep` and draws it before the blur's batch: the
+/// tint rectangle as the instance, the intermediate at
+/// `texture_slots.source` and the same `BlurUniforms`. Then `primitives`
+/// draws the batch, its tint over the blur.
 pub fn blurredBackdrop(comptime options: BlurredBackdropOptions) contract.PipelineDescription {
     return .{
         .name = "blurred backdrop, " ++ @tagName(options.colors) ++ ", " ++ @tagName(options.target_format),
@@ -134,8 +114,7 @@ pub fn blurredBackdrop(comptime options: BlurredBackdropOptions) contract.Pipeli
     };
 }
 
-/// The most taps `BlurUniforms` holds: `zui_draw.BlurTaps.max_count`,
-/// the pixel itself and 64 pairs on either side.
+/// `zui_draw.BlurTaps.max_count`: the pixel and 64 taps on each side.
 pub const max_blur_taps = 129;
 
 /// A backdrop blur's uniforms, std140, at `uniform_ranges.pass` of both
@@ -146,17 +125,15 @@ pub const max_blur_taps = 129;
 /// const uniforms: zui_gpu.pipelines.BlurUniforms = .init(region, taps.offsets[0..taps.count], taps.weights[0..taps.count]);
 /// ```
 pub const BlurUniforms = extern struct {
-    /// Left, top, right and bottom of the pixels blurred: the blur's
-    /// rectangle's touched pixels within the scene. No sample is taken
-    /// outside them.
+    /// Left, top, right and bottom of the pixels blurred; no sample is
+    /// taken outside them.
     region: [4]f32,
     tap_count: u32,
     reserved: [3]u32 = @splat(0),
     /// Two taps to an element, each its offset in pixels and its weight.
     taps: [max_blur_taps / 2 + 1][4]f32,
 
-    /// `offsets` and `weights` are of the same length, at most
-    /// `max_blur_taps`.
+    /// `offsets` and `weights` have the same length, at most `max_blur_taps`.
     pub fn init(region: contract.PixelRegion, offsets: []const f32, weights: []const f32) BlurUniforms {
         std.debug.assert(offsets.len == weights.len and offsets.len <= max_blur_taps);
         var uniforms: BlurUniforms = .{
@@ -173,46 +150,33 @@ pub const BlurUniforms = extern struct {
     }
 };
 
+/// A language left null makes that API's backend draw the material's fallback.
 pub const MaterialOptions = struct {
     name: []const u8,
-    /// The primitives' color type, whose stride
-    /// `zui_gpu.Options.material_target` gives.
     colors: Colors = .color,
     /// GLSL defining `vec4 zuiMaterialColor(vec2 point, vec2 size, vec4
-    /// fallback)`: the color at `point`, in pixels from the top left of a
-    /// rectangle `size` pixels across, as a working color with straight
-    /// alpha. `fallback` is the material's fallback as a working color,
-    /// and `material_parameters[0]` and `[1]` are the `zui_gpu.Material`'s
-    /// 8 parameters.
+    /// fallback)`: the straight-alpha working color at `point`, in pixels
+    /// from the top left of the rectangle. The material's parameters are
+    /// `material_parameters[0]` and `[1]`.
     color_function: []const u8,
-    /// The fragment stage compiled from `materialVulkanSource`, aligned to
-    /// 4 bytes. Without it the material has no SPIR-V, and a Vulkan
-    /// backend draws its fallback.
+    /// The fragment stage compiled from `materialVulkanSource`, aligned
+    /// to 4 bytes.
     spirv_fragment: ?[]const u8 = null,
-    /// The DXBC compiled from `materialHlslSource`. Without it the
-    /// material has no HLSL, and a Direct3D backend draws its fallback.
+    /// The DXBC compiled from `materialHlslSource`.
     hlsl_fragment: ?[]const u8 = null,
     /// WGSL defining `fn zuiMaterialColor(point: vec2<f32>, size:
-    /// vec2<f32>, fallback: vec4<f32>) -> vec4<f32>`, as `color_function`
-    /// in GLSL, the parameters being
-    /// `material_uniforms.material_parameters[0]` and `[1]`. Without it
-    /// the material has no WGSL, and a WebGPU backend draws its fallback.
+    /// vec2<f32>, fallback: vec4<f32>) -> vec4<f32>`, as `color_function`,
+    /// its parameters `material_uniforms.material_parameters[0]` and `[1]`.
     wgsl_color_function: ?[]const u8 = null,
     /// MSL defining `float4 zuiMaterialColor(float2 position, float2 size,
     /// float4 fallback, constant MaterialUniforms& material_uniforms)`, as
-    /// `color_function` in GLSL, the parameters being
-    /// `material_uniforms.material_parameters[0]` and `[1]`. Without it
-    /// the material has no MSL, and a Metal backend draws its fallback.
+    /// `color_function`, its parameters
+    /// `material_uniforms.material_parameters[0]` and `[1]`.
     msl_color_function: ?[]const u8 = null,
 };
 
-/// The material hook: the pipeline a material's batch is drawn with in
-/// place of its rectangle, the fallback, with the rectangle's coverage,
-/// clip and premultiplied blending, its color from the application's
-/// `color_function`. The batch's rectangle is the instance, with the
-/// clips and transforms at their slots, `DrawUniforms` at
-/// `uniform_ranges.draw` and the material's parameters at
-/// `uniform_ranges.pass`.
+/// The pipeline that draws a material's rectangle with its
+/// `color_function`, the material's parameters at `uniform_ranges.pass`.
 ///
 /// ```zig
 /// const aurora = zui_gpu.pipelines.material(.{
@@ -253,11 +217,10 @@ pub fn materialVulkanSource(comptime material_name: []const u8, comptime color_f
     return comptime Variant.materialFragment(material_name, .{ .glsl = color_function }).source(.vulkan);
 }
 
-/// The HLSL of a material's fragment stage, Shader Model 5.1, which the
-/// Windows SDK's fxc compiles into its `hlsl_fragment`.
-/// `color_function` is HLSL defining `float4 zuiMaterialColor(float2
-/// position, float2 size, float4 fallback)`, as `MaterialOptions`
-/// describes it in GLSL; `point` is a keyword in HLSL.
+/// The Shader Model 5.1 HLSL of a material's fragment stage, which fxc
+/// compiles into its `hlsl_fragment`. `color_function` defines
+/// `float4 zuiMaterialColor(float2 position, float2 size, float4
+/// fallback)`; `point` is a keyword in HLSL.
 ///
 /// ```zig
 /// const aurora_hlsl = zui_gpu.pipelines.materialHlslSource("aurora", @embedFile("aurora.hlsl"));
@@ -268,10 +231,8 @@ pub fn materialHlslSource(comptime material_name: []const u8, comptime color_fun
     return comptime Variant.materialFragment(material_name, .{ .hlsl = color_function }).source(.hlsl);
 }
 
-/// The WGSL of a material's fragment stage, which `material` makes
-/// itself from `MaterialOptions.wgsl_color_function`, since WebGPU takes
-/// its shaders as text. Validating it while writing the material catches
-/// what a WebGPU backend would otherwise reject when it starts:
+/// The WGSL of a material's fragment stage, to validate while writing
+/// the material:
 ///
 /// ```zig
 /// const aurora_wgsl = zui_gpu.pipelines.materialWgslSource("aurora", @embedFile("aurora.wgsl"));
@@ -282,10 +243,8 @@ pub fn materialWgslSource(comptime material_name: []const u8, comptime color_fun
     return comptime Variant.materialFragment(material_name, .{ .wgsl = color_function }).source(.wgsl);
 }
 
-/// The MSL of a material's fragment stage, which `material` makes itself
-/// from `MaterialOptions.msl_color_function`, since Metal takes its
-/// shaders as text. Compiling it while writing the material catches what
-/// a Metal backend would otherwise reject when it starts:
+/// The MSL of a material's fragment stage, to compile while writing the
+/// material:
 ///
 /// ```zig
 /// const aurora_msl = zui_gpu.pipelines.materialMslSource("aurora", @embedFile("aurora.metal"));
@@ -296,38 +255,29 @@ pub fn materialMslSource(comptime material_name: []const u8, comptime color_func
     return comptime Variant.materialFragment(material_name, .{ .msl = color_function }).source(.msl);
 }
 
-/// zui's own material: a soft band of a second color, the working color
-/// in parameters 0 to 3 with straight alpha, sweeping across the
-/// fallback from the top left to the bottom right once each turn of the
+/// zui's sheen: a soft band of the straight-alpha working color in
+/// parameters 0 to 3, sweeping across the fallback once per turn of the
 /// phase in parameter 4.
 pub fn sheenMaterial(comptime colors: Colors) gpu.MaterialDescription {
     return .{ .name = "sheen", .shaders = comptime shadersOf(.primitiveVertex(colors), .sheen_material_fragment) };
 }
 
-/// zui's pattern material, which `zui_gpu.Material.PatternMaterial` names
-/// with its parameters: its first and second colors, sRGB-encoded with
-/// straight alpha, packed two channels to a parameter in parameters 0 to 3,
-/// its pattern in 4, its phase in 5 and the width of one wave in pixels in
-/// 6.
+/// zui's pattern material, whose parameters
+/// `zui_gpu.Material.PatternMaterial` packs.
 pub fn patternMaterial(comptime colors: Colors) gpu.MaterialDescription {
     return .{ .name = "pattern", .shaders = comptime shadersOf(.primitiveVertex(colors), .pattern_material_fragment) };
 }
 
 pub const PresentOptions = struct {
-    /// The swapchain's: `sdr` draws into `rgba8_unorm`, `scrgb_fp16` into
-    /// `rgba16_float`.
+    /// `sdr` draws into `rgba8_unorm`, `scrgb_fp16` into `rgba16_float`.
     output: zui.OutputFormat = .sdr,
 };
 
-/// The pass that writes a scene drawn into a texture into a swapchain's
-/// image of its size: one draw of `vertex_count` vertices, one instance
-/// and no instance buffer, the scene at `texture_slots.source`,
-/// `DrawUniforms` for the swapchain at `uniform_ranges.draw` and, for
-/// `scrgb_fp16`, `PresentUniforms` at `uniform_ranges.pass`, in a pass
-/// cleared to transparent. An `sdr` swapchain takes each pixel as it is;
-/// an `scrgb_fp16` one takes each in linear scRGB, decode(color / alpha)
-/// × alpha × the display's SDR white, its alpha kept, or 0 where alpha
-/// is 0.
+/// Writes the scene at `texture_slots.source` into a swapchain image of its
+/// size, in one draw of a pass cleared to transparent.
+/// `sdr` copies each pixel; `scrgb_fp16` writes linear scRGB,
+/// decode(color / alpha) × alpha × the display's SDR white, its alpha kept,
+/// or 0 where alpha is 0.
 pub fn present(comptime options: PresentOptions) contract.PipelineDescription {
     const presenting: shader_sources.Presenting = switch (options.output) {
         .sdr => .sdr,
@@ -435,8 +385,7 @@ pub const texture_slots = struct {
     pub const first_scene_texture = 2;
     pub const scene_textures = 8;
     /// The texture a pass reads at the pixel it draws, of its target's
-    /// size: the scene that `blurHorizontally` and `present` read, or the
-    /// intermediate that `blurredBackdrop` reads.
+    /// size.
     pub const source = 10;
 };
 
@@ -457,8 +406,7 @@ pub const uniform_ranges = struct {
 /// The uniforms of every draw, std140, at `uniform_ranges.draw`.
 pub const DrawUniforms = extern struct {
     target_size: [2]f32,
-    /// 1 where the target's rows count up from the bottom, as OpenGL's
-    /// window does; 0 for a texture drawn into, and on Vulkan.
+    /// 1 for an OpenGL, OpenGL ES or WebGL window; 0 otherwise.
     rows_count_up: f32 = 0,
     reserved: f32 = 0,
     /// The scene texture held in each slot from
@@ -507,14 +455,14 @@ pub const direct3d_registers = struct {
     pub const instance_semantic = "ZUI_ATTRIBUTE";
 };
 
-/// The bind groups of every pipeline's one layout on WebGPU, numbered as
-/// Vulkan's sets are. Texture slot `n` is a `texture_2d<f32>` at
-/// `@binding(n)` of `texture_group`, read only by `textureLoad`, so the
-/// tables' `rgba32_float` bind as unfilterable floats. Uniform range `n`
-/// is a uniform buffer at `@binding(n)` of `uniform_group`, each block's
-/// WGSL layout the same bytes as its std140 one. The instance attribute
-/// at `location` n is the vertex stage's `@location(n)`. Each stage's
-/// entry point is `main`, in a module of its own.
+/// The bind groups of every pipeline's one layout on WebGPU. Texture slot
+/// `n` is a `texture_2d<f32>` at `@binding(n)` of `texture_group`, read
+/// only by `textureLoad`, so the tables' `rgba32_float` bind as
+/// unfilterable floats. Uniform range `n` is a uniform buffer at
+/// `@binding(n)` of `uniform_group`, each block's WGSL layout the same
+/// bytes as its std140 one. The instance attribute at `location` n is
+/// the vertex stage's `@location(n)`. Each stage's entry point is
+/// `main`, in a module of its own.
 pub const webgpu_bindings = struct {
     pub const texture_group = 0;
     /// The one sampler, bilinear and clamped to the edge, in

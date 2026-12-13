@@ -11,8 +11,7 @@ const Swapchain = contract.Swapchain;
 const PixelRegion = contract.PixelRegion;
 
 /// An image the application made from pixels, as a context's
-/// `Config.ImageHandle`: its texture and size, the same whichever backend
-/// started.
+/// `Config.ImageHandle`.
 pub const Image = struct {
     texture: Texture,
     size: [2]u32,
@@ -28,9 +27,8 @@ pub const ImagePixels = struct {
 /// What a material's shader reads from its uniforms.
 pub const MaterialParameters = [8]f32;
 
-/// A material, as a context's `Config.MaterialHandle`: one of the
-/// `MaterialDescription`s `Gpu.start` was given, by its index, and its
-/// parameters.
+/// A material, as a context's `Config.MaterialHandle`: an index into the
+/// `MaterialDescription`s `Gpu.start` was given, and its parameters.
 ///
 /// ```zig
 /// const aurora: zui_gpu.Material = .{ .description = 0, .parameters = .{ phase, 0, 0, 0, 0, 0, 0, 0 } };
@@ -41,10 +39,7 @@ pub const Material = struct {
     parameters: MaterialParameters = @splat(0),
 
     /// A pattern between two colors, moved by its phase, drawn by
-    /// `pipelines.patternMaterial`, which a renderer lists at `description`
-    /// among its materials. Its colors are packed into the material's
-    /// parameters two channels to a parameter, and `material` makes the
-    /// `Material` a frame names:
+    /// `pipelines.patternMaterial`:
     ///
     /// ```zig
     /// const sea: zui_gpu.Material.PatternMaterial = .{ .pattern = .aurora, .first = .rgb(0x10304a), .second = .rgb(0x40e0a0), .phase = seconds / 8 };
@@ -59,8 +54,8 @@ pub const Material = struct {
         phase: f32 = 0,
         /// The width of one wave of `aurora`, in pixels.
         scale: f32 = 48,
-        /// Its place among the renderer's materials; `zui_gpu_renderer`'s
-        /// and `zui_webgl`'s renderers list it first.
+        /// Its index among the renderer's materials; `zui_gpu_renderer.Default`
+        /// and `zui_webgl.Renderer` put it at 0.
         description: u16 = 0,
 
         pub const Pattern = enum(u8) {
@@ -93,9 +88,8 @@ pub const Material = struct {
     };
 };
 
-/// A material's shader in each language. It draws one rectangle primitive
-/// in place of its fallback, with the same coverage, clip and blending as
-/// any rectangle, so it computes only a color.
+/// A material's shader in each language, which computes only a
+/// rectangle's color.
 pub const MaterialDescription = struct {
     name: []const u8,
     shaders: contract.Shaders,
@@ -112,10 +106,8 @@ pub const Options = struct {
     start: contract.StartOptions = .{},
     /// The drawing stage's, all of which a backend must make to start.
     pipelines: []const contract.PipelineDescription = &.{},
-    /// Made after `pipelines`, at the handles following theirs, only by a
-    /// backend whose capabilities say it `prefers_narrow_programs`, which
-    /// must then make them all to start; a backend that does not prefers
-    /// them compiles none of them.
+    /// Made after `pipelines` only where the backend `prefers_narrow_programs`,
+    /// which must then make them all to start.
     narrow_pipelines: []const contract.PipelineDescription = &.{},
     /// The application's, each drawn as its fallback where not made.
     materials: []const MaterialDescription = &.{},
@@ -252,17 +244,14 @@ pub fn Gpu(comptime backends: anytype) type {
         /// Bytes written since the last execute.
         staged_bytes: u64 = 0,
         drawing_pipeline_count: u16 = 0,
-        /// Whether the backend that started made `Options.narrow_pipelines`.
         narrow_pipelines_made: bool = false,
-        /// Each material's pipeline, or null where this device did not make
-        /// it.
         material_pipelines: []?Pipeline = &.{},
         device_lost: bool = false,
         diagnostics: Diagnostics = .{},
 
-        /// Tries each backend not switched off in turn, making the drawing stage's pipelines
-        /// and then the materials', and keeps the first that starts. Every
-        /// allocation `Gpu` and its backend make is here.
+        /// Tries each backend not switched off in turn, making the drawing
+        /// stage's pipelines and then the materials', and keeps the first that
+        /// starts. Every allocation `Gpu` and its backend make is here.
         pub fn start(self: *Self, gpa: Allocator, options: Options) StartFailure!void {
             std.debug.assert(self.active == .none);
             self.* = .{ .diagnostics = self.diagnostics };
@@ -360,8 +349,7 @@ pub fn Gpu(comptime backends: anytype) type {
             return self.active != .none;
         }
 
-        /// The device was lost; every call fails until `stop`, and
-        /// starting again makes everything again.
+        /// The device was lost: every call that can fail fails until `stop`.
         pub fn lost(self: *const Self) bool {
             return self.device_lost;
         }
@@ -383,8 +371,7 @@ pub fn Gpu(comptime backends: anytype) type {
         }
 
         /// The pipeline that draws `material`, or null where this device did
-        /// not make it, counted as a lowering: the renderer then draws the
-        /// material's batch, its fallback, with the drawing pipeline.
+        /// not make it, counted in `Diagnostics.lowered_materials`.
         pub fn materialPipeline(self: *Self, material: Material) ?Pipeline {
             const made = if (material.description < self.material_pipelines.len) self.material_pipelines[material.description] else null;
             if (made == null) self.diagnostics.lowered_materials += 1;

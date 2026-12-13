@@ -41,9 +41,7 @@ pub const StartOptions = struct {
     /// The window presented to first, so an adapter that can present to
     /// it is chosen.
     surface: ?zui.Surface = null,
-    /// What the renderer will share, of the backend's `zui_sharing`. Not
-    /// asked for, nothing of it is made: no producer's queue or context.
-    /// `Capabilities.sharing` says what the device gave.
+    /// Sharing to make; `Capabilities.sharing` says what the device gave.
     sharing: SharingKinds = .initEmpty(),
 };
 
@@ -104,8 +102,7 @@ pub const TextureDescription = struct {
     }
 };
 
-/// Pixels from `x` and `y`, at the top left, `width` across and `height`
-/// down. Texels for a region are rows from the top, packed.
+/// Texels for a region are rows from the top, packed.
 pub const PixelRegion = struct {
     x: u32 = 0,
     y: u32 = 0,
@@ -142,8 +139,8 @@ pub const BufferRange = struct {
 
 pub const uniform_alignment = 256;
 pub const max_uniform_range = 16384;
-/// Textures one draw binds, read by texel or through the one sampler,
-/// bilinear and clamped to the edge.
+/// Textures one draw binds, beside one sampler, bilinear and clamped to the
+/// edge.
 pub const max_texture_bindings = 16;
 pub const max_uniform_bindings = 4;
 
@@ -174,9 +171,8 @@ pub const Blend = enum {
     /// Source plus target times one minus the source's alpha, alpha
     /// included.
     premultiplied_over,
-    /// The target times one minus the source's alpha, alpha included,
-    /// the source's color unused: a content stream's hole, whose fragments
-    /// write their coverage as alpha.
+    /// Clears the target by the fragment's coverage, making a content
+    /// stream's hole.
     replace,
 };
 
@@ -420,11 +416,8 @@ pub const Capabilities = struct {
     read_back: bool,
     /// What `StartOptions.sharing` asked for and the device gave.
     sharing: SharingKinds = .initEmpty(),
-    /// The device runs every branch of a program at every pixel, taken or
-    /// not, so it draws faster through narrow programs, each for one kind
-    /// of primitive, in more draws, than through one program for every
-    /// kind. WebGL 2 sets it, for the software rasterizers browsers fall
-    /// back to; a GPU pays for each draw instead.
+    /// The device runs every branch at every pixel, so narrow per-kind
+    /// programs beat one program for every kind; WebGL 2 sets it.
     prefers_narrow_programs: bool = false,
 
     /// Colors past SDR white and outside sRGB's gamut, drawn into a

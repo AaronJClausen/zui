@@ -37,10 +37,8 @@ pub fn build(b: *std.Build) void {
     addShaderSteps(b);
 }
 
-/// None of these steps is part of `test` or `check`: each needs the
-/// Khronos tools, the Windows SDK's fxc, naga or Xcode's Metal compiler,
-/// and the build reads only the SPIR-V and DXBC committed beside the
-/// sources and the WGSL and MSL it assembles itself.
+/// Not part of `test` or `check`: they need external compilers; the build
+/// reads only the committed SPIR-V and DXBC.
 fn addShaderSteps(b: *std.Build) void {
     const check_glsl = b.step("shaders-check-glsl", "Validate each GLSL and GLSL ES stage with glslangValidator and each committed SPIR-V file with spirv-val");
     const check_hlsl = b.step("shaders-check-hlsl", "Compile each HLSL stage with fxc, warnings as errors");
@@ -133,9 +131,8 @@ fn nagaProgram(b: *std.Build) ?[]const u8 {
     return b.findProgram(&.{"naga"}, &.{cargo_bin}) catch null;
 }
 
-/// Its output is shown as it prints it, the name of each file it read
-/// and its errors, all on standard output, which a run that checks its
-/// output would hide.
+/// glslangValidator prints its errors on stdout, which a checked run would
+/// hide.
 fn glslang(b: *std.Build, name: []const u8, arguments: []const []const u8) *std.Build.Step.Run {
     const run = b.addSystemCommand(&.{"glslangValidator"});
     run.setName(name);
@@ -152,9 +149,8 @@ fn gpuModuleOptions(b: *std.Build, target: std.Build.ResolvedTarget, optimize: s
     return .{ .root_source_file = b.path("src/root.zig"), .target = target, .optimize = optimize, .imports = imports };
 }
 
-/// Core's options as the package depending on this one gave them, each
-/// passed on only when given: core instantiated with other options is a
-/// second `zui` module, whose types match no one else's.
+/// Core's options, each passed on only when given: core instantiated with
+/// other options is a second `zui` module, whose types match no one else's.
 const CoreOptions = struct {
     debug: ?bool,
     sanitize_thread: ?bool,
@@ -172,7 +168,6 @@ const CoreOptions = struct {
         };
     }
 
-    /// `b.dependency`'s arguments for a package on core.
     fn on(options: CoreOptions, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) DependencyArguments {
         return .{ .target = target, .optimize = optimize, .@"zui-debug" = options.debug, .@"zui-sanitize-thread" = options.sanitize_thread, .@"zui-tracy" = options.tracy, .@"zui-profile" = options.profile, .@"zui-profile-commit" = options.profile_commit };
     }

@@ -1,5 +1,4 @@
-//! Imports nothing, so the build can assemble the same sources to validate
-//! and compile them.
+//! Imports nothing: build.zig assembles these sources too.
 
 /// The language, or GLSL's dialect, each shader is written in, and what
 /// its text starts with.
@@ -64,7 +63,6 @@ pub const Stage = enum {
     vertex,
     fragment,
 
-    /// glslangValidator's name for the stage.
     pub fn glslangName(stage: Stage) []const u8 {
         return switch (stage) {
             .vertex => "vert",
@@ -72,7 +70,6 @@ pub const Stage = enum {
         };
     }
 
-    /// fxc's target profile for the stage.
     pub fn fxcProfile(stage: Stage) []const u8 {
         return switch (stage) {
             .vertex => "vs_5_1",
@@ -85,8 +82,7 @@ pub const Stage = enum {
 /// channel, or `zui.ExtendedColor`, linear half floats.
 pub const Colors = enum { color, extended_color };
 
-/// How a pipeline's fragments meet the target, as `zui_gpu.Blend` names
-/// them.
+/// A pipeline's `zui_gpu.Blend`.
 pub const Blending = enum { premultiplied_over, replace };
 
 /// What a present pass writes: the scene's working colors as they are,
@@ -110,9 +106,6 @@ pub const ColorFunction = struct {
     }
 };
 
-/// What a variant of the primitive program draws, the work of every other
-/// case left out of its text: one kind of primitive, untransformed, with
-/// or without rounded corners and, for a solid rectangle, a border.
 /// HLSL and MSL have no variants; their one program draws every primitive.
 pub const PrimitiveVariant = struct {
     drawn: Drawn,
@@ -174,12 +167,9 @@ pub const PrimitiveVariant = struct {
     }
 };
 
-/// What sets a variant's text apart, each field `ZUI_<FIELD>` in the
-/// shared parts: defined or not in GLSL, HLSL and MSL, and in WGSL, which has
-/// no preprocessor, a `bool` constant every variant declares. `primitive`
-/// defines `ZUI_ONLY_<DRAWN>`, `ZUI_SQUARE_CORNERS`, `ZUI_BORDERLESS` and
-/// `ZUI_UNTRANSFORMED` in GLSL and WGSL alone, so a variant's HLSL and MSL
-/// are its one program's.
+/// Each bool field is `ZUI_<FIELD>`: a macro, or in WGSL a `bool` const.
+/// `primitive`'s defines exist only in GLSL and WGSL, so HLSL and MSL
+/// variants share one program.
 pub const Defines = struct {
     extended_color: bool = false,
     replace: bool = false,
@@ -278,7 +268,7 @@ pub const Variant = struct {
         };
     }
 
-    /// Replacing writes only coverage, so one fragment stage serves both
+    /// `replace` writes only coverage, so one fragment stage serves both
     /// color types.
     pub fn primitiveFragment(comptime colors: Colors, comptime blending: Blending) Variant {
         const parts: []const []const u8 = &.{ "draw_uniforms", "primitive_interface", "fragment", "primitive_coverage", "primitive.frag" };

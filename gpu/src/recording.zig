@@ -21,7 +21,6 @@ pub const RecordingBehaviour = struct {
     /// Holds every texture, buffer and swapchain image, reserved at start.
     memory_bytes: u32 = 4 << 20,
     call_capacity: u32 = 1024,
-    /// What `Capabilities.prefers_narrow_programs` reports.
     prefers_narrow_programs: bool = false,
     /// Values a pass signals are reached only at `completeExecutes`, as a
     /// GPU still drawing reaches them later.
@@ -499,8 +498,6 @@ fn readRegion(image: anytype, region: PixelRegion, into: []u8) void {
     }
 }
 
-/// Every texel of `image` as `color` encodes into its format: 8 bits a
-/// channel rounded to nearest, or each channel as a little-endian float.
 fn clear(image: anytype, color: [4]f32) void {
     var texel: [16]u8 = undefined;
     const format = image.description.format;

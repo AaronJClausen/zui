@@ -7,14 +7,11 @@ const testing = std.testing;
 const Allocator = std.mem.Allocator;
 
 pub const ConformanceOptions = struct {
-    /// A pipeline the backend can make, in its own language. Without one,
-    /// pipelines are checked only to be refused when they hold no code,
-    /// and nothing is drawn.
+    /// A pipeline the backend can make; without one, nothing is drawn.
     pipeline: ?contract.PipelineDescription = null,
-    /// A surface the backend can make a swapchain for, which it is also
-    /// started for, as `StartOptions.surface`, so a backend whose device
-    /// must be made on the window's own display can present to it.
-    /// Without one, swapchains are not checked.
+    /// A surface to start for and present to, for a backend whose device
+    /// must be made on the window's own display; without one, swapchains
+    /// are not checked.
     surface: ?zui.Surface = null,
 };
 
@@ -31,14 +28,8 @@ const capacities: contract.Capacities = .{
 
 const empty_pipeline: contract.PipelineDescription = .{ .name = "no code", .shaders = .{}, .target_format = .rgba8_unorm };
 
-/// Fails unless `Backend` keeps the GPU contract: it starts, for
-/// `options.surface` where there is one, reports what it can do, updates
-/// textures in part, clears and keeps targets, refuses what it cannot
-/// hold with the contract's errors, shares a ring of textures in order
-/// where the device shares, and nothing unless asked, makes pipelines and
-/// draws with them, makes, resizes and presents a swapchain, allocates
-/// nothing after `zuiStart`, and starts again after it stops. Pixels a
-/// draw computes are checked against the CPU reference elsewhere.
+/// Fails unless `Backend` keeps the GPU contract, allocating nothing after
+/// `zuiStart`; it checks no pixel a draw computes.
 ///
 /// ```zig
 /// test "the Vulkan backend keeps the GPU contract" {
@@ -201,8 +192,7 @@ fn expectPipelinesAndDraws(backend: anytype, maybe_pipeline: ?contract.PipelineD
 
 const ring_length = 3;
 
-/// The suite's own passes stand for the producer, whose drawing with the
-/// API itself each backend's tests check.
+/// The suite's passes stand in for the producer.
 fn expectTextureRing(backend: anytype, capabilities: contract.Capabilities) !void {
     const Backend = @TypeOf(backend.*);
     const size: [2]u32 = .{ 4, 4 };

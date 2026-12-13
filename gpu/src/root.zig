@@ -18,7 +18,7 @@ const embedding = @import("embedding.zig");
 const conformance = @import("conformance.zig");
 const producer_conformance = @import("producer_conformance.zig");
 
-/// The drawing stage's pipelines, in GLSL, GLSL ES and SPIR-V, and the
+/// The drawing stage's pipelines in every shader language, and the
 /// binding layout they share.
 pub const pipelines = @import("pipelines.zig");
 
