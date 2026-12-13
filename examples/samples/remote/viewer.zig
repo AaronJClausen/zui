@@ -6,7 +6,8 @@ const ui_types = @import("ui.zig");
 
 const Ui = ui_types.Ui;
 
-/// The window of a served application. It points into itself, so it stays where `start` found it.
+/// The window of a served application. It points into itself and into its host, so it stays where
+/// `start` found it.
 ///
 /// ```zig
 /// try viewer.start(gpa, io, &text, address, host.zuiWaker());
