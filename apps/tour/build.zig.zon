@@ -10,5 +10,5 @@
         .zui_truetype = .{ .path = "../../text/truetype" },
         .zui_themes = .{ .path = "../../themes" },
     },
-    .paths = .{ "build.zig", "build.zig.zon", "src", "tests" },
+    .paths = .{ "build.zig", "build.zig.zon", "src" },
 }

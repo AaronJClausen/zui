@@ -1,11 +1,14 @@
 const zui = @import("zui");
-const zui_review = @import("zui_review");
+const zui_app = @import("zui_app");
 
 const OffscreenRenderer = struct {
     pub const zui_surfaces: zui.SurfaceKinds = .initOne(.offscreen);
 
     pub fn zuiSubmit(_: *OffscreenRenderer, _: zui.Surface, _: anytype) !void {}
 };
+
+const Typeface = enum { regular };
+const unused_glyphs = struct {};
 
 const MeasuringOnly = struct {
     pub fn zuiMeasure(_: *MeasuringOnly, run: []const u8, key: zui.MeasureKey(u16)) [2]f32 {
@@ -18,5 +21,5 @@ const MeasuringOnly = struct {
 };
 
 comptime {
-    _ = zui_review.Text(MeasuringOnly, OffscreenRenderer);
+    _ = zui_app.Text(MeasuringOnly, OffscreenRenderer, Typeface, unused_glyphs, "zui_gallery", "the gallery's");
 }

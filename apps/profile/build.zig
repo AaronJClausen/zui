@@ -1,13 +1,5 @@
 const std = @import("std");
 
-/// Misuse that must fail to compile with the viewer's own message; the build
-/// matches the end of an error line, so each `expected_error` is a whole
-/// message.
-const compile_error_cases = [_]struct { name: []const u8, expected_error: []const u8 }{
-    .{ .name = "text_without_add_font", .expected_error = "zui_profile_viewer: text_without_add_font.MeasuringOnly has no `addFont`; the viewer's Text is a font system that adds font files and measures with them, such as zui_truetype.Text" },
-    .{ .name = "text_not_a_struct", .expected_error = "zui_profile_viewer: the Text must be a font system's struct, such as zui_truetype.Text, got u16" },
-};
-
 pub fn build(b: *std.Build) void {
     // A test's run is cached under its seed, so a seed new to every build would
     // rerun every test.
@@ -23,28 +15,12 @@ pub fn build(b: *std.Build) void {
     b.step("fmt", "Format all Zig sources").dependOn(&b.addFmt(.{ .paths = formatted_paths }).step);
     b.step("fmt-check", "Fail if any Zig source is not formatted").dependOn(&b.addFmt(.{ .paths = formatted_paths, .check = true }).step);
 
-    const test_step = b.step("test", "Load a real trace and its report headlessly, declare every screen with its diagnostics ok and nothing allocated after init, and check the compile errors");
+    const test_step = b.step("test", "Load a real trace and its report headlessly, declare every screen with its diagnostics ok and nothing allocated after init");
     const check_step = b.step("check", "Compile the tests natively, and the viewer for wasm32-freestanding, without running them");
 
     const tests = b.addTest(.{ .filters = test_filters, .root_module = testsModule(b, target, optimize, core_options, viewer_module) });
     test_step.dependOn(&b.addRunArtifact(tests).step);
     check_step.dependOn(&tests.step);
-
-    for (compile_error_cases) |case| {
-        const failing_object = b.addObject(.{
-            .name = case.name,
-            .root_module = b.createModule(.{
-                .root_source_file = b.path(b.fmt("tests/compile_errors/{s}.zig", .{case.name})),
-                .target = target,
-                .imports = &.{
-                    .{ .name = "zui", .module = coreModule(b, target, optimize, core_options, "zui") },
-                    .{ .name = "zui_profile_viewer", .module = viewer_module },
-                },
-            }),
-        });
-        failing_object.expect_errors = .{ .contains = case.expected_error };
-        test_step.dependOn(&failing_object.step);
-    }
 
     const browser_target = b.resolveTargetQuery(.{ .cpu_arch = .wasm32, .os_tag = .freestanding });
     const browser_viewer_module = b.createModule(viewerModuleOptions(b, browser_target, optimize, core_options));

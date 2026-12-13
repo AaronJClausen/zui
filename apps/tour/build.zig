@@ -1,14 +1,5 @@
 const std = @import("std");
 
-/// Misuse that must fail to compile with the tour's own message; the build
-/// matches the end of an error line, so each `expected_error` is a whole
-/// message.
-const compile_error_cases = [_]struct { name: []const u8, expected_error: []const u8 }{
-    .{ .name = "text_without_add_font", .expected_error = "zui_tour: text_without_add_font.MeasuringOnly has no `addFont`; the tour's Text is a font system that adds font files and measures with them, such as zui_truetype.Text" },
-    .{ .name = "text_without_fingerprint", .expected_error = "zui_tour: text_without_fingerprint.Unfingerprinted has no `zuiFingerprint`; the tour's Text is a font system that adds font files and measures with them, such as zui_truetype.Text" },
-    .{ .name = "text_not_a_struct", .expected_error = "zui_tour: the Text must be a font system's struct, such as zui_truetype.Text, got u16" },
-};
-
 pub fn build(b: *std.Build) void {
     // A test's run is cached under its seed, so a seed new to every build would
     // rerun every test.
@@ -20,11 +11,11 @@ pub fn build(b: *std.Build) void {
 
     const tour_module = b.addModule("zui_tour", tourModuleOptions(b, target, optimize, core_options));
 
-    const formatted_paths: []const []const u8 = &.{ "build.zig", "build.zig.zon", "src", "tests" };
+    const formatted_paths: []const []const u8 = &.{ "build.zig", "build.zig.zon", "src" };
     b.step("fmt", "Format all Zig sources").dependOn(&b.addFmt(.{ .paths = formatted_paths }).step);
     b.step("fmt-check", "Fail if any Zig source is not formatted").dependOn(&b.addFmt(.{ .paths = formatted_paths, .check = true }).step);
 
-    const test_step = b.step("test", "Declare every screen headlessly on renderers that draw every command and none, in pixels and in cells, and check the compile errors");
+    const test_step = b.step("test", "Declare every screen headlessly on renderers that draw every command and none, in pixels and in cells");
     const check_step = b.step("check", "Compile the tests natively, and the tour for wasm32-freestanding, without running them");
     const port_tests = b.addTest(.{ .filters = test_filters, .root_module = b.createModule(.{ .root_source_file = b.path("src/port/tests.zig"), .target = target, .optimize = optimize }) });
     test_step.dependOn(&b.addRunArtifact(port_tests).step);
@@ -51,22 +42,6 @@ pub fn build(b: *std.Build) void {
     profiled_options.profile_commit = false;
     const profiled_tour_module = b.createModule(tourModuleOptions(b, target, optimize, profiled_options));
     check_step.dependOn(&addTourTests(b, target, optimize, profiled_options, profiled_tour_module, test_filters).step);
-
-    for (compile_error_cases) |case| {
-        const failing_object = b.addObject(.{
-            .name = case.name,
-            .root_module = b.createModule(.{
-                .root_source_file = b.path(b.fmt("tests/compile_errors/{s}.zig", .{case.name})),
-                .target = target,
-                .imports = &.{
-                    .{ .name = "zui", .module = coreModule(b, target, optimize, core_options, "zui") },
-                    .{ .name = "zui_tour", .module = tour_module },
-                },
-            }),
-        });
-        failing_object.expect_errors = .{ .contains = case.expected_error };
-        test_step.dependOn(&failing_object.step);
-    }
 
     const browser_target = b.resolveTargetQuery(.{ .cpu_arch = .wasm32, .os_tag = .freestanding });
     const browser_truetype_dependency = b.dependency("zui_truetype", core_options.on(browser_target, optimize));

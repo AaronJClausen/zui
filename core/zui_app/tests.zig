@@ -2835,3 +2835,64 @@ test "a stream's path is told in a line" {
     const layer: zui_app.Notice = .{ .stream_path = .{ .stream = @enumFromInt(3), .path = .layer, .not_layer = .none, .reason = .cpu_producer } };
     try testing.expectEqualStrings("stream 3 is shown by layer", try std.fmt.bufPrint(&buffer, "{f}", .{layer}));
 }
+
+const StandInGlyphs = struct {
+    pub const Placement = enum { pixel_grid, cells };
+    pub const Fonts = struct {
+        provider: *const anyopaque,
+
+        pub fn of(provider: anytype) @This() {
+            return .{ .provider = provider };
+        }
+    };
+
+    pub fn placementOf(comptime _: type) Placement {
+        return .cells;
+    }
+};
+
+const CountingFontSystem = struct {
+    placement: StandInGlyphs.Placement = .pixel_grid,
+    added: [4][]const u8 = undefined,
+    added_count: u8 = 0,
+
+    pub fn addFont(self: *CountingFontSystem, bytes: []const u8) error{InvalidFont}!u8 {
+        self.added[self.added_count] = bytes;
+        self.added_count += 1;
+        return self.added_count - 1;
+    }
+
+    pub fn zuiMeasure(_: *CountingFontSystem, text_run: []const u8, key: zui.MeasureKey(u8)) [2]f32 {
+        return .{ @as(f32, @floatFromInt(text_run.len)) * key.size, key.size };
+    }
+
+    pub fn zuiFingerprint(self: *const CountingFontSystem) u64 {
+        return self.added_count;
+    }
+};
+
+const FaceOfBytes = enum {
+    regular,
+    bold,
+
+    pub fn bytes(face: FaceOfBytes) []const u8 {
+        return @tagName(face);
+    }
+};
+
+test "Text adds every typeface, in order, laid out for the renderer's placement" {
+    const ByteFontRenderer = struct {
+        pub const FontId = u8;
+    };
+    const AppText = zui_app.Text(CountingFontSystem, ByteFontRenderer, FaceOfBytes, StandInGlyphs, "zui_gallery", "the gallery's");
+    var text: AppText = undefined;
+    try text.init();
+    defer text.deinit();
+    try testing.expectEqual(StandInGlyphs.Placement.cells, text.font_system.placement);
+    try testing.expectEqual(@as(u8, 0), text.fonts.regular);
+    try testing.expectEqual(@as(u8, 1), text.fonts.bold);
+    try testing.expectEqualStrings("bold", text.font_system.added[1]);
+    try testing.expectEqual(@as(u64, 2), text.zuiFingerprint());
+    try testing.expectEqual([2]f32{ 30, 10 }, text.zuiMeasure("abc", .{ .font = text.fonts.bold, .size = 10, .letter_spacing = 0 }));
+    try testing.expectEqual(@as(*const anyopaque, &text.font_system), text.glyphFonts().provider);
+}

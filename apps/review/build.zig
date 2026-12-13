@@ -5,8 +5,6 @@ const std = @import("std");
 /// whole message.
 const compile_error_cases = [_]struct { name: []const u8, expected_error: []const u8 }{
     .{ .name = "component_without_declare", .expected_error = "zui_review: component_without_declare.Swatch has no `declare`; a reviewed component declares itself through any zui_widgets.Widgets, as fn (widgets: anytype, ui: anytype, content: Preview) void with `zuiPreviews` or fn (widgets: anytype, ui: anytype) void without" },
-    .{ .name = "text_without_add_font", .expected_error = "zui_review: text_without_add_font.MeasuringOnly has no `addFont`; the review's Text is a font system that adds font files and measures with them, such as zui_truetype.Text" },
-    .{ .name = "text_not_a_struct", .expected_error = "zui_review: the Text must be a font system's struct, such as zui_truetype.Text, got u16" },
 };
 
 pub fn build(b: *std.Build) void {

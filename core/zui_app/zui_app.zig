@@ -46,6 +46,73 @@ fn rendererType(comptime Renderer: type, comptime declaration: []const u8, compt
     return if (@hasDecl(Renderer, declaration)) @field(Renderer, declaration) else default;
 }
 
+/// An application's `Text`: `FontSystem`, such as `zui_truetype.Text`, given
+/// each face of the enum `Typeface` (whose `bytes` returns its font file)
+/// and laid out for the placement `Renderer` draws, as the module `glyphs`
+/// (`zui_glyphs`) reads it, its misuse reported under `app_name` and, as
+/// "the tour's", `possessive`.
+///
+/// ```zig
+/// pub fn Text(comptime FontSystem: type, comptime Renderer: type) type {
+///     return zui_app.Text(FontSystem, Renderer, Typeface, @import("zui_glyphs"), "zui_tour", "the tour's");
+/// }
+/// ```
+pub fn Text(
+    comptime FontSystem: type,
+    comptime Renderer: type,
+    comptime Typeface: type,
+    comptime glyphs: type,
+    comptime app_name: []const u8,
+    comptime possessive: []const u8,
+) type {
+    comptime checkFontSystem(FontSystem, app_name, possessive);
+    const FontId = rendererType(Renderer, "FontId", u16);
+    return struct {
+        const Self = @This();
+        pub const zui_thread_safe = @hasDecl(FontSystem, "zui_thread_safe") and FontSystem.zui_thread_safe;
+
+        pub const Fonts = std.enums.EnumFieldStruct(Typeface, FontId, null);
+
+        font_system: FontSystem = .{},
+        fonts: Fonts = undefined,
+
+        pub fn init(self: *Self) !void {
+            self.* = .{};
+            if (@hasField(FontSystem, "placement")) self.font_system.placement = glyphs.placementOf(Renderer);
+            if (@hasDecl(FontSystem, "init")) try self.font_system.init();
+            errdefer self.deinit();
+            inline for (comptime std.enums.values(Typeface)) |typeface| {
+                @field(self.fonts, @tagName(typeface)) = try self.font_system.addFont(typeface.bytes());
+            }
+        }
+
+        pub fn deinit(self: *Self) void {
+            if (@hasDecl(FontSystem, "deinit")) self.font_system.deinit();
+        }
+
+        pub fn zuiMeasure(self: *Self, text_run: []const u8, key: zui.MeasureKey(FontId)) [2]f32 {
+            return self.font_system.zuiMeasure(text_run, key);
+        }
+
+        pub fn zuiFingerprint(self: *const Self) u64 {
+            return self.font_system.zuiFingerprint();
+        }
+
+        /// The font system's fonts, for a renderer that draws them.
+        pub fn glyphFonts(self: *const Self) glyphs.Fonts {
+            return .of(&self.font_system);
+        }
+    };
+}
+
+fn checkFontSystem(comptime FontSystem: type, comptime app_name: []const u8, comptime possessive: []const u8) void {
+    const name = @typeName(FontSystem);
+    if (@typeInfo(FontSystem) != .@"struct") @compileError(app_name ++ ": the Text must be a font system's struct, such as zui_truetype.Text, got " ++ name);
+    for ([_][]const u8{ "addFont", "zuiMeasure", "zuiFingerprint" }) |declaration| {
+        if (!@hasDecl(FontSystem, declaration)) @compileError(app_name ++ ": " ++ name ++ " has no `" ++ declaration ++ "`; " ++ possessive ++ " Text is a font system that adds font files and measures with them, such as zui_truetype.Text");
+    }
+}
+
 pub const Options = struct {
     title: [:0]const u8 = "zui",
     /// The window's content area, in layout units at a scale of 1.
@@ -720,7 +787,7 @@ pub fn Session(comptime App: type) type {
 
         app: App,
         host: Host,
-        text: Text,
+        text: Self.Text,
         renderer: Renderer,
         ui: if (windowed) void else Ui,
         gpa: std.mem.Allocator,
@@ -809,15 +876,15 @@ pub fn Session(comptime App: type) type {
             self.pending = .init(&self.pending_buffer);
             self.surface_changes = @splat(.{});
 
-            if (Text != void) {
-                if (@hasDecl(Text, "init")) {
-                    setFieldDefaults(Text, &self.text);
+            if (Self.Text != void) {
+                if (@hasDecl(Self.Text, "init")) {
+                    setFieldDefaults(Self.Text, &self.text);
                     try self.text.init();
                 } else {
                     self.text = .{};
                 }
             }
-            errdefer if (Text != void and @hasDecl(Text, "deinit")) self.text.deinit();
+            errdefer if (Self.Text != void and @hasDecl(Self.Text, "deinit")) self.text.deinit();
             if (@hasDecl(Renderer, "init")) {
                 setFieldDefaults(Renderer, &self.renderer);
                 const renderer_setup: zui.RendererSetup = .{ .gpa = setup.gpa, .io = setup.io, .surface = self.host.zuiSurface(.main), .preferences = options.renderer_preferences };
@@ -849,7 +916,7 @@ pub fn Session(comptime App: type) type {
                     .process = setup.process,
                     .host = &self.host,
                     .renderer = &self.renderer,
-                    .text = if (Text != void) &self.text else {},
+                    .text = if (Self.Text != void) &self.text else {},
                     .waker = self.waker,
                     .windows = if (windowed) .{ .session = self, .openFn = openWindow, .closeFn = closeWindow } else {},
                     .streams = if (makes_streams) .{ .session = self, .makeFn = makeStream, .destroyFn = destroyStream } else {},
@@ -912,7 +979,7 @@ pub fn Session(comptime App: type) type {
 
         fn initUi(self: *Self) !Ui {
             if (!Ui.has_text) return Ui.init(self.gpa, self.io);
-            if (Text != void) return Ui.init(self.gpa, self.io, &self.text);
+            if (Self.Text != void) return Ui.init(self.gpa, self.io, &self.text);
             return Ui.init(self.gpa, self.io, &self.renderer);
         }
 
@@ -1618,7 +1685,7 @@ pub fn Session(comptime App: type) type {
             if (@hasDecl(App, "deinit")) self.app.deinit();
             self.freeWindows();
             if (@hasDecl(Renderer, "deinit")) self.renderer.deinit();
-            if (Text != void and @hasDecl(Text, "deinit")) self.text.deinit();
+            if (Self.Text != void and @hasDecl(Self.Text, "deinit")) self.text.deinit();
             if (zui_profile.enabled and self.profiling) zui_profile.deinit();
             return true;
         }
@@ -1797,15 +1864,15 @@ pub fn checkApp(comptime App: type) void {
     } else if (Ui.Text != void and Ui.Text != App.Renderer) {
         @compileError("zui_app: " ++ name ++ "'s Ui measures text with " ++ @typeName(Ui.Text) ++ ", which zui_app makes only when " ++ name ++ " declares `pub const Text = " ++ @typeName(Ui.Text) ++ "`");
     }
-    const Text = SeparateText(App);
-    if (Text != void) {
-        const text_name = @typeName(Text);
-        if (@hasDecl(Text, "init")) {
-            expectFunction(Text, "init", fn (*Text) anyerror!void, "fn (*" ++ text_name ++ ") !void");
-        } else for (@typeInfo(Text).@"struct".fields) |field| {
+    const AppText = SeparateText(App);
+    if (AppText != void) {
+        const text_name = @typeName(AppText);
+        if (@hasDecl(AppText, "init")) {
+            expectFunction(AppText, "init", fn (*AppText) anyerror!void, "fn (*" ++ text_name ++ ") !void");
+        } else for (@typeInfo(AppText).@"struct".fields) |field| {
             if (field.default_value_ptr == null) @compileError("zui_app: " ++ text_name ++ " has no `init`, so every field needs a default; `" ++ field.name ++ "` has none");
         }
-        if (@hasDecl(Text, "deinit")) expectFunction(Text, "deinit", fn (*Text) void, "fn (*" ++ text_name ++ ") void");
+        if (@hasDecl(AppText, "deinit")) expectFunction(AppText, "deinit", fn (*AppText) void, "fn (*" ++ text_name ++ ") void");
     }
     if (windowed and Ui.has_sources) {
         const expected_sources = "fn (*" ++ name ++ ", zui.WindowId) *" ++ @typeName(Ui.Sources);
@@ -1841,14 +1908,14 @@ pub fn checkApp(comptime App: type) void {
 
     const renderer_name = @typeName(App.Renderer);
     if (rendererInitTakesText(App)) {
-        const expected_name = "fn (*" ++ renderer_name ++ ", zui.RendererSetup, *const " ++ @typeName(Text) ++ ") !void";
+        const expected_name = "fn (*" ++ renderer_name ++ ", zui.RendererSetup, *const " ++ @typeName(AppText) ++ ") !void";
         const parameters = @typeInfo(@TypeOf(App.Renderer.init)).@"fn".params;
         if (parameters[2].type == null) {
             if (parameters[0].type != *App.Renderer or parameters[1].type != zui.RendererSetup) @compileError("zui_app: " ++ renderer_name ++ ".init must be " ++ expected_name ++ ", or take its text as `anytype`");
-        } else if (parameters[2].type == *Text) {
-            expectFunction(App.Renderer, "init", fn (*App.Renderer, zui.RendererSetup, *Text) anyerror!void, expected_name);
+        } else if (parameters[2].type == *AppText) {
+            expectFunction(App.Renderer, "init", fn (*App.Renderer, zui.RendererSetup, *AppText) anyerror!void, expected_name);
         } else {
-            expectFunction(App.Renderer, "init", fn (*App.Renderer, zui.RendererSetup, *const Text) anyerror!void, expected_name);
+            expectFunction(App.Renderer, "init", fn (*App.Renderer, zui.RendererSetup, *const AppText) anyerror!void, expected_name);
         }
     } else if (@hasDecl(App.Renderer, "init")) {
         expectFunction(App.Renderer, "init", fn (*App.Renderer, zui.RendererSetup) anyerror!void, "fn (*" ++ renderer_name ++ ", zui.RendererSetup) !void");

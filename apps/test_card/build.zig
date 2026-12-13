@@ -1,14 +1,5 @@
 const std = @import("std");
 
-/// Misuse that must fail to compile with the test card's own message; the
-/// build matches the end of an error line, so each `expected_error` is a
-/// whole message.
-const compile_error_cases = [_]struct { name: []const u8, expected_error: []const u8 }{
-    .{ .name = "text_without_add_font", .expected_error = "zui_test_card: text_without_add_font.MeasuringOnly has no `addFont`; the test card's Text is a font system that adds font files and measures with them, such as zui_truetype.Text" },
-    .{ .name = "text_without_fingerprint", .expected_error = "zui_test_card: text_without_fingerprint.Unfingerprinted has no `zuiFingerprint`; the test card's Text is a font system that adds font files and measures with them, such as zui_truetype.Text" },
-    .{ .name = "text_not_a_struct", .expected_error = "zui_test_card: the Text must be a font system's struct, such as zui_truetype.Text, got u16" },
-};
-
 pub fn build(b: *std.Build) void {
     // A test's run is cached under its seed, so a seed new to every build would
     // rerun every test.
@@ -20,11 +11,11 @@ pub fn build(b: *std.Build) void {
 
     const test_card_module = b.addModule("zui_test_card", testCardModuleOptions(b, target, optimize, core_options));
 
-    const formatted_paths: []const []const u8 = &.{ "build.zig", "build.zig.zon", "src", "tests", "snapshots" };
+    const formatted_paths: []const []const u8 = &.{ "build.zig", "build.zig.zon", "src", "snapshots" };
     b.step("fmt", "Format all Zig sources").dependOn(&b.addFmt(.{ .paths = formatted_paths }).step);
     b.step("fmt-check", "Fail if any Zig source is not formatted").dependOn(&b.addFmt(.{ .paths = formatted_paths, .check = true }).step);
 
-    const test_step = b.step("test", "Declare every scene headlessly on renderers that draw every command and none, in pixels and in cells, compare each scene's snapshot with snapshots/, and check the compile errors");
+    const test_step = b.step("test", "Declare every scene headlessly on renderers that draw every command and none, in pixels and in cells, compare each scene's snapshot with snapshots/");
     const check_step = b.step("check", "Compile the tests, natively and for wasm32-freestanding, without running them");
     const approve_step = b.step("approve", "Write every scene's snapshot, in pixels and in cells, into snapshots/, as the tests now draw them");
     const truetype_dependency = b.dependency("zui_truetype", core_options.on(target, optimize));
@@ -41,22 +32,6 @@ pub fn build(b: *std.Build) void {
     write_snapshots.addArg(b.pathFromRoot("snapshots"));
     approve_step.dependOn(&write_snapshots.step);
     check_step.dependOn(&approve_snapshots.step);
-
-    for (compile_error_cases) |case| {
-        const failing_object = b.addObject(.{
-            .name = case.name,
-            .root_module = b.createModule(.{
-                .root_source_file = b.path(b.fmt("tests/compile_errors/{s}.zig", .{case.name})),
-                .target = target,
-                .imports = &.{
-                    .{ .name = "zui", .module = coreModule(b, target, optimize, core_options, "zui") },
-                    .{ .name = "zui_test_card", .module = test_card_module },
-                },
-            }),
-        });
-        failing_object.expect_errors = .{ .contains = case.expected_error };
-        test_step.dependOn(&failing_object.step);
-    }
 
     const browser_target = b.resolveTargetQuery(.{ .cpu_arch = .wasm32, .os_tag = .freestanding });
     const browser_truetype_dependency = b.dependency("zui_truetype", core_options.on(browser_target, optimize));

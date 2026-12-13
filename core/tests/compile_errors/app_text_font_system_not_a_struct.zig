@@ -1,5 +1,5 @@
 const zui = @import("zui");
-const zui_test_card = @import("zui_test_card");
+const zui_app = @import("zui_app");
 
 const OffscreenRenderer = struct {
     pub const zui_surfaces: zui.SurfaceKinds = .initOne(.offscreen);
@@ -7,6 +7,9 @@ const OffscreenRenderer = struct {
     pub fn zuiSubmit(_: *OffscreenRenderer, _: zui.Surface, _: anytype) !void {}
 };
 
+const Typeface = enum { regular };
+const unused_glyphs = struct {};
+
 comptime {
-    _ = zui_test_card.Text(u16, OffscreenRenderer);
+    _ = zui_app.Text(u16, OffscreenRenderer, Typeface, unused_glyphs, "zui_gallery", "the gallery's");
 }

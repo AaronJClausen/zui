@@ -1,4 +1,5 @@
 const std = @import("std");
+const zui_app = @import("zui_app");
 const zui_glyphs = @import("zui_glyphs");
 const zui_fonts = @import("zui_fonts");
 pub const zui = @import("zui");
@@ -188,7 +189,7 @@ pub const Typeface = enum {
         };
     }
 
-    fn bytes(typeface: Typeface) []const u8 {
+    pub fn bytes(typeface: Typeface) []const u8 {
         return switch (typeface) {
             .body => zui_fonts.atkinson_hyperlegible_regular,
             .bold => zui_fonts.atkinson_hyperlegible_bold,
@@ -201,58 +202,10 @@ pub const Typeface = enum {
     }
 };
 
-pub fn FontIdOf(comptime Renderer: type) type {
-    return if (@hasDecl(Renderer, "FontId")) Renderer.FontId else u16;
-}
-
 /// `FontSystem`, such as `zui_truetype.Text`, given every `Typeface` and laid
 /// out for the placement `Renderer` draws.
 pub fn Text(comptime FontSystem: type, comptime Renderer: type) type {
-    comptime checkFontSystem(FontSystem);
-    const FontId = FontIdOf(Renderer);
-    return struct {
-        const Self = @This();
-        pub const zui_thread_safe = @hasDecl(FontSystem, "zui_thread_safe") and FontSystem.zui_thread_safe;
-
-        pub const Fonts = std.enums.EnumFieldStruct(Typeface, FontId, null);
-
-        font_system: FontSystem = .{},
-        fonts: Fonts = undefined,
-
-        pub fn init(self: *Self) !void {
-            self.* = .{};
-            if (@hasField(FontSystem, "placement")) self.font_system.placement = zui_glyphs.placementOf(Renderer);
-            if (@hasDecl(FontSystem, "init")) try self.font_system.init();
-            errdefer self.deinit();
-            inline for (comptime std.enums.values(Typeface)) |typeface| {
-                @field(self.fonts, @tagName(typeface)) = try self.font_system.addFont(typeface.bytes());
-            }
-        }
-
-        pub fn deinit(self: *Self) void {
-            if (@hasDecl(FontSystem, "deinit")) self.font_system.deinit();
-        }
-
-        pub fn zuiMeasure(self: *Self, run: []const u8, key: zui.MeasureKey(FontId)) [2]f32 {
-            return self.font_system.zuiMeasure(run, key);
-        }
-
-        pub fn zuiFingerprint(self: *const Self) u64 {
-            return self.font_system.zuiFingerprint();
-        }
-
-        pub fn glyphFonts(self: *const Self) zui_glyphs.Fonts {
-            return .of(&self.font_system);
-        }
-    };
-}
-
-fn checkFontSystem(comptime FontSystem: type) void {
-    const name = @typeName(FontSystem);
-    if (@typeInfo(FontSystem) != .@"struct") @compileError("zui_tour: the Text must be a font system's struct, such as zui_truetype.Text, got " ++ name);
-    for ([_][]const u8{ "addFont", "zuiMeasure", "zuiFingerprint" }) |declaration| {
-        if (!@hasDecl(FontSystem, declaration)) @compileError("zui_tour: " ++ name ++ " has no `" ++ declaration ++ "`; the tour's Text is a font system that adds font files and measures with them, such as zui_truetype.Text");
-    }
+    return zui_app.Text(FontSystem, Renderer, Typeface, zui_glyphs, "zui_tour", "the tour's");
 }
 
 pub fn PatternMaterialOf(comptime Material: type) type {
