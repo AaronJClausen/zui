@@ -106,7 +106,7 @@ fn writeReport(comptime Reviewed: type, examination: anytype, session: *const se
             component_counts.unanswered,
             failingAudit(examination, first, end),
         });
-        var listed_any = false;
+        var any_needs_work = false;
         for (first..end) |group_start| {
             if (!needsWork(Reviewed, examination, session, group_start)) continue;
             const axes = Reviewed.permutation(group_start).axes;
@@ -114,7 +114,7 @@ fn writeReport(comptime Reviewed: type, examination: anytype, session: *const se
                 if (needsWork(Reviewed, examination, session, earlier) and std.meta.eql(Reviewed.permutation(earlier).axes, axes)) break true;
             } else false;
             if (seen_before) continue;
-            listed_any = true;
+            any_needs_work = true;
             var label_buffer: [256]u8 = undefined;
             var label: Writer = .fixed(&label_buffer);
             describe.writeAxesAwayFromDefaults(&label, axes) catch {};
@@ -126,7 +126,7 @@ fn writeReport(comptime Reviewed: type, examination: anytype, session: *const se
             }
             try document.endList();
         }
-        if (!listed_any) try document.paragraph("Every permutation is accepted, and the audit found nothing.", .{});
+        if (!any_needs_work) try document.paragraph("Every permutation is accepted, and the audit found nothing.", .{});
     }
     try document.end();
 }

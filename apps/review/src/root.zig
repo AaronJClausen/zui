@@ -60,6 +60,7 @@ pub const Problem = zon.Problem;
 /// application names none.
 pub const widget_components = typesOf(zui_widgets.previews.all ++ zui_widgets_data.previews.all ++ zui_widgets_views.previews.all);
 
+/// The window a target opens.
 pub const window_size: [2]u32 = .{ 1200, 760 };
 
 /// The host, renderer and font system a target names, and what it reviews.
