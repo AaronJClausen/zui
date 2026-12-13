@@ -6,11 +6,11 @@ const Alignment = std.mem.Alignment;
 /// while anything it allocated is in use.
 pub const BackendMemory = struct {
     gpa: std.mem.Allocator,
-    blocks: [tracked_blocks_most]Block = undefined,
+    blocks: [max_tracked_blocks]Block = undefined,
     block_count: usize = 0,
 
     /// Allocations past these go to `gpa` and back.
-    pub const tracked_blocks_most = 64;
+    pub const max_tracked_blocks = 64;
 
     const Block = struct {
         bytes: [*]u8,
@@ -49,7 +49,7 @@ pub const BackendMemory = struct {
             return block.bytes;
         }
         const bytes = self.gpa.rawAlloc(len, alignment, return_address) orelse return null;
-        if (self.block_count < tracked_blocks_most) {
+        if (self.block_count < max_tracked_blocks) {
             self.blocks[self.block_count] = .{ .bytes = bytes, .len = len, .alignment = alignment, .in_use = true };
             self.block_count += 1;
         }
@@ -92,10 +92,10 @@ test "what was freed is allocated again, and what stays unused is released" {
 test "allocations past the tracked blocks go to the allocator beneath and back" {
     var memory: BackendMemory = .{ .gpa = testing.allocator };
     const gpa = memory.allocator();
-    var allocated: [BackendMemory.tracked_blocks_most + 4][]u8 = undefined;
+    var allocated: [BackendMemory.max_tracked_blocks + 4][]u8 = undefined;
     for (&allocated) |*bytes| bytes.* = try gpa.alloc(u8, 16);
     for (allocated) |bytes| gpa.free(bytes);
-    try testing.expectEqual(BackendMemory.tracked_blocks_most, memory.block_count);
+    try testing.expectEqual(BackendMemory.max_tracked_blocks, memory.block_count);
     memory.releaseUnused();
     try testing.expectEqual(0, memory.block_count);
 }

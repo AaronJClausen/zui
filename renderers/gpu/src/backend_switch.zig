@@ -70,8 +70,7 @@ fn apiNamed(name: []const u8) ?zui_gpu.Api {
     return std.meta.stringToEnum(zui_gpu.Api, std.ascii.lowerString(&lower, name));
 }
 
-/// The variable's value, or null where it is not set or cannot be read on
-/// this target.
+/// Null where the variable is not set or this target cannot read it.
 fn valueOf(into: []u8) error{TooLong}!?[]const u8 {
     if (builtin.os.tag == .windows) {
         var wide: [value_capacity]u16 = undefined;

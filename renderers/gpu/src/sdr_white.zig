@@ -27,13 +27,13 @@ pub const SdrWhite = struct {
 };
 
 /// More displays than this are read as SDR.
-const max_paths = 32;
+const max_display_paths = 32;
 
 fn readScale(hwnd: *anyopaque) ?f32 {
     var monitor: win32.MonitorInfo = .{};
     if (win32.GetMonitorInfoW(win32.MonitorFromWindow(hwnd, win32.monitor_default_to_nearest) orelse return null, &monitor) == 0) return null;
-    var paths: [max_paths]win32.PathInfo = undefined;
-    var modes: [2 * max_paths]win32.ModeInfo = undefined;
+    var paths: [max_display_paths]win32.PathInfo = undefined;
+    var modes: [2 * max_display_paths]win32.ModeInfo = undefined;
     var path_count: u32 = paths.len;
     var mode_count: u32 = modes.len;
     if (win32.QueryDisplayConfig(win32.query_only_active_paths, &path_count, &paths, &mode_count, &modes, null) != 0) return null;

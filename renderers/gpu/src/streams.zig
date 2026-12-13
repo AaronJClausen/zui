@@ -53,35 +53,28 @@ pub fn Streams(comptime Gpu: type, comptime capacities: StreamCapacities) type {
         pub const paths: zui.StreamPaths = if (shares_textures) .initMany(&.{ .texture_on_device, .pixels_copied }) else .initOne(.pixels_copied);
         pub const sharing: zui_gpu.SharingKinds = if (shares_textures) .initOne(.within_device) else .initEmpty();
         pub const texture_count = @as(u32, capacities.copied) + if (shares_textures) @as(u32, capacities.on_device) * max_ring_length else 0;
-        /// One of each ring's, and the frames' own.
+        /// A fence for each ring, and one for the frames.
         pub const fence_count = if (shares_textures) capacities.on_device + 1 else 0;
 
-        /// What a stream's finished pixels are copied into.
         const Copy = struct {
-            /// Null for a place free to make a stream in.
             id: ?zui.StreamId = null,
             /// Null after the device was made again, until the next copy.
             texture: ?zui_gpu.Texture = null,
             size: [2]u32 = .{ 0, 0 },
-            drawn: [2]u32 = .{ 0, 0 },
-            /// Which of its producer's frames it holds, or 0.
+            drawn_size: [2]u32 = .{ 0, 0 },
+            /// The producer's frame it holds, or 0.
             ordinal: usize = 0,
             last_copy_refused: bool = false,
         };
 
         const OnDevice = struct {
-            /// Null for a place free to make a stream in.
             id: ?zui.StreamId = null,
             link: zui_draw.ProducerLink = .{},
             ring: zui_gpu.TextureRing = undefined,
             size: [2]u32 = .{ 0, 0 },
-            /// The pixels of each texture its producer drew, from the
-            /// top-left.
-            drawn: [max_ring_length][2]u32 = @splat(.{ 0, 0 }),
-            /// The one this frame samples.
-            shown: ?u8 = null,
+            drawn_sizes: [max_ring_length][2]u32 = @splat(.{ 0, 0 }),
+            sampled_index: ?u8 = null,
             placed_this_frame: bool = false,
-            /// The device its textures were made on is gone.
             device_gone: bool = false,
         };
 
@@ -96,8 +89,8 @@ pub fn Streams(comptime Gpu: type, comptime capacities: StreamCapacities) type {
         wait_count: u16 = 0,
         frame_signal: [1]zui_gpu.FenceValue = undefined,
         samples_shared_texture: bool = false,
-        /// Copies that did not fit the staging memory left by the scene,
-        /// each leaving its element on its last frame.
+        /// Copies left out for want of staging memory, each leaving its
+        /// element as it was last drawn.
         copies_refused: u32 = 0,
 
         pub fn init(self: *Self, gpa: std.mem.Allocator) error{OutOfMemory}!void {
@@ -108,15 +101,14 @@ pub fn Streams(comptime Gpu: type, comptime capacities: StreamCapacities) type {
             self.pixels.deinit(gpa);
         }
 
-        /// Called once the backend started, the first time or again.
         pub fn deviceStarted(self: *Self, gpu: *Gpu) !void {
             if (!sharesNow(gpu)) return;
             self.frame_fence = try gpu.createFence();
             self.frame_value = 0;
         }
 
-        /// Called before the backend starts again. Streams of pixels go on;
-        /// one whose textures went with the device gives its producer no
+        /// Called before the backend starts again. Pixel streams go on; a
+        /// stream whose textures went with the device gives its producer no
         /// frame and shows nothing.
         pub fn deviceGone(self: *Self) void {
             for (&self.copies) |*copy| {
@@ -126,7 +118,7 @@ pub fn Streams(comptime Gpu: type, comptime capacities: StreamCapacities) type {
             for (&self.on_device) |*stream| {
                 stream.link.close();
                 stream.device_gone = true;
-                stream.shown = null;
+                stream.sampled_index = null;
             }
             self.frame_fence = null;
         }
@@ -135,14 +127,13 @@ pub fn Streams(comptime Gpu: type, comptime capacities: StreamCapacities) type {
             return shares_textures and gpu.capabilities().sharing.contains(.within_device);
         }
 
-        /// `largest_copy` is the most bytes a frame's copy may take.
-        pub fn make(self: *Self, gpu: *Gpu, options: zui.StreamOptions, largest_copy: u64) zui.StreamError!zui.StreamHandle {
+        pub fn make(self: *Self, gpu: *Gpu, options: zui.StreamOptions, largest_copy_bytes: u64) zui.StreamError!zui.StreamHandle {
             if (gpu.lost()) return error.DeviceLost;
             if (options.producer == .gpu) return self.makeOnDevice(gpu, options);
             const made = try self.pixels.make(options);
             errdefer self.pixels.destroy(made.id);
             const frame_bytes = @as(u64, options.max_pixel_size[0]) * options.max_pixel_size[1] * bytes_per_texel;
-            if (frame_bytes > largest_copy) return error.TooLarge;
+            if (frame_bytes > largest_copy_bytes) return error.TooLarge;
             const copy = for (&self.copies) |*copy| {
                 if (copy.id == null) break copy;
             } else return error.TooManyStreams;
@@ -247,14 +238,14 @@ pub fn Streams(comptime Gpu: type, comptime capacities: StreamCapacities) type {
             const value = self.frame_value + 1;
             for (&self.on_device) |*stream| {
                 const id = stream.id orelse continue;
-                stream.shown = null;
+                stream.sampled_index = null;
                 stream.placed_this_frame = stream.link.placeIn(window, id, commands, params);
                 if (stream.device_gone) continue;
                 const ring = &stream.ring;
                 ring.releaseThrough(completed);
                 if (!stream.placed_this_frame) continue;
                 const index = ring.holdNewest(gpu, Gpu.producerFinished, value) orelse continue;
-                stream.shown = index;
+                stream.sampled_index = index;
                 self.samples_shared_texture = true;
                 if (ring.native_fence == 0) continue;
                 self.waits[self.wait_count] = .{ .fence = ring.fence, .value = ring.finished_at[index] };
@@ -283,7 +274,7 @@ pub fn Streams(comptime Gpu: type, comptime capacities: StreamCapacities) type {
                 if (copy.texture == null) copy.texture = try makeTexture(gpu, copy.size, .initOne(.sampled));
                 try gpu.writeTexture(copy.texture.?, .{ .width = copy.size[0], .height = rows.row_count }, bytes);
                 copied += bytes.len;
-                copy.drawn = rows.drawn_size;
+                copy.drawn_size = rows.drawn_size;
                 copy.ordinal = rows.ordinal;
                 copy.last_copy_refused = false;
             }
@@ -293,18 +284,16 @@ pub fn Streams(comptime Gpu: type, comptime capacities: StreamCapacities) type {
         /// Null before the stream's first finished frame.
         pub fn shownFrame(self: *const Self, id: zui.StreamId) ?ShownFrame {
             for (&self.copies) |*copy| if (copy.id == id) {
-                return if (copy.ordinal == 0) null else .of(copy.texture.?, copy.drawn, copy.size);
+                return if (copy.ordinal == 0) null else .of(copy.texture.?, copy.drawn_size, copy.size);
             };
             for (&self.on_device) |*stream| if (stream.id == id) {
-                const index = stream.shown orelse return null;
-                const drawn = stream.drawn[index];
+                const index = stream.sampled_index orelse return null;
+                const drawn = stream.drawn_sizes[index];
                 return if (drawn[0] == 0 or drawn[1] == 0) null else .of(stream.ring.textures[index], drawn, stream.size);
             };
             return null;
         }
 
-        /// Has `passes` wait for the textures they sample and signal once
-        /// they no longer do.
         pub fn fencePasses(self: *const Self, passes: []zui_gpu.Pass) void {
             if (!self.samples_shared_texture) return;
             passes[0].waits = self.waits[0..self.wait_count];
@@ -314,7 +303,7 @@ pub fn Streams(comptime Gpu: type, comptime capacities: StreamCapacities) type {
         /// Called before the frame's passes are executed again.
         pub fn executingAgain(self: *Self) void {
             if (!self.samples_shared_texture) return;
-            for (&self.on_device) |*stream| if (stream.shown != null) stream.ring.extendHold(self.frame_value, self.frame_value + 1);
+            for (&self.on_device) |*stream| if (stream.sampled_index != null) stream.ring.extendHold(self.frame_value, self.frame_value + 1);
             self.frame_value += 1;
             self.frame_signal[0].value = self.frame_value;
         }
@@ -355,7 +344,7 @@ pub fn Streams(comptime Gpu: type, comptime capacities: StreamCapacities) type {
             const stream: *OnDevice = @ptrCast(@alignCast(context));
             if (frame != .texture or stream.link.isClosed()) return;
             const index = stream.ring.indexBeingDrawn(frame.texture.value) orelse return;
-            stream.drawn[index] = .{ @min(drawn[0], stream.size[0]), @min(drawn[1], stream.size[1]) };
+            stream.drawn_sizes[index] = .{ @min(drawn[0], stream.size[0]), @min(drawn[1], stream.size[1]) };
             _ = stream.ring.finish(frame.texture);
             stream.link.frameFinished();
         }

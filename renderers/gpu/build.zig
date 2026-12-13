@@ -37,9 +37,8 @@ pub fn build(b: *std.Build) void {
     check_step.dependOn(&conformance_tests.step);
 }
 
-/// Zig 0.16's own ELF linker rejects the R_X86_64_PC64 relocations in the
-/// `.sframe` section that GCC 16's crt1.o carries, and LLD crashes the
-/// compiler unless the LLVM backend produced the objects.
+/// Zig's ELF linker rejects GCC 16 crt1.o's `.sframe` relocations, and LLD
+/// crashes the compiler unless LLVM produced the objects.
 fn linkThroughLlvmOnLinux(compile: *std.Build.Step.Compile) void {
     if (compile.rootModuleTarget().os.tag == .linux) {
         compile.use_llvm = true;
@@ -70,9 +69,6 @@ fn glyphsModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     return b.dependency("zui_glyphs", .{ .target = target, .optimize = optimize }).module("zui_glyphs");
 }
 
-/// A module rooted at `root_path` with the test card's scenes as `draw/`
-/// holds its approved images: its headless harness, and each
-/// `<scene>.reference.png` embedded.
 fn testCardModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, core_options: CoreOptions, renderer_module: *std.Build.Module, root_path: []const u8) *std.Build.Module {
     const test_card_dependency = b.dependency("zui_test_card", core_options.on(target, optimize));
     const test_card_module = test_card_dependency.module("zui_test_card");
@@ -93,8 +89,6 @@ fn testCardModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std
     const approved_images = b.addWriteFiles();
     _ = approved_images.addCopyDirectory(test_card_dependency.path("snapshots"), "", .{ .include_extensions = &.{".reference.png"} });
     const approved_root = approved_images.add("approved.zig",
-        \\/// The image `zig build approve` in draw/ wrote of the test card's
-        \\/// scene named `scene`.
         \\pub fn of(comptime scene: []const u8) []const u8 {
         \\    return @embedFile(scene ++ ".reference.png");
         \\}
@@ -127,9 +121,8 @@ fn coreModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.bui
     return b.dependency("zui_core", core_options.on(target, optimize)).module(name);
 }
 
-/// Core's options as the package depending on this one gave them, each
-/// passed on only when given: core instantiated with other options is a
-/// second `zui` module, whose types match no one else's.
+/// Core's options, each passed on only when given: core instantiated with
+/// other options is a second `zui` module, whose types match no one else's.
 const CoreOptions = struct {
     debug: ?bool,
     sanitize_thread: ?bool,
@@ -147,7 +140,6 @@ const CoreOptions = struct {
         };
     }
 
-    /// `b.dependency`'s arguments for a package on core.
     fn on(options: CoreOptions, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) DependencyArguments {
         return .{ .target = target, .optimize = optimize, .@"zui-debug" = options.debug, .@"zui-sanitize-thread" = options.sanitize_thread, .@"zui-tracy" = options.tracy, .@"zui-profile" = options.profile, .@"zui-profile-commit" = options.profile_commit };
     }
