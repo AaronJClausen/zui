@@ -37,7 +37,6 @@ export function exportsSink(wasm, memoryOf = () => wasm.memory) {
       wasm.zuiWebKey(down, encodeInto(key, names, most), encodeInto(code, names + most, most), modifiers, repeat, timeStamp);
     },
     typed: (text) => wasm.zuiWebTyped(encodeTyped(text)),
-    // `replaced` is a range of the field's text, or null.
     compose(field, text, caret, replaced, timeStamp) {
       wasm.zuiWebCompose(field, encodeTyped(text), caret, replaced !== null, ...(replaced ?? [0, 0]), timeStamp);
     },
@@ -90,7 +89,6 @@ export function isShortcut(event) {
 
 function typedCharacter(event) {
   if (isShortcut(event) || event.isComposing) return null;
-  // Named keys, such as "Enter" and "Dead", are longer.
   return [...event.key].length === 1 ? event.key : null;
 }
 
