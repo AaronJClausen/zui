@@ -31,15 +31,18 @@ test {
 
 const testing = std.testing;
 
+const harness_frames_per_second = 60;
+const port_speedup = 30;
+pub const frames_per_model_tick = harness_frames_per_second * tour.port.tick_seconds / port_speedup;
+
 /// Twenty seconds of the tour's time: ten minutes of the port's at 30×.
 const ten_model_minutes = 20 * std.time.ns_per_s;
 
-/// The window the tour opens with.
 pub const default_window: [2]f32 = .{ 1440, 900 };
 const cells: zui_glyphs.Placement = .{ .cells = .{ 8, 16 } };
 
 /// A pattern between two colors, as a renderer's `MaterialHandle` offers
-/// the materials screen one.
+/// the Harbour map one.
 const PatternMaterial = struct {
     pattern: Pattern = .flat,
     first: zui.Color,
@@ -50,8 +53,6 @@ const PatternMaterial = struct {
     pub const Pattern = enum { flat, stripes };
 };
 
-/// Draws nothing, and declares that it draws every optional command and
-/// corner shape, or none of them but round corners, in `placement`.
 pub fn FakeRenderer(comptime draws_every_command: bool, comptime placement: zui_glyphs.Placement) type {
     return struct {
         pub const zui_surfaces: zui.SurfaceKinds = .initOne(.offscreen);
@@ -70,7 +71,6 @@ pub fn KitFor(comptime Renderer: type) type {
     return tour.Kit(.{ .Renderer = Renderer, .FontSystem = zui_truetype.Text, .inspector = true, .renderer_name = "a fake renderer" });
 }
 
-/// The tour without a window: its text measures, and nothing is drawn.
 pub fn Harness(comptime kit: type) type {
     return struct {
         const Self = @This();
@@ -118,8 +118,6 @@ pub fn Harness(comptime kit: type) type {
             return result;
         }
 
-        /// A mouse click on the center of `element_id` as the last frame
-        /// placed it, then a frame for the click's effect to show in.
         pub fn click(harness: *Self, element_id: zui.Id) !void {
             const placed = harness.frame(default_window);
             const rect = placed.rectOf(element_id) orelse return error.NotPlaced;
@@ -145,9 +143,6 @@ pub fn Harness(comptime kit: type) type {
             harness.ui.release(harness.frame(default_window));
         }
 
-        /// The frame a host that sleeps between frames would run next: the
-        /// display's next, or the first at or after the deadline the tour
-        /// asked for.
         pub fn followNextFrame(harness: *Self) !void {
             switch (harness.ui.nextFrame(&harness.tour.sources)) {
                 .immediately, .next_display_frame => {},
@@ -163,9 +158,7 @@ pub fn Harness(comptime kit: type) type {
             return harness.frame(viewport);
         }
 
-        /// Lines of text that run past an edge of the stage, the area every
-        /// screen lays out in, but the rail's, beside it. Text cut off by a clip deeper
-        /// inside a screen, like the marquee's, is deliberate and not counted.
+        /// Clips deeper inside a screen, like the marquee's, are deliberate and not counted.
         pub fn textPastStage(frame_to_check: *const Ui.Frame) u32 {
             const stage = frame_to_check.rectOf(tour.stage_id).?;
             const rail = frame_to_check.rectOf(tour.rail_id).?;
@@ -187,16 +180,13 @@ pub fn Harness(comptime kit: type) type {
             return cut_off;
         }
 
-        /// How far the screen's content reaches past the stage that scrolls it.
         pub fn stageOverflow(frame_to_check: *const Ui.Frame) [2]f32 {
             const stage = frame_to_check.rectOf(tour.stage_id).?;
             const content = frame_to_check.content_size[frame_to_check.lookup(tour.stage_id.hash).?];
             return .{ @max(0, content[0] - stage.width), @max(0, content[1] - stage.height) };
         }
 
-        /// `screen` in `theme`, the system's, which the tour follows, settled,
-        /// with Tab pressed so the first control is focused and shows its
-        /// ring; the caller releases it.
+        /// Tab focuses the first control so its ring shows; the caller releases the frame.
         pub fn frameToAudit(harness: *Self, screen: tour.Screen, theme: zui.Environment.Theme) *const Ui.Frame {
             harness.tour.show(screen);
             harness.ui.release(harness.frame(default_window));
@@ -207,11 +197,6 @@ pub fn Harness(comptime kit: type) type {
             return harness.frame(default_window);
         }
 
-        /// Declares every screen over frames of timings whose texts differ
-        /// in width, ten seconds apart so each readout shows its newest and
-        /// the port's clock moves five minutes, and checks that the title
-        /// bar's and the status bar's readouts and the stage stay where the
-        /// first frame placed them.
         pub fn expectTheStatusBarStill() !void {
             var harness: Self = .{};
             try harness.init();
@@ -243,10 +228,6 @@ pub fn Harness(comptime kit: type) type {
             }
         }
 
-        /// A click on the readout, then Ctrl+I, opens the performance panel
-        /// on every screen, inside the window above the status bar; a
-        /// second click, Ctrl+I or Escape closes it, and it fits a small
-        /// window too.
         pub fn expectThePerformancePanelFits() !void {
             var harness: Self = .{};
             try harness.init();
@@ -311,19 +292,12 @@ pub fn Harness(comptime kit: type) type {
             }
         }
 
-        /// Shows the tour in the language `tag` names, which the next frame
-        /// follows.
         pub fn chooseLanguage(harness: *Self, tag: []const u8) void {
             harness.tour.chooseLanguage(tag);
             harness.ui.release(harness.frame(default_window));
             harness.ui.release(harness.frame(default_window));
         }
 
-        /// Every screen in the default window and a small one, in the
-        /// language `tag` names: the title bar, the banner, the rail and the
-        /// status bar lie inside the window, nothing scrolls vertically, and
-        /// in the default window nothing scrolls or runs past the stage
-        /// sideways either.
         pub fn expectEveryScreenFitsBeneathTheShell(tag: []const u8) !void {
             var harness: Self = .{};
             try harness.init();
@@ -398,9 +372,6 @@ test "the status bar's readout and Ctrl+I open the performance panel inside the 
     inline for (renderers) |Renderer| try Harness(KitFor(Renderer)).expectThePerformancePanelFits();
 }
 
-/// Every offered screen of `kit`, in light and dark, in the language `tag`
-/// names, after Tab focuses a control, audits clean in the first
-/// `design_count` of `kit.designs`.
 fn expectEveryScreenAuditsClean(comptime Renderer: type, tag: []const u8, design_count: usize) !void {
     const kit = KitFor(Renderer);
     var harness: Harness(kit) = .{};
@@ -444,7 +415,6 @@ test "every screen audits clean in en-XA and ar-XB, in the default design, in li
     }
 }
 
-/// What a check of every screen was looking at, which it names when it fails.
 const Shown = struct {
     language: []const u8,
     screen: tour.Screen,
@@ -457,7 +427,6 @@ const Shown = struct {
     }
 };
 
-/// The tour as `zui_testing.Driver` runs it, in the default window.
 pub fn Driven(comptime kit: type) type {
     return struct {
         const Self = @This();
@@ -502,9 +471,6 @@ pub fn Driven(comptime kit: type) type {
             try driven.frames(1);
         }
 
-        /// A frame whose record carries `reported`, as a host reports a
-        /// change of the system's environment, followed by what the tour
-        /// queued; returns the frame.
         pub fn systemReports(driven: *Self, reported: []const zui.EnvironmentChange) !*const kit.Ui.Frame {
             var events: [32]zui.Event = undefined;
             for (reported, events[0..reported.len]) |change, *event| event.* = .{ .environment = change };
@@ -521,8 +487,6 @@ pub fn Driven(comptime kit: type) type {
             return driven.ui.focused(element_id);
         }
 
-        /// Presses Tab until focus comes back to where it started, at most
-        /// `most` times, and returns whether it passed `element_id`.
         pub fn tabReaches(driven: *Self, element_id: zui.Id, most: usize) !bool {
             for (0..most) |_| {
                 try driven.press(&.{.tab});
@@ -533,7 +497,6 @@ pub fn Driven(comptime kit: type) type {
     };
 }
 
-/// How many times `change` waits in the tour's queue for the host.
 fn queuedCount(queue: *const tour.Kit(.{ .Renderer = FakeRenderer(true, .pixel_grid), .FontSystem = zui_truetype.Text, .inspector = true, .renderer_name = "a fake renderer" }).EnvironmentQueue, change: zui.EnvironmentChange) usize {
     var count: usize = 0;
     for (queue.changes[0..queue.count]) |queued| {
@@ -836,8 +799,6 @@ fn shownInAppearance(comptime which: zui_design.Setting) bool {
     return std.mem.indexOfScalar(zui_design.Setting, tour.settings_appearance_listed, which) != null;
 }
 
-/// The control Settings declares `which` as, in the panel of the section
-/// that shows it.
 fn settingControl(comptime which: zui_design.Setting) zui.Id {
     const panel = if (comptime shownInAppearance(which)) tour.settings_appearance_id else tour.settings_accessibility_id;
     return panel.child(@tagName(which));
@@ -847,8 +808,7 @@ fn followsSystem(comptime which: zui_design.Setting) bool {
     return zui_design.descriptionOf(which).follows_system != null;
 }
 
-/// Where `which`'s value sits among those its control offers: null while
-/// it shows "System" or "Custom".
+/// Null while the control shows "System" or "Custom".
 fn shownPosition(comptime which: zui_design.Setting, appearance: anytype) ?usize {
     const shown = appearance.shown(which) orelse return null;
     const Value = zui_design.ValueOf(which);
@@ -882,8 +842,7 @@ fn keyboardStartOf(comptime which: zui_design.Setting, appearance: anytype) zui.
     };
 }
 
-/// The keys that change `which` from `keyboardStartOf`: toward the other
-/// end from the last value or "Custom", and the next value from any other.
+/// Toward the other end from the last value or "Custom", and the next value from any other.
 fn keysFor(comptime which: zui_design.Setting, appearance: anytype) []const zui.Key {
     return switch (comptime zui_design.descriptionOf(which).kind) {
         .few, .steps => if (atLastValue(which, appearance)) &.{.left} else &.{.right},
@@ -1473,7 +1432,6 @@ pub fn textOf(frame: anytype, content: []const u8) bool {
     return false;
 }
 
-/// The text of the first line in `frame` that starts with `prefix`.
 fn textStartingWith(frame: anytype, prefix: []const u8) ?[]const u8 {
     for (frame.commands()) |command| {
         if (command.payload == .text and std.mem.startsWith(u8, command.payload.text.content, prefix)) return command.payload.text.content;
@@ -1481,7 +1439,6 @@ fn textStartingWith(frame: anytype, prefix: []const u8) ?[]const u8 {
     return null;
 }
 
-/// The text of the first line in `frame` that ends with `suffix`.
 fn textEndingWith(frame: anytype, suffix: []const u8) ?[]const u8 {
     for (frame.commands()) |command| {
         if (command.payload == .text and std.mem.endsWith(u8, command.payload.text.content, suffix)) return command.payload.text.content;
@@ -1676,8 +1633,6 @@ test "on a renderer that draws cells, every glyph of every font measures one cel
     }
 }
 
-/// An offscreen window on a clock that advances a frame per poll, which
-/// closes when asked to.
 const ScriptedHost = struct {
     pub const zui_surfaces: zui.SurfaceKinds = .initOne(.offscreen);
 

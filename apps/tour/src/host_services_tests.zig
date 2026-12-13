@@ -10,10 +10,7 @@ const ScreensOf = @import("manifests_tests.zig").ScreensOf;
 const testing = std.testing;
 const window = tests.default_window;
 
-/// An offscreen window on a clock that advances a frame per poll, with a
-/// clipboard that keeps what is copied and file dialogs that answer with
-/// the path a test chose, or cancel without one. A click a test asks for
-/// arrives with the next poll.
+/// A click a test asks for arrives with the next poll.
 const ServicesHost = struct {
     pub const zui_surfaces: zui.SurfaceKinds = .initOne(.offscreen);
 
@@ -95,7 +92,6 @@ const ServicesHost = struct {
     fn ignoreWake(_: *anyopaque) void {}
 };
 
-/// Draws nothing, and notes whether a frame it was handed showed `sought`.
 const SeekingRenderer = struct {
     pub const zui_surfaces: zui.SurfaceKinds = .initOne(.offscreen);
     pub const zui_commands: zui.CommandSet = .initEmpty();
@@ -120,8 +116,6 @@ const dashboard_parts = @FieldType(Screens, "dashboard").parts;
 const vessels_parts = @FieldType(Screens, "vessels").parts;
 const manifests_parts = @FieldType(Screens, "manifests").parts;
 
-/// The tour as `zui_app` runs it on `ServicesHost`, its port stepped by
-/// its frames.
 const Fixture = struct {
     session: *zui_app.Session(App),
 

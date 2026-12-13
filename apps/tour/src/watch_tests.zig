@@ -10,8 +10,7 @@ const window = tests.default_window;
 const dashboard_watch_id: zui.Id = .of("dashboard.watch");
 const watch_panel_id = tour.watch_id.child("panel");
 
-/// Every text a frame shows but the watch's count of frames, which
-/// changes with each frame by what it counts.
+/// Excludes the watch's frame count, which changes every frame.
 fn shownText(frame: anytype) u64 {
     var hasher = std.hash.Wyhash.init(0);
     for (frame.commands()) |command| {
@@ -24,8 +23,6 @@ fn shownText(frame: anytype) u64 {
     return hasher.final();
 }
 
-/// The frame a host that sleeps between frames runs next, as
-/// `Harness.followNextFrame` does, for the caller to look at and release.
 fn nextHostFrame(harness: anytype) !*const @TypeOf(harness.ui).Frame {
     switch (harness.ui.nextFrame(&harness.tour.sources)) {
         .immediately, .next_display_frame => {},
@@ -68,9 +65,8 @@ test "Watch on the Dashboard opens the watch pinned above the status bar, on eve
     }
 }
 
-// The frames step the model here, as they do where the Io has no
-// concurrency: the frame at the deadline steps it, and the frame its wake
-// asks for at once shows the change. A producer's wake shows it in one.
+// Without Io concurrency the frames step the model: the frame at the deadline steps it,
+// and the frame its wake asks for shows the change. A producer's wake shows it in one.
 test "with the watch open the tour declares a frame only to show a value that changed, and Compare runs it as a game loop" {
     const kit = tests.KitFor(tests.renderers[0]);
     var harness: tests.Harness(kit) = .{};

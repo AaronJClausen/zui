@@ -11,7 +11,6 @@ fn PageOf(comptime kit: type) type {
     return @FieldType(@FieldType(tour.Tour(kit), "screens"), "harbour_map");
 }
 
-/// The page's state and the frames around it, for one renderer.
 fn Page(comptime Renderer: type) type {
     return struct {
         const Self = @This();
@@ -45,9 +44,8 @@ fn Page(comptime Renderer: type) type {
             for (0..count) |_| page.harness.ui.release(page.frame());
         }
 
-        /// The port's clock moves on by about `ticks` of the model's.
         fn advance(page: *Self, ticks: u64) void {
-            page.harness.frame_number += ticks * tour.port.tick_seconds * 60 / 30;
+            page.harness.frame_number += ticks * tests.frames_per_model_tick;
             page.frames(2);
         }
 
@@ -59,7 +57,6 @@ fn Page(comptime Renderer: type) type {
             return .{ .id = if (kind == .mouse) .mouse else @enumFromInt(7), .kind = kind, .position = position, .at = page.at() };
         }
 
-        /// Presses at `from`, moves to `to` over a few frames, and lifts.
         fn drag(page: *Self, kind: zui.PointerKind, path: []const [2]f32) void {
             page.harness.ui.release(page.harness.frameWith(default_window, &.{
                 .{ .pointer_move = .{ .pointer = page.pointer(kind, path[0]) } },
@@ -79,7 +76,6 @@ fn Page(comptime Renderer: type) type {
             }));
         }
 
-        /// Where the map draws a point of the world, from the window's top-left.
         fn onScreen(page: *Self, frame_placed: *const kit.Ui.Frame, world: [2]f32) [2]f32 {
             const placed = frame_placed.rectOf(HarbourMap.map).?;
             const camera = page.map().camera;
@@ -338,8 +334,7 @@ const OptionalCounts = struct {
     }
 };
 
-/// The optional commands the chart drew, but for the minimap's own frame,
-/// which the design styles.
+/// Excludes the minimap's own frame, which the design styles.
 fn optionalCommandsOnTheChart(frame: anytype, comptime HarbourMap: type) OptionalCounts {
     const chart = frame.rectOf(HarbourMap.map).?;
     var counts: OptionalCounts = .{};
@@ -451,8 +446,7 @@ test "Flat draws on a renderer that offers every command what the core gives one
     }
 }
 
-/// The commands drawn wholly inside the chart, from its top-left, but for
-/// the minimap's, which the design styles.
+/// Excludes the minimap's own frame, which the design styles.
 fn chartCommands(frame: anytype, comptime HarbourMap: type, into: anytype) usize {
     const chart = frame.rectOf(HarbourMap.map).?;
     const minimap = frame.rectOf(HarbourMap.minimap).?;

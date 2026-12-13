@@ -7,9 +7,6 @@ const tests = @import("tests.zig");
 const testing = std.testing;
 const window = tests.default_window;
 const small_window: [2]f32 = .{ 1100, 700 };
-/// Frames of the harness are a sixtieth of a second, and the port runs at
-/// 30x, so this many frames are one tick of the model.
-const frames_per_tick = 20;
 /// The most a frame catches up: an hour of the port's time.
 const frames_per_hour = 7200;
 
@@ -54,8 +51,6 @@ fn Fixture(comptime kit: type) type {
             return fixture.harness.tour.port_feed.commands.written.load(.monotonic);
         }
 
-        /// The planner stops, so only the page plans, under `rules` with
-        /// the change `change` makes to them.
         fn planByHand(fixture: *Self, change: fn (*tour.port.Rules) void) !void {
             var rules = fixture.snapshot().rules;
             rules.automatic_planning = false;
@@ -64,8 +59,6 @@ fn Fixture(comptime kit: type) type {
             fixture.step(1);
         }
 
-        /// Files the berth request Aster Meridian's master files from the
-        /// captain portal, and returns her serial.
         fn fileAsterMeridiansRequest(fixture: *Self) !u32 {
             const aster = for (fixture.snapshot().vesselList()) |vessel| {
                 if (vessel.master_files_request) break vessel;
@@ -87,19 +80,17 @@ fn Fixture(comptime kit: type) type {
             return if (fixture.snapshot().vesselBySerial(serial)) |vessel| vessel.phase else null;
         }
 
-        /// Half a second of frames, in which the cards' springs come to rest.
+        /// The cards' springs come to rest.
         fn settle(fixture: *Self) void {
             for (0..30) |_| fixture.harness.ui.release(fixture.harness.frame(window));
         }
 
-        /// Steps the model `ticks` ticks, then declares a frame that shows them.
         fn step(fixture: *Self, ticks: u64) void {
-            fixture.harness.frame_number += ticks * frames_per_tick;
+            fixture.harness.frame_number += ticks * tests.frames_per_model_tick;
             fixture.harness.ui.release(fixture.harness.frame(window));
             fixture.harness.ui.release(fixture.harness.frame(window));
         }
 
-        /// Steps the model an hour at a time until `serial` reaches `phase`.
         fn stepUntil(fixture: *Self, serial: u32, phase: tour.port.Phase, most_hours: usize) !void {
             for (0..most_hours) |_| {
                 if (fixture.phaseOf(serial) == phase) return;
@@ -117,8 +108,6 @@ fn Fixture(comptime kit: type) type {
             return .{ rect.x + rect.width / 2, rect.y + rect.height / 2 };
         }
 
-        /// Presses on `from` and drags over `to`, holding there for a
-        /// frame, which the caller looks at and releases.
         fn dragOver(fixture: *Self, from: zui.Id, to: zui.Id) !*const kit.Ui.Frame {
             const harness = &fixture.harness;
             fixture.settle();
@@ -133,7 +122,6 @@ fn Fixture(comptime kit: type) type {
             return harness.frameWith(window, &.{.{ .pointer_move = .{ .pointer = fixture.pointerAt(end) } }});
         }
 
-        /// Lets go of a drag where `dragOver` left it, over `to`.
         fn release(fixture: *Self, to: zui.Id) !void {
             const harness = &fixture.harness;
             const placed = harness.frame(window);
@@ -154,8 +142,6 @@ fn Fixture(comptime kit: type) type {
             return shown.rectOf(parts.clear_dialog_id.child("panel")) != null;
         }
 
-        /// Whether the card of `serial` lies inside `column`, as the last
-        /// frame placed both.
         fn cardIn(fixture: *Self, serial: u32, column: parts.Column) bool {
             const shown = fixture.harness.frame(window);
             defer fixture.harness.ui.release(shown);
@@ -164,7 +150,6 @@ fn Fixture(comptime kit: type) type {
             return card.x >= placed.x and card.x + card.width <= placed.x + placed.width + 0.01;
         }
 
-        /// Focuses the card of `serial` with Tab, as a keyboard user would.
         fn tabTo(fixture: *Self, serial: u32) !void {
             for (0..400) |_| {
                 fixture.harness.pressKey(.tab);

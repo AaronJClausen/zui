@@ -7,9 +7,6 @@ const telemetry_tests = @import("telemetry_tests.zig");
 
 const testing = std.testing;
 const window = tests.default_window;
-/// Frames of the harness are a sixtieth of a second, and the port runs at
-/// 30x, so this many frames are one tick of the model.
-const frames_per_tick = 20;
 const frames_per_hour = 7200;
 
 fn PageOf(comptime kit: type) type {
@@ -41,10 +38,9 @@ fn Fixture(comptime kit: type) type {
             return &fixture.harness.tour.screens.dashboard;
         }
 
-        /// Steps the model `ticks` ticks, then settles the readouts, whose
-        /// text holds a quarter of a second.
+        /// Settles the readouts, whose text holds a quarter of a second.
         fn step(fixture: *Self, ticks: u64) void {
-            fixture.harness.frame_number += ticks * frames_per_tick;
+            fixture.harness.frame_number += ticks * tests.frames_per_model_tick;
             fixture.settle();
         }
 
@@ -59,8 +55,6 @@ fn Fixture(comptime kit: type) type {
             fixture.step(1);
         }
 
-        /// Files the berth request Aster Meridian's master files from the
-        /// captain portal, and returns her serial.
         fn fileAsterMeridiansRequest(fixture: *Self) !u32 {
             const aster = for (fixture.snapshot().vesselList()) |vessel| {
                 if (vessel.master_files_request) break vessel;
@@ -79,7 +73,6 @@ fn textContaining(frame: anytype, part: []const u8) bool {
     return false;
 }
 
-/// The texts drawn inside `element_id`, joined by spaces.
 fn textsInside(frame: anytype, element_id: zui.Id, buffer: []u8) ![]const u8 {
     const rect = frame.rectOf(element_id) orelse return error.NotPlaced;
     var written: std.Io.Writer = .fixed(buffer);

@@ -9,7 +9,6 @@ const telemetry_tests = @import("telemetry_tests.zig");
 const testing = std.testing;
 const window = tests.default_window;
 const port = tour.port;
-const frames_per_tick = 20;
 
 fn Fixture(comptime kit: type) type {
     return struct {
@@ -50,7 +49,6 @@ fn Fixture(comptime kit: type) type {
     };
 }
 
-/// The tour's own model, stepped alone from the recorded scenario's start.
 fn checksumOfTheToursModelAt(scenario: *const port.Scenario, tick: u32) !u64 {
     const model = try testing.allocator.create(tour.port_feed.Model);
     defer testing.allocator.destroy(model);
@@ -181,7 +179,7 @@ test "an allision in the live run is listed beside the recorded one, and opens i
     fixture.harness.tour.restartPort(@intCast(night_gale));
     fixture.harness.ui.release(fixture.harness.frame(window));
     for (0..8) |_| {
-        fixture.harness.frame_number += 40 * frames_per_tick;
+        fixture.harness.frame_number += 40 * tests.frames_per_model_tick;
         for (0..10) |_| fixture.harness.ui.release(fixture.harness.frame(window));
     }
     try testing.expectEqual(@as(u16, 1), fixture.harness.tour.port_snapshot.incident_count);

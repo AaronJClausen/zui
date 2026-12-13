@@ -20,16 +20,13 @@ fn textStartingWith(frame: anytype, prefix: []const u8) ?[]const u8 {
     return null;
 }
 
-/// A frame whose `Diagnostics` the status bar shows from the next, as
-/// `zui_app` hands them to the tour.
+/// The status bar shows its `Diagnostics` from the next frame.
 fn observedFrame(harness: anytype) *const @TypeOf(harness.ui).Frame {
     const frame = harness.frame(window);
     harness.tour.perf.diagnostics = frame.diagnostics;
     return frame;
 }
 
-/// Every part of the shell and of the map that a stress scenario must
-/// leave whole.
 fn expectTheShellAndTheMapWhole(frame: anytype, comptime kit: type) !void {
     const Map = HarbourMapOf(kit);
     for ([_]zui.Id{ tour.title_bar_id, tour.banner_id, tour.rail_id, tour.status_bar_id, tour.performance_readout_id, Map.map, Map.side_panel, Map.minimap, Map.fit }) |part| {

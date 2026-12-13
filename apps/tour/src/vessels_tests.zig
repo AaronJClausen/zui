@@ -6,7 +6,6 @@ const tests = @import("tests.zig");
 
 const testing = std.testing;
 const window = tests.default_window;
-const frames_per_tick = 20;
 
 fn PageOf(comptime kit: type) type {
     @setEvalBranchQuota(100_000);
@@ -46,7 +45,7 @@ fn Fixture(comptime kit: type) type {
         }
 
         fn step(fixture: *Self, ticks: u64) void {
-            fixture.harness.frame_number += ticks * frames_per_tick;
+            fixture.harness.frame_number += ticks * tests.frames_per_model_tick;
             fixture.settle();
         }
     };

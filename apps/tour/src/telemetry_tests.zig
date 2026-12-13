@@ -53,7 +53,6 @@ fn Fixture(comptime kit: type) type {
             return dropped;
         }
 
-        /// The kept lines the page shows that begin with `prefix`.
         fn shownLinesStartingWith(fixture: *Self, prefix: []const u8) usize {
             var count: usize = 0;
             for (0..fixture.page().matchCount()) |index| count += @intFromBool(std.mem.startsWith(u8, fixture.page().matchAt(index).text(), prefix));
@@ -69,7 +68,6 @@ fn textStartingWith(frame: anytype, prefix: []const u8) ?[]const u8 {
     return null;
 }
 
-/// What the quay draws with no crane working: its base and the reefers cooling.
 fn loadWithoutCranes(snapshot: *const tour.port_feed.Snapshot) u32 {
     var load: u32 = port.idle_quay_kilowatts;
     for (snapshot.reefers) |stack| {
@@ -78,7 +76,6 @@ fn loadWithoutCranes(snapshot: *const tour.port_feed.Snapshot) u32 {
     return load;
 }
 
-/// The serials of the vessels a crane is working, and what each has discharged.
 const CraneWork = struct {
     serials: [port.crane_count]u32 = @splat(0),
     discharged: [port.crane_count]u32 = @splat(0),
@@ -283,8 +280,6 @@ test "Telemetry audits clean in light and dark, and fits the default window and 
     }
 }
 
-/// The layers a renderer that starts one at each clip after drawing draws
-/// `frame` in.
 pub fn layersStartedAtClips(frame: anytype) usize {
     var layers: usize = 1;
     var drawn = false;

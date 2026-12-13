@@ -7,9 +7,6 @@ const tests = @import("tests.zig");
 const testing = std.testing;
 const window = tests.default_window;
 const small_window: [2]f32 = .{ 1100, 700 };
-/// Frames of the harness are a sixtieth of a second, and the port runs at
-/// 30x, so this many frames are one tick of the model.
-const frames_per_tick = 20;
 const contact_address = "master@aster-meridian.example";
 
 fn ScreensOf(comptime kit: type) type {
@@ -54,7 +51,6 @@ fn Fixture(comptime kit: type) type {
             return fixture.harness.tour.port_feed.commands.written.load(.monotonic);
         }
 
-        /// The planner stops, so only the harbourmaster plans.
         fn planByHand(fixture: *Self) !void {
             var rules = fixture.snapshot().rules;
             rules.automatic_planning = false;
@@ -73,14 +69,12 @@ fn Fixture(comptime kit: type) type {
             return if (fixture.snapshot().vesselBySerial(serial)) |vessel| vessel.phase else null;
         }
 
-        /// Steps the model `ticks` ticks, then declares a frame that shows them.
         fn step(fixture: *Self, ticks: u64) void {
-            fixture.harness.frame_number += ticks * frames_per_tick;
+            fixture.harness.frame_number += ticks * tests.frames_per_model_tick;
             fixture.harness.ui.release(fixture.harness.frame(window));
             fixture.harness.ui.release(fixture.harness.frame(window));
         }
 
-        /// The role switch in the avatar's menu, as a user chooses it.
         fn switchRoleFromTheMenu(fixture: *Self) !void {
             try fixture.harness.click(tour.account_id);
             fixture.harness.pressKey(.down);
@@ -115,7 +109,6 @@ fn Fixture(comptime kit: type) type {
             return card.x >= placed.x and card.x + card.width <= placed.x + placed.width + 0.01;
         }
 
-        /// The captain's portal, shown with a valid request filled in.
         fn showFilledRequest(fixture: *Self) void {
             fixture.harness.tour.settings.profile.role = .captain;
             fixture.harness.ui.release(fixture.harness.settledFrame(.request_berth, window));
@@ -125,7 +118,6 @@ fn Fixture(comptime kit: type) type {
             fixture.harness.ui.release(fixture.harness.frame(window));
         }
 
-        /// The voyage plan's new ETA set `seconds` after her estimate.
         fn delayBy(fixture: *Self, seconds: u32) !void {
             const eta = (try fixture.asterMeridian()).estimated_eta + seconds;
             const page = fixture.portal();
@@ -349,8 +341,6 @@ test "the role switch keeps the port running, and the bell counts the requests f
     try testing.expectEqual(@as(u32, 0), app.unseenRequests());
 }
 
-/// Both pages with every part shown: the dangerous goods open, a draft and
-/// a sent request in My requests, and her speed sampled.
 fn fillBothPages(fixture: anytype) !void {
     fixture.showFilledRequest();
     const page = fixture.portal();

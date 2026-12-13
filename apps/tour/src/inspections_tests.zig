@@ -43,8 +43,6 @@ fn Fixture(comptime kit: type) type {
             return fixture.harness().tour.sources.gate_photo_outcomes.zuiView().get() orelse .{};
         }
 
-        /// Frames, with a pause between each, until `done` holds of the
-        /// decoder's outcomes.
         fn waitForDecodes(fixture: *Self, comptime done: anytype) !void {
             for (0..most_decode_waits) |_| {
                 fixture.harness().ui.release(fixture.harness().frame(window));
@@ -54,8 +52,6 @@ fn Fixture(comptime kit: type) type {
             return error.DecodesNeverFinished;
         }
 
-        /// A mouse pressed on `from`'s centre, moved in two steps to
-        /// `to`'s, and released there.
         fn drag(fixture: *Self, from: zui.Id, to: zui.Id) !void {
             const placed = fixture.harness().frame(window);
             const start = placed.rectOf(from) orelse return error.NotPlaced;
@@ -66,8 +62,6 @@ fn Fixture(comptime kit: type) type {
     };
 }
 
-/// A mouse pressed at `start`, moved in two steps to `end`, and
-/// released there, a frame for each.
 pub fn dragBetween(harness: anytype, start: [2]f32, end: [2]f32) void {
     const middle: [2]f32 = .{ (start[0] + end[0]) / 2, (start[1] + end[1]) / 2 };
     const steps = [_]struct { at: [2]f32, kind: enum { down, move, up } }{

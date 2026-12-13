@@ -4,14 +4,11 @@ const tour = @import("zui_tour");
 const tests = @import("tests.zig");
 
 const testing = std.testing;
-/// A tenth of the tour's second: three seconds of the port's at 30×, so
-/// four frames step it at least a tick.
+/// A tenth of a second is three of the port's, so four frames step at least a tick.
 const frame_interval_ns = std.time.ns_per_s / 10;
 const most_under_keel_clearance = "3";
 const no_water_for_her = "No tide in the next two days gives her the water she needs.";
 
-/// The tour as `zui_testing.Driver` runs it, with the loaders a host runs
-/// after each frame, so the port steps on the frames.
 fn Fixture(comptime kit: type) type {
     return struct {
         const Self = @This();
@@ -49,8 +46,6 @@ fn Fixture(comptime kit: type) type {
             return fixture.loaded(try fixture.driven.driver.frame(fixture.app(), Tour.declare, &.{}));
         }
 
-        /// Frames enough for the port to take what was sent and step a
-        /// tick, then the frame that shows it.
         fn settle(fixture: *Self) !*const Frame {
             for (0..8) |_| _ = try fixture.frame();
             return fixture.frame();
@@ -73,7 +68,6 @@ fn Fixture(comptime kit: type) type {
             return error.NoSuchVessel;
         }
 
-        /// What each page that plans by the tide shows of it.
         const TideShown = struct { hollis_bay_window: bool, any_card_without_window: bool, safe_band_closed: bool, portal_without_window: bool };
 
         fn tideShown(fixture: *Self, hollis_bay: u32) !TideShown {

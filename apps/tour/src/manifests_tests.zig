@@ -6,7 +6,6 @@ const tests = @import("tests.zig");
 
 const testing = std.testing;
 const window = tests.default_window;
-const frames_per_tick = 20;
 const ticks_per_hour = 360;
 
 pub fn ScreensOf(comptime kit: type) type {
@@ -14,7 +13,6 @@ pub fn ScreensOf(comptime kit: type) type {
     return @FieldType(tour.Tour(kit), "screens");
 }
 
-/// The tour on Manifests, stepping the port model on its frames.
 pub fn Fixture(comptime kit: type) type {
     return struct {
         const Self = @This();
@@ -53,12 +51,10 @@ pub fn Fixture(comptime kit: type) type {
         }
 
         pub fn step(fixture: *Self, ticks: u64) void {
-            fixture.harness.frame_number += ticks * frames_per_tick;
+            fixture.harness.frame_number += ticks * tests.frames_per_model_tick;
             fixture.settle();
         }
 
-        /// Steps an hour at a time until `done` holds of the vessel, or
-        /// fails after `most_hours`.
         pub fn stepUntil(fixture: *Self, serial: u32, most_hours: usize, comptime done: fn (?*const tour.port.Vessel) bool) !void {
             for (0..most_hours) |_| {
                 if (done(fixture.vessel(serial))) return;

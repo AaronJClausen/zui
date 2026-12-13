@@ -7,8 +7,6 @@ const tests = @import("tests.zig");
 const testing = std.testing;
 const design_id = tour.settings_appearance_id.child("design");
 
-/// The tokens `kit`'s tour would resolve for `design` under the
-/// preferences it last followed.
 fn tokensIn(comptime kit: type, app: *const tour.Tour(kit), design: usize) kit.Tokens {
     var tokens: kit.Tokens = .{};
     var with_fonts = app.appearance.designs[design];

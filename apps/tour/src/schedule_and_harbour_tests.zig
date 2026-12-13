@@ -5,9 +5,6 @@ const tests = @import("tests.zig");
 
 const testing = std.testing;
 const window = tests.default_window;
-/// Frames of the harness are a sixtieth of a second, and the port runs at
-/// 30x, so this many frames are one tick of the model.
-const frames_per_tick = 20;
 /// The most a frame catches up: an hour of the port's time.
 const frames_per_hour = 7200;
 
@@ -16,8 +13,6 @@ fn ScreenOf(comptime kit: type, comptime name: []const u8) type {
     return @FieldType(@FieldType(tour.Tour(kit), "screens"), name);
 }
 
-/// The tour on the Schedule, planned by hand, with the pointer the user
-/// drags its cards with.
 fn Port(comptime kit: type) type {
     return struct {
         const Self = @This();
@@ -61,7 +56,7 @@ fn Port(comptime kit: type) type {
         }
 
         fn step(port: *Self, ticks: u64) void {
-            port.harness.frame_number += ticks * frames_per_tick;
+            port.harness.frame_number += ticks * tests.frames_per_model_tick;
             port.frames(2);
         }
 
@@ -78,8 +73,6 @@ fn Port(comptime kit: type) type {
             return .{ .id = .mouse, .kind = .mouse, .position = position, .at = .fromNanoseconds(port.harness.frame_number * std.time.ns_per_s / 60) };
         }
 
-        /// Presses on `from`, drags over `to` and holds there: the frame
-        /// that shows the hover, for the caller to look at and release.
         fn dragOver(port: *Self, from: zui.Id, to: zui.Id) !*const kit.Ui.Frame {
             const harness = &port.harness;
             port.frames(30);
