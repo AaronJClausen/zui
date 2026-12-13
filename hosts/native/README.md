@@ -73,7 +73,7 @@ starts:
 | `zig build profile-viewer` | run the [profile viewer](../../apps/profile/README.md) on a trace, drawn by the renderer the tour is: `-- <trace> [<report.json>]`, the report beside the trace by default; `-- --screen <name>` starts on a screen, `-- --frames <n>` quits after `n` frames, and `-- --visit-every-screen 30` shows every screen for 30 frames and quits, failing unless every frame was clean. It installs `zui-profile-viewer`, which `zui-profile view` starts |
 | `zig build material` | show the system material, or its fallback; `-- --transient` asks for Acrylic, `-- --no-system-material` shows the fallback, `-- --check` reports a hidden window's material and quits, `-- --frames 120` quits after 120 frames, `-- --screenshot <path>` saves what the screen shows and quits (Windows) |
 | `zig build hdr` | show HDR white beside SDR white; `-- --measure` reads them back off the desktop and quits (Windows) |
-| `zig build remote` | run the tour in another process and draw it here, over `zui_wire`; `-- --check <path.bmp>` switches screens, saves the window and quits, `-- --serve <port>` runs only the tour, `-- --connect <port>` only the viewer (Windows) |
+| `zig build remote` | run the tour in another process and draw it here, over `zui_wire`; `-- --check <path.bmp>` switches screens, saves the window and quits, `-- --serve <port>` runs only the tour, `-- --connect <port>` only the viewer; Windows only |
 | `zig build theme` | a window styled by a theme file, restyled when it changes; `-- --theme <path>` watches another file, `-- --check` scripts it and prints the frame it restyled in |
 | `zig build accessible` | `zui_widgets` controls for Narrator and Accessibility Insights; `-- --frames 30` quits after 30 frames (Windows) |
 | `zig build services` | every host service from buttons, each answer shown; `-- --check` runs it against the fake and prints that every service answered; it needs a desktop session, which CI has not |
@@ -1066,15 +1066,16 @@ cannot run the script and quits without failing.
 
 ## The tour in another process
 
-`zig build remote` runs the same tour in a second process, declared for
-the GPU renderer that draws it here and measured in the same fonts,
-added in the same order, so the stream's fingerprint matches, on
-`zui_wire`'s host and renderer, and draws it here: a `zui_wire.Client`
-joins this host and the GPU renderer to it over a loopback TCP
-connection, sending this window's input and drawing the frames that come
-back, each written as the changes from the one before. A frame's chrome
-regions come with it and are handed to this host, so a remote window can
-draw its own title bar. Closing the window ends the tour's process.
+On Windows only, `zig build remote` runs the same tour in a second
+process, declared for the GPU renderer that draws it here and measured
+in the same fonts, added in the same order, so the stream's fingerprint
+matches, on `zui_wire`'s host and renderer, and draws it here: a
+`zui_wire.Client` joins this host and the GPU renderer to it over a
+loopback TCP connection, sending this window's input and drawing the
+frames that come back, each written as the changes from the one before.
+A frame's chrome regions come with it and are handed to this host, so a
+remote window can draw its own title bar. Closing the window ends the
+tour's process.
 
 ```sh
 zig build remote                         # the tour runs in a second process; this one draws it
