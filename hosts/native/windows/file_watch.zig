@@ -1,6 +1,7 @@
 const std = @import("std");
 const zui = @import("zui");
 const win32 = @import("win32.zig");
+const watched_name = @import("../shared/watched_name.zig");
 
 pub const Watches = struct {
     watches: [capacity]Watch = undefined,
@@ -153,18 +154,23 @@ pub fn changeOf(action: win32.DWORD, name: []const u16) zui.FileChange {
         win32.FILE_ACTION_RENAMED_NEW_NAME => .renamed_to,
         else => return .{ .kind = .rescan },
     };
-    if (std.unicode.calcWtf8Len(name) > zui.FileChange.Path.capacity) return .{ .kind = .rescan };
-    var path: [zui.FileChange.Path.capacity]u8 = undefined;
-    const len = std.unicode.wtf16LeToWtf8(&path, name);
-    std.mem.replaceScalar(u8, path[0..len], '\\', '/');
-    return .of(kind, path[0..len]);
+    const longest_utf8_bytes_per_unit = 3;
+    if (name.len > zui.FileChange.Path.capacity) return .{ .kind = .rescan };
+    var utf8_name: [zui.FileChange.Path.capacity * longest_utf8_bytes_per_unit]u8 = undefined;
+    const utf8_length = std.unicode.utf16LeToUtf8(&utf8_name, name) catch return .{ .kind = .rescan };
+    std.mem.replaceScalar(u8, utf8_name[0..utf8_length], '\\', '/');
+    var path_buffer: watched_name.PathBuffer = undefined;
+    const path = watched_name.joinedPathIfNameable(&path_buffer, "", utf8_name[0..utf8_length]) orelse return .{ .kind = .rescan };
+    return .of(kind, path);
 }
 
-test "a change names its path with forward slashes, and asks for a rescan when the path does not fit" {
+test "a change names its path with forward slashes, and asks for a rescan when the path does not fit or is not UTF-8" {
     const W = std.unicode.utf8ToUtf16LeStringLiteral;
     const nested = changeOf(win32.FILE_ACTION_RENAMED_NEW_NAME, W("themes\\dark.zon"));
     try std.testing.expectEqual(zui.FileChange.Kind.renamed_to, nested.kind);
     try std.testing.expectEqualStrings("themes/dark.zon", nested.pathBytes());
     try std.testing.expectEqual(zui.FileChange.Kind.rescan, changeOf(win32.FILE_ACTION_ADDED, W("p" ** 256)).kind);
     try std.testing.expectEqual(zui.FileChange.Kind.rescan, changeOf(99, W("a")).kind);
+    const lone_surrogate = [_]u16{ 'a', 0xD800, 'b' };
+    try std.testing.expectEqual(zui.FileChange.Kind.rescan, changeOf(win32.FILE_ACTION_ADDED, &lone_surrogate).kind);
 }

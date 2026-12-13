@@ -1,6 +1,7 @@
 const std = @import("std");
 const zui = @import("zui");
 const linux = std.os.linux;
+const watched_name = @import("../shared/watched_name.zig");
 
 /// inotify watches a directory without its subdirectories, so each one has
 /// a watch of its own.
@@ -111,8 +112,8 @@ pub const Watches = struct {
             if (directory.relative.len == 0) root.publish(.{ .kind = .rescan });
             return;
         }
-        var path_buffer: [zui.FileChange.Path.capacity + 1]u8 = undefined;
-        const path = joinedIfItCanBeNamed(&path_buffer, directory.relative.slice(), name) orelse return root.publish(.{ .kind = .rescan });
+        var path_buffer: watched_name.PathBuffer = undefined;
+        const path = watched_name.joinedPathIfNameable(&path_buffer, directory.relative.slice(), name) orelse return root.publish(.{ .kind = .rescan });
         const kind: zui.FileChange.Kind = if (mask & linux.IN.CREATE != 0)
             .added
         else if (mask & linux.IN.DELETE != 0)
@@ -206,8 +207,8 @@ pub const Watches = struct {
                     offset += entry.reclen;
                     const name = std.mem.sliceTo(@as([*:0]const u8, @ptrCast(&entry.name)), 0);
                     if (std.mem.eql(u8, name, ".") or std.mem.eql(u8, name, "..")) continue;
-                    var relative_buffer: [zui.FileChange.Path.capacity + 1]u8 = undefined;
-                    const relative = joinedIfItCanBeNamed(&relative_buffer, directory.relative.slice(), name) orelse {
+                    var relative_buffer: watched_name.PathBuffer = undefined;
+                    const relative = watched_name.joinedPathIfNameable(&relative_buffer, directory.relative.slice(), name) orelse {
                         root.publish(.{ .kind = .rescan });
                         continue;
                     };
@@ -261,27 +262,6 @@ pub const Watches = struct {
         return buffer[0..len :0];
     }
 };
-
-/// Null when the path is longer than `FileChange.Path.capacity` or is not UTF-8.
-fn joinedIfItCanBeNamed(buffer: *[zui.FileChange.Path.capacity + 1]u8, directory: []const u8, name: []const u8) ?[]const u8 {
-    if (!std.unicode.utf8ValidateSlice(name)) return null;
-    const separator: usize = if (directory.len > 0) 1 else 0;
-    const len = directory.len + separator + name.len;
-    if (len > zui.FileChange.Path.capacity) return null;
-    @memcpy(buffer[0..directory.len], directory);
-    if (separator == 1) buffer[directory.len] = '/';
-    @memcpy(buffer[directory.len + separator ..][0..name.len], name);
-    return buffer[0..len];
-}
-
-test "a change inside a subdirectory names it with a forward slash, and one too long to name or not UTF-8 is null" {
-    var buffer: [zui.FileChange.Path.capacity + 1]u8 = undefined;
-    try std.testing.expectEqualStrings("themes/dark.zon", joinedIfItCanBeNamed(&buffer, "themes", "dark.zon").?);
-    try std.testing.expectEqualStrings("theme.zon", joinedIfItCanBeNamed(&buffer, "", "theme.zon").?);
-    try std.testing.expectEqualStrings("caf\u{E9}.zon", joinedIfItCanBeNamed(&buffer, "", "caf\u{E9}.zon").?);
-    try std.testing.expectEqual(@as(?[]const u8, null), joinedIfItCanBeNamed(&buffer, "d" ** 200, "n" ** 60));
-    try std.testing.expectEqual(@as(?[]const u8, null), joinedIfItCanBeNamed(&buffer, "themes", "caf\xe9.zon"));
-}
 
 test "a refused watch hides changes unless the entry is no directory or is gone" {
     for ([_]linux.E{ .NOSPC, .NOMEM, .ACCES, .BADF, .INVAL, .NAMETOOLONG }) |failure| {

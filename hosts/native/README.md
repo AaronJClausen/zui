@@ -214,7 +214,8 @@ while the user drags its edges or moves it. It:
   `Host.zuiFileWatch.watch(host, directory, sink)`: a thread per
   directory waits on `ReadDirectoryChangesW` and publishes each change,
   a `zui.FileChange`, into a source of the application's, waking the
-  window for the first since the last frame;
+  window for the first since the last frame. A name that is not UTF-8, a
+  lone surrogate, is a `.rescan`, as on Linux;
 - shows the system's material behind the window when it asks for one
   (`WindowOptions.material`: `.window` is Mica, `.transient` Acrylic),
   and reports whether it shows as `Environment.system_material`: false

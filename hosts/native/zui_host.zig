@@ -21,6 +21,7 @@ test {
     _ = @import("shared/received_text.zig");
     _ = @import("shared/refresh_timing.zig");
     _ = @import("shared/text_session.zig");
+    _ = @import("shared/watched_name.zig");
     _ = @import("shared/windows_interaction.zig");
     if (builtin.os.tag == .windows) _ = @import("windows/host.zig");
     if (builtin.os.tag == .linux) _ = @import("linux/host.zig");
