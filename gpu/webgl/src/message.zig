@@ -1,7 +1,6 @@
 const std = @import("std");
 
-/// Text held in the backend itself, so saying why something failed
-/// allocates nothing; what does not fit is cut off.
+/// Fixed storage; text past it is cut off.
 pub const Message = struct {
     bytes: [4096]u8 = undefined,
     len: usize = 0,
@@ -17,8 +16,8 @@ pub const Message = struct {
         message.len += writer.end;
     }
 
-    /// Where text written in place, such as a driver's log, goes; `commit`
-    /// keeps what was written.
+    /// Room for text written in place, such as a driver's log; `commit` keeps
+    /// what was written.
     pub fn unused(message: *Message) []u8 {
         return message.bytes[message.len..];
     }

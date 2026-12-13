@@ -31,6 +31,4 @@ fn expectEveryScene(comptime Backend: type) !void {
     if (failed) return error.TestUnexpectedResult;
 }
 
-/// Prints each scene's distance from its approved image, which a
-/// passing test otherwise keeps quiet.
 const report_distances = false;

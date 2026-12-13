@@ -18,21 +18,19 @@ pub const scene_capacities: zui_draw.Capacities = .{};
 const colors: pipelines.Colors = if (Builder.Color == zui.ExtendedColor) .extended_color else .color;
 const drawing_pipeline: zui_gpu.Pipeline = @enumFromInt(0);
 
-/// The handles the card's scenes are drawn with.
 const handles = struct {
     const target: zui_gpu.Texture = @enumFromInt(0);
     const clips: zui_gpu.Texture = @enumFromInt(1);
     const transforms: zui_gpu.Texture = @enumFromInt(2);
     const glyph_atlas: zui_gpu.Texture = @enumFromInt(3);
-    /// Scene texture `n`, an image, is texture `first_image + n`.
-    const first_image = 4;
+    const first_scene_image = 4;
     const instances: zui_gpu.Buffer = @enumFromInt(0);
     const uniforms: zui_gpu.Buffer = @enumFromInt(1);
     const window: zui_gpu.Swapchain = @enumFromInt(0);
 };
 
 const gpu_capacities: zui_gpu.Capacities = .{
-    .textures = handles.first_image + scene_capacities.textures,
+    .textures = handles.first_scene_image + scene_capacities.textures,
     .buffers = 2,
     .pipelines = 1,
     .swapchains = 1,
@@ -42,17 +40,12 @@ const gpu_capacities: zui_gpu.Capacities = .{
     .frames_in_flight = 1,
 };
 
-/// Where the card is drawn: a texture of its own, or a window's
-/// swapchain, which the backend is started for and which is read back
-/// before each present.
+/// A window's swapchain is read back before each present.
 pub const Target = union(enum) {
     texture,
     window: zui.Surface,
 };
 
-/// The card's scenes held as the approved images are, built into
-/// primitives by `zui_draw` and drawn by `Backend`, beside the CPU
-/// reference that says what drew each pixel.
 /// It keeps pointers into itself, so it is initialized where it stays.
 pub fn CardOn(comptime Backend: type) type {
     return struct {
@@ -71,7 +64,6 @@ pub fn CardOn(comptime Backend: type) type {
             else => false,
         };
 
-        /// Skips the test where no adapter starts.
         pub fn init(card: *CardOnBackend, gpa: std.mem.Allocator, io: std.Io, target: Target) !void {
             card.* = .{ .target = target };
             try startOrSkip(&card.backend, gpa, target);
@@ -114,9 +106,7 @@ pub fn CardOn(comptime Backend: type) type {
             try backend.zuiCreateBuffer(handles.uniforms, .{ .size = scene_capacities.batches * zui_gpu.uniform_alignment, .use = .uniforms });
         }
 
-        /// `scene` drawn by the backend into `drawn`, and by the reference,
-        /// which marks what drew each pixel. A window is presented once it is
-        /// read.
+        /// A window is presented once it is read back.
         pub fn draw(card: *CardOnBackend, scene: Scene, draws: []zui_gpu.Draw) !void {
             const frame = card.harness.heldFrame(scene);
             defer card.harness.ui.release(frame);
@@ -191,8 +181,6 @@ pub fn CardOn(comptime Backend: type) type {
             }
         }
 
-        /// How far the last scene drawn is from `approved_png`, its approved
-        /// image.
         pub fn distanceFromApproved(card: *CardOnBackend, gpa: std.mem.Allocator, approved_png: []const u8) !Distance {
             const decoded = try zui_draw.png.read(gpa, approved_png);
             defer decoded.deinit(gpa);
@@ -200,7 +188,7 @@ pub fn CardOn(comptime Backend: type) type {
         }
 
         fn imageTexture(scene_texture: usize) zui_gpu.Texture {
-            return @enumFromInt(handles.first_image + scene_texture);
+            return @enumFromInt(handles.first_scene_image + scene_texture);
         }
     };
 }
@@ -213,8 +201,7 @@ fn tableSize(entries: u32) [2]u32 {
     return .{ pipelines.table_row_texels, std.math.divCeil(u32, @max(entries, 1), pipelines.table_row_texels) catch unreachable };
 }
 
-/// `entries`, 16 bytes a texel, written along the table's rows from the
-/// first: its whole rows, then what is left in one row more.
+/// Writes whole rows of the table, then the rest in one row.
 fn writeTable(backend: anytype, table: zui_gpu.Texture, entries: []const u8) !void {
     const texel_bytes = 16;
     const texel_count: u32 = @intCast(entries.len / texel_bytes);
@@ -240,8 +227,6 @@ fn startOrSkip(backend: anytype, gpa: std.mem.Allocator, target: Target) !void {
     };
 }
 
-/// How far a drawing of a scene is from its approved image, within the
-/// reference's tolerance for each kind.
 pub const Distance = struct {
     comparison: zui_testing.ImageComparison,
 

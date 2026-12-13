@@ -24,6 +24,4 @@ test "every scene of the test card, drawn by Vulkan, is its approved image withi
     try testing.expectEqual(0, card.backend.validationErrorCount());
 }
 
-/// Prints each scene's distance from its approved image, which a
-/// passing test otherwise keeps quiet.
 const report_distances = false;

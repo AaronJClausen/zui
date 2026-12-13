@@ -24,6 +24,4 @@ test "every scene of the test card, drawn by Direct3D 12, is its approved image 
     try testing.expectEqual(0, card.backend.validationErrorCount());
 }
 
-/// Prints each scene's distance from its approved image, which a
-/// passing test otherwise keeps quiet.
 const report_distances = false;
