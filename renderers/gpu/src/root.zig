@@ -1,6 +1,5 @@
-//! zui's GPU renderer: every frame built by `zui_draw` and drawn through
-//! zui's own backends, the first of those named that starts on the
-//! machine, or through the CPU renderer where none does.
+//! zui's GPU renderer: frames built by `zui_draw`, drawn by the first backend
+//! that starts, or by the CPU renderer.
 //!
 //! ```zig
 //! const zui_gpu_renderer = @import("zui_gpu_renderer");
@@ -34,9 +33,8 @@ pub const default_backends: []const type = switch (builtin.os.tag) {
     else => &.{ zui_gpu_gl.OpenGl, zui_gpu_gl.OpenGlEs },
 };
 
-/// The renderer on `default_backends`, with zui's pattern material as its
-/// one material, the first, which `zui_gpu.Material.PatternMaterial`
-/// names.
+/// `Renderer` on `default_backends`, its one material zui's pattern material,
+/// which `zui_gpu.Material.PatternMaterial` names.
 pub const Default = Renderer(.{ .backends = default_backends, .materials = &.{zui_gpu.pipelines.patternMaterial(.color)} });
 
 test {

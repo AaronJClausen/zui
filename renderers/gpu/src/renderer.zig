@@ -14,40 +14,32 @@ const pipelines = zui_gpu.pipelines;
 const Colors = pipelines.Colors;
 const log = std.log.scoped(.zui_gpu_renderer);
 
-/// The color type and output the materials' pipelines are made for. A
-/// frame of the other color type, or drawn into a target of the other
-/// format, draws each material as its fallback, which the scene's
-/// `Diagnostics` lists as lowered.
+/// The color type and output the materials' pipelines are made for. Any other
+/// frame draws each material as its fallback, listed as lowered in
+/// `Diagnostics`.
 pub const MaterialTarget = struct {
-    /// `.color` for a context whose `Config.Color` is `zui.Color`;
-    /// `.extended_color` for one that declares `zui.ExtendedColor`.
     colors: Colors = .color,
     output: zui.OutputFormat = .sdr,
 };
 
 /// What a `Renderer` is built with.
 pub const Options = struct {
-    /// The backends tried at `init`, in order; the first that starts
-    /// draws every frame.
+    /// Tried at `init` in order; the first that starts draws every frame.
     backends: []const type,
-    /// The application's materials: a `zui_gpu.Material` names one by its
-    /// index here.
+    /// A `zui_gpu.Material` names one by its index here.
     materials: []const zui_gpu.MaterialDescription = &.{},
     material_target: MaterialTarget = .{},
-    /// The most of each a frame's scene holds.
     scene_capacities: zui_draw.Capacities = .{},
-    /// Backdrop blurs a frame blurs; each past them is drawn as its tint
-    /// alone and counted in `backdrop_blurs_lowered`.
+    /// Blurs past this in a frame draw their tint alone, counted in
+    /// `backdrop_blurs_lowered`.
     max_backdrop_blurs: u16 = 16,
     /// Images made by `makeImage` alive at once.
     max_images: u32 = 256,
-    /// Draws a frame makes past one a batch on a backend that
-    /// `prefers_narrow_programs`: there each batch is drawn in runs of
-    /// primitives that one narrow program draws, in order. A batch whose
-    /// runs do not fit draws the rest by the program that draws every
-    /// primitive, counted in `batches_past_variant_runs`. Null reserves
-    /// 4,096 where a backend named is WebGL 2, the one that prefers them,
-    /// and none elsewhere, where no narrow program is made either.
+    /// Extra draws a frame may split its batches into, by narrow program, on
+    /// a backend that `prefers_narrow_programs`. A batch past them draws the
+    /// rest by the program that draws every primitive, counted in
+    /// `batches_past_variant_runs`. Null means 4,096 with a WebGL 2
+    /// backend, and 0 otherwise.
     variant_runs: ?u32 = null,
     /// Bytes written to the GPU between two frames, images included.
     staging_bytes: u32 = 16 << 20,
@@ -59,9 +51,7 @@ pub const Options = struct {
 pub const DrawingThrough = enum {
     /// Not started, or stopped.
     nothing,
-    /// The first of its backends that started.
     gpu_backend,
-    /// The CPU renderer, as no backend started.
     cpu_renderer,
 };
 
@@ -72,28 +62,10 @@ pub const FrameCounts = struct {
     bytes_uploaded: usize = 0,
 };
 
-/// The renderer contract on a `zui_gpu.Gpu` of `options.backends`: each
-/// frame built into a `zui_draw` scene and drawn by the first backend
-/// that started, through the drawing stage's pipelines, so its pixels are
-/// the CPU reference's within `zui_testing.reference_tolerances`. It
-/// draws every corner shape the device draws, gradients, shadows,
-/// transforms, images, backdrop blurs in two passes, materials by their
-/// pipelines, and colors past SDR white into a `.scrgb_fp16` target. A
-/// content stream is drawn as an image of its producer's newest finished
-/// frame, pixels copied or a texture drawn on the device, and no frame
-/// waits for a producer.
-/// Every surface's frame is drawn into a texture of its own, which
-/// `readFrame` reads back; a native window's is then presented through
-/// its swapchain, made for the window given to `init` and for each
-/// attached after it, and resized to the size the host gives before a
-/// frame is drawn at it. Everything it holds is reserved at `init`.
-///
-/// When no backend starts, or `ZUI_GPU_BACKENDS` switches every one off,
-/// it draws every frame through `zui_cpu_renderer` instead,
-/// the CPU reference presenting into the same windows, and logs why each
-/// backend failed; `drawing_through` says which is drawing. Its images are
-/// `zui_gpu.Image`s either way, and materials are drawn as their
-/// fallbacks, counted in `diagnostics`.
+/// The renderer contract on `options.backends`: each frame built by
+/// `zui_draw` and drawn by the first backend that starts. Everything it holds
+/// is reserved at `init`. When no backend starts, or `ZUI_GPU_BACKENDS`
+/// switches all off, it draws through `zui_cpu_renderer` instead.
 ///
 /// ```zig
 /// const Renderer = zui_gpu_renderer.Renderer(.{ .backends = &.{zui_gpu_direct3d.Direct3D12}, .materials = &.{aurora} });
@@ -109,7 +81,6 @@ pub fn Renderer(comptime options: Options) type {
     return struct {
         const Self = @This();
 
-        /// The backends named, of which the first that starts draws.
         pub const Gpu = BackendsGpu;
         pub const zui_surfaces: zui.SurfaceKinds = surfacesDrawnThrough(options.backends);
         pub const zui_commands: zui.CommandSet = .initMany(&.{ .gradient, .shadow, .backdrop_blur, .transform, .material });
@@ -122,7 +93,7 @@ pub fn Renderer(comptime options: Options) type {
         pub const ImagePixels = zui_gpu.ImagePixels;
         pub const MaterialHandle = zui_gpu.Material;
 
-        /// Surfaces drawn into, each with targets of its own.
+        /// The most surfaces kept at once.
         pub const max_surfaces = 8;
         /// What draws every frame when no backend starts.
         pub const CpuRenderer = zui_cpu_renderer.RendererWith(.{
@@ -136,8 +107,8 @@ pub fn Renderer(comptime options: Options) type {
         const uniform_alignment = zui_gpu.uniform_alignment;
         const blur_uniforms_stride = std.mem.alignForward(u32, @sizeOf(pipelines.BlurUniforms), uniform_alignment);
         const batch_uniforms_bytes = scene_capacities.batches * uniform_alignment;
-        /// Each batch's `DrawUniforms`, then what a pass reads besides: each
-        /// material's parameters and each blur's taps.
+        /// Each batch's `DrawUniforms`, then pass uniforms: a material's
+        /// parameters per batch, each blur's taps, the present's.
         const uniform_bytes_capacity = 2 * batch_uniforms_bytes + @as(u32, options.max_backdrop_blurs) * blur_uniforms_stride + present_uniforms_bytes;
         const present_uniforms_bytes = std.mem.alignForward(u32, @sizeOf(pipelines.DrawUniforms), uniform_alignment) + uniform_alignment;
         const pass_capacity = 2 + 2 * @as(u16, options.max_backdrop_blurs);
@@ -161,7 +132,6 @@ pub fn Renderer(comptime options: Options) type {
             .frames_in_flight = options.frames_in_flight,
         };
 
-        /// The textures and buffers every frame writes.
         const Tables = struct {
             clips: zui_gpu.Texture,
             transforms: zui_gpu.Texture,
@@ -170,8 +140,6 @@ pub fn Renderer(comptime options: Options) type {
             uniforms: zui_gpu.Buffer,
         };
 
-        /// What the renderer keeps for one window: the swapchain a native
-        /// window is presented through, and what its frames are drawn into.
         const SurfaceState = struct {
             window: zui.WindowId,
             target: ?SurfaceTarget = null,
@@ -182,34 +150,26 @@ pub fn Renderer(comptime options: Options) type {
             handle: zui_gpu.Swapchain,
             size: [2]u32,
             format: zui.OutputFormat,
-            /// Its compositor blends the window by the alpha the frame holds.
             keeps_alpha: bool,
-            /// A present found the window resized after the swapchain was,
-            /// so the next frame resizes it even at the size it has.
             resize_due: bool = false,
             sdr_white: SdrWhite = .{},
         };
 
-        /// What a surface's frame is drawn into, made at its first frame
-        /// and again when its size or format changes.
         const SurfaceTarget = struct {
             size: [2]u32,
             format: zui.OutputFormat,
             scene: zui_gpu.Texture,
-            /// What a backdrop blur's first pass draws into, made at the
-            /// first frame with one.
             blurred_rows: ?zui_gpu.Texture = null,
         };
 
         gpu: Gpu = .{},
         drawing_through: DrawingThrough = .nothing,
-        /// Holds a renderer only while `drawing_through` is `.cpu_renderer`.
+        /// Undefined unless `drawing_through` is `.cpu_renderer`.
         cpu_renderer: CpuRenderer = undefined,
         gpa: ?std.mem.Allocator = null,
         backend_memory: ?BackendMemory = null,
-        /// The fonts of the text its frames were measured with.
         fonts: zui_glyphs.Fonts = .none,
-        /// What each frame's target is cleared to before it is drawn.
+        /// What each frame's target is cleared to.
         clear_color: zui.Color = .black,
         preferences: zui.RendererPreferences = .{},
         scene_memory: ?zui_draw.SceneMemory(zui_gpu.Image) = null,
@@ -223,30 +183,21 @@ pub fn Renderer(comptime options: Options) type {
         /// What building the last frame's scene left out and lowered.
         diagnostics: zui_draw.Diagnostics = .{},
         frames_over_scene_capacity: u32 = 0,
-        /// Backdrop blurs drawn as their tint alone, past
-        /// `Options.max_backdrop_blurs` in a frame.
+        /// Backdrop blurs past `Options.max_backdrop_blurs` in a frame, drawn
+        /// as their tint alone.
         backdrop_blurs_lowered: u32 = 0,
-        /// Batches whose runs did not fit `Options.variant_runs`, the rest
-        /// of each drawn by the program that draws every primitive.
+        /// Batches whose runs did not fit `Options.variant_runs`.
         batches_past_variant_runs: u32 = 0,
         draws_in_variant_runs: bool = false,
         last_frame: FrameCounts = .{},
-        /// Presents that found their window's size changed since its
-        /// swapchain was sized, each answered by resizing the swapchain and
-        /// presenting the frame again.
+        /// Presents that found the window resized, each retried after
+        /// resizing the swapchain.
         presents_out_of_date: u32 = 0,
 
-        /// Reserves the scene's memory and every table, and starts the first
-        /// of the backends that starts, with the drawing stage's pipelines
-        /// and the application's materials, logging which started and why
-        /// each before it did not, those `ZUI_GPU_BACKENDS` names switched
-        /// off and not tried, then makes the swapchain of
-        /// `setup.surface` when it is a native window. `text` is the text
-        /// contract frames are measured with, or anything
-        /// `zui_glyphs.Fonts.of` erases, and outlives the renderer. Nothing
-        /// is allocated after it. With no backend starting, it starts the CPU renderer on `setup`
-        /// instead and logs why, `startReport()` saying why each backend
-        /// failed.
+        /// Starts the first backend that starts, or else the CPU renderer,
+        /// and logs why each before it did not. Nothing is allocated after
+        /// it. `text` is the text contract frames are measured with, or
+        /// anything `zui_glyphs.Fonts.of` erases, and outlives the renderer.
         pub fn init(self: *Self, setup: zui.RendererSetup, text: anytype) !void {
             const gpa = setup.gpa;
             self.* = .{ .gpa = gpa, .backend_memory = .{ .gpa = gpa }, .fonts = .of(text), .preferences = setup.preferences };
@@ -299,18 +250,14 @@ pub fn Renderer(comptime options: Options) type {
             });
         }
 
-        /// Stops the backend and starts the same one again, on `surface`
-        /// when it is a native window, in the memory `init` reserved: what a
-        /// device that was lost and given back needs, as a page's WebGL
-        /// context restored. Every surface,
-        /// swapchain and image went with the old device; `surface`'s
-        /// swapchain is made again, other windows at their next
-        /// `zuiAttachSurface` or frame, and images by `makeImage`. A
-        /// stream of pixels goes on; a `.gpu` producer stops drawing before
-        /// the restart, is given no frame after it, and its stream is
-        /// destroyed and made again. The
-        /// first restart allocates what a backend that fails before the one
-        /// that starts needs, and no other allocates.
+        /// Starts the same backend again after its device was lost and given
+        /// back, as when a page's WebGL context is restored. Swapchains and
+        /// images went with the old device: `surface`'s swapchain is made
+        /// again, other windows' at their next attach or frame. Make images
+        /// again with `makeImage`. Copied streams go on; stop a `.gpu`
+        /// producer before it, then destroy and make its stream again. Only
+        /// the first restart allocates, for a backend that fails before the
+        /// one that starts.
         ///
         /// ```zig
         /// renderer.zuiSubmit(canvas, frame) catch |err| switch (err) {
@@ -353,8 +300,7 @@ pub fn Renderer(comptime options: Options) type {
             };
         }
 
-        /// Stops the backend, freeing every texture, buffer and image it
-        /// held, and everything `init` reserved.
+        /// Stops the backend and frees everything `init` reserved.
         pub fn deinit(self: *Self) void {
             const gpa = self.gpa orelse return;
             if (self.drawing_through == .cpu_renderer) self.cpu_renderer.deinit();
@@ -369,37 +315,34 @@ pub fn Renderer(comptime options: Options) type {
             self.* = .{ .gpu = self.gpu };
         }
 
-        /// Which backend started, and why each before it did not, those
-        /// `ZUI_GPU_BACKENDS` names `.switched_off`.
+        /// Which backend started, and why each before it did not.
         pub fn startReport(self: *const Self) zui_gpu.StartReport {
             return self.gpu.report();
         }
 
-        /// What the backend refused since it started, and the materials
-        /// drawn as their fallbacks because the device did not make their
-        /// pipelines.
+        /// What the backend refused since it started, and the materials whose
+        /// pipelines the device did not make.
         pub fn gpuDiagnostics(self: *const Self) zui_gpu.Diagnostics {
             return self.gpu.diagnostics;
         }
 
-        /// Times a frame needed more glyphs than the atlas holds, and glyphs
-        /// that could not be rasterized or were too large for it; those were
-        /// not drawn.
+        /// Glyphs left undrawn: atlas overflows, rasterizer refusals and
+        /// glyphs too large for the atlas.
         pub fn glyphOverflows(self: *const Self) u32 {
             if (self.drawing_through == .cpu_renderer) return self.cpu_renderer.glyphOverflows();
             const atlas = self.scene_memory.?.glyph_atlas;
             return atlas.overflows + atlas.raster_refusals + atlas.oversize_glyphs;
         }
 
-        /// An image of `pixels`, sRGB-encoded with straight alpha, for the
-        /// frames' `image` commands, until `destroyImage`.
+        /// An image of `pixels`, sRGB-encoded with straight alpha, until
+        /// `destroyImage`.
         pub fn makeImage(self: *Self, pixels: zui_gpu.ImagePixels) !zui_gpu.Image {
             if (self.drawing_through == .cpu_renderer) return self.cpu_renderer.makeImage(pixels);
             return self.gpu.makeImage(pixels);
         }
 
-        /// Replaces `region` of `image` with `rgba`, as `makeImage` takes it;
-        /// frames drawn after it show it.
+        /// Replaces `region` of `image` with `rgba`, encoded as `makeImage`
+        /// takes it.
         pub fn updateImage(self: *Self, image: zui_gpu.Image, region: zui_gpu.PixelRegion, rgba: []const u8) !void {
             if (self.drawing_through == .cpu_renderer) return self.cpu_renderer.updateImage(image, region, rgba);
             return self.gpu.updateImage(image, region, rgba);
@@ -411,23 +354,20 @@ pub fn Renderer(comptime options: Options) type {
             self.gpu.destroyImage(image);
         }
 
-        /// The most bytes of one stream's frame copied with a scene's own.
         const largest_stream_copy = options.staging_bytes -| (uniform_bytes_capacity + glyph_atlas_bytes);
         const glyph_atlas_bytes = @sizeOf(@FieldType(zui_draw.GlyphAtlas, "texels"));
 
-        /// A content stream of `stream_options.format` `.sdr`: of a
-        /// `.cpu` producer, whose pixels are copied into a texture, or of a
-        /// `.gpu` producer, which draws on `nativeDevice`.
-        /// `error.Unsupported` for a `.gpu` one where
-        /// `Options.streams.on_device` is 0 or the CPU renderer draws.
+        /// A `.gpu` producer draws on `nativeDevice`, in `.sdr` only:
+        /// `error.Unsupported` where `Options.streams.on_device` is 0 or the
+        /// CPU renderer draws.
         pub fn zuiMakeStream(self: *Self, stream_options: zui.StreamOptions) zui.StreamError!zui.StreamHandle {
             if (self.drawing_through == .cpu_renderer) return self.cpu_renderer.zuiMakeStream(stream_options);
             const streams = if (self.streams) |*held| held else return error.Unsupported;
             return streams.make(&self.gpu, stream_options, largest_stream_copy);
         }
 
-        /// Frees the stream's memory, once its producer has made its last
-        /// call and the GPU has finished what it submitted.
+        /// Call once the stream's producer has made its last call and the GPU
+        /// has finished what it submitted.
         pub fn zuiDestroyStream(self: *Self, stream: zui.StreamId) void {
             if (self.drawing_through == .cpu_renderer) return self.cpu_renderer.zuiDestroyStream(stream);
             if (self.streams) |*streams| streams.destroy(&self.gpu, stream);
@@ -462,16 +402,14 @@ pub fn Renderer(comptime options: Options) type {
             return self.gpu.nativeDevice();
         }
 
-        /// Copies of streams' pixels that did not fit `staging_bytes` beside
-        /// the scene's own, each leaving its element on its last frame.
+        /// Stream copies that did not fit `staging_bytes` beside the scene's,
+        /// each leaving its element on its last frame.
         pub fn streamCopiesRefused(self: *const Self) u32 {
             return if (self.streams) |*streams| streams.copies_refused else 0;
         }
 
-        /// Makes the swapchain of another native window, so `zuiSubmit` can
-        /// present into it; one already made is left as it is. Up to
-        /// `max_surfaces` surfaces are kept at once, past which it returns
-        /// `error.TooManySurfaces`.
+        /// A window already attached is left as it is; past `max_surfaces` it
+        /// returns `error.TooManySurfaces`.
         pub fn zuiAttachSurface(self: *Self, surface: zui.Surface) !void {
             if (self.drawing_through == .cpu_renderer) return self.cpu_renderer.zuiAttachSurface(surface);
             if (!presentsTo(surface)) return error.UnsupportedSurface;
@@ -484,9 +422,7 @@ pub fn Renderer(comptime options: Options) type {
             };
         }
 
-        /// Frees what the renderer keeps for `surface`'s window, its
-        /// swapchain and the textures its frames were drawn into, before the
-        /// window closes.
+        /// Call before the window closes.
         pub fn zuiDetachSurface(self: *Self, surface: zui.Surface) void {
             if (self.drawing_through == .cpu_renderer) return self.cpu_renderer.zuiDetachSurface(surface);
             if (!self.gpu.isStarted()) return;
@@ -530,16 +466,11 @@ pub fn Renderer(comptime options: Options) type {
             return .{ .handle = handle, .size = surface.pixel_size, .format = surface.format, .keeps_alpha = description.transparent };
         }
 
-        /// Draws `frame`, a `*const Ui.Frame`, into `surface`, cleared to
-        /// `clear_color`, and presents it to a native window, whose
-        /// swapchain is made or resized first where it is not the size and
-        /// format of `surface`. A present that finds the window resized since
-        /// is answered by resizing the swapchain and presenting the frame
-        /// again. An error from the device, `error.DeviceLost` among them,
-        /// `error.SurfaceLost` for a window that is gone, or
-        /// `error.SurfaceUnsupported` for a window in a format its backend
-        /// presents no swapchain in, such as `.scrgb_fp16` on OpenGL, is
-        /// returned.
+        /// `frame` is a `*const Ui.Frame`. An out-of-date present is retried
+        /// once after resizing the swapchain. Returns the device's errors,
+        /// `error.SurfaceLost` for a window that is gone, and
+        /// `error.SurfaceUnsupported` for a format its backend cannot
+        /// present, such as `.scrgb_fp16` on OpenGL.
         pub fn zuiSubmit(self: *Self, surface: zui.Surface, frame: anytype) !void {
             if (self.drawing_through == .cpu_renderer) return self.submitThroughCpuRenderer(surface, frame);
             if (surface.kind() != .offscreen and !presentsTo(surface)) return error.UnsupportedSurface;
@@ -603,9 +534,6 @@ pub fn Renderer(comptime options: Options) type {
             return options.materials.len > 0 and colors == target.colors and output == target.output;
         }
 
-        /// The swapchain `surface` is presented through, of its size and
-        /// format, or null for an offscreen surface, whose window's swapchain
-        /// is freed.
         fn swapchainFor(self: *Self, state: *SurfaceState, surface: zui.Surface) !?*WindowSwapchain {
             if (!presentsTo(surface)) {
                 if (state.swapchain) |held| self.gpu.destroySwapchain(held.handle);
@@ -669,14 +597,12 @@ pub fn Renderer(comptime options: Options) type {
             return made;
         }
 
-        /// At least what `writeScene` and `recordPasses` write.
+        /// Never less than what `writeScene` and `recordPasses` write.
         fn sceneBytes(self: *const Self, scene: anytype) u64 {
             const atlas_bytes: u64 = if (scene.glyph_atlas.texels_need_upload or !self.glyph_atlas_written) glyph_atlas_bytes else 0;
             return atlas_bytes + std.mem.sliceAsBytes(scene.clips).len + std.mem.sliceAsBytes(scene.transforms).len + std.mem.sliceAsBytes(scene.primitives).len + uniform_bytes_capacity;
         }
 
-        /// Narrows each primitive that samples a stream to the part of its
-        /// texture the producer drew, and hides one with nothing to show.
         fn sampleDrawnPartOfStreams(self: *const Self, scene: anytype, primitive_storage: anytype) void {
             for (scene.batches) |*batch| for (batch.textures()) |scene_texture| {
                 if (scene.textures[scene_texture] != .stream) continue;
@@ -712,22 +638,20 @@ pub fn Renderer(comptime options: Options) type {
 
         const Recorded = struct { passes: u32, draws: u32 };
 
-        /// The window a frame is presented to, and its swapchain.
         const PresentedTo = struct {
             swapchain: *WindowSwapchain,
             window: zui.Surface.NativeWindow,
             rows_count_up: bool,
         };
 
-        /// One pass of the scene's batches, broken at each backdrop blur by
-        /// the blur's pass along rows, then a window's present pass; each
-        /// batch's uniforms written once.
+        /// The scene's pass, split at each backdrop blur by its pass along
+        /// rows, then a window's present pass.
         fn recordPasses(self: *Self, scene: anytype, commands: anytype, target: *SurfaceTarget, colors: Colors, presented_to: ?PresentedTo, counts: *FrameCounts) !Recorded {
             const tables = self.tables.?;
             const Primitive = @typeInfo(@TypeOf(scene.primitives)).pointer.child;
             const scene_target: zui_gpu.Target = .{ .texture = target.scene };
             var recorder: PassRecorder = .{ .passes = self.passes, .draws = self.draws };
-            recorder.begin(.{ .target = scene_target, .load = .{ .clear = workingColor(self.clear_color) } });
+            recorder.begin(.{ .target = scene_target, .load = .{ .clear = premultipliedClearColor(self.clear_color) } });
             var uniforms: UniformWriter = .{ .bytes = self.uniform_bytes, .buffer = tables.uniforms };
             var blurs_drawn: u16 = 0;
             var variant_runs_left = variant_runs;
@@ -753,7 +677,7 @@ pub fn Renderer(comptime options: Options) type {
                 batch_draw.uniforms[pipelines.uniform_ranges.draw] = draw_uniforms;
 
                 if (batch.backdrop_blur_command) |command_index| blur: {
-                    const region = within(scene.touchedPixels(&scene.primitives[batch.first_primitive]), target.size) orelse break :blur;
+                    const region = pixelRegionWithinTarget(scene.touchedPixels(&scene.primitives[batch.first_primitive]), target.size) orelse break :blur;
                     if (blurs_drawn == options.max_backdrop_blurs) {
                         self.backdrop_blurs_lowered += 1;
                         break :blur;
@@ -805,10 +729,8 @@ pub fn Renderer(comptime options: Options) type {
             return .{ .passes = recorder.pass_count, .draws = recorder.draw_count };
         }
 
-        /// `batch_draw` split into runs of `primitives` that one program
-        /// draws, in order, each run past the first taking one of
-        /// `variant_runs_left`; false when they ran out, the rest of the
-        /// batch drawn by the program that draws every primitive.
+        /// False when `variant_runs_left` ran out and the rest of the batch
+        /// drew by the program that draws every primitive.
         fn recordRuns(recorder: *PassRecorder, batch_draw: zui_gpu.Draw, primitives: anytype, colors: Colors, output: zui.OutputFormat, variant_runs_left: *u32) bool {
             var run_start: u32 = 0;
             var run_pipeline = drawing_pipelines.primitivesBy(made_by_every_backend.len, colors, output, variantOf(&primitives[0]));
@@ -838,8 +760,6 @@ pub fn Renderer(comptime options: Options) type {
             return run;
         }
 
-        /// The scene copied into the window's swapchain, an `.scrgb_fp16`
-        /// one's at the monitor's SDR white.
         fn recordPresent(recorder: *PassRecorder, uniforms: *UniformWriter, target: *const SurfaceTarget, presented: PresentedTo) void {
             const swapchain_size: [2]f32 = .{ @floatFromInt(target.size[0]), @floatFromInt(target.size[1]) };
             var copy: zui_gpu.Draw = .{ .pipeline = drawing_pipelines.present(target.format), .vertex_count = pipelines.vertex_count };
@@ -857,12 +777,9 @@ pub fn Renderer(comptime options: Options) type {
             draw.textures[pipelines.texture_slots.transforms] = tables.transforms;
         }
 
-        /// Whether `surface`'s window is presented through a swapchain made to
-        /// keep its alpha, as the surface asked for or, on Win32, as the
-        /// host's system material needs, and so its compositor blends the
-        /// window by the frame's alpha. False for a window with no swapchain.
-        /// A backend whose display has no configuration with alpha falls
-        /// back to one without, which this does not see.
+        /// Whether `surface`'s window has a swapchain that keeps alpha, as
+        /// asked or as Win32's system material needs. A display with no alpha
+        /// configuration falls back to one without, which this does not see.
         pub fn presentsAlpha(self: *Self, surface: zui.Surface) bool {
             if (self.drawing_through == .cpu_renderer) return self.cpu_renderer.presentsAlpha(surface);
             const state = self.stateOf(surface.window) orelse return false;
@@ -870,20 +787,17 @@ pub fn Renderer(comptime options: Options) type {
             return swapchain.keeps_alpha;
         }
 
-        /// The swapchain the native window `window` is presented through,
-        /// for reading back what it shows, or null for none.
+        /// The swapchain `window` is presented through, for reading back what
+        /// it shows.
         pub fn swapchainOf(self: *Self, window: zui.WindowId) ?zui_gpu.Swapchain {
             const state = self.stateOf(window) orelse return null;
             return if (state.swapchain) |held| held.handle else null;
         }
 
-        /// The last frame drawn for the surface of `window`, before a native
-        /// window's was presented, read back whole into `into`, rows from
-        /// the top, premultiplied: 4 bytes a pixel for `.sdr`, holding sRGB's
-        /// encoding, or 4 half floats for `.scrgb_fp16`, holding it extended
-        /// past SDR white. Through the CPU renderer, which keeps one frame and
-        /// draws every window in SDR, it is the last frame drawn for any
-        /// window.
+        /// Reads `window`'s last frame into `into`, rows from the top,
+        /// premultiplied. `.sdr` is 4 sRGB-encoded bytes a pixel;
+        /// `.scrgb_fp16` is 4 half floats. Through the CPU renderer it is the
+        /// last frame of any window, in SDR.
         pub fn readFrame(self: *Self, window: zui.WindowId, into: []u8) !void {
             if (self.drawing_through == .cpu_renderer) return self.readCpuRendererFrame(into);
             const state = self.stateOf(window) orelse return error.NothingDrawn;
@@ -899,9 +813,6 @@ pub fn Renderer(comptime options: Options) type {
             @memcpy(into, drawn);
         }
 
-        /// Uniforms gathered for a frame and written to the GPU at once: each
-        /// batch's `DrawUniforms` at its index, and what each pass reads
-        /// after them.
         const UniformWriter = struct {
             bytes: []align(16) u8,
             buffer: zui_gpu.Buffer,
@@ -960,8 +871,6 @@ pub const ReportText = struct {
     }
 };
 
-/// Passes and their draws laid out in storage reserved for a frame, each
-/// pass's draws following the last's.
 const PassRecorder = struct {
     passes: []zui_gpu.Pass,
     draws: []zui_gpu.Draw,
@@ -999,8 +908,6 @@ fn tupleOf(comptime types: []const type) @Tuple(&@as([types.len]type, @splat(typ
     return tuple;
 }
 
-/// The native windows a renderer presents to, where one of its backends
-/// does too.
 const presented_window_kinds: zui.SurfaceKinds = .initMany(&.{ .win32, .wayland, .x11, .web });
 
 fn surfacesDrawnThrough(comptime backends: []const type) zui.SurfaceKinds {
@@ -1009,8 +916,6 @@ fn surfacesDrawnThrough(comptime backends: []const type) zui.SurfaceKinds {
     return kinds;
 }
 
-/// Whether a window's framebuffer on `api` holds its rows from the bottom
-/// up, as OpenGL's does.
 fn windowRowsCountUp(api: zui_gpu.Api) bool {
     return switch (api) {
         .opengl, .opengl_es, .webgl2 => true,
@@ -1029,8 +934,6 @@ fn tableSize(entries: u32) [2]u32 {
     return .{ pipelines.table_row_texels, std.math.divCeil(u32, @max(entries, 1), pipelines.table_row_texels) catch unreachable };
 }
 
-/// `entries`, 16 bytes a texel, written along the table's rows from the
-/// first: its whole rows, then what is left in one row more.
 fn writeTable(gpu: anytype, table: zui_gpu.Texture, entries: []const u8) !usize {
     const texel_bytes = 16;
     const texel_count: u32 = @intCast(entries.len / texel_bytes);
@@ -1042,8 +945,7 @@ fn writeTable(gpu: anytype, table: zui_gpu.Texture, entries: []const u8) !usize 
     return entries.len;
 }
 
-/// The pixels of `box` within a target of `size`, or null for none.
-fn within(box: zui_draw.PixelBox, size: [2]u32) ?zui_gpu.PixelRegion {
+fn pixelRegionWithinTarget(box: zui_draw.PixelBox, size: [2]u32) ?zui_gpu.PixelRegion {
     const right = @min(box.right, @as(i32, @intCast(size[0])));
     const bottom = @min(box.bottom, @as(i32, @intCast(size[1])));
     const left = @max(box.left, 0);
@@ -1068,8 +970,7 @@ fn materialOf(command: anytype) ?zui_gpu.Material {
     };
 }
 
-/// The variant of the primitive program that draws `primitive`, or null
-/// for the program that draws every primitive.
+/// Null for the program that draws every primitive.
 fn variantOf(primitive: anytype) ?pipelines.PrimitiveVariant {
     const header = primitive.header;
     if (header.transform != 0) return null;
@@ -1089,8 +990,7 @@ fn anyNonZero(values: [4]f32) bool {
     return values[0] != 0 or values[1] != 0 or values[2] != 0 or values[3] != 0;
 }
 
-/// `color` as a pass clears to it: sRGB's encoding, premultiplied.
-fn workingColor(color: zui.Color) [4]f32 {
+fn premultipliedClearColor(color: zui.Color) [4]f32 {
     const alpha = @as(f32, @floatFromInt(color.a)) / 255;
     return .{
         @as(f32, @floatFromInt(color.r)) / 255 * alpha,
@@ -1124,12 +1024,12 @@ test "a report names the backends switched off" {
 }
 
 test "a target is cleared to its color premultiplied, in sRGB's encoding" {
-    try std.testing.expectEqual([4]f32{ 1, 1, 1, 1 }, workingColor(.white));
-    const translucent = workingColor(.rgba(0x80808080));
+    try std.testing.expectEqual([4]f32{ 1, 1, 1, 1 }, premultipliedClearColor(.white));
+    const translucent = premultipliedClearColor(.rgba(0x80808080));
     try std.testing.expectApproxEqAbs(@as(f32, 128.0 / 255.0 * 128.0 / 255.0), translucent[0], 1e-6);
 }
 
 test "a blur's region is its touched pixels within the target, or none" {
-    try std.testing.expectEqual(zui_gpu.PixelRegion{ .x = 0, .y = 2, .width = 10, .height = 3 }, within(.{ .left = -4, .top = 2, .right = 30, .bottom = 5 }, .{ 10, 10 }).?);
-    try std.testing.expectEqual(null, within(.{ .left = 12, .top = 2, .right = 30, .bottom = 5 }, .{ 10, 10 }));
+    try std.testing.expectEqual(zui_gpu.PixelRegion{ .x = 0, .y = 2, .width = 10, .height = 3 }, pixelRegionWithinTarget(.{ .left = -4, .top = 2, .right = 30, .bottom = 5 }, .{ 10, 10 }).?);
+    try std.testing.expectEqual(null, pixelRegionWithinTarget(.{ .left = 12, .top = 2, .right = 30, .bottom = 5 }, .{ 10, 10 }));
 }
