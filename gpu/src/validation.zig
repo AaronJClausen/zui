@@ -102,6 +102,7 @@ pub fn Table(comptime resource: Resource, comptime Entry: type) type {
             return .{ .entries = entries };
         }
 
+        /// Frees the slots, leaving the table empty.
         pub fn deinit(self: *Self, gpa: Allocator) void {
             gpa.free(self.entries);
             self.* = .{};
