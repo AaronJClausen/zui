@@ -5005,8 +5005,9 @@ These names compile, but they don't do anything yet. This list is from
   Wayland or X11 window named as `StartOptions.surface`;
   `zui_gpu_direct3d.Direct3D12` draws on Direct3D 12 into textures and
   Win32 windows, and `zui_gpu_vulkan.Vulkan` on Vulkan 1.3 into textures
-  and Wayland, X11 and Win32 windows; zui's own WebGL 2, WebGPU and
-  Metal backends, and the renderer that drives them, are to come.
+  and Wayland, X11 and Win32 windows; `zui_gpu_webgl.WebGl2` draws on
+  WebGL 2 in a page, and `zui_gpu_renderer` draws through them; zui's
+  own WebGPU and Metal backends are to come.
 
   ```zig
   const zui_gpu = @import("zui_gpu");
