@@ -26,13 +26,13 @@ order, each a commit.
 
 **Spec.** §18.
 
-**Status.** In progress: items 08 to 10 of the plan are built in the
-orchestrated runs of 2026-12-13: tests pinning the keys, paging, focus
-ring and scrim; `zui_widgets` holding `decorationOf`, `focusShown`,
+**Status.** Done 2026-12-13, in two orchestrated runs of
+`SEAM-PLAN-2026-12-13-a61d5d3a.md`: items 08 to 10 pinned the choices'
+keys, paging, the focus ring and the scrim by tests, and moved each rule
+to one copy in `zui_widgets` (`decorationOf`, `focusShown`,
 `singleLine`, `faded`, `visibleRows`, `actionSteps`,
-`keyboard_scroll_step`, `page_share` and `ItemSource`, the data and
-views copies gone; one private `rovingChoice` for `tabs`, `segmented`
-and `radioGroup`, and a public `scrim`, `entrance` and `animate` serving
-the dialog, the command palette and the tree's chevron. Next:
-`test-unit-2`, `test-compile-errors` and the review's `check`, run at
-the end of the run.
+`keyboard_scroll_step`, `page_share`, `ItemSource`, a private
+`rovingChoice`, and a public `scrim`, `entrance` and `animate`).
+`zig build test-unit-1`, `test-unit-2` and `test-compile-errors` pass in
+`core/`, and `zig build check` in `apps/review/`. The entrance's scale
+stays with the dialog, since it is worked out after `entrance` returns.

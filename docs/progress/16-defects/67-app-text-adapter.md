@@ -24,12 +24,17 @@ or more.
 
 **Spec.** §3.4.
 
-**Status.** In progress. Opened 2026-12-13. Plan item 15 is built:
-`zui_app.Text(FontSystem, Renderer, Typeface, glyphs, app_name, possessive)`
-holds the adapter and its check, its three messages pinned under
-`core/`; it takes the typefaces, which differ between the tour and the
-other apps, and the `zui_glyphs` module as parameters, since core does
-not depend on `text/glyphs`. Each app's `Text` calls it, and the apps'
-`text_*` compile-error cases are gone. Next: `test-unit-2` and
-`test-compile-errors` in `core/`, and each app's `zig build test`, at
-the end of the orchestrated run.
+**Status.** Done 2026-12-13, plan item 15 of
+`SEAM-PLAN-2026-12-13-a61d5d3a.md`: `zui_app.Text` holds the adapter and
+its check, its three messages pinned under `core/`, and each app's
+`Text` calls it. `zig build test-compile-errors`, `test-unit-1` and
+`test-unit-2` pass in `core/`, and `zig build test` in the tour, the
+test card, the review and the profile viewer.
+
+**Changes.** The adapter is
+`Text(FontSystem, Renderer, Typeface, glyphs, app_name, possessive)`:
+the tour's seven typefaces differ from the other apps' three, so each
+app passes its own `Typeface`, and core does not depend on
+`text/glyphs`, so each passes the `zui_glyphs` module. The tour, the
+test card and the profile viewer no longer have compile-error cases of
+their own.
