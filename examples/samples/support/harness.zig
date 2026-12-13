@@ -53,7 +53,8 @@ pub fn Harness(comptime App: type) type {
             harness.afterFrame();
         }
 
-        /// Fails with `error.NeverIdle` if the app never stops asking for frames.
+        /// Draws frames until the app asks for no more; one that never stops
+        /// asking would drain a battery.
         pub fn settle(harness: *Self) !void {
             for (0..most_frames_to_settle) |_| {
                 try harness.frame(&.{});

@@ -7,7 +7,7 @@ const zui_truetype = @import("zui_truetype");
 const zui_widgets = @import("zui_widgets");
 const Sources = @import("producer.zig").Sources;
 
-/// Chosen by `build.zig`: the window's in the app, offscreen in tests and `zig build look`.
+/// The window's renderer, or the offscreen one in tests and `zig build look`.
 pub const Renderer = @import("renderer").Renderer;
 pub const Text = zui_truetype.Text;
 
