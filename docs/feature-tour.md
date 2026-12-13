@@ -894,8 +894,8 @@ fn importButton(app: *App, ui: *Ui) void {
 }
 ```
 
-There's no built-in keyboard activation here. [zui_widgets](#widgets)
-adds Enter and Space activation on top of this.
+Enter or Space on a focused element clicks it, so the button works from
+the keyboard.
 
 <a id="focus"></a>
 
@@ -905,18 +905,11 @@ adds Enter and Space activation on top of this.
 order. `focus_scope` keeps Tab cycling inside a subtree, as a dialog
 needs. `requestFocus` moves focus programmatically.
 
-The focus ring shows only for navigation without a pointer, as browsers
-decide `:focus-visible`: `ui.focusVisible()` turns on at Tab, an arrow
-or a gamepad's directional pad, an accessibility action that moves
-focus, or any key but a shortcut, so Space on a clicked button shows its
-ring and Ctrl+S does not; a pointer's release turns it off. A focused
-control keeps its ring while hovered or pressed, and a text field shows
-it however it was focused. `widgetState` answers `.focused` only while
-it is on, and a custom control asks for it beside `focused`, as the
-button above does. The ring is drawn after the rest of its layer, so a
-later neighbour's hover never covers it, as far from the control's fill
-on every side in whole pixels, and its corners follow the control's at
-any `offset`, inside the control when it is negative.
+The focus ring shows only for navigation without a pointer, as
+`:focus-visible` does in browsers. `ui.focusVisible()` says whether it
+is on, and `widgetState` answers `.focused` only while it is, so a
+custom control asks for both `focused` and `focusVisible`, as the button
+above does.
 
 `src/ui/rename_dialog.zig`
 
@@ -983,14 +976,10 @@ within the system's double-click interval and distance, the modifiers
 held at the press, and the pointer's kind. Enter, Space and an `invoke`
 action click as the primary button with a count of 1. A click's
 `origin`, and `inputOrigins(id)` for anything else that acted on an
-element, say whether the user, the application or an agent did it. A key
+element, say whether the host, the application or an agent did it. A key
 also says where it is, `physical`, by its USB HID usage, so a binding by
-position holds on any layout. The hosts report pointer modifiers and
-physical keys with `20-input:04-hosts-adopt`; `zui_testing.Driver` makes
-them today. `lastPressDevice()` says what made the last press, a key or
-a pointer of one kind, until the next: `dialog` asks it as it opens, and
-is a sheet along the bottom only in a window under 600 units that a
-touch opened it in, whatever the window does while it is open.
+position holds on any layout. `lastPressDevice()` says what made the
+last press, a key or a pointer of one kind, until the next.
 
 `src/ui/library.zig`
 
@@ -1053,37 +1042,26 @@ fn photoGrid(app: *App, ui: *Ui) void {
 
 ### Gestures and intents · *shipped*
 
-An element declares what it accepts from pointers with `gestures`. Once
-a pointer moves 8 units from where it pressed, or as far as the system
-says (`drag_threshold` in the environment), its axis locks, and it goes
-to the innermost element under the press that pans on that axis and can
-still move that way. So a vertical swipe on a horizontal filmstrip
-scrolls the page around it, a swipe past the strip's end does too, and
-the button it started on loses the press: no click. Scroll containers
-pan by touch and pen on their scrolled axes; the mouse keeps the wheel,
-so a mouse drag in a list stays with what it pressed.
-`ui.manipulation(id)` reports what pans and the wheel did to an element
-this frame. Declaring a gesture makes the element interactive, and
-without `features.gestures` it is ignored, so widgets declare it for
-every context: `zui_widgets`' slider keeps a horizontal drag. Two
-pointers pressed inside an element with `.gestures.zoom` zoom the
-innermost one, even when the pinch starts on a list inside it, and
-`manipulation` adds their scale, rotation and pivot. A touchpad's pinch
-that the OS recognized does the same, and Control with the wheel scales
-by 1.2 a notch about the pointer, so the code below zooms with all
-three. An element with `.long_press` turns a press held still for half a
-second (`long_press_seconds`) into `contextRequested`, as a right click
-and the menu key do, and one with `.double_tap` reports `doubleTapped`,
-delaying only its own single tap until the window
-(`double_click_seconds`) passes. `dismissed`, `adjusted` and `navigated`
-read Escape and the arrows on the focused element. A flick coasts on
-after the finger lifts, slowing down, through the same `manipulation`
-and scrolling, with `nextFrame` asking for each frame until it stops. An
-element with `.custom` runs your own recognizer: `ui.pointerEvents(id)`
-gives it the pointers pressed on it, and every other gesture waits until
-it calls `ui.claim(pointer)` or `ui.decline(pointer)`, which apply a
-frame later, a declined pointer keeping all its motion. `zui_widgets`'
-`lasso` is one, drawing with a pen over a map that fingers still pan.
+An element declares what it accepts from pointers with `gestures`:
+`pan`, `zoom`, `drag`, `long_press`, `double_tap` and `custom`.
+Declaring any makes the element interactive, and without
+`features.gestures` it is ignored, so widgets declare it for every
+context. Once a pointer moves `drag_threshold` (8 units by default) from
+where it pressed, it goes to the innermost element under the press that
+accepts that motion. So a vertical swipe on a horizontal filmstrip
+scrolls the page around it, and the button it started on loses the
+press: no click. `ui.manipulation(id)` reports the translation, scale,
+rotation and pivot that pans, pinches and Control with the wheel did to
+an element this frame, and a flick coasts on after the finger lifts. A
+press held still for `long_press_seconds` is `contextRequested`, as a
+right click and the menu key are. `.double_tap` reports `doubleTapped`,
+delaying only its own single tap until `double_click_seconds` passes.
+`dismissed` is Escape in the element's focus scope, `adjusted` the steps
+of the arrows, and `navigated` the last arrow, on the focused element.
+With `.custom`, `ui.pointerEvents(id)` gives your own recognizer the
+pointers pressed on it, and every other gesture waits until it calls
+`ui.claim(pointer)` or `ui.decline(pointer)`. `zui_widgets`' `lasso` is
+one.
 
 `src/ui/album.zig`
 
@@ -1125,21 +1103,19 @@ fn viewer(app: *App, ui: *Ui) void {
 
 A card that declares `.gestures.drag` is arbitrated with every other
 gesture: once the pointer passes the drag threshold, the card takes it
-on the axes no element around it pans on, so in a list that scrolls
+on the axes no element around it pans on. So in a list that scrolls
 vertically a sideways swipe drags the card and a vertical one scrolls
 the list, while the mouse, which scrolls lists with its wheel, drags on
 both. `ui.dragging(id)` reports the pointer and how far it has moved,
 and you draw what follows it, a floating element with `.capture = false`
 so the hit test sees what lies beneath. `ui.startDrag(id, payload)`
 gives the drag a payload of your own type, kept in the state table under
-the card while the drag lasts, even if the card leaves its list
-meanwhile; called on a card still pressed, after a long press say, it
+the card; called on a card still pressed, after a long press say, it
 lifts the card itself. A target asks `ui.dropped(id, Payload)` in the
 frame of the release, and `ui.draggedOver(id, Payload)` while a drag is
-over it: any element with a hit region, the list and the card under the
-pointer alike, receives it, and a payload of another type is `null`,
-never reinterpreted. Files dropped from the OS are `dataDropped`, not
-this.
+over it. Any element with a hit region receives it, and a payload of
+another type is `null`, never reinterpreted. Files dropped from the OS
+are `dataDropped`, not this.
 
 `src/ui/board.zig`
 
@@ -1289,11 +1265,12 @@ fn photoCard(app: *App, ui: *Ui, photo: *const Photo) void {
 ### Per-element state across frames · *shipped*
 
 `ui.state(id, T)` returns a zeroed `*T` keyed by id and type that
-persists while the element keeps being declared. It is evicted a couple
-of frames after the element stops being declared. A slot holds at most
-64 bytes, and a larger type is a compile error that tells you to store
-an index instead. When the table is full you get scratch memory and a
-diagnostic. Nothing is corrupted.
+persists while the element keeps being declared. It is evicted 2 frames
+after the element stops being declared
+(`limits.state_frames_until_eviction`). A slot holds at most 64 bytes,
+and a larger type is a compile error that tells you to store an index
+instead. When the table is full you get scratch memory and a diagnostic.
+Nothing is corrupted.
 
 `src/ui/album_header.zig`
 
@@ -1333,33 +1310,20 @@ has none), and whether the system material (Mica on Windows, a
 compositor's blur on Wayland or X11) shows behind the window. It also
 holds how the user works, where the system says: the double click, the
 drag threshold, the caret's blink, key repeat, the wheel's lines, the
-scroll bars, the UI font, the clock and the first weekday. Gestures
-follow them, a focused field's caret blinks by them, waking an idle
-application only when it flips, and a held stepper button repeats by
-them. Windows gives all of these; GNOME's settings give all but the
-double click's distance and the wheel's lines; a browser gives the clock
-and the first weekday, and a terminal none. The settings the hosts will
-report with stages 21, 24 and 33 stay at defaults that change nothing
-until then: safe-area insets and the on-screen keyboard's area, how the
-user points, and the device, its mode, its fold and its monitors. An
+scroll bars, the UI font, the clock and the first weekday. Gestures and
+`zui_widgets` follow them: a focused field's caret blinks by them,
+waking an idle application only when it flips, and a held stepper button
+repeats by them. A host reports what its system gives, and the rest
+stays at defaults that change nothing. The READMEs of
+[the native hosts](../hosts/native/README.md),
+[the web host](../hosts/web/README.md) and
+[the terminal](../renderers/terminal/README.md) list which. No shipped
+host reports the safe-area insets, the on-screen keyboard's area, how
+the user points, or the device, its mode, its fold and its monitors. An
 application that knows one appends it itself, as
 `.{ .environment = .{ .drag_threshold = 4 } }`, and the gestures follow
-it. The native Windows host reads them from the system, the accent from
-`DwmGetColorizationColor`, and the native Linux host reads the theme,
-contrast, reduced motion, accent and text scale from the XDG desktop
-portal and power from UPower and power-profiles-daemon, over D-Bus, the
-locale and its reading direction from `LC_ALL`, `LC_MESSAGES` or `LANG`
-once at the start, and shows the material where the compositor offers
-`ext_background_effect_v1` or KWin's blur, on X11 through
-`_KDE_NET_WM_BLUR_BEHIND_REGION` on a 32-bit window; where no portal
-answers, they stay at their defaults. The web host reads the theme,
-contrast, reduced motion and transparency from the page's media queries,
-the locale from `navigator.language`, the direction from the document's,
-the text scale from the root's font size over the browser's default, the
-window's focus, power from the battery where the browser gives it, and
-the accent from the CSS `AccentColor`. `zui_design.Preferences.from`
-takes the environment's accent as the design's accent unless the
-application's choices name one.
+it. `zui_design.Preferences.from` carries the environment's accent as
+`system_accent`.
 
 `src/ui/palette.zig`
 
@@ -1396,34 +1360,27 @@ what differs. Placeholders are typed (`text`, `int`, `number`,
 `percent`, `date`, `time` and `datetime`), so a call's arguments are
 checked where it is written, and a plural message names the `int` that
 chooses its form. Selecting a locale resolves its fallback chain
-(`fr-CA`, `fr`, then the base) once, so a message without placeholders
-is one index; one with them is written into its key's own buffer, sized
-at comptime for the longest result in any language. A catalog for one of
+(`fr-CA`, `fr`, then the base) once. A catalog for one of
 `runtime.locales` is loaded between frames from bytes the application
 read: one that fails the check is refused whole and reported in
-`messages.diagnostics()`, and a key it lacks falls back alone. The root
-takes its `mirrored` from the language shown.
+`messages.diagnostics()`, and a key it lacks falls back alone.
+`mirrored()` gives a layout's `mirrored` from the language shown.
 
-Plurals, numbers and dates are CLDR's, generated into a table for each
-locale of its modern coverage, of which only the declared ones are
+Plurals, numbers and dates are CLDR's, and only the declared locales are
 compiled. A plural message takes the form its language's cardinal or
 ordinal rules give its `int`, and one lacking a form they choose, or
-having one they never choose, is a compile error naming the count that
-needs it. `number`, `percent`, `date`, `time` and `dateTime` write a
-value in the locale's digits, symbols and patterns, as `1 234 567,89`
-and `7 mars 2026` in French, into a buffer whose size comptime knows,
-and `dateNames` gives a date picker the locale's month and weekday names
-and its first weekday.
+having one they never choose, is a compile error naming the form.
+`number`, `percent`, `date`, `time` and `dateTime` write a value in the
+locale's digits, symbols and patterns, as `1 234 567,89` and
+`7 mars 2026` in French, and `dateNames` gives a date picker the
+locale's month and weekday names and its first weekday.
 
 With `pseudo = true` the catalog also declares `en-XA` and `ar-XB`, made
 at comptime from the base, to show where a layout fails before any
 translation exists. `en-XA` accents each letter, lengthens each message
 by 40% of its codepoints with `~` and brackets it, so `Save` reads
-`[Šåvé~~]`; text cut short loses its closing bracket, and a
-placeholder's result is written as the base's inside the brackets.
-`ar-XB` has the same text and reads right to left, so the layout
-mirrors. Both take the base's plurals, numbers and dates, and `capacity`
-counts the lengthening.
+`[Šåvé~~]`. `ar-XB` has the same text and reads right to left, so the
+layout mirrors. Both take the base's plurals, numbers and dates.
 
 `src/ui/messages.zig`
 
@@ -1473,19 +1430,14 @@ pub fn declareStorageRow(ui: *Ui, messages: *const Messages, share: f64, checked
 ### Dropped files and lifecycle events · *shipped*
 
 Files, links and text dropped onto the window arrive with their drop
-position as items, each a path, a link or text, and the host's
-`drag_over` events follow them while they are dragged over it. Lifecycle
-events cover suspend, resume, background, foreground, a termination
-request (Ctrl+C, a closing console, the session ending) and low memory.
-The native Windows host reports all of them, and dropped files, without
-`drag_over`; the native Linux host reports drops, SIGINT, SIGTERM and
-SIGHUP as termination requests, the system sleeping and waking as
-suspend and resume, and its windows hidden and seen again as background
-and foreground; the terminal host reports Ctrl+C as the key and then a
-termination request, and puts the terminal back on SIGTERM, SIGHUP,
-SIGINT, SIGQUIT and, with `pub const panic = zui_terminal.panic;`, a
-panic; the web host reports dropped links and text, and the page hidden
-as background, drawing nothing until it is shown again, as foreground.
+position as items, each a path, a link, a lent file (`grant`) or text.
+Hosts also send `drag_over` events in the record while data is dragged
+over the window. Lifecycle events cover suspend, resume, background,
+foreground, a termination request (Ctrl+C, a closing console, the
+session ending) and low memory. Which of them a host reports differs:
+see the READMEs of [the native hosts](../hosts/native/README.md),
+[the web host](../hosts/web/README.md) and
+[the terminal](../renderers/terminal/README.md).
 
 `src/ui/system.zig`
 
@@ -1514,7 +1466,7 @@ fn handleSystemEvents(app: *App, ui: *Ui) void {
 ### Requests to the host: cursor and text input · *shipped*
 
 A frame asks the host for things the renderer doesn't handle. The
-pointer shape comes from the hot element's `cursor`. The text-input
+pointer shape comes from the hovered element's `cursor`. The text-input
 session comes from `requestTextInput`, which a focused editable calls
 each frame with the element it draws as its caret, its text, its
 selection, its revision and what it is for, so the host can place the
@@ -1522,9 +1474,8 @@ IME window and an on-screen keyboard can offer the right keys and
 predict from the text around the caret; a `password` or `pin` field
 sends none of its text. The host's preedit arrives as `ui.composition()`
 and its own edits as `ui.textEdits()`, beside `typedText()`. The host
-reads the requests with `frame.requests()`. The web host places a hidden
-text field over the caret, so the browser's IME composes there and its
-committed text reaches the record.
+reads the requests with `frame.requests()` and applies them as its
+platform allows; its README says how.
 
 `src/ui/search.zig`
 
@@ -1566,23 +1517,15 @@ each with its id, its laid-out bounds and the index of the node around
 it, its labels copied into the frame. A host bridges the list to the
 platform's accessibility API and reports what the screen reader asks as
 `action` events; each one is answered by the query of the input it
-stands in for, so `invoke` is a `clicked`, `adjust` an `adjusted`,
-`scroll` a `manipulation` and a scroll, `show_menu` a `contextRequested`
-and `dismiss` a `dismissed`. Every `zui_widgets` control declares its
-own. Without the feature, `semantics` is ignored and none of it is
-compiled. A host that declares `zuiSemantics` is handed the list with
-each frame, on the UI thread, and copies what fits into room it took
-when the window opened. the native Windows host bridges it to UI
-Automation, so Narrator reads each control's name, role, bounds and
-state, hears it change, and acts on it through the control's own
-pattern: Toggle on a checkbox, Expand and Collapse on a dropdown or
-disclosure, SetValue on a slider, Select on an option, and Invoke on a
-button, each arriving as the `action` event that answers it. A scroll
-container scrolls by a notch, a page or to a place in its content, as
-`SemanticScroll` says where its view lies; a dialog closes as a
-`dismiss`; an element's context menu is a `show_menu`; and a heading
-tells its `level`. A text field's text reads through its Value pattern
-and is typed with the keyboard.
+stands in for: `invoke` is a `clicked`, `focus` moves focus as Tab does,
+`adjust` an `adjusted`, `scroll` a `manipulation` and a scroll,
+`show_menu` a `contextRequested` and `dismiss` a `dismissed`. The
+`zui_widgets` controls declare their own. Without the feature,
+`semantics` is ignored and none of it is compiled. A host that declares
+`zuiSemantics` is handed the list with each frame, on the UI thread, and
+copies what fits into room it took when the window opened. Only
+[the native Windows host](../hosts/native/README.md) does so yet,
+bridging it to UI Automation for Narrator.
 
 `src/ui/toolbar.zig`
 
@@ -1633,27 +1576,19 @@ With `features.chrome_regions`, a window opened with
 you draw with `chrome`: a `.title_bar`, which the OS drags, maximizes on
 a double click and opens the window menu on; `.minimize_button`,
 `.maximize_button` and `.close_button`, which the host works when a
-press and its release land on them, as the system's own (hovering
-maximize shows snap layouts); and `.resize_*` edges and grips.
-`frame.chromeRegions()` lists them in tree order, and every interactive
-element inside a title bar, a search field or a tab, stays yours as a
-`.client` region. `zui_app` hands the list to the host's
-`zuiChromeRegions` each frame. The pointer still reaches the caption
-buttons, so they show hover and press, but the host ends a press it
-works as `pointer_cancel`, so `clicked` comes only from the keyboard and
-Narrator: act on it through the host's `minimize`, `toggleMaximized` and
-`close`, and each button works once. `ui.environment().window_state`
-picks the restore glyph. The native Windows host does all of it, keeping
-the system's border, rounded corners and shadow; there `zuiMenus.setBar`
-is `error.Unavailable`, so draw your menus in the title bar. The Wayland
-host asks the compositor for client-side decorations and hands presses
-on the title bar and the edges to it; it draws no border, so declare the
-`.resize_*` grips you want resized from. A compositor that insists on
-drawing its own title bar, as Hyprland does, gets it, and
-`custom_title_bar` is false. On X11 the host asks the window manager for
-no decorations through `_MOTIF_WM_HINTS` and hands presses to it through
-`_NET_WM_MOVERESIZE`; `custom_title_bar` is true only where the window
-manager supports that and frames the window with nothing of its own.
+press and its release land on them, as the system's own; and `.resize_*`
+edges and grips. `frame.chromeRegions()` lists them in tree order, and
+every interactive element inside a title bar, a search field or a tab,
+stays yours as a `.client` region. `zui_app` hands the list to the
+host's `zuiChromeRegions` each frame. The pointer still reaches the
+caption buttons, so they show hover and press, but the host ends a press
+it works as `pointer_cancel`, so `clicked` comes only from the keyboard
+and Narrator: act on it through the host's `minimize`, `toggleMaximized`
+and `close`, and each button works once. `ui.environment().window_state`
+picks the restore glyph. What a host does where the system draws the
+title bar itself, or has no custom one, is in
+[the native hosts' README](../hosts/native/README.md), *A custom title
+bar*.
 
 `src/ui/title_bar.zig`
 
@@ -2561,13 +2496,15 @@ the arrows, Home and End move through them, and a letter jumps to the
 next that starts with it. A popover opens on its side of its anchor and
 flips to stay inside the window, and can be pinned beside a page that
 still takes the pointer. A dialog stands over a scrim, keeps Tab inside
-it and gives focus back to what opened it. An overlay opened inside
-another, such as a dropdown's list in a popover, floats above it, and a
-click on the one beneath closes the list first. Toasts wait in a queue
-in storage you own, show for five seconds unless hovered, and offer an
-action such as Undo. Each enters and leaves through the design's motion,
-at once under reduced motion, and a timer asks an idle application only
-for a frame at its deadline.
+it and gives focus back to what opened it. One opened by touch in a
+window under 600 units wide is a sheet along the bottom, whatever the
+window does while it is open. An overlay opened inside another, such as
+a dropdown's list in a popover, floats above it, and a click on the one
+beneath closes the list first. Toasts wait in a queue in storage you
+own, show for five seconds unless hovered, and offer an action such as
+Undo. Each enters and leaves through the design's motion, at once under
+reduced motion, and a timer asks an idle application only for a frame at
+its deadline.
 
 `src/ui/board.zig`
 
