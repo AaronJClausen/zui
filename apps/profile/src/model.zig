@@ -52,20 +52,19 @@ pub const Thread = struct {
     role: Role,
     /// In the order they began.
     spans: []Span,
-    /// The latest end of each span and every span before it, so the first
-    /// span that reaches past an instant is found by halving.
-    reach: []u64,
+    /// The latest end among the spans up to each index, so
+    /// `firstSpanEndingAfter` halves.
+    latest_end_up_to: []u64,
     ios: []IoSpan,
     waits: []Wait,
     marks: []Mark,
     /// The deepest nesting of its spans, plus one; 0 without spans.
     levels: u16,
 
-    /// The index of the first span that ends after `instant`.
-    pub fn firstReaching(thread: *const Thread, instant: u64) usize {
-        return std.sort.partitionPoint(u64, thread.reach, instant, struct {
-            fn before(at: u64, reach: u64) bool {
-                return reach <= at;
+    pub fn firstSpanEndingAfter(thread: *const Thread, instant: u64) usize {
+        return std.sort.partitionPoint(u64, thread.latest_end_up_to, instant, struct {
+            fn before(at: u64, latest_end: u64) bool {
+                return latest_end <= at;
             }
         }.before);
     }
@@ -117,8 +116,7 @@ pub const Model = struct {
     /// The most events any one frame holds, which `explainFrame` fills at
     /// most.
     most_events_in_a_frame: usize,
-    /// Bytes allocated at `load`.
-    bytes: usize,
+    bytes_allocated: usize,
 
     /// Reads `trace_bytes`, a raw trace, and `report_bytes`, its
     /// `report.json`; neither is kept, so both may be freed after.
@@ -129,7 +127,7 @@ pub const Model = struct {
         const arena = model.arena_state.allocator();
         model.report = report_file.parse(arena, report_bytes) catch |err| return err;
         try model.readTrace(arena, trace_bytes);
-        model.bytes = model.arena_state.queryCapacity();
+        model.bytes_allocated = model.arena_state.queryCapacity();
         return model;
     }
 
@@ -174,7 +172,7 @@ pub const Model = struct {
         var count: usize = 0;
         for (model.threads, 0..) |*thread, thread_index| {
             const index: u16 = @intCast(thread_index);
-            var at = thread.firstReaching(frame.begin);
+            var at = thread.firstSpanEndingAfter(frame.begin);
             while (at < thread.spans.len and thread.spans[at].begin < frame.end) : (at += 1) {
                 const span = thread.spans[at];
                 if (span.begin < frame.begin or count == into.len) continue;
@@ -273,7 +271,7 @@ pub const Model = struct {
                 .os_id = os_id,
                 .role = .{ .ring = @intCast(ring) },
                 .spans = try arena.alloc(Span, count.begins),
-                .reach = try arena.alloc(u64, count.begins),
+                .latest_end_up_to = try arena.alloc(u64, count.begins),
                 .ios = try arena.alloc(IoSpan, count.io_begins),
                 .waits = try arena.alloc(Wait, count.await_begins),
                 .marks = try arena.alloc(Mark, count.marks),
@@ -301,13 +299,13 @@ pub const Model = struct {
 
         model.duration_ns = 0;
         for (model.threads) |*thread| {
-            var reach: u64 = 0;
-            for (thread.spans, thread.reach) |span, *reached| {
-                reach = @max(reach, span.end);
-                reached.* = reach;
+            var latest_end: u64 = 0;
+            for (thread.spans, thread.latest_end_up_to) |span, *latest_end_up_to_span| {
+                latest_end = @max(latest_end, span.end);
+                latest_end_up_to_span.* = latest_end;
                 thread.levels = @max(thread.levels, span.depth + 1);
             }
-            model.duration_ns = @max(model.duration_ns, reach);
+            model.duration_ns = @max(model.duration_ns, latest_end);
             for (thread.ios) |done| model.duration_ns = @max(model.duration_ns, done.end);
             sortByBegin(IoSpan, thread.ios);
             sortByBegin(Wait, thread.waits);
@@ -383,7 +381,7 @@ pub const Model = struct {
         for (model.frames) |frame| {
             var count: usize = 0;
             for (model.threads) |*thread| {
-                var at = thread.firstReaching(frame.begin);
+                var at = thread.firstSpanEndingAfter(frame.begin);
                 while (at < thread.spans.len and thread.spans[at].begin < frame.end) : (at += 1) {
                     count += @intFromBool(thread.spans[at].begin >= frame.begin);
                 }
@@ -403,24 +401,24 @@ fn ticksToNanoseconds(clock: ?format.ClockSource, at_init: ?format.Calibration, 
     return @as(f64, @floatFromInt(last.nanoseconds - first.nanoseconds)) / @as(f64, @floatFromInt(last.ticks - first.ticks));
 }
 
-/// The items of `items`, sorted by their start, that start in `frame`.
-fn inFrame(comptime Item: type, items: []const Item, frame: Frame) []const Item {
+/// The items that start in `frame`.
+fn inFrame(comptime Item: type, sorted_by_start: []const Item, frame: Frame) []const Item {
     const startOf = struct {
         fn of(item: Item) u64 {
             return if (@hasField(Item, "begin")) item.begin else item.at;
         }
     }.of;
-    const first = std.sort.partitionPoint(Item, items, frame.begin, struct {
+    const first = std.sort.partitionPoint(Item, sorted_by_start, frame.begin, struct {
         fn before(at: u64, item: Item) bool {
             return startOf(item) < at;
         }
     }.before);
-    const last = std.sort.partitionPoint(Item, items, frame.end, struct {
+    const last = std.sort.partitionPoint(Item, sorted_by_start, frame.end, struct {
         fn before(at: u64, item: Item) bool {
             return startOf(item) < at;
         }
     }.before);
-    return items[first..@max(first, last)];
+    return sorted_by_start[first..@max(first, last)];
 }
 
 fn sortByBegin(comptime Item: type, items: []Item) void {
@@ -606,7 +604,7 @@ const Pairer = struct {
     fn finish(pairer: *Pairer, thread: *Thread) void {
         while (pairer.open_span_count > 0) pairer.close(thread, pairer.last, true);
         thread.spans = thread.spans[0..pairer.span_count];
-        thread.reach = thread.reach[0..pairer.span_count];
+        thread.latest_end_up_to = thread.latest_end_up_to[0..pairer.span_count];
         thread.ios = thread.ios[0..pairer.io_count];
         thread.waits = thread.waits[0..pairer.await_count];
         thread.marks = thread.marks[0..pairer.mark_count];

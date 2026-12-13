@@ -99,9 +99,8 @@ pub const Zone = struct {
     llc_misses_per_kilo_instruction: ?f64 = null,
     l1d_misses_per_kilo_instruction: ?f64 = null,
 
-    /// Misses per thousand instructions, the last level's where counted and
-    /// the first's otherwise; null without counters.
-    pub fn misses(zone: Zone) ?f64 {
+    /// The last level's where counted, else L1d.
+    pub fn missesPerKiloInstruction(zone: Zone) ?f64 {
         return zone.llc_misses_per_kilo_instruction orelse zone.l1d_misses_per_kilo_instruction;
     }
 };
@@ -145,7 +144,7 @@ pub const Limit = struct {
     dropped: u64 = 0,
 
     /// The high-water mark as a share of the value; 0 for a value of 0.
-    pub fn used(limit: Limit) f64 {
+    pub fn highWaterShare(limit: Limit) f64 {
         if (limit.value == 0) return 0;
         return @as(f64, @floatFromInt(limit.high_water)) / @as(f64, @floatFromInt(limit.value));
     }

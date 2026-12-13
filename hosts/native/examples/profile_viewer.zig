@@ -68,7 +68,7 @@ const ViewerOnHost = struct {
         };
         const opened_ns = began.durationTo(std.Io.Timestamp.now(start.io, .awake)).toNanoseconds();
         app.allocations_at_open = app.viewer_gpa.allocations;
-        std.log.info("opened {s}, {d} bytes, {d} frames, in {d:.1} ms, holding {d} bytes", .{ trace_path, trace.len, app.viewer.model.frames.len, @as(f64, @floatFromInt(opened_ns)) / std.time.ns_per_ms, app.viewer.model.bytes });
+        std.log.info("opened {s}, {d} bytes, {d} frames, in {d:.1} ms, holding {d} bytes", .{ trace_path, trace.len, app.viewer.model.frames.len, @as(f64, @floatFromInt(opened_ns)) / std.time.ns_per_ms, app.viewer.model.bytes_allocated });
     }
 
     pub fn deinit(app: *ViewerOnHost) void {

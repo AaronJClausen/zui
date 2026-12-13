@@ -170,11 +170,10 @@ pub fn App(comptime config: Config) type {
         view_start_ns: u64 = 0,
         view_span_ns: u64 = 1,
         playhead_seconds: f64 = 0,
-        /// The boxes the last timeline left out: past `most_timeline_boxes`,
-        /// or too narrow to see.
-        hidden_boxes: u32 = 0,
-        /// A finding whose source the host is to open, between frames.
-        source_to_open: ?usize = null,
+        /// Past `most_timeline_boxes`, or too narrow to see, in the last timeline.
+        timeline_boxes_not_drawn: u32 = 0,
+        /// Opened between frames.
+        finding_whose_source_to_open: ?usize = null,
         frames_drawn: u64 = 0,
         frames_on_screen: u32 = 0,
         diagnostics_ok: bool = true,
@@ -322,9 +321,9 @@ pub fn App(comptime config: Config) type {
         pub fn zuiLoader(app: *Self, _: *const Ui, _: std.Io) void {
             app.frames_drawn += 1;
             app.frames_on_screen += 1;
-            if (app.source_to_open) |index| {
-                app.source_to_open = null;
-                app.openSource(index);
+            if (app.finding_whose_source_to_open) |index| {
+                app.finding_whose_source_to_open = null;
+                app.openFindingSource(index);
             }
             if (app.options.frames_per_screen) |per_screen| if (app.frames_on_screen >= per_screen) {
                 std.log.info("{t}: {d} frames, diagnostics ok: {}", .{ app.screen, app.frames_on_screen, app.screens_ok.get(app.screen) });
@@ -340,7 +339,7 @@ pub fn App(comptime config: Config) type {
             if (@hasDecl(Host, "close")) app.host.close() else std.log.err("zui_profile_viewer: {s} cannot close its window, so the run goes on", .{@typeName(Host)});
         }
 
-        fn openSource(app: *Self, index: usize) void {
+        fn openFindingSource(app: *Self, index: usize) void {
             const location = app.model.report.findings[index].location;
             const file = location.file orelse return;
             if (!services.has_open_url) return;
@@ -390,7 +389,7 @@ pub fn App(comptime config: Config) type {
                 if (app.trace_name.len > 0) ", " else "",
                 app.trace_name,
                 frames.count,
-                lengthText(&length_bytes, app.model.duration_ns),
+                durationText(&length_bytes, app.model.duration_ns),
             });
             app.print(ui, .body, .on_surface_muted, "commit {s}{s}{s}{s}, {s}, {s}, {s}; {d} findings; drawn by {s}", .{
                 run.commit orelse "unknown",
@@ -441,7 +440,7 @@ pub fn App(comptime config: Config) type {
                 var location_bytes: [256]u8 = undefined;
                 const location = locationText(&location_bytes, finding.location);
                 if (finding.location.file != null and services.has_open_url) {
-                    if (widgets.button(ui, .indexed("finding.source", index), location, .{ .variant = .secondary, .size = .small })) app.source_to_open = index;
+                    if (widgets.button(ui, .indexed("finding.source", index), location, .{ .variant = .secondary, .size = .small })) app.finding_whose_source_to_open = index;
                 } else {
                     app.print(ui, .code, .on_surface, "{s}", .{location});
                 }
@@ -489,7 +488,7 @@ pub fn App(comptime config: Config) type {
             defer area.end(ui);
             const canvas_width = if (ui.rectOf(.indexed("timeline.canvas", 0))) |rect| rect.width else @as(f32, @floatFromInt(window_size[0])) - 2 * app.tokens.space(.l);
             var drawn: u32 = 0;
-            app.hidden_boxes = 0;
+            app.timeline_boxes_not_drawn = 0;
             for (app.model.threads, 0..) |*thread, index| {
                 if (thread.spans.len == 0 and thread.ios.len == 0 and thread.waits.len == 0 and thread.marks.len == 0) continue;
                 var role_bytes: [32]u8 = undefined;
@@ -505,7 +504,7 @@ pub fn App(comptime config: Config) type {
                 drawn = app.declareSpans(ui, thread, canvas_width, drawn);
                 drawn = app.declareLane(ui, thread, canvas_width, drawn, levels - 1);
             }
-            if (app.hidden_boxes > 0) app.print(ui, .caption, .on_surface_muted, "{d} zones too narrow to see, or past the {d} drawn at once; zoom in to see them", .{ app.hidden_boxes, most_timeline_boxes });
+            if (app.timeline_boxes_not_drawn > 0) app.print(ui, .caption, .on_surface_muted, "{d} zones too narrow to see, or past the {d} drawn at once; zoom in to see them", .{ app.timeline_boxes_not_drawn, most_timeline_boxes });
         }
 
         /// Shows `factor` times the span the timeline shows, about its
@@ -526,7 +525,7 @@ pub fn App(comptime config: Config) type {
         fn declareSpans(app: *Self, ui: *Ui, thread: *const model_file.Thread, width: f32, drawn_before: u32) u32 {
             var drawn = drawn_before;
             const view_end = app.view_start_ns + app.view_span_ns;
-            var index = thread.firstReaching(app.view_start_ns);
+            var index = thread.firstSpanEndingAfter(app.view_start_ns);
             const label_style = app.textStyle(.caption, .on_accent_container);
             while (index < thread.spans.len and thread.spans[index].begin < view_end) : (index += 1) {
                 const span = thread.spans[index];
@@ -534,7 +533,7 @@ pub fn App(comptime config: Config) type {
                 const left = @max(app.xOf(span.begin, width), 0);
                 const right = @min(app.xOf(span.end, width), width);
                 if (right - left < 1 or drawn == most_timeline_boxes) {
-                    app.hidden_boxes += 1;
+                    app.timeline_boxes_not_drawn += 1;
                     continue;
                 }
                 drawn += 1;
@@ -580,7 +579,7 @@ pub fn App(comptime config: Config) type {
             const left = @max(left_x, 0);
             const right = @min(@max(right_x, left + 1), width);
             if (drawn == most_timeline_boxes or right <= left) {
-                app.hidden_boxes += 1;
+                app.timeline_boxes_not_drawn += 1;
                 return drawn;
             }
             ui.box(.{
@@ -742,9 +741,8 @@ fn knownLine(location: report_file.SourceLocation) ?u32 {
     return if (line == 0) null else line;
 }
 
-/// A span of time in the unit that reads best: seconds from one, and
-/// milliseconds below.
-fn lengthText(buffer: []u8, nanoseconds: u64) []const u8 {
+/// Seconds from one second, milliseconds below.
+fn durationText(buffer: []u8, nanoseconds: u64) []const u8 {
     if (nanoseconds >= std.time.ns_per_s) return std.fmt.bufPrint(buffer, "{d:.1} s", .{nanosecondsToSeconds(nanoseconds)}) catch "";
     return std.fmt.bufPrint(buffer, "{d:.1} ms", .{nanosecondsToMilliseconds(nanoseconds)}) catch "";
 }
@@ -906,7 +904,7 @@ fn zoneMax(zone: *const report_file.Zone, buffer: *[zui_widgets_data.cell_text_c
 }
 
 fn zoneMisses(zone: *const report_file.Zone, buffer: *[zui_widgets_data.cell_text_capacity]u8) []const u8 {
-    const misses = zone.misses() orelse return "";
+    const misses = zone.missesPerKiloInstruction() orelse return "";
     return std.fmt.bufPrint(buffer, "{d:.2}", .{misses}) catch "";
 }
 
@@ -923,7 +921,7 @@ pub fn sortZones(zones: []const report_file.Zone, order: []u16, sort: zui_widget
             return switch (context.column) {
                 .count => @floatFromInt(zone.count),
                 .self => zone.self_ms,
-                .misses => zone.misses() orelse -1,
+                .misses => zone.missesPerKiloInstruction() orelse -1,
                 else => zone.total_ms,
             };
         }
@@ -1045,8 +1043,8 @@ fn limitHighWater(limit: *const report_file.Limit, buffer: *[zui_widgets_data.ce
 }
 
 fn limitUsed(limit: *const report_file.Limit, buffer: *[zui_widgets_data.cell_text_capacity]u8) []const u8 {
-    const used = limit.used();
-    return std.fmt.bufPrint(buffer, "{d:.0}%{s}", .{ used * 100, if (used >= 0.9) ", near" else "" }) catch "";
+    const high_water_share = limit.highWaterShare();
+    return std.fmt.bufPrint(buffer, "{d:.0}%{s}", .{ high_water_share * 100, if (high_water_share >= 0.9) ", near" else "" }) catch "";
 }
 
 fn limitFrame(limit: *const report_file.Limit, buffer: *[zui_widgets_data.cell_text_capacity]u8) []const u8 {
