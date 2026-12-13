@@ -223,6 +223,10 @@ pub fn Recording(comptime behaviour: RecordingBehaviour) type {
             return self.fences.at(fence).foundOr(refuse);
         }
 
+        fn lastSignalled(self: *Self, fence: contract.Fence) u64 {
+            return self.fenceAt(fence).signalled_in_flight;
+        }
+
         pub fn zuiCreatePipeline(self: *Self, pipeline: Pipeline, description: *const contract.PipelineDescription) contract.PipelineError!void {
             try self.expectRunning();
             const slot = self.pipelines.vacantSlot(pipeline).foundOr(refuse);
@@ -314,17 +318,11 @@ pub fn Recording(comptime behaviour: RecordingBehaviour) type {
         pub fn zuiExecute(self: *Self, passes: []const contract.Pass) contract.ExecuteError!void {
             try self.expectRunning();
             if (validation.passCountViolation(passes.len, self.capacities)) |reason| refuse(reason);
+            if (validation.fenceOrderViolation(passes, self, lastSignalled)) |reason| refuse(reason);
             var draws: u32 = 0;
             for (passes) |*pass| {
                 const target = self.targetOf(pass.target);
-                for (pass.waits) |wait| {
-                    if (self.zuiFenceCompleted(wait.fence) < wait.value) violation("a pass waits for value {d} of fence {d}, which nothing has reached", .{ wait.value, @intFromEnum(wait.fence) });
-                }
-                for (pass.signals) |signal| {
-                    const fence = self.fenceAt(signal.fence);
-                    if (signal.value <= fence.signalled_in_flight) violation("fence {d} is signalled at {d} after {d}", .{ @intFromEnum(signal.fence), signal.value, fence.signalled_in_flight });
-                    fence.signalled_in_flight = signal.value;
-                }
+                for (pass.signals) |signal| self.fenceAt(signal.fence).signalled_in_flight = signal.value;
                 for (pass.draws) |*draw| self.expectDrawable(draw, target);
                 draws += @intCast(pass.draws.len);
                 switch (pass.load) {
@@ -423,7 +421,8 @@ pub fn Recording(comptime behaviour: RecordingBehaviour) type {
         }
 
         fn expectDrawable(self: *const Self, draw: *const contract.Draw, target: *const Image) void {
-            _ = self.pipelines.at(draw.pipeline).foundOr(refuse);
+            const pipeline_format = self.pipelines.at(draw.pipeline).foundOr(refuse).*;
+            if (validation.targetFormatViolation(draw.pipeline, pipeline_format, target.description.format)) |reason| refuse(reason);
             for (draw.textures) |bound| {
                 const texture = bound orelse continue;
                 const image = self.textureAt(texture);

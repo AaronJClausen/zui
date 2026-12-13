@@ -5211,20 +5211,20 @@ with `.{}` and starts it.
   `zuiStop`. A `PipelineDescription` holds its shader in each language
   (`hlsl`, `spirv`, `msl`, `wgsl`, `glsl` and `glsl_es`, each a vertex
   and a fragment stage, as source or bytecode as the language has it),
-  the format of the target it draws into, the stride of one instance (a
-  primitive's 64 or 72 bytes) and its blending: `premultiplied_over`
-  (§13.6.5) or `replace`. Every pipeline has the same bindings, so one
-  layout serves them all: up to 16 textures, read by texel or through
-  the one sampler, bilinear and clamped to the edge; up to 4 ranges of
-  uniforms, each at a multiple of 256 bytes and at most 16,384 long; and
-  the instances. No vertex buffer: each draw is a triangle strip of
-  `vertex_count` vertices for each instance, made in the vertex shader
-  from the vertex and instance indices. `PipelineError` is
-  `ShaderMissing` (no code in this backend's language),
-  `PipelineRejected` (the driver refused it), `OutOfMemory` or
-  `DeviceLost`. `replace` makes each channel of the target target × (1 −
-  α), alpha included, so the drawing pipeline made with it writes its
-  coverage κ as α. The drawing stage's pipelines are
+  the format of the target it draws into, a target of any other format
+  refused, the stride of one instance (a primitive's 64 or 72 bytes) and
+  its blending: `premultiplied_over` (§13.6.5) or `replace`. Every
+  pipeline has the same bindings, so one layout serves them all: up to
+  16 textures, read by texel or through the one sampler, bilinear and
+  clamped to the edge; up to 4 ranges of uniforms, each at a multiple of
+  256 bytes and at most 16,384 long; and the instances. No vertex
+  buffer: each draw is a triangle strip of `vertex_count` vertices for
+  each instance, made in the vertex shader from the vertex and instance
+  indices. `PipelineError` is `ShaderMissing` (no code in this backend's
+  language), `PipelineRejected` (the driver refused it), `OutOfMemory`
+  or `DeviceLost`. `replace` makes each channel of the target target ×
+  (1 − α), alpha included, so the drawing pipeline made with it writes
+  its coverage κ as α. The drawing stage's pipelines are
   `zui_gpu.pipelines`: the clips at texture slot 0 and the transforms at
   1, each `rgba32_float` in rows of 1,024 texels; a batch's 8 textures
   at 2 to 9; the texture a pass reads whole, of its target's size, at

@@ -84,6 +84,7 @@ pub const Direct3D12 = struct {
     const FenceObject = struct {
         fence: *d3d12.Fence,
         last_use: u64 = 0,
+        last_signalled: u64 = 0,
     };
 
     const Frame = struct {
@@ -542,6 +543,10 @@ pub const Direct3D12 = struct {
         return self.shared_fences.at(fence).foundOr(refuse).fence.completedValue();
     }
 
+    fn lastSignalled(self: *Self, fence: zui_gpu.Fence) u64 {
+        return self.shared_fences.at(fence).foundOr(refuse).last_signalled;
+    }
+
     pub fn zuiNativeDevice(self: *Self) zui_gpu.NativeDevice {
         return .{ .direct3d12 = .{ .device = @intFromPtr(self.device.?), .queue = @intFromPtr(self.producer_queue.?) } };
     }
@@ -977,6 +982,7 @@ pub const Direct3D12 = struct {
             draw_count += pass.draws.len;
         }
         if (validation.drawCountViolation(draw_count, self.capacities)) |reason| refuse(reason);
+        if (validation.fenceOrderViolation(passes, self, lastSignalled)) |reason| refuse(reason);
         self.staged_bytes = 0;
         if (passes.len == 0 and self.recording == null) return;
         const list = try self.record();
@@ -1027,7 +1033,7 @@ pub const Direct3D12 = struct {
 
     fn recordDraw(self: *Self, list: *d3d12.GraphicsCommandList, draw: *const zui_gpu.Draw, target: *const RenderTarget) void {
         const pipeline = self.pipeline_states.at(draw.pipeline).foundOr(refuse);
-        if (pipeline.target_format != target.format) violation("pipeline {d} draws {t} into a {t} target", .{ @intFromEnum(draw.pipeline), pipeline.target_format, target.format });
+        if (validation.targetFormatViolation(draw.pipeline, pipeline.target_format, target.format)) |reason| refuse(reason);
         const recording = &self.recording.?;
         if (recording.pipeline != pipeline.state) {
             list.setPipelineState(pipeline.state);
@@ -1105,6 +1111,7 @@ pub const Direct3D12 = struct {
         for (passes) |*pass| for (pass.signals) |signal| {
             const held = self.shared_fences.at(signal.fence).foundOr(refuse);
             held.last_use = value;
+            held.last_signalled = signal.value;
             try self.check(queue.signal(held.fence, signal.value), "signalling a shared fence");
         };
         try self.check(self.queue.?.signal(self.fence.?, value), "signalling the fence");

@@ -1098,3 +1098,51 @@ test "a validated table refuses a handle past its capacity, an entry not made an
     try testing.expectEqual(7, table.remove(first).found);
     try expectViolationText("texture 1 was not made", table.remove(first).refused);
 }
+
+test "a validated draw is refused when its pipeline was made for another target format" {
+    const some_pipeline: zui_gpu.Pipeline = @enumFromInt(2);
+    try testing.expectEqual(null, validation.targetFormatViolation(some_pipeline, .rgba16_float, .rgba16_float));
+    try expectViolationText("pipeline 2 draws rgba8_unorm into a rgba16_float target", validation.targetFormatViolation(some_pipeline, .rgba8_unorm, .rgba16_float));
+}
+
+const FencesSignalledBefore = struct {
+    values: [2]u64,
+
+    fn lastSignalled(signalled: *const FencesSignalledBefore, fence: zui_gpu.Fence) u64 {
+        return signalled.values[@intFromEnum(fence)];
+    }
+};
+
+fn fenceOrderOf(passes: []const zui_gpu.Pass) ?validation.Violation {
+    const signalled_before: FencesSignalledBefore = .{ .values = .{ 4, 0 } };
+    return validation.fenceOrderViolation(passes, &signalled_before, FencesSignalledBefore.lastSignalled);
+}
+
+test "validated fences are refused when a pass waits for its own execute or signals a value out of order" {
+    const fence: zui_gpu.Fence = @enumFromInt(0);
+    const other_fence: zui_gpu.Fence = @enumFromInt(1);
+    const target: zui_gpu.Target = .{ .texture = some_texture };
+
+    try testing.expectEqual(null, fenceOrderOf(&.{
+        .{ .target = target, .waits = &.{.{ .fence = fence, .value = 4 }}, .signals = &.{.{ .fence = fence, .value = 5 }} },
+        .{ .target = target, .waits = &.{.{ .fence = other_fence, .value = 9 }}, .signals = &.{ .{ .fence = fence, .value = 6 }, .{ .fence = other_fence, .value = 1 } } },
+    }));
+    try expectViolationText("a pass waits for value 5 of fence 0, which nothing has reached", fenceOrderOf(&.{
+        .{ .target = target, .signals = &.{.{ .fence = fence, .value = 5 }} },
+        .{ .target = target, .waits = &.{.{ .fence = fence, .value = 5 }} },
+    }));
+    try expectViolationText("a pass waits for value 6 of fence 0, which nothing has reached", fenceOrderOf(&.{
+        .{ .target = target, .waits = &.{.{ .fence = fence, .value = 6 }} },
+        .{ .target = target, .signals = &.{.{ .fence = fence, .value = 7 }} },
+    }));
+    try expectViolationText("fence 0 is signalled at 4 after 4", fenceOrderOf(&.{
+        .{ .target = target, .signals = &.{.{ .fence = fence, .value = 4 }} },
+    }));
+    try expectViolationText("fence 0 is signalled at 6 after 6", fenceOrderOf(&.{
+        .{ .target = target, .signals = &.{.{ .fence = fence, .value = 6 }} },
+        .{ .target = target, .signals = &.{.{ .fence = fence, .value = 6 }} },
+    }));
+    try expectViolationText("fence 1 is signalled at 2 after 3", fenceOrderOf(&.{
+        .{ .target = target, .signals = &.{ .{ .fence = other_fence, .value = 3 }, .{ .fence = other_fence, .value = 2 } } },
+    }));
+}

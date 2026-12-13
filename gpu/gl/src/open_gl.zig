@@ -103,7 +103,7 @@ fn OpenGlOn(comptime client_api: egl.ClientApi) type {
             framebuffer: gl.Uint,
         };
 
-        const FenceState = struct { completed: u64 = 0 };
+        const FenceState = struct { completed: u64 = 0, last_signalled: u64 = 0 };
 
         const BufferObject = struct {
             description: zui_gpu.BufferDescription,
@@ -115,6 +115,7 @@ fn OpenGlOn(comptime client_api: egl.ClientApi) type {
             blend: zui_gpu.Blend,
             stride: u32,
             attributes: ?*const InstanceAttributes,
+            target_format: zui_gpu.TextureFormat,
         };
 
         const SwapchainImage = struct {
@@ -131,6 +132,7 @@ fn OpenGlOn(comptime client_api: egl.ClientApi) type {
         const RenderTarget = struct {
             framebuffer: gl.Uint,
             size: [2]u32,
+            format: zui_gpu.TextureFormat,
             texture_name: gl.Uint,
             window: ?*const egl.WindowSurface,
         };
@@ -376,6 +378,10 @@ fn OpenGlOn(comptime client_api: egl.ClientApi) type {
             return wait_result == gl.ALREADY_SIGNALED or wait_result == gl.CONDITION_SATISFIED;
         }
 
+        fn lastSignalled(self: *Self, fence: zui_gpu.Fence) u64 {
+            return self.fences.at(fence).foundOr(refuse).last_signalled;
+        }
+
         fn signalledBy(self: *const Self, fence: zui_gpu.Fence) []u64 {
             return self.signalled_by_frame[@intFromEnum(fence) * self.frames.len ..][0..self.frames.len];
         }
@@ -441,7 +447,7 @@ fn OpenGlOn(comptime client_api: egl.ClientApi) type {
                     return error.PipelineRejected;
                 },
             }
-            slot.* = .{ .name = program, .blend = description.blend, .stride = description.instance_stride, .attributes = attributes };
+            slot.* = .{ .name = program, .blend = description.blend, .stride = description.instance_stride, .attributes = attributes, .target_format = description.target_format };
         }
 
         fn compile(self: *Self, pipeline_name: []const u8, shader_kind: gl.Enum, source: []const u8) zui_gpu.PipelineError!gl.Uint {
@@ -775,12 +781,16 @@ fn OpenGlOn(comptime client_api: egl.ClientApi) type {
             var draw_count: usize = 0;
             for (passes) |*pass| draw_count += pass.draws.len;
             if (validation.drawCountViolation(draw_count, self.capacities)) |reason| refuse(reason);
+            for (passes) |*pass| {
+                for (pass.waits) |wait| if (self.fences.slot(wait.fence).foundOr(refuse).* == null) violation("a pass waits for fence {d}, which was not made", .{@intFromEnum(wait.fence)});
+                for (pass.signals) |signal| if (self.fences.slot(signal.fence).foundOr(refuse).* == null) violation("a pass signals fence {d}, which was not made", .{@intFromEnum(signal.fence)});
+            }
+            if (validation.fenceOrderViolation(passes, self, lastSignalled)) |reason| refuse(reason);
             try self.waitForOldestFrame();
             const f = &self.functions;
             for (passes) |*pass| {
-                for (pass.waits) |wait| if (self.fences.slot(wait.fence).foundOr(refuse).* == null) violation("a pass waits for fence {d}, which was not made", .{@intFromEnum(wait.fence)});
                 for (pass.signals) |signal| {
-                    if (self.fences.slot(signal.fence).foundOr(refuse).* == null) violation("a pass signals fence {d}, which was not made", .{@intFromEnum(signal.fence)});
+                    self.fences.at(signal.fence).foundOr(refuse).last_signalled = signal.value;
                     self.signalledBy(signal.fence)[self.next_frame] = signal.value;
                 }
                 const target = self.targetOf(pass.target);
@@ -825,6 +835,7 @@ fn OpenGlOn(comptime client_api: egl.ClientApi) type {
         fn drawOne(self: *Self, draw: *const zui_gpu.Draw, target: *const RenderTarget) void {
             const f = &self.functions;
             const program = self.programs.at(draw.pipeline).foundOr(refuse).*;
+            if (validation.targetFormatViolation(draw.pipeline, program.target_format, target.format)) |reason| refuse(reason);
             if (self.bound.program != program.name) {
                 f.glUseProgram(program.name);
                 self.bound.program = program.name;
@@ -973,7 +984,7 @@ fn OpenGlOn(comptime client_api: egl.ClientApi) type {
                     const held = self.swapchains.at(swapchain).foundOr(refuse);
                     switch (held.image) {
                         .texture => |*texture| break :texture texture,
-                        .window => |*window| return .{ .framebuffer = 0, .size = held.description.size, .texture_name = 0, .window = window },
+                        .window => |*window| return .{ .framebuffer = 0, .size = held.description.size, .format = swapchainTexture(held.description).format, .texture_name = 0, .window = window },
                     }
                 },
                 .texture => |texture| texture: {
@@ -982,7 +993,7 @@ fn OpenGlOn(comptime client_api: egl.ClientApi) type {
                     break :texture held;
                 },
             };
-            return .{ .framebuffer = texture.framebuffer, .size = texture.description.size, .texture_name = texture.name, .window = null };
+            return .{ .framebuffer = texture.framebuffer, .size = texture.description.size, .format = texture.description.format, .texture_name = texture.name, .window = null };
         }
 
         fn refuse(reason: validation.Violation) noreturn {

@@ -52,6 +52,7 @@ pub const WebGl2 = struct {
 
     const Program = struct {
         attributes: records.AttributeSet,
+        target_format: zui_gpu.TextureFormat,
     };
 
     const SwapchainImage = struct {
@@ -64,6 +65,7 @@ pub const WebGl2 = struct {
         table: ImageTable,
         index: u32,
         size: [2]u32,
+        format: zui_gpu.TextureFormat,
         rows_count_up: bool,
     };
 
@@ -204,7 +206,7 @@ pub const WebGl2 = struct {
             .out_of_memory => return error.OutOfMemory,
             else => return self.lose(status),
         }
-        slot.* = .{ .attributes = attributes };
+        slot.* = .{ .attributes = attributes, .target_format = description.target_format };
     }
 
     pub fn zuiCreateTexture(self: *WebGl2, texture: Texture, description: zui_gpu.TextureDescription) zui_gpu.ResourceError!void {
@@ -490,6 +492,7 @@ pub const WebGl2 = struct {
     fn recordOf(self: *const WebGl2, draw: *const zui_gpu.Draw, target: RenderTarget) records.DrawRecord {
         const pipeline_index = @intFromEnum(draw.pipeline);
         const program = self.programs.at(draw.pipeline).foundOr(refuse).*;
+        if (validation.targetFormatViolation(draw.pipeline, program.target_format, target.format)) |reason| refuse(reason);
         var record: records.DrawRecord = .{
             .pipeline = pipeline_index,
             .vertex_count = draw.vertex_count,
@@ -528,12 +531,12 @@ pub const WebGl2 = struct {
         return switch (target) {
             .swapchain => |swapchain| target: {
                 const held = self.swapchains.at(swapchain).foundOr(refuse);
-                break :target .{ .table = .swapchain, .index = @intFromEnum(swapchain), .size = held.description.size, .rows_count_up = held.on_canvas };
+                break :target .{ .table = .swapchain, .index = @intFromEnum(swapchain), .size = held.description.size, .format = swapchainTexture(held.description).format, .rows_count_up = held.on_canvas };
             },
             .texture => |texture| target: {
                 const description = self.textures.at(texture).foundOr(refuse).*;
                 if (validation.renderTargetViolation(texture, description.uses)) |reason| refuse(reason);
-                break :target .{ .table = .texture, .index = @intFromEnum(texture), .size = description.size, .rows_count_up = false };
+                break :target .{ .table = .texture, .index = @intFromEnum(texture), .size = description.size, .format = description.format, .rows_count_up = false };
             },
         };
     }

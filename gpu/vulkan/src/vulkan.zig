@@ -173,6 +173,7 @@ pub const Vulkan = struct {
     const FenceObject = struct {
         semaphore: vk.Semaphore,
         last_use: u64 = 0,
+        last_signalled: u64 = 0,
     };
 
     /// A spin lock, held only around a queue submit or present.
@@ -916,6 +917,10 @@ pub const Vulkan = struct {
         return self.fences.at(fence).foundOr(refuse);
     }
 
+    fn lastSignalled(self: *Self, fence: zui_gpu.Fence) u64 {
+        return self.fenceAt(fence).last_signalled;
+    }
+
     fn gatherFence(self: *Self, gathered: []vk.SemaphoreSubmitInfo, count: *usize, value: zui_gpu.FenceValue) void {
         const held = self.fenceAt(value.fence);
         held.last_use = self.nextSignalValue();
@@ -1573,13 +1578,17 @@ pub const Vulkan = struct {
             draw_count += pass.draws.len;
         }
         if (zui_gpu.validation.drawCountViolation(draw_count, self.capacities)) |reason| refuse(reason);
+        if (zui_gpu.validation.fenceOrderViolation(passes, self, lastSignalled)) |reason| refuse(reason);
         self.staged_bytes = 0;
         if (passes.len == 0 and self.recording == null) return;
         const command_buffer = try self.record();
         for (passes) |*pass| {
             try self.recordPass(command_buffer, pass);
             for (pass.waits) |wait| self.gatherFence(self.fence_waits, &self.fence_wait_count, wait);
-            for (pass.signals) |signal| self.gatherFence(self.fence_signals, &self.fence_signal_count, signal);
+            for (pass.signals) |signal| {
+                self.gatherFence(self.fence_signals, &self.fence_signal_count, signal);
+                self.fenceAt(signal.fence).last_signalled = signal.value;
+            }
         }
         try self.submit();
     }
@@ -1631,7 +1640,7 @@ pub const Vulkan = struct {
 
     fn recordDraw(self: *Self, command_buffer: vk.CommandBuffer, draw: *const zui_gpu.Draw, target: *const RenderTarget) error{DeviceLost}!void {
         const pipeline = self.pipelineAt(draw.pipeline);
-        if (pipeline.target_format != target.format) violation("pipeline {d} draws {t} into a {t} target", .{ @intFromEnum(draw.pipeline), pipeline.target_format, target.format });
+        if (zui_gpu.validation.targetFormatViolation(draw.pipeline, pipeline.target_format, target.format)) |reason| refuse(reason);
         const functions = &self.functions;
         const recording = &self.recording.?;
         if (recording.pipeline != pipeline.pipeline) {

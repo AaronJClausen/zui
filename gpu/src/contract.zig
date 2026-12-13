@@ -178,8 +178,9 @@ pub const Blend = enum {
 
 /// Every pipeline binds the same: `max_texture_bindings` textures,
 /// `max_uniform_bindings` ranges of uniforms and its instances, and no
-/// vertex buffer. The description need live only through the call that
-/// makes it.
+/// vertex buffer. A pipeline draws only into a target of its
+/// `target_format`. The description need live only through the call
+/// that makes it.
 pub const PipelineDescription = struct {
     name: []const u8,
     shaders: Shaders,

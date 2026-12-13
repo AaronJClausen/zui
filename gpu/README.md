@@ -50,13 +50,13 @@ package.
 |---|---|
 | `Texture`, `Buffer`, `Pipeline`, `Swapchain`, `Fence` | handles, indices below their capacity chosen by the caller, so each names the same thing on every backend |
 | `StartOptions`, `Capacities` | what `zuiStart` reserves: every table, the passes and draws of one execute, the bytes staged between two, the executes in flight |
-| `PipelineDescription`, `Shaders` | a pipeline's code in HLSL, SPIR-V, MSL, WGSL, GLSL and GLSL ES, its target's format, its instance stride and its blending; all made after `zuiStart`, none while frames are drawn |
+| `PipelineDescription`, `Shaders` | a pipeline's code in HLSL, SPIR-V, MSL, WGSL, GLSL and GLSL ES, its target's format, into which alone it draws, its instance stride and its blending; all made after `zuiStart`, none while frames are drawn |
 | `TextureDescription`, `PixelRegion` | `rgba8_unorm`, `rg8_unorm`, `rgba16_float` or `rgba32_float`, sampled, drawn into or read back; updated a region at a time |
 | `Pass`, `Draw` | a target, a texture or a swapchain's image, cleared or kept; draws of a pipeline with up to 16 textures, 4 ranges of uniforms, instances and a scissor |
 | `Capabilities` | what this device can do, which the renderer makes `zui_draw.Device` |
 | `TextureRing`, `SharedHandle`, `Shareable` | content drawn on another thread or in another process: textures marked finished by a fence, and handles to share them by, which no backend gives yet |
 | `NativeDevice`, `NativeTexture`, `QueueLock` | the API's device, queue or context and textures as integers, for a content stream's producer that draws with the API on its own thread (SPEC.md §16.9.4); made only when `StartOptions.sharing` asks |
-| `validation` | the contract's checks, each giving a `Violation` (why a call breaks the contract, printed as a backend's panic prints it) or null, and `Table`, the slots a backend holds a kind of resource in, refusing a handle past its capacity, not made or made twice |
+| `validation` | the contract's checks, each giving a `Violation` (why a call breaks the contract, printed as a backend's panic prints it) or null, and `Table`, the slots a backend holds a kind of resource in, refusing a handle past its capacity, not made or made twice; every backend panics through them on a call the contract forbids, such as a pipeline drawn into a target of another format or a fence signalled out of order |
 
 ## The set of backends
 
@@ -194,9 +194,8 @@ rasterizes nothing. It can be made to report another API, to fail at
 start, to refuse a pipeline by name, and, with `loseDevice()`, to lose
 its device. It panics on a call the contract forbids, such as sampling a
 pass's own target. Its checks, and its tables of resources, are
-`zui_gpu.validation`'s, which every backend is to make, each panicking
-with its own text; the recording backend makes them, and the other
-backends follow.
+`zui_gpu.validation`'s, which every backend makes, each panicking with
+its own text.
 
 ## Conformance
 

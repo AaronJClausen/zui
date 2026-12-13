@@ -5,6 +5,7 @@ const Allocator = std.mem.Allocator;
 const BufferRange = contract.BufferRange;
 const BufferUse = contract.BufferUse;
 const PixelRegion = contract.PixelRegion;
+const TextureFormat = contract.TextureFormat;
 
 /// The kinds of resource a backend holds in tables, each addressed by its handle.
 pub const Resource = enum {
@@ -48,6 +49,9 @@ pub const Violation = union(enum) {
     draw_count_past_capacity: struct { count: usize, capacity: usize },
     uniforms_misplaced: struct { offset: u32, size: u32 },
     scissor_outside_target,
+    drawn_into_other_format: struct { pipeline: u32, pipeline_format: TextureFormat, target_format: TextureFormat },
+    waits_for_its_own_execute: struct { fence: u32, value: u64 },
+    signalled_out_of_order: struct { fence: u32, value: u64, last: u64 },
 
     pub fn format(violation: Violation, writer: *std.Io.Writer) std.Io.Writer.Error!void {
         switch (violation) {
@@ -67,6 +71,9 @@ pub const Violation = union(enum) {
             .draw_count_past_capacity => |at| try writer.print("an execute of {d} draws, past its capacity of {d}", .{ at.count, at.capacity }),
             .uniforms_misplaced => |at| try writer.print("uniforms at {d}, {d} long", .{ at.offset, at.size }),
             .scissor_outside_target => try writer.writeAll("a scissor outside its target"),
+            .drawn_into_other_format => |at| try writer.print("pipeline {d} draws {t} into a {t} target", .{ at.pipeline, at.pipeline_format, at.target_format }),
+            .waits_for_its_own_execute => |at| try writer.print("a pass waits for value {d} of fence {d}, which nothing has reached", .{ at.value, at.fence }),
+            .signalled_out_of_order => |at| try writer.print("fence {d} is signalled at {d} after {d}", .{ at.fence, at.value, at.last }),
         }
     }
 };
@@ -211,4 +218,43 @@ pub inline fn uniformsViolation(range: BufferRange) ?Violation {
 pub inline fn scissorViolation(scissor: PixelRegion, target_size: [2]u32) ?Violation {
     if (!scissor.fitsIn(target_size)) return .scissor_outside_target;
     return null;
+}
+
+/// Why `pipeline`, made for `pipeline_format`, may not draw into a target of `target_format`, or null.
+pub inline fn targetFormatViolation(pipeline: contract.Pipeline, pipeline_format: TextureFormat, target_format: TextureFormat) ?Violation {
+    if (pipeline_format != target_format) return .{ .drawn_into_other_format = .{ .pipeline = @intFromEnum(pipeline), .pipeline_format = pipeline_format, .target_format = target_format } };
+    return null;
+}
+
+/// Why the passes of one execute wait for or signal their fences out of order, or null:
+/// a pass waits for a value only a pass of the same execute signals, or signals a value
+/// not more than the fence's last. `lastSignalled(context, fence)` is the value the
+/// fence was last signalled at before this execute.
+pub inline fn fenceOrderViolation(passes: []const contract.Pass, context: anytype, comptime lastSignalled: fn (@TypeOf(context), contract.Fence) u64) ?Violation {
+    for (passes, 0..) |pass, pass_index| {
+        for (pass.waits) |wait| {
+            const highest = highestSignalled(passes, wait.fence) orelse continue;
+            if (wait.value <= highest and wait.value > lastSignalled(context, wait.fence)) return .{ .waits_for_its_own_execute = .{ .fence = @intFromEnum(wait.fence), .value = wait.value } };
+        }
+        for (pass.signals, 0..) |signal, signal_index| {
+            const signalled_earlier_in_execute = highestSignalledBy(pass.signals[0..signal_index], signal.fence, highestSignalled(passes[0..pass_index], signal.fence));
+            const last = signalled_earlier_in_execute orelse lastSignalled(context, signal.fence);
+            if (signal.value <= last) return .{ .signalled_out_of_order = .{ .fence = @intFromEnum(signal.fence), .value = signal.value, .last = last } };
+        }
+    }
+    return null;
+}
+
+fn highestSignalled(passes: []const contract.Pass, fence: contract.Fence) ?u64 {
+    var highest: ?u64 = null;
+    for (passes) |pass| highest = highestSignalledBy(pass.signals, fence, highest);
+    return highest;
+}
+
+fn highestSignalledBy(signals: []const contract.FenceValue, fence: contract.Fence, highest_so_far: ?u64) ?u64 {
+    var highest = highest_so_far;
+    for (signals) |signal| {
+        if (signal.fence == fence) highest = @max(highest orelse 0, signal.value);
+    }
+    return highest;
 }
