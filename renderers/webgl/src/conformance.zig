@@ -9,7 +9,8 @@ const zui_truetype = @import("zui_truetype");
 const zui_webgl = @import("zui_webgl");
 
 const testing = std.testing;
-/// The suite declares colors past SDR, which `zui_webgl.Renderer`'s pattern material does not take.
+/// The suite declares colors past SDR, which `zui_webgl.Renderer`'s pattern
+/// material does not take.
 const Renderer = zui_webgl.RendererWith(.{
     .backends = &.{zui_gpu_webgl.WebGl2},
     .materials = &.{zui_gpu.pipelines.patternMaterial(.extended_color)},
@@ -153,7 +154,8 @@ const DrawnHarness = struct {
     }
 };
 
-/// The reference draws a backdrop blur as its tint and a material as its fallback, so the compared frames have neither.
+/// The reference draws a backdrop blur as its tint and a material as its
+/// fallback, so the compared frames have neither.
 const ComparedHarness = struct {
     pub const config = config: {
         var compared = DrawnHarness.config;

@@ -65,7 +65,8 @@ fn browserConformance(b: *std.Build, browser_target: std.Build.ResolvedTarget, o
     return conformance;
 }
 
-/// Zig's ELF linker rejects GCC 16 crt1.o's `.sframe` relocations, and LLD crashes the compiler unless LLVM produced the objects.
+/// Zig's ELF linker rejects GCC 16 crt1.o's `.sframe` relocations, and LLD
+/// crashes the compiler unless LLVM produced the objects.
 fn linkThroughLlvmOnLinux(compile: *std.Build.Step.Compile) void {
     if (compile.rootModuleTarget().os.tag == .linux) {
         compile.use_llvm = true;
@@ -84,8 +85,8 @@ fn webglModuleOptions(b: *std.Build, target: std.Build.ResolvedTarget, optimize:
     return .{ .root_source_file = b.path("src/root.zig"), .target = target, .optimize = optimize, .imports = imports };
 }
 
-/// Core's options, each passed on only when given: core instantiated with other options is a
-/// second `zui` module, whose types match no one else's.
+/// Core's options, each passed on only when given: core instantiated with other
+/// options is a second `zui` module, whose types match no one else's.
 const CoreOptions = struct {
     debug: ?bool,
     sanitize_thread: ?bool,

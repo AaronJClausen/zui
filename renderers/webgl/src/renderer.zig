@@ -5,10 +5,11 @@ const zui_glyphs = @import("zui_glyphs");
 const zui_gpu_renderer = @import("zui_gpu_renderer");
 const zui_gpu_webgl = @import("zui_gpu_webgl");
 
-/// The browser's renderer: `zui_gpu_renderer` on `zui_gpu_webgl.WebGl2`, drawing into the
-/// canvas a `.web` surface names, which the page must first register with `registerCanvas(id, canvas)`.
-/// Frames submitted while the browser has taken the WebGL context away are dropped, and
-/// attaching the surface again restarts the backend.
+/// The browser's renderer: `zui_gpu_renderer` on `zui_gpu_webgl.WebGl2`,
+/// drawing into the canvas a `.web` surface names, which the page must first
+/// register with `registerCanvas(id, canvas)`. Frames submitted while the
+/// browser has taken the WebGL context away are dropped, and attaching the
+/// surface again restarts the backend.
 ///
 /// ```zig
 /// const Ui = zui.Context(zui_app.contextConfig(zui_webgl.Renderer, .{ .Text = zui_truetype.Text }));
@@ -20,7 +21,8 @@ const zui_gpu_webgl = @import("zui_gpu_webgl");
 /// ```
 pub const Renderer = RendererWith(.{ .backends = &.{zui_gpu_webgl.WebGl2}, .materials = &.{zui_gpu.pipelines.patternMaterial(.color)} });
 
-/// `Renderer` built with other `options`, such as the application's `.materials`.
+/// `Renderer` built with other `options`, such as the application's
+/// `.materials`.
 ///
 /// ```zig
 /// const Renderer = zui_webgl.RendererWith(.{ .backends = &.{zui_gpu_webgl.WebGl2}, .materials = &.{aurora} });
@@ -47,8 +49,8 @@ pub fn RendererWith(comptime options: zui_gpu_renderer.Options) type {
         frames_dropped_while_lost: u32 = 0,
         restarts_after_loss: u32 = 0,
 
-        /// Starts the first backend that starts, on `setup.surface`'s canvas when it names one.
-        /// `text` must outlive the renderer.
+        /// Starts the first backend that starts, on `setup.surface`'s canvas
+        /// when it names one. `text` must outlive the renderer.
         pub fn init(self: *Self, setup: zui.RendererSetup, text: anytype) !void {
             self.* = .{ .fonts = .of(text) };
             try self.drawing.init(setup, &self.fonts);
@@ -87,7 +89,8 @@ pub fn RendererWith(comptime options: zui_gpu_renderer.Options) type {
             self.drawing.zuiDetachSurface(surface);
         }
 
-        /// An image of `pixels`, sRGB-encoded with straight alpha, until `destroyImage`.
+        /// An image of `pixels`, sRGB-encoded with straight alpha, until
+        /// `destroyImage`.
         pub fn makeImage(self: *Self, pixels: zui_gpu.ImagePixels) !zui_gpu.Image {
             return self.drawing.makeImage(pixels);
         }
@@ -122,12 +125,14 @@ pub fn RendererWith(comptime options: zui_gpu_renderer.Options) type {
             return self.drawing.zuiStreamReport(stream);
         }
 
-        /// Since `init`: frames whose scene left a command out, plus backdrop blurs drawn as their tint alone.
+        /// Since `init`: frames whose scene left a command out, plus backdrop
+        /// blurs drawn as their tint alone.
         pub fn sceneOverflows(self: *const Self) u32 {
             return self.drawing.frames_over_scene_capacity +% self.drawing.backdrop_blurs_lowered;
         }
 
-        /// Since `init`: frames that left glyphs out because the atlas was full, plus glyphs it could not take.
+        /// Since `init`: frames that left glyphs out because the atlas was
+        /// full, plus glyphs it could not take.
         pub fn glyphOverflows(self: *const Self) u32 {
             return self.drawing.glyphOverflows();
         }
