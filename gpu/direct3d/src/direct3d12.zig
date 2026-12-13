@@ -12,6 +12,8 @@ const Pipeline = zui_gpu.Pipeline;
 const Swapchain = zui_gpu.Swapchain;
 const PixelRegion = zui_gpu.PixelRegion;
 const resource_state = d3d12.resource_state;
+const validation = zui_gpu.validation;
+const Table = validation.Table;
 
 const frame_wait_milliseconds = 5000;
 const max_texture_side = 16384;
@@ -52,7 +54,7 @@ pub const Direct3D12 = struct {
     queue: ?*d3d12.CommandQueue = null,
     /// Null unless sharing.
     producer_queue: ?*d3d12.CommandQueue = null,
-    shared_fences: []?FenceObject = &.{},
+    shared_fences: Table(.fence, FenceObject) = .{},
     fence: ?*d3d12.Fence = null,
     fence_event: ?d3d12.Event = null,
     command_list: ?*d3d12.GraphicsCommandList = null,
@@ -67,10 +69,10 @@ pub const Direct3D12 = struct {
     current_frame: usize = 0,
     recording: ?Recording = null,
     last_signaled: u64 = 0,
-    textures: []?TextureObject = &.{},
-    buffers: []?BufferObject = &.{},
-    pipeline_states: []?PipelineObject = &.{},
-    swapchains: []?SwapchainObject = &.{},
+    textures: Table(.texture, TextureObject) = .{},
+    buffers: Table(.buffer, BufferObject) = .{},
+    pipeline_states: Table(.pipeline, PipelineObject) = .{},
+    swapchains: Table(.swapchain, SwapchainObject) = .{},
     retired: []Retired = &.{},
     retired_count: usize = 0,
     capacities: zui_gpu.Capacities = .{},
@@ -285,11 +287,11 @@ pub const Direct3D12 = struct {
         d3d12.release(debug.?);
     }
 
-    fn makeDevice(self: *Self, power: zui_gpu.PowerPreference, validation: bool) zui_gpu.StartError!void {
+    fn makeDevice(self: *Self, power: zui_gpu.PowerPreference, debug_layer_requested: bool) zui_gpu.StartError!void {
         const library = &self.library.?;
         var factory: ?*d3d12.Factory6 = null;
-        var result = library.createFactory2(if (validation) d3d12.create_factory_debug else 0, &d3d12.Factory6.iid, @ptrCast(&factory));
-        if (!d3d12.succeeded(result) and validation) result = library.createFactory2(0, &d3d12.Factory6.iid, @ptrCast(&factory));
+        var result = library.createFactory2(if (debug_layer_requested) d3d12.create_factory_debug else 0, &d3d12.Factory6.iid, @ptrCast(&factory));
+        if (!d3d12.succeeded(result) and debug_layer_requested) result = library.createFactory2(0, &d3d12.Factory6.iid, @ptrCast(&factory));
         if (!d3d12.succeeded(result)) {
             self.message.set("DXGI 1.6 did not start (0x{x:0>8})", .{d3d12.bitsOf(result)});
             return error.DriverMissing;
@@ -332,20 +334,14 @@ pub const Direct3D12 = struct {
 
     fn reserveTables(self: *Self, gpa: Allocator, shares: bool) Allocator.Error!void {
         const capacities = self.capacities;
-        self.textures = try reserveTable(TextureObject, gpa, capacities.textures);
-        self.buffers = try reserveTable(BufferObject, gpa, capacities.buffers);
-        self.pipeline_states = try reserveTable(PipelineObject, gpa, capacities.pipelines);
-        self.swapchains = try reserveTable(SwapchainObject, gpa, capacities.swapchains);
+        self.textures = try .reserve(gpa, capacities.textures);
+        self.buffers = try .reserve(gpa, capacities.buffers);
+        self.pipeline_states = try .reserve(gpa, capacities.pipelines);
+        self.swapchains = try .reserve(gpa, capacities.swapchains);
         self.frames = try gpa.alloc(Frame, @max(1, capacities.frames_in_flight));
         @memset(self.frames, .{});
-        self.shared_fences = try reserveTable(FenceObject, gpa, if (shares) capacities.fences else 0);
-        self.retired = try gpa.alloc(Retired, @as(usize, capacities.textures) + capacities.buffers + self.shared_fences.len + @as(usize, capacities.swapchains) * (window_buffer_count + 1) + 1);
-    }
-
-    fn reserveTable(comptime Entry: type, gpa: Allocator, capacity: u32) Allocator.Error![]?Entry {
-        const table = try gpa.alloc(?Entry, capacity);
-        @memset(table, null);
-        return table;
+        self.shared_fences = try .reserve(gpa, if (shares) capacities.fences else 0);
+        self.retired = try gpa.alloc(Retired, @as(usize, capacities.textures) + capacities.buffers + self.shared_fences.entries.len + @as(usize, capacities.swapchains) * (window_buffer_count + 1) + 1);
     }
 
     fn makeQueue(self: *Self) zui_gpu.StartError!void {
@@ -461,13 +457,13 @@ pub const Direct3D12 = struct {
         }
         if (self.device_state == .running) self.waitFor(self.last_signaled) catch {};
         for (self.retired[0..self.retired_count]) |retired| d3d12.release(retired.object);
-        for (self.textures) |held| if (held) |texture| d3d12.release(texture.tracked.resource);
-        for (self.swapchains) |*held| if (held.*) |*swapchain| switch (swapchain.images) {
+        for (self.textures.entries) |held| if (held) |texture| d3d12.release(texture.tracked.resource);
+        for (self.swapchains.entries) |*held| if (held.*) |*swapchain| switch (swapchain.images) {
             .offscreen => |image| d3d12.release(image.tracked.resource),
             .window => |*window| window.release(),
         };
-        for (self.buffers) |held| if (held) |buffer| d3d12.release(buffer.tracked.resource);
-        for (self.pipeline_states) |held| if (held) |pipeline| d3d12.release(pipeline.state);
+        for (self.buffers.entries) |held| if (held) |buffer| d3d12.release(buffer.tracked.resource);
+        for (self.pipeline_states.entries) |held| if (held) |pipeline| d3d12.release(pipeline.state);
         if (self.unbound_uniforms) |resource| d3d12.release(resource);
         if (self.upload) |mapped| d3d12.release(mapped.resource);
         if (self.readback) |mapped| d3d12.release(mapped.resource);
@@ -477,7 +473,7 @@ pub const Direct3D12 = struct {
         if (self.root_signature) |signature| d3d12.release(signature);
         if (self.command_list) |list| d3d12.release(list);
         for (self.frames) |frame| if (frame.allocator) |allocator| d3d12.release(allocator);
-        for (self.shared_fences) |held| if (held) |shared| d3d12.release(shared.fence);
+        for (self.shared_fences.entries) |held| if (held) |shared| d3d12.release(shared.fence);
         if (self.fence) |fence| d3d12.release(fence);
         if (self.fence_event) |event| event.destroy();
         if (self.producer_queue) |queue| d3d12.release(queue);
@@ -487,13 +483,13 @@ pub const Direct3D12 = struct {
         if (self.factory) |factory| d3d12.release(factory);
         if (self.window_library) |*library| library.unload();
         if (self.library) |*library| library.unload();
-        gpa.free(self.textures);
-        gpa.free(self.buffers);
-        gpa.free(self.pipeline_states);
-        gpa.free(self.swapchains);
+        self.textures.deinit(gpa);
+        self.buffers.deinit(gpa);
+        self.pipeline_states.deinit(gpa);
+        self.swapchains.deinit(gpa);
         gpa.free(self.frames);
         gpa.free(self.retired);
-        gpa.free(self.shared_fences);
+        self.shared_fences.deinit(gpa);
     }
 
     /// Why the last failed call did; valid until the next call.
@@ -531,21 +527,19 @@ pub const Direct3D12 = struct {
     pub fn zuiCreateFence(self: *Self, fence: zui_gpu.Fence) zui_gpu.ResourceError!void {
         try self.expectRunning();
         if (self.producer_queue == null) return error.Unsupported;
-        const slot = self.fenceSlot(fence);
-        if (slot.* != null) violation("fence {d} is made twice", .{@intFromEnum(fence)});
+        const slot = self.shared_fences.vacantSlot(fence).foundOr(refuse);
         var made: ?*d3d12.Fence = null;
         try self.resourceCheck(self.device.?.createFence(&made));
         slot.* = .{ .fence = made.? };
     }
 
     pub fn zuiDestroyFence(self: *Self, fence: zui_gpu.Fence) void {
-        const held = self.fenceAt(fence).*;
-        self.fenceSlot(fence).* = null;
+        const held = self.shared_fences.remove(fence).foundOr(refuse);
         self.retireObject(d3d12.Unknown.of(held.fence), held.last_use);
     }
 
     pub fn zuiFenceCompleted(self: *Self, fence: zui_gpu.Fence) u64 {
-        return self.fenceAt(fence).fence.completedValue();
+        return self.shared_fences.at(fence).foundOr(refuse).fence.completedValue();
     }
 
     pub fn zuiNativeDevice(self: *Self) zui_gpu.NativeDevice {
@@ -553,34 +547,20 @@ pub const Direct3D12 = struct {
     }
 
     pub fn zuiNativeTexture(self: *Self, texture: Texture) zui_gpu.NativeTexture {
-        return .{ .texture = @intFromPtr(self.textureAt(texture).tracked.resource) };
+        return .{ .texture = @intFromPtr(self.textures.at(texture).foundOr(refuse).tracked.resource) };
     }
 
     pub fn zuiNativeFence(self: *Self, fence: zui_gpu.Fence) u64 {
-        return @intFromPtr(self.fenceAt(fence).fence);
+        return @intFromPtr(self.shared_fences.at(fence).foundOr(refuse).fence);
     }
 
     pub fn zuiProducerFinished(self: *Self, signal: zui_gpu.FenceValue, _: u64) bool {
         return self.zuiFenceCompleted(signal.fence) >= signal.value;
     }
 
-    fn fenceSlot(self: *const Self, fence: zui_gpu.Fence) *?FenceObject {
-        const index = @intFromEnum(fence);
-        if (index >= self.shared_fences.len) violation("fence {d} is past its capacity of {d}", .{ index, self.shared_fences.len });
-        return &self.shared_fences[index];
-    }
-
-    fn fenceAt(self: *const Self, fence: zui_gpu.Fence) *FenceObject {
-        if (self.fenceSlot(fence).*) |*held| return held;
-        violation("fence {d} was not made", .{@intFromEnum(fence)});
-    }
-
     pub fn zuiCreatePipeline(self: *Self, pipeline: Pipeline, description: *const zui_gpu.PipelineDescription) zui_gpu.PipelineError!void {
         try self.expectRunning();
-        const index = @intFromEnum(pipeline);
-        if (index >= self.pipeline_states.len) violation("pipeline {d} is past its capacity of {d}", .{ index, self.pipeline_states.len });
-        const slot = &self.pipeline_states[index];
-        if (slot.* != null) violation("pipeline {d} is made twice", .{index});
+        const slot = self.pipeline_states.vacantSlot(pipeline).foundOr(refuse);
         const code = description.codeFor(.hlsl) orelse return error.ShaderMissing;
         const inputs: []const d3d12.InputElementDesc = switch (description.instance_stride) {
             0 => &.{},
@@ -620,8 +600,7 @@ pub const Direct3D12 = struct {
 
     pub fn zuiCreateTexture(self: *Self, texture: Texture, description: zui_gpu.TextureDescription) zui_gpu.ResourceError!void {
         try self.expectRunning();
-        const slot = self.textureSlot(texture);
-        if (slot.* != null) violation("texture {d} is made twice", .{@intFromEnum(texture)});
+        const slot = self.textures.vacantSlot(texture).foundOr(refuse);
         if (!self.zuiCapabilities().allows(description)) return error.Unsupported;
         slot.* = try self.makeTexture(description, @intFromEnum(texture));
     }
@@ -648,8 +627,8 @@ pub const Direct3D12 = struct {
 
     pub fn zuiWriteTexture(self: *Self, texture: Texture, region: PixelRegion, texels: []const u8) zui_gpu.WriteError!void {
         try self.expectRunning();
-        const held = self.textureAt(texture);
-        expectRegion(held.description.size, held.description.format, region, texels.len);
+        const held = self.textures.at(texture).foundOr(refuse);
+        if (validation.regionViolation(region, held.description.size, held.description.format, texels.len)) |reason| refuse(reason);
         try self.countStaged(texels.len);
         if (region.width == 0 or region.height == 0) return;
         const format = held.description.format;
@@ -682,17 +661,13 @@ pub const Direct3D12 = struct {
     }
 
     pub fn zuiDestroyTexture(self: *Self, texture: Texture) void {
-        const held = self.textureAt(texture).*;
-        self.textures[@intFromEnum(texture)] = null;
+        const held = self.textures.remove(texture).foundOr(refuse);
         self.retire(held.tracked);
     }
 
     pub fn zuiCreateBuffer(self: *Self, buffer: Buffer, description: zui_gpu.BufferDescription) zui_gpu.ResourceError!void {
         try self.expectRunning();
-        const index = @intFromEnum(buffer);
-        if (index >= self.buffers.len) violation("buffer {d} is past its capacity of {d}", .{ index, self.buffers.len });
-        const slot = &self.buffers[index];
-        if (slot.* != null) violation("buffer {d} is made twice", .{index});
+        const slot = self.buffers.vacantSlot(buffer).foundOr(refuse);
         if (description.size == 0) return error.Unsupported;
         // A constant buffer is read as far as its block reaches, past the range bound, and a read past the resource is undefined.
         const size: u64 = switch (description.use) {
@@ -706,9 +681,8 @@ pub const Direct3D12 = struct {
 
     pub fn zuiWriteBuffer(self: *Self, buffer: Buffer, offset: u32, bytes: []const u8) zui_gpu.WriteError!void {
         try self.expectRunning();
-        const held = self.bufferAt(buffer);
-        const size = held.description.size;
-        if (offset > size or bytes.len > size - offset) violation("a write of {d} bytes at {d} into buffer {d} of {d}", .{ bytes.len, offset, @intFromEnum(buffer), size });
+        const held = self.buffers.at(buffer).foundOr(refuse);
+        if (validation.writeViolation(buffer, held.description.size, offset, bytes.len)) |reason| refuse(reason);
         try self.countStaged(bytes.len);
         var written: usize = 0;
         while (written < bytes.len) {
@@ -733,8 +707,7 @@ pub const Direct3D12 = struct {
     }
 
     pub fn zuiDestroyBuffer(self: *Self, buffer: Buffer) void {
-        const held = self.bufferAt(buffer).*;
-        self.buffers[@intFromEnum(buffer)] = null;
+        const held = self.buffers.remove(buffer).foundOr(refuse);
         self.retire(held.tracked);
     }
 
@@ -742,9 +715,7 @@ pub const Direct3D12 = struct {
     pub fn zuiCreateSwapchain(self: *Self, swapchain: Swapchain, surface: zui.Surface, description: zui_gpu.SwapchainDescription) zui_gpu.SwapchainError!void {
         try self.expectRunning();
         const index = @intFromEnum(swapchain);
-        if (index >= self.swapchains.len) violation("swapchain {d} is past its capacity of {d}", .{ index, self.swapchains.len });
-        const slot = &self.swapchains[index];
-        if (slot.* != null) violation("swapchain {d} is made twice", .{index});
+        const slot = self.swapchains.vacantSlot(swapchain).foundOr(refuse);
         const images: SwapchainImages = switch (surface.kind()) {
             .offscreen => .{ .offscreen = try self.makeSwapchainImage(description, index) },
             .win32 => .{ .window = try self.makeWindowSwapchain(surface.path.native_window.win32.hwnd, description, index) },
@@ -770,7 +741,7 @@ pub const Direct3D12 = struct {
     }
 
     fn firstSwapchainDescriptor(self: *const Self, index: usize) u32 {
-        return @intCast(self.textures.len + index * window_buffer_count);
+        return @intCast(self.textures.entries.len + index * window_buffer_count);
     }
 
     fn makeWindowSwapchain(self: *Self, window: d3d12.Handle, description: zui_gpu.SwapchainDescription, index: usize) zui_gpu.SwapchainError!WindowSwapchain {
@@ -851,7 +822,7 @@ pub const Direct3D12 = struct {
     /// A size DXGI refuses keeps the old buffers, still drawn into.
     pub fn zuiResizeSwapchain(self: *Self, swapchain: Swapchain, size: [2]u32) zui_gpu.SwapchainError!void {
         try self.expectRunning();
-        const held = self.swapchainAt(swapchain);
+        const held = self.swapchains.at(swapchain).foundOr(refuse);
         switch (held.images) {
             .offscreen => |*image| {
                 var description = held.description;
@@ -891,8 +862,7 @@ pub const Direct3D12 = struct {
     }
 
     pub fn zuiDestroySwapchain(self: *Self, swapchain: Swapchain) void {
-        const held = self.swapchainAt(swapchain).*;
-        self.swapchains[@intFromEnum(swapchain)] = null;
+        const held = self.swapchains.remove(swapchain).foundOr(refuse);
         switch (held.images) {
             .offscreen => |image| self.retire(image.tracked),
             .window => |window| {
@@ -913,7 +883,7 @@ pub const Direct3D12 = struct {
     /// `error.SurfaceLost`.
     pub fn zuiPresent(self: *Self, swapchain: Swapchain) zui_gpu.PresentError!void {
         try self.expectRunning();
-        const held = self.swapchainAt(swapchain);
+        const held = self.swapchains.at(swapchain).foundOr(refuse);
         switch (held.images) {
             .offscreen => held.presented += 1,
             .window => |*window| {
@@ -951,13 +921,13 @@ pub const Direct3D12 = struct {
     }
 
     pub fn presentedCount(self: *const Self, swapchain: Swapchain) u32 {
-        return self.swapchainAt(swapchain).presented;
+        return self.swapchains.at(swapchain).foundOr(refuse).presented;
     }
 
     /// A window's current buffer, before present.
     pub fn readSwapchain(self: *Self, swapchain: Swapchain, region: PixelRegion, into: []u8) zui_gpu.ReadError!void {
         try self.expectRunning();
-        const held = self.swapchainAt(swapchain);
+        const held = self.swapchains.at(swapchain).foundOr(refuse);
         const tracked = switch (held.images) {
             .offscreen => |*image| &image.tracked,
             .window => |*window| window.currentBuffer(),
@@ -967,14 +937,14 @@ pub const Direct3D12 = struct {
 
     pub fn zuiReadTexture(self: *Self, texture: Texture, region: PixelRegion, into: []u8) zui_gpu.ReadError!void {
         try self.expectRunning();
-        const held = self.textureAt(texture);
-        if (!held.description.uses.contains(.read_back)) violation("texture {d} is read back without .read_back", .{@intFromEnum(texture)});
+        const held = self.textures.at(texture).foundOr(refuse);
+        if (validation.readBackViolation(texture, held.description.uses)) |reason| refuse(reason);
         try self.readTexels(&held.tracked, held.description.size, held.description.format, region, into);
     }
 
     /// In bands of the readback buffer, each waited for.
     fn readTexels(self: *Self, tracked: *TrackedResource, size: [2]u32, format: zui_gpu.TextureFormat, region: PixelRegion, into: []u8) error{DeviceLost}!void {
-        expectRegion(size, format, region, into.len);
+        if (validation.regionViolation(region, size, format, into.len)) |reason| refuse(reason);
         if (region.width == 0 or region.height == 0) return;
         const row_bytes = region.width * format.bytesPerTexel();
         const row_pitch = std.mem.alignForward(u32, row_bytes, row_pitch_alignment);
@@ -1001,12 +971,12 @@ pub const Direct3D12 = struct {
 
     pub fn zuiExecute(self: *Self, passes: []const zui_gpu.Pass) zui_gpu.ExecuteError!void {
         try self.expectRunning();
-        if (passes.len > self.capacities.passes) violation("an execute of {d} passes, past its capacity of {d}", .{ passes.len, self.capacities.passes });
+        if (validation.passCountViolation(passes.len, self.capacities)) |reason| refuse(reason);
         var draw_count: usize = 0;
         for (passes) |*pass| {
             draw_count += pass.draws.len;
         }
-        if (draw_count > self.capacities.draws) violation("an execute of {d} draws, past its capacity of {d}", .{ draw_count, self.capacities.draws });
+        if (validation.drawCountViolation(draw_count, self.capacities)) |reason| refuse(reason);
         self.staged_bytes = 0;
         if (passes.len == 0 and self.recording == null) return;
         const list = try self.record();
@@ -1021,7 +991,7 @@ pub const Direct3D12 = struct {
         if (self.producer_queue == null) return;
         var barriers: Barriers = .{ .list = list };
         for (passes) |*pass| for (pass.draws) |*draw| for (draw.textures) |bound| {
-            const held = self.textureAt(bound orelse continue);
+            const held = self.textures.at(bound orelse continue).foundOr(refuse);
             if (held.description.uses.contains(.drawn_into)) barriers.transition(&held.tracked, resource_state.common, self.nextSignalValue());
         };
         barriers.flush();
@@ -1035,16 +1005,15 @@ pub const Direct3D12 = struct {
         for (pass.draws) |*draw| {
             for (draw.textures) |bound| {
                 const texture = bound orelse continue;
-                const held = self.textureAt(texture);
-                if (!held.description.uses.contains(.sampled)) violation("texture {d} is sampled without .sampled", .{@intFromEnum(texture)});
-                if (&held.tracked == target.tracked) violation("texture {d} is sampled by the pass that draws into it", .{@intFromEnum(texture)});
+                const held = self.textures.at(texture).foundOr(refuse);
+                if (validation.samplingViolation(texture, held.description.uses, &held.tracked == target.tracked)) |reason| refuse(reason);
                 barriers.transition(&held.tracked, resource_state.shader_resource, use);
             }
             for (draw.uniforms) |bound| {
                 const range = bound orelse continue;
-                barriers.transition(&self.expectRange(range, .uniforms).tracked, resource_state.vertex_and_constant_buffer, use);
+                barriers.transition(&self.boundBuffer(range, .uniforms).tracked, resource_state.vertex_and_constant_buffer, use);
             }
-            if (draw.instances) |range| barriers.transition(&self.expectRange(range, .instances).tracked, resource_state.vertex_and_constant_buffer, use);
+            if (draw.instances) |range| barriers.transition(&self.boundBuffer(range, .instances).tracked, resource_state.vertex_and_constant_buffer, use);
         }
         barriers.flush();
         list.setRenderTarget(target.view);
@@ -1057,7 +1026,7 @@ pub const Direct3D12 = struct {
     }
 
     fn recordDraw(self: *Self, list: *d3d12.GraphicsCommandList, draw: *const zui_gpu.Draw, target: *const RenderTarget) void {
-        const pipeline = self.pipelineAt(draw.pipeline);
+        const pipeline = self.pipeline_states.at(draw.pipeline).foundOr(refuse);
         if (pipeline.target_format != target.format) violation("pipeline {d} draws {t} into a {t} target", .{ @intFromEnum(draw.pipeline), pipeline.target_format, target.format });
         const recording = &self.recording.?;
         if (recording.pipeline != pipeline.state) {
@@ -1065,18 +1034,18 @@ pub const Direct3D12 = struct {
             recording.pipeline = pipeline.state;
         }
         const scissor = draw.scissor orelse PixelRegion.whole(target.size);
-        if (!scissor.fitsIn(target.size)) violation("a scissor outside its target", .{});
+        if (validation.scissorViolation(scissor, target.size)) |reason| refuse(reason);
         list.setScissorRect(.{ .left = @intCast(scissor.x), .top = @intCast(scissor.y), .right = @intCast(scissor.x + scissor.width), .bottom = @intCast(scissor.y + scissor.height) });
         list.setGraphicsRootDescriptorTable(textures_parameter, self.textureTable(&draw.textures));
         for (draw.uniforms, 0..) |bound, binding| {
             const address = if (bound) |range| address: {
-                if (range.offset % zui_gpu.uniform_alignment != 0 or range.size > zui_gpu.max_uniform_range) violation("uniforms at {d}, {d} long", .{ range.offset, range.size });
-                break :address self.expectRange(range, .uniforms).address + range.offset;
+                if (validation.uniformsViolation(range)) |reason| refuse(reason);
+                break :address self.boundBuffer(range, .uniforms).address + range.offset;
             } else self.unbound_uniforms_address;
             list.setGraphicsRootConstantBufferView(@intCast(first_uniforms_parameter + binding), address);
         }
         if (pipeline.stride != 0) if (draw.instances) |range| {
-            const held = self.expectRange(range, .instances);
+            const held = self.boundBuffer(range, .instances);
             list.setVertexBuffer(.{ .BufferLocation = held.address + range.offset, .SizeInBytes = range.size, .StrideInBytes = pipeline.stride });
         };
         list.drawInstanced(draw.vertex_count, draw.instance_count);
@@ -1092,7 +1061,7 @@ pub const Direct3D12 = struct {
         std.debug.assert(recording.tables_used < heaps.tables_per_frame);
         const first = (self.current_frame * heaps.tables_per_frame + recording.tables_used) * zui_gpu.max_texture_bindings;
         for (textures, 0..) |bound, slot| {
-            const source = if (bound) |texture| self.textureAt(texture).descriptor else heaps.null_view;
+            const source = if (bound) |texture| self.textures.at(texture).foundOr(refuse).descriptor else heaps.null_view;
             self.device.?.copyDescriptor(heaps.shader_visible_cpu_start.offset(first + slot, heaps.view_increment), heaps.view(source));
         }
         recording.tables_used += 1;
@@ -1128,13 +1097,13 @@ pub const Direct3D12 = struct {
         try self.check(list.close(), "recording the commands");
         const value = self.nextSignalValue();
         for (passes) |*pass| for (pass.waits) |wait| {
-            const held = self.fenceAt(wait.fence);
+            const held = self.shared_fences.at(wait.fence).foundOr(refuse);
             held.last_use = value;
             try self.check(queue.wait(held.fence, wait.value), "waiting for a fence");
         };
         queue.execute(list);
         for (passes) |*pass| for (pass.signals) |signal| {
-            const held = self.fenceAt(signal.fence);
+            const held = self.shared_fences.at(signal.fence).foundOr(refuse);
             held.last_use = value;
             try self.check(queue.signal(held.fence, signal.value), "signalling a shared fence");
         };
@@ -1142,7 +1111,7 @@ pub const Direct3D12 = struct {
         self.last_signaled = value;
         self.frames[self.current_frame].submitted_value = value;
         self.current_frame = (self.current_frame + 1) % self.frames.len;
-        for (self.buffers) |*held| if (held.*) |*buffer| {
+        for (self.buffers.entries) |*held| if (held.*) |*buffer| {
             buffer.tracked.state = resource_state.common;
             buffer.tracked.written_since_barrier = false;
         };
@@ -1245,42 +1214,10 @@ pub const Direct3D12 = struct {
         self.staged_bytes += @intCast(byte_count);
     }
 
-    fn textureSlot(self: *const Self, texture: Texture) *?TextureObject {
-        const index = @intFromEnum(texture);
-        if (index >= self.textures.len) violation("texture {d} is past its capacity of {d}", .{ index, self.textures.len });
-        return &self.textures[index];
-    }
-
-    fn textureAt(self: *const Self, texture: Texture) *TextureObject {
-        if (self.textureSlot(texture).*) |*held| return held;
-        violation("texture {d} was not made", .{@intFromEnum(texture)});
-    }
-
-    fn bufferAt(self: *const Self, buffer: Buffer) *BufferObject {
-        const index = @intFromEnum(buffer);
-        if (index >= self.buffers.len) violation("buffer {d} is past its capacity of {d}", .{ index, self.buffers.len });
-        if (self.buffers[index]) |*held| return held;
-        violation("buffer {d} was not made", .{index});
-    }
-
-    fn pipelineAt(self: *const Self, pipeline: Pipeline) *const PipelineObject {
-        const index = @intFromEnum(pipeline);
-        if (index >= self.pipeline_states.len) violation("pipeline {d} is past its capacity of {d}", .{ index, self.pipeline_states.len });
-        if (self.pipeline_states[index]) |*held| return held;
-        violation("pipeline {d} was not made", .{index});
-    }
-
-    fn swapchainAt(self: *const Self, swapchain: Swapchain) *SwapchainObject {
-        const index = @intFromEnum(swapchain);
-        if (index >= self.swapchains.len) violation("swapchain {d} is past its capacity of {d}", .{ index, self.swapchains.len });
-        if (self.swapchains[index]) |*held| return held;
-        violation("swapchain {d} was not made", .{index});
-    }
-
     fn targetOf(self: *const Self, target: zui_gpu.Target) RenderTarget {
         switch (target) {
             .swapchain => |swapchain| {
-                const held = self.swapchainAt(swapchain);
+                const held = self.swapchains.at(swapchain).foundOr(refuse);
                 const size = held.description.size;
                 const format = swapchainTextureFormat(held.description.format);
                 return switch (held.images) {
@@ -1289,24 +1226,21 @@ pub const Direct3D12 = struct {
                 };
             },
             .texture => |texture| {
-                const held = self.textureAt(texture);
-                if (!held.description.uses.contains(.render_target)) violation("texture {d} is drawn into without .render_target", .{@intFromEnum(texture)});
+                const held = self.textures.at(texture).foundOr(refuse);
+                if (validation.renderTargetViolation(texture, held.description.uses)) |reason| refuse(reason);
                 return .{ .tracked = &held.tracked, .size = held.description.size, .format = held.description.format, .view = self.heaps.renderTarget(held.descriptor) };
             },
         }
     }
 
-    fn expectRange(self: *const Self, range: zui_gpu.BufferRange, use: zui_gpu.BufferUse) *BufferObject {
-        const held = self.bufferAt(range.buffer);
-        if (held.description.use != use) violation("buffer {d} holds {t}, not {t}", .{ @intFromEnum(range.buffer), held.description.use, use });
-        const size = held.description.size;
-        if (range.offset > size or range.size > size - range.offset) violation("a range past buffer {d}", .{@intFromEnum(range.buffer)});
+    fn boundBuffer(self: *const Self, range: zui_gpu.BufferRange, use: zui_gpu.BufferUse) *BufferObject {
+        const held = self.buffers.at(range.buffer).foundOr(refuse);
+        if (validation.rangeViolation(range, use, held.description)) |reason| refuse(reason);
         return held;
     }
 
-    fn expectRegion(size: [2]u32, format: zui_gpu.TextureFormat, region: PixelRegion, byte_count: usize) void {
-        if (!region.fitsIn(size)) violation("a region outside its texture", .{});
-        if (byte_count != region.byteCount(format)) violation("{d} bytes for a region of {d}", .{ byte_count, region.byteCount(format) });
+    fn refuse(reason: validation.Violation) noreturn {
+        violation("{f}", .{reason});
     }
 
     fn violation(comptime format: []const u8, arguments: anytype) noreturn {
