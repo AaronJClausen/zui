@@ -27,7 +27,7 @@ pub const Front = struct {
 /// What the port's weather station reads.
 pub const Weather = struct {
     wind_deciknots: u16 = 0,
-    gust_deciknots: u16 = 0,
+    gusting_wind_deciknots: u16 = 0,
     direction_degrees: u16 = 0,
     waves_centimetres: u16 = 0,
 };

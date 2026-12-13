@@ -107,7 +107,7 @@ pub const Recorded = struct {
             .metres_to_quay = metresToQuay(vessel.*),
             .closing_millimetres_per_second = if (vessel.phase == .berthing or vessel.phase == .working) vessel.closing_speed_millimetres_per_second else 0,
             .tugs_fast = vessel.tugs_fast,
-            .gust = model.weather.gust_deciknots,
+            .gust = model.weather.gusting_wind_deciknots,
         };
     }
 };
@@ -288,9 +288,9 @@ pub fn Using(comptime kit: type) type {
                             .vessel = event.vessel,
                             .berth = if (snapshot.vesselBySerial(event.vessel)) |struck| struck.berth orelse 0 else 0,
                             .impact_millimetres_per_second = @intCast(@max(0, event.value)),
-                            .wind_deciknots = snapshot.weather.gust_deciknots,
+                            .wind_deciknots = snapshot.weather.gusting_wind_deciknots,
                         },
-                        .breaker_tripped => .{ .at = event.at, .kind = .breaker_trip, .wind_deciknots = snapshot.weather.gust_deciknots },
+                        .breaker_tripped => .{ .at = event.at, .kind = .breaker_trip, .wind_deciknots = snapshot.weather.gusting_wind_deciknots },
                         else => continue,
                     };
                     self.live[self.live_count] = incident;

@@ -715,7 +715,7 @@ pub fn Port(comptime capacity: Capacity) type {
             var hasher = std.hash.Wyhash.init(port.scenario.seed);
             const hash = HashWriter{ .hasher = &hasher };
             hash.ints(.{ port.now, port.tick, port.next_serial, port.next_arrival_at, port.tugs_in_use, port.pilots_in_use, port.grid.load_kilowatts, port.grid.breaker_open_until, port.events.written, port.telemetry.written, port.incident_count, port.refused_vessels, port.refused_commands });
-            hash.ints(.{ port.weather.wind_deciknots, port.weather.gust_deciknots, port.weather.waves_centimetres, @intFromBool(port.grid.cranes_throttled), @intFromBool(port.crane_shift_paused), @intFromBool(port.grid.reefers_first), port.grid.shed_crane_bits });
+            hash.ints(.{ port.weather.wind_deciknots, port.weather.gusting_wind_deciknots, port.weather.waves_centimetres, @intFromBool(port.grid.cranes_throttled), @intFromBool(port.crane_shift_paused), @intFromBool(port.grid.reefers_first), port.grid.shed_crane_bits });
             for (port.vessels, port.vessel_in_use) |hashed, in_use| {
                 if (!in_use) continue;
                 hash.ints(.{ hashed.serial, @intFromEnum(hashed.phase), @intFromEnum(hashed.motion), hashed.position_decimetres[0], hashed.position_decimetres[1], hashed.distance_to_pilot_station_decimetres, hashed.speed_centimetres_per_second, hashed.estimated_eta, hashed.booked_eta, hashed.berth orelse 0xff, hashed.tugs_fast, hashed.berthing_distance_millimetres, hashed.closing_speed_millimetres_per_second, hashed.released, hashed.discharged, hashed.customs_holds, @intFromBool(hashed.damaged) });
@@ -830,7 +830,7 @@ pub fn Port(comptime capacity: Capacity) type {
                 .release_tug => |release| {
                     const releasing = port.vesselBySerial(release.vessel) orelse return port.refuse(release.vessel, .no_such_vessel);
                     if (releasing.tugs_fast == 0) return port.refuse(release.vessel, .wrong_phase);
-                    if (releasing.tugs_fast <= port.rules.minimumTugs(releasing.length_metres, port.weather.gust_deciknots)) return port.refuse(release.vessel, .too_few_tugs);
+                    if (releasing.tugs_fast <= port.rules.minimumTugs(releasing.length_metres, port.weather.gusting_wind_deciknots)) return port.refuse(release.vessel, .too_few_tugs);
                     releasing.tugs_fast -= 1;
                     port.tugs_in_use -= 1;
                     port.emit(.tug_released, releasing.serial, releasing.tugs_fast);
@@ -983,7 +983,7 @@ pub fn Port(comptime capacity: Capacity) type {
                 }
             }
             const gust = if (gusts == 0) 0 else port.randomness().uintAtMost(u32, gusts);
-            port.weather = .{ .wind_deciknots = @intCast(wind), .gust_deciknots = @intCast(wind + gust), .direction_degrees = direction, .waves_centimetres = @intCast(waves) };
+            port.weather = .{ .wind_deciknots = @intCast(wind), .gusting_wind_deciknots = @intCast(wind + gust), .direction_degrees = direction, .waves_centimetres = @intCast(waves) };
         }
 
         fn scheduleNextArrival(port: *Self) void {
@@ -1116,7 +1116,7 @@ pub fn Port(comptime capacity: Capacity) type {
                 const planned_berth = planned.berth orelse continue;
                 if (planned.estimated_eta > port.now + 2 * 3600) continue;
                 if (port.berths[planned_berth].occupant != 0 or port.berths[planned_berth].closed_until > port.now) continue;
-                const tugs = port.rules.minimumTugs(planned.length_metres, port.weather.gust_deciknots);
+                const tugs = port.rules.minimumTugs(planned.length_metres, port.weather.gusting_wind_deciknots);
                 if (port.tugs_in_use + tugs > tug_count or port.weather.wind_deciknots > port.rules.berthing_wind_limit_deciknots) continue;
                 port.clear(planned.serial, tugs, default_approach_speed);
             }
@@ -1236,7 +1236,7 @@ pub fn Port(comptime capacity: Capacity) type {
         fn bringAlongside(port: *Self, berthing: *Vessel) void {
             const berth_index = berthing.berth.?;
             const target = berth_plans[berth_index].centre_decimetres;
-            const wind: u64 = port.weather.gust_deciknots;
+            const wind: u64 = port.weather.gusting_wind_deciknots;
             const push = @as(u64, berthing.length_metres) * wind * wind / 100;
             const hold = @as(u64, berthing.tugs_fast) * tug_hold;
             const distance_left = berthing.berthing_distance_millimetres;
@@ -1267,7 +1267,7 @@ pub fn Port(comptime capacity: Capacity) type {
             if (impact > contact_speed_limit_millimetres_per_second) {
                 berthing.damaged = true;
                 port.berths[berth_index].closed_until = port.now + 18 * 3600;
-                port.recordIncident(.{ .at = port.now, .kind = .allision, .vessel = berthing.serial, .berth = berth_index, .impact_millimetres_per_second = impact, .wind_deciknots = port.weather.gust_deciknots });
+                port.recordIncident(.{ .at = port.now, .kind = .allision, .vessel = berthing.serial, .berth = berth_index, .impact_millimetres_per_second = impact, .wind_deciknots = port.weather.gusting_wind_deciknots });
                 port.emit(.allision, berthing.serial, @intCast(impact));
             }
             port.emit(.alongside, berthing.serial, berth_index);
@@ -1463,8 +1463,8 @@ pub fn Port(comptime capacity: Capacity) type {
                 const every: u32 = if (reporting.motion == .underway or reporting.phase == .berthing) 3 else 18;
                 if ((port.tick + reporting.serial) % every == 0) port.report(.ais, reporting.serial, reporting.position_decimetres[0], reporting.position_decimetres[1]);
             }
-            const stormy = port.weather.gust_deciknots > port.scenario.base_wind_deciknots + 60;
-            if (stormy or port.tick % 6 == 0) port.report(.weather, 0, port.weather.wind_deciknots, port.weather.gust_deciknots);
+            const stormy = port.weather.gusting_wind_deciknots > port.scenario.base_wind_deciknots + 60;
+            if (stormy or port.tick % 6 == 0) port.report(.weather, 0, port.weather.wind_deciknots, port.weather.gusting_wind_deciknots);
             if (port.tick % 6 == 3) port.report(.tide, 0, port.tideMillimetres(), @intFromBool(port.scenario.tide.isRising(port.now)));
             if (port.tick % 3 == 0) port.report(.grid, 0, @intCast(port.grid.load_kilowatts), @intCast(port.rules.grid_soft_cap_kilowatts));
             if (port.tick % 30 == 0) {
