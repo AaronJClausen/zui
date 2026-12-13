@@ -119,8 +119,8 @@ pub const GlyphExtent = struct {
 
     pub fn of(glyph: anytype, units_per_raster_pixel: f32) GlyphExtent {
         return .{
-            .left = @as(f32, @floatFromInt(glyph.offset[0])) * units_per_raster_pixel,
-            .top = @as(f32, @floatFromInt(glyph.offset[1])) * units_per_raster_pixel,
+            .left = @as(f32, @floatFromInt(glyph.offset_from_pen[0])) * units_per_raster_pixel,
+            .top = @as(f32, @floatFromInt(glyph.offset_from_pen[1])) * units_per_raster_pixel,
             .width = @as(f32, @floatFromInt(glyph.width)) * units_per_raster_pixel,
             .height = @as(f32, @floatFromInt(glyph.height)) * units_per_raster_pixel,
         };
@@ -152,7 +152,7 @@ pub fn GlyphQuads(comptime FontSource: type, comptime AtlasType: type) type {
             while (self.layout.next()) |placed| {
                 const glyph = self.atlas.find(.{ .font = placed.font, .pixel_size = self.pixel_size, .codepoint = placed.codepoint }) orelse continue;
                 if (glyph.width == 0) continue;
-                return .{ .pen_x = placed.x, .glyph = glyph };
+                return .{ .pen_x = placed.pen_x, .glyph = glyph };
             }
             return null;
         }
@@ -228,7 +228,7 @@ test "glyph coverage starts on whole pixels from the run's start, its baseline o
         if (placed.codepoint == ' ') continue;
         const quad = quads.next().?;
         const half_texel_units = 0.5 * quads.units_per_raster_pixel;
-        try std.testing.expectEqual(snapToPixel(bounds.x + placed.x, 2), quad.position.left + half_texel_units);
+        try std.testing.expectEqual(snapToPixel(bounds.x + placed.pen_x, 2), quad.position.left + half_texel_units);
         const coverage_bottom = quad.position.bottom - half_texel_units;
         try std.testing.expectEqual(@round(coverage_bottom * 2), coverage_bottom * 2);
         drawn += 1;

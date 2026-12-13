@@ -6,9 +6,8 @@ pub const FontId = u16;
 /// A glyph's number in its font.
 pub const GlyphId = u32;
 
-/// A font's vertical metrics, in font units. Sizes follow
-/// `ScaleForPixelHeight`: text of size 16 makes `ascent - descent` 16
-/// layout units tall.
+/// A font's vertical metrics, in font units; text of size 16 makes
+/// `ascent - descent` 16 layout units tall.
 pub const FontMetrics = struct {
     /// Above the baseline.
     ascent: f32,
@@ -32,8 +31,7 @@ pub const FontMetrics = struct {
 
 /// The pixels a glyph's coverage covers when it is rasterized at a size.
 pub const GlyphBox = struct {
-    /// From the pen on the baseline to the top-left corner, in pixels.
-    offset: [2]i32 = .{ 0, 0 },
+    offset_from_pen: [2]i32 = .{ 0, 0 },
     width: u32 = 0,
     height: u32 = 0,
 };

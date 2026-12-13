@@ -104,7 +104,7 @@ pub const PixelBox = struct {
 ///
 /// ```zig
 /// const scene = builder.scene();
-/// if (scene.glyph_atlas.changed) upload(&scene.glyph_atlas.texels);
+/// if (scene.glyph_atlas.texels_need_upload) upload(&scene.glyph_atlas.texels);
 /// for (scene.batches) |batch| {
 ///     bind(scene.textures, batch.textures());
 ///     const pipeline = if (batch.material_command) |index| materialPipeline(commands[index]) else drawing_pipeline;

@@ -23,7 +23,7 @@ builder.build(frame.commands(), frame.params, &text, .{ .corner_shapes = .initOn
 // or, when the commands draw paths, with their columns:
 builder.buildWithPaths(frame.commands(), frame.paths(), frame.params, &text, .{ .paths = true });
 const scene = builder.scene();
-if (scene.glyph_atlas.changed) upload(&scene.glyph_atlas.texels);
+if (scene.glyph_atlas.texels_need_upload) upload(&scene.glyph_atlas.texels);
 for (scene.batches) |batch| {
     bind(scene.textures, batch.textures());
     const pipeline = if (batch.material_command) |index| materialPipeline(frame.commands()[index]) else drawing_pipeline;
@@ -48,7 +48,7 @@ holds until the next `build`:
 | `transforms` | `to_device` and `to_local`, each an affine `[6]f32`, entry 0 the identity |
 | `textures` | the glyph atlas's page, each image handle and each content stream, in the order first drawn |
 | `batches` | runs of primitives one draw executes, each binding up to 8 textures, and `then`, a custom command to hand to the renderer before the next; a batch whose `material_command` is set holds one solid rectangle and binds no texture, and that command's material pipeline draws it in place of its fallback; one that `replaces` holds the hole of a stream's layer below, drawn with `replace` blending |
-| `glyph_atlas` | the `zui_glyphs.Atlas(.rg8)` the glyphs sample, kept between frames; whoever uploads it clears its `changed` |
+| `glyph_atlas` | the `zui_glyphs.Atlas(.rg8)` the glyphs sample, kept between frames; whoever uploads it clears its `texels_need_upload` |
 | `diagnostics` | what was left out, culled and lowered |
 
 Each command becomes primitives as SPEC.md §13.6.2's table says. The

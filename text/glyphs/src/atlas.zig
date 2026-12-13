@@ -39,8 +39,8 @@ pub const TexelLayout = enum {
 /// const atlas: *zui_glyphs.Atlas(.rgba8) = try .create(gpa);
 /// // Each frame, before drawing it:
 /// atlas.addFrameGlyphs(fonts, frame.commands(), pixels_per_unit);
-/// if (atlas.changed) upload(&atlas.texels);
-/// atlas.changed = false;
+/// if (atlas.texels_need_upload) upload(&atlas.texels);
+/// atlas.texels_need_upload = false;
 /// ```
 pub fn Atlas(comptime texel_layout: TexelLayout) type {
     return struct {
@@ -71,8 +71,7 @@ pub fn Atlas(comptime texel_layout: TexelLayout) type {
             y: u16 = 0,
             width: u16 = 0,
             height: u16 = 0,
-            /// From the pen on the baseline to the top-left corner, in pixels.
-            offset: [2]i16 = .{ 0, 0 },
+            offset_from_pen: [2]i16 = .{ 0, 0 },
         };
 
         const Slot = struct { key: Key, glyph: Glyph, last_used_frame: u32 };
@@ -87,13 +86,12 @@ pub fn Atlas(comptime texel_layout: TexelLayout) type {
         shelf_height: u32,
         coverage: [max_raster_side * max_raster_side]u8,
         scratch: [scratch_bytes]u8 align(16),
-        /// The texels changed since the renderer last uploaded them; it
-        /// clears this.
-        changed: bool,
+        /// The renderer clears this after uploading.
+        texels_need_upload: bool,
         /// Frames that needed more glyphs than the atlas holds; the ones
         /// that did not fit were left out.
         overflows: u32,
-        /// Glyphs left blank because the rasterizer ran out of scratch.
+        /// Glyphs left blank because the font system could not rasterize them.
         raster_refusals: u32,
         /// Glyphs left out because their box is wider or taller than
         /// `max_raster_side`. Each is kept as an empty glyph, so it is
@@ -126,7 +124,7 @@ pub fn Atlas(comptime texel_layout: TexelLayout) type {
             self.shelf_x = 0;
             self.shelf_y = 0;
             self.shelf_height = 0;
-            self.changed = true;
+            self.texels_need_upload = true;
             self.resets +%= 1;
         }
 
@@ -161,7 +159,7 @@ pub fn Atlas(comptime texel_layout: TexelLayout) type {
             var glyph: Glyph = .{
                 .width = @intCast(box.width),
                 .height = @intCast(box.height),
-                .offset = .{ @intCast(box.offset[0]), @intCast(box.offset[1]) },
+                .offset_from_pen = .{ @intCast(box.offset_from_pen[0]), @intCast(box.offset_from_pen[1]) },
             };
             if (box.width != 0 and box.height != 0) {
                 const position = try self.place(box.width, box.height);
@@ -170,7 +168,7 @@ pub fn Atlas(comptime texel_layout: TexelLayout) type {
                 @memset(self.coverage[0 .. box.width * box.height], 0);
                 if (!fonts.rasterize(key.font, glyph_index, pixel_size, box, &self.coverage, box.width, &self.scratch)) self.raster_refusals += 1;
                 self.copyCoverage(glyph);
-                self.changed = true;
+                self.texels_need_upload = true;
             }
             self.insert(key, glyph);
             return glyph;
@@ -288,17 +286,17 @@ test "a glyph is rasterized once, into texels of the layout asked for" {
     const atlas = try Atlas(.rgba8).create(std.testing.allocator);
     defer atlas.destroy(std.testing.allocator);
     const fonts = Fonts.of(&BoxFonts{});
-    atlas.changed = false;
+    atlas.texels_need_upload = false;
     const glyph = try atlas.findOrAdd(fonts, .{ .font = 0, .pixel_size = 20, .codepoint = 'W' });
-    try std.testing.expect(atlas.changed);
+    try std.testing.expect(atlas.texels_need_upload);
     try std.testing.expectEqual([4]u8{ 255, 255, 255, 255 }, atlas.texels[@as(usize, glyph.y) * 1024 + glyph.x]);
     try std.testing.expectEqual([4]u8{ 0, 0, 0, 0 }, atlas.texels[0]);
-    atlas.changed = false;
+    atlas.texels_need_upload = false;
     try std.testing.expectEqual(glyph, try atlas.findOrAdd(fonts, .{ .font = 0, .pixel_size = 20, .codepoint = 'W' }));
-    try std.testing.expect(!atlas.changed);
+    try std.testing.expect(!atlas.texels_need_upload);
     const space = try atlas.findOrAdd(fonts, .{ .font = 0, .pixel_size = 20, .codepoint = ' ' });
     try std.testing.expectEqual(0, space.width);
-    try std.testing.expect(!atlas.changed);
+    try std.testing.expect(!atlas.texels_need_upload);
 }
 
 const TestCommand = struct {
@@ -333,7 +331,7 @@ const SquareFonts = struct {
 
     pub fn glyphBox(self: *const SquareFonts, _: FontId, glyph: fonts_.GlyphId, _: f32) fonts_.GlyphBox {
         const square_side = if (self.oversize_codepoint != null and glyph == self.oversize_codepoint.?) Atlas(.rg8).max_raster_side + 1 else self.square_side;
-        return .{ .offset = .{ 0, -@as(i32, @intCast(square_side)) }, .width = square_side, .height = square_side };
+        return .{ .offset_from_pen = .{ 0, -@as(i32, @intCast(square_side)) }, .width = square_side, .height = square_side };
     }
 
     pub fn rasterize(self: *const SquareFonts, _: FontId, _: fonts_.GlyphId, _: f32, box: fonts_.GlyphBox, coverage: []u8, stride: usize, _: []align(16) u8) bool {
@@ -384,9 +382,9 @@ test "a glyph too large for the atlas is left out alone, and is not measured aga
     while (quads.next()) |_| drawn += 1;
     try std.testing.expectEqual(2, drawn);
 
-    atlas.changed = false;
+    atlas.texels_need_upload = false;
     atlas.addFrameGlyphs(fonts, &commands, 1);
-    try std.testing.expect(!atlas.changed);
+    try std.testing.expect(!atlas.texels_need_upload);
     try std.testing.expectEqual(4, rasterizations);
     try std.testing.expectEqual(1, atlas.oversize_glyphs);
 }
@@ -403,9 +401,9 @@ test "a frame needing more glyphs than fit keeps what fit, and the next does not
     try std.testing.expectEqual(1, atlas.overflows);
     try std.testing.expectEqual(9, rasterizations);
 
-    atlas.changed = false;
+    atlas.texels_need_upload = false;
     atlas.addFrameGlyphs(Fonts.of(&square_fonts), &commands, 1);
-    try std.testing.expect(!atlas.changed);
+    try std.testing.expect(!atlas.texels_need_upload);
     try expectGlyphWidth(atlas, "ABCDEFGHI", 300);
     try std.testing.expectEqual(2, atlas.overflows);
     try std.testing.expectEqual(9, rasterizations);

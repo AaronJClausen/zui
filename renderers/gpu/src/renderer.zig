@@ -674,7 +674,7 @@ pub fn Renderer(comptime options: Options) type {
 
         /// At least what `writeScene` and `recordPasses` write.
         fn sceneBytes(self: *const Self, scene: anytype) u64 {
-            const atlas_bytes: u64 = if (scene.glyph_atlas.changed or !self.glyph_atlas_written) glyph_atlas_bytes else 0;
+            const atlas_bytes: u64 = if (scene.glyph_atlas.texels_need_upload or !self.glyph_atlas_written) glyph_atlas_bytes else 0;
             return atlas_bytes + std.mem.sliceAsBytes(scene.clips).len + std.mem.sliceAsBytes(scene.transforms).len + std.mem.sliceAsBytes(scene.primitives).len + uniform_bytes_capacity;
         }
 
@@ -699,10 +699,10 @@ pub fn Renderer(comptime options: Options) type {
             const gpu = &self.gpu;
             const tables = self.tables.?;
             const atlas = self.scene_memory.?.glyph_atlas;
-            if (atlas.changed or !self.glyph_atlas_written) {
+            if (atlas.texels_need_upload or !self.glyph_atlas_written) {
                 const texels = std.mem.sliceAsBytes(&atlas.texels);
                 try gpu.writeTexture(tables.glyph_atlas, .whole(.{ glyph_atlas_side, glyph_atlas_side }), texels);
-                atlas.changed = false;
+                atlas.texels_need_upload = false;
                 self.glyph_atlas_written = true;
                 counts.bytes_uploaded += texels.len;
             }

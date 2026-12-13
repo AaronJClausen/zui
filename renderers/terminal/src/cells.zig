@@ -219,7 +219,7 @@ fn drawText(buffer: *CellBuffer, area: CellRect, clip: CellRect, cells_per_unit:
     const row = area.top;
     var glyphs = zui_glyphs.layOut({}, content, style, .{ .cells = units_per_cell }).?;
     while (glyphs.next()) |glyph| {
-        const column = area.left + roundToCell(glyph.x * cells_per_unit[0]);
+        const column = area.left + roundToCell(glyph.pen_x * cells_per_unit[0]);
         if (column >= clip.right) return;
         if (!clip.contains(column, row)) continue;
         const cell = buffer.at(column, row);
@@ -253,7 +253,7 @@ pub fn countTextLinesCutShort(whole_buffer: CellRect, frame: anytype) usize {
                 if (area.top < clip.top or area.top >= clip.bottom) continue;
                 var glyphs = zui_glyphs.layOut({}, text.content, text.style, .{ .cells = units_per_cell }).?;
                 while (glyphs.next()) |glyph| {
-                    const column = area.left + roundToCell(glyph.x * cells_per_unit[0]);
+                    const column = area.left + roundToCell(glyph.pen_x * cells_per_unit[0]);
                     if (column < clip.left or column >= clip.right) {
                         lines_cut_short += 1;
                         break;

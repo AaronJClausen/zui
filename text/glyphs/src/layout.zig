@@ -23,8 +23,7 @@ pub const PositionedGlyph = struct {
     codepoint: u21,
     /// The font's glyph for `codepoint`; in `.cells`, the codepoint.
     glyph: GlyphId,
-    /// From the start of the run, along its baseline, in layout units.
-    x: f32,
+    pen_x: f32,
 };
 
 /// The glyphs of a run, one after another from `next`, each advancing the
@@ -42,8 +41,7 @@ pub fn Layout(comptime FontSource: type) type {
         codepoints: Codepoints,
         spacing: Spacing,
         glyph_count: u32 = 0,
-        /// Font units the pen has moved, in `.pixel_grid`.
-        units: f32 = 0,
+        pen_font_units: f32 = 0,
 
         const Spacing = union(enum) {
             pixel_grid: FontMetrics,
@@ -59,7 +57,7 @@ pub fn Layout(comptime FontSource: type) type {
                     .pixel_grid => if (FontSource == void) unreachable else self.fonts.glyphIndex(self.font, codepoint),
                     .cells => codepoint,
                 },
-                .x = self.pen(),
+                .pen_x = self.pen(),
             };
             self.advancePen(codepoint);
             return placed;
@@ -86,7 +84,7 @@ pub fn Layout(comptime FontSource: type) type {
         fn pen(self: *const Self) f32 {
             const glyphs: f32 = @floatFromInt(self.glyph_count);
             return switch (self.spacing) {
-                .pixel_grid => |metrics| self.units * metrics.scaleFor(self.size) + glyphs * self.letter_spacing,
+                .pixel_grid => |metrics| self.pen_font_units * metrics.scaleFor(self.size) + glyphs * self.letter_spacing,
                 .cells => |cell_size| glyphs * (cell_size[0] + self.letter_spacing),
             };
         }
@@ -94,7 +92,7 @@ pub fn Layout(comptime FontSource: type) type {
         fn advancePen(self: *Self, codepoint: u21) void {
             if (self.spacing == .pixel_grid) {
                 if (FontSource == void) unreachable;
-                self.units += self.fonts.advance(self.font, codepoint);
+                self.pen_font_units += self.fonts.advance(self.font, codepoint);
             }
             self.glyph_count += 1;
         }
@@ -153,7 +151,7 @@ test "each glyph starts where the ones before it end, and the last ends at the e
     var layout = layOut(fonts, "Wi W", Key{ .font = 1, .letter_spacing = 1 }, .pixel_grid).?;
     var expected_x: f32 = 0;
     while (layout.next()) |glyph| {
-        try std.testing.expectApproxEqAbs(expected_x, glyph.x, 1e-4);
+        try std.testing.expectApproxEqAbs(expected_x, glyph.pen_x, 1e-4);
         try std.testing.expectEqual(@as(GlyphId, glyph.codepoint), glyph.glyph);
         expected_x += fonts.advance(1, glyph.codepoint) * BoxFonts.metrics.scaleFor(20) + 1;
     }
@@ -165,8 +163,8 @@ test "in cells every glyph is one cell wide, whatever its font, and the line one
     try std.testing.expectEqual([2]f32{ 4 * 16, 16 }, measure({}, "café", key, .{ .cells = .{ 8, 16 } }).?);
     try std.testing.expectEqual(measure({}, "ab", key, .{ .cells = .{ 8, 16 } }).?[0], measure({}, "a", key, .{ .cells = .{ 8, 16 } }).?[0] + measure({}, "b", key, .{ .cells = .{ 8, 16 } }).?[0]);
     var layout = layOut(&BoxFonts{}, "Wi", key, .{ .cells = .{ 8, 16 } }).?;
-    try std.testing.expectEqual(0, layout.next().?.x);
-    try std.testing.expectEqual(16, layout.next().?.x);
+    try std.testing.expectEqual(0, layout.next().?.pen_x);
+    try std.testing.expectEqual(16, layout.next().?.pen_x);
 }
 
 test "a font the fonts do not have, or no fonts on a pixel grid, lays nothing out" {

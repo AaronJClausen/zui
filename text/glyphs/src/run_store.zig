@@ -43,8 +43,6 @@ pub fn RunStore(comptime AtlasType: type) type {
         const Self = @This();
 
         pub const StoredGlyph = struct {
-            /// From the start of the run, along its baseline, in layout
-            /// units.
             pen_x: f32,
             extent: pixel_grid.GlyphExtent,
             glyph: AtlasType.Glyph,
@@ -238,7 +236,7 @@ pub fn RunStore(comptime AtlasType: type) type {
                     continue;
                 };
                 if (!storable or glyph.width == 0) continue;
-                self.glyphs[self.glyph_count] = .{ .pen_x = placed.x, .extent = .of(glyph, metrics.units_per_raster_pixel), .glyph = glyph };
+                self.glyphs[self.glyph_count] = .{ .pen_x = placed.pen_x, .extent = .of(glyph, metrics.units_per_raster_pixel), .glyph = glyph };
                 self.glyph_count += 1;
             }
             if (!complete) {
@@ -458,10 +456,10 @@ test "a warm frame lays no text out again, and its quads are glyphQuads'" {
     try std.testing.expectEqual(2, store.run_count);
 
     counting.advances = 0;
-    atlas.changed = false;
+    atlas.texels_need_upload = false;
     store.addFrameGlyphs(atlas, fonts, &commands, 1.5);
     try std.testing.expectEqual(0, counting.advances);
-    try std.testing.expect(!atlas.changed);
+    try std.testing.expect(!atlas.texels_need_upload);
     try std.testing.expectEqual(2, store.run_count);
     try std.testing.expectEqual(0, store.texts_not_stored);
     try expectQuadsOfGlyphQuads(&store, atlas, fonts, &commands, 1.5, 0);
@@ -566,7 +564,7 @@ const LargeSquareFonts = struct {
     }
 
     pub fn glyphBox(_: *const LargeSquareFonts, _: FontId, _: fonts_.GlyphId, _: f32) fonts_.GlyphBox {
-        return .{ .offset = .{ 0, -300 }, .width = 300, .height = 300 };
+        return .{ .offset_from_pen = .{ 0, -300 }, .width = 300, .height = 300 };
     }
 
     pub fn rasterize(_: *const LargeSquareFonts, _: FontId, _: fonts_.GlyphId, _: f32, _: fonts_.GlyphBox, _: []u8, _: usize, _: []align(16) u8) bool {

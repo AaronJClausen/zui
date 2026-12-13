@@ -34,7 +34,7 @@ pub const BoxFonts = struct {
         const scale = metrics.scaleFor(pixel_size);
         const height: u32 = @intFromFloat(@round(700 * scale));
         return .{
-            .offset = .{ 0, -@as(i32, @intCast(height)) },
+            .offset_from_pen = .{ 0, -@as(i32, @intCast(height)) },
             .width = @intFromFloat(@max(1, @round(self.advance(font, @intCast(glyph)) * scale * 0.8))),
             .height = height,
         };

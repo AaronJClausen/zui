@@ -81,7 +81,7 @@ pub const Face = struct {
         const top = pixelOf(@floor(@as(f32, @floatFromInt(-@as(i32, bounds.y_max))) * scale));
         const right = pixelOf(@ceil(@as(f32, @floatFromInt(bounds.x_max)) * scale));
         const bottom = pixelOf(@ceil(@as(f32, @floatFromInt(-@as(i32, bounds.y_min))) * scale));
-        return .{ .offset = .{ left, top }, .width = @intCast(@max(0, right - left)), .height = @intCast(@max(0, bottom - top)) };
+        return .{ .offset_from_pen = .{ left, top }, .width = @intCast(@max(0, right - left)), .height = @intCast(@max(0, bottom - top)) };
     }
 
     /// Writes the glyph's coverage in `box`, one byte per pixel, `stride`
@@ -109,7 +109,7 @@ pub const Face = struct {
         if (band_rows == 0) return false;
         const cells = allocator.alloc(f32, band_rows * raster.cellsPerRow(box.width)) catch return false;
         const decoded = outline.decode(&self.font, glyph, points, contour_ends) catch return false;
-        const placement: raster.Placement = .{ .scale = scale, .origin = .{ @floatFromInt(box.offset[0]), @floatFromInt(box.offset[1]) } };
+        const placement: raster.Placement = .{ .scale = scale, .origin = .{ @floatFromInt(box.offset_from_pen[0]), @floatFromInt(box.offset_from_pen[1]) } };
         raster.fill(decoded, placement, box.width, box.height, coverage, stride, cells);
         return true;
     }

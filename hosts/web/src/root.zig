@@ -433,7 +433,7 @@ test "TrueType text is a glyph primitive for each inked glyph, where the layout 
     while (layout.next()) |glyph| {
         if (glyph.codepoint == ' ') continue;
         try testing.expectEqual(zui_draw.Kind.glyph, glyphs[index].kind());
-        const pen = @round((10 + glyph.x) * demo_params.scale[0]);
+        const pen = @round((10 + glyph.pen_x) * demo_params.scale[0]);
         try testing.expect(@abs(glyphs[index].glyph.bounds[0] - pen) < 4);
         index += 1;
     }

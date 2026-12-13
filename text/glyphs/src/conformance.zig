@@ -128,7 +128,7 @@ fn drawnRun(text: anytype, run: []const u8, key: Key) FontsViolation!DrawnRun {
         const cluster: u32 = @intCast(laid_out.codepoints.index);
         const glyph = laid_out.next() orelse break;
         if (result.glyph_count == most_glyphs_of_a_run) return error.ShapedPastItsGlyphs;
-        result.glyphs[result.glyph_count] = .{ .glyph = glyph.glyph, .font = glyph.font, .cluster = cluster, .x = glyph.x };
+        result.glyphs[result.glyph_count] = .{ .glyph = glyph.glyph, .font = glyph.font, .cluster = cluster, .x = glyph.pen_x };
         result.glyph_count += 1;
     }
     result.size = laid_out.extent();
