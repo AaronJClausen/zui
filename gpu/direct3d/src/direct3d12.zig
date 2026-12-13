@@ -13,8 +13,6 @@ const Swapchain = zui_gpu.Swapchain;
 const PixelRegion = zui_gpu.PixelRegion;
 const resource_state = d3d12.resource_state;
 
-/// How long the backend waits for one of its own executes before the
-/// device is taken as lost.
 const frame_wait_milliseconds = 5000;
 const max_texture_side = 16384;
 const row_pitch_alignment = 256;
@@ -24,23 +22,13 @@ const max_shader_visible_descriptors = 1_000_000;
 const textures_parameter = 0;
 const window_buffer_count = 2;
 const first_uniforms_parameter = 1;
-/// Set to "warp" to skip the hardware adapters and draw on WARP, the
-/// software rasterizer every Windows has.
+/// Set to `warp` to use the WARP software rasterizer.
 pub const forced_adapter_variable = "ZUI_DIRECT3D12_ADAPTER";
 
 const color_inputs = inputElements(.color);
 const extended_color_inputs = inputElements(.extended_color);
 
-/// zui's GPU backend on Direct3D 12, which loads `d3d12.dll` and
-/// `dxgi.dll` at run time and links nothing of either. It draws into
-/// textures of its own, and an `offscreen` surface's swapchain is one; a
-/// `win32` window's is shown through DirectComposition, `dcomp.dll` also
-/// loaded at run time;
-/// each pipeline is made from its `hlsl` code, DXBC compiled ahead of
-/// time, through one root signature laid out as
-/// `zui_gpu.pipelines.direct3d_registers` says. Every object it makes is
-/// held in a table reserved at start and freed by `zuiStop`, and it waits
-/// only on its own fence.
+/// zui's GPU backend on Direct3D 12, its DLLs loaded at run time.
 ///
 /// ```zig
 /// var gpu: zui_gpu.Gpu(.{ zui_gpu_direct3d.Direct3D12, zui_gpu.Recording(.{}) }) = .{};
@@ -62,8 +50,7 @@ pub const Direct3D12 = struct {
     device: ?*d3d12.Device = null,
     info_queue: ?*d3d12.InfoQueue = null,
     queue: ?*d3d12.CommandQueue = null,
-    /// A direct queue for streams' producers; null unless the start asked
-    /// to share.
+    /// Null unless sharing.
     producer_queue: ?*d3d12.CommandQueue = null,
     shared_fences: []?FenceObject = &.{},
     fence: ?*d3d12.Fence = null,
@@ -71,37 +58,29 @@ pub const Direct3D12 = struct {
     command_list: ?*d3d12.GraphicsCommandList = null,
     root_signature: ?*d3d12.RootSignature = null,
     heaps: DescriptorHeaps = .{},
-    /// A region of `slot_bytes` for each frame, written while it records.
     upload: ?MappedBuffer = null,
     readback: ?MappedBuffer = null,
-    /// Zeros, at every uniform range a draw leaves unbound.
     unbound_uniforms: ?*d3d12.Resource = null,
     unbound_uniforms_address: u64 = 0,
     slot_bytes: u64 = 0,
     frames: []Frame = &.{},
     current_frame: usize = 0,
-    /// What the command list holds while it records into the current
-    /// frame; null while it is closed.
     recording: ?Recording = null,
     last_signaled: u64 = 0,
     textures: []?TextureObject = &.{},
     buffers: []?BufferObject = &.{},
     pipeline_states: []?PipelineObject = &.{},
     swapchains: []?SwapchainObject = &.{},
-    /// Resources destroyed while an execute that uses them may still run.
     retired: []Retired = &.{},
     retired_count: usize = 0,
     capacities: zui_gpu.Capacities = .{},
     staged_bytes: u32 = 0,
     adapter_name: [128 * 3]u8 = undefined,
     adapter_name_len: usize = 0,
-    /// Why the last call that failed did, with the debug layer's messages
-    /// where validation found it installed.
     message: Message = .{},
 
     const FenceObject = struct {
         fence: *d3d12.Fence,
-        /// The backend's fence value of the last execute that uses it.
         last_use: u64 = 0,
     };
 
@@ -138,7 +117,6 @@ pub const Direct3D12 = struct {
         render_target_increment: u32 = 0,
         view_increment: u32 = 0,
         tables_per_frame: u32 = 0,
-        /// The view of no texture, at each slot a draw leaves unbound.
         null_view: u32 = 0,
 
         fn renderTarget(heaps: *const DescriptorHeaps, descriptor: u32) d3d12.CpuDescriptorHandle {
@@ -150,26 +128,22 @@ pub const Direct3D12 = struct {
         }
     };
 
-    /// A resource with the state the commands recorded so far leave it
-    /// in.
-    const Tracked = struct {
+    const TrackedResource = struct {
         resource: *d3d12.Resource,
         state: d3d12.ResourceStates = resource_state.common,
         written_since_barrier: bool = false,
-        /// The fence value of the last execute that uses it.
         last_use: u64 = 0,
     };
 
     const TextureObject = struct {
         description: zui_gpu.TextureDescription,
-        tracked: Tracked,
-        /// Its views' index in the view and render target heaps.
+        tracked: TrackedResource,
         descriptor: u32,
     };
 
     const BufferObject = struct {
         description: zui_gpu.BufferDescription,
-        tracked: Tracked,
+        tracked: TrackedResource,
         address: u64,
     };
 
@@ -190,26 +164,22 @@ pub const Direct3D12 = struct {
         window: WindowSwapchain,
     };
 
-    /// Its parts are null only while it is made, or, for its buffers,
-    /// while they are resized.
+    /// Null only while made or resized.
     const WindowSwapchain = struct {
         window: d3d12.Handle,
         swapchain: ?*d3d12.SwapChain3 = null,
         composition: ?*d3d12.CompositionDevice = null,
         target: ?*d3d12.CompositionTarget = null,
         visual: ?*d3d12.CompositionVisual = null,
-        buffers: [window_buffer_count]?Tracked = @splat(null),
-        /// Its first buffer's view in the render target heap.
+        buffers: [window_buffer_count]?TrackedResource = @splat(null),
         first_descriptor: u32,
-        /// The window's client size when the swapchain was made or last
-        /// resized.
         client_size: [2]u32,
 
         fn currentIndex(window: *const WindowSwapchain) u32 {
             return window.swapchain.?.currentBackBufferIndex();
         }
 
-        fn currentBuffer(window: *WindowSwapchain) *Tracked {
+        fn currentBuffer(window: *WindowSwapchain) *TrackedResource {
             return &window.buffers[window.currentIndex()].?;
         }
 
@@ -228,13 +198,12 @@ pub const Direct3D12 = struct {
     };
 
     const RenderTarget = struct {
-        tracked: *Tracked,
+        tracked: *TrackedResource,
         size: [2]u32,
         format: zui_gpu.TextureFormat,
         view: d3d12.CpuDescriptorHandle,
     };
 
-    /// Transitions gathered and recorded together.
     const Barriers = struct {
         list: *d3d12.GraphicsCommandList,
         pending: [16]d3d12.ResourceBarrier = undefined,
@@ -251,7 +220,7 @@ pub const Direct3D12 = struct {
             barriers.count = 0;
         }
 
-        fn transition(barriers: *Barriers, tracked: *Tracked, after: d3d12.ResourceStates, use: u64) void {
+        fn transition(barriers: *Barriers, tracked: *TrackedResource, after: d3d12.ResourceStates, use: u64) void {
             tracked.last_use = use;
             if (tracked.state == after) return;
             barriers.add(.transition(tracked.resource, tracked.state, after));
@@ -259,7 +228,7 @@ pub const Direct3D12 = struct {
             tracked.written_since_barrier = false;
         }
 
-        fn prepareWrite(barriers: *Barriers, tracked: *Tracked, use: u64) void {
+        fn prepareWrite(barriers: *Barriers, tracked: *TrackedResource, use: u64) void {
             if (tracked.state == resource_state.copy_dest and tracked.written_since_barrier) {
                 // Two copies into one resource with no barrier between may land in either order.
                 barriers.add(.transition(tracked.resource, resource_state.copy_dest, resource_state.common));
@@ -270,12 +239,8 @@ pub const Direct3D12 = struct {
         }
     };
 
-    /// Where `StartOptions.validation` finds the debug layer installed, it
-    /// is enabled for the process and its messages are read into
-    /// `failureMessage()`; where it is not, the backend starts without it.
-    /// `StartOptions.power` orders the hardware adapters; WARP is started
-    /// where none makes a device at feature level 11_0, or where the
-    /// environment variable `forced_adapter_variable` is "warp".
+    /// Falls back to WARP where no adapter makes a device at feature
+    /// level 11_0. Validation uses the debug layer only where installed.
     pub fn zuiStart(self: *Self, gpa: Allocator, options: *const zui_gpu.StartOptions) zui_gpu.StartError!void {
         self.* = .{ .capacities = options.capacities };
         if (!d3d12.is_windows) {
@@ -483,9 +448,7 @@ pub const Direct3D12 = struct {
         self.release();
     }
 
-    /// Waits for its own executes, frees everything and leaves the backend
-    /// stopped, its message kept, so a start that failed says why and a
-    /// second release does nothing.
+    /// The message is kept so a failed start says why.
     fn release(self: *Self) void {
         defer {
             const message = self.message;
@@ -533,15 +496,13 @@ pub const Direct3D12 = struct {
         gpa.free(self.shared_fences);
     }
 
-    /// Why the last call that failed did: start's reason, a pipeline the
-    /// device refused, or a lost device's. Valid until the next call.
+    /// Why the last failed call did; valid until the next call.
     pub fn failureMessage(self: *const Self) []const u8 {
         return self.message.text();
     }
 
-    /// The errors the debug layer has reported since the backend started
-    /// with `StartOptions.validation`, or since the last call that failed;
-    /// 0 without the layer.
+    /// Debug layer errors since start or the last failed call; 0 without
+    /// the layer.
     pub fn validationErrorCount(self: *Self) u64 {
         const info_queue = self.info_queue orelse return 0;
         var storage: [4096]u8 align(@alignOf(d3d12.Message)) = undefined;
@@ -685,8 +646,6 @@ pub const Direct3D12 = struct {
         return error.Unsupported;
     }
 
-    /// The texels reach the texture in order with the executes around the
-    /// write.
     pub fn zuiWriteTexture(self: *Self, texture: Texture, region: PixelRegion, texels: []const u8) zui_gpu.WriteError!void {
         try self.expectRunning();
         const held = self.textureAt(texture);
@@ -713,7 +672,7 @@ pub const Direct3D12 = struct {
                 @memcpy(upload.bytes[offset + band_row * row_pitch ..][0..row_bytes], texels[(row + band_row) * row_bytes ..][0..row_bytes]);
             }
             var barriers: Barriers = .{ .list = list };
-            barriers.prepareWrite(&held.tracked, self.pendingValue());
+            barriers.prepareWrite(&held.tracked, self.nextSignalValue());
             barriers.flush();
             const footprint: d3d12.PlacedSubresourceFootprint = .{ .Offset = offset, .Footprint = .{ .Format = dxgiFormat(format), .Width = region.width, .Height = rows, .RowPitch = row_pitch } };
             list.copyTextureRegion(.subresource(held.tracked.resource), region.x, region.y + row, .placed(upload.resource, footprint), null);
@@ -765,7 +724,7 @@ pub const Direct3D12 = struct {
             const source_offset = self.current_frame * self.slot_bytes + start;
             @memcpy(upload.bytes[source_offset..][0..chunk], bytes[written..][0..chunk]);
             var barriers: Barriers = .{ .list = list };
-            barriers.prepareWrite(&held.tracked, self.pendingValue());
+            barriers.prepareWrite(&held.tracked, self.nextSignalValue());
             barriers.flush();
             list.copyBufferRegion(held.tracked.resource, offset + written, upload.resource, source_offset, chunk);
             recording.upload_used = start + chunk;
@@ -779,13 +738,7 @@ pub const Direct3D12 = struct {
         self.retire(held.tracked);
     }
 
-    /// An `offscreen` surface's swapchain is a texture of its own, read
-    /// with `readSwapchain`. A `win32` window's is a flip-model swapchain
-    /// of `window_buffer_count` buffers on the backend's queue, shown
-    /// through a DirectComposition visual, which keeps its alpha where it is
-    /// `transparent`; `dcomp.dll` and `user32.dll` are opened with the
-    /// first. An `sdr` swapchain is `rgba8_unorm`, a `scrgb_fp16` one
-    /// `rgba16_float` in linear scRGB.
+    /// `scrgb_fp16` is `rgba16_float` in linear scRGB.
     pub fn zuiCreateSwapchain(self: *Self, swapchain: Swapchain, surface: zui.Surface, description: zui_gpu.SwapchainDescription) zui_gpu.SwapchainError!void {
         try self.expectRunning();
         const index = @intFromEnum(swapchain);
@@ -833,10 +786,10 @@ pub const Direct3D12 = struct {
             .BufferCount = window_buffer_count,
             .AlphaMode = if (description.transparent) .premultiplied else .ignore,
         };
-        var first_interface: ?*d3d12.SwapChain3 = null;
-        try self.swapchainCheck(self.factory.?.createSwapChainForComposition(self.queue.?, &swapchain_description, &first_interface), "making a window's swapchain");
-        defer d3d12.release(first_interface.?);
-        try self.swapchainCheck(first_interface.?.queryThird(&made.swapchain), "asking a window's swapchain for IDXGISwapChain3");
+        var swapchain1: ?*d3d12.SwapChain1 = null;
+        try self.swapchainCheck(self.factory.?.createSwapChainForComposition(self.queue.?, &swapchain_description, &swapchain1), "making a window's swapchain");
+        defer d3d12.release(swapchain1.?);
+        try self.swapchainCheck(swapchain1.?.querySwapChain3(&made.swapchain), "asking a window's swapchain for IDXGISwapChain3");
         const swapchain = made.swapchain.?;
         if (description.format == .scrgb_fp16) try self.swapchainCheck(swapchain.setColorSpace(.rgb_full_g10_none_p709), "setting a window's swapchain to scRGB");
         try self.swapchainCheck(library.createDevice(&made.composition), "making a DirectComposition device");
@@ -852,8 +805,6 @@ pub const Direct3D12 = struct {
         return made;
     }
 
-    /// DirectComposition and user32, opened with the first window's
-    /// swapchain and kept until `zuiStop`.
     fn windowLibrary(self: *Self) error{SurfaceUnsupported}!*const d3d12.WindowLibrary {
         if (self.window_library == null) {
             var missing: d3d12.Library.Missing = undefined;
@@ -880,7 +831,6 @@ pub const Direct3D12 = struct {
         return error.SurfaceUnsupported;
     }
 
-    /// Each buffer of the swapchain, with its render target view.
     fn takeBuffers(self: *Self, window: *WindowSwapchain) zui_gpu.SwapchainError!void {
         for (&window.buffers, 0..) |*held, buffer| {
             var resource: ?*d3d12.Resource = null;
@@ -898,10 +848,7 @@ pub const Direct3D12 = struct {
         return if (result == d3d12.E_OUTOFMEMORY) error.OutOfMemory else error.SurfaceUnsupported;
     }
 
-    /// An `offscreen` swapchain's image is made again at `size`. A
-    /// window's waits for its own buffers' last executes and presents
-    /// alone, never for the queue to empty, and resizes its buffers; one
-    /// DXGI refuses keeps its old size and is still drawn into, saying why.
+    /// A size DXGI refuses keeps the old buffers, still drawn into.
     pub fn zuiResizeSwapchain(self: *Self, swapchain: Swapchain, size: [2]u32) zui_gpu.SwapchainError!void {
         try self.expectRunning();
         const held = self.swapchainAt(swapchain);
@@ -943,7 +890,6 @@ pub const Direct3D12 = struct {
         window.client_size = self.window_library.?.clientSize(window.window) orelse .{ 0, 0 };
     }
 
-    /// Released once the last execute or present that uses it has finished.
     pub fn zuiDestroySwapchain(self: *Self, swapchain: Swapchain) void {
         const held = self.swapchainAt(swapchain).*;
         self.swapchains[@intFromEnum(swapchain)] = null;
@@ -963,12 +909,8 @@ pub const Direct3D12 = struct {
         }
     }
 
-    /// An `offscreen` swapchain's image is drawn once its execute runs, so
-    /// presenting it only counts it. A window's current buffer is presented
-    /// at the display's next refresh; then the window's size is compared
-    /// with its size when the swapchain was made or last resized, and
-    /// `error.OutOfDate` returned where it changed. A window that is gone
-    /// is `error.SurfaceLost`, and nothing is presented.
+    /// Then a changed client size is `error.OutOfDate` and a gone window
+    /// `error.SurfaceLost`.
     pub fn zuiPresent(self: *Self, swapchain: Swapchain) zui_gpu.PresentError!void {
         try self.expectRunning();
         const held = self.swapchainAt(swapchain);
@@ -990,20 +932,19 @@ pub const Direct3D12 = struct {
         }
     }
 
-    /// The current buffer back in the state a present takes, presented
-    /// with the display's refresh, and the fence signalled after it, so a
-    /// resize waits for this present alone.
+    /// The fence is signalled after the present, so a resize waits for
+    /// this present alone.
     fn presentWindow(self: *Self, window: *WindowSwapchain) error{DeviceLost}!void {
         const tracked = window.currentBuffer();
         if (self.recording != null or tracked.state != resource_state.common) {
             const list = try self.record();
             var barriers: Barriers = .{ .list = list };
-            barriers.transition(tracked, resource_state.common, self.pendingValue());
+            barriers.transition(tracked, resource_state.common, self.nextSignalValue());
             barriers.flush();
             try self.submit();
         }
         try self.check(window.swapchain.?.present(1), "presenting a window's swapchain");
-        const value = self.pendingValue();
+        const value = self.nextSignalValue();
         try self.check(self.queue.?.signal(self.fence.?, value), "signalling the fence after a present");
         self.last_signaled = value;
         tracked.last_use = value;
@@ -1013,9 +954,7 @@ pub const Direct3D12 = struct {
         return self.swapchainAt(swapchain).presented;
     }
 
-    /// What was last drawn into `swapchain`'s image, or a window's
-    /// current buffer before it is presented, as `zuiReadTexture` reads a
-    /// texture.
+    /// A window's current buffer, before present.
     pub fn readSwapchain(self: *Self, swapchain: Swapchain, region: PixelRegion, into: []u8) zui_gpu.ReadError!void {
         try self.expectRunning();
         const held = self.swapchainAt(swapchain);
@@ -1026,7 +965,6 @@ pub const Direct3D12 = struct {
         try self.readTexels(tracked, held.description.size, swapchainTextureFormat(held.description.format), region, into);
     }
 
-    /// Waits for every execute before it, through the backend's own fence.
     pub fn zuiReadTexture(self: *Self, texture: Texture, region: PixelRegion, into: []u8) zui_gpu.ReadError!void {
         try self.expectRunning();
         const held = self.textureAt(texture);
@@ -1034,9 +972,8 @@ pub const Direct3D12 = struct {
         try self.readTexels(&held.tracked, held.description.size, held.description.format, region, into);
     }
 
-    /// Copied into the readback buffer as many rows at a time as it holds,
-    /// each band waited for.
-    fn readTexels(self: *Self, tracked: *Tracked, size: [2]u32, format: zui_gpu.TextureFormat, region: PixelRegion, into: []u8) error{DeviceLost}!void {
+    /// In bands of the readback buffer, each waited for.
+    fn readTexels(self: *Self, tracked: *TrackedResource, size: [2]u32, format: zui_gpu.TextureFormat, region: PixelRegion, into: []u8) error{DeviceLost}!void {
         expectRegion(size, format, region, into.len);
         if (region.width == 0 or region.height == 0) return;
         const row_bytes = region.width * format.bytesPerTexel();
@@ -1048,7 +985,7 @@ pub const Direct3D12 = struct {
             const rows = @min(region.height - row, rows_per_band);
             const list = try self.record();
             var barriers: Barriers = .{ .list = list };
-            barriers.transition(tracked, resource_state.copy_source, self.pendingValue());
+            barriers.transition(tracked, resource_state.copy_source, self.nextSignalValue());
             barriers.flush();
             const footprint: d3d12.PlacedSubresourceFootprint = .{ .Offset = 0, .Footprint = .{ .Format = dxgiFormat(format), .Width = region.width, .Height = rows, .RowPitch = row_pitch } };
             const band: d3d12.Box = .{ .left = region.x, .top = region.y + row, .right = region.x + region.width, .bottom = region.y + row + rows };
@@ -1062,10 +999,6 @@ pub const Direct3D12 = struct {
         }
     }
 
-    /// Records the passes after the writes before them, and submits them
-    /// with a signal of the backend's fence. The next execute past
-    /// `Capacities.frames_in_flight` waits for the oldest, at most 5 s
-    /// before the device is taken as lost.
     pub fn zuiExecute(self: *Self, passes: []const zui_gpu.Pass) zui_gpu.ExecuteError!void {
         try self.expectRunning();
         if (passes.len > self.capacities.passes) violation("an execute of {d} passes, past its capacity of {d}", .{ passes.len, self.capacities.passes });
@@ -1089,13 +1022,13 @@ pub const Direct3D12 = struct {
         var barriers: Barriers = .{ .list = list };
         for (passes) |*pass| for (pass.draws) |*draw| for (draw.textures) |bound| {
             const held = self.textureAt(bound orelse continue);
-            if (held.description.uses.contains(.drawn_into)) barriers.transition(&held.tracked, resource_state.common, self.pendingValue());
+            if (held.description.uses.contains(.drawn_into)) barriers.transition(&held.tracked, resource_state.common, self.nextSignalValue());
         };
         barriers.flush();
     }
 
     fn recordPass(self: *Self, list: *d3d12.GraphicsCommandList, pass: *const zui_gpu.Pass) void {
-        const use = self.pendingValue();
+        const use = self.nextSignalValue();
         const target = self.targetOf(pass.target);
         var barriers: Barriers = .{ .list = list };
         barriers.transition(target.tracked, resource_state.render_target, use);
@@ -1149,8 +1082,7 @@ pub const Direct3D12 = struct {
         list.drawInstanced(draw.vertex_count, draw.instance_count);
     }
 
-    /// The textures' views copied into the current frame's part of the
-    /// shader-visible heap, or the last draw's where they are the same.
+    /// Reuses the last table when equal.
     fn textureTable(self: *Self, textures: *const [zui_gpu.max_texture_bindings]?Texture) d3d12.GpuDescriptorHandle {
         const recording = &self.recording.?;
         if (recording.table) |table| {
@@ -1169,8 +1101,6 @@ pub const Direct3D12 = struct {
         return handle;
     }
 
-    /// The command list, recording into the current frame once that
-    /// frame's last execute has finished.
     fn record(self: *Self) error{DeviceLost}!*d3d12.GraphicsCommandList {
         const list = self.command_list.?;
         if (self.recording != null) return list;
@@ -1186,21 +1116,17 @@ pub const Direct3D12 = struct {
         return list;
     }
 
-    /// Closes and executes what was recorded, signals the fence and moves
-    /// to the next frame. Buffers return to the common state at the end
-    /// of an execute.
+    /// Buffers return to the common state at the end of an execute.
     fn submit(self: *Self) error{DeviceLost}!void {
         return self.submitPasses(&.{});
     }
 
-    /// `submit`, after the fence values `passes` wait for, and signalling
-    /// theirs.
     fn submitPasses(self: *Self, passes: []const zui_gpu.Pass) error{DeviceLost}!void {
         const list = self.command_list.?;
         const queue = self.queue.?;
         self.recording = null;
         try self.check(list.close(), "recording the commands");
-        const value = self.pendingValue();
+        const value = self.nextSignalValue();
         for (passes) |*pass| for (pass.waits) |wait| {
             const held = self.fenceAt(wait.fence);
             held.last_use = value;
@@ -1222,8 +1148,7 @@ pub const Direct3D12 = struct {
         };
     }
 
-    /// The value the commands now recorded signal.
-    fn pendingValue(self: *const Self) u64 {
+    fn nextSignalValue(self: *const Self) u64 {
         return self.last_signaled + 1;
     }
 
@@ -1243,9 +1168,7 @@ pub const Direct3D12 = struct {
         if (fence.completedValue() == removed) return self.lose("waiting for an execute", self.device.?.removedReason());
     }
 
-    /// Released at once where no execute that may still run uses it, and
-    /// otherwise once its last has finished.
-    fn retire(self: *Self, tracked: Tracked) void {
+    fn retire(self: *Self, tracked: TrackedResource) void {
         self.retireObject(d3d12.Unknown.of(tracked.resource), tracked.last_use);
     }
 
@@ -1299,8 +1222,6 @@ pub const Direct3D12 = struct {
         return error.DeviceLost;
     }
 
-    /// The debug layer's messages since the last, each on a line of its
-    /// own.
     fn appendDriverMessages(self: *Self) void {
         const info_queue = self.info_queue orelse return;
         var storage: [4096]u8 align(@alignOf(d3d12.Message)) = undefined;
@@ -1383,7 +1304,6 @@ pub const Direct3D12 = struct {
         return held;
     }
 
-    /// A region within the texture, with exactly its texels' bytes.
     fn expectRegion(size: [2]u32, format: zui_gpu.TextureFormat, region: PixelRegion, byte_count: usize) void {
         if (!region.fitsIn(size)) violation("a region outside its texture", .{});
         if (byte_count != region.byteCount(format)) violation("{d} bytes for a region of {d}", .{ byte_count, region.byteCount(format) });

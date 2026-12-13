@@ -7,14 +7,14 @@ const resource_state = d3d12.resource_state;
 const row_pitch_alignment = 256;
 const longest_wait_milliseconds = 5000;
 
-/// A content stream's producer that copies a picture into each texture with
-/// Direct3D 12 itself, on its own thread, as a program's own drawing would:
-/// what the tests of streams produce with. It waits for each picture before
-/// it copies the next.
+/// Copies a picture into each texture of a content stream with Direct3D 12,
+/// on the producer's own thread; it waits for each picture before it copies
+/// the next.
 ///
 /// ```zig
 /// var pictures: zui_gpu_direct3d.PictureProducer = try .init(gpa, renderer.nativeDevice().?, .{ 64, 64 });
 /// defer pictures.deinit();
+/// const producer = renderer.zuiStreamProducer(stream.id);
 /// var frame = producer.acquire().?;
 /// try pictures.draw(&frame.texture, picture, .{ 64, 64 });
 /// producer.finish(frame, .{ 64, 64 });

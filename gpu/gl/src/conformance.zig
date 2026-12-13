@@ -7,27 +7,21 @@ const card_drawing = @import("card_drawing.zig");
 
 const testing = std.testing;
 
-/// How long the compositor or X server has to answer before the harness
-/// gives up on it.
 const answer_timeout_milliseconds = 5000;
 
 const Backend = enum { wayland, x11 };
 
-/// Wayland, or X11 where `ZUI_HOST_BACKEND=x11`, as the native host
-/// chooses.
+/// Wayland, or X11 where `ZUI_HOST_BACKEND=x11`.
 fn chosenBackend() Backend {
     const named = std.c.getenv("ZUI_HOST_BACKEND") orelse return .wayland;
     return if (std.mem.eql(u8, std.mem.span(named), "x11")) .x11 else .wayland;
 }
 
-/// A window no one sees, of `card_drawing.card_size`: a Wayland surface
-/// with no role, or an X11 window never mapped, through the client
-/// libraries opened at run time, so the harness links nothing either.
+/// Never shown: a Wayland surface with no role, or an unmapped X11 window.
 const Window = union(Backend) {
     wayland: WaylandWindow,
     x11: X11Window,
 
-    /// Skips the test, saying why, where there is no display server.
     fn open() !Window {
         return switch (chosenBackend()) {
             .wayland => .{ .wayland = try WaylandWindow.open() orelse return error.SkipZigTest },
@@ -64,7 +58,6 @@ const WaylandInterface = extern struct {
     events: ?*const anyopaque,
 };
 
-/// libwayland-client's, each field the function or interface of its name.
 const WaylandClient = struct {
     wl_display_connect: *const fn (name: ?[*:0]const u8) callconv(.c) ?*WaylandProxy,
     wl_display_disconnect: *const fn (display: *WaylandProxy) callconv(.c) void,
@@ -122,7 +115,6 @@ const WaylandWindow = struct {
     const registry_listener: RegistryListener = .{ .global = onGlobal, .global_remove = onGlobalRemove };
     const callback_listener: CallbackListener = .{ .done = onDone };
 
-    /// Null where no compositor answers.
     fn open() !?WaylandWindow {
         if (std.c.getenv("WAYLAND_DISPLAY") == null) {
             std.debug.print("skipped, as WAYLAND_DISPLAY names no compositor\n", .{});
@@ -157,8 +149,7 @@ const WaylandWindow = struct {
         return .{ .library = library, .client = client, .display = display, .registry = registry, .compositor = compositor, .surface = surface };
     }
 
-    /// Waits for the compositor to answer every request sent, at most
-    /// `answer_timeout_milliseconds`.
+    /// At most `answer_timeout_milliseconds`.
     fn roundtrip(client: *const WaylandClient, display: *WaylandProxy) !void {
         const callback = client.wl_proxy_marshal_flags(display, display_sync, client.wl_callback_interface, 1, 0, @as(?*anyopaque, null)) orelse return error.WaylandRequestFailed;
         defer client.wl_proxy_destroy(callback);
@@ -195,7 +186,6 @@ const WaylandWindow = struct {
     }
 };
 
-/// libX11's, each field the function of its name.
 const Xlib = struct {
     XOpenDisplay: *const fn (name: ?[*:0]const u8) callconv(.c) ?*anyopaque,
     XCloseDisplay: *const fn (display: *anyopaque) callconv(.c) c_int,
@@ -212,7 +202,6 @@ const X11Window = struct {
     display: *anyopaque,
     window: c_ulong,
 
-    /// Null where no X server takes a connection.
     fn open() !?X11Window {
         if (std.c.getenv("DISPLAY") == null) {
             std.debug.print("skipped, as DISPLAY names no X server\n", .{});

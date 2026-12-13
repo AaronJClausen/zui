@@ -4,13 +4,13 @@ const zui_gpu = @import("zui_gpu");
 const gl = @import("gl.zig");
 const egl = @import("egl.zig");
 
-/// A content stream's producer that writes a picture into each texture with
-/// OpenGL itself, on its own thread, as a program's own drawing would: what
-/// the tests of streams produce with.
+/// Draws a picture into each texture of a content stream with OpenGL, on
+/// the producer's own thread.
 ///
 /// ```zig
 /// var pictures: zui_gpu_gl.PictureProducer = try .init(gpa, renderer.nativeDevice().?, .{ 64, 64 });
 /// defer pictures.deinit();
+/// const producer = renderer.zuiStreamProducer(stream.id);
 /// var frame = producer.acquire().?;
 /// try pictures.draw(&frame.texture, picture, .{ 64, 64 });
 /// producer.finish(frame, .{ 64, 64 });

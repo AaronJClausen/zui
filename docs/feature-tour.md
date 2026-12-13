@@ -5002,9 +5002,11 @@ These names compile, but they don't do anything yet. This list is from
   without naming any backend's types. Besides the recording backend,
   which draws nothing, `zui_gpu_gl.OpenGl` draws on OpenGL 3.3 and
   `zui_gpu_gl.OpenGlEs` on OpenGL ES 3.0, into textures and into the
-  Wayland or X11 window named as `StartOptions.surface`; zui's own
-  Direct3D 12, WebGL 2, Vulkan, WebGPU and Metal backends, and the
-  renderer that drives them, are to come.
+  Wayland or X11 window named as `StartOptions.surface`;
+  `zui_gpu_direct3d.Direct3D12` draws on Direct3D 12 into textures and
+  Win32 windows, and `zui_gpu_vulkan.Vulkan` on Vulkan 1.3 into textures
+  and Wayland, X11 and Win32 windows; zui's own WebGL 2, WebGPU and
+  Metal backends, and the renderer that drives them, are to come.
 
   ```zig
   const zui_gpu = @import("zui_gpu");

@@ -1,6 +1,4 @@
-//! The entry points the backend calls, each found through
-//! `eglGetProcAddress` when it starts, and the enumerants it passes them:
-//! only those OpenGL 3.3 core and OpenGL ES 3.0 both have.
+//! Only what OpenGL 3.3 core and OpenGL ES 3.0 both have.
 
 const std = @import("std");
 
@@ -91,7 +89,6 @@ pub const SYNC_FLUSH_COMMANDS_BIT = 0x00000001;
 pub const ALREADY_SIGNALED = 0x911A;
 pub const CONDITION_SATISFIED = 0x911C;
 
-/// Each field is the entry point of its name.
 pub const Functions = struct {
     glGetError: *const fn () callconv(.c) Enum,
     glGetString: *const fn (name: Enum) callconv(.c) ?[*:0]const u8,
@@ -176,7 +173,6 @@ pub const Functions = struct {
     }
 };
 
-/// A GL error's name, for a message.
 pub fn errorName(code: Enum) []const u8 {
     return switch (code) {
         INVALID_ENUM => "GL_INVALID_ENUM",

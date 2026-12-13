@@ -1,14 +1,11 @@
-//! The parts of Direct3D 12, DXGI and kernel32 the backend calls. Each
-//! COM interface is its vtable in the SDK headers' order: the methods it
-//! calls are typed, and the rest are placeholders that keep the typed
-//! ones in their slots.
+//! Each COM vtable is in SDK header order; untyped slots are
+//! placeholders.
 
 const std = @import("std");
 const builtin = @import("builtin");
 
 pub const is_windows = builtin.os.tag == .windows;
-/// COM's convention on Windows; elsewhere the types compile and nothing
-/// calls them.
+/// Elsewhere the types compile and nothing calls them.
 pub const winapi: std.builtin.CallingConvention = if (is_windows) .winapi else .c;
 
 pub const HRESULT = i32;
@@ -45,7 +42,7 @@ pub const Guid = extern struct {
     data3: u16,
     data4: [8]u8,
 
-    /// From its registry form, as "189819f1-1db6-4b57-be54-1821339b85f7".
+    /// From `"189819f1-1db6-4b57-be54-1821339b85f7"`.
     pub fn parse(comptime text: []const u8) Guid {
         comptime {
             std.debug.assert(text.len == 36);
@@ -69,7 +66,6 @@ pub fn release(object: anytype) void {
     _ = object.vtable.Release(object);
 }
 
-/// Any COM interface, kept only to be released.
 pub const Unknown = extern struct {
     vtable: *const extern struct {
         QueryInterface: Placeholder,
@@ -124,7 +120,7 @@ pub const Factory6 = extern struct {
         AddRef: Placeholder,
         Release: *const fn (*Factory6) callconv(winapi) u32,
         object_to_unregister_occlusion_status: [21]Placeholder,
-        CreateSwapChainForComposition: *const fn (*Factory6, *CommandQueue, *const SwapChainDesc1, ?*anyopaque, *?*SwapChain3) callconv(winapi) HRESULT,
+        CreateSwapChainForComposition: *const fn (*Factory6, *CommandQueue, *const SwapChainDesc1, ?*anyopaque, *?*SwapChain1) callconv(winapi) HRESULT,
         creation_flags_to_enum_adapter_by_luid: [2]Placeholder,
         EnumWarpAdapter: *const fn (*Factory6, *const Guid, Out) callconv(winapi) HRESULT,
         CheckFeatureSupport: Placeholder,
@@ -139,10 +135,8 @@ pub const Factory6 = extern struct {
         return factory.vtable.EnumWarpAdapter(factory, &Adapter1.iid, @ptrCast(adapter));
     }
 
-    /// A swapchain presented on `queue`, shown by the DirectComposition
-    /// visual it is set on; what it returns is an `IDXGISwapChain1`, to
-    /// be asked for `SwapChain3`.
-    pub fn createSwapChainForComposition(factory: *Factory6, queue: *CommandQueue, desc: *const SwapChainDesc1, swapchain: *?*SwapChain3) HRESULT {
+    /// Shown by the DirectComposition visual it is set on.
+    pub fn createSwapChainForComposition(factory: *Factory6, queue: *CommandQueue, desc: *const SwapChainDesc1, swapchain: *?*SwapChain1) HRESULT {
         return factory.vtable.CreateSwapChainForComposition(factory, queue, desc, null, swapchain);
     }
 };
@@ -170,6 +164,19 @@ pub const SwapChainDesc1 = extern struct {
     const swap_effect_flip_sequential = 3;
 };
 
+pub const SwapChain1 = extern struct {
+    vtable: *const extern struct {
+        QueryInterface: *const fn (*SwapChain1, *const Guid, Out) callconv(winapi) HRESULT,
+        AddRef: Placeholder,
+        Release: *const fn (*SwapChain1) callconv(winapi) u32,
+    },
+
+    /// `swapchain1` keeps its reference.
+    pub fn querySwapChain3(swapchain1: *SwapChain1, swapchain3: *?*SwapChain3) HRESULT {
+        return swapchain1.vtable.QueryInterface(swapchain1, &SwapChain3.iid, @ptrCast(swapchain3));
+    }
+};
+
 pub const SwapChain3 = extern struct {
     vtable: *const VTable,
 
@@ -190,12 +197,6 @@ pub const SwapChain3 = extern struct {
         SetColorSpace1: *const fn (*SwapChain3, ColorSpace) callconv(winapi) HRESULT,
     };
 
-    /// The same swapchain as a `SwapChain3`, which every swapchain of
-    /// DXGI 1.4 is; `swapchain` is kept.
-    pub fn queryThird(swapchain: *SwapChain3, third: *?*SwapChain3) HRESULT {
-        return swapchain.vtable.QueryInterface(swapchain, &iid, @ptrCast(third));
-    }
-
     pub fn present(swapchain: *SwapChain3, sync_interval: u32) HRESULT {
         return swapchain.vtable.Present(swapchain, sync_interval, 0);
     }
@@ -204,8 +205,7 @@ pub const SwapChain3 = extern struct {
         return swapchain.vtable.GetBuffer(swapchain, index, &Resource.iid, @ptrCast(resource));
     }
 
-    /// Every buffer at `size` in `format`, keeping their count; no
-    /// reference to any may be held.
+    /// No reference to any buffer may be held.
     pub fn resizeBuffers(swapchain: *SwapChain3, size: [2]u32, format: Format) HRESULT {
         return swapchain.vtable.ResizeBuffers(swapchain, 0, size[0], size[1], format, 0);
     }
@@ -239,7 +239,7 @@ pub const CompositionDevice = extern struct {
         return device.vtable.Commit(device);
     }
 
-    /// The window's content, shown above its own drawing.
+    /// Content above the window's own drawing.
     pub fn createTargetForWindow(device: *CompositionDevice, window: Handle, target: *?*CompositionTarget) HRESULT {
         return device.vtable.CreateTargetForHwnd(device, window, 1, target);
     }
@@ -351,6 +351,8 @@ pub const ResourceDimension = enum(i32) { buffer = 1, texture2d = 3 };
 
 pub const resource_flag_allow_render_target: u32 = 0x1;
 
+pub const TextureLayout = enum(i32) { unknown = 0, row_major = 1 };
+
 pub const ResourceDesc = extern struct {
     Dimension: ResourceDimension,
     Alignment: u64 = 0,
@@ -360,16 +362,15 @@ pub const ResourceDesc = extern struct {
     MipLevels: u16 = 1,
     Format: Format = .unknown,
     SampleDesc: SampleDesc = .{},
-    /// Row-major for a buffer, unknown for a texture.
-    Layout: i32,
+    Layout: TextureLayout,
     Flags: u32 = 0,
 
     pub fn buffer(size: u64) ResourceDesc {
-        return .{ .Dimension = .buffer, .Width = size, .Layout = 1 };
+        return .{ .Dimension = .buffer, .Width = size, .Layout = .row_major };
     }
 
     pub fn texture(size: [2]u32, format: Format, flags: u32) ResourceDesc {
-        return .{ .Dimension = .texture2d, .Width = size[0], .Height = size[1], .Format = format, .Layout = 0, .Flags = flags };
+        return .{ .Dimension = .texture2d, .Width = size[0], .Height = size[1], .Format = format, .Layout = .unknown, .Flags = flags };
     }
 };
 
@@ -1024,8 +1025,6 @@ pub const InfoQueue = extern struct {
         return info_queue.vtable.GetNumStoredMessages(info_queue);
     }
 
-    /// Message `index` written into `storage`, or null where it does not
-    /// fit.
     pub fn message(info_queue: *InfoQueue, index: u64, storage: []align(@alignOf(Message)) u8) ?*const Message {
         var length: usize = 0;
         if (!succeeded(info_queue.vtable.GetMessage(info_queue, index, null, &length)) or length > storage.len) return null;
@@ -1038,8 +1037,7 @@ pub const InfoQueue = extern struct {
     }
 };
 
-/// The two system libraries and the entry points the backend finds in
-/// them at run time, so nothing of either is linked.
+/// Loaded at run time; nothing is linked.
 pub const Library = struct {
     d3d12: Handle,
     dxgi: Handle,
@@ -1091,10 +1089,7 @@ pub const Library = struct {
     }
 };
 
-/// What a window's swapchain needs besides Direct3D and DXGI, opened at
-/// run time with the first: DirectComposition, which shows a swapchain
-/// with its alpha, and user32, which says whether a window is still there
-/// and how large it is.
+/// DirectComposition and user32, loaded with the first window.
 pub const WindowLibrary = struct {
     dcomp: Handle,
     user32: Handle,
@@ -1138,8 +1133,6 @@ pub const WindowLibrary = struct {
         _ = kernel32.FreeLibrary(library.dcomp);
     }
 
-    /// A device that makes no surfaces of its own, only targets and visuals
-    /// that show a swapchain.
     pub fn createDevice(library: *const WindowLibrary, device: *?*CompositionDevice) HRESULT {
         return library.createCompositionDevice(null, &CompositionDevice.iid, @ptrCast(device));
     }
@@ -1148,7 +1141,6 @@ pub const WindowLibrary = struct {
         return library.isWindow(window) != 0;
     }
 
-    /// Null where the window is gone.
     pub fn clientSize(library: *const WindowLibrary, window: Handle) ?[2]u32 {
         var rect: Rect = undefined;
         if (library.getClientRect(window, &rect) == 0) return null;
@@ -1156,7 +1148,6 @@ pub const WindowLibrary = struct {
     }
 };
 
-/// An event a fence sets, waited for with a bound.
 pub const Event = struct {
     handle: Handle,
 
@@ -1170,7 +1161,7 @@ pub const Event = struct {
         _ = kernel32.CloseHandle(event.handle);
     }
 
-    /// False when `milliseconds` passed first.
+    /// False on timeout.
     pub fn wait(event: Event, milliseconds: u32) bool {
         if (!is_windows) unreachable;
         const wait_object_0 = 0;
@@ -1178,8 +1169,7 @@ pub const Event = struct {
     }
 };
 
-/// The environment variable `name` is `value`, ignoring the case of
-/// ASCII letters.
+/// ASCII case ignored.
 pub fn environmentIs(comptime name: []const u8, comptime value: []const u8) bool {
     if (!is_windows) unreachable;
     var found: [value.len + 1]u16 = undefined;

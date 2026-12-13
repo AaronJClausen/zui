@@ -42,7 +42,6 @@ const BAD_NATIVE_WINDOW = 0x300B;
 const BAD_SURFACE = 0x300D;
 const CONTEXT_LOST = 0x300E;
 
-/// Where the system's EGL is, or null where there is none to open.
 const library_name: ?[:0]const u8 = switch (builtin.os.tag) {
     .linux, .freebsd, .netbsd, .openbsd, .dragonfly => "libEGL.so.1",
     else => null,
@@ -50,8 +49,7 @@ const library_name: ?[:0]const u8 = switch (builtin.os.tag) {
 
 const wayland_egl_library_name = "libwayland-egl.so.1";
 
-/// `std.DynLib` where there is a library to open; it does not compile
-/// elsewhere.
+/// `std.DynLib` does not compile elsewhere.
 const Library = if (library_name != null) std.DynLib else void;
 
 const context_attribute_count = 9;
@@ -60,7 +58,6 @@ const one_pixel_attributes = [_]Int{ WIDTH, 1, HEIGHT, 1, NONE };
 const max_devices = 16;
 const max_window_configs = 64;
 
-/// Each field is the EGL 1.4 function of its name.
 const Functions = struct {
     eglGetProcAddress: *const fn (name: [*:0]const u8) callconv(.c) ?*const anyopaque,
     eglGetError: *const fn () callconv(.c) Int,
@@ -83,15 +80,13 @@ const Functions = struct {
     eglReleaseThread: *const fn () callconv(.c) Boolean,
 };
 
-/// `EGL_EXT_platform_base`'s and `EGL_EXT_device_enumeration`'s, found
-/// through `eglGetProcAddress` where the client offers them.
+/// Found through `eglGetProcAddress` where offered.
 const GetPlatformDisplay = *const fn (platform: c_uint, native_display: ?*anyopaque, attributes: ?[*]const Int) callconv(.c) ?Display;
 const CreatePlatformWindowSurface = *const fn (display: Display, config: Config, native_window: *anyopaque, attributes: ?[*]const Int) callconv(.c) ?Surface;
 const QueryDevices = *const fn (capacity: Int, devices: [*]Device, count: *Int) callconv(.c) Boolean;
 
 const WaylandEglWindow = opaque {};
 
-/// libwayland-egl's, which sizes the buffers EGL makes for a `wl_surface`.
 const WaylandEgl = struct {
     library: Library,
     wl_egl_window_create: *const fn (surface: *anyopaque, width: c_int, height: c_int) callconv(.c) ?*WaylandEglWindow,
@@ -99,7 +94,6 @@ const WaylandEgl = struct {
     wl_egl_window_destroy: *const fn (window: *WaylandEglWindow) callconv(.c) void,
 };
 
-/// The API a context is made for: OpenGL 3.3 core, or OpenGL ES 3.0.
 pub const ClientApi = enum {
     opengl,
     opengl_es,
@@ -126,13 +120,9 @@ pub const ClientApi = enum {
     }
 };
 
-/// Where the display a context was made on came from: the window's own
-/// display for `wayland` and `x11`, which can present to that window's
-/// surfaces and no one else's.
+/// A window's display presents to that window alone.
 pub const Platform = enum { device, surfaceless, default_display, wayland, x11 };
 
-/// A host's native display, which a context presenting to its windows is
-/// made on: a `wl_display`, or an Xlib `Display`.
 pub const NativeDisplay = union(enum) {
     wayland: *anyopaque,
     x11: *anyopaque,
@@ -145,7 +135,7 @@ pub const NativeDisplay = union(enum) {
     }
 };
 
-/// A host's window: a `wl_surface`, or an X11 window's id, on its display.
+/// A `wl_surface`, or an X11 window id.
 pub const NativeWindow = union(enum) {
     wayland: struct { display: *anyopaque, surface: *anyopaque },
     x11: struct { display: *anyopaque, window: u64 },
@@ -158,30 +148,23 @@ pub const NativeWindow = union(enum) {
     }
 };
 
-/// A window's EGL surface, whose back buffer is the window's default
-/// framebuffer.
 pub const WindowSurface = struct {
     surface: Surface,
     /// Null for an X11 window, which its server sizes.
     wayland_window: ?*WaylandEglWindow,
-    /// Its configuration has alpha, which the compositor blends by.
     holds_alpha: bool,
 };
 
 pub const SharedContext = struct {
     context: EglContext,
-    /// Null where the display makes a context current without a surface.
     pbuffer: ?Surface,
 };
 
 pub const WindowError = error{ SurfaceUnsupported, SurfaceLost, DeviceLost };
 pub const SwapError = error{ SurfaceLost, DeviceLost };
 
-/// A context of its `ClientApi` through the system's EGL opened at run
-/// time. Made for a window, it is on that window's display; made for none,
-/// it is on an EGL device, else Mesa's surfaceless platform, else the
-/// default display, current on a 1 × 1 pbuffer where the display cannot
-/// make a context current without a surface.
+/// Made on the window's display, else an EGL device, Mesa surfaceless, then
+/// the default display.
 pub const Context = struct {
     library: Library,
     egl: Functions,
@@ -191,7 +174,6 @@ pub const Context = struct {
     pbuffer: ?Surface,
     platform: Platform,
     api: ClientApi,
-    /// The native display the context was made on, for a window's.
     native_display: ?NativeDisplay = null,
     /// Null where the context was made with `EGL_KHR_no_config_context`,
     /// so it draws into a window surface of any configuration.
@@ -199,12 +181,9 @@ pub const Context = struct {
     pbuffer_config: Config,
     attributes: [context_attribute_count]Int,
     create_window_surface: ?CreatePlatformWindowSurface = null,
-    /// Opened when a Wayland window's surface is first made.
     wayland_egl: ?WaylandEgl = null,
 
-    /// Opens EGL and makes a context, current on the calling thread: on
-    /// `for_display` where one is named, and with no window otherwise. On
-    /// failure, `message` says why.
+    /// Current on the calling thread.
     pub fn create(message: *Message, api: ClientApi, debug: bool, for_display: ?NativeDisplay) zui_gpu.StartError!Context {
         if (comptime library_name == null) {
             message.set("this system has no EGL", .{});
@@ -223,21 +202,20 @@ pub const Context = struct {
                 return error.DriverMissing;
             };
         }
-        var made: Made = .{ .egl = egl, .api = api, .debug = debug, .message = message };
+        var attempts: ContextAttempts = .{ .egl = egl, .api = api, .debug = debug, .message = message };
         const context = if (for_display) |native|
-            made.onNativeDisplay(native)
+            attempts.onNativeDisplay(native)
         else
-            made.onDevices() orelse made.onSurfaceless() orelse made.onDefaultDisplay();
+            attempts.onDevices() orelse attempts.onSurfaceless() orelse attempts.onDefaultDisplay();
         if (context) |found| {
             var kept = found;
             kept.library = library;
             return kept;
         }
-        return made.failure;
+        return attempts.failure;
     }
 
-    /// A context in this one's share group, for another thread, current on
-    /// none; null where the display makes none.
+    /// For another thread; current on none.
     pub fn createShared(self: *const Context) ?SharedContext {
         const context = self.egl.eglCreateContext(self.display, self.config, self.context, &self.attributes) orelse return null;
         if (self.pbuffer == null) return .{ .context = context, .pbuffer = null };
@@ -267,20 +245,16 @@ pub const Context = struct {
         self.* = undefined;
     }
 
-    /// Whether the context is current on the calling thread, made so if it
-    /// was not.
     pub fn makeCurrent(self: *const Context) bool {
         if (self.egl.eglGetCurrentContext() == self.context) return true;
         return self.egl.eglMakeCurrent(self.display, self.pbuffer, self.pbuffer, self.context) != 0;
     }
 
-    /// Whether the context is current on `window`, made so if it was not.
     pub fn makeCurrentOn(self: *const Context, window: *const WindowSurface) bool {
         if (self.egl.eglGetCurrentContext() == self.context and self.egl.eglGetCurrentSurface(DRAW) == window.surface) return true;
         return self.egl.eglMakeCurrent(self.display, window.surface, window.surface, self.context) != 0;
     }
 
-    /// An OpenGL entry point, as `zui_gpu_gl`'s table loads it.
     pub fn find(self: *const Context, name: [:0]const u8) ?*const anyopaque {
         return self.egl.eglGetProcAddress(name);
     }
@@ -345,9 +319,9 @@ pub const Context = struct {
         return error.SurfaceUnsupported;
     }
 
-    /// The configurations a window surface is tried in, best first: those
-    /// with alpha first for a `transparent` window and last otherwise,
-    /// since a compositor blends a surface by the alpha its buffer holds.
+    /// Alpha configurations come first for a `transparent` window and last
+    /// otherwise.
+    /// A compositor blends a surface by its buffer's alpha.
     /// A context made with a configuration has that one alone.
     fn windowConfigs(self: *const Context, configs: *[max_window_configs]Config, transparent: bool) []const Config {
         if (self.config) |config| {
@@ -423,8 +397,6 @@ pub const Context = struct {
         self.wayland_egl.?.wl_egl_window_resize(wayland_window, clampedSide(size[0]), clampedSide(size[1]), 0, 0);
     }
 
-    /// Leaves the context current on its pbuffer, or on no surface, when
-    /// `window` was current.
     pub fn destroyWindowSurface(self: *const Context, window: *const WindowSurface) void {
         if (self.egl.eglGetCurrentSurface(DRAW) == window.surface) {
             if (self.egl.eglMakeCurrent(self.display, self.pbuffer, self.pbuffer, self.context) == 0) _ = self.egl.eglMakeCurrent(self.display, null, null, null);
@@ -433,7 +405,6 @@ pub const Context = struct {
         if (window.wayland_window) |wayland_window| self.wayland_egl.?.wl_egl_window_destroy(wayland_window);
     }
 
-    /// Presents what was drawn into `window`'s back buffer, current on it.
     pub fn swap(self: *const Context, message: *Message, window: *const WindowSurface) SwapError!void {
         if (self.makeCurrentOn(window) and self.egl.eglSwapBuffers(self.display, window.surface) != 0) return;
         const code = self.egl.eglGetError();
@@ -455,36 +426,34 @@ fn nativeAddress(native: NativeDisplay) usize {
     };
 }
 
-/// The attempts of one `create`, the reason the last one failed kept in
-/// `message` and `failure`.
-const Made = struct {
+const ContextAttempts = struct {
     egl: Functions,
     api: ClientApi,
     debug: bool,
     message: *Message,
     failure: zui_gpu.StartError = error.NoSuitableAdapter,
 
-    fn clientExtensions(made: *const Made) []const u8 {
-        return std.mem.span(made.egl.eglQueryString(null, EXTENSIONS) orelse return "");
+    fn clientExtensions(attempts: *const ContextAttempts) []const u8 {
+        return std.mem.span(attempts.egl.eglQueryString(null, EXTENSIONS) orelse return "");
     }
 
-    fn getPlatformDisplay(made: *const Made) ?GetPlatformDisplay {
-        if (!hasExtension(made.clientExtensions(), "EGL_EXT_platform_base")) return null;
-        return @ptrCast(made.egl.eglGetProcAddress("eglGetPlatformDisplayEXT") orelse return null);
+    fn getPlatformDisplay(attempts: *const ContextAttempts) ?GetPlatformDisplay {
+        if (!hasExtension(attempts.clientExtensions(), "EGL_EXT_platform_base")) return null;
+        return @ptrCast(attempts.egl.eglGetProcAddress("eglGetPlatformDisplayEXT") orelse return null);
     }
 
-    fn onNativeDisplay(made: *Made, native: NativeDisplay) ?Context {
-        const extensions = made.clientExtensions();
+    fn onNativeDisplay(attempts: *ContextAttempts, native: NativeDisplay) ?Context {
+        const extensions = attempts.clientExtensions();
         const platform_extensions: [2][]const u8 = switch (native) {
             .wayland => .{ "EGL_KHR_platform_wayland", "EGL_EXT_platform_wayland" },
             .x11 => .{ "EGL_KHR_platform_x11", "EGL_EXT_platform_x11" },
         };
-        const getDisplay = made.getPlatformDisplay() orelse {
-            made.fail(error.NoSuitableAdapter, "EGL offers no EGL_EXT_platform_base, so it makes no display on a window's", .{});
+        const getDisplay = attempts.getPlatformDisplay() orelse {
+            attempts.fail(error.NoSuitableAdapter, "EGL offers no EGL_EXT_platform_base, so it makes no display on a window's", .{});
             return null;
         };
         if (!hasExtension(extensions, platform_extensions[0]) and !hasExtension(extensions, platform_extensions[1])) {
-            made.fail(error.NoSuitableAdapter, "EGL offers neither {s} nor {s}", .{ platform_extensions[0], platform_extensions[1] });
+            attempts.fail(error.NoSuitableAdapter, "EGL offers neither {s} nor {s}", .{ platform_extensions[0], platform_extensions[1] });
             return null;
         }
         const native_pointer: *anyopaque = switch (native) {
@@ -495,83 +464,83 @@ const Made = struct {
             .x11 => PLATFORM_X11,
         };
         const display = getDisplay(platform_code, native_pointer, null) orelse {
-            made.fail(error.NoSuitableAdapter, "EGL makes no display on the window's {t} display", .{native.platform()});
+            attempts.fail(error.NoSuitableAdapter, "EGL makes no display on the window's {t} display", .{native.platform()});
             return null;
         };
-        var context = made.contextOn(display, native.platform()) orelse return null;
+        var context = attempts.contextOn(display, native.platform()) orelse return null;
         context.native_display = native;
-        context.create_window_surface = @ptrCast(made.egl.eglGetProcAddress("eglCreatePlatformWindowSurfaceEXT"));
+        context.create_window_surface = @ptrCast(attempts.egl.eglGetProcAddress("eglCreatePlatformWindowSurfaceEXT"));
         return context;
     }
 
-    fn onDevices(made: *Made) ?Context {
-        const extensions = made.clientExtensions();
+    fn onDevices(attempts: *ContextAttempts) ?Context {
+        const extensions = attempts.clientExtensions();
         if (!hasExtension(extensions, "EGL_EXT_platform_device") or !hasExtension(extensions, "EGL_EXT_device_enumeration")) return null;
-        const getDisplay = made.getPlatformDisplay() orelse return null;
-        const queryDevices: QueryDevices = @ptrCast(made.egl.eglGetProcAddress("eglQueryDevicesEXT") orelse return null);
+        const getDisplay = attempts.getPlatformDisplay() orelse return null;
+        const queryDevices: QueryDevices = @ptrCast(attempts.egl.eglGetProcAddress("eglQueryDevicesEXT") orelse return null);
         var devices: [max_devices]Device = undefined;
         var count: Int = 0;
         if (queryDevices(max_devices, &devices, &count) == 0) return null;
         for (devices[0..@intCast(count)]) |device| {
             const display = getDisplay(PLATFORM_DEVICE_EXT, device, null) orelse continue;
-            if (made.contextOn(display, .device)) |context| return context;
+            if (attempts.contextOn(display, .device)) |context| return context;
         }
         return null;
     }
 
-    fn onSurfaceless(made: *Made) ?Context {
-        if (!hasExtension(made.clientExtensions(), "EGL_MESA_platform_surfaceless")) return null;
-        const getDisplay = made.getPlatformDisplay() orelse return null;
+    fn onSurfaceless(attempts: *ContextAttempts) ?Context {
+        if (!hasExtension(attempts.clientExtensions(), "EGL_MESA_platform_surfaceless")) return null;
+        const getDisplay = attempts.getPlatformDisplay() orelse return null;
         const display = getDisplay(PLATFORM_SURFACELESS_MESA, null, null) orelse return null;
-        return made.contextOn(display, .surfaceless);
+        return attempts.contextOn(display, .surfaceless);
     }
 
-    fn onDefaultDisplay(made: *Made) ?Context {
-        const display = made.egl.eglGetDisplay(null) orelse {
-            made.fail(error.NoSuitableAdapter, "EGL has no display", .{});
+    fn onDefaultDisplay(attempts: *ContextAttempts) ?Context {
+        const display = attempts.egl.eglGetDisplay(null) orelse {
+            attempts.fail(error.NoSuitableAdapter, "EGL has no display", .{});
             return null;
         };
-        return made.contextOn(display, .default_display);
+        return attempts.contextOn(display, .default_display);
     }
 
-    fn fail(made: *Made, failure: zui_gpu.StartError, comptime format: []const u8, arguments: anytype) void {
-        made.failure = failure;
-        made.message.set(format, arguments);
-        made.message.append(" (EGL error 0x{x})", .{made.egl.eglGetError()});
+    fn fail(attempts: *ContextAttempts, failure: zui_gpu.StartError, comptime format: []const u8, arguments: anytype) void {
+        attempts.failure = failure;
+        attempts.message.set(format, arguments);
+        attempts.message.append(" (EGL error 0x{x})", .{attempts.egl.eglGetError()});
     }
 
     /// On a window's display, the context is made without a configuration
     /// where the display offers `EGL_KHR_no_config_context`, so it draws
     /// into windows with alpha and without.
-    fn contextOn(made: *Made, display: Display, platform: Platform) ?Context {
-        const egl = made.egl;
+    fn contextOn(attempts: *ContextAttempts, display: Display, platform: Platform) ?Context {
+        const egl = attempts.egl;
         if (egl.eglInitialize(display, null, null) == 0) {
-            made.fail(error.NoSuitableAdapter, "eglInitialize refused the {t} display", .{platform});
+            attempts.fail(error.NoSuitableAdapter, "eglInitialize refused the {t} display", .{platform});
             return null;
         }
         var context_made = false;
         defer if (!context_made) {
             _ = egl.eglTerminate(display);
         };
-        if (egl.eglBindAPI(made.api.bindCode()) == 0) {
-            made.fail(error.FeatureMissing, "the {t} display has no {s}", .{ platform, made.api.description() });
+        if (egl.eglBindAPI(attempts.api.bindCode()) == 0) {
+            attempts.fail(error.FeatureMissing, "the {t} display has no {s}", .{ platform, attempts.api.description() });
             return null;
         }
         const display_extensions = std.mem.span(egl.eglQueryString(display, EXTENSIONS) orelse "");
         const surfaceless = hasExtension(display_extensions, "EGL_KHR_surfaceless_context");
         const for_windows = platform == .wayland or platform == .x11;
         const surface_types: Int = @as(Int, if (surfaceless) 0 else PBUFFER_BIT) | @as(Int, if (for_windows) WINDOW_BIT else 0);
-        const config_attributes = [_]Int{ RENDERABLE_TYPE, made.api.renderableBit(), SURFACE_TYPE, surface_types, NONE };
+        const config_attributes = [_]Int{ RENDERABLE_TYPE, attempts.api.renderableBit(), SURFACE_TYPE, surface_types, NONE };
         var config: [1]Config = undefined;
         var config_count: Int = 0;
         if (egl.eglChooseConfig(display, &config_attributes, &config, 1, &config_count) == 0 or config_count == 0) {
-            made.fail(error.FeatureMissing, "the {t} display has no configuration that draws {s}", .{ platform, made.api.description() });
+            attempts.fail(error.FeatureMissing, "the {t} display has no configuration that draws {s}", .{ platform, attempts.api.description() });
             return null;
         }
         const context_config: ?Config = if (for_windows and hasExtension(display_extensions, "EGL_KHR_no_config_context")) null else config[0];
         // EGL 1.4's EGL_KHR_create_context refuses CONTEXT_OPENGL_DEBUG, so it is named only when asked for.
-        const debug_or_end: Int = if (made.debug) CONTEXT_OPENGL_DEBUG else NONE;
-        const context_attributes: [context_attribute_count]Int = switch (made.api) {
+        const debug_or_end: Int = if (attempts.debug) CONTEXT_OPENGL_DEBUG else NONE;
+        const context_attributes: [context_attribute_count]Int = switch (attempts.api) {
             .opengl => .{
                 CONTEXT_MAJOR_VERSION,       3,
                 CONTEXT_MINOR_VERSION,       3,
@@ -588,25 +557,25 @@ const Made = struct {
             },
         };
         const context = egl.eglCreateContext(display, context_config, null, &context_attributes) orelse {
-            made.fail(error.FeatureMissing, "the {t} display makes no {s} context", .{ platform, made.api.description() });
+            attempts.fail(error.FeatureMissing, "the {t} display makes no {s} context", .{ platform, attempts.api.description() });
             return null;
         };
         var pbuffer: ?Surface = null;
         if (!surfaceless) {
             pbuffer = egl.eglCreatePbufferSurface(display, config[0], &one_pixel_attributes) orelse {
-                made.fail(error.NoSuitableAdapter, "the {t} display makes no pbuffer to make its context current on", .{platform});
+                attempts.fail(error.NoSuitableAdapter, "the {t} display makes no pbuffer to make its context current on", .{platform});
                 _ = egl.eglDestroyContext(display, context);
                 return null;
             };
         }
         if (egl.eglMakeCurrent(display, pbuffer, pbuffer, context) == 0) {
-            made.fail(error.NoSuitableAdapter, "the {t} display's context is not made current", .{platform});
+            attempts.fail(error.NoSuitableAdapter, "the {t} display's context is not made current", .{platform});
             if (pbuffer) |surface| _ = egl.eglDestroySurface(display, surface);
             _ = egl.eglDestroyContext(display, context);
             return null;
         }
         context_made = true;
-        return .{ .library = undefined, .egl = egl, .display = display, .context = context, .pbuffer = pbuffer, .platform = platform, .api = made.api, .config = context_config, .pbuffer_config = config[0], .attributes = context_attributes };
+        return .{ .library = undefined, .egl = egl, .display = display, .context = context, .pbuffer = pbuffer, .platform = platform, .api = attempts.api, .config = context_config, .pbuffer_config = config[0], .attributes = context_attributes };
     }
 };
 

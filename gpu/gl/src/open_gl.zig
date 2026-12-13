@@ -13,27 +13,16 @@ const Pipeline = zui_gpu.Pipeline;
 const Swapchain = zui_gpu.Swapchain;
 const PixelRegion = zui_gpu.PixelRegion;
 
-/// The texture unit textures are bound to while they are made and
-/// written, past every slot a draw binds, so a draw's bindings stay as
-/// they were.
+/// Past every draw slot, so making a texture leaves draw bindings alone.
 const setup_unit = zui_gpu.max_texture_bindings;
-/// How long an execute waits for the oldest in flight before the device
-/// is taken as lost.
 const frame_wait_nanoseconds = 5 * std.time.ns_per_s;
 
 const color_attributes = pipelines.instanceAttributes(.color);
 const extended_color_attributes = pipelines.instanceAttributes(.extended_color);
 const InstanceAttributes = @TypeOf(color_attributes);
 
-/// zui's GPU backend on OpenGL 3.3 core, through the system's EGL, which
-/// it opens at run time with everything of OpenGL it calls: nothing of
-/// either is linked. It draws into textures of its own, and presents to
-/// the Wayland or X11 window `StartOptions.surface` names, on whose
-/// display it starts; an `offscreen` surface's swapchain is a texture.
-/// Each pipeline is compiled from its `glsl` code when it is made, its
-/// textures and uniform blocks bound by `zui_gpu.pipelines.opengl_names`.
-/// It is called only on the thread that started it, where its context is
-/// current.
+/// zui's GPU backend on OpenGL 3.3 core through EGL, both opened at run
+/// time, called only on the thread that started it.
 ///
 /// ```zig
 /// var gpu: zui_gpu.Gpu(.{ zui_gpu_gl.OpenGl, zui_gpu.Recording(.{}) }) = .{};
@@ -41,12 +30,8 @@ const InstanceAttributes = @TypeOf(color_attributes);
 /// ```
 pub const OpenGl = OpenGlOn(.opengl);
 
-/// `OpenGl` on an OpenGL ES 3.0 context, its pipelines compiled from their
-/// `glsl_es` code. It draws into a half-float target only where the
-/// driver offers `EXT_color_buffer_float` or `EXT_color_buffer_half_float`,
-/// and into a 32-bit float one only with `EXT_color_buffer_float` and
-/// `EXT_float_blend`, as its `Capabilities` say. A build that names both
-/// starts the second where the first does not start:
+/// `OpenGl` on an OpenGL ES 3.0 context; a build that names both starts the
+/// second where the first does not start.
 ///
 /// ```zig
 /// var gpu: zui_gpu.Gpu(.{ zui_gpu_gl.OpenGl, zui_gpu_gl.OpenGlEs }) = .{};
@@ -90,36 +75,29 @@ fn OpenGlOn(comptime client_api: egl.ClientApi) type {
         capacities: zui_gpu.Capacities = .{},
         max_texture_side: u32 = 0,
         render_target_formats: zui_gpu.TextureFormats = .initFull(),
-        /// Those sampled bilinearly; the rest, which the driver cannot filter,
-        /// from the nearest texel, which a texel fetch reads alike.
+        /// The rest are sampled nearest.
         filtered_formats: zui_gpu.TextureFormats = .initFull(),
         adapter: []const u8 = "",
         textures: []?TextureObject = &.{},
         buffers: []?BufferObject = &.{},
         programs: []?Program = &.{},
         swapchains: []?SwapchainImage = &.{},
-        /// The fence of each execute that may still run, oldest at
-        /// `next_frame`.
+        /// Oldest at `next_frame`.
         frames: []?gl.Sync = &.{},
         next_frame: usize = 0,
-        /// What a stream's producer draws with on its own thread; null
-        /// unless the start asked to share.
         producer_context: ?egl.SharedContext = null,
         fences: []?FenceState = &.{},
-        /// For each fence, the value each of `frames` signals, or 0.
+        /// [fence][frame]; 0 where the frame signals none.
         signalled_by_frame: []u64 = &.{},
         staged_bytes: u32 = 0,
         vertex_array: gl.Uint = 0,
         bound: Bound = .{},
-        /// Why the last call that failed did, in the driver's words where it
-        /// gave any: a shader's compile or link log among them.
         message: Message = .{},
 
         const TextureObject = struct {
             description: zui_gpu.TextureDescription,
             name: gl.Uint,
-            /// Draws into the texture and reads it back; 0 for a texture only
-            /// sampled.
+            /// 0 for a texture only sampled.
             framebuffer: gl.Uint,
         };
 
@@ -146,17 +124,15 @@ fn OpenGlOn(comptime client_api: egl.ClientApi) type {
             presented: u32 = 0,
         };
 
-        /// What a pass draws into: a texture's framebuffer, or a window's
-        /// default framebuffer, 0, whose rows count up from the bottom.
+        /// A window's default framebuffer, 0, has rows that count up from
+        /// the bottom.
         const RenderTarget = struct {
             framebuffer: gl.Uint,
             size: [2]u32,
-            /// 0 for a window, which no draw samples.
             texture_name: gl.Uint,
             window: ?*const egl.WindowSurface,
         };
 
-        /// What the context holds bound, so a draw changes only what differs.
         const Bound = struct {
             program: gl.Uint = 0,
             blend: ?zui_gpu.Blend = null,
@@ -282,8 +258,7 @@ fn OpenGlOn(comptime client_api: egl.ClientApi) type {
             self.release();
         }
 
-        /// Frees everything and leaves the backend stopped, its message kept,
-        /// so a start that failed says why and a second release does nothing.
+        /// The message is kept so a failed start says why.
         fn release(self: *Self) void {
             defer {
                 const message = self.message;
@@ -319,15 +294,11 @@ fn OpenGlOn(comptime client_api: egl.ClientApi) type {
             if (self.vertex_array != 0) f.glDeleteVertexArrays(1, @ptrCast(&self.vertex_array));
         }
 
-        /// Why the last call that failed did: start's reason, or a pipeline's
-        /// compile or link log. Valid until the next call.
+        /// Why the last failed call did; valid until the next call.
         pub fn failureMessage(self: *const Self) []const u8 {
             return self.message.text();
         }
 
-        /// Where the context was made: on the display of the window
-        /// `StartOptions.surface` named, or else on an EGL device, Mesa's
-        /// surfaceless platform or the default display.
         pub fn platform(self: *const Self) egl.Platform {
             return self.context.?.platform;
         }
@@ -372,8 +343,8 @@ fn OpenGlOn(comptime client_api: egl.ClientApi) type {
             return self.fenceSlot(fence).*.?.completed;
         }
 
-        /// The context is current on no thread until one producer's thread
-        /// makes it so, with the EGL API of the backend bound.
+        /// The shared context is current on no thread; the producer's
+        /// thread makes it current with the backend's EGL API bound.
         pub fn zuiNativeDevice(self: *Self) zui_gpu.NativeDevice {
             const context = &self.context.?;
             const shared = self.producer_context.?;
@@ -390,7 +361,6 @@ fn OpenGlOn(comptime client_api: egl.ClientApi) type {
             return .{ .texture = self.textureAt(texture).name };
         }
 
-        /// Always 0: a producer makes a sync object for each frame instead.
         pub fn zuiNativeFence(_: *Self, _: zui_gpu.Fence) u64 {
             return 0;
         }
@@ -544,7 +514,6 @@ fn OpenGlOn(comptime client_api: egl.ClientApi) type {
             return made;
         }
 
-        /// Storage for `texture`'s size and format, its texels undefined.
         fn specifyTexels(self: *Self, texture: *const TextureObject) zui_gpu.ResourceError!void {
             const description = texture.description;
             const layout = TexelLayout.of(description.format);
@@ -578,7 +547,8 @@ fn OpenGlOn(comptime client_api: egl.ClientApi) type {
             self.textures[@intFromEnum(texture)] = null;
         }
 
-        /// Unbinds it from every unit first, so a texture made later with the
+        /// Unbinds it from every unit first, so a texture made later with
+        /// the
         /// same name is not taken as bound.
         fn deleteTexture(self: *Self, texture: TextureObject) void {
             const f = &self.functions;
@@ -627,9 +597,8 @@ fn OpenGlOn(comptime client_api: egl.ClientApi) type {
             self.buffers[@intFromEnum(buffer)] = null;
         }
 
-        /// A window's swapchain is refused, `failureMessage()` saying why,
-        /// unless the backend started on that window's display, and in any
-        /// format but `sdr`.
+        /// A window's swapchain is `sdr`, on the display the backend
+        /// started on.
         pub fn zuiCreateSwapchain(self: *Self, swapchain: Swapchain, surface: zui.Surface, description: zui_gpu.SwapchainDescription) zui_gpu.SwapchainError!void {
             try self.expectRunning();
             if (!zui_surfaces.contains(surface.kind())) {
@@ -689,8 +658,8 @@ fn OpenGlOn(comptime client_api: egl.ClientApi) type {
             self.swapchains[@intFromEnum(swapchain)] = null;
         }
 
-        /// A window's surface is left for `release`, which destroys it after
-        /// the GL objects.
+        /// A window's surface is destroyed by `release`, after the GL
+        /// objects.
         fn deleteSwapchainImage(self: *Self, swapchain: *const SwapchainImage) void {
             switch (swapchain.image) {
                 .texture => |texture| self.deleteTexture(texture),
@@ -698,9 +667,6 @@ fn OpenGlOn(comptime client_api: egl.ClientApi) type {
             }
         }
 
-        /// A window's swapchain swaps its surface's buffers; an `offscreen`
-        /// one's image is drawn as soon as its execute runs, so presenting it
-        /// only counts it.
         pub fn zuiPresent(self: *Self, swapchain: Swapchain) zui_gpu.PresentError!void {
             try self.expectRunning();
             const held = self.swapchainAt(swapchain);
@@ -718,9 +684,7 @@ fn OpenGlOn(comptime client_api: egl.ClientApi) type {
             return self.swapchainAt(swapchain).presented;
         }
 
-        /// What was last drawn into `swapchain`'s image, as `zuiReadTexture`
-        /// reads a texture, rows from the top: for a window, its back buffer,
-        /// read before it is presented.
+        /// Rows from the top; a window's back buffer, before present.
         pub fn readSwapchain(self: *Self, swapchain: Swapchain, region: PixelRegion, into: []u8) zui_gpu.ReadError!void {
             try self.expectRunning();
             const held = self.swapchainAt(swapchain);
@@ -791,8 +755,7 @@ fn OpenGlOn(comptime client_api: egl.ClientApi) type {
             return chosen_format == layout.format and chosen_kind == layout.kind;
         }
 
-        /// `region` of the bound read framebuffer read as RGBA a piece of a row
-        /// at a time, each texel narrowed into `format`'s bytes.
+        /// Read as RGBA in pieces of a row, narrowed into `format`.
         fn readWidened(self: *Self, format: zui_gpu.TextureFormat, region: PixelRegion, into: []u8) void {
             const f = &self.functions;
             const wide: struct { kind: gl.Enum, bytes: u32 } = switch (format) {
@@ -970,7 +933,6 @@ fn OpenGlOn(comptime client_api: egl.ClientApi) type {
             self.bound.scissor_enabled = enabled;
         }
 
-        /// Unit `setup_unit` made active and `name` bound to it.
         fn bindForSetup(self: *Self, name: gl.Uint) void {
             self.functions.glActiveTexture(gl.TEXTURE0 + setup_unit);
             self.functions.glBindTexture(gl.TEXTURE_2D, name);
@@ -989,7 +951,6 @@ fn OpenGlOn(comptime client_api: egl.ClientApi) type {
             }
         }
 
-        /// The first error GL raised since the last call, the rest cleared.
         fn takeError(self: *Self) gl.Enum {
             const first = self.functions.glGetError();
             if (first == gl.NO_ERROR) return first;
@@ -1003,9 +964,8 @@ fn OpenGlOn(comptime client_api: egl.ClientApi) type {
             if (code != gl.NO_ERROR) return self.lose(code);
         }
 
-        /// A lost context, or memory running out where the call has no other
-        /// way to say so, after which GL's state is undefined, loses the
-        /// device; any other error is a call this backend made wrongly.
+        /// CONTEXT_LOST and OUT_OF_MEMORY leave GL undefined; any other
+        /// error is this backend's bug.
         fn lose(self: *Self, code: gl.Enum) error{DeviceLost} {
             switch (code) {
                 gl.CONTEXT_LOST, gl.OUT_OF_MEMORY => {
@@ -1079,7 +1039,6 @@ fn OpenGlOn(comptime client_api: egl.ClientApi) type {
             return held;
         }
 
-        /// A region within the texture, with exactly its texels' bytes.
         fn expectRegion(description: zui_gpu.TextureDescription, region: PixelRegion, byte_count: usize) void {
             if (!region.fitsIn(description.size)) violation("a region outside its texture", .{});
             if (byte_count != region.byteCount(description.format)) violation("{d} bytes for a region of {d}", .{ byte_count, region.byteCount(description.format) });
@@ -1104,7 +1063,6 @@ fn eglWindowOf(surface: zui.Surface) ?egl.NativeWindow {
     };
 }
 
-/// How a format's texels are stored and passed to GL.
 const TexelLayout = struct {
     internal_format: gl.Int,
     format: gl.Enum,

@@ -24,8 +24,8 @@ const capacities: zui_gpu.Capacities = .{
 pub const on_opengl = Suite(OpenGl);
 pub const on_opengl_es = Suite(OpenGlEs);
 
-/// Started, or the test skipped, saying why, on a machine where EGL has
-/// no device to draw with, as a container's, or no OpenGL ES context.
+/// Skipped where EGL has no device, or for OpenGL ES where the display has
+/// no ES context.
 fn startOrSkip(backend: anytype, gpa: std.mem.Allocator, start_capacities: zui_gpu.Capacities) !void {
     return startWithOrSkip(backend, gpa, &.{ .capacities = start_capacities });
 }
@@ -39,8 +39,8 @@ fn startWithOrSkip(backend: anytype, gpa: std.mem.Allocator, options: *const zui
     };
 }
 
-/// The test skipped, saying why, where the backend draws into no texture
-/// of `format`, as OpenGL ES without an extension.
+/// Skipped where the backend draws into no texture of `format`, as OpenGL
+/// ES without an extension.
 fn skipUnlessDrawnInto(backend: anytype, format: zui_gpu.TextureFormat) !void {
     if (backend.zuiCapabilities().render_target_formats.contains(format)) return;
     std.debug.print("skipped, as {t} draws into no {t} texture on {s}\n", .{ @TypeOf(backend.*).zui_api, format, backend.zuiCapabilities().adapter });
@@ -321,8 +321,8 @@ fn writeInstances(backend: anytype, primitives: []const Primitive) !zui_gpu.Buff
     return .{ .buffer = instance_buffer, .size = @intCast(bytes.len) };
 }
 
-/// The clips' table, entry 0 the whole target, and an empty table of
-/// transforms, as textures made after the first `first_texture`.
+/// The clips' table, entry 0 the whole target, and an empty transforms
+/// table.
 const Tables = struct {
     clips: zui_gpu.Texture,
     transforms: zui_gpu.Texture,
@@ -342,8 +342,7 @@ const Tables = struct {
     }
 };
 
-/// One buffer of uniforms: `DrawUniforms` for a target of `size` at range
-/// 0, and a pass's own at range 1.
+/// `DrawUniforms` at range 0 and a pass's own at range 1.
 const Uniforms = struct {
     const buffer: zui_gpu.Buffer = @enumFromInt(0);
     const pass_offset = zui_gpu.uniform_alignment;

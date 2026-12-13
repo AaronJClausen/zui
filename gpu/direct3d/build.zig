@@ -1,7 +1,7 @@
 const std = @import("std");
 
 pub fn build(b: *std.Build) void {
-    // A test's run is cached under its seed, so a seed new to every build would rerun every test.
+    // Same seed every local build, so a cached test run is reused.
     if (b.graph.environ_map.get("GITHUB_ACTIONS") == null) b.graph.random_seed = 0;
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
@@ -50,9 +50,8 @@ fn drawModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.bui
     return b.dependency("zui_draw", core_options.on(target, optimize)).module("zui_draw");
 }
 
-/// A module rooted at `root_path` with the test card's scenes as `draw/`
-/// holds its approved images: its headless harness, and each
-/// `<scene>.reference.png` embedded.
+/// The test card's headless harness and approved images, with the module at
+/// `root_path`.
 fn testCardModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, core_options: CoreOptions, backend_module: *std.Build.Module, root_path: []const u8) *std.Build.Module {
     const test_card_dependency = b.dependency("zui_test_card", core_options.on(target, optimize));
     const test_card_module = test_card_dependency.module("zui_test_card");
@@ -102,9 +101,8 @@ fn coreModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.bui
     return b.dependency("zui_core", core_options.on(target, optimize)).module(name);
 }
 
-/// Core's options as the package depending on this one gave them, each
-/// passed on only when given: core instantiated with other options is a
-/// second `zui` module, whose types match no one else's.
+/// Passed on only when given: other options instantiate a second `zui`
+/// module.
 const CoreOptions = struct {
     debug: ?bool,
     sanitize_thread: ?bool,
@@ -122,7 +120,6 @@ const CoreOptions = struct {
         };
     }
 
-    /// `b.dependency`'s arguments for a package on core.
     fn on(options: CoreOptions, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) DependencyArguments {
         return .{ .target = target, .optimize = optimize, .@"zui-debug" = options.debug, .@"zui-sanitize-thread" = options.sanitize_thread, .@"zui-tracy" = options.tracy, .@"zui-profile" = options.profile, .@"zui-profile-commit" = options.profile_commit };
     }

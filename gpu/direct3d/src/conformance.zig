@@ -11,8 +11,7 @@ const pipelines = zui_gpu.pipelines;
 const Direct3D12 = zui_gpu_direct3d.Direct3D12;
 const is_windows = builtin.os.tag == .windows;
 
-/// A Win32 window of a class of its own, never shown, which
-/// DirectComposition composes all the same.
+/// Never shown; DirectComposition composes it all the same.
 const Window = struct {
     handle: ?*anyopaque,
     instance: ?*anyopaque,
@@ -20,7 +19,6 @@ const Window = struct {
     const class_name = std.unicode.utf8ToUtf16LeStringLiteral("zui_gpu_direct3d_conformance");
     const popup_style = 0x80000000;
 
-    /// Skips the test, saying why, on any system but Windows.
     fn open() !Window {
         if (!is_windows) {
             std.debug.print("skipped, as a Win32 window is Windows' own\n", .{});
@@ -39,7 +37,6 @@ const Window = struct {
         return .{ .window = .main, .pixel_size = card_drawing.card_size, .scale = 1, .format = format, .path = .{ .native_window = .{ .win32 = .{ .hwnd = window.handle.? } } } };
     }
 
-    /// The window's size changed, as its user would drag it.
     fn resize(window: *const Window, size: [2]u32) !void {
         if (!is_windows) unreachable;
         const no_move_no_z_order_no_activate = 0x2 | 0x4 | 0x10;
@@ -89,8 +86,7 @@ const user32 = if (is_windows) struct {
 const capacities: zui_gpu.Capacities = .{ .textures = 4, .buffers = 2, .pipelines = 2, .swapchains = 1, .passes = 2, .draws = 2 };
 const swapchain: zui_gpu.Swapchain = @enumFromInt(0);
 
-/// Started with the debug layer where it is installed, or the test
-/// skipped, saying why, where no adapter, WARP among them, starts.
+/// Skipped where no adapter, WARP among them, starts.
 fn startOrSkip(backend: *Direct3D12, surface: zui.Surface) !void {
     backend.zuiStart(testing.allocator, &.{ .capacities = capacities, .surface = surface, .validation = true }) catch |err| {
         const skipped = err == error.DriverMissing or err == error.NoSuitableAdapter;
