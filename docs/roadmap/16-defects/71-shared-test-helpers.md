@@ -32,5 +32,10 @@ order, each a commit.
 schedule screen uses `dashboard.Clock`. Plan item 22 is built: the CPU
 renderer exports its `wayland` and `library` bindings, and its Linux
 test window keeps only the display calls and the compositor and surface
-interfaces the renderer does not load. Their tests run at the end of the
+interfaces the renderer does not load. Plan item 23 is built:
+`zui_testing.frame_queries` holds `nodeOf`, `textCommand`,
+`rectangleColorAt`, `rectanglesOf`, `waitFor` and `mouse`; the seven
+`auditGlance` copies print alike; `fixedLayout`, `fixedSizing` and
+`fixedColumn` are in `support.zig`; the loop suite shares the host
+suite's waits and poll check. Their tests run at the end of the
 orchestrated run.
