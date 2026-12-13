@@ -23,17 +23,17 @@ pub const Report = struct {
     steps: ?Unfilled = null,
 };
 
-/// A part a later item fills; `null` until then.
+/// Not filled yet, so always `null`.
 pub const Unfilled = struct {};
 
 pub const Run = struct {
     trace: []const u8,
     trace_format: u16,
     application: []const u8,
-    /// Where `application` came from, or, when it is empty, why.
+    /// Where `application` came from, or why it is empty.
     application_source: ?[]const u8,
     commit: ?[]const u8,
-    /// Where `commit` came from, or, when it is null, why.
+    /// Where `commit` came from, or why it is null.
     commit_source: ?[]const u8,
     build_mode: ?[]const u8,
     target: []const u8,

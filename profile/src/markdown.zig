@@ -6,8 +6,6 @@ const Writer = std.Io.Writer;
 
 const most_rows = 15;
 
-/// `report.md`: the run in a few lines, a warning for what was not steady
-/// or missing, then the findings and the parts behind them.
 pub fn write(report: *const schema.Report, out: *Writer) Writer.Error!void {
     try writeRun(report, out);
     try writeFindings(report, out);

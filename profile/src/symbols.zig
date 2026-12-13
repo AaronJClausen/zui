@@ -2,7 +2,6 @@ const std = @import("std");
 const builtin = @import("builtin");
 const format = @import("zui_profile").format;
 
-/// Where an address is in the source.
 pub const Location = struct {
     function: []const u8,
     file: ?[]const u8 = null,
@@ -21,14 +20,12 @@ pub const Location = struct {
 
 pub const reads_debug_information = builtin.object_format == .elf;
 
-/// A module whose symbols could not be read, and why.
 pub const Problem = struct {
     path: []const u8,
     reason: []const u8,
 };
 
-/// Maps the addresses a trace records to functions and lines, through the
-/// debug information of each module `MODS` names, read after the run.
+/// Reads the debug information of the modules `MODS` names after the run.
 pub const Symbolizer = struct {
     arena: std.mem.Allocator,
     io: std.Io,
@@ -52,8 +49,6 @@ pub const Symbolizer = struct {
         return .{ .arena = arena, .io = io, .modules = modules, .states = states, .working_directory = working_directory };
     }
 
-    /// The source of the instruction at `address`, as a sampled instruction
-    /// gives it.
     pub fn locateInstruction(symbolizer: *Symbolizer, address: u64) Location {
         if (symbolizer.cache.get(address)) |found| return found;
         const found = symbolizer.resolve(address) orelse Location.unknown;
@@ -61,14 +56,11 @@ pub const Symbolizer = struct {
         return found;
     }
 
-    /// The source of the call a return address returns from.
     pub fn locateReturn(symbolizer: *Symbolizer, return_address: u64) Location {
         return symbolizer.locateInstruction(return_address -| 1);
     }
 
-    /// The location in the function the instruction was compiled into, at
-    /// its last line before the inlined code; null when nothing was inlined
-    /// at `address`.
+    /// At its last line before the inlined code; null when nothing was inlined at `address`.
     pub fn locateInlinedInto(symbolizer: *Symbolizer, address: u64) ?Location {
         if (symbolizer.holders.get(address)) |found| return found;
         const index = symbolizer.moduleIndexOf(address) orelse return null;
@@ -79,15 +71,12 @@ pub const Symbolizer = struct {
         return location;
     }
 
-    /// The global variable whose bytes hold `address`, from the symbol
-    /// table of the module it falls in.
     pub fn globalAt(symbolizer: *Symbolizer, address: u64) ?[]const u8 {
         const index = symbolizer.moduleIndexOf(address) orelse return null;
         const loaded = symbolizer.load(index) orelse return null;
         return loaded.objectAt(address -% loaded.bias);
     }
 
-    /// Whether the executable itself had debug information.
     pub fn executableHasDebugInformation(symbolizer: *Symbolizer, executable_path: []const u8) bool {
         for (symbolizer.modules, 0..) |module, index| {
             if (!std.mem.eql(u8, module.path, executable_path)) continue;
@@ -97,7 +86,6 @@ pub const Symbolizer = struct {
         return false;
     }
 
-    /// Each module whose symbols an address needed and could not be read.
     pub fn problems(symbolizer: *const Symbolizer, arena: std.mem.Allocator) ![]const Problem {
         var found: std.ArrayList(Problem) = .empty;
         for (symbolizer.states, symbolizer.modules) |state, module| switch (state) {
@@ -120,8 +108,7 @@ pub const Symbolizer = struct {
         return location;
     }
 
-    /// A source file's path as a report names it: under the working
-    /// directory, relative to it; in Zig's standard library, from `std/`.
+    /// Under the working directory, relative to it; in Zig's standard library, from `std/`.
     fn relative(symbolizer: *const Symbolizer, path: []const u8) []const u8 {
         const base = symbolizer.working_directory;
         if (base.len > 0 and path.len > base.len and std.mem.startsWith(u8, path, base) and path[base.len] == std.fs.path.sep) return path[base.len + 1 ..];
@@ -153,8 +140,7 @@ pub const Symbolizer = struct {
     }
 };
 
-/// The debug information of each module read so far in this process, by
-/// path and build id, so a second trace of the same build reads it once.
+/// By path and build id, so a second trace of one build reads it once.
 const SharedModules = struct {
     loaded: std.ArrayList(*Loaded) = .empty,
 
@@ -302,16 +288,13 @@ const Loaded = struct {
     }
 };
 
-/// A file of Zig's standard library or of the collector, which a call
-/// site walks past.
 pub fn isLibraryFile(path: []const u8) bool {
     const markers = [_][]const u8{ "/lib/std/", "/zui_profile/" };
     for (markers) |marker| if (std.mem.indexOf(u8, path, marker) != null) return true;
     return std.mem.startsWith(u8, path, "std/") or std.mem.startsWith(u8, path, "zui_profile/");
 }
 
-/// A function's name without the namespaces Zig's debug information puts
-/// before it: `zui.context.Context(...).endFrame` is `endFrame`.
+/// `zui.context.Context(...).endFrame` is `endFrame`.
 pub fn shortName(qualified: []const u8) []const u8 {
     var depth: usize = 0;
     var last_dot: ?usize = null;

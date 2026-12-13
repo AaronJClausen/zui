@@ -8,19 +8,15 @@ const Trace = trace_module.Trace;
 const ns_per_us = std.time.ns_per_us;
 const ns_per_ms = std.time.ns_per_ms;
 
-/// What one call of a zone, or of an I/O operation, takes on a `Clock`.
 pub const Charge = struct {
-    /// The zone's name in the trace's zone table, or the I/O operation's.
+    /// A zone's or an I/O operation's name.
     name: []const u8,
     nanoseconds: u64,
-    /// What each hardware counter counts in one call, when the clock
-    /// charges the counters too.
+    /// Used when `Clock.counters` is `.charged`.
     counted: std.EnumArray(format.Counter, u64) = .initFill(0),
 };
 
-/// What the injected fixture's zones and reads take on the test's clock,
-/// as long as it spins or reads for them on a machine with nothing else
-/// to do; `sumTideTable` counted as its loop over the packed array.
+/// As on an idle machine; `sumTideTable` counted as its loop over the packed array.
 pub const fixture_charges = [_]Charge{
     .{ .name = "planBerths", .nanoseconds = 500 * ns_per_us },
     .{ .name = "chartCourse", .nanoseconds = 12 * ns_per_ms },
@@ -28,7 +24,6 @@ pub const fixture_charges = [_]Charge{
     .{ .name = "fileReadPositional", .nanoseconds = 2 * ns_per_ms },
 };
 
-/// `fixture_charges` with `name` slower by `percent`.
 pub fn fixtureChargesSlowedDown(name: []const u8, percent: u64) [fixture_charges.len]Charge {
     var charges = fixture_charges;
     for (&charges) |*charge| {
@@ -37,17 +32,13 @@ pub fn fixtureChargesSlowedDown(name: []const u8, percent: u64) [fixture_charges
     return charges;
 }
 
-/// A clock a test sets, in place of the one a run read: on each thread,
-/// every zone and I/O operation in `charges` takes what it is charged,
-/// and every other record `step_nanoseconds` after the thread's last, so
-/// no verdict on the trace depends on how busy the machine was when it
-/// ran. A thread that wakes behind another's latest record starts from
-/// it, as a thread waiting for another does.
+/// On each thread, a charged zone or I/O operation takes its charge, and
+/// every other record `step_nanoseconds`, so no verdict depends on machine
+/// load. A thread that wakes behind another's latest record starts from it.
 pub const Clock = struct {
     charges: []const Charge = &fixture_charges,
     step_nanoseconds: u64 = ns_per_us,
-    /// Each charged call takes up to this share of its charge more or
-    /// less, drawn from `seed`, as two runs of one build differ.
+    /// Drawn from `seed`, as two runs of one build differ.
     jitter_percent: u64 = 0,
     seed: u64 = 0,
     counters: enum { as_read, charged } = .as_read,
@@ -57,11 +48,9 @@ const first_tick: u64 = 1_000_000_000;
 
 const Retimed = struct { original: u64, retimed: u64 };
 
-/// `bytes`, a trace, with every timed record and sample moved onto
-/// `clock`, one nanosecond a tick, and the collector's measured cost
-/// taken out, since the clock charges nothing for it. The records keep
-/// their order on each thread, and across threads the order the run's
-/// clock gave them.
+/// Moves every timed record and sample onto `clock`, a nanosecond a tick,
+/// without the collector's measured cost. Records keep their order on each
+/// thread, and across threads the order the run's clock gave them.
 pub fn retime(arena: std.mem.Allocator, bytes: []const u8, clock: Clock) ![]const u8 {
     const trace = try Trace.read(arena, bytes);
     const charge_of_zone = try arena.alloc(?*const Charge, trace.zones.len);
@@ -119,8 +108,7 @@ pub fn retime(arena: std.mem.Allocator, bytes: []const u8, clock: Clock) ![]cons
     return write(arena, bytes, rings, first_tick, latest + clock.step_nanoseconds);
 }
 
-/// Stamps the counters read at the timed record before them with its
-/// time, `now`; an address's ticks hold no time, and stay.
+/// `now` is the time of the timed record before; an address's ticks hold no time and stay.
 fn retimeUntimed(records: []format.Record, next: *usize, now: u64, counted: *const [analysis.counter_count]u64, clock: Clock) !void {
     while (next.* < records.len) : (next.* += 1) {
         const record = &records[next.*];
@@ -146,8 +134,7 @@ fn jittered(nanoseconds: u64, jitter_percent: u64, random: std.Random) u64 {
     return nanoseconds - spread + random.uintAtMost(u64, 2 * spread);
 }
 
-/// Where `original` falls on the new clock: at the last record of its
-/// thread stamped at or before it.
+/// At the last record of its thread stamped at or before `original`.
 fn retimedAt(timeline: []const Retimed, original: u64) u64 {
     var low: usize = 0;
     var high: usize = timeline.len;

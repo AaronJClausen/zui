@@ -1,20 +1,16 @@
 const std = @import("std");
 const format = @import("zui_profile").format;
 
-/// One ring's records and samples, in the order its thread wrote them.
 pub const Ring = struct {
     index: u16,
-    /// The first thread that recorded into it.
+    /// The first thread to record into it.
     os_id: ?u64 = null,
-    /// Where in `records` another thread took the ring over, each by a
-    /// later `THRD`, its records after it.
+    /// Indexes in `records` where a later `THRD` handed the ring to another thread.
     handovers: std.ArrayList(usize) = .empty,
     records: std.ArrayList(format.Record) = .empty,
     samples: std.ArrayList(format.Sample) = .empty,
 };
 
-/// A trace read whole: each section's contents, the rings' records
-/// joined in order.
 pub const Trace = struct {
     run: format.RunInfo,
     machine: ?format.MachineInfo = null,
@@ -27,12 +23,12 @@ pub const Trace = struct {
     rings: []Ring = &.{},
     zones: []const ?format.ZoneEntry = &.{},
     limits: []const format.LimitRow = &.{},
-    /// Whether the trace has `END `, which `deinit` writes last.
+    /// Has `END `, which `deinit` writes last.
     complete: bool = false,
 
     pub const ReadError = format.OpenError || error{ NoRunSection, OutOfMemory };
 
-    /// Reads `bytes`, which the trace keeps pointing into.
+    /// The trace keeps pointing into `bytes`.
     pub fn read(arena: std.mem.Allocator, bytes: []const u8) ReadError!Trace {
         var reader = try format.open(bytes);
         const first = reader.next() orelse return error.NoRunSection;
@@ -115,8 +111,7 @@ pub const Trace = struct {
         return null;
     }
 
-    /// The modules as `deinit` found them, or as `init` did when the
-    /// run ended early.
+    /// None at `deinit` when the run ended early.
     pub fn modules(trace: *const Trace) []const format.Module {
         return if (trace.modules_at_deinit.len > 0) trace.modules_at_deinit else trace.modules_at_init;
     }

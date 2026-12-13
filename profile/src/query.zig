@@ -16,9 +16,9 @@ const schema = @import("schema.zig");
 pub const usage = "query <trace> <query> [--json]";
 pub const queries_list = "the queries are --top, --zone, --frames, --explain-frame and --compare";
 
-/// `--compare` judges a zone only when it ran this often in both runs,
-/// and took this share of the frames' work in one of them: a zone of a
-/// few microseconds moves by more than the collector's own error.
+/// `--compare` judges a zone only when it ran this often in both runs and
+/// took this share of the frames' work in one. A zone of a few microseconds
+/// moves by more than the collector's own error.
 pub const least_compared_calls = 10;
 pub const least_compared_share = 0.01;
 /// A change is called when the whole interval lies this far past 1.
@@ -42,8 +42,7 @@ pub const Parsed = struct {
     json: bool,
 };
 
-/// Reads a query's arguments, or says what is wrong with them and returns
-/// null.
+/// Null after writing what is wrong to `out`.
 pub fn parse(out: *Io.Writer, arguments: []const []const u8) !?Parsed {
     var trace: ?[]const u8 = null;
     var query: ?Query = null;
@@ -115,7 +114,6 @@ pub fn run(context: *const Context, arguments: []const []const u8) !u8 {
     return answer(context, &analyzed, parsed);
 }
 
-/// Answers a query over a trace already analyzed.
 pub fn answer(context: *const Context, analyzed: *const report.Analyzed, parsed: Parsed) !u8 {
     const arena = context.arena;
     const out = context.out;
@@ -548,10 +546,8 @@ pub const Compared = struct {
     not_judged: []const NotJudged,
 };
 
-/// This run's times against `other`'s, as `bench-compare` judges them:
-/// the median of the ratios of the times paired in order, with its
-/// bootstrap 95% interval, a change called only when the whole interval
-/// lies more than 2% past 1.
+/// As `bench-compare` judges: the median of the ratios of times paired in
+/// order, with its bootstrap 95% interval, a change called by `called_change`.
 pub fn compare(arena: std.mem.Allocator, facts: *Facts, other: *Facts, other_name: []const u8) !Compared {
     var frame_ratios: std.ArrayList(f64) = .empty;
     const paired_frames = @min(other.analysis.frames.len, facts.analysis.frames.len);

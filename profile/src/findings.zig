@@ -8,28 +8,26 @@ const schema = @import("schema.zig");
 const symbols = @import("symbols.zig");
 const Location = symbols.Location;
 
-/// A zone is slow when one of its calls takes this share of the frame
-/// interval, or its calls take this share of each frame on average.
+/// A zone is slow when one call takes `slow_call_share` of the frame interval,
+/// or its calls average `slow_frame_share` of each frame.
 pub const slow_call_share = 0.25;
 pub const slow_frame_share = 0.10;
-/// A zone misses the caches when its own code misses the last level this
-/// often, or, with only L1 counted, L1 this often, per thousand
-/// instructions, over at least this many instructions.
+/// A zone misses the caches past these rates over `least_counted_instructions`.
+/// The L1 rate applies only when the last level is not counted.
 pub const llc_misses_per_kilo_instruction = 20.0;
 pub const l1d_misses_per_kilo_instruction = 100.0;
 pub const least_counted_instructions = 1_000_000;
-/// A function is hot when it holds this share of the samples, itself,
-/// and its zone runs at least this many times a frame.
+/// A function is hot when it holds `hot_self_share` of the samples itself,
+/// and its zone runs `hot_calls_per_frame` times a frame or more.
 pub const hot_self_share = 0.05;
 pub const hot_calls_per_frame = 4;
-/// Loads in one array or region are a finding when they are this share
-/// of the loads sampled, and at least this many.
+/// Loads into one array or region are a finding at `target_load_share`
+/// of the sampled loads, and `least_target_loads` or more.
 pub const target_load_share = 0.25;
 pub const least_target_loads = 10;
 /// A wait or a serial read is a finding past this share of a frame.
 pub const least_frame_share = 0.01;
-/// A limit is near at this share of its value.
-pub const near_share = 0.9;
+pub const near_limit_share = 0.9;
 
 const Draft = struct {
     kind: schema.FindingKind,
@@ -103,8 +101,7 @@ pub fn locationOf(location: Location) schema.SourceLocation {
     return .{ .function = location.function, .file = location.file, .line = location.line };
 }
 
-/// `<kind>:<function>@<file>:<line>`, so the same finding has the same id
-/// in another run of code that did not move.
+/// The same finding keeps its id across runs while its code does not move.
 pub fn idOf(arena: std.mem.Allocator, kind: schema.FindingKind, location: Location) ![]const u8 {
     return std.fmt.allocPrint(arena, "{t}:{s}@{s}:{d}", .{ kind, location.function, location.file orelse "", location.line orelse 0 });
 }
@@ -140,8 +137,7 @@ fn missesCaches(zone: *const facts_module.ZoneFacts) bool {
     return false;
 }
 
-/// The zones with a finding of their own, whose samples and loads the
-/// finding already explains.
+/// Zones with a finding of their own, which already explains their samples and loads.
 const ZoneFindings = std.ArrayList(*const facts_module.ZoneFacts);
 
 fn findZones(drafts: *Drafts) !ZoneFindings {
@@ -193,8 +189,7 @@ fn findZones(drafts: *Drafts) !ZoneFindings {
     return found;
 }
 
-/// What making a slow zone's slow calls as fast as its median call saves;
-/// for a zone slow in every call, half its time.
+/// The time over the median call; half its time when every call is slow.
 fn slowZoneSaving(arena: std.mem.Allocator, zone: *const facts_module.ZoneFacts) !f64 {
     const sorted = try arena.dupe(f64, zone.self_durations_ns.items);
     std.mem.sortUnstable(f64, sorted, {}, std.sort.asc(f64));
@@ -403,7 +398,7 @@ fn findLimits(drafts: *Drafts) !void {
                 .frames = frames,
                 .evidence = .{},
             });
-        } else if (high_water >= near_share * value) {
+        } else if (high_water >= near_limit_share * value) {
             try drafts.add(.{
                 .kind = .limit_near,
                 .title = try std.fmt.allocPrint(arena, "{s} came near its value: {d} of {d}", .{ limit.name, limit.high_water, limit.value }),

@@ -8,8 +8,7 @@ pub const counter_count = std.meta.fields(format.Counter).len;
 pub const CounterValues = [counter_count]?u64;
 const no_counters: CounterValues = @splat(null);
 
-/// What a ring's thread was: the one that ran `begin_frame`, the
-/// collector's writer, or another.
+/// `ui` is the thread that ran `begin_frame`.
 pub const Role = union(enum) {
     ui,
     writer,
@@ -32,7 +31,6 @@ pub const RingSummary = struct {
     dropped: u64,
 };
 
-/// One zone from its begin to its end on one thread.
 pub const ZoneInstance = struct {
     zone: u16,
     ring: u16,
@@ -54,7 +52,6 @@ pub const ZoneInstance = struct {
         return instance.end -| instance.begin;
     }
 
-    /// The counter's change over the zone, its children's included.
     pub fn counterDelta(instance: ZoneInstance, counter: format.Counter) ?u64 {
         const index = @intFromEnum(counter);
         const at_begin = instance.counters_at_begin[index] orelse return null;
@@ -89,7 +86,7 @@ pub const Await = struct {
     addresses: []const u64,
     enclosing: ?u32,
     frame: ?u32 = null,
-    /// Its task ended after the await began, so the thread stood waiting.
+    /// The task was still running when the await began.
     waited: bool = false,
 };
 
@@ -103,15 +100,12 @@ pub const Frame = struct {
     number: u32,
     begin: u64,
     end: u64,
-    /// The UI thread's time on the frame, less its waits for the next.
+    /// The UI thread's time, less its wait for the next frame.
     work_ns: f64,
 };
 
-/// The ring a sample was taken on, beside the sample.
 pub const RingSample = struct { ring: u16, sample: format.Sample, frame: ?u32 = null };
 
-/// A trace turned into zones, I/O, waits, frames and samples, on the
-/// clock's ticks, with what converts them to time.
 pub const Analysis = struct {
     trace: *const Trace,
     arena: std.mem.Allocator,
@@ -129,8 +123,7 @@ pub const Analysis = struct {
     samples: []RingSample,
     nanoseconds_per_tick: f64,
     calibrated: bool,
-    /// What one zone costs the collector, its begin and end recorded, as
-    /// subtracted from the zones around it.
+    /// The collector's cost of recording one zone, taken out of the zones around it.
     zone_cost_ticks: f64,
     zone_cost_without_counters_ticks: f64,
     zone_cost_with_counters_ticks: ?f64,
@@ -147,14 +140,11 @@ pub const Analysis = struct {
         return analysis.nanoseconds(ticks) / std.time.ns_per_ms;
     }
 
-    /// The zone's time, less the collector's cost of the zones inside it.
     pub fn inclusiveNanoseconds(analysis: *const Analysis, instance: ZoneInstance) f64 {
         const raw = analysis.nanoseconds(instance.inclusiveTicks());
         return @max(0, raw - analysis.zone_cost_ticks * @as(f64, @floatFromInt(instance.descendants)) * analysis.nanoseconds_per_tick);
     }
 
-    /// The zone's own time: less its children, the collector's cost of
-    /// them, and its waits.
     pub fn selfNanoseconds(analysis: *const Analysis, instance: ZoneInstance) f64 {
         const own_ticks = @as(f64, @floatFromInt(instance.inclusiveTicks())) - @as(f64, @floatFromInt(instance.children_ticks + instance.waits_ticks)) -
             analysis.zone_cost_ticks * @as(f64, @floatFromInt(instance.direct_children));
@@ -174,15 +164,13 @@ pub const Analysis = struct {
         return if (analysis.trace.zone(id)) |entry| entry.kind else @enumFromInt(255);
     }
 
-    /// The source of a zone: its call site for the application's, its name
-    /// alone for the core's and the collector's.
+    /// An application zone's call site; only the name for the core's and the collector's.
     pub fn zoneLocation(analysis: *const Analysis, id: u16) Location {
         const entry = analysis.trace.zone(id) orelse return .unknown;
         if (entry.file.len == 0) return .{ .function = entry.name };
         return .{ .function = entry.name, .file = entry.file, .line = entry.line };
     }
 
-    /// The frame whose span holds `ticks`.
     pub fn frameAt(analysis: *const Analysis, ticks: u64) ?u32 {
         const frames = analysis.frames;
         var low: usize = 0;
@@ -202,8 +190,7 @@ pub const Analysis = struct {
         return null;
     }
 
-    /// The innermost of the application's zones around a zone instance,
-    /// itself included.
+    /// The innermost one, `instance_index` itself included.
     pub fn applicationZoneAround(analysis: *const Analysis, instance_index: ?u32) ?u32 {
         var at = instance_index;
         while (at) |index| {
@@ -214,9 +201,7 @@ pub const Analysis = struct {
         return null;
     }
 
-    /// The first frame of a walked stack that is the application's own,
-    /// past the standard library's and the collector's, also where their
-    /// code was inlined into the application's.
+    /// The first frame in the application's code, also where library code was inlined into it.
     pub fn callSite(analysis: *Analysis, addresses: []const u64) Location {
         var first_known: ?Location = null;
         for (addresses) |address| {

@@ -6,7 +6,6 @@ const Role = analysis_module.Role;
 const symbols = @import("symbols.zig");
 const Location = symbols.Location;
 
-/// One zone on one thread over the run.
 pub const ZoneFacts = struct {
     zone: u16,
     ring: u16,
@@ -42,13 +41,12 @@ pub const ZoneFacts = struct {
     }
 };
 
-/// One function the cycles' samples found, by its name and file.
 pub const FunctionFacts = struct {
     location: Location,
     samples: u64 = 0,
     self_samples: u64 = 0,
     ui_self_samples: u64 = 0,
-    /// Samples in which it called another function that was sampled.
+    /// Samples where it called another sampled function.
     calling_samples: u64 = 0,
     lines: std.AutoArrayHashMapUnmanaged(u32, u64) = .empty,
     callers: std.StringArrayHashMapUnmanaged(u64) = .empty,
@@ -74,8 +72,7 @@ pub const OperationFacts = struct {
     max_ns: f64 = 0,
 };
 
-/// Two reads, one after the other on one thread, neither waiting for the
-/// other.
+/// Two consecutive reads on one thread, neither waiting for the other.
 pub const SerialPair = struct {
     ring: u16,
     first: Location,
@@ -95,7 +92,6 @@ pub const TargetFacts = struct {
     samples: u64 = 0,
     latency_cycles: u64 = 0,
     instructions: std.AutoArrayHashMapUnmanaged(u64, u64) = .empty,
-    /// The loads' samples, by ring and ticks, to find the zones they ran in.
     sampled: std.ArrayList(analysis_module.RingSample) = .empty,
 };
 
@@ -106,12 +102,10 @@ pub const LimitFacts = struct {
     high_water: u64,
     frame: ?u32,
     dropped: u64,
-    /// A capacity of the collector, not a `zui.Limit`.
+    /// Not a `zui.Limit`.
     of_collector: bool,
 };
 
-/// What a run's analysis adds up to, from which the findings and both
-/// reports are made.
 pub const Facts = struct {
     analysis: *Analysis,
     zones: []ZoneFacts,
@@ -136,7 +130,6 @@ pub const Facts = struct {
         return null;
     }
 
-    /// The calls of the application's zone named as `function` is.
     pub fn callsOf(facts: *const Facts, function: Location) ?u64 {
         for (facts.analysis.trace.zones) |maybe_entry| {
             const entry = maybe_entry orelse continue;
@@ -230,8 +223,6 @@ fn gatherWaits(arena: std.mem.Allocator, analysis: *Analysis) ![]WaitFacts {
     return waits.items;
 }
 
-/// What the task an await waited for spent most of its I/O time in, and
-/// the bytes its I/O moved.
 pub fn awaitedIo(analysis: *const Analysis, tasks: []const u32) struct { operation: ?u16, bytes: u64 } {
     var most_ns: f64 = 0;
     var operation: ?u16 = null;
@@ -335,9 +326,6 @@ fn unitLocation(analysis: *const Analysis, unit: ReadUnit) Location {
     return analysis.zoneLocation(analysis.zones[around].zone);
 }
 
-/// Whether, between two instants on a ring, its thread started, ran or
-/// awaited a task, which may make the work after depend on the work
-/// before.
 fn dependsBetween(analysis: *const Analysis, ring: u16, after: u64, before: u64) bool {
     for (analysis.spawns) |spawn| if (spawn.ring == ring and spawn.ticks >= after and spawn.ticks <= before) return true;
     for (analysis.awaits) |waited| if (waited.ring == ring and waited.end >= after and waited.begin <= before) return true;
@@ -494,7 +482,6 @@ fn gatherLimits(arena: std.mem.Allocator, analysis: *Analysis) ![]const LimitFac
     return limits.items;
 }
 
-/// The `fraction` quantile of sorted values.
 pub fn quantile(sorted: []const f64, fraction: f64) ?f64 {
     if (sorted.len == 0) return null;
     const position: usize = @intFromFloat(@floor(fraction * @as(f64, @floatFromInt(sorted.len - 1))));

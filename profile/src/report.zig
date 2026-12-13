@@ -13,7 +13,6 @@ const machine_state = @import("machine_state.zig");
 const schema = @import("schema.zig");
 const symbols = @import("symbols.zig");
 
-/// A trace read, analyzed and reported on.
 pub const Analyzed = struct {
     trace: *Trace,
     analysis: *Analysis,
@@ -24,7 +23,6 @@ pub const Analyzed = struct {
 pub const ReadError = Trace.ReadError;
 pub const Report = schema.Report;
 
-/// Reads and analyzes the trace `bytes`, named `trace_name` in the reports.
 pub fn analyze(arena: std.mem.Allocator, io: std.Io, bytes: []const u8, trace_name: []const u8) !Analyzed {
     const trace = try arena.create(Trace);
     trace.* = try Trace.read(arena, bytes);
@@ -83,7 +81,6 @@ fn nonEmpty(text: []const u8) ?[]const u8 {
     return if (text.len == 0) null else text;
 }
 
-/// The state `MACH` recorded at `init`, as `setup` reads one.
 pub fn machineStateOf(arena: std.mem.Allocator, machine: ?format.MachineInfo) !machine_state.MachineState {
     const recorded = machine orelse return .{};
     var state: machine_state.MachineState = .{
@@ -292,7 +289,6 @@ fn buildZones(arena: std.mem.Allocator, facts: *const Facts) ![]const schema.Zon
     return zones[0..@min(zones.len, most_zones)];
 }
 
-/// Every zone of the run, the `Io`'s operations among them, by total time.
 pub fn allZones(arena: std.mem.Allocator, facts: *const Facts) ![]schema.Zone {
     const analysis = facts.analysis;
     var zones: std.ArrayList(schema.Zone) = .empty;
@@ -335,9 +331,8 @@ pub fn allZones(arena: std.mem.Allocator, facts: *const Facts) ![]schema.Zone {
     return zones.items;
 }
 
-/// Whether a hot path's loop is a candidate for SIMD: it calls nothing the
-/// samples saw, and its sampled loads come from at most two instructions
-/// whose addresses step by a fixed stride.
+/// It calls nothing sampled, and its sampled loads come from at most two
+/// instructions whose addresses step by a fixed stride.
 pub fn simdCandidate(facts: *const Facts, function: *const facts_module.FunctionFacts) bool {
     if (function.calling_samples > 0 or function.self_samples < 10) return false;
     const analysis = facts.analysis;
@@ -372,7 +367,6 @@ fn buildFunctions(arena: std.mem.Allocator, facts: *const Facts) ![]const schema
     return functions[0..@min(functions.len, most_functions)];
 }
 
-/// Every function the cycles' samples found, by its samples.
 pub fn allFunctions(arena: std.mem.Allocator, facts: *const Facts) ![]schema.Function {
     const analysis = facts.analysis;
     if (facts.cycles_samples == 0) return &.{};
@@ -462,10 +456,9 @@ fn buildCache(arena: std.mem.Allocator, facts: *const Facts) !schema.Cache {
     return allCache(arena, facts, most_targets);
 }
 
-/// The sampled loads and the `most` targets they fell in most.
-pub fn allCache(arena: std.mem.Allocator, facts: *const Facts, most: usize) !schema.Cache {
+pub fn allCache(arena: std.mem.Allocator, facts: *const Facts, most_sampled_targets: usize) !schema.Cache {
     const analysis = facts.analysis;
-    const listed = facts.targets[0..@min(facts.targets.len, most)];
+    const listed = facts.targets[0..@min(facts.targets.len, most_sampled_targets)];
     const targets = try arena.alloc(schema.Target, listed.len);
     for (targets, listed) |*entry, *target| {
         const location = findings_module.hottestLoad(analysis, target);
