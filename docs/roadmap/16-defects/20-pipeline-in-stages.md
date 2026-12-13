@@ -26,8 +26,10 @@ nothing).
   screenshots `overview`, which `f866997` removed, so the next push
   fails. The tour's runs that "visit every screen" show 12 of 13 screens
   on raylib and 10 of 13 or 14 on the native host (`ci.yml:427`,
-  `:569`). The tour's run reports its last frame's diagnostics alone,
-  and exits 0 whatever they were (`apps/tour/src/root.zig:348`, `:288`).
+  `:569`). The tour's run reported its last frame's diagnostics alone,
+  and exited 0 whatever they were; it now gathers every frame's
+  (`apps/tour/src/root.zig:349`) and fails with `error.TourRunNotClean`
+  (`:562`).
 - **F-07, F-08: work done twice within a run.** Legs that share a cache
   key save one cache between them (`ci.yml:105`, `:304`). Five of
   `hosts/web`'s legs, and four pairs of jobs, each build one package

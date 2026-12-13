@@ -5,9 +5,10 @@ design's plan.
 
 **Grounding** (at `1aa1061`). Drag and drop is the core's:
 `ui.startDrag(source, payload)` and `ui.draggedOver(target, Payload)`
-(`core/src/context.zig:2545`, `:2580`), as the tour's Kanban moves cards
-(`apps/tour/src/screens/kanban.zig:420`). The specs are `rich_text` and
-`reorderable_list` in
+(`core/src/context.zig:3297`, `:3328`), as the tour's Schedule moves a
+vessel's card between its columns
+(`apps/tour/src/screens/schedule.zig:735`, `:501`). The specs are
+`rich_text` and `reorderable_list` in
 `docs/plans/default-ui-designs/exports/zui-default-design.json`; the
 spec's emphasis, body_strong in the accent text, gives way to italic,
 since the owner chose to bundle italics.

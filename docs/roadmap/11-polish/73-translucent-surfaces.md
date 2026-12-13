@@ -10,7 +10,8 @@ whatever lies beneath.
   (`core/zui_design/palette.zig:324-326`); every surface is opaque.
 - **Reduced transparency is one switch,** which raises a translucent
   role's alpha to 0.85 (`:96`, `:122`) and that the tour offers as
-  System, Off and On (`apps/tour/src/screens/settings.zig:39`).
+  System, Off and On through `zui_appearance.needs`
+  (`apps/tour/src/screens/settings.zig:39`).
 - **Contrast ignores alpha** (`core/zui_design/contrast.zig:20`), so a
   translucent surface's text would be solved against a color that is
   never drawn.
