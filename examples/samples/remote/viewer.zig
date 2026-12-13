@@ -6,10 +6,7 @@ const ui_types = @import("ui.zig");
 
 const Ui = ui_types.Ui;
 
-/// The window of a served application: the application's frames while it
-/// draws them, and a screen of its own for every other state of the
-/// connection. It points into itself and into its host, so it stays where
-/// `start` found it.
+/// The window of a served application. It points into itself, so it stays where `start` found it.
 ///
 /// ```zig
 /// try viewer.start(gpa, io, &text, address, host.zuiWaker());
@@ -109,7 +106,7 @@ pub const Viewer = struct {
         return if (viewer.client_started) &viewer.client.builder else &viewer.builder;
     }
 
-    /// Off the UI thread, so a host that does not answer never freezes the window.
+    /// Runs off the UI thread, so a silent host cannot freeze the window.
     fn reach(viewer: *Viewer) std.Io.Cancelable!void {
         if (viewer.address.connect(viewer.io, .{ .mode = .stream })) |stream| {
             viewer.reaching.stream = stream;

@@ -5,9 +5,7 @@ const zui_appearance = @import("zui_appearance");
 const zui_wire = @import("zui_wire");
 const ui_types = @import("ui.zig");
 
-/// A thermostat panel, run in one process and drawn by a viewer in
-/// another. Nothing in it knows about the connection: `zui_app` runs it on
-/// a `zui_wire.Host`, and whoever starts the session attaches one.
+/// A thermostat panel that a viewer in another process draws.
 ///
 /// ```zig
 /// try session.start(.{ .gpa = gpa, .io = io }, .{});

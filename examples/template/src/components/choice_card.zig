@@ -3,7 +3,6 @@ const zui = @import("zui");
 const Kit = @import("../kit.zig").Kit;
 const Ui = @import("../ui.zig").Ui;
 
-/// The look in roles, so it follows every theme, contrast and text size.
 const ChoiceCard = struct {
     pub const Part = enum { container, container_selected, title, title_selected, detail, detail_selected };
 
@@ -27,9 +26,7 @@ pub const Options = struct {
     selected: bool,
 };
 
-/// One of a few choices that each need a line of explanation. True in the
-/// frame it is chosen, by a click, Enter or Space, or an assistive
-/// technology.
+/// One of a few choices that each need a line of explanation. True in the frame it is chosen.
 ///
 /// ```zig
 /// if (choice_card.declare(ui, kit, .of("plan.team"), .{ .title = "Team", .detail = "Up to 20 people.", .selected = screen.plan == .team })) screen.plan = .team;

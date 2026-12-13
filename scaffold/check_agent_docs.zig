@@ -4,14 +4,10 @@ const Io = std.Io;
 const most_description_bytes = 1024;
 const skill_frontmatter_names = [_][]const u8{ "name", "description", "license", "compatibility" };
 
-/// Where an agent working on zui itself would load what is written for
-/// agents that build applications with it.
 const places_that_instruct_work_on_zui = [_][]const u8{ "AGENTS.md", "CLAUDE.md", ".claude/skills", ".agents/skills" };
 const directories_for_applications = [_][]const u8{ "examples/template", "plugins", "plugins/zui", "scaffold", "scaffold/app" };
 
-/// Fails when a Zig example in the guides, the skills or a new app's
-/// instructions is not code of the template, or a skill or manifest is
-/// malformed.
+/// Fails when a guide example is not template code, or a skill or manifest is malformed.
 pub fn main(init: std.process.Init) !void {
     const arguments = try init.minimal.args.toSlice(init.arena.allocator());
     const root = try Io.Dir.cwd().openDir(init.io, arguments[1], .{});
