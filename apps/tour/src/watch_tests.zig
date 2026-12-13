@@ -65,8 +65,9 @@ test "Watch on the Dashboard opens the watch pinned above the status bar, on eve
     }
 }
 
-// Without Io concurrency the frames step the model: the frame at the deadline steps it,
-// and the frame its wake asks for shows the change. A producer's wake shows it in one.
+// Without Io concurrency the frames step the model: the frame at the deadline
+// steps it, and the frame its wake asks for shows the change. A producer's wake
+// shows it in one.
 test "with the watch open the tour declares a frame only to show a value that changed, and Compare runs it as a game loop" {
     const kit = tests.KitFor(tests.renderers[0]);
     var harness: tests.Harness(kit) = .{};

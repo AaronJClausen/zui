@@ -20,7 +20,8 @@ pub const Action = union(enum) {
 /// Where the pointer goes.
 pub const Aim = union(enum) {
     resting,
-    /// `fraction` of the element's size in the last frame; past 1 is beyond its end.
+    /// `fraction` of the element's size in the last frame; past 1 is beyond its
+    /// end.
     element: struct { id: zui.Id, fraction: [2]f32 = .{ 0.5, 0.5 } },
 };
 

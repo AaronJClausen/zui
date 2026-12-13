@@ -206,7 +206,8 @@ pub const PortView = struct {
         return true;
     }
 
-    /// Asks for a frame at every tick while this frame's page shows vessels moving.
+    /// Asks for a frame at every tick while this frame's page shows vessels
+    /// moving.
     pub fn followMotion(view: PortView) void {
         view.motion_followed.* = true;
     }
@@ -445,7 +446,8 @@ pub const PortFeed = struct {
         return feed.sources_demanded.count() != 0;
     }
 
-    /// The UI thread: the frame wakes each whole second from `origin`, or never for null.
+    /// The UI thread: the frame wakes each whole second from `origin`, or never
+    /// for null.
     pub fn followHeartbeat(feed: *PortFeed, origin: ?zui.Instant) void {
         const phase: u32 = if (origin) |instant| @intCast(instant.nanoseconds % std.time.ns_per_s) else no_heartbeat;
         feed.heartbeat_phase_nanoseconds.store(phase, .monotonic);
@@ -469,7 +471,8 @@ pub const PortFeed = struct {
         return .fromNanoseconds(feed.heartbeatAtOrAfter(anchor.nanoseconds + (std.math.divCeil(u64, @max(1, simulated_left), multiplier) catch unreachable)));
     }
 
-    /// The UI thread, while declaring; `event_items` iterates `*const PortEvent`.
+    /// The UI thread, while declaring; `event_items` iterates
+    /// `*const PortEvent`.
     pub fn view(feed: *PortFeed, snapshot_view: SnapshotSource.View, event_items: anytype, telemetry_frames_unread: u64) PortView {
         const snapshot = snapshot_view.getPtr() orelse &feed.stand_in;
         var items = event_items;
@@ -624,7 +627,8 @@ pub const PortFeed = struct {
         return wake;
     }
 
-    /// Drops a refused reading: published late, it would show a state already gone.
+    /// Drops a refused reading: published late, it would show a state already
+    /// gone.
     fn publishReading(feed: *PortFeed, tagged: PortReading) ?zui.Wake {
         const counts = feed.source_counts.getPtr(tagged.reading.source);
         const wake = feed.outlets.telemetry.publish(tagged) catch {

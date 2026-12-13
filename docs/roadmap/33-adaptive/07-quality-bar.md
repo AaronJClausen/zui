@@ -6,7 +6,7 @@ the components are changed for it.
 **Grounding** (at `cd746798`).
 
 - Manifests places its papers beside or beneath by a breakpoint at 1280
-  units (`apps/tour/src/screens/manifests.zig:44`); Vessels is a list
+  units (`apps/tour/src/screens/manifests.zig:37`); Vessels is a list
   and its detail.
 
 **Plan.** Rebuild Manifests and Vessels on the shell, with no size or

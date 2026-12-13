@@ -421,8 +421,8 @@ pub fn Using(comptime kit: type) type {
                 self.matches_stale = false;
             }
 
-            /// The first match at or after `sequence`, so a held view stays on its
-            /// line while older lines leave the ring.
+            /// The first match at or after `sequence`, so a held view stays on
+            /// its line while older lines leave the ring.
             fn matchIndexOf(self: *const Telemetry, sequence: u32) usize {
                 var low: usize = 0;
                 var high = self.match_count;

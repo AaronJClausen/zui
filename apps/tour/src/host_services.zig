@@ -65,7 +65,8 @@ pub const Files = struct {
     }
 };
 
-/// What a page asks of the host's clipboard and file dialogs while it declares; the host answers after the frame.
+/// What a page asks of the host's clipboard and file dialogs while it declares;
+/// the host answers after the frame.
 ///
 /// ```zig
 /// if (!shell.host_services.copy(.copy_imo, imo_text)) _ = page.toasts.push(.{ .message = "This host gives Berthline no clipboard." });
@@ -85,7 +86,8 @@ pub const HostServices = struct {
 
     pub const Copy = struct { request: Request, text: []const u8 };
 
-    /// Replaces a copy not yet made. False, asking nothing, when the host has no clipboard or `text` is longer than `copy_capacity`.
+    /// Replaces a copy not yet made. False, asking nothing, when the host has
+    /// no clipboard or `text` is longer than `copy_capacity`.
     pub fn copy(services: *HostServices, request: Request, text: []const u8) bool {
         if (!services.offers.clipboard or text.len > copy_capacity) return false;
         @memcpy(services.copy_bytes[0..text.len], text);
@@ -94,7 +96,8 @@ pub const HostServices = struct {
         return true;
     }
 
-    /// False, asking nothing, when the host has no file dialogs or another dialog waits to be shown.
+    /// False, asking nothing, when the host has no file dialogs or another
+    /// dialog waits to be shown.
     pub fn showDialog(services: *HostServices, dialog: Dialog) bool {
         if (!services.offers.file_dialogs or services.pending_dialog != null) return false;
         services.pending_dialog = dialog;

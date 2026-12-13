@@ -10,7 +10,8 @@ pub const Named = struct {
     profile: zui_themes.Profile,
 };
 
-/// zui's default design, then every design `zui_themes` declares, grouped by `zui_themes.Kind` in the kind's order.
+/// zui's default design, then every design `zui_themes` declares, grouped by
+/// `zui_themes.Kind` in the kind's order.
 pub const all: []const Named = listed: {
     var named: []const Named = &.{.{ .name = "default", .label = "Default", .design = zui_design.default, .profile = .{ .kind = .application } }};
     for (std.enums.values(zui_themes.Kind)) |kind| {

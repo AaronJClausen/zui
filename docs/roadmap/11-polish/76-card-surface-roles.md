@@ -7,14 +7,14 @@ them until the card's approved images are drawn again.
 **Grounding** (at `2d50c76`, with `11-polish:72-surface-kinds`).
 
 - **The swatches are a list that leaves two roles out.**
-  `declareSwatches` (`apps/test_card/src/card.zig:371`) draws
-  `roles_on_the_card` (`:542`): every `zui.design.ColorRole` but
+  `declareSwatches` (`apps/test_card/src/card.zig:343`) draws
+  `roles_on_the_card` (`:514`): every `zui.design.ColorRole` but
   `surface_chrome` and `surface_alternate`, built at comptime by leaving
   them out, so the card draws as its snapshots and approved images were
   made.
-- **Both have swatch codes,** `sfc` and `sfa` (`swatchCode`, `:552`),
+- **Both have swatch codes,** `sfc` and `sfa` (`swatchCode`, `:523`),
   which the test of a label for every role checks
-  (`apps/test_card/src/tests.zig:263`).
+  (`apps/test_card/src/tests.zig:261`).
 - **The snapshots and images** are `apps/test_card/snapshots/`, written
   by `zig build approve` in `apps/test_card/` and, the CPU reference's
   images, in `draw/`, which `draw/src/approved_images_tests.zig` checks.

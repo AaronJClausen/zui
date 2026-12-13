@@ -69,7 +69,8 @@ pub const Thread = struct {
 pub const Frame = struct {
     begin: u64,
     end: u64,
-    /// Its length less `wait_for_frame` zones, collector zones at depth 0 and I/O outside zones after `end_frame`.
+    /// Its length less `wait_for_frame` zones, collector zones at depth 0 and
+    /// I/O outside zones after `end_frame`.
     work_ns: u64,
 };
 
@@ -492,7 +493,8 @@ const Tasks = struct {
 const OpenIo = struct { zone: u16, begin: u64, outside_zones: bool };
 const OpenAwait = struct { zone: u16, task: u32, begin: u64 };
 
-/// An end closes the innermost open zone of its id and cuts those inside it; a gap cuts every open zone at the last instant before it.
+/// An end closes the innermost open zone of its id and cuts those inside it; a
+/// gap cuts every open zone at the last instant before it.
 const Pairer = struct {
     open_spans: []u32,
     open_ios: []OpenIo,

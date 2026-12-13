@@ -5,7 +5,7 @@ Whatever an agent did can be run again with no decision left in it.
 **Grounding** (at `46e0842`). `Recording` keeps a session's records
 (`core/zui_testing/zui_testing.zig:376`); `zui_wire` writes them
 (`core/zui_wire/zui_wire.zig:1`); the test card's script is data
-(`apps/test_card/src/script.zig:54`); `26-profile:09-scripted-runs`
+(`apps/test_card/src/script.zig:50`); `26-profile:09-scripted-runs`
 replays a session under the profiler.
 
 **Plan.** The script format: one step a line, actions, waits and

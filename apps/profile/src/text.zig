@@ -21,7 +21,8 @@ pub fn FontIdOf(comptime Renderer: type) type {
     return if (@hasDecl(Renderer, "FontId")) Renderer.FontId else u16;
 }
 
-/// The viewer's font system with every `Typeface` added; `fonts` holds their ids.
+/// The viewer's font system with every `Typeface` added; `fonts` holds their
+/// ids.
 pub fn Text(comptime FontSystem: type, comptime Renderer: type) type {
     comptime checkFontSystem(FontSystem);
     const FontId = FontIdOf(Renderer);

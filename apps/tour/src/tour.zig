@@ -173,7 +173,8 @@ pub fn ShortcutOf(comptime kit: type) type {
     };
 }
 
-/// The tour's state and its declaration of each frame it is handed, through `kit`, a `Kit`.
+/// The tour's state and its declaration of each frame it is handed, through
+/// `kit`, a `Kit`.
 pub fn Tour(comptime kit: type) type {
     const Ui = kit.Ui;
     const Shell = kit.Shell;
@@ -231,13 +232,14 @@ pub fn Tour(comptime kit: type) type {
         typefaces: zui.design.Typefaces = .initFill(null),
         /// `appearance.typefaces` points at `typefaces` after `init`.
         appearance: kit.AppearanceState = kit.appearance_offered,
-        /// As the host reported it, without the tour's own changes.
-        /// Dark until a host reports a theme, so the tour opens dark where none does.
+        /// As the host reported it, without the tour's own changes. Dark until
+        /// a host reports a theme, so the tour opens dark where none does.
         system_environment: zui.Environment = .{ .theme = .dark },
         settings: shared.Settings = .{},
         shown_role: shared.Role = .harbourmaster,
         requests_filed: u32 = 0,
-        /// `requests_filed` when the harbourmaster last had the notifications open.
+        /// `requests_filed` when the harbourmaster last had the notifications
+        /// open.
         requests_seen: u32 = 0,
         /// The serial of the vessel whose request was filed last, or 0.
         latest_request_serial: u32 = 0,
@@ -293,14 +295,16 @@ pub fn Tour(comptime kit: type) type {
             }
         }
 
-        /// Also asks for the locale as an environment change, so it outlasts any the host reported.
+        /// Also asks for the locale as an environment change, so it outlasts
+        /// any the host reported.
         pub fn chooseLanguage(tour: *Self, tag: []const u8) void {
             tour.messages.select(tag);
             tour.environment_changes.push(.{ .locale = zui.Locale.parse(tag) catch .default });
         }
 
         /// Call before the tour's own changes are appended to `events`.
-        /// Reasserts a reduced motion the user fixed, since core reads it from the environment.
+        /// Reasserts a reduced motion the user fixed, since core reads it from
+        /// the environment.
         pub fn followSystem(tour: *Self, events: []const zui.Event) void {
             for (events) |event| switch (event) {
                 .environment => |change| {
@@ -392,9 +396,10 @@ pub fn Tour(comptime kit: type) type {
                 ui.open(.{ .layout = .{ .sizing = .grow_both } });
                 defer ui.close();
                 tour.rail(ui, &frame_shell);
-                // A scrolled axis passes no minimum size up, so a too-wide screen scrolls
-                // instead of pushing the title bar off. Not vertically: zui never shrinks
-                // children along a scrolled main axis, so screens' own scrolls would overflow.
+                // A scrolled axis passes no minimum size up, so a too-wide
+                // screen scrolls instead of pushing the title bar off. Not
+                // vertically: zui never shrinks children along a scrolled main
+                // axis, so screens' own scrolls would overflow.
                 ui.open(.{
                     .id = ids.stage,
                     .layout = .{ .direction = .top_to_bottom, .sizing = .grow_both, .padding = .all(16), .child_gap = 12 },
@@ -518,7 +523,8 @@ pub fn Tour(comptime kit: type) type {
             if (ui.chordPressed(.{ .key = .comma, .modifiers = control })) tour.openSettings(null);
             if (kit.Inspector != void and ui.chordPressed(.{ .key = .f12 })) {
                 tour.zui_debug_open = !tour.zui_debug_open;
-                // The panel stays empty until a frame it observed is followed by another.
+                // The panel stays empty until a frame it observed is followed
+                // by another.
                 ui.requestFrame();
             }
         }
@@ -637,8 +643,9 @@ pub fn Tour(comptime kit: type) type {
             if (captionButton(ui, frame_shell, ids.close, .close_button, frame_shell.message(.close_button, .{}), false)) tour.window_request = .close;
         }
 
-        /// True for the keyboard's click or an assistive technology's invoke.
-        /// A pointer's press on a caption button is the host's, which ends it without a click.
+        /// True for the keyboard's click or an assistive technology's invoke. A
+        /// pointer's press on a caption button is the host's, which ends it
+        /// without a click.
         fn captionButton(ui: *Ui, frame_shell: *const Shell, id: zui.Id, kind: zui.ChromeKind, label: []const u8, restoring: bool) bool {
             const colors = frame_shell.colors;
             const state = ui.widgetState(id);
@@ -850,7 +857,8 @@ pub fn Tour(comptime kit: type) type {
             return ui.clicked(ids.@"status.diagnostics");
         }
 
-        /// "● Connected · 41 vessels tracked · grid 72%", then a feed no page reads, which the model stopped publishing.
+        /// "● Connected · 41 vessels tracked · grid 72%", then a feed no page
+        /// reads, which the model stopped publishing.
         fn portStatus(ui: *Ui, frame_shell: *const Shell) void {
             const widgets = frame_shell.widgets;
             const data = kit.zui_widgets_data.of(widgets);
@@ -1098,7 +1106,8 @@ pub fn Tour(comptime kit: type) type {
             return clickable and ui.clicked(ids.@"about.wave");
         }
 
-        /// Each readout has a slot of its own width, so nothing beside them moves as they change.
+        /// Each readout has a slot of its own width, so nothing beside them
+        /// moves as they change.
         fn performanceReadout(tour: *Self, ui: *Ui, frame_shell: *const Shell) void {
             const widgets = frame_shell.widgets;
             const colors = frame_shell.colors;
@@ -1175,8 +1184,8 @@ pub fn Tour(comptime kit: type) type {
             return widest;
         }
 
-        /// Pinned above the status bar's readout, or the status bar while the readout is hidden,
-        /// so the screen beside it keeps taking input.
+        /// Pinned above the status bar's readout, or the status bar while the
+        /// readout is hidden, so the screen beside it keeps taking input.
         fn performancePanel(tour: *Self, ui: *Ui, frame_shell: *const Shell) void {
             const widgets = frame_shell.widgets;
             const colors = frame_shell.colors;
@@ -1335,7 +1344,8 @@ pub fn RailRows(comptime kit: type) type {
     return RailRowsFor(kit, .harbourmaster);
 }
 
-/// A heading for each of `role`'s sections, then that section's screens in `kit.offered_screens` order.
+/// A heading for each of `role`'s sections, then that section's screens in
+/// `kit.offered_screens` order.
 pub fn RailRowsFor(comptime kit: type, comptime role: shared.Role) type {
     const NavigationItem = kit.zui_widgets.NavigationItem;
     const sections: []const shared.Section = switch (role) {

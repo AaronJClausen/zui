@@ -23,7 +23,8 @@ pub const FrameReason = enum {
 
 pub const Stopwatch = union(enum) {
     io,
-    /// Milliseconds since a fixed instant, such as `performance.now()`, for an `Io` that holds one instant for a whole frame.
+    /// Milliseconds since a fixed instant, such as `performance.now()`, for an
+    /// `Io` that holds one instant for a whole frame.
     clock: *const fn () callconv(.c) f64,
     /// Moves on each read, so every run draws the same timings.
     steady: struct { step_nanoseconds: u64 = std.time.ns_per_us, reads: u64 = 0 },
@@ -40,7 +41,8 @@ pub const Stopwatch = union(enum) {
     }
 };
 
-/// The readouts show the frame before the one being declared, which cannot time its own declaration.
+/// The readouts show the frame before the one being declared, which cannot time
+/// its own declaration.
 pub const Perf = struct {
     pub const history_length = 120;
 

@@ -308,7 +308,8 @@ pub fn Card(comptime Ui: type) type {
             var text_style = card.tokens.text_styles.get(role);
             text_style.color = card.color(color_role);
             text_style.wrap = .none;
-            // A cell holds one glyph, so tracking would add up to a skipped cell within a line.
+            // A cell holds one glyph, so tracking would add up to a skipped
+            // cell within a line.
             if (card.identity.placement == .cells) text_style.letter_spacing = 0;
             return text_style;
         }
@@ -508,7 +509,8 @@ pub fn Card(comptime Ui: type) type {
     };
 }
 
-/// Leaves out the roles added after approval, so the card draws as it was approved.
+/// Leaves out the roles added after approval, so the card draws as it was
+/// approved.
 const roles_on_the_card = roles: {
     const added_with_the_kinds = [_]zui.design.ColorRole{ .surface_chrome, .surface_alternate };
     var roles: []const zui.design.ColorRole = &.{};

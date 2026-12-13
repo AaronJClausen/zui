@@ -7,7 +7,7 @@ and shows its frames live, with `zui_perf`'s panel.
 
 - The tour's panel shows the last frame's phases, counts and reason, a
   sparkline of 120 frames, a bar of where the frame went, the limits'
-  needs and the diagnostics (`apps/tour/src/tour.zig:1349`). Reading it
+  needs and the diagnostics (`apps/tour/src/tour.zig:1189`). Reading it
   found that its "last frame" heading holds totals since the start, that
   it names producer wakes twice, that the status bar's "frame time"
   leaves out the submit, that the sparkline scales to its tallest bar

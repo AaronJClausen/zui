@@ -37,8 +37,9 @@ pub fn main(init: std.process.Init) !void {
 
 const Check = zui_card_check.CardCheck(window_renderer.WindowRenderer);
 
-/// Draws every scene offscreen at each scale of `zui_testing.reference_scales`, then
-/// in a window at the scale it has, comparing each with the reference's drawing.
+/// Draws every scene offscreen at each scale of `zui_testing.reference_scales`,
+/// then in a window at the scale it has, comparing each with the reference's
+/// drawing.
 fn checkAgainstReference(init: std.process.Init) !void {
     const failures_path = init.environ_map.get(zui_card_check.failures_environment_variable);
     const differing_offscreen = try checkOffscreen(init, failures_path);
@@ -337,7 +338,8 @@ const ReviewArguments = struct {
     }
 };
 
-/// What the review's application reads, since the session makes it by its type alone.
+/// What the review's application reads, since the session makes it by its type
+/// alone.
 var review_arguments: ReviewArguments = undefined;
 
 fn reviewAgainstApproved(init: std.process.Init, arguments: []const [:0]const u8) !void {
@@ -347,7 +349,8 @@ fn reviewAgainstApproved(init: std.process.Init, arguments: []const [:0]const u8
 
 const Review = zui_test_card.review.App(.{ .Host = zui_host.Host, .Renderer = window_renderer.WindowRenderer, .Text = zui_truetype.Text });
 
-/// The review of the scenes the reference draws differently from the files in a directory, approving the one asked for by writing its files there.
+/// The review of the scenes the reference draws differently from the files in a
+/// directory, approving the one asked for by writing its files there.
 const ReviewOnHost = struct {
     pub const Host = Review.Host;
     pub const Renderer = Review.Renderer;

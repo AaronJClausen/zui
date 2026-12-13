@@ -157,7 +157,8 @@ pub const DemandedProducer = struct {
         _ = self.phase.cmpxchgStrong(.running, .stopping, .acq_rel, .acquire);
     }
 
-    /// Producer thread: false once it should exit, after which it must not publish.
+    /// Producer thread: false once it should exit, after which it must not
+    /// publish.
     pub fn keepGoing(self: *DemandedProducer) bool {
         while (true) switch (self.phase.load(.acquire)) {
             .running => return true,
@@ -205,7 +206,8 @@ pub fn FontIdOf(comptime Renderer: type) type {
     return if (@hasDecl(Renderer, "FontId")) Renderer.FontId else u16;
 }
 
-/// `FontSystem`, such as `zui_truetype.Text`, given every `Typeface` and laid out for the placement `Renderer` draws.
+/// `FontSystem`, such as `zui_truetype.Text`, given every `Typeface` and laid
+/// out for the placement `Renderer` draws.
 pub fn Text(comptime FontSystem: type, comptime Renderer: type) type {
     comptime checkFontSystem(FontSystem);
     const FontId = FontIdOf(Renderer);
@@ -262,7 +264,9 @@ pub fn PatternMaterialOf(comptime Material: type) type {
     return if (declares_pattern) Material.PatternMaterial else Material;
 }
 
-/// Whether `Material` is a pattern between two colors: `.pattern` from its `Pattern` enum, `.first` and `.second`, `.phase` in turns and `.scale` in layout units.
+/// Whether `Material` is a pattern between two colors: `.pattern` from its
+/// `Pattern` enum, `.first` and `.second`, `.phase` in turns and `.scale` in
+/// layout units.
 pub fn offersPatterns(comptime Material: type) bool {
     if (@typeInfo(Material) != .@"struct" or !@hasDecl(Material, "Pattern") or @typeInfo(Material.Pattern) != .@"enum") return false;
     for ([_][]const u8{ "pattern", "first", "second", "phase", "scale" }) |field| {

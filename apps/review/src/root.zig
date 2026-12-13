@@ -254,7 +254,8 @@ pub fn App(comptime config: Config) type {
             if (@hasField(Renderer, "background")) start.renderer.background = page;
         }
 
-        /// The `start` of a target's application around this one, as this one's.
+        /// The `start` of a target's application around this one, as this
+        /// one's.
         pub fn startOf(start: anytype) zui_app.Start(Self) {
             return .{ .gpa = start.gpa, .io = start.io, .process = start.process, .host = start.host, .renderer = start.renderer, .text = start.text, .waker = start.waker, .windows = {} };
         }
@@ -297,7 +298,8 @@ pub fn App(comptime config: Config) type {
         }
 
         /// Restyles the workbench by `source`, a design file over
-        /// `Config.design`, or keeps the last good design and returns the problem.
+        /// `Config.design`, or keeps the last good design and returns the
+        /// problem.
         pub fn loadDesign(app: *Self, source: [:0]const u8) ?Problem {
             const bench = app.workbench orelse return null;
             const storage = app.storage;
@@ -324,7 +326,8 @@ pub fn App(comptime config: Config) type {
             return true;
         }
 
-        /// The target fills `handle` from `Bench.imageTexels(slot)` after each restyle.
+        /// The target fills `handle` from `Bench.imageTexels(slot)` after each
+        /// restyle.
         pub fn setImage(app: *Self, slot: usize, handle: ImageHandle) void {
             app.images[slot] = handle;
         }
@@ -339,7 +342,8 @@ pub fn App(comptime config: Config) type {
             };
         }
 
-        /// True when no frame drawn and no permutation examined reported trouble.
+        /// True when no frame drawn and no permutation examined reported
+        /// trouble.
         pub fn diagnosticsOk(app: *const Self) bool {
             return app.diagnostics_ok and app.storage.examination.diagnosticsOk();
         }

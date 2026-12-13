@@ -31,7 +31,8 @@ const planned_cranes_per_call = 2;
 const planned_seconds_per_crane_move = 90;
 const deep_water_draft_decimetres = 130;
 const timeline_markers_most = 8;
-/// Timeline labels read minutes:seconds; fed the day's minutes they read as the clock.
+/// Timeline labels read minutes:seconds; fed the day's minutes they read as the
+/// clock.
 const minutes_per_day = seconds_per_day / 60;
 const timeline_ranges_most = 12;
 
@@ -583,7 +584,8 @@ pub fn Using(comptime kit: type) type {
                 ui.requestFrame();
             }
 
-            /// Runs before any column is declared, so a moved card is declared once, where it went.
+            /// Runs before any column is declared, so a moved card is declared
+            /// once, where it went.
             fn takeDrops(page: *Schedule, ui: *Ui, shell: *const Shell) void {
                 for (Column.planned) |column| {
                     const drop = ui.dropped(columnListId(column), CardDrag) orelse continue;

@@ -39,7 +39,8 @@ pub fn textOf(value: anytype, buffer: []u8) []const u8 {
     return std.fmt.bufPrint(buffer, "{f}", .{value}) catch buffer;
 }
 
-/// For a `key` known only at run time; a message with placeholders comes back as its template.
+/// For a `key` known only at run time; a message with placeholders comes back
+/// as its template.
 pub fn plainText(messages: *const Messages, key: Messages.Key) []const u8 {
     return messages.strings[@intFromEnum(key)];
 }

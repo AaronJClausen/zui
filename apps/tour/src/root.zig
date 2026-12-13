@@ -87,7 +87,8 @@ pub const Config = struct {
     /// A font system, such as `zui_truetype.Text`: it declares
     /// `addFont(bytes) !FontId`, `zuiMeasure` and `zuiFingerprint`.
     Text: type,
-    /// `zui_debug`'s inspector, which F12 toggles, and its zone timer; off, neither is compiled in.
+    /// `zui_debug`'s inspector, which F12 toggles, and its zone timer; off,
+    /// neither is compiled in.
     inspector: bool = true,
     /// The renderer as the tour names it on its screens, such as "gpu".
     renderer_name: []const u8,
@@ -186,7 +187,8 @@ pub fn framesToVisitEveryScreen(frames_on_each: u32, screen_count: usize) u64 {
     return @as(u64, frames_on_each) * screen_count;
 }
 
-/// The tour as a `zui_app` application; a target that does more around it calls `initWith`, with `startOf` its own `Start`.
+/// The tour as a `zui_app` application; a target that does more around it calls
+/// `initWith`, with `startOf` its own `Start`.
 pub fn App(comptime config: Config) type {
     return struct {
         const Self = @This();
@@ -295,7 +297,8 @@ pub fn App(comptime config: Config) type {
             }
         }
 
-        /// Whether a run with a frame limit ended with every frame ok and nothing overflowed; true without a limit.
+        /// Whether a run with a frame limit ended with every frame ok and
+        /// nothing overflowed; true without a limit.
         pub fn runWasClean(app: *const Self) bool {
             return app.run_was_clean;
         }
@@ -324,7 +327,8 @@ pub fn App(comptime config: Config) type {
                     if (builtin.os.tag != .freestanding) std.debug.print("{f}\n", .{report});
                     app.idle_measurement = null;
                     app.closeHost();
-                    // The host sees it closed only when it polls again, and an idle screen asks for no frame.
+                    // The host sees it closed only when it polls again, and an
+                    // idle screen asks for no frame.
                     ui.requestFrame();
                 } else {
                     ui.requestFrameAt(measurement.nextCheckpoint());
@@ -512,7 +516,8 @@ const IdleMeasurement = struct {
 const windows = std.os.windows;
 extern "kernel32" fn GetProcessTimes(process: windows.HANDLE, creation: *windows.FILETIME, exit: *windows.FILETIME, kernel: *windows.FILETIME, user: *windows.FILETIME) callconv(.winapi) windows.BOOL;
 
-/// This process's user and kernel time; 0 where the system keeps no account of it.
+/// This process's user and kernel time; 0 where the system keeps no account of
+/// it.
 fn processCpuNanoseconds() u64 {
     switch (builtin.os.tag) {
         .windows => {
@@ -536,7 +541,9 @@ fn timevalNanoseconds(time: anytype) u64 {
     return @as(u64, @intCast(time.sec)) * std.time.ns_per_s + @as(u64, @intCast(time.usec)) * std.time.ns_per_us;
 }
 
-/// Runs `Target`, an `App` or a target's application around one, as `zui_app.run` does, failing with `error.TourRunNotClean` when its `runWasClean` is false.
+/// Runs `Target`, an `App` or a target's application around one, as
+/// `zui_app.run` does, failing with `error.TourRunNotClean` when its
+/// `runWasClean` is false.
 ///
 /// ```zig
 /// pub fn main(init: std.process.Init) !void {

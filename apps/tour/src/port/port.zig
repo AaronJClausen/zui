@@ -482,7 +482,8 @@ pub fn Ring(comptime Item: type, comptime capacity: u32) type {
             ring.written += 1;
         }
 
-        /// Oldest first; items overwritten before they were read count in `missed`.
+        /// Oldest first; items overwritten before they were read count in
+        /// `missed`.
         pub fn read(ring: *const Self, cursor: *u64) Reader {
             const oldest = ring.written -| capacity;
             const missed = oldest -| cursor.*;
@@ -1074,7 +1075,8 @@ pub fn Port(comptime capacity: Capacity) type {
             }
         }
 
-        /// The shortest free berth that fits; failing that, the shortest occupied one.
+        /// The shortest free berth that fits; failing that, the shortest
+        /// occupied one.
         fn bestBerth(port: *const Self, candidate: Vessel) ?u8 {
             var best: ?u8 = null;
             for (berth_plans, 0..) |plan, index| {

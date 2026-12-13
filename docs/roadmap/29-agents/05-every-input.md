@@ -7,7 +7,7 @@ report, and sets a source's state.
 input (`core/zui_testing/zui_testing.zig:172` to `:336`);
 `frameDelivering` sets any source's state (`:130`); the test card's
 `ScriptDriver` hands input to a host's own path
-(`apps/test_card/src/root.zig:58`).
+(`apps/test_card/src/root.zig:59`).
 
 **Plan.** Pointer actions on an element at fractions of it; raw pointer,
 wheel, keys, text, composition, drops; touch, pen and gamepads as
@@ -18,7 +18,7 @@ in the reply.
 
 **Done when.**
 
-- [ ] the test card's script (`apps/test_card/src/script.zig:54`) runs
+- [ ] the test card's script (`apps/test_card/src/script.zig:50`) runs
   as a script of these actions on the headless run and through a native
   host's own path
 - [ ] the tour, switched to dark, high contrast and a pseudo-locale by

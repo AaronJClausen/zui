@@ -220,7 +220,8 @@ const reefer_goods = [_][]const u8{ "Frozen fish", "Frozen prawns", "Frozen meat
 const hazmat_classes = [_]u8{ 2, 3, 4, 5, 6, 8, 9 };
 const hazmat_names = [_]Messages.Key{ .manifests_hazmat_1, .manifests_hazmat_2, .manifests_hazmat_3, .manifests_hazmat_4, .manifests_hazmat_5, .manifests_hazmat_6, .manifests_hazmat_7, .manifests_hazmat_8, .manifests_hazmat_9 };
 
-/// Made from its vessel's serial and manifest line on demand, so a million cost nothing.
+/// Made from its vessel's serial and manifest line on demand, so a million cost
+/// nothing.
 pub const Container = struct {
     /// 0 for a box that came by road.
     serial: u32,

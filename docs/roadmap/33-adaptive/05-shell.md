@@ -7,7 +7,7 @@ arranges them.
 
 - Every application on zui arranges its own navigation and panes today;
   Manifests does it with one hand-written breakpoint
-  (`apps/tour/src/screens/manifests.zig:44`, `:826`).
+  (`apps/tour/src/screens/manifests.zig:37`, `:738`).
 - `navigationList`, `tabs`, `toolbar` and `splitPane` exist to build it
   from.
 

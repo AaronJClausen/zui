@@ -19,7 +19,8 @@ const text_file = @import("text.zig");
 /// The script `--script` runs.
 pub const script = @import("script.zig");
 
-/// The review `--review` runs of the scenes that differ from their approved files.
+/// The review `--review` runs of the scenes that differ from their approved
+/// files.
 pub const review = @import("review.zig");
 
 pub const size = card_file.size;
@@ -110,8 +111,8 @@ pub const Options = struct {
     }
 };
 
-/// The card as a `zui_app` application, its `Options` taken from the
-/// process's arguments; a target that does more holds an `App` and calls `initWith`.
+/// The card as a `zui_app` application, its `Options` taken from the process's
+/// arguments; a target that does more holds an `App` and calls `initWith`.
 pub fn App(comptime config: Config) type {
     return struct {
         const Self = @This();

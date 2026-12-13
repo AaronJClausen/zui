@@ -11,7 +11,7 @@ frame is already laid out for its size.
   an element keeps its state, but hiding it does not.
 - The tour adapts by `ui.viewport()` or by last frame's `rectOf` with a
   made-up size for the first frame
-  (`apps/tour/src/screens/inspections.zig:586`, `telemetry.zig:515`).
+  (`apps/tour/src/screens/inspections.zig:535`, `telemetry.zig:478`).
 
 **Plan.** A way to keep the state of a hidden subtree, its scroll
 offsets, focus, selection, carets and the application's own slots, in

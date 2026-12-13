@@ -84,8 +84,8 @@ pub fn Using(comptime kit: type) type {
             .corner_radius = "settings_corners",
         };
 
-        /// Label `<stem>`, description `<stem>_description`, value `<stem>_<value>`;
-        /// a missing message stays English.
+        /// Label `<stem>`, description `<stem>_description`, value
+        /// `<stem>_<value>`; a missing message stays English.
         fn appearanceWords(shell: *const Shell) zui_appearance.Words {
             var words: zui_appearance.Words = .{
                 .system = shell.message(.settings_system, .{}),

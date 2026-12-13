@@ -1,6 +1,8 @@
 const std = @import("std");
 
-/// Misuse that must fail to compile with the tour's own message; the build matches the end of an error line, so each `expected_error` is a whole message.
+/// Misuse that must fail to compile with the tour's own message; the build
+/// matches the end of an error line, so each `expected_error` is a whole
+/// message.
 const compile_error_cases = [_]struct { name: []const u8, expected_error: []const u8 }{
     .{ .name = "text_without_add_font", .expected_error = "zui_tour: text_without_add_font.MeasuringOnly has no `addFont`; the tour's Text is a font system that adds font files and measures with them, such as zui_truetype.Text" },
     .{ .name = "text_without_fingerprint", .expected_error = "zui_tour: text_without_fingerprint.Unfingerprinted has no `zuiFingerprint`; the tour's Text is a font system that adds font files and measures with them, such as zui_truetype.Text" },
@@ -8,7 +10,8 @@ const compile_error_cases = [_]struct { name: []const u8, expected_error: []cons
 };
 
 pub fn build(b: *std.Build) void {
-    // A test's run is cached under its seed, so a seed new to every build would rerun every test.
+    // A test's run is cached under its seed, so a seed new to every build would
+    // rerun every test.
     if (b.graph.environ_map.get("GITHUB_ACTIONS") == null) b.graph.random_seed = 0;
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
@@ -119,7 +122,8 @@ fn tourModuleOptions(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
     return .{ .root_source_file = b.path("src/root.zig"), .target = target, .optimize = optimize, .imports = imports };
 }
 
-/// Core's options, each passed on only when given: other options instantiate core again, as a second `zui` module whose types differ.
+/// Core's options, each passed on only when given: other options instantiate
+/// core again, as a second `zui` module whose types differ.
 const CoreOptions = struct {
     debug: ?bool,
     sanitize_thread: ?bool,

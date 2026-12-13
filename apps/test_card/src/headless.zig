@@ -8,7 +8,8 @@ const test_card = @import("zui_test_card");
 
 pub const cells: zui_glyphs.Placement = .{ .cells = .{ 8, 16 } };
 
-/// Draws nothing, declaring every optional command and corner shape, or only round corners.
+/// Draws nothing, declaring every optional command and corner shape, or only
+/// round corners.
 pub fn FakeRenderer(comptime draws_every_command: bool, comptime placement: zui_glyphs.Placement) type {
     return struct {
         pub const zui_surfaces: zui.SurfaceKinds = .initOne(.offscreen);

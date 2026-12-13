@@ -8,7 +8,8 @@ const Messages = messages_module.Messages;
 pub const MapRendering = enum {
     full,
     reduced,
-    /// Gradients as their middle color, frost as its tint, materials as their fallback, no shadows, and vessels as eight-way glyphs.
+    /// Gradients as their middle color, frost as its tint, materials as their
+    /// fallback, no shadows, and vessels as eight-way glyphs.
     flat,
 };
 
@@ -494,7 +495,8 @@ pub fn Using(comptime kit: type) type {
                 self.speed = .{};
             }
 
-            /// Selects `serial` alone, so the side panel shows her when the map is next declared.
+            /// Selects `serial` alone, so the side panel shows her when the map
+            /// is next declared.
             ///
             /// ```zig
             /// tour.screens.harbour_map.showVessel(berth.occupant);
@@ -853,7 +855,8 @@ pub fn Using(comptime kit: type) type {
                 if (pulsing and look.glows and !shell.reduced_motion) ui.requestFrame();
             }
 
-            /// Unclipped: a renderer that starts a layer per clip would start thousands.
+            /// Unclipped: a renderer that starts a layer per clip would start
+            /// thousands.
             fn stressTargets(self: *HarbourMap, ui: *Ui, shell: *const Shell, map_rect: zui.Rect) void {
                 const color = shell.colors.get(.on_surface_muted);
                 const inset = stress_target_side;
@@ -899,7 +902,8 @@ pub fn Using(comptime kit: type) type {
                 }
             }
 
-            /// Declared after the rest of the frame, so the element limit drops only the rings.
+            /// Declared after the rest of the frame, so the element limit drops
+            /// only the rings.
             pub fn declareStressRings(_: *const HarbourMap, ui: *Ui, shell: *const Shell) void {
                 if (shell.stress.range_rings == 0) return;
                 const map_rect = ui.rectOf(map_id) orelse return;
@@ -985,7 +989,8 @@ pub fn Using(comptime kit: type) type {
                 _ = plate(ui, shell, map_rect, .{ end[0] + 6, end[1] + 6 }, text, look.label_corners, true);
             }
 
-            /// The strongest text color, since the water shows through the frost.
+            /// The strongest text color, since the water shows through the
+            /// frost.
             fn legend(self: *const HarbourMap, ui: *Ui, shell: *const Shell, look: Look, snapshot: *const Snapshot) void {
                 const colors = shell.colors;
                 const widgets = shell.widgets;

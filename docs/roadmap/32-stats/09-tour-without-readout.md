@@ -7,9 +7,9 @@ of their own; the tour says plainly when it could not show everything.
 
 - The tour's status bar ends in a readout of the loop's state, the
   frame's time and frames per second, which opens a panel; Settings can
-  add a strip above the status bar (`apps/tour/src/tour.zig:927`,
-  `:1264`, `:1349`; `PerformanceReadout`,
-  `apps/tour/src/shared.zig:137`).
+  add a strip above the status bar (`apps/tour/src/tour.zig:796`,
+  `:1111`, `:1189`; `PerformanceReadout`,
+  `apps/tour/src/shared.zig:123`).
 - The readout's values change almost every frame, and
   `zui_widgets.readout` holds a changed value with `ui.requestFrameAt`
   (`core/zui_widgets/zui_widgets.zig:6394`), so after each burst of
@@ -17,7 +17,7 @@ of their own; the tour says plainly when it could not show everything.
 - The readout's loop state is the one the frame before asked for, so the
   tour asleep shows "live" until something wakes it.
 - Its amber button, when the last frame's `Diagnostics` are not ok,
-  opens the panel (`diagnosticsWarning`, `apps/tour/src/tour.zig:977`).
+  opens the panel (`diagnosticsWarning`, `apps/tour/src/tour.zig:839`).
 - `zui_debug`'s inspector has a Performance section
   (`core/zui_debug/zui_debug.zig:624`).
 

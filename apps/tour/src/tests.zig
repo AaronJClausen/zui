@@ -158,7 +158,8 @@ pub fn Harness(comptime kit: type) type {
             return harness.frame(viewport);
         }
 
-        /// Clips deeper inside a screen, like the marquee's, are deliberate and not counted.
+        /// Clips deeper inside a screen, like the marquee's, are deliberate and
+        /// not counted.
         pub fn textPastStage(frame_to_check: *const Ui.Frame) u32 {
             const stage = frame_to_check.rectOf(tour.stage_id).?;
             const rail = frame_to_check.rectOf(tour.rail_id).?;
@@ -186,7 +187,8 @@ pub fn Harness(comptime kit: type) type {
             return .{ @max(0, content[0] - stage.width), @max(0, content[1] - stage.height) };
         }
 
-        /// Tab focuses the first control so its ring shows; the caller releases the frame.
+        /// Tab focuses the first control so its ring shows; the caller releases
+        /// the frame.
         pub fn frameToAudit(harness: *Self, screen: tour.Screen, theme: zui.Environment.Theme) *const Ui.Frame {
             harness.tour.show(screen);
             harness.ui.release(harness.frame(default_window));
@@ -842,7 +844,8 @@ fn keyboardStartOf(comptime which: zui_design.Setting, appearance: anytype) zui.
     };
 }
 
-/// Toward the other end from the last value or "Custom", and the next value from any other.
+/// Toward the other end from the last value or "Custom", and the next value
+/// from any other.
 fn keysFor(comptime which: zui_design.Setting, appearance: anytype) []const zui.Key {
     return switch (comptime zui_design.descriptionOf(which).kind) {
         .few, .steps => if (atLastValue(which, appearance)) &.{.left} else &.{.right},

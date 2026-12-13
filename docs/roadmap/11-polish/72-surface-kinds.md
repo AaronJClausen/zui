@@ -14,7 +14,7 @@ rows, gain roles.
   would be.
 - **Chrome has no role.** The tour draws its title bar, rail and strips
   on `surface` behind a line of `outline_muted`
-  (`apps/tour/src/tour.zig:644`, `:849`, `:890`, `:924`), and a
+  (`apps/tour/src/tour.zig:540`, `:736`, `:773`, `:802`), and a
   toolbar's and a table header's parts are on `surface` too
   (`core/zui_widgets/zui_widgets.zig:2662`, `:2605`), the color of the
   content beside them.

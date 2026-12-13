@@ -18,7 +18,8 @@ pub const Spec = struct {
     renderer_name: []const u8,
 };
 
-/// The `Ui` the tour declares through for `spec`, the screens it offers, and the `Shell` each screen declares with.
+/// The `Ui` the tour declares through for `spec`, the screens it offers, and
+/// the `Shell` each screen declares with.
 pub fn Kit(comptime spec: Spec) type {
     return struct {
         pub const zui = @import("zui");
@@ -89,7 +90,8 @@ pub fn Kit(comptime spec: Spec) type {
             return if (PatternMaterial == Material) pattern else pattern.material();
         }
 
-        /// The screens this renderer draws everything of, in `--cycle` order, the easter egg included.
+        /// The screens this renderer draws everything of, in `--cycle` order,
+        /// the easter egg included.
         pub const offered_screens: []const Screen = offered: {
             var screens: []const Screen = &.{};
             for (std.enums.values(Screen)) |screen| {
@@ -112,7 +114,8 @@ pub fn Kit(comptime spec: Spec) type {
             return std.mem.indexOfScalar(Screen, offered_screens, screen) orelse 0;
         }
 
-        /// The digit of the Ctrl+digit chord that reaches `screen`: 1 to 9, then 0, for the first ten.
+        /// The digit of the Ctrl+digit chord that reaches `screen`: 1 to 9,
+        /// then 0, for the first ten.
         pub fn shortcutDigit(screen: Screen) ?u8 {
             const position = positionOf(screen);
             return if (position < 10) @intCast((position + 1) % 10) else null;
@@ -154,7 +157,8 @@ pub fn Kit(comptime spec: Spec) type {
             return fitted;
         }
 
-        /// The background a renderer clears to before the tour declares its first frame.
+        /// The background a renderer clears to before the tour declares its
+        /// first frame.
         pub fn backgroundOf(environment: *const zui.Environment) zui.Color {
             var tokens: Tokens = .{};
             _ = zui_design.resolve(designs.all[0].design, .from(&fittedEnvironment(environment), .{}), &tokens);
@@ -243,7 +247,8 @@ pub fn Kit(comptime spec: Spec) type {
                 return self.messages.text(key, arguments);
             }
 
-            /// Labels of `Enum`'s tags, each the message `prefix ++ tag ++ suffix` with `-` as `_`.
+            /// Labels of `Enum`'s tags, each the message
+            /// `prefix ++ tag ++ suffix` with `-` as `_`.
             ///
             /// ```zig
             /// _ = widgets.tabs(ui, tabs_id, &page.tab, .{ .labels = shell.tagLabels(Tab, "schedule_tab_", "") });

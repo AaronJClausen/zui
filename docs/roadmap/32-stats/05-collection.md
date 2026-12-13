@@ -16,7 +16,7 @@ declare statistics, and generates nothing in builds that do not.
   zone times when the profiler is on, and `zui_debug.ZoneTimer` when it
   is in the tracer chain (`core/zui_debug/zui_debug.zig:32`).
 - The tour reads the renderer's `submitMicroseconds`, `glyphOverflows`
-  and `layer_overflows` by name (`apps/tour/src/root.zig:242`).
+  and `layer_overflows` by name (`apps/tour/src/root.zig:210`).
 
 **Plan.**
 

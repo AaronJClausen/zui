@@ -26,7 +26,8 @@ pub const spring_tides: port.Scenario = .{
 
 pub const night_gale_kestrel_ore_serial = 1;
 
-/// Recorded allision: the 250 m large-vessel limit let Kestrel Ore (229 m) berth with one tug.
+/// Recorded allision: the 250 m large-vessel limit let Kestrel Ore (229 m)
+/// berth with one tug.
 pub const night_gale: port.Scenario = .{
     .name = "Night gale",
     .seed = 0x0312_B4B4,

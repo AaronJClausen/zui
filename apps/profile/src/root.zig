@@ -1,4 +1,5 @@
-//! The viewer of a profiled run: a target hands a trace and its report to `initWith`.
+//! The viewer of a profiled run: a target hands a trace and its report to
+//! `initWith`.
 const std = @import("std");
 const builtin = @import("builtin");
 const zui = @import("zui");
@@ -25,7 +26,8 @@ pub const Screen = enum { findings, timeline, frame, frames, zones, functions, l
 /// The window a target opens.
 pub const window_size: [2]u32 = .{ 1440, 900 };
 
-/// What a target hands the viewer: the trace's bytes and its `report.json`'s, which `initWith` reads whole and does not keep.
+/// What a target hands the viewer: the trace's bytes and its `report.json`'s,
+/// which `initWith` reads whole and does not keep.
 pub const Input = struct {
     trace: []const u8,
     report: []const u8,
@@ -36,7 +38,8 @@ pub const Input = struct {
 pub const Config = struct {
     Host: type,
     Renderer: type,
-    /// A font system, such as `zui_truetype.Text`, with `addFont`, `zuiMeasure` and `zuiFingerprint`.
+    /// A font system, such as `zui_truetype.Text`, with `addFont`, `zuiMeasure`
+    /// and `zuiFingerprint`.
     Text: type,
     /// The renderer as the viewer names it, such as "gpu".
     renderer_name: []const u8,
@@ -210,7 +213,8 @@ pub fn App(comptime config: Config) type {
             app.model.deinit();
         }
 
-        /// Set at `deinit` from `diagnosticsOk` when `--frames` or `--visit-every-screen` was given; true otherwise.
+        /// Set at `deinit` from `diagnosticsOk` when `--frames` or
+        /// `--visit-every-screen` was given; true otherwise.
         pub fn runWasClean(app: *const Self) bool {
             return app.run_was_clean;
         }
