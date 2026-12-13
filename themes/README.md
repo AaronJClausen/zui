@@ -44,17 +44,18 @@ and keeps the resolver's rules and its pages, so each meets the same
 contrast targets as the default in light and dark at both ends of the
 contrast dial, at every density and under every color adjustment the
 user may choose, and at nine positions of the dial between. Each value's
-source is in its design's doc comment: learn.microsoft.com's Windows
-design pages for Fluent; libadwaita's stylesheets (`_colors.scss`,
-`_palette.scss`, `_common.scss`, `widgets/_labels.scss`), its CSS
-variables and `org.gnome.desktop.interface` for libadwaita; Breeze's
-colour schemes and `breezemetrics.h`, Kirigami's `Units` and `Heading`,
-and plasma-integration's default fonts for Breeze; and for the fifteen,
-the sRGB color each seed is converted from and the reason for each
-choice. Fluent alone gives its chrome and overlays a material, WinUI's
-light base acrylic, blurred by 30 under an alpha of 0.9; every other
-design is opaque. The accent seeds are the sRGB colors converted to
-OKLCH, which the tests check against `zui_color`'s conversion.
+source is in a note beside it in `fluent.zig`, `libadwaita.zig` and
+`breeze.zig`: learn.microsoft.com's Windows design pages for Fluent;
+libadwaita's stylesheets (`_colors.scss`, `_palette.scss`,
+`_common.scss`, `widgets/_labels.scss`), its CSS variables and
+`org.gnome.desktop.interface` for libadwaita; Breeze's colour schemes
+and `breezemetrics.h`, Kirigami's `Units` and `Heading`, and
+plasma-integration's default fonts for Breeze. The sRGB color each of
+the other fifteen seeds is converted from is in its `*_tests.zig`.
+Fluent alone gives its chrome and overlays a material, WinUI's light
+base acrylic, blurred by 30 under an alpha of 0.9; every other design is
+opaque. The accent seeds are the sRGB colors converted to OKLCH, which
+the tests check against `zui_color`'s conversion.
 
 ## Kinds and faces
 

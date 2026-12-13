@@ -1,35 +1,6 @@
 const zui = @import("zui");
 const Profile = @import("profile.zig").Profile;
 
-/// A design for a site that believes more is more, such as a festival's,
-/// a portfolio's or a fashion label's: the most saturated accent a screen
-/// holds, surfaces tinted rose, categories that are all colors, headings
-/// that tower over the text, and shapes that do not agree.
-///
-/// - **Accent:** #6A00F4, an ultraviolet in OKLCH at a chroma of 0.28.
-/// - **Neutral:** #F8EEFA, a rose-lilac of chroma 0.019, which tints every
-///   surface, outline and text the neutral ramp gives.
-/// - **Status hues:** the resolver's, red, amber and green.
-/// - **Categories:** all eight vivid, the seven hued at a chroma of 0.25
-///   and `graphite` a tinted rose at 0.12, 45 degrees or more apart.
-/// - **Type:** body text at 16 on a ratio of 1.5, a perfect fifth, so a
-///   display is over five times the body. The x-height is Atkinson
-///   Hyperlegible's at 16, 0.4 of its size.
-/// - **Shapes:** pill controls on sharp cards, `soft` menus, `smooth` chips
-///   and `soft` images, with continuous corners; the indicators are pills.
-/// - **Density:** roomy: no tier at any density is narrower than the
-///   default's, and its compact column is the default's comfortable.
-/// - **Motion:** theatrical: 200 ms for a hover, 300 to 450 ms for a
-///   popover or a dialog, slow springs, and a control pressed to 95%.
-///
-/// ```zig
-/// var app_design = zui_themes.maximalist;
-/// app_design.type.fonts = .{
-///     .regular = @intFromEnum(FontId.atkinson_regular),
-///     .strong = @intFromEnum(FontId.atkinson_bold),
-///     .monospace = @intFromEnum(FontId.liberation_mono),
-/// };
-/// ```
 pub const maximalist: zui.design.Design = .{
     .name = "zui_themes.maximalist",
     .seeds = .{
@@ -72,5 +43,4 @@ pub const maximalist: zui.design.Design = .{
     },
 };
 
-/// Exuberant pages, in the application's own face.
 pub const profile: Profile = .{ .kind = .website };

@@ -1,31 +1,6 @@
 const zui = @import("zui");
 const Profile = @import("profile.zig").Profile;
 
-/// A design for a game set in a bright future, such as a space trader's
-/// or a starship's console: electric cyan on a cold white, one cool hue
-/// on every surface, smooth squircle corners, and fast, crisp motion.
-///
-/// - **Accent:** #00A8E8, an electric cyan in OKLCH at a chroma of 0.15.
-/// - **Neutral:** #E9F1F8, a cold white of chroma 0.013 on a hue within 11
-///   degrees of the accent's, so every surface, outline and text the
-///   neutral ramp gives is one cool family.
-/// - **Status hues:** the resolver's, red, amber and green.
-/// - **Type:** body text at 15 on a ratio of 1.25, the application's face.
-///   The x-height is Atkinson Hyperlegible's at 15, 6.
-/// - **Shapes:** `smooth` on every role but the indicators, which are
-///   pills, with continuous corners: the squircle of a screen's bezel.
-/// - **Density:** the default's.
-/// - **Motion:** crisp: 100 ms for a hover, 160 to 200 ms for a popover or
-///   a dialog, stiff springs, and a control pressed to 98%.
-///
-/// ```zig
-/// var app_design = zui_themes.futuristic;
-/// app_design.type.fonts = .{
-///     .regular = @intFromEnum(FontId.atkinson_regular),
-///     .strong = @intFromEnum(FontId.atkinson_bold),
-///     .monospace = @intFromEnum(FontId.liberation_mono),
-/// };
-/// ```
 pub const futuristic: zui.design.Design = .{
     .name = "zui_themes.futuristic",
     .seeds = .{
@@ -53,5 +28,4 @@ pub const futuristic: zui.design.Design = .{
     },
 };
 
-/// A bright future, in the application's own face.
 pub const profile: Profile = .{ .kind = .game };

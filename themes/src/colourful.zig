@@ -1,37 +1,6 @@
 const zui = @import("zui");
 const Profile = @import("profile.zig").Profile;
 
-/// A design for software that wants to be bright, such as a creative
-/// tool, a music player or a party planner: high chroma, and accents
-/// spread across the roles.
-///
-/// - **Accent:** #C026D3, a magenta in OKLCH at a chroma of 0.26, the
-///   most the accent's rules hold in sRGB.
-/// - **Neutral:** #F0FFF7, a mint whose chroma of 0.019 tints every
-///   surface, outline and text the neutral ramp gives, on a hue 160
-///   degrees from the accent's, so the page and the accent are two colors.
-/// - **Status hues:** the resolver's, red, amber and green.
-/// - **Categories:** the default's hues moved to stand 40 degrees or more
-///   apart, the seven hued ones at a chroma of 0.24, so a chart's series,
-///   an avatar and a tag each take a color of their own. `graphite`
-///   stays a grey, tinted violet.
-/// - **Type:** body text at 16 on a ratio of 1.25, so headings are large
-///   and loud. The x-height is Atkinson Hyperlegible's at 16, 0.4 of its
-///   size.
-/// - **Shapes:** `smooth` controls, `soft` cards, menus and images, pill
-///   chips and indicators, with continuous corners.
-/// - **Density:** the default's.
-/// - **Motion:** lively: 140 ms for a hover, 200 to 260 ms for a popover or
-///   a dialog, looser springs, and a control pressed to 96%.
-///
-/// ```zig
-/// var app_design = zui_themes.colourful;
-/// app_design.type.fonts = .{
-///     .regular = @intFromEnum(FontId.atkinson_regular),
-///     .strong = @intFromEnum(FontId.atkinson_bold),
-///     .monospace = @intFromEnum(FontId.liberation_mono),
-/// };
-/// ```
 pub const colourful: zui.design.Design = .{
     .name = "zui_themes.colourful",
     .seeds = .{
@@ -69,5 +38,4 @@ pub const colourful: zui.design.Design = .{
     }),
 };
 
-/// Bright software, in the application's own face.
 pub const profile: Profile = .{ .kind = .application };

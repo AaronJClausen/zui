@@ -1,33 +1,6 @@
 const zui = @import("zui");
 const Profile = @import("profile.zig").Profile;
 
-/// A design for software that wants to be a pleasure to poke, such as a
-/// quiz, a toy-like tool or a landing page that wants to smile: a sunny
-/// orange on a pale sky, large headings, and controls that squash when
-/// pressed.
-///
-/// - **Accent:** #FF7A1A, an orange in OKLCH at a chroma of 0.19.
-/// - **Neutral:** #F2F8FF, a pale sky of chroma 0.011, on a hue 203
-///   degrees from the accent's, so the page and the accent are the two
-///   halves of a warm and a cool.
-/// - **Status hues:** the resolver's, red, amber and green.
-/// - **Type:** body text at 16 on a ratio of 1.333, so headings are big
-///   and cheerful. The x-height is Atkinson Hyperlegible's at 16, 0.4 of
-///   its size.
-/// - **Shapes:** `soft` controls, cards, menus and images with round
-///   corners, pill chips and indicators.
-/// - **Density:** the default's.
-/// - **Motion:** bouncy: loose springs, 240 to 320 ms for a popover or a
-///   dialog, and a control pressed to 90%, the most any design squashes.
-///
-/// ```zig
-/// var app_design = zui_themes.fun;
-/// app_design.type.fonts = .{
-///     .regular = @intFromEnum(FontId.atkinson_regular),
-///     .strong = @intFromEnum(FontId.atkinson_bold),
-///     .monospace = @intFromEnum(FontId.liberation_mono),
-/// };
-/// ```
 pub const fun: zui.design.Design = .{
     .name = "zui_themes.fun",
     .seeds = .{
@@ -55,5 +28,4 @@ pub const fun: zui.design.Design = .{
     },
 };
 
-/// Playful pages, in the application's own face.
 pub const profile: Profile = .{ .kind = .website };
