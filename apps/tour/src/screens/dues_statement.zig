@@ -6,9 +6,6 @@ const Key = messages_module.Messages.Key;
 
 const Density = enum { comfortable, compact };
 
-/// What one view of the statement is declared under: the settings a ship's
-/// master might keep, which are not the harbourmaster's. A null theme or
-/// contrast follows the environment's.
 const View = struct {
     name: Key,
     parameter: []const u8,
@@ -28,23 +25,17 @@ const views = [_]View{
     .{ .name = .dues_view_compact, .parameter = ".density = .compact", .density = .compact, .text_factor = 0.9 },
 };
 
-/// The six views of one statement, as many as the master's settings
-/// differ from the harbourmaster's in.
 pub const view_count = views.len;
 const columns = 3;
 
-/// A view's panel, which scrolls its statement.
 pub fn viewId(index: usize) zui.Id {
     return .indexed("dues.view", index);
 }
 
-/// The button that settles the statement, in the view at `index`, or
-/// undoes the settlement once it is settled.
 pub fn settleId(index: usize) zui.Id {
     return .indexed("dues.settle", index);
 }
 
-/// What a vessel's call is charged, from her size and the services she takes.
 pub const Call = struct {
     name: []const u8,
     length_metres: u16,
@@ -60,8 +51,6 @@ const towage_pence_per_tug = 112_500;
 const berth_hire_pence_per_metre = 1_820;
 const reefer_power_pence_per_unit = 960;
 
-/// Port dues by her length, pilotage, towage by her tugs, berth hire, and
-/// the reefers' shore power when she carries any.
 fn chargesOf(call: Call, room: *[most_charges]Charge) []const Charge {
     var count: usize = 0;
     room[count] = .{ .name = .dues_charge_port_dues, .pence = @as(u32, call.length_metres) * port_dues_pence_per_metre };
@@ -93,15 +82,10 @@ pub fn Using(comptime kit: type) type {
     const Tone = kit.Tone;
     const Widgets = kit.Widgets;
     return struct {
-        /// One port dues statement, declared by one function under six
-        /// sets of a master's settings at once, all reading the same state:
-        /// settled in one view, it is settled in every view.
         pub const DuesStatement = struct {
             settled: bool = false,
             from_account: bool = true,
             copy_to_agent: bool = false,
-            /// Each view's widgets' tokens, for its theme, contrast, text
-            /// size and density.
             view_tokens: [views.len]ViewTokens = @splat(.{}),
 
             pub fn declare(self: *DuesStatement, ui: *Ui, shell: *const Shell, call: Call) void {
@@ -144,7 +128,6 @@ pub fn Using(comptime kit: type) type {
                 self.statement(ui, shell, look, call, view_index);
             }
 
-            /// The one declaration every view shares.
             fn statement(self: *DuesStatement, ui: *Ui, shell: *const Shell, look: Look, call: Call, view_index: usize) void {
                 const colors = look.colors;
                 var room: [most_charges]Charge = undefined;
@@ -192,9 +175,6 @@ pub fn Using(comptime kit: type) type {
             }
         };
 
-        /// Everything a view's declaration reads besides the shared state.
-        /// A view's tokens, resolved again only when the design chosen or
-        /// the view's preferences change.
         const ViewTokens = struct {
             tokens: kit.Tokens = .{},
             preferences: ?kit.zui_design.Preferences = null,
@@ -284,15 +264,11 @@ pub fn Using(comptime kit: type) type {
                 return @round(look.control_height * 0.6);
             }
 
-            /// A toggle's row is at least the target floor tall, however
-            /// small its track; its gap to the next toggle gives back
-            /// what it grew.
+            /// At least the pointer target floor, however small the track.
             fn toggleRowHeight(look: Look) f32 {
                 return @max(look.toggleTrackHeight(), look.tokens.target_floors.get(.pointer));
             }
 
-            /// A switch: its knob sits at the start when off and the end
-            /// when on, so a mirrored view moves it the other way.
             fn toggle(look: Look, ui: *Ui, id: zui.Id, content: []const u8, on: *bool) void {
                 if (ui.clicked(id)) on.* = !on.*;
                 const colors = look.colors;
@@ -326,7 +302,7 @@ pub fn Using(comptime kit: type) type {
     };
 }
 
-/// Pounds and pence with a comma between each three digits: "£12,345.00".
+/// Pounds and pence: "£12,345.00".
 const Money = struct {
     pence: u32,
 

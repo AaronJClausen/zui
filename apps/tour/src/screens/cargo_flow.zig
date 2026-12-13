@@ -8,8 +8,6 @@ const port = port_feed.port;
 const Clock = @import("dashboard.zig").Clock;
 const cargo_flow_file = @This();
 
-/// The graph's nodes: the berths, the cranes and the yard's blocks in
-/// order, then the reefer stack, the gate, rail and trucks.
 pub const node_count = port.berth_count + port.crane_count + port.yard_block_count + 4;
 pub const reefer_node = port.berth_count + port.crane_count + port.yard_block_count;
 pub const gate_node = reefer_node + 1;
@@ -19,12 +17,10 @@ const most_edges = port.crane_count * 2 + port.yard_block_count * 2 + 2;
 const least_curve_reach = 40;
 const curve_segment_length = 8;
 const most_curve_segments = 32;
-/// How far an edge's label reaches from the middle of its edge.
 const edge_label_reach: [2]f32 = .{ 22, 10 };
 const side_width = 270;
 const extent: zui.Rect = .{ .x = -10, .y = -10, .width = 1060, .height = 650 };
 
-/// A berth's, a crane's or a yard block's node in the graph.
 pub fn berthNode(berth: usize) usize {
     return berth;
 }
@@ -49,26 +45,19 @@ const ids = zui.ids(.{
     "cargo_flow.toasts",
 });
 
-/// The `nodeGraph` of the terminal.
 pub const graph_id = ids.@"cargo_flow.graph";
-/// The side panel's readouts of boxes an hour: off the quay, out by road
-/// and out by rail.
 pub const flow_readout_ids = [_]zui.Id{ ids.@"cargo_flow.quay", ids.@"cargo_flow.road", ids.@"cargo_flow.rail" };
-/// The dropdown that reassigns the selected crane to a berth.
 pub const assign_id = ids.@"cargo_flow.assign";
 pub const toasts_id = ids.@"cargo_flow.toasts";
 
-/// The graph's node at `index`, as the node graph names it.
 pub fn nodeId(index: usize) zui.Id {
     return graph_id.indexedChild("node", index);
 }
 
-/// The amber glow behind a jammed node.
 pub fn glowId(index: usize) zui.Id {
     return .indexed("cargo_flow.glow", index);
 }
 
-/// An edge's label of its boxes an hour.
 pub fn edgeLabelId(index: usize) zui.Id {
     return .indexed("cargo_flow.edge", index);
 }
@@ -78,7 +67,6 @@ const crane_title_capacity = Messages.capacity(.cargo_flow_crane_title);
 const yard_title_capacity = Messages.capacity(.cargo_flow_yard_title);
 const title_capacity = @max(berth_title_capacity, @max(crane_title_capacity, yard_title_capacity));
 
-/// The labels of the graph's ports, in the order the nodes take slices of them.
 const PortLabels = [9][]const u8;
 const berth_names = names: {
     var names: [port.berth_count][]const u8 = undefined;
@@ -110,8 +98,6 @@ fn initialNodes() [node_count]zui_widgets_views.GraphNode {
     return nodes;
 }
 
-/// What the port has counted of its boxes since the run began: the
-/// cranes' moves, and what each part of the yard sent on.
 const Counts = struct {
     crane_moves: [port.crane_count]u32 = @splat(0),
     yard_to_gate: [port.yard_block_count]u32 = @splat(0),
@@ -128,8 +114,7 @@ const Counts = struct {
     }
 };
 
-/// The port's counts, a sample a minute over the last half hour, from
-/// which each edge's boxes an hour are read.
+/// A sample a minute over the last half hour.
 const FlowHistory = struct {
     const samples = 31;
 
@@ -149,7 +134,6 @@ const FlowHistory = struct {
         history.count = @min(history.count + 1, samples);
     }
 
-    /// Each count's growth an hour over what the samples span.
     fn perHour(history: *const FlowHistory) Counts {
         if (history.count < 2) return .{};
         const oldest = (history.newest + samples + 1 - history.count) % samples;
@@ -168,7 +152,6 @@ const FlowHistory = struct {
     }
 };
 
-/// Why a node is jammed.
 pub const Jam = enum {
     gate_shut,
     berth_closed,
@@ -197,11 +180,8 @@ pub const Jam = enum {
     }
 };
 
-/// What flows where, in boxes an hour, and what is jammed, from the
-/// port's cranes, berths and yard over the last half hour.
 pub const Flows = struct {
     crane_rates: [port.crane_count]u32 = @splat(0),
-    /// Where each crane's boxes go: a yard block's node or the reefer stack's.
     crane_targets: [port.crane_count]usize = @splat(0),
     yard_in: [port.yard_block_count]u32 = @splat(0),
     reefer_in: u32 = 0,
@@ -275,20 +255,12 @@ pub const Flows = struct {
 
 const Edge = struct { from: usize, from_port: usize, to: usize, to_port: usize, rate: u32 };
 
-/// The page, declared through `kit`, the tour's `Kit`.
 pub fn Using(comptime kit: type) type {
     const Ui = kit.Ui;
     const Shell = kit.Shell;
     const views_of = kit.zui_widgets_views.of;
     return struct {
-        /// Where cargo moves right now, quay to yard to gate: a node graph
-        /// of the berths, the cranes, the yard's blocks, the reefer stack,
-        /// the gate, rail and trucks, each edge as thick as its boxes an
-        /// hour and labelled with them, a jammed node glowing amber.
-        /// Dragging a crane onto another berth reassigns it in the port.
         pub const CargoFlow = struct {
-            /// The page's ids and its graph's nodes, for a test that
-            /// reaches into Cargo flow.
             pub const parts = cargo_flow_file;
 
             nodes: [node_count]zui_widgets_views.GraphNode = initialNodes(),
@@ -296,7 +268,6 @@ pub fn Using(comptime kit: type) type {
             port_labels: PortLabels = undefined,
             view: zui_widgets_views.GraphView = .{},
             fitted_canvas_size: [2]f32 = .{ 0, 0 },
-            /// The crane a pointer is dragging, to reassign where it drops.
             dragging_crane: ?usize = null,
             history: FlowHistory = .{},
             assign_choice: usize = 0,
@@ -323,7 +294,6 @@ pub fn Using(comptime kit: type) type {
                 _ = shell.widgets.toasts(ui, toasts_id, &page.toasts);
             }
 
-            /// Keeps the cranes' history while another page is shown.
             pub fn afterFrame(page: *CargoFlow, _: *const Ui, shell: *const Shell) void {
                 page.history.sample(shell.port.snapshot);
             }
@@ -568,9 +538,8 @@ pub fn Using(comptime kit: type) type {
 
 const CanvasBox = struct { offset: [2]f32, size: [2]f32 };
 
-/// The part of a box that lies on the canvas; null for none. The overlay's
-/// boxes are cut to the canvas here rather than clipped, since each clip
-/// costs a renderer a layer and an edge is drawn in dozens of boxes.
+/// Cut to the canvas rather than clipped: each clip costs a renderer a
+/// layer, and an edge is drawn in dozens of boxes.
 fn withinCanvas(canvas: [2]f32, offset: [2]f32, size: [2]f32) ?CanvasBox {
     const left = @max(0, offset[0]);
     const top = @max(0, offset[1]);

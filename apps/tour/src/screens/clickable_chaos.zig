@@ -5,12 +5,10 @@ const wall_columns = 20;
 const controls_least_width = 300;
 const controls_most_width = 460;
 
-/// Effects the rest of the tour may declare beside the wall, such as the
-/// performance panel's shadow.
+/// Effects the rest of the tour may declare beside the wall.
 const effects_left_for_the_shell = 16;
 
-/// The longest step the wave takes in one frame, so a frame after a long
-/// sleep does not jump it.
+/// Caps a frame's step, so a frame after a long sleep does not jump the wave.
 const longest_step_seconds = 0.1;
 
 pub fn Using(comptime kit: type) type {
@@ -19,9 +17,6 @@ pub fn Using(comptime kit: type) type {
     const wall_rows: usize = @min(12, (Ui.limits.max_effects -| effects_left_for_the_shell) / wall_columns);
     const card_count = wall_rows * wall_columns;
     return struct {
-        /// A wall of cards, each turned, scaled and moved by its own
-        /// `zui.Transform` in a wave, and each hovered and clicked where it
-        /// is drawn rather than where layout put it.
         pub const ClickableChaos = struct {
             wave_seconds: f32 = 0,
             speed: f32 = 1,
@@ -31,7 +26,6 @@ pub fn Using(comptime kit: type) type {
             hits: u32 = 0,
             flipped: [card_count]bool = @splat(false),
 
-            /// The toggles the page header's View options offers while this screen is open.
             pub fn declareMenuToggles(self: *ClickableChaos, ui: *Ui, shell: *const Shell) void {
                 _ = shell.widgets.checkbox(ui, .of("menu.clickable_chaos.paused"), shell.message(.clickable_chaos_pause, .{}), &self.paused, .{});
                 _ = shell.widgets.checkbox(ui, .of("menu.clickable_chaos.layout_boxes"), shell.message(.clickable_chaos_outline_layout, .{}), &self.show_layout_boxes, .{});
@@ -45,13 +39,12 @@ pub fn Using(comptime kit: type) type {
                 }
                 ui.open(.{ .layout = .{ .sizing = .grow_both, .child_gap = 12 } });
                 defer ui.close();
-                const hovered_card = self.takeClicks(ui);
+                const hovered_card = self.flipClickedCardsAndFindHovered(ui);
                 self.controls(ui, shell, hovered_card);
                 self.wall(ui, shell);
             }
 
-            /// Returns the card the pointer was over in the last frame.
-            fn takeClicks(self: *ClickableChaos, ui: *Ui) ?usize {
+            fn flipClickedCardsAndFindHovered(self: *ClickableChaos, ui: *Ui) ?usize {
                 var hovered_card: ?usize = null;
                 for (&self.flipped, 0..) |*flipped, card| {
                     const id = cardId(card);

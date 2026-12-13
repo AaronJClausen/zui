@@ -3,9 +3,7 @@ const zui = @import("zui");
 const zui_widgets = @import("zui_widgets");
 const messages_module = @import("../messages.zig");
 
-/// The handbook's sections, each a tab.
 pub const Section = enum { start_here, berthing, cargo, weather, systems, for_developers };
-/// What a section shows, each a tab in the groove below the sections.
 const View = enum { procedures, example, settings };
 
 const Key = messages_module.Messages.Key;
@@ -19,7 +17,6 @@ const Contents = struct {
     example: Example,
 };
 
-/// Each section's procedures and its worked example.
 const contents = std.EnumArray(Section, Contents).init(.{
     .start_here = .{
         .title = .handbook_start_here_title,
@@ -102,28 +99,21 @@ const ids = zui.ids(.{
     "handbook.gesture_log",
 });
 
-/// The section tabs; a section's is `sections_id.indexedChild("tab", @intFromEnum(section))`.
 pub const sections_id = ids.@"handbook.sections";
-/// The tabs of a section's views: its procedures, its example and its settings.
 pub const views_id = ids.@"handbook.views";
 pub const trail_id = ids.@"handbook.path";
-/// A section's worked example, in its Example view.
 pub const example_id = ids.@"handbook.example";
-/// The pad For developers logs each gesture on, and the log beneath it.
 pub const gesture_pad_id = ids.@"handbook.gestures";
 pub const gesture_log_id = ids.@"handbook.gesture_log";
 
-/// The card of a section's guide at `index`.
 pub fn guideId(index: usize) zui.Id {
     return .indexed("handbook.guide", index);
 }
 
-/// The most guides a section holds, each with its context menu.
 const most_guides = 5;
 const gesture_log_capacity = 6;
 const gesture_pad_height = 120;
 
-/// A gesture made on For developers' pad, as its log shows it.
 const Gesture = union(enum) {
     tap,
     double_tap,
@@ -146,16 +136,10 @@ const Gesture = union(enum) {
     }
 };
 
-/// The page, declared through `kit`, the tour's `Kit`.
 pub fn Using(comptime kit: type) type {
     const Ui = kit.Ui;
     const Shell = kit.Shell;
     return struct {
-        /// The port's operator handbook: its procedures by section on tabs,
-        /// a worked example and the section's settings in a groove, a trail
-        /// back, interactive cards with their own menus, and, For
-        /// developers, how Berthline is built, what each page leans on and
-        /// a log of the gestures made on a pad.
         pub const Handbook = struct {
             section: Section = .start_here,
             view: View = .procedures,
@@ -171,7 +155,6 @@ pub fn Using(comptime kit: type) type {
             gestures: [gesture_log_capacity]Gesture = undefined,
             gesture_count: usize = 0,
 
-            /// The toggles the page header's View options offers while this page is open.
             pub fn declareMenuToggles(self: *Handbook, ui: *Ui, shell: *const Shell) void {
                 _ = shell.widgets.checkbox(ui, .of("menu.handbook.compact"), shell.message(.handbook_compact_cards, .{}), &self.compact, .{});
                 _ = shell.widgets.checkbox(ui, .of("menu.handbook.counts"), shell.message(.handbook_show_counts, .{}), &self.show_counts, .{});
@@ -286,8 +269,6 @@ pub fn Using(comptime kit: type) type {
                 widgets.divider(ui, .{ .label = shell.message(.handbook_end_of_section, .{}) });
             }
 
-            /// A right click on a procedure, or the menu key while it is
-            /// focused, opens its menu.
             fn guideMenu(self: *Handbook, ui: *Ui, shell: *const Shell, card_id: zui.Id, guide_index: usize, title: []const u8) void {
                 if (guide_index >= most_guides) return;
                 const guide = shell.widgets.contextMenu(ui, card_id.child("menu"), card_id, &self.guide_menus_open[guide_index], .{ .label = title }) orelse return;
@@ -301,7 +282,6 @@ pub fn Using(comptime kit: type) type {
                 }
             }
 
-            /// Every page and the zui features it leans on most.
             fn pagesAndFeatures(ui: *Ui, shell: *const Shell) void {
                 const widgets = shell.widgets;
                 const group = widgets.groupBox(ui, ids.@"handbook.pages", shell.message(.handbook_pages_title, .{}), .{ .description = shell.message(.handbook_pages_description, .{}) });
@@ -321,8 +301,6 @@ pub fn Using(comptime kit: type) type {
                 }
             }
 
-            /// A pad that takes every gesture zui recognizes, and the last
-            /// few made on it, newest first.
             fn gesturePad(self: *Handbook, ui: *Ui, shell: *const Shell) void {
                 const colors = shell.colors;
                 self.recordGestures(ui);
@@ -354,8 +332,6 @@ pub fn Using(comptime kit: type) type {
                 if (ui.contextRequested(gesture_pad_id)) self.log(.context);
             }
 
-            /// A drag or a pinch that goes on adds to its line rather than
-            /// starting another.
             fn log(self: *Handbook, gesture: Gesture) void {
                 if (self.gesture_count != 0) {
                     const last = &self.gestures[self.gesture_count - 1];

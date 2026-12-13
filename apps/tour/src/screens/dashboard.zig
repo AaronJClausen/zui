@@ -13,8 +13,6 @@ const dashboard_file = @This();
 
 const seconds_per_day = std.time.s_per_day;
 const port_time_ahead_of_utc = std.time.s_per_hour;
-/// The KPI tiles' sparklines keep a value every ten port minutes, for the
-/// last six hours.
 const sample_seconds = 600;
 const history_length = 36;
 const samples_per_hour = std.time.s_per_hour / sample_seconds;
@@ -31,7 +29,6 @@ const berth_name_width = 36;
 const vessel_name_width = 150;
 const phase_width = 96;
 const trend_height = 28;
-/// The tide chart draws the windows of a vessel this deep.
 const deep_draft_decimetres = 130;
 const tide_points = 25;
 const band_cells = 48;
@@ -39,7 +36,6 @@ const band_cell_seconds = seconds_per_day / band_cells;
 const band_height = 12;
 const most_windows_shown = 4;
 const late_minutes_worth_a_word = 30;
-/// Fronts this near are worth a warning.
 const front_warning_seconds = 12 * std.time.s_per_hour;
 const gale_tenths_of_a_knot = 340;
 const export_seconds = 1.5;
@@ -69,51 +65,39 @@ const ids = zui.ids(.{
     "dashboard.toasts",
 });
 
-/// The button that opens the watch above the status bar.
 pub const watch_id = ids.@"dashboard.watch";
-/// The page's scrolling content.
 pub const content_id = ids.dashboard;
 pub const greeting_id = ids.@"dashboard.greeting";
-/// The *Needs you* panel, and the actions of its three items: the wind
-/// warning's banner, the berth requests waiting and the vessel furthest
-/// behind.
 pub const needs_id = ids.@"dashboard.needs";
 pub const front_banner_id = ids.@"dashboard.needs.front";
 pub const open_requests_id = ids.@"dashboard.needs.requests";
 pub const open_late_vessel_id = ids.@"dashboard.needs.late";
-/// The tide today chart, and the band of a deep draft's windows beneath it.
 pub const tide_chart_id = ids.@"dashboard.tide.chart";
 pub const tide_band_id = ids.@"dashboard.tide.band";
 pub const berths_id = ids.@"dashboard.berths";
 pub const activity_id = ids.@"dashboard.activity";
-/// The activity feed's scrolling list, newest first.
 pub const activity_list_id = ids.@"dashboard.activity.list";
 pub const export_id = ids.@"dashboard.export";
 pub const export_progress_id = ids.@"dashboard.export.progress";
 pub const copy_id = ids.@"dashboard.copy";
 pub const toasts_id = ids.@"dashboard.toasts";
 
-/// A KPI tile.
 pub fn kpiId(kpi: Kpi) zui.Id {
     return .indexed("dashboard.kpi", @intFromEnum(kpi));
 }
 
-/// The readout of a KPI tile's value.
 pub fn kpiValueId(kpi: Kpi) zui.Id {
     return kpiId(kpi).child("value");
 }
 
-/// The sparkline of a KPI tile's last hours.
 pub fn kpiTrendId(kpi: Kpi) zui.Id {
     return kpiId(kpi).child("trend");
 }
 
-/// A berth's row, which opens her occupant on the Harbour map.
 pub fn berthRowId(berth: usize) zui.Id {
     return .indexed("dashboard.berth", berth);
 }
 
-/// The shift report the Dashboard exports, its progress the fraction done.
 pub const ShiftReportTask = zui_async.Task(void, .{ .Progress = f32 });
 
 pub const Kpi = enum {
@@ -136,9 +120,6 @@ pub const Kpi = enum {
 
 const kpi_count = @typeInfo(Kpi).@"enum".fields.len;
 
-/// What the tiles count of a snapshot: vessels alongside, vessels waiting
-/// at anchor, at the pilot station or for water, the berths taken and the
-/// grid's load against its soft cap.
 pub const Counts = struct {
     in_port: u32 = 0,
     waiting: u32 = 0,
@@ -166,8 +147,6 @@ pub const Counts = struct {
     }
 };
 
-/// The tiles' last hours, a value each `sample_seconds` of port time,
-/// oldest first.
 const History = struct {
     values: [kpi_count][history_length]f32 = undefined,
     sampled_at: [history_length]u32 = undefined,
@@ -179,7 +158,6 @@ const History = struct {
         return history.values[@intFromEnum(kpi)][0..history.count];
     }
 
-    /// Crane moves in the last hour, from the sample nearest an hour ago.
     fn craneMovesPerHour(history: *const History, now: u32, total: u32) u32 {
         if (history.count == 0) return 0;
         const from = history.count -| samples_per_hour;
@@ -209,8 +187,6 @@ const History = struct {
     }
 };
 
-/// What needs a decision now: a front in the forecast, berth requests
-/// waiting, and the vessel furthest behind her booking.
 pub const Needs = struct {
     front: ?port.Front = null,
     front_peak: u16 = 0,
@@ -247,7 +223,6 @@ pub const Needs = struct {
     }
 };
 
-/// An event as the feed keeps it, with the name its vessel had then.
 pub const Activity = struct {
     at: u32,
     kind: port.EventKind,
@@ -257,7 +232,6 @@ pub const Activity = struct {
 
 const ExportPhase = enum { idle, requested, running, announced };
 
-/// A time of day as the port's readouts show it, under `Units`.
 pub const Clock = struct {
     hour: u32,
     minute: u32,
@@ -318,8 +292,6 @@ fn describeSetPointChange(messages: *Messages, change: port.SetPointChange) []co
     return messages.text(.dashboard_event_reefer_set_point, .{ .stack = stack_name, .set_point = @as(f32, @floatFromInt(change.set_point_decidegrees)) / 10 });
 }
 
-/// What an event says in the feed, `buffer` holding the clock a warning
-/// quotes; null for a ship's report not worth a line of its own.
 pub fn describe(messages: *Messages, buffer: []u8, kind: port.EventKind, value: i32, units: Units) ?[]const u8 {
     return switch (kind) {
         .eta_changed => null,
@@ -375,7 +347,6 @@ const hour_labels = labels: {
     break :labels labels;
 };
 
-/// The page, declared through `kit`, the tour's `Kit`.
 pub fn Using(comptime kit: type) type {
     const Ui = kit.Ui;
     const Shell = kit.Shell;
@@ -385,13 +356,7 @@ pub fn Using(comptime kit: type) type {
         else => false,
     };
     return struct {
-        /// The shift's first page: a greeting, five KPI tiles with their
-        /// last hours, what needs a decision, the tide today with a deep
-        /// draft's windows, the berths, the port's activity as it happens,
-        /// and the shift report.
         pub const Dashboard = struct {
-            /// The page's ids and what it counts, for a test that reaches
-            /// into the Dashboard.
             pub const parts = dashboard_file;
 
             run: u32 = 0,
@@ -399,10 +364,8 @@ pub fn Using(comptime kit: type) type {
             activity: [activity_capacity]Activity = undefined,
             activity_newest: usize = 0,
             activity_count: usize = 0,
-            /// Events past `activity_capacity` the feed let go of.
             activity_dropped: u32 = 0,
             activity_row_height: f32 = 0,
-            /// The page took this frame's events while declaring.
             events_taken: bool = false,
             tide_heights: [tide_points]f32 = undefined,
             tide_needed: [tide_points]f32 = undefined,
@@ -412,7 +375,6 @@ pub fn Using(comptime kit: type) type {
             report_bytes: [report_capacity]u8 = undefined,
             report_len: usize = 0,
             report_lines: u32 = 0,
-            /// Where the host's save dialog put the report, written after the frame.
             save_path_bytes: [host_services.path_capacity]u8 = undefined,
             save_path_len: usize = 0,
             save_pending: bool = false,
@@ -423,8 +385,6 @@ pub fn Using(comptime kit: type) type {
                 page.toasts = .init(&page.toast_storage);
             }
 
-            /// `tour` is the tour, whose profile the greeting names and
-            /// whose pages the actions open.
             pub fn declare(page: *Dashboard, ui: *Ui, shell: *const Shell, tour: anytype) void {
                 const snapshot = shell.port.snapshot;
                 if (snapshot.run != page.run) page.restart(snapshot.run);
@@ -456,8 +416,6 @@ pub fn Using(comptime kit: type) type {
                 }
             }
 
-            /// Keeps the feed and the tiles' history while another page is
-            /// shown, and works the shift report's export.
             pub fn afterFrame(page: *Dashboard, ui: *const Ui, shell: *const Shell) void {
                 const snapshot = shell.port.snapshot;
                 if (snapshot.run != page.run) page.restart(snapshot.run);
@@ -468,7 +426,6 @@ pub fn Using(comptime kit: type) type {
                 if (page.save_pending) page.saveReport(shell);
             }
 
-            /// The events kept, newest first.
             pub fn activityAt(page: *const Dashboard, age: usize) ?Activity {
                 if (age >= page.activity_count) return null;
                 return page.activity[(page.activity_newest + activity_capacity - age) % activity_capacity];
@@ -495,8 +452,6 @@ pub fn Using(comptime kit: type) type {
                 return added;
             }
 
-            /// A reader scrolled down the feed keeps the lines they read
-            /// where they were as new ones come in above.
             fn keepActivityInPlace(page: *const Dashboard, ui: *Ui, added: usize) void {
                 const offset = ui.scrollOffset(activity_list_id);
                 if (offset[1] <= 0 or page.activity_row_height == 0) return;
@@ -548,7 +503,6 @@ pub fn Using(comptime kit: type) type {
                 }
             }
 
-            /// The value at the hour under the pointer.
             fn trendTooltip(page: *const Dashboard, ui: *Ui, shell: *const Shell, kpi: Kpi, series: []const f32) void {
                 if (series.len < 2) return;
                 const trend_id = kpiTrendId(kpi);
@@ -798,8 +752,8 @@ pub fn Using(comptime kit: type) type {
                 if (widgets.button(ui, copy_id, shell.message(.dashboard_copy_summary, .{}), .{ .variant = .secondary })) page.copySummary(shell);
             }
 
-            /// Asks the host where to save the finished report, or keeps it
-            /// for *Copy* on a host without a save dialog.
+            /// Asks the host where to save the finished report, or keeps it for
+            /// *Copy* on a host without a save dialog.
             fn announceReport(page: *Dashboard, shell: *const Shell) void {
                 page.export_phase = .announced;
                 if (shell.host_services.showDialog(.save_report)) return;
@@ -832,7 +786,6 @@ pub fn Using(comptime kit: type) type {
                 _ = page.toasts.push(.{ .message = message });
             }
 
-            /// The host's answer to a copy or to the report's save dialog.
             pub fn receiveHostReply(page: *Dashboard, messages: *Messages, request: host_services.Request, reply: *const host_services.Reply) void {
                 if (request != .save_report) {
                     if (reply.kind == .failed) _ = page.toasts.push(.{ .tone = .danger, .message = messages.text(.dashboard_clipboard_failed, .{}) });
@@ -886,7 +839,6 @@ pub fn Using(comptime kit: type) type {
                 }
             }
 
-            /// The report's text, as *Copy* and the export give it.
             pub fn report(page: *const Dashboard) []const u8 {
                 return page.report_bytes[0..page.report_len];
             }

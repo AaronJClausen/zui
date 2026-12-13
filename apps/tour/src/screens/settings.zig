@@ -24,32 +24,18 @@ const traffic_id: shared.zui.Id = .of("settings.simulation.traffic");
 const conditions_value_width = 56;
 const conditions_step_percent = 25;
 
-/// The Port rules section's `propertyGrid` of the port's rules; a rule's
-/// row is `rules_id.child("<field of RulesForm>")`.
 pub const rules_id: shared.zui.Id = .of("settings.rules");
-/// The Simulation section's banner, whose action restarts the scenario.
 pub const restart_banner_id: shared.zui.Id = .of("settings.simulation.restart");
 
-/// The Appearance section's panel of the look and light or dark; a
-/// setting's control is `appearance_id.child("<setting>")`.
 pub const appearance_id: shared.zui.Id = .of("settings.appearance");
-/// The Accessibility section's panel of the other needs; a setting's
-/// control is `accessibility_id.child("<setting>")`.
 pub const accessibility_id: shared.zui.Id = .of("settings.accessibility");
 
-/// The `navigationList` of the Settings page's sections; its row for a
-/// section is `sections_id.indexedChild("item", @intFromEnum(section))`.
 pub const sections_id: shared.zui.Id = .of("settings.sections");
 
-/// The needs the Appearance section shows beside the look: light or
-/// dark, and the page's color.
 const needs_beside_look: []const Setting = &.{ .theme, .page };
 
-/// The Appearance section's settings: the look, light or dark, and the
-/// page's color.
 pub const appearance_settings: []const Setting = zui_appearance.look ++ needs_beside_look;
 
-/// The Accessibility section's settings: every other need.
 pub const accessibility_settings: []const Setting = others: {
     var listed: []const Setting = &.{};
     for (zui_appearance.needs) |need| {
@@ -64,7 +50,6 @@ pub fn Using(comptime kit: type) type {
     const Shell = kit.Shell;
     const Units = kit.Units;
     return struct {
-        /// The Settings page's sections, in the order its list shows them.
         pub const Section = enum {
             profile,
             appearance,
@@ -93,19 +78,14 @@ pub fn Using(comptime kit: type) type {
             }
         };
 
-        /// What a setting's words are read from in the catalog, where its
-        /// row kept a name from before the settings were `zui_design`'s;
-        /// any other setting's are `settings_<setting>`.
-        const word_stems = .{
+        const catalog_stems_unlike_setting_names = .{
             .color_adjustment = "settings_color_adjustments",
             .reduced_motion = "settings_reduce_motion",
             .corner_radius = "settings_corners",
         };
 
-        /// `zui_appearance`'s words from the catalog: each setting's label
-        /// is the message `<stem>`, its description `<stem>_description`,
-        /// and each value's `<stem>_<value>`; a message the catalog lacks
-        /// stays `zui_appearance`'s English.
+        /// Label `<stem>`, description `<stem>_description`, value `<stem>_<value>`;
+        /// a missing message stays English.
         fn appearanceWords(shell: *const Shell) zui_appearance.Words {
             var words: zui_appearance.Words = .{
                 .system = shell.message(.settings_system, .{}),
@@ -119,7 +99,7 @@ pub fn Using(comptime kit: type) type {
             };
             inline for (comptime std.enums.values(Setting)) |setting| {
                 const name = @tagName(setting);
-                const stem = if (@hasField(@TypeOf(word_stems), name)) @field(word_stems, name) else "settings_" ++ name;
+                const stem = if (@hasField(@TypeOf(catalog_stems_unlike_setting_names), name)) @field(catalog_stems_unlike_setting_names, name) else "settings_" ++ name;
                 const word = &@field(words.settings, name);
                 if (comptime messageNamed(stem)) |key| word.label = shell.message(key, .{});
                 if (comptime messageNamed(stem ++ "_description")) |key| word.description = shell.message(key, .{});
@@ -137,20 +117,11 @@ pub fn Using(comptime kit: type) type {
             return if (@hasField(kit.Messages.Key, name)) @field(kit.Messages.Key, name) else null;
         }
 
-        /// Every setting Berthline has, a section at a time: a list of the
-        /// sections beside a group box of the open one's settings, each on a
-        /// row with what it changes beneath its name.
         pub const SettingsPage = struct {
             section: Section = .profile,
-            /// Rules sent to the port that its snapshot does not show yet,
-            /// in the run they were sent in.
             sent_rules: ?SentRules = null,
-            /// What the last change of the rules withdrew, as the port
-            /// answered it.
             last_rules_change: ?RulesChange = null,
 
-            /// `tour` is the `Tour` whose zoom, frame loop, performance panel,
-            /// settings and toasts the page sets.
             pub fn declare(page: *SettingsPage, ui: *Ui, shell: *const Shell, tour: anytype) void {
                 const widgets = shell.widgets;
                 ui.open(.{ .layout = .{ .sizing = .grow_both, .child_gap = 16 } });
@@ -219,9 +190,6 @@ pub fn Using(comptime kit: type) type {
         const SentRules = struct { run: u32, rules: kit.port.Rules, reefers_first: bool };
         const RulesChange = struct { run: u32, under_keel_clearance_decimetres: u16, withdrawn: i32 };
 
-        /// The port's rules in a property grid, each change sent to the
-        /// model, which every page reads them from; until the snapshot
-        /// shows a change, the grid shows what was sent.
         fn portRules(page: *SettingsPage, ui: *Ui, shell: *const Shell) bool {
             const widgets = shell.widgets;
             const snapshot = shell.port.snapshot;
@@ -260,8 +228,6 @@ pub fn Using(comptime kit: type) type {
             page.sent_rules = .{ .run = snapshot.run, .rules = rules, .reefers_first = reefers_first };
         }
 
-        /// The scenario, how fast it runs, how hard its weather blows and
-        /// how many ships it sends, and a restart that runs it again the same.
         fn simulation(ui: *Ui, shell: *const Shell, tour: anytype) bool {
             const widgets = shell.widgets;
             const snapshot = shell.port.snapshot;
@@ -316,9 +282,7 @@ pub fn Using(comptime kit: type) type {
             break :names names;
         };
 
-        /// What the Port rules grid edits of `port.Rules`, in metres, knots
-        /// and kilowatts. Each field's default is the port's own, so the
-        /// grid marks a rule changed from it.
+        /// Each default is the port's own, so the grid marks a changed rule.
         const RulesForm = struct {
             under_keel_clearance: f32 = metresOf(default_rules.under_keel_clearance_decimetres),
             berthing_wind_limit: f32 = knotsOf(default_rules.berthing_wind_limit_deciknots),
@@ -363,8 +327,6 @@ pub fn Using(comptime kit: type) type {
                 };
             }
 
-            /// `rules` with the form's values, each held to what the port
-            /// takes.
             fn applyTo(form: RulesForm, rules: kit.port.Rules) kit.port.Rules {
                 var applied = rules;
                 applied.under_keel_clearance_decimetres = @intFromFloat(std.math.clamp(@round(form.under_keel_clearance * 10), least_under_keel_clearance_decimetres, most_under_keel_clearance_decimetres));
@@ -574,7 +536,6 @@ pub fn Using(comptime kit: type) type {
             };
         }
 
-        /// A card, a button and status chips in the tokens just resolved.
         fn preview(ui: *Ui, shell: *const Shell) void {
             const widgets = shell.widgets;
             const group = widgets.groupBox(ui, .of("settings.preview"), shell.message(.settings_preview_title, .{}), .{});

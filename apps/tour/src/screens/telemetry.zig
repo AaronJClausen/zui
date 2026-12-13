@@ -10,8 +10,6 @@ const port = port_feed.port;
 const DemandedProducer = shared.DemandedProducer;
 const telemetry_file = @This();
 
-/// A feed of the port's systems: one of the model's telemetry sources,
-/// each published by a producer of its own.
 pub const Feed = port.TelemetrySource;
 const feeds = std.enums.values(Feed);
 
@@ -27,14 +25,11 @@ pub fn feedName(messages: *messages_module.Messages, feed: Feed) []const u8 {
     };
 }
 
-/// The lines a second each feed's producer published, over the last
-/// second, as the rate sampler last measured them.
 pub const Rates = struct {
     per_second: std.EnumArray(Feed, f32) = .initFill(0),
     sample: u64 = 0,
 };
 
-/// Published 30 times a second while the page reads it.
 pub const RateSource = zui_async.Latest(Rates);
 
 pub const Level = enum(u8) {
@@ -54,9 +49,7 @@ pub const Line = struct {
     len: u8 = 0,
     level: Level = .info,
     feed: Feed,
-    /// In the port's time.
     at: u32,
-    /// The page numbers the lines it keeps in the order it keeps them.
     sequence: u32 = 0,
 
     pub fn text(line: *const Line) []const u8 {
@@ -76,14 +69,11 @@ pub const Line = struct {
 };
 
 pub const kept_capacity = 4096;
-/// A frame's new lines at most: a full stream of readings, and a full
-/// stream of events the grid's controller and the cranes report.
 const most_lines_per_frame = port_feed.telemetry_stream_capacity + port_feed.event_stream_capacity;
 const rate_history_length = 90;
 const rate_period_milliseconds = 33;
 const grid_history_length = 60;
 const unread_frames_before_stopping = 2;
-/// Drops less than this far apart in the port's time are one burst.
 const burst_gap_seconds = 600;
 pub const grid_cap_step_kilowatts = 250;
 pub const lowest_grid_cap_kilowatts = 2_500;
@@ -115,10 +105,8 @@ pub const reefers_first_id = ids.@"telemetry.reefers_first";
 pub const grid_cap_id = ids.@"telemetry.grid_cap";
 pub const grid_load_id = ids.@"telemetry.grid_load";
 pub const grid_chart_id = ids.@"telemetry.grid_chart";
-/// The status line's notice of what the stream refused.
 pub const drops_id = ids.@"telemetry.drops";
 
-/// The chip that shows or hides a feed.
 pub fn feedChipId(feed: Feed) zui.Id {
     return .indexed("telemetry.feed", @intFromEnum(feed));
 }
@@ -139,7 +127,6 @@ fn tenths(value: i32) f32 {
     return @as(f32, @floatFromInt(value)) / 10;
 }
 
-/// A reading as a line of the feed, in the words of the system that sent it.
 pub fn lineOf(reading: port.Telemetry, snapshot: *const port_feed.Snapshot) Line {
     const at = reading.at;
     return switch (reading.source) {
@@ -171,8 +158,6 @@ fn reeferSetPointLine(at: u32, change: port.SetPointChange) Line {
     return .init(.info, .reefer, at, "reefer.{s}    set point now {d:.1} °C", .{ stack_name, tenths(change.set_point_decidegrees) });
 }
 
-/// What the grid's controller, the crane shift and the weather say of an
-/// event, as a line of the feed it belongs to; null for the rest.
 pub fn eventLine(event: port.Event, snapshot: *const port_feed.Snapshot) ?Line {
     const at = event.at;
     return switch (event.kind) {
@@ -198,8 +183,6 @@ pub fn eventLine(event: port.Event, snapshot: *const port_feed.Snapshot) ?Line {
     };
 }
 
-/// What the stream refused, in bursts: drops less than `burst_gap_seconds`
-/// apart in the port's time are one.
 pub const Drops = struct {
     seen: std.EnumArray(Feed, u32) = .initFill(0),
     burst: std.EnumArray(Feed, u32) = .initFill(0),
@@ -221,14 +204,12 @@ pub const Drops = struct {
         }
     }
 
-    /// The lines dropped in the latest burst.
     pub fn total(drops: *const Drops) u32 {
         var sum: u32 = 0;
         for (drops.burst.values) |dropped| sum += dropped;
         return sum;
     }
 
-    /// The feed that lost the most lines in the latest burst.
     pub fn loudest(drops: *const Drops) Feed {
         var most: Feed = .ais;
         for (feeds) |feed| {
@@ -263,27 +244,18 @@ fn publishedNow(counts: *const port_feed.SourceCountsBySource) std.EnumArray(Fee
     return published;
 }
 
-/// Groups a count's thousands as the status line prints them: "1,212".
 pub fn groupedThousands(buffer: []u8, value: u32) []const u8 {
     if (value < 1000) return std.fmt.bufPrint(buffer, "{d}", .{value}) catch "";
     if (value < 1_000_000) return std.fmt.bufPrint(buffer, "{d},{d:0>3}", .{ value / 1000, value % 1000 }) catch "";
     return std.fmt.bufPrint(buffer, "{d},{d:0>3},{d:0>3}", .{ value / 1_000_000, value / 1000 % 1000, value % 1000 }) catch "";
 }
 
-/// The page, declared through `kit`, the tour's `Kit`.
 pub fn Using(comptime kit: type) type {
     const Ui = kit.Ui;
     const Shell = kit.Shell;
     const views_of = kit.zui_widgets_views.of;
     return struct {
-        /// The port's raw feeds, as an engineer or the duty officer reads
-        /// them: a 4,096-line ring of the model's readings, one producer
-        /// per feed, with a chip to show or stop each and a filter;
-        /// follow-tail that holds while scrolled up; each feed's rate and
-        /// the grid's load; and the controls that change what they report.
         pub const Telemetry = struct {
-            /// The page's ids, its lines and its limits, for a test that
-            /// reaches into Telemetry.
             pub const parts = telemetry_file;
 
             tasks: std.Io.Group = .init,
@@ -291,7 +263,6 @@ pub fn Using(comptime kit: type) type {
             run: u32 = 0,
 
             kept: [kept_capacity]Line = undefined,
-            /// The slot the oldest kept line is in.
             oldest: usize = 0,
             kept_count: usize = 0,
             per_feed: std.EnumArray(Feed, u32) = .initFill(0),
@@ -301,7 +272,6 @@ pub fn Using(comptime kit: type) type {
             declared_this_frame: bool = false,
             arriving: [most_lines_per_frame]Line = undefined,
 
-            /// Slots of the kept lines the chips and the filter let through, oldest first.
             matches: [kept_capacity]u16 = undefined,
             match_count: usize = 0,
             matches_stale: bool = true,
@@ -316,10 +286,8 @@ pub fn Using(comptime kit: type) type {
             grid_cap: [grid_history_length]f32 = undefined,
             grid_samples: usize = 0,
             drops: Drops = .{},
-            /// The soft cap sent to the port that its snapshot does not show yet.
             requested_grid_cap: ?u32 = null,
 
-            /// The toggles the page header's View options offers while this page is open.
             pub fn declareMenuToggles(self: *Telemetry, ui: *Ui, shell: *const Shell) void {
                 var following = self.following;
                 if (shell.widgets.checkbox(ui, .of("menu.telemetry.follow"), shell.message(.telemetry_follow_newest, .{}), &following, .{})) {
@@ -344,14 +312,12 @@ pub fn Using(comptime kit: type) type {
                 self.sidePanel(ui, shell, snapshot);
             }
 
-            /// The feeds whose chips are on, whose producers publish.
             pub fn shownFeeds(self: *const Telemetry) port_feed.TelemetrySources {
                 var shown: port_feed.TelemetrySources = .initEmpty();
                 for (feeds) |feed| shown.setPresent(feed, self.shown_feeds.get(feed));
                 return shown;
             }
 
-            /// The lines kept, oldest first, that the chips and the filter let through.
             pub fn matchCount(self: *const Telemetry) usize {
                 return self.match_count;
             }
@@ -392,8 +358,6 @@ pub fn Using(comptime kit: type) type {
                 if (!self.following) self.arrived_while_held +|= self.received_this_frame;
             }
 
-            /// A change of the port's rules made on another page, which the
-            /// log shows when it is next opened.
             fn keepRulesChanged(self: *Telemetry, shell: *const Shell) void {
                 const snapshot = shell.port.snapshot;
                 if (snapshot.run != self.run) self.startRun(snapshot.run);
@@ -457,8 +421,8 @@ pub fn Using(comptime kit: type) type {
                 self.matches_stale = false;
             }
 
-            /// The first match at or after `sequence`, so a held view stays
-            /// on the line it showed while older lines leave the ring.
+            /// The first match at or after `sequence`, so a held view stays on its
+            /// line while older lines leave the ring.
             fn matchIndexOf(self: *const Telemetry, sequence: u32) usize {
                 var low: usize = 0;
                 var high = self.match_count;
@@ -501,7 +465,6 @@ pub fn Using(comptime kit: type) type {
                 self.matches_stale = true;
             }
 
-            /// A terminal's rows are whole cells, so a row there is one cell tall.
             fn rowHeight(ui: *Ui, shell: *const Shell) f32 {
                 return switch (comptime zui_glyphs.placementOf(kit.Renderer)) {
                     .cells => |cell| cell[1],
@@ -607,7 +570,6 @@ pub fn Using(comptime kit: type) type {
                 }
             }
 
-            /// Names what the stream refused, rather than pretending.
             fn dropNotice(self: *const Telemetry, ui: *Ui, shell: *const Shell) void {
                 const dropped = self.drops.total();
                 if (dropped == 0) return;
@@ -703,8 +665,6 @@ pub fn Using(comptime kit: type) type {
                 _ = views_of(widgets).chart(ui, grid_chart_id, &series, .{ .kind = .line, .label = shell.message(.telemetry_grid_chart_label, .{}), .height = .grow });
             }
 
-            /// Each feed's lines a second, from the rate sampler's `Latest`,
-            /// and what the stream took and refused.
             fn ratesStrip(self: *const Telemetry, ui: *Ui, shell: *const Shell) void {
                 const views = views_of(shell.widgets);
                 ui.open(.{
@@ -747,8 +707,6 @@ pub fn Using(comptime kit: type) type {
                 shell.labelColored(ui, .caption, if (dropped == 0) colors.get(.on_success_container) else colors.get(.on_danger_container), shell.message(.telemetry_stream_dropped, .{ .dropped = dropped }));
             }
 
-            /// Starts the rate sampler while the page reads its rates, and
-            /// lets it stop once it does not.
             pub fn afterFrame(self: *Telemetry, ui: *const Ui, shell: *const Shell) void {
                 if (!self.declared_this_frame) self.keepRulesChanged(shell);
                 self.declared_this_frame = false;
