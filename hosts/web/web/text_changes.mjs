@@ -19,8 +19,7 @@ export function utf16Offset(text, wantedBytes) {
 
 const isInsideSurrogatePair = (text, offset) => offset > 0 && text.codePointAt(offset - 1) > 0xffff;
 
-// The text that replaced [start, end), with the caret left after it, or null
-// when anything else changed.
+// The text that replaced [start, end), or null when anything else changed.
 //
 //   insertedOver({ text: "aa", start: 1, end: 1 }, "aaa", 2) === "a"
 export function insertedOver({ text, start, end }, changed, caret) {
@@ -43,8 +42,7 @@ export function changeBetween(text, changed) {
   return { start, end: text.length - kept, inserted: changed.slice(start, changed.length - kept) };
 }
 
-// The range of `text` that `composed` is shown in place of in `changed`, or
-// null when `composed` does not explain the change.
+// The range of `text` that `composed` replaces in `changed`, or null.
 //
 //   composedRange("say hello", "say hellos", "hellos", 10) is { start: 4, end: 9 }
 export function composedRange(text, changed, composed, caret) {

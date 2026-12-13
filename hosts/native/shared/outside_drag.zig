@@ -2,8 +2,7 @@ const std = @import("std");
 const zui = @import("zui");
 
 /// Data from another application dragged over a window. Every `entered` is
-/// followed by a `left`, a drop's included, since its data may never come.
-/// Positions are in surface coordinates.
+/// followed by a `left`, even after a drop. Positions are in surface coordinates.
 pub const OutsideDrag = struct {
     kinds: zui.DataKinds = .initEmpty(),
     position: [2]f32 = .{ 0, 0 },

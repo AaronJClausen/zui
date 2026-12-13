@@ -8,10 +8,7 @@ pub const Repaired = struct {
     left_out_bytes: usize,
 };
 
-/// Copies `received` into `buffer` with each invalid sequence, a bad lead
-/// byte or a lead with the continuation bytes after it, as U+FFFD. A
-/// character cut off at the end of `received` is left out when
-/// `received_is_cut_short`, and is invalid otherwise.
+/// Copies `received` into `buffer`, writing each invalid sequence as U+FFFD. A character cut off at the end is left out when `received_is_cut_short`.
 pub fn utf8Repaired(received: []const u8, received_is_cut_short: bool, buffer: []u8) Repaired {
     var read: usize = 0;
     var written: usize = 0;

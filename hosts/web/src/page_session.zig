@@ -9,9 +9,7 @@ const frame_stream = @import("frame_stream.zig");
 const DemoUi = @import("demo_ui.zig").DemoUi;
 const stepped_io = @import("stepped_io.zig");
 
-/// An application stepped by a page, taking the client's records and writing
-/// its frames as wire bytes. Given the same instants, records and draw times,
-/// it writes the same bytes in a worker as natively.
+/// An application stepped by a page, writing its frames as wire bytes. The same inputs give the same bytes in a worker as natively.
 ///
 /// ```zig
 /// const Session = PageSession(struct {

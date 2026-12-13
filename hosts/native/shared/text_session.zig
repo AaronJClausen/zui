@@ -83,9 +83,7 @@ pub const TextSession = struct {
         return .{ .field = self.field, .text = preedit.text, .caret = preedit.caret, .target = preedit.target, .at = at };
     }
 
-    /// Deletes up to so many bytes on each side of the selection. An edit names
-    /// the text the last frame showed, so what was typed since is taken back
-    /// from `inbox` first.
+    /// Deletes up to so many bytes on each side of the selection, taking back text typed since the last frame first.
     pub fn deleteAroundSelection(self: *TextSession, inbox: *Inbox, bytes_before: usize, bytes_after: usize, at: zui.Instant) void {
         var bytes_before_typed = bytes_before;
         while (bytes_before_typed > 0) bytes_before_typed -|= inbox.takeBackTypedCharacter() orelse break;
