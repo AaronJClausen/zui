@@ -533,7 +533,8 @@ fn OpenGlOn(comptime client_api: egl.ClientApi) type {
             self.deleteTexture(self.textures.remove(texture).foundOr(refuse));
         }
 
-        /// Unbinds it from every unit first, so a texture made later with the same name is not taken as bound.
+        /// Unbinds it from every unit first, so a texture made later with the
+        /// same name is not taken as bound.
         fn deleteTexture(self: *Self, texture: TextureObject) void {
             const f = &self.functions;
             for (&self.bound.textures) |*bound| {
