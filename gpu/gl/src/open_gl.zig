@@ -6,6 +6,8 @@ const egl = @import("egl.zig");
 const Message = @import("message.zig").Message;
 
 const Allocator = std.mem.Allocator;
+const validation = zui_gpu.validation;
+const Table = validation.Table;
 const pipelines = zui_gpu.pipelines;
 const Texture = zui_gpu.Texture;
 const Buffer = zui_gpu.Buffer;
@@ -78,15 +80,15 @@ fn OpenGlOn(comptime client_api: egl.ClientApi) type {
         /// The rest are sampled nearest.
         filtered_formats: zui_gpu.TextureFormats = .initFull(),
         adapter: []const u8 = "",
-        textures: []?TextureObject = &.{},
-        buffers: []?BufferObject = &.{},
-        programs: []?Program = &.{},
-        swapchains: []?SwapchainImage = &.{},
+        textures: Table(.texture, TextureObject) = .{},
+        buffers: Table(.buffer, BufferObject) = .{},
+        programs: Table(.pipeline, Program) = .{},
+        swapchains: Table(.swapchain, SwapchainImage) = .{},
         /// Oldest at `next_frame`.
         frames: []?gl.Sync = &.{},
         next_frame: usize = 0,
         producer_context: ?egl.SharedContext = null,
-        fences: []?FenceState = &.{},
+        fences: Table(.fence, FenceState) = .{},
         /// [fence][frame]; 0 where the frame signals none.
         signalled_by_frame: []u64 = &.{},
         staged_bytes: u32 = 0,
@@ -158,14 +160,15 @@ fn OpenGlOn(comptime client_api: egl.ClientApi) type {
             };
             try self.expectVersion();
             if (client_api == .opengl_es) self.findFormatsOfExtensions();
-            self.textures = try reserveTable(TextureObject, gpa, capacities.textures);
-            self.buffers = try reserveTable(BufferObject, gpa, capacities.buffers);
-            self.programs = try reserveTable(Program, gpa, capacities.pipelines);
-            self.swapchains = try reserveTable(SwapchainImage, gpa, capacities.swapchains);
-            self.frames = try reserveTable(gl.Sync, gpa, @max(1, capacities.frames_in_flight));
+            self.textures = try .reserve(gpa, capacities.textures);
+            self.buffers = try .reserve(gpa, capacities.buffers);
+            self.programs = try .reserve(gpa, capacities.pipelines);
+            self.swapchains = try .reserve(gpa, capacities.swapchains);
+            self.frames = try gpa.alloc(?gl.Sync, @max(1, capacities.frames_in_flight));
+            @memset(self.frames, null);
             if (options.sharing.contains(.within_device)) {
-                self.fences = try reserveTable(FenceState, gpa, capacities.fences);
-                self.signalled_by_frame = try gpa.alloc(u64, self.fences.len * self.frames.len);
+                self.fences = try .reserve(gpa, capacities.fences);
+                self.signalled_by_frame = try gpa.alloc(u64, self.fences.entries.len * self.frames.len);
                 @memset(self.signalled_by_frame, 0);
                 self.producer_context = self.context.?.createShared();
             }
@@ -248,12 +251,6 @@ fn OpenGlOn(comptime client_api: egl.ClientApi) type {
             if (!float_linear) self.filtered_formats.remove(.rgba32_float);
         }
 
-        fn reserveTable(comptime Entry: type, gpa: Allocator, capacity: u32) Allocator.Error![]?Entry {
-            const table = try gpa.alloc(?Entry, capacity);
-            @memset(table, null);
-            return table;
-        }
-
         pub fn zuiStop(self: *Self) void {
             self.release();
         }
@@ -268,29 +265,29 @@ fn OpenGlOn(comptime client_api: egl.ClientApi) type {
             if (self.context) |*context| {
                 if (self.device != .lost and context.makeCurrent()) self.deleteObjects();
                 if (self.producer_context) |shared| context.destroyShared(shared);
-                for (self.swapchains) |*held| if (held.*) |*swapchain| switch (swapchain.image) {
+                for (self.swapchains.entries) |*held| if (held.*) |*swapchain| switch (swapchain.image) {
                     .texture => {},
                     .window => |*window| context.destroyWindowSurface(window),
                 };
                 context.destroy();
                 self.context = null;
             }
-            gpa.free(self.textures);
-            gpa.free(self.buffers);
-            gpa.free(self.programs);
-            gpa.free(self.swapchains);
+            self.textures.deinit(gpa);
+            self.buffers.deinit(gpa);
+            self.programs.deinit(gpa);
+            self.swapchains.deinit(gpa);
             gpa.free(self.frames);
-            gpa.free(self.fences);
+            self.fences.deinit(gpa);
             gpa.free(self.signalled_by_frame);
         }
 
         fn deleteObjects(self: *Self) void {
             const f = &self.functions;
             for (self.frames) |frame| if (frame) |sync| f.glDeleteSync(sync);
-            for (self.textures) |held| if (held) |texture| self.deleteTexture(texture);
-            for (self.swapchains) |*held| if (held.*) |*swapchain| self.deleteSwapchainImage(swapchain);
-            for (self.buffers) |held| if (held) |buffer| f.glDeleteBuffers(1, @ptrCast(&buffer.name));
-            for (self.programs) |held| if (held) |program| f.glDeleteProgram(program.name);
+            for (self.textures.entries) |held| if (held) |texture| self.deleteTexture(texture);
+            for (self.swapchains.entries) |*held| if (held.*) |*swapchain| self.deleteSwapchainImage(swapchain);
+            for (self.buffers.entries) |held| if (held) |buffer| f.glDeleteBuffers(1, @ptrCast(&buffer.name));
+            for (self.programs.entries) |held| if (held) |program| f.glDeleteProgram(program.name);
             if (self.vertex_array != 0) f.glDeleteVertexArrays(1, @ptrCast(&self.vertex_array));
         }
 
@@ -320,19 +317,17 @@ fn OpenGlOn(comptime client_api: egl.ClientApi) type {
         pub fn zuiCreateFence(self: *Self, fence: zui_gpu.Fence) zui_gpu.ResourceError!void {
             try self.expectRunning();
             if (self.producer_context == null) return error.Unsupported;
-            const slot = self.fenceSlot(fence);
-            if (slot.* != null) violation("fence {d} is made twice", .{@intFromEnum(fence)});
-            slot.* = .{};
+            self.fences.vacantSlot(fence).foundOr(refuse).* = .{};
             @memset(self.signalledBy(fence), 0);
         }
 
         pub fn zuiDestroyFence(self: *Self, fence: zui_gpu.Fence) void {
-            self.fenceSlot(fence).* = null;
+            self.fences.slot(fence).foundOr(refuse).* = null;
         }
 
         pub fn zuiFenceCompleted(self: *Self, fence: zui_gpu.Fence) u64 {
-            if (self.fenceSlot(fence).* == null) violation("fence {d} was not made", .{@intFromEnum(fence)});
-            self.expectRunning() catch return self.fenceSlot(fence).*.?.completed;
+            const state = self.fences.at(fence).foundOr(refuse);
+            self.expectRunning() catch return state.completed;
             for (0..self.frames.len) |age| {
                 const frame = (self.next_frame + age) % self.frames.len;
                 const sync = self.frames[frame] orelse continue;
@@ -340,7 +335,7 @@ fn OpenGlOn(comptime client_api: egl.ClientApi) type {
                 self.functions.glDeleteSync(sync);
                 self.completeFrame(frame);
             }
-            return self.fenceSlot(fence).*.?.completed;
+            return state.completed;
         }
 
         /// The shared context is current on no thread; the producer's
@@ -358,7 +353,7 @@ fn OpenGlOn(comptime client_api: egl.ClientApi) type {
         }
 
         pub fn zuiNativeTexture(self: *Self, texture: Texture) zui_gpu.NativeTexture {
-            return .{ .texture = self.textureAt(texture).name };
+            return .{ .texture = self.textures.at(texture).foundOr(refuse).name };
         }
 
         pub fn zuiNativeFence(_: *Self, _: zui_gpu.Fence) u64 {
@@ -381,19 +376,13 @@ fn OpenGlOn(comptime client_api: egl.ClientApi) type {
             return wait_result == gl.ALREADY_SIGNALED or wait_result == gl.CONDITION_SATISFIED;
         }
 
-        fn fenceSlot(self: *const Self, fence: zui_gpu.Fence) *?FenceState {
-            const index = @intFromEnum(fence);
-            if (index >= self.fences.len) violation("fence {d} is past its capacity of {d}", .{ index, self.fences.len });
-            return &self.fences[index];
-        }
-
         fn signalledBy(self: *const Self, fence: zui_gpu.Fence) []u64 {
             return self.signalled_by_frame[@intFromEnum(fence) * self.frames.len ..][0..self.frames.len];
         }
 
         fn completeFrame(self: *Self, frame: usize) void {
             self.frames[frame] = null;
-            for (self.fences, 0..) |*slot, index| {
+            for (self.fences.entries, 0..) |*slot, index| {
                 const signalled = &self.signalledBy(@enumFromInt(index))[frame];
                 if (slot.*) |*fence| fence.completed = @max(fence.completed, signalled.*);
                 signalled.* = 0;
@@ -402,8 +391,7 @@ fn OpenGlOn(comptime client_api: egl.ClientApi) type {
 
         pub fn zuiCreatePipeline(self: *Self, pipeline: Pipeline, description: *const zui_gpu.PipelineDescription) zui_gpu.PipelineError!void {
             try self.expectRunning();
-            const slot = &self.programs[@intFromEnum(pipeline)];
-            if (slot.* != null) violation("pipeline {d} is made twice", .{@intFromEnum(pipeline)});
+            const slot = self.programs.vacantSlot(pipeline).foundOr(refuse);
             const code = description.codeFor(shader_language) orelse return error.ShaderMissing;
             const attributes: ?*const InstanceAttributes = switch (description.instance_stride) {
                 0 => null,
@@ -479,8 +467,7 @@ fn OpenGlOn(comptime client_api: egl.ClientApi) type {
 
         pub fn zuiCreateTexture(self: *Self, texture: Texture, description: zui_gpu.TextureDescription) zui_gpu.ResourceError!void {
             try self.expectRunning();
-            const slot = self.textureSlot(texture);
-            if (slot.* != null) violation("texture {d} is made twice", .{@intFromEnum(texture)});
+            const slot = self.textures.vacantSlot(texture).foundOr(refuse);
             if (!self.zuiCapabilities().allows(description)) return error.Unsupported;
             slot.* = try self.makeTexture(description);
         }
@@ -532,8 +519,8 @@ fn OpenGlOn(comptime client_api: egl.ClientApi) type {
 
         pub fn zuiWriteTexture(self: *Self, texture: Texture, region: PixelRegion, texels: []const u8) zui_gpu.WriteError!void {
             try self.expectRunning();
-            const held = self.textureAt(texture);
-            expectRegion(held.description, region, texels.len);
+            const held = self.textures.at(texture).foundOr(refuse);
+            if (validation.regionViolation(region, held.description.size, held.description.format, texels.len)) |reason| refuse(reason);
             try self.countStaged(texels.len);
             const layout = TexelLayout.of(held.description.format);
             self.bindForSetup(held.name);
@@ -543,13 +530,10 @@ fn OpenGlOn(comptime client_api: egl.ClientApi) type {
 
         pub fn zuiDestroyTexture(self: *Self, texture: Texture) void {
             if (self.device == .lost) return;
-            self.deleteTexture(self.textureAt(texture).*);
-            self.textures[@intFromEnum(texture)] = null;
+            self.deleteTexture(self.textures.remove(texture).foundOr(refuse));
         }
 
-        /// Unbinds it from every unit first, so a texture made later with
-        /// the
-        /// same name is not taken as bound.
+        /// Unbinds it from every unit first, so a texture made later with the same name is not taken as bound.
         fn deleteTexture(self: *Self, texture: TextureObject) void {
             const f = &self.functions;
             for (&self.bound.textures) |*bound| {
@@ -561,8 +545,7 @@ fn OpenGlOn(comptime client_api: egl.ClientApi) type {
 
         pub fn zuiCreateBuffer(self: *Self, buffer: Buffer, description: zui_gpu.BufferDescription) zui_gpu.ResourceError!void {
             try self.expectRunning();
-            const slot = &self.buffers[@intFromEnum(buffer)];
-            if (slot.* != null) violation("buffer {d} is made twice", .{@intFromEnum(buffer)});
+            const slot = self.buffers.vacantSlot(buffer).foundOr(refuse);
             if (description.size == 0) return error.Unsupported;
             const f = &self.functions;
             var name: gl.Uint = 0;
@@ -577,9 +560,8 @@ fn OpenGlOn(comptime client_api: egl.ClientApi) type {
 
         pub fn zuiWriteBuffer(self: *Self, buffer: Buffer, offset: u32, bytes: []const u8) zui_gpu.WriteError!void {
             try self.expectRunning();
-            const held = self.bufferAt(buffer);
-            const size = held.description.size;
-            if (offset > size or bytes.len > size - offset) violation("a write of {d} bytes at {d} into buffer {d} of {d}", .{ bytes.len, offset, @intFromEnum(buffer), size });
+            const held = self.buffers.at(buffer).foundOr(refuse);
+            if (validation.writeViolation(buffer, held.description.size, offset, bytes.len)) |reason| refuse(reason);
             try self.countStaged(bytes.len);
             const target = bufferTarget(held.description.use);
             self.functions.glBindBuffer(target, held.name);
@@ -589,12 +571,11 @@ fn OpenGlOn(comptime client_api: egl.ClientApi) type {
 
         pub fn zuiDestroyBuffer(self: *Self, buffer: Buffer) void {
             if (self.device == .lost) return;
-            const held = self.bufferAt(buffer);
+            const held = self.buffers.remove(buffer).foundOr(refuse);
             if (self.bound.instances) |instances| if (instances.buffer == held.name) {
                 self.bound.instances = null;
             };
             self.functions.glDeleteBuffers(1, @ptrCast(&held.name));
-            self.buffers[@intFromEnum(buffer)] = null;
         }
 
         /// A window's swapchain is `sdr`, on the display the backend
@@ -605,8 +586,7 @@ fn OpenGlOn(comptime client_api: egl.ClientApi) type {
                 self.message.set("a {t} surface is not one " ++ api_name ++ " presents to", .{surface.kind()});
                 return error.SurfaceUnsupported;
             }
-            const slot = &self.swapchains[@intFromEnum(swapchain)];
-            if (slot.* != null) violation("swapchain {d} is made twice", .{@intFromEnum(swapchain)});
+            const slot = self.swapchains.vacantSlot(swapchain).foundOr(refuse);
             const native_window: egl.NativeWindow = if (eglWindowOf(surface)) |window| window else {
                 const image = self.makeTexture(swapchainTexture(description)) catch |err| return switch (err) {
                     error.Unsupported => error.SurfaceUnsupported,
@@ -626,7 +606,7 @@ fn OpenGlOn(comptime client_api: egl.ClientApi) type {
 
         pub fn zuiResizeSwapchain(self: *Self, swapchain: Swapchain, size: [2]u32) zui_gpu.SwapchainError!void {
             try self.expectRunning();
-            const held = self.swapchainAt(swapchain);
+            const held = self.swapchains.at(swapchain).foundOr(refuse);
             held.description.size = size;
             switch (held.image) {
                 .window => |*window| self.context.?.resizeWindowSurface(window, size),
@@ -650,12 +630,11 @@ fn OpenGlOn(comptime client_api: egl.ClientApi) type {
         }
 
         pub fn zuiDestroySwapchain(self: *Self, swapchain: Swapchain) void {
-            const held = self.swapchainAt(swapchain);
+            var held = self.swapchains.remove(swapchain).foundOr(refuse);
             switch (held.image) {
                 .texture => |texture| if (self.device != .lost) self.deleteTexture(texture),
                 .window => |*window| self.context.?.destroyWindowSurface(window),
             }
-            self.swapchains[@intFromEnum(swapchain)] = null;
         }
 
         /// A window's surface is destroyed by `release`, after the GL
@@ -669,7 +648,7 @@ fn OpenGlOn(comptime client_api: egl.ClientApi) type {
 
         pub fn zuiPresent(self: *Self, swapchain: Swapchain) zui_gpu.PresentError!void {
             try self.expectRunning();
-            const held = self.swapchainAt(swapchain);
+            const held = self.swapchains.at(swapchain).foundOr(refuse);
             switch (held.image) {
                 .texture => {},
                 .window => |*window| self.context.?.swap(&self.message, window) catch |err| {
@@ -681,13 +660,13 @@ fn OpenGlOn(comptime client_api: egl.ClientApi) type {
         }
 
         pub fn presentedCount(self: *const Self, swapchain: Swapchain) u32 {
-            return self.swapchainAt(swapchain).presented;
+            return self.swapchains.at(swapchain).foundOr(refuse).presented;
         }
 
         /// Rows from the top; a window's back buffer, before present.
         pub fn readSwapchain(self: *Self, swapchain: Swapchain, region: PixelRegion, into: []u8) zui_gpu.ReadError!void {
             try self.expectRunning();
-            const held = self.swapchainAt(swapchain);
+            const held = self.swapchains.at(swapchain).foundOr(refuse);
             switch (held.image) {
                 .texture => |*texture| try self.readTexels(texture, region, into),
                 .window => |*window| try self.readWindow(window, held.description.size, region, into),
@@ -696,7 +675,7 @@ fn OpenGlOn(comptime client_api: egl.ClientApi) type {
 
         fn readWindow(self: *Self, window: *const egl.WindowSurface, size: [2]u32, region: PixelRegion, into: []u8) zui_gpu.ReadError!void {
             const format: zui_gpu.TextureFormat = .rgba8_unorm;
-            expectRegion(.{ .size = size, .format = format }, region, into.len);
+            if (validation.regionViolation(region, size, format, into.len)) |reason| refuse(reason);
             try self.makeCurrentOn(window);
             const f = &self.functions;
             const layout = TexelLayout.of(format);
@@ -722,13 +701,13 @@ fn OpenGlOn(comptime client_api: egl.ClientApi) type {
 
         pub fn zuiReadTexture(self: *Self, texture: Texture, region: PixelRegion, into: []u8) zui_gpu.ReadError!void {
             try self.expectRunning();
-            const held = self.textureAt(texture);
-            if (!held.description.uses.contains(.read_back)) violation("texture {d} is read back without .read_back", .{@intFromEnum(texture)});
+            const held = self.textures.at(texture).foundOr(refuse);
+            if (validation.readBackViolation(texture, held.description.uses)) |reason| refuse(reason);
             try self.readTexels(held, region, into);
         }
 
         fn readTexels(self: *Self, texture: *const TextureObject, region: PixelRegion, into: []u8) zui_gpu.ReadError!void {
-            expectRegion(texture.description, region, into.len);
+            if (validation.regionViolation(region, texture.description.size, texture.description.format, into.len)) |reason| refuse(reason);
             const f = &self.functions;
             const format = texture.description.format;
             const layout = TexelLayout.of(format);
@@ -791,16 +770,16 @@ fn OpenGlOn(comptime client_api: egl.ClientApi) type {
 
         pub fn zuiExecute(self: *Self, passes: []const zui_gpu.Pass) zui_gpu.ExecuteError!void {
             try self.expectRunning();
-            if (passes.len > self.capacities.passes) violation("an execute of {d} passes, past its capacity of {d}", .{ passes.len, self.capacities.passes });
+            if (validation.passCountViolation(passes.len, self.capacities)) |reason| refuse(reason);
             var draw_count: usize = 0;
             for (passes) |*pass| draw_count += pass.draws.len;
-            if (draw_count > self.capacities.draws) violation("an execute of {d} draws, past its capacity of {d}", .{ draw_count, self.capacities.draws });
+            if (validation.drawCountViolation(draw_count, self.capacities)) |reason| refuse(reason);
             try self.waitForOldestFrame();
             const f = &self.functions;
             for (passes) |*pass| {
-                for (pass.waits) |wait| if (self.fenceSlot(wait.fence).* == null) violation("a pass waits for fence {d}, which was not made", .{@intFromEnum(wait.fence)});
+                for (pass.waits) |wait| if (self.fences.slot(wait.fence).foundOr(refuse).* == null) violation("a pass waits for fence {d}, which was not made", .{@intFromEnum(wait.fence)});
                 for (pass.signals) |signal| {
-                    if (self.fenceSlot(signal.fence).* == null) violation("a pass signals fence {d}, which was not made", .{@intFromEnum(signal.fence)});
+                    if (self.fences.slot(signal.fence).foundOr(refuse).* == null) violation("a pass signals fence {d}, which was not made", .{@intFromEnum(signal.fence)});
                     self.signalledBy(signal.fence)[self.next_frame] = signal.value;
                 }
                 const target = self.targetOf(pass.target);
@@ -844,9 +823,7 @@ fn OpenGlOn(comptime client_api: egl.ClientApi) type {
 
         fn drawOne(self: *Self, draw: *const zui_gpu.Draw, target: *const RenderTarget) void {
             const f = &self.functions;
-            const pipeline_index = @intFromEnum(draw.pipeline);
-            if (pipeline_index >= self.programs.len) violation("pipeline {d} is past its capacity of {d}", .{ pipeline_index, self.programs.len });
-            const program = self.programs[pipeline_index] orelse violation("pipeline {d} was not made", .{pipeline_index});
+            const program = self.programs.at(draw.pipeline).foundOr(refuse).*;
             if (self.bound.program != program.name) {
                 f.glUseProgram(program.name);
                 self.bound.program = program.name;
@@ -859,24 +836,24 @@ fn OpenGlOn(comptime client_api: egl.ClientApi) type {
                 self.bound.blend = program.blend;
             }
             if (draw.scissor) |scissor| {
-                if (!scissor.fitsIn(target.size)) violation("a scissor outside its target", .{});
+                if (validation.scissorViolation(scissor, target.size)) |reason| refuse(reason);
                 self.setScissorEnabled(true);
                 const y = if (target.window != null) target.size[1] - scissor.y - scissor.height else scissor.y;
                 f.glScissor(@intCast(scissor.x), @intCast(y), @intCast(scissor.width), @intCast(scissor.height));
             } else self.setScissorEnabled(false);
             for (draw.uniforms, 0..) |bound_range, binding| {
                 const range = bound_range orelse continue;
-                const held = self.expectRange(range, .uniforms);
-                if (range.offset % zui_gpu.uniform_alignment != 0 or range.size > zui_gpu.max_uniform_range) violation("uniforms at {d}, {d} long", .{ range.offset, range.size });
+                const held = self.buffers.at(range.buffer).foundOr(refuse);
+                if (validation.rangeViolation(range, .uniforms, held.description)) |reason| refuse(reason);
+                if (validation.uniformsViolation(range)) |reason| refuse(reason);
                 f.glBindBufferRange(gl.UNIFORM_BUFFER, @intCast(binding), held.name, range.offset, range.size);
             }
             for (draw.textures, 0..) |bound_texture, unit| {
                 // What another context drew into a texture is seen only once it is bound again.
                 var drawn_elsewhere = false;
                 const name: gl.Uint = if (bound_texture) |texture| name: {
-                    const held = self.textureAt(texture);
-                    if (!held.description.uses.contains(.sampled)) violation("texture {d} is sampled without .sampled", .{@intFromEnum(texture)});
-                    if (held.name == target.texture_name) violation("texture {d} is sampled by the pass that draws into it", .{@intFromEnum(texture)});
+                    const held = self.textures.at(texture).foundOr(refuse);
+                    if (validation.samplingViolation(texture, held.description.uses, held.name == target.texture_name)) |reason| refuse(reason);
                     drawn_elsewhere = held.description.uses.contains(.drawn_into);
                     break :name held.name;
                 } else 0;
@@ -899,7 +876,8 @@ fn OpenGlOn(comptime client_api: egl.ClientApi) type {
                 self.setAttributesEnabled(false);
                 return;
             };
-            const held = self.expectRange(range, .instances);
+            const held = self.buffers.at(range.buffer).foundOr(refuse);
+            if (validation.rangeViolation(range, .instances, held.description)) |reason| refuse(reason);
             const binding: InstanceBinding = .{ .buffer = held.name, .offset = range.offset, .stride = program.stride, .attributes = attributes };
             self.setAttributesEnabled(true);
             if (self.bound.instances) |bound| if (bound.buffer == binding.buffer and bound.offset == binding.offset and bound.stride == binding.stride and bound.attributes == binding.attributes) return;
@@ -988,60 +966,26 @@ fn OpenGlOn(comptime client_api: egl.ClientApi) type {
             self.staged_bytes += @intCast(byte_count);
         }
 
-        fn textureSlot(self: *const Self, texture: Texture) *?TextureObject {
-            const index = @intFromEnum(texture);
-            if (index >= self.textures.len) violation("texture {d} is past its capacity of {d}", .{ index, self.textures.len });
-            return &self.textures[index];
-        }
-
-        fn textureAt(self: *const Self, texture: Texture) *TextureObject {
-            if (self.textureSlot(texture).*) |*held| return held;
-            violation("texture {d} was not made", .{@intFromEnum(texture)});
-        }
-
-        fn bufferAt(self: *const Self, buffer: Buffer) *BufferObject {
-            const index = @intFromEnum(buffer);
-            if (index >= self.buffers.len) violation("buffer {d} is past its capacity of {d}", .{ index, self.buffers.len });
-            if (self.buffers[index]) |*held| return held;
-            violation("buffer {d} was not made", .{index});
-        }
-
-        fn swapchainAt(self: *const Self, swapchain: Swapchain) *SwapchainImage {
-            const index = @intFromEnum(swapchain);
-            if (index >= self.swapchains.len) violation("swapchain {d} is past its capacity of {d}", .{ index, self.swapchains.len });
-            if (self.swapchains[index]) |*held| return held;
-            violation("swapchain {d} was not made", .{index});
-        }
-
         fn targetOf(self: *const Self, target: zui_gpu.Target) RenderTarget {
             const texture = switch (target) {
                 .swapchain => |swapchain| texture: {
-                    const held = self.swapchainAt(swapchain);
+                    const held = self.swapchains.at(swapchain).foundOr(refuse);
                     switch (held.image) {
                         .texture => |*texture| break :texture texture,
                         .window => |*window| return .{ .framebuffer = 0, .size = held.description.size, .texture_name = 0, .window = window },
                     }
                 },
                 .texture => |texture| texture: {
-                    const held = self.textureAt(texture);
-                    if (!held.description.uses.contains(.render_target)) violation("texture {d} is drawn into without .render_target", .{@intFromEnum(texture)});
+                    const held = self.textures.at(texture).foundOr(refuse);
+                    if (validation.renderTargetViolation(texture, held.description.uses)) |reason| refuse(reason);
                     break :texture held;
                 },
             };
             return .{ .framebuffer = texture.framebuffer, .size = texture.description.size, .texture_name = texture.name, .window = null };
         }
 
-        fn expectRange(self: *const Self, range: zui_gpu.BufferRange, use: zui_gpu.BufferUse) *const BufferObject {
-            const held = self.bufferAt(range.buffer);
-            if (held.description.use != use) violation("buffer {d} holds {t}, not {t}", .{ @intFromEnum(range.buffer), held.description.use, use });
-            const size = held.description.size;
-            if (range.offset > size or range.size > size - range.offset) violation("a range past buffer {d}", .{@intFromEnum(range.buffer)});
-            return held;
-        }
-
-        fn expectRegion(description: zui_gpu.TextureDescription, region: PixelRegion, byte_count: usize) void {
-            if (!region.fitsIn(description.size)) violation("a region outside its texture", .{});
-            if (byte_count != region.byteCount(description.format)) violation("{d} bytes for a region of {d}", .{ byte_count, region.byteCount(description.format) });
+        fn refuse(reason: validation.Violation) noreturn {
+            violation("{f}", .{reason});
         }
 
         fn violation(comptime format: []const u8, arguments: anytype) noreturn {
