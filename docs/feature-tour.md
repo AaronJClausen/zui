@@ -2229,11 +2229,15 @@ import.
 
 ### `zui_widgets` · *shipped*
 
-Button, checkbox, slider (for any integer or float, with step snapping
-and keyboard control), single-line text field with caret and IME
-support, dropdown (from a list of labels or straight from an enum),
-disclosure, labeled row and labels. Each takes the context and an id and
-returns what changed this frame.
+`button`, `checkbox`, `slider` (any integer or float, with step snapping
+and keyboard control), `dropdown` (from a list of labels) and
+`dropdownEnum` (from an enum) take the context and an id and return
+`true` in the frame they are clicked or changed. `disclosure` returns
+`true` when it toggles. `textField`, a single-line field with a caret
+and input-method support, returns a `TextFieldResult` with `changed` and
+`submitted`. `label`, `labelWith` and `divider` take no id and return
+nothing. `labeledRow` also takes none; it opens a row that you close
+with `ui.close()`.
 
 `src/ui/settings.zig`
 
@@ -2285,24 +2289,18 @@ fn settingsPanel(app: *App, ui: *Ui) void {
 }
 ```
 
-`labeledRow` opens a row that you close yourself after declaring the
-control. That's flexible, but it's an easy thing to forget, and an
-unbalanced tree is caught only at the end of the frame.
-
 <a id="widget-containers"></a>
 
 ### Containers and navigation · *shipped*
 
-Cards at the raised elevation, which can act as buttons; dividers with
-an inset or a label; scroll areas whose scrollbar is thin at rest,
-widens under the pointer and fades when scrolling stops, or stays where
-the user's system keeps scroll bars shown; group boxes of settings rows;
-tabs over an enum, underlined or in a pill groove; a sidebar's
-navigation list with section headings, counts and shortcuts, its rows a
-density's `xs` spacing tier apart; and breadcrumbs that return the crumb
-chosen, past four folding the middle ones into a menu. The arrow keys
-move the selection of tabs and the list, and a focused scroll area
-scrolls with the arrows, Page Up and Down, Home and End.
+Cards, which can act as buttons; dividers with an inset or a label;
+scroll areas whose scrollbar follows the environment's `scroll_bars`
+setting; group boxes of settings rows; tabs over an enum, underlined or
+in a pill groove; a navigation list with section headings, counts and
+shortcuts; and breadcrumbs that return the crumb chosen and fold the
+middle ones into a menu past four. The arrow keys move the selection of
+tabs and of the list. A focused scroll area scrolls with the arrows,
+Page Up and Down, Home and End.
 
 `src/ui/library.zig`
 
@@ -2349,25 +2347,19 @@ whatever the setting.
 ### Inputs · *shipped*
 
 Radio groups and segmented controls over an enum, a number stepper over
-any integer or float, a search field with its shortcut and a clear
-button, filter chips and closable tags, and switches beside the
-checkbox, the slider, the text field and the dropdown. The arrow keys
-move a radio group's or a segmented control's choice and the focus with
-it; a number stepper steps with Up and Down, repeats while a button is
-held, takes typed digits and scrubs when its value is dragged sideways;
-Escape clears a search field and a second Escape leaves it. A text field
-shows its label above it, its help or its error below it, an icon at its
-start and a unit at its end; while focused it holds the host's
-text-input session, so it applies the input method's and the on-screen
-keyboard's edits and draws the text being composed, underlined, at the
-caret, and its `purpose` chooses the keyboard, a `password` keeping its
-text from the input method; a dragged slider shows its value in a bubble
-and may tick each step; the dropdown checks its selected option. Tabs,
-segmented controls, radio groups and enum dropdowns label each of the
-enum's tags from its identifier, or from `.labels`, a
-`zui_widgets.TagLabels(Enum)` with a field for every tag, so a
-translation of each comes from a catalog and a tag left without one is a
-compile error.
+any integer or float, a search field with a clear button, filter chips
+and closable tags, and switches. The arrow keys move a radio group's or
+a segmented control's choice and its focus. A number stepper steps with
+Up and Down, repeats while a button is held, takes typed digits and
+scrubs when dragged sideways. Escape clears a search field, and a second
+Escape leaves it. A text field takes a label, help or error text, a
+leading icon and a trailing unit; its `purpose` chooses the on-screen
+keyboard, and `password` keeps the text from the input method. A dragged
+slider shows its value in a bubble, and `ticks` marks each step. Tabs,
+segmented controls, radio groups and enum dropdowns label each tag from
+its identifier, or from `.labels`, a `zui_widgets.TagLabels(Enum)` with
+a field for every tag, so a catalog can translate each and a tag left
+without a label is a compile error.
 
 `src/ui/booking.zig`
 
@@ -2404,10 +2396,6 @@ fn booking(app: *App, ui: *Ui) void {
 }
 ```
 
-The captain portal's *Request a berth* page is a form like it: her
-arrival, her tugs in a number stepper, her services, and a contact that
-says what is wrong until it is a whole address.
-
 <a id="widget-actions"></a>
 
 ### Buttons, links, labels and icons · *shipped*
@@ -2415,13 +2403,12 @@ says what is wrong until it is a whole address.
 A button takes a size, `small`, `medium` or `large`, which sets its
 height and its label's type, and a leading icon; a pressed button
 shrinks through the design's press motion. An icon button is a square of
-its size, its accessible label required. A link returns true when
-followed and leaves opening the address to the host's `open_url`
-service. `labelWith` draws text in any type role and tone, and a
-disclosure's chevron turns as it opens. Icons come from the design's
-icon font through the skin's `zuiIcon`; under a design without one, a
-widget's own chevrons fall back to text, and any other icon is not drawn
-and is counted in `Diagnostics.missing_icons`.
+its size; its label is required and is also its tooltip. A link returns
+true when clicked and leaves opening the address to the host's
+`open_url` service. `labelWith` draws text in any type role and tone.
+Icons come from the design's icon font through the skin's `zuiIcon`.
+Without one, a widget's own chevrons fall back to text, and any other
+icon is not drawn and is counted in `Diagnostics.missing_icons`.
 
 `src/ui/toolbar.zig`
 
@@ -2431,7 +2418,7 @@ fn toolbar(app: *App, ui: *Ui) void {
     widgets.labelWith(ui, "Saved 2 minutes ago", .{ .role = .caption, .tone = .muted });
     if (widgets.iconButton(ui, .of("close"), .close, .{ .label = "Close", .size = .small })) app.closePanel();
     if (widgets.button(ui, .of("book"), "Book", .{ .size = .large, .leading_icon = .check })) app.book();
-    if (widgets.link(ui, .of("policy"), "Cancellation policy", policy_url)) app.services.open_url(policy_url) catch {};
+    if (widgets.link(ui, .of("policy"), "Cancellation policy", policy_url)) _ = ui.call(.{ .open_url = policy_url }, null);
 }
 ```
 
@@ -2440,23 +2427,16 @@ fn toolbar(app: *App, ui: *Ui) void {
 ### Overlays · *shipped*
 
 Tooltips, menus, context menus, popovers, dialogs and toasts. A tooltip
-shows after half a second of hover, at once on keyboard focus, and an
-icon button shows its label as one. A menu opens from its anchor or, as
-a context menu, at the pointer on a right click, a long press or the
-menu key; its items take shortcuts, icons, checks and the danger colors,
-the arrows, Home and End move through them, and a letter jumps to the
-next that starts with it. A popover opens on its side of its anchor and
-flips to stay inside the window, and can be pinned beside a page that
-still takes the pointer. A dialog stands over a scrim, keeps Tab inside
-it and gives focus back to what opened it. One opened by touch in a
-window under 600 units wide is a sheet along the bottom, whatever the
-window does while it is open. An overlay opened inside another, such as
-a dropdown's list in a popover, floats above it, and a click on the one
-beneath closes the list first. Toasts wait in a queue in storage you
-own, show for five seconds unless hovered, and offer an action such as
-Undo. Each enters and leaves through the design's motion, at once under
-reduced motion, and a timer asks an idle application only for a frame at
-its deadline.
+shows after half a second of hover, and at once on keyboard focus; an
+icon button shows its label as one. A menu opens from its anchor, and a
+context menu at the pointer when the user asks for it. A menu's items
+take shortcuts, icons, checks and the danger colors. A popover opens on
+its side of its anchor, flipped where it would leave the window, and can
+be pinned so that a click outside does not close it. A dialog stands
+over a scrim, keeps Tab inside it and gives focus back to what opened
+it. One opened by touch in a window under 600 units wide is a sheet
+along the bottom. Toasts wait in a queue in storage you own, show for
+five seconds unless hovered, and offer an action such as Undo.
 
 `src/ui/board.zig`
 
@@ -2494,32 +2474,25 @@ fn board(app: *App, ui: *Ui) void {
 }
 ```
 
-The tour's Handbook has a menu, a context menu on each procedure and a
-popover; its Schedule asks *Clear to approach* in a dialog and answers
-with a toast whose Undo withdraws the clearance.
-
 <a id="widget-feedback"></a>
 
 ### Feedback and media · *shipped*
 
 Banners, badges, readouts, spinners, skeletons, progress bars and empty
 states tell the user how things stand; avatars and async images show who
-and what. A banner spans the page in its tone's container with an icon,
-a title, one action and a close button, and is announced as it appears.
-A badge is a label or a count in a pill, past 99 shown as "99+", or a
-dot over a corner. A readout is a live value that never moves what is
-beside it: in a slot as wide as the widest text its format can make, in
-tabular figures, at the slot's end with its unit after it, showing a
-fixed overflow text for a value too wide, and changing at most four
-times a second. A spinner turns, a skeleton shimmers where content will
-be, and an indeterminate progress bar slides; under reduced motion each
-holds still and asks for no frame. An avatar without its picture shows
-the initials of a name on the container of the category the name falls
-in, one of eight hues of `Tokens.categories`, so a name has the same
-colors wherever it is drawn, each meeting its text's contrast in every
-scheme. An async image takes any status with a `ready` image, such as a
-source's, shimmers while it loads, fades in, and shows a broken image
-once it fails.
+and what. A banner spans the page in its tone's colors with an icon, a
+title, one action and a close button, and is announced as it appears. A
+badge is a label or a count in a pill, shown as "99+" past 99, or a dot
+over a corner. A readout is a live value in a slot as wide as its
+`widest` text, so it never moves what is beside it; it shows `overflow`
+for a value too wide and changes at most once in `hold_seconds`, 0.25 by
+default. A spinner and an indeterminate progress bar ask for every frame
+unless motion is reduced. An avatar without its picture shows the
+initials of a name on one of eight `Tokens.categories` colors, the same
+wherever the name is drawn. An async image takes a
+`zui.Status(ImageHandle)` or a value whose `status()` returns one,
+shimmers while it loads, fades in, and shows a broken image once it
+fails.
 
 `src/ui/inbox.zig`
 
@@ -2546,34 +2519,23 @@ fn inbox(app: *App, ui: *Ui) void {
 }
 ```
 
-The tour's title bar counts the berth requests waiting in a badge and
-puts the user's initials in an avatar, a vessel's page puts her operator
-in one, and the Dashboard warns of the forecast wind in a banner;
-Inspections shows a gate photo decoding with its progress, and a
-vessel's Papers load behind skeletons. The tour's status bar ends in
-three readouts, the loop's state, the last frame's time and the frames
-of the last second, which open its performance panel.
-
 <a id="widget-data"></a>
 
 ### Tables, trees and split panes · *shipped*
 
 `zui_widgets_data` holds the components of data-heavy tools, drawn
-through any `zui_widgets.Widgets` and styled by its skin. A table
-declares only the rows in view, so a million rows cost what a hundred
-do: its header stays put as they scroll, a click on a column's title
+through any `zui_widgets.Widgets`. A table declares only the rows in
+view. Its header stays put as they scroll, a click on a column's title
 sorts by it, its handles resize the columns, and numeric cells sit at
 their trailing edge. A click selects a row, Ctrl-click adds one to the
 selection or takes it away, Shift-click selects the rows from the last
 one clicked, and a double click activates a row as Enter does. Rows are
-a slice or anything with `count()` and `row(index)`, made as they are
-asked for. A tree opens and closes its rows by their chevrons or the
-arrow keys, and marks the branch the keyboard is in. A split pane's
+a slice or a value with `count()` and `row(index)`. A tree opens and
+closes its rows by their chevrons or the arrow keys. A split pane's
 divider drags, or moves by 16 with the arrows, each pane kept to its
-least size. Selections and expanded nodes are `KeySet`s over storage you
-own, which refuse a key past their capacity. A table that asks for
-`alternate_rows` draws every second row on `surface_alternate`, and a
-toolbar and a status bar stand on `surface_chrome`, the window's chrome.
+`least_pane_size`. Selections and expanded nodes are `KeySet`s over
+storage you own, which refuse a key past their capacity. A table that
+sets `alternate_rows` draws every second row on `surface_alternate`.
 
 `src/ui/library.zig`
 
@@ -2612,22 +2574,17 @@ fn library(app: *App, ui: *Ui) void {
 }
 ```
 
-The tour's Manifests page shows them, with a million containers in its
-table.
-
 <a id="widget-data-tools"></a>
 
 ### Toolbars, status bars, the command palette and property grids · *shipped*
 
-A toolbar holds tertiary buttons in groups; as the window narrows, the
-items it has no room for move into a More menu at its end. A status bar
-sets short captions along the bottom. A command palette opens over
-everything at the topmost elevation, lists the commands whose name holds
-what is typed, the match in the accent, under group headings with their
-shortcuts, and returns the one chosen with Enter or a click; focus goes
-back to where it was. A property grid edits any struct in rows of a name
-and an editor, reads its `zui_inspector` for labels, ranges and hidden
-fields, and marks each value changed from its default with a dot;
+A toolbar holds tertiary buttons in groups; the items it has no room for
+move into a More menu at its end. A status bar sets short captions along
+the bottom. A command palette opens over a scrim, lists the commands
+whose label holds what is typed, and returns the index of the one chosen
+with Enter or a click. A property grid edits any struct in rows of a
+name and an editor, reads its `zui_inspector` for labels, ranges and
+hidden fields, and marks each value changed from its default with a dot;
 `zui_reflect.inspector` draws its rows the same way.
 
 `src/ui/darkroom.zig`
@@ -2656,31 +2613,22 @@ fn darkroom(app: *App, ui: *Ui) void {
 }
 ```
 
-The tour's Manifests page puts six of them together: a million
-containers in a table beside a tree of holds under a toolbar, the
-selected container's papers in a property grid, and a status bar; the
-shell's command palette opens on Ctrl+K, and *Settings › Port rules* is
-a property grid over the port's rules.
-
 <a id="widget-pickers"></a>
 
 ### Pickers · *shipped*
 
 Pickers choose a color, a date, a time or a file. A color picker sets
-lightness up and chroma across a field in OKLCh at the chosen hue, with
-sRGB's edge drawn as a line, under a strip of hues and one of opacity
-over a checkerboard, a row of swatches, and fields for the color in hex
-and in OKLCh; a grey keeps the hue it had. A calendar shows a month in
-weeks under the weekdays' names, today ringed, and chooses a day by a
-click or the keyboard, or a range by two, banding the days between; it
-takes its month and weekday names and its first weekday from you, in
-English when you give none. A date picker holds the date as ISO 8601
-writes it in a field, with the calendar in a popover. A time picker
+lightness and chroma across a field in OKLCh at the chosen hue, under a
+strip of hues and one of opacity, with a row of swatches and fields for
+the color in hex and in OKLCh. A calendar shows a month under the
+weekdays' names and chooses a day by a click or the keyboard, or a range
+by two; its month and weekday names and first weekday come from
+`DateNames`, in English by default. A date picker holds a date as ISO
+8601 text in a field, with the calendar in a popover. A time picker
 edits hours and minutes in two segments, by the arrows or typed digits,
-and lists the day's times at its step, declaring only those in view. A
-drop zone takes the files dropped on it, of the types it accepts, and a
-dragged value of the type you name, drawn in the accent while one is
-over it and in the danger color when it refuses a drop.
+and lists the day's times at its step. A drop zone takes the files
+dropped on it, of the types it accepts, and a dragged value of the type
+you name.
 
 `src/ui/voyage.zig`
 
@@ -2704,32 +2652,23 @@ fn voyage(app: *App, ui: *Ui) void {
 }
 ```
 
-The tour's captain portal uses all five: *Request a berth* takes her
-arrival in a date picker and a time picker and her dangerous goods
-manifest in a drop zone, and *Voyage plan* shows her passage in a
-calendar and her line on the Harbour map in a color picker; Manifests
-takes a .csv dropped on its drop zone.
-
 <a id="widget-views"></a>
 
 ### Views: code, sparklines, charts, timelines, node graphs and minimaps · *shipped*
 
 `zui_widgets_views` holds views that show data rather than edit it,
 drawn through your `zui_widgets.Widgets`. A code view shows lines in the
-code type with their numbers in a gutter, declaring only the lines in
-view, so a log of a million lines costs what one of a hundred does; it
-highlights lines, tints the current one, tags each line's level, and
-follows the tail as lines arrive until you scroll up, when a "Jump to
-latest" chip brings it back. A sparkline draws a run of values as a line
-over its shaded area with a dot at the last. A chart draws up to six
-series as bars or lines over a grid at round values, in the accent and
-then the categorical palette, with a tooltip of each series' value at
-the point under the pointer or the keyboard; a seventh series fails to
-compile. A timeline scrubs a playhead along a track of ranges and
-markers, Ctrl and the arrows jumping between markers. A node graph joins
-the ports of its nodes with curved edges on a canvas you pan and zoom,
-and drags its nodes; a minimap shows the whole of any content with the
-part in view, which you drag.
+code type with their numbers in a gutter, and declares only the lines in
+view. It highlights lines, tints the current one, tags each line's
+level, and follows the tail as lines arrive until you scroll up, when a
+"Jump to latest" chip brings it back. A sparkline draws a run of values
+as a line over a shaded area. A chart draws up to six series as bars or
+lines, with a tooltip of each series' value at the point under the
+pointer or the keyboard; a seventh series fails to compile. A timeline
+scrubs a playhead along a track of ranges and markers. A node graph
+joins the ports of its nodes with curved edges on a canvas you pan and
+zoom, and drags its nodes. A minimap shows the whole of any content with
+the part in view, which you drag.
 
 `src/ui/bridge.zig`
 
@@ -2753,29 +2692,23 @@ fn bridge(app: *App, ui: *Ui) void {
 }
 ```
 
-The tour uses all six: a vessel's *Ship link* tab follows her engine
-room's log in a code view beside a fuel chart, the Dashboard's cards
-draw sparklines, the Schedule's Timeline a timeline per berth, Cargo
-flow the terminal as a node graph, and the Harbour map a minimap.
-
 <a id="widget-theme"></a>
 
 ### Theming widgets · *shipped*
 
-A widget set is styled by a skin: any struct that declares
+A skin styles a widget set: any struct that declares
 `zuiStyle(part, state, environment)` and returns a
 `zui_widgets.Style(Ui)` for each element a widget draws, so a theme pack
 restyles every widget without forking it. The skin reads the
-environment, so it follows dark mode, contrast and text size, and the
-style's `focus_ring` is drawn while a control has focus. A mistake in a
-skin fails to compile with a message naming it.
+environment, so it can follow dark mode, contrast and text size. A
+widget draws the style's `focus_ring` while a control has focus. A
+mistake in a skin fails to compile with a message naming it.
 `zui_widgets.DesignSkin(Ui)` is zui's own skin: every part drawn in the
-roles, tiers and shapes of the default design, from `zui.design.Tokens`
-you resolve again when a preference changes, so the widgets follow the
-theme, contrast, density, text size and color adjustment. Its focus ring
-is drawn 2 units outside the control, so it shows on an accent-filled
-button or a checked box as well as on the page. A button takes a
-variant, `primary`, `secondary`, `tonal`, `tertiary` or `danger`.
+roles, tiers and shapes of a `zui.design.Design`, through the
+`zui.design.Tokens` you resolve again when a preference changes. Its
+focus ring stands 2 units outside the control, so it shows on a filled
+button or a checked box. A button takes a variant, `primary`,
+`secondary`, `tonal`, `tertiary` or `danger`.
 
 `src/ui/settings.zig`
 
@@ -2859,9 +2792,9 @@ must not look alike. A raw color is allowed only as
 `.unchecked(color, reason)`, and the appearance lists each one with its
 reason. `tokens.look(Component, part, state)` answers a part's
 decoration, padding, gap, text style and least size from a
-`zui.design.Tokens`, checking the contract the first time it reads a
-component. `zui_design` resolves the tokens from a `Design`'s seeds and
-the user's preferences (below), or they can be filled by hand.
+`zui.design.Tokens`, and checks the component's contract at compile
+time. `zui_design` resolves the tokens from a `Design`'s seeds and the
+user's preferences (below), or you can fill them by hand.
 
 `src/ui/album_chip.zig`
 
