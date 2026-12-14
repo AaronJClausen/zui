@@ -30,4 +30,10 @@ tests.
 
 **Spec.** none: CI.
 
-**Status.** Not started. Opened 2026-12-13.
+**Status.** Done: no workflow ran `renderers/terminal`'s tests in a
+release mode; it is now in `full.yml`'s `packages` matrix, run in
+ReleaseSafe and ReleaseFast each night, and `test_affected_packages.py`
+checks that every package with a push job of its own (a `changes` output
+of `ci.yml`) is run by `full.yml`, with a case that finds a missing one;
+its 20 tests pass. Its release-mode tests were run on this machine
+before landing; the nightly legs run on the next night `main` has moved.

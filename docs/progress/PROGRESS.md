@@ -319,6 +319,7 @@ In progress: [the group](../roadmap/16-defects/README.md).
 | [`16-defects:73-comptime-repair-checks`](16-defects/73-comptime-repair-checks.md) A comptime design is checked at every dial | done: a middle dial or a chosen page repairs at comptime, pinned by two tests |
 | [`16-defects:74-appearance-typefaces`](16-defects/74-appearance-typefaces.md) A typeface change resolves the design again | done: a change of typefaces alone resolves the design again |
 | [`16-defects:75-tracy-app-zones`](16-defects/75-tracy-app-zones.md) An application traces its own zones through zui_tracy | done: `zui_tracy.Zone` opens an application's zone; no copied structs in the guide |
+| [`16-defects:76-terminal-release-run`](16-defects/76-terminal-release-run.md) The terminal renderer runs in a release mode | done: the terminal renderer runs in ReleaseSafe and ReleaseFast each night |
 | [`16-defects:79-table-super-modifier`](16-defects/79-table-super-modifier.md) A table adds to its selection by one documented key | done: Ctrl or Command adds to the selection, pinned by a test |
 
 ## 17-draw: Drawing

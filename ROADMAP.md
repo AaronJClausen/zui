@@ -177,7 +177,6 @@ last package has landed.
 | `16-defects:63-gpu-contract-checks` | `gpu/`, `gpu/gl/`, `gpu/vulkan/`, `gpu/direct3d/`, `gpu/webgl/`, `SPEC.md` | | waiting on Windows: `test` and `conformance` in `gpu/direct3d/`, also with WARP; and the nightly full matrix |
 | `16-defects:64-gpu-test-support` | `gpu/`, `gpu/gl/`, `gpu/vulkan/`, `gpu/direct3d/`, `CLAUDE.md` | `16-defects:63-gpu-contract-checks` | waiting on Windows: `conformance` in `gpu/direct3d/` and Vulkan's Win32 window |
 | `16-defects:70-host-shared-rules` | `hosts/native/` | | waiting on Windows: `zig build test` in `hosts/native/` there, for the shared visibility and chrome-region rules |
-| `16-defects:76-terminal-release-run` | `.github/workflows/full.yml`, `.github/scripts/` | | |
 | `16-defects:77-clean-trim-docstring` | `tools/clean.py` | | |
 | `16-defects:78-direct3d-materials` | `renderers/gpu/`, `gpu/direct3d/` | | waiting on Windows: the run of the material on Direct3D 12 |
 | `11-polish:72-surface-kinds` | `core/src/design.zig`, `core/zui_design/`, `core/zui_widgets/`, `core/zui_widgets_data/`, `apps/tour/` | `11-polish:66-colors-from-bases` | waiting on the owner's review of 16 permutations: Toolbar, StatusBar and Table/alternate_rows at `glance` |
