@@ -40,5 +40,13 @@ interfaces the renderer does not load. Plan item 23 is built:
 suite's waits and poll check. Plan item 21 is built: `PolledRecord`
 gains `typedText`, `reportedEnvironment` and `systemMaterialOf`, and
 `harness.zig` holds `secondsWaitedFor`, `instantBefore` and
-`titleBarRegions` for the hosts' suites. Their tests run at the end of
-the orchestrated run.
+`titleBarRegions` for the hosts' suites. Plan item 25 is done: of the
+removed and renamed terms, `testCardHeadless`, `joinedIfItCanBeNamed`,
+`linuxPresentCpus` and `text_without_fingerprint` appear only in
+records; `CoreOptions` is core's helper, its aliases and the template's
+own copy; `reserveTable` survives only as the backends' `reserveTables`,
+`testCardModule` only as local build helpers on draw's modules,
+`checkFontSystem` as `zui_app`'s, and `card_drawing` belongs to
+`16-defects:59-shared-card-drawing`; every living passage of the plan's
+table matches the code. Their tests run at the end of the orchestrated
+run.

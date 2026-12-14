@@ -185,7 +185,7 @@ last package has landed.
 | `16-defects:66-shared-build-helpers` | `core/build.zig`, `draw/build.zig`, every package's `build.zig`, `CLAUDE.md` | `16-defects:64-gpu-test-support` | in progress: plan items 11 to 14 built; their tests run at the end of the orchestrated run |
 | `16-defects:68-shared-bench-policy` | `core/bench/`, `draw/bench/`, `core/zui_profile/`, `core/build.zig`, `draw/build.zig` | `16-defects:66-shared-build-helpers` | in progress: plan items 16 to 18 built; their counts and bench runs come at the end of the orchestrated run |
 | `16-defects:70-host-shared-rules` | `hosts/native/` | | waiting on Windows: `zig build test` in `hosts/native/` there, for the shared visibility and chrome-region rules |
-| `16-defects:71-shared-test-helpers` | `core/zui_testing/`, `core/src/tests/`, `core/zui_widgets*/`, `hosts/native/`, `renderers/cpu/`, `apps/tour/` | | in progress: plan items 21 to 24 done; next plan item 25, the documents checked against what landed |
+| `16-defects:71-shared-test-helpers` | `core/zui_testing/`, `core/src/tests/`, `core/zui_widgets*/`, `hosts/native/`, `renderers/cpu/`, `apps/tour/` | | in progress: plan items 21 to 25 built; their tests run at the end of the orchestrated run |
 | `16-defects:72-gpu-renderer-paths` | `renderers/gpu/` | | |
 | `16-defects:73-comptime-repair-checks` | `core/zui_design/` | | |
 | `16-defects:74-appearance-typefaces` | `core/zui_appearance/` | | |
