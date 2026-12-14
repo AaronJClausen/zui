@@ -1323,7 +1323,10 @@ the user points, or the device, its mode, its fold and its monitors. An
 application that knows one appends it itself, as
 `.{ .environment = .{ .drag_threshold = 4 } }`, and the gestures follow
 it. `zui_design.Preferences.from` carries the environment's accent as
-`system_accent`.
+`system_accent`. A widget that places or steers by arithmetic of its own
+reads `ui.mirrored()`, the direction the element open now lays out in,
+rather than the environment's `direction`, so it mirrors exactly where
+its layout does.
 
 `src/ui/palette.zig`
 
