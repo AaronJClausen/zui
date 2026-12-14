@@ -165,7 +165,7 @@ last package has landed.
 | `16-defects:35-host-settings-unset` | `hosts/native/` | | waiting on Windows: built, its conformance suite to run there |
 | `16-defects:38-windows-host-leftovers` | `hosts/native/windows/` | | waiting on Windows: its tests run only there |
 | `16-defects:43-small-packages-time` | `.github/workflows/ci.yml`, `docs/development.md` | | waiting on CI: the first run of a UTC day, whose cold cache must leave the small packages' job under 10 minutes; `themes: tests and checks` took 6 cold |
-| `16-defects:59-shared-card-drawing` | `gpu/gl/`, `gpu/vulkan/`, `gpu/direct3d/`, `core/zui_testing/` | | |
+| `16-defects:59-shared-card-drawing` | `gpu/gl/`, `gpu/vulkan/`, `gpu/direct3d/`, `core/zui_testing/` | | waiting on Windows: `test` and `conformance` in `gpu/direct3d/` |
 | `16-defects:60-shared-counting-allocator` | `core/zui_testing/`, `core/bench/`, `draw/bench/`, `apps/profile/` | | |
 | `16-defects:62-windows-watched-names` | `hosts/native/` | | waiting on Windows: its file-watch test of a lone surrogate |
 | `16-defects:63-gpu-contract-checks` | `gpu/`, `gpu/gl/`, `gpu/vulkan/`, `gpu/direct3d/`, `gpu/webgl/`, `SPEC.md` | | waiting on Windows: `test` and `conformance` in `gpu/direct3d/`, also with WARP; and the nightly full matrix |

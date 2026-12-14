@@ -36,4 +36,17 @@ only how it starts or skips and how its window's rows count. Remove the
 
 **Spec.** §16.8.
 
-**Status.** Not started. Opened 2026-12-12.
+**Status.** Built; waiting on Windows: `zig build test` and
+`zig build conformance` in `gpu/direct3d/`. The card's drawing, handles,
+table writes, start or skip and comparison are one harness,
+`gpu/src/test_card_drawing.zig` (`CardOn(Backend, start)` with
+`expectEveryScene`), built into each backend's tests by `zui_gpu`'s
+build function `testCardModule`, since it needs `zui_draw` and the test
+card, which `zui_gpu` does not import. No backend has a
+`card_drawing.zig`, and each `test_card_tests.zig` keeps only its start
+and its checks (−538 lines). Every scene passes on OpenGL, OpenGL ES and
+Vulkan, in a texture and in a Wayland window, the largest difference 2
+and no pixel beyond tolerance; `gpu/direct3d/` compiles here and for
+`x86_64-windows`. Whether a window's rows count up is read from
+`Backend.zui_api`, as all three copies agreed, and a texture run prints
+only the scenes that fail.

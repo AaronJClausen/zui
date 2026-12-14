@@ -72,7 +72,7 @@ slices it then.
 | `16-defects:35-host-settings-unset` Every native example and test sets the host settings `init` reads | waiting on Windows: built, its conformance suite to run there |
 | `16-defects:38-windows-host-leftovers` The Windows host's session end, handles, titles and watches | not started |
 | `16-defects:43-small-packages-time` The small packages' CI job fits its ten minutes cold | waiting on CI: the first run of a UTC day, whose cold cache must leave `themes: tests and checks` and the small packages' job under 10 minutes |
-| `16-defects:59-shared-card-drawing` One test-card harness for the GPU backends | not started |
+| `16-defects:59-shared-card-drawing` One test-card harness for the GPU backends | waiting on Windows: its tests run only there |
 | `16-defects:60-shared-counting-allocator` One counting allocator for every benchmark and test | not started |
 | `16-defects:62-windows-watched-names` The Windows file watch reports only UTF-8 names | waiting on Windows |
 | `16-defects:63-gpu-contract-checks` One set of contract checks for every GPU backend | waiting on Windows |
