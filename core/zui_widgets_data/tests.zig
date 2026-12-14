@@ -387,6 +387,27 @@ test "a table adds a Ctrl-clicked row to its selection, selects a range with Shi
     try testing.expectEqualSlices(u64, &.{1}, harbor.selection.keys());
 }
 
+test "a table adds to its selection with Ctrl or Super held, and with no other modifier" {
+    var fixture: Fixture = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    var harbor: Harbor = undefined;
+    harbor.init(20);
+    _ = try driver.frame(&harbor, Harbor.declare, &.{});
+
+    _ = try driver.click(&harbor, Harbor.declare, rowId(2));
+    driver.modifiers = .{ .super = true };
+    _ = try driver.click(&harbor, Harbor.declare, rowId(5));
+    try testing.expectEqualSlices(u64, &.{ 2, 5 }, harbor.selection.keys());
+    _ = try driver.click(&harbor, Harbor.declare, rowId(2));
+    try testing.expectEqualSlices(u64, &.{5}, harbor.selection.keys());
+
+    driver.modifiers = .{ .alt = true };
+    _ = try driver.click(&harbor, Harbor.declare, rowId(7));
+    try testing.expectEqualSlices(u64, &.{7}, harbor.selection.keys());
+}
+
 test "a Shift-click's range keeps the rows that fit the selection" {
     var fixture: Fixture = .{};
     try fixture.init();

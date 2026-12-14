@@ -2527,15 +2527,16 @@ fn inbox(app: *App, ui: *Ui) void {
 through any `zui_widgets.Widgets`. A table declares only the rows in
 view. Its header stays put as they scroll, a click on a column's title
 sorts by it, its handles resize the columns, and numeric cells sit at
-their trailing edge. A click selects a row, Ctrl-click adds one to the
-selection or takes it away, Shift-click selects the rows from the last
-one clicked, and a double click activates a row as Enter does. Rows are
-a slice or a value with `count()` and `row(index)`. A tree opens and
-closes its rows by their chevrons or the arrow keys. A split pane's
-divider drags, or moves by 16 with the arrows, each pane kept to its
-`least_pane_size`. Selections and expanded nodes are `KeySet`s over
-storage you own, which refuse a key past their capacity. A table that
-sets `alternate_rows` draws every second row on `surface_alternate`.
+their trailing edge. A click selects a row, Ctrl-click (Command-click on
+macOS) adds one to the selection or takes it away, Shift-click selects
+the rows from the last one clicked, and a double click activates a row
+as Enter does. Rows are a slice or a value with `count()` and
+`row(index)`. A tree opens and closes its rows by their chevrons or the
+arrow keys. A split pane's divider drags, or moves by 16 with the
+arrows, each pane kept to its `least_pane_size`. Selections and expanded
+nodes are `KeySet`s over storage you own, which refuse a key past their
+capacity. A table that sets `alternate_rows` draws every second row on
+`surface_alternate`.
 
 `src/ui/library.zig`
 

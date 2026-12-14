@@ -183,7 +183,10 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
         /// Rows under a header that stays as they scroll, of which only
         /// those in view are declared. `rows` is a slice of `Row` or a
         /// value with `count()` and `row(index)`; the application owns
-        /// them, and sorts them when `sorted` is returned.
+        /// them, and sorts them when `sorted` is returned. A click selects a
+        /// row, a click with Ctrl or Command held adds it to the selection or
+        /// takes it away, and a click with Shift held selects the rows from
+        /// the last one clicked.
         ///
         /// ```zig
         /// const shown = data.table(ui, .of("files"), File, app.files, .{ .columns = &file_columns, .sort = &app.sort, .selection = &app.selected, .widths = &app.column_widths, .key = File.id });
