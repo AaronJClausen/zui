@@ -41,12 +41,15 @@ first left. `Capabilities.adapter` is the device's name.
 `VK_LAYER_KHRONOS_validation` and `VK_EXT_debug_utils` where both are
 installed, counts the layer's errors in `validationErrorCount()` and
 adds them to `failureMessage()` when a call fails; where they are not,
-the backend starts without them. A missing loader or entry point, or an
-instance the loader refuses, is `error.DriverMissing`; no physical
-device is `error.NoSuitableAdapter`; and devices that all fall short are
-`error.FeatureMissing`, `failureMessage()` saying why for each. On any
-system but Linux, the BSDs and Windows the module compiles and
-`zuiStart` returns `error.DriverMissing`.
+the backend starts without them. The layer reports a call on the thread
+that made it, a producer's among them, so the log it writes is held
+behind a spin lock only while a message is added or read. A missing
+loader or entry point, or an instance the loader refuses, is
+`error.DriverMissing`; no physical device is `error.NoSuitableAdapter`;
+and devices that all fall short are `error.FeatureMissing`,
+`failureMessage()` saying why for each. On any system but Linux, the
+BSDs and Windows the module compiles and `zuiStart` returns
+`error.DriverMissing`.
 
 ## What it draws
 
@@ -169,7 +172,7 @@ Run from `gpu/vulkan/`:
 
 | Command | What it does |
 |---|---|
-| `zig build test` | with the validation layer where it is installed: the backend through `zui_gpu.expectGpuConforms` with the primitive pipeline of either color and an `offscreen` swapchain; `zui_gpu.Gpu` starting it, and skipping a backend before it that fails to start; a Cocoa window's swapchain refused with its reason, and an offscreen one drawn and read back; every pipeline of the drawing stage made, SPIR-V that is not SPIR-V refused; a write and a read wider than a frame's staging done in parts; the present pass copying an SDR scene exactly and decoding into scRGB, a backdrop blur of one color leaving it, the sheen material drawing; and every scene of the test card built by `zui_draw`, drawn, read back and compared with its approved image within SPEC.md §16.2's tolerance for each kind that drew a pixel. The tests that draw fail on any error the validation layer reports. Where no loader or device starts, they are skipped, saying why |
+| `zig build test` | with the validation layer where it is installed: the backend through `zui_gpu.expectGpuConforms` with the primitive pipeline of either color and an `offscreen` swapchain; `zui_gpu.Gpu` starting it, and skipping a backend before it that fails to start; a Cocoa window's swapchain refused with its reason, and an offscreen one drawn and read back; every pipeline of the drawing stage made, SPIR-V that is not SPIR-V refused; a write and a read wider than a frame's staging done in parts; the present pass copying an SDR scene exactly and decoding into scRGB, a backdrop blur of one color leaving it, the sheen material drawing; the layer reporting a producer's call on the producer's thread while the backend reads and clears its log; and every scene of the test card built by `zui_draw`, drawn, read back and compared with its approved image within SPEC.md §16.2's tolerance for each kind that drew a pixel. The tests that draw fail on any error the validation layer reports. Where no loader or device starts, they are skipped, saying why |
 | `zig build conformance` | the backend through `zui_gpu.expectGpuConforms` on a window's swapchain; every scene of the test card drawn into the window, read back before each present and compared with its approved image; a transparent window drawn and presented, and an scRGB one where the window offers it; a window's swapchain resized; and on Windows a window resized behind its swapchain's back, out of date until the swapchain is resized, then destroyed, lost. A Win32 window never shown on Windows; elsewhere Wayland, or X11 with `ZUI_HOST_BACKEND=x11`, in a window no one sees, through the client libraries opened at run time; skipped where there is no display server or no Vulkan device |
 | `zig build check` | compiles the tests, the conformance among them on Linux and Windows; on macOS, where they would skip |
 | `zig build fmt` | formats the package |
@@ -184,3 +187,11 @@ ZUI_HOST_BACKEND=x11 zig build conformance -Dtest-filter=e
 
 A run's result is cached by its build, not by the environment, so a
 filter (here, every test whose name holds an "e") makes it run again.
+
+With `-Dzui-sanitize-thread=true` the backend is built with
+ThreadSanitizer too. Under it, a start on NVIDIA's driver fails a check
+in ThreadSanitizer's interceptors, so run it on lavapipe:
+
+```sh
+VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json zig build test -Dzui-sanitize-thread=true -Dtarget=x86_64-linux-gnu -Dtest-filter=thread
+```

@@ -124,7 +124,7 @@ pub const Vulkan = struct {
     producer_queue: ?vk.Queue = null,
     /// On the heap, because producers hold its address through
     /// `NativeDevice.queue_lock`.
-    queue_guard: ?*QueueGuard = null,
+    queue_guard: ?*SpinLock = null,
     fences: zui_gpu.validation.Table(.fence, FenceObject) = .{},
     fence_waits: []vk.SemaphoreSubmitInfo = &.{},
     fence_wait_count: usize = 0,
@@ -167,7 +167,10 @@ pub const Vulkan = struct {
         global: vk.GlobalFunctions,
     };
 
+    /// The validation layer calls back on whichever thread made the call it
+    /// reports, a producer's too, so every access holds `guard`.
     const ValidationLog = struct {
+        guard: SpinLock = .{},
         error_count: u64 = 0,
         message: Message = .{},
     };
@@ -178,17 +181,18 @@ pub const Vulkan = struct {
         last_signalled: u64 = 0,
     };
 
-    /// A spin lock, held only around a queue submit or present.
-    const QueueGuard = struct {
+    /// Held only around a queue submit or present, or an access to the
+    /// validation log.
+    const SpinLock = struct {
         locked: std.atomic.Value(bool) = .init(false),
 
         fn lock(context: *anyopaque) void {
-            const guard: *QueueGuard = @ptrCast(@alignCast(context));
+            const guard: *SpinLock = @ptrCast(@alignCast(context));
             while (guard.locked.swap(true, .acquire)) std.Thread.yield() catch std.atomic.spinLoopHint();
         }
 
         fn unlock(context: *anyopaque) void {
-            const guard: *QueueGuard = @ptrCast(@alignCast(context));
+            const guard: *SpinLock = @ptrCast(@alignCast(context));
             guard.locked.store(false, .release);
         }
     };
@@ -508,6 +512,8 @@ pub const Vulkan = struct {
         _ = types;
         if (severity & vk.debug_utils_message_severity.@"error" == 0) return 0;
         const log: *ValidationLog = @ptrCast(@alignCast(user_data.?));
+        SpinLock.lock(&log.guard);
+        defer SpinLock.unlock(&log.guard);
         log.error_count += 1;
         log.message.append("\n{s}", .{if (data.pMessage) |text| std.mem.span(text) else ""});
         return 0;
@@ -664,7 +670,7 @@ pub const Vulkan = struct {
         if (has_producer_queue) {
             self.functions.vkGetDeviceQueue(device.?, family, 1, &self.producer_queue);
         } else if (shares) {
-            self.queue_guard = try gpa.create(QueueGuard);
+            self.queue_guard = try gpa.create(SpinLock);
             self.queue_guard.?.* = .{};
             self.producer_queue = queue;
         }
@@ -846,6 +852,8 @@ pub const Vulkan = struct {
     /// without the layer.
     pub fn validationErrorCount(self: *Self) u64 {
         const log = self.validation_log orelse return 0;
+        SpinLock.lock(&log.guard);
+        defer SpinLock.unlock(&log.guard);
         return log.error_count;
     }
 
@@ -899,7 +907,7 @@ pub const Vulkan = struct {
             .device = @intFromPtr(self.device.?),
             .queue_family = self.queue_family,
             .queue = @intFromPtr(self.producer_queue.?),
-            .queue_lock = if (self.queue_guard) |guard| .{ .context = guard, .lock = QueueGuard.lock, .unlock = QueueGuard.unlock } else null,
+            .queue_lock = if (self.queue_guard) |guard| .{ .context = guard, .lock = SpinLock.lock, .unlock = SpinLock.unlock } else null,
         } };
     }
 
@@ -935,11 +943,11 @@ pub const Vulkan = struct {
     }
 
     fn lockQueue(self: *Self) void {
-        if (self.queue_guard) |guard| QueueGuard.lock(guard);
+        if (self.queue_guard) |guard| SpinLock.lock(guard);
     }
 
     fn unlockQueue(self: *Self) void {
-        if (self.queue_guard) |guard| QueueGuard.unlock(guard);
+        if (self.queue_guard) |guard| SpinLock.unlock(guard);
     }
 
     pub fn zuiCreatePipeline(self: *Self, pipeline: Pipeline, description: *const zui_gpu.PipelineDescription) zui_gpu.PipelineError!void {
@@ -1908,8 +1916,11 @@ pub const Vulkan = struct {
 
     fn moveValidationLogIntoMessage(self: *Self) void {
         const log = self.validation_log orelse return;
+        SpinLock.lock(&log.guard);
+        defer SpinLock.unlock(&log.guard);
         self.message.append("{s}", .{log.message.text()});
-        log.* = .{};
+        log.error_count = 0;
+        log.message = .{};
     }
 
     fn expectRunning(self: *Self) error{DeviceLost}!void {
@@ -2047,4 +2058,62 @@ test "SPIR-V is whole words starting with its magic number" {
     try std.testing.expect(spirvWords(valid[0..19]) == null);
     const text align(4) = "SPIR-V, but not, again".*;
     try std.testing.expect(spirvWords(text[0..20]) == null);
+}
+
+const CallbackThreadWitness = struct {
+    callback_thread: std.atomic.Value(std.Thread.Id) = .init(0),
+
+    fn onMessage(_: vk.Flags, _: vk.Flags, _: *const vk.DebugUtilsMessengerCallbackData, user_data: ?*anyopaque) callconv(vk.call_convention) vk.Bool32 {
+        const witness: *CallbackThreadWitness = @ptrCast(@alignCast(user_data.?));
+        witness.callback_thread.store(std.Thread.getCurrentId(), .release);
+        return 0;
+    }
+};
+
+fn makeBuffersOfNoSize(functions: *const vk.DeviceFunctions, device: vk.Device, producer_thread: *std.atomic.Value(std.Thread.Id), producing: *std.atomic.Value(bool)) void {
+    producer_thread.store(std.Thread.getCurrentId(), .release);
+    for (0..200) |_| {
+        var buffer: vk.Buffer = .null_handle;
+        _ = functions.vkCreateBuffer(device, &.{ .size = 0, .usage = vk.buffer_usage.transfer_src }, null, &buffer);
+        if (buffer != .null_handle) functions.vkDestroyBuffer(device, buffer, null);
+    }
+    producing.store(false, .release);
+}
+
+test "the validation layer reports a producer's call on the producer's thread, while the backend reads and clears its log" {
+    var backend: Vulkan = .{};
+    backend.zuiStart(std.testing.allocator, &zui_gpu.producer_start_options) catch |err| switch (err) {
+        error.DriverMissing, error.NoSuitableAdapter => return error.SkipZigTest,
+        else => return err,
+    };
+    defer backend.zuiStop();
+    const debug_utils = backend.debug_utils orelse return error.SkipZigTest;
+    var witness: CallbackThreadWitness = .{};
+    var messenger: vk.DebugUtilsMessenger = .null_handle;
+    try std.testing.expect(debug_utils.vkCreateDebugUtilsMessengerEXT(backend.instance.?, &.{
+        .messageSeverity = vk.debug_utils_message_severity.@"error",
+        .messageType = vk.debug_utils_message_type.validation,
+        .pfnUserCallback = &CallbackThreadWitness.onMessage,
+        .pUserData = &witness,
+    }, null, &messenger).succeeded());
+    defer debug_utils.vkDestroyDebugUtilsMessengerEXT(backend.instance.?, messenger, null);
+
+    var producer_thread: std.atomic.Value(std.Thread.Id) = .init(0);
+    var producing: std.atomic.Value(bool) = .init(true);
+    const producer = try std.Thread.spawn(.{}, makeBuffersOfNoSize, .{ &backend.functions, backend.device.?, &producer_thread, &producing });
+    var reported = false;
+    var still_producing = true;
+    while (still_producing) {
+        still_producing = producing.load(.acquire);
+        _ = backend.validationErrorCount();
+        backend.message = .{};
+        backend.moveValidationLogIntoMessage();
+        reported = reported or std.mem.indexOf(u8, backend.failureMessage(), "VUID-VkBufferCreateInfo-size") != null;
+    }
+    producer.join();
+
+    try std.testing.expect(reported);
+    const callback_thread = witness.callback_thread.load(.acquire);
+    try std.testing.expectEqual(producer_thread.load(.acquire), callback_thread);
+    try std.testing.expect(callback_thread != std.Thread.getCurrentId());
 }

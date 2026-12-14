@@ -55,6 +55,7 @@ fn backendModuleOptions(b: *std.Build, target: std.Build.ResolvedTarget, optimiz
         .optimize = optimize,
         .imports = imports,
         .link_libc = if (dynamic_loader.opensWithDlopen(target.result.os.tag)) true else null, // for dlopen
+        .sanitize_thread = core_options.sanitize_thread,
     };
 }
 
@@ -76,6 +77,7 @@ fn testCardModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std
         .root_source_file = b.path(root_path),
         .target = target,
         .optimize = optimize,
+        .sanitize_thread = core_options.sanitize_thread,
         .imports = &.{
             .{ .name = "zui", .module = coreModule(b, target, optimize, core_options, "zui") },
             .{ .name = "zui_testing", .module = coreModule(b, target, optimize, core_options, "zui_testing") },
