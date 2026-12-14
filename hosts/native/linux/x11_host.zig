@@ -102,6 +102,8 @@ pub const X11Host = struct {
     pointer_position: [2]f32,
     pointer_root_position: [2]i32,
     held_buttons: zui.Buttons,
+    /// Drops the pointer and key events the X server sends, for a caller that feeds the `on*` functions itself.
+    ignores_server_input: bool,
     visibility: ApplicationVisibility,
 
     windows: [max_windows]Window,
@@ -434,6 +436,7 @@ pub const X11Host = struct {
             .pointer_position = .{ 0, 0 },
             .pointer_root_position = .{ 0, 0 },
             .held_buttons = .{},
+            .ignores_server_input = false,
             .visibility = .{},
             .windows = @splat(.{ .host = self }),
             .next_window_id = @intFromEnum(zui.WindowId.main) + 1,
@@ -808,6 +811,10 @@ pub const X11Host = struct {
     }
 
     pub fn dispatch(self: *Host, event: *const x11.GenericEvent) void {
+        if (self.ignores_server_input) switch (event.code()) {
+            x11.key_press, x11.key_release, x11.button_press, x11.button_release, x11.motion_notify, x11.enter_notify, x11.leave_notify, x11.focus_in, x11.focus_out => return,
+            else => {},
+        };
         switch (event.code()) {
             x11.key_press, x11.key_release => {
                 const key: *const x11.InputEvent = @ptrCast(event);

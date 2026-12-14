@@ -90,6 +90,8 @@ pub const WaylandHost = struct {
     /// Outlives the drag, whose dropped data arrives later.
     drag_window: ?*Window,
 
+    /// Drops the pointer and key events the compositor sends, for a caller that feeds the `on*` functions itself.
+    ignores_compositor_input: bool,
     pointer_on_host_title_bar: bool,
     /// In the surface coordinates of `pointer_window`, or of its host title bar.
     pointer_position: [2]f32,
@@ -503,6 +505,7 @@ pub const WaylandHost = struct {
             .windows = @splat(.{ .host = self }),
             .next_window_id = @intFromEnum(zui.WindowId.main) + 1,
             .pointer_window = null,
+            .ignores_compositor_input = false,
             .pointer_on_host_title_bar = false,
             .keyboard_window = null,
             .text_input_window = null,
@@ -1701,53 +1704,63 @@ pub const WaylandHost = struct {
     const pointer_listener: wayland.PointerListener = .{
         .enter = struct {
             fn enter(data: ?*anyopaque, _: ?*Proxy, serial: u32, surface: ?*Proxy, x: wayland.Fixed, y: wayland.Fixed) callconv(.c) void {
+                if (hostFrom(data).ignores_compositor_input) return;
                 hostFrom(data).onPointerEnter(surface, serial, .{ wayland.fixedToFloat(x), wayland.fixedToFloat(y) });
             }
         }.enter,
         .leave = struct {
             fn leave(data: ?*anyopaque, _: ?*Proxy, _: u32, _: ?*Proxy) callconv(.c) void {
+                if (hostFrom(data).ignores_compositor_input) return;
                 hostFrom(data).onPointerLeave();
             }
         }.leave,
         .motion = struct {
             fn motion(data: ?*anyopaque, _: ?*Proxy, _: u32, x: wayland.Fixed, y: wayland.Fixed) callconv(.c) void {
+                if (hostFrom(data).ignores_compositor_input) return;
                 hostFrom(data).onPointerMotion(.{ wayland.fixedToFloat(x), wayland.fixedToFloat(y) });
             }
         }.motion,
         .button = struct {
             fn button(data: ?*anyopaque, _: ?*Proxy, serial: u32, _: u32, evdev_button: u32, state: u32) callconv(.c) void {
+                if (hostFrom(data).ignores_compositor_input) return;
                 hostFrom(data).onInputSerial(serial);
                 hostFrom(data).onPointerButton(evdev_button, state == wayland.pointer_button_pressed);
             }
         }.button,
         .axis = struct {
             fn axis(data: ?*anyopaque, pointer: ?*Proxy, _: u32, which: u32, value: wayland.Fixed) callconv(.c) void {
+                if (hostFrom(data).ignores_compositor_input) return;
                 hostFrom(data).onPointerAxis(which, wayland.fixedToFloat(value));
                 if (wayland.wl_proxy_get_version(pointer.?) < wayland.pointer_frame_since) hostFrom(data).onPointerFrame();
             }
         }.axis,
         .frame = struct {
             fn frame(data: ?*anyopaque, _: ?*Proxy) callconv(.c) void {
+                if (hostFrom(data).ignores_compositor_input) return;
                 hostFrom(data).onPointerFrame();
             }
         }.frame,
         .axis_source = struct {
             fn axisSource(data: ?*anyopaque, _: ?*Proxy, source: u32) callconv(.c) void {
+                if (hostFrom(data).ignores_compositor_input) return;
                 hostFrom(data).onPointerAxisSource(@enumFromInt(source));
             }
         }.axisSource,
         .axis_stop = struct {
             fn axisStop(data: ?*anyopaque, _: ?*Proxy, _: u32, which: u32) callconv(.c) void {
+                if (hostFrom(data).ignores_compositor_input) return;
                 hostFrom(data).onPointerAxisStop(which);
             }
         }.axisStop,
         .axis_discrete = struct {
             fn axisDiscrete(data: ?*anyopaque, _: ?*Proxy, which: u32, notches: i32) callconv(.c) void {
+                if (hostFrom(data).ignores_compositor_input) return;
                 hostFrom(data).onPointerAxisNotches(which, @floatFromInt(notches));
             }
         }.axisDiscrete,
         .axis_value120 = struct {
             fn axisValue120(data: ?*anyopaque, _: ?*Proxy, which: u32, value: i32) callconv(.c) void {
+                if (hostFrom(data).ignores_compositor_input) return;
                 hostFrom(data).onPointerAxisNotches(which, @as(f32, @floatFromInt(value)) / wayland.axis_units_per_notch);
             }
         }.axisValue120,
@@ -1761,23 +1774,27 @@ pub const WaylandHost = struct {
         }.keymap,
         .enter = struct {
             fn enter(data: ?*anyopaque, _: ?*Proxy, serial: u32, surface: ?*Proxy, _: ?*wayland.Array) callconv(.c) void {
+                if (hostFrom(data).ignores_compositor_input) return;
                 hostFrom(data).onInputSerial(serial);
                 hostFrom(data).onKeyboardEnter(surface);
             }
         }.enter,
         .leave = struct {
             fn leave(data: ?*anyopaque, _: ?*Proxy, _: u32, _: ?*Proxy) callconv(.c) void {
+                if (hostFrom(data).ignores_compositor_input) return;
                 hostFrom(data).onKeyboardLeave();
             }
         }.leave,
         .key = struct {
             fn key(data: ?*anyopaque, _: ?*Proxy, serial: u32, _: u32, evdev_code: u32, state: u32) callconv(.c) void {
+                if (hostFrom(data).ignores_compositor_input) return;
                 hostFrom(data).onInputSerial(serial);
                 hostFrom(data).onKey(evdev_code, state == wayland.keyboard_key_pressed);
             }
         }.key,
         .modifiers = struct {
             fn modifiers(data: ?*anyopaque, _: ?*Proxy, _: u32, depressed: u32, latched: u32, locked: u32, group: u32) callconv(.c) void {
+                if (hostFrom(data).ignores_compositor_input) return;
                 hostFrom(data).onModifiers(depressed, latched, locked, group);
             }
         }.modifiers,

@@ -1061,9 +1061,11 @@ keymap puts each key at, so text is typed through xkb. The host decodes
 them as it decodes the display server's own, and no virtual pointer or
 keyboard (`zwlr_virtual_pointer_v1`, `zwp_virtual_keyboard_v1`) is asked
 of the compositor, which a headless Weston does not offer. The pointer
-or keys the user moves meanwhile reach the window too, so the script is
-run with the window left alone. On Windows the target says the host
-cannot run the script and quits without failing.
+or keys the user moves meanwhile do not reach the window: the target
+sets `ignores_compositor_input` (`ignores_server_input` on X11) when the
+script begins, and the listeners drop the pointer and keyboard events
+the display server sends. On Windows the target says the host cannot run
+the script and quits without failing.
 
 ## The tour in another process
 

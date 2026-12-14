@@ -50,10 +50,13 @@ pub const Config = struct {
     /// The host as the `identity` region names it; its type's name when null.
     host_name: ?[]const u8 = null,
     /// Hands `--script`'s input to the host through its own event path,
-    /// once a frame; its fields have defaults. `void` for a host that
-    /// cannot run the script.
+    /// once a frame; its fields have defaults. `begin` runs when the
+    /// script starts, so the driver can stop the host taking the display
+    /// server's input meanwhile. `void` for a host that cannot run the
+    /// script.
     ///
     /// ```zig
+    /// pub fn begin(self: *ScriptDriver, host: *Host) void
     /// pub fn deliver(self: *ScriptDriver, host: *Host, delivery: script.Delivery) void
     /// ```
     ScriptDriver: type = void,
@@ -171,6 +174,7 @@ pub fn App(comptime config: Config) type {
                 return app.closeHost();
             }
             app.script_run = try ScriptRun.create(start.gpa, start.io, start.text, &app.card);
+            app.script_driver.begin(app.host);
         }
 
         /// `start` of a target's application around this one, as this one's.

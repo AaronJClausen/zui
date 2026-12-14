@@ -126,7 +126,8 @@ clock, the anchor opens the dialog and Escape, Cancel or Confirm closes
 it, and the `identity` region names the scene `script`, as the reference
 does. `zui_test_card.script.Run` hands out one action a frame as a
 `Delivery`, positions in the card's layout units, and a target's
-`Config.ScriptDriver` turns each into its host's own events:
+`Config.ScriptDriver` turns each into its host's own events, after its
+`begin` has stopped the host taking the display server's input:
 
 | Host | How the script reaches it |
 |---|---|

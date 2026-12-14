@@ -213,6 +213,13 @@ const WindowCaptureApp = struct {
 };
 
 const ScriptThroughDisplayServerEvents = struct {
+    pub fn begin(_: *ScriptThroughDisplayServerEvents, host: *zui_host.Host) void {
+        switch (host.backend) {
+            .wayland => |*wayland_host| wayland_host.ignores_compositor_input = true,
+            .x11 => |*x11_host| x11_host.ignores_server_input = true,
+        }
+    }
+
     pub fn deliver(_: *ScriptThroughDisplayServerEvents, host: *zui_host.Host, delivery: zui_test_card.script.Delivery) void {
         const input = delivery.input orelse return;
         switch (host.backend) {
