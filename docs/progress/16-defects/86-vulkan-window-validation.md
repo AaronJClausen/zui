@@ -49,10 +49,10 @@ defect; if it is, open it as its own item.
 
 **Spec.** §16.8.
 
-**Status.** Done but for the owner's review. The errors' text now
-reaches the test: the Vulkan backend's `copyValidationLog` copies the
-layer's messages, under the log's lock, into a buffer the caller holds,
-and `expectNoValidationErrors` in `renderers/gpu/` prints them. The two
+**Status.** Done. The errors' text now reaches the test: the Vulkan
+backend's `copyValidationLog` copies the layer's messages, under the
+log's lock, into a buffer the caller holds, and
+`expectNoValidationErrors` in `renderers/gpu/` prints them. The two
 errors, the same in all three tests, were
 `VUID-vkDestroySwapchainKHR-swapchain-01282` and
 `VUID-vkDestroySemaphore-semaphore-05149`: a window's swapchain and its
@@ -68,4 +68,5 @@ scRGB white at 1 is not a consequence of the errors, nor a failure:
 `SdrWhite` in `renderers/gpu/src/sdr_white.zig` reads the monitor's SDR
 white only on Win32 and answers 1 elsewhere, so on Wayland it waits for
 a reading of the compositor's reference white (the color-management
-protocol's preferred image description), proposed as its own item.
+protocol's preferred image description),
+`16-defects:88-wayland-sdr-white`.
