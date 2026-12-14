@@ -83,6 +83,11 @@ const fields_added_after_recording = .{ "state_outline_width", "kinds", "chrome_
 const roles_added_after_recording = [_]design.ColorRole{ .surface_chrome, .surface_alternate };
 const ColorsByRole = std.EnumArray(design.ColorRole, zui.Color);
 
+/// Icons added after `recorded` was written, which its hashes leave out of
+/// every icon set.
+const icons_added_after_recording = [_]design.Icon{ .plus, .minus };
+const IconCodepoints = std.EnumArray(design.Icon, u21);
+
 fn isAddedAfterRecording(comptime name: []const u8) bool {
     inline for (fields_added_after_recording) |added| {
         if (comptime std.mem.eql(u8, added, name)) return true;
@@ -105,6 +110,10 @@ fn hashOf(hasher: *std.hash.Wyhash, value: anytype) void {
         .@"struct" => |info| if (T == ColorsByRole) {
             for (std.enums.values(design.ColorRole)) |role| {
                 if (std.mem.indexOfScalar(design.ColorRole, &roles_added_after_recording, role) == null) hashOf(hasher, value.get(role));
+            }
+        } else if (T == IconCodepoints) {
+            for (std.enums.values(design.Icon)) |icon| {
+                if (std.mem.indexOfScalar(design.Icon, &icons_added_after_recording, icon) == null) hashOf(hasher, value.get(icon));
             }
         } else inline for (info.fields) |field| {
             if (field.type != void and !comptime isAddedAfterRecording(field.name)) hashOf(hasher, @field(value, field.name));
