@@ -39,4 +39,8 @@ change with it. Make `check()` and `ok()` agree on every field.
 
 **Spec.** §6.5, §17.1, §17.2.
 
-**Status.** Not started. Opened 2026-12-11.
+**Status.** Done: `Diagnostics.check()` returns a new
+`error.DuplicateId` for a duplicate id, so it fails exactly when `ok()`
+is false; the ReleaseFast test failed before the fix and passes after,
+and a new test in `core/src/tests/memory.zig` pins `check()` against
+`ok()` for every field. SPEC.md §6.5 and §17.1 say so.

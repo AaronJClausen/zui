@@ -165,7 +165,6 @@ last package has landed.
 | `16-defects:35-host-settings-unset` | `hosts/native/` | | waiting on Windows: built, its conformance suite to run there |
 | `16-defects:38-windows-host-leftovers` | `hosts/native/windows/` | | waiting on Windows: its tests run only there |
 | `16-defects:43-small-packages-time` | `.github/workflows/ci.yml`, `docs/development.md` | | waiting on CI: the first run of a UTC day, whose cold cache must leave the small packages' job under 10 minutes; `themes: tests and checks` took 6 cold |
-| `16-defects:47-diagnostics-check-duplicates` | `core/src/context.zig`, `SPEC.md` | | |
 | `16-defects:48-driver-stop-twice` | `core/src/host.zig`, `core/zui_app/`, `SPEC.md` | | |
 | `16-defects:49-tick-speed` | `apps/tour/src/port/` | | |
 | `16-defects:51-card-settling-frames` | `apps/test_card/`, `hosts/native/examples/` | | |
