@@ -2,6 +2,7 @@ const std = @import("std");
 const builtin = @import("builtin");
 const zui = @import("zui");
 const zui_app = @import("zui_app");
+const zui_testing = @import("zui_testing");
 const zui_truetype = @import("zui_truetype");
 const viewer = @import("zui_profile_viewer");
 
@@ -49,40 +50,8 @@ comptime {
     _ = zui_app.Session(Viewer);
 }
 
-const CountingAllocator = struct {
-    inner: std.mem.Allocator,
-    calls: usize = 0,
-
-    fn allocator(self: *CountingAllocator) std.mem.Allocator {
-        return .{ .ptr = self, .vtable = &.{ .alloc = alloc, .resize = resize, .remap = remap, .free = free } };
-    }
-
-    fn alloc(context: *anyopaque, length: usize, alignment: std.mem.Alignment, return_address: usize) ?[*]u8 {
-        const self: *CountingAllocator = @ptrCast(@alignCast(context));
-        self.calls += 1;
-        return self.inner.rawAlloc(length, alignment, return_address);
-    }
-
-    fn resize(context: *anyopaque, memory: []u8, alignment: std.mem.Alignment, length: usize, return_address: usize) bool {
-        const self: *CountingAllocator = @ptrCast(@alignCast(context));
-        self.calls += 1;
-        return self.inner.rawResize(memory, alignment, length, return_address);
-    }
-
-    fn remap(context: *anyopaque, memory: []u8, alignment: std.mem.Alignment, length: usize, return_address: usize) ?[*]u8 {
-        const self: *CountingAllocator = @ptrCast(@alignCast(context));
-        self.calls += 1;
-        return self.inner.rawRemap(memory, alignment, length, return_address);
-    }
-
-    fn free(context: *anyopaque, memory: []u8, alignment: std.mem.Alignment, return_address: usize) void {
-        const self: *CountingAllocator = @ptrCast(@alignCast(context));
-        self.inner.rawFree(memory, alignment, return_address);
-    }
-};
-
 const Harness = struct {
-    counting: CountingAllocator = .{ .inner = testing.allocator },
+    counting: zui_testing.CountingAllocator = .{ .backing = testing.allocator },
     host: OffscreenHost = .{},
     renderer: FakeRenderer = .{},
     text: Viewer.Text = .{},
@@ -206,7 +175,7 @@ test "every screen declares with its diagnostics ok, and nothing is allocated af
     var harness: Harness = .{};
     try harness.init(.{ .frames_per_screen = 3 });
     defer harness.deinit();
-    const allocations_at_init = harness.counting.calls;
+    const allocations_at_init = harness.counting.allocations;
     for (std.enums.values(viewer.Screen)) |screen| {
         harness.app.show(screen);
         for (0..3) |_| try testing.expect(harness.frame());
@@ -215,7 +184,7 @@ test "every screen declares with its diagnostics ok, and nothing is allocated af
         try testing.expect(harness.app.screens_shown.contains(screen));
         try testing.expect(harness.app.screens_ok.get(screen));
     }
-    try testing.expectEqual(allocations_at_init, harness.counting.calls);
+    try testing.expectEqual(allocations_at_init, harness.counting.allocations);
 }
 
 test "visiting every screen steps through them and closes the host" {

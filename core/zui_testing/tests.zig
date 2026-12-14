@@ -888,3 +888,21 @@ test "regions past the most are counted, not named" {
     try testing.expectEqual(zui_testing.max_differing_regions, comparison.differingRegions().len);
     try testing.expectEqual(2, comparison.regions_left_out);
 }
+
+test "a counting allocator counts each allocation, resize and remap, and the bytes it allocated, but not a free" {
+    var counting: zui_testing.CountingAllocator = .{ .backing = testing.allocator };
+    const gpa = counting.allocator();
+
+    var bytes = try gpa.alloc(u8, 16);
+    try testing.expectEqual(1, counting.allocations);
+    try testing.expectEqual(16, counting.bytes_allocated);
+
+    _ = gpa.resize(bytes, 16);
+    try testing.expectEqual(2, counting.allocations);
+    bytes = gpa.remap(bytes, 16) orelse bytes;
+    try testing.expectEqual(3, counting.allocations);
+    try testing.expectEqual(16, counting.bytes_allocated);
+
+    gpa.free(bytes);
+    try testing.expectEqual(3, counting.allocations);
+}

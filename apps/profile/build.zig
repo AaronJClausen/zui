@@ -47,6 +47,7 @@ fn testsModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.bu
             .{ .name = "zui_profile_viewer", .module = viewer_module },
             .{ .name = "zui", .module = coreModule(b, target, optimize, core_options, "zui") },
             .{ .name = "zui_app", .module = coreModule(b, target, optimize, core_options, "zui_app") },
+            .{ .name = "zui_testing", .module = coreModule(b, target, optimize, core_options, "zui_testing") },
             .{ .name = "zui_truetype", .module = b.dependency("zui_truetype", core_options.on(target, optimize)).module("zui_truetype") },
             .{ .name = "fixture", .module = b.createModule(.{ .root_source_file = b.path("tests/fixture.zig") }) },
         },

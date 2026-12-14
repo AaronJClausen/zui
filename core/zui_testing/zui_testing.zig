@@ -20,6 +20,8 @@ const DescribedViolation = @import("violation.zig").DescribedViolation;
 
 pub const frame_queries = @import("frame_queries.zig");
 
+pub const CountingAllocator = @import("counting_allocator.zig").CountingAllocator;
+
 const renderer_conformance = @import("renderer_conformance.zig");
 pub const RendererConformance = renderer_conformance.RendererConformance;
 pub const RendererError = renderer_conformance.RendererError;

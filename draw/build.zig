@@ -319,6 +319,7 @@ fn benchModule(b: *std.Build, root_source_file: []const u8, target: std.Build.Re
         .optimize = .ReleaseFast,
         .imports = &.{
             .{ .name = "zui", .module = core.module("zui") },
+            .{ .name = "zui_testing", .module = core.module("zui_testing") },
             .{ .name = "zui_draw", .module = b.createModule(drawModuleOptions(b, target, .ReleaseFast, core_options)) },
             .{ .name = "zui_glyphs", .module = b.dependency("zui_glyphs", .{ .target = target, .optimize = .ReleaseFast }).module("zui_glyphs") },
             .{ .name = "zui_bench_scenes", .module = scenes },
@@ -336,6 +337,7 @@ fn referenceBenchModule(b: *std.Build, target: std.Build.ResolvedTarget, core_op
         .optimize = .ReleaseFast,
         .imports = &.{
             .{ .name = "zui", .module = coreModule(b, target, .ReleaseFast, core_options, "zui") },
+            .{ .name = "zui_testing", .module = coreModule(b, target, .ReleaseFast, core_options, "zui_testing") },
             .{ .name = "zui_draw", .module = b.createModule(drawModuleOptions(b, target, .ReleaseFast, core_options)) },
             .{ .name = "zui_truetype", .module = truetype_dependency.module("zui_truetype") },
             .{ .name = "zui_tour", .module = b.dependency("zui_tour", core_options.on(target, .ReleaseFast)).module("zui_tour") },

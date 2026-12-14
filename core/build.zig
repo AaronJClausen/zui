@@ -524,6 +524,7 @@ pub fn build(b: *std.Build) void {
             .imports = &.{
                 .{ .name = "zui", .module = bench_zui },
                 .{ .name = "zui_async", .module = releaseFastAsync(b, target, bench_zui) },
+                .{ .name = "zui_testing", .module = releaseFastTesting(b, target, bench_zui) },
                 .{ .name = "zui_locale", .module = releaseFastLocale(b, target, bench_zui) },
                 .{ .name = "zui_profile", .module = machineProfile(b, target, .ReleaseFast, bench_zui) },
                 .{ .name = "bench_options", .module = bench_options.createModule() },
@@ -684,6 +685,15 @@ fn machineProfile(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std
 fn releaseFastAsync(b: *std.Build, target: std.Build.ResolvedTarget, zui_module: *std.Build.Module) *std.Build.Module {
     return b.createModule(.{
         .root_source_file = b.path("zui_async/zui_async.zig"),
+        .target = target,
+        .optimize = .ReleaseFast,
+        .imports = &.{.{ .name = "zui", .module = zui_module }},
+    });
+}
+
+fn releaseFastTesting(b: *std.Build, target: std.Build.ResolvedTarget, zui_module: *std.Build.Module) *std.Build.Module {
+    return b.createModule(.{
+        .root_source_file = b.path("zui_testing/zui_testing.zig"),
         .target = target,
         .optimize = .ReleaseFast,
         .imports = &.{.{ .name = "zui", .module = zui_module }},

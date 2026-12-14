@@ -7,6 +7,7 @@
 
 const std = @import("std");
 const zui = @import("zui");
+const zui_testing = @import("zui_testing");
 const zui_draw = @import("zui_draw");
 const zui_truetype = @import("zui_truetype");
 const tour = @import("zui_tour");
@@ -79,7 +80,7 @@ pub fn main(init: std.process.Init) !void {
     try host.init(gpa, io);
     defer host.deinit(gpa);
 
-    var counting: CountingAllocator = .{ .backing = gpa };
+    var counting: zui_testing.CountingAllocator = .{ .backing = gpa };
     var renderer: zui_draw.CpuRenderer = try .init(counting.allocator(), &host.text, .{ .target_size_limit = window });
     defer renderer.deinit(counting.allocator());
     const allocations_at_init = counting.allocations;
@@ -115,35 +116,3 @@ pub fn main(init: std.process.Init) !void {
 fn milliseconds(nanoseconds: u64) f64 {
     return @as(f64, @floatFromInt(nanoseconds)) / std.time.ns_per_ms;
 }
-
-const CountingAllocator = struct {
-    backing: std.mem.Allocator,
-    allocations: usize = 0,
-
-    fn allocator(self: *CountingAllocator) std.mem.Allocator {
-        return .{ .ptr = self, .vtable = &.{ .alloc = alloc, .resize = resize, .remap = remap, .free = free } };
-    }
-
-    fn alloc(context: *anyopaque, len: usize, alignment: std.mem.Alignment, return_address: usize) ?[*]u8 {
-        const self: *CountingAllocator = @ptrCast(@alignCast(context));
-        self.allocations += 1;
-        return self.backing.rawAlloc(len, alignment, return_address);
-    }
-
-    fn resize(context: *anyopaque, memory: []u8, alignment: std.mem.Alignment, new_len: usize, return_address: usize) bool {
-        const self: *CountingAllocator = @ptrCast(@alignCast(context));
-        self.allocations += 1;
-        return self.backing.rawResize(memory, alignment, new_len, return_address);
-    }
-
-    fn remap(context: *anyopaque, memory: []u8, alignment: std.mem.Alignment, new_len: usize, return_address: usize) ?[*]u8 {
-        const self: *CountingAllocator = @ptrCast(@alignCast(context));
-        self.allocations += 1;
-        return self.backing.rawRemap(memory, alignment, new_len, return_address);
-    }
-
-    fn free(context: *anyopaque, memory: []u8, alignment: std.mem.Alignment, return_address: usize) void {
-        const self: *CountingAllocator = @ptrCast(@alignCast(context));
-        self.backing.rawFree(memory, alignment, return_address);
-    }
-};

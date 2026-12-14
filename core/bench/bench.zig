@@ -1,5 +1,6 @@
 const std = @import("std");
 const zui = @import("zui");
+const zui_testing = @import("zui_testing");
 const Io = std.Io;
 
 const bench_options = @import("bench_options");
@@ -136,7 +137,7 @@ fn Scenario(comptime limits: zui.Limits, comptime Text: type, comptime Scene: ty
         fn run(io: Io, gpa: std.mem.Allocator, layout: Layout, warmup_frames: usize, frame_count: usize) !Measurement {
             comptime std.debug.assert(Layout.heap_step % Ui.buffer_alignment == 0);
             var text: Text = .{};
-            var counting: CountingAllocator = .{ .backing = gpa };
+            var counting: zui_testing.CountingAllocator = .{ .backing = gpa };
             const memory = try counting.allocator().alignedAlloc(u8, .fromByteUnits(Ui.buffer_alignment), Ui.required_bytes + Layout.heap_span);
             defer counting.allocator().free(memory);
             var ui = try Ui.initBuffer(@alignCast(memory[layout.heap_offset..]), io, &text);
@@ -224,38 +225,6 @@ fn Scenario(comptime limits: zui.Limits, comptime Text: type, comptime Scene: ty
 fn fewest(least: *counters.Counts, counts: counters.Counts) void {
     for (least, counts) |*kept, count| kept.* = @min(kept.*, count);
 }
-
-const CountingAllocator = struct {
-    backing: std.mem.Allocator,
-    allocations: usize = 0,
-
-    fn allocator(self: *CountingAllocator) std.mem.Allocator {
-        return .{ .ptr = self, .vtable = &.{ .alloc = alloc, .resize = resize, .remap = remap, .free = free } };
-    }
-
-    fn alloc(context: *anyopaque, len: usize, alignment: std.mem.Alignment, return_address: usize) ?[*]u8 {
-        const self: *CountingAllocator = @ptrCast(@alignCast(context));
-        self.allocations += 1;
-        return self.backing.rawAlloc(len, alignment, return_address);
-    }
-
-    fn resize(context: *anyopaque, memory: []u8, alignment: std.mem.Alignment, new_len: usize, return_address: usize) bool {
-        const self: *CountingAllocator = @ptrCast(@alignCast(context));
-        self.allocations += 1;
-        return self.backing.rawResize(memory, alignment, new_len, return_address);
-    }
-
-    fn remap(context: *anyopaque, memory: []u8, alignment: std.mem.Alignment, new_len: usize, return_address: usize) ?[*]u8 {
-        const self: *CountingAllocator = @ptrCast(@alignCast(context));
-        self.allocations += 1;
-        return self.backing.rawRemap(memory, alignment, new_len, return_address);
-    }
-
-    fn free(context: *anyopaque, memory: []u8, alignment: std.mem.Alignment, return_address: usize) void {
-        const self: *CountingAllocator = @ptrCast(@alignCast(context));
-        self.backing.rawFree(memory, alignment, return_address);
-    }
-};
 
 const shaping_limits: zui.Limits = .{
     .max_elements = 1200,
@@ -390,7 +359,7 @@ fn FirstFrame(comptime name: []const u8, comptime limits: zui.Limits, comptime S
             if (@hasField(Scene, "sentences")) _ = scene.sentences.get();
             var times: [startup_samples]u64 = undefined;
             for (&times) |*time| {
-                var counting: CountingAllocator = .{ .backing = gpa };
+                var counting: zui_testing.CountingAllocator = .{ .backing = gpa };
                 var ui = try Ui.init(counting.allocator(), io, &text);
                 defer ui.deinit(counting.allocator());
                 const allocations_after_init = counting.allocations;

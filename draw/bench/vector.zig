@@ -10,6 +10,7 @@
 
 const std = @import("std");
 const zui = @import("zui");
+const zui_testing = @import("zui_testing");
 const zui_draw = @import("zui_draw");
 const scenes = @import("zui_bench_scenes");
 const scenarios = @import("scenarios.zig");
@@ -67,7 +68,7 @@ const Measurement = struct {
 fn measure(comptime drawing: Drawing, gpa: std.mem.Allocator, io: Io, scene: *const vector_scenes.Scene, scale: f32, frames: usize, texels: [][4]u8, draws_reference: bool) !Measurement {
     const Ui = drawing.Ui();
     const Builder = zui_draw.SceneBuilder(Ui.RenderCommand);
-    var counting: CountingAllocator = .{ .backing = gpa };
+    var counting: zui_testing.CountingAllocator = .{ .backing = gpa };
     const ui = try gpa.create(Ui);
     defer gpa.destroy(ui);
     var text: scenes.GlyphTableText = .{};
@@ -75,7 +76,7 @@ fn measure(comptime drawing: Drawing, gpa: std.mem.Allocator, io: Io, scene: *co
     defer ui.deinit(gpa);
     var builder: Builder = try .init(counting.allocator(), .{});
     defer builder.deinit(counting.allocator());
-    const builder_bytes = counting.bytes;
+    const builder_bytes = counting.bytes_allocated;
     const allocations_at_init = counting.allocations;
 
     ui.beginFrame(&.{ .params = .{ .now = .zero, .viewport = vector_scenes.viewport, .scale = @splat(scale) }, .events = &.{} });
@@ -238,37 +239,3 @@ fn microseconds(nanoseconds: u64) f64 {
 fn kibibytes(bytes: usize) f64 {
     return @as(f64, @floatFromInt(bytes)) / 1024;
 }
-
-const CountingAllocator = struct {
-    backing: std.mem.Allocator,
-    allocations: usize = 0,
-    bytes: usize = 0,
-
-    fn allocator(self: *CountingAllocator) std.mem.Allocator {
-        return .{ .ptr = self, .vtable = &.{ .alloc = alloc, .resize = resize, .remap = remap, .free = free } };
-    }
-
-    fn alloc(context: *anyopaque, len: usize, alignment: std.mem.Alignment, return_address: usize) ?[*]u8 {
-        const self: *CountingAllocator = @ptrCast(@alignCast(context));
-        self.allocations += 1;
-        self.bytes += len;
-        return self.backing.rawAlloc(len, alignment, return_address);
-    }
-
-    fn resize(context: *anyopaque, memory: []u8, alignment: std.mem.Alignment, new_len: usize, return_address: usize) bool {
-        const self: *CountingAllocator = @ptrCast(@alignCast(context));
-        self.allocations += 1;
-        return self.backing.rawResize(memory, alignment, new_len, return_address);
-    }
-
-    fn remap(context: *anyopaque, memory: []u8, alignment: std.mem.Alignment, new_len: usize, return_address: usize) ?[*]u8 {
-        const self: *CountingAllocator = @ptrCast(@alignCast(context));
-        self.allocations += 1;
-        return self.backing.rawRemap(memory, alignment, new_len, return_address);
-    }
-
-    fn free(context: *anyopaque, memory: []u8, alignment: std.mem.Alignment, return_address: usize) void {
-        const self: *CountingAllocator = @ptrCast(@alignCast(context));
-        self.backing.rawFree(memory, alignment, return_address);
-    }
-};
