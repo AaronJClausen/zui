@@ -3,8 +3,7 @@ const builtin = @import("builtin");
 const zui = @import("zui");
 const zui_gpu = @import("zui_gpu");
 const zui_gpu_direct3d = @import("zui_gpu_direct3d");
-const approved = @import("test_card_approved_images");
-const card_drawing = @import("card_drawing.zig");
+const test_card = @import("zui_gpu_test_card");
 const test_windows = @import("zui_gpu_test_windows");
 const expectNoValidationErrors = @import("zui_gpu_test_support").expectNoValidationErrors;
 
@@ -19,7 +18,7 @@ fn openWindow() !test_windows.Win32Window {
         std.debug.print("skipped, as a Win32 window is Windows' own\n", .{});
         return error.SkipZigTest;
     }
-    return .open(card_drawing.card_size);
+    return .open(test_card.card_size);
 }
 
 const capacities: zui_gpu.Capacities = .{ .textures = 4, .buffers = 2, .pipelines = 2, .swapchains = 1, .passes = 2, .draws = 2 };
@@ -47,20 +46,11 @@ test "Direct3D 12 keeps the GPU contract on a window's swapchain" {
 test "every scene of the test card, drawn into a window by Direct3D 12, is its approved image within the reference's tolerance for each kind" {
     var window = try openWindow();
     defer window.close();
-    const card = try testing.allocator.create(card_drawing.CardOn(Direct3D12));
+    const card = try testing.allocator.create(test_card.CardOn(Direct3D12, .{}));
     defer testing.allocator.destroy(card);
     try card.init(testing.allocator, testing.io, .{ .window = window.surface(.sdr) });
     defer card.deinit(testing.allocator);
-    const draws = try testing.allocator.alloc(zui_gpu.Draw, card_drawing.scene_capacities.batches);
-    defer testing.allocator.free(draws);
-    var failed = false;
-    inline for (comptime std.enums.values(card_drawing.Scene)) |scene| {
-        try card.draw(scene, draws);
-        const distance = try card.distanceFromApproved(testing.allocator, approved.of(@tagName(scene)));
-        if (!distance.passes()) failed = true;
-        distance.report(scene, card.backend.zuiCapabilities());
-    }
-    if (failed) return error.TestUnexpectedResult;
+    try card.expectEveryScene(testing.allocator, .every_scene);
     try expectNoValidationErrors(&card.backend);
 }
 
@@ -70,9 +60,9 @@ test "a transparent window's swapchain keeps the alpha drawn into it, through a 
     var backend: Direct3D12 = .{};
     try startOrSkip(&backend, window.surface(.sdr));
     defer backend.zuiStop();
-    try backend.zuiCreateSwapchain(swapchain, window.surface(.sdr), .{ .size = card_drawing.card_size, .transparent = true });
+    try backend.zuiCreateSwapchain(swapchain, window.surface(.sdr), .{ .size = test_card.card_size, .transparent = true });
     defer backend.zuiDestroySwapchain(swapchain);
-    for ([_][2]u32{ card_drawing.card_size, .{ 32, 8 } }, 0..) |size, presented| {
+    for ([_][2]u32{ test_card.card_size, .{ 32, 8 } }, 0..) |size, presented| {
         if (presented != 0) try backend.zuiResizeSwapchain(swapchain, size);
         try clear(&backend, .{ 0.2, 0.4, 0, 0.6 });
         var read: [8 * 8][4]u8 = undefined;

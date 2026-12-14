@@ -3,8 +3,7 @@ const builtin = @import("builtin");
 const zui = @import("zui");
 const zui_gpu = @import("zui_gpu");
 const Vulkan = @import("zui_gpu_vulkan").Vulkan;
-const approved = @import("test_card_approved_images");
-const card_drawing = @import("card_drawing.zig");
+const test_card = @import("zui_gpu_test_card");
 const test_windows = @import("zui_gpu_test_windows");
 
 const testing = std.testing;
@@ -13,7 +12,7 @@ const is_windows = builtin.os.tag == .windows;
 const Window = test_windows.Window;
 
 test "Vulkan keeps the GPU contract on a window's swapchain" {
-    var window = try Window.open(card_drawing.card_size);
+    var window = try Window.open(test_card.card_size);
     defer window.close();
     const surface = window.surface(.sdr, false);
     try skipWithoutDevice(surface);
@@ -21,27 +20,18 @@ test "Vulkan keeps the GPU contract on a window's swapchain" {
 }
 
 test "every scene of the test card, drawn into a window by Vulkan, is its approved image within the reference's tolerance for each kind" {
-    var window = try Window.open(card_drawing.card_size);
+    var window = try Window.open(test_card.card_size);
     defer window.close();
-    const card = try testing.allocator.create(card_drawing.CardOn(Vulkan));
+    const card = try testing.allocator.create(test_card.CardOn(Vulkan, .{}));
     defer testing.allocator.destroy(card);
     try card.init(testing.allocator, testing.io, .{ .window = window.surface(.sdr, false) });
     defer card.deinit(testing.allocator);
     std.debug.print("drawing with Vulkan on {s}, into a window of {t}\n", .{ card.backend.zuiCapabilities().adapter, test_windows.chosenBackend() });
-    const draws = try testing.allocator.alloc(zui_gpu.Draw, card_drawing.scene_capacities.batches);
-    defer testing.allocator.free(draws);
-    var failed = false;
-    inline for (comptime std.enums.values(card_drawing.Scene)) |scene| {
-        try card.draw(scene, draws);
-        const distance = try card.distanceFromApproved(testing.allocator, approved.of(@tagName(scene)));
-        if (!distance.passes()) failed = true;
-        distance.report(scene, card.backend.zuiCapabilities());
-    }
-    if (failed) return error.TestUnexpectedResult;
+    try card.expectEveryScene(testing.allocator, .every_scene);
 }
 
 test "Vulkan draws and presents to a transparent window's swapchain, and to an scRGB one where the window offers it" {
-    var window = try Window.open(card_drawing.card_size);
+    var window = try Window.open(test_card.card_size);
     defer window.close();
     const transparent = window.surface(.sdr, true);
     var backend: Vulkan = .{};
@@ -73,7 +63,7 @@ test "Vulkan draws and presents to a transparent window's swapchain, and to an s
 }
 
 test "a window's swapchain resized draws and presents at its new size" {
-    var window = try Window.open(card_drawing.card_size);
+    var window = try Window.open(test_card.card_size);
     defer window.close();
     const surface = window.surface(.sdr, false);
     var backend: Vulkan = .{};
@@ -101,7 +91,7 @@ test "a window resized behind its swapchain's back is out of date until the swap
         std.debug.print("skipped, as only a Win32 window is resized and destroyed behind its swapchain's back here\n", .{});
         return error.SkipZigTest;
     }
-    var window = try Window.open(card_drawing.card_size);
+    var window = try Window.open(test_card.card_size);
     defer window.close();
     const surface = window.surface(.sdr, false);
     var backend: Vulkan = .{};

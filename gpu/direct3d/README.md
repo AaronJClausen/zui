@@ -114,7 +114,6 @@ device, from a present or a resize, is `DeviceLost`.
   `ID3D12Fence`. A producer in another process (SPEC.md §16.9) waits for
   `28-embed:03-across-processes`, and adopting a program's device
   (SPEC.md §16.10) for `31-compute:02-adopt-a-device`.
-- `src/card_drawing.zig` repeats `gpu/gl/`'s; the two should be merged.
 
 ## Development
 

@@ -56,6 +56,46 @@ pub fn build(b: *std.Build) void {
     addShaderSteps(b);
 }
 
+/// A backend's test module rooted at `root_path` in `b`'s package, importing
+/// `zui`, `zui_gpu`, the backend as `backend_name`, and as
+/// `zui_gpu_test_card` the test card drawn by a backend and compared with
+/// its approved images; `b` depends on `zui_gpu`, `zui_draw` and
+/// `zui_test_card`.
+pub fn testCardModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, core_options: CoreOptions, backend_name: []const u8, backend_module: *std.Build.Module, root_path: []const u8) *std.Build.Module {
+    const core_module = core_build.coreModule(b, target, optimize, core_options, "zui");
+    const gpu_dependency = b.dependency("zui_gpu", core_options.on(target, optimize));
+    const gpu_module = gpu_dependency.module("zui_gpu");
+    const draw_dependency = b.dependency("zui_draw", core_options.on(target, optimize));
+    const card_drawing = b.createModule(.{
+        .root_source_file = gpu_dependency.path("src/test_card_drawing.zig"),
+        .target = target,
+        .optimize = optimize,
+        .sanitize_thread = core_options.sanitize_thread,
+        .imports = &.{
+            .{ .name = "zui", .module = core_module },
+            .{ .name = "zui_testing", .module = core_build.coreModule(b, target, optimize, core_options, "zui_testing") },
+            .{ .name = "zui_gpu", .module = gpu_module },
+            .{ .name = "zui_draw", .module = draw_dependency.module("zui_draw") },
+            .{ .name = "zui_test_card", .module = b.dependency("zui_test_card", core_options.on(target, optimize)).module("zui_test_card") },
+            .{ .name = "test_card_headless", .module = draw_dependency.module("test_card_headless") },
+            .{ .name = "test_card_approved_images", .module = draw_dependency.module("test_card_approved_images") },
+        },
+    });
+    const imports = b.allocator.dupe(std.Build.Module.Import, &.{
+        .{ .name = "zui", .module = core_module },
+        .{ .name = "zui_gpu", .module = gpu_module },
+        .{ .name = backend_name, .module = backend_module },
+        .{ .name = "zui_gpu_test_card", .module = card_drawing },
+    }) catch @panic("out of memory");
+    return b.createModule(.{
+        .root_source_file = b.path(root_path),
+        .target = target,
+        .optimize = optimize,
+        .sanitize_thread = core_options.sanitize_thread,
+        .imports = imports,
+    });
+}
+
 /// Not part of `test` or `check`: they need external compilers; the build
 /// reads only the committed SPIR-V and DXBC.
 fn addShaderSteps(b: *std.Build) void {

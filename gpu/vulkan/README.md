@@ -162,8 +162,7 @@ swapchain again from the one before it.
   (SPEC.md §16.10) for `31-compute:02-adopt-a-device`.
 - Every barrier covers every command before and after it, which is
   correct and not the narrowest.
-- `src/card_drawing.zig` repeats `gpu/gl/`'s and `gpu/direct3d/`'s, and
-  the windows of `src/conformance.zig` repeat `gpu/gl/`'s; they should
+- The windows of `src/conformance.zig` repeat `gpu/gl/`'s; they should
   be merged.
 
 ## Development

@@ -5,15 +5,17 @@ const zui_draw = @import("zui_draw");
 const zui_testing = @import("zui_testing");
 const test_card = @import("zui_test_card");
 const headless = @import("test_card_headless");
+const approved = @import("test_card_approved_images");
 
 const pipelines = zui_gpu.pipelines;
 const Harness = headless.Harness(zui_draw.CpuRenderer);
 const Builder = zui_draw.SceneBuilder(Harness.Ui.RenderCommand);
 const Image = zui_draw.reference.Image;
 
+/// The size of the test card, and of a window it is drawn into.
 pub const card_size = test_card.window_size;
-pub const Scene = test_card.Scene;
-pub const scene_capacities: zui_draw.Capacities = .{};
+const Scene = test_card.Scene;
+const scene_capacities: zui_draw.Capacities = .{};
 
 const colors: pipelines.Colors = if (Builder.Color == zui.ExtendedColor) .extended_color else .color;
 const drawing_pipeline: zui_gpu.Pipeline = @enumFromInt(0);
@@ -46,8 +48,24 @@ pub const Target = union(enum) {
     window: zui.Surface,
 };
 
+/// How a backend starts for the card, and which of its failures to start
+/// skip the test rather than fail it.
+pub const Start = struct {
+    validation: bool = true,
+    skips: *const fn (api: zui_gpu.Api, err: anyerror) bool = noDevice,
+};
+
+/// Whether `err` says this machine has no device to start on.
+pub fn noDevice(_: zui_gpu.Api, err: anyerror) bool {
+    return err == error.DriverMissing or err == error.NoSuitableAdapter;
+}
+
+/// Which scenes' distances from their approved images are printed.
+pub const Reported = enum { failing_scenes, every_scene };
+
+/// The test card drawn by `Backend` and compared with its approved images.
 /// It keeps pointers into itself, so it is initialized where it stays.
-pub fn CardOn(comptime Backend: type) type {
+pub fn CardOn(comptime Backend: type, comptime start: Start) type {
     return struct {
         const CardOnBackend = @This();
 
@@ -57,6 +75,7 @@ pub fn CardOn(comptime Backend: type) type {
         backend: Backend = .{},
         target: Target = .texture,
         drawn: [][4]u8 = &.{},
+        draws: []zui_gpu.Draw = &.{},
         areas: [std.enums.values(test_card.Region).len]zui_testing.SnapshotRegion = undefined,
 
         const window_rows_count_up = switch (Backend.zui_api) {
@@ -66,7 +85,7 @@ pub fn CardOn(comptime Backend: type) type {
 
         pub fn init(card: *CardOnBackend, gpa: std.mem.Allocator, io: std.Io, target: Target) !void {
             card.* = .{ .target = target };
-            try startOrSkip(&card.backend, gpa, target);
+            try startOrSkip(&card.backend, gpa, target, start);
             errdefer card.backend.zuiStop();
             try card.harness.init(gpa, io);
             errdefer card.harness.deinit();
@@ -77,10 +96,13 @@ pub fn CardOn(comptime Backend: type) type {
             errdefer card.memory.deinit(gpa);
             card.drawn = try gpa.alloc([4]u8, card_size[0] * card_size[1]);
             errdefer gpa.free(card.drawn);
+            card.draws = try gpa.alloc(zui_gpu.Draw, scene_capacities.batches);
+            errdefer gpa.free(card.draws);
             try card.makeResources();
         }
 
         pub fn deinit(card: *CardOnBackend, gpa: std.mem.Allocator) void {
+            gpa.free(card.draws);
             gpa.free(card.drawn);
             card.memory.deinit(gpa);
             card.reference.deinit(gpa);
@@ -106,8 +128,25 @@ pub fn CardOn(comptime Backend: type) type {
             try backend.zuiCreateBuffer(handles.uniforms, .{ .size = scene_capacities.batches * zui_gpu.uniform_alignment, .use = .uniforms });
         }
 
+        /// Draws every scene, compares each with its approved image, and
+        /// fails once the last is drawn if any differs.
+        pub fn expectEveryScene(card: *CardOnBackend, gpa: std.mem.Allocator, reported: Reported) !void {
+            var failed = false;
+            inline for (comptime std.enums.values(Scene)) |scene| {
+                try card.draw(scene);
+                const comparison = try card.comparisonWithApproved(gpa, approved.of(@tagName(scene)));
+                if (!comparison.passes()) failed = true;
+                if (!comparison.passes() or reported == .every_scene) {
+                    const capabilities = card.backend.zuiCapabilities();
+                    std.debug.print("{t} on {t}, {s}: {f}\n", .{ scene, capabilities.api, capabilities.adapter, comparison });
+                }
+            }
+            if (failed) return error.TestUnexpectedResult;
+        }
+
         /// A window is presented once it is read back.
-        pub fn draw(card: *CardOnBackend, scene: Scene, draws: []zui_gpu.Draw) !void {
+        fn draw(card: *CardOnBackend, scene: Scene) !void {
+            const draws = card.draws;
             const frame = card.harness.heldFrame(scene);
             defer card.harness.ui.release(frame);
             try frame.diagnostics.check();
@@ -181,10 +220,10 @@ pub fn CardOn(comptime Backend: type) type {
             }
         }
 
-        pub fn distanceFromApproved(card: *CardOnBackend, gpa: std.mem.Allocator, approved_png: []const u8) !Distance {
+        fn comparisonWithApproved(card: *CardOnBackend, gpa: std.mem.Allocator, approved_png: []const u8) !zui_testing.ImageComparison {
             const decoded = try zui_draw.png.read(gpa, approved_png);
             defer decoded.deinit(gpa);
-            return .{ .comparison = zui_testing.compareImages(&card.reference, card_size, card.drawn, decoded.texels, &card.areas, .{ 1, 1 }, null) };
+            return zui_testing.compareImages(&card.reference, card_size, card.drawn, decoded.texels, &card.areas, .{ 1, 1 }, null);
         }
 
         fn imageTexture(scene_texture: usize) zui_gpu.Texture {
@@ -212,29 +251,15 @@ fn writeTable(backend: anytype, table: zui_gpu.Texture, entries: []const u8) !vo
     if (rest > 0) try backend.zuiWriteTexture(table, .{ .y = whole_rows, .width = rest, .height = 1 }, entries[whole_rows * row_bytes ..]);
 }
 
-/// Started with the API's validation where it is installed, or skipped
-/// where no device starts.
-fn startOrSkip(backend: anytype, gpa: std.mem.Allocator, target: Target) !void {
+fn startOrSkip(backend: anytype, gpa: std.mem.Allocator, target: Target, comptime start: Start) !void {
     const api = @TypeOf(backend.*).zui_api;
     const surface: ?zui.Surface = switch (target) {
         .texture => null,
         .window => |window| window,
     };
-    backend.zuiStart(gpa, &.{ .capacities = gpu_capacities, .surface = surface, .validation = true }) catch |err| {
-        const skipped = err == error.DriverMissing or err == error.NoSuitableAdapter;
+    backend.zuiStart(gpa, &.{ .capacities = gpu_capacities, .surface = surface, .validation = start.validation }) catch |err| {
+        const skipped = start.skips(api, err);
         std.debug.print("{s}{t} did not start ({t}): {s}\n", .{ if (skipped) "skipped, as " else "", api, err, backend.failureMessage() });
         return if (skipped) error.SkipZigTest else err;
     };
 }
-
-pub const Distance = struct {
-    comparison: zui_testing.ImageComparison,
-
-    pub fn passes(distance: Distance) bool {
-        return distance.comparison.passes();
-    }
-
-    pub fn report(distance: Distance, scene: Scene, capabilities: zui_gpu.Capabilities) void {
-        std.debug.print("{t} on {t}, {s}: {f}\n", .{ scene, capabilities.api, capabilities.adapter, distance.comparison });
-    }
-};

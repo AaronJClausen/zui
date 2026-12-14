@@ -1,8 +1,7 @@
 const std = @import("std");
 const zui_gpu = @import("zui_gpu");
 const zui_gpu_gl = @import("zui_gpu_gl");
-const approved = @import("test_card_approved_images");
-const card_drawing = @import("card_drawing.zig");
+const test_card = @import("zui_gpu_test_card");
 
 const testing = std.testing;
 
@@ -14,21 +13,16 @@ test "every scene of the test card, drawn by OpenGL ES, is its approved image wi
     try expectEveryScene(zui_gpu_gl.OpenGlEs);
 }
 
+/// Skipped where EGL has no device, and for OpenGL ES where the display
+/// has no ES context.
+fn hasNoDevice(api: zui_gpu.Api, err: anyerror) bool {
+    return test_card.noDevice(api, err) or (api == .opengl_es and err == error.FeatureMissing);
+}
+
 fn expectEveryScene(comptime Backend: type) !void {
-    const card = try testing.allocator.create(card_drawing.CardOn(Backend));
+    const card = try testing.allocator.create(test_card.CardOn(Backend, .{ .validation = false, .skips = hasNoDevice }));
     defer testing.allocator.destroy(card);
     try card.init(testing.allocator, testing.io, .texture);
     defer card.deinit(testing.allocator);
-    const draws = try testing.allocator.alloc(zui_gpu.Draw, card_drawing.scene_capacities.batches);
-    defer testing.allocator.free(draws);
-    var failed = false;
-    inline for (comptime std.enums.values(card_drawing.Scene)) |scene| {
-        try card.draw(scene, draws);
-        const distance = try card.distanceFromApproved(testing.allocator, approved.of(@tagName(scene)));
-        if (!distance.passes()) failed = true;
-        if (failed or print_distance_of_passing_scenes) distance.report(scene, card.backend.zuiCapabilities());
-    }
-    if (failed) return error.TestUnexpectedResult;
+    try card.expectEveryScene(testing.allocator, .failing_scenes);
 }
-
-const print_distance_of_passing_scenes = false;

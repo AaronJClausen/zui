@@ -3,6 +3,7 @@ const core_build = @import("zui_core");
 const CoreOptions = core_build.CoreOptions;
 const coreModule = core_build.coreModule;
 const linkThroughLlvmOnLinux = core_build.linkThroughLlvmOnLinux;
+const testCardModule = @import("zui_gpu").testCardModule;
 const dynamic_loader = @import("src/dynamic_loader.zig");
 
 pub fn build(b: *std.Build) void {
@@ -30,12 +31,12 @@ pub fn build(b: *std.Build) void {
     test_step.dependOn(&b.addRunArtifact(unit_tests).step);
     check_step.dependOn(&unit_tests.step);
 
-    const card_tests = b.addTest(.{ .filters = test_filters, .name = "zui-gpu-vulkan-test-card", .root_module = testCardModule(b, target, optimize, core_options, backend_module, "src/test_card_tests.zig") });
+    const card_tests = b.addTest(.{ .filters = test_filters, .name = "zui-gpu-vulkan-test-card", .root_module = testCardModule(b, target, optimize, core_options, "zui_gpu_vulkan", backend_module, "src/test_card_tests.zig") });
     linkThroughLlvmOnLinux(card_tests);
     test_step.dependOn(&b.addRunArtifact(card_tests).step);
     check_step.dependOn(&card_tests.step);
 
-    const conformance_module = testCardModule(b, target, optimize, core_options, backend_module, "src/conformance.zig");
+    const conformance_module = testCardModule(b, target, optimize, core_options, "zui_gpu_vulkan", backend_module, "src/conformance.zig");
     conformance_module.addImport("zui_gpu_test_windows", gpuModule(b, target, optimize, core_options, "zui_gpu_test_windows"));
     const conformance_tests = b.addTest(.{ .filters = test_filters, .name = "zui-gpu-vulkan-conformance", .root_module = conformance_module });
     linkThroughLlvmOnLinux(conformance_tests);
@@ -65,28 +66,4 @@ fn gpuModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.buil
 
 fn drawModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, core_options: CoreOptions) *std.Build.Module {
     return b.dependency("zui_draw", core_options.on(target, optimize)).module("zui_draw");
-}
-
-/// A test module importing the test card's headless harness and its
-/// approved images.
-fn testCardModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, core_options: CoreOptions, backend_module: *std.Build.Module, root_path: []const u8) *std.Build.Module {
-    const test_card_dependency = b.dependency("zui_test_card", core_options.on(target, optimize));
-    const test_card_module = test_card_dependency.module("zui_test_card");
-    const draw_dependency = b.dependency("zui_draw", core_options.on(target, optimize));
-    return b.createModule(.{
-        .root_source_file = b.path(root_path),
-        .target = target,
-        .optimize = optimize,
-        .sanitize_thread = core_options.sanitize_thread,
-        .imports = &.{
-            .{ .name = "zui", .module = coreModule(b, target, optimize, core_options, "zui") },
-            .{ .name = "zui_testing", .module = coreModule(b, target, optimize, core_options, "zui_testing") },
-            .{ .name = "zui_gpu", .module = b.dependency("zui_gpu", core_options.on(target, optimize)).module("zui_gpu") },
-            .{ .name = "zui_draw", .module = drawModule(b, target, optimize, core_options) },
-            .{ .name = "zui_gpu_vulkan", .module = backend_module },
-            .{ .name = "zui_test_card", .module = test_card_module },
-            .{ .name = "test_card_headless", .module = draw_dependency.module("test_card_headless") },
-            .{ .name = "test_card_approved_images", .module = draw_dependency.module("test_card_approved_images") },
-        },
-    });
 }

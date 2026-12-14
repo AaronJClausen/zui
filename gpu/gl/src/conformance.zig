@@ -1,8 +1,7 @@
 const std = @import("std");
 const zui_gpu = @import("zui_gpu");
 const zui_gpu_gl = @import("zui_gpu_gl");
-const approved = @import("test_card_approved_images");
-const card_drawing = @import("card_drawing.zig");
+const test_card = @import("zui_gpu_test_card");
 const test_windows = @import("zui_gpu_test_windows");
 
 const testing = std.testing;
@@ -33,39 +32,35 @@ test "OpenGL ES draws and presents to a transparent window's swapchain, and refu
     try expectTransparentWindow(zui_gpu_gl.OpenGlEs);
 }
 
+/// Skipped for OpenGL ES where the display has no ES context.
+fn hasNoEsContext(api: zui_gpu.Api, err: anyerror) bool {
+    return api == .opengl_es and err == error.FeatureMissing;
+}
+
 fn expectConformsOnWindow(comptime GpuBackend: type) !void {
-    var window = try Window.open(card_drawing.card_size);
+    var window = try Window.open(test_card.card_size);
     defer window.close();
     try zui_gpu.expectGpuConforms(GpuBackend, testing.allocator, .{ .pipeline = zui_gpu.pipelines.primitives(.{}), .surface = window.surface(.sdr, false) });
 }
 
 fn expectEverySceneOnWindow(comptime GpuBackend: type) !void {
-    var window = try Window.open(card_drawing.card_size);
+    var window = try Window.open(test_card.card_size);
     defer window.close();
-    const card = try testing.allocator.create(card_drawing.CardOn(GpuBackend));
+    const card = try testing.allocator.create(test_card.CardOn(GpuBackend, .{ .validation = false, .skips = hasNoEsContext }));
     defer testing.allocator.destroy(card);
     try card.init(testing.allocator, testing.io, .{ .window = window.surface(.sdr, false) });
     defer card.deinit(testing.allocator);
     std.debug.print("drawing with {t} on the {t} display of {t}\n", .{ GpuBackend.zui_api, card.backend.platform(), test_windows.chosenBackend() });
-    const draws = try testing.allocator.alloc(zui_gpu.Draw, card_drawing.scene_capacities.batches);
-    defer testing.allocator.free(draws);
-    var failed = false;
-    inline for (comptime std.enums.values(card_drawing.Scene)) |scene| {
-        try card.draw(scene, draws);
-        const distance = try card.distanceFromApproved(testing.allocator, approved.of(@tagName(scene)));
-        if (!distance.passes()) failed = true;
-        distance.report(scene, card.backend.zuiCapabilities());
-    }
-    if (failed) return error.TestUnexpectedResult;
+    try card.expectEveryScene(testing.allocator, .every_scene);
 }
 
 fn expectTransparentWindow(comptime GpuBackend: type) !void {
-    var window = try Window.open(card_drawing.card_size);
+    var window = try Window.open(test_card.card_size);
     defer window.close();
     const transparent = window.surface(.sdr, true);
     var backend: GpuBackend = .{};
     backend.zuiStart(testing.allocator, &.{ .capacities = .{ .textures = 4, .buffers = 2, .pipelines = 2, .swapchains = 1 }, .surface = transparent }) catch |err| {
-        const skipped = GpuBackend.zui_api == .opengl_es and err == error.FeatureMissing;
+        const skipped = hasNoEsContext(GpuBackend.zui_api, err);
         std.debug.print("{s}{t} did not start ({t}): {s}\n", .{ if (skipped) "skipped, as " else "", GpuBackend.zui_api, err, backend.failureMessage() });
         return if (skipped) error.SkipZigTest else err;
     };
