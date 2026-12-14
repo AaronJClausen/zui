@@ -2,6 +2,7 @@ const std = @import("std");
 const zui = @import("zui");
 const primitives = @import("primitives.zig");
 const scene_ = @import("scene.zig");
+const scene_builder = @import("scene_builder.zig");
 const BlurTaps = @import("blur_taps.zig").BlurTaps;
 const AffineMap = primitives.AffineMap;
 const Transform = primitives.Transform;
@@ -732,7 +733,6 @@ fn clipCoverage(centre: [2]f32, clip: primitives.Clip) f32 {
 }
 
 const sqrt_half: f32 = 0.70710677;
-const chamfer_inset: f32 = 0.58578646;
 
 /// The exact area of the pixel inside a straight edge at distance `d`
 /// from its centre: the convolution of the pixel with a half-plane.
@@ -1129,7 +1129,7 @@ fn innerShape(bounds: [4]f32, radii: [4]f32, widths: [4]f32, shape: zui.CornerSh
     const left, const top, const right, const bottom = widths;
     const inner: [4]f32 = .{ bounds[0] + left, bounds[1] + top, bounds[2] - right, bounds[3] - bottom };
     const half_shorter = @min(inner[2] - inner[0], inner[3] - inner[1]) * 0.5;
-    const growth: f32 = if (shape == .chamfer) chamfer_inset else 1;
+    const growth: f32 = if (shape == .chamfer) scene_builder.chamfer_inset else 1;
     const larger_widths: [4]f32 = .{ @max(left, top), @max(right, top), @max(right, bottom), @max(left, bottom) };
     var inner_radii: [4]f32 = undefined;
     for (&inner_radii, radii, larger_widths) |*inner_radius, radius, width| {
