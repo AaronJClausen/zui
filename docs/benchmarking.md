@@ -86,45 +86,22 @@ application.
 
 ### The application's own zones
 
-The tracer contract carries only `zui.TraceZone`, and `zui_tracy` has no
-zone of the application's. With `-Dzui-tracy=true`, though, Tracy's
-client is linked into the program, so the application can call Tracy's C
-API itself. Gate it on `zui_tracy.enabled`, and a build without Tracy
-neither references nor links it:
+The tracer contract carries only `zui.TraceZone`, so the application's
+own zones come from `zui_tracy.Zone`. It holds nothing and does nothing
+in a build without `-Dzui-tracy=true`, so the call sites need no gate
+and Tracy is neither referenced nor linked:
 
 ```zig
-const AppZone = struct {
-    const SourceLocation = extern struct { name: ?[*:0]const u8, function: [*:0]const u8, file: [*:0]const u8, line: u32, color: u32 };
-    const Context = extern struct { id: u32, active: i32 };
-    extern fn ___tracy_emit_zone_begin(location: *const SourceLocation, active: i32) Context;
-    extern fn ___tracy_emit_zone_end(context: Context) void;
-
-    context: if (zui_tracy.enabled) Context else void,
-
-    /// Tracy identifies a zone by the address of its location, so each
-    /// call site keeps one static location.
-    fn begin(comptime name: [:0]const u8, comptime site: std.builtin.SourceLocation) AppZone {
-        if (!zui_tracy.enabled) return .{ .context = {} };
-        const Static = struct {
-            const location: SourceLocation = .{ .name = name, .function = site.fn_name, .file = site.file, .line = site.line, .color = 0 };
-        };
-        return .{ .context = ___tracy_emit_zone_begin(&Static.location, 1) };
-    }
-
-    fn end(zone: AppZone) void {
-        if (zui_tracy.enabled) ___tracy_emit_zone_end(zone.context);
-    }
-};
-
 fn declareInbox(ui: *Ui, inbox: *const Inbox) void {
-    const zone = AppZone.begin("declare inbox", @src());
+    const zone = zui_tracy.Zone.begin("declare inbox", @src());
     defer zone.end();
     // ...
 }
 ```
 
-The two structs are Tracy's `___tracy_source_location_data` and
-`TracyCZoneCtx` as zui builds Tracy, without `TRACY_ON_DEMAND`.
+The name is comptime, and each call site keeps its own static source
+location, which Tracy identifies a zone by. Zones nest, and each is
+closed on the thread that opened it.
 
 ### A tracer of your own
 

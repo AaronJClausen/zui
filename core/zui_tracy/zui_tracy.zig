@@ -24,6 +24,32 @@ pub const enabled = build_options.enabled;
 /// For `Config.features.Tracer`.
 pub const Tracer = if (enabled) TracyTracer else void;
 
+/// A zone of the application's own, named at its call site.
+///
+/// ```zig
+/// const zone = zui_tracy.Zone.begin("declare inbox", @src());
+/// defer zone.end();
+/// ```
+///
+/// Without Tracy it holds nothing and `begin` and `end` do nothing.
+pub const Zone = struct {
+    context: if (enabled) ZoneContext else void,
+
+    /// Opens a zone; each call site gets its own static source location.
+    pub fn begin(comptime name: [:0]const u8, comptime site: std.builtin.SourceLocation) Zone {
+        if (!enabled) return .{ .context = {} };
+        const Static = struct {
+            const location: SourceLocation = .{ .name = name, .function = site.fn_name, .file = site.file, .line = site.line, .color = 0 };
+        };
+        return .{ .context = ___tracy_emit_zone_begin(&Static.location, 1) };
+    }
+
+    /// Closes the zone on the thread that opened it.
+    pub fn end(zone: Zone) void {
+        if (enabled) ___tracy_emit_zone_end(zone.context);
+    }
+};
+
 /// Marks the end of a presented frame.
 pub fn frameMark() void {
     if (enabled) ___tracy_emit_frame_mark(null);

@@ -16,6 +16,14 @@ test "the tracer is Tracy's only when Tracy is linked" {
     try testing.expectEqual(zui_tracy.enabled, Ui.Tracing.enabled);
 }
 
+test "an application's zone opens and closes, nested, with or without Tracy" {
+    const outer = zui_tracy.Zone.begin("outer", @src());
+    defer outer.end();
+    const inner = zui_tracy.Zone.begin("inner", @src());
+    inner.end();
+    try testing.expectEqual(zui_tracy.enabled, @sizeOf(zui_tracy.Zone) != 0);
+}
+
 test "frames run with zones sent to Tracy" {
     var text: Text = .{};
     var ui: Ui = try .init(testing.allocator, testing.io, &text);
