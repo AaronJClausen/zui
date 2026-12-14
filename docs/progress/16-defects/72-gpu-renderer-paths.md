@@ -33,4 +33,12 @@ wording instead.
 
 **Spec.** §13.6.4, §19.16.
 
-**Status.** Not started. Opened 2026-12-13.
+**Status.** Done: confirmed first, a test failing on the old code: the
+GPU renderer's `zui_commands` left out `path`, so the core lowered every
+path to nothing. It now declares `path` and builds frames with paths
+through `buildWithPaths` on a device without paths, so a path reaches
+every backend as rectangles, a fill's pixel-row runs and a stroke's
+dots, counted in `Diagnostics.lowered`, with no edge table reserved. A
+test on the recording backend draws a 40 × 20 filled square as 20
+rectangles in 1 draw, one path lowered; ARCHITECTURE.md §7 and
+`zui_debug`'s wording agree.
