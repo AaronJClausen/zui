@@ -25,15 +25,20 @@ order, each a commit.
 
 **Spec.** §20.2.
 
-**Status.** In progress. Opened 2026-12-13. Plan item 16 is built:
-`core/bench/callgrind_counts.zig`, the module
+**Status.** Done 2026-12-14, plan items 16 to 18 of
+`SEAM-PLAN-2026-12-13-a61d5d3a.md`. `zig build counts -- --compare`
+against counts taken at `504726f` passes in `core/` and `draw/`, every
+instruction count +0.00% (`4096 boxes, depth 8, build` 176,876,
+`1000 texts, warm caches, build` 1,110,741); `zig build bench` runs in
+both, and the machine report reads this machine's 20 CPUs, 10 cores and
+32 KiB, 256 KiB and 20 MiB caches. Opened 2026-12-13. Plan item 16 is
+built: `core/bench/callgrind_counts.zig`, the module
 `zui_bench_callgrind_counts`, holds the Callgrind gate's frames,
 tolerance, cache geometry, the count under Callgrind, the JSON writer,
 the comparison and a `main` generic over a package's scenarios and
 phases, with unit tests in `test-unit-1`; core's and draw's `counts.zig`
 keep only their scenarios, phases and `runCounted`, and both name the
-gating count `can_fail_compare`. Its `counts -- --compare` runs at the
-end of the orchestrated run. Plan item 17 is built: `Spread` is in
+gating count `can_fail_compare`. Plan item 17 is built: `Spread` is in
 `zui_bench_statistics`, and draw's bench takes its fastest, median and
 p95 from it, so its p95 is core's percentile; `pinAndRaisePriority` and
 the `--core` argument are in `core/bench/machine.zig` for both

@@ -304,8 +304,11 @@ In progress: [the group](../roadmap/16-defects/README.md).
 | [`16-defects:46-appearance-rows-narrow`](16-defects/46-appearance-rows-narrow.md) Whether appearance settings should fit a narrow window | done: a defect; a row without the room puts its control under its label, then in a narrower form, and the panel fits 360 units at text scales of 1 and 2 |
 | [`16-defects:61-feature-tour-gpu`](16-defects/61-feature-tour-gpu.md) The feature tour shows the drawing stage and the GPU as they work | done: entries for `zui_draw`, `zui_gpu`, its backends and `zui_gpu_renderer`; section 08 names nothing that draws today |
 | [`16-defects:65-widget-shared-rules`](16-defects/65-widget-shared-rules.md) The widget modules share their focus, rows and keys | done: each rule once in `zui_widgets`; core's tests and the review's check pass |
+| [`16-defects:66-shared-build-helpers`](16-defects/66-shared-build-helpers.md) Packages take core's options and the test card's modules from one place | done: every package but the template on `core/build.zig`'s `CoreOptions`, the test card's modules from `zui_draw`; every package's tests pass, an empty cache fetches nothing |
 | [`16-defects:67-app-text-adapter`](16-defects/67-app-text-adapter.md) The apps share one Text adapter | done: `zui_app.Text`, its messages pinned under `core/`; every app's tests pass |
+| [`16-defects:68-shared-bench-policy`](16-defects/68-shared-bench-policy.md) Core and draw measure by one policy | done: one Callgrind gate, one `Spread`, `zui_profile`'s `/sys` parsers; counts +0.00% in core and draw |
 | [`16-defects:69-linux-wait-loop`](16-defects/69-linux-wait-loop.md) The Linux hosts end a wait by one loop | done: `frame_pacing.waitStep`, Wayland's compose reset on close; idle 17.1 ms over 10 s, 6 frames, 5 wakes |
+| [`16-defects:71-shared-test-helpers`](16-defects/71-shared-test-helpers.md) Suites and test files share their helpers | done: `zui_testing.frame_queries`, `harness.zig`'s host helpers, `support.zig`; the documents checked against what landed |
 
 ## 17-draw: Drawing
 

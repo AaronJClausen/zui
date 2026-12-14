@@ -27,8 +27,11 @@ order, each a commit.
 
 **Spec.** §3.3.
 
-**Status.** In progress. Opened 2026-12-13. Plan item 11 is built:
-`draw/` publishes `test_card_approved_images` beside
+**Status.** Done 2026-12-14, plan items 11 to 14 of
+`SEAM-PLAN-2026-12-13-a61d5d3a.md`. Every package's `test` passes here,
+as do `zig build smoke` in `hosts/native/` and `renderers/terminal/`,
+and an empty cache fetches nothing. Opened 2026-12-13. Plan item 11 is
+built: `draw/` publishes `test_card_approved_images` beside
 `test_card_headless` and `zui_card_check`, and `renderers/gpu`,
 `renderers/cpu`, `hosts/web` and `gpu/{gl,vulkan,direct3d}` take them
 from `zui_draw`; its suites run at the end of the orchestrated run. Plan
@@ -50,5 +53,4 @@ and `coreModule` and `linkThroughLlvmOnLinux` where they use them, from
 `core/build.zig` through `@import("zui_core")`, `hosts/native`'s
 `dependencyArguments` renamed `on`; `check-all` makes one `zui` module,
 and an empty cache fetches nothing at the root, in `hosts/native/` and
-in `renderers/gpu/`. `test-all` and the `smoke` steps run at the end of
-the orchestrated run.
+in `renderers/gpu/`.

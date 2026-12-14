@@ -28,11 +28,14 @@ order, each a commit.
 
 **Spec.** §19.
 
-**Status.** In progress. Opened 2026-12-13. Plan item 24 is built: the
-schedule screen uses `dashboard.Clock`. Plan item 22 is built: the CPU
-renderer exports its `wayland` and `library` bindings, and its Linux
-test window keeps only the display calls and the compositor and surface
-interfaces the renderer does not load. Plan item 23 is built:
+**Status.** Done 2026-12-14, plan items 21 to 25 of
+`SEAM-PLAN-2026-12-13-a61d5d3a.md`. `test-unit-1` and `test-unit-2` pass
+in `core/`, and `test` in `hosts/native/`, `renderers/cpu/` and
+`apps/tour/`. Opened 2026-12-13. Plan item 24 is built: the schedule
+screen uses `dashboard.Clock`. Plan item 22 is built: the CPU renderer
+exports its `wayland` and `library` bindings, and its Linux test window
+keeps only the display calls and the compositor and surface interfaces
+the renderer does not load. Plan item 23 is built:
 `zui_testing.frame_queries` holds `nodeOf`, `textCommand`,
 `rectangleColorAt`, `rectanglesOf`, `waitFor` and `mouse`; the seven
 `auditGlance` copies print alike; `fixedLayout`, `fixedSizing` and
@@ -48,5 +51,4 @@ own copy; `reserveTable` survives only as the backends' `reserveTables`,
 `testCardModule` only as local build helpers on draw's modules,
 `checkFontSystem` as `zui_app`'s, and `card_drawing` belongs to
 `16-defects:59-shared-card-drawing`; every living passage of the plan's
-table matches the code. Their tests run at the end of the orchestrated
-run.
+table matches the code.

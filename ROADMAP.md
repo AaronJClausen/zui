@@ -182,10 +182,7 @@ last package has landed.
 | `16-defects:62-windows-watched-names` | `hosts/native/` | | waiting on Windows: its file-watch test of a lone surrogate |
 | `16-defects:63-gpu-contract-checks` | `gpu/`, `gpu/gl/`, `gpu/vulkan/`, `gpu/direct3d/`, `gpu/webgl/`, `SPEC.md` | | waiting on Windows: `test` and `conformance` in `gpu/direct3d/`, also with WARP; and the nightly full matrix |
 | `16-defects:64-gpu-test-support` | `gpu/`, `gpu/gl/`, `gpu/vulkan/`, `gpu/direct3d/`, `CLAUDE.md` | `16-defects:63-gpu-contract-checks` | waiting on Windows: `conformance` in `gpu/direct3d/` and Vulkan's Win32 window |
-| `16-defects:66-shared-build-helpers` | `core/build.zig`, `draw/build.zig`, every package's `build.zig`, `CLAUDE.md` | `16-defects:64-gpu-test-support` | in progress: plan items 11 to 14 built; their tests run at the end of the orchestrated run |
-| `16-defects:68-shared-bench-policy` | `core/bench/`, `draw/bench/`, `core/zui_profile/`, `core/build.zig`, `draw/build.zig` | `16-defects:66-shared-build-helpers` | in progress: plan items 16 to 18 built; their counts and bench runs come at the end of the orchestrated run |
 | `16-defects:70-host-shared-rules` | `hosts/native/` | | waiting on Windows: `zig build test` in `hosts/native/` there, for the shared visibility and chrome-region rules |
-| `16-defects:71-shared-test-helpers` | `core/zui_testing/`, `core/src/tests/`, `core/zui_widgets*/`, `hosts/native/`, `renderers/cpu/`, `apps/tour/` | | in progress: plan items 21 to 25 built; their tests run at the end of the orchestrated run |
 | `16-defects:72-gpu-renderer-paths` | `renderers/gpu/` | | |
 | `16-defects:73-comptime-repair-checks` | `core/zui_design/` | | |
 | `16-defects:74-appearance-typefaces` | `core/zui_appearance/` | | |

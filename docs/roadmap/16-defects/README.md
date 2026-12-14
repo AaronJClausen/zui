@@ -52,7 +52,8 @@ each is a defect, the rest to merge copies and correct the feature tour,
 are not started, but for the last, which is done; and
 `16-defects:62-windows-watched-names` to
 `16-defects:71-shared-test-helpers`, added on 2026-12-13 from
-`SEAM-AUDIT-2026-12-13-a61d5d3a.md`, are not started; and
+`SEAM-AUDIT-2026-12-13-a61d5d3a.md`, are done, but for `:62`, `:63`,
+`:64` and `:70`, whose tests wait on Windows; and
 `16-defects:72-gpu-renderer-paths` to
 `16-defects:79-table-super-modifier`, added on 2026-12-13 from the
 documentation audit of `docs/`, each to find out first whether it is a
@@ -88,10 +89,7 @@ slices it then.
 | `16-defects:62-windows-watched-names` The Windows file watch reports only UTF-8 names | waiting on Windows |
 | `16-defects:63-gpu-contract-checks` One set of contract checks for every GPU backend | waiting on Windows |
 | `16-defects:64-gpu-test-support` One test window and test support for the GPU backends | waiting on Windows |
-| `16-defects:66-shared-build-helpers` Packages take core's options and the test card's modules from one place | in progress: plan items 11 to 13 done, 14 next |
-| `16-defects:68-shared-bench-policy` Core and draw measure by one policy | in progress |
 | `16-defects:70-host-shared-rules` The hosts count visibility and keep chrome regions by one rule | waiting on Windows: its tests run only there |
-| `16-defects:71-shared-test-helpers` Suites and test files share their helpers | in progress: plan items 21 to 24 done, 25 next |
 | `16-defects:72-gpu-renderer-paths` Paths reach the GPU renderer | not started |
 | `16-defects:73-comptime-repair-checks` A comptime design is checked at every dial | not started |
 | `16-defects:74-appearance-typefaces` A typeface change resolves the design again | not started |
