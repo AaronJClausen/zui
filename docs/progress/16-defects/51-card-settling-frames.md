@@ -31,4 +31,11 @@ write the third frame's reason into the doc.
 
 **Spec.** §17.2.
 
-**Status.** Not started. Opened 2026-12-12.
+**Status.** Done: `settling_frames` stays 3. At 2 the test card's script
+fails at step 8 of 16, "close the dialog with Escape", its frame
+differing from the `focused` scene's at command 156 of 180, so the third
+frame draws what the input left behind, such as the focus a closing
+dialog gives back to its opener; the doc names a reason for each frame.
+The Grounding's `tests.zig:99` note, a first frame with no layout to
+place a scrollbar from, is not that reason. The native host's uses are
+now at `hosts/native/examples/test_card.zig:158` and `:163`.

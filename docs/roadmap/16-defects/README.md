@@ -74,7 +74,6 @@ slices it then.
 | `16-defects:43-small-packages-time` The small packages' CI job fits its ten minutes cold | waiting on CI: the first run of a UTC day, whose cold cache must leave `themes: tests and checks` and the small packages' job under 10 minutes |
 | `16-defects:48-driver-stop-twice` A second `Driver.stop` after one that did not finish | not started |
 | `16-defects:49-tick-speed` A vessel moves by its speed whatever the tick | not started |
-| `16-defects:51-card-settling-frames` The test card settles in the frames its reason gives | not started |
 | `16-defects:52-colored-text-overflow` Formatted text past its buffer keeps what fits | not started |
 | `16-defects:53-sort-columns` The profile viewer's sort columns follow their tables | not started |
 | `16-defects:54-dropped-environment` The review drops exactly the environment it sets | not started |

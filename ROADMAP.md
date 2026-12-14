@@ -167,7 +167,6 @@ last package has landed.
 | `16-defects:43-small-packages-time` | `.github/workflows/ci.yml`, `docs/development.md` | | waiting on CI: the first run of a UTC day, whose cold cache must leave the small packages' job under 10 minutes; `themes: tests and checks` took 6 cold |
 | `16-defects:48-driver-stop-twice` | `core/src/host.zig`, `core/zui_app/`, `SPEC.md` | | |
 | `16-defects:49-tick-speed` | `apps/tour/src/port/` | | |
-| `16-defects:51-card-settling-frames` | `apps/test_card/`, `hosts/native/examples/` | | |
 | `16-defects:52-colored-text-overflow` | `apps/tour/src/kit.zig` | | |
 | `16-defects:53-sort-columns` | `apps/profile/` | | |
 | `16-defects:54-dropped-environment` | `apps/review/` | | |
