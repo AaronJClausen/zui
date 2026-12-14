@@ -57,7 +57,9 @@ are not started, but for the last, which is done; and
 `16-defects:72-gpu-renderer-paths` to
 `16-defects:79-table-super-modifier`, added on 2026-12-13 from the
 documentation audit of `docs/`, each to find out first whether it is a
-defect, are not started.
+defect, are not started; and `16-defects:80-slider-track-and-ticks` to
+`16-defects:85-steady-snapping`, added on 2026-12-14 from the owner's
+review of the tour, are not started.
 
 Each item's Grounding is the audit's, at `dbdf313`; the session that
 takes an item confirms it, as CLAUDE.md says, and researches, plans and
@@ -78,3 +80,9 @@ slices it then.
 | `16-defects:64-gpu-test-support` One test window and test support for the GPU backends | waiting on Windows |
 | `16-defects:70-host-shared-rules` The hosts count visibility and keep chrome regions by one rule | waiting on Windows: its tests run only there |
 | `16-defects:78-direct3d-materials` Direct3D 12 draws materials in a window | not started |
+| `16-defects:80-slider-track-and-ticks` A slider's ticks stay in its clip, and its track meets under the thumb | not started |
+| `16-defects:81-stepper-glyph-centering` A number stepper's − and + sit in the middle of their buttons | not started |
+| `16-defects:82-dropdown-item-corners` A dropdown's hovered item takes the corners of its open list | not started |
+| `16-defects:83-soft-corners-overflow` Large corners leave a container's children inside it | not started |
+| `16-defects:84-mirrored-tour` Right to left mirrors the tour's layout, its text and its hit regions together | not started |
+| `16-defects:85-steady-snapping` Snapping keeps a part's gaps and line widths the same wherever it lands | not started |

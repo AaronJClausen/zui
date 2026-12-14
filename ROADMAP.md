@@ -176,6 +176,26 @@ last package has landed.
 | `11-polish:74-automatic-colors` | `core/zui_design/`, `themes/` | `11-polish:66-colors-from-bases` | waiting on the owner's review of `zui_themes.boring`, `.breeze`, `.dystopian`, `.futuristic`, `.hobby`, `.professional` and `.tooling`: their status colors |
 | `17-draw:05-renderers-on-draw` | `renderers/`, `hosts/` | `17-draw:04-conformance-on-the-reference` | waiting on Windows: the tour and the test card to run there in a window on the GPU renderer; all else done |
 | `26-profile:05-analyzer` | `profile/` | `26-profile:03-io-and-waits`, `26-profile:04-counters-and-sampling` | waiting on `26-profile:08-startup-and-close`: built, but for the slow close |
+| `16-defects:80-slider-track-and-ticks` | `core/zui_widgets/` | | |
+| `16-defects:81-stepper-glyph-centering` | `core/zui_widgets/`, `core/zui_widgets_data/` | | |
+| `16-defects:82-dropdown-item-corners` | `core/zui_widgets/`, `core/zui_design/` | | |
+| `16-defects:83-soft-corners-overflow` | `core/zui_design/`, `core/src/`, `SPEC.md` | | |
+| `16-defects:84-mirrored-tour` | `core/src/`, `core/zui_widgets/`, `apps/tour/` | | |
+| `16-defects:85-steady-snapping` | `core/src/` | | |
+| `11-polish:77-alignment-pass` | `core/zui_design/`, `core/zui_widgets/`, `core/zui_widgets_data/`, `apps/tour/` | `16-defects:81-stepper-glyph-centering`, `16-defects:84-mirrored-tour`, `16-defects:85-steady-snapping` | |
+| `11-polish:78-balanced-padding` | `core/zui_design/`, `core/zui_widgets/`, `SPEC.md` | | |
+| `11-polish:79-steady-dropdown-width` | `core/zui_widgets/` | | |
+| `11-polish:81-choice-by-count` | `core/zui_widgets/`, `core/zui_appearance/`, `apps/tour/`, `plugins/zui/`, `examples/template/` | `11-polish:79-steady-dropdown-width` | |
+| `11-polish:82-sibling-input-sizes` | `core/src/`, `core/zui_widgets/`, `apps/tour/` | `11-polish:79-steady-dropdown-width`, `11-polish:81-choice-by-count` | |
+| `11-polish:80-dropdown-window` | `core/zui_widgets/`, `apps/review/` | `11-polish:79-steady-dropdown-width` | |
+| `11-polish:83-date-range-shapes` | `core/zui_widgets_data/`, `core/zui_widgets/` | `16-defects:85-steady-snapping` | |
+| `11-polish:84-month-and-year` | `core/zui_widgets_data/` | | |
+| `11-polish:85-today-marker` | `core/zui_widgets_data/`, `core/zui_widgets/` | `11-polish:83-date-range-shapes` | |
+| `11-polish:86-calendar-jumps` | `core/zui_widgets_data/` | `11-polish:84-month-and-year` | |
+| `11-polish:87-clock-face` | `core/zui_widgets_data/`, `core/zui_icons/` | | |
+| `11-polish:89-time-entry` | `core/zui_widgets_data/` | `11-polish:80-dropdown-window` | |
+| `11-polish:90-motion-feel` | `SPEC.md`, `core/src/`, `core/zui_design/`, `core/zui_motion/`, `core/zui_appearance/`, `apps/tour/` | | |
+| `11-polish:88-daylight-by-place` | `core/zui_widgets_data/`, `core/zui_locale/`, `hosts/` | `11-polish:87-clock-face` | waiting on open decision 6 in `docs/roadmap/decisions.md` |
 | `17-draw:06-effects` | `draw/`, `gpu/` | `17-draw:05-renderers-on-draw`, `18-gpu:01-contract`, `18-gpu:03-direct3d`, `18-gpu:04-opengl` | |
 | `11-polish:12-developer-experience-audit` | `examples/`, `README.md`, `docs/` | `11-polish:09-template-project`, `11-polish:10-samples`, `18-gpu:08-retire-sokol` | |
 | `17-draw:09-color-filter` | `core/src/`, `core/zui_design/`, `draw/`, `gpu/`, `renderers/`, `apps/tour/` | `11-polish:63-color-adjustments-and-high-contrast`, `17-draw:05-renderers-on-draw`, `19-present:01-contract`, `18-gpu:03-direct3d`, `18-gpu:04-opengl`, `18-gpu:05-webgl2` | |
@@ -185,6 +205,8 @@ last package has landed.
 | `17-draw:15-outline-icons` | `core/src/`, `draw/`, `apps/test_card/` | `17-draw:12-reference-paths` | |
 | `17-draw:13-gpu-paths` | `gpu/` | `17-draw:12-reference-paths`, `18-gpu:03-direct3d`, `18-gpu:04-opengl`, `18-gpu:05-webgl2` | |
 | `17-draw:14-views-on-paths` | `core/zui_widgets_views/`, `renderers/terminal/` | `17-draw:13-gpu-paths` | |
+| `11-polish:91-static-maps` | `core/zui_widgets_views/`, `draw/`, `examples/samples/` | `17-draw:14-views-on-paths` | waiting on open decision 5 in `docs/roadmap/decisions.md` |
+| `11-polish:92-interactive-maps` | `core/zui_widgets_views/`, `examples/samples/` | `11-polish:91-static-maps` | waiting on `11-polish:91-static-maps` |
 | `17-draw:16-anchored-shapes` | `SPEC.md`, `core/src/`, `draw/`, `apps/test_card/` | `17-draw:12-reference-paths`, `17-draw:08-stacking-contexts` | |
 | `19-present:03-hosts-keep-time` | `hosts/`, `renderers/terminal/` | `19-present:02-the-app-loop`, `18-gpu:03-direct3d`, `18-gpu:04-opengl` | in progress: slices 1 to 5 done (Wayland, X11, the terminal, the web and Windows); remaining: a resize acknowledged, two displays at different rates, real Xorg and the jitter |
 | `26-profile:08-startup-and-close` | `core/zui_profile/`, `profile/` | `26-profile:05-analyzer`, `19-present:03-hosts-keep-time` | |
@@ -355,6 +377,17 @@ audited" under *Made*:
   the hosts adopt the new input; the rest as one block after touch, pen
   and game input, which it adapts to, and ahead of wave 5.
   `16-defects:42-dialog-sheet-by-width` waits for nothing.
+- **The tour's controls, reviewed,** added on 2026-12-14 at the owner's
+  request: `16-defects:80-slider-track-and-ticks` to
+  `16-defects:85-steady-snapping` and `11-polish:77-alignment-pass` to
+  `11-polish:90-motion-feel` ahead of `17-draw:06-effects`, behind the
+  rows that wait on CI, Windows or the owner, since they wait for
+  nothing but one another and the owner is reviewing the tour's look
+  now; the defects first, which the alignment pass would otherwise
+  measure around. `11-polish:88-daylight-by-place` waits on open
+  decision 6. The maps, `11-polish:91-static-maps` and
+  `11-polish:92-interactive-maps`, follow `17-draw:14-views-on-paths`,
+  whose paths they draw with, and wait on open decision 5.
 - **`29-agents`,** added on 2026-11-29 at the owner's request, after the
   second breaking change, which changes the record it drives, and ahead
   of what remains, since an agent that sees and drives an application

@@ -1,0 +1,46 @@
+## 11-polish:77-alignment-pass — Every part aligned at every setting
+
+Some controls' contents sit off their obvious best place, and which ones
+depends on the settings. A pass over every component, at every zoom,
+text size, spacing and direction, finds each place where an alignment
+that has one clean answer falls short of it, and fixes it.
+
+**Grounding** (at `cf2c24dc`, from the owner's review of the tour on
+2026-12-14).
+
+- The number stepper's signs are off center
+  (`16-defects:81-stepper-glyph-centering`); the owner expects more of
+  the kind, unlisted.
+- `zui_design.permutations` (`core/zui_design/permutations.zig:268`)
+  already walks a component's axes, `spacing`, `text_scale` and
+  `direction` among them, for the review; the audit (`11-polish`'s
+  design system) checks contrast and targets, not alignment.
+
+**Plan.**
+
+- **An alignment check** in `zui_design`'s audit: within a component, a
+  lone label or icon centered in a box by its ink, baselines of
+  neighbours in a row equal, the start edges of a column's labels equal,
+  and the insets of a part equal on opposite sides where the part's
+  style gives them equal, each within half a device pixel.
+- **Run it** over every component's permutations, and over the tour's
+  screens at 100%, 150% and 200% zoom, every text size, every spacing
+  and both directions; list each failure in this file before fixing it.
+- **Fix** each, in the part's style or the widget, never by a nudge for
+  one setting.
+
+**Done when.**
+
+- [ ] the audit reports misalignment, with a test of a deliberately
+  misaligned component
+- [ ] every component's `glance` permutations and the tour's screens
+  pass it at every setting listed
+- [ ] the owner has gone over the review's sheets and found none left
+
+**Waits for** `16-defects:81-stepper-glyph-centering`,
+`16-defects:84-mirrored-tour` and `16-defects:85-steady-snapping`, whose
+fixes the pass would otherwise measure around.
+
+**Spec.** §18.5, §18.8, §19.2.
+
+**Status.** Not started.

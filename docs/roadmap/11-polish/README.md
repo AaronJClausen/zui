@@ -21,6 +21,22 @@ and each is given its Grounding, Plan and Done when as it is taken.
 | `11-polish:73-translucent-surfaces` Translucent and blurred surfaces, and their dial | built; waiting on the owner's review of `zui_themes.fluent`'s overlays, toolbars and status bars |
 | `11-polish:74-automatic-colors` A whole design from an accent alone | waiting on the owner's review of seven designs' status colors: the neutral optional, the status chroma by the accent's, chroma by lightness and even depth steps built, every other color of the shipped designs unchanged |
 | `11-polish:76-card-surface-roles` The test card shows the surface kinds' roles | not started; waits on `11-polish:72-surface-kinds` and `17-draw:18-path-builder-speed` |
+| `11-polish:77-alignment-pass` Every part aligned at every setting | not started; waits on `16-defects:81-stepper-glyph-centering`, `16-defects:84-mirrored-tour` and `16-defects:85-steady-snapping` |
+| `11-polish:78-balanced-padding` A container's padding is balanced on its two axes | not started |
+| `11-polish:79-steady-dropdown-width` A dropdown is as wide as its widest option | not started |
+| `11-polish:80-dropdown-window` A dropdown whose field is a window onto its options | not started; an experiment, waits on `11-polish:79-steady-dropdown-width` |
+| `11-polish:81-choice-by-count` A choice of few options is a segmented control | not started; waits on `11-polish:79-steady-dropdown-width` |
+| `11-polish:82-sibling-input-sizes` Controls side by side share a width, and keep it | not started; waits on `11-polish:79-steady-dropdown-width` and `11-polish:81-choice-by-count` |
+| `11-polish:83-date-range-shapes` A chosen range of dates is one seamless shape | not started; waits on `16-defects:85-steady-snapping` |
+| `11-polish:84-month-and-year` A calendar reaches a far month in a few clicks | not started |
+| `11-polish:85-today-marker` Today is marked so it reads as today | not started; waits on `11-polish:83-date-range-shapes` |
+| `11-polish:86-calendar-jumps` A calendar jumps to today, the selection and a range's ends | not started; waits on `11-polish:84-month-and-year` |
+| `11-polish:87-clock-face` A clock shows the time chosen, by day or night | not started |
+| `11-polish:88-daylight-by-place` Day and night by the sun at a place and a date | not started; waits on open decision 6 and `11-polish:87-clock-face` |
+| `11-polish:89-time-entry` A time is entered by keys, by steps or by scrolling columns | not started; waits on `11-polish:80-dropdown-window` |
+| `11-polish:90-motion-feel` An application's motion has a feel and a pace the user chooses | not started |
+| `11-polish:91-static-maps` A map drawn from geographic data | not started; waits on open decision 5 and `17-draw:14-views-on-paths` |
+| `11-polish:92-interactive-maps` A map that pans, zooms and is chosen from | not started; waits on `11-polish:91-static-maps` |
 
 ### The design system
 
@@ -129,3 +145,31 @@ follow it side by side, and every later item follows one or both. Each
 item that changes colors holds to one rule: at today's settings every
 shipped design resolves to the colors it has now, and a look that does
 change is judged again in the review.
+
+### The tour's controls, reviewed
+
+Items 77 to 92, the owner's request of 2026-12-14 after using the tour,
+recorded under *Made* in `docs/roadmap/decisions.md`, with the defects
+it found, `16-defects:80-slider-track-and-ticks` to
+`16-defects:85-steady-snapping`:
+
+- **Alignment and balance** at every zoom, text size, spacing and
+  direction (`11-polish:77-alignment-pass`,
+  `11-polish:78-balanced-padding`), after the defects that would skew
+  the measurement.
+- **Choices:** a dropdown of steady width, a style whose field is a
+  window onto its options, a segmented control where options are few,
+  and controls side by side sharing a width
+  (`11-polish:79-steady-dropdown-width` to
+  `11-polish:82-sibling-input-sizes`).
+- **Dates and times:** the range as one seamless shape, month and year
+  pickers, today's mark, jumps, a clock by day and night and by the sun,
+  and more ways to enter a time (`11-polish:83-date-range-shapes` to
+  `11-polish:89-time-entry`).
+- **Motion's feel:** a style, a target duration and degrees of reduced
+  motion, the user's to choose (`11-polish:90-motion-feel`).
+- **Maps,** static and then interactive (`11-polish:91-static-maps`,
+  `11-polish:92-interactive-maps`), on paths and after open decision 5.
+
+Items that try several looks (the dropdown's window, the range's band,
+today's mark) are finished only once the owner has chosen in the review.
