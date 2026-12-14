@@ -432,11 +432,16 @@ pub fn build(b: *std.Build) void {
         .target = target,
         .optimize = optimize,
     });
+    const bench_report_tests_module = b.createModule(.{
+        .root_source_file = b.path("bench/report.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
     // Each binary compiles all of zui again, so a release build of every one
     // outlasts a small CI runner, and CI runs each shard as a job of its own.
     // zui's own binary is the longest, so its shard takes the cheap ones.
     const unit_test_shards = [_][]const TestedModule{
-        &.{ .{ .name = "zui", .module = zui_module }, .{ .name = "zui_bench_statistics", .module = bench_statistics_module }, .{ .name = "zui_bench_callgrind_counts", .module = bench_callgrind_counts_module }, .{ .name = "module_graph", .module = module_graph_tests_module }, testedModule(modules, "zui_color"), testedModule(modules, "zui_design"), testedModule(modules, "zui_icons"), testedModule(modules, "zui_curves"), testedModule(modules, "zui_motion"), .{ .name = "zui_tracy", .module = tracy_module }, .{ .name = "zui_profile", .module = profile_module }, testedModule(modules, "zui_locale"), testedModule(modules, "zui_reflect"), testedModule(modules, "zui_assist") },
+        &.{ .{ .name = "zui", .module = zui_module }, .{ .name = "zui_bench_statistics", .module = bench_statistics_module }, .{ .name = "zui_bench_callgrind_counts", .module = bench_callgrind_counts_module }, .{ .name = "zui_bench_report", .module = bench_report_tests_module }, .{ .name = "module_graph", .module = module_graph_tests_module }, testedModule(modules, "zui_color"), testedModule(modules, "zui_design"), testedModule(modules, "zui_icons"), testedModule(modules, "zui_curves"), testedModule(modules, "zui_motion"), .{ .name = "zui_tracy", .module = tracy_module }, .{ .name = "zui_profile", .module = profile_module }, testedModule(modules, "zui_locale"), testedModule(modules, "zui_reflect"), testedModule(modules, "zui_assist") },
         &.{ testedModule(modules, "zui_testing"), testedModule(modules, "zui_app"), testedModule(modules, "zui_debug"), testedModule(modules, "zui_async"), testedModule(modules, "zui_widgets"), testedModule(modules, "zui_widgets_data"), testedModule(modules, "zui_widgets_views"), testedModule(modules, "zui_appearance"), testedModule(modules, "zui_wire") },
     };
     for (unit_test_shards, 1..) |shard_modules, shard_number| {

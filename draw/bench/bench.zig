@@ -11,6 +11,7 @@ const std = @import("std");
 const zui = @import("zui");
 const zui_draw = @import("zui_draw");
 const machine = @import("zui_bench_machine");
+const statistics = @import("zui_bench_statistics");
 const scenarios = @import("scenarios.zig");
 const Io = std.Io;
 
@@ -22,9 +23,7 @@ const Measurement = struct {
     commands: usize,
     kinds: std.EnumArray(zui_draw.Kind, u32),
     batches: usize,
-    min_ns: u64,
-    median_ns: u64,
-    p95_ns: u64,
+    spread: statistics.Spread,
     target_ns: u64,
 };
 
@@ -64,9 +63,7 @@ fn measure(comptime Scenario: type, io: Io, gpa: std.mem.Allocator) !Measurement
         .commands = commands,
         .kinds = scenarios.countKinds(scene),
         .batches = scene.batches.len,
-        .min_ns = times[0],
-        .median_ns = times[timed_frames / 2],
-        .p95_ns = times[timed_frames * 95 / 100],
+        .spread = statistics.Spread.of(&times),
         .target_ns = Scenario.target_ns,
     };
 }
@@ -122,10 +119,7 @@ fn parseOptions(arguments: []const [:0]const u8) !Options {
             options.check_targets = true;
         } else if (std.mem.eql(u8, argument, "--core") and has_value) {
             index += 1;
-            options.core = std.fmt.parseInt(u32, arguments[index], 10) catch {
-                std.debug.print("--core needs a core number, got \"{s}\"\n", .{arguments[index]});
-                return error.InvalidArgument;
-            };
+            options.core = try machine.parseCoreArgument(arguments[index]);
         } else {
             std.debug.print("unknown argument \"{s}\"; expected --json <path>, --check-targets or --core <n>\n", .{argument});
             return error.UnknownArgument;
@@ -139,13 +133,7 @@ pub fn main(init: std.process.Init) !void {
     const gpa = init.gpa;
     const arena = init.arena.allocator();
     const options = try parseOptions(try init.minimal.args.toSlice(arena));
-    if (options.core) |core| {
-        machine.pinToCore(core, .thread) catch |err| {
-            std.debug.print("could not pin to core {d}: {t}\n", .{ core, err });
-            return err;
-        };
-        machine.raisePriority() catch |err| std.debug.print("pinned to core {d}, but could not raise the priority: {t}\n", .{ core, err });
-    }
+    if (options.core) |core| try machine.pinAndRaisePriority(core);
 
     var measurements: [scenarios.Scenarios.len]Measurement = undefined;
     inline for (scenarios.Scenarios, &measurements) |Scenario, *measurement| measurement.* = try measure(Scenario, io, gpa);
@@ -165,8 +153,8 @@ fn printMeasurements(out: *Io.Writer, measurements: []const Measurement) !bool {
     try out.print("{s:<26} {s:>8} {s:>10} {s:>10} {s:>7} {s:>11} {s:>11} {s:>11} {s:>8} {s:>13} {s:>10}\n", .{ "scenario", "commands", "rectangles", "glyphs", "batches", "build min", "build med", "build p95", "ns/prim", "build budget", "one batch" });
     for (measurements) |measurement| {
         const primitive_count = sum(measurement.kinds);
-        const per_primitive = @as(f64, @floatFromInt(measurement.min_ns)) / @as(f64, @floatFromInt(@max(1, primitive_count)));
-        const met_time = measurement.min_ns <= measurement.target_ns;
+        const per_primitive = @as(f64, @floatFromInt(measurement.spread.min_ns)) / @as(f64, @floatFromInt(@max(1, primitive_count)));
+        const met_time = measurement.spread.min_ns <= measurement.target_ns;
         const one_batch = measurement.batches == 1;
         if (!met_time or !one_batch) missed = true;
         var budget_buffer: [32]u8 = undefined;
@@ -177,9 +165,9 @@ fn printMeasurements(out: *Io.Writer, measurements: []const Measurement) !bool {
             measurement.kinds.get(.rectangle),
             measurement.kinds.get(.glyph),
             measurement.batches,
-            microseconds(measurement.min_ns),
-            microseconds(measurement.median_ns),
-            microseconds(measurement.p95_ns),
+            microseconds(measurement.spread.min_ns),
+            microseconds(measurement.spread.median_ns),
+            microseconds(measurement.spread.p95_ns),
             per_primitive,
             budget,
             if (one_batch) "ok" else "MISS",
@@ -208,7 +196,7 @@ fn writeJson(io: Io, path: []const u8, measurements: []const Measurement) !void 
     const writer = &file_writer.interface;
     try writer.writeAll("{\n");
     for (measurements, 0..) |measurement, index| {
-        try writer.print("  \"{s}, build\": {d}{s}\n", .{ measurement.name, measurement.min_ns, if (index + 1 < measurements.len) "," else "" });
+        try writer.print("  \"{s}, build\": {d}{s}\n", .{ measurement.name, measurement.spread.min_ns, if (index + 1 < measurements.len) "," else "" });
     }
     try writer.writeAll("}\n");
     try writer.flush();

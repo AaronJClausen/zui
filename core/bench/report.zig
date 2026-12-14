@@ -1,11 +1,16 @@
 const std = @import("std");
 const Io = std.Io;
 const machine = @import("machine.zig");
+const counters = @import("counters.zig");
 
 const reference_scenario = "4096 boxes, depth 8";
 const flagged_count = 5;
 
-const counter_suffixes = [_][]const u8{ ", cycles", ", instructions", ", branch misses", ", L1D read misses", ", LL misses" };
+const counter_suffixes = blk: {
+    var suffixes: [counters.event_count][]const u8 = undefined;
+    for (std.enums.values(counters.Event), &suffixes) |event, *suffix| suffix.* = std.fmt.comptimePrint(", {s}", .{event.label()});
+    break :blk suffixes;
+};
 
 const Results = struct {
     machine: machine.Machine,
@@ -101,6 +106,15 @@ fn isCounter(key: []const u8) bool {
         if (std.mem.endsWith(u8, key, suffix)) return true;
     }
     return false;
+}
+
+test "every counter's key is dropped, and a phase's key is not" {
+    for (std.enums.values(counters.Event)) |event| {
+        var key_buffer: [64]u8 = undefined;
+        const key = try std.fmt.bufPrint(&key_buffer, "{s}, {s}", .{ reference_scenario, event.label() });
+        try std.testing.expect(isCounter(key));
+    }
+    try std.testing.expect(!isCounter(reference_scenario ++ ", declare"));
 }
 
 fn referenceTimeOfSamePhase(times: *const std.json.ArrayHashMap(u64), key: []const u8) ?u64 {

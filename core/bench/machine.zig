@@ -185,6 +185,25 @@ pub fn raisePriority() PriorityError!void {
     }
 }
 
+/// Pins only this thread: on Windows the threads a benchmark starts still run
+/// on every core, while on Linux they inherit the pin. A priority that is
+/// denied is reported and the run goes on.
+pub fn pinAndRaisePriority(core: u32) PinError!void {
+    pinToCore(core, .thread) catch |err| {
+        std.debug.print("could not pin to core {d}: {t}\n", .{ core, err });
+        return err;
+    };
+    raisePriority() catch |err| std.debug.print("pinned to core {d}, but could not raise the priority: {t}\n", .{ core, err });
+}
+
+/// The core number that follows a benchmark's `--core`.
+pub fn parseCoreArgument(text: []const u8) error{InvalidArgument}!u32 {
+    return std.fmt.parseInt(u32, text, 10) catch {
+        std.debug.print("--core needs a core number, got \"{s}\"\n", .{text});
+        return error.InvalidArgument;
+    };
+}
+
 pub fn logicalCpuCount() u32 {
     return @intCast(std.Thread.getCpuCount() catch 1);
 }

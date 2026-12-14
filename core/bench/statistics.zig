@@ -123,6 +123,24 @@ pub fn percentile(sorted: []const u64, fraction: f64) u64 {
     return sorted[position];
 }
 
+/// The fastest, the median and the 95th percentile of a run's sorted
+/// times, and whether they fall into two clusters.
+pub const Spread = struct {
+    min_ns: u64,
+    median_ns: u64,
+    p95_ns: u64,
+    clusters: ?Clusters,
+
+    pub fn of(sorted: []const u64) Spread {
+        return .{
+            .min_ns = sorted[0],
+            .median_ns = sorted[sorted.len / 2],
+            .p95_ns = percentile(sorted, 0.95),
+            .clusters = twoClusters(sorted),
+        };
+    }
+};
+
 pub const Clusters = struct {
     lower_median: u64,
     upper_median: u64,

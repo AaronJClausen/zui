@@ -47,21 +47,7 @@ fn ShapingText(comptime thread_safe: bool) type {
     };
 }
 
-const Spread = struct {
-    min_ns: u64,
-    median_ns: u64,
-    p95_ns: u64,
-    clusters: ?statistics.Clusters,
-
-    fn of(sorted: []const u64) Spread {
-        return .{
-            .min_ns = sorted[0],
-            .median_ns = sorted[sorted.len / 2],
-            .p95_ns = statistics.percentile(sorted, 0.95),
-            .clusters = statistics.twoClusters(sorted),
-        };
-    }
-};
+const Spread = statistics.Spread;
 
 const Measurement = struct {
     name: []const u8,
@@ -560,10 +546,7 @@ fn parseOptions(arena: std.mem.Allocator, arguments: []const [:0]const u8) !Opti
             options.check_targets = true;
         } else if (std.mem.eql(u8, argument, "--core") and has_value) {
             index += 1;
-            options.core = std.fmt.parseInt(u32, arguments[index], 10) catch {
-                std.debug.print("--core needs a core number, got \"{s}\"\n", .{arguments[index]});
-                return error.InvalidArgument;
-            };
+            options.core = try machine.parseCoreArgument(arguments[index]);
         } else if (std.mem.eql(u8, argument, "--machine-json") and has_value) {
             index += 1;
             options.machine_json_path = arguments[index];
@@ -752,7 +735,7 @@ pub fn main(init: std.process.Init) !void {
     var counter_group: ?counters.Group = if (options.counters) try openCounters() else null;
     defer if (counter_group) |*group| group.close();
     if (counter_group) |*group| layout.counter_group = group;
-    if (options.core) |core| try pinAndRaisePriority(core);
+    if (options.core) |core| try machine.pinAndRaisePriority(core);
     if (options.machine_json_path) |path| try writeMachineJson(io, arena, path, options.core);
 
     var runs: [entries.len]?Run = @splat(null);
@@ -896,16 +879,6 @@ fn printClusterWarning(out: *Io.Writer, name: []const u8, phase: []const u8, spr
         microseconds(clusters.upper_median),
         clusters.upper_share * 100,
     });
-}
-
-/// Pins only this thread: on Windows the threads the parallel scenarios
-/// start still run on every core, while on Linux they inherit the pin.
-fn pinAndRaisePriority(core: u32) !void {
-    machine.pinToCore(core, .thread) catch |err| {
-        std.debug.print("could not pin to core {d}: {t}\n", .{ core, err });
-        return err;
-    };
-    machine.raisePriority() catch |err| std.debug.print("pinned to core {d}, but could not raise the priority: {t}\n", .{ core, err });
 }
 
 fn writeMachineJson(io: Io, arena: std.mem.Allocator, path: []const u8, core: ?u32) !void {
