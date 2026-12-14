@@ -32,4 +32,10 @@ if it passes, say why in the item and close it.
 
 **Spec.** §16.8.
 
-**Status.** Not started. Opened 2026-12-12.
+**Status.** Done: `opensWithDlopen` in each package's
+`src/dynamic_loader.zig` decides both the library's name and
+`link_libc`, so libc is linked on Linux, FreeBSD, NetBSD, OpenBSD and
+DragonFly, where it was linked on Linux alone.
+`zig build check -Dtarget=x86_64-freebsd` passed in both packages before
+and after, since `check` does not link: the defect showed only at link
+time, which was not exercised.

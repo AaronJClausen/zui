@@ -173,7 +173,6 @@ last package has landed.
 | `16-defects:52-colored-text-overflow` | `apps/tour/src/kit.zig` | | |
 | `16-defects:53-sort-columns` | `apps/profile/` | | |
 | `16-defects:54-dropped-environment` | `apps/review/` | | |
-| `16-defects:55-bsd-loader-libc` | `gpu/vulkan/`, `gpu/gl/` | | |
 | `16-defects:56-validation-log-race` | `gpu/vulkan/` | | |
 | `16-defects:57-chamfer-inset-copy` | `draw/src/` | | |
 | `16-defects:58-shared-message` | `gpu/`, `gpu/gl/`, `gpu/vulkan/`, `gpu/direct3d/`, `gpu/webgl/` | | |

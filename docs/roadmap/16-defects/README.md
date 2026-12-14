@@ -80,7 +80,6 @@ slices it then.
 | `16-defects:52-colored-text-overflow` Formatted text past its buffer keeps what fits | not started |
 | `16-defects:53-sort-columns` The profile viewer's sort columns follow their tables | not started |
 | `16-defects:54-dropped-environment` The review drops exactly the environment it sets | not started |
-| `16-defects:55-bsd-loader-libc` The Vulkan and OpenGL backends build on the BSDs | not started |
 | `16-defects:56-validation-log-race` The Vulkan validation log is safe from a producer's thread | not started |
 | `16-defects:57-chamfer-inset-copy` The CPU reference takes the chamfer inset from the scene builder | not started |
 | `16-defects:58-shared-message` One failure message for every GPU backend | not started |
