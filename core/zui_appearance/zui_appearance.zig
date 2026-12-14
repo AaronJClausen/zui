@@ -215,10 +215,12 @@ pub fn State(comptime Tokens: type) type {
         /// The designs past `most_designs_listed`.
         unlisted_designs: usize = 0,
         resolved_design: ?usize = null,
+        resolved_typefaces: ?*const zui.design.Typefaces = null,
         system_reduced_motion: bool = false,
         reduced_motion_sent: ?bool = null,
 
-        /// Resolves the tokens when the preferences or the design changed.
+        /// Resolves the tokens when the preferences, the design or the
+        /// `typefaces` pointer changed.
         /// Call it each frame before declaring anything drawn with them.
         pub fn follow(self: *Self, environment: *const zui.Environment) Followed {
             var followed: Followed = .{ .resolved = false };
@@ -231,10 +233,11 @@ pub fn State(comptime Tokens: type) type {
             const system = self.systemEnvironment(environment);
             const preferences: zui_design.Preferences = .from(&system, self.choices);
             const design_index = self.designIndex();
-            const unchanged = self.preferences != null and std.meta.eql(self.preferences.?, preferences) and self.resolved_design == design_index;
+            const unchanged = self.preferences != null and std.meta.eql(self.preferences.?, preferences) and self.resolved_design == design_index and self.resolved_typefaces == self.typefaces;
             if (unchanged) return followed;
             self.preferences = preferences;
             self.resolved_design = design_index;
+            self.resolved_typefaces = self.typefaces;
             var resolved_design = self.designs[design_index];
             if (self.typefaces) |typefaces| resolved_design.type.typefaces = typefaces;
             _ = zui_design.resolve(resolved_design, preferences, &self.tokens);

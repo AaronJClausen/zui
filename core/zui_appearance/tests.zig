@@ -441,6 +441,27 @@ test "follow resolves the tokens only when the choices, the environment or the d
     try testing.expectEqual(compact_design.spacing.get(.compact).control_heights.get(.medium), app.state.tokens.control_heights.get(.medium));
 }
 
+test "a change of typefaces alone resolves the tokens again" {
+    const Themed = App(.alone, &.{.face});
+    var fixture: Fixture = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    var app: Themed = .{};
+    const first: zui.design.Typefaces = .initFill(@as(?zui.design.Typeface, .{ .fonts = .{ .regular = 1, .strong = 1, .monospace = 1 } }));
+    const second: zui.design.Typefaces = .initFill(@as(?zui.design.Typeface, .{ .fonts = .{ .regular = 2, .strong = 2, .monospace = 2 } }));
+    app.state.typefaces = &first;
+    _ = try driver.frame(&app, Themed.declare, &.{});
+    try testing.expectEqual(1, app.resolves);
+    try testing.expectEqual(@as(u16, 1), app.state.tokens.text_styles.get(.body).font);
+    app.state.typefaces = &second;
+    _ = try driver.frame(&app, Themed.declare, &.{});
+    try testing.expectEqual(2, app.resolves);
+    try testing.expectEqual(@as(u16, 2), app.state.tokens.text_styles.get(.body).font);
+    _ = try driver.frame(&app, Themed.declare, &.{});
+    try testing.expectEqual(2, app.resolves);
+}
+
 test "an application's words replace the English a field at a time" {
     const Themed = App(.row, &.{.theme});
     var fixture: Fixture = .{};
