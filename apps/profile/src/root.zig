@@ -800,8 +800,12 @@ const ZoneRows = struct {
     }
 };
 
-/// Indexes `zone_columns`; keep the order.
-const ZoneColumn = enum(usize) { name, thread, count, total, self, median, p95, max, misses };
+fn columnOf(comptime columns: anytype, comptime text: anytype) usize {
+    inline for (columns, 0..) |column, index| {
+        if (column.text == &text) return index;
+    }
+    @compileError("no column draws its cells with that function");
+}
 
 const zone_columns = [_]Column(report_file.Zone){
     .{ .title = "Zone", .text = zoneName, .sortable = false },
@@ -855,15 +859,15 @@ fn zoneMisses(zone: *const report_file.Zone, buffer: *[zui_widgets_data.cell_tex
 pub fn sortZones(zones: []const report_file.Zone, order: []u16, sort: zui_widgets_data.Sort) void {
     const Context = struct {
         zones: []const report_file.Zone,
-        column: ZoneColumn,
+        column: usize,
         descending: bool,
 
         fn key(context: @This(), index: u16) f64 {
             const zone = context.zones[index];
             return switch (context.column) {
-                .count => @floatFromInt(zone.count),
-                .self => zone.self_ms,
-                .misses => zone.missesPerKiloInstruction() orelse -1,
+                columnOf(&zone_columns, zoneCount) => @floatFromInt(zone.count),
+                columnOf(&zone_columns, zoneSelf) => zone.self_ms,
+                columnOf(&zone_columns, zoneMisses) => zone.missesPerKiloInstruction() orelse -1,
                 else => zone.total_ms,
             };
         }
@@ -874,7 +878,7 @@ pub fn sortZones(zones: []const report_file.Zone, order: []u16, sort: zui_widget
             return if (context.descending) first > second else first < second;
         }
     };
-    const column: ZoneColumn = if (sort.column) |chosen| @enumFromInt(chosen) else .total;
+    const column = sort.column orelse columnOf(&zone_columns, zoneTotal);
     const descending = if (sort.column == null) true else sort.descending;
     std.sort.pdq(u16, order, Context{ .zones = zones, .column = column, .descending = descending }, Context.lessThan);
 }
@@ -891,9 +895,6 @@ const FunctionRows = struct {
         return rows.functions[rows.order[index]];
     }
 };
-
-/// Indexes `function_columns`; keep the order.
-const FunctionColumn = enum(usize) { function, location, samples, share, self_share, count };
 
 const function_columns = [_]Column(report_file.Function){
     .{ .title = "Function", .text = functionName, .width = 240, .sortable = false },
@@ -934,15 +935,15 @@ fn functionCount(function: *const report_file.Function, buffer: *[zui_widgets_da
 pub fn sortFunctions(functions: []const report_file.Function, order: []u16, sort: zui_widgets_data.Sort) void {
     const Context = struct {
         functions: []const report_file.Function,
-        column: FunctionColumn,
+        column: usize,
         descending: bool,
 
         fn key(context: @This(), index: u16) f64 {
             const function = context.functions[index];
             return switch (context.column) {
-                .share => function.share,
-                .self_share => function.self_share,
-                .count => if (function.count) |calls| @floatFromInt(calls) else -1,
+                columnOf(&function_columns, functionShare) => function.share,
+                columnOf(&function_columns, functionSelfShare) => function.self_share,
+                columnOf(&function_columns, functionCount) => if (function.count) |calls| @floatFromInt(calls) else -1,
                 else => @floatFromInt(function.samples),
             };
         }
@@ -953,7 +954,7 @@ pub fn sortFunctions(functions: []const report_file.Function, order: []u16, sort
             return if (context.descending) first > second else first < second;
         }
     };
-    const column: FunctionColumn = if (sort.column) |chosen| @enumFromInt(chosen) else .samples;
+    const column = sort.column orelse columnOf(&function_columns, functionSamples);
     const descending = if (sort.column == null) true else sort.descending;
     std.sort.pdq(u16, order, Context{ .functions = functions, .column = column, .descending = descending }, Context.lessThan);
 }
