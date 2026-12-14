@@ -23,7 +23,8 @@ https://github.com/AaronJClausen/zui/tree/main/plugins/zui/guides.
    images, say so, and rely on `zig build test`.
 3. Fix the worst problem at its cause: the seeds, the kit or the
    arrangement, before the one screen.
-4. Draw and look again, until a pass finds nothing.
+4. Draw and look again. Stop when a pass finds nothing, or after three
+   passes, and report what is left.
 
 A project without the `look` step can take `src/look.zig` and
 `src/harness.zig` from zui's `examples/template/`.
