@@ -582,6 +582,66 @@ test "a dropdown that wraps its label fits a narrow room by growing taller, and 
     try testing.expect(wrapped.height > unwrapped.height);
 }
 
+const Steady = struct {
+    const id: zui.Id = .of("steady");
+    const labels = [_][]const u8{ "Hourly", "Daily", "Weekly, on weekdays" };
+    choice: usize = 0,
+    column: f32 = 400,
+    width: zui.Sizing = .fit,
+
+    fn declare(app: *Steady, ui: *Ui) void {
+        ui.open(.{ .layout = .{ .sizing = .{ .width = .fixed(app.column) } } });
+        defer ui.close();
+        _ = widgets.dropdown(ui, id, &app.choice, &labels, .{ .width = app.width });
+    }
+
+    fn fieldWidth(fixture: *Fixture(Ui), app: *Steady) !f32 {
+        _ = try fixture.driver.frame(app, declare, &.{});
+        return (try fixture.driver.frame(app, declare, &.{})).rectOf(id).?.width;
+    }
+};
+
+test "a dropdown is as wide as its widest option, whichever is chosen" {
+    var fixture: Fixture(Ui) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    var app: Steady = .{};
+    const first = try Steady.fieldWidth(&fixture, &app);
+    for (1..Steady.labels.len) |choice| {
+        app.choice = choice;
+        try testing.expectEqual(first, try Steady.fieldWidth(&fixture, &app));
+    }
+    app.choice = 0;
+    const shown = textCommand(try fixture.driver.frame(&app, Steady.declare, &.{}), "Hourly");
+    try testing.expect(shown != null);
+}
+
+test "a dropdown held to a narrow width cuts its label with an ellipsis and keeps that width for every option" {
+    var fixture: Fixture(Ui) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const narrow: f32 = 150;
+    var app: Steady = .{ .column = narrow, .width = .fitBetween(0, narrow) };
+    app.choice = 2;
+    try testing.expectEqual(narrow, try Steady.fieldWidth(&fixture, &app));
+    const frame = try fixture.driver.frame(&app, Steady.declare, &.{});
+    try testing.expect(textCommand(frame, Steady.labels[2]) == null);
+    var cut: ?[]const u8 = null;
+    for (frame.commands()) |command| {
+        if (command.payload == .text and std.mem.endsWith(u8, command.payload.text.content, "…")) cut = command.payload.text.content;
+    }
+    const shown = cut orelse return error.NoEllipsis;
+    try testing.expect(std.mem.startsWith(u8, Steady.labels[2], shown[0 .. shown.len - "…".len]));
+    try testing.expect(shown.len < Steady.labels[2].len + "…".len);
+
+    for ([_]usize{ 0, 1 }) |choice| {
+        app.choice = choice;
+        try testing.expectEqual(narrow, try Steady.fieldWidth(&fixture, &app));
+    }
+    app.width = .fixed(narrow);
+    try testing.expectEqual(narrow, try Steady.fieldWidth(&fixture, &app));
+}
+
 const Rooms = struct {
     const Room = enum { single, double, family_suite };
     const id: zui.Id = .of("room");
