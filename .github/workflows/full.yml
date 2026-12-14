@@ -115,6 +115,7 @@ jobs:
           - renderers/webgl
           - renderers/cpu
           - renderers/gpu
+          - renderers/terminal
           - profile
           - apps/profile
         leg: [tests ReleaseSafe, tests ReleaseFast]

@@ -65,6 +65,23 @@ def packages_of_full_matrix(full_workflow_text):
     return set(listed)
 
 
+def packages_with_a_job_of_their_own(push_workflow_text, package_directories):
+    block = re.search(r"^    outputs:\n((?:      .*\n)+)", push_workflow_text, re.MULTILINE)
+    output_names = re.findall(r"^      ([\w-]+):", block.group(1), re.MULTILINE) if block else []
+    return {
+        directory
+        for directory in package_directories
+        if directory.replace("/", "-") in output_names
+    }
+
+
+def packages_run_by_full_workflow(full_workflow_text):
+    run = packages_of_full_matrix(full_workflow_text)
+    run.update(re.findall(r"working-directory:\s+([\w/.-]+)\s*$", full_workflow_text, re.MULTILINE))
+    run.update(re.findall(r'name:\s+"([\w/.-]+):', full_workflow_text))
+    return run
+
+
 def packages_without_a_job(workflow_text, package_directories):
     named = packages_named_by_workflow(workflow_text)
     return [
@@ -215,6 +232,28 @@ class PushListsAndFullMatrixAgree(unittest.TestCase):
         full_workflow_text = "      matrix:\n        package:\n          - apps/tour\n          - gpu\n        leg: [tests]\n"
         missing = packages_of_push_lists(push_workflow_text) - packages_of_full_matrix(full_workflow_text)
         self.assertEqual(sorted(missing), ["themes"])
+
+    def test_every_package_with_a_job_of_its_own_is_run_by_the_full_workflow(self):
+        push_workflow_text = (REPOSITORY_ROOT / ".github/workflows/ci.yml").read_text()
+        full_workflow_text = (REPOSITORY_ROOT / ".github/workflows/full.yml").read_text()
+        manifests = git(REPOSITORY_ROOT, "ls-files", "*/build.zig.zon").split()
+        directories = sorted(str(pathlib.PurePosixPath(manifest).parent) for manifest in manifests)
+        own_job = packages_with_a_job_of_their_own(push_workflow_text, directories)
+        self.assertGreater(len(own_job), 5)
+        self.assertEqual(sorted(own_job - packages_run_by_full_workflow(full_workflow_text)), [])
+
+    def test_a_package_with_a_job_of_its_own_missing_from_the_full_workflow_is_found(self):
+        push_workflow_text = (
+            "jobs:\n  changes:\n    outputs:\n      base: x\n      core: x\n"
+            "      renderers-terminal: x\n      hosts-native: x\n    steps:\n"
+        )
+        full_workflow_text = (
+            "      matrix:\n        package:\n          - draw\n        leg: [tests]\n"
+            "    defaults:\n      run:\n        working-directory: hosts/native\n"
+        )
+        directories = ["core", "draw", "hosts/native", "renderers/terminal"]
+        own_job = packages_with_a_job_of_their_own(push_workflow_text, directories)
+        self.assertEqual(sorted(own_job - packages_run_by_full_workflow(full_workflow_text)), ["core", "renderers/terminal"])
 
 
 if __name__ == "__main__":
