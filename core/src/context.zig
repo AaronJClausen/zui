@@ -192,15 +192,19 @@ pub const Diagnostics = struct {
         return self.exceeded.count() == 0 and self.duplicate_ids == 0 and !self.unbalanced and self.refused_publishes == 0 and !self.unordered_contexts;
     }
 
-    /// For applications that would rather stop than draw what fit.
+    /// For applications that would rather stop than draw what fit. Fails
+    /// exactly when `ok` is false: `error.CapacityExceeded` for a limit, a
+    /// refused publish or unordered contexts, then `error.UnbalancedTree`,
+    /// then `error.DuplicateId`.
     ///
     /// ```zig
     /// const frame = ui.endFrame();
     /// try frame.diagnostics.check();
     /// ```
-    pub fn check(self: Diagnostics) error{ CapacityExceeded, UnbalancedTree }!void {
+    pub fn check(self: Diagnostics) error{ CapacityExceeded, UnbalancedTree, DuplicateId }!void {
         if (self.exceeded.count() != 0 or self.refused_publishes != 0 or self.unordered_contexts) return error.CapacityExceeded;
         if (self.unbalanced) return error.UnbalancedTree;
+        if (self.duplicate_ids != 0) return error.DuplicateId;
     }
 
     fn addRefusals(self: *Diagnostics, source_name: [*:0]const u8, refused: u32) void {

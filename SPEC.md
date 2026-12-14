@@ -586,7 +586,10 @@ sweeps the frame with `features.safety_sweeps` (§20.1), settles source
 demand (§14.5), and returns the frame. **It always returns a usable
 frame.** If a limit was exceeded, the part that fit was laid out, and
 `frame.diagnostics` says what to raise; an application that wants an
-error writes `try frame.diagnostics.check()`.
+error writes `try frame.diagnostics.check()`, which fails exactly when
+`diagnostics.ok()` is false: `error.CapacityExceeded` for a limit, a
+refused publish or unordered stacking contexts, `error.UnbalancedTree`
+for an unbalanced tree, and `error.DuplicateId` for a duplicate id.
 
 ```zig
 pub const Frame = struct {
@@ -6303,6 +6306,10 @@ per frame, with full context.
 
 With `-Dzui-debug`, ids keep their names, so messages read
 `zui: duplicate id "save" (0x…) in one frame`.
+
+Each "reported" above is a `Diagnostics` field that `check()` turns into
+an error (§6.5): `error.UnbalancedTree` for an unbalanced tree and
+`error.DuplicateId` for a duplicate id.
 
 ### 17.2 Limits
 

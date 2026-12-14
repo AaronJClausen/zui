@@ -392,4 +392,38 @@ test "release builds count duplicate ids" {
     const frame = ui.endFrame();
     defer ui.release(frame);
     try testing.expectEqual(@as(u16, 1), frame.diagnostics.duplicate_ids);
+    try testing.expect(!frame.diagnostics.ok());
+    try testing.expectError(error.DuplicateId, frame.diagnostics.check());
+}
+
+test "Diagnostics.check fails exactly when ok is false" {
+    const Diagnostics = zui.Diagnostics;
+    try testing.expect((Diagnostics{}).ok());
+    try (Diagnostics{}).check();
+
+    var exceeded: Diagnostics = .{};
+    exceeded.exceeded.insert(.max_elements);
+    const refused: Diagnostics = .{ .refused_publishes = 1 };
+    const unordered: Diagnostics = .{ .unordered_contexts = true };
+    for ([_]Diagnostics{ exceeded, refused, unordered }) |diagnostics| {
+        try testing.expect(!diagnostics.ok());
+        try testing.expectError(error.CapacityExceeded, diagnostics.check());
+    }
+
+    const unbalanced: Diagnostics = .{ .unbalanced = true };
+    try testing.expect(!unbalanced.ok());
+    try testing.expectError(error.UnbalancedTree, unbalanced.check());
+
+    const duplicated: Diagnostics = .{ .duplicate_ids = 1 };
+    try testing.expect(!duplicated.ok());
+    try testing.expectError(error.DuplicateId, duplicated.check());
+
+    const not_failures: Diagnostics = .{
+        .lowered = .initFull(),
+        .clamped_colors = true,
+        .sorted_whole_frame = true,
+        .missing_icons = 3,
+    };
+    try testing.expect(not_failures.ok());
+    try not_failures.check();
 }
