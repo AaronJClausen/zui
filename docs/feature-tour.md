@@ -2866,8 +2866,11 @@ APCA's lightness contrast and WCAG 2's ratio at once: Lc 75 and 4.5:1
 for text, Lc 45 and 3:1 for icons, state outlines and the focus ring,
 and more at high contrast. At comptime, a design whose own seeds or
 pages miss a target fails to compile with a message naming the pair, the
-scheme and the lightness that would pass. At run time, a color the user
-chose, such as the accent, is moved until it passes, and `resolve`
+scheme and the lightness that would pass. This holds with contrast and
+transparency at an end of their dials and on the design's own page;
+between a dial's ends, or on a page the user chose, a miss is repaired
+and returned in `Repairs` even at comptime. At run time, a color the
+user chose, such as the accent, is moved until it passes, and `resolve`
 returns each move in `Repairs`.
 
 Under simulated protanopia, deuteranopia, tritanopia and achromatopsia,
