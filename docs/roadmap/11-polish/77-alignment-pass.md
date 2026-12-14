@@ -11,6 +11,15 @@ that has one clean answer falls short of it, and fixes it.
 - The number stepper's signs are off center
   (`16-defects:81-stepper-glyph-centering`); the owner expects more of
   the kind, unlisted.
+- The calendar's previous and next buttons (`zui_widgets_data.zig`,
+  `calendarNavigation`) draw the text glyphs `<` and `>` (`look.glyph`)
+  centered by their line box, not through `Widgets.icon`, so their ink
+  is off center as the stepper's was. `zui.design.Icon` has
+  `chevron_right` but no `chevron_left`, so the fix adds that icon and
+  its `zui_icons.tabler` entry, then draws both arrows with
+  `Widgets.icon`. The other single-symbol buttons of `zui_widgets_data`
+  (the dropdown, tree and sort indicators, the drop zone arrow) already
+  draw through `Widgets.icon`.
 - `zui_design.permutations` (`core/zui_design/permutations.zig:268`)
   already walks a component's axes, `spacing`, `text_scale` and
   `direction` among them, for the review; the audit (`11-polish`'s

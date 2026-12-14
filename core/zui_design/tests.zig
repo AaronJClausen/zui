@@ -1388,6 +1388,8 @@ const lettered_icons: design.IconSet = .{ .codepoints = .init(.{
     .arrow_down = '_',
     .broken_image = '#',
     .spinner = '@',
+    .plus = '+',
+    .minus = '-',
 }) };
 
 fn harborWithIcons(font: ?u32, icons: ?design.IconSet) design.Design {

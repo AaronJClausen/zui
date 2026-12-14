@@ -5181,7 +5181,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 .decoration = decorationOf(Ui, container, ui.focused(id)),
                 .layout = .{ .sizing = .{ .height = .fitBetween(container.size[1], std.math.inf(f32)) }, .child_alignment = .{ .y = .center } },
             });
-            self.stepperButton(ui, decrement_id, .number_stepper_decrement, options.disabled or current <= options.min, "Decrease");
+            self.stepperButton(ui, decrement_id, .number_stepper_decrement, .minus, options.disabled or current <= options.min, "Decrease");
             var digits: [32]u8 = undefined;
             const text = if (entry.typed_len != 0) entry.typed[0..entry.typed_len] else formatNumber(&digits, value.*);
             ui.open(.{
@@ -5199,12 +5199,12 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             ui.text(text, value_style);
             if (options.unit.len != 0) ui.text(options.unit, singleLine(self.style(ui, .number_stepper_unit, state).text));
             ui.close();
-            self.stepperButton(ui, increment_id, .number_stepper_increment, options.disabled or current >= options.max, "Increase");
+            self.stepperButton(ui, increment_id, .number_stepper_increment, .plus, options.disabled or current >= options.max, "Increase");
             ui.close();
             return changed;
         }
 
-        fn stepperButton(self: Self, ui: *Ui, id: zui.Id, part: Part, disabled: bool, accessible_name: []const u8) void {
+        fn stepperButton(self: Self, ui: *Ui, id: zui.Id, part: Part, sign: zui.design.Icon, disabled: bool, accessible_name: []const u8) void {
             const look = self.style(ui, part, stateOf(ui, id, disabled));
             ui.open(.{
                 .id = id,
@@ -5215,7 +5215,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 .decoration = decorationOf(Ui, look, false),
                 .layout = .{ .sizing = .{ .width = .fixed(look.size[1]), .height = .fixed(look.size[1]) }, .child_alignment = .{ .x = .center, .y = .center } },
             });
-            ui.text(look.glyph, singleLine(look.text));
+            self.icon(ui, sign, look);
             ui.close();
         }
 

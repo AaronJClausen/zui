@@ -239,6 +239,8 @@ pub const Icon = enum {
     arrow_down,
     broken_image,
     spinner,
+    plus,
+    minus,
 };
 
 /// Each `Icon`'s codepoint in the font a design names in

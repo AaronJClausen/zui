@@ -162,3 +162,48 @@ test "a check box, a switch, a badge and a scroll thumb keep their size at large
         for (marks) |mark| try testing.expectEqual(regular_skin.zuiStyle(mark, .idle, &.{}).size, large_skin.zuiStyle(mark, .idle, &.{}).size);
     }
 }
+
+const stepper_icon_font = 7;
+const stepper_signs: zui.design.IconSet = signs: {
+    var set: zui.design.IconSet = .{ .codepoints = .initFill(0xe000) };
+    set.codepoints.set(.minus, 0xe001);
+    set.codepoints.set(.plus, 0xe002);
+    break :signs set;
+};
+
+const SteppedCount = struct {
+    widgets: Widgets,
+    count: u8 = 5,
+
+    fn declare(app: *SteppedCount, ui: *Ui) void {
+        _ = app.widgets.numberStepper(ui, Controls.ids.stepper, &app.count, .{ .max = 9 });
+    }
+};
+
+fn expectInkBoxCentered(frame: *const Ui.Frame, button: zui.Id, sign: []const u8) !void {
+    const sign_bounds = try lineOf(frame, sign);
+    const button_bounds = frame.rectOf(button) orelse return error.ControlNotDeclared;
+    try testing.expectApproxEqAbs(button_bounds.x + button_bounds.width / 2, sign_bounds.x + sign_bounds.width / 2, 0.5);
+    try testing.expectApproxEqAbs(button_bounds.y + button_bounds.height / 2, sign_bounds.y + sign_bounds.height / 2, 0.5);
+}
+
+test "a number stepper's signs are icons centered in their buttons at every spacing, text scale and direction" {
+    var design = zui_design.default;
+    design.icons = stepper_signs;
+    design.type.fonts.icons = stepper_icon_font;
+    for (std.enums.values(zui.design.Spacing)) |spacing| for ([_]f32{ 0.75, 1, 1.5, 2 }) |text_scale| for ([_]zui.ReadingDirection{ .left_to_right, .right_to_left }) |direction| {
+        errdefer std.debug.print("at {t} spacing, a text scale of {d}, {t}\n", .{ spacing, text_scale, direction });
+        var tokens: Tokens = .{};
+        _ = zui_design.resolve(design, .{ .factors = spacedAt(spacing), .text_scale = text_scale }, &tokens);
+        var text: Text = .{};
+        var ui: Ui = try .init(testing.allocator, testing.io, &text);
+        defer ui.deinit(testing.allocator);
+        var driver: zui_testing.Driver(Ui) = .{ .ui = &ui };
+        var app: SteppedCount = .{ .widgets = .{ .skin = .{ .tokens = &tokens } } };
+
+        const frame = try driver.frame(&app, SteppedCount.declare, &.{.{ .environment = .{ .direction = direction } }});
+        try expectInkBoxCentered(frame, Controls.ids.stepper.child("decrement"), "\u{e001}");
+        try expectInkBoxCentered(frame, Controls.ids.stepper.child("increment"), "\u{e002}");
+        try testing.expectEqual(0, frame.diagnostics.missing_icons);
+    };
+}

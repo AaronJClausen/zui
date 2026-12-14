@@ -103,6 +103,8 @@ pub const tabler: zui.design.IconSet = .{ .codepoints = .init(.{
     .arrow_down = codepoint(.arrow_down),
     .broken_image = codepoint(.photo_off),
     .spinner = codepoint(.loader_2),
+    .plus = codepoint(.plus),
+    .minus = codepoint(.minus),
 }) };
 
 test {
