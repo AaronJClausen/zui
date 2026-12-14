@@ -5,7 +5,7 @@ the days between them with gaps and a hard change of color. The range
 should read as one shape: its ends blending into the days between in
 color and outline, with no gap at any setting.
 
-**Grounding** (at `cf2c24dc`, from the owner's review of the tour on
+**Grounding** (at `e9467fb3`, from the owner's review of the tour on
 2026-12-14).
 
 - `calendar` (`core/zui_widgets_data/zui_widgets_data.zig:1508`) draws

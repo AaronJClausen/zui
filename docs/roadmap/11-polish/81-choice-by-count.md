@@ -5,7 +5,7 @@ a segmented control unless it has five or more options, or labels too
 long for the segments to fit, or segments that would look out of balance
 beside narrower controls in the same place.
 
-**Grounding** (at `cf2c24dc`, from the owner's review of the tour on
+**Grounding** (at `e9467fb3`, from the owner's review of the tour on
 2026-12-14).
 
 - `zui_appearance`'s `segments`

@@ -4,7 +4,7 @@ Buttons that move the calendar to today, to the selected day, and to the
 start or end of the range, each shown only when its target exists and is
 not already in view.
 
-**Grounding** (at `cf2c24dc`, from the owner's review of the tour on
+**Grounding** (at `e9467fb3`, from the owner's review of the tour on
 2026-12-14).
 
 - `CalendarOptions` has `today`

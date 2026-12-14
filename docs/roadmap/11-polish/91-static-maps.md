@@ -4,7 +4,7 @@ A map component that draws a region from geographic data, at a center
 and a zoom, with markers, lines and areas an application adds, and the
 attribution its data needs.
 
-**Grounding** (at `cf2c24dc`, from the owner's review of the tour on
+**Grounding** (at `e9467fb3`, from the owner's review of the tour on
 2026-12-14).
 
 - The tour's harbour map (`apps/tour/src/screens/harbour_map.zig`) is

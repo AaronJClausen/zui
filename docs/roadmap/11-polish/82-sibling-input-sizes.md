@@ -4,7 +4,7 @@ Inputs in one container, such as a column of settings, should take
 widths alike where they reasonably can, and above all keep their width
 from frame to frame.
 
-**Grounding** (at `cf2c24dc`, from the owner's review of the tour on
+**Grounding** (at `e9467fb3`, from the owner's review of the tour on
 2026-12-14).
 
 - `labeledRowWith` (used at `apps/tour/src/screens/settings.zig:166`)

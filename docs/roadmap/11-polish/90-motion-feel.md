@@ -5,7 +5,7 @@ How animations feel is a choice across the whole application: a style
 from which each animation's time follows by a label saying how long it
 is relative to the target. Reduced motion becomes a choice of degree.
 
-**Grounding** (at `cf2c24dc`, from the owner's review of the tour on
+**Grounding** (at `e9467fb3`, from the owner's review of the tour on
 2026-12-14).
 
 - Each kind of change has its own `SpringOptions` or tween in

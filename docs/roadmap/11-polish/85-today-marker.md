@@ -3,7 +3,7 @@
 The calendar's mark for today looks like a focus ring, and does not say
 what it means. Try several marks and choose one.
 
-**Grounding** (at `cf2c24dc`, from the owner's review of the tour on
+**Grounding** (at `e9467fb3`, from the owner's review of the tour on
 2026-12-14).
 
 - Today is `calendar_today`

@@ -6,7 +6,7 @@ and the window's title bar. The ticks do not take the design's corner
 shape, and the filled and empty halves of the track leave a gap beside a
 round thumb.
 
-**Grounding** (at `cf2c24dc`, from the owner's review of the tour on
+**Grounding** (at `e9467fb3`, from the owner's review of the tour on
 2026-12-14).
 
 - **The ticks float.** `sliderTicks`

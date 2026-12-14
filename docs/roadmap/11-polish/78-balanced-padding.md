@@ -4,7 +4,7 @@ Some containers' left and right padding differs from their top and
 bottom by more than looks balanced. A difference is fine; one this large
 is not.
 
-**Grounding** (at `cf2c24dc`, from the owner's review of the tour on
+**Grounding** (at `e9467fb3`, from the owner's review of the tour on
 2026-12-14).
 
 - Padding comes from the spacing tokens (`core/zui_design/`, SPEC.md

@@ -3,7 +3,7 @@
 Moving the calendar to a far date takes a click a month. The arrows
 stay, and the month and the year each get a picker of their own.
 
-**Grounding** (at `cf2c24dc`, from the owner's review of the tour on
+**Grounding** (at `e9467fb3`, from the owner's review of the tour on
 2026-12-14).
 
 - `calendar` (`core/zui_widgets_data/zui_widgets_data.zig:1508`) moves

@@ -3,7 +3,7 @@
 The − and + of the number stepper are drawn well right of their button's
 center, and a little low.
 
-**Grounding** (at `cf2c24dc`, from the owner's review of the tour on
+**Grounding** (at `e9467fb3`, from the owner's review of the tour on
 2026-12-14).
 
 - `stepperButton` (`core/zui_widgets/zui_widgets.zig:5207`) centers a

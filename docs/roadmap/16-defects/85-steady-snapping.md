@@ -5,7 +5,7 @@ with where it falls on the page: a toggle's thumb sits closer to one
 side of its track than the other, and a separator drawn with a border
 width above one pixel is thicker in one place than another.
 
-**Grounding** (at `cf2c24dc`, from the owner's review of the tour on
+**Grounding** (at `e9467fb3`, from the owner's review of the tour on
 2026-12-14).
 
 - `snap` (`core/src/emission.zig:424`) rounds each edge of a rectangle

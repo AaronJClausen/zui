@@ -4,7 +4,7 @@ The time picker offers more than one way in, so each user picks theirs:
 typing, plus and minus buttons, or scrolling columns of hours and
 minutes as a phone's.
 
-**Grounding** (at `cf2c24dc`, from the owner's review of the tour on
+**Grounding** (at `e9467fb3`, from the owner's review of the tour on
 2026-12-14).
 
 - `timePicker` (`core/zui_widgets_data/zui_widgets_data.zig:1760`) takes

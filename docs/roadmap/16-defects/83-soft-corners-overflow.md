@@ -3,7 +3,7 @@
 With the corner size `soft`, some containers get a radius so large that
 their children are drawn across the rounded edge, outside the border.
 
-**Grounding** (at `cf2c24dc`, from the owner's review of the tour on
+**Grounding** (at `e9467fb3`, from the owner's review of the tour on
 2026-12-14).
 
 - `cornerRadiusOf` (`core/zui_design/zui_design.zig:554`) gives `soft`

@@ -4,7 +4,7 @@ The closed part of a dropdown changes width with the option shown. It
 should be as wide as its widest option, or that option truncated where
 the room runs out, so it never moves.
 
-**Grounding** (at `cf2c24dc`, from the owner's review of the tour on
+**Grounding** (at `e9467fb3`, from the owner's review of the tour on
 2026-12-14).
 
 - `dropdown` (`core/zui_widgets/zui_widgets.zig:4058`) sizes its field

@@ -4,7 +4,7 @@ The static map, interactive: pan by drag and keys, zoom by pinch, wheel
 and keys with momentum, markers and areas that are hovered, focused and
 chosen, and tiles loaded as the view moves.
 
-**Grounding** (at `cf2c24dc`, from the owner's review of the tour on
+**Grounding** (at `e9467fb3`, from the owner's review of the tour on
 2026-12-14).
 
 - Stage 7's gestures arbitrate pan, zoom and momentum, a pinch inside a

@@ -6,7 +6,7 @@ daylight saving and time zones far wider than their sun, as China's.
 Beside the date picker it shows that date's daylight; for travel, it
 shows the time here and there.
 
-**Grounding** (at `cf2c24dc`, from the owner's review of the tour on
+**Grounding** (at `e9467fb3`, from the owner's review of the tour on
 2026-12-14).
 
 - `zui_locale`'s formats take no time zone: "the application converts

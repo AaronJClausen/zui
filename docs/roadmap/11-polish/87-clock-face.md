@@ -4,7 +4,7 @@ The time picker gains a clock that shows the time chosen, with a sun or
 a moon for day or night, or a finer phase of the day: morning, day,
 twilight and night.
 
-**Grounding** (at `cf2c24dc`, from the owner's review of the tour on
+**Grounding** (at `e9467fb3`, from the owner's review of the tour on
 2026-12-14).
 
 - `timePicker` (`core/zui_widgets_data/zui_widgets_data.zig:1760`) is

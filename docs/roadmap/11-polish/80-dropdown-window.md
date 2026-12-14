@@ -5,7 +5,7 @@ opening it shows the options as one column sliding behind that window,
 the selected option in it, so choosing another slides the column until
 it sits there, with smooth slide and fade transitions.
 
-**Grounding** (at `cf2c24dc`, from the owner's review of the tour on
+**Grounding** (at `e9467fb3`, from the owner's review of the tour on
 2026-12-14).
 
 - `dropdown` (`core/zui_widgets/zui_widgets.zig:4058`) opens a popup

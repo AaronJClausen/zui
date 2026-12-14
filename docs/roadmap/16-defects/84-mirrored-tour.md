@@ -5,7 +5,7 @@ change seen is wrong: a segmented control's sliding indicator moves to
 the opposite end while its labels and hit regions stay where they were,
 so the selection shows on one option and a click lands on another.
 
-**Grounding** (at `cf2c24dc`, from the owner's review of the tour on
+**Grounding** (at `e9467fb3`, from the owner's review of the tour on
 2026-12-14).
 
 - The tour's setting is `settings.direction`

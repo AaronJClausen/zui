@@ -4,7 +4,7 @@ A hovered or selected item in an open dropdown has a corner radius that
 does not match the list around it: too round, too square, or not
 concentric with the list's corners.
 
-**Grounding** (at `cf2c24dc`, from the owner's review of the tour on
+**Grounding** (at `e9467fb3`, from the owner's review of the tour on
 2026-12-14).
 
 - `dropdown` (`core/zui_widgets/zui_widgets.zig:4058`) draws its items

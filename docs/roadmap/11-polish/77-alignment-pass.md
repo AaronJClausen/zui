@@ -5,7 +5,7 @@ depends on the settings. A pass over every component, at every zoom,
 text size, spacing and direction, finds each place where an alignment
 that has one clean answer falls short of it, and fixes it.
 
-**Grounding** (at `cf2c24dc`, from the owner's review of the tour on
+**Grounding** (at `e9467fb3`, from the owner's review of the tour on
 2026-12-14).
 
 - The number stepper's signs are off center
