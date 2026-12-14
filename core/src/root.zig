@@ -400,6 +400,7 @@ test {
     _ = @import("tests/corners.zig");
     _ = @import("tests/borders.zig");
     _ = @import("tests/focus_ring.zig");
+    _ = @import("tests/snapping.zig");
     _ = @import("tests/paths.zig");
     _ = @import("tests/service_calls.zig");
     _ = @import("tests/flattening.zig");
