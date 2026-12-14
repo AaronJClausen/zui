@@ -338,7 +338,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             const declared = widths[column_index];
             const drawn = if (ui.rectOf(id.indexedChild("column", column_index))) |rect| rect.width else column.width orelse column.least_width;
             const current = if (declared > 0) declared else drawn;
-            const toward_end: f32 = if (ui.environment().direction == .right_to_left) -1 else 1;
+            const toward_end: f32 = if (ui.mirrored()) -1 else 1;
             if (ui.pressed(handle_id)) {
                 if (ui.primaryPointer()) |pointer| {
                     if (state.resized_column_plus_one != column_index + 1) state.* = .{ .keyboard_row_plus_one = state.keyboard_row_plus_one, .range_anchor_plus_one = state.range_anchor_plus_one, .resized_column_plus_one = column_index + 1, .width_at_grab = current, .pointer_at_grab = pointer.position[0] };
@@ -498,7 +498,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
 
         fn treeKeys(ui: *Ui, comptime Node: type, roots: []const Node, options: TreeOptions(Node), state: *TreeState, found: *TreeWalk(Node).Found, result: *TreeResult) void {
             const Walk = TreeWalk(Node);
-            const mirrored = ui.environment().direction == .right_to_left;
+            const mirrored = ui.mirrored();
             for (ui.keyEvents()) |key_event| {
                 const node = found.node orelse return;
                 const only_cursor = key_event.modifiers.control or key_event.modifiers.super;
@@ -690,7 +690,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             if (ui.pressed(hit_id)) {
                 if (ui.primaryPointer()) |pointer| if (container) |rect| {
                     var reach = pointer.position[along] - (if (across) rect.x else rect.y);
-                    if (across and ui.environment().direction == .right_to_left) reach = rect.width - reach;
+                    if (across and ui.mirrored()) reach = rect.width - reach;
                     if (!state.dragging) {
                         state.dragging = true;
                         state.grab_offset_in_divider = reach - size.*;
@@ -699,7 +699,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                 };
             } else state.dragging = false;
             if (ui.adjusted(hit_id)) |steps| {
-                const toward_end: f32 = if (!across) -1 else if (ui.environment().direction == .right_to_left) -1 else 1;
+                const toward_end: f32 = if (!across) -1 else if (ui.mirrored()) -1 else 1;
                 size.* += toward_end * @as(f32, @floatFromInt(steps)) * keyboard_step;
             }
             const most = if (length) |room| room - thickness - options.least_pane_size else std.math.floatMax(f32);
@@ -1243,11 +1243,11 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
         fn colorPlaneInput(ui: *Ui, plane_id: zui.Id, picked: *zui_color.Oklch) void {
             if (ui.pressed(plane_id) or ui.clicked(plane_id)) if (ui.primaryPointer()) |pointer| if (ui.rectOf(plane_id)) |rect| {
                 var across = std.math.clamp((pointer.position[0] - rect.x) / @max(rect.width, 1), 0, 1);
-                if (ui.environment().direction == .right_to_left) across = 1 - across;
+                if (ui.mirrored()) across = 1 - across;
                 picked.chroma = across * plane_chroma_most;
                 picked.lightness = 1 - std.math.clamp((pointer.position[1] - rect.y) / @max(rect.height, 1), 0, 1);
             };
-            const mirrored: f32 = if (ui.environment().direction == .right_to_left) -1 else 1;
+            const mirrored: f32 = if (ui.mirrored()) -1 else 1;
             if (ui.focused(plane_id)) for (ui.keyEvents()) |key_event| switch (key_event.key) {
                 .right => picked.chroma += mirrored * chroma_key_step,
                 .left => picked.chroma -= mirrored * chroma_key_step,
@@ -1267,7 +1267,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
         fn colorStripInput(ui: *Ui, strip_id: zui.Id, value: *f32, most: f32, key_step: f32) void {
             if (ui.pressed(strip_id) or ui.clicked(strip_id)) if (ui.primaryPointer()) |pointer| if (ui.rectOf(strip_id)) |rect| {
                 var along = std.math.clamp((pointer.position[0] - rect.x) / @max(rect.width, 1), 0, 1);
-                if (ui.environment().direction == .right_to_left) along = 1 - along;
+                if (ui.mirrored()) along = 1 - along;
                 value.* = along * most;
             };
             if (actionSteps(ui, strip_id)) |steps| value.* += @as(f32, @floatFromInt(steps)) * key_step;
@@ -1356,7 +1356,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
         fn colorStrip(self: Self, ui: *Ui, strip_id: zui.Id, comptime part: zui_widgets.Part, width: f32, picked: zui_color.Oklch, kind: StripKind) void {
             const look = self.widgets.style(ui, part, ui.widgetState(strip_id));
             const track_height = look.size[1];
-            const mirrored = ui.environment().direction == .right_to_left;
+            const mirrored = ui.mirrored();
             ui.open(.{
                 .id = strip_id,
                 .focusable = true,
@@ -1551,7 +1551,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
         }
 
         fn calendarKeys(ui: *Ui, state: *CalendarState, options: CalendarOptions, chosen: *?i64) void {
-            const forward: i64 = if (ui.environment().direction == .right_to_left) -1 else 1;
+            const forward: i64 = if (ui.mirrored()) -1 else 1;
             for (ui.keyEvents()) |key_event| {
                 const cursor = Date.fromDayNumber(state.keyboard_day_number);
                 const column: i64 = weekColumn(cursor.weekday(), options.names.first_weekday);
@@ -1661,7 +1661,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                 if (ui.clicked(pickerCellId(id, state.view, cell)) and isPickerValueChoosable(state, options, value)) picked = value;
             }
             if (ui.focused(picker_id)) {
-                const forward: i64 = if (ui.environment().direction == .right_to_left) -1 else 1;
+                const forward: i64 = if (ui.mirrored()) -1 else 1;
                 for (ui.keyEvents()) |key_event| {
                     const cursor = state.picker_cursor;
                     const row_start = if (years) state.years_page_start + @divFloor(cursor - state.years_page_start, columns) * columns else @divFloor(cursor, columns) * columns;
@@ -2021,7 +2021,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                 .down => time.* = .fromMinutes(if (segment == .hour) @as(i32, time.minutesOfDay()) - unit else @divFloor(@as(i32, time.minutesOfDay()) + unit - 1, unit) * unit - unit),
                 .left, .right => {
                     const toward_other = (key_event.key == .right) == (segment == .hour);
-                    if (toward_other != (ui.environment().direction == .right_to_left)) ui.requestFocus(other_id);
+                    if (toward_other != ui.mirrored()) ui.requestFocus(other_id);
                     state.pending_digit_plus_one = 0;
                 },
                 else => {},
@@ -2140,7 +2140,8 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
         /// of the day as a sun or a moon and its name. Its hands move with
         /// the design's motion, the short way round midnight, and land at
         /// once under reduced motion; a context that does not draw transforms
-        /// shows the phase alone.
+        /// shows the phase alone. Right to left, the phase moves to the
+        /// face's other side, but the face itself never mirrors.
         ///
         /// ```zig
         /// data.clock(ui, .of("voyage.departs.clock"), app.departs_at, .{ .label = "Departs at" });
@@ -2171,7 +2172,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             ui.open(.{
                 .id = face_id,
                 .decoration = .{ .background = face.background, .border = face.border, .corner_radius = .all(diameter / 2) },
-                .layout = .{ .sizing = .{ .width = .fixed(diameter), .height = .fixed(diameter) } },
+                .layout = .{ .sizing = .{ .width = .fixed(diameter), .height = .fixed(diameter) }, .mirrored = .no },
             });
             const tick_color = self.widgets.style(ui, .time_separator, .idle).text.color;
             const tick = clock_tick_length * scale;

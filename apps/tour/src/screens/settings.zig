@@ -162,9 +162,12 @@ pub fn Using(comptime kit: type) type {
             var changed = zui_appearance.of(widgets).panel(ui, appearance_id, appearance_settings, shell.appearance);
 
             const group = widgets.groupBox(ui, .of("settings.display"), shell.message(.settings_display, .{}), .{ .description = shell.message(.settings_display_description, .{}) });
-            var direction = ui.environment().direction;
+            var direction = tour.layoutDirection();
             widgets.labeledRowWith(ui, shell.message(.settings_layout_direction, .{}), .{ .description = shell.message(.settings_layout_direction_description, .{}) });
-            if (widgets.segmented(ui, .of("settings.direction"), &direction, .{ .label = shell.message(.settings_layout_direction, .{}), .labels = shell.tagLabels(@TypeOf(direction), "settings_direction_", "") })) shell.changeEnvironment(.{ .direction = direction });
+            if (widgets.segmented(ui, .of("settings.direction"), &direction, .{ .label = shell.message(.settings_layout_direction, .{}), .labels = shell.tagLabels(@TypeOf(direction), "settings_direction_", "") })) {
+                tour.settings.layout_direction = direction;
+                shell.changeEnvironment(.{ .direction = direction });
+            }
             ui.close();
 
             widgets.labeledRowWith(ui, shell.message(.settings_map_rendering, .{}), .{ .description = shell.message(.settings_map_rendering_description, .{}), .divider_above = true });

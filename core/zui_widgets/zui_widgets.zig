@@ -4741,7 +4741,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             const bar_rect = ui.rectOf(bar_id) orelse return ui.requestFrame();
             const tab_rect = ui.rectOf(tab_id) orelse return ui.requestFrame();
             const look = self.style(ui, part, .idle);
-            const from_start = if (ui.environment().direction == .right_to_left)
+            const from_start = if (ui.mirrored())
                 (bar_rect.x + bar_rect.width) - (tab_rect.x + tab_rect.width)
             else
                 tab_rect.x - bar_rect.x;
@@ -5012,7 +5012,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             }
             const current_id = id.indexedChild(child_name, current);
             if (ui.navigated(current_id)) |direction| {
-                const mirrored = ui.environment().direction == .right_to_left;
+                const mirrored = ui.mirrored();
                 const forward: ?bool = switch (direction) {
                     .right => !mirrored,
                     .left => mirrored,
@@ -5144,8 +5144,9 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             return if (held == .decrement) -steps else steps;
         }
 
-        /// Edits the integer or float behind `value` between − and + buttons;
-        /// returns whether it changed.
+        /// Edits the integer or float behind `value` between − and + buttons,
+        /// which swap sides right to left while the number and its unit still
+        /// read left to right; returns whether it changed.
         ///
         /// ```zig
         /// _ = widgets.numberStepper(ui, .of("nights"), &booking.nights, .{ .min = 1, .max = 30, .unit = "nights", .label = "Nights" });
@@ -5245,6 +5246,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                     .padding = shown.padding,
                     .child_gap = shown.padding.left,
                     .child_alignment = .{ .x = .center, .y = .center },
+                    .mirrored = .no,
                 },
             });
             ui.text(text, value_style);
@@ -6870,7 +6872,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
         /// frame it takes the side with more room.
         fn placeBeside(ui: *const Ui, anchor_id: zui.Id, panel_id: zui.Id, placement: Placement, gap: f32, alignment: Alignment) Beside {
             const viewport = ui.viewport();
-            const mirrored = ui.environment().direction == .right_to_left;
+            const mirrored = ui.mirrored();
             const preferred: Side = switch (placement) {
                 .below => .below,
                 .above => .above,

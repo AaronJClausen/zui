@@ -1955,6 +1955,40 @@ test "a clock at each hour turns its hour hand by the hours since 12 and its min
     }
 }
 
+fn clockFacePieces(frame: anytype, face: zui.Rect, pieces: *[16]zui.Rect) ![]const zui.Rect {
+    var count: usize = 0;
+    for (frame.commands()) |command| {
+        if (command.payload != .rectangle) continue;
+        const bounds = command.bounds;
+        const inside = bounds.x >= face.x and bounds.y >= face.y and bounds.x + bounds.width <= face.x + face.width and bounds.y + bounds.height <= face.y + face.height;
+        if (!inside or (bounds.width == face.width and bounds.height == face.height)) continue;
+        if (count == pieces.len) return error.TooManyPieces;
+        pieces[count] = .{ .x = bounds.x - face.x, .y = bounds.y - face.y, .width = bounds.width, .height = bounds.height };
+        count += 1;
+    }
+    return pieces[0..count];
+}
+
+test "right to left, a clock's phase moves to the other side of its face, and the face does not mirror" {
+    var placed: [2][16]zui.Rect = undefined;
+    var pieces: [2][]const zui.Rect = undefined;
+    for ([_]zui.ReadingDirection{ .left_to_right, .right_to_left }, 0..) |direction, run| {
+        var fixture: FixtureOf(TurningUi) = .{};
+        try fixture.init();
+        defer fixture.deinit();
+        var dial: Dial = .{ .id = .of("dial"), .time = .{ .hour = 3, .minute = 0 } };
+        _ = try fixture.driver.frame(&dial, Dial.declare, &.{.{ .environment = .{ .direction = direction } }});
+        const frame = try fixture.driver.frame(&dial, Dial.declare, &.{});
+        const face = frame.rectOf(dial.id.child("face")).?;
+        const symbol = frame.rectOf(dial.id.indexedChild("symbol", @intFromEnum(zui_widgets_data.DayPhase.night))).?;
+        try testing.expectEqual(direction == .right_to_left, symbol.x < face.x);
+        try expectSameTurn(0.25, (try handsOf(frame)).hour);
+        pieces[run] = try clockFacePieces(frame, face, &placed[run]);
+    }
+    try testing.expect(pieces[0].len >= 4);
+    try testing.expectEqualSlices(zui.Rect, pieces[0], pieces[1]);
+}
+
 test "a clock's hands turn the short way past midnight, and land at once under reduced motion" {
     var fixture: FixtureOf(TurningUi) = .{};
     try fixture.init();

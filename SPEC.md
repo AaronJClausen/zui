@@ -1039,6 +1039,7 @@ pub const Monitors = struct { count: u8 = 1, current: MonitorIndex = .first };
 pub const EnvironmentChange = union(enum) { theme: Environment.Theme, contrast: Environment.Contrast, ... };
 
 pub fn environment(self: *const Self) *const Environment
+pub fn mirrored(self: *const Self) bool   // the element open now, as layout will resolve its `mirrored`
 ```
 
 The environment is state the core keeps; `EnvironmentChange` events
@@ -1052,7 +1053,12 @@ the system's dark mode and an animation honors reduced motion.
 `ReadingDirection` holds only left to right and right to left, so it is
 not `Layout`'s `Direction`, which also flows top to bottom. An
 application on `zui_locale` declares its root's `mirrored` from the
-language it shows, which need not be the system's (§19.13.5).
+language it shows, which need not be the system's (§19.13.5). So a
+widget that places or steers by arithmetic of its own, a sliding thumb
+or the arrow keys of a calendar, never reads the environment's
+`direction`: it reads `mirrored()`, the innermost `mirrored` that is not
+`.inherit` among the open element and its ancestors, or else the
+environment's `direction`, so it mirrors exactly where its layout does.
 
 - **The settings are the user's.** The core's gestures read the double
   click, the drag threshold and the long press from here (§11.4), and

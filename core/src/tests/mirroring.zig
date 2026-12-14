@@ -256,3 +256,29 @@ test "a frame that cannot mirror leaves every element unmirrored" {
     try testing.expect(!frame.may_mirror);
     for (frame.flags[0..frame.element_count]) |flags| try testing.expect(!flags.mirrored and !flags.reversed);
 }
+
+test "mirrored() answers, while an element is open, as layout resolves it" {
+    var harness: support.Harness = .{};
+    try harness.init();
+    defer harness.deinit();
+
+    for ([_]bool{ false, true }) |environment_right_to_left| {
+        const ui = harness.beginEvents(if (environment_right_to_left) &right_to_left_environment else &left_to_right_environment);
+        try testing.expectEqual(environment_right_to_left, ui.mirrored());
+        ui.open(.{ .layout = .{ .direction = .right_to_left } });
+        try testing.expectEqual(environment_right_to_left, ui.mirrored());
+        ui.open(.{ .layout = .{ .mirrored = .yes } });
+        try testing.expect(ui.mirrored());
+        ui.open(.{});
+        try testing.expect(ui.mirrored());
+        ui.open(.{ .layout = .{ .mirrored = .no } });
+        try testing.expect(!ui.mirrored());
+        ui.close();
+        try testing.expect(ui.mirrored());
+        ui.close();
+        ui.close();
+        try testing.expectEqual(environment_right_to_left, ui.mirrored());
+        ui.close();
+        _ = try harness.end();
+    }
+}

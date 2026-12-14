@@ -66,6 +66,8 @@ pub const Settings = struct {
     units: Units = .{},
     performance_readout: PerformanceReadout = .status_bar,
     stress: Stress = .{},
+    /// Null follows the language shown.
+    layout_direction: ?zui.ReadingDirection = null,
 
     /// `settings` must stay put from here on.
     pub fn init(settings: *Settings) void {

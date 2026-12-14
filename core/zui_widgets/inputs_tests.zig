@@ -769,6 +769,44 @@ test "a segmented control slides its thumb to the chosen segment through the tog
     try testing.expectApproxEqAbs(frame.rectOf(Views.segment(2)).?.x, Views.thumbX(frame).?, 0.5);
 }
 
+const MirroredViews = struct {
+    view: Views.View = .map,
+    mirrored: zui.Mirrored = .inherit,
+
+    fn declare(app: *MirroredViews, ui: *DrawingUi) void {
+        ui.open(.{ .layout = .{ .mirrored = app.mirrored } });
+        _ = drawing_widgets.segmented(ui, Views.id, &app.view, .{ .label = "View" });
+        ui.close();
+    }
+};
+
+test "a segmented control's thumb, segments and arrow keys mirror together, by the element's mirroring rather than the environment's" {
+    const Case = struct { direction: zui.ReadingDirection, mirrored: zui.Mirrored, flows_right_to_left: bool };
+    const cases = [_]Case{
+        .{ .direction = .left_to_right, .mirrored = .yes, .flows_right_to_left = true },
+        .{ .direction = .right_to_left, .mirrored = .no, .flows_right_to_left = false },
+        .{ .direction = .right_to_left, .mirrored = .inherit, .flows_right_to_left = true },
+    };
+    for (cases) |case| {
+        var fixture: Fixture(DrawingUi) = .{};
+        try fixture.init();
+        defer fixture.deinit();
+        const driver = &fixture.driver;
+        var app: MirroredViews = .{ .mirrored = case.mirrored };
+        _ = try driver.frame(&app, MirroredViews.declare, &.{ .{ .environment = .{ .reduced_motion = true } }, .{ .environment = .{ .direction = case.direction } } });
+        const frame = try driver.frame(&app, MirroredViews.declare, &.{});
+        const first = frame.rectOf(Views.segment(0)).?;
+        const chosen = frame.rectOf(Views.segment(2)).?;
+        try testing.expectEqual(case.flows_right_to_left, chosen.x < first.x);
+        try testing.expectEqual(null, zui_testing.frame_queries.rowOutOfOrder(frame));
+        try testing.expectApproxEqAbs(chosen.x, Views.thumbX(frame).?, 0.5);
+
+        _ = try driver.focus(&app, MirroredViews.declare, Views.segment(2));
+        _ = try driver.pressKeys(&app, MirroredViews.declare, &.{if (case.flows_right_to_left) .left else .right});
+        try testing.expectEqual(.list, app.view);
+    }
+}
+
 const Seat = enum { window, aisle, middle, exit_row };
 
 const Chooser = enum { tabs, segmented, radio_group };
@@ -950,6 +988,21 @@ test "a number stepper steps with its buttons, disabled at each limit, and with 
     try testing.expectEqual(@as(f64, 4), node.value.range.value);
     _ = try driver.action(&app, Nights.declare, Nights.id, .{ .adjust = -2 });
     try testing.expectEqual(@as(u8, 2), app.nights);
+}
+
+test "right to left, a number stepper's buttons swap sides while its number and unit still read left to right" {
+    for ([_]zui.ReadingDirection{ .left_to_right, .right_to_left }) |direction| {
+        var fixture: Fixture(Ui) = .{};
+        try fixture.init();
+        defer fixture.deinit();
+        var app: Nights = .{};
+        _ = try fixture.driver.frame(&app, Nights.declare, &.{.{ .environment = .{ .direction = direction } }});
+        const frame = try fixture.driver.frame(&app, Nights.declare, &.{});
+        const decrement = frame.rectOf(Nights.decrement).?;
+        const increment = frame.rectOf(Nights.increment).?;
+        try testing.expectEqual(direction == .right_to_left, increment.x < decrement.x);
+        try testing.expect(textCommand(frame, "2").?.bounds.x < textCommand(frame, "nights").?.bounds.x);
+    }
 }
 
 const HeldRooms = struct {

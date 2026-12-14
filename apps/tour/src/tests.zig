@@ -329,6 +329,54 @@ pub fn Harness(comptime kit: type) type {
             }
             try harness.tour.messages.diagnostics().check();
         }
+
+        pub fn expectEveryScreenMirrored() !void {
+            var harness: Self = .{};
+            try harness.init();
+            defer harness.deinit();
+            harness.tour.settings.layout_direction = .right_to_left;
+            var segmented_controls: usize = 0;
+            for (kit.offered_screens) |screen| {
+                const settled = harness.settledFrame(screen, default_window);
+                defer harness.ui.release(settled);
+                try testing.expect(settled.flags[settled.lookup(tour.root_id.hash).?].mirrored);
+                try testing.expect(settled.rectOf(tour.rail_id).?.x > settled.rectOf(tour.stage_id).?.x);
+                if (zui_testing.frame_queries.rowOutOfOrder(settled)) |row| {
+                    std.debug.print("on {t}, the row at {d}, id {x}, is out of order\n", .{ screen, row, settled.element_id[row] });
+                    return error.RowNotMirrored;
+                }
+                segmented_controls += try expectSegmentedThumbsUnderTheirChoice(settled);
+            }
+            try testing.expect(segmented_controls > 0);
+        }
+
+        /// Returns how many segmented controls it found.
+        fn expectSegmentedThumbsUnderTheirChoice(settled: *const Ui.Frame) !usize {
+            var found: usize = 0;
+            for (0..settled.elementCount()) |index| {
+                const bar_index: Ui.Index = @intCast(index);
+                const bar: zui.Id = .{ .hash = settled.element_id[bar_index] };
+                const first = settled.lookup(bar.indexedChild("segment", 0).hash) orelse continue;
+                if (settled.parent[first] != bar_index) continue;
+                var children = settled.children(bar_index);
+                const thumb = while (children.next()) |child| {
+                    if (settled.flags[child].floating) break settled.inspect(child).rect;
+                } else return error.NoThumb;
+                const middle: [2]f32 = .{ thumb.x + thumb.width / 2, thumb.y + thumb.height / 2 };
+                var under: ?usize = null;
+                var checked: ?usize = null;
+                var segment_index: usize = 0;
+                while (settled.lookup(bar.indexedChild("segment", segment_index).hash)) |segment| : (segment_index += 1) {
+                    if (settled.inspect(segment).rect.contains(middle)) under = segment_index;
+                    const node = try zui_testing.frame_queries.nodeOf(settled, bar.indexedChild("segment", segment_index));
+                    if (node.state.checked == true) checked = segment_index;
+                }
+                try testing.expect(checked != null);
+                try testing.expectEqual(checked, under);
+                found += 1;
+            }
+            return found;
+        }
     };
 }
 
@@ -338,6 +386,42 @@ pub const renderers = .{
     FakeRenderer(true, cells),
     FakeRenderer(false, cells),
 };
+
+test "right to left, every screen's rows run in reverse and each segmented control's thumb sits under its choice" {
+    try Harness(KitFor(FakeRenderer(true, .pixel_grid))).expectEveryScreenMirrored();
+}
+
+test "the layout direction chosen in the settings mirrors the tour, and a click on the thumb keeps the choice" {
+    const Kit = KitFor(FakeRenderer(true, .pixel_grid));
+    var harness: Harness(Kit) = .{};
+    try harness.init();
+    defer harness.deinit();
+    const tall_window: [2]f32 = .{ 1440, 1600 };
+    const direction_id: zui.Id = .of("settings.direction");
+    const right_to_left_segment = direction_id.indexedChild("segment", 1);
+    const Clicks = struct {
+        fn at(clicked: *Harness(Kit), position: [2]f32) void {
+            const pointer: zui.Pointer = .{ .id = .mouse, .kind = .mouse, .position = position, .at = .fromNanoseconds(clicked.frame_number * std.time.ns_per_s / 60) };
+            clicked.ui.release(clicked.frameWith(tall_window, &.{ .{ .pointer_move = .{ .pointer = pointer } }, .{ .pointer_down = .{ .pointer = pointer } }, .{ .pointer_up = .{ .pointer = pointer } } }));
+            for (0..30) |_| clicked.ui.release(clicked.frame(tall_window));
+        }
+    };
+
+    harness.tour.openSettings(.appearance);
+    const shown = harness.settledFrame(.settings, tall_window);
+    const segment = shown.rectOf(right_to_left_segment).?;
+    harness.ui.release(shown);
+    Clicks.at(&harness, .{ segment.x + segment.width / 2, segment.y + segment.height / 2 });
+    try testing.expectEqual(zui.ReadingDirection.right_to_left, harness.tour.settings.layout_direction.?);
+
+    const mirrored = harness.frame(tall_window);
+    try testing.expect(mirrored.flags[mirrored.lookup(tour.root_id.hash).?].mirrored);
+    const chosen = mirrored.rectOf(right_to_left_segment).?;
+    try testing.expect(chosen.x < mirrored.rectOf(direction_id.indexedChild("segment", 0)).?.x);
+    harness.ui.release(mirrored);
+    Clicks.at(&harness, .{ chosen.x + chosen.width / 2, chosen.y + chosen.height / 2 });
+    try testing.expectEqual(zui.ReadingDirection.right_to_left, harness.tour.settings.layout_direction.?);
+}
 
 test "every screen a renderer is offered declares within its limits, in the default window and a small one" {
     inline for (renderers) |Renderer| try Harness(KitFor(Renderer)).expectEveryScreenWithinLimits();

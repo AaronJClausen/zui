@@ -348,6 +348,15 @@ pub fn Tour(comptime kit: type) type {
             tour.requested_screen = .settings;
         }
 
+        /// The layout direction chosen in the settings, or else the language's.
+        pub fn layoutDirection(tour: *const Self) zui.ReadingDirection {
+            return tour.settings.layout_direction orelse tour.messages.direction();
+        }
+
+        fn rootMirrored(tour: *const Self) zui.Mirrored {
+            return if (tour.layoutDirection() == .right_to_left) .yes else .no;
+        }
+
         pub fn setZoom(tour: *Self, zoom: f32) void {
             tour.zoom = std.math.clamp(@round(zoom * 10) / 10, 0.5, 2);
         }
@@ -383,7 +392,7 @@ pub fn Tour(comptime kit: type) type {
             tour.countRequests(&frame_shell);
             tour.handleShortcuts(ui);
 
-            ui.open(.{ .id = ids.root, .layout = .{ .direction = .top_to_bottom, .sizing = .grow_both, .mirrored = tour.messages.mirrored() }, .decoration = .{ .background = frame_shell.colors.get(.background) } });
+            ui.open(.{ .id = ids.root, .layout = .{ .direction = .top_to_bottom, .sizing = .grow_both, .mirrored = tour.rootMirrored() }, .decoration = .{ .background = frame_shell.colors.get(.background) } });
             tour.titleBar(ui, &frame_shell);
             tour.roleStrip(ui, &frame_shell);
             tour.trainingBanner(ui, &frame_shell);

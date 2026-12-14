@@ -1411,6 +1411,29 @@ pub fn Context(comptime config: Config) type {
             return &self.current_environment;
         }
 
+        /// Whether the element open now lays out right to left, as layout
+        /// will resolve it: the innermost `mirrored` that is not
+        /// `.inherit` among it and its ancestors, or else the environment's
+        /// `direction`. A widget that places or steers by arithmetic of its
+        /// own reads this, so it mirrors exactly where its layout does:
+        ///
+        /// ```zig
+        /// const toward_end: f32 = if (ui.mirrored()) -1 else 1;
+        /// ```
+        pub fn mirrored(self: *const Self) bool {
+            const frame = self.current orelse @panic("zui: mirrored() is only known between beginFrame() and endFrame()");
+            var depth = self.depth;
+            while (depth > 0) {
+                depth -= 1;
+                switch (frame.layoutOf(self.open_stack[depth]).mirrored) {
+                    .inherit => {},
+                    .yes => return true,
+                    .no => return false,
+                }
+            }
+            return self.current_environment.direction == .right_to_left;
+        }
+
         /// The read-only view of one source, as this frame's swap left it:
         /// `ui.source(.quotes).items()`. Reading it is the frame's demand
         /// for it, which `framesSinceRead` reports to the loader.

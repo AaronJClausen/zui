@@ -9,6 +9,37 @@ pub fn nodeOf(frame: anytype, id: zui.Id) !zui.SemanticNode {
     return error.NotListed;
 }
 
+/// The first row of `frame` whose children in its flow are not placed one
+/// after another in the order declared, from its right edge where it
+/// places them right to left and from its left edge elsewhere, or null; a
+/// wrapping row, and a child without width, are not judged.
+///
+/// ```zig
+/// try std.testing.expectEqual(null, zui_testing.frame_queries.rowOutOfOrder(frame));
+/// ```
+pub fn rowOutOfOrder(frame: anytype) ?@TypeOf(frame.elementCount()) {
+    const tolerance = 0.01;
+    for (0..frame.elementCount()) |index| {
+        const row: @TypeOf(frame.elementCount()) = @intCast(index);
+        const flags = frame.flags[row];
+        const row_layout = frame.layoutOf(row);
+        if (flags.top_to_bottom or flags.wraps or row_layout.child_gap < 0) continue;
+        const from_right = flags.mirrored != (row_layout.direction == .right_to_left);
+        var children = frame.children(row);
+        var previous: ?zui.Rect = null;
+        while (children.next()) |child| {
+            if (frame.flags[child].floating or frame.size[child][0] <= 0) continue;
+            const placed = frame.inspect(child).rect;
+            if (previous) |before| {
+                const in_order = if (from_right) placed.x + placed.width <= before.x + tolerance else placed.x >= before.x + before.width - tolerance;
+                if (!in_order) return row;
+            }
+            previous = placed;
+        }
+    }
+    return null;
+}
+
 /// The first text command whose content is exactly `content`.
 pub fn textCommand(frame: anytype, content: []const u8) ?@TypeOf(frame.commands()[0]) {
     for (frame.commands()) |command| {

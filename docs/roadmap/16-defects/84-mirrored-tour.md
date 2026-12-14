@@ -11,14 +11,22 @@ so the selection shows on one option and a click lands on another.
 - The tour's setting is `settings.direction`
   (`apps/tour/src/screens/settings.zig:167`), which queues an
   `EnvironmentChange{ .direction = .right_to_left }`
-  (`apps/tour/src/tests.zig:555`).
+  (`apps/tour/src/tests.zig:555`). The tour's root declares
+  `.mirrored = tour.messages.mirrored()` (`apps/tour/src/tour.zig:386`),
+  `.yes` or `.no` by the language, never `.inherit`, so the
+  environment's direction never reaches the tour's layout.
 - Stage 6 built right-to-left layout in the core
   (`docs/progress/06-text-and-layout/`); `zui_widgets` reads
   `ui.environment().direction` in places, as the time picker does for
-  its arrow keys (`core/zui_widgets_data/zui_widgets_data.zig:1795`).
+  its arrow keys (`timeSegmentKeys`,
+  `core/zui_widgets_data/zui_widgets_data.zig:1793`).
 - `segmented` (`core/zui_widgets/zui_widgets.zig:4995`) places its
   indicator by arithmetic of its own, which mirrors, while its segments
-  are laid out by the core, which does not, here.
+  are laid out by the core, which does not, here: `slidingIndicator`
+  (`core/zui_widgets/zui_widgets.zig:4740` at `96311c97`) and
+  `rovingChoice` read `ui.environment().direction`, as fourteen places
+  in `zui_widgets` and `zui_widgets_data` did, rather than the mirroring
+  of the element they are declared in.
 
 **Plan.**
 
@@ -43,4 +51,23 @@ so the selection shows on one option and a click lands on another.
 
 **Spec.** §7.2, §8, §19.2.
 
-**Status.** Not started.
+**Status.** Built; the owner's review of the right-to-left permutations
+remains. The core already mirrored rows, alignments, paddings and
+floating offsets once, by `mirrored`; what was wrong was that the tour's
+root overrode the environment with the language's direction, and that
+widgets steered by the environment's `direction` rather than the
+element's. The core gains `ui.mirrored()`, the open element's mirroring
+as layout will resolve it (a walk up the open stack, paid only by the
+widgets that ask), and every widget that read the environment's
+direction reads it instead; the sliding indicator's arithmetic does not
+double-count, since the core reflects its offset from the start side.
+The tour keeps `settings.layout_direction`, null following the language,
+which its root and the setting both use. A clock's face and a number
+stepper's number and unit are `.mirrored = .no`; the charts already
+were. Tests: the tour's every screen right to left, rows in reverse by
+`zui_testing.frame_queries.rowOutOfOrder` and each segmented control's
+thumb under its checked segment; the setting mirroring the tour, a click
+on the thumb keeping the choice; the segmented control by the element's
+mirroring against the environment's; `ui.mirrored()`; the clock face and
+the number stepper unmirrored. `counts`: no scenario changed, the box
+tree's declare 441 762 and endFrame 1 268 034 instructions, as before.
