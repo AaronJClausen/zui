@@ -26,4 +26,11 @@ as an option.
 
 **Spec.** §20.2.
 
-**Status.** Not started. Opened 2026-12-12.
+**Status.** Done: the five copies, and a sixth in
+`hosts/native/examples/profile_viewer.zig`, counted the same things,
+allocations, resizes and remaps; one `zui_testing.CountingAllocator`
+(`allocations`, `bytes_allocated`) replaces them, imported by the
+benchmarks at ReleaseFast, and a test in `core/zui_testing/tests.zig`
+pins what it counts. `zig build bench` in core and draw, `bench-vector`
+and `bench-reference` in draw, and `zig build test` in `apps/profile/`
+pass with nothing allocated after `init`.
