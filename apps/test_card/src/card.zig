@@ -76,8 +76,10 @@ pub const Values = struct {
 /// Over `identity`, which takes no input.
 pub const resting_pointer: [2]f32 = .{ 4, 4 };
 
-/// Frames a held scene takes to settle: the first frame places what the
-/// second's input aims at.
+/// Frames a held scene takes to settle: the first places what the second's
+/// input aims at, the second takes that input, and the third draws what the
+/// input left behind, such as the focus a closing dialog hands back to its
+/// opener. Two frames leave the Escape step of the script one frame short.
 pub const settling_frames = 3;
 
 /// No motion, so every overlay lands in the frame it opens.
