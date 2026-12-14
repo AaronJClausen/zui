@@ -86,7 +86,7 @@ slices it then.
 | `16-defects:78-direct3d-materials` Direct3D 12 draws materials in a window | not started |
 | `16-defects:80-slider-track-and-ticks` A slider's ticks stay in its clip, and its track meets under the thumb | waiting on the owner's review |
 | `16-defects:82-dropdown-item-corners` A dropdown's hovered item takes the corners of its open list | waiting on the owner's review |
-| `16-defects:83-soft-corners-overflow` Large corners leave a container's children inside it | not started |
+| `16-defects:83-soft-corners-overflow` Large corners leave a container's children inside it | waiting on the owner's review |
 | `16-defects:84-mirrored-tour` Right to left mirrors the tour's layout, its text and its hit regions together | waiting on the owner's review |
 | `16-defects:85-steady-snapping` Snapping keeps a part's gaps and line widths the same wherever it lands | not started |
 | `16-defects:88-wayland-sdr-white` The GPU renderer reads the SDR white on Wayland | not started |

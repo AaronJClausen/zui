@@ -179,7 +179,7 @@ last package has landed.
 | `26-profile:05-analyzer` | `profile/` | `26-profile:03-io-and-waits`, `26-profile:04-counters-and-sampling` | waiting on `26-profile:08-startup-and-close`: built, but for the slow close |
 | `16-defects:80-slider-track-and-ticks` | `core/zui_widgets/` | | waiting on the owner's review: the tour's Settings, Appearance, scrolled, with no tick over the headers (Linux's tour takes no screenshot) |
 | `16-defects:82-dropdown-item-corners` | `core/zui_widgets/`, `core/zui_design/` | | waiting on the owner's review: the open dropdown and a menu at every corner size |
-| `16-defects:83-soft-corners-overflow` | `core/zui_design/`, `core/src/`, `SPEC.md` | | |
+| `16-defects:83-soft-corners-overflow` | `core/zui_design/`, `core/src/`, `SPEC.md` | | waiting on the owner's review: `soft` and `bubble` containers, and the default design's compact popups now at a radius of about 6.8 |
 | `16-defects:84-mirrored-tour` | `core/src/`, `core/zui_widgets/`, `apps/tour/` | | waiting on the owner's review: `zui_design.permutations`' `direction = .right_to_left` axis in the review |
 | `16-defects:85-steady-snapping` | `core/src/` | | |
 | `11-polish:77-alignment-pass` | `core/zui_design/`, `core/zui_widgets/`, `core/zui_widgets_data/`, `apps/tour/` | `16-defects:81-stepper-glyph-centering`, `16-defects:84-mirrored-tour`, `16-defects:85-steady-snapping` | |
