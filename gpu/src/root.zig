@@ -25,6 +25,8 @@ pub const pipelines = @import("pipelines.zig");
 /// The contract's checks, each giving why a call breaks the contract, and the tables a backend addresses its resources in.
 pub const validation = @import("validation.zig");
 
+pub const Message = @import("message.zig").Message;
+
 pub const Api = contract.Api;
 pub const Texture = contract.Texture;
 pub const Buffer = contract.Buffer;

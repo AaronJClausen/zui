@@ -20,6 +20,5 @@ pub const WebGl2 = @import("web_gl2.zig").WebGl2;
 pub const records = @import("records.zig");
 
 test {
-    _ = @import("message.zig");
     _ = @import("tests.zig");
 }

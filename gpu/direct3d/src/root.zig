@@ -6,6 +6,5 @@ pub const forced_adapter_variable = direct3d12.forced_adapter_variable;
 
 test {
     _ = @import("d3d12.zig");
-    _ = @import("message.zig");
     _ = @import("tests.zig");
 }

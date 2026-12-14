@@ -2,7 +2,7 @@ const std = @import("std");
 const zui = @import("zui");
 const zui_gpu = @import("zui_gpu");
 const d3d12 = @import("d3d12.zig");
-const Message = @import("message.zig").Message;
+const Message = zui_gpu.Message;
 
 const Allocator = std.mem.Allocator;
 const pipelines = zui_gpu.pipelines;

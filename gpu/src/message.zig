@@ -1,6 +1,6 @@
 const std = @import("std");
 
-/// Fixed storage; text past it is cut off.
+/// Fixed storage for a backend's failure text; text past it is cut off.
 pub const Message = struct {
     bytes: [4096]u8 = undefined,
     len: usize = 0,
@@ -30,12 +30,3 @@ pub const Message = struct {
         return message.bytes[0..message.len];
     }
 };
-
-test "a message past its capacity is cut off" {
-    var message: Message = .{};
-    message.set("{s}", .{"a" ** 5000});
-    try std.testing.expectEqual(4096, message.text().len);
-    message.set("start: {d}", .{3});
-    message.append(", then {s}", .{"more"});
-    try std.testing.expectEqualStrings("start: 3, then more", message.text());
-}

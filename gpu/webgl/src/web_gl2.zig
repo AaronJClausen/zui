@@ -3,7 +3,7 @@ const zui = @import("zui");
 const zui_gpu = @import("zui_gpu");
 const records = @import("records.zig");
 const executor = @import("executor.zig");
-const Message = @import("message.zig").Message;
+const Message = zui_gpu.Message;
 
 const Allocator = std.mem.Allocator;
 const pipelines = zui_gpu.pipelines;

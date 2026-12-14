@@ -3,7 +3,7 @@ const builtin = @import("builtin");
 const zui = @import("zui");
 const zui_gpu = @import("zui_gpu");
 const vk = @import("vk.zig");
-const Message = @import("message.zig").Message;
+const Message = zui_gpu.Message;
 const dynamic_loader = @import("dynamic_loader.zig");
 
 const Allocator = std.mem.Allocator;

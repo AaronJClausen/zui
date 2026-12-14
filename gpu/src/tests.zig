@@ -1146,3 +1146,12 @@ test "validated fences are refused when a pass waits for its own execute or sign
         .{ .target = target, .signals = &.{ .{ .fence = other_fence, .value = 3 }, .{ .fence = other_fence, .value = 2 } } },
     }));
 }
+
+test "a message past its capacity is cut off" {
+    var message: zui_gpu.Message = .{};
+    message.set("{s}", .{"a" ** 5000});
+    try testing.expectEqual(4096, message.text().len);
+    message.set("start: {d}", .{3});
+    message.append(", then {s}", .{"more"});
+    try testing.expectEqualStrings("start: 3, then more", message.text());
+}

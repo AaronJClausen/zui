@@ -1,7 +1,7 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const zui_gpu = @import("zui_gpu");
-const Message = @import("message.zig").Message;
+const Message = zui_gpu.Message;
 const dynamic_loader = @import("dynamic_loader.zig");
 
 const Display = *opaque {};

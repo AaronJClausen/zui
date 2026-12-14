@@ -7,7 +7,6 @@ pub const Platform = @import("egl.zig").Platform;
 test {
     _ = @import("gl.zig");
     _ = @import("egl.zig");
-    _ = @import("message.zig");
     _ = @import("tests.zig");
     _ = @import("tests.zig").on_opengl;
     _ = @import("tests.zig").on_opengl_es;
