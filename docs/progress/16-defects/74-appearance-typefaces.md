@@ -25,4 +25,8 @@ the design again, such as by remembering the typefaces last resolved.
 
 **Spec.** §18.
 
-**Status.** Not started. Opened 2026-12-13.
+**Status.** Done: `State.follow` remembers the `typefaces` it last
+resolved, by pointer, and resolves again when they change; a test in
+`core/zui_appearance/tests.zig`, failing before the fix, changes
+`typefaces` alone and sees the body font token follow, with no second
+resolve on the next frame.
