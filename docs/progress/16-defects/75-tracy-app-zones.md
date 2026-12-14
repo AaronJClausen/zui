@@ -27,4 +27,8 @@ replace the copied structs in `docs/benchmarking.md` with its use.
 
 **Spec.** §20.
 
-**Status.** Not started. Opened 2026-12-13.
+**Status.** Done: `zui_tracy.Zone` (`begin(comptime name, @src())`,
+`end()`) opens an application's own zone through `zui_tracy` alone, a
+zero-size no-op without `-Dzui-tracy`; `docs/benchmarking.md` shows it
+and no longer copies Tracy's structs. `test-unit-tracy` passes with
+`-Dzui-tracy=true` (4 of 4, `x86_64-linux-gnu`) and without it (4 of 4).

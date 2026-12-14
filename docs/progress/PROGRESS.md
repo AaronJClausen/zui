@@ -309,6 +309,7 @@ In progress: [the group](../roadmap/16-defects/README.md).
 | [`16-defects:68-shared-bench-policy`](16-defects/68-shared-bench-policy.md) Core and draw measure by one policy | done: one Callgrind gate, one `Spread`, `zui_profile`'s `/sys` parsers; counts +0.00% in core and draw |
 | [`16-defects:69-linux-wait-loop`](16-defects/69-linux-wait-loop.md) The Linux hosts end a wait by one loop | done: `frame_pacing.waitStep`, Wayland's compose reset on close; idle 17.1 ms over 10 s, 6 frames, 5 wakes |
 | [`16-defects:71-shared-test-helpers`](16-defects/71-shared-test-helpers.md) Suites and test files share their helpers | done: `zui_testing.frame_queries`, `harness.zig`'s host helpers, `support.zig`; the documents checked against what landed |
+| [`16-defects:75-tracy-app-zones`](16-defects/75-tracy-app-zones.md) An application traces its own zones through zui_tracy | done: `zui_tracy.Zone` opens an application's zone; no copied structs in the guide |
 
 ## 17-draw: Drawing
 

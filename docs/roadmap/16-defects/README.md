@@ -93,7 +93,6 @@ slices it then.
 | `16-defects:72-gpu-renderer-paths` Paths reach the GPU renderer | not started |
 | `16-defects:73-comptime-repair-checks` A comptime design is checked at every dial | not started |
 | `16-defects:74-appearance-typefaces` A typeface change resolves the design again | not started |
-| `16-defects:75-tracy-app-zones` An application traces its own zones through zui_tracy | not started |
 | `16-defects:76-terminal-release-run` The terminal renderer runs in a release mode | not started |
 | `16-defects:77-clean-trim-docstring` clean.py says who trims the caches | not started |
 | `16-defects:78-direct3d-materials` Direct3D 12 draws materials in a window | not started |

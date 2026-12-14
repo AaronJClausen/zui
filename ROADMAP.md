@@ -186,7 +186,6 @@ last package has landed.
 | `16-defects:72-gpu-renderer-paths` | `renderers/gpu/` | | |
 | `16-defects:73-comptime-repair-checks` | `core/zui_design/` | | |
 | `16-defects:74-appearance-typefaces` | `core/zui_appearance/` | | |
-| `16-defects:75-tracy-app-zones` | `core/zui_tracy/`, `docs/benchmarking.md` | | |
 | `16-defects:76-terminal-release-run` | `.github/workflows/full.yml`, `.github/scripts/` | | |
 | `16-defects:77-clean-trim-docstring` | `tools/clean.py` | | |
 | `16-defects:78-direct3d-materials` | `renderers/gpu/`, `gpu/direct3d/` | | waiting on Windows: the run of the material on Direct3D 12 |
