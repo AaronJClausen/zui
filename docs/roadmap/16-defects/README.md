@@ -59,7 +59,11 @@ are not started, but for the last, which is done; and
 documentation audit of `docs/`, each to find out first whether it is a
 defect, are not started; and `16-defects:80-slider-track-and-ticks` to
 `16-defects:85-steady-snapping`, added on 2026-12-14 from the owner's
-review of the tour, are not started.
+review of the tour, are not started; and
+`16-defects:86-vulkan-window-validation`, added on 2026-12-14 when the
+Vulkan validation layer was installed, and
+`16-defects:87-card-script-hover`, added the same day from a failed run
+of the native smoke test, are not started.
 
 Each item's Grounding is the audit's, at `dbdf313`; the session that
 takes an item confirms it, as CLAUDE.md says, and researches, plans and
