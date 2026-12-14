@@ -235,6 +235,7 @@ In progress: [the group](../roadmap/11-polish/README.md).
 | [`11-polish:70-contrast-dial`](11-polish/70-contrast-dial.md) Contrast as a dial | done |
 | [`11-polish:71-page-color`](11-polish/71-page-color.md) A page color the user chooses | done |
 | [`11-polish:75-pinned-colors`](11-polish/75-pinned-colors.md) A design's own color for a role | done |
+| [`11-polish:84-month-and-year`](11-polish/84-month-and-year.md) A calendar reaches a far month in a few clicks | done: the heading's month and year open a grid of months and a paged grid of years, typed digits go to a year; thirty years away in five actions by pointer and by keyboard |
 
 ## 12-font-system: The font system
 

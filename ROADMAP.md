@@ -190,7 +190,6 @@ last package has landed.
 | `11-polish:82-sibling-input-sizes` | `core/src/`, `core/zui_widgets/`, `apps/tour/` | `11-polish:79-steady-dropdown-width`, `11-polish:81-choice-by-count` | |
 | `11-polish:80-dropdown-window` | `core/zui_widgets/`, `apps/review/` | `11-polish:79-steady-dropdown-width` | |
 | `11-polish:83-date-range-shapes` | `core/zui_widgets_data/`, `core/zui_widgets/` | `16-defects:85-steady-snapping` | |
-| `11-polish:84-month-and-year` | `core/zui_widgets_data/` | | |
 | `11-polish:85-today-marker` | `core/zui_widgets_data/`, `core/zui_widgets/` | `11-polish:83-date-range-shapes` | |
 | `11-polish:86-calendar-jumps` | `core/zui_widgets_data/` | `11-polish:84-month-and-year` | |
 | `11-polish:87-clock-face` | `core/zui_widgets_data/`, `core/zui_icons/` | | |
