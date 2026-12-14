@@ -6428,7 +6428,7 @@ pub const design = struct {
     pub const PinnedColor = union(enum) { checked: zui.Color, unchecked: Unchecked };
     pub const Elevation = enum { raised, floating, modal, topmost };
     pub const FaceMetrics = struct { ascent: f32, descent: f32, x_height: f32, cap_height: f32 }; // font units
-    pub const Icon = enum { chevron_down, chevron_right, check, close, search, alert, info, success, warning, danger, arrow_up, arrow_down, broken_image, spinner };
+    pub const Icon = enum { chevron_down, chevron_right, check, close, search, alert, info, success, warning, danger, arrow_up, arrow_down, broken_image, spinner, plus, minus };
     pub const IconSet = struct { codepoints: std.EnumArray(Icon, u21) };   // each icon's codepoint in an icon font
     pub const IconGlyph = struct { font: u32, codepoint: u21, ... };      // one icon to draw, as `utf8()` text
 

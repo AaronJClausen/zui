@@ -329,6 +329,7 @@ In progress: [the group](../roadmap/16-defects/README.md).
 | [`16-defects:76-terminal-release-run`](16-defects/76-terminal-release-run.md) The terminal renderer runs in a release mode | done: the terminal renderer runs in ReleaseSafe and ReleaseFast each night |
 | [`16-defects:77-clean-trim-docstring`](16-defects/77-clean-trim-docstring.md) clean.py says who trims the caches | done: the docstring says `--trim` is run by hand |
 | [`16-defects:79-table-super-modifier`](16-defects/79-table-super-modifier.md) A table adds to its selection by one documented key | done: Ctrl or Command adds to the selection, pinned by a test |
+| [`16-defects:81-stepper-glyph-centering`](16-defects/81-stepper-glyph-centering.md) A number stepper's − and + sit in the middle of their buttons | done: the signs are `plus` and `minus` icons, centered within half a unit at every spacing, text scale and direction; the calendar's arrows listed in `11-polish:77-alignment-pass` |
 
 ## 17-draw: Drawing
 

@@ -85,7 +85,6 @@ slices it then.
 | `16-defects:70-host-shared-rules` The hosts count visibility and keep chrome regions by one rule | waiting on Windows: its tests run only there |
 | `16-defects:78-direct3d-materials` Direct3D 12 draws materials in a window | not started |
 | `16-defects:80-slider-track-and-ticks` A slider's ticks stay in its clip, and its track meets under the thumb | not started |
-| `16-defects:81-stepper-glyph-centering` A number stepper's − and + sit in the middle of their buttons | not started |
 | `16-defects:82-dropdown-item-corners` A dropdown's hovered item takes the corners of its open list | not started |
 | `16-defects:83-soft-corners-overflow` Large corners leave a container's children inside it | not started |
 | `16-defects:84-mirrored-tour` Right to left mirrors the tour's layout, its text and its hit regions together | not started |
