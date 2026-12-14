@@ -3,6 +3,11 @@ const builtin = @import("builtin");
 const format = @import("trace_format.zig");
 const clock = @import("clock.zig");
 
+/// The four registers of one CPUID call.
+pub const CpuidLeaf = clock.CpuidLeaf;
+/// Runs CPUID for `leaf` and `subleaf`; x86 only.
+pub const cpuid = clock.cpuid;
+
 /// Every field left at its default is unknown.
 pub const Machine = struct {
     model: Text(64) = .{},
@@ -66,15 +71,27 @@ pub fn read(io: std.Io) Machine {
 }
 
 fn readProcessorBrand(machine: *Machine) void {
-    if (clock.highestExtendedLeaf() < 0x8000_0004) return;
+    const leaves = processorBrandLeaves() orelse return;
     var brand: [48]u8 = undefined;
-    for (0..3) |part| {
-        const leaf = clock.cpuid(0x8000_0002 + @as(u32, @intCast(part)), 0);
+    machine.model.set(brandFromCpuidLeaves(leaves, &brand));
+}
+
+/// CPUID's three brand leaves, or null when the processor has no brand string.
+pub fn processorBrandLeaves() ?[3]CpuidLeaf {
+    if (clock.highestExtendedLeaf() < 0x8000_0004) return null;
+    var leaves: [3]CpuidLeaf = undefined;
+    for (&leaves, 0..) |*leaf, part| leaf.* = clock.cpuid(0x8000_0002 + @as(u32, @intCast(part)), 0);
+    return leaves;
+}
+
+/// The brand text of CPUID's brand leaves, written into `buffer` without its padding.
+pub fn brandFromCpuidLeaves(leaves: [3]CpuidLeaf, buffer: *[48]u8) []const u8 {
+    for (leaves, 0..) |leaf, part| {
         for ([_]u32{ leaf.eax, leaf.ebx, leaf.ecx, leaf.edx }, 0..) |register, index| {
-            std.mem.writeInt(u32, brand[part * 16 + index * 4 ..][0..4], register, .little);
+            std.mem.writeInt(u32, buffer[part * 16 + index * 4 ..][0..4], register, .little);
         }
     }
-    machine.model.set(std.mem.trim(u8, std.mem.sliceTo(&brand, 0), " "));
+    return std.mem.trim(u8, std.mem.sliceTo(buffer, 0), " ");
 }
 
 const max_cpus_read = 1024;
@@ -88,8 +105,7 @@ fn readLinux(io: std.Io, machine: *Machine) void {
         var path: PathBuffer = .{};
         var contents: [64]u8 = undefined;
         const siblings = readTrimmed(io, path.of("/sys/devices/system/cpu/cpu{d}/topology/thread_siblings_list", .{cpu}), &contents) orelse continue;
-        const first = std.fmt.parseInt(u32, siblings[0 .. std.mem.indexOfAny(u8, siblings, ",-") orelse siblings.len], 10) catch continue;
-        if (first == cpu) physical += 1;
+        if (isFirstSibling(cpu, siblings)) physical += 1;
     }
     machine.physical_cores = physical;
     readCaches(io, machine);
@@ -129,26 +145,43 @@ fn readGovernor(io: std.Io, machine: *Machine, cpus_read: usize) void {
 }
 
 fn readCaches(io: std.Io, machine: *Machine) void {
-    var highest_level: u32 = 0;
+    var sizes: CacheSizes = .{};
     for (0..8) |index| {
         var path: PathBuffer = .{};
         const level = readNumber(io, path.of("/sys/devices/system/cpu/cpu0/cache/index{d}/level", .{index})) orelse continue;
         var type_contents: [32]u8 = undefined;
         const kind = readTrimmed(io, path.of("/sys/devices/system/cpu/cpu0/cache/index{d}/type", .{index}), &type_contents) orelse continue;
         var size_contents: [32]u8 = undefined;
-        const bytes = cacheBytes(readTrimmed(io, path.of("/sys/devices/system/cpu/cpu0/cache/index{d}/size", .{index}), &size_contents) orelse continue) orelse continue;
+        const bytes = parseCacheSize(readTrimmed(io, path.of("/sys/devices/system/cpu/cpu0/cache/index{d}/size", .{index}), &size_contents) orelse continue) orelse continue;
         if (readNumber(io, path.of("/sys/devices/system/cpu/cpu0/cache/index{d}/coherency_line_size", .{index}))) |line| machine.cache_line_bytes = line;
-        if (level == 1 and std.mem.eql(u8, kind, "Data")) machine.l1d_bytes = bytes;
-        if (level == 2) machine.l2_bytes = bytes;
-        if (!std.mem.eql(u8, kind, "Instruction") and level >= highest_level) {
-            highest_level = level;
-            machine.last_level_bytes = bytes;
-        }
+        sizes.include(level, kind, bytes);
     }
+    machine.l1d_bytes = sizes.l1d_bytes;
+    machine.l2_bytes = sizes.l2_bytes;
+    machine.last_level_bytes = sizes.last_level_bytes;
 }
 
-/// `32K`, `1024K` or `20M`, as `/sys` gives a cache's size.
-fn cacheBytes(size: []const u8) ?u32 {
+/// The caches of one core, taken from its `/sys` cache indexes one at a time.
+pub const CacheSizes = struct {
+    l1d_bytes: u32 = 0,
+    l2_bytes: u32 = 0,
+    /// The size of the highest level seen that holds data.
+    last_level_bytes: u32 = 0,
+    last_level: u32 = 0,
+
+    /// Takes one index's `level`, `type` text (`Data`, `Instruction` or `Unified`) and size.
+    pub fn include(sizes: *CacheSizes, level: u32, kind: []const u8, bytes: u32) void {
+        if (level == 1 and std.mem.eql(u8, kind, "Data")) sizes.l1d_bytes = bytes;
+        if (level == 2) sizes.l2_bytes = bytes;
+        if (!std.mem.eql(u8, kind, "Instruction") and level >= sizes.last_level) {
+            sizes.last_level = level;
+            sizes.last_level_bytes = bytes;
+        }
+    }
+};
+
+/// A cache's size in bytes from `/sys` text such as `32K`, `1024K` or `20M`; null when it is not one.
+pub fn parseCacheSize(size: []const u8) ?u32 {
     if (size.len == 0) return null;
     const scale: u32 = switch (size[size.len - 1]) {
         'K' => 1024,
@@ -182,20 +215,32 @@ fn powerSource(io: std.Io) format.PowerSource {
     return if (discharging) .battery else .mains;
 }
 
-/// How many CPUs `/sys/devices/system/cpu/present` lists, as ranges such
-/// as `0-19` or `0-3,8-11`.
 fn presentCpus(io: std.Io) ?u32 {
     var contents: [256]u8 = undefined;
-    const present = readTrimmed(io, "/sys/devices/system/cpu/present", &contents) orelse return null;
+    return parsePresentCpus(readTrimmed(io, "/sys/devices/system/cpu/present", &contents) orelse return null);
+}
+
+/// How many CPUs a list such as `0-19` or `0-3,8-11` names, as `/sys/devices/system/cpu/present` writes it;
+/// null when a range is reversed, too large or not a number.
+pub fn parsePresentCpus(list: []const u8) ?u32 {
     var count: u32 = 0;
-    var ranges = std.mem.tokenizeScalar(u8, present, ',');
+    var ranges = std.mem.tokenizeScalar(u8, list, ',');
     while (ranges.next()) |range| {
         const dash = std.mem.indexOfScalar(u8, range, '-');
         const first = std.fmt.parseInt(u32, range[0 .. dash orelse range.len], 10) catch return null;
         const last = if (dash) |at| std.fmt.parseInt(u32, range[at + 1 ..], 10) catch return null else first;
-        count += last -| first + 1;
+        if (last < first) return null;
+        const cpus_in_range = std.math.add(u32, last - first, 1) catch return null;
+        count = std.math.add(u32, count, cpus_in_range) catch return null;
     }
     return count;
+}
+
+/// Whether `cpu` is the first of the logical CPUs that share its core, as `thread_siblings_list` names them.
+pub fn isFirstSibling(cpu: usize, siblings_list: []const u8) bool {
+    const siblings = std.mem.trim(u8, siblings_list, " \t\r\n");
+    const first = std.fmt.parseInt(usize, siblings[0 .. std.mem.indexOfAny(u8, siblings, ",-") orelse siblings.len], 10) catch return false;
+    return first == cpu;
 }
 
 const PathBuffer = struct {

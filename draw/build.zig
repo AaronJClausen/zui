@@ -305,7 +305,12 @@ fn benchModule(b: *std.Build, root_source_file: []const u8, target: std.Build.Re
             .{ .name = "zui_async", .module = core.module("zui_async") },
         },
     });
-    const machine = b.createModule(.{ .root_source_file = core.path("bench/machine.zig"), .target = target, .optimize = .ReleaseFast });
+    const machine = b.createModule(.{
+        .root_source_file = core.path("bench/machine.zig"),
+        .target = target,
+        .optimize = .ReleaseFast,
+        .imports = &.{.{ .name = "zui_profile", .module = core.module("zui_profile") }},
+    });
     const statistics = b.createModule(.{ .root_source_file = core.path("bench/statistics.zig"), .target = target, .optimize = .ReleaseFast });
     const callgrind_counts = b.createModule(.{ .root_source_file = core.path("bench/callgrind_counts.zig"), .target = target, .optimize = .ReleaseFast });
     return b.createModule(.{

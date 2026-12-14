@@ -481,3 +481,78 @@ test "zones before init and after deinit record nothing" {
     try testing.expectEqual(@as(u64, 0), Profiler.frameTimes().get(.begin_frame));
     try testing.expectEqual(@as(f64, 0), Profiler.ownCost().ticks_per_zone);
 }
+
+test "the present CPUs are counted from the ranges /sys lists, and a malformed list counts none" {
+    const system = zui_profile.machine;
+    try testing.expectEqual(@as(?u32, 20), system.parsePresentCpus("0-19"));
+    try testing.expectEqual(@as(?u32, 3), system.parsePresentCpus("0,2-3"));
+    try testing.expectEqual(@as(?u32, 8), system.parsePresentCpus("0-3,8-11"));
+    try testing.expectEqual(@as(?u32, 1), system.parsePresentCpus("0"));
+    try testing.expectEqual(@as(?u32, null), system.parsePresentCpus("5-3"));
+    try testing.expectEqual(@as(?u32, null), system.parsePresentCpus("0-4294967295"));
+    try testing.expectEqual(@as(?u32, null), system.parsePresentCpus("0-x"));
+    try testing.expectEqual(@as(?u32, null), system.parsePresentCpus("a"));
+}
+
+test "a cache's size is read in bytes from the K and M that /sys writes" {
+    const system = zui_profile.machine;
+    try testing.expectEqual(@as(?u32, 32 * 1024), system.parseCacheSize("32K"));
+    try testing.expectEqual(@as(?u32, 1024 * 1024), system.parseCacheSize("1024K"));
+    try testing.expectEqual(@as(?u32, 20 * 1024 * 1024), system.parseCacheSize("20M"));
+    try testing.expectEqual(@as(?u32, 64), system.parseCacheSize("64"));
+    try testing.expectEqual(@as(?u32, null), system.parseCacheSize(""));
+    try testing.expectEqual(@as(?u32, null), system.parseCacheSize("K"));
+    try testing.expectEqual(@as(?u32, null), system.parseCacheSize("5000M"));
+}
+
+test "a CPU is the first sibling only when its core's list starts with it" {
+    const system = zui_profile.machine;
+    try testing.expect(system.isFirstSibling(0, "0,10"));
+    try testing.expect(!system.isFirstSibling(10, "0,10"));
+    try testing.expect(system.isFirstSibling(3, "3"));
+    try testing.expect(system.isFirstSibling(2, "2-3\n"));
+    try testing.expect(!system.isFirstSibling(3, "2-3"));
+    try testing.expect(!system.isFirstSibling(0, ""));
+    try testing.expect(!system.isFirstSibling(0, "x"));
+}
+
+test "the cache sizes take L1 from the data cache, L2 as it is and the last level from the highest level that holds data" {
+    const CacheSizes = zui_profile.machine.CacheSizes;
+    var sizes: CacheSizes = .{};
+    sizes.include(1, "Data", 48 * 1024);
+    sizes.include(1, "Instruction", 32 * 1024);
+    sizes.include(2, "Unified", 1280 * 1024);
+    sizes.include(3, "Unified", 20 * 1024 * 1024);
+    try testing.expectEqual(@as(u32, 48 * 1024), sizes.l1d_bytes);
+    try testing.expectEqual(@as(u32, 1280 * 1024), sizes.l2_bytes);
+    try testing.expectEqual(@as(u32, 20 * 1024 * 1024), sizes.last_level_bytes);
+
+    var without_third_level: CacheSizes = .{};
+    without_third_level.include(1, "Instruction", 32 * 1024);
+    without_third_level.include(1, "Data", 32 * 1024);
+    without_third_level.include(2, "Unified", 256 * 1024);
+    try testing.expectEqual(@as(u32, 256 * 1024), without_third_level.last_level_bytes);
+
+    var instruction_only: CacheSizes = .{};
+    instruction_only.include(1, "Instruction", 32 * 1024);
+    try testing.expectEqual(@as(u32, 0), instruction_only.l1d_bytes);
+    try testing.expectEqual(@as(u32, 0), instruction_only.last_level_bytes);
+}
+
+test "the brand of a processor is written out of CPUID's words without its padding" {
+    const text = "  Example(R) CPU @ 3.00GHz";
+    var padded = [_]u8{0} ** 48;
+    @memcpy(padded[0..text.len], text);
+    var leaves: [3]zui_profile.machine.CpuidLeaf = undefined;
+    for (&leaves, 0..) |*leaf, part| {
+        const register = padded[part * 16 ..][0..16];
+        leaf.* = .{
+            .eax = std.mem.readInt(u32, register[0..4], .little),
+            .ebx = std.mem.readInt(u32, register[4..8], .little),
+            .ecx = std.mem.readInt(u32, register[8..12], .little),
+            .edx = std.mem.readInt(u32, register[12..16], .little),
+        };
+    }
+    var buffer: [48]u8 = undefined;
+    try testing.expectEqualStrings("Example(R) CPU @ 3.00GHz", zui_profile.machine.brandFromCpuidLeaves(leaves, &buffer));
+}

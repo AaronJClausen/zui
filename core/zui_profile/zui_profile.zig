@@ -30,6 +30,8 @@ const perf_events = @import("perf_events.zig");
 
 /// The trace's format.
 pub const format = @import("trace_format.zig");
+/// What the machine report reads, with its parsers of `/sys` text and of CPUID's brand.
+pub const machine = @import("machine.zig");
 
 pub const enabled = build_options.enabled;
 

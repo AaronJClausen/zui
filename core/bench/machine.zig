@@ -1,6 +1,7 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const Io = std.Io;
+const profile_machine = @import("zui_profile").machine;
 
 pub const Turbo = enum { on, off, unknown };
 
@@ -227,7 +228,7 @@ pub fn read(io: Io, arena: std.mem.Allocator, pinned_core: ?u32) !Machine {
 }
 
 fn x86Vendor(arena: std.mem.Allocator) ![]const u8 {
-    const leaf = cpuid(0);
+    const leaf = profile_machine.cpuid(0, 0);
     const words = [3]u32{ leaf.ebx, leaf.edx, leaf.ecx };
     return arena.dupe(u8, std.mem.asBytes(&words));
 }
@@ -254,32 +255,9 @@ fn cpuinfoValue(cpuinfo: []const u8, key: []const u8) ?[]const u8 {
 }
 
 fn x86BrandString(arena: std.mem.Allocator) ![]const u8 {
-    if (cpuid(0x80000000).eax < 0x80000004) return builtin.cpu.model.name;
+    const leaves = profile_machine.processorBrandLeaves() orelse return builtin.cpu.model.name;
     var brand: [48]u8 = undefined;
-    for (0..3) |index| {
-        const leaf = cpuid(0x80000002 + @as(u32, @intCast(index)));
-        @memcpy(brand[index * 16 ..][0..16], std.mem.asBytes(&[4]u32{ leaf.eax, leaf.ebx, leaf.ecx, leaf.edx }));
-    }
-    const end = std.mem.indexOfScalar(u8, &brand, 0) orelse brand.len;
-    return arena.dupe(u8, std.mem.trim(u8, brand[0..end], " "));
-}
-
-const CpuidLeaf = struct { eax: u32, ebx: u32, ecx: u32, edx: u32 };
-
-fn cpuid(leaf: u32) CpuidLeaf {
-    var eax: u32 = undefined;
-    var ebx: u32 = undefined;
-    var ecx: u32 = undefined;
-    var edx: u32 = undefined;
-    asm volatile ("cpuid"
-        : [_] "={eax}" (eax),
-          [_] "={ebx}" (ebx),
-          [_] "={ecx}" (ecx),
-          [_] "={edx}" (edx),
-        : [_] "{eax}" (leaf),
-          [_] "{ecx}" (0),
-    );
-    return .{ .eax = eax, .ebx = ebx, .ecx = ecx, .edx = edx };
+    return arena.dupe(u8, profile_machine.brandFromCpuidLeaves(leaves, &brand));
 }
 
 /// Reads a file whose reported size cannot be trusted, as with `/proc` and `/sys`.
@@ -307,7 +285,9 @@ fn readLinux(io: Io, arena: std.mem.Allocator, machine: *Machine) !void {
         if (readSmallFile(io, arena, "/proc/cpuinfo")) |cpuinfo| machine.cpu_vendor = cpuinfoValue(cpuinfo, "CPU implementer") else |_| {}
     }
     // The affinity mask hides the other CPUs from a pinned process.
-    if (linuxPresentCpus(io, arena)) |present| machine.logical_cpus = present;
+    if (readTrimmed(io, arena, "/sys/devices/system/cpu/present")) |present_list| {
+        if (profile_machine.parsePresentCpus(present_list)) |present| machine.logical_cpus = present;
+    }
     machine.physical_cores = try linuxPhysicalCores(io, arena, machine.logical_cpus);
     try readLinuxCaches(io, arena, machine);
 
@@ -325,46 +305,36 @@ fn readLinux(io: Io, arena: std.mem.Allocator, machine: *Machine) !void {
     }
 }
 
-/// Counts the CPUs in `/sys/devices/system/cpu/present`, written as `0-19` or `0-3,8-11`.
-fn linuxPresentCpus(io: Io, arena: std.mem.Allocator) ?u32 {
-    const present = readTrimmed(io, arena, "/sys/devices/system/cpu/present") orelse return null;
-    var count: u32 = 0;
-    var ranges = std.mem.tokenizeScalar(u8, present, ',');
-    while (ranges.next()) |range| {
-        const dash = std.mem.indexOfScalar(u8, range, '-');
-        const first = std.fmt.parseInt(u32, range[0 .. dash orelse range.len], 10) catch return null;
-        const last = if (dash) |at| std.fmt.parseInt(u32, range[at + 1 ..], 10) catch return null else first;
-        count += last - first + 1;
-    }
-    return count;
-}
-
-/// Counts the distinct `thread_siblings_list` values.
+/// Counts the CPUs that come first among their core's siblings; null when none could be read.
 fn linuxPhysicalCores(io: Io, arena: std.mem.Allocator, logical_cpus: u32) !?u32 {
-    var seen: std.StringHashMapUnmanaged(void) = .empty;
+    var cores: u32 = 0;
+    var siblings_read = false;
     for (0..logical_cpus) |cpu| {
         const path = try std.fmt.allocPrint(arena, "/sys/devices/system/cpu/cpu{d}/topology/thread_siblings_list", .{cpu});
-        try seen.put(arena, readTrimmed(io, arena, path) orelse return null, {});
+        const siblings = readTrimmed(io, arena, path) orelse continue;
+        siblings_read = true;
+        if (profile_machine.isFirstSibling(cpu, siblings)) cores += 1;
     }
-    return seen.count();
+    return if (siblings_read) cores else null;
 }
 
 /// Core 0's caches, taken as every core's of their level.
 fn readLinuxCaches(io: Io, arena: std.mem.Allocator, machine: *Machine) !void {
+    var sizes: profile_machine.CacheSizes = .{};
     for (0..8) |index| {
         const directory = try std.fmt.allocPrint(arena, "/sys/devices/system/cpu/cpu0/cache/index{d}", .{index});
-        const level = readNumber(io, arena, try std.fs.path.join(arena, &.{ directory, "level" })) orelse break;
+        const level = readNumber(io, arena, try std.fs.path.join(arena, &.{ directory, "level" })) orelse continue;
         const kind = readTrimmed(io, arena, try std.fs.path.join(arena, &.{ directory, "type" })) orelse continue;
         const size_text = readTrimmed(io, arena, try std.fs.path.join(arena, &.{ directory, "size" })) orelse continue;
-        const kib = std.fmt.parseInt(u32, std.mem.trimEnd(u8, size_text, "K"), 10) catch continue;
-        if (std.mem.eql(u8, kind, "Instruction")) continue;
-        switch (level) {
-            1 => machine.l1d_kib = kib,
-            2 => machine.l2_kib = kib,
-            3 => machine.l3_kib = kib,
-            else => {},
-        }
+        sizes.include(level, kind, profile_machine.parseCacheSize(size_text) orelse continue);
     }
+    machine.l1d_kib = kibibytesIfKnown(sizes.l1d_bytes);
+    machine.l2_kib = kibibytesIfKnown(sizes.l2_bytes);
+    machine.l3_kib = kibibytesIfKnown(sizes.last_level_bytes);
+}
+
+fn kibibytesIfKnown(bytes: u32) ?u32 {
+    return if (bytes == 0) null else bytes / 1024;
 }
 
 fn readMacos(arena: std.mem.Allocator, machine: *Machine) !void {

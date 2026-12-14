@@ -436,6 +436,7 @@ pub fn build(b: *std.Build) void {
         .root_source_file = b.path("bench/report.zig"),
         .target = target,
         .optimize = optimize,
+        .imports = &.{.{ .name = "zui_profile", .module = profile_module }},
     });
     // Each binary compiles all of zui again, so a release build of every one
     // outlasts a small CI runner, and CI runs each shard as a job of its own.
@@ -524,6 +525,7 @@ pub fn build(b: *std.Build) void {
                 .{ .name = "zui", .module = bench_zui },
                 .{ .name = "zui_async", .module = releaseFastAsync(b, target, bench_zui) },
                 .{ .name = "zui_locale", .module = releaseFastLocale(b, target, bench_zui) },
+                .{ .name = "zui_profile", .module = machineProfile(b, target, .ReleaseFast, bench_zui) },
                 .{ .name = "bench_options", .module = bench_options.createModule() },
             },
         }),
@@ -571,6 +573,7 @@ pub fn build(b: *std.Build) void {
             .target = b.graph.host,
             // Resampling the intervals after every round is slow in Debug.
             .optimize = .ReleaseSafe,
+            .imports = &.{.{ .name = "zui_profile", .module = machineProfile(b, b.graph.host, .ReleaseSafe, optimizedZui(b, b.graph.host, .ReleaseSafe, build_options)) }},
         }),
     });
     b.addNamedLazyPath("zui-bench-compare", bench_compare_executable.getEmittedBin());
@@ -586,6 +589,7 @@ pub fn build(b: *std.Build) void {
             .root_source_file = b.path("bench/report.zig"),
             .target = b.graph.host,
             .optimize = .ReleaseSafe,
+            .imports = &.{.{ .name = "zui_profile", .module = machineProfile(b, b.graph.host, .ReleaseSafe, optimizedZui(b, b.graph.host, .ReleaseSafe, build_options)) }},
         }),
     });
     b.addNamedLazyPath("zui-bench-report", bench_report_executable.getEmittedBin());
@@ -652,11 +656,28 @@ const BuildCommit = struct {
 };
 
 fn releaseFastZui(b: *std.Build, target: std.Build.ResolvedTarget, build_options: *std.Build.Step.Options) *std.Build.Module {
+    return optimizedZui(b, target, .ReleaseFast, build_options);
+}
+
+fn optimizedZui(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, build_options: *std.Build.Step.Options) *std.Build.Module {
     return b.createModule(.{
         .root_source_file = b.path("src/root.zig"),
         .target = target,
-        .optimize = .ReleaseFast,
+        .optimize = optimize,
         .imports = &.{.{ .name = "zui_options", .module = build_options.createModule() }},
+    });
+}
+
+/// `zui_profile` without its collector, for the benchmark tools that read the machine through its parsers.
+fn machineProfile(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, zui_module: *std.Build.Module) *std.Build.Module {
+    return b.createModule(.{
+        .root_source_file = b.path("zui_profile/zui_profile.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{
+            .{ .name = "zui", .module = zui_module },
+            .{ .name = "zui_profile_options", .module = profileOptions(b, false, .not_read) },
+        },
     });
 }
 
