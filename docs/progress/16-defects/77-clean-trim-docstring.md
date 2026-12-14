@@ -24,4 +24,7 @@ owner.
 
 **Spec.** none: tools.
 
-**Status.** Not started. Opened 2026-12-13.
+**Status.** Done: no workflow, hook or script runs `clean.py --trim`
+(`zig build clean` passes no `--trim`, and the cache cleanup workflow
+deletes with `gh cache`), so its docstring now says it is run by hand.
+No behaviour changed.

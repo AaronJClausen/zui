@@ -83,5 +83,4 @@ slices it then.
 | `16-defects:63-gpu-contract-checks` One set of contract checks for every GPU backend | waiting on Windows |
 | `16-defects:64-gpu-test-support` One test window and test support for the GPU backends | waiting on Windows |
 | `16-defects:70-host-shared-rules` The hosts count visibility and keep chrome regions by one rule | waiting on Windows: its tests run only there |
-| `16-defects:77-clean-trim-docstring` clean.py says who trims the caches | not started |
 | `16-defects:78-direct3d-materials` Direct3D 12 draws materials in a window | not started |
