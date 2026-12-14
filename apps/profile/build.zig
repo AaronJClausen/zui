@@ -1,4 +1,7 @@
 const std = @import("std");
+const core_build = @import("zui_core");
+const CoreOptions = core_build.CoreOptions;
+const coreModule = core_build.coreModule;
 
 pub fn build(b: *std.Build) void {
     // A test's run is cached under its seed, so a seed new to every build would
@@ -50,10 +53,6 @@ fn testsModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.bu
     });
 }
 
-fn coreModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, core_options: CoreOptions, name: []const u8) *std.Build.Module {
-    return b.dependency("zui_core", core_options.on(target, optimize)).module(name);
-}
-
 fn viewerModuleOptions(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, core_options: CoreOptions) std.Build.Module.CreateOptions {
     const core_names = [_][]const u8{ "zui", "zui_app", "zui_widgets", "zui_widgets_data", "zui_widgets_views", "zui_design", "zui_profile" };
     const imports = b.allocator.alloc(std.Build.Module.Import, core_names.len + 2) catch @panic("out of memory");
@@ -64,37 +63,3 @@ fn viewerModuleOptions(b: *std.Build, target: std.Build.ResolvedTarget, optimize
     imports[core_names.len + 1] = .{ .name = "zui_fonts", .module = b.dependency("zui_fonts", .{ .target = target, .optimize = optimize }).module("zui_fonts") };
     return .{ .root_source_file = b.path("src/root.zig"), .target = target, .optimize = optimize, .imports = imports };
 }
-
-/// Core's options, each passed on only when given: other options instantiate
-/// core again, as a second `zui` module whose types differ.
-const CoreOptions = struct {
-    debug: ?bool,
-    sanitize_thread: ?bool,
-    tracy: ?bool,
-    profile: ?bool,
-    profile_commit: ?bool,
-
-    fn declare(b: *std.Build) CoreOptions {
-        return .{
-            .debug = b.option(bool, "zui-debug", "Keep id names for diagnostics, as core does"),
-            .sanitize_thread = b.option(bool, "zui-sanitize-thread", "Build zui and its modules with ThreadSanitizer, through LLVM (Linux)"),
-            .tracy = b.option(bool, "zui-tracy", "Link Tracy's client into zui, so zui_tracy.Tracer traces into the Tracy profiler"),
-            .profile = b.option(bool, "zui-profile", "Build zui_profile's collector into zui, so zui_profile.Tracer and zone(@src()) record into a trace"),
-            .profile_commit = b.option(bool, "zui-profile-commit", "Stamp a profiled build with git's commit, which every commit then rebuilds; false for builds that only check or test it"),
-        };
-    }
-
-    fn on(options: CoreOptions, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) DependencyArguments {
-        return .{ .target = target, .optimize = optimize, .@"zui-debug" = options.debug, .@"zui-sanitize-thread" = options.sanitize_thread, .@"zui-tracy" = options.tracy, .@"zui-profile" = options.profile, .@"zui-profile-commit" = options.profile_commit };
-    }
-
-    const DependencyArguments = struct {
-        target: std.Build.ResolvedTarget,
-        optimize: std.builtin.OptimizeMode,
-        @"zui-debug": ?bool,
-        @"zui-sanitize-thread": ?bool,
-        @"zui-tracy": ?bool,
-        @"zui-profile": ?bool,
-        @"zui-profile-commit": ?bool,
-    };
-};

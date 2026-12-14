@@ -1,4 +1,6 @@
 const std = @import("std");
+const core_build = @import("zui_core");
+const CoreOptions = core_build.CoreOptions;
 
 pub fn build(b: *std.Build) void {
     // A test's run is cached under its seed, so a seed new to every build would rerun every test.
@@ -41,37 +43,3 @@ pub fn build(b: *std.Build) void {
     b.step("fmt", "Format all Zig sources").dependOn(&b.addFmt(.{ .paths = formatted_paths }).step);
     b.step("fmt-check", "Fail if any Zig source is not formatted").dependOn(&b.addFmt(.{ .paths = formatted_paths, .check = true }).step);
 }
-
-/// Core's options as the depending package gave them, passed on only when
-/// given: other options would make a second `zui` module with other types.
-const CoreOptions = struct {
-    debug: ?bool,
-    sanitize_thread: ?bool,
-    tracy: ?bool,
-    profile: ?bool,
-    profile_commit: ?bool,
-
-    fn declare(b: *std.Build) CoreOptions {
-        return .{
-            .debug = b.option(bool, "zui-debug", "Keep id names for diagnostics, as core does"),
-            .sanitize_thread = b.option(bool, "zui-sanitize-thread", "Build zui and its modules with ThreadSanitizer, through LLVM (Linux)"),
-            .tracy = b.option(bool, "zui-tracy", "Link Tracy's client into zui, so zui_tracy.Tracer traces into the Tracy profiler"),
-            .profile = b.option(bool, "zui-profile", "Build zui_profile's collector into zui, so zui_profile.Tracer and zone(@src()) record into a trace"),
-            .profile_commit = b.option(bool, "zui-profile-commit", "Stamp a profiled build with git's commit, which every commit then rebuilds; false for builds that only check or test it"),
-        };
-    }
-
-    fn on(options: CoreOptions, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) DependencyArguments {
-        return .{ .target = target, .optimize = optimize, .@"zui-debug" = options.debug, .@"zui-sanitize-thread" = options.sanitize_thread, .@"zui-tracy" = options.tracy, .@"zui-profile" = options.profile, .@"zui-profile-commit" = options.profile_commit };
-    }
-
-    const DependencyArguments = struct {
-        target: std.Build.ResolvedTarget,
-        optimize: std.builtin.OptimizeMode,
-        @"zui-debug": ?bool,
-        @"zui-sanitize-thread": ?bool,
-        @"zui-tracy": ?bool,
-        @"zui-profile": ?bool,
-        @"zui-profile-commit": ?bool,
-    };
-};

@@ -1,4 +1,7 @@
 const std = @import("std");
+const core_build = @import("zui_core");
+const CoreOptions = core_build.CoreOptions;
+const coreModule = core_build.coreModule;
 
 /// The build system matches the *end* of an error line, so each
 /// `expected_error` is a complete message.
@@ -332,42 +335,3 @@ fn referenceBenchModule(b: *std.Build, target: std.Build.ResolvedTarget, core_op
         },
     });
 }
-
-fn coreModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, core_options: CoreOptions, name: []const u8) *std.Build.Module {
-    return b.dependency("zui_core", core_options.on(target, optimize)).module(name);
-}
-
-/// Core's options as the package depending on this one gave them, each
-/// passed on only when given: core instantiated with other options is a
-/// second `zui` module, whose types match no one else's.
-const CoreOptions = struct {
-    debug: ?bool,
-    sanitize_thread: ?bool,
-    tracy: ?bool,
-    profile: ?bool,
-    profile_commit: ?bool,
-
-    fn declare(b: *std.Build) CoreOptions {
-        return .{
-            .debug = b.option(bool, "zui-debug", "Keep id names for diagnostics, as core does"),
-            .sanitize_thread = b.option(bool, "zui-sanitize-thread", "Build zui and its modules with ThreadSanitizer, through LLVM (Linux)"),
-            .tracy = b.option(bool, "zui-tracy", "Link Tracy's client into zui, so zui_tracy.Tracer traces into the Tracy profiler"),
-            .profile = b.option(bool, "zui-profile", "Build zui_profile's collector into zui, so zui_profile.Tracer and zone(@src()) record into a trace"),
-            .profile_commit = b.option(bool, "zui-profile-commit", "Stamp a profiled build with git's commit, which every commit then rebuilds; false for builds that only check or test it"),
-        };
-    }
-
-    fn on(options: CoreOptions, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) DependencyArguments {
-        return .{ .target = target, .optimize = optimize, .@"zui-debug" = options.debug, .@"zui-sanitize-thread" = options.sanitize_thread, .@"zui-tracy" = options.tracy, .@"zui-profile" = options.profile, .@"zui-profile-commit" = options.profile_commit };
-    }
-
-    const DependencyArguments = struct {
-        target: std.Build.ResolvedTarget,
-        optimize: std.builtin.OptimizeMode,
-        @"zui-debug": ?bool,
-        @"zui-sanitize-thread": ?bool,
-        @"zui-tracy": ?bool,
-        @"zui-profile": ?bool,
-        @"zui-profile-commit": ?bool,
-    };
-};

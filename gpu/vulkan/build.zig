@@ -1,4 +1,8 @@
 const std = @import("std");
+const core_build = @import("zui_core");
+const CoreOptions = core_build.CoreOptions;
+const coreModule = core_build.coreModule;
+const linkThroughLlvmOnLinux = core_build.linkThroughLlvmOnLinux;
 
 pub fn build(b: *std.Build) void {
     // A test's run is cached under its seed, so a seed new to every build would rerun every test.
@@ -37,16 +41,6 @@ pub fn build(b: *std.Build) void {
     const conformance_step = b.step("conformance", "On Vulkan 1.3, run the GPU contract's conformance suite on a window's swapchain, and draw every scene of the test card into the window, read back before each present and compared with its approved image (Win32 on Windows, where a window resized and one destroyed are checked too; elsewhere Wayland, or X11 with ZUI_HOST_BACKEND=x11; skipped without the display server or a Vulkan device)");
     conformance_step.dependOn(&b.addRunArtifact(conformance_tests).step);
     if (target.result.os.tag == .linux or target.result.os.tag == .windows) check_step.dependOn(&conformance_tests.step);
-}
-
-/// Zig 0.16's own ELF linker rejects the R_X86_64_PC64 relocations in the
-/// `.sframe` section that GCC 16's crt1.o carries, and LLD crashes the
-/// compiler unless the LLVM backend produced the objects.
-fn linkThroughLlvmOnLinux(compile: *std.Build.Step.Compile) void {
-    if (compile.rootModuleTarget().os.tag == .linux) {
-        compile.use_llvm = true;
-        compile.use_lld = true;
-    }
 }
 
 fn backendModuleOptions(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, core_options: CoreOptions) std.Build.Module.CreateOptions {
@@ -93,41 +87,3 @@ fn testCardModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std
         },
     });
 }
-
-fn coreModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, core_options: CoreOptions, name: []const u8) *std.Build.Module {
-    return b.dependency("zui_core", core_options.on(target, optimize)).module(name);
-}
-
-/// Each passed on only when given: other options make a second `zui` module
-/// whose types match no one else's.
-const CoreOptions = struct {
-    debug: ?bool,
-    sanitize_thread: ?bool,
-    tracy: ?bool,
-    profile: ?bool,
-    profile_commit: ?bool,
-
-    fn declare(b: *std.Build) CoreOptions {
-        return .{
-            .debug = b.option(bool, "zui-debug", "Keep id names for diagnostics, as core does"),
-            .sanitize_thread = b.option(bool, "zui-sanitize-thread", "Build zui and its modules with ThreadSanitizer, through LLVM (Linux)"),
-            .tracy = b.option(bool, "zui-tracy", "Link Tracy's client into zui, so zui_tracy.Tracer traces into the Tracy profiler"),
-            .profile = b.option(bool, "zui-profile", "Build zui_profile's collector into zui, so zui_profile.Tracer and zone(@src()) record into a trace"),
-            .profile_commit = b.option(bool, "zui-profile-commit", "Stamp a profiled build with git's commit, which every commit then rebuilds; false for builds that only check or test it"),
-        };
-    }
-
-    fn on(options: CoreOptions, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) DependencyArguments {
-        return .{ .target = target, .optimize = optimize, .@"zui-debug" = options.debug, .@"zui-sanitize-thread" = options.sanitize_thread, .@"zui-tracy" = options.tracy, .@"zui-profile" = options.profile, .@"zui-profile-commit" = options.profile_commit };
-    }
-
-    const DependencyArguments = struct {
-        target: std.Build.ResolvedTarget,
-        optimize: std.builtin.OptimizeMode,
-        @"zui-debug": ?bool,
-        @"zui-sanitize-thread": ?bool,
-        @"zui-tracy": ?bool,
-        @"zui-profile": ?bool,
-        @"zui-profile-commit": ?bool,
-    };
-};
