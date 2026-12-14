@@ -26,4 +26,10 @@ limits.
 
 **Spec.** §17.2.
 
-**Status.** Not started. Opened 2026-12-12.
+**Status.** Done: `Shell.printColored` drew the raw format string past
+512 bytes; it now draws the first 512 bytes cut on a UTF-8 boundary,
+counts each cut in `Shell.printedTextCuts`, and the performance panel
+shows the count as `performance_text_cuts`, under the layer and glyph
+overflows. A test in `apps/tour/src/tests.zig` covers 600 bytes of
+ASCII, a cut at exactly 512 bytes of two-byte characters and one falling
+mid-character. The counter is the tour's own, not yet in `perf`.

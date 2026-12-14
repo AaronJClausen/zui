@@ -306,6 +306,7 @@ In progress: [the group](../roadmap/16-defects/README.md).
 | [`16-defects:48-driver-stop-twice`](16-defects/48-driver-stop-twice.md) A second `Driver.stop` after one that did not finish | done: a second stop retries one the render thread did not answer, as the docs now say |
 | [`16-defects:50-stale-source-readings`](16-defects/50-stale-source-readings.md) A telemetry source wanted again shows no reading from before it stopped | done: readings from before a stop are skipped, pinned by a test that failed before |
 | [`16-defects:51-card-settling-frames`](16-defects/51-card-settling-frames.md) The test card settles in the frames its reason gives | done: three frames, the third for what the input left behind, as its doc now says |
+| [`16-defects:52-colored-text-overflow`](16-defects/52-colored-text-overflow.md) Formatted text past its buffer keeps what fits | done: formatted text keeps what fits, the cut shown in the performance panel |
 | [`16-defects:53-sort-columns`](16-defects/53-sort-columns.md) The profile viewer's sort columns follow their tables | done: the sorts find their columns by cell function, at comptime |
 | [`16-defects:54-dropped-environment`](16-defects/54-dropped-environment.md) The review drops exactly the environment it sets | done: the dropped tags are computed from what the review sets |
 | [`16-defects:55-bsd-loader-libc`](16-defects/55-bsd-loader-libc.md) The Vulkan and OpenGL backends build on the BSDs | done: libc linked wherever the loader is opened with `dlopen` |
