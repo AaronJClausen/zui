@@ -32,4 +32,11 @@ the feature tour.
 
 **Spec.** §18.
 
-**Status.** Not started. Opened 2026-12-13.
+**Status.** Done: confirmed that a comptime design whose pin misses a
+target compiles at contrast 0.5, at transparency 0.5 and on a chosen
+page, its miss returned as a repair; this is intended (SPEC.md §18.4),
+pinned by two comptime tests in `core/zui_design/tests.zig`, and said in
+`resolve`'s doc comment and the feature tour. No message changed. Four
+message forms still have no compile-error case: `needs_non_color_cue`,
+the contrast form where both sides move, the `.page` repair at comptime,
+and the pinned form measured by separation.

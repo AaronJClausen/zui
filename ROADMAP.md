@@ -183,7 +183,6 @@ last package has landed.
 | `16-defects:64-gpu-test-support` | `gpu/`, `gpu/gl/`, `gpu/vulkan/`, `gpu/direct3d/`, `CLAUDE.md` | `16-defects:63-gpu-contract-checks` | waiting on Windows: `conformance` in `gpu/direct3d/` and Vulkan's Win32 window |
 | `16-defects:70-host-shared-rules` | `hosts/native/` | | waiting on Windows: `zig build test` in `hosts/native/` there, for the shared visibility and chrome-region rules |
 | `16-defects:72-gpu-renderer-paths` | `renderers/gpu/` | | |
-| `16-defects:73-comptime-repair-checks` | `core/zui_design/` | | |
 | `16-defects:74-appearance-typefaces` | `core/zui_appearance/` | | |
 | `16-defects:76-terminal-release-run` | `.github/workflows/full.yml`, `.github/scripts/` | | |
 | `16-defects:77-clean-trim-docstring` | `tools/clean.py` | | |
