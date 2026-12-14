@@ -4,6 +4,7 @@ const zui = @import("zui");
 const zui_gpu = @import("zui_gpu");
 const vk = @import("vk.zig");
 const Message = @import("message.zig").Message;
+const dynamic_loader = @import("dynamic_loader.zig");
 
 const Allocator = std.mem.Allocator;
 const pipelines = zui_gpu.pipelines;
@@ -45,11 +46,12 @@ const uniform_set = pipelines.vulkan_bindings.uniform_set;
 
 const is_windows = builtin.os.tag == .windows;
 
-const loader_library_name: ?[:0]const u8 = switch (builtin.os.tag) {
-    .linux, .freebsd, .netbsd, .openbsd, .dragonfly => "libvulkan.so.1",
-    .windows => "vulkan-1.dll",
-    else => null,
-};
+const loader_library_name: ?[:0]const u8 = if (dynamic_loader.opensWithDlopen(builtin.os.tag))
+    "libvulkan.so.1"
+else if (is_windows)
+    "vulkan-1.dll"
+else
+    null;
 
 const Library = if (is_windows) System32Library else if (loader_library_name != null) std.DynLib else void;
 

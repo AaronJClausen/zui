@@ -2,6 +2,7 @@ const std = @import("std");
 const builtin = @import("builtin");
 const zui_gpu = @import("zui_gpu");
 const Message = @import("message.zig").Message;
+const dynamic_loader = @import("dynamic_loader.zig");
 
 const Display = *opaque {};
 const Config = *opaque {};
@@ -42,10 +43,7 @@ const BAD_NATIVE_WINDOW = 0x300B;
 const BAD_SURFACE = 0x300D;
 const CONTEXT_LOST = 0x300E;
 
-const library_name: ?[:0]const u8 = switch (builtin.os.tag) {
-    .linux, .freebsd, .netbsd, .openbsd, .dragonfly => "libEGL.so.1",
-    else => null,
-};
+const library_name: ?[:0]const u8 = if (dynamic_loader.opensWithDlopen(builtin.os.tag)) "libEGL.so.1" else null;
 
 const wayland_egl_library_name = "libwayland-egl.so.1";
 

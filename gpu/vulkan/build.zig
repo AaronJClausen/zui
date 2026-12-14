@@ -3,6 +3,7 @@ const core_build = @import("zui_core");
 const CoreOptions = core_build.CoreOptions;
 const coreModule = core_build.coreModule;
 const linkThroughLlvmOnLinux = core_build.linkThroughLlvmOnLinux;
+const dynamic_loader = @import("src/dynamic_loader.zig");
 
 pub fn build(b: *std.Build) void {
     // A test's run is cached under its seed, so a seed new to every build would rerun every test.
@@ -53,7 +54,7 @@ fn backendModuleOptions(b: *std.Build, target: std.Build.ResolvedTarget, optimiz
         .target = target,
         .optimize = optimize,
         .imports = imports,
-        .link_libc = if (target.result.os.tag == .linux) true else null, // for dlopen
+        .link_libc = if (dynamic_loader.opensWithDlopen(target.result.os.tag)) true else null, // for dlopen
     };
 }
 
