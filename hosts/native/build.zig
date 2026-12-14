@@ -170,7 +170,10 @@ const Examples = struct {
 
 fn addProfileViewer(b: *std.Build, examples: Examples) ProfileViewerWithFixture {
     const viewer_dependency = b.dependency("zui_profile_viewer", examples.core_options.on(examples.target, examples.optimize));
-    const viewer = examples.add("zui-profile-viewer", "examples/profile_viewer.zig", &.{.{ .name = "zui_profile_viewer", .module = viewer_dependency.module("zui_profile_viewer") }}, .{ .run_after_install = true }, "profile-viewer", "Run zui's profile viewer on a trace and its report (`-- <trace> [<report.json>]`; `-- <trace> --visit-every-screen 30` shows every screen and quits)");
+    const viewer = examples.add("zui-profile-viewer", "examples/profile_viewer.zig", &.{
+        .{ .name = "zui_profile_viewer", .module = viewer_dependency.module("zui_profile_viewer") },
+        .{ .name = "zui_testing", .module = examples.core.module("zui_testing") },
+    }, .{ .run_after_install = true }, "profile-viewer", "Run zui's profile viewer on a trace and its report (`-- <trace> [<report.json>]`; `-- <trace> --visit-every-screen 30` shows every screen and quits)");
     return .{ .executable = viewer, .fixture_trace = viewer_dependency.path("tests/fixture.trace"), .fixture_report = viewer_dependency.path("tests/fixture.report.json") };
 }
 

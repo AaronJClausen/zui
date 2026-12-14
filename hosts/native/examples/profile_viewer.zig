@@ -1,6 +1,7 @@
 const std = @import("std");
 const zui = @import("zui");
 const zui_app = @import("zui_app");
+const zui_testing = @import("zui_testing");
 const zui_host = @import("zui_host");
 const zui_truetype = @import("zui_truetype");
 const zui_profile_viewer = @import("zui_profile_viewer");
@@ -29,11 +30,11 @@ const ViewerOnHost = struct {
     pub const Text = Viewer.Text;
 
     viewer: Viewer,
-    viewer_gpa: CountingAllocator,
+    viewer_gpa: zui_testing.CountingAllocator,
     allocations_at_open: usize,
 
     pub fn init(app: *ViewerOnHost, start: zui_app.Start(ViewerOnHost)) !void {
-        app.viewer_gpa = .{ .inner = start.gpa };
+        app.viewer_gpa = .{ .backing = start.gpa };
         var viewer_start = Viewer.startOf(start);
         viewer_start.gpa = app.viewer_gpa.allocator();
         const process = start.process orelse return error.NoArguments;
@@ -90,37 +91,5 @@ const ViewerOnHost = struct {
 
     pub fn zuiLoader(app: *ViewerOnHost, ui: *const Viewer.Ui, io: std.Io) void {
         app.viewer.zuiLoader(ui, io);
-    }
-};
-
-const CountingAllocator = struct {
-    inner: std.mem.Allocator,
-    allocations: usize = 0,
-
-    fn allocator(counting: *CountingAllocator) std.mem.Allocator {
-        return .{ .ptr = counting, .vtable = &.{ .alloc = alloc, .resize = resize, .remap = remap, .free = free } };
-    }
-
-    fn alloc(context: *anyopaque, length: usize, alignment: std.mem.Alignment, return_address: usize) ?[*]u8 {
-        const counting: *CountingAllocator = @ptrCast(@alignCast(context));
-        counting.allocations += 1;
-        return counting.inner.rawAlloc(length, alignment, return_address);
-    }
-
-    fn resize(context: *anyopaque, memory: []u8, alignment: std.mem.Alignment, length: usize, return_address: usize) bool {
-        const counting: *CountingAllocator = @ptrCast(@alignCast(context));
-        counting.allocations += 1;
-        return counting.inner.rawResize(memory, alignment, length, return_address);
-    }
-
-    fn remap(context: *anyopaque, memory: []u8, alignment: std.mem.Alignment, length: usize, return_address: usize) ?[*]u8 {
-        const counting: *CountingAllocator = @ptrCast(@alignCast(context));
-        counting.allocations += 1;
-        return counting.inner.rawRemap(memory, alignment, length, return_address);
-    }
-
-    fn free(context: *anyopaque, memory: []u8, alignment: std.mem.Alignment, return_address: usize) void {
-        const counting: *CountingAllocator = @ptrCast(@alignCast(context));
-        counting.inner.rawFree(memory, alignment, return_address);
     }
 };
