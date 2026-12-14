@@ -6,21 +6,21 @@ and the window's title bar. The ticks do not take the design's corner
 shape, and the filled and empty halves of the track leave a gap beside a
 round thumb.
 
-**Grounding** (at `e9467fb3`, from the owner's review of the tour on
+**Grounding** (at `691fc296`, from the owner's review of the tour on
 2026-12-14).
 
 - **The ticks float.** `sliderTicks`
-  (`core/zui_widgets/zui_widgets.zig:3677`) declares each tick as a
+  (`core/zui_widgets/zui_widgets.zig:3697`) declares each tick as a
   floating box attached to the slider, at `.z = 1`, so it is not clipped
   by the scroll container the slider is in.
 - **The ticks' shape.** Each tick takes `decorationOf` its part,
-  `slider_tick_filled` or `slider_tick_empty` (`:184`, read at `:1095`);
-  whether its corners follow the shape role's `corner_shape` is to be
-  confirmed. Open decision 4 in `docs/roadmap/decisions.md`, round parts
-  in a continuous design, bears on what "following" means for a full
-  radius.
+  `slider_tick_filled` or `slider_tick_empty` (`:184`, read at `:1095`),
+  which names no shape role (`:2424`), so its corners are always `round`
+  at a radius of 2. Open decision 4 in `docs/roadmap/decisions.md`,
+  round parts in a continuous design, bears on what "following" means
+  for a full radius.
 - **The track stops at the thumb's box.** The filled half, the thumb and
-  the empty half are three siblings in a row (`:3651-3667`), so each
+  the empty half are three siblings in a row (`:3673-3688`), so each
   half ends where the thumb's square box begins, and a round or squircle
   thumb leaves the track's ends showing a gap beside it.
 
@@ -51,4 +51,18 @@ round thumb.
 
 **Spec.** §18.7, §19.2.
 
-**Status.** Not started.
+**Status.** Built, waiting on the owner's review of the tour. The ticks
+float with `.clip = .target`, so the slider's list cuts them off; they
+name the `indicator` shape role, as the track and thumb do, and take its
+corner shape and radius (a full radius stays a squircle in a continuous
+design, as open decision 4 plans). Each half of the track keeps half a
+thumb as padding and grows by the value's weight, so both end at the
+thumb's center; the thumb floats over the filled half's end, with its
+list's clip and letting the pointer through to the slider. Three tests
+in `core/zui_widgets/inputs_tests.zig` cover the first three *Done
+when*: no tick shows outside a list scrolled 20 and 60 units, ticks
+carry `continuous` and `round` with the indicator's radius, and the
+halves meet at the thumb's center at all nine values of 0 to 8. Remains:
+the screenshot, which the native tour on Linux cannot take
+(`--screenshot` saves only on Windows) and which has no flag to scroll a
+screen.

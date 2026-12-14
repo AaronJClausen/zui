@@ -1714,3 +1714,133 @@ pub fn EveryInput(comptime SkinnedWidgets: type) type {
         }
     };
 }
+
+fn isSliderTick(command: Ui.RenderCommand) bool {
+    if (command.payload != .rectangle or command.bounds.width != 4 or command.bounds.height != 4) return false;
+    const fill = command.payload.rectangle.color;
+    return fill.eql(color(.on_accent)) or fill.eql(color(.outline));
+}
+
+const ScrolledSteps = struct {
+    const list: zui.Id = .of("steps.list");
+    const slider: zui.Id = .of("steps.slider");
+    level: f32 = 0.5,
+
+    fn declare(app: *ScrolledSteps, ui: *Ui) void {
+        ui.open(.{ .layout = .{ .direction = .top_to_bottom, .padding = .all(40) } });
+        ui.box(.{ .layout = .{ .sizing = .{ .width = .fixed(300), .height = .fixed(40) } } });
+        ui.open(.{ .id = list, .scroll = .{}, .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .fixed(300), .height = .fixed(100) } } });
+        _ = widgets.slider(ui, slider, &app.level, .{ .step = 0.25, .ticks = true });
+        ui.box(.{ .layout = .{ .sizing = .{ .width = .fixed(300), .height = .fixed(1000) } } });
+        ui.close();
+        ui.close();
+    }
+
+    /// Counts the ticks that show, failing on one that shows outside `area`.
+    fn ticksShownInside(frame: *const Ui.Frame, area: zui.Rect) !usize {
+        var clips: [16]zui.Rect = undefined;
+        var depth: usize = 0;
+        var shown_ticks: usize = 0;
+        for (frame.commands()) |command| switch (command.payload) {
+            .clip_begin => |clip| {
+                clips[depth] = if (depth == 0) clip else clips[depth - 1].intersect(clip);
+                depth += 1;
+            },
+            .clip_end => depth -= 1,
+            .rectangle => if (isSliderTick(command)) {
+                const shown = if (depth == 0) command.bounds else command.bounds.intersect(clips[depth - 1]);
+                if (shown.isEmpty()) continue;
+                shown_ticks += 1;
+                try testing.expect(shown.y >= area.y - 0.5 and shown.y + shown.height <= area.y + area.height + 0.5);
+            },
+            else => {},
+        };
+        return shown_ticks;
+    }
+};
+
+test "a slider's ticks scroll out of sight with the slider, never over what is above its list" {
+    var fixture: Fixture(Ui) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    var app: ScrolledSteps = .{};
+    _ = try fixture.driver.frame(&app, ScrolledSteps.declare, &.{});
+    var frame = try fixture.driver.frame(&app, ScrolledSteps.declare, &.{});
+    const list = frame.rectOf(ScrolledSteps.list).?;
+    try testing.expectEqual(4, try ScrolledSteps.ticksShownInside(frame, list));
+
+    for ([_]f32{ 20, 60 }) |scrolled| {
+        fixture.ui.setScrollOffset(ScrolledSteps.list, .{ 0, scrolled });
+        _ = try fixture.driver.frame(&app, ScrolledSteps.declare, &.{});
+        frame = try fixture.driver.frame(&app, ScrolledSteps.declare, &.{});
+        try testing.expectEqual(scrolled, fixture.ui.scrollOffset(ScrolledSteps.list)[1]);
+        _ = try ScrolledSteps.ticksShownInside(frame, list);
+    }
+    try testing.expectEqual(0, try ScrolledSteps.ticksShownInside(frame, list));
+}
+
+const ShapedUi = zui.Context(.{ .limits = limits, .Text = Text, .corner_shapes = .initFull() });
+const ShapedWidgets = zui_widgets.Widgets(ShapedUi, zui_widgets.DesignSkin(ShapedUi));
+
+fn shapedTokens(comptime corner_shape: zui.CornerShape) zui.design.Tokens(ShapedUi, void) {
+    @setEvalBranchQuota(10_000_000);
+    var design = zui_design.default;
+    design.factors.corner_shape = corner_shape;
+    var resolved: zui.design.Tokens(ShapedUi, void) = .{};
+    _ = zui_design.resolve(design, .{ .theme = .dark }, &resolved);
+    return resolved;
+}
+
+const ShapedSteps = struct {
+    widgets: ShapedWidgets,
+    level: u8 = 4,
+
+    fn declare(app: *ShapedSteps, ui: *ShapedUi) void {
+        ui.open(.{ .layout = .{ .sizing = .{ .width = .fixed(400) }, .padding = .all(40) } });
+        _ = app.widgets.slider(ui, .of("steps"), &app.level, .{ .max = 8, .step = 1, .ticks = true });
+        ui.close();
+    }
+};
+
+test "a slider's ticks take the corners of the indicator shape, continuous or round" {
+    inline for (.{ zui.CornerShape.continuous, zui.CornerShape.round }) |corner_shape| {
+        const shaped_tokens = comptime shapedTokens(corner_shape);
+        var fixture: Fixture(ShapedUi) = .{};
+        try fixture.init();
+        defer fixture.deinit();
+        var app: ShapedSteps = .{ .widgets = .{ .skin = .{ .tokens = &shaped_tokens } } };
+        _ = try fixture.driver.frame(&app, ShapedSteps.declare, &.{});
+        const frame = try fixture.driver.frame(&app, ShapedSteps.declare, &.{});
+        const tick_colors = shaped_tokens.colors.get(.idle);
+        var ticks: usize = 0;
+        for (frame.commands()) |command| {
+            if (command.payload != .rectangle or command.bounds.width != 4 or command.bounds.height != 4) continue;
+            const fill = command.payload.rectangle.color;
+            if (!fill.eql(tick_colors.get(.on_accent)) and !fill.eql(tick_colors.get(.outline))) continue;
+            ticks += 1;
+            try testing.expectEqual(corner_shape, command.payload.rectangle.corner_shape);
+            try testing.expectEqual(zui.CornerRadius.all(@min(shaped_tokens.corner_radii.get(.indicator).top_left, 2)), command.payload.rectangle.corner_radius);
+        }
+        try testing.expectEqual(8, ticks);
+    }
+}
+
+test "a slider's filled and empty tracks meet at the thumb's center, behind it, at every value" {
+    var fixture: Fixture(Ui) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    var app: Volume = .{};
+    for (0..9) |level| {
+        app.level = @intCast(level);
+        const frame = try fixture.driver.frame(&app, Volume.declare, &.{});
+        const thumb = frame.rectOf(Volume.id.child("thumb")).?;
+        const filled = frame.rectOf(Volume.id.child("filled")).?;
+        const empty = for (frame.commands()) |command| {
+            if (command.payload == .rectangle and command.payload.rectangle.color.eql(color(.outline_muted)) and command.bounds.height == 4) break command.bounds;
+        } else return error.NoEmptyTrack;
+        const center = thumb.x + thumb.width / 2;
+        try testing.expectApproxEqAbs(center, filled.x + filled.width, 0.5);
+        try testing.expectApproxEqAbs(center, empty.x, 0.5);
+        try testing.expect(filled.x + filled.width > thumb.x and empty.x < thumb.x + thumb.width);
+    }
+}

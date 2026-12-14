@@ -180,7 +180,7 @@ pub const Part = enum {
     /// thumb.
     slider_bubble,
     /// A step's tick on the track before the thumb: `background`,
-    /// `corner_radius` and `size`.
+    /// `corner_radius`, `corner_shape` and `size`.
     slider_tick_filled,
     /// Read as `slider_tick_filled`.
     slider_tick_empty,
@@ -1092,14 +1092,8 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
                     bubble.gap = slider_bubble_offset;
                     break :bubble bubble;
                 },
-                .slider_tick_filled => tick: {
-                    const tick = skin.styled(.slider_tick_filled, state);
-                    break :tick .{ .background = tick.text.color, .corner_radius = .all(slider_tick_side / 2), .size = @splat(slider_tick_side) };
-                },
-                .slider_tick_empty => tick: {
-                    const tick = skin.styled(.slider_tick_empty, state);
-                    break :tick .{ .background = tick.text.color, .corner_radius = .all(slider_tick_side / 2), .size = @splat(slider_tick_side) };
-                },
+                .slider_tick_filled => skin.sliderTick(.slider_tick_filled, state),
+                .slider_tick_empty => skin.sliderTick(.slider_tick_empty, state),
                 .text_field => sized(skin.styled(.text_field, state), .{ 0, medium_height }),
                 .text_field_error => field: {
                     var field = sized(skin.styled(.text_field_error, state), .{ 0, medium_height });
@@ -1644,6 +1638,11 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
             return .{ .seconds = tween.duration, .fade = switch (tween.easing) {
                 inline else => |easing| @field(zui.ExitFade, @tagName(easing)),
             } };
+        }
+
+        fn sliderTick(skin: *const Skin, designed: Designed.Part, state: zui.WidgetState) Style(Ui) {
+            const tick = skin.styled(designed, state);
+            return .{ .background = tick.text.color, .corner_radius = tick.corner_radius, .corner_shape = tick.corner_shape, .size = @splat(slider_tick_side) };
         }
 
         fn radioCircle(skin: *const Skin, designed: Designed.Part, ring_width: f32, state: zui.WidgetState) Style(Ui) {
@@ -2421,8 +2420,8 @@ const Designed = struct {
         // so a focused thumb would look like an idle one.
         .slider_thumb = .{ .surface = .surface_raised, .outline = .outline, .shape = .indicator, .target = .pointer },
         .slider_bubble = .{ .surface = .surface_inverse, .text = .on_surface_inverse, .type = .label_strong, .on = .slider_bubble, .shape = .chip, .padding = .{ .x = .s, .y = .xs } },
-        .slider_tick_filled = .{ .icon = .on_accent, .on = .slider_filled },
-        .slider_tick_empty = .{ .icon = .outline, .on = .slider_empty },
+        .slider_tick_filled = .{ .icon = .on_accent, .on = .slider_filled, .shape = .indicator },
+        .slider_tick_empty = .{ .icon = .outline, .on = .slider_empty, .shape = .indicator },
         .text_field = textField(false),
         .text_field_error = textField(true),
         .text_field_placeholder = .{ .text = .on_surface_muted, .type = .body, .on = .text_field },
@@ -3670,23 +3669,27 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 .decoration = .{ .border = if (focusShown(ui, id)) thumb.focus_ring else null, .corner_radius = thumb.corner_radius, .corner_shape = thumb.corner_shape },
                 .layout = .{ .sizing = .{ .width = options.width, .height = .fixed(self.style(ui, .slider, state).size[1]) }, .child_alignment = .{ .y = .center } },
             });
-            // The grow weights split the track at the value,
-            // so the thumb lands in place without last frame's width.
+            // Each half keeps half a thumb as padding and the grow weights split
+            // the rest at the value, so both halves meet at the thumb's
+            // center, behind it, without last frame's width.
+            const filled_id = id.child("filled");
             ui.box(.{
+                .id = filled_id,
                 .decoration = decorationOf(Ui, filled, false),
-                .layout = .{ .sizing = .{ .width = .growWeighted(fraction), .height = .fixed(filled.size[1]) } },
-            });
-            const thumb_id = id.child("thumb");
-            ui.box(.{
-                .id = thumb_id,
-                .decoration = decorationOf(Ui, thumb, false),
-                .layout = .{ .sizing = .{ .width = .fixed(thumb.size[0]), .height = .fixed(thumb.size[1]) } },
+                .layout = .{ .sizing = .{ .width = .growWeighted(fraction), .height = .fixed(filled.size[1]) }, .padding = .{ .left = thumb.size[0] / 2 } },
             });
             ui.box(.{
                 .decoration = decorationOf(Ui, empty, false),
-                .layout = .{ .sizing = .{ .width = .growWeighted(1 - fraction), .height = .fixed(empty.size[1]) } },
+                .layout = .{ .sizing = .{ .width = .growWeighted(1 - fraction), .height = .fixed(empty.size[1]) }, .padding = .{ .right = thumb.size[0] / 2 } },
             });
             if (options.ticks) if (options.step) |step| self.sliderTicks(ui, id, thumb.size[0], fraction, step, options, state);
+            const thumb_id = id.child("thumb");
+            ui.box(.{
+                .id = thumb_id,
+                .floating = .{ .attach_to = .{ .element = filled_id }, .anchor = .center, .attach_point = .center_right, .capture = false, .clip = .target },
+                .decoration = decorationOf(Ui, thumb, false),
+                .layout = .{ .sizing = .{ .width = .fixed(thumb.size[0]), .height = .fixed(thumb.size[1]) } },
+            });
             if (options.bubble and !options.disabled and ui.pressed(id)) self.sliderBubble(ui, thumb_id, Value, current, key_step);
             ui.close();
             return changed;
@@ -3709,7 +3712,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 if (@abs(at - fraction) * travel < thumb_side / 2) continue;
                 const tick = if (at < fraction) filled else empty;
                 ui.box(.{
-                    .floating = .{ .attach_to = .parent, .anchor = .center_left, .attach_point = .center_left, .offset = .{ thumb_side / 2 + at * travel - tick.size[0] / 2, 0 }, .z = 1, .capture = false },
+                    .floating = .{ .attach_to = .parent, .anchor = .center_left, .attach_point = .center_left, .offset = .{ thumb_side / 2 + at * travel - tick.size[0] / 2, 0 }, .capture = false, .clip = .target },
                     .decoration = decorationOf(Ui, tick, false),
                     .layout = .{ .sizing = .{ .width = .fixed(tick.size[0]), .height = .fixed(tick.size[1]) } },
                 });
