@@ -30,4 +30,7 @@ each for what it is.
 
 **Spec.** §13.6.
 
-**Status.** Not started. Opened 2026-12-12.
+**Status.** Done: both constants were `0.58578646` and grow a chamfered
+shadow's spread; `draw/src/reference.zig` now takes
+`scene_builder.chamfer_inset` and declares no copy, and
+`zig build test-exactness` in `draw/` passes with every pixel as before.

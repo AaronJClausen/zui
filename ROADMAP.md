@@ -168,7 +168,6 @@ last package has landed.
 | `16-defects:49-tick-speed` | `apps/tour/src/port/` | | |
 | `16-defects:52-colored-text-overflow` | `apps/tour/src/kit.zig` | | |
 | `16-defects:56-validation-log-race` | `gpu/vulkan/` | | |
-| `16-defects:57-chamfer-inset-copy` | `draw/src/` | | |
 | `16-defects:58-shared-message` | `gpu/`, `gpu/gl/`, `gpu/vulkan/`, `gpu/direct3d/`, `gpu/webgl/` | | |
 | `16-defects:59-shared-card-drawing` | `gpu/gl/`, `gpu/vulkan/`, `gpu/direct3d/`, `core/zui_testing/` | | |
 | `16-defects:60-shared-counting-allocator` | `core/zui_testing/`, `core/bench/`, `draw/bench/`, `apps/profile/` | | |
