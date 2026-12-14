@@ -2,7 +2,7 @@
 
     python3 tools/clean.py              # every package's zig-out, .zig-cache and zig-pkg
     python3 tools/clean.py --ci         # and local CI's caches in .git/local-ci
-    python3 tools/clean.py --trim       # only the caches past their limits, as the nightly cleanup runs it
+    python3 tools/clean.py --trim       # only the caches past their limits; run by hand, no workflow runs it
     python3 tools/clean.py --dry-run    # name what it would delete, and delete nothing
 """
 
