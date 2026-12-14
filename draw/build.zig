@@ -303,6 +303,7 @@ fn benchModule(b: *std.Build, root_source_file: []const u8, target: std.Build.Re
         },
     });
     const machine = b.createModule(.{ .root_source_file = core.path("bench/machine.zig"), .target = target, .optimize = .ReleaseFast });
+    const callgrind_counts = b.createModule(.{ .root_source_file = core.path("bench/callgrind_counts.zig"), .target = target, .optimize = .ReleaseFast });
     return b.createModule(.{
         .root_source_file = b.path(root_source_file),
         .target = target,
@@ -313,6 +314,7 @@ fn benchModule(b: *std.Build, root_source_file: []const u8, target: std.Build.Re
             .{ .name = "zui_glyphs", .module = b.dependency("zui_glyphs", .{ .target = target, .optimize = .ReleaseFast }).module("zui_glyphs") },
             .{ .name = "zui_bench_scenes", .module = scenes },
             .{ .name = "zui_bench_machine", .module = machine },
+            .{ .name = "zui_bench_callgrind_counts", .module = callgrind_counts },
         },
     });
 }

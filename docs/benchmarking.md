@@ -284,7 +284,12 @@ needs a measurement that the machine's noise cannot fake:
 
 For zui itself, `zig build bench-compare -- <base>` and
 `zig build counts` do this; their flags are in
-[development.md](development.md#the-roots-steps).
+[development.md](development.md#the-roots-steps). One policy,
+`core/bench/callgrind_counts.zig`, counts for core and draw alike: four
+warm-up frames, ten counted, a fixed cache geometry, and a `--compare`
+that fails when instructions grow more than 2%. The simulated misses are
+printed but never fail it. Each package gives only its scenarios, their
+phases and how one is run.
 
 The drawing stage is measured from its own package, since the core never
 names it: from `draw/`, `zig build bench` times only the scene builder's
