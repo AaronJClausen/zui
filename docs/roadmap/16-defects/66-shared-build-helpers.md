@@ -45,4 +45,10 @@ calls rename; the template keeps its own copy, with a shorter
 `zui-debug` text and no `zui_core` in its `build.zig.zon` to import
 from. The root's `build.zig` declares core's options without a
 `CoreOptions` and stays as it is. No change to `core/build.zig` was
-needed.
+needed. Plan item 14 is built: the other 19 packages take `CoreOptions`,
+and `coreModule` and `linkThroughLlvmOnLinux` where they use them, from
+`core/build.zig` through `@import("zui_core")`, `hosts/native`'s
+`dependencyArguments` renamed `on`; `check-all` makes one `zui` module,
+and an empty cache fetches nothing at the root, in `hosts/native/` and
+in `renderers/gpu/`. `test-all` and the `smoke` steps run at the end of
+the orchestrated run.
