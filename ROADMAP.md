@@ -168,7 +168,6 @@ last package has landed.
 | `16-defects:47-diagnostics-check-duplicates` | `core/src/context.zig`, `SPEC.md` | | |
 | `16-defects:48-driver-stop-twice` | `core/src/host.zig`, `core/zui_app/`, `SPEC.md` | | |
 | `16-defects:49-tick-speed` | `apps/tour/src/port/` | | |
-| `16-defects:50-stale-source-readings` | `apps/tour/src/port_feed.zig` | | |
 | `16-defects:51-card-settling-frames` | `apps/test_card/`, `hosts/native/examples/` | | |
 | `16-defects:52-colored-text-overflow` | `apps/tour/src/kit.zig` | | |
 | `16-defects:53-sort-columns` | `apps/profile/` | | |

@@ -75,7 +75,6 @@ slices it then.
 | `16-defects:47-diagnostics-check-duplicates` `Diagnostics.check` fails on a duplicate id | not started |
 | `16-defects:48-driver-stop-twice` A second `Driver.stop` after one that did not finish | not started |
 | `16-defects:49-tick-speed` A vessel moves by its speed whatever the tick | not started |
-| `16-defects:50-stale-source-readings` A telemetry source wanted again shows no reading from before it stopped | not started |
 | `16-defects:51-card-settling-frames` The test card settles in the frames its reason gives | not started |
 | `16-defects:52-colored-text-overflow` Formatted text past its buffer keeps what fits | not started |
 | `16-defects:53-sort-columns` The profile viewer's sort columns follow their tables | not started |

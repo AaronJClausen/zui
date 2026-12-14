@@ -31,4 +31,11 @@ stop.
 
 **Spec.** §17.2.
 
-**Status.** Not started. Opened 2026-12-12.
+**Status.** Done: confirmed first, a test failing on the old code: a
+source read again after the pages stopped reading it published readings
+posted before the stop. Each source now counts its stops, the stepper
+tags each mailbox reading with the count it saw before reading the
+route, and the source's task skips readings tagged before the last stop.
+The test, in `apps/tour/src/port_feed_tests.zig`, posts readings while
+the task is stopped, restarts the source and sees only readings posted
+since; it fails with the check removed.
