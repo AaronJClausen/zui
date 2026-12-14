@@ -28,4 +28,10 @@ every checksum, stays the same at 10 s.
 
 **Spec.** §17.2.
 
-**Status.** Not started. Opened 2026-12-12.
+**Status.** Done: `decimetresPerTick(speed)`, speed × `tick_seconds` in
+decimetres, is the port's one conversion: `sail`, `moveToward`, the
+delay's distance, the starting distance and both estimates of arrival
+use it, and a test pins it. The port's 47 tests and checksums are
+unchanged at 10 s. The Grounding's `sail` computes its speed from the
+planned speed, weather and swell, not from the distance to the pilot
+station.
