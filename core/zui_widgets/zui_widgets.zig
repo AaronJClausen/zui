@@ -1117,8 +1117,8 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
                 .dropdown => sized(skin.styled(.dropdown, state), .{ 0, medium_height }),
                 .dropdown_indicator => sized(withGlyph(skin.styled(.dropdown_indicator, state), "v"), .{ small_icon, 0 }),
                 .dropdown_popup => skin.lifted(.dropdown_popup, state, .floating),
-                .dropdown_option => sized(skin.styled(.dropdown_option, state), .{ 0, medium_height }),
-                .dropdown_option_selected => sized(skin.styled(.dropdown_option_selected, state), .{ 0, medium_height }),
+                .dropdown_option => skin.listItem(.dropdown_option, state, .dropdown_popup),
+                .dropdown_option_selected => skin.listItem(.dropdown_option_selected, state, .dropdown_popup),
                 .dropdown_check => sized(skin.styled(.dropdown_check, state), .{ small_icon, 0 }),
                 .card => card: {
                     var card = skin.raised(.card, state, if (state == .hovered) .floating else .raised);
@@ -1237,8 +1237,8 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
                     panel.exit = exitThrough(tokens.motion.popover_exit);
                     break :panel panel;
                 },
-                .menu_item => skin.menuItem(.menu_item, state),
-                .menu_item_danger => skin.menuItem(.menu_item_danger, state),
+                .menu_item => skin.listItem(.menu_item, state, .menu),
+                .menu_item_danger => skin.listItem(.menu_item_danger, state, .menu),
                 .menu_icon => sized(skin.styled(.menu_icon, state), .{ small_icon, 0 }),
                 .menu_shortcut => skin.styled(.menu_shortcut, state),
                 .menu_check => sized(withGlyph(skin.styled(.menu_check, state), "•"), .{ small_icon, 0 }),
@@ -1405,8 +1405,8 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
                     panel.exit = exitThrough(tokens.motion.dialog_exit);
                     break :panel panel;
                 },
-                .command_palette_result => skin.menuItem(.command_palette_result, state),
-                .command_palette_result_selected => skin.menuItem(.command_palette_result_selected, state),
+                .command_palette_result => skin.listItem(.command_palette_result, state, .command_palette),
+                .command_palette_result_selected => skin.listItem(.command_palette_result_selected, state, .command_palette),
                 .command_palette_match => skin.styled(.command_palette_match, state),
                 .command_palette_shortcut => skin.styled(.command_palette_shortcut, state),
                 .command_palette_heading => skin.styled(.command_palette_heading, state),
@@ -1615,11 +1615,29 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
             return panel;
         }
 
-        fn menuItem(skin: *const Skin, designed: Designed.Part, state: zui.WidgetState) Style(Ui) {
-            const tokens = skin.tokens;
-            var item = sized(skin.styled(designed, state), .{ 0, tokens.control_heights.get(.medium) });
-            item.corner_radius = nestedCorner(tokens.corner_radii.get(.popup), tokens.space(.xs));
+        fn listItem(skin: *const Skin, designed: Designed.Part, state: zui.WidgetState, list: Designed.Part) Style(Ui) {
+            const container = skin.styled(list, .idle);
+            var item = sized(skin.styled(designed, state), .{ 0, skin.tokens.control_heights.get(.medium) });
+            item.corner_radius = skin.nestedInList(container);
+            item.corner_shape = container.corner_shape;
             return item;
+        }
+
+        fn nestedInList(skin: *const Skin, list: Style(Ui)) zui.CornerRadius {
+            const padding = list.padding;
+            const least = skin.smallestCornerRadius();
+            return .{
+                .top_left = @max(list.corner_radius.top_left - @max(padding.left, padding.top), least),
+                .top_right = @max(list.corner_radius.top_right - @max(padding.right, padding.top), least),
+                .bottom_left = @max(list.corner_radius.bottom_left - @max(padding.left, padding.bottom), least),
+                .bottom_right = @max(list.corner_radius.bottom_right - @max(padding.right, padding.bottom), least),
+            };
+        }
+
+        fn smallestCornerRadius(skin: *const Skin) f32 {
+            var smallest = std.math.inf(f32);
+            for (skin.tokens.corner_radii.values) |radius| smallest = @min(smallest, radius.top_left);
+            return smallest;
         }
 
         fn exitThrough(tween: zui.motion.TweenOptions) zui.Exit {

@@ -1387,6 +1387,34 @@ test "overlays blur in their tint, and bars do unless the system's material lies
     try testing.expectEqual(null, skin.zuiStyle(.menu, .idle, &.{}).backdropBlur());
 }
 
+test "a list's highlighted items take the list's corners less its padding at every corner size and shape" {
+    const lists = [_]struct { list: zui_widgets.Part, items: []const zui_widgets.Part }{
+        .{ .list = .menu, .items = &.{ .menu_item, .menu_item_danger } },
+        .{ .list = .dropdown_popup, .items = &.{ .dropdown_option, .dropdown_option_selected } },
+        .{ .list = .command_palette, .items = &.{ .command_palette_result, .command_palette_result_selected } },
+    };
+    for (std.enums.values(zui.design.CornerSize)) |size| for (std.enums.values(zui.CornerShape)) |shape| {
+        errdefer std.debug.print("at corner size {t} and shape {t}\n", .{ size, shape });
+        var factors = zui_design.default.factors;
+        factors.corner_radius = size;
+        factors.corner_shape = shape;
+        var resolved: zui.design.Tokens(Ui, void) = .{};
+        _ = zui_design.resolve(zui_design.default, .{ .factors = factors }, &resolved);
+        const skin: zui_widgets.DesignSkin(Ui) = .{ .tokens = &resolved };
+        var smallest = std.math.inf(f32);
+        for (resolved.corner_radii.values) |radius| smallest = @min(smallest, radius.top_left);
+        for (lists) |kind| {
+            const list = skin.zuiStyle(kind.list, .idle, &.{});
+            const nested = @max(list.corner_radius.top_left - list.padding.left, smallest);
+            for (kind.items) |item_part| for ([_]zui.WidgetState{ .idle, .hovered, .pressed, .focused }) |state| {
+                const item = skin.zuiStyle(item_part, state, &.{});
+                try testing.expectEqual(zui.CornerRadius.all(nested), item.corner_radius);
+                try testing.expectEqual(list.corner_shape, item.corner_shape);
+            };
+        }
+    };
+}
+
 const frosted: zui.design.Design = frosted: {
     var frosted_design = zui_design.default;
     frosted_design.materials = .{ .chrome = .{ .blurred = .{ .alpha = 0.9, .radius = 24 } }, .overlay = .{ .blurred = .{ .alpha = 0.9, .radius = 24 } } };
