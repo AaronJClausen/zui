@@ -26,4 +26,9 @@ a test in `gpu/src/tests.zig` of text cut off at its storage.
 
 **Spec.** §16.8.
 
-**Status.** Not started. Opened 2026-12-12.
+**Status.** Done: the four backends' `message.zig` were byte for byte
+the same; `Message` is now `zui_gpu.Message` (`gpu/src/message.zig`),
+the copies are deleted, and its test of text cut off at its storage is
+in `gpu/src/tests.zig`. `zig build test` passes in `gpu/`, `gpu/gl/`,
+`gpu/vulkan/` and `gpu/webgl/`, and `zig build check` in
+`gpu/direct3d/`.
