@@ -49,4 +49,23 @@ defect; if it is, open it as its own item.
 
 **Spec.** §16.8.
 
-**Status.** Not started. Opened 2026-12-14.
+**Status.** Done but for the owner's review. The errors' text now
+reaches the test: the Vulkan backend's `copyValidationLog` copies the
+layer's messages, under the log's lock, into a buffer the caller holds,
+and `expectNoValidationErrors` in `renderers/gpu/` prints them. The two
+errors, the same in all three tests, were
+`VUID-vkDestroySwapchainKHR-swapchain-01282` and
+`VUID-vkDestroySemaphore-semaphore-05149`: a window's swapchain and its
+`presentable` semaphore were destroyed (at detach, at a resize's rebuild
+and at deinit) while a present still waited on the semaphore, which the
+timeline semaphore that `settleWindow` waited for cannot see.
+`settleWindow` now also waits for the queue to idle, under the queue's
+lock. Measured on NVIDIA GeForce RTX 2060 SUPER with the layer:
+`zig build conformance` in `renderers/gpu/` passes 11, skips 1, on
+Wayland and with `ZUI_HOST_BACKEND=x11`; `zig build conformance` (4
+pass, 1 skip) and `zig build test` (17 pass) in `gpu/vulkan/` pass. The
+scRGB white at 1 is not a consequence of the errors, nor a failure:
+`SdrWhite` in `renderers/gpu/src/sdr_white.zig` reads the monitor's SDR
+white only on Win32 and answers 1 elsewhere, so on Wayland it waits for
+a reading of the compositor's reference white (the color-management
+protocol's preferred image description), proposed as its own item.

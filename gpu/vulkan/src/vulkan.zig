@@ -857,6 +857,18 @@ pub const Vulkan = struct {
         return log.error_count;
     }
 
+    /// Copies the validation layer's messages since start or the last failed
+    /// call into `buffer`, cut to its length; empty without the layer.
+    pub fn copyValidationLog(self: *Self, buffer: []u8) []const u8 {
+        const log = self.validation_log orelse return buffer[0..0];
+        SpinLock.lock(&log.guard);
+        defer SpinLock.unlock(&log.guard);
+        const text = log.message.text();
+        const copied = @min(text.len, buffer.len);
+        @memcpy(buffer[0..copied], text[0..copied]);
+        return buffer[0..copied];
+    }
+
     pub fn zuiCapabilities(self: *const Self) zui_gpu.Capabilities {
         std.debug.assert(self.device_state != .stopped);
         var output_formats: zui.OutputFormats = .initOne(.sdr);
@@ -1420,13 +1432,19 @@ pub const Vulkan = struct {
         acquired.waited = true;
     }
 
-    /// Leaves no image acquired and no execute using the window's
-    /// images, so its swapchain may be made again or destroyed.
+    /// Leaves no image acquired and no execute or present using the
+    /// window's images, so its swapchain may be made again or destroyed.
     fn settleWindow(self: *Self, window: *WindowSwapchain) error{DeviceLost}!void {
         if (window.acquired) |*acquired| try self.waitInNextSubmit(acquired);
         window.acquired = null;
         if (self.recording != null) try self.submit();
         try self.waitFor(self.last_signaled);
+        // A present signals nothing the timeline sees, so only the queue's
+        // idling tells that its wait on `presentable` has finished.
+        self.lockQueue();
+        const idled = self.functions.vkQueueWaitIdle(self.queue.?);
+        self.unlockQueue();
+        try self.lostOnFailure(idled, "waiting for a window's presents");
     }
 
     fn destroyWindowSwapchain(self: *Self, window: *WindowSwapchain) void {

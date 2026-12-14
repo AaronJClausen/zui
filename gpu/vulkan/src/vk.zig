@@ -1247,6 +1247,7 @@ pub const DeviceFunctions = struct {
     vkDestroyDevice: *const fn (device: Device, allocator: Callbacks) callconv(call_convention) void,
     vkGetDeviceQueue: *const fn (device: Device, family: u32, index: u32, queue: *?Queue) callconv(call_convention) void,
     vkDeviceWaitIdle: *const fn (device: Device) callconv(call_convention) Result,
+    vkQueueWaitIdle: *const fn (queue: Queue) callconv(call_convention) Result,
     vkQueueSubmit2: *const fn (queue: Queue, count: u32, submits: [*]const SubmitInfo2, fence: Fence) callconv(call_convention) Result,
     vkCreateCommandPool: *const fn (device: Device, info: *const CommandPoolCreateInfo, allocator: Callbacks, pool: *CommandPool) callconv(call_convention) Result,
     vkDestroyCommandPool: *const fn (device: Device, pool: CommandPool, allocator: Callbacks) callconv(call_convention) void,

@@ -51,6 +51,8 @@ pub fn expectNoValidationErrors(renderer: anytype) !void {
     if (!@hasDecl(@TypeOf(backend.*), "validationErrorCount")) return;
     const errors = backend.validationErrorCount();
     if (errors == 0) return;
-    std.debug.print("the debug layer reported {d} errors: {s}\n", .{ errors, backend.failureMessage() });
+    var log: [4096]u8 = undefined;
+    const messages = if (@hasDecl(@TypeOf(backend.*), "copyValidationLog")) backend.copyValidationLog(&log) else backend.failureMessage();
+    std.debug.print("the debug layer reported {d} errors: {s}\n", .{ errors, messages });
     return error.TestUnexpectedResult;
 }
