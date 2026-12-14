@@ -307,9 +307,36 @@ pub fn Kit(comptime spec: Spec) type {
             }
 
             pub fn printColored(self: *const Shell, ui: *Ui, tone: Tone, color: zui.Color, comptime format: []const u8, arguments: anytype) void {
-                var buffer: [512]u8 = undefined;
+                var buffer: [printed_text_capacity]u8 = undefined;
                 // copied by `ui.text`, so the stack buffer may die
-                ui.text(std.fmt.bufPrint(&buffer, format, arguments) catch format, self.style(tone, color));
+                ui.text(printFitting(&buffer, format, arguments), self.style(tone, color));
+            }
+
+            pub const printed_text_capacity = 512;
+
+            /// Formatted texts cut to fit `printed_text_capacity` since the tour started.
+            pub fn printedTextCuts() u32 {
+                return printed_text_cuts.load(.monotonic);
+            }
+
+            var printed_text_cuts: std.atomic.Value(u32) = .init(0);
+
+            /// The formatted text, or its whole characters that fit `buffer`, counted in `printedTextCuts`.
+            pub fn printFitting(buffer: []u8, comptime format: []const u8, arguments: anytype) []const u8 {
+                var writer: std.Io.Writer = .fixed(buffer);
+                writer.print(format, arguments) catch {
+                    _ = printed_text_cuts.fetchAdd(1, .monotonic);
+                    return buffer[0..wholeCharactersEnd(writer.buffered())];
+                };
+                return writer.buffered();
+            }
+
+            fn wholeCharactersEnd(bytes: []const u8) usize {
+                var lead = bytes.len;
+                while (lead > 0 and bytes.len - lead < 3 and bytes[lead - 1] & 0xC0 == 0x80) lead -= 1;
+                if (lead == 0) return bytes.len;
+                const sequence_length = std.unicode.utf8ByteSequenceLength(bytes[lead - 1]) catch return bytes.len;
+                return if (lead - 1 + sequence_length > bytes.len) lead - 1 else bytes.len;
             }
 
             /// Declare its contents, then `ui.close()`.

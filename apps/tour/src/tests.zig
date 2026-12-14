@@ -353,6 +353,25 @@ test "every screen fits beneath the shell in en-XA and ar-XB, in pixels and in c
     }
 }
 
+test "formatted text past its buffer keeps the whole characters that fit and counts the cut" {
+    const Shell = KitFor(FakeRenderer(true, .pixel_grid)).Shell;
+    var buffer: [Shell.printed_text_capacity]u8 = undefined;
+    const before = Shell.printedTextCuts();
+
+    const plain = "a" ** 600;
+    try testing.expectEqualStrings(plain[0..512], Shell.printFitting(&buffer, "{s}", .{plain}));
+    try testing.expectEqual(before + 1, Shell.printedTextCuts());
+
+    const accented = "é" ** 300;
+    try testing.expectEqualStrings(accented[0..512], Shell.printFitting(&buffer, "{s}", .{accented}));
+    const odd_offset = "x" ++ accented;
+    try testing.expectEqualStrings(odd_offset[0..511], Shell.printFitting(&buffer, "{s}", .{odd_offset}));
+    try testing.expectEqual(before + 3, Shell.printedTextCuts());
+
+    try testing.expectEqualStrings("12 fits", Shell.printFitting(&buffer, "{d} fits", .{12}));
+    try testing.expectEqual(before + 3, Shell.printedTextCuts());
+}
+
 pub fn printFinding(theme: zui.Environment.Theme, screen: tour.Screen, finding: zui_design.Finding) void {
     switch (finding.measured) {
         .text_contrast => |text| std.debug.print("{t} {t}: element {?d}, text #{x:0>2}{x:0>2}{x:0>2} on #{x:0>2}{x:0>2}{x:0>2}, Lc {d:.1} and {d:.2}:1\n", .{
