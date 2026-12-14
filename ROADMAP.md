@@ -179,7 +179,7 @@ last package has landed.
 | `17-draw:05-renderers-on-draw` | `renderers/`, `hosts/` | `17-draw:04-conformance-on-the-reference` | waiting on Windows: the tour and the test card to run there in a window on the GPU renderer; all else done |
 | `26-profile:05-analyzer` | `profile/` | `26-profile:03-io-and-waits`, `26-profile:04-counters-and-sampling` | waiting on `26-profile:08-startup-and-close`: built, but for the slow close |
 | `16-defects:80-slider-track-and-ticks` | `core/zui_widgets/` | | |
-| `16-defects:82-dropdown-item-corners` | `core/zui_widgets/`, `core/zui_design/` | | |
+| `16-defects:82-dropdown-item-corners` | `core/zui_widgets/`, `core/zui_design/` | | waiting on the owner's review: the open dropdown and a menu at every corner size |
 | `16-defects:83-soft-corners-overflow` | `core/zui_design/`, `core/src/`, `SPEC.md` | | |
 | `16-defects:84-mirrored-tour` | `core/src/`, `core/zui_widgets/`, `apps/tour/` | | |
 | `16-defects:85-steady-snapping` | `core/src/` | | |
