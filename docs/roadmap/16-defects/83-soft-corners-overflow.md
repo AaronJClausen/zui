@@ -36,4 +36,17 @@ their children are drawn across the rounded edge, outside the border.
 
 **Spec.** §18.5, §18.7.
 
-**Status.** Not started.
+**Status.** Built; the owner's review of `soft` and `bubble` containers
+remains. The `container` and `popup` roles cap their radius by their
+padding, in `Tokens.look` (`core/src/design.zig`), at the radius whose
+corner a child at the least padding still clears: about 3.41 × the
+padding `round`, 6.29 × `continuous`, 2 × `chamfer`; their padding does
+not grow, since `bubble` would need it to grow with the box. The other
+roles keep their radius (SPEC.md §18.7). The sweep,
+`apps/tour/src/corners_tests.zig` on
+`zui_testing.frame_queries.childAcrossCorner`, judges every element that
+pads each side by at least the `xs` tier on every offered screen at all
+5 corner sizes × 3 shapes × 5 spacings × 5 text sizes (about 35 s): 352
+crossings at `soft` and `bubble` over `compact`, `comfortable` and
+`roomy` before the cap, none after. Default menus at `compact`, padded
+2, now draw 6.8 round instead of 8.

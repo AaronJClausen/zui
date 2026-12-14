@@ -7366,6 +7366,20 @@ pub const SpacingTable = struct {
 - **Emission clamps** each corner to half the element's shorter side, so
   `bubble` is any radius that large.
 
+- **A container's corners clear its children.** A part of the
+  `container` or `popup` role that declares padding takes, in
+  `Tokens.look`, no larger a radius than its least padding p keeps
+  clear: a child p from both sides of a corner stays inside the curve.
+  That is p ÷ (1 − 1/√2), about 3.41 p, for `round`, p ÷ (1 − 2^−¼),
+  about 6.29 p, for `continuous`, and 2 p for `chamfer`. Its padding
+  never grows for the corner, so `soft` and `bubble` make a container as
+  round as its padding allows, and the layout is the same at every
+  corner size. `control`, `chip`, `image` and `indicator` keep their
+  radius: they hold a label centered in them or nothing laid out to
+  their corners, and a track's fill or a segmented control's thumb
+  follows their corners on purpose. `Tokens.corner_radii` holds each
+  role's radius before the cap.
+
 - **The families' curves.** Within a corner's radius along both sides,
   `round` is the quarter circle, `continuous` the quarter superellipse
   |x|⁴ + |y|⁴ = radius⁴, which meets each side with no curvature, as the

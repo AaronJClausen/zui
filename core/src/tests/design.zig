@@ -98,6 +98,31 @@ test "look answers the tokens of the roles a part names, in each state" {
     }
 }
 
+const PaddedPanel = struct {
+    pub const Part = enum { card, chip, bare };
+
+    pub const zuiAppearance = design.Appearance(Part, .{
+        .card = .{ .surface = .surface_raised, .shape = .container, .padding = .{ .x = .l, .y = .s } },
+        .chip = .{ .surface = .surface_raised, .shape = .chip, .padding = .{ .x = .l, .y = .s } },
+        .bare = .{ .surface = .surface_raised, .shape = .container },
+    });
+};
+
+test "a container's corners are held to what its padding keeps clear of its children, in each corner shape" {
+    var tokens = filledTokens(void);
+    tokens.corner_radii.set(.container, .all(1000));
+    tokens.corner_radii.set(.chip, .all(1000));
+    for ([_]zui.CornerShape{ .round, .continuous, .chamfer }, [_]f32{ 8.0 / (1 - std.math.sqrt1_2), 8.0 / (1 - 0.8408964152537145), 16 }) |shape, held| {
+        tokens.corner_shapes.set(.container, shape);
+        try testing.expectApproxEqAbs(held, tokens.look(PaddedPanel, .card, .idle).decoration.corner_radius.top_left, 0.001);
+    }
+    tokens.corner_radii.set(.container, .all(4));
+    try testing.expectEqual(zui.CornerRadius.all(4), tokens.look(PaddedPanel, .card, .idle).decoration.corner_radius);
+    try testing.expectEqual(zui.CornerRadius.all(1000), tokens.look(PaddedPanel, .chip, .idle).decoration.corner_radius);
+    tokens.corner_radii.set(.container, .all(1000));
+    try testing.expectEqual(zui.CornerRadius.all(1000), tokens.look(PaddedPanel, .bare, .idle).decoration.corner_radius);
+}
+
 test "look gives a part its shape role's corner shape with its radius, and a part with no shape role keeps round corners" {
     var tokens = filledTokens(void);
     tokens.corner_shapes.set(.chip, .chamfer);

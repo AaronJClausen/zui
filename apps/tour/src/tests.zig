@@ -27,6 +27,7 @@ test {
     _ = @import("rules_tests.zig");
     _ = @import("about_tests.zig");
     _ = @import("pseudo_states_tests.zig");
+    _ = @import("corners_tests.zig");
 }
 
 const testing = std.testing;

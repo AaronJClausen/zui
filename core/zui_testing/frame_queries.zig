@@ -40,6 +40,74 @@ pub fn rowOutOfOrder(frame: anytype) ?@TypeOf(frame.elementCount()) {
     return null;
 }
 
+/// A child whose rectangle reaches past the rounded outline of the element
+/// it is placed in.
+pub fn CornerCrossing(comptime Index: type) type {
+    return struct { container: Index, child: Index };
+}
+
+/// The first child of `frame`, from element `start` on, whose rectangle
+/// crosses the outline of a parent that pads every side by at least
+/// `least_padding`, at a rounded corner, or null. The outline is the
+/// parent's corner radius, clamped as emission clamps it, in its corner
+/// shape. A parent that pads less, such as a track holding its fill or a
+/// segmented control its thumb, means its children to meet its corners,
+/// and is not judged; nor is a parent with nested corners, a floating
+/// child, or one that leaves its parent's rectangle, as a scrolled one does.
+///
+/// ```zig
+/// try std.testing.expectEqual(null, zui_testing.frame_queries.childAcrossCorner(frame, 0, tokens.space(.xs)));
+/// ```
+pub fn childAcrossCorner(frame: anytype, start: @TypeOf(frame.elementCount()), least_padding: f32) ?CornerCrossing(@TypeOf(frame.elementCount())) {
+    const Index = @TypeOf(frame.elementCount());
+    for (start..frame.elementCount()) |index| {
+        const container: Index = @intCast(index);
+        const decoration = frame.decorationOf(container) orelse continue;
+        if (decoration.nestedCornersOf() != null) continue;
+        const padding = frame.layoutOf(container).padding;
+        if (@min(@min(padding.left, padding.right), @min(padding.top, padding.bottom)) < least_padding) continue;
+        const bounds = frame.inspect(container).rect;
+        const radii = decoration.corner_radius.clampedTo(bounds);
+        var children = frame.children(container);
+        while (children.next()) |child| {
+            if (frame.flags[child].floating) continue;
+            const placed = frame.inspect(child).rect;
+            if (placed.width <= 0 or placed.height <= 0 or !holds(bounds, placed)) continue;
+            if (crossesCorners(bounds, radii, decoration.corner_shape, placed)) return .{ .container = container, .child = child };
+        }
+    }
+    return null;
+}
+
+const corner_tolerance = 0.01;
+
+fn holds(bounds: zui.Rect, placed: zui.Rect) bool {
+    return placed.x >= bounds.x - corner_tolerance and placed.y >= bounds.y - corner_tolerance and
+        placed.x + placed.width <= bounds.x + bounds.width + corner_tolerance and
+        placed.y + placed.height <= bounds.y + bounds.height + corner_tolerance;
+}
+
+fn crossesCorners(bounds: zui.Rect, radii: zui.CornerRadius, shape: zui.CornerShape, placed: zui.Rect) bool {
+    const left = placed.x - bounds.x;
+    const top = placed.y - bounds.y;
+    const right = bounds.x + bounds.width - (placed.x + placed.width);
+    const bottom = bounds.y + bounds.height - (placed.y + placed.height);
+    return outsideCorner(radii.top_left, shape, left, top) or outsideCorner(radii.top_right, shape, right, top) or
+        outsideCorner(radii.bottom_left, shape, left, bottom) or outsideCorner(radii.bottom_right, shape, right, bottom);
+}
+
+fn outsideCorner(radius: f32, shape: zui.CornerShape, inset_across: f32, inset_down: f32) bool {
+    const across = radius - inset_across;
+    const down = radius - inset_down;
+    if (across <= corner_tolerance or down <= corner_tolerance) return false;
+    const reach = switch (shape) {
+        .round => @sqrt(across * across + down * down),
+        .continuous => @sqrt(@sqrt(across * across * across * across + down * down * down * down)),
+        .chamfer => across + down,
+    };
+    return reach > radius + corner_tolerance;
+}
+
 /// The first text command whose content is exactly `content`.
 pub fn textCommand(frame: anytype, content: []const u8) ?@TypeOf(frame.commands()[0]) {
     for (frame.commands()) |command| {
