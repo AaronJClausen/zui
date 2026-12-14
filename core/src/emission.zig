@@ -432,18 +432,32 @@ fn Emitter(comptime Ui: type) type {
         }
 
         /// To whole device steps. A length declared fixed keeps its rounded
-        /// size, so a line, a thumb or an icon is as wide wherever it lands,
-        /// and sits by its nearer inset in its parent's snapped box, so equal
-        /// insets on opposite sides round alike. Any other keeps its snapped
-        /// edges, so neighbours still meet.
+        /// size, so a line, a thumb or an icon is as wide wherever it lands; a
+        /// floating element inside a parent fixed on the same axis, such as a
+        /// thumb on its track, sits by its nearer inset in the parent's
+        /// snapped box, so equal insets on opposite sides round alike. Any
+        /// other length keeps its snapped edges, so neighbours still meet.
         inline fn snapElement(self: *const Self, element: Ui.Index, bounds: style.Rect) style.Rect {
-            const sizing = &self.frame.layoutOf(element).sizing;
-            if (sizing.width.rule != .fixed and sizing.height.rule != .fixed) return self.snap(bounds);
-            return @call(.never_inline, snapFixed, .{ self, element });
+            const frame = self.frame;
+            const sized = fixedAxes(frame.layoutOf(element));
+            if (frame.flags[element].floating and @reduce(.Or, sized) and @reduce(.Or, sized & fixedAxes(frame.layoutOf(frame.parent[element])))) return @call(.never_inline, snapInFixedParent, .{ self, element });
+            const steps: Pair = self.steps_per_unit;
+            const units: Pair = self.units_per_step;
+            const origin: Pair = .{ bounds.x, bounds.y };
+            const size: Pair = .{ bounds.width, bounds.height };
+            const start = @round(origin * steps) * units;
+            const end_or_size = @round(@select(f32, sized, size, origin + size) * steps) * units;
+            const length = @select(f32, sized, end_or_size, end_or_size - start);
+            return .{ .x = start[x], .y = start[y], .width = length[x], .height = length[y] };
         }
 
-        fn snapFixed(self: *const Self, element: Ui.Index) style.Rect {
-            std.debug.assert(element != Ui.root_index);
+        inline fn fixedAxes(layout_of_element: *const style.Layout) @Vector(2, bool) {
+            return .{ layout_of_element.sizing.width.rule == .fixed, layout_of_element.sizing.height.rule == .fixed };
+        }
+
+        const Pair = @Vector(2, f32);
+
+        fn snapInFixedParent(self: *const Self, element: Ui.Index) style.Rect {
             const across_x = self.placedAlong(element, x);
             const across_y = self.placedAlong(element, y);
             const units = self.units_per_step;
@@ -451,30 +465,25 @@ fn Emitter(comptime Ui: type) type {
         }
 
         inline fn isFixedAlong(self: *const Self, element: Ui.Index, comptime axis: usize) bool {
-            const sizing = &self.frame.layoutOf(element).sizing;
-            return (if (axis == x) sizing.width else sizing.height).rule == .fixed;
+            return fixedAxes(self.frame.layoutOf(element))[axis];
         }
 
-        /// The start and length in whole steps.
-        inline fn edgesAlong(self: *const Self, element: Ui.Index, comptime axis: usize) [2]f32 {
-            const steps = self.steps_per_unit[axis];
-            const start = self.frame.position[element][axis];
-            const first = @round(start * steps);
-            return .{ first, @round((start + self.frame.size[element][axis]) * steps) - first };
-        }
-
-        /// The start and length in whole steps. A centred element puts the
-        /// odd step of its parent's leftover after it.
-        inline fn placedAlong(self: *const Self, element: Ui.Index, comptime axis: usize) [2]f32 {
-            if (!self.isFixedAlong(element, axis)) return self.edgesAlong(element, axis);
+        /// The start and length in whole steps, as `snapElement` draws the
+        /// element. A centred element puts the odd step of its parent's
+        /// leftover after it.
+        fn placedAlong(self: *const Self, element: Ui.Index, comptime axis: usize) [2]f32 {
             const frame = self.frame;
-            const parent = frame.parent[element];
-            const parent_span = if (parent != Ui.root_index and self.isFixedAlong(parent, axis)) self.fixedParentAlong(parent, axis) else self.edgesAlong(parent, axis);
             const steps = self.steps_per_unit[axis];
             const start = frame.position[element][axis];
             const length = frame.size[element][axis];
-            const parent_start = frame.position[parent][axis];
+            const first = @round(start * steps);
+            if (!self.isFixedAlong(element, axis)) return .{ first, @round((start + length) * steps) - first };
             const size = @round(length * steps);
+            if (element == Ui.root_index) return .{ first, size };
+            const parent = frame.parent[element];
+            if (!self.isFixedAlong(parent, axis)) return .{ first, size };
+            const parent_span = self.placedAlong(parent, axis);
+            const parent_start = frame.position[parent][axis];
             const before = (start - parent_start) * steps;
             const after = (parent_start + frame.size[parent][axis] - start - length) * steps;
             const leftover = parent_span[1] - size;
@@ -485,10 +494,6 @@ fn Emitter(comptime Ui: type) type {
             else
                 leftover - @round(after + rounding_noise);
             return .{ parent_span[0] + gap, size };
-        }
-
-        fn fixedParentAlong(self: *const Self, parent: Ui.Index, comptime axis: usize) [2]f32 {
-            return self.placedAlong(parent, axis);
         }
 
         /// Equal insets reached from different positions can differ in their

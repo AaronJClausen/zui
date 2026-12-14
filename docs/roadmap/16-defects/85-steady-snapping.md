@@ -35,22 +35,19 @@ width above one pixel is thicker in one place than another.
 
 **Spec.** §13.
 
-**Status.** Built, waiting on the owner's review. An element's
-background, border, dividers, shadow, gradient, blur, image, custom
-content and stream are snapped by `snapElement`: on an axis its sizing
-declares `.fixed`, its size is rounded and it is placed by its nearer
-inset in its parent's snapped box, the parent's own box found the same
-way when it is fixed too; on any other axis its edges are snapped as
-before, so neighbours still meet. Equal insets round alike, and a
-centred element puts the odd step of an odd leftover after it, so a
-20-unit thumb in a 24-unit track at 1.25× sits 2 px from the top and 3
-from the bottom: no whole-pixel placement centres 25 px in 30.
-`core/src/tests/snapping.zig` places a toggle and a separator (1, 1.5
-and 2.25 units thick, either way) at nine offsets across a device pixel
-at 1×, 1.25×, 1.5× and 2×; both tests fail at the parent commit. Counts
-(Callgrind, per frame) against the parent: the box tree's endFrame
-1,268,034 → 1,293,020 (+1.97%); 3000 cells +55%, 1000 cells in nested
-overlays +33%, 4000 children of one parent +9.8% and the documents view
-+3.0%, since every one of their cells is fixed, and each fixed element
-costs about 100 instructions more to snap. Clips and text are still
-snapped by their edges.
+**Status.** In progress, not landable: `counts` still grows past 2% in
+the cells scenarios. An element's background, border, dividers, shadow,
+gradient, blur, image, custom content and stream are snapped by
+`snapElement`: on an axis its sizing declares `.fixed`, its origin is
+snapped and its size rounded, so a line, a thumb or an icon is as wide
+wherever it lands; a floating element in a parent fixed on the same axis
+(a thumb on its track) sits by its nearer inset in the parent's snapped
+box, so equal insets round alike; any other axis keeps its snapped
+edges. `core/src/tests/snapping.zig` places a toggle and a separator at
+nine offsets across a device pixel at 1×, 1.25×, 1.5× and 2×; both tests
+fail at a6db9f25. Counts against a6db9f25: box tree +0.83%, 4000
+children +1.54%, documents view −0.19%, but 3000 cells +6.27% and
++6.43%, 1000 cells in nested overlays +2.97%: reading a cell's sizing to
+tell fixed from not costs about 17 instructions a cell over a snap of 15
+to 20. Remains: a way to tell a fixed element in under 5 instructions,
+or the owner's acceptance of the growth.
