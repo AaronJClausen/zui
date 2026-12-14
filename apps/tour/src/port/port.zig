@@ -814,7 +814,7 @@ pub fn Port(comptime capacity: Capacity) type {
                 .report_delay => |delay| {
                     const delayed = port.vesselBySerial(delay.vessel) orelse return port.refuse(delay.vessel, .no_such_vessel);
                     if (delayed.motion != .at_sea) return port.refuse(delay.vessel, .wrong_phase);
-                    delayed.distance_to_pilot_station_decimetres += delay.seconds / tick_seconds * delayed.planned_speed_centimetres_per_second;
+                    delayed.distance_to_pilot_station_decimetres += delay.seconds / tick_seconds * decimetresPerTick(delayed.planned_speed_centimetres_per_second);
                     port.emit(.delay_reported, delayed.serial, @intCast(delay.seconds));
                 },
                 .assign_crane => |assignment| {
@@ -1021,7 +1021,7 @@ pub fn Port(comptime capacity: Capacity) type {
                 .lane = starting.lane,
                 .planned_speed_centimetres_per_second = speed,
                 .speed_centimetres_per_second = speed,
-                .distance_to_pilot_station_decimetres = starting.arrives_in_seconds / tick_seconds * speed,
+                .distance_to_pilot_station_decimetres = starting.arrives_in_seconds / tick_seconds * decimetresPerTick(speed),
                 .booked_eta = eta,
                 .estimated_eta = eta,
                 .reported_eta = eta,
@@ -1124,7 +1124,7 @@ pub fn Port(comptime capacity: Capacity) type {
             const speed: u32 = @as(u32, sailing.planned_speed_centimetres_per_second) * (1000 - head_sea_permille + swell) / 1000;
             sailing.speed_centimetres_per_second = @intCast(speed);
             sailing.distance_to_pilot_station_decimetres -|= decimetresPerTick(speed);
-            sailing.estimated_eta = port.now + sailing.distance_to_pilot_station_decimetres / @max(1, speed) * tick_seconds;
+            sailing.estimated_eta = port.now + sailing.distance_to_pilot_station_decimetres / @max(1, decimetresPerTick(speed)) * tick_seconds;
             const drift: i64 = @as(i64, sailing.estimated_eta) - sailing.reported_eta;
             if (@abs(drift) >= eta_report_step_seconds) {
                 sailing.reported_eta = sailing.estimated_eta;
@@ -1188,7 +1188,7 @@ pub fn Port(comptime capacity: Capacity) type {
         fn reestimate(port: *Self, estimated: *Vessel) void {
             if (estimated.motion == .anchored) return;
             const remaining = distance(estimated.position_decimetres, pilot_station_decimetres);
-            estimated.estimated_eta = port.now + remaining / @max(1, estimated.speed_centimetres_per_second) * tick_seconds;
+            estimated.estimated_eta = port.now + remaining / @max(1, decimetresPerTick(estimated.speed_centimetres_per_second)) * tick_seconds;
         }
 
         /// Wind pushes a vessel onto the quay; its tugs hold it off.
