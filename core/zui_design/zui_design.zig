@@ -246,9 +246,11 @@ pub const UncheckedPin = pins_file.UncheckedPin;
 /// Writes every field of `tokens`, a `*zui.design.Tokens(Ui, ExtraRoles)`,
 /// from `resolved_design` under `preferences`, allocating nothing.
 ///
-/// At comptime, a repair the design's own seeds, pages or pins need is a
-/// compile error naming the lightness that passes. A repair a user's choice
-/// needs is made and returned in `Repairs`.
+/// At comptime, with each dial at an end and the design's own page, a
+/// repair the design's own seeds, pages or pins need is a compile error
+/// naming the lightness that passes. A repair a user's choice needs, and
+/// every repair between a dial's ends or on a chosen page, is made and
+/// returned in `Repairs`, never a compile error.
 ///
 /// ```zig
 /// var tokens: zui.design.Tokens(Ui, void) = .{};

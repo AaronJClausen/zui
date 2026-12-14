@@ -834,6 +834,40 @@ test "an extra role that declares a kind takes that kind's color, and its pair t
     }
 }
 
+const pale_raised_surface: design.Design = .{
+    .name = "demo.design",
+    .seeds = harbor.seeds,
+    .pins = &.{.{ .role = "surface_raised", .dark = .{ .checked = .rgb(0x687080) } }},
+};
+
+const between_the_dials_ends = [_]zui_design.Preferences{
+    .{ .theme = .dark, .contrast = 0.5 },
+    .{ .theme = .dark, .transparency = 0.5 },
+};
+
+fn repairsOfPaleRaisedSurface(comptime preferences: zui_design.Preferences) zui_design.Repairs {
+    var tokens: Tokens = .{};
+    return zui_design.resolve(pale_raised_surface, preferences, &tokens);
+}
+
+test "a design whose pin misses a target compiles at comptime between a dial's ends, its miss returned as a repair" {
+    const all_repairs = comptime resolved: {
+        var all: [between_the_dials_ends.len]zui_design.Repairs = undefined;
+        for (between_the_dials_ends, &all) |preferences, *repairs| repairs.* = repairsOfPaleRaisedSurface(preferences);
+        break :resolved all;
+    };
+    for (all_repairs) |repairs| {
+        var on_raised_surface: usize = 0;
+        for (repairs.slice()) |repair| on_raised_surface += @intFromBool(repair.foreground == .on_surface and repair.background == .surface_raised);
+        try testing.expect(on_raised_surface > 0);
+    }
+}
+
+test "a design whose pin misses a target compiles at comptime on a chosen page, its repairs returned" {
+    const repairs = comptime repairsOfPaleRaisedSurface(.{ .theme = .dark, .page = .rgb(0x14161a) });
+    try testing.expect(!repairs.isEmpty());
+}
+
 test "a resolve at comptime matches one at run time" {
     const at_comptime = comptime resolved: {
         var tokens: design.Tokens(Ui, Roles) = .{};
