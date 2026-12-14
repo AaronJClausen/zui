@@ -165,3 +165,40 @@ test "a catch-up past its most ticks steps those and counts the rest as dropped"
     try testing.expectEqual(port.scenarios.spring_tides.starts_at + port_feed.most_ticks_per_catch_up * port.tick_seconds, snapshot.now);
     try testing.expectEqual(@as(u64, 4 * 3600 * 30 / port.tick_seconds - port_feed.most_ticks_per_catch_up), snapshot.feed.ticks_dropped);
 }
+
+test "a source read again after the pages stopped reading it publishes nothing from before it stopped" {
+    const fixture = try Fixture.create(0);
+    defer fixture.destroy();
+    var counter: WakeCounter = .{};
+    const waker = counter.waker();
+    const feed = &fixture.feed;
+    const source: port.TelemetrySource = .weather;
+    const producer = feed.source_producers.getPtr(source);
+
+    producer.route.store(.to_task, .release);
+    for (0..6) |_| _ = feed.advanceBy(ten_seconds);
+    const posted_before_stop = producer.posted.load(.monotonic);
+    try testing.expect(posted_before_stop > 0);
+    try testing.expectEqual(@as(u32, 0), producer.taken.load(.monotonic));
+
+    feed.followTelemetryDemand(waker, 3);
+
+    feed.sources_read_this_frame.insert(source);
+    feed.followTelemetryDemand(waker, 0);
+    if (producer.route.load(.monotonic) != .to_task) return error.SkipZigTest;
+    for (0..6) |_| _ = feed.advanceBy(ten_seconds);
+    const posted_after_restart = producer.posted.load(.monotonic);
+    try testing.expect(posted_after_restart != posted_before_stop);
+
+    var waited: u32 = 0;
+    while (producer.taken.load(.acquire) != posted_after_restart and waited < 500) : (waited += 1) try testing.io.sleep(.fromMilliseconds(10), .awake);
+    try testing.expectEqual(posted_after_restart, producer.taken.load(.acquire));
+    feed.deinit();
+
+    fixture.telemetry.zuiSwap();
+    var published: u32 = 0;
+    var readings = fixture.telemetry.zuiView().items();
+    while (readings.next()) |tagged| published += @intFromBool(tagged.reading.source == source);
+    try testing.expect(published > 0);
+    try testing.expectEqual(posted_after_restart - posted_before_stop, published);
+}

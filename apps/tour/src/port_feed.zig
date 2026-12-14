@@ -235,10 +235,14 @@ pub const PortView = struct {
 const SourceProducer = struct {
     task: DemandedProducer = .{},
     route: std.atomic.Value(Route) = .init(.unread),
-    mailbox: [source_mailbox_capacity]PortReading = undefined,
+    mailbox: [source_mailbox_capacity]Posted = undefined,
+    /// Counts the times the pages stopped reading the source; the UI thread alone writes it.
+    stops: std.atomic.Value(u32) = .init(0),
     posted: std.atomic.Value(u32) = .init(0),
     taken: std.atomic.Value(u32) = .init(0),
     arrived: std.Io.Event = .unset,
+
+    const Posted = struct { stops_when_routed: u32, tagged: PortReading };
 
     const Route = enum(u8) {
         unread,
@@ -252,21 +256,23 @@ const SourceProducer = struct {
     }
 
     /// The stepper.
-    fn post(producer: *SourceProducer, reading: PortReading) bool {
+    fn post(producer: *SourceProducer, tagged: PortReading, stops_when_routed: u32) bool {
         const posted = producer.posted.load(.monotonic);
         if (posted -% producer.taken.load(.acquire) == source_mailbox_capacity) return false;
-        producer.mailbox[posted % source_mailbox_capacity] = reading;
+        producer.mailbox[posted % source_mailbox_capacity] = .{ .stops_when_routed = stops_when_routed, .tagged = tagged };
         producer.posted.store(posted +% 1, .release);
         return true;
     }
 
-    /// The source's task.
+    /// The source's task. Skips what was posted before the last stop.
     fn take(producer: *SourceProducer) ?PortReading {
-        const taken = producer.taken.load(.monotonic);
-        if (taken == producer.posted.load(.acquire)) return null;
-        const reading = producer.mailbox[taken % source_mailbox_capacity];
-        producer.taken.store(taken +% 1, .release);
-        return reading;
+        while (true) {
+            const taken = producer.taken.load(.monotonic);
+            if (taken == producer.posted.load(.acquire)) return null;
+            const posted = producer.mailbox[taken % source_mailbox_capacity];
+            producer.taken.store(taken +% 1, .release);
+            if (posted.stops_when_routed == producer.stops.load(.acquire)) return posted.tagged;
+        }
     }
 };
 
@@ -410,6 +416,7 @@ pub const PortFeed = struct {
             const producer = feed.source_producers.getPtr(source);
             if (!feed.sources_demanded.contains(source)) {
                 if (producer.route.swap(.unread, .acq_rel) == .to_task) {
+                    _ = producer.stops.fetchAdd(1, .release);
                     producer.task.release();
                     producer.arrived.set(feed.io);
                 }
@@ -600,9 +607,10 @@ pub const PortFeed = struct {
         while (readings.next()) |reading| {
             const tagged: PortReading = .{ .run = feed.run, .reading = reading };
             const producer = feed.source_producers.getPtr(reading.source);
+            const stops_before_routing = producer.stops.load(.acquire);
             switch (producer.route.load(.acquire)) {
                 .unread => {},
-                .to_task => if (producer.post(tagged)) {
+                .to_task => if (producer.post(tagged, stops_before_routing)) {
                     posted.insert(reading.source);
                 } else {
                     _ = feed.source_counts.getPtr(reading.source).dropped.fetchAdd(1, .monotonic);
