@@ -105,6 +105,7 @@
     .performance_texts_measured_total = "texts measured since start: {count:text.20}",
     .performance_wakes_and_dropped_input = "producer wakes: {wakes:text.20}   dropped input: {dropped:text.20}",
     .performance_overflows = "layer overflows: {layers:text.20}   glyph atlas overflows: {glyphs:text.20}",
+    .performance_text_cuts = "formatted texts cut to fit: {count:text.20}",
     .performance_heading_environment = "ENVIRONMENT, AS THE HOST REPORTS IT",
     .performance_environment_look = "theme .{theme:text.24}  contrast .{contrast:text.24}  reduced motion {reduced_motion:text.5}",
     .performance_environment_scale = "text scale {text_scale:text.16}  window focused {window_focused:text.5}  zoom {zoom:text.16}",

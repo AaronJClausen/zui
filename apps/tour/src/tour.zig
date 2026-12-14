@@ -1316,6 +1316,7 @@ pub fn Tour(comptime kit: type) type {
                 .layers = printed(&count_bytes[0], "{d}", .{perf.layer_overflows}),
                 .glyphs = printed(&count_bytes[1], "{d}", .{perf.glyph_overflows}),
             }));
+            frame_shell.label(ui, .caption, frame_shell.message(.performance_text_cuts, .{ .count = printed(&count_bytes[0], "{d}", .{Shell.printedTextCuts()}) }));
 
             frame_shell.divider(ui);
             frame_shell.label(ui, .caption, frame_shell.message(.performance_heading_environment, .{}));
