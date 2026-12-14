@@ -59,17 +59,23 @@ and every batch's uniforms once each and the glyph atlas only when it
 changed, and executes the frame's passes into the surface's texture,
 `rgba8_unorm` for `.sdr` and `rgba16_float` for `.scrgb_fp16`. It draws
 every optional command: gradients, shadows, every corner shape,
-transforms, extended colors, backdrop blurs and materials.
+transforms, extended colors, backdrop blurs, materials and paths.
+
+- A **path** is drawn as rectangles, a fill's pixel-row runs and a
+  stroke's dots, and counted in `diagnostics.lowered`: no backend draws
+  a path's segments and bands yet. `init` reserves no edge table.
 
 - A **backdrop blur** ends the scene's pass, blurs the region's rows
   into a half-float texture of the surface's, and resumes the scene's
   pass with the blurred backdrop and its tint; past
   `Options.max_backdrop_blurs` a frame, a blur is drawn as its tint and
   counted in `backdrop_blurs_lowered`.
+
 - A **material** is drawn by its pipeline when the frame's colors and
   output are `Options.material_target`'s, the one target its pipeline
   was made for, and the device made it; otherwise as its fallback,
   counted in `gpuDiagnostics().lowered_materials`.
+
 - On a backend whose capabilities say it **prefers narrow programs**,
   WebGL 2, each batch is drawn in runs of primitives that one variant of
   the primitive program draws, in order, each run a draw
@@ -81,6 +87,7 @@ transforms, extended colors, backdrop blurs and materials.
   draws the rest by the one program, counted in
   `batches_past_variant_runs`. Every other backend draws each batch in
   one draw, by the one program.
+
 - **Images** are `zui_gpu.Image` (`ImageHandle`), made once by
   `makeImage`, changed by `updateImage` and freed by `destroyImage`, up
   to `Options.max_images`; `MaterialHandle` is `zui_gpu.Material`.

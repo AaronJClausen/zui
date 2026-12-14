@@ -625,7 +625,7 @@ pub fn Inspector(comptime Ui: type) type {
                 .backdrop_blur => "a rectangle in its tint",
                 .transform => "the untransformed element",
                 .material => "its fallback background",
-                .path => "nothing, until paths are lowered to rectangles",
+                .path => "nothing",
             };
         }
 

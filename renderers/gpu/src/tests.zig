@@ -3,6 +3,7 @@ const zui = @import("zui");
 const zui_gpu = @import("zui_gpu");
 const zui_gpu_direct3d = @import("zui_gpu_direct3d");
 const zui_glyphs = @import("zui_glyphs");
+const zui_draw = @import("zui_draw");
 const root = @import("root.zig");
 
 const testing = std.testing;
@@ -228,6 +229,41 @@ test "ten restarts of the backend allocate nothing" {
         try submitThreeRectangles(R, &renderer);
     }
     try testing.expectEqual(0, counting.allocations - allocations_at_init);
+}
+
+test "a path declared to the renderer reaches the backend as rectangles, one per pixel row of a fill, and is listed as lowered" {
+    const Ui = zui.Context(.{
+        .Text = FixedWidthText,
+        .commands = OnRecording.zui_commands,
+        .extended_color = OnRecording.zui_extended_color,
+        .corner_shapes = OnRecording.zui_corner_shapes,
+        .ImageHandle = OnRecording.ImageHandle,
+        .MaterialHandle = OnRecording.MaterialHandle,
+        .limits = .{ .max_elements = 32, .max_path_points = 16, .max_paths = 4 },
+    });
+    var renderer: OnRecording = .{};
+    try renderer.init(setupOf(testing.allocator), &zui_glyphs.Fonts.none);
+    defer renderer.deinit();
+    var text: FixedWidthText = .{};
+    var ui: Ui = try .init(testing.allocator, testing.io, &text);
+    defer ui.deinit(testing.allocator);
+
+    ui.beginFrame(&.{ .params = .{ .now = .zero, .viewport = .{ 60, 40 } } });
+    ui.open(.{ .layout = .{ .sizing = .{ .width = .fixed(60), .height = .fixed(40) } } });
+    ui.path(&.{ .{ 10, 10 }, .{ 50, 10 }, .{ 50, 30 }, .{ 10, 30 } }, .{ .fill = .{ .color = .rgb(0xff0000) }, .closed = true });
+    ui.close();
+    const frame = ui.endFrame();
+    defer ui.release(frame);
+    try frame.diagnostics.check();
+    try testing.expect(!frame.diagnostics.lowered.contains(.path));
+
+    try renderer.zuiSubmit(.offscreen(.{ .pixel_size = .{ 60, 40 } }), frame);
+    try renderer.diagnostics.check();
+    try testing.expectEqual(1, renderer.diagnostics.lowered.get(.path));
+    try testing.expectEqual(1, renderer.last_frame.draws);
+    try testing.expect(renderer.last_frame.bytes_uploaded > 0);
+    const builder = renderer.scene_memory.?.builder(zui_draw.SceneBuilder(Ui.RenderCommand));
+    try testing.expectEqual(20, builder.scene().primitives.len);
 }
 
 test "a renderer drawing through the CPU renderer has no backend to restart" {

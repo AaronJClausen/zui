@@ -83,7 +83,7 @@ pub fn Renderer(comptime options: Options) type {
 
         pub const Gpu = BackendsGpu;
         pub const zui_surfaces: zui.SurfaceKinds = surfacesDrawnThrough(options.backends);
-        pub const zui_commands: zui.CommandSet = .initMany(&.{ .gradient, .shadow, .backdrop_blur, .transform, .material });
+        pub const zui_commands: zui.CommandSet = .initMany(&.{ .gradient, .shadow, .backdrop_blur, .transform, .material, .path });
         pub const zui_corner_shapes: zui.CornerShapeSet = .initFull();
         pub const zui_extended_color = true;
         pub const zui_output_formats: zui.OutputFormats = .initMany(&.{ .sdr, .scrgb_fp16 });
@@ -103,6 +103,12 @@ pub fn Renderer(comptime options: Options) type {
         });
         const Streams = streams_module.Streams(Gpu, options.streams);
         pub const scene_capacities = options.scene_capacities;
+        /// No backend builds a path's edges: each path is lowered to rectangles.
+        const scene_capacities_without_edges: zui_draw.Capacities = capacities: {
+            var capacities = scene_capacities;
+            capacities.edges = 0;
+            break :capacities capacities;
+        };
 
         const uniform_alignment = zui_gpu.uniform_alignment;
         const blur_uniforms_stride = std.mem.alignForward(u32, @sizeOf(pipelines.BlurUniforms), uniform_alignment);
@@ -172,7 +178,7 @@ pub fn Renderer(comptime options: Options) type {
         /// What each frame's target is cleared to.
         clear_color: zui.Color = .black,
         preferences: zui.RendererPreferences = .{},
-        scene_memory: ?zui_draw.SceneMemory(zui_gpu.Image) = null,
+        scene_memory: ?zui_draw.SceneMemoryOf(zui_gpu.Image, true) = null,
         tables: ?Tables = null,
         streams: ?Streams = null,
         uniform_bytes: []align(16) u8 = &.{},
@@ -213,7 +219,7 @@ pub fn Renderer(comptime options: Options) type {
             };
             self.drawing_through = .gpu_backend;
             log.info("{f}", .{ReportText{ .report = self.gpu.report() }});
-            self.scene_memory = try .init(gpa, scene_capacities);
+            self.scene_memory = try .init(gpa, scene_capacities_without_edges);
             self.uniform_bytes = try gpa.alignedAlloc(u8, .@"16", uniform_bytes_capacity);
             self.passes = try gpa.alloc(zui_gpu.Pass, pass_capacity);
             self.draws_in_variant_runs = self.gpu.narrow_pipelines_made;
@@ -492,12 +498,13 @@ pub fn Renderer(comptime options: Options) type {
             streams.beginFrame(&self.gpu, surface.window, commands, frame.params);
             defer streams.endFrame();
             const builder = self.scene_memory.?.builder(Builder);
-            builder.build(commands, frame.params, &self.fonts, .{
+            const device: zui_draw.Device = .{
                 .corner_shapes = capabilities.corner_shapes,
                 .extended_range = surface.format == .scrgb_fp16,
                 .materials = drawsMaterials(colors, surface.format),
                 .backdrop_blurs = capabilities.render_target_formats.contains(.rgba16_float),
-            });
+            };
+            if (Builder.draws_paths) builder.buildWithPaths(commands, frame.paths(), frame.params, &self.fonts, device) else builder.build(commands, frame.params, &self.fonts, device);
             const scene = builder.scene();
             self.diagnostics = scene.diagnostics;
             self.diagnostics.streams.addReportsOf(self);
