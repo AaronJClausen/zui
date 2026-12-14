@@ -10,6 +10,12 @@ pub const scenarios = @import("scenarios.zig");
 pub const tick_seconds = 10;
 pub const seconds_per_day = 86_400;
 
+const centimetres_per_decimetre = 10;
+
+pub fn decimetresPerTick(speed_centimetres_per_second: u32) u32 {
+    return speed_centimetres_per_second * tick_seconds / centimetres_per_decimetre;
+}
+
 pub const Capacity = struct {
     vessels: u16 = 96,
     events: u32 = 512,
@@ -1117,7 +1123,7 @@ pub fn Port(comptime capacity: Capacity) type {
             const swell = port.randomness().uintAtMost(u32, 40);
             const speed: u32 = @as(u32, sailing.planned_speed_centimetres_per_second) * (1000 - head_sea_permille + swell) / 1000;
             sailing.speed_centimetres_per_second = @intCast(speed);
-            sailing.distance_to_pilot_station_decimetres -|= speed;
+            sailing.distance_to_pilot_station_decimetres -|= decimetresPerTick(speed);
             sailing.estimated_eta = port.now + sailing.distance_to_pilot_station_decimetres / @max(1, speed) * tick_seconds;
             const drift: i64 = @as(i64, sailing.estimated_eta) - sailing.reported_eta;
             if (@abs(drift) >= eta_report_step_seconds) {
@@ -1424,7 +1430,7 @@ pub fn Port(comptime capacity: Capacity) type {
 }
 
 fn moveToward(moving: *Vessel, target: [2]i32, speed: u16) bool {
-    const step_decimetres: i64 = speed;
+    const step_decimetres: i64 = decimetresPerTick(speed);
     const dx: i64 = target[0] - moving.position_decimetres[0];
     const dy: i64 = target[1] - moving.position_decimetres[1];
     const length: i64 = @intCast(integerSquareRoot(@intCast(dx * dx + dy * dy)));

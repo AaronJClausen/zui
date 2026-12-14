@@ -57,6 +57,12 @@ test "a scenario run twice with the same commands ends in the same state" {
     try testing.expect(try runWithCommands(&reseeded) != try runWithCommands(&scenarios.spring_tides));
 }
 
+test "a vessel covers its speed times the tick in decimetres" {
+    try testing.expectEqual(@as(u32, 1), port.decimetresPerTick(1));
+    try testing.expectEqual(@as(u32, 40), port.decimetresPerTick(40));
+    try testing.expectEqual(@as(u32, port.tick_seconds * 25 / 10), port.decimetresPerTick(25));
+}
+
 test "the tide stands highest at high water and lowest half a cycle later" {
     const tide: port.Tide = .{ .high_water_at = 1_000 };
     try testing.expectApproxEqAbs(@as(f32, 4200), @as(f32, @floatFromInt(tide.heightAt(1_000))), 2);
