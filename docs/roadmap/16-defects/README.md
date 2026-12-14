@@ -75,7 +75,6 @@ slices it then.
 | `16-defects:48-driver-stop-twice` A second `Driver.stop` after one that did not finish | not started |
 | `16-defects:49-tick-speed` A vessel moves by its speed whatever the tick | not started |
 | `16-defects:52-colored-text-overflow` Formatted text past its buffer keeps what fits | not started |
-| `16-defects:54-dropped-environment` The review drops exactly the environment it sets | not started |
 | `16-defects:56-validation-log-race` The Vulkan validation log is safe from a producer's thread | not started |
 | `16-defects:57-chamfer-inset-copy` The CPU reference takes the chamfer inset from the scene builder | not started |
 | `16-defects:58-shared-message` One failure message for every GPU backend | not started |

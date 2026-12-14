@@ -27,4 +27,8 @@ the dropped tags from `environmentOf`'s, so the lists cannot drift.
 
 **Spec.** §17.2.
 
-**Status.** Not started. Opened 2026-12-12.
+**Status.** Done: the two lists agreed;
+`dropHostEnvironmentTheReviewSets` now drops the tags `environmentOf`
+sets, read through `setsEnvironmentTag`, so they cannot differ, and a
+test in `apps/review/src/tests.zig` pins the seven tags against every
+`EnvironmentChange` tag.
