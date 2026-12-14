@@ -168,7 +168,6 @@ last package has landed.
 | `16-defects:48-driver-stop-twice` | `core/src/host.zig`, `core/zui_app/`, `SPEC.md` | | |
 | `16-defects:49-tick-speed` | `apps/tour/src/port/` | | |
 | `16-defects:52-colored-text-overflow` | `apps/tour/src/kit.zig` | | |
-| `16-defects:53-sort-columns` | `apps/profile/` | | |
 | `16-defects:54-dropped-environment` | `apps/review/` | | |
 | `16-defects:56-validation-log-race` | `gpu/vulkan/` | | |
 | `16-defects:57-chamfer-inset-copy` | `draw/src/` | | |

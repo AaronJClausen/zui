@@ -25,4 +25,9 @@ comptime, or check at comptime that they match, and delete the comment.
 
 **Spec.** §17.2.
 
-**Status.** Not started. Opened 2026-12-12.
+**Status.** Done: `ZoneColumn` and `FunctionColumn` and their comments
+are gone; the sorts find their columns by the function that draws the
+column's cells, at comptime (`columnOf`), so a reordered table keeps
+sorting right and a column no longer drawn fails to compile with "no
+column draws its cells with that function". The two orders matched the
+tables, so no sort was wrong.
