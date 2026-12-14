@@ -4711,7 +4711,7 @@ pub fn checkHostAndRenderer(comptime Host: type, comptime Renderer: type) void  
       pub fn step(self: Driver) anyerror!?NextFrame             // one turn; null once every window has closed
       pub fn suspendSurfaces(self: Driver) void                 // the platform took the surfaces away
       pub fn resumeSurfaces(self: Driver) anyerror!void         // zuiSurface names each again
-      pub fn stop(self: Driver) void                            // frees what start made; again, or before start, nothing
+      pub fn stop(self: Driver) void                            // frees what start made; after a stop that freed it, or before start, nothing; a render thread that did not answer in time freed nothing, and a later stop tries again
   };
   pub fn sooner(self: NextFrame, other: NextFrame) NextFrame    // on NextFrame: the one that comes first
   ```
@@ -8628,9 +8628,11 @@ const App = struct {
   as a hidden window's may, does not end the run; a closing window keeps
   its context until a later turn finds the detach done, and `stop` frees
   and closes nothing, leaving the thread running and the session in
-  place, and tries again when called again; `run` leaves such a session
-  allocated. A detach after a failed frame that is not answered ends the
-  run with `error.RenderThreadUnanswered`.
+  place, and tries again when called again, as `Driver.stop` does on a
+  pushed host, where `run` stops the driver once more after `zuiRun`
+  returns; `run` leaves such a session allocated if that stop is not
+  answered either. A detach after a failed frame that is not answered
+  ends the run with `error.RenderThreadUnanswered`.
 
 - **A frame the renderer fails** is drawn again, on the UI thread or the
   render thread alike. The turn that finds the failure detaches the

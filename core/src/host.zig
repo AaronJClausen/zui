@@ -220,8 +220,9 @@ pub const Driver = struct {
     }
 
     /// Frees what `start` made, the application first. Call it before
-    /// the window closes; a second call, or one without `start`, does
-    /// nothing.
+    /// the window closes; a call after one that freed everything, or one
+    /// without `start`, does nothing. When the render thread does not
+    /// answer in time, nothing is freed and a later call tries again.
     pub fn stop(self: Driver) void {
         self.calls.stop(self.context);
     }

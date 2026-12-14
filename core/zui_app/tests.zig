@@ -2423,6 +2423,95 @@ test "a driver stopped by the host is not stopped again, and one never started f
     try testing.expect(!PushRun.ended_by_step);
 }
 
+/// What a host that stops its driver while the render thread holds a frame leaves for the test to read.
+const UnansweredStop = struct {
+    var renderer: *ScriptedRenderer(true) = undefined;
+    var deinitializations: u32 = 0;
+    var deinitializations_after_first_stop: u32 = 0;
+    var deinitializations_after_second_stop: u32 = 0;
+    var stops_until_freed: u32 = 0;
+
+    fn clear() void {
+        deinitializations = 0;
+        deinitializations_after_first_stop = 0;
+        deinitializations_after_second_stop = 0;
+        stops_until_freed = 0;
+    }
+};
+
+const max_stops_until_freed = 100;
+
+const StopsWhileAFrameIsHeldHost = struct {
+    pub const zui_surfaces: zui.SurfaceKinds = .initOne(.offscreen);
+
+    pub fn zuiRun(_: *StopsWhileAFrameIsHeldHost, io: std.Io, _: zui.WindowOptions, driver: zui.Driver) !void {
+        try driver.start(io);
+        _ = try driver.step();
+        waitBounded(&UnansweredStop.renderer.holding_a_frame, io);
+        driver.stop();
+        UnansweredStop.deinitializations_after_first_stop = UnansweredStop.deinitializations;
+        driver.stop();
+        UnansweredStop.deinitializations_after_second_stop = UnansweredStop.deinitializations;
+
+        UnansweredStop.renderer.frames_let_go.set(io);
+        while (UnansweredStop.deinitializations == 0 and UnansweredStop.stops_until_freed < max_stops_until_freed) {
+            driver.stop();
+            UnansweredStop.stops_until_freed += 1;
+        }
+        driver.stop();
+    }
+
+    pub fn zuiPoll(_: *StopsWhileAFrameIsHeldHost, _: zui.WindowId, record: *zui.RecordBuilder) bool {
+        record.begin(.{ .now = .fromNanoseconds(0), .viewport = .{ 400, 300 }, .scale = @splat(1) });
+        return true;
+    }
+
+    pub fn zuiWaker(self: *StopsWhileAFrameIsHeldHost) zui.Waker {
+        return .{ .context = self, .wakeFn = ignoreWake };
+    }
+
+    pub fn zuiSurface(_: *StopsWhileAFrameIsHeldHost, _: zui.WindowId) zui.Surface {
+        return .offscreen(.{ .pixel_size = .{ 100, 100 } });
+    }
+
+    pub fn zuiApply(_: *StopsWhileAFrameIsHeldHost, _: zui.WindowId, _: zui.HostRequests) void {}
+
+    fn ignoreWake(_: *anyopaque) void {}
+};
+
+const StopsWhileAFrameIsHeldApp = struct {
+    pub const Host = StopsWhileAFrameIsHeldHost;
+    pub const Renderer = ScriptedRenderer(true);
+    pub const Ui = zui.Context(zui_app.contextConfig(Renderer, .{ .limits = .{ .max_elements = 16 }, .frames_in_flight = 2 }));
+
+    pub fn init(_: *StopsWhileAFrameIsHeldApp, start: zui_app.Start(StopsWhileAFrameIsHeldApp)) !void {
+        start.renderer.io = start.io;
+        start.renderer.holds_frames = true;
+        UnansweredStop.renderer = start.renderer;
+    }
+
+    pub fn zuiDeclare(_: *StopsWhileAFrameIsHeldApp, ui: *Ui) void {
+        ui.box(.{ .layout = .{ .sizing = .grow_both } });
+    }
+
+    pub fn deinit(_: *StopsWhileAFrameIsHeldApp) void {
+        UnansweredStop.deinitializations += 1;
+    }
+};
+
+test "a driver stopped while the render thread does not answer frees nothing, is stopped again by a later stop, and then not again" {
+    UnansweredStop.clear();
+    Notices.clear();
+    try zui_app.runWith(StopsWhileAFrameIsHeldApp, .{ .gpa = testing.allocator, .io = testing.io }, .{ .notify = Notices.record, .render_thread_answer_ns = 20 * std.time.ns_per_ms });
+
+    try testing.expectEqual(@as(u32, 0), UnansweredStop.deinitializations_after_first_stop);
+    try testing.expectEqual(@as(u32, 0), UnansweredStop.deinitializations_after_second_stop);
+    try testing.expect(UnansweredStop.stops_until_freed < max_stops_until_freed);
+    try testing.expectEqual(@as(u32, 1), UnansweredStop.deinitializations);
+    try testing.expectEqual(@as(usize, 1), Notices.countOf(.render_thread_unanswered));
+    try testing.expectEqual(zui_app.Notice{ .render_thread_unanswered = .stop }, Notices.first(.render_thread_unanswered));
+}
+
 /// Never returns from `zuiRun`, as `[NSApp run]` does.
 const NeverReturningHost = struct {
     pub const zui_surfaces: zui.SurfaceKinds = .initOne(.offscreen);
