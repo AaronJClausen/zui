@@ -33,8 +33,14 @@ the comparison and a `main` generic over a package's scenarios and
 phases, with unit tests in `test-unit-1`; core's and draw's `counts.zig`
 keep only their scenarios, phases and `runCounted`, and both name the
 gating count `can_fail_compare`. Its `counts -- --compare` runs at the
-end of the orchestrated run. Baseline (item 01 of the plan, 2026-12-13,
-at `e924cd7`): `zig build counts -- --json` in `core/` and `draw/`;
-after items 02 to 09 landed, `--compare` against it was +0.00% on every
-scenario (`4096 boxes, depth 8, build` 176,875 and
+end of the orchestrated run. Plan item 17 is built: `Spread` is in
+`zui_bench_statistics`, and draw's bench takes its fastest, median and
+p95 from it, so its p95 is core's percentile; `pinAndRaisePriority` and
+the `--core` argument are in `core/bench/machine.zig` for both
+benchmarks; `report.zig`'s and `compare.zig`'s counter suffixes are
+derived from `counters.Event`, with a test in `test-unit-1`. Baseline
+(item 01 of the plan, 2026-12-13, at `e924cd7`):
+`zig build counts -- --json` in `core/` and `draw/`; after items 02 to
+09 landed, `--compare` against it was +0.00% on every scenario
+(`4096 boxes, depth 8, build` 176,875 and
 `1000 texts, warm caches, build` 1,110,741 in draw).

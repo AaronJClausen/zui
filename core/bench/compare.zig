@@ -4,6 +4,7 @@ const Io = std.Io;
 const machine = @import("machine.zig");
 const Machine = machine.Machine;
 const statistics = @import("statistics.zig");
+const counters = @import("counters.zig");
 
 /// Fewest rounds before narrow intervals may end the run.
 const min_sequential_rounds = 6;
@@ -21,7 +22,11 @@ const Metric = enum {
     cycles,
     instructions,
 
-    const counter_suffixes = [_][]const u8{ ", cycles", ", instructions", ", branch misses", ", L1D read misses", ", LL misses" };
+    const counter_suffixes = blk: {
+        var suffixes: [counters.event_count][]const u8 = undefined;
+        for (std.enums.values(counters.Event), &suffixes) |event, *counter_suffix| counter_suffix.* = std.fmt.comptimePrint(", {s}", .{event.label()});
+        break :blk suffixes;
+    };
 
     fn suffix(metric: Metric) ?[]const u8 {
         return switch (metric) {
