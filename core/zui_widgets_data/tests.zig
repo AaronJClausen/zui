@@ -1456,6 +1456,7 @@ const Almanac = struct {
     range: zui_widgets_data.DateRange = .{ .start = november_12, .end = november_12 },
     ranged: bool = false,
     earliest: ?Date = null,
+    latest: ?Date = null,
     names: *const zui_widgets_data.DateNames = &zui_widgets_data.english_date_names,
     chosen: u32 = 0,
 
@@ -1464,10 +1465,19 @@ const Almanac = struct {
             .range = if (almanac.ranged) &almanac.range else null,
             .today = .{ .year = 2026, .month = 11, .day = 27 },
             .earliest = almanac.earliest,
+            .latest = almanac.latest,
             .names = almanac.names,
         })) almanac.chosen += 1;
     }
 };
+
+const month_button_id = calendar_id.child("month_button");
+const year_button_id = calendar_id.child("year_button");
+
+fn expectHeading(frame: *const Ui.Frame, month: []const u8, year: []const u8) !void {
+    try testing.expect(textCommand(frame, month) != null);
+    try testing.expect(textCommand(frame, year) != null);
+}
 
 test "a calendar shows its month in weeks from Monday under the weekdays' names, today ringed and the chosen day filled" {
     var fixture: Fixture = .{};
@@ -1477,7 +1487,7 @@ test "a calendar shows its month in weeks from Monday under the weekdays' names,
     var almanac: Almanac = .{};
     _ = try driver.frame(&almanac, Almanac.declare, &.{});
     const frame = try driver.frame(&almanac, Almanac.declare, &.{});
-    try testing.expect(textCommand(frame, "November 2026") != null);
+    try expectHeading(frame, "November", "2026");
     try testing.expect(textCommand(frame, "Mo") != null and textCommand(frame, "Su") != null);
     try testing.expectEqualStrings("Monday 26 October 2026", (try nodeOf(frame, dayId(0))).label);
     try testing.expectEqualStrings("Sunday 6 December 2026", (try nodeOf(frame, dayId(41))).label);
@@ -1508,16 +1518,16 @@ test "a click chooses a day, and the buttons move to the month before and after"
     try testing.expectEqual(1, almanac.chosen);
     _ = try driver.click(&almanac, Almanac.declare, calendar_id.child("next"));
     var frame = try driver.frame(&almanac, Almanac.declare, &.{});
-    try testing.expect(textCommand(frame, "December 2026") != null);
+    try expectHeading(frame, "December", "2026");
     try testing.expectEqualStrings("Next month", (try nodeOf(frame, calendar_id.child("next"))).label);
     _ = try driver.click(&almanac, Almanac.declare, calendar_id.child("previous"));
     _ = try driver.click(&almanac, Almanac.declare, calendar_id.child("previous"));
     frame = try driver.frame(&almanac, Almanac.declare, &.{});
-    try testing.expect(textCommand(frame, "October 2026") != null);
+    try expectHeading(frame, "October", "2026");
     _ = try driver.click(&almanac, Almanac.declare, dayId(40));
     try testing.expectEqual(Date{ .year = 2026, .month = 11, .day = 7 }, almanac.date);
     frame = try driver.frame(&almanac, Almanac.declare, &.{});
-    try testing.expect(textCommand(frame, "November 2026") != null);
+    try expectHeading(frame, "November", "2026");
 }
 
 fn keyWith(key: zui.Key, modifiers: zui.Modifiers) [2]zui.Event {
@@ -1541,13 +1551,13 @@ test "the arrows move the keyboard's day, Home and End to its week's ends, Page 
     _ = try driver.pressKeys(&almanac, Almanac.declare, &.{ .page_down, .numpad_enter });
     try testing.expectEqual(Date{ .year = 2026, .month = 12, .day = 14 }, almanac.date);
     var frame = try driver.frame(&almanac, Almanac.declare, &.{});
-    try testing.expect(textCommand(frame, "December 2026") != null);
+    try expectHeading(frame, "December", "2026");
     _ = try driver.frame(&almanac, Almanac.declare, &keyWith(.page_up, .{ .shift = true }));
     _ = try driver.pressKeys(&almanac, Almanac.declare, &.{.enter});
     try testing.expectEqual(Date{ .year = 2025, .month = 12, .day = 14 }, almanac.date);
     _ = try driver.pressKeys(&almanac, Almanac.declare, &.{ .page_up, .enter });
     frame = try driver.frame(&almanac, Almanac.declare, &.{});
-    try testing.expect(textCommand(frame, "November 2025") != null);
+    try expectHeading(frame, "November", "2025");
     try testing.expectEqual(6, almanac.chosen);
 }
 
@@ -1603,7 +1613,7 @@ test "days before the earliest cannot be chosen, and the application's names and
     var almanac: Almanac = .{ .earliest = november_12, .names = &french };
     _ = try driver.frame(&almanac, Almanac.declare, &.{});
     const frame = try driver.frame(&almanac, Almanac.declare, &.{});
-    try testing.expect(textCommand(frame, "novembre 2026") != null);
+    try expectHeading(frame, "novembre", "2026");
     try testing.expectEqualStrings("dimanche 1 novembre 2026", (try nodeOf(frame, dayId(0))).label);
     try testing.expectEqualStrings("Mois précédent", (try nodeOf(frame, calendar_id.child("previous"))).label);
     try testing.expect((try nodeOf(frame, dayId(3))).state.disabled);
@@ -1613,6 +1623,140 @@ test "days before the earliest cannot be chosen, and the application's names and
     _ = try driver.pressKeys(&almanac, Almanac.declare, &.{ .page_up, .enter });
     try testing.expectEqual(november_12, almanac.date);
     try testing.expectEqual(1, almanac.chosen);
+}
+
+test "the month and year buttons reach a date thirty years away in five clicks" {
+    var fixture: Fixture = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    var almanac: Almanac = .{};
+    _ = try driver.frame(&almanac, Almanac.declare, &.{});
+    _ = try driver.click(&almanac, Almanac.declare, year_button_id);
+    _ = try driver.click(&almanac, Almanac.declare, calendar_id.child("next"));
+    _ = try driver.click(&almanac, Almanac.declare, calendar_id.child("next"));
+    _ = try driver.click(&almanac, Almanac.declare, calendar_id.indexedChild("year", 10));
+    const frame = try driver.frame(&almanac, Almanac.declare, &.{});
+    try expectHeading(frame, "November", "2056");
+    const first: Date = .{ .year = 2056, .month = 11, .day = 1 };
+    const cell = @as(usize, @intFromEnum(first.weekday())) + 11;
+    try testing.expectEqualStrings("Sunday 12 November 2056", (try nodeOf(frame, dayId(cell))).label);
+    _ = try driver.click(&almanac, Almanac.declare, dayId(cell));
+    try testing.expectEqual(Date{ .year = 2056, .month = 11, .day = 12 }, almanac.date);
+    try testing.expectEqual(1, almanac.chosen);
+}
+
+test "typing a year in the years' grid reaches a date thirty years away in five key actions" {
+    var fixture: Fixture = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    var almanac: Almanac = .{};
+    _ = try driver.frame(&almanac, Almanac.declare, &.{});
+    _ = try driver.focus(&almanac, Almanac.declare, year_button_id);
+    _ = try driver.pressKeys(&almanac, Almanac.declare, &.{.enter});
+    _ = try driver.typeText(&almanac, Almanac.declare, "2056");
+    _ = try driver.pressKeys(&almanac, Almanac.declare, &.{.enter});
+    const frame = try driver.frame(&almanac, Almanac.declare, &.{});
+    try expectHeading(frame, "November", "2056");
+    _ = try driver.pressKeys(&almanac, Almanac.declare, &.{.enter});
+    try testing.expectEqual(Date{ .year = 2056, .month = 11, .day = 12 }, almanac.date);
+}
+
+test "the months' grid has the twelve months as options, and a click or Enter chooses one and returns to the days" {
+    var fixture: Fixture = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    var almanac: Almanac = .{};
+    _ = try driver.frame(&almanac, Almanac.declare, &.{});
+    _ = try driver.click(&almanac, Almanac.declare, month_button_id);
+    var frame = try driver.frame(&almanac, Almanac.declare, &.{});
+    try testing.expect(frame.rectOf(dayId(0)) == null);
+    const picker = try nodeOf(frame, calendar_id.child("month_picker"));
+    try testing.expectEqual(zui.SemanticRole.list_box, picker.role);
+    try testing.expectEqualStrings("Choose a month", picker.label);
+    try testing.expectEqual(true, (try nodeOf(frame, month_button_id)).state.expanded.?);
+    try testing.expectEqual(false, (try nodeOf(frame, year_button_id)).state.expanded.?);
+    for (zui_widgets_data.english_date_names.months, 0..) |name, index| {
+        const cell = try nodeOf(frame, calendar_id.indexedChild("month", index));
+        try testing.expectEqual(zui.SemanticRole.option, cell.role);
+        try testing.expectEqualStrings(name, cell.label);
+        try testing.expectEqual(index == 10, cell.state.selected);
+    }
+    try testing.expectEqualStrings("Next year", (try nodeOf(frame, calendar_id.child("next"))).label);
+    _ = try driver.click(&almanac, Almanac.declare, calendar_id.indexedChild("month", 2));
+    frame = try driver.frame(&almanac, Almanac.declare, &.{});
+    try expectHeading(frame, "March", "2026");
+    try testing.expect(frame.rectOf(dayId(0)) != null);
+    try testing.expectEqual(0, almanac.chosen);
+    try testing.expectEqual(november_12, almanac.date);
+
+    _ = try driver.focus(&almanac, Almanac.declare, month_button_id);
+    _ = try driver.pressKeys(&almanac, Almanac.declare, &.{.enter});
+    _ = try driver.pressKeys(&almanac, Almanac.declare, &.{ .down, .down, .left, .page_up, .enter });
+    frame = try driver.frame(&almanac, Almanac.declare, &.{});
+    try expectHeading(frame, "August", "2025");
+    _ = try driver.pressKeys(&almanac, Almanac.declare, &.{.enter});
+    _ = try driver.pressKeys(&almanac, Almanac.declare, &.{.escape});
+    frame = try driver.frame(&almanac, Almanac.declare, &.{});
+    try testing.expect(frame.rectOf(dayId(0)) != null);
+    try expectHeading(frame, "August", "2025");
+    try testing.expect(zui.Id.eql(driver.ui.focusedId(), calendar_id.child("grid")));
+}
+
+test "the years' grid pages by twelve, has its years as options, and earliest and latest bound the months and the years" {
+    var fixture: Fixture = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    var almanac: Almanac = .{
+        .earliest = .{ .year = 2026, .month = 6, .day = 15 },
+        .latest = .{ .year = 2031, .month = 3, .day = 10 },
+    };
+    _ = try driver.frame(&almanac, Almanac.declare, &.{});
+    _ = try driver.click(&almanac, Almanac.declare, month_button_id);
+    var frame = try driver.frame(&almanac, Almanac.declare, &.{});
+    for (0..12) |index| try testing.expectEqual(index < 5, (try nodeOf(frame, calendar_id.indexedChild("month", index))).state.disabled);
+    _ = try driver.click(&almanac, Almanac.declare, calendar_id.indexedChild("month", 1));
+    frame = try driver.frame(&almanac, Almanac.declare, &.{});
+    try testing.expect(frame.rectOf(dayId(0)) == null);
+    _ = try driver.click(&almanac, Almanac.declare, calendar_id.child("next"));
+    frame = try driver.frame(&almanac, Almanac.declare, &.{});
+    try expectHeading(frame, "November", "2027");
+    for (0..12) |index| try testing.expect(!(try nodeOf(frame, calendar_id.indexedChild("month", index))).state.disabled);
+
+    _ = try driver.click(&almanac, Almanac.declare, year_button_id);
+    frame = try driver.frame(&almanac, Almanac.declare, &.{});
+    try testing.expectEqual(false, (try nodeOf(frame, month_button_id)).state.expanded.?);
+    try testing.expectEqual(true, (try nodeOf(frame, year_button_id)).state.expanded.?);
+    const picker = try nodeOf(frame, calendar_id.child("year_picker"));
+    try testing.expectEqual(zui.SemanticRole.list_box, picker.role);
+    try testing.expectEqualStrings("Choose a year", picker.label);
+    try testing.expectEqualStrings("Next years", (try nodeOf(frame, calendar_id.child("next"))).label);
+    for (0..12) |index| {
+        const cell = try nodeOf(frame, calendar_id.indexedChild("year", index));
+        const year = 2023 + index;
+        try testing.expectEqual(zui.SemanticRole.option, cell.role);
+        try testing.expectEqual(year < 2026 or year > 2031, cell.state.disabled);
+        try testing.expectEqual(year == 2027, cell.state.selected);
+    }
+    try testing.expectEqualStrings("2023", (try nodeOf(frame, calendar_id.indexedChild("year", 0))).label);
+    _ = try driver.click(&almanac, Almanac.declare, calendar_id.indexedChild("year", 0));
+    frame = try driver.frame(&almanac, Almanac.declare, &.{});
+    try testing.expect(frame.rectOf(dayId(0)) == null);
+
+    _ = try driver.focus(&almanac, Almanac.declare, calendar_id.child("year_picker"));
+    _ = try driver.pressKeys(&almanac, Almanac.declare, &.{ .page_down, .page_down, .page_up, .page_up });
+    _ = try driver.pressKeys(&almanac, Almanac.declare, &.{ .left, .left, .left, .left, .left, .left, .left });
+    _ = try driver.pressKeys(&almanac, Almanac.declare, &.{.enter});
+    frame = try driver.frame(&almanac, Almanac.declare, &.{});
+    try expectHeading(frame, "November", "2026");
+    _ = try driver.click(&almanac, Almanac.declare, year_button_id);
+    _ = try driver.typeText(&almanac, Almanac.declare, "20x31");
+    _ = try driver.pressKeys(&almanac, Almanac.declare, &.{.enter});
+    frame = try driver.frame(&almanac, Almanac.declare, &.{});
+    try expectHeading(frame, "March", "2031");
 }
 
 const date_picker_id: zui.Id = .of("sails");

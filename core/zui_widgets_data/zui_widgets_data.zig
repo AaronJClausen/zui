@@ -1489,6 +1489,8 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             label: []const u8 = "",
         };
 
+        const CalendarView = enum { days, months, years };
+
         const CalendarState = struct {
             shown_month_since_year_zero: i64,
             keyboard_day_number: i64,
@@ -1496,11 +1498,20 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             /// A range's start is chosen and its end comes next.
             choosing_end: bool,
             started: bool,
+            view: CalendarView = .days,
+            /// A month's index in the year, or a year, whichever the open picker shows.
+            picker_cursor: i64 = 0,
+            years_page_start: i64 = 0,
+            typed_year: i64 = 0,
+            typed_year_digits: u8 = 0,
         };
 
         /// A month of days in weeks under the weekdays' names, with buttons to
-        /// the months either side. Returns whether a day was chosen; `date`
-        /// is the last one chosen.
+        /// the months either side. The heading's month and year are buttons
+        /// that open a grid of the twelve months and a grid of years in
+        /// pages, which a choice closes; typing digits in the years' grid
+        /// goes to that year. Returns whether a day was chosen; `date` is the
+        /// last one chosen.
         ///
         /// ```zig
         /// if (data.calendar(ui, .of("voyage.dates"), &app.last_chosen, .{ .range = &app.voyage, .today = app.today })) app.replan();
@@ -1513,17 +1524,26 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                 state.* = .{ .shown_month_since_year_zero = monthsSinceYearZero(date.*), .keyboard_day_number = given, .given_day_number = given, .choosing_end = state.started and state.choosing_end, .started = true };
             }
             var chosen: ?i64 = null;
-            const first_shown = firstShownDay(state.shown_month_since_year_zero, options.names.first_weekday);
-            for (0..calendar_days_shown) |cell| {
-                const day = first_shown + @as(i64, @intCast(cell));
-                if (!ui.clicked(id.indexedChild("day", cell)) or !isChoosable(day, options)) continue;
-                chosen = day;
-                state.keyboard_day_number = day;
-                ui.requestFocus(grid_id);
+            const previous_clicked = ui.clicked(id.child("previous"));
+            const next_clicked = ui.clicked(id.child("next"));
+            if (ui.clicked(id.child("month_button"))) togglePicker(ui, id, state, .months);
+            if (ui.clicked(id.child("year_button"))) togglePicker(ui, id, state, .years);
+            switch (state.view) {
+                .days => {
+                    const first_shown = firstShownDay(state.shown_month_since_year_zero, options.names.first_weekday);
+                    for (0..calendar_days_shown) |cell| {
+                        const day = first_shown + @as(i64, @intCast(cell));
+                        if (!ui.clicked(id.indexedChild("day", cell)) or !isChoosable(day, options)) continue;
+                        chosen = day;
+                        state.keyboard_day_number = day;
+                        ui.requestFocus(grid_id);
+                    }
+                    if (previous_clicked) moveShownMonth(state, -1, options);
+                    if (next_clicked) moveShownMonth(state, 1, options);
+                    if (ui.focused(grid_id)) calendarKeys(ui, state, options, &chosen);
+                },
+                .months, .years => calendarPickerInput(ui, id, state, options, previous_clicked, next_clicked),
             }
-            if (ui.clicked(id.child("previous"))) moveShownMonth(state, -1, options);
-            if (ui.clicked(id.child("next"))) moveShownMonth(state, 1, options);
-            if (ui.focused(grid_id)) calendarKeys(ui, state, options, &chosen);
             if (chosen) |day| chooseDay(state, date, day, options);
 
             self.calendarMonth(ui, id, date.*, state, options);
@@ -1561,6 +1581,131 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             state.keyboard_day_number = clampedDay(Date.fromDayNumber(state.keyboard_day_number).addMonths(months).dayNumber(), options);
         }
 
+        fn showMonth(state: *CalendarState, months_since_year_zero: i64, options: CalendarOptions) void {
+            const moved = std.math.clamp(months_since_year_zero - state.shown_month_since_year_zero, std.math.minInt(i32), std.math.maxInt(i32));
+            const day = Date.fromDayNumber(state.keyboard_day_number).addMonths(@intCast(moved)).dayNumber();
+            state.keyboard_day_number = clampedDay(day, options);
+            state.shown_month_since_year_zero = monthsSinceYearZero(Date.fromDayNumber(state.keyboard_day_number));
+        }
+
+        fn togglePicker(ui: *Ui, id: zui.Id, state: *CalendarState, view: CalendarView) void {
+            if (state.view == view) return closePicker(ui, id, state);
+            const shown = monthStart(state.shown_month_since_year_zero);
+            state.view = view;
+            state.picker_cursor = if (view == .months) shown.month - 1 else shown.year;
+            state.years_page_start = @as(i64, shown.year) - calendar_years_before_shown;
+            state.typed_year_digits = 0;
+            ui.requestFocus(pickerId(id, view));
+        }
+
+        fn closePicker(ui: *Ui, id: zui.Id, state: *CalendarState) void {
+            state.view = .days;
+            ui.requestFocus(id.child("grid"));
+        }
+
+        fn pickerId(id: zui.Id, view: CalendarView) zui.Id {
+            return switch (view) {
+                .months => id.child("month_picker"),
+                .years => id.child("year_picker"),
+                .days => unreachable,
+            };
+        }
+
+        fn pickerCellId(id: zui.Id, view: CalendarView, cell: usize) zui.Id {
+            return switch (view) {
+                .months => id.indexedChild("month", cell),
+                .years => id.indexedChild("year", cell),
+                .days => unreachable,
+            };
+        }
+
+        fn pickerColumns(view: CalendarView) i64 {
+            return if (view == .months) 3 else 4;
+        }
+
+        fn pickerValue(state: *const CalendarState, cell: usize) i64 {
+            return if (state.view == .months) @intCast(cell) else state.years_page_start + @as(i64, @intCast(cell));
+        }
+
+        fn yearBounds(options: CalendarOptions) [2]i64 {
+            const least: i64 = if (options.earliest) |earliest| earliest.year else -calendar_year_limit;
+            const most: i64 = if (options.latest) |latest| latest.year else calendar_year_limit;
+            return .{ std.math.clamp(least, -calendar_year_limit, calendar_year_limit), std.math.clamp(most, -calendar_year_limit, calendar_year_limit) };
+        }
+
+        fn isPickerValueChoosable(state: *const CalendarState, options: CalendarOptions, value: i64) bool {
+            const least_year, const most_year = yearBounds(options);
+            if (state.view == .years) return value >= least_year and value <= most_year;
+            const month = @as(i64, monthStart(state.shown_month_since_year_zero).year) * 12 + value;
+            const first_day = monthStart(month).dayNumber();
+            const last_day = monthStart(month + 1).dayNumber() - 1;
+            const nearest = clampedDay(first_day, options);
+            return nearest >= first_day and nearest <= last_day and isChoosable(nearest, options);
+        }
+
+        fn calendarPickerInput(ui: *Ui, id: zui.Id, state: *CalendarState, options: CalendarOptions, previous_clicked: bool, next_clicked: bool) void {
+            const years = state.view == .years;
+            const picker_id = pickerId(id, state.view);
+            const columns = pickerColumns(state.view);
+            const least_year, const most_year = yearBounds(options);
+            var picked: ?i64 = null;
+            if (previous_clicked or next_clicked) {
+                const direction: i64 = if (next_clicked) 1 else -1;
+                if (years) {
+                    state.years_page_start += direction * calendar_picker_cells;
+                    state.picker_cursor += direction * calendar_picker_cells;
+                } else showMonth(state, state.shown_month_since_year_zero + direction * 12, options);
+            }
+            for (0..calendar_picker_cells) |cell| {
+                const value = pickerValue(state, cell);
+                if (ui.clicked(pickerCellId(id, state.view, cell)) and isPickerValueChoosable(state, options, value)) picked = value;
+            }
+            if (ui.focused(picker_id)) {
+                const forward: i64 = if (ui.environment().direction == .right_to_left) -1 else 1;
+                for (ui.keyEvents()) |key_event| {
+                    const cursor = state.picker_cursor;
+                    const row_start = if (years) state.years_page_start + @divFloor(cursor - state.years_page_start, columns) * columns else @divFloor(cursor, columns) * columns;
+                    switch (key_event.key) {
+                        .right => state.picker_cursor = cursor + forward,
+                        .left => state.picker_cursor = cursor - forward,
+                        .down => state.picker_cursor = cursor + columns,
+                        .up => state.picker_cursor = cursor - columns,
+                        .home => state.picker_cursor = row_start,
+                        .end => state.picker_cursor = row_start + columns - 1,
+                        .page_down, .page_up => {
+                            const direction: i64 = if (key_event.key == .page_down) 1 else -1;
+                            if (years) {
+                                state.picker_cursor = cursor + direction * calendar_picker_cells;
+                            } else showMonth(state, state.shown_month_since_year_zero + direction * 12, options);
+                        },
+                        .enter, .numpad_enter, .space => {
+                            if (isPickerValueChoosable(state, options, cursor)) picked = cursor;
+                            break;
+                        },
+                        .escape => return closePicker(ui, id, state),
+                        else => continue,
+                    }
+                    state.typed_year_digits = 0;
+                    state.picker_cursor = if (years) std.math.clamp(state.picker_cursor, least_year, most_year) else std.math.clamp(state.picker_cursor, 0, 11);
+                }
+                if (years) for (ui.typedText()) |byte| {
+                    if (byte < '0' or byte > '9') continue;
+                    const start_over = state.typed_year_digits >= calendar_year_digits;
+                    state.typed_year = if (start_over) byte - '0' else state.typed_year * 10 + (byte - '0');
+                    state.typed_year_digits = if (start_over) 1 else state.typed_year_digits + 1;
+                    state.picker_cursor = std.math.clamp(state.typed_year, least_year, most_year);
+                };
+            }
+            if (years) {
+                state.picker_cursor = std.math.clamp(state.picker_cursor, least_year, most_year);
+                state.years_page_start += @divFloor(state.picker_cursor - state.years_page_start, calendar_picker_cells) * calendar_picker_cells;
+            }
+            const value = picked orelse return;
+            const shown_year: i64 = monthStart(state.shown_month_since_year_zero).year;
+            showMonth(state, if (years) state.shown_month_since_year_zero + (value - shown_year) * 12 else shown_year * 12 + value, options);
+            closePicker(ui, id, state);
+        }
+
         fn chooseDay(state: *CalendarState, date: *Date, day: i64, options: CalendarOptions) void {
             const picked = Date.fromDayNumber(day);
             date.* = picked;
@@ -1586,13 +1731,25 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             ui.open(.{ .id = id, .semantics = .{ .role = .group, .label = if (options.label.len != 0) options.label else title }, .layout = .{ .direction = .top_to_bottom, .child_gap = header.gap } });
             ui.open(.{ .layout = .{ .sizing = .{ .width = .fixed(side * 7) }, .child_gap = header.gap, .child_alignment = .{ .y = .center } } });
             ui.open(.{ .clip = .horizontal, .layout = .{ .sizing = .{ .width = .grow } } });
-            ui.text(title, singleLine(header.text));
+            var year_buffer: [12]u8 = undefined;
+            self.calendarHeadingButton(ui, id.child("month_button"), names.months[shown.month - 1], names.choose_month, state.view == .months);
+            self.calendarHeadingButton(ui, id.child("year_button"), std.fmt.bufPrint(&year_buffer, "{d}", .{shown.year}) catch "", names.choose_year, state.view == .years);
             ui.close();
-            self.calendarNavigation(ui, id.child("previous"), .calendar_previous, names.previous_month);
-            self.calendarNavigation(ui, id.child("next"), .calendar_next, names.next_month);
+            const previous_label, const next_label = switch (state.view) {
+                .days => .{ names.previous_month, names.next_month },
+                .months => .{ names.previous_year, names.next_year },
+                .years => .{ names.previous_years, names.next_years },
+            };
+            self.calendarNavigation(ui, id.child("previous"), .calendar_previous, previous_label);
+            self.calendarNavigation(ui, id.child("next"), .calendar_next, next_label);
             ui.close();
 
             const weekday_look = self.widgets.style(ui, .calendar_weekday, .idle);
+            if (state.view != .days) {
+                self.calendarPicker(ui, id, state, options, side, weekday_look.size[1] + header.gap + side * calendar_weeks_shown);
+                ui.close();
+                return;
+            }
             ui.open(.{ .layout = .{ .direction = .left_to_right } });
             for (0..7) |column| {
                 const weekday = (@intFromEnum(names.first_weekday) + column) % 7;
@@ -1621,6 +1778,65 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                 ui.close();
             }
             ui.close();
+            ui.close();
+        }
+
+        fn calendarHeadingButton(self: Self, ui: *Ui, button_id: zui.Id, text: []const u8, label: []const u8, expanded: bool) void {
+            const header = self.widgets.style(ui, .calendar_header, .idle);
+            const look = self.widgets.style(ui, .calendar_previous, ui.widgetState(button_id));
+            ui.open(.{
+                .id = button_id,
+                .focusable = true,
+                .cursor = .pointer,
+                .semantics = .{ .role = .button, .label = label, .value = .{ .text = text }, .state = .{ .expanded = expanded } },
+                .decoration = decorationOf(Ui, look, focusShown(ui, button_id)),
+                .layout = .{ .sizing = .{ .height = .fixed(look.size[1]) }, .padding = .{ .left = header.gap, .right = header.gap }, .child_alignment = .{ .x = .center, .y = .center } },
+            });
+            ui.text(text, singleLine(header.text));
+            ui.close();
+        }
+
+        fn calendarPicker(self: Self, ui: *Ui, id: zui.Id, state: *const CalendarState, options: CalendarOptions, side: f32, height: f32) void {
+            const names = options.names;
+            const view = state.view;
+            const picker_id = pickerId(id, view);
+            const columns: usize = @intCast(pickerColumns(view));
+            const rows = calendar_picker_cells / columns;
+            const shown = monthStart(state.shown_month_since_year_zero);
+            const keyboard_on_cells = ui.focused(picker_id) and ui.focusVisible();
+            ui.open(.{
+                .id = picker_id,
+                .focusable = true,
+                .semantics = .{ .role = .list_box, .label = if (view == .months) names.choose_month else names.choose_year },
+                .layout = .{ .direction = .top_to_bottom },
+            });
+            for (0..rows) |row| {
+                ui.open(.{ .layout = .{ .direction = .left_to_right } });
+                for (0..columns) |column| {
+                    const cell = row * columns + column;
+                    const value = pickerValue(state, cell);
+                    var year_buffer: [12]u8 = undefined;
+                    const text = if (view == .months) names.months[cell] else std.fmt.bufPrint(&year_buffer, "{d}", .{value}) catch "";
+                    const shown_value: i64 = if (view == .months) shown.month - 1 else shown.year;
+                    const is_today = if (options.today) |today| (if (view == .months) today.year == shown.year and today.month - 1 == value else today.year == value) else false;
+                    const part: zui_widgets.Part = if (value == shown_value) .calendar_day_selected else if (is_today) .calendar_today else .calendar_day;
+                    const choosable = isPickerValueChoosable(state, options, value);
+                    const cell_id = pickerCellId(id, view, cell);
+                    const look = self.widgets.style(ui, part, if (choosable) ui.widgetState(cell_id) else .disabled);
+                    ui.open(.{
+                        .id = cell_id,
+                        .interactive = choosable,
+                        .disabled = !choosable,
+                        .cursor = if (choosable) .pointer else null,
+                        .semantics = .{ .role = .option, .label = text, .state = .{ .selected = value == shown_value } },
+                        .decoration = decorationOf(Ui, look, keyboard_on_cells and value == state.picker_cursor),
+                        .layout = .{ .sizing = .{ .width = .fixed(side * 7 / @as(f32, @floatFromInt(columns))), .height = .fixed(height / @as(f32, @floatFromInt(rows))) }, .child_alignment = .{ .x = .center, .y = .center } },
+                    });
+                    ui.text(text, singleLine(look.text));
+                    ui.close();
+                }
+                ui.close();
+            }
             ui.close();
         }
 
@@ -2167,6 +2383,12 @@ pub const DateNames = struct {
     first_weekday: Weekday = .monday,
     previous_month: []const u8 = "Previous month",
     next_month: []const u8 = "Next month",
+    choose_month: []const u8 = "Choose a month",
+    choose_year: []const u8 = "Choose a year",
+    previous_year: []const u8 = "Previous year",
+    next_year: []const u8 = "Next year",
+    previous_years: []const u8 = "Previous years",
+    next_years: []const u8 = "Next years",
     choose_date: []const u8 = "Choose a date",
 };
 
@@ -2696,6 +2918,10 @@ const lightness_key_step = 0.01;
 const hex_capacity = 12;
 const field_capacity = 40;
 const calendar_weeks_shown = 6;
+const calendar_picker_cells = 12;
+const calendar_years_before_shown = 4;
+const calendar_year_digits = 4;
+const calendar_year_limit = 1_000_000;
 const calendar_days_shown = calendar_weeks_shown * 7;
 const date_field_width = 132;
 const time_list_rows = 6;

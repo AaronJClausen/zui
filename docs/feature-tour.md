@@ -2623,9 +2623,13 @@ lightness and chroma across a field in OKLCh at the chosen hue, under a
 strip of hues and one of opacity, with a row of swatches and fields for
 the color in hex and in OKLCh. A calendar shows a month under the
 weekdays' names and chooses a day by a click or the keyboard, or a range
-by two; its month and weekday names and first weekday come from
-`DateNames`, in English by default. A date picker holds a date as ISO
-8601 text in a field, with the calendar in a popover. A time picker
+by two; its heading's month and year are buttons that open a grid of the
+twelve months and a grid of years in pages, or typed digits, each
+choosing and returning to the days, and Page Up and Down move a month,
+with Shift a year; `earliest` and `latest` bound all of them. Its month
+and weekday names, the words of its buttons and its first weekday come
+from `DateNames`, in English by default. A date picker holds a date as
+ISO 8601 text in a field, with the calendar in a popover. A time picker
 edits hours and minutes in two segments, by the arrows or typed digits,
 and lists the day's times at its step. A drop zone takes the files
 dropped on it, of the types it accepts, and a dragged value of the type
