@@ -35,4 +35,11 @@ the session left allocated as `run` leaves it.
 
 **Spec.** §16.3, §19.5.
 
-**Status.** Not started. Opened 2026-12-11.
+**Status.** Done: the code already retried, as SPEC.md §19.5 and
+`Session.stop`'s doc said; `Driver.stop`'s doc and SPEC.md §16.3 now say
+it too: a stop the render thread did not answer within
+`render_thread_answer_ns` frees nothing and a later stop tries again,
+which `run`'s last stop relies on, and a stop after one that freed
+everything, or before `start`, does nothing. A test in
+`core/zui_app/tests.zig`, a pushed host holding a frame in the renderer,
+pins both. No code changed.
