@@ -21,6 +21,8 @@ const Ui = zui.Context(.{ .limits = limits, .Text = Text, .features = .{ .semant
 
 const BlurringUi = zui.Context(.{ .limits = limits, .Text = Text, .features = .{ .semantics = true }, .commands = .initOne(.backdrop_blur) });
 
+const TurningUi = zui.Context(.{ .limits = limits, .Text = Text, .features = .{ .semantics = true }, .commands = .initOne(.transform) });
+
 fn TokensIn(comptime preferences: zui_design.Preferences) zui.design.Tokens(Ui, void) {
     @setEvalBranchQuota(10_000_000);
     var resolved: zui.design.Tokens(Ui, void) = .{};
@@ -1878,6 +1880,157 @@ test "a time picker's segments step with Up and Down, the minutes by its step, t
     frame = try driver.frame(&timetable, Timetable.declare, &.{});
     try testing.expectEqual(zui.SemanticRole.slider, (try nodeOf(frame, hour)).role);
     try testing.expectEqual(15, (try nodeOf(frame, minute)).value.range.step);
+}
+
+const TurningWidgets = zui_widgets.Widgets(TurningUi, zui_widgets.DesignSkin(TurningUi));
+const turning_tokens = turning: {
+    @setEvalBranchQuota(10_000_000);
+    var resolved: zui.design.Tokens(TurningUi, void) = .{};
+    _ = zui_design.resolve(zui_design.default, .{ .theme = .dark }, &resolved);
+    break :turning resolved;
+};
+const turning_widgets: TurningWidgets = .{ .skin = .{ .tokens = &turning_tokens } };
+const turning_data = zui_widgets_data.of(turning_widgets);
+
+const Dial = struct {
+    id: zui.Id,
+    time: Time,
+
+    fn declare(dial: *Dial, ui: *TurningUi) void {
+        turning_data.clock(ui, dial.id, dial.time, .{ .label = "Departs at" });
+    }
+};
+
+const Hands = struct { hour: f32, minute: f32 };
+
+fn handsOf(frame: anytype) !Hands {
+    var turns: [2]f32 = undefined;
+    var found: usize = 0;
+    for (frame.commands()) |command| {
+        if (command.payload != .transform_begin) continue;
+        if (found == turns.len) return error.MoreThanTwoHands;
+        turns[found] = command.payload.transform_begin.rotation;
+        found += 1;
+    }
+    if (found != turns.len) return error.HandsMissing;
+    return .{ .hour = turns[0], .minute = turns[1] };
+}
+
+fn expectSameTurn(expected_fraction: f32, turn: f32) !void {
+    try testing.expectApproxEqAbs(@cos(expected_fraction * std.math.tau), @cos(turn), 0.001);
+    try testing.expectApproxEqAbs(@sin(expected_fraction * std.math.tau), @sin(turn), 0.001);
+}
+
+test "a clock at each hour turns its hour hand by the hours since 12 and its minute hand by the minutes, and shows the phase of the day" {
+    var fixture: FixtureOf(TurningUi) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const names = [_][]const u8{ "Morning", "Day", "Twilight", "Night" };
+    for (0..24) |hour| {
+        const minute: u8 = @intCast((hour * 7) % 60);
+        const time: Time = .{ .hour = @intCast(hour), .minute = minute };
+        var dial: Dial = .{ .id = zui.Id.of("dial").indexedChild("at", hour), .time = time };
+        _ = try fixture.driver.frame(&dial, Dial.declare, &.{});
+        const frame = try fixture.driver.frame(&dial, Dial.declare, &.{});
+        const hands = try handsOf(frame);
+        try expectSameTurn((@as(f32, @floatFromInt(hour % 12)) * 60 + @as(f32, @floatFromInt(minute))) / 720, hands.hour);
+        try expectSameTurn(@as(f32, @floatFromInt(minute)) / 60, hands.minute);
+
+        const expected: zui_widgets_data.DayPhase = switch (hour) {
+            5...11 => .morning,
+            12...17 => .day,
+            18...20 => .twilight,
+            else => .night,
+        };
+        try testing.expectEqual(expected, zui_widgets_data.DayPhase.of(time));
+        for (std.enums.values(zui_widgets_data.DayPhase)) |phase| {
+            const symbol = frame.rectOf(dial.id.indexedChild("symbol", @intFromEnum(phase)));
+            try testing.expectEqual(phase == expected, symbol != null);
+        }
+        try testing.expect(textCommand(frame, names[@intFromEnum(expected)]) != null);
+        var summary: [32]u8 = undefined;
+        var time_text: [zui_widgets_data.time_text_capacity]u8 = undefined;
+        const value = (try nodeOf(frame, dial.id)).value.text;
+        try testing.expectEqualStrings(try std.fmt.bufPrint(&summary, "{s}, {s}", .{ time.text(&time_text), names[@intFromEnum(expected)] }), value);
+    }
+}
+
+test "a clock's hands turn the short way past midnight, and land at once under reduced motion" {
+    var fixture: FixtureOf(TurningUi) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    var dial: Dial = .{ .id = .of("dial"), .time = .{ .hour = 23, .minute = 50 } };
+    _ = try fixture.driver.frame(&dial, Dial.declare, &.{});
+    _ = try fixture.driver.frame(&dial, Dial.declare, &.{});
+    dial.time = .{ .hour = 0, .minute = 10 };
+    var moved = false;
+    var landed: Hands = undefined;
+    for (0..120) |_| {
+        landed = try handsOf(try fixture.driver.frame(&dial, Dial.declare, &.{}));
+        const fraction = @mod(landed.minute / std.math.tau, 1);
+        try testing.expect(fraction >= 50.0 / 60.0 - 0.001 or fraction <= 10.0 / 60.0 + 0.001);
+        moved = moved or (fraction > 50.0 / 60.0 + 0.001 and fraction < 1) or (fraction > 0 and fraction < 10.0 / 60.0 - 0.001);
+    }
+    try testing.expect(moved);
+    try expectSameTurn(10.0 / 60.0, landed.minute);
+
+    dial.time = .{ .hour = 6, .minute = 20 };
+    const reduced: zui.Event = .{ .environment = .{ .reduced_motion = true } };
+    landed = try handsOf(try fixture.driver.frame(&dial, Dial.declare, &.{reduced}));
+    try expectSameTurn(20.0 / 60.0, landed.minute);
+    try expectSameTurn(380.0 / 720.0, landed.hour);
+}
+
+test "a clock without transforms shows the phase and no hands" {
+    var fixture: Fixture = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const Plain = struct {
+        fn declare(_: *@This(), ui: *Ui) void {
+            data.clock(ui, .of("dial"), .{ .hour = 19, .minute = 30 }, .{});
+        }
+    };
+    var plain: Plain = .{};
+    _ = try fixture.driver.frame(&plain, Plain.declare, &.{});
+    const frame = try fixture.driver.frame(&plain, Plain.declare, &.{});
+    try testing.expect(textCommand(frame, "Twilight") != null);
+    try testing.expect(frame.rectOf(zui.Id.of("dial").indexedChild("symbol", @intFromEnum(zui_widgets_data.DayPhase.twilight))) != null);
+    try testing.expect(frame.rectOf(zui.Id.of("dial").child("face").child("hour_hand")) == null);
+}
+
+const ClockedTimetable = struct {
+    time: Time = .{ .hour = 21, .minute = 0 },
+
+    fn declare(timetable: *ClockedTimetable, ui: *Ui) void {
+        _ = data.timePicker(ui, time_picker_id, &timetable.time, .{ .label = "Departs at", .clock = true });
+    }
+};
+
+test "a time picker with a clock shows it beside the list in its popover, and one without shows none" {
+    var fixture: Fixture = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    var plain: Timetable = .{};
+    _ = try driver.frame(&plain, Timetable.declare, &.{});
+    _ = try driver.click(&plain, Timetable.declare, time_picker_id.child("open"));
+    _ = try driver.frame(&plain, Timetable.declare, &.{});
+    var frame = try driver.frame(&plain, Timetable.declare, &.{});
+    try testing.expect(frame.rectOf(time_picker_id.child("times")) != null);
+    try testing.expect(frame.rectOf(time_picker_id.child("clock")) == null);
+
+    var fixture_with: Fixture = .{};
+    try fixture_with.init();
+    defer fixture_with.deinit();
+    var clocked: ClockedTimetable = .{};
+    _ = try fixture_with.driver.frame(&clocked, ClockedTimetable.declare, &.{});
+    _ = try fixture_with.driver.click(&clocked, ClockedTimetable.declare, time_picker_id.child("open"));
+    _ = try fixture_with.driver.frame(&clocked, ClockedTimetable.declare, &.{});
+    frame = try fixture_with.driver.frame(&clocked, ClockedTimetable.declare, &.{});
+    const list = frame.rectOf(time_picker_id.child("times")).?;
+    const shown = frame.rectOf(time_picker_id.child("clock")).?;
+    try testing.expect(shown.x + shown.width <= list.x + 0.5);
+    try testing.expect(textCommand(frame, "Night") != null);
 }
 
 test "a time picker's list shows only the times in view, the nearest scrolled to it, and a click or Enter chooses one" {

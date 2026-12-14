@@ -2631,9 +2631,16 @@ and weekday names, the words of its buttons and its first weekday come
 from `DateNames`, in English by default. A date picker holds a date as
 ISO 8601 text in a field, with the calendar in a popover. A time picker
 edits hours and minutes in two segments, by the arrows or typed digits,
-and lists the day's times at its step. A drop zone takes the files
-dropped on it, of the types it accepts, and a dragged value of the type
-you name.
+and lists the day's times at its step; with `.clock = true` its popover
+shows a clock of the time chosen beside the list. A clock draws an
+analog face with its hands at the time, which move with the design's
+motion, the short way round midnight, and land at once under reduced
+motion, and beside it the phase of the day (morning, day, twilight or
+night, by fixed hours) as a sun or a moon with its name from
+`DayPhaseNames`; `data.clock` draws one alone, and a context that does
+not draw transforms shows the phase without hands. A drop zone takes the
+files dropped on it, of the types it accepts, and a dragged value of the
+type you name.
 
 `src/ui/voyage.zig`
 
@@ -2644,7 +2651,8 @@ fn voyage(app: *App, ui: *Ui) void {
     const data = zui_widgets_data.of(app.widgets);
     if (data.calendar(ui, .of("voyage.dates"), &app.last_chosen, .{ .range = &app.dates, .today = app.today, .earliest = app.today })) app.replan();
     _ = data.datePicker(ui, .of("voyage.sails"), &app.sails_on, .{ .earliest = app.today, .label = "Sails on" });
-    _ = data.timePicker(ui, .of("voyage.departs"), &app.departs_at, .{ .step_minutes = 15, .label = "Departs at" });
+    _ = data.timePicker(ui, .of("voyage.departs"), &app.departs_at, .{ .step_minutes = 15, .label = "Departs at", .clock = true });
+    data.clock(ui, .of("voyage.arrives"), app.arrives_at, .{ .label = "Arrives at" });
     _ = data.colorPicker(ui, .of("voyage.livery"), &app.hull_color, .{ .alpha = false, .swatches = &livery_colors });
     if (data.dropZone(ui, .of("voyage.papers"), ManifestCard, .{ .accept = &.{ "image/*", ".pdf" } })) |drop| switch (drop) {
         .files => |files| {

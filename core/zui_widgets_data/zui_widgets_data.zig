@@ -1955,6 +1955,9 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             /// arrows step by it; from 1 to 60.
             step_minutes: u8 = 15,
             label: []const u8 = "Time",
+            /// A clock of the time chosen beside the list.
+            clock: bool = false,
+            day_phase_names: *const DayPhaseNames = &english_day_phase_names,
         };
 
         const TimePickerState = struct {
@@ -1999,7 +2002,12 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             self.openButton(ui, button_id, "Choose a time", .small);
             ui.close();
             if (self.widgets.popover(ui, id.child("popover"), button_id, &state.open, .{ .label = options.label })) |shown| {
+                if (options.clock) {
+                    ui.open(.{ .layout = .{ .child_gap = field.gap, .child_alignment = .{ .y = .center } } });
+                    self.clock(ui, id.child("clock"), time.*, .{ .label = options.label, .names = options.day_phase_names });
+                }
                 if (self.timeList(ui, id.child("times"), state, time, step)) state.open = false;
+                if (options.clock) ui.close();
                 shown.end(ui);
             }
             state.was_open = state.open;
@@ -2113,6 +2121,146 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             visible.spaceAfter(ui);
             ui.close();
             return chosen;
+        }
+
+        pub const ClockOptions = struct {
+            label: []const u8 = "Clock",
+            names: *const DayPhaseNames = &english_day_phase_names,
+        };
+
+        const ClockState = struct {
+            /// Minutes past midnight of the hands' target, which keeps
+            /// counting past a day so the hands turn the short way round.
+            target_minutes: f32,
+            minute_of_day: u16,
+            started: bool,
+        };
+
+        /// An analog face with its hands at `time`, and beside it the phase
+        /// of the day as a sun or a moon and its name. Its hands move with
+        /// the design's motion, the short way round midnight, and land at
+        /// once under reduced motion; a context that does not draw transforms
+        /// shows the phase alone.
+        ///
+        /// ```zig
+        /// data.clock(ui, .of("voyage.departs.clock"), app.departs_at, .{ .label = "Departs at" });
+        /// ```
+        pub fn clock(self: Self, ui: *Ui, id: zui.Id, time: Time, options: ClockOptions) void {
+            const state = ui.state(id, ClockState);
+            const phase = DayPhase.of(time);
+            const scale = ui.environment().text_scale;
+            const face = self.widgets.style(ui, .time_field, .idle);
+            var time_buffer: [time_text_capacity]u8 = undefined;
+            var summary_buffer: [clock_summary_capacity]u8 = undefined;
+            const summary = std.fmt.bufPrint(&summary_buffer, "{s}, {s}", .{ time.text(&time_buffer), options.names.of(phase) }) catch "";
+            ui.open(.{
+                .id = id,
+                .semantics = .{ .role = .image, .label = options.label, .value = .{ .text = summary } },
+                .layout = .{ .child_gap = face.gap, .child_alignment = .{ .y = .center } },
+            });
+            self.clockFace(ui, id.child("face"), state, time, face, scale);
+            ui.open(.{ .layout = .{ .direction = .top_to_bottom, .child_gap = face.gap, .child_alignment = .{ .x = .center } } });
+            self.dayPhaseSymbol(ui, id.indexedChild("symbol", @intFromEnum(phase)), phase, face, scale);
+            ui.text(options.names.of(phase), singleLine(self.widgets.style(ui, .muted_label, .idle).text));
+            ui.close();
+            ui.close();
+        }
+
+        fn clockFace(self: Self, ui: *Ui, face_id: zui.Id, state: *ClockState, time: Time, face: SkinStyle, scale: f32) void {
+            const diameter = clock_diameter * scale;
+            ui.open(.{
+                .id = face_id,
+                .decoration = .{ .background = face.background, .border = face.border, .corner_radius = .all(diameter / 2) },
+                .layout = .{ .sizing = .{ .width = .fixed(diameter), .height = .fixed(diameter) } },
+            });
+            const tick_color = self.widgets.style(ui, .time_separator, .idle).text.color;
+            const tick = clock_tick_length * scale;
+            const inset = clock_hand_thickness * scale;
+            const width = clock_hand_thickness * scale / 2;
+            clockPiece(ui, .{ width, tick }, .top_center, .{ 0, inset }, tick_color, .all(0));
+            clockPiece(ui, .{ tick, width }, .center_right, .{ -inset, 0 }, tick_color, .all(0));
+            clockPiece(ui, .{ width, tick }, .bottom_center, .{ 0, -inset }, tick_color, .all(0));
+            clockPiece(ui, .{ tick, width }, .center_left, .{ inset, 0 }, tick_color, .all(0));
+            if (Ui.draws_transforms) {
+                const now: i32 = time.minutesOfDay();
+                if (!state.started) {
+                    state.started = true;
+                    state.target_minutes = @floatFromInt(now);
+                } else {
+                    const half_day = Time.minutes_in_day / 2;
+                    state.target_minutes += @floatFromInt(@mod(now - state.minute_of_day + half_day, Time.minutes_in_day) - half_day);
+                }
+                state.minute_of_day = @intCast(now);
+                const shown_minutes = Widgets.animate(ui, face_id.child("hands"), f32, state.target_minutes, self.widgets.style(ui, .disclosure_collapsed, .idle).motion);
+                const hour_color = self.widgets.style(ui, .time_segment, .idle).text.color;
+                const minute_color = self.widgets.style(ui, .label_accent, .idle).text.color;
+                clockHand(ui, face_id.child("hour_hand"), diameter * 0.26, inset, shown_minutes / 720 * std.math.tau, hour_color);
+                clockHand(ui, face_id.child("minute_hand"), diameter * 0.38, width * 1.5, shown_minutes / 60 * std.math.tau, minute_color);
+                clockPiece(ui, @splat(inset * 2), .center, .{ 0, 0 }, hour_color, .all(inset));
+            }
+            ui.close();
+        }
+
+        fn clockHand(ui: *Ui, hand_id: zui.Id, length: f32, thickness: f32, turn: f32, color: Ui.Color) void {
+            const effects: Ui.Effects = .{ .transform = .{ .rotation = turn } };
+            ui.open(.{
+                .id = hand_id,
+                .floating = .{ .anchor = .center, .attach_point = .center, .capture = false },
+                .effects = &effects,
+                .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .fixed(thickness), .height = .fixed(2 * length) } },
+            });
+            ui.box(.{
+                .decoration = .{ .background = color, .corner_radius = .all(thickness / 2) },
+                .layout = .{ .sizing = .{ .width = .grow, .height = .fixed(length) } },
+            });
+            ui.close();
+        }
+
+        fn clockPiece(ui: *Ui, size: [2]f32, anchor: zui.AnchorPoint, offset: [2]f32, color: Ui.Color, radius: zui.CornerRadius) void {
+            ui.box(.{
+                .decoration = .{ .background = color, .corner_radius = radius },
+                .floating = .{ .anchor = anchor, .attach_point = anchor, .offset = offset, .capture = false },
+                .layout = .{ .sizing = .{ .width = .fixed(size[0]), .height = .fixed(size[1]) } },
+            });
+        }
+
+        fn dayPhaseSymbol(self: Self, ui: *Ui, symbol_id: zui.Id, phase: DayPhase, chip: SkinStyle, scale: f32) void {
+            const side = clock_symbol_side * scale;
+            const warm = self.widgets.style(ui, .badge_dot_warning, .idle).background.?;
+            const cool = self.widgets.style(ui, .badge_dot_accent, .idle).background.?;
+            const pale = self.widgets.style(ui, .time_segment, .idle).text.color;
+            const line = clock_hand_thickness * scale / 2;
+            ui.open(.{
+                .id = symbol_id,
+                .decoration = .{ .background = chip.background, .border = chip.border, .corner_radius = .all(side / 2) },
+                .layout = .{ .sizing = .{ .width = .fixed(side), .height = .fixed(side) } },
+            });
+            switch (phase) {
+                .day => {
+                    const disc = side * 0.34;
+                    const ray = side * 0.12;
+                    const reach = side * 0.12;
+                    clockPiece(ui, @splat(disc), .center, .{ 0, 0 }, warm, .all(disc / 2));
+                    clockPiece(ui, .{ line, ray }, .top_center, .{ 0, reach }, warm, .all(0));
+                    clockPiece(ui, .{ ray, line }, .center_right, .{ -reach, 0 }, warm, .all(0));
+                    clockPiece(ui, .{ line, ray }, .bottom_center, .{ 0, -reach }, warm, .all(0));
+                    clockPiece(ui, .{ ray, line }, .center_left, .{ reach, 0 }, warm, .all(0));
+                },
+                .morning, .twilight => {
+                    const sun = if (phase == .morning) warm else cool;
+                    const width = side * (if (phase == .morning) @as(f32, 0.46) else 0.36);
+                    const below = side * 0.3;
+                    clockPiece(ui, .{ side * 0.64, line }, .bottom_center, .{ 0, -below }, pale, .all(0));
+                    clockPiece(ui, .{ width, width / 2 }, .bottom_center, .{ 0, -below - line }, sun, .{ .top_left = width / 2, .top_right = width / 2 });
+                },
+                .night => {
+                    const moon = side * 0.46;
+                    const bite = side * 0.38;
+                    clockPiece(ui, @splat(moon), .center, .{ -side * 0.04, side * 0.03 }, pale, .all(moon / 2));
+                    clockPiece(ui, @splat(bite), .center, .{ side * 0.06, -side * 0.04 }, chip.background.?, .all(bite / 2));
+                },
+            }
+            ui.close();
         }
 
         pub const DropZoneOptions = struct {
@@ -2420,6 +2568,48 @@ pub const Time = struct {
 };
 
 pub const time_text_capacity = 8;
+
+/// The part of the day a time falls in, by fixed hours: morning from 05:00,
+/// day from 12:00, twilight from 18:00 and night from 21:00.
+pub const DayPhase = enum {
+    morning,
+    day,
+    twilight,
+    night,
+
+    pub fn of(time: Time) DayPhase {
+        return switch (time.hour) {
+            5...11 => .morning,
+            12...17 => .day,
+            18...20 => .twilight,
+            else => .night,
+        };
+    }
+};
+
+/// The words a clock shows for each phase of the day, which an application
+/// replaces to translate them.
+///
+/// ```zig
+/// const french_phases: zui_widgets_data.DayPhaseNames = .{ .morning = "Matin", .day = "Jour", .twilight = "Crépuscule", .night = "Nuit" };
+/// ```
+pub const DayPhaseNames = struct {
+    morning: []const u8 = "Morning",
+    day: []const u8 = "Day",
+    twilight: []const u8 = "Twilight",
+    night: []const u8 = "Night",
+
+    pub fn of(names: DayPhaseNames, phase: DayPhase) []const u8 {
+        return switch (phase) {
+            .morning => names.morning,
+            .day => names.day,
+            .twilight => names.twilight,
+            .night => names.night,
+        };
+    }
+};
+
+pub const english_day_phase_names: DayPhaseNames = .{};
 
 /// What a drop zone took this frame.
 pub fn Drop(comptime Payload: type) type {
@@ -2778,6 +2968,21 @@ pub const previews = struct {
         }
     };
 
+    pub const Clock = struct {
+        pub const Content = struct { hour: u8 = 9, minute: u8 = 45 };
+
+        pub const zuiPreviews = .{
+            .morning = Content{},
+            .day = Content{ .hour = 14, .minute = 10 },
+            .twilight = Content{ .hour = 19, .minute = 30 },
+            .night = Content{ .hour = 23, .minute = 5 },
+        };
+
+        pub fn declare(widgets: anytype, ui: anytype, content: Content) void {
+            of(widgets).clock(ui, .of("preview.clock"), .{ .hour = content.hour, .minute = content.minute }, .{ .label = "Departs at" });
+        }
+    };
+
     pub const DropZone = struct {
         pub const Content = struct { refused_by_application: bool = false };
 
@@ -2797,7 +3002,7 @@ pub const previews = struct {
         }
     };
 
-    pub const all = .{ Table, Tree, SplitPane, Toolbar, StatusBar, CommandPalette, PropertyGrid, ColorPicker, Calendar, DatePicker, TimePicker, DropZone };
+    pub const all = .{ Table, Tree, SplitPane, Toolbar, StatusBar, CommandPalette, PropertyGrid, ColorPicker, Calendar, DatePicker, TimePicker, Clock, DropZone };
 
     const preview_narrow_width = 240;
 
@@ -2926,6 +3131,11 @@ const calendar_days_shown = calendar_weeks_shown * 7;
 const date_field_width = 132;
 const time_list_rows = 6;
 const time_list_width = 112;
+const clock_diameter = 88;
+const clock_symbol_side = 32;
+const clock_hand_thickness = 3;
+const clock_tick_length = 6;
+const clock_summary_capacity = 64;
 const drop_refused_seconds = 1.5;
 
 fn inGamut(color: zui_color.Oklch) zui.Color {
