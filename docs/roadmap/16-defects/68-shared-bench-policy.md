@@ -38,9 +38,16 @@ end of the orchestrated run. Plan item 17 is built: `Spread` is in
 p95 from it, so its p95 is core's percentile; `pinAndRaisePriority` and
 the `--core` argument are in `core/bench/machine.zig` for both
 benchmarks; `report.zig`'s and `compare.zig`'s counter suffixes are
-derived from `counters.Event`, with a test in `test-unit-1`. Baseline
-(item 01 of the plan, 2026-12-13, at `e924cd7`):
-`zig build counts -- --json` in `core/` and `draw/`; after items 02 to
-09 landed, `--compare` against it was +0.00% on every scenario
-(`4096 boxes, depth 8, build` 176,875 and
+derived from `counters.Event`, with a test in `test-unit-1`. Plan item
+18 is built: `zui_profile.machine` exports pure parsers of `/sys` text
+and of CPUID's brand (`parsePresentCpus`, `parseCacheSize`,
+`isFirstSibling`, `CacheSizes.include`, `brandFromCpuidLeaves`), tested
+on literal text in `test-unit-1`; profile's readers and the bench's
+Linux reader both use them, the bench counting cores and caches as
+profile does, its own `cpuid` and `linuxPresentCpus` gone. A reversed
+range such as `5-3` now reads as unknown in both, where profile gave 1
+and the bench panicked. Baseline (item 01 of the plan, 2026-12-13, at
+`e924cd7`): `zig build counts -- --json` in `core/` and `draw/`; after
+items 02 to 09 landed, `--compare` against it was +0.00% on every
+scenario (`4096 boxes, depth 8, build` 176,875 and
 `1000 texts, warm caches, build` 1,110,741 in draw).
