@@ -34,4 +34,13 @@ without a wait on the backend's frame path.
 
 **Spec.** §16.8.
 
-**Status.** Not started. Opened 2026-12-12.
+**Status.** Done: a test in `gpu/vulkan/src/vulkan.zig` shows the
+validation layer calling the messenger on the thread that made the call
+it reports, a producer's included; under ThreadSanitizer, on lavapipe
+since a start on NVIDIA fails a check in the sanitizer's interceptors,
+the old log had 3 races between the callback and
+`moveValidationLogIntoMessage`. The log is now behind a spin lock held
+only to add or read a message, with no wait on the frame path, and the
+test passes under ThreadSanitizer 5 runs in 5 beside the producer
+conformance test. The backend's own modules are now instrumented by
+`-Dzui-sanitize-thread`, which left them out before.

@@ -74,7 +74,6 @@ slices it then.
 | `16-defects:43-small-packages-time` The small packages' CI job fits its ten minutes cold | waiting on CI: the first run of a UTC day, whose cold cache must leave `themes: tests and checks` and the small packages' job under 10 minutes |
 | `16-defects:49-tick-speed` A vessel moves by its speed whatever the tick | not started |
 | `16-defects:52-colored-text-overflow` Formatted text past its buffer keeps what fits | not started |
-| `16-defects:56-validation-log-race` The Vulkan validation log is safe from a producer's thread | not started |
 | `16-defects:58-shared-message` One failure message for every GPU backend | not started |
 | `16-defects:59-shared-card-drawing` One test-card harness for the GPU backends | not started |
 | `16-defects:60-shared-counting-allocator` One counting allocator for every benchmark and test | not started |

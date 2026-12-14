@@ -167,7 +167,6 @@ last package has landed.
 | `16-defects:43-small-packages-time` | `.github/workflows/ci.yml`, `docs/development.md` | | waiting on CI: the first run of a UTC day, whose cold cache must leave the small packages' job under 10 minutes; `themes: tests and checks` took 6 cold |
 | `16-defects:49-tick-speed` | `apps/tour/src/port/` | | |
 | `16-defects:52-colored-text-overflow` | `apps/tour/src/kit.zig` | | |
-| `16-defects:56-validation-log-race` | `gpu/vulkan/` | | |
 | `16-defects:58-shared-message` | `gpu/`, `gpu/gl/`, `gpu/vulkan/`, `gpu/direct3d/`, `gpu/webgl/` | | |
 | `16-defects:59-shared-card-drawing` | `gpu/gl/`, `gpu/vulkan/`, `gpu/direct3d/`, `core/zui_testing/` | | |
 | `16-defects:60-shared-counting-allocator` | `core/zui_testing/`, `core/bench/`, `draw/bench/`, `apps/profile/` | | |

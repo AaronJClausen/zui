@@ -309,6 +309,7 @@ In progress: [the group](../roadmap/16-defects/README.md).
 | [`16-defects:53-sort-columns`](16-defects/53-sort-columns.md) The profile viewer's sort columns follow their tables | done: the sorts find their columns by cell function, at comptime |
 | [`16-defects:54-dropped-environment`](16-defects/54-dropped-environment.md) The review drops exactly the environment it sets | done: the dropped tags are computed from what the review sets |
 | [`16-defects:55-bsd-loader-libc`](16-defects/55-bsd-loader-libc.md) The Vulkan and OpenGL backends build on the BSDs | done: libc linked wherever the loader is opened with `dlopen` |
+| [`16-defects:56-validation-log-race`](16-defects/56-validation-log-race.md) The Vulkan validation log is safe from a producer's thread | done: the validation log is locked; ThreadSanitizer's 3 races are gone |
 | [`16-defects:57-chamfer-inset-copy`](16-defects/57-chamfer-inset-copy.md) The CPU reference takes the chamfer inset from the scene builder | done: the reference takes the scene builder's `chamfer_inset` |
 | [`16-defects:61-feature-tour-gpu`](16-defects/61-feature-tour-gpu.md) The feature tour shows the drawing stage and the GPU as they work | done: entries for `zui_draw`, `zui_gpu`, its backends and `zui_gpu_renderer`; section 08 names nothing that draws today |
 | [`16-defects:65-widget-shared-rules`](16-defects/65-widget-shared-rules.md) The widget modules share their focus, rows and keys | done: each rule once in `zui_widgets`; core's tests and the review's check pass |
