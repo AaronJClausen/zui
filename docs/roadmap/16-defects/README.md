@@ -95,4 +95,3 @@ slices it then.
 | `16-defects:76-terminal-release-run` The terminal renderer runs in a release mode | not started |
 | `16-defects:77-clean-trim-docstring` clean.py says who trims the caches | not started |
 | `16-defects:78-direct3d-materials` Direct3D 12 draws materials in a window | not started |
-| `16-defects:79-table-super-modifier` A table adds to its selection by one documented key | not started |

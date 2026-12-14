@@ -25,4 +25,7 @@ if not, drop it, with a test either way.
 
 **Spec.** none: widgets.
 
-**Status.** Not started. Opened 2026-12-13.
+**Status.** Done: Super is meant, as Command on macOS; the `table` doc
+comment and the feature tour name Ctrl or Command, and a test in
+`core/zui_widgets_data/tests.zig` pins Super adding to the selection and
+taking from it, and Alt alone replacing it. No behaviour changed.
