@@ -89,7 +89,7 @@ slices it then.
 | `16-defects:63-gpu-contract-checks` One set of contract checks for every GPU backend | waiting on Windows |
 | `16-defects:64-gpu-test-support` One test window and test support for the GPU backends | waiting on Windows |
 | `16-defects:66-shared-build-helpers` Packages take core's options and the test card's modules from one place | in progress: plan items 11 to 13 done, 14 next |
-| `16-defects:68-shared-bench-policy` Core and draw measure by one policy | not started |
+| `16-defects:68-shared-bench-policy` Core and draw measure by one policy | in progress |
 | `16-defects:70-host-shared-rules` The hosts count visibility and keep chrome regions by one rule | waiting on Windows: its tests run only there |
 | `16-defects:71-shared-test-helpers` Suites and test files share their helpers | in progress: plan items 21 to 24 done, 25 next |
 | `16-defects:72-gpu-renderer-paths` Paths reach the GPU renderer | not started |
