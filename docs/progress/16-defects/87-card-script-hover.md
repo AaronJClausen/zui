@@ -38,17 +38,17 @@ reproduced and retire the item.
 
 **Spec.** §17.2.
 
-**Status.** Cause found and fixed on 2026-12-14. The failure reproduced
-at once with the pointer resting over the window (2 of 5 runs failed at
-step 1, "hover the button", with the same rectangle at command 161), and
-also with the pointer away (5 of 15) or moving across it (9 of 15),
-failing at other steps too (the Tab step, the click that clears focus,
-the typing step): the host took the real pointer's and keyboard's events
-as well as the script's, so a real `wl_pointer` enter or motion, or a
-keyboard leave from focus moving with the pointer, undid what the script
-had set. The Wayland host (`ignores_compositor_input`) and the X11 host
-(`ignores_server_input`) now drop the pointer and keyboard events the
-display server sends, set by a new `begin` on the test card's
+**Status.** Done: cause found and fixed on 2026-12-14. The failure
+reproduced at once with the pointer resting over the window (2 of 5 runs
+failed at step 1, "hover the button", with the same rectangle at command
+161), and also with the pointer away (5 of 15) or moving across it (9 of
+15), failing at other steps too (the Tab step, the click that clears
+focus, the typing step): the host took the real pointer's and keyboard's
+events as well as the script's, so a real `wl_pointer` enter or motion,
+or a keyboard leave from focus moving with the pointer, undid what the
+script had set. The Wayland host (`ignores_compositor_input`) and the
+X11 host (`ignores_server_input`) now drop the pointer and keyboard
+events the display server sends, set by a new `begin` on the test card's
 `ScriptDriver` when the script starts. After the fix: 50 of 50 passes
 with the pointer resting over the window, moving across it, over the
 button and away, each with all 20 threads busy, and 50 of 50 without

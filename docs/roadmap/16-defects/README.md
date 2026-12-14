@@ -89,5 +89,4 @@ slices it then.
 | `16-defects:83-soft-corners-overflow` Large corners leave a container's children inside it | not started |
 | `16-defects:84-mirrored-tour` Right to left mirrors the tour's layout, its text and its hit regions together | not started |
 | `16-defects:85-steady-snapping` Snapping keeps a part's gaps and line widths the same wherever it lands | not started |
-| `16-defects:87-card-script-hover` The test card's script passes its hover step every run | not started |
 | `16-defects:88-wayland-sdr-white` The GPU renderer reads the SDR white on Wayland | not started |

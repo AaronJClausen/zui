@@ -332,6 +332,7 @@ In progress: [the group](../roadmap/16-defects/README.md).
 | [`16-defects:79-table-super-modifier`](16-defects/79-table-super-modifier.md) A table adds to its selection by one documented key | done: Ctrl or Command adds to the selection, pinned by a test |
 | [`16-defects:81-stepper-glyph-centering`](16-defects/81-stepper-glyph-centering.md) A number stepper's − and + sit in the middle of their buttons | done: the signs are `plus` and `minus` icons, centered within half a unit at every spacing, text scale and direction; the calendar's arrows listed in `11-polish:77-alignment-pass` |
 | [`16-defects:86-vulkan-window-validation`](16-defects/86-vulkan-window-validation.md) The GPU renderer's Vulkan windows pass the validation layer | done: a window's presents are waited for before its swapchain is destroyed; the layer's messages reach the test; conformance passes on Wayland and X11; the scRGB white is `16-defects:88-wayland-sdr-white` |
+| [`16-defects:87-card-script-hover`](16-defects/87-card-script-hover.md) The test card's script passes its hover step every run | done: the Linux hosts drop the display server's input while the script runs; 50 of 50 under every pointer condition, with every core busy and without |
 
 ## 17-draw: Drawing
 
