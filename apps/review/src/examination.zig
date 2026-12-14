@@ -58,6 +58,14 @@ pub fn environmentOf(axes: zui_design.Axes) [zui_design.Axes.environment_change_
     return axes.environmentChanges() ++ pinned_environment;
 }
 
+/// Whether the review sets this kind of environment change on every permutation.
+pub fn setsEnvironmentTag(tag: std.meta.Tag(zui.EnvironmentChange)) bool {
+    for (environmentOf(.{})) |change| {
+        if (std.meta.activeTag(change) == tag) return true;
+    }
+    return false;
+}
+
 pub fn designInFonts(design: zui.design.Design, fonts: anytype) zui.design.Design {
     var result = design;
     result.type.fonts = .{

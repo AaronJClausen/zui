@@ -40,6 +40,7 @@ pub const ExaminedRenderer = examination_file.ExaminedRenderer;
 pub const StoredFinding = examination_file.StoredFinding;
 pub const Result = examination_file.Result;
 pub const environmentOf = examination_file.environmentOf;
+pub const setsEnvironmentTag = examination_file.setsEnvironmentTag;
 pub const designInFonts = examination_file.designInFonts;
 pub const writeFinding = describe.writeFinding;
 pub const writeAxesAwayFromDefaults = describe.writeAxesAwayFromDefaults;
@@ -662,10 +663,7 @@ fn dropHostEnvironmentTheReviewSets(record: *zui.RecordBuilder) void {
     var kept: usize = 0;
     for (record.event_buffer[0..record.event_count]) |event| {
         const pinned = switch (event) {
-            .environment => |change| switch (change) {
-                .theme, .contrast, .text_scale, .reduced_motion, .reduced_transparency, .direction, .accent => true,
-                else => false,
-            },
+            .environment => |change| examination_file.setsEnvironmentTag(std.meta.activeTag(change)),
             else => false,
         };
         if (pinned) continue;

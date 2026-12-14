@@ -162,6 +162,15 @@ test "a remark typed past its room is cut and counted" {
     try testing.expectEqual(zui_review.max_remark_bytes, harness.review.session().verdictOf(0).?.remark().len);
 }
 
+test "the host's environment the review drops is exactly the environment it sets" {
+    const Tag = std.meta.Tag(zui.EnvironmentChange);
+    const set_by_review = [_]Tag{ .theme, .contrast, .text_scale, .reduced_motion, .reduced_transparency, .direction, .accent };
+    for (std.enums.values(Tag)) |tag| {
+        const expected = std.mem.indexOfScalar(Tag, &set_by_review, tag) != null;
+        try testing.expectEqual(expected, zui_review.setsEnvironmentTag(tag));
+    }
+}
+
 test "examining twice hashes every permutation the same" {
     const harness = try startedHarness();
     defer stopHarness(harness);
