@@ -690,7 +690,7 @@ test "every setting of the Settings page is reached and changed by keyboard" {
     try testing.expect(try driven.tabReaches(sections.indexedChild("item", 5), most));
     try driven.press(&.{.down});
     try testing.expect(try driven.tabReaches(zui.Id.of("settings.readout").indexedChild("segment", 1), most));
-    try driven.press(&.{.right});
+    try driven.press(&.{.left}); // the direction step above left the page right to left
     try testing.expectEqual(tour.PerformanceReadout.status_bar_and_strip, app.settings.performance_readout);
     try testing.expect(try driven.tabReaches(.of("settings.live"), most));
     try driven.press(&.{.space});
