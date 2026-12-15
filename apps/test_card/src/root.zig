@@ -50,9 +50,9 @@ pub const Config = struct {
     /// The host as the `identity` region names it; its type's name when null.
     host_name: ?[]const u8 = null,
     /// Hands `--script`'s input to the host through its own event path,
-    /// once a frame; its fields have defaults. `begin` runs when the
-    /// script starts, so the driver can stop the host taking the display
-    /// server's input meanwhile. `void` for a host that cannot run the
+    /// once a frame; its fields have defaults. `begin`, where declared,
+    /// runs when the script starts, so the driver can stop the host taking
+    /// the display server's input meanwhile. `void` for a host that cannot run the
     /// script.
     ///
     /// ```zig
@@ -174,7 +174,7 @@ pub fn App(comptime config: Config) type {
                 return app.closeHost();
             }
             app.script_run = try ScriptRun.create(start.gpa, start.io, start.text, &app.card);
-            app.script_driver.begin(app.host);
+            if (comptime runs_script and @hasDecl(config.ScriptDriver, "begin")) app.script_driver.begin(app.host);
         }
 
         /// `start` of a target's application around this one, as this one's.
