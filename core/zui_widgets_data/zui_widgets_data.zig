@@ -2227,9 +2227,9 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
 
         fn dayPhaseSymbol(self: Self, ui: *Ui, symbol_id: zui.Id, phase: DayPhase, chip: SkinStyle, scale: f32) void {
             const side = clock_symbol_side * scale;
-            const warm = self.widgets.style(ui, .badge_dot_warning, .idle).background.?;
-            const cool = self.widgets.style(ui, .badge_dot_accent, .idle).background.?;
             const pale = self.widgets.style(ui, .time_segment, .idle).text.color;
+            const warm = self.widgets.style(ui, .badge_dot_warning, .idle).background orelse pale;
+            const cool = self.widgets.style(ui, .badge_dot_accent, .idle).background orelse pale;
             const line = clock_hand_thickness * scale / 2;
             ui.open(.{
                 .id = symbol_id,
@@ -2258,7 +2258,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                     const moon = side * 0.46;
                     const bite = side * 0.38;
                     clockPiece(ui, @splat(moon), .center, .{ -side * 0.04, side * 0.03 }, pale, .all(moon / 2));
-                    clockPiece(ui, @splat(bite), .center, .{ side * 0.06, -side * 0.04 }, chip.background.?, .all(bite / 2));
+                    clockPiece(ui, @splat(bite), .center, .{ side * 0.06, -side * 0.04 }, chip.background orelse .transparent, .all(bite / 2));
                 },
             }
             ui.close();
