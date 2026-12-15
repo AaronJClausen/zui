@@ -122,6 +122,7 @@ fn emit(comptime Ui: type, ui: *Ui, frame: *Ui.Frame, comptime walk: Walk) void 
         .space_effects = &ui.emit_space_effects,
         .steps_per_unit = frame.pixels_per_unit,
         .units_per_step = .{ 1 / frame.pixels_per_unit[0], 1 / frame.pixels_per_unit[1] },
+        .axes_finer_than_a_unit = .{ frame.pixels_per_unit[0] >= 1, frame.pixels_per_unit[1] >= 1 },
         .ghosts = if (Ui.keeps_exit_ghosts) &ui.memory.exit_ghosts else {},
         .on_screen = if (Ui.keeps_exit_ghosts) ui.expectedOnScreen() else {},
         .drawn_corner_radii = if (Ui.nests_corners) &ui.memory.drawn_corner_radii else {},
@@ -368,6 +369,9 @@ fn Emitter(comptime Ui: type) type {
         /// The reciprocal, so snapping, which runs for every command,
         /// multiplies instead of dividing.
         units_per_step: [2]f32,
+        /// The axes on which a step is no wider than a unit; on the others,
+        /// such as a terminal's cells, a fixed length keeps its snapped edges.
+        axes_finer_than_a_unit: @Vector(2, bool),
         attempted_commands: u32 = 0,
         /// Floating elements each open context moves when it ends: those with a
         /// `z` other than 0, and those escaping with `.stack = .frame`. In
@@ -439,8 +443,8 @@ fn Emitter(comptime Ui: type) type {
         /// other length keeps its snapped edges, so neighbours still meet.
         inline fn snapElement(self: *const Self, element: Ui.Index, bounds: style.Rect) style.Rect {
             const frame = self.frame;
-            const sized = fixedAxes(frame.layoutOf(element));
-            if (frame.flags[element].floating and @reduce(.Or, sized) and @reduce(.Or, sized & fixedAxes(frame.layoutOf(frame.parent[element])))) return @call(.never_inline, snapInFixedParent, .{ self, element });
+            const sized = self.fixedAxes(frame.layoutOf(element));
+            if (frame.flags[element].floating and @reduce(.Or, sized) and @reduce(.Or, sized & self.fixedAxes(frame.layoutOf(frame.parent[element])))) return @call(.never_inline, snapInFixedParent, .{ self, element });
             const steps: Pair = self.steps_per_unit;
             const units: Pair = self.units_per_step;
             const origin: Pair = .{ bounds.x, bounds.y };
@@ -451,8 +455,9 @@ fn Emitter(comptime Ui: type) type {
             return .{ .x = start[x], .y = start[y], .width = length[x], .height = length[y] };
         }
 
-        inline fn fixedAxes(layout_of_element: *const style.Layout) @Vector(2, bool) {
-            return .{ layout_of_element.sizing.width.rule == .fixed, layout_of_element.sizing.height.rule == .fixed };
+        inline fn fixedAxes(self: *const Self, layout_of_element: *const style.Layout) @Vector(2, bool) {
+            const declared: @Vector(2, bool) = .{ layout_of_element.sizing.width.rule == .fixed, layout_of_element.sizing.height.rule == .fixed };
+            return declared & self.axes_finer_than_a_unit;
         }
 
         const Pair = @Vector(2, f32);
@@ -465,7 +470,7 @@ fn Emitter(comptime Ui: type) type {
         }
 
         inline fn isFixedAlong(self: *const Self, element: Ui.Index, comptime axis: usize) bool {
-            return fixedAxes(self.frame.layoutOf(element))[axis];
+            return self.fixedAxes(self.frame.layoutOf(element))[axis];
         }
 
         /// The start and length in whole steps, as `snapElement` draws the
@@ -486,10 +491,14 @@ fn Emitter(comptime Ui: type) type {
             const parent_start = frame.position[parent][axis];
             const before = (start - parent_start) * steps;
             const after = (parent_start + frame.size[parent][axis] - start - length) * steps;
+            if (@abs(before - after) < rounding_noise) {
+                const exactly_half_a_step = @abs(length * steps - (size - 0.5)) < rounding_noise;
+                const odd_leftover = @mod(parent_span[1] - size, 2) != 0;
+                const centred_size = if (exactly_half_a_step and odd_leftover) size - 1 else size;
+                return .{ parent_span[0] + @floor((parent_span[1] - centred_size) / 2), centred_size };
+            }
             const leftover = parent_span[1] - size;
-            const gap = if (@abs(before - after) < rounding_noise)
-                @floor(leftover / 2)
-            else if (before < after)
+            const gap = if (before < after)
                 @round(before + rounding_noise)
             else
                 leftover - @round(after + rounding_noise);
