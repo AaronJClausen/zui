@@ -98,7 +98,7 @@ pub const settings = .{
     .transparency = SettingDescription(f32){ .kind = .range, .group = .needs, .follows_system = &environmentTransparency },
     .text_scale = SettingDescription(f32){ .kind = .range, .group = .needs, .follows_system = &environmentTextScale, .range = .{ 0.5, 2 } },
     .color_adjustment = SettingDescription(zui_design.ColorAdjustment){ .kind = .many, .group = .needs },
-    .reduced_motion = SettingDescription(zui.ReducedMotion){ .kind = .few, .group = .needs, .follows_system = &environmentReducedMotion },
+    .reduced_motion = SettingDescription(zui.ReducedMotion){ .kind = .many, .group = .needs, .follows_system = &environmentReducedMotion },
     .pointer = SettingDescription(design.Pointer){ .kind = .few, .group = .needs, .follows_system = &environmentPointer },
 };
 
