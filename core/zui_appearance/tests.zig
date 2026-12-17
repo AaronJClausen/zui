@@ -222,30 +222,40 @@ test "a setting that follows the system shows what the system says, takes a fixe
     try testing.expectEqualStrings("System (Light)", (try nodeOf(frame, settingId(.theme).indexedChild("segment", 0))).label);
 }
 
-test "a fixed reduced motion is passed on to the environment, and the system's when it follows again" {
+test "a chosen degree of reduced motion is passed on to the environment, and null when it follows the system again" {
     const Calm = App(.alone, &.{.reduced_motion});
     var fixture: Fixture = .{};
     try fixture.init();
     defer fixture.deinit();
     const driver = &fixture.driver;
     var app: Calm = .{};
-    _ = try driver.frame(&app, Calm.declare, &.{});
+    _ = try driver.frame(&app, Calm.declare, &.{.{ .environment = .{ .reduced_motion = true } }});
     try testing.expectEqual(@as(?zui.EnvironmentChange, null), app.passed_on);
 
-    _ = try driver.click(&app, Calm.declare, settingId(.reduced_motion));
-    try testing.expectEqual(@as(?bool, true), app.state.choices.reduced_motion);
+    app.state.write(.reduced_motion, .some);
     _ = try driver.frame(&app, Calm.declare, &.{});
-    try testing.expectEqual(zui.EnvironmentChange{ .reduced_motion = true }, app.passed_on.?);
-    var frame = try driver.frame(&app, Calm.declare, &.{.{ .environment = app.passed_on.? }});
-    try testing.expectEqualStrings("System (Off)", (try nodeOf(frame, settingId(.reduced_motion).child("system"))).label);
+    try testing.expectEqual(zui.EnvironmentChange{ .reduced_motion_choice = .some }, app.passed_on.?);
+    _ = try driver.frame(&app, Calm.declare, &.{.{ .environment = app.passed_on.? }});
+    try testing.expectEqual(zui.ReducedMotion.some, fixture.ui.environment().reducedMotion());
+    try testing.expectEqual(zui.ReducedMotion.some, app.state.preferences.?.reduced_motion);
 
     app.passed_on = null;
-    _ = try driver.click(&app, Calm.declare, settingId(.reduced_motion).child("system"));
-    try testing.expectEqual(@as(?bool, null), app.state.choices.reduced_motion);
+    app.state.write(.reduced_motion, null);
     _ = try driver.frame(&app, Calm.declare, &.{});
-    try testing.expectEqual(zui.EnvironmentChange{ .reduced_motion = false }, app.passed_on.?);
-    frame = try driver.frame(&app, Calm.declare, &.{.{ .environment = app.passed_on.? }});
-    try testing.expect((try nodeOf(frame, settingId(.reduced_motion))).state.checked != true);
+    try testing.expectEqual(zui.EnvironmentChange{ .reduced_motion_choice = null }, app.passed_on.?);
+    _ = try driver.frame(&app, Calm.declare, &.{.{ .environment = app.passed_on.? }});
+    try testing.expectEqual(zui.ReducedMotion.all, fixture.ui.environment().reducedMotion());
+    try testing.expectEqual(zui.ReducedMotion.all, app.state.preferences.?.reduced_motion);
+}
+
+test "the motion style, the duration target and reduced motion are each drawn as a control" {
+    const Moving = App(.panel, &.{ .motion_style, .motion_target, .reduced_motion });
+    var fixture: Fixture = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    var app: Moving = .{};
+    const frame = try fixture.driver.frame(&app, Moving.declare, &.{});
+    inline for (.{ .motion_style, .motion_target, .reduced_motion }) |setting| _ = try nodeOf(frame, settingId(setting));
 }
 
 test "a range that follows the system shows its value, and moving it fixes one" {

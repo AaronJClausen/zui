@@ -149,7 +149,9 @@ const english_settings = .{
     .transparency = .{ "Transparency", "How much shows through menus and bars, from none at 0% to all the design allows at 100%." },
     .text_scale = .{ "Text scale", "Makes text larger or smaller, as the system's text size does." },
     .color_adjustment = .{ "Color adjustment", "Holds status colors apart for a color vision deficiency." },
-    .reduced_motion = .{ "Reduce motion", "Animations end at once." },
+    .motion_style = .{ "Motion", "How animations move: smooth, bouncy, or not at all." },
+    .motion_target = .{ "Animation speed", "How long animations take, every one between half and twice this pace." },
+    .reduced_motion = .{ "Reduce motion", "Ends animations at once, the slowest first: some, most or all of them." },
     .pointer = .{ "Pointer", "Coarse makes every target large enough for a finger." },
 };
 
@@ -179,8 +181,8 @@ fn englishValuesOf(comptime Value: type) ValueWords(Value) {
 /// What `State.follow` did this frame.
 pub const Followed = struct {
     resolved: bool,
-    /// To send in the next record: the user's reduced motion when they fix
-    /// it, the system's when they set it back.
+    /// To send in the next record: the user's degree of reduced motion when
+    /// they choose one, null when they set it back to the system's.
     pass_on: ?zui.EnvironmentChange = null,
 };
 
@@ -216,17 +218,15 @@ pub fn State(comptime Tokens: type) type {
         unlisted_designs: usize = 0,
         resolved_design: ?usize = null,
         resolved_typefaces: ?*const zui.design.Typefaces = null,
-        system_reduced_motion: bool = false,
-        reduced_motion_sent: ?bool = null,
+        reduced_motion_sent: ?zui.ReducedMotion = null,
 
         /// Resolves the tokens when the preferences, the design or the
         /// `typefaces` pointer changed.
         /// Call it each frame before declaring anything drawn with them.
         pub fn follow(self: *Self, environment: *const zui.Environment) Followed {
             var followed: Followed = .{ .resolved = false };
-            if (self.reduced_motion_sent == null) self.system_reduced_motion = environment.reduced_motion;
-            if (!std.meta.eql(self.choices.reduced_motion, self.reduced_motion_sent)) {
-                followed.pass_on = .{ .reduced_motion = self.choices.reduced_motion orelse self.system_reduced_motion };
+            if (self.choices.reduced_motion != self.reduced_motion_sent) {
+                followed.pass_on = .{ .reduced_motion_choice = self.choices.reduced_motion };
                 self.reduced_motion_sent = self.choices.reduced_motion;
             }
             if (self.designs.len == 0) return followed;
@@ -286,10 +286,11 @@ pub fn State(comptime Tokens: type) type {
             return self.designs[self.designIndex()].factors;
         }
 
-        /// `environment` with the system's reduced motion, not the user's.
-        pub fn systemEnvironment(self: *const Self, environment: *const zui.Environment) zui.Environment {
+        /// `environment` as the system reports it, without the user's degree
+        /// of reduced motion.
+        pub fn systemEnvironment(_: *const Self, environment: *const zui.Environment) zui.Environment {
             var system = environment.*;
-            if (self.reduced_motion_sent != null) system.reduced_motion = self.system_reduced_motion;
+            system.reduced_motion_choice = null;
             return system;
         }
 
@@ -944,7 +945,6 @@ pub const previews = struct {
             .steps = Content{ .setting = firstOfKind(.steps) },
             .range = Content{ .setting = firstOfKind(.range) },
             .color = Content{ .setting = firstOfKind(.color) },
-            .on_off = Content{ .setting = firstOfKind(.on_off) },
         };
 
         pub fn declare(widgets: anytype, ui: anytype, content: Content) void {

@@ -199,6 +199,8 @@ pub fn Kit(comptime spec: Spec) type {
             widgets: Widgets,
             fonts: Fonts,
             text_scale: f32,
+            /// Loops hold still: the user's degree of reduced motion drops
+            /// slow motion.
             reduced_motion: bool,
             /// Since the tour started, by the frame record's clock.
             seconds: f64,
@@ -225,7 +227,7 @@ pub fn Kit(comptime spec: Spec) type {
                     .widgets = .{ .skin = .{ .tokens = &appearance.tokens } },
                     .fonts = fonts,
                     .text_scale = preferences.text_scale,
-                    .reduced_motion = preferences.reduced_motion,
+                    .reduced_motion = preferences.reduced_motion.drops(.slow),
                     .seconds = seconds,
                     .perf = perf,
                     .port = port_view,

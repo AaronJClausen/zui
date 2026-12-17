@@ -298,17 +298,9 @@ pub fn Tour(comptime kit: type) type {
         }
 
         /// Call before the tour's own changes are appended to `events`.
-        /// Reasserts a reduced motion the user fixed, since core reads it from
-        /// the environment.
         pub fn followSystem(tour: *Self, events: []const zui.Event) void {
             for (events) |event| switch (event) {
-                .environment => |change| {
-                    tour.system_environment.apply(change);
-                    if (change == .reduced_motion) {
-                        tour.appearance.system_reduced_motion = change.reduced_motion;
-                        if (tour.appearance.choices.reduced_motion) |fixed| tour.environment_changes.push(.{ .reduced_motion = fixed });
-                    }
-                },
+                .environment => |change| tour.system_environment.apply(change),
                 else => {},
             };
         }
@@ -1333,7 +1325,7 @@ pub fn Tour(comptime kit: type) type {
             frame_shell.label(ui, .caption, frame_shell.message(.performance_environment_look, .{
                 .theme = @tagName(environment.theme),
                 .contrast = @tagName(environment.contrast),
-                .reduced_motion = printed(&count_bytes[0], "{}", .{environment.reduced_motion}),
+                .reduced_motion = @tagName(environment.reducedMotion()),
             }));
             var scale_bytes: [2][16]u8 = undefined;
             frame_shell.label(ui, .caption, frame_shell.message(.performance_environment_scale, .{

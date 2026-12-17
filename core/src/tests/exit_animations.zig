@@ -318,6 +318,21 @@ test "reduced motion drops every ghost at once and keeps none" {
     try testing.expectEqual(zui.NextFrame.on_event, fixture.ui.nextFrame());
 }
 
+test "a degree of reduced motion drops the ghosts of the paces it drops and keeps the rest" {
+    var fixture: Fixture(GhostUi(ghost_limits, 2)) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+
+    const ui = fixture.beginEvents(&.{.{ .environment = .{ .reduced_motion_choice = .some } }});
+    ui.box(.{ .id = ids.first, .layout = fixedLayout(10, 10), .decoration = .{ .background = red }, .exit = .{ .seconds = 1, .pace = .slow } });
+    ui.box(.{ .id = ids.second, .layout = fixedLayout(10, 10), .decoration = .{ .background = blue }, .exit = .{ .seconds = 1, .pace = .quick } });
+    _ = fixture.end();
+    _ = fixture.begin();
+    const frame = fixture.end();
+    try testing.expectEqual(0, rectangles(frame, red));
+    try testing.expectEqual(1, rectangles(frame, blue));
+}
+
 test "a full ghost store keeps what fits and reports the limit" {
     const limits = comptime limits: {
         var limits = ghost_limits;

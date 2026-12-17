@@ -34,8 +34,8 @@ test "Futuristic is one cool family: a vivid cyan accent on a neutral within 15 
 
 test "Futuristic's corners are continuous and its motion crisp: no tween over 200 ms, every spring stiffer than the default's" {
     try testing.expectEqual(zui.CornerShape.continuous, language.factors.corner_shape);
-    for (checks.tweensOf(language.motion)) |tween| try testing.expect(tween.duration <= 0.2);
-    for (checks.springsOf(language.motion), checks.springsOf(zui_design.default.motion)) |spring, default| {
+    for (checks.tweensOf(checks.resolvedMotionOf(language))) |tween| try testing.expect(tween.duration <= 0.2);
+    for (checks.springsOf(checks.resolvedMotionOf(language)), checks.springsOf(checks.resolvedMotionOf(zui_design.default))) |spring, default| {
         try testing.expect(spring.angular_frequency > default.angular_frequency);
     }
     try testing.expectEqual(zui_themes.Kind.game, zui_themes.profiles.futuristic.kind);

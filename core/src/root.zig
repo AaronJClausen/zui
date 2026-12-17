@@ -284,6 +284,7 @@ pub const Pointing = input.Pointing;
 pub const Device = input.Device;
 pub const DeviceMode = input.DeviceMode;
 pub const Idiom = input.Idiom;
+pub const ReducedMotion = input.ReducedMotion;
 pub const ViewingDistance = input.ViewingDistance;
 pub const Fold = input.Fold;
 pub const Monitors = input.Monitors;

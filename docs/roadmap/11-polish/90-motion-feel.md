@@ -6,14 +6,14 @@ from which each animation's time follows by a label saying how long it
 is relative to the target. Reduced motion becomes a choice of degree.
 
 **Grounding** (at `e9467fb3`, from the owner's review of the tour on
-2026-12-14).
+2026-12-14; its lines confirmed at `16632ede`).
 
 - Each kind of change has its own `SpringOptions` or tween in
-  `Tokens.motion` (`core/src/design.zig:624-649`), set by the design.
+  `Tokens.motion` (`core/src/design.zig:650-677`), set by the design.
 - Reduced motion is a bool, `Environment.reduced_motion`
   (`core/src/input.zig:1014`), under which tweens and springs land at
   once (`core/src/motion.zig:62`, `:109`) and exits are dropped
-  (`core/src/emission.zig:157`, `:212`).
+  (`core/src/emission.zig:158`, `:213`).
 
 **Plan.**
 
@@ -49,4 +49,26 @@ is relative to the target. Reduced motion becomes a choice of degree.
 
 **Spec.** §7.2, §18.3, §18.10, §19.9.
 
-**Status.** Not started.
+**Status.** Built, waiting on the owner's review of each style in the
+tour: in Settings, Appearance, set *Motion* to None, Smooth and Bouncy
+and *Motion pace* from Fastest to Slowest, and watch a switch, a
+checkbox, a dropdown's popover, a dialog, a toast and a disclosure; in
+Accessibility, set *Reduce motion* to None, Some, Most and All. SPEC.md
+§7.2, §7.6, §18.1, §18.3, §18.10, §19.9 and §19.17 say it, and
+`decisions.md` records the choices. Built: `zui.motion.Pace` on every
+`TweenOptions`, `SpringOptions` and `Exit`; springs below critical
+damping and `Easing.overshoot`; `Factors.motion_style` and
+`motion_target`, from which `zui_design.resolve` (`motionOf`) writes
+every motion's time and curve; `zui.ReducedMotion` and
+`Environment.reduced_motion_choice`, read through `dropsMotion(pace)` by
+the core's motion, the exits and the widgets' loops, the hosts'
+`reduced_motion` unchanged as the system's; the settings described in
+`zui_design.settings`, drawn by `zui_appearance` and offered in the
+tour; the shipped designs' motion as presets of target and style. Tests:
+every motion's time lies between the target's floor and ceiling at each
+style and target, each degree drops its set of paces, tweens and ghosts
+land by degree, an underdamped spring settles, and the tour passes the
+user's degree on through the system's changes. Remains: the owner's
+review, and any style it adds. The tour's test "every preference the
+system reports offers the system's first" already failed at `16632ede`,
+on the accent's "System (#3584e4)", before this item.

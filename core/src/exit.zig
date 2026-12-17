@@ -1,6 +1,7 @@
 const std = @import("std");
 const style = @import("style.zig");
 const Instant = @import("record.zig").Instant;
+const Pace = @import("motion.zig").Pace;
 
 /// How an element leaves once it is no longer declared: its last commands
 /// keep drawing for `seconds`, taking no space and no hits. It needs an id,
@@ -17,6 +18,9 @@ const Instant = @import("record.zig").Instant;
 pub const Exit = struct {
     seconds: f32,
     fade: ExitFade = .linear,
+    /// The element leaves at once when the environment's reduced motion
+    /// drops this pace.
+    pace: Pace = .standard,
 };
 
 /// How a ghost's opacity falls over its seconds.

@@ -25,9 +25,9 @@ test "Boring's accent and neutral are all but grey, and its type scale is flatte
     try testing.expect(tokens.text_styles.get(.display).size < 2 * tokens.text_styles.get(.body).size);
 }
 
-test "Boring animates nothing: every tween lands at once, every spring is stiff and no control scales" {
-    for (checks.tweensOf(language.motion)) |tween| try testing.expectEqual(0, tween.duration);
-    for (checks.springsOf(language.motion)) |spring| try testing.expect(spring.angular_frequency >= 60);
+test "Boring animates nothing: every tween and spring lands at once and no control scales" {
+    for (checks.tweensOf(checks.resolvedMotionOf(language))) |tween| try testing.expectEqual(0, tween.duration);
+    for (checks.springsOf(checks.resolvedMotionOf(language))) |spring| try testing.expectEqual(zui.motion.Pace.instant, spring.pace);
     try testing.expectEqual(1, language.motion.press_scale);
 }
 

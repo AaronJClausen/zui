@@ -37,12 +37,13 @@ test "Dystopian's corners are square or sharp at every density, but its indicato
 }
 
 test "Dystopian is heavy: every tween is slower than the default's and eased in, every spring is looser" {
-    for (checks.tweensOf(language.motion), checks.tweensOf(zui_design.default.motion)) |tween, default| {
+    for (checks.tweensOf(checks.resolvedMotionOf(language)), checks.tweensOf(checks.resolvedMotionOf(zui_design.default))) |tween, default| {
         try testing.expect(tween.duration >= 1.5 * default.duration);
         try testing.expect(tween.duration >= 0.2);
+        try testing.expect(tween.easing != .ease_out);
     }
-    for (checks.springsOf(language.motion), checks.springsOf(zui_design.default.motion)) |spring, default| {
-        try testing.expect(spring.angular_frequency <= default.angular_frequency / 2);
+    for (checks.springsOf(checks.resolvedMotionOf(language)), checks.springsOf(checks.resolvedMotionOf(zui_design.default))) |spring, default| {
+        try testing.expect(spring.settlingSeconds() >= 1.5 * default.settlingSeconds());
     }
     try testing.expectEqual(1, language.motion.press_scale);
 }

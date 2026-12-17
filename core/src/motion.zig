@@ -8,6 +8,17 @@ const Color = style.Color;
 const ExtendedColor = style.ExtendedColor;
 const Instant = record.Instant;
 
+/// How long a kind of motion takes against the user's duration target, and
+/// which goes first as the user reduces motion: `slow` first, `quick`
+/// last. A looping animation, such as a spinner's turn, counts as `slow`.
+pub const Pace = enum(u8) {
+    /// Lands at once.
+    instant,
+    quick,
+    standard,
+    slow,
+};
+
 /// How a tween's progress, from 0 to 1, becomes the share of the way it has
 /// moved. Every easing maps 0 to 0 and 1 to 1 exactly.
 pub const Easing = enum {
@@ -18,6 +29,9 @@ pub const Easing = enum {
     ease_out,
     /// Slow at both ends: cubic.
     ease_in_out,
+    /// Passes its target by about a tenth of the way and settles back onto
+    /// it: a cubic back-out.
+    overshoot,
 
     pub fn apply(easing: Easing, progress: f32) f32 {
         const clamped = std.math.clamp(progress, 0, 1);
@@ -26,11 +40,21 @@ pub const Easing = enum {
             .ease_in => clamped * clamped * clamped,
             .ease_out => 1 - cube(1 - clamped),
             .ease_in_out => if (clamped < 0.5) 4 * cube(clamped) else 1 - cube(2 - 2 * clamped) / 2,
+            .overshoot => overshootAt(clamped),
         };
     }
 
     fn cube(value: f32) f32 {
         return value * value * value;
+    }
+
+    const overshoot_tension: f32 = 1.70158;
+
+    fn overshootAt(progress: f32) f32 {
+        // At 0 the terms cancel only up to rounding.
+        if (progress == 0) return 0;
+        const remaining = progress - 1;
+        return 1 + (overshoot_tension + 1) * cube(remaining) + overshoot_tension * remaining * remaining;
     }
 };
 
@@ -41,12 +65,15 @@ pub const TweenOptions = struct {
     /// Seconds to hold the old value before moving, during which the tween
     /// asks for a frame at the instant it starts rather than for every frame.
     delay: f32 = 0,
+    /// `instant` lands at once, as does a pace the environment's reduced
+    /// motion drops.
+    pace: Pace = .standard,
 };
 
 /// Eases the value for `element_id` toward `target` and returns this frame's
 /// value. The first target is where it starts. A new target starts from the
-/// current value. It requests frames only while moving. Under
-/// `reduced_motion` it lands at once.
+/// current value. It requests frames only while moving. It lands at once
+/// when its pace is `instant` or `Environment.dropsMotion` drops it.
 ///
 /// `T` is `f32`, `[N]f32`, `zui.Color` (per sRGB channel),
 /// `zui.ExtendedColor` (per linear channel) or a struct of them. When the
@@ -59,7 +86,7 @@ pub fn tween(ui: anytype, element_id: Id, comptime T: type, target: T, options: 
     comptime checkAnimatable(T);
     const motion = ui.state(element_id, TweenState(T));
     const on_screen = ui.expectedOnScreen();
-    if (motion.phase == .unset or ui.environment().reduced_motion) {
+    if (motion.phase == .unset or landsAtOnce(ui, options.pace)) {
         motion.* = .{ .from = target, .to = target, .starts_at = on_screen, .phase = .at_rest };
         return target;
     }
@@ -90,12 +117,43 @@ pub const SpringOptions = struct {
     /// Within this distance of the target, and moving slower than this
     /// distance per `1 / angular_frequency` seconds, the value lands on it.
     rest_distance: f32 = 0.001,
+    /// 1 approaches the target without passing it; below 1 the value passes
+    /// it and swings back, more the lower. Held between 0.1 and 1.
+    damping_ratio: f32 = 1,
+    /// `instant` lands at once, as does a pace the environment's reduced
+    /// motion drops.
+    pace: Pace = .standard,
+
+    /// A critically damped spring covers 99% of the way in this many
+    /// periods of `1 / angular_frequency`.
+    const critical_settling_periods: f32 = 6.6;
+    /// An underdamped spring's swings shrink to 1% in this many periods,
+    /// over its damping ratio.
+    const swing_settling_periods: f32 = 4.6;
+
+    /// A spring of `damping_ratio` that comes to rest in about `seconds`.
+    pub fn settlingIn(seconds: f32, damping_ratio: f32, pace: Pace) SpringOptions {
+        const ratio = clampedDampingRatio(damping_ratio);
+        const periods = if (ratio >= 1) critical_settling_periods else swing_settling_periods / ratio;
+        return .{ .angular_frequency = periods / seconds, .damping_ratio = ratio, .pace = pace };
+    }
+
+    /// About how long the spring takes to come to rest from a standing start.
+    pub fn settlingSeconds(self: SpringOptions) f32 {
+        const ratio = clampedDampingRatio(self.damping_ratio);
+        const periods = if (ratio >= 1) critical_settling_periods else swing_settling_periods / ratio;
+        return periods / self.angular_frequency;
+    }
+
+    fn clampedDampingRatio(ratio: f32) f32 {
+        return std.math.clamp(ratio, 0.1, 1);
+    }
 };
 
-/// Follows `target` with a critically damped spring, which keeps its
-/// velocity when the target moves. The first target is where it starts. It
-/// requests frames only while moving. Under `reduced_motion` it lands at
-/// once.
+/// Follows `target` with a damped spring, which keeps its velocity when the
+/// target moves. The first target is where it starts. It requests frames
+/// only while moving. It lands at once when its pace is `instant` or
+/// `Environment.dropsMotion` drops it.
 ///
 /// `T` is as `tween` takes; its state holds a position and a velocity for
 /// each number, so fewer fit a slot.
@@ -106,7 +164,7 @@ pub const SpringOptions = struct {
 pub fn spring(ui: anytype, element_id: Id, comptime T: type, target: T, options: SpringOptions) T {
     comptime checkAnimatable(T);
     const motion = ui.state(element_id, SpringState(T));
-    if (motion.phase == .unset or ui.environment().reduced_motion) {
+    if (motion.phase == .unset or landsAtOnce(ui, options.pace)) {
         motion.settle(target);
         return target;
     }
@@ -126,6 +184,10 @@ pub fn spring(ui: anytype, element_id: Id, comptime T: type, target: T, options:
     }
     ui.requestFrame();
     return fromComponents(T, &motion.position);
+}
+
+fn landsAtOnce(ui: anytype, pace: Pace) bool {
+    return pace == .instant or ui.environment().dropsMotion(pace);
 }
 
 const Phase = enum(u8) { unset, moving, at_rest };
@@ -172,16 +234,32 @@ fn SpringState(comptime T: type) type {
         /// Steps the spring exactly by `dt`, and reports whether it came to rest.
         fn advance(self: *Self, dt: f32, options: SpringOptions) bool {
             const omega = options.angular_frequency;
-            const decay = @exp(-omega * dt);
+            const ratio = SpringOptions.clampedDampingRatio(options.damping_ratio);
             var target: [count]f32 = undefined;
             writeComponents(T, self.target, &target);
             var at_rest = true;
-            for (&self.position, &self.velocity, target) |*position, *velocity, goal| {
-                const offset = position.* - goal;
-                const momentum = velocity.* + omega * offset;
-                position.* = goal + (offset + momentum * dt) * decay;
-                velocity.* = (velocity.* - omega * momentum * dt) * decay;
-                if (@abs(position.* - goal) > options.rest_distance or @abs(velocity.*) > options.rest_distance * omega) at_rest = false;
+            if (ratio >= 1) {
+                const decay = @exp(-omega * dt);
+                for (&self.position, &self.velocity, target) |*position, *velocity, goal| {
+                    const offset = position.* - goal;
+                    const momentum = velocity.* + omega * offset;
+                    position.* = goal + (offset + momentum * dt) * decay;
+                    velocity.* = (velocity.* - omega * momentum * dt) * decay;
+                    if (@abs(position.* - goal) > options.rest_distance or @abs(velocity.*) > options.rest_distance * omega) at_rest = false;
+                }
+            } else {
+                const decay_rate = ratio * omega;
+                const swing = omega * @sqrt(1 - ratio * ratio);
+                const decay = @exp(-decay_rate * dt);
+                const cosine = @cos(swing * dt);
+                const sine = @sin(swing * dt);
+                for (&self.position, &self.velocity, target) |*position, *velocity, goal| {
+                    const offset = position.* - goal;
+                    const speed = velocity.*;
+                    position.* = goal + decay * (offset * cosine + (speed + decay_rate * offset) / swing * sine);
+                    velocity.* = decay * (speed * cosine - (decay_rate * speed + omega * omega * offset) / swing * sine);
+                    if (@abs(position.* - goal) > options.rest_distance or @abs(velocity.*) > options.rest_distance * omega) at_rest = false;
+                }
             }
             return at_rest;
         }

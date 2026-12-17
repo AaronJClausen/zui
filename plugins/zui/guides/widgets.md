@@ -43,11 +43,11 @@ Add a name to `zui_modules` in `build.zig` to import it.
 
 | Module | For |
 |---|---|
-| `zui_appearance` | theme, contrast, density and text size as settings |
+| `zui_appearance` | theme, contrast, density, text size, motion style and pace, and reduced motion as settings |
 | `zui_async` | data from outside the frame |
 | `zui_locale` | translated text, plurals, numbers and dates |
 | `zui_reflect` | an editor made from any struct, for tools and debugging |
-| `zui_motion` | springs, and lists that move to their new order |
+| `zui_motion` | springs, and lists that move to their new order; each names a pace, and a loop of your own stops while `ui.environment().dropsMotion(.slow)` |
 | `zui_debug` | an inspector over the running app |
 | `zui_profile` | where a frame's time goes |
 

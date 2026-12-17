@@ -8,7 +8,7 @@ pub const hobby: zui.design.Design = .{
         .neutral = .{ .lightness = 0.9528, .chroma = 0.0127, .hue = 86.83 },
     },
     .type = .{ .ratio = 1.2, .body_size = 15, .x_height = 6 },
-    .factors = .{ .corner_shape = .round, .corner_radius = .smooth },
+    .factors = .{ .corner_shape = .round, .corner_radius = .smooth, .motion_target = .slower },
     .shapes = .init(.{ .control = .smooth, .container = .smooth, .popup = .smooth, .chip = .smooth, .image = .smooth, .indicator = .bubble }),
     .categories = .init(.{
         .blue = .{ .lightness = 0.55, .chroma = 0.07, .hue = 240 },
@@ -20,22 +20,7 @@ pub const hobby: zui.design.Design = .{
         .teal = .{ .lightness = 0.55, .chroma = 0.06, .hue = 190 },
         .graphite = .{ .lightness = 0.55, .chroma = 0.015, .hue = 70 },
     }),
-    .motion = .{
-        .state = .{ .duration = 0.16, .easing = .ease_out },
-        .press = .{ .duration = 0.12, .easing = .ease_out },
-        .toggle = .{ .angular_frequency = 22 },
-        .check = .{ .duration = 0.2, .easing = .ease_out },
-        .popover_enter = .{ .duration = 0.2, .easing = .ease_out },
-        .popover_exit = .{ .duration = 0.14, .easing = .ease_in },
-        .dialog_enter = .{ .duration = 0.28, .easing = .ease_out },
-        .dialog_exit = .{ .duration = 0.18, .easing = .ease_in },
-        .toast_enter = .{ .angular_frequency = 18 },
-        .toast_exit = .{ .duration = 0.18, .easing = .ease_in },
-        .drawer = .{ .angular_frequency = 18 },
-        .reorder = .{ .angular_frequency = 24 },
-        .disclosure = .{ .duration = 0.26, .easing = .ease_in_out },
-        .press_scale = 0.97,
-    },
+    .motion = .{ .press_scale = 0.97 },
 };
 
 pub const profile: Profile = .{ .kind = .application };

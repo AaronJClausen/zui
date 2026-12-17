@@ -24,8 +24,9 @@ test "Fun's accent is a warm orange on a cool sky, half the colour wheel apart" 
 test "Fun squashes what is pressed further than any other design and sets its springs loose" {
     try testing.expect(language.motion.press_scale <= 0.9);
     try testing.expect(language.motion.press_scale < zui_themes.for_children.motion.press_scale);
-    for (checks.springsOf(language.motion), checks.springsOf(zui_design.default.motion)) |spring, default| {
+    for (checks.springsOf(checks.resolvedMotionOf(language)), checks.springsOf(checks.resolvedMotionOf(zui_design.default))) |spring, default| {
         try testing.expect(spring.angular_frequency < default.angular_frequency);
+        try testing.expect(spring.damping_ratio < 1);
     }
 }
 

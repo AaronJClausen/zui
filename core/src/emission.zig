@@ -155,7 +155,7 @@ fn emit(comptime Ui: type, ui: *Ui, frame: *Ui.Frame, comptime walk: Walk) void 
     var next_exit_element: Ui.Index = Ui.none_index;
     if (Ui.keeps_exit_ghosts) {
         ui.memory.exit_ghosts.next().reset();
-        if (!ui.current_environment.reduced_motion and exit_list.count != 0) next_exit_element = exit_list.elements[0];
+        if (ui.current_environment.reducedMotion() != .all and exit_list.count != 0) next_exit_element = exit_list.elements[0];
     }
     for (1..frame.element_count) |index| {
         const element: Ui.Index = @intCast(index);
@@ -210,7 +210,7 @@ fn emitGhosts(comptime Ui: type, ui: *Ui, emitter: *Emitter(Ui)) void {
     defer ghosts.advance();
     const frame = emitter.frame;
     defer frame.diagnostics.needed.set(.exit_ghost_commands, emitter.ghost_commands_needed);
-    if (ui.current_environment.reduced_motion) return;
+    if (ui.current_environment.reducedMotion() == .all) return;
     const previous = ghosts.previous();
     const next = ghosts.next();
     const on_screen = emitter.on_screen;
@@ -219,6 +219,7 @@ fn emitGhosts(comptime Ui: type, ui: *Ui, emitter: *Emitter(Ui)) void {
         for (previous.keptGhosts()) |*ghost| {
             if (ghost.exited != exited) continue;
             if (frame.lookup(ghost.id) != null) continue;
+            if (ui.current_environment.dropsMotion(ghost.exit.pace)) continue;
             if (!exited and ghost.enclosing_id != 0 and frame.lookup(ghost.enclosing_id) == null) continue;
             const progress = ghost.progressAt(on_screen);
             if (!(progress < 1)) continue;

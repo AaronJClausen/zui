@@ -75,3 +75,68 @@ test "a token's motion is a value zui.motion takes as it is" {
     try testing.expectEqual(1, pressing);
     try testing.expectEqual(zui.NextFrame.next_display_frame, harness.ui.nextFrame());
 }
+
+test "a spring below critical damping passes its target, swings back and comes to rest on it" {
+    var harness: support.Harness = .{};
+    try harness.init();
+    defer harness.deinit();
+    const bouncy: zui.motion.SpringOptions = .settlingIn(0.4, 0.5, .standard);
+
+    _ = zui.motion.spring(harness.begin(), drawer_id, f32, 0, bouncy);
+    _ = try harness.end();
+    var furthest: f32 = 0;
+    var frames: usize = 0;
+    var value: f32 = 0;
+    while (frames < 240) : (frames += 1) {
+        value = zui.motion.spring(harness.begin(), drawer_id, f32, 100, bouncy);
+        _ = try harness.end();
+        furthest = @max(furthest, value);
+        if (harness.ui.nextFrame() == .on_event) break;
+    }
+    try testing.expect(frames < 240);
+    try testing.expect(furthest > 105);
+    try testing.expectEqual(100, value);
+}
+
+test "a spring's settling time is the one it was made for" {
+    for ([_]f32{ 1, 0.5, 0.25 }) |ratio| {
+        try testing.expectApproxEqAbs(0.3, zui.motion.SpringOptions.settlingIn(0.3, ratio, .standard).settlingSeconds(), 1e-5);
+    }
+}
+
+test "each degree of reduced motion drops a larger set of paces, the slowest first" {
+    const paces = std.enums.values(zui.motion.Pace);
+    const dropped: [4][4]bool = .{
+        .{ false, false, false, false },
+        .{ false, false, false, true },
+        .{ false, false, true, true },
+        .{ false, true, true, true },
+    };
+    for (std.enums.values(zui.ReducedMotion), dropped) |degree, expected| {
+        for (paces, expected) |pace, drops| try testing.expectEqual(drops, degree.drops(pace));
+    }
+    const environment: zui.Environment = .{ .reduced_motion = true };
+    try testing.expectEqual(zui.ReducedMotion.all, environment.reducedMotion());
+    const chosen: zui.Environment = .{ .reduced_motion = true, .reduced_motion_choice = .some };
+    try testing.expect(chosen.dropsMotion(.slow) and !chosen.dropsMotion(.standard));
+    try testing.expectEqual(zui.ReducedMotion.none, (zui.Environment{}).reducedMotion());
+}
+
+test "a tween lands at once when the user's degree drops its pace, and moves when it does not" {
+    var harness: support.Harness = .{};
+    try harness.init();
+    defer harness.deinit();
+    var slow = sixteen_frame_linear_tween;
+    slow.pace = .slow;
+    var quick = sixteen_frame_linear_tween;
+    quick.pace = .quick;
+    const quick_id: zui.Id = .of("quick fade");
+    const ui = harness.beginEvents(&.{.{ .environment = .{ .reduced_motion_choice = .some } }});
+    _ = zui.motion.tween(ui, fade_id, f32, 0, slow);
+    _ = zui.motion.tween(ui, quick_id, f32, 0, quick);
+    _ = try harness.end();
+    const next = harness.begin();
+    try testing.expectEqual(16, zui.motion.tween(next, fade_id, f32, 16, slow));
+    try testing.expect(zui.motion.tween(next, quick_id, f32, 16, quick) < 16);
+    _ = try harness.end();
+}

@@ -87,7 +87,7 @@ test "Preferences.from takes the environment's settings and the user's choices" 
         .theme = .dark,
         .contrast = 1,
         .text_scale = 1.5,
-        .reduced_motion = true,
+        .reduced_motion = .all,
         .transparency = 0,
         .system_accent = .rgb(0x0078d4),
         .color_adjustment = .red_green_deutan,
@@ -98,12 +98,12 @@ test "Preferences.from takes the environment's settings and the user's choices" 
 
 test "Preferences.from keeps every preference the user fixed over the system's" {
     const environment: zui.Environment = .{ .theme = .dark, .contrast = .high, .text_scale = 1.5, .reduced_motion = true, .reduced_transparency = true, .accent = .rgb(0x0078d4) };
-    const fixed: zui_design.Choices = .{ .theme = .light, .contrast = 0, .text_scale = 0.75, .reduced_motion = false, .transparency = 0.5, .pointer = .coarse };
+    const fixed: zui_design.Choices = .{ .theme = .light, .contrast = 0, .text_scale = 0.75, .reduced_motion = .some, .transparency = 0.5, .pointer = .coarse };
     const preferences: zui_design.Preferences = .from(&environment, fixed);
     try testing.expectEqual(zui.Environment.Theme.light, preferences.theme);
     try testing.expectEqual(@as(f32, 0), preferences.contrast);
     try testing.expectEqual(@as(f32, 0.75), preferences.text_scale);
-    try testing.expect(!preferences.reduced_motion);
+    try testing.expectEqual(zui.ReducedMotion.some, preferences.reduced_motion);
     try testing.expectEqual(@as(f32, 0.5), preferences.transparency);
     try testing.expectEqual(design.Pointer.coarse, preferences.pointer);
 }
@@ -130,15 +130,85 @@ test "resolve writes every field in every theme and contrast at every spacing" {
     }
 }
 
-test "a design's own motion reaches the tokens in every theme" {
+test "a design's own paces, curves and press scale reach the tokens in every theme, each time written from its pace" {
     var springy = harbor;
-    springy.motion.state = .{ .duration = 0.3, .easing = .linear, .delay = 0.05 };
-    springy.motion.drawer = .{ .angular_frequency = 12, .rest_distance = 0.01 };
+    springy.motion.state = .{ .pace = .slow, .easing = .linear, .delay = 0.05 };
+    springy.motion.drawer = .{ .pace = .quick, .rest_distance = 0.01 };
     springy.motion.press_scale = 0.9;
     for (every_theme) |theme| {
         var tokens = poisonedTokens();
         _ = zui_design.resolve(springy, .{ .theme = theme }, &tokens);
-        try testing.expectEqual(springy.motion, tokens.motion);
+        const target = springy.factors.motion_target;
+        try testing.expectEqual(zui.motion.TweenOptions{ .pace = .slow, .easing = .linear, .delay = 0.05, .duration = target.secondsOf(.slow) }, tokens.motion.state);
+        try testing.expectEqual(zui.motion.Pace.quick, tokens.motion.drawer.pace);
+        try testing.expectEqual(0.01, tokens.motion.drawer.rest_distance);
+        try testing.expectApproxEqAbs(target.secondsOf(.quick), tokens.motion.drawer.settlingSeconds(), 1e-5);
+        try testing.expectEqual(0.9, tokens.motion.press_scale);
+    }
+}
+
+const MotionTime = struct { pace: zui.motion.Pace, seconds: f32 };
+const motion_kind_count = std.meta.fields(design.Motion).len - 1;
+
+fn motionSecondsOf(motion: design.Motion) [motion_kind_count]MotionTime {
+    var times: [motion_kind_count]MotionTime = undefined;
+    var count: usize = 0;
+    inline for (std.meta.fields(design.Motion)) |field| {
+        const kind = @field(motion, field.name);
+        if (field.type == zui.motion.TweenOptions) {
+            times[count] = .{ .pace = kind.pace, .seconds = kind.duration };
+            count += 1;
+        } else if (field.type == zui.motion.SpringOptions) {
+            times[count] = .{ .pace = kind.pace, .seconds = if (kind.pace == .instant) 0 else kind.settlingSeconds() };
+            count += 1;
+        }
+    }
+    return times;
+}
+
+test "at every motion style and duration target, every motion's time lies between the target's floor and ceiling" {
+    for (std.enums.values(design.MotionStyle)) |motion_style| {
+        for (std.enums.values(design.MotionTarget)) |target| {
+            var factors = zui_design.default.factors;
+            factors.motion_style = motion_style;
+            factors.motion_target = target;
+            var tokens = poisonedTokens();
+            _ = zui_design.resolve(zui_design.default, .{ .factors = factors }, &tokens);
+            for (motionSecondsOf(tokens.motion)) |time| {
+                if (motion_style == .none) {
+                    try testing.expectEqual(zui.motion.Pace.instant, time.pace);
+                    try testing.expectEqual(0, time.seconds);
+                    continue;
+                }
+                try testing.expect(time.pace != .instant);
+                try testing.expect(time.seconds >= target.floorSeconds() - 1e-5);
+                try testing.expect(time.seconds <= target.ceilingSeconds() + 1e-5);
+            }
+        }
+    }
+}
+
+test "a slower duration target makes every motion take longer, and only a bouncy style passes its target" {
+    var times: [2][motion_kind_count]f32 = undefined;
+    for ([_]design.MotionTarget{ .faster, .slower }, &times) |target, *row| {
+        var factors = zui_design.default.factors;
+        factors.motion_target = target;
+        var tokens = poisonedTokens();
+        _ = zui_design.resolve(zui_design.default, .{ .factors = factors }, &tokens);
+        for (motionSecondsOf(tokens.motion), row) |time, *seconds| seconds.* = time.seconds;
+    }
+    for (times[0], times[1]) |faster, slower| try testing.expect(slower > faster);
+
+    for ([_]design.MotionStyle{ .smooth, .bouncy }) |motion_style| {
+        var factors = zui_design.default.factors;
+        factors.motion_style = motion_style;
+        var tokens = poisonedTokens();
+        _ = zui_design.resolve(zui_design.default, .{ .factors = factors }, &tokens);
+        const bouncy = motion_style == .bouncy;
+        try testing.expectEqual(bouncy, tokens.motion.toggle.damping_ratio < 1);
+        try testing.expectEqual(bouncy, tokens.motion.dialog_enter.easing == .overshoot);
+        try testing.expect(tokens.motion.state.easing != .overshoot);
+        try testing.expect(tokens.motion.dialog_exit.easing != .overshoot);
     }
 }
 

@@ -82,8 +82,8 @@ pub const Choices = struct {
     transparency: ?f32 = null,
     text_scale: ?f32 = null,
     /// Core reads reduced motion from `ui.environment()`, so an application
-    /// that fixes it also sends it as a `zui.EnvironmentChange`.
-    reduced_motion: ?bool = null,
+    /// that fixes it also sends it as `EnvironmentChange.reduced_motion_choice`.
+    reduced_motion: ?zui.ReducedMotion = null,
     pointer: ?design.Pointer = null,
     color_adjustment: ColorAdjustment = .off,
 };
@@ -106,7 +106,7 @@ pub const Preferences = struct {
     /// What text is multiplied by, 1 at the user's normal size.
     text_scale: f32 = 1,
     /// Read by no resolve: core reads the environment's.
-    reduced_motion: bool = false,
+    reduced_motion: zui.ReducedMotion = .none,
     /// `.coarse` raises every target floor and control height to a
     /// finger's.
     pointer: design.Pointer = .fine,
@@ -320,9 +320,63 @@ pub fn resolve(resolved_design: Design, preferences: Preferences, tokens: anytyp
     tokens.focus_ring_width = border_widths.focus_ring;
     tokens.focus_ring_offset = focus_ring_offset;
     tokens.measure = measure_characters * average_character_width * tokens.text_styles.get(.body).size;
-    tokens.motion = resolved_design.motion;
+    tokens.motion = motionOf(resolved_design.motion, factors.motion_style, factors.motion_target);
     writeIcons(resolved_design, tokens);
     return repairs;
+}
+
+/// `designed`'s motion with each kind's time written from its pace and
+/// `target`, and its curve and damping from `motion_style`.
+///
+/// ```zig
+/// const motion = zui_design.motionOf(app.design.motion, .bouncy, .slower);
+/// ```
+pub fn motionOf(designed: design.Motion, motion_style: design.MotionStyle, target: design.MotionTarget) design.Motion {
+    var motion = designed;
+    inline for (std.meta.fields(design.Motion)) |field| {
+        const kind = &@field(motion, field.name);
+        if (field.type == zui.motion.TweenOptions) {
+            kind.* = tweenOf(kind.*, motion_style, target, comptime std.mem.eql(u8, field.name, "state"));
+        } else if (field.type == zui.motion.SpringOptions) {
+            kind.* = springOf(kind.*, motion_style, target);
+        }
+    }
+    return motion;
+}
+
+/// How much longer a bouncy motion takes, so its swing has time to settle.
+const bouncy_stretch: f32 = 1.25;
+const bouncy_damping_ratio: f32 = 0.5;
+
+fn motionSeconds(pace: zui.motion.Pace, stretch: f32, target: design.MotionTarget) f32 {
+    if (pace == .instant) return 0;
+    return std.math.clamp(target.secondsOf(pace) * stretch, target.floorSeconds(), target.ceilingSeconds());
+}
+
+fn tweenOf(designed: zui.motion.TweenOptions, motion_style: design.MotionStyle, target: design.MotionTarget, colors: bool) zui.motion.TweenOptions {
+    var tween = designed;
+    if (motion_style == .none) {
+        tween.pace = .instant;
+        tween.duration = 0;
+        return tween;
+    }
+    const overshoots = motion_style == .bouncy and !colors and designed.easing == .ease_out;
+    if (overshoots) tween.easing = .overshoot;
+    tween.duration = motionSeconds(designed.pace, if (overshoots) bouncy_stretch else 1, target);
+    return tween;
+}
+
+fn springOf(designed: zui.motion.SpringOptions, motion_style: design.MotionStyle, target: design.MotionTarget) zui.motion.SpringOptions {
+    const pace: zui.motion.Pace = if (motion_style == .none) .instant else designed.pace;
+    if (pace == .instant) {
+        var instant = designed;
+        instant.pace = .instant;
+        return instant;
+    }
+    const bouncy = motion_style == .bouncy;
+    var spring: zui.motion.SpringOptions = .settlingIn(motionSeconds(pace, if (bouncy) bouncy_stretch else 1, target), if (bouncy) bouncy_damping_ratio else 1, pace);
+    spring.rest_distance = designed.rest_distance;
+    return spring;
 }
 
 fn writeIcons(resolved_design: Design, tokens: anytype) void {

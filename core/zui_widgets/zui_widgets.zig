@@ -1642,7 +1642,8 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
         }
 
         fn exitThrough(tween: zui.motion.TweenOptions) zui.Exit {
-            return .{ .seconds = tween.duration, .fade = switch (tween.easing) {
+            return .{ .seconds = tween.duration, .pace = tween.pace, .fade = switch (tween.easing) {
+                .overshoot => .ease_out,
                 inline else => |easing| @field(zui.ExitFade, @tagName(easing)),
             } };
         }
@@ -6638,7 +6639,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             const stroke = side / 8;
             const track = self.style(ui, .spinner_track, .idle);
             const arc = self.style(ui, .spinner_arc, .idle);
-            const turning = !ui.environment().reduced_motion;
+            const turning = !ui.environment().dropsMotion(.slow);
             const turned: f32 = if (turning) loopPhase(ui, spinner_period_seconds) else 0;
             if (turning) ui.requestFrame();
             ui.open(.{
@@ -6682,7 +6683,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
         /// }
         /// ```
         pub fn skeleton(self: Self, ui: *Ui, id: zui.Id, options: SkeletonOptions) void {
-            const shimmering = !ui.environment().reduced_motion;
+            const shimmering = !ui.environment().dropsMotion(.slow);
             if (shimmering) ui.requestFrame();
             const semantics: zui.Semantics = .{ .role = .progress_bar, .label = options.label };
             switch (options.shape) {
@@ -6764,7 +6765,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 ui.requestFrame();
                 const phase = loopPhase(ui, progress_period_seconds);
                 const room: f32 = 1 - progress_indeterminate_share;
-                const reduced = ui.environment().reduced_motion;
+                const reduced = ui.environment().dropsMotion(.slow);
                 const lead = if (reduced) room / 2 else room * zui.motion.Easing.ease_in_out.apply(1 - @abs(2 * phase - 1));
                 if (reduced) if (fill.background) |color| {
                     const wave = 0.5 + 0.5 * @cos(phase * 2 * std.math.pi);
@@ -6957,7 +6958,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 .layout = .{ .sizing = .{ .width = options.width, .height = .aspectRatio(options.aspect) }, .child_alignment = .{ .x = .center, .y = .center } },
             });
             switch (phase) {
-                .loading => if (!ui.environment().reduced_motion) {
+                .loading => if (!ui.environment().dropsMotion(.slow)) {
                     ui.requestFrame();
                     self.shimmerOver(ui, id);
                 },

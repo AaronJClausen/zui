@@ -136,6 +136,11 @@ pub fn hueDistance(first: f32, second: f32) f32 {
     return @min(apart, 360 - apart);
 }
 
+/// The motion `language`'s tokens carry at its own presets.
+pub fn resolvedMotionOf(language: design.Design) design.Motion {
+    return zui_design.motionOf(language.motion, language.factors.motion_style, language.factors.motion_target);
+}
+
 pub fn tweensOf(motion: design.Motion) [9]zui.motion.TweenOptions {
     return .{ motion.state, motion.press, motion.check, motion.popover_enter, motion.popover_exit, motion.dialog_enter, motion.dialog_exit, motion.toast_exit, motion.disclosure };
 }
@@ -220,7 +225,7 @@ pub fn expectTheDesignsShapesTypeAndMotion(language: design.Design) !void {
         }
         try testing.expectApproxEqAbs(language.type.body_size, tokens.text_styles.get(.body).size, 0.001);
         try testing.expectApproxEqAbs(language.type.body_size * language.type.ratio, tokens.text_styles.get(.title).size, 0.001);
-        try testing.expectEqual(language.motion, tokens.motion);
+        try testing.expectEqual(resolvedMotionOf(language), tokens.motion);
     }
 }
 

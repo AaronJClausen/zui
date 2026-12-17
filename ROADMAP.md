@@ -191,7 +191,7 @@ last package has landed.
 | `11-polish:86-calendar-jumps` | `core/zui_widgets_data/` | `11-polish:84-month-and-year` | waiting on the owner's review: the jump row under the calendar's heading, in the review's `Calendar` previews at every spacing and text size |
 | `11-polish:87-clock-face` | `core/zui_widgets_data/`, `core/zui_icons/` | | waiting on the owner's review: the face and its phase symbols (drawn from boxes, since the bundled Tabler subset has no sun or moon) in every scheme and size |
 | `11-polish:89-time-entry` | `core/zui_widgets_data/` | `11-polish:80-dropdown-window` | |
-| `11-polish:90-motion-feel` | `SPEC.md`, `core/src/`, `core/zui_design/`, `core/zui_motion/`, `core/zui_appearance/`, `apps/tour/` | | |
+| `11-polish:90-motion-feel` | `SPEC.md`, `core/src/`, `core/zui_design/`, `core/zui_motion/`, `core/zui_appearance/`, `apps/tour/` | | waiting on the owner's review: each motion style and pace in the tour's Appearance settings, and each degree of reduced motion in Accessibility |
 | `11-polish:88-daylight-by-place` | `core/zui_widgets_data/`, `core/zui_locale/`, `hosts/` | `11-polish:87-clock-face` | waiting on open decision 6 in `docs/roadmap/decisions.md` |
 | `17-draw:06-effects` | `draw/`, `gpu/` | `17-draw:05-renderers-on-draw`, `18-gpu:01-contract`, `18-gpu:03-direct3d`, `18-gpu:04-opengl` | |
 | `11-polish:12-developer-experience-audit` | `examples/`, `README.md`, `docs/` | `11-polish:09-template-project`, `11-polish:10-samples`, `18-gpu:08-retire-sokol` | |

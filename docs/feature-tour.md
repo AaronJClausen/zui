@@ -1350,7 +1350,7 @@ fn paletteFor(ui: *const Ui) Palette {
 
 fn shouldAnimate(ui: *const Ui) bool {
     const environment = ui.environment();
-    return !environment.reduced_motion and environment.power != .saver and environment.window_focused;
+    return !environment.dropsMotion(.slow) and environment.power != .saver and environment.window_focused;
 }
 ```
 
@@ -1727,24 +1727,35 @@ fn blinkCaret(ui: *Ui, app: *App) bool {
 
 `zui.motion.tween(ui, id, T, target, options)` eases a value toward
 `target` over `duration` seconds with an `Easing` and returns this
-frame's value. `zui.motion.spring` follows `target` with a critically
-damped spring and keeps its velocity when the target moves, which suits
-a value chasing a drag. `T` is an `f32`, a `[N]f32`, a `zui.Color`
-(mixed per sRGB channel), a `zui.ExtendedColor`, or a struct of them;
-anything else is a compile error. Each keeps its state in `ui.state`:
-the first target it sees is where it starts, and a target that changes
-mid-flight starts again from the current value. While it moves it asks
-for the next frame, and at rest it asks for nothing, so the app still
-idles. A `delay` asks for a frame at the instant the move starts. Under
-the environment's `reduced_motion` it lands on the target in the frame
-the target changes. When the state table is full it reports
-`.state_slots` and returns the target. `zui_motion` re-exports both.
+frame's value. `zui.motion.spring` follows `target` with a damped spring
+and keeps its velocity when the target moves, which suits a value
+chasing a drag; below a `damping_ratio` of 1 it swings past the target
+and back, and `SpringOptions.settlingIn(seconds, damping_ratio, pace)`
+makes one that rests in about `seconds`. `T` is an `f32`, a `[N]f32`, a
+`zui.Color` (mixed per sRGB channel), a `zui.ExtendedColor`, or a struct
+of them; anything else is a compile error. Each keeps its state in
+`ui.state`: the first target it sees is where it starts, and a target
+that changes mid-flight starts again from the current value. While it
+moves it asks for the next frame, and at rest it asks for nothing, so
+the app still idles. A `delay` asks for a frame at the instant the move
+starts. Each names its `pace`, `instant`, `quick`, `standard` or `slow`,
+and lands on the target in the frame the target changes when the user's
+reduced motion drops that pace: `ui.environment().dropsMotion(pace)`,
+where `some` drops `slow` motion, `most` `standard` too, and `all`, the
+system's reduced motion, every motion. A loop of your own asks with
+`.slow`. When the state table is full it reports `.state_slots` and
+returns the target. `zui_motion` re-exports both.
 
-A design declares how each kind of change moves in `Design.motion`, and
-`zui_design.resolve` copies it into `tokens.motion`. Each field of
-`zui.design.Motion` (`state`, `press`, `toggle`, `drawer`, and others)
-is a `TweenOptions` or a `SpringOptions`, except `press_scale`, the
-scale a pressed control draws at.
+A design declares how each kind of change moves in `Design.motion`: each
+field of `zui.design.Motion` (`state`, `press`, `toggle`, `drawer`, and
+others) is a `TweenOptions` or a `SpringOptions` naming its pace and
+curve, except `press_scale`, the scale a pressed control draws at.
+`zui_design.resolve` writes each time into `tokens.motion` from its pace
+and the user's duration target, `Factors.motion_target` (`fastest` 0.1 s
+to `slowest` 0.4 s, every motion between half and twice it), and each
+curve and spring from `Factors.motion_style`: `none` lands every motion
+at once, `smooth` eases as the design says, and `bouncy` overshoots and
+swings back.
 
 `src/ui/import_progress.zig`
 
@@ -1782,7 +1793,8 @@ default, or a cubic `.ease_in`, `.ease_out` or `.ease_in_out`, which
 multiply the alpha of every color it draws; `.none` holds it unchanged,
 then drops it. The ghost asks for frames while it fades, and for a frame
 at its end with `.none`. It is dropped when its element is declared
-again, and every ghost at once under `reduced_motion`. `exit` needs an
+again, and at once when the user's reduced motion drops its `pace`
+(`standard` by default), every ghost under the system's. `exit` needs an
 id and `limits.exit_ghost_commands` set to the commands to keep, with up
 to `max_text_bytes` of their text. At 0, the default, `exit` is ignored
 and costs nothing, so a widget can declare it for every context. A ghost
@@ -2945,8 +2957,9 @@ bars, and a renderer that does not blur draws the tint alone. Of the
 shipped designs, Fluent is blurred.
 
 Core's motion and the widgets read reduced motion from the environment,
-so an application that fixes it also sends it there, as a
-`zui.EnvironmentChange` in its next record.
+so an application whose user chooses a degree, `none`, `some`, `most` or
+`all`, sends it there as `EnvironmentChange.reduced_motion_choice` in
+its next record, and null to follow the system's again.
 
 A user can choose the page: `choices.page = .rgb(0xf7f1e3)` draws every
 page on that warm paper. Its lightness decides light's rules or dark's,
@@ -3137,10 +3150,10 @@ the density or the design, reads "Custom" while the factors match none.
 Offer one setting in a toolbar, a row on a page of your own, or a panel
 of those you list, laid out in zui's order and groups with a reset. You
 keep one `State`: each frame `follow` resolves the tokens when a choice
-or the environment changed and hands back the reduced motion to pass on
-to the environment. Its words are a struct of English you replace a
-field at a time, and a panel that lists a setting twice, or none, fails
-to compile.
+or the environment changed and hands back the degree of reduced motion
+to pass on to the environment. Its words are a struct of English you
+replace a field at a time, and a panel that lists a setting twice, or
+none, fails to compile.
 
 `src/settings_page.zig`
 
@@ -3155,7 +3168,7 @@ pub fn declare(app: *App, ui: *Ui) void {
     const appearance = zui_appearance.of(app.widgets);
     _ = appearance.setting(ui, .of("toolbar.theme"), .theme, &appearance_state);
     if (appearance.panel(ui, .of("settings.look"), zui_appearance.look, &appearance_state)) app.saveChoices(appearance_state.choices);
-    if (appearance.panel(ui, .of("settings.reading"), &.{ .text_scale, .reduced_motion, .theme }, &appearance_state)) app.saveChoices(appearance_state.choices);
+    if (appearance.panel(ui, .of("settings.reading"), &.{ .text_scale, .reduced_motion, .motion_style, .motion_target, .theme }, &appearance_state)) app.saveChoices(appearance_state.choices);
 }
 ```
 

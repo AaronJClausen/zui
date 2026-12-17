@@ -4,6 +4,7 @@ const ActionEvent = @import("semantics.zig").ActionEvent;
 const Color = @import("style.zig").Color;
 const Rect = @import("style.zig").Rect;
 const Id = @import("id.zig").Id;
+const Pace = @import("motion.zig").Pace;
 
 /// One contact across its events: the mouse, a finger or a pen.
 pub const PointerId = enum(u32) {
@@ -1007,10 +1008,32 @@ pub const Monitors = struct { count: u8 = 1, current: MonitorIndex = .first };
 /// `overlay` shows them while scrolling.
 pub const ScrollBars = enum(u8) { always, overlay };
 
+/// How much motion the user drops, each degree a larger set of paces:
+/// `some` drops `slow` motion, `most` `standard` too, and `all` every
+/// motion.
+pub const ReducedMotion = enum(u8) {
+    none,
+    some,
+    most,
+    all,
+
+    /// Whether a motion of `pace` lands at once under this degree.
+    pub fn drops(self: ReducedMotion, pace: Pace) bool {
+        return switch (pace) {
+            .instant => false,
+            .quick => self == .all,
+            .standard => self == .most or self == .all,
+            .slow => self != .none,
+        };
+    }
+};
+
 /// The user's and the system's settings, as the host last reported them.
 pub const Environment = struct {
     theme: Theme = .light,
     contrast: Contrast = .normal,
+    /// The system asks for less motion, which is `ReducedMotion.all` while
+    /// `reduced_motion_choice` is null. Read `dropsMotion`, not this.
     reduced_motion: bool = false,
     reduced_transparency: bool = false,
     /// The user's text size preference, e.g. 1.25; applied by skins, not by layout.
@@ -1076,6 +1099,9 @@ pub const Environment = struct {
     key_repeat_delay_seconds: f32 = 0.5,
     key_repeat_interval_seconds: f32 = 0.033,
     scroll_bars: ScrollBars = .overlay,
+    /// The user's degree of reduced motion, sent by the application and
+    /// never by a host; null follows the system's `reduced_motion`.
+    reduced_motion_choice: ?ReducedMotion = null,
 
     pub const Theme = enum(u8) { light, dark };
     pub const Contrast = enum(u8) { normal, high };
@@ -1083,6 +1109,21 @@ pub const Environment = struct {
     /// A custom title bar shows restore while `maximized`; a fullscreen
     /// window shows none.
     pub const WindowState = enum(u8) { normal, maximized, fullscreen, minimized };
+
+    /// The user's degree, else `all` or `none` as the system asks.
+    pub fn reducedMotion(self: *const Environment) ReducedMotion {
+        return self.reduced_motion_choice orelse if (self.reduced_motion) .all else .none;
+    }
+
+    /// Whether a motion of `pace` lands at once: a looping animation asks
+    /// with `.slow`.
+    ///
+    /// ```zig
+    /// const spinning = !ui.environment().dropsMotion(.slow);
+    /// ```
+    pub fn dropsMotion(self: *const Environment, pace: Pace) bool {
+        return self.reducedMotion().drops(pace);
+    }
 
     pub fn apply(self: *Environment, change: EnvironmentChange) void {
         switch (change) {
@@ -1137,6 +1178,7 @@ pub const EnvironmentChange = union(enum) {
     key_repeat_delay_seconds: f32,
     key_repeat_interval_seconds: f32,
     scroll_bars: ScrollBars,
+    reduced_motion_choice: ?ReducedMotion,
 };
 
 /// Turns per-frame state (pointer position, buttons held) into events.

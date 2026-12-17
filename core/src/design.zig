@@ -172,6 +172,8 @@ pub const Factors = struct {
     border_width: BorderWidth = .thin,
     /// Null for the system's accent, else the design's seed.
     accent: ?style.Color = null,
+    motion_style: MotionStyle = .smooth,
+    motion_target: MotionTarget = .regular,
 
     /// Equal in every factor; the accent compares by bytes.
     pub fn eql(self: Factors, other: Factors) bool {
@@ -647,34 +649,85 @@ pub const Design = struct {
     });
 };
 
-/// How each kind of change moves. Under reduced motion, tweens and springs
-/// land at once, so no token is zeroed for it.
+/// How motion moves, a family of curves and springs: `none` lands every
+/// motion at once, `smooth` eases as the design says and never passes a
+/// target, and `bouncy` passes it and settles back.
+pub const MotionStyle = enum(u8) { none, smooth, bouncy };
+
+/// How long a `standard` motion takes, the user's duration target; every
+/// other pace follows from it, between `floorSeconds` and
+/// `ceilingSeconds`.
+pub const MotionTarget = enum(u8) {
+    fastest,
+    faster,
+    regular,
+    slower,
+    slowest,
+
+    pub fn seconds(self: MotionTarget) f32 {
+        return switch (self) {
+            .fastest => 0.1,
+            .faster => 0.14,
+            .regular => 0.2,
+            .slower => 0.28,
+            .slowest => 0.4,
+        };
+    }
+
+    /// The least time a motion that is not `instant` takes.
+    pub fn floorSeconds(self: MotionTarget) f32 {
+        return self.seconds() / 2;
+    }
+
+    /// The most time any motion takes.
+    pub fn ceilingSeconds(self: MotionTarget) f32 {
+        return self.seconds() * 2;
+    }
+
+    /// The time of a motion of `pace` that is neither stretched nor
+    /// shortened by its style.
+    pub fn secondsOf(self: MotionTarget, pace: motion.Pace) f32 {
+        return self.seconds() * @as(f32, switch (pace) {
+            .instant => 0,
+            .quick => 0.6,
+            .standard => 1,
+            .slow => 1.5,
+        });
+    }
+};
+
+/// How each kind of change moves, each naming its pace. A design gives each
+/// kind's pace and curve; `zui_design.resolve` writes its time, and its
+/// spring's damping, from the factors' `motion_target` and
+/// `motion_style`. A motion lands at once when the environment's reduced
+/// motion drops its pace, so no token is zeroed for it.
 ///
 /// ```zig
 /// const knob_x = zui.motion.spring(ui, knob_id, f32, if (on) track_width else 0, tokens.motion.toggle);
 /// const scale = zui.motion.tween(ui, button_id, f32, if (ui.pressed(button_id)) tokens.motion.press_scale else 1, tokens.motion.press);
 /// ```
 pub const Motion = struct {
-    /// A hover, focus or selection changing a part's colors.
-    state: motion.TweenOptions = .{},
+    /// A hover, focus or selection changing a part's colors, which never
+    /// overshoot.
+    state: motion.TweenOptions = .{ .pace = .quick },
     /// A control shrinking under the pointer to `press_scale`.
-    press: motion.TweenOptions = .{},
+    press: motion.TweenOptions = .{ .pace = .quick },
     /// A switch's knob.
-    toggle: motion.SpringOptions = .{},
+    toggle: motion.SpringOptions = .{ .pace = .standard },
     /// A checkbox's mark or a radio's dot.
-    check: motion.TweenOptions = .{},
-    popover_enter: motion.TweenOptions = .{},
-    popover_exit: motion.TweenOptions = .{},
-    dialog_enter: motion.TweenOptions = .{},
-    dialog_exit: motion.TweenOptions = .{},
-    toast_enter: motion.SpringOptions = .{},
-    toast_exit: motion.TweenOptions = .{},
+    check: motion.TweenOptions = .{ .pace = .quick },
+    popover_enter: motion.TweenOptions = .{ .pace = .standard },
+    popover_exit: motion.TweenOptions = .{ .pace = .quick, .easing = .ease_in },
+    dialog_enter: motion.TweenOptions = .{ .pace = .standard },
+    dialog_exit: motion.TweenOptions = .{ .pace = .quick, .easing = .ease_in },
+    toast_enter: motion.SpringOptions = .{ .pace = .slow },
+    toast_exit: motion.TweenOptions = .{ .pace = .quick, .easing = .ease_in },
     /// A drawer or sheet sliding in or out.
-    drawer: motion.SpringOptions = .{},
+    drawer: motion.SpringOptions = .{ .pace = .slow },
     /// An item of a list moving to its new place.
-    reorder: motion.SpringOptions = .{},
+    reorder: motion.SpringOptions = .{ .pace = .standard },
     /// A disclosure or accordion opening or closing.
-    disclosure: motion.TweenOptions = .{},
+    disclosure: motion.TweenOptions = .{ .pace = .standard, .easing = .ease_in_out },
     /// The scale a pressed control draws at; 1 draws it unscaled.
     press_scale: f32 = 1,
 };

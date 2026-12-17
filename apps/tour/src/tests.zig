@@ -798,7 +798,7 @@ test "a page chosen in Settings is every screen's background and makes the theme
     try testing.expectEqual(app.appearance.designPage(), app.appearance.tokens.colors.get(.idle).get(.background));
 }
 
-test "reduced motion fixed by the user holds through the system's changes, and set back follows the system's" {
+test "a degree of reduced motion the user chooses holds through the system's changes, and set back follows the system's" {
     const kit = KitFor(FakeRenderer(true, .pixel_grid));
     var driven: Driven(kit) = .{};
     try driven.init();
@@ -809,29 +809,43 @@ test "reduced motion fixed by the user holds through the system's changes, and s
     app.screens.settings.section = .accessibility;
     try driven.frames(2);
     const reduced_motion = tour.settings_accessibility_id.child("reduced_motion");
-    try testing.expect(try driven.tabReaches(reduced_motion.child("system"), 60));
-    try driven.press(&.{.space});
-    try testing.expectEqual(@as(?bool, false), app.appearance.choices.reduced_motion);
     try testing.expect(try driven.tabReaches(reduced_motion, 60));
-    try driven.press(&.{.space});
-    try testing.expectEqual(@as(?bool, true), app.appearance.choices.reduced_motion);
+    inline for (0..2) |_| try driven.press(&.{.down});
+    try testing.expectEqual(@as(?zui.ReducedMotion, .some), app.appearance.choices.reduced_motion);
     _ = try driven.systemReports(&.{});
-    try testing.expect(driven.ui.environment().reduced_motion);
-
-    _ = try driven.systemReports(&.{.{ .reduced_motion = false }});
-    try testing.expect(!app.system_environment.reduced_motion);
-    _ = try driven.systemReports(&.{});
-    try testing.expect(driven.ui.environment().reduced_motion);
+    try testing.expectEqual(zui.ReducedMotion.some, driven.ui.environment().reducedMotion());
 
     _ = try driven.systemReports(&.{.{ .reduced_motion = true }});
-    try testing.expect(try driven.tabReaches(reduced_motion.child("system"), 60));
-    try driven.press(&.{.space});
-    try testing.expectEqual(@as(?bool, null), app.appearance.choices.reduced_motion);
     _ = try driven.systemReports(&.{});
-    try testing.expect(driven.ui.environment().reduced_motion);
+    try testing.expectEqual(zui.ReducedMotion.some, driven.ui.environment().reducedMotion());
+
+    inline for (0..2) |_| try driven.press(&.{.up});
+    try testing.expectEqual(@as(?zui.ReducedMotion, null), app.appearance.choices.reduced_motion);
+    _ = try driven.systemReports(&.{});
+    try testing.expectEqual(zui.ReducedMotion.all, driven.ui.environment().reducedMotion());
     _ = try driven.systemReports(&.{.{ .reduced_motion = false }});
-    try testing.expect(!driven.ui.environment().reduced_motion);
-    try testing.expect(!app.appearance.preferences.?.reduced_motion);
+    try testing.expectEqual(zui.ReducedMotion.none, driven.ui.environment().reducedMotion());
+    try testing.expectEqual(zui.ReducedMotion.none, app.appearance.preferences.?.reduced_motion);
+}
+
+test "Appearance offers the motion style and the animation speed, and a bouncy style loosens the springs" {
+    const kit = KitFor(FakeRenderer(true, .pixel_grid));
+    var driven: Driven(kit) = .{};
+    try driven.init();
+    defer driven.deinit();
+    const app = driven.tour;
+    try driven.chord(.comma);
+    app.screens.settings.section = .appearance;
+    try driven.frames(2);
+    const appearance = try driven.driver.frame(app, @TypeOf(app.*).declare, &.{});
+    try testing.expect(textOf(appearance, "Motion"));
+    try testing.expect(appearance.rectOf(tour.settings_appearance_id.child("motion_style")) != null);
+    try testing.expect(appearance.rectOf(tour.settings_appearance_id.child("motion_target")) != null);
+
+    try testing.expectEqual(1, app.appearance.tokens.motion.toggle.damping_ratio);
+    app.appearance.write(.motion_style, .bouncy);
+    try driven.frames(2);
+    try testing.expect(app.appearance.tokens.motion.toggle.damping_ratio < 1);
 }
 
 test "Color adjustments and the contrast dial are changed by keyboard, in pixels and in cells" {
@@ -892,7 +906,7 @@ test "every preference the system reports offers the system's first, saying what
     app.screens.settings.section = .accessibility;
     _ = try driven.frames(2);
     const accessibility = try driven.driver.frame(app, @TypeOf(app.*).declare, &.{});
-    inline for (.{ "System (100%)", "System (0%)", "System (On)", "System (125%)", "System (Standard)" }) |expected| {
+    inline for (.{ "System (100%)", "System (0%)", "System (All)", "System (125%)", "System (Standard)" }) |expected| {
         if (!textOf(accessibility, expected)) {
             std.debug.print("no \"{s}\" in Accessibility\n", .{expected});
             return error.NoSystemOption;

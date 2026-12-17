@@ -21,19 +21,7 @@ pub const fluent: zui.design.Design = .{
     // "Geometry in Windows 11": 4 px controls, cards, chips; 8 px flyouts, menus, dialogs
     .shapes = .init(.{ .control = .sharp, .container = .sharp, .popup = .smooth, .chip = .sharp, .image = .sharp, .indicator = .bubble }),
     .motion = .{
-        .state = .{ .duration = 0.083, .easing = .ease_out }, // ControlFasterAnimationDuration ("Timing and easing")
-        .press = .{ .duration = 0.083, .easing = .ease_out },
-        .toggle = .{ .angular_frequency = 28 },
-        .check = .{ .duration = 0.167, .easing = .ease_out }, // ControlFastAnimationDuration
-        .popover_enter = .{ .duration = 0.25, .easing = .ease_out }, // ControlNormalAnimationDuration
-        .popover_exit = .{ .duration = 0.167, .easing = .ease_in },
-        .dialog_enter = .{ .duration = 0.25, .easing = .ease_out },
-        .dialog_exit = .{ .duration = 0.167, .easing = .ease_in },
-        .toast_enter = .{ .angular_frequency = 22 },
-        .toast_exit = .{ .duration = 0.167, .easing = .ease_in },
-        .drawer = .{ .angular_frequency = 20 },
-        .reorder = .{ .angular_frequency = 30 },
-        .disclosure = .{ .duration = 0.25, .easing = .ease_out },
+        .disclosure = .{ .pace = .standard, .easing = .ease_out },
         .press_scale = 1,
     },
 };

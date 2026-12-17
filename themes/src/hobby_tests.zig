@@ -41,7 +41,9 @@ test "Hobby's categories are earth tones, none above a chroma of 0.1, and each f
 }
 
 test "Hobby is unhurried: every hover and dialog takes longer than the default's" {
-    try testing.expect(language.motion.state.duration > zui_design.default.motion.state.duration);
-    try testing.expect(language.motion.dialog_enter.duration > zui_design.default.motion.dialog_enter.duration);
-    try testing.expect(language.motion.disclosure.duration > zui_design.default.motion.disclosure.duration);
+    const own = checks.resolvedMotionOf(language);
+    const default = checks.resolvedMotionOf(zui_design.default);
+    try testing.expect(own.state.duration > default.state.duration);
+    try testing.expect(own.dialog_enter.duration > default.dialog_enter.duration);
+    try testing.expect(own.disclosure.duration > default.disclosure.duration);
 }

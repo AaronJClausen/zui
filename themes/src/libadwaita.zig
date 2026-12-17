@@ -23,22 +23,7 @@ pub const libadwaita: zui.design.Design = .{
         .init(.{ .none = 0, .hair = 1, .xs = 4, .s = 6, .m = 12, .l = 18, .xl = 24, .xxl = 36 }), // $menu_margin 6, $menu_padding 12
         .init(.{ .none = 0, .hair = 2, .xs = 4, .s = 8, .m = 16, .l = 24, .xl = 32, .xxl = 48 }),
     ),
-    .motion = .{
-        .state = .{ .duration = 0.2, .easing = .ease_out }, // $button_transition, $focus_transition
-        .press = .{ .duration = 0.2, .easing = .ease_out },
-        .toggle = .{ .angular_frequency = 28 },
-        .check = .{ .duration = 0.16, .easing = .ease_out },
-        .popover_enter = .{ .duration = 0.16, .easing = .ease_out },
-        .popover_exit = .{ .duration = 0.1, .easing = .ease_in },
-        .dialog_enter = .{ .duration = 0.22, .easing = .ease_out },
-        .dialog_exit = .{ .duration = 0.14, .easing = .ease_in },
-        .toast_enter = .{ .angular_frequency = 22 },
-        .toast_exit = .{ .duration = 0.16, .easing = .ease_in },
-        .drawer = .{ .angular_frequency = 20 },
-        .reorder = .{ .angular_frequency = 30 },
-        .disclosure = .{ .duration = 0.2, .easing = .ease_in_out },
-        .press_scale = 1,
-    },
+    .motion = .{ .press_scale = 1 },
 };
 
 pub const profile: Profile = .{ .kind = .desktop };

@@ -23,22 +23,7 @@ pub const breeze: zui.design.Design = .{
         .init(.{ .none = 0, .hair = 1, .xs = 2, .s = 4, .m = 6, .l = 8, .xl = 10, .xxl = 18 }), // Units: smallSpacing 4, mediumSpacing and Layout_DefaultSpacing 6, largeSpacing 8, gridUnit 18
         .init(.{ .none = 0, .hair = 2, .xs = 3, .s = 5, .m = 8, .l = 11, .xl = 13, .xxl = 24 }),
     ),
-    .motion = .{
-        .state = .{ .duration = 0.1, .easing = .ease_out }, // AnimationsDuration
-        .press = .{ .duration = 0.1, .easing = .ease_out },
-        .toggle = .{ .angular_frequency = 28 },
-        .check = .{ .duration = 0.1, .easing = .ease_out },
-        .popover_enter = .{ .duration = 0.2, .easing = .ease_out }, // Units.longDuration
-        .popover_exit = .{ .duration = 0.1, .easing = .ease_in }, // Units.shortDuration
-        .dialog_enter = .{ .duration = 0.2, .easing = .ease_out },
-        .dialog_exit = .{ .duration = 0.1, .easing = .ease_in },
-        .toast_enter = .{ .angular_frequency = 22 },
-        .toast_exit = .{ .duration = 0.1, .easing = .ease_in },
-        .drawer = .{ .angular_frequency = 20 },
-        .reorder = .{ .angular_frequency = 30 },
-        .disclosure = .{ .duration = 0.2, .easing = .ease_in_out },
-        .press_scale = 1,
-    },
+    .motion = .{ .press_scale = 1 },
 };
 
 pub const profile: Profile = .{ .kind = .desktop };
