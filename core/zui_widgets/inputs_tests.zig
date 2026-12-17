@@ -193,6 +193,78 @@ test "a labeled row with its control below puts it under the label and descripti
     try testing.expectApproxEqAbs(400, frame.rectOf(BelowRow.row).?.width, 0.01);
 }
 
+const ColumnOfSettings = struct {
+    const Units = enum { metric, imperial };
+    const Port = enum { rotterdam, antwerp, hamburg, felixstowe, algeciras, valencia };
+    const ids = zui.ids(.{ "column", "units", "port", "wifi", "volume" });
+    const controls = [_]zui.Id{ ids.units, ids.port, ids.wifi, ids.volume };
+    units: Units = .metric,
+    port: Port = .antwerp,
+    wifi: bool = false,
+    volume: f32 = 0.2,
+
+    fn declare(app: *ColumnOfSettings, ui: *Ui) void {
+        ui.open(.{ .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .fixed(640) } } });
+        defer ui.close();
+        const column = widgets.controlColumn(ui, ids.column);
+        column.row(ui, "Units", .{});
+        _ = widgets.choice(ui, ids.units, &app.units, .{ .label = "Units", .room = column.room });
+        column.endRow(ui);
+        column.row(ui, "Port", .{ .divider_above = true });
+        _ = widgets.choice(ui, ids.port, &app.port, .{ .label = "Port", .room = column.room });
+        column.endRow(ui);
+        column.row(ui, "Wi-Fi only", .{ .description = "Waits for Wi-Fi", .divider_above = true });
+        _ = widgets.toggle(ui, ids.wifi, "", &app.wifi, .{ .label = "Wi-Fi only" });
+        column.endRow(ui);
+        column.row(ui, "Volume", .{ .divider_above = true });
+        _ = widgets.slider(ui, ids.volume, &app.volume, .{ .width = .fitPreferring(160), .label = "Volume" });
+        column.endRow(ui);
+    }
+
+    fn settle(app: *ColumnOfSettings, driver: *zui_testing.Driver(Ui)) !void {
+        for (0..4) |_| _ = try driver.frame(app, declare, &.{});
+    }
+
+    fn expectEndingOn(frame: anytype, end: f32, widths: [controls.len]f32) !void {
+        for (controls, widths) |control, width| {
+            const rect = frame.rectOf(control).?;
+            try testing.expectApproxEqAbs(end, rect.x + rect.width, 0.01);
+            try testing.expectApproxEqAbs(width, rect.width, 0.01);
+        }
+    }
+};
+
+test "a control column ends its rows' controls on one edge, and none changes width as its value changes" {
+    var fixture: Fixture(Ui) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    var app: ColumnOfSettings = .{};
+    try app.settle(driver);
+    var frame = try driver.frame(&app, ColumnOfSettings.declare, &.{});
+    try testing.expect(frame.rectOf(ColumnOfSettings.ids.units.indexedChild("segment", 0)) != null);
+    try testing.expect(frame.rectOf(ColumnOfSettings.ids.units).?.width != frame.rectOf(ColumnOfSettings.ids.wifi).?.width);
+    const port = frame.rectOf(ColumnOfSettings.ids.port).?;
+    const end = port.x + port.width;
+    var widths: [ColumnOfSettings.controls.len]f32 = undefined;
+    for (ColumnOfSettings.controls, &widths) |control, *width| width.* = frame.rectOf(control).?.width;
+    try ColumnOfSettings.expectEndingOn(frame, end, widths);
+
+    app.units = .imperial;
+    try app.settle(driver);
+    try ColumnOfSettings.expectEndingOn(try driver.frame(&app, ColumnOfSettings.declare, &.{}), end, widths);
+    app.port = .felixstowe;
+    try app.settle(driver);
+    try ColumnOfSettings.expectEndingOn(try driver.frame(&app, ColumnOfSettings.declare, &.{}), end, widths);
+    app.wifi = true;
+    try app.settle(driver);
+    try ColumnOfSettings.expectEndingOn(try driver.frame(&app, ColumnOfSettings.declare, &.{}), end, widths);
+    app.volume = 0.9;
+    try app.settle(driver);
+    frame = try driver.frame(&app, ColumnOfSettings.declare, &.{});
+    try ColumnOfSettings.expectEndingOn(frame, end, widths);
+}
+
 const Section = struct {
     const id: zui.Id = .of("advanced");
     expanded: bool = false,

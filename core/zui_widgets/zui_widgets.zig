@@ -3419,6 +3419,84 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             ui.close();
         }
 
+        const ControlColumnState = struct {
+            width: f32,
+            room: f32,
+            widest: f32,
+            narrowest_room: f32,
+            rows: u32,
+        };
+
+        /// Labeled rows whose controls end on one edge, opened by
+        /// `controlColumn`: each row's control sits at the end of a slot as
+        /// wide as the widest control was in the last frame, so a dropdown, a
+        /// stepper and a segmented control line up and a change of value moves
+        /// nothing.
+        pub const ControlColumn = struct {
+            widgets: Self,
+            id: zui.Id,
+            /// The widest control's natural width in the last frame.
+            width: f32,
+            /// The width beside a label in the last frame, for
+            /// `ChoiceOptions.room`; null until the rows have been laid out.
+            room: ?f32,
+
+            /// Opens a labeled row in the column; declare its control, then
+            /// call `endRow`.
+            pub fn row(column: ControlColumn, ui: *Ui, content: []const u8, options: LabeledRowOptions) void {
+                const kept = ui.state(column.id, ControlColumnState);
+                const index = kept.rows;
+                kept.rows += 1;
+                const control_id = column.id.indexedChild("control", index);
+                var row_options = options;
+                if (row_options.id.eql(.none)) row_options.id = column.id.indexedChild("row", index);
+                const row_label = column.widgets.style(ui, .row_label, .idle);
+                if (!options.control_below) {
+                    if (ui.rectOf(control_id)) |rect| kept.widest = @max(kept.widest, rect.width) else ui.requestFrame();
+                    if (ui.rectOf(row_options.id)) |rect| kept.narrowest_room = @min(kept.narrowest_room, rect.width - row_label.size[0] - row_label.gap);
+                }
+                column.widgets.labeledRowWith(ui, content, row_options);
+                const slot_width: zui.Sizing = if (options.control_below) .grow else .fitPreferring(column.width);
+                ui.open(.{ .layout = .{ .sizing = .{ .width = slot_width }, .child_alignment = .{ .x = if (options.control_below) .start else .end, .y = .center } } });
+                ui.open(.{ .id = control_id, .layout = .{ .child_gap = row_label.gap, .child_alignment = .{ .y = .center } } });
+            }
+
+            pub fn endRow(_: ControlColumn, ui: *Ui) void {
+                ui.close();
+                ui.close();
+                ui.close();
+            }
+        };
+
+        /// Starts a column of labeled rows whose controls share the widest's
+        /// width, within the room beside the labels:
+        ///
+        /// ```zig
+        /// const column = widgets.controlColumn(ui, .of("sync.controls"));
+        /// column.row(ui, "Units", .{});
+        /// _ = widgets.choice(ui, .of("units"), &app.units, .{ .label = "Units", .room = column.room });
+        /// column.endRow(ui);
+        /// column.row(ui, "Wi-Fi only", .{ .divider_above = true });
+        /// _ = widgets.toggle(ui, .of("wifi_only"), "", &app.wifi_only, .{ .label = "Wi-Fi only" });
+        /// column.endRow(ui);
+        /// ```
+        ///
+        /// A control that grows takes only its content's width in a column;
+        /// give a slider or a text field a width of its own.
+        pub fn controlColumn(self: Self, ui: *Ui, id: zui.Id) ControlColumn {
+            const kept = ui.state(id, ControlColumnState);
+            if (kept.rows != 0) {
+                const room = if (std.math.isInf(kept.narrowest_room)) kept.room else kept.narrowest_room;
+                if (kept.widest != kept.width or room != kept.room) ui.requestFrame();
+                kept.width = kept.widest;
+                kept.room = room;
+            }
+            kept.widest = 0;
+            kept.narrowest_room = std.math.inf(f32);
+            kept.rows = 0;
+            return .{ .widgets = self, .id = id, .width = kept.width, .room = if (kept.room > 0) kept.room else null };
+        }
+
         /// A full-width header that toggles `expanded` when clicked; returns
         /// whether it toggled.
         ///
@@ -5069,6 +5147,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 const segment_id = id.indexedChild("segment", index);
                 const is_selected = index == chosen;
                 const look = self.style(ui, if (is_selected) .segment_selected else .segment, ui.widgetState(segment_id));
+                const steady_width = self.segmentWidth(ui, segment_label);
                 ui.open(.{
                     .id = segment_id,
                     .interactive = true,
@@ -5076,7 +5155,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                     .cursor = .pointer,
                     .semantics = .{ .role = .radio, .label = segment_label, .state = .{ .checked = is_selected, .selected = is_selected } },
                     .decoration = decorationOf(Ui, look, focusShown(ui, segment_id)),
-                    .layout = .{ .sizing = .{ .height = .fixed(look.size[1]) }, .padding = look.padding, .child_alignment = .{ .x = .center, .y = .center } },
+                    .layout = .{ .sizing = .{ .width = .fitPreferring(steady_width), .height = .fixed(look.size[1]) }, .padding = look.padding, .child_alignment = .{ .x = .center, .y = .center } },
                 });
                 ui.text(segment_label, singleLine(look.text));
                 ui.close();
@@ -5167,15 +5246,18 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             const groove = self.style(ui, .segmented, .idle);
             const separator = self.style(ui, .segmented_separator, .idle);
             var width = groove.padding.total(.x) + separator.size[0] * @as(f32, @floatFromInt(labels.len -| 1));
-            for (labels) |segment_label| {
-                var widest: f32 = 0;
-                inline for (.{ Part.segment, Part.segment_selected }) |part| {
-                    const look = self.style(ui, part, .idle);
-                    widest = @max(widest, look.padding.total(.x) + ui.measureText(segment_label, singleLine(look.text))[0]);
-                }
-                width += widest;
-            }
+            for (labels) |segment_label| width += self.segmentWidth(ui, segment_label);
             return width;
+        }
+
+        /// A segment's width whether or not it is selected.
+        fn segmentWidth(self: Self, ui: *Ui, segment_label: []const u8) f32 {
+            var widest: f32 = 0;
+            inline for (.{ Part.segment, Part.segment_selected }) |part| {
+                const look = self.style(ui, part, .idle);
+                widest = @max(widest, look.padding.total(.x) + ui.measureText(segment_label, singleLine(look.text))[0]);
+            }
+            return widest;
         }
 
         pub const NumberStepperOptions = struct {

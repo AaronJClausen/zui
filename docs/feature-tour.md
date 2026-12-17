@@ -2368,7 +2368,10 @@ shows its value in a bubble, and `ticks` marks each step. Tabs,
 segmented controls, radio groups and enum dropdowns label each tag from
 its identifier, or from `.labels`, a `zui_widgets.TagLabels(Enum)` with
 a field for every tag, so a catalog can translate each and a tag left
-without a label is a compile error.
+without a label is a compile error. A `controlColumn` lines up the
+controls of labeled rows: each ends on one edge, in a slot as wide as
+the column's widest control, so a stepper and a switch line up and a
+change of value moves nothing.
 
 `src/ui/booking.zig`
 
@@ -2388,12 +2391,13 @@ fn booking(app: *App, ui: *Ui) void {
     _ = widgets.slider(ui, .of("budget"), &app.budget, .{ .min = 40, .max = 240, .step = 20, .ticks = true });
 
     const stay = widgets.groupBox(ui, .of("stay"), "Stay", .{});
-    widgets.labeledRow(ui, "Nights");
+    const column = widgets.controlColumn(ui, .of("stay.controls"));
+    column.row(ui, "Nights", .{});
     _ = widgets.numberStepper(ui, .of("nights"), &app.nights, .{ .min = 1, .max = 30, .unit = "nights", .label = "Nights" });
-    ui.close();
-    widgets.labeledRowWith(ui, "Breakfast", .{ .description = "Served from 7 to 10.", .divider_above = true });
+    column.endRow(ui);
+    column.row(ui, "Breakfast", .{ .description = "Served from 7 to 10.", .divider_above = true });
     _ = widgets.toggle(ui, .of("breakfast"), "", &app.breakfast, .{ .label = "Breakfast" });
-    ui.close();
+    column.endRow(ui);
     stay.end(ui);
 
     _ = widgets.textField(ui, .of("email"), &app.email, .{

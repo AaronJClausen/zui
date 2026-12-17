@@ -7916,7 +7916,7 @@ color adjustment the tokens were resolved for.
 | `dropdown`, `dropdownEnum` | `*usize`, any enum | changed |
 | `choiceIndex`, `choice` | `*usize`, any enum | changed |
 | `disclosure` | `*bool` | toggled |
-| `label`, `labelWith`, `labeledRow`, `labeledRowWith` | nothing | nothing |
+| `label`, `labelWith`, `labeledRow`, `labeledRowWith`, `controlColumn` | nothing | nothing |
 | `banner` | nothing | `.{ acted, dismissed }` |
 | `badge`, `badgeCount`, `readout`, `spinner`, `skeleton`, `progressBar` | nothing | nothing |
 | `emptyState` | nothing | its action chosen |
@@ -7991,22 +7991,31 @@ help or its error below it, an icon at its start and a unit at its end;
 `accent`), and `labeledRowWith` a row's description, the inset divider
 that parts the rows of a list on one card, an `id` for the row's
 rectangle, and `control_below`, which stacks the control under the label
-for a row without the room to hold it beside. A dragged slider shows its
-value in a bubble above the thumb and may tick each step; the dropdown
-checks its selected option and, given `wraps_label` and a width other
-than `.fit`, wraps the label it shows onto lines. A dropdown's field
-prefers the width of its widest option (`.fit` becomes `fitPreferring`
-of it, with its padding and chevron), so it keeps one width whichever
-option is chosen; in less room, or at a `.fixed` width or a `max` below
-it, the field narrows to the room and its label is an `.ellipsis` text,
-cut with "…", unless it wraps; the disclosure's chevron turns through
-`Tokens.motion.disclosure`, a pressed button shrinks through
-`motion.press` and a checkbox's mark grows in through `motion.check`,
-each landing at once under reduced motion. A skin draws icons through an
-optional `zuiIcon(name) ?zui.design.IconGlyph`, which `DesignSkin`
-answers from `Tokens.icon`. A component's own indicator without one
-falls back to the skin's glyph; an icon with no glyph to fall back to,
-such as one the application asked for, is not drawn and is counted in
+for a row without the room to hold it beside. `controlColumn` opens
+labeled rows whose controls end on one edge: each row's control sits at
+the end of a slot as wide as the widest control of the column was in the
+last frame (kept in `ui.state`, so nothing is allocated), within the
+room beside the labels, and the column's `room` is that room, for a
+`choice`. A control's width there is its own widest state's, so a change
+of value moves nothing: a segment is as wide as it is selected or not,
+whichever is wider, and a control that grows takes only its content's
+width, so a slider or a text field is given a width of its own. A
+dragged slider shows its value in a bubble above the thumb and may tick
+each step; the dropdown checks its selected option and, given
+`wraps_label` and a width other than `.fit`, wraps the label it shows
+onto lines. A dropdown's field prefers the width of its widest option
+(`.fit` becomes `fitPreferring` of it, with its padding and chevron), so
+it keeps one width whichever option is chosen; in less room, or at a
+`.fixed` width or a `max` below it, the field narrows to the room and
+its label is an `.ellipsis` text, cut with "…", unless it wraps; the
+disclosure's chevron turns through `Tokens.motion.disclosure`, a pressed
+button shrinks through `motion.press` and a checkbox's mark grows in
+through `motion.check`, each landing at once under reduced motion. A
+skin draws icons through an optional
+`zuiIcon(name) ?zui.design.IconGlyph`, which `DesignSkin` answers from
+`Tokens.icon`. A component's own indicator without one falls back to the
+skin's glyph; an icon with no glyph to fall back to, such as one the
+application asked for, is not drawn and is counted in
 `Diagnostics.missing_icons`, which is not a failure.
 
 What floats over the page is declared after what it floats beside. A

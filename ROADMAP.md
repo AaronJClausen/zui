@@ -184,7 +184,7 @@ last package has landed.
 | `11-polish:78-balanced-padding` | `core/zui_design/`, `core/zui_widgets/`, `SPEC.md` | | |
 | `11-polish:79-steady-dropdown-width` | `core/zui_widgets/` | | built, waiting on the owner's review: the field prefers its widest option (`Sizing.fitPreferring`) and shrinks with the room, its label an `.ellipsis` text; `counts` to be measured |
 | `11-polish:81-choice-by-count` | `core/zui_widgets/`, `core/zui_appearance/`, `apps/tour/`, `plugins/zui/`, `examples/template/` | `11-polish:79-steady-dropdown-width` | built, waiting on the owner's review of the limit (4, 5 or 6 options) in the tour's Settings |
-| `11-polish:82-sibling-input-sizes` | `core/src/`, `core/zui_widgets/`, `apps/tour/` | `11-polish:79-steady-dropdown-width`, `11-polish:81-choice-by-count` | |
+| `11-polish:82-sibling-input-sizes` | `core/src/`, `core/zui_widgets/`, `apps/tour/` | `11-polish:79-steady-dropdown-width`, `11-polish:81-choice-by-count` | built, waiting on the owner's review: `controlColumn` in the tour's Settings, each group's controls ending on one edge |
 | `11-polish:80-dropdown-window` | `core/zui_widgets/`, `apps/review/` | `11-polish:79-steady-dropdown-width` | |
 | `11-polish:83-date-range-shapes` | `core/zui_widgets_data/`, `core/zui_widgets/` | `16-defects:85-steady-snapping` | waiting on the owner's review: the band's height, fade and borders, in the review's `Calendar` range previews |
 | `11-polish:85-today-marker` | `core/zui_widgets_data/`, `core/zui_widgets/` | `11-polish:83-date-range-shapes` | waiting on the owner's review: the ring, fill and both treatments in the review's `Calendar` `today_*` previews |

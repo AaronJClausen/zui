@@ -405,6 +405,11 @@ fn declareInputsWith(widgets: anytype, ui: *Ui, scope: zui.Id) void {
     widgets.labeledRowWith(ui, "row", .{ .description = "described", .divider_above = true });
     _ = widgets.button(ui, scope.child("sized_button"), "button", .{ .size = .large, .leading_icon = .check, .variant = .tonal });
     ui.close();
+    var column_index: usize = 0;
+    const column = widgets.controlColumn(ui, scope.child("column"));
+    column.row(ui, "column row", .{ .description = "aligned" });
+    _ = widgets.choiceIndex(ui, scope.child("column_choice"), &column_index, &.{ "one", "two" }, .{ .room = column.room });
+    column.endRow(ui);
     _ = widgets.slider(ui, scope.child("ticked_slider"), &settings.volume, .{ .step = 0.25, .ticks = true, .bubble = false });
     _ = widgets.textField(ui, scope.child("framed_field"), &settings.name, .{
         .label = "name",

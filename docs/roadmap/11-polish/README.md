@@ -26,7 +26,7 @@ and each is given its Grounding, Plan and Done when as it is taken.
 | `11-polish:79-steady-dropdown-width` A dropdown is as wide as its widest option | built, waiting on the owner's review of the tour's dropdowns at a wide and a narrow window; `counts` to be measured |
 | `11-polish:80-dropdown-window` A dropdown whose field is a window onto its options | not started; an experiment, waits on `11-polish:79-steady-dropdown-width` |
 | `11-polish:81-choice-by-count` A choice of few options is a segmented control | built, waiting on the owner's review of the limit (4, 5 or 6) in the tour's Settings |
-| `11-polish:82-sibling-input-sizes` Controls side by side share a width, and keep it | not started; waits on `11-polish:79-steady-dropdown-width` and `11-polish:81-choice-by-count` |
+| `11-polish:82-sibling-input-sizes` Controls side by side share a width, and keep it | built, waiting on the owner's review of the tour's Settings: each group's controls ending on one edge, none moving as its value changes |
 | `11-polish:83-date-range-shapes` A chosen range of dates is one seamless shape | built, waiting on the owner's review of the band's height, fade and borders |
 | `11-polish:85-today-marker` Today is marked so it reads as today | built, waiting on the owner's choice of mark in the review's `Calendar` `today_*` previews |
 | `11-polish:86-calendar-jumps` A calendar jumps to today, the selection and a range's ends | built, waiting on the owner's review of the jump row in the review's `Calendar` previews |

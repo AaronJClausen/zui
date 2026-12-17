@@ -18,6 +18,7 @@ has an example.
 | typed text | `textField`, `searchField`, on an `EditableText` |
 | places | `navigationList`, `tabs`, `breadcrumbs` |
 | grouping | `card`, `groupBox`, `labeledRow`, `disclosure`, `divider`, `scrollArea` |
+| a list of settings | `controlColumn`, its rows' controls ending on one edge at the widest's width; give a slider or a text field a width of its own |
 | a choice that interrupts | `dialog`, `popover`, `menu`, `contextMenu` |
 | news | `toasts` through `kit.notices`, `banner` for what stays |
 | waiting | `skeleton` for content, `progressBar` for known length, `spinner` |

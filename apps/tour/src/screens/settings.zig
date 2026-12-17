@@ -7,6 +7,9 @@ const Setting = zui_design.Setting;
 
 const section_list_width = 220;
 const zoom_step_button_width = 28;
+const zoom_value_button_width = 56;
+const settings_slider_width = 200;
+const profile_field_width = 240;
 const preview_emphases = [_]shared.Emphasis{ .accent, .success, .warning, .danger };
 const extra_vessels_step = 100;
 const stress_rings_step = 500;
@@ -162,29 +165,30 @@ pub fn Using(comptime kit: type) type {
             var changed = zui_appearance.of(widgets).panel(ui, appearance_id, appearance_settings, shell.appearance);
 
             const group = widgets.groupBox(ui, .of("settings.display"), shell.message(.settings_display, .{}), .{ .description = shell.message(.settings_display_description, .{}) });
+            const column = widgets.controlColumn(ui, .of("settings.display.controls"));
             var direction = tour.layoutDirection();
-            widgets.labeledRowWith(ui, shell.message(.settings_layout_direction, .{}), .{ .description = shell.message(.settings_layout_direction_description, .{}) });
-            if (widgets.choice(ui, .of("settings.direction"), &direction, .{ .label = shell.message(.settings_layout_direction, .{}), .labels = shell.tagLabels(@TypeOf(direction), "settings_direction_", "") })) {
+            column.row(ui, shell.message(.settings_layout_direction, .{}), .{ .description = shell.message(.settings_layout_direction_description, .{}) });
+            if (widgets.choice(ui, .of("settings.direction"), &direction, .{ .label = shell.message(.settings_layout_direction, .{}), .labels = shell.tagLabels(@TypeOf(direction), "settings_direction_", ""), .room = column.room })) {
                 tour.settings.layout_direction = direction;
                 shell.changeEnvironment(.{ .direction = direction });
             }
-            ui.close();
+            column.endRow(ui);
 
-            widgets.labeledRowWith(ui, shell.message(.settings_map_rendering, .{}), .{ .description = shell.message(.settings_map_rendering_description, .{}), .divider_above = true });
-            changed = widgets.choice(ui, map_rendering_id, &tour.screens.harbour_map.rendering, .{ .label = shell.message(.settings_map_rendering, .{}), .labels = shell.tagLabels(@TypeOf(tour.screens.harbour_map.rendering), "settings_map_rendering_", "") }) or changed;
-            ui.close();
+            column.row(ui, shell.message(.settings_map_rendering, .{}), .{ .description = shell.message(.settings_map_rendering_description, .{}), .divider_above = true });
+            changed = widgets.choice(ui, map_rendering_id, &tour.screens.harbour_map.rendering, .{ .label = shell.message(.settings_map_rendering, .{}), .labels = shell.tagLabels(@TypeOf(tour.screens.harbour_map.rendering), "settings_map_rendering_", ""), .room = column.room }) or changed;
+            column.endRow(ui);
 
-            widgets.labeledRowWith(ui, shell.message(.settings_zoom, .{}), .{ .description = shell.message(.settings_zoom_description, .{}), .divider_above = true });
+            column.row(ui, shell.message(.settings_zoom, .{}), .{ .description = shell.message(.settings_zoom_description, .{}), .divider_above = true });
             {
                 ui.open(.{ .layout = .{ .child_gap = 4, .child_alignment = .{ .y = .center } } });
                 defer ui.close();
                 const step_width: zui.Sizing = .fixed(zoom_step_button_width);
                 if (widgets.button(ui, .of("settings.zoom_out"), "-", .{ .variant = .secondary, .size = .small, .width = step_width })) tour.setZoom(tour.zoom - 0.1);
                 var zoom_bytes: [16]u8 = undefined;
-                if (widgets.button(ui, .of("settings.zoom_reset"), std.fmt.bufPrint(&zoom_bytes, "{d:.0}%", .{tour.zoom * 100}) catch shell.message(.settings_zoom, .{}), .{ .variant = .secondary, .size = .small })) tour.setZoom(1);
+                if (widgets.button(ui, .of("settings.zoom_reset"), std.fmt.bufPrint(&zoom_bytes, "{d:.0}%", .{tour.zoom * 100}) catch shell.message(.settings_zoom, .{}), .{ .variant = .secondary, .size = .small, .width = .fixed(zoom_value_button_width) })) tour.setZoom(1);
                 if (widgets.button(ui, .of("settings.zoom_in"), "+", .{ .variant = .secondary, .size = .small, .width = step_width })) tour.setZoom(tour.zoom + 0.1);
             }
-            ui.close();
+            column.endRow(ui);
             group.end(ui);
 
             preview(ui, shell);
@@ -242,31 +246,32 @@ pub fn Using(comptime kit: type) type {
                 changed = true;
             }
             const group = widgets.groupBox(ui, .of("settings.simulation"), shell.message(.settings_section_simulation, .{}), .{ .description = shell.message(.settings_simulation_description, .{}) });
-            widgets.labeledRowWith(ui, shell.message(.settings_scenario, .{}), .{ .description = shell.message(.settings_scenario_description, .{}) });
+            const column = widgets.controlColumn(ui, .of("settings.simulation.controls"));
+            column.row(ui, shell.message(.settings_scenario, .{}), .{ .description = shell.message(.settings_scenario_description, .{}) });
             var scenario: usize = snapshot.scenario_index;
             const scenario_names = messages_module.scenarioNames(shell.messages);
-            if (widgets.choiceIndex(ui, scenario_id, &scenario, &scenario_names, .{ .label = shell.message(.settings_scenario, .{}) })) {
+            if (widgets.choiceIndex(ui, scenario_id, &scenario, &scenario_names, .{ .label = shell.message(.settings_scenario, .{}), .room = column.room })) {
                 tour.restartPort(@intCast(scenario));
                 changed = true;
             }
-            ui.close();
-            widgets.labeledRowWith(ui, shell.message(.settings_speed, .{}), .{ .description = shell.message(.settings_speed_description, .{}), .divider_above = true });
+            column.endRow(ui);
+            column.row(ui, shell.message(.settings_speed, .{}), .{ .description = shell.message(.settings_speed_description, .{}), .divider_above = true });
             var speed: usize = @intFromEnum(snapshot.speed);
             const speed_labels = [_][]const u8{ shell.message(.settings_speed_paused, .{}), shell.message(.settings_speed_real_time, .{}), "10×", "30×", "120×" };
-            if (widgets.choiceIndex(ui, speed_id, &speed, &speed_labels, .{ .label = shell.message(.settings_speed, .{}) })) {
+            if (widgets.choiceIndex(ui, speed_id, &speed, &speed_labels, .{ .label = shell.message(.settings_speed, .{}), .room = column.room })) {
                 tour.port_feed.setSpeed(@enumFromInt(speed));
                 changed = true;
             }
-            ui.close();
+            column.endRow(ui);
             var conditions = tour.port_feed.conditions;
-            widgets.labeledRowWith(ui, shell.message(.settings_weather_severity, .{}), .{ .description = shell.message(.settings_weather_severity_description, .{}), .divider_above = true });
-            const weather_changed = widgets.slider(ui, weather_severity_id, &conditions.weather_severity_percent, .{ .min = 0, .max = kit.port.Conditions.most_weather_severity_percent, .step = conditions_step_percent, .label = shell.message(.settings_weather_severity, .{}) });
+            column.row(ui, shell.message(.settings_weather_severity, .{}), .{ .description = shell.message(.settings_weather_severity_description, .{}), .divider_above = true });
+            const weather_changed = widgets.slider(ui, weather_severity_id, &conditions.weather_severity_percent, .{ .min = 0, .max = kit.port.Conditions.most_weather_severity_percent, .step = conditions_step_percent, .width = .fitPreferring(settings_slider_width), .label = shell.message(.settings_weather_severity, .{}) });
             percentValue(ui, shell, conditions.weather_severity_percent);
-            ui.close();
-            widgets.labeledRowWith(ui, shell.message(.settings_traffic_volume, .{}), .{ .description = shell.message(.settings_traffic_volume_description, .{}), .divider_above = true });
-            const traffic_changed = widgets.slider(ui, traffic_id, &conditions.traffic_percent, .{ .min = 0, .max = kit.port.Conditions.most_traffic_percent, .step = conditions_step_percent, .label = shell.message(.settings_traffic_volume, .{}) });
+            column.endRow(ui);
+            column.row(ui, shell.message(.settings_traffic_volume, .{}), .{ .description = shell.message(.settings_traffic_volume_description, .{}), .divider_above = true });
+            const traffic_changed = widgets.slider(ui, traffic_id, &conditions.traffic_percent, .{ .min = 0, .max = kit.port.Conditions.most_traffic_percent, .step = conditions_step_percent, .width = .fitPreferring(settings_slider_width), .label = shell.message(.settings_traffic_volume, .{}) });
             percentValue(ui, shell, conditions.traffic_percent);
-            ui.close();
+            column.endRow(ui);
             if (weather_changed or traffic_changed) {
                 _ = tour.port_feed.setConditions(conditions);
                 changed = true;
@@ -357,16 +362,17 @@ pub fn Using(comptime kit: type) type {
             const widgets = shell.widgets;
             var changed = false;
             const group = widgets.groupBox(ui, .of("settings.profile"), shell.message(.settings_section_profile, .{}), .{ .description = shell.message(.settings_profile_description, .{}) });
-            widgets.labeledRowWith(ui, shell.message(.settings_name, .{}), .{});
-            changed = widgets.textField(ui, .of("settings.name"), &chosen.name, .{ .label = shell.message(.settings_name, .{}) }).changed or changed;
+            const column = widgets.controlColumn(ui, .of("settings.profile.controls"));
+            column.row(ui, shell.message(.settings_name, .{}), .{});
+            changed = widgets.textField(ui, .of("settings.name"), &chosen.name, .{ .label = shell.message(.settings_name, .{}), .width = .fixed(profile_field_width) }).changed or changed;
             widgets.avatar(ui, .of("settings.avatar"), .{ .name = chosen.name.slice(), .size = .small });
-            ui.close();
-            widgets.labeledRowWith(ui, shell.message(.settings_email, .{}), .{ .divider_above = true });
-            changed = widgets.textField(ui, .of("settings.email"), &chosen.email, .{ .label = shell.message(.settings_email, .{}) }).changed or changed;
-            ui.close();
-            widgets.labeledRowWith(ui, shell.message(.settings_role, .{}), .{ .description = shell.message(.settings_role_description, .{}), .divider_above = true });
-            changed = widgets.choice(ui, .of("settings.role"), &chosen.role, .{ .label = shell.message(.settings_role, .{}), .labels = shell.tagLabels(@TypeOf(chosen.role), "role_", "") }) or changed;
-            ui.close();
+            column.endRow(ui);
+            column.row(ui, shell.message(.settings_email, .{}), .{ .divider_above = true });
+            changed = widgets.textField(ui, .of("settings.email"), &chosen.email, .{ .label = shell.message(.settings_email, .{}), .width = .fixed(profile_field_width) }).changed or changed;
+            column.endRow(ui);
+            column.row(ui, shell.message(.settings_role, .{}), .{ .description = shell.message(.settings_role_description, .{}), .divider_above = true });
+            changed = widgets.choice(ui, .of("settings.role"), &chosen.role, .{ .label = shell.message(.settings_role, .{}), .labels = shell.tagLabels(@TypeOf(chosen.role), "role_", ""), .room = column.room }) or changed;
+            column.endRow(ui);
             group.end(ui);
             return changed;
         }
@@ -376,28 +382,29 @@ pub fn Using(comptime kit: type) type {
             const data = kit.zui_widgets_data.of(widgets);
             var changed = false;
             const group = widgets.groupBox(ui, .of("settings.notifications"), shell.message(.settings_section_notifications, .{}), .{ .description = shell.message(.settings_notifications_description, .{}) });
+            const column = widgets.controlColumn(ui, .of("settings.notifications.controls"));
             const delivery_labels = [_][]const u8{ shell.message(.settings_delivery_in_app, .{}), shell.message(.settings_delivery_desktop, .{}), shell.message(.settings_delivery_both, .{}), shell.message(.settings_delivery_none, .{}) };
             for (std.enums.values(shared.NotificationCategory), 0..) |category, index| {
                 const category_name = categoryName(shell, category);
-                widgets.labeledRowWith(ui, category_name, .{ .divider_above = index != 0 });
+                column.row(ui, category_name, .{ .divider_above = index != 0 });
                 var delivery: usize = @intFromEnum(chosen.delivery.get(category));
-                if (widgets.choiceIndex(ui, zui.Id.of("settings.delivery").indexedChild("category", index), &delivery, &delivery_labels, .{ .label = category_name })) {
+                if (widgets.choiceIndex(ui, zui.Id.of("settings.delivery").indexedChild("category", index), &delivery, &delivery_labels, .{ .label = category_name, .room = column.room })) {
                     chosen.delivery.set(category, @enumFromInt(delivery));
                     changed = true;
                 }
-                ui.close();
+                column.endRow(ui);
             }
-            widgets.labeledRowWith(ui, shell.message(.settings_quiet_hours, .{}), .{ .description = shell.message(.settings_quiet_hours_description, .{}), .divider_above = true });
+            column.row(ui, shell.message(.settings_quiet_hours, .{}), .{ .description = shell.message(.settings_quiet_hours_description, .{}), .divider_above = true });
             changed = data.timePicker(ui, .of("settings.quiet_from"), &chosen.quiet_from, .{ .label = shell.message(.settings_quiet_from, .{}) }) or changed;
             shell.label(ui, .caption, shell.message(.settings_quiet_to, .{}));
             changed = data.timePicker(ui, .of("settings.quiet_until"), &chosen.quiet_until, .{ .label = shell.message(.settings_quiet_until, .{}) }) or changed;
-            ui.close();
-            widgets.labeledRowWith(ui, "", .{ .divider_above = true });
+            column.endRow(ui);
+            column.row(ui, "", .{ .divider_above = true });
             if (widgets.button(ui, .of("settings.send_test"), shell.message(.settings_send_test, .{}), .{ .variant = .secondary, .size = .small })) {
                 _ = toasts.push(.{ .message = shell.message(.settings_test_notification, .{}) });
                 changed = true;
             }
-            ui.close();
+            column.endRow(ui);
             group.end(ui);
             return changed;
         }
@@ -419,19 +426,20 @@ pub fn Using(comptime kit: type) type {
             const depth_labels = [_][]const u8{ shell.message(.settings_unit_metres, .{}), shell.message(.settings_unit_feet, .{}) };
             const clock_labels = [_][]const u8{ shell.message(.settings_unit_port_time, .{}), shell.message(.settings_unit_utc, .{}) };
             const hours_labels = [_][]const u8{ shell.message(.settings_unit_twenty_four_hour, .{}), shell.message(.settings_unit_twelve_hour, .{}) };
-            changed = unitRow(ui, widgets, "Speed", shell.message(.settings_speed, .{}), shell.message(.settings_units_speed_description, .{}), false, &chosen.speed, &speed_labels) or changed;
-            changed = unitRow(ui, widgets, "Depth", shell.message(.settings_depth, .{}), shell.message(.settings_units_depth_description, .{}), true, &chosen.depth, &depth_labels) or changed;
-            changed = unitRow(ui, widgets, "Clock", shell.message(.settings_clock, .{}), shell.message(.settings_units_clock_description, .{}), true, &chosen.clock, &clock_labels) or changed;
-            changed = unitRow(ui, widgets, "Hours", shell.message(.settings_hours, .{}), shell.message(.settings_units_hours_description, .{}), true, &chosen.hours, &hours_labels) or changed;
+            const column = widgets.controlColumn(ui, .of("settings.units.controls"));
+            changed = unitRow(ui, column, "Speed", shell.message(.settings_speed, .{}), shell.message(.settings_units_speed_description, .{}), false, &chosen.speed, &speed_labels) or changed;
+            changed = unitRow(ui, column, "Depth", shell.message(.settings_depth, .{}), shell.message(.settings_units_depth_description, .{}), true, &chosen.depth, &depth_labels) or changed;
+            changed = unitRow(ui, column, "Clock", shell.message(.settings_clock, .{}), shell.message(.settings_units_clock_description, .{}), true, &chosen.clock, &clock_labels) or changed;
+            changed = unitRow(ui, column, "Hours", shell.message(.settings_hours, .{}), shell.message(.settings_units_hours_description, .{}), true, &chosen.hours, &hours_labels) or changed;
             group.end(ui);
             return changed;
         }
 
-        fn unitRow(ui: *Ui, widgets: kit.Widgets, comptime id_name: []const u8, name: []const u8, description: []const u8, divider_above: bool, value: anytype, labels: []const []const u8) bool {
-            widgets.labeledRowWith(ui, name, .{ .description = description, .divider_above = divider_above });
-            defer ui.close();
+        fn unitRow(ui: *Ui, column: kit.Widgets.ControlColumn, comptime id_name: []const u8, name: []const u8, description: []const u8, divider_above: bool, value: anytype, labels: []const []const u8) bool {
+            column.row(ui, name, .{ .description = description, .divider_above = divider_above });
+            defer column.endRow(ui);
             var selected: usize = @intFromEnum(value.*);
-            if (!widgets.choiceIndex(ui, .of("settings.units." ++ id_name), &selected, labels, .{ .label = name })) return false;
+            if (!column.widgets.choiceIndex(ui, .of("settings.units." ++ id_name), &selected, labels, .{ .label = name, .room = column.room })) return false;
             value.* = @enumFromInt(selected);
             return true;
         }
@@ -440,21 +448,22 @@ pub fn Using(comptime kit: type) type {
             const widgets = shell.widgets;
             var changed = false;
             const group = widgets.groupBox(ui, .of("settings.performance"), shell.message(.settings_section_performance, .{}), .{ .description = shell.message(.settings_performance_description, .{}) });
-            widgets.labeledRowWith(ui, shell.message(.settings_readout, .{}), .{ .description = shell.message(.settings_readout_description, .{}) });
-            changed = widgets.choice(ui, .of("settings.readout"), &tour.settings.performance_readout, .{ .label = shell.message(.settings_readout, .{}), .labels = shell.tagLabels(@TypeOf(tour.settings.performance_readout), "settings_readout_", "") }) or changed;
-            ui.close();
-            widgets.labeledRowWith(ui, shell.message(.live_mode, .{}), .{ .description = shell.message(.settings_live_mode_description, .{}), .divider_above = true });
+            const column = widgets.controlColumn(ui, .of("settings.performance.controls"));
+            column.row(ui, shell.message(.settings_readout, .{}), .{ .description = shell.message(.settings_readout_description, .{}) });
+            changed = widgets.choice(ui, .of("settings.readout"), &tour.settings.performance_readout, .{ .label = shell.message(.settings_readout, .{}), .labels = shell.tagLabels(@TypeOf(tour.settings.performance_readout), "settings_readout_", ""), .room = column.room }) or changed;
+            column.endRow(ui);
+            column.row(ui, shell.message(.live_mode, .{}), .{ .description = shell.message(.settings_live_mode_description, .{}), .divider_above = true });
             changed = widgets.toggle(ui, .of("settings.live"), "", &tour.live, .{ .label = shell.message(.live_mode, .{}) }) or changed;
-            ui.close();
-            widgets.labeledRowWith(ui, shell.message(.settings_refresh_each_second, .{}), .{ .description = shell.message(.settings_refresh_each_second_description, .{}), .divider_above = true });
+            column.endRow(ui);
+            column.row(ui, shell.message(.settings_refresh_each_second, .{}), .{ .description = shell.message(.settings_refresh_each_second_description, .{}), .divider_above = true });
             changed = widgets.toggle(ui, .of("settings.heartbeat"), "", &tour.heartbeat, .{ .label = shell.message(.settings_refresh_each_second, .{}) }) or changed;
-            ui.close();
-            widgets.labeledRowWith(ui, "", .{ .divider_above = true });
+            column.endRow(ui);
+            column.row(ui, "", .{ .divider_above = true });
             if (widgets.button(ui, .of("settings.open_performance"), shell.message(.settings_open_performance, .{}), .{ .variant = .secondary, .size = .small })) {
                 tour.performance_open = true;
                 changed = true;
             }
-            ui.close();
+            column.endRow(ui);
             group.end(ui);
             return changed;
         }
@@ -488,25 +497,26 @@ pub fn Using(comptime kit: type) type {
 
             const stress = &tour.settings.stress;
             const group = widgets.groupBox(ui, .of("settings.stress"), shell.message(.settings_stress_title, .{}), .{ .description = shell.message(.settings_stress_description, .{}) });
-            widgets.labeledRowWith(ui, shell.message(.settings_extra_vessels, .{}), .{ .description = shell.message(.settings_extra_vessels_description, .{}) });
-            changed = widgets.slider(ui, extra_vessels_id, &stress.extra_vessels, .{ .min = 0, .max = shared.Stress.most_extra_vessels, .step = extra_vessels_step, .label = shell.message(.settings_extra_vessels, .{}) }) or changed;
+            const column = widgets.controlColumn(ui, .of("settings.stress.controls"));
+            column.row(ui, shell.message(.settings_extra_vessels, .{}), .{ .description = shell.message(.settings_extra_vessels_description, .{}) });
+            changed = widgets.slider(ui, extra_vessels_id, &stress.extra_vessels, .{ .min = 0, .max = shared.Stress.most_extra_vessels, .step = extra_vessels_step, .width = .fitPreferring(settings_slider_width), .label = shell.message(.settings_extra_vessels, .{}) }) or changed;
             ui.open(.{ .layout = .{ .sizing = .{ .width = .fixed(stress_value_width) }, .child_alignment = .{ .x = .end } } });
             shell.print(ui, .caption, "{d}", .{stress.extra_vessels});
             ui.close();
-            ui.close();
-            widgets.labeledRowWith(ui, shell.message(.settings_range_rings, .{}), .{ .description = shell.message(.settings_range_rings_description, .{}), .divider_above = true });
-            changed = widgets.slider(ui, stress_rings_id, &stress.range_rings, .{ .min = 0, .max = shared.Stress.most_range_rings, .step = stress_rings_step, .label = shell.message(.settings_range_rings, .{}) }) or changed;
+            column.endRow(ui);
+            column.row(ui, shell.message(.settings_range_rings, .{}), .{ .description = shell.message(.settings_range_rings_description, .{}), .divider_above = true });
+            changed = widgets.slider(ui, stress_rings_id, &stress.range_rings, .{ .min = 0, .max = shared.Stress.most_range_rings, .step = stress_rings_step, .width = .fitPreferring(settings_slider_width), .label = shell.message(.settings_range_rings, .{}) }) or changed;
             ui.open(.{ .layout = .{ .sizing = .{ .width = .fixed(stress_value_width) }, .child_alignment = .{ .x = .end } } });
             shell.print(ui, .caption, "{d}", .{stress.range_rings});
             ui.close();
-            ui.close();
-            widgets.labeledRowWith(ui, "", .{ .divider_above = true });
+            column.endRow(ui);
+            column.row(ui, "", .{ .divider_above = true });
             if (widgets.button(ui, open_harbour_map_id, shell.message(.settings_open_harbour_map, .{}), .{ .variant = .secondary, .size = .small })) shell.requestScreen(.harbour_map);
             if (widgets.button(ui, stress_reset_id, shell.message(.settings_back_to_normal, .{}), .{ .variant = .secondary, .size = .small, .disabled = !stress.active() })) {
                 stress.* = .{};
                 changed = true;
             }
-            ui.close();
+            column.endRow(ui);
             group.end(ui);
             return changed;
         }
