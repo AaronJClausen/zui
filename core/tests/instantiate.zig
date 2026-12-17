@@ -189,6 +189,8 @@ fn declareWidgetsWith(widgets: anytype, ui: *Ui, scope: zui.Id) void {
     ui.close();
     _ = widgets.disclosure(ui, scope.child("disclosure"), "disclosure", &expanded);
     _ = widgets.dropdown(ui, scope.child("dropdown"), &choice, &.{ "a", "b" }, .{});
+    _ = widgets.dropdown(ui, scope.child("window_dropdown"), &choice, &.{ "a", "b" }, .{ .style = .window, .treatment = .drum });
+    _ = widgets.slidingColumn(ui, scope.child("sliding_column"), &choice, &.{ "a", "b" }, .{ .treatment = .band });
     _ = widgets.slider(ui, scope.child("slider"), &settings.retries, .{ .max = 10 });
     var selection: zui_widgets.Lasso = .{};
     _ = widgets.lasso(ui, scope.child("settings"), &selection);

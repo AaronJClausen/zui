@@ -2152,3 +2152,260 @@ test "a slider's filled and empty tracks meet at the thumb's center, behind it, 
         try testing.expect(filled.x + filled.width > thumb.x and empty.x < thumb.x + thumb.width);
     }
 }
+
+const Windowed = struct {
+    const id: zui.Id = .of("windowed");
+    const labels = [_][]const u8{ "Hourly", "Daily", "Weekly", "Monthly", "Yearly" };
+    choice: usize = 2,
+    changes: usize = 0,
+    alignment: zui.Alignment2 = .{ .x = .center, .y = .center },
+    treatment: zui_widgets.ColumnTreatment = .fade,
+
+    fn declare(app: *Windowed, ui: *Ui) void {
+        ui.open(.{ .layout = .{ .sizing = .grow_both, .child_alignment = app.alignment } });
+        defer ui.close();
+        if (widgets.dropdown(ui, id, &app.choice, &labels, .{ .label = "Repeat", .style = .window, .treatment = app.treatment })) app.changes += 1;
+    }
+
+    fn column() zui.Id {
+        return id.child("column");
+    }
+
+    fn row(index: usize) zui.Id {
+        return column().indexedChild("option", index);
+    }
+
+    fn middleOf(rect: zui.Rect) f32 {
+        return rect.y + rect.height / 2;
+    }
+
+    /// How far the middle of `index`'s row lies from the field's middle.
+    fn rowOffset(frame: *const Ui.Frame, index: usize) !f32 {
+        const field = frame.rectOf(id) orelse return error.NoField;
+        const shown = frame.rectOf(row(index)) orelse return error.NoRow;
+        return middleOf(shown) - middleOf(field);
+    }
+
+    fn opened(fixture: *Fixture(Ui), app: *Windowed) !*const Ui.Frame {
+        _ = try fixture.driver.frame(app, declare, &.{});
+        _ = try fixture.driver.frame(app, declare, &.{});
+        _ = try fixture.driver.click(app, declare, id);
+        return fixture.driver.frame(app, declare, &.{});
+    }
+
+    /// Pressed on the column's middle, moved `distance` down over a
+    /// sixth of a second and held still before the release, so it does
+    /// not coast.
+    fn slowDrag(fixture: *Fixture(Ui), app: *Windowed, distance: f32) !*const Ui.Frame {
+        const driver = &fixture.driver;
+        const start = try driver.pointOn(column(), .{ 0.5, 0.5 });
+        const pressed: zui.Pointer = .{ .id = .mouse, .kind = .mouse, .position = start, .at = driver.now, .buttons = .of(&.{.primary}) };
+        _ = try driver.frame(app, declare, &.{ .{ .pointer_move = .{ .pointer = mouse(driver, start) } }, .{ .pointer_down = .{ .pointer = pressed } } });
+        const steps = 10;
+        for (1..steps + 1) |step| {
+            var moved = pressed;
+            moved.position[1] = start[1] + distance * @as(f32, @floatFromInt(step)) / steps;
+            moved.at = driver.now;
+            _ = try driver.frame(app, declare, &.{.{ .pointer_move = .{ .pointer = moved } }});
+        }
+        for (0..12) |_| _ = try driver.frame(app, declare, &.{});
+        const end: [2]f32 = .{ start[0], start[1] + distance };
+        return driver.frame(app, declare, &.{.{ .pointer_up = .{ .pointer = mouse(driver, end) } }});
+    }
+
+    fn settled(fixture: *Fixture(Ui), app: *Windowed) !*const Ui.Frame {
+        for (0..90) |_| _ = try fixture.driver.frame(app, declare, &.{});
+        return fixture.driver.frame(app, declare, &.{});
+    }
+};
+
+test "a window dropdown opens with its selected option over the field, as wide as the field, and the rows around it in view" {
+    var fixture: Fixture(Ui) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    var app: Windowed = .{};
+    const frame = try Windowed.opened(&fixture, &app);
+    const field = frame.rectOf(Windowed.id).?;
+    const window = frame.rectOf(Windowed.column()).?;
+    const row_height = frame.rectOf(Windowed.row(2)).?.height;
+    try testing.expectApproxEqAbs(0, try Windowed.rowOffset(frame, 2), 0.01);
+    try testing.expectApproxEqAbs(-row_height, try Windowed.rowOffset(frame, 1), 0.01);
+    try testing.expectApproxEqAbs(row_height, try Windowed.rowOffset(frame, 3), 0.01);
+    try testing.expectApproxEqAbs(field.x, window.x, 0.01);
+    try testing.expectApproxEqAbs(field.width, window.width, 0.01);
+    try testing.expectApproxEqAbs(5 * row_height, window.height, 0.01);
+    try testing.expect(frame.rectOf(Windowed.id.indexedChild("option", 0)) == null);
+    try testing.expectEqual(0, app.changes);
+}
+
+test "a window dropdown's arrow keys slide the column to rest on the next option, and Enter chooses it" {
+    var fixture: Fixture(Ui) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    var app: Windowed = .{};
+    _ = try Windowed.opened(&fixture, &app);
+    var frame = try fixture.driver.pressKeys(&app, Windowed.declare, &.{.down});
+    const sliding = try Windowed.rowOffset(frame, 3);
+    try testing.expect(sliding > 0.5);
+    frame = try Windowed.settled(&fixture, &app);
+    try testing.expectApproxEqAbs(0, try Windowed.rowOffset(frame, 3), 0.01);
+    try testing.expectEqual(2, app.choice);
+
+    _ = try fixture.driver.pressKeys(&app, Windowed.declare, &.{ .down, .up, .end });
+    frame = try Windowed.settled(&fixture, &app);
+    try testing.expectApproxEqAbs(0, try Windowed.rowOffset(frame, 4), 0.01);
+    _ = try fixture.driver.pressKeys(&app, Windowed.declare, &.{.enter});
+    frame = try fixture.driver.frame(&app, Windowed.declare, &.{});
+    try testing.expectEqual(4, app.choice);
+    try testing.expectEqual(1, app.changes);
+    try testing.expect(frame.rectOf(Windowed.column()) == null);
+    try testing.expect(fixture.ui.focused(Windowed.id));
+}
+
+test "a window dropdown's column follows the wheel a row a notch and comes to rest on an option" {
+    var fixture: Fixture(Ui) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    var app: Windowed = .{};
+    var frame = try Windowed.opened(&fixture, &app);
+    const row_height = frame.rectOf(Windowed.row(2)).?.height;
+    const over = try fixture.driver.pointOn(Windowed.column(), .{ 0.5, 0.5 });
+    _ = try fixture.driver.frame(&app, Windowed.declare, &.{.{ .wheel = .{ .position = over, .delta = .{ 0, -row_height * 1.2 }, .at = fixture.driver.now } }});
+    frame = try Windowed.settled(&fixture, &app);
+    try testing.expectApproxEqAbs(0, try Windowed.rowOffset(frame, 1), 0.01);
+    _ = try fixture.driver.pressKeys(&app, Windowed.declare, &.{.enter});
+    try testing.expectEqual(1, app.choice);
+}
+
+test "a window dropdown's column follows a drag, rests on the option nearest where it was let go, and a click on a row chooses it" {
+    var fixture: Fixture(Ui) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    var app: Windowed = .{};
+    var frame = try Windowed.opened(&fixture, &app);
+    const row_height = frame.rectOf(Windowed.row(2)).?.height;
+    frame = try Windowed.slowDrag(&fixture, &app, -1.3 * row_height);
+    try testing.expectEqual(2, app.choice);
+    frame = try Windowed.settled(&fixture, &app);
+    try testing.expectApproxEqAbs(0, try Windowed.rowOffset(frame, 3), 0.01);
+    try testing.expect(frame.rectOf(Windowed.column()) != null);
+
+    _ = try fixture.driver.click(&app, Windowed.declare, Windowed.row(1));
+    frame = try fixture.driver.frame(&app, Windowed.declare, &.{});
+    try testing.expectEqual(1, app.choice);
+    try testing.expectEqual(1, app.changes);
+    try testing.expect(frame.rectOf(Windowed.column()) == null);
+}
+
+test "Escape closes a window dropdown and keeps its choice" {
+    var fixture: Fixture(Ui) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    var app: Windowed = .{};
+    _ = try Windowed.opened(&fixture, &app);
+    _ = try fixture.driver.pressKeys(&app, Windowed.declare, &.{ .down, .escape });
+    const frame = try fixture.driver.frame(&app, Windowed.declare, &.{});
+    try testing.expectEqual(2, app.choice);
+    try testing.expectEqual(0, app.changes);
+    try testing.expect(frame.rectOf(Windowed.column()) == null);
+    try testing.expect(fixture.ui.focused(Windowed.id));
+}
+
+test "a window dropdown at the top or bottom edge opens as a list, and at the left or right edge as a window over its field" {
+    var fixture: Fixture(Ui) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    for ([_]zui.Alignment{ .start, .end }) |vertical| {
+        var app: Windowed = .{ .alignment = .{ .x = .center, .y = vertical } };
+        const frame = try Windowed.opened(&fixture, &app);
+        try testing.expect(frame.rectOf(Windowed.column()) == null);
+        try testing.expect(frame.rectOf(Windowed.id.indexedChild("option", 2)) != null);
+        _ = try fixture.driver.pressKeys(&app, Windowed.declare, &.{.escape});
+    }
+    for ([_]zui.Alignment{ .start, .end }) |horizontal| {
+        var app: Windowed = .{ .alignment = .{ .x = horizontal, .y = .center } };
+        const frame = try Windowed.opened(&fixture, &app);
+        const field = frame.rectOf(Windowed.id).?;
+        const window = frame.rectOf(Windowed.column()).?;
+        try testing.expectApproxEqAbs(field.x, window.x, 0.01);
+        try testing.expectApproxEqAbs(field.width, window.width, 0.01);
+        try testing.expectApproxEqAbs(0, try Windowed.rowOffset(frame, 2), 0.01);
+        _ = try fixture.driver.pressKeys(&app, Windowed.declare, &.{.escape});
+    }
+}
+
+test "a window dropdown with room for one row either side of its field shows three" {
+    var fixture: Fixture(Ui) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    var app: Windowed = .{};
+    var frame = try Windowed.opened(&fixture, &app);
+    const row_height = frame.rectOf(Windowed.row(2)).?.height;
+    _ = try fixture.driver.pressKeys(&app, Windowed.declare, &.{.escape});
+    fixture.driver.viewport[1] = 3.5 * row_height;
+    frame = try Windowed.opened(&fixture, &app);
+    try testing.expectApproxEqAbs(3 * row_height, frame.rectOf(Windowed.column()).?.height, 0.01);
+}
+
+test "under reduced motion a window dropdown's column moves at once" {
+    var fixture: Fixture(Ui) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    inline for (comptime std.enums.values(zui_widgets.ColumnTreatment)) |treatment| {
+        var app: Windowed = .{ .treatment = treatment };
+        _ = try fixture.driver.frame(&app, Windowed.declare, &.{.{ .environment = .{ .reduced_motion = true } }});
+        _ = try Windowed.opened(&fixture, &app);
+        var frame = try fixture.driver.pressKeys(&app, Windowed.declare, &.{.down});
+        try testing.expectApproxEqAbs(0, try Windowed.rowOffset(frame, 3), 0.01);
+        const over = try fixture.driver.pointOn(Windowed.column(), .{ 0.5, 0.5 });
+        const row_height = frame.rectOf(Windowed.row(3)).?.height;
+        _ = try fixture.driver.frame(&app, Windowed.declare, &.{.{ .wheel = .{ .position = over, .delta = .{ 0, row_height * 0.8 }, .at = fixture.driver.now } }});
+        frame = try fixture.driver.frame(&app, Windowed.declare, &.{});
+        try testing.expectApproxEqAbs(0, try Windowed.rowOffset(frame, 4), 0.01);
+        _ = try fixture.driver.pressKeys(&app, Windowed.declare, &.{.escape});
+    }
+}
+
+/// The share of the window's surface laid over `index`'s row, which fades
+/// it; 0 where none is.
+fn veilOver(frame: *const Ui.Frame, index: usize) !f32 {
+    const row = frame.rectOf(Windowed.row(index)) orelse return error.NoRow;
+    var share: f32 = 0;
+    for (frame.commands()) |command| {
+        if (command.payload != .rectangle or !std.meta.eql(command.bounds, row)) continue;
+        share = @as(f32, @floatFromInt(command.payload.rectangle.color.a)) / 255;
+    }
+    return share;
+}
+
+test "each treatment of a sliding column fades its rows by their distance from the middle" {
+    var fixture: Fixture(Ui) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const Expected = struct { zui_widgets.ColumnTreatment, f32, f32 };
+    for ([_]Expected{ .{ .fade, 1.0 / 3.0, 2.0 / 3.0 }, .{ .drum, 1 - @cos(std.math.pi / 6.0), 0.5 }, .{ .band, 0, 0.5 } }) |expected| {
+        var app: Windowed = .{ .treatment = expected[0] };
+        const frame = try Windowed.opened(&fixture, &app);
+        errdefer std.debug.print("{t}\n", .{expected[0]});
+        try testing.expectApproxEqAbs(expected[1], try veilOver(frame, 1), 0.01);
+        try testing.expectApproxEqAbs(expected[1], try veilOver(frame, 3), 0.01);
+        try testing.expectApproxEqAbs(expected[2], try veilOver(frame, 0), 0.01);
+        try testing.expectApproxEqAbs(expected[2], try veilOver(frame, 4), 0.01);
+        _ = try fixture.driver.pressKeys(&app, Windowed.declare, &.{.escape});
+    }
+}
+
+test "a drum's sliding column swings past the option it comes to rest on" {
+    var fixture: Fixture(Ui) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    var app: Windowed = .{ .treatment = .drum };
+    _ = try Windowed.opened(&fixture, &app);
+    _ = try fixture.driver.pressKeys(&app, Windowed.declare, &.{.down});
+    var passed = false;
+    for (0..60) |_| {
+        const frame = try fixture.driver.frame(&app, Windowed.declare, &.{});
+        if (try Windowed.rowOffset(frame, 3) < -0.5) passed = true;
+    }
+    try testing.expect(passed);
+}

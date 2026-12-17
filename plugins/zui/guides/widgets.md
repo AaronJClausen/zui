@@ -13,7 +13,8 @@ has an example.
 | on or off | `toggle` for at once, `checkbox` for in a form |
 | one of a few or many | `choice` over an enum, `choiceIndex` over labels: segments for four options or fewer whose labels fit, else a dropdown |
 | one of a few, always shown | `segmented`, `radioGroup` |
-| one of many, always a list | `dropdown`, `dropdownEnum`, as wide as the widest option, its label cut with "…" in less room |
+| one of many, always a list | `dropdown`, `dropdownEnum`, as wide as the widest option, its label cut with "…" in less room; `.style = .window` slides the options behind the field instead (an experiment) |
+| a wheel of values, such as hours | `slidingColumn`, the column a window dropdown slides |
 | a number | `slider`, `numberStepper` |
 | typed text | `textField`, `searchField`, on an `EditableText` |
 | places | `navigationList`, `tabs`, `breadcrumbs` |

@@ -7967,6 +7967,7 @@ color adjustment the tokens were resolved for.
 | `slider` | any integer or float | changed |
 | `textField`, `textArea` | `*EditableText` | `.{ changed, submitted }` |
 | `dropdown`, `dropdownEnum` | `*usize`, any enum | changed |
+| `slidingColumn` | `*usize`, the option in its middle | a `ColumnOutcome`: moved, chosen or cancelled |
 | `choiceIndex`, `choice` | `*usize`, any enum | changed |
 | `disclosure` | `*bool` | toggled |
 | `label`, `labelWith`, `labeledRow`, `labeledRowWith`, `controlColumn` | nothing | nothing |
@@ -8060,15 +8061,31 @@ onto lines. A dropdown's field prefers the width of its widest option
 (`.fit` becomes `fitPreferring` of it, with its padding and chevron), so
 it keeps one width whichever option is chosen; in less room, or at a
 `.fixed` width or a `max` below it, the field narrows to the room and
-its label is an `.ellipsis` text, cut with "…", unless it wraps; the
-disclosure's chevron turns through `Tokens.motion.disclosure`, a pressed
-button shrinks through `motion.press` and a checkbox's mark grows in
-through `motion.check`, each landing at once under reduced motion. A
-skin draws icons through an optional
-`zuiIcon(name) ?zui.design.IconGlyph`, which `DesignSkin` answers from
-`Tokens.icon`. A component's own indicator without one falls back to the
-skin's glyph; an icon with no glyph to fall back to, such as one the
-application asked for, is not drawn and is counted in
+its label is an `.ellipsis` text, cut with "…", unless it wraps. Its
+`style`, `.list` by default, may be `.window`: the open options are then
+one column behind the field, which is a window onto it, the selected
+option in the field and up to two rows above and below it, each fading
+with its distance from the field; the arrow keys, Page Up, Page Down,
+Home, End, the wheel and a drag slide the column, which comes to rest on
+an option, Enter, Space or a click on a row chooses, and Escape closes.
+Where the screen has no room for a row above and below the field, it
+opens as a list. That column is `slidingColumn`, on its own a window
+`2 * reach + 1` rows tall over `*usize` and the labels; its
+`ColumnTreatment` is `fade` (an ease-out, rows fading evenly), `drum` (a
+spring that swings past its rest, rows fading faster and shrinking where
+transforms are drawn) or `band` (an ease in and out, rows fading only at
+the window's ends), each timed and paced by `dropdown_popup`'s motion,
+`Tokens.motion.popover_enter`, and so landing at once where reduced
+motion drops its pace. A row fades under a veil of the popup's surface
+rather than in its own color, so the contrast audit reads its label as
+designed; the disclosure's chevron turns through
+`Tokens.motion.disclosure`, a pressed button shrinks through
+`motion.press` and a checkbox's mark grows in through `motion.check`,
+each landing at once under reduced motion. A skin draws icons through an
+optional `zuiIcon(name) ?zui.design.IconGlyph`, which `DesignSkin`
+answers from `Tokens.icon`. A component's own indicator without one
+falls back to the skin's glyph; an icon with no glyph to fall back to,
+such as one the application asked for, is not drawn and is counted in
 `Diagnostics.missing_icons`, which is not a failure.
 
 What floats over the page is declared after what it floats beside. A

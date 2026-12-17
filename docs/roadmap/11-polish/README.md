@@ -24,7 +24,7 @@ and each is given its Grounding, Plan and Done when as it is taken.
 | `11-polish:77-alignment-pass` Every part aligned at every setting | not started; waits on `16-defects:81-stepper-glyph-centering`, `16-defects:84-mirrored-tour` and `16-defects:85-steady-snapping` |
 | `11-polish:78-balanced-padding` A container's padding is balanced on its two axes | built, waiting on the owner's review of the review's `GroupBox` sheets and the tour's command palette headings |
 | `11-polish:79-steady-dropdown-width` A dropdown is as wide as its widest option | built, waiting on the owner's review of the tour's dropdowns at a wide and a narrow window; `counts` to be measured |
-| `11-polish:80-dropdown-window` A dropdown whose field is a window onto its options | not started; an experiment, waits on `11-polish:79-steady-dropdown-width` |
+| `11-polish:80-dropdown-window` A dropdown whose field is a window onto its options | built, waiting on the owner's choice of treatment: `fade`, `drum` or `band`, the review's `SlidingColumn` previews |
 | `11-polish:81-choice-by-count` A choice of few options is a segmented control | built, waiting on the owner's review of the limit (4, 5 or 6) in the tour's Settings |
 | `11-polish:82-sibling-input-sizes` Controls side by side share a width, and keep it | built, waiting on the owner's review of the tour's Settings: each group's controls ending on one edge, none moving as its value changes |
 | `11-polish:83-date-range-shapes` A chosen range of dates is one seamless shape | built, waiting on the owner's review of the band's height, fade and borders |

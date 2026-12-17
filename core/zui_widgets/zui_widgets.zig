@@ -1116,7 +1116,11 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
                 .text_field_trailing => skin.styled(.text_field_trailing, state),
                 .dropdown => sized(skin.styled(.dropdown, state), .{ 0, medium_height }),
                 .dropdown_indicator => sized(withGlyph(skin.styled(.dropdown_indicator, state), "v"), .{ small_icon, 0 }),
-                .dropdown_popup => skin.lifted(.dropdown_popup, state, .floating),
+                .dropdown_popup => panel: {
+                    var panel = skin.lifted(.dropdown_popup, state, .floating);
+                    panel.motion = .{ .tween = tokens.motion.popover_enter };
+                    break :panel panel;
+                },
                 .dropdown_option => skin.listItem(.dropdown_option, state, .dropdown_popup),
                 .dropdown_option_selected => skin.listItem(.dropdown_option_selected, state, .dropdown_popup),
                 .dropdown_check => sized(skin.styled(.dropdown_check, state), .{ small_icon, 0 }),
@@ -1961,8 +1965,48 @@ pub const keyboard_scroll_step = 40;
 /// last page stays in sight on the next.
 pub const page_share = 0.9;
 const scrollbar_idle_seconds = 0.8;
+/// Rows a dropdown's window shows above and below the field, where the
+/// screen has room for them.
+const window_greatest_reach = 2;
+/// A drum's row at the window's edge is drawn at this scale.
+const drum_least_scale = 0.8;
+/// Below 1, so a drum's spring swings past its rest and back.
+const drum_damping_ratio = 0.6;
+/// A drum settles in this many times the design's popover time.
+const drum_settling_share = 2;
 const most_crumbs_shown = 4;
 const collapsed_crumbs_glyph = "…";
+
+/// The motion a `slidingColumn` of `treatment` comes to rest by, timed
+/// and paced as `base`.
+fn columnMotion(base: Motion, treatment: ColumnTreatment) Motion {
+    const seconds: f32, const pace: zui.motion.Pace = switch (base) {
+        .none => return .none,
+        .tween => |tween| .{ tween.duration, tween.pace },
+        .spring => |spring| .{ spring.settlingSeconds(), spring.pace },
+    };
+    return switch (treatment) {
+        .fade => .{ .tween = .{ .duration = seconds, .easing = .ease_out, .pace = pace } },
+        .drum => .{ .spring = .settlingIn(seconds * drum_settling_share, drum_damping_ratio, pace) },
+        .band => .{ .tween = .{ .duration = seconds, .easing = .ease_in_out, .pace = pace } },
+    };
+}
+
+/// How strongly a `slidingColumn` draws a row `distance` rows from its
+/// middle, from 1 at full strength to 0, not drawn.
+fn columnRowStrength(treatment: ColumnTreatment, distance: f32, reach: f32) f32 {
+    const share = @min(distance / (reach + 1), 1);
+    return switch (treatment) {
+        .fade => 1 - share,
+        .drum => @cos(share * std.math.pi / 2.0),
+        .band => std.math.clamp(reach + 0.5 - distance, 0, 1),
+    };
+}
+
+fn drumScale(distance: f32, reach: f32) f32 {
+    const share = @min(distance / (reach + 1), 1);
+    return 1 - (1 - drum_least_scale) * share * share;
+}
 
 /// `color` with its alpha scaled by `share`, in any context's color type.
 pub inline fn faded(color: anytype, share: f32) @TypeOf(color) {
@@ -2988,6 +3032,41 @@ const Designed = struct {
 
 /// The parts `DesignSkin` draws and the roles and tiers each takes from the design, as `zui_design.auditPaddingBalance` reads them.
 pub const DesignedParts = Designed;
+
+/// How a dropdown shows its options once opened.
+pub const DropdownStyle = enum {
+    /// A list under the field.
+    list,
+    /// One column sliding behind the field, which is a window onto it, the
+    /// chosen option in the field; a list where the screen has no room for a
+    /// row above and below the field.
+    window,
+};
+
+/// How a `slidingColumn` slides to rest and fades its rows with their
+/// distance from its middle.
+pub const ColumnTreatment = enum {
+    /// Eases out to rest; the rows fade evenly with distance.
+    fade,
+    /// Springs past its rest and back; the rows fade faster with distance
+    /// and shrink, as on a turning drum, where the context draws transforms.
+    drum,
+    /// Eases in and out; the rows keep their strength but at the window's
+    /// ends, where they fade in and out.
+    band,
+};
+
+/// What a `slidingColumn` did this frame.
+pub const ColumnOutcome = enum {
+    none,
+    /// A key, the wheel or a drag moved another option to the middle.
+    moved,
+    /// Enter, Space or a click chose the middle option; a click first moves
+    /// the option it hit there.
+    chosen,
+    /// Escape.
+    cancelled,
+};
 
 /// How much a button stands out: `primary` for the one main action,
 /// `tertiary` unfilled until hovered, `danger` for one that destroys.
@@ -4173,9 +4252,18 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             /// Wraps a label wider than the control; needs a width other than
             /// `.fit`.
             wraps_label: bool = false,
+            style: DropdownStyle = .list,
+            /// How `.window`'s column slides and fades.
+            treatment: ColumnTreatment = .fade,
         };
 
-        const Popup = struct { open: bool };
+        const Popup = struct {
+            open: bool,
+            as_window: bool,
+            window_reach: u8,
+            /// The option in the window's middle, chosen by Enter.
+            highlighted: usize,
+        };
 
         /// A button showing `labels[selected.*]` that opens a list of `labels`;
         /// returns true when one is chosen into `selected`.
@@ -4188,7 +4276,17 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 popup.open = false;
             } else if (ui.clicked(id)) {
                 popup.open = !popup.open;
-                if (popup.open and selected.* < labels.len) ui.requestFocus(id.indexedChild("option", selected.*));
+                if (popup.open) {
+                    const reach = if (options.style == .window) self.windowReach(ui, id, labels.len) else null;
+                    popup.as_window = reach != null;
+                    popup.window_reach = reach orelse 0;
+                    popup.highlighted = @min(selected.*, labels.len -| 1);
+                    if (popup.as_window) {
+                        ui.requestFocus(windowColumnId(id));
+                    } else if (selected.* < labels.len) {
+                        ui.requestFocus(id.indexedChild("option", selected.*));
+                    }
+                }
             } else if (popup.open) {
                 if (ui.clicked(backdrop_id)) popup.open = false;
                 if (ui.keyPressed(.escape) or ui.dismissed(id.child("popup"))) {
@@ -4208,6 +4306,22 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 if (ui.keyPressed(.up) and selected.* > 0) selected.* = @min(selected.*, labels.len) - 1;
                 changed = selected.* != previous;
             }
+
+            // Declared before the field, which it floats over, so the field
+            // shows an option chosen in it this frame.
+            if (popup.open and popup.as_window) switch (self.declareWindow(ui, id, backdrop_id, popup, selected.*, labels, options)) {
+                .chosen => {
+                    changed = selected.* != popup.highlighted;
+                    selected.* = popup.highlighted;
+                    popup.open = false;
+                    ui.requestFocus(id);
+                },
+                .cancelled => {
+                    popup.open = false;
+                    ui.requestFocus(id);
+                },
+                .none, .moved => {},
+            };
 
             const state = stateOf(ui, id, options.disabled);
             const look = self.style(ui, .dropdown, state);
@@ -4244,20 +4358,226 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             self.icon(ui, .chevron_down, indicator);
             ui.close();
 
-            if (popup.open) self.declarePopup(ui, id, backdrop_id, selected.*, labels);
+            if (popup.open and !popup.as_window) self.declarePopup(ui, id, backdrop_id, selected.*, labels);
             return changed;
+        }
+
+        fn declareBackdrop(ui: *Ui, backdrop_id: zui.Id, layer: i16) void {
+            const viewport = ui.viewport();
+            ui.box(.{
+                .id = backdrop_id,
+                .interactive = true,
+                .floating = .{ .attach_to = .root, .z = layer },
+                .layout = .{ .sizing = .{ .width = .fixed(viewport[0]), .height = .fixed(viewport[1]) } },
+            });
+        }
+
+        fn windowColumnId(dropdown_id: zui.Id) zui.Id {
+            return dropdown_id.child("column");
+        }
+
+        /// The most rows, up to `window_greatest_reach`, that fit above and
+        /// below the field's middle on the screen, or null where not even
+        /// one does.
+        fn windowReach(self: Self, ui: *const Ui, id: zui.Id, count: usize) ?u8 {
+            const field = ui.rectOf(id) orelse return null;
+            const row_height = self.style(ui, .dropdown_option, .idle).size[1];
+            const middle = field.y + field.height / 2;
+            const room = @min(middle, ui.viewport()[1] - middle);
+            const most: usize = @min(window_greatest_reach, count -| 1);
+            const least: usize = @min(1, most);
+            var reach = most + 1;
+            while (reach > least) {
+                reach -= 1;
+                if ((@as(f32, @floatFromInt(reach)) + 0.5) * row_height <= room) return @intCast(reach);
+            }
+            return null;
+        }
+
+        fn declareWindow(self: Self, ui: *Ui, id: zui.Id, backdrop_id: zui.Id, popup: *Popup, selected: usize, labels: []const []const u8, options: DropdownOptions) ColumnOutcome {
+            const list = self.style(ui, .dropdown_popup, .idle);
+            declareBackdrop(ui, backdrop_id, list.layer);
+            const field_width = if (ui.rectOf(id)) |rect| rect.width else 0;
+            const effects = overlayEffects(list, 1, .{ 0.5, 0.5 });
+            ui.open(.{
+                .id = id.child("popup"),
+                .effects = effectsOrNull(&effects),
+                .focus_scope = true,
+                .semantics = .{ .role = .group, .actions = .initOne(.dismiss) },
+                .floating = .{ .attach_to = .{ .element = id }, .anchor = .center_left, .attach_point = .center_left, .z = list.layer +| 1 },
+                .decoration = overlayDecorationOf(list),
+                .layout = .{ .sizing = .{ .width = .fixed(field_width) } },
+            });
+            const outcome = self.slidingColumn(ui, windowColumnId(id), &popup.highlighted, labels, .{
+                .label = options.label,
+                .reach = popup.window_reach,
+                .width = .grow,
+                .treatment = options.treatment,
+                .selected = selected,
+            });
+            ui.close();
+            return outcome;
+        }
+
+        pub const SlidingColumnOptions = struct {
+            label: []const u8 = "",
+            /// Rows in view above and below the middle one.
+            reach: usize = 2,
+            /// `.fit` is as wide as the widest label.
+            width: zui.Sizing = .fit,
+            treatment: ColumnTreatment = .fade,
+            /// The option drawn in the selected option's look.
+            selected: ?usize = null,
+        };
+
+        const ColumnMotion = struct {
+            /// Where the column was drawn: the option at the middle, between
+            /// two while it moves.
+            shown: f32,
+            /// Names a fresh rest motion each time the pointer or the wheel
+            /// lets the column go, so it starts from where it was let go.
+            releases: u32,
+            follows_pointer: bool,
+        };
+
+        /// A window `2 * reach + 1` rows tall onto `labels` as one column,
+        /// `middle.*` at rest in its middle. The arrow keys, Page Up, Page
+        /// Down, Home, End, the wheel and a drag move the column, which comes
+        /// to rest on an option through the motion of `dropdown_popup`, and
+        /// lands at once under reduced motion. The wheel and a drag need
+        /// `Config.features.gestures`.
+        ///
+        /// ```zig
+        /// switch (widgets.slidingColumn(ui, .of("hour"), &app.hour, &hour_labels, .{ .label = "Hour" })) {
+        ///     .chosen => app.picking = false,
+        ///     .none, .moved, .cancelled => {},
+        /// }
+        /// ```
+        pub fn slidingColumn(self: Self, ui: *Ui, id: zui.Id, middle: *usize, labels: []const []const u8, options: SlidingColumnOptions) ColumnOutcome {
+            const row_look = self.style(ui, .dropdown_option, .idle);
+            const row_height = @max(row_look.size[1], 1);
+            const reach: f32 = @floatFromInt(options.reach);
+            const last = labels.len -| 1;
+            const motion = ui.state(id, ColumnMotion);
+            const was_declared = ui.rectOf(id) != null;
+            if (!was_declared) {
+                motion.follows_pointer = false;
+                motion.releases +%= 1;
+            }
+            middle.* = @min(middle.*, last);
+            const before = middle.*;
+            var outcome: ColumnOutcome = .none;
+
+            var activated_by_key = false;
+            if (ui.focused(id)) for (ui.keyEvents()) |key_event| switch (key_event.key) {
+                .down => middle.* = @min(middle.* + 1, last),
+                .up => middle.* -|= 1,
+                .page_down => middle.* = @min(middle.* + @max(options.reach, 1), last),
+                .page_up => middle.* -|= @max(options.reach, 1),
+                .home => middle.* = 0,
+                .end => middle.* = last,
+                .enter, .numpad_enter, .space => activated_by_key = true,
+                .escape => outcome = .cancelled,
+                else => {},
+            };
+
+            var moved_by_pointer = false;
+            if (comptime Ui.features.gestures) if (ui.manipulation(id)) |moved| {
+                motion.shown = std.math.clamp(motion.shown - moved.translation[1] / row_height, 0, @as(f32, @floatFromInt(last)));
+                motion.follows_pointer = true;
+                moved_by_pointer = true;
+                middle.* = @intFromFloat(@round(motion.shown));
+            };
+
+            if (ui.clicked(id) and outcome == .none) {
+                if (!activated_by_key) if (rowAtPointer(ui, id, motion.shown, row_height, last)) |row| {
+                    middle.* = row;
+                };
+                outcome = .chosen;
+            }
+
+            const column_motion = columnMotion(self.style(ui, .dropdown_popup, .idle).motion, options.treatment);
+            const let_go = motion.follows_pointer and !moved_by_pointer and !ui.pressed(id);
+            if (let_go) {
+                motion.follows_pointer = false;
+                motion.releases +%= 1;
+                _ = animate(ui, id.indexedChild("rest", motion.releases), f32, motion.shown, column_motion);
+            }
+            const shown = if (motion.follows_pointer) motion.shown else animate(ui, id.indexedChild("rest", motion.releases), f32, @floatFromInt(middle.*), column_motion);
+            motion.shown = shown;
+            if (outcome == .none and middle.* != before) outcome = .moved;
+
+            var width = options.width;
+            if (width.rule == .fit) {
+                var widest_label: f32 = 0;
+                for (labels) |option_label| widest_label = @max(widest_label, ui.measureText(option_label, row_look.text)[0]);
+                width.amount = @max(width.amount, widest_label + row_look.padding.total(.x));
+            }
+            const list = self.style(ui, .dropdown_popup, .idle);
+            ui.open(.{
+                .id = id,
+                .focusable = true,
+                .cursor = .pointer,
+                .gestures = .{ .pan = .vertical },
+                .clip = .both,
+                .semantics = .{ .role = .list_box, .label = options.label, .value = .{ .text = if (labels.len != 0) labels[middle.*] else "" } },
+                .decoration = .{ .border = if (focusShown(ui, id)) row_look.focus_ring else null, .corner_radius = list.corner_radius, .corner_shape = list.corner_shape },
+                .layout = .{ .sizing = .{ .width = width, .height = .fixed((2 * reach + 1) * row_height) } },
+            });
+            const lens = self.style(ui, .dropdown_option, .hovered);
+            ui.box(.{
+                .floating = .{ .anchor = .center_left, .attach_point = .center_left, .z = 0, .capture = false, .clip = .target },
+                .decoration = decorationOf(Ui, lens, false),
+                .layout = .{ .sizing = .{ .width = .grow, .height = .fixed(row_height) } },
+            });
+            const nearest_first = @max(@floor(shown - reach - 1), 0);
+            const first: usize = @intFromFloat(nearest_first);
+            const beyond: usize = @min(@as(usize, @intFromFloat(@max(@ceil(shown + reach + 1), 0))) + 1, labels.len);
+            for (first..beyond) |index| {
+                const distance = @abs(@as(f32, @floatFromInt(index)) - shown);
+                const strength = columnRowStrength(options.treatment, distance, reach);
+                if (strength <= 0) continue;
+                const is_selected = options.selected == index;
+                const look = self.style(ui, if (is_selected) .dropdown_option_selected else .dropdown_option, .idle);
+                const scale = if (Ui.draws_transforms and options.treatment == .drum) drumScale(distance, reach) else 1;
+                const effects: Ui.Effects = .{ .transform = if (scale != 1) .{ .scale = @splat(scale) } else null };
+                ui.open(.{
+                    .id = id.indexedChild("option", index),
+                    .effects = effectsOrNull(&effects),
+                    .floating = .{ .offset = .{ 0, (reach + @as(f32, @floatFromInt(index)) - shown) * row_height }, .z = 0, .capture = false, .clip = .target },
+                    .semantics = .{ .role = .option, .label = labels[index], .state = .{ .selected = index == middle.* } },
+                    .layout = .{
+                        .sizing = .{ .width = .grow, .height = .fixed(row_height) },
+                        .padding = .{ .left = look.padding.left, .right = look.padding.right },
+                        .child_alignment = .{ .y = .center },
+                    },
+                });
+                ui.text(labels[index], singleLine(look.text));
+                // Laid over the text rather than fading its color, so the
+                // contrast audit reads the label as the design draws it.
+                if (strength < 1) if (list.background) |surface| ui.box(.{
+                    .floating = .{ .z = 0, .capture = false, .clip = .target },
+                    .decoration = .{ .background = faded(surface, 1 - strength) },
+                    .layout = .{ .sizing = .grow_both },
+                });
+                ui.close();
+            }
+            ui.close();
+            return outcome;
+        }
+
+        fn rowAtPointer(ui: *const Ui, id: zui.Id, shown: f32, row_height: f32, last: usize) ?usize {
+            const local = ui.pointerLocal(id) orelse return null;
+            const rect = ui.rectOf(id) orelse return null;
+            if (local[1] < 0 or local[1] >= rect.height) return null;
+            const row = @round(shown + (local[1] - rect.height / 2) / row_height);
+            return @min(@as(usize, @intFromFloat(@max(row, 0))), last);
         }
 
         fn declarePopup(self: Self, ui: *Ui, id: zui.Id, backdrop_id: zui.Id, selected: usize, labels: []const []const u8) void {
             const list = self.style(ui, .dropdown_popup, .idle);
             const backdrop_layer = list.layer;
-            const viewport = ui.viewport();
-            ui.box(.{
-                .id = backdrop_id,
-                .interactive = true,
-                .floating = .{ .attach_to = .root, .z = backdrop_layer },
-                .layout = .{ .sizing = .{ .width = .fixed(viewport[0]), .height = .fixed(viewport[1]) } },
-            });
+            declareBackdrop(ui, backdrop_id, backdrop_layer);
             const button_width = if (ui.rectOf(id)) |rect| rect.width else 0;
             const effects = overlayEffects(list, 1, .{ 0.5, 0.5 });
             ui.open(.{
@@ -4308,6 +4628,9 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 labels: ?TagLabels(Enum) = null,
                 /// As `DropdownOptions.wraps_label`.
                 wraps_label: bool = false,
+                style: DropdownStyle = .list,
+                /// As `DropdownOptions.treatment`.
+                treatment: ColumnTreatment = .fade,
             };
         }
 
@@ -4327,7 +4650,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             inline for (tags, 0..) |tag, index| {
                 if (@intFromEnum(value.*) == tag.value) selected = index;
             }
-            if (!self.dropdown(ui, id, &selected, &labels, .{ .disabled = options.disabled, .label = options.label, .width = options.width, .wraps_label = options.wraps_label })) return false;
+            if (!self.dropdown(ui, id, &selected, &labels, .{ .disabled = options.disabled, .label = options.label, .width = options.width, .wraps_label = options.wraps_label, .style = options.style, .treatment = options.treatment })) return false;
             inline for (tags, 0..) |tag, index| {
                 if (index == selected) value.* = @enumFromInt(tag.value);
             }
@@ -7536,6 +7859,28 @@ pub const previews = struct {
         }
     };
 
+    pub const SlidingColumn = struct {
+        pub const Content = struct { treatment: ColumnTreatment };
+
+        pub const zuiPreviews = .{
+            .fade = Content{ .treatment = .fade },
+            .drum = Content{ .treatment = .drum },
+            .band = Content{ .treatment = .band },
+        };
+
+        const Picked = struct { index: usize, started: bool };
+
+        pub fn declare(widgets: anytype, ui: anytype, content: Content) void {
+            const id: zui.Id = .of("preview.sliding_column");
+            const picked = ui.state(id.child("picked"), Picked);
+            if (!picked.started) picked.* = .{ .index = 2, .started = true };
+            const panel = widgets.style(ui, .dropdown_popup, .idle);
+            ui.open(.{ .decoration = .{ .background = panel.background, .corner_radius = panel.corner_radius, .corner_shape = panel.corner_shape } });
+            _ = widgets.slidingColumn(ui, id, &picked.index, &.{ "Hourly", "Daily", "Weekly", "Monthly", "Yearly" }, .{ .label = "Repeat", .treatment = content.treatment, .selected = 2 });
+            ui.close();
+        }
+    };
+
     pub const RadioGroup = struct {
         pub const Room = enum { single, double, family_suite };
         pub const Content = struct { selected: Room, direction: zui.Direction = .top_to_bottom };
@@ -7909,7 +8254,7 @@ pub const previews = struct {
     };
 
     pub const containers = .{ Card, Divider, ScrollArea, GroupBox, Tabs, NavigationList, Breadcrumbs };
-    pub const inputs = .{ Label, LabeledRow, Disclosure, Button, Checkbox, Slider, TextField, Dropdown, RadioGroup, Segmented, NumberStepper, SearchField, IconButton, Link, Chip, Toggle };
+    pub const inputs = .{ Label, LabeledRow, Disclosure, Button, Checkbox, Slider, TextField, Dropdown, SlidingColumn, RadioGroup, Segmented, NumberStepper, SearchField, IconButton, Link, Chip, Toggle };
     pub const overlays = .{ Tooltip, Menu, Popover, Dialog, Toasts };
     pub const feedback = .{ Banner, Badge, Readout, Spinner, Skeleton, ProgressBar, EmptyState };
     pub const media = .{ Avatar, AvatarStack, AsyncImage };

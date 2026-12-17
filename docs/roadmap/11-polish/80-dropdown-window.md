@@ -8,7 +8,7 @@ it sits there, with smooth slide and fade transitions.
 **Grounding** (at `e9467fb3`, from the owner's review of the tour on
 2026-12-14).
 
-- `dropdown` (`core/zui_widgets/zui_widgets.zig:4058`) opens a popup
+- `dropdown` (`core/zui_widgets/zui_widgets.zig:4270`) opens a popup
   list attached under its field; `zui_motion` and the core's springs
   (`core/src/motion.zig`) give the movement, under reduced motion
   landing at once.
@@ -28,13 +28,30 @@ it sits there, with smooth slide and fade transitions.
 
 **Done when.**
 
-- [ ] `Driver` tests cover opening, moving by key, wheel and drag,
+- [x] `Driver` tests cover opening, moving by key, wheel and drag,
   choosing, escaping, and opening near each edge of the window
 - [ ] the owner has chosen a treatment in the review
-- [ ] under reduced motion it moves at once
+- [x] under reduced motion it moves at once
 
 **Waits for** `11-polish:79-steady-dropdown-width`.
 
 **Spec.** §19.2, §19.9.
 
-**Status.** Not started.
+**Status.** Built, waiting on the owner's choice of treatment in the
+review. `DropdownOptions.style` (and `DropdownEnumOptions.style`) is
+`.list` or `.window`; `.window` opens `slidingColumn`, a reusable
+`zui_widgets` function over `*usize` and labels that
+`11-polish:89-time-entry`'s `.columns` can call, floating over the field
+with up to two rows either side (fewer, then a list, where the screen
+has no room). The keys, the wheel and a drag (with `features.gestures`)
+slide it, it rests on an option through `dropdown_popup`'s motion, now
+`Tokens.motion.popover_enter`, Enter, Space or a click chooses, and
+Escape closes. Rows fade under a veil of the popup's surface, so the
+contrast audit reads their labels as designed. The three treatments,
+`ColumnTreatment` `fade`, `drum` and `band`, are the review's
+`zui_widgets.previews.SlidingColumn` previews of those names; the owner
+picks one (or keeps the option), and the others go. Ten `Driver` tests
+in `core/zui_widgets/inputs_tests.zig` cover opening, keys, the wheel, a
+slow drag, a click on a row, Escape, each edge, a three-row window, each
+treatment's fade, the drum's overshoot and every treatment landing at
+once under reduced motion.

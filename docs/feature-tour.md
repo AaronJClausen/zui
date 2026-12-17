@@ -2383,7 +2383,15 @@ a field for every tag, so a catalog can translate each and a tag left
 without a label is a compile error. A `controlColumn` lines up the
 controls of labeled rows: each ends on one edge, in a slot as wide as
 the column's widest control, so a stepper and a switch line up and a
-change of value moves nothing.
+change of value moves nothing. A dropdown given `.style = .window`, as
+in
+`widgets.dropdownEnum(ui, .of("repeat"), &app.repeat, .{ .style = .window })`,
+opens as one column sliding behind its field, the selected option in the
+field and its neighbours fading above and below; the arrow keys, the
+wheel and a drag slide it to rest on an option, Enter or a click
+chooses, and near the screen's top or bottom it opens as a list. Its
+`.treatment`, `fade`, `drum` or `band`, is still an experiment; the
+column alone is `slidingColumn`.
 
 `src/ui/booking.zig`
 
