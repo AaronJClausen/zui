@@ -666,6 +666,165 @@ test "a fit dropdown in a column narrower than its widest option shrinks to the 
     }
 }
 
+fn Counted(comptime count: usize) type {
+    var names: [count][]const u8 = undefined;
+    var values: [count]u8 = undefined;
+    for (&names, &values, 0..) |*name, *value, index| {
+        name.* = std.fmt.comptimePrint("option_{d}", .{index});
+        value.* = index;
+    }
+    return @Enum(u8, .exhaustive, &names, &values);
+}
+
+const WordyPlan = enum { everything_included_forever, nothing_included_ever, only_what_you_ask_for, whatever_comes_next };
+
+fn Choosing(comptime Enum: type) type {
+    return struct {
+        const id: zui.Id = .of("choosing");
+        selected: Enum = @enumFromInt(0),
+        room: ?f32 = null,
+        column: f32 = 700,
+        most_segments: usize = Widgets.choice_most_segments,
+
+        fn declare(app: *@This(), ui: *Ui) void {
+            ui.open(.{ .layout = .{ .sizing = .{ .width = .fixed(app.column) } } });
+            defer ui.close();
+            _ = widgets.choice(ui, id, &app.selected, .{ .room = app.room, .most_segments = app.most_segments });
+        }
+
+        fn settle(app: *@This(), fixture: *Fixture(Ui)) !*const Ui.Frame {
+            _ = try fixture.driver.frame(app, declare, &.{});
+            return fixture.driver.frame(app, declare, &.{});
+        }
+
+        fn isSegments(frame: *const Ui.Frame) bool {
+            return frame.rectOf(id.indexedChild("segment", 0)) != null;
+        }
+    };
+}
+
+test "a choice of up to four options is segments and of more a dropdown, whichever is selected" {
+    var fixture: Fixture(Ui) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    inline for (2..8) |count| {
+        const Enum = Counted(count);
+        var app: Choosing(Enum) = .{};
+        for (std.enums.values(Enum)) |tag| {
+            app.selected = tag;
+            const frame = try app.settle(&fixture);
+            try testing.expectEqual(count <= 4, Choosing(Enum).isSegments(frame));
+        }
+    }
+}
+
+test "a choice's limit on segments is its own field" {
+    var fixture: Fixture(Ui) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    inline for (.{ 5, 6, 7 }) |count| {
+        var app: Choosing(Counted(count)) = .{ .most_segments = 6 };
+        try testing.expectEqual(count <= 6, Choosing(Counted(count)).isSegments(try app.settle(&fixture)));
+    }
+}
+
+test "a choice whose labels do not fit as segments in its room is a dropdown, whichever is selected" {
+    var fixture: Fixture(Ui) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    var roomy: Choosing(WordyPlan) = .{ .room = std.math.inf(f32) };
+    const frame = try roomy.settle(&fixture);
+    try testing.expect(Choosing(WordyPlan).isSegments(frame));
+    const segments_width = frame.rectOf(Choosing(WordyPlan).id).?.width;
+
+    for (std.enums.values(WordyPlan)) |plan| {
+        var snug: Choosing(WordyPlan) = .{ .selected = plan, .room = segments_width * 2 };
+        try testing.expect(Choosing(WordyPlan).isSegments(try snug.settle(&fixture)));
+        var tight: Choosing(WordyPlan) = .{ .selected = plan, .room = segments_width / 2 };
+        try testing.expect(!Choosing(WordyPlan).isSegments(try tight.settle(&fixture)));
+    }
+}
+
+test "a choice in a narrow column is a dropdown that shrinks to the column, and segments in a wide one" {
+    var fixture: Fixture(Ui) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const Three = Counted(3);
+    var wide: Choosing(Three) = .{ .column = 700, .room = 700 };
+    try testing.expect(Choosing(Three).isSegments(try wide.settle(&fixture)));
+    const narrow: f32 = 100;
+    var app: Choosing(Three) = .{ .column = narrow, .room = narrow };
+    for (std.enums.values(Three)) |tag| {
+        app.selected = tag;
+        const frame = try app.settle(&fixture);
+        try testing.expect(!Choosing(Three).isSegments(frame));
+        try testing.expect(frame.rectOf(Choosing(Three).id).?.width <= narrow);
+    }
+}
+
+test "a choice without a given room takes what the viewport leaves, and holds its form as the selection changes" {
+    var fixture: Fixture(Ui) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const Three = Counted(3);
+    var app: Choosing(Three) = .{};
+    try testing.expect(Choosing(Three).isSegments(try app.settle(&fixture)));
+    fixture.driver.viewport = .{ 60, 600 };
+    for (std.enums.values(Three)) |tag| {
+        app.selected = tag;
+        try testing.expect(!Choosing(Three).isSegments(try app.settle(&fixture)));
+    }
+    fixture.driver.viewport = .{ 800, 600 };
+    for (std.enums.values(Three)) |tag| {
+        app.selected = tag;
+        try testing.expect(Choosing(Three).isSegments(try app.settle(&fixture)));
+    }
+}
+
+test "choosing a segment of a choice selects it" {
+    var fixture: Fixture(Ui) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const Three = Counted(3);
+    var app: Choosing(Three) = .{};
+    _ = try app.settle(&fixture);
+    _ = try fixture.driver.click(&app, Choosing(Three).declare, Choosing(Three).id.indexedChild("segment", 2));
+    try testing.expectEqual(@as(Three, @enumFromInt(2)), app.selected);
+}
+
+const IndexChoosing = struct {
+    const id: zui.Id = .of("index.choosing");
+    const labels = [_][]const u8{ "Hourly", "Daily", "Weekly", "Monthly", "Yearly" };
+    selected: usize = 1,
+    count: usize,
+
+    fn declare(app: *IndexChoosing, ui: *Ui) void {
+        _ = widgets.choiceIndex(ui, id, &app.selected, labels[0..app.count], .{ .label = "Frequency" });
+    }
+};
+
+test "a choice over an index is segments for up to four labels and a dropdown for more or for none" {
+    var fixture: Fixture(Ui) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    for (0..IndexChoosing.labels.len + 1) |count| {
+        var app: IndexChoosing = .{ .count = count };
+        _ = try fixture.driver.frame(&app, IndexChoosing.declare, &.{});
+        const frame = try fixture.driver.frame(&app, IndexChoosing.declare, &.{});
+        try testing.expectEqual(count != 0 and count <= 4, frame.rectOf(IndexChoosing.id.indexedChild("segment", 0)) != null);
+    }
+}
+
+test "choosing a segment of an index choice writes its index" {
+    var fixture: Fixture(Ui) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    var app: IndexChoosing = .{ .count = 3 };
+    _ = try fixture.driver.frame(&app, IndexChoosing.declare, &.{});
+    _ = try fixture.driver.click(&app, IndexChoosing.declare, IndexChoosing.id.indexedChild("segment", 2));
+    try testing.expectEqual(2, app.selected);
+}
+
 const Rooms = struct {
     const Room = enum { single, double, family_suite };
     const id: zui.Id = .of("room");

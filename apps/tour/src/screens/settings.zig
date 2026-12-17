@@ -164,14 +164,14 @@ pub fn Using(comptime kit: type) type {
             const group = widgets.groupBox(ui, .of("settings.display"), shell.message(.settings_display, .{}), .{ .description = shell.message(.settings_display_description, .{}) });
             var direction = tour.layoutDirection();
             widgets.labeledRowWith(ui, shell.message(.settings_layout_direction, .{}), .{ .description = shell.message(.settings_layout_direction_description, .{}) });
-            if (widgets.segmented(ui, .of("settings.direction"), &direction, .{ .label = shell.message(.settings_layout_direction, .{}), .labels = shell.tagLabels(@TypeOf(direction), "settings_direction_", "") })) {
+            if (widgets.choice(ui, .of("settings.direction"), &direction, .{ .label = shell.message(.settings_layout_direction, .{}), .labels = shell.tagLabels(@TypeOf(direction), "settings_direction_", "") })) {
                 tour.settings.layout_direction = direction;
                 shell.changeEnvironment(.{ .direction = direction });
             }
             ui.close();
 
             widgets.labeledRowWith(ui, shell.message(.settings_map_rendering, .{}), .{ .description = shell.message(.settings_map_rendering_description, .{}), .divider_above = true });
-            changed = widgets.segmented(ui, map_rendering_id, &tour.screens.harbour_map.rendering, .{ .label = shell.message(.settings_map_rendering, .{}), .labels = shell.tagLabels(@TypeOf(tour.screens.harbour_map.rendering), "settings_map_rendering_", "") }) or changed;
+            changed = widgets.choice(ui, map_rendering_id, &tour.screens.harbour_map.rendering, .{ .label = shell.message(.settings_map_rendering, .{}), .labels = shell.tagLabels(@TypeOf(tour.screens.harbour_map.rendering), "settings_map_rendering_", "") }) or changed;
             ui.close();
 
             widgets.labeledRowWith(ui, shell.message(.settings_zoom, .{}), .{ .description = shell.message(.settings_zoom_description, .{}), .divider_above = true });
@@ -245,7 +245,7 @@ pub fn Using(comptime kit: type) type {
             widgets.labeledRowWith(ui, shell.message(.settings_scenario, .{}), .{ .description = shell.message(.settings_scenario_description, .{}) });
             var scenario: usize = snapshot.scenario_index;
             const scenario_names = messages_module.scenarioNames(shell.messages);
-            if (widgets.dropdown(ui, scenario_id, &scenario, &scenario_names, .{ .label = shell.message(.settings_scenario, .{}) })) {
+            if (widgets.choiceIndex(ui, scenario_id, &scenario, &scenario_names, .{ .label = shell.message(.settings_scenario, .{}) })) {
                 tour.restartPort(@intCast(scenario));
                 changed = true;
             }
@@ -253,7 +253,7 @@ pub fn Using(comptime kit: type) type {
             widgets.labeledRowWith(ui, shell.message(.settings_speed, .{}), .{ .description = shell.message(.settings_speed_description, .{}), .divider_above = true });
             var speed: usize = @intFromEnum(snapshot.speed);
             const speed_labels = [_][]const u8{ shell.message(.settings_speed_paused, .{}), shell.message(.settings_speed_real_time, .{}), "10×", "30×", "120×" };
-            if (widgets.dropdown(ui, speed_id, &speed, &speed_labels, .{ .label = shell.message(.settings_speed, .{}) })) {
+            if (widgets.choiceIndex(ui, speed_id, &speed, &speed_labels, .{ .label = shell.message(.settings_speed, .{}) })) {
                 tour.port_feed.setSpeed(@enumFromInt(speed));
                 changed = true;
             }
@@ -365,7 +365,7 @@ pub fn Using(comptime kit: type) type {
             changed = widgets.textField(ui, .of("settings.email"), &chosen.email, .{ .label = shell.message(.settings_email, .{}) }).changed or changed;
             ui.close();
             widgets.labeledRowWith(ui, shell.message(.settings_role, .{}), .{ .description = shell.message(.settings_role_description, .{}), .divider_above = true });
-            changed = widgets.segmented(ui, .of("settings.role"), &chosen.role, .{ .label = shell.message(.settings_role, .{}), .labels = shell.tagLabels(@TypeOf(chosen.role), "role_", "") }) or changed;
+            changed = widgets.choice(ui, .of("settings.role"), &chosen.role, .{ .label = shell.message(.settings_role, .{}), .labels = shell.tagLabels(@TypeOf(chosen.role), "role_", "") }) or changed;
             ui.close();
             group.end(ui);
             return changed;
@@ -381,7 +381,7 @@ pub fn Using(comptime kit: type) type {
                 const category_name = categoryName(shell, category);
                 widgets.labeledRowWith(ui, category_name, .{ .divider_above = index != 0 });
                 var delivery: usize = @intFromEnum(chosen.delivery.get(category));
-                if (widgets.dropdown(ui, zui.Id.of("settings.delivery").indexedChild("category", index), &delivery, &delivery_labels, .{ .label = category_name })) {
+                if (widgets.choiceIndex(ui, zui.Id.of("settings.delivery").indexedChild("category", index), &delivery, &delivery_labels, .{ .label = category_name })) {
                     chosen.delivery.set(category, @enumFromInt(delivery));
                     changed = true;
                 }
@@ -431,7 +431,7 @@ pub fn Using(comptime kit: type) type {
             widgets.labeledRowWith(ui, name, .{ .description = description, .divider_above = divider_above });
             defer ui.close();
             var selected: usize = @intFromEnum(value.*);
-            if (!widgets.dropdown(ui, .of("settings.units." ++ id_name), &selected, labels, .{ .label = name })) return false;
+            if (!widgets.choiceIndex(ui, .of("settings.units." ++ id_name), &selected, labels, .{ .label = name })) return false;
             value.* = @enumFromInt(selected);
             return true;
         }
@@ -441,7 +441,7 @@ pub fn Using(comptime kit: type) type {
             var changed = false;
             const group = widgets.groupBox(ui, .of("settings.performance"), shell.message(.settings_section_performance, .{}), .{ .description = shell.message(.settings_performance_description, .{}) });
             widgets.labeledRowWith(ui, shell.message(.settings_readout, .{}), .{ .description = shell.message(.settings_readout_description, .{}) });
-            changed = widgets.segmented(ui, .of("settings.readout"), &tour.settings.performance_readout, .{ .label = shell.message(.settings_readout, .{}), .labels = shell.tagLabels(@TypeOf(tour.settings.performance_readout), "settings_readout_", "") }) or changed;
+            changed = widgets.choice(ui, .of("settings.readout"), &tour.settings.performance_readout, .{ .label = shell.message(.settings_readout, .{}), .labels = shell.tagLabels(@TypeOf(tour.settings.performance_readout), "settings_readout_", "") }) or changed;
             ui.close();
             widgets.labeledRowWith(ui, shell.message(.live_mode, .{}), .{ .description = shell.message(.settings_live_mode_description, .{}), .divider_above = true });
             changed = widgets.toggle(ui, .of("settings.live"), "", &tour.live, .{ .label = shell.message(.live_mode, .{}) }) or changed;

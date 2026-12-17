@@ -192,12 +192,12 @@ in `en`, in `en-XA`, where each message is accented, 40% longer and
 bracketed so that text cut short or joined from pieces shows, or in
 `ar-XB`, the same text read right to left, which mirrors the layout. The
 catalog's memory is part of the `Tour`, made in its `init`. Tabs,
-segmented controls and enum dropdowns take their labels from it through
-`Shell.tagLabels`, a message for each of the enum's tags. What stays
-English in the code is what is not the tour's to say: the performance
-panel and its strip, Telemetry's and the engine room's log lines, the
-names and numbers the model makes, units and money, and the labels of
-the grids `zui_inspector` labels at comptime.
+segmented controls, choices and enum dropdowns take their labels from it
+through `Shell.tagLabels`, a message for each of the enum's tags. What
+stays English in the code is what is not the tour's to say: the
+performance panel and its strip, Telemetry's and the engine room's log
+lines, the names and numbers the model makes, units and money, and the
+labels of the grids `zui_inspector` labels at comptime.
 
 Ctrl+1 to Ctrl+0 show the first ten pages in the rail's order, Ctrl+PgDn
 and Ctrl+PgUp the next and previous, Ctrl+K opens the command palette,

@@ -2352,16 +2352,19 @@ whatever the setting.
 
 ### Inputs · *shipped*
 
-Radio groups and segmented controls over an enum, a number stepper over
-any integer or float, a search field with a clear button, filter chips
-and closable tags, and switches. The arrow keys move a radio group's or
-a segmented control's choice and its focus. A number stepper steps with
-Up and Down, repeats while a button is held, takes typed digits and
-scrubs when dragged sideways. Escape clears a search field, and a second
-Escape leaves it. A text field takes a label, help or error text, a
-leading icon and a trailing unit; its `purpose` chooses the on-screen
-keyboard, and `password` keeps the text from the input method. A dragged
-slider shows its value in a bubble, and `ticks` marks each step. Tabs,
+Radio groups and segmented controls over an enum, a `choice` that is a
+segmented control for up to four options whose labels fit and a dropdown
+otherwise (by the labels and the room, never the selection, so it holds
+its form as the choice changes), a number stepper over any integer or
+float, a search field with a clear button, filter chips and closable
+tags, and switches. The arrow keys move a radio group's or a segmented
+control's choice and its focus. A number stepper steps with Up and Down,
+repeats while a button is held, takes typed digits and scrubs when
+dragged sideways. Escape clears a search field, and a second Escape
+leaves it. A text field takes a label, help or error text, a leading
+icon and a trailing unit; its `purpose` chooses the on-screen keyboard,
+and `password` keeps the text from the input method. A dragged slider
+shows its value in a bubble, and `ticks` marks each step. Tabs,
 segmented controls, radio groups and enum dropdowns label each tag from
 its identifier, or from `.labels`, a `zui_widgets.TagLabels(Enum)` with
 a field for every tag, so a catalog can translate each and a tag left
@@ -2381,6 +2384,7 @@ fn booking(app: *App, ui: *Ui) void {
         .labels = .{ .grid = app.messages.text(.listing_grid, .{}), .list = app.messages.text(.listing_list, .{}) },
     });
     _ = widgets.radioGroup(ui, .of("room"), &app.room, .{ .label = "Room", .direction = .left_to_right });
+    _ = widgets.choice(ui, .of("sort"), &app.sort, .{ .label = "Sort by" });
     _ = widgets.slider(ui, .of("budget"), &app.budget, .{ .min = 40, .max = 240, .step = 20, .ticks = true });
 
     const stay = widgets.groupBox(ui, .of("stay"), "Stay", .{});
@@ -3118,18 +3122,19 @@ pub fn openSidebar(ui: *Ui, tokens: *const Tokens) void {
 ### Appearance settings: `zui_appearance` · *shipped*
 
 `zui_appearance` draws any setting `zui_design.settings` describes as
-the control its kind deserves: a segmented control for a choice among
-few, a dropdown for one among many, a slider with a stop at each step, a
-slider for a range, swatches with a color picker in a popover, and a
-switch. A setting the system also reports offers "System" first, and a
-name read from others, the density or the design, reads "Custom" while
-the factors match none. Offer one setting in a toolbar, a row on a page
-of your own, or a panel of those you list, laid out in zui's order and
-groups with a reset. You keep one `State`: each frame `follow` resolves
-the tokens when a choice or the environment changed and hands back the
-reduced motion to pass on to the environment. Its words are a struct of
-English you replace a field at a time, and a panel that lists a setting
-twice, or none, fails to compile.
+the control its kind deserves: a `choice` (a segmented control while its
+words fit, else a dropdown) for a choice among few, a dropdown for one
+among many, a slider with a stop at each step, a slider for a range,
+swatches with a color picker in a popover, and a switch. A setting the
+system also reports offers "System" first, and a name read from others,
+the density or the design, reads "Custom" while the factors match none.
+Offer one setting in a toolbar, a row on a page of your own, or a panel
+of those you list, laid out in zui's order and groups with a reset. You
+keep one `State`: each frame `follow` resolves the tokens when a choice
+or the environment changed and hands back the reduced motion to pass on
+to the environment. Its words are a struct of English you replace a
+field at a time, and a panel that lists a setting twice, or none, fails
+to compile.
 
 `src/settings_page.zig`
 

@@ -410,7 +410,7 @@ pub fn Using(comptime kit: type) type {
                 shell.label(ui, .body, shell.message(.inspections_held, .{}));
                 shell.spacer(ui);
                 shell.label(ui, .caption, shell.message(.inspections_keys, .{}));
-                if (widgets.segmented(ui, filter_id, &page.filter, .{ .label = shell.message(.inspections_show, .{}), .labels = shell.tagLabels(Filter, "inspections_filter_", "") })) {
+                if (widgets.choice(ui, filter_id, &page.filter, .{ .label = shell.message(.inspections_show, .{}), .labels = shell.tagLabels(Filter, "inspections_filter_", "") })) {
                     page.selected = 0;
                     ui.setScrollOffset(grid_id, .{ 0, 0 });
                 }

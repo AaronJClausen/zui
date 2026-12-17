@@ -372,7 +372,7 @@ pub fn Appearance(comptime WidgetsType: type) type {
 
         fn control(self: Self, ui: *Ui, id: zui.Id, comptime which: Setting, state: anytype, under_label: bool, compact_form_width: ?f32) bool {
             return switch (comptime zui_design.descriptionOf(which).kind) {
-                .few => self.few(ui, id, which, state, compact_form_width != null),
+                .few => self.few(ui, id, which, state, compact_form_width),
                 .many => self.many(ui, id, which, state, compact_form_width != null),
                 .steps => self.steps(ui, id, which, state, under_label),
                 .range => self.range(ui, id, which, state, under_label),
@@ -447,24 +447,24 @@ pub fn Appearance(comptime WidgetsType: type) type {
             return changed;
         }
 
-        fn few(self: Self, ui: *Ui, id: zui.Id, comptime which: Setting, state: anytype, as_dropdown: bool) bool {
+        fn few(self: Self, ui: *Ui, id: zui.Id, comptime which: Setting, state: anytype, compact_room: ?f32) bool {
             const Value = ValueOf(which);
             const shown = state.shown(which);
             const every_value: u8 = (1 << std.enums.values(Value).len) - 1;
-            if (comptime which != .face) return self.segmentsShowing(ui, id, which, state, every_value, shown, as_dropdown);
+            if (comptime which != .face) return self.segmentsShowing(ui, id, which, state, every_value, shown, compact_room);
             return switch (offeredFaces(state, shown)) {
-                inline 1...every_value => |offered| self.segmentsShowing(ui, id, which, state, offered, shown, as_dropdown),
+                inline 1...every_value => |offered| self.segmentsShowing(ui, id, which, state, offered, shown, compact_room),
                 else => unreachable,
             };
         }
 
-        fn segmentsShowing(self: Self, ui: *Ui, id: zui.Id, comptime which: Setting, state: anytype, comptime offered: u8, shown: ?ValueOf(which), as_dropdown: bool) bool {
+        fn segmentsShowing(self: Self, ui: *Ui, id: zui.Id, comptime which: Setting, state: anytype, comptime offered: u8, shown: ?ValueOf(which), compact_room: ?f32) bool {
             const names_others = comptime zui_design.descriptionOf(which).named_from.len != 0;
-            if (names_others and shown == null) return self.segments(ui, id, which, state, offered, true, shown, as_dropdown);
-            return self.segments(ui, id, which, state, offered, false, shown, as_dropdown);
+            if (names_others and shown == null) return self.segments(ui, id, which, state, offered, true, shown, compact_room);
+            return self.segments(ui, id, which, state, offered, false, shown, compact_room);
         }
 
-        fn segments(self: Self, ui: *Ui, id: zui.Id, comptime which: Setting, state: anytype, comptime offered: u8, comptime with_custom: bool, shown: ?ValueOf(which), as_dropdown: bool) bool {
+        fn segments(self: Self, ui: *Ui, id: zui.Id, comptime which: Setting, state: anytype, comptime offered: u8, comptime with_custom: bool, shown: ?ValueOf(which), compact_room: ?f32) bool {
             const Value = ValueOf(which);
             const has_system = comptime followsSystem(which);
             const first_value: usize = @intFromBool(has_system);
@@ -484,13 +484,14 @@ pub fn Appearance(comptime WidgetsType: type) type {
             const shown_index: ?usize = if (shown) |value| std.mem.indexOfScalar(Value, &values, value) else null;
             const selected_index: usize = if (shown_index) |index| first_value + index else if (has_system) 0 else last_segment;
             var selected: Segment = @enumFromInt(@min(selected_index, last_segment));
-            if (as_dropdown) {
-                var listed: [last_segment + 1][]const u8 = undefined;
-                inline for (@typeInfo(Segment).@"enum".fields, 0..) |segment, index| listed[index] = @field(labels, segment.name);
-                var dropdown_index: usize = @intFromEnum(selected);
-                if (!self.widgets.dropdown(ui, id, &dropdown_index, &listed, dropdownOptions(which, state, true))) return false;
-                selected = @enumFromInt(dropdown_index);
-            } else if (!self.widgets.segmented(ui, id, &selected, .{ .label = wordOf(state, which).label, .labels = labels })) return false;
+            const compact = compact_room != null;
+            if (!self.widgets.choice(ui, id, &selected, .{
+                .label = wordOf(state, which).label,
+                .labels = labels,
+                .room = compact_room orelse std.math.inf(f32),
+                .width = if (compact) .grow else .fit,
+                .wraps_label = compact,
+            })) return false;
             const chosen_index: usize = @intFromEnum(selected);
             if (has_system and chosen_index == 0) return writeSystem(state, which);
             if (chosen_index - first_value >= values.len) return false;

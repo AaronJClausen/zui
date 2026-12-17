@@ -7676,10 +7676,11 @@ three. `follows_system` is a pointer to a function, so a description is
 a value a panel can hold at run time.
 
 - **The kinds**, and the control `zui_appearance` draws for each: a
-  choice among few, an enum of up to four tags, as a segmented control;
-  a choice among many, as a dropdown; steps, as a slider with a stop at
-  each; a range, as a slider between its ends; a color, as swatches with
-  a picker in a popover; and on or off, as a switch.
+  choice among few, an enum of up to four tags, as a `choice` (§19.2), a
+  segmented control when its words fit and a dropdown when not; a choice
+  among many, as a dropdown; steps, as a slider with a stop at each; a
+  range, as a slider between its ends; a color, as swatches with a
+  picker in a popover; and on or off, as a switch.
 
   | Setting | Group | Kind | Value | Follows the system | Named from |
   |---|---|---|---|---|---|
@@ -7913,6 +7914,7 @@ color adjustment the tokens were resolved for.
 | `slider` | any integer or float | changed |
 | `textField`, `textArea` | `*EditableText` | `.{ changed, submitted }` |
 | `dropdown`, `dropdownEnum` | `*usize`, any enum | changed |
+| `choiceIndex`, `choice` | `*usize`, any enum | changed |
 | `disclosure` | `*bool` | toggled |
 | `label`, `labelWith`, `labeledRow`, `labeledRowWith` | nothing | nothing |
 | `banner` | nothing | `.{ acted, dismissed }` |
@@ -7949,6 +7951,20 @@ the `xs` spacing tier, so the gap follows the density. Each container
 and navigation component declares its `zuiPreviews` in
 `zui_widgets.previews`, with a `declare` that shows it through any
 `Widgets`; so does each input.
+
+A `choice` is a segmented control for at most `most_segments` options (4
+by default, `choice_most_segments`) whose labels fit as segments in its
+`room`, and a dropdown otherwise; `choiceIndex` is the same over a
+`*usize` and labels. It decides by the labels, their count and the room,
+never by the selection, so the form holds as the choice changes. The
+segments' width is that of the widest of a segment and a selected one
+for each label, plus the separators and the groove's padding. A `room`
+of null is what the viewport leaves on the side the control grows toward
+from where it was last drawn, and so fits on the first frame; a caller
+that knows its column passes its width. A choice beside narrower
+siblings is not yet a dropdown for that reason: the layout does not
+report siblings' widths (`11-polish:82-sibling-input-sizes` aligns
+them).
 
 A radio group and a segmented control keep only the chosen option in the
 Tab order, and the arrow keys move the choice and the focus with it. A
@@ -12284,7 +12300,7 @@ _ = appearance.setting(ui, .of("toolbar.theme"), .theme, &app.appearance);
   `EnvironmentChange` when they fix it, and the system's, kept from what
   the host reported, when they set it back (§18.3).
 - **One setting.** `setting` declares the control its kind names
-  (§18.10): a segmented control for a choice among few, a dropdown for a
+  (§18.10): a `choice` (§19.2) for a choice among few, a dropdown for a
   choice among many, a slider with a stop at each step, a slider between
   a range's ends, swatches with `zui_widgets_data`'s color picker in a
   popover for a color, a switch for on or off. A setting that follows

@@ -648,8 +648,8 @@ test "every setting of the Settings page is reached and changed by keyboard" {
 
     try testing.expect(try driven.tabReaches(sections.indexedChild("item", 1), most));
     try driven.press(&.{.down});
-    try testing.expect(try driven.tabReaches(zui.Id.of("settings.delivery").indexedChild("category", 0), most));
-    try driven.press(&.{.down});
+    try testing.expect(try driven.tabReaches(zui.Id.of("settings.delivery").indexedChild("category", 0).indexedChild("segment", 0), most));
+    try driven.press(&.{.left});
     try testing.expectEqual(tour.Delivery.desktop, app.settings.notifications.delivery.get(.requests));
     try testing.expect(try driven.tabReaches(zui.Id.of("settings.quiet_from").child("hour"), most));
     try driven.press(&.{.up});
@@ -664,8 +664,8 @@ test "every setting of the Settings page is reached and changed by keyboard" {
     try testing.expect(try driven.tabReaches(sections.indexedChild("item", 2), most));
     try driven.press(&.{.down});
     inline for (.{ "settings.units.Speed", "settings.units.Depth", "settings.units.Clock", "settings.units.Hours" }) |unit| {
-        try testing.expect(try driven.tabReaches(.of(unit), most));
-        try driven.press(&.{.down});
+        try testing.expect(try driven.tabReaches(zui.Id.of(unit).indexedChild("segment", 0), most));
+        try driven.press(&.{.left});
     }
     try testing.expectEqualDeep(tour.Units{ .speed = .kilometres_per_hour, .depth = .feet, .clock = .utc, .hours = .twelve }, app.settings.units);
 

@@ -488,7 +488,7 @@ pub fn Using(comptime kit: type) type {
                     ui.close();
                     widgets.labeledRow(ui, shell.message(.cargo_flow_berth, .{}));
                     page.assign_choice = berth;
-                    if (widgets.dropdown(ui, assign_id, &page.assign_choice, &berth_names, .{ .label = shell.message(.cargo_flow_assign_to_berth, .{}) })) page.assign(shell, crane, page.assign_choice);
+                    if (widgets.choiceIndex(ui, assign_id, &page.assign_choice, &berth_names, .{ .label = shell.message(.cargo_flow_assign_to_berth, .{}) })) page.assign(shell, crane, page.assign_choice);
                     ui.close();
                     return;
                 }

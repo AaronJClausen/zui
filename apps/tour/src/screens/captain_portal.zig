@@ -529,7 +529,7 @@ pub fn Using(comptime kit: type) type {
                 widgets.labeledRow(ui, shell.message(.captain_vessel, .{}));
                 ui.wrapChildren();
                 var chosen = vessels.indexOf(vessel.serial) orelse 0;
-                if (widgets.dropdown(ui, vessel_id, &chosen, vessels.labels(), .{ .label = shell.message(.captain_vessel, .{}) })) form.serial = vessels.vessels[chosen].serial;
+                if (widgets.choiceIndex(ui, vessel_id, &chosen, vessels.labels(), .{ .label = shell.message(.captain_vessel, .{}) })) form.serial = vessels.vessels[chosen].serial;
                 shell.label(ui, .caption, shell.message(.captain_loa, .{}));
                 widgets.readout(ui, ids.@"captain.length", .{ .widest = "888", .unit = "m", .label = shell.message(.captain_length_overall, .{}) }, "{d}", .{vessel.length_metres});
                 shell.label(ui, .caption, shell.message(.captain_draft_caption, .{}));
@@ -553,7 +553,7 @@ pub fn Using(comptime kit: type) type {
                 if (problems.arrival_past) fieldError(ui, shell, shell.message(.captain_arrival_passed, .{}));
 
                 widgets.labeledRow(ui, shell.message(.captain_cargo, .{}));
-                _ = widgets.segmented(ui, cargo_id, &form.cargo, .{ .label = shell.message(.captain_cargo, .{}), .labels = shell.tagLabels(Cargo, "captain_cargo_kind_", "") });
+                _ = widgets.choice(ui, cargo_id, &form.cargo, .{ .label = shell.message(.captain_cargo, .{}), .labels = shell.tagLabels(Cargo, "captain_cargo_kind_", "") });
                 ui.close();
 
                 widgets.labeledRow(ui, shell.message(.captain_services, .{}));
@@ -787,7 +787,7 @@ pub fn Using(comptime kit: type) type {
                 const snapshot = shell.port.snapshot;
                 widgets.labelWith(ui, shell.message(.captain_report_delay_title, .{}), .{ .role = .title });
                 widgets.labeledRow(ui, shell.message(.captain_reason, .{}));
-                _ = widgets.dropdownEnum(ui, delay_reason_id, &portal.delay_reason, .{ .label = shell.message(.captain_reason, .{}), .labels = shell.tagLabels(DelayReason, "captain_delay_reason_", "") });
+                _ = widgets.choice(ui, delay_reason_id, &portal.delay_reason, .{ .label = shell.message(.captain_reason, .{}), .labels = shell.tagLabels(DelayReason, "captain_delay_reason_", "") });
                 ui.close();
                 const today = dateOf(snapshot.now);
                 widgets.labeledRow(ui, shell.message(.captain_new_eta, .{}));

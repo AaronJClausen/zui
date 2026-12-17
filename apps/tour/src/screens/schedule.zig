@@ -885,7 +885,7 @@ pub fn Using(comptime kit: type) type {
                 }
                 page.clearing.berth_choice = @min(page.clearing.berth_choice, approach.fitting_count - 1);
                 widgets.labeledRow(ui, shell.message(.schedule_berth, .{}));
-                _ = widgets.dropdown(ui, clear_berth_id, &page.clearing.berth_choice, labels[0..approach.fitting_count], .{ .label = shell.message(.schedule_berth, .{}) });
+                _ = widgets.choiceIndex(ui, clear_berth_id, &page.clearing.berth_choice, labels[0..approach.fitting_count], .{ .label = shell.message(.schedule_berth, .{}) });
                 ui.close();
                 const berth = approach.fitting_berths[page.clearing.berth_choice];
 

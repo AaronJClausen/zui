@@ -62,7 +62,7 @@ pub fn labelFromIdentifier(comptime identifier: []const u8) []const u8 {
 }
 
 /// A label for each tag of `Enum`: the `labels` option of `tabs`,
-/// `segmented`, `radioGroup` and `dropdownEnum`.
+/// `segmented`, `choice`, `radioGroup` and `dropdownEnum`.
 ///
 /// ```zig
 /// _ = widgets.segmented(ui, .of("listing"), &app.listing, .{
@@ -4205,6 +4205,8 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 width: zui.Sizing = .fit,
                 /// Null labels the tags with `labelFromIdentifier`.
                 labels: ?TagLabels(Enum) = null,
+                /// As `DropdownOptions.wraps_label`.
+                wraps_label: bool = false,
             };
         }
 
@@ -4224,7 +4226,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             inline for (tags, 0..) |tag, index| {
                 if (@intFromEnum(value.*) == tag.value) selected = index;
             }
-            if (!self.dropdown(ui, id, &selected, &labels, .{ .disabled = options.disabled, .label = options.label, .width = options.width })) return false;
+            if (!self.dropdown(ui, id, &selected, &labels, .{ .disabled = options.disabled, .label = options.label, .width = options.width, .wraps_label = options.wraps_label })) return false;
             inline for (tags, 0..) |tag, index| {
                 if (index == selected) value.* = @enumFromInt(tag.value);
             }
@@ -5020,15 +5022,19 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             const tags = comptime std.enums.values(Enum);
             const labels = labelsInTagOrder(Enum, options.labels);
             const current = std.mem.indexOfScalar(Enum, tags, selected.*) orelse 0;
-            const chosen = rovingChoice(ui, id, "segment", current, tags.len, .horizontal, false);
-            const changed = chosen != current;
-            if (changed) selected.* = tags[chosen];
+            const chosen = self.segmentsOf(ui, id, current, &labels, options.label);
+            if (chosen == current) return false;
+            selected.* = tags[chosen];
+            return true;
+        }
 
+        fn segmentsOf(self: Self, ui: *Ui, id: zui.Id, current: usize, labels: []const []const u8, group_label: []const u8) usize {
+            const chosen = rovingChoice(ui, id, "segment", current, labels.len, .horizontal, false);
             const groove = self.style(ui, .segmented, .idle);
             const separator = self.style(ui, .segmented_separator, .idle);
             ui.open(.{
                 .id = id,
-                .semantics = .{ .role = .group, .label = options.label },
+                .semantics = .{ .role = .group, .label = group_label },
                 .decoration = decorationOf(Ui, groove, false),
                 .layout = .{ .sizing = .{ .height = .fixed(groove.size[1]) }, .padding = groove.padding, .child_alignment = .{ .y = .center } },
             });
@@ -5057,7 +5063,100 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 ui.close();
             }
             ui.close();
-            return changed;
+            return chosen;
+        }
+
+        /// The most options `choice` draws as segments by default.
+        pub const choice_most_segments = 4;
+
+        pub fn ChoiceOptions(comptime Enum: type) type {
+            return struct {
+                label: []const u8 = "",
+                /// Null labels the tags with `labelFromIdentifier`.
+                labels: ?TagLabels(Enum) = null,
+                /// More options than this are listed in a dropdown.
+                most_segments: usize = choice_most_segments,
+                /// The width the control may take; segments wider than it become a
+                /// dropdown. Null is what the viewport leaves on the side the
+                /// control grows toward from where it was last drawn.
+                room: ?f32 = null,
+                /// The dropdown's width, as `DropdownOptions.width`.
+                width: zui.Sizing = .fit,
+                /// Whether the dropdown wraps a label wider than itself, as
+                /// `DropdownOptions.wraps_label`.
+                wraps_label: bool = false,
+            };
+        }
+
+        /// A `segmented` control for at most `most_segments` options whose
+        /// labels fit as segments in `room`, and a `dropdownEnum` otherwise.
+        /// Only the labels and the room decide, never the selection, so the
+        /// form holds as the choice changes; returns whether the selection
+        /// changed.
+        ///
+        /// ```zig
+        /// _ = widgets.choice(ui, .of("units"), &app.units, .{ .label = "Units" });
+        /// ```
+        pub fn choice(self: Self, ui: *Ui, id: zui.Id, selected: anytype, options: ChoiceOptions(EnumPointee(@TypeOf(selected), "choice"))) bool {
+            const Enum = EnumPointee(@TypeOf(selected), "choice");
+            const labels = labelsInTagOrder(Enum, options.labels);
+            if (labels.len <= options.most_segments and self.segmentsFit(ui, id, &labels, options.room)) {
+                return self.segmented(ui, id, selected, .{ .label = options.label, .labels = options.labels });
+            }
+            return self.dropdownEnum(ui, id, selected, .{ .label = options.label, .labels = options.labels, .width = options.width, .wraps_label = options.wraps_label });
+        }
+
+        pub const ChoiceIndexOptions = struct {
+            label: []const u8 = "",
+            /// As `ChoiceOptions.most_segments`.
+            most_segments: usize = choice_most_segments,
+            /// As `ChoiceOptions.room`.
+            room: ?f32 = null,
+            /// As `ChoiceOptions.width`.
+            width: zui.Sizing = .fit,
+            /// As `ChoiceOptions.wraps_label`.
+            wraps_label: bool = false,
+        };
+
+        /// `choice` over `labels`, with the chosen index in `selected`; no
+        /// labels is a dropdown.
+        ///
+        /// ```zig
+        /// _ = widgets.choiceIndex(ui, .of("speed"), &app.speed_index, &.{ "Slow", "Normal", "Fast" }, .{ .label = "Speed" });
+        /// ```
+        pub fn choiceIndex(self: Self, ui: *Ui, id: zui.Id, selected: *usize, labels: []const []const u8, options: ChoiceIndexOptions) bool {
+            if (labels.len != 0 and labels.len <= options.most_segments and self.segmentsFit(ui, id, labels, options.room)) {
+                const current = @min(selected.*, labels.len - 1);
+                const chosen = self.segmentsOf(ui, id, current, labels, options.label);
+                if (chosen == current) return false;
+                selected.* = chosen;
+                return true;
+            }
+            return self.dropdown(ui, id, selected, labels, .{ .label = options.label, .width = options.width, .wraps_label = options.wraps_label });
+        }
+
+        fn segmentsFit(self: Self, ui: *Ui, id: zui.Id, labels: []const []const u8, given_room: ?f32) bool {
+            const room = given_room orelse blk: {
+                const rect = ui.rectOf(id) orelse break :blk std.math.inf(f32);
+                break :blk if (ui.mirrored()) rect.x + rect.width else ui.viewport()[0] - rect.x;
+            };
+            return self.segmentsWidth(ui, labels) <= room;
+        }
+
+        /// The width of segments for `labels` whichever is selected.
+        fn segmentsWidth(self: Self, ui: *Ui, labels: []const []const u8) f32 {
+            const groove = self.style(ui, .segmented, .idle);
+            const separator = self.style(ui, .segmented_separator, .idle);
+            var width = groove.padding.total(.x) + separator.size[0] * @as(f32, @floatFromInt(labels.len -| 1));
+            for (labels) |segment_label| {
+                var widest: f32 = 0;
+                inline for (.{ Part.segment, Part.segment_selected }) |part| {
+                    const look = self.style(ui, part, .idle);
+                    widest = @max(widest, look.padding.total(.x) + ui.measureText(segment_label, singleLine(look.text))[0]);
+                }
+                width += widest;
+            }
+            return width;
         }
 
         pub const NumberStepperOptions = struct {

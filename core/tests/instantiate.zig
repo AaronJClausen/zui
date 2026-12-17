@@ -417,6 +417,9 @@ fn declareInputsWith(widgets: anytype, ui: *Ui, scope: zui.Id) void {
     _ = widgets.radioGroup(ui, scope.child("radio"), &settings.quality, .{ .direction = .left_to_right, .label = "quality", .labels = .{ .low = "low", .high = "high" } });
     _ = widgets.segmented(ui, scope.child("segmented"), &container_section, .{ .label = "section", .labels = .{ .overview = "overview", .activity = "activity" } });
     _ = widgets.dropdownEnum(ui, scope.child("quality"), &settings.quality, .{ .width = .grow, .labels = .{ .low = "low", .high = "high" } });
+    _ = widgets.choice(ui, scope.child("quality_choice"), &settings.quality, .{ .label = "quality", .most_segments = 5, .room = 300, .width = .grow, .labels = .{ .low = "low", .high = "high" } });
+    var chosen_index: usize = 0;
+    _ = widgets.choiceIndex(ui, scope.child("index_choice"), &chosen_index, &.{ "a", "b", "c" }, .{ .label = "index", .wraps_label = true });
     _ = widgets.numberStepper(ui, scope.child("retries"), &settings.retries, .{ .min = -5, .max = 5, .unit = "tries" });
     _ = widgets.numberStepper(ui, scope.child("gain"), &settings.volume, .{ .step = 0.1 });
     _ = widgets.searchField(ui, scope.child("search"), &settings.name, .{ .shortcut = "Ctrl K" });
