@@ -8383,6 +8383,19 @@ numeric role, each a `slider`: Up and Down step it, the minutes by
 button beside it opens a list of the day's times `step_minutes` apart,
 the nearest scrolled into view, of which only those in view are
 declared; Up and Down move through it and Enter or a click chooses one.
+Its `mode`, a `TimeEntry`, is `.typed` by default; `.steps` adds a
+`button` either side of each segment, out of the tab order, that steps
+it by an hour or `step_minutes`; `.columns` draws, in place of the field
+and its list, a sliding column (`zui_widgets`'s `slidingColumn`, §19.2)
+each for the hours and for the minutes `step_minutes` apart, and with
+`hour_cycle = .h12` hours 12, 1 to 11 and a column of `day_periods`,
+each a `list_box` whose value is the label at its middle, landing at
+once under reduced motion. Every mode takes typed digits, and Left and
+Right between its segments or columns; a column's Up and Down move it a
+row. In a context with `Config.features.gestures`, the wheel and a
+vertical drag move a segment a step for each of its heights they travel,
+and a column a row for each row, a later time upward. `.typed` and
+`.steps` keep a 24-hour clock.
 
 A drop zone takes the files dropped on it whose names match its
 `accept`, extensions such as `".pdf"` or families of media types such as

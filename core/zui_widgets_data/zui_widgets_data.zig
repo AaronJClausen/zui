@@ -2175,10 +2175,18 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
 
         pub const TimePickerOptions = struct {
             /// The list's times are this many minutes apart, and the minutes'
-            /// arrows step by it; from 1 to 60.
+            /// arrows, steppers and column step by it; from 1 to 60.
             step_minutes: u8 = 15,
             label: []const u8 = "Time",
-            /// A clock of the time chosen beside the list.
+            mode: TimeEntry = .typed,
+            /// How `.columns` counts the hours; `.typed` and `.steps` keep
+            /// a 24-hour clock.
+            hour_cycle: HourCycle = .h24,
+            /// The halves of the day a 12-hour column of `.columns` names,
+            /// such as a locale's `day_periods`.
+            day_periods: [2][]const u8 = .{ "AM", "PM" },
+            /// A clock of the time chosen beside the list, or beside the
+            /// columns.
             clock: bool = false,
             day_phase_names: *const DayPhaseNames = &english_day_phase_names,
         };
@@ -2188,28 +2196,52 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             was_open: bool,
             keyboard_row: u16,
             pending_digit_plus_one: u8,
+            /// The wheel's and a drag's motion over each segment, in rows,
+            /// not yet a whole step.
+            rows_moved: [2]f32,
         };
 
         const TimeSegment = enum { hour, minute };
 
-        /// Hours and minutes in two segments of a field, on a 24-hour clock,
-        /// with a button that opens a list of the day's times `step_minutes`
-        /// apart. Returns whether `time` changed.
+        /// Hours and minutes taken as `options.mode` says: in two segments
+        /// of a field, on a 24-hour clock, with a button that opens a list of
+        /// the day's times `step_minutes` apart, and in `.steps` a button
+        /// either side of each segment; or in `.columns` as sliding columns.
+        /// Each takes typed digits and the arrow keys, and in a context with
+        /// `Config.features.gestures` the wheel and a drag. Returns whether
+        /// `time` changed.
         ///
         /// ```zig
         /// _ = data.timePicker(ui, .of("voyage.departs"), &app.departs_at, .{ .step_minutes = 30, .label = "Departs at" });
+        /// _ = data.timePicker(ui, .of("voyage.arrives"), &app.arrives_at, .{ .mode = .columns, .hour_cycle = .h12, .label = "Arrives at" });
         /// ```
         pub fn timePicker(self: Self, ui: *Ui, id: zui.Id, time: *Time, options: TimePickerOptions) bool {
             const state = ui.state(id, TimePickerState);
             const step: u16 = std.math.clamp(options.step_minutes, 1, 60);
             const before = time.*;
+            switch (options.mode) {
+                .typed, .steps => self.timeField(ui, id, state, time, step, options),
+                .columns => self.timeColumns(ui, id, state, time, step, options),
+            }
+            state.was_open = state.open;
+            return !std.meta.eql(before, time.*);
+        }
+
+        fn timeField(self: Self, ui: *Ui, id: zui.Id, state: *TimePickerState, time: *Time, step: u16, options: TimePickerOptions) void {
             const hour_id = id.child("hour");
             const minute_id = id.child("minute");
             const button_id = id.child("open");
             if (ui.focused(hour_id)) timeSegmentKeys(ui, state, time, .hour, step, minute_id);
             if (ui.focused(minute_id)) timeSegmentKeys(ui, state, time, .minute, step, hour_id);
-            if (actionSteps(ui, hour_id)) |steps| time.* = .fromMinutes(@as(i32, time.minutesOfDay()) + steps * 60);
-            if (actionSteps(ui, minute_id)) |steps| time.* = .fromMinutes(@as(i32, time.minutesOfDay()) + steps * @as(i32, step));
+            if (actionSteps(ui, hour_id)) |steps| stepTime(time, .hour, step, steps);
+            if (actionSteps(ui, minute_id)) |steps| stepTime(time, .minute, step, steps);
+            segmentMotion(ui, state, time, .hour, step, hour_id);
+            segmentMotion(ui, state, time, .minute, step, minute_id);
+            const steppers = options.mode == .steps;
+            if (steppers) for ([_]TimeSegment{ .hour, .minute }, [_]zui.Id{ hour_id, minute_id }) |segment, segment_id| {
+                if (ui.clicked(segment_id.child("later"))) stepTime(time, segment, step, 1);
+                if (ui.clicked(segment_id.child("earlier"))) stepTime(time, segment, step, -1);
+            };
             if (!ui.focused(hour_id) and !ui.focused(minute_id)) state.pending_digit_plus_one = 0;
 
             const field = self.widgets.style(ui, .time_field, .idle);
@@ -2218,9 +2250,13 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                 .decoration = .{ .background = field.background, .border = field.border, .corner_radius = field.corner_radius, .corner_shape = field.corner_shape },
                 .layout = .{ .sizing = .{ .height = .fitBetween(field.size[1], std.math.inf(f32)) }, .padding = .{ .left = field.padding.left, .right = field.padding.right }, .child_alignment = .{ .y = .center } },
             });
+            if (steppers) self.stepperButton(ui, hour_id.child("earlier"), .minus, "Earlier hour");
             self.timeSegment(ui, hour_id, "Hours", time.hour, 23, 1);
+            if (steppers) self.stepperButton(ui, hour_id.child("later"), .plus, "Later hour");
             ui.text(":", singleLine(self.widgets.style(ui, .time_separator, .idle).text));
+            if (steppers) self.stepperButton(ui, minute_id.child("earlier"), .minus, "Earlier minutes");
             self.timeSegment(ui, minute_id, "Minutes", time.minute, 59, step);
+            if (steppers) self.stepperButton(ui, minute_id.child("later"), .plus, "Later minutes");
             ui.close();
             self.openButton(ui, button_id, "Choose a time", .small);
             ui.close();
@@ -2233,8 +2269,104 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                 if (options.clock) ui.close();
                 shown.end(ui);
             }
-            state.was_open = state.open;
-            return !std.meta.eql(before, time.*);
+        }
+
+        /// Moves `segment` by `steps` of its own: an hour, or `step`
+        /// minutes.
+        fn stepTime(time: *Time, segment: TimeSegment, step: u16, steps: i32) void {
+            const unit: i32 = if (segment == .hour) 60 else step;
+            time.* = .fromMinutes(@as(i32, time.minutesOfDay()) + steps * unit);
+        }
+
+        /// A segment follows the wheel and a vertical drag a step a row of
+        /// its height, a later time upward, as a column does.
+        fn segmentMotion(ui: *Ui, state: *TimePickerState, time: *Time, segment: TimeSegment, step: u16, segment_id: zui.Id) void {
+            if (comptime !Ui.features.gestures) return;
+            const moved = ui.manipulation(segment_id) orelse return;
+            const rect = ui.rectOf(segment_id) orelse return;
+            const rows = &state.rows_moved[@intFromEnum(segment)];
+            rows.* -= moved.translation[1] / @max(rect.height, 1);
+            const whole = @trunc(rows.*);
+            if (whole == 0) return;
+            rows.* -= whole;
+            stepTime(time, segment, step, @intFromFloat(whole));
+        }
+
+        fn stepperButton(self: Self, ui: *Ui, button_id: zui.Id, icon: zui.design.Icon, label: []const u8) void {
+            const state = ui.widgetState(button_id);
+            const look = self.widgets.style(ui, zui_widgets.IconButtonVariant.tertiary.part(), state);
+            const side = self.widgets.style(ui, .time_segment, .idle).size[1];
+            ui.open(.{
+                .id = button_id,
+                .interactive = true,
+                .cursor = .pointer,
+                .semantics = .{ .role = .button, .label = label },
+                .decoration = decorationOf(Ui, look, false),
+                .layout = .{ .sizing = .{ .width = .fixed(side), .height = .fixed(side) }, .child_alignment = .{ .x = .center, .y = .center } },
+            });
+            self.widgets.icon(ui, icon, self.widgets.style(ui, .dropdown_indicator, state));
+            ui.close();
+        }
+
+        fn timeColumns(self: Self, ui: *Ui, id: zui.Id, state: *TimePickerState, time: *Time, step: u16, options: TimePickerOptions) void {
+            const twelve_hour = options.hour_cycle == .h12;
+            const ids = [_]zui.Id{ id.child("hour"), id.child("minute"), id.child("period") };
+            const shown_ids = ids[0..if (twelve_hour) 3 else 2];
+            var focused_column: ?usize = null;
+            for (shown_ids, 0..) |column_id, index| {
+                if (ui.focused(column_id)) focused_column = index;
+            }
+            if (focused_column) |at| {
+                for (ui.keyEvents()) |key_event| switch (key_event.key) {
+                    .left, .right => {
+                        state.pending_digit_plus_one = 0;
+                        const later = (key_event.key == .right) != ui.mirrored();
+                        if (later and at + 1 < shown_ids.len) ui.requestFocus(shown_ids[at + 1]);
+                        if (!later and at > 0) ui.requestFocus(shown_ids[at - 1]);
+                    },
+                    else => {},
+                };
+                switch (at) {
+                    0 => if (twelve_hour) {
+                        var on_dial: u8 = if (time.hour % 12 == 0) 12 else time.hour % 12;
+                        const complete = typeDigits(ui, state, &on_dial, 1, 12);
+                        time.hour = on_dial % 12 + if (time.hour >= 12) @as(u8, 12) else 0;
+                        if (complete) ui.requestFocus(ids[1]);
+                    } else if (typeDigits(ui, state, &time.hour, 0, 23)) ui.requestFocus(ids[1]),
+                    1 => _ = typeDigits(ui, state, &time.minute, 0, 59),
+                    else => {},
+                }
+            } else state.pending_digit_plus_one = 0;
+
+            const field = self.widgets.style(ui, .time_field, .idle);
+            ui.open(.{ .id = id, .semantics = .{ .role = .group, .label = options.label }, .layout = .{ .child_gap = field.gap, .child_alignment = .{ .y = .center } } });
+            ui.open(.{
+                .decoration = .{ .background = field.background, .border = field.border, .corner_radius = field.corner_radius, .corner_shape = field.corner_shape },
+                .layout = .{ .padding = .{ .left = field.padding.left, .right = field.padding.right }, .child_gap = field.gap, .child_alignment = .{ .y = .center } },
+            });
+            const column_options: @TypeOf(self.widgets).SlidingColumnOptions = .{ .treatment = .drum };
+            var hour_row: usize = if (twelve_hour) time.hour % 12 else time.hour;
+            var hour_options = column_options;
+            hour_options.label = "Hours";
+            _ = self.widgets.slidingColumn(ui, ids[0], &hour_row, if (twelve_hour) &twelve_hour_labels else two_digit_labels[0..24], hour_options);
+            time.hour = @intCast(hour_row + if (twelve_hour and time.hour >= 12) @as(usize, 12) else 0);
+            ui.text(":", singleLine(self.widgets.style(ui, .time_separator, .idle).text));
+            const minute_row_before: usize = time.minute / step;
+            var minute_row = minute_row_before;
+            var minute_options = column_options;
+            minute_options.label = "Minutes";
+            _ = self.widgets.slidingColumn(ui, ids[1], &minute_row, minute_labels_by_step[step - 1], minute_options);
+            if (minute_row != minute_row_before) time.minute = @intCast(minute_row * step);
+            if (twelve_hour) {
+                var period_row: usize = @intFromBool(time.hour >= 12);
+                var period_options = column_options;
+                period_options.label = "Half of the day";
+                _ = self.widgets.slidingColumn(ui, ids[2], &period_row, &options.day_periods, period_options);
+                time.hour = time.hour % 12 + @as(u8, @intCast(period_row)) * 12;
+            }
+            ui.close();
+            if (options.clock) self.clock(ui, id.child("clock"), time.*, .{ .label = options.label, .names = options.day_phase_names });
+            ui.close();
         }
 
         fn timeSegmentKeys(ui: *Ui, state: *TimePickerState, time: *Time, segment: TimeSegment, step: u16, other_id: zui.Id) void {
@@ -2249,19 +2381,28 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                 },
                 else => {},
             };
-            const most: u8 = if (segment == .hour) 23 else 59;
+            const value = if (segment == .hour) &time.hour else &time.minute;
+            if (typeDigits(ui, state, value, 0, if (segment == .hour) 23 else 59) and segment == .hour) ui.requestFocus(other_id);
+        }
+
+        /// Takes this frame's typed digits into `value`, from `least` to
+        /// `most`; a first digit that could begin a larger value waits for
+        /// a second. Returns whether a value was completed.
+        fn typeDigits(ui: *Ui, state: *TimePickerState, value: *u8, least: u8, most: u8) bool {
+            var completed = false;
             for (ui.typedText()) |byte| {
                 if (byte < '0' or byte > '9') continue;
                 const digit = byte - '0';
                 const typed = if (state.pending_digit_plus_one != 0) @min((state.pending_digit_plus_one - 1) * 10 + digit, most) else digit;
-                if (segment == .hour) time.hour = typed else time.minute = typed;
+                value.* = @max(typed, least);
                 if (state.pending_digit_plus_one == 0 and digit * 10 <= most) {
                     state.pending_digit_plus_one = digit + 1;
                 } else {
                     state.pending_digit_plus_one = 0;
-                    if (segment == .hour) ui.requestFocus(other_id);
+                    completed = true;
                 }
             }
+            return completed;
         }
 
         fn timeSegment(self: Self, ui: *Ui, segment_id: zui.Id, label: []const u8, value: u8, most: u8, step: u16) void {
@@ -2271,6 +2412,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                 .id = segment_id,
                 .focusable = true,
                 .cursor = .text,
+                .gestures = .{ .pan = .vertical },
                 .semantics = .{ .role = .slider, .label = label, .value = .{ .range = .{ .value = @floatFromInt(value), .min = 0, .max = @floatFromInt(most), .step = @floatFromInt(step) } } },
                 .decoration = decorationOf(Ui, look, focusShown(ui, segment_id)),
                 .layout = .{ .sizing = .{ .width = .fitBetween(look.size[0], std.math.inf(f32)), .height = .fitBetween(look.size[1], std.math.inf(f32)) }, .padding = .{ .left = look.padding.left, .right = look.padding.right }, .child_alignment = .{ .x = .center, .y = .center } },
@@ -2838,6 +2980,22 @@ pub const Time = struct {
 
 pub const time_text_capacity = 8;
 
+/// How a time picker takes a time.
+pub const TimeEntry = enum {
+    /// Two segments that take typed digits and the arrow keys, and a button
+    /// that opens a list of times.
+    typed,
+    /// The segments and their list, with a button either side of each
+    /// segment that steps it.
+    steps,
+    /// A sliding column each for the hours, the minutes and, on a 12-hour
+    /// clock, the half of the day, the chosen value at their middle.
+    columns,
+};
+
+/// Whether a clock counts 0 to 23, or 12, 1 to 11 in each half of the day.
+pub const HourCycle = enum { h24, h12 };
+
 /// The part of the day a time falls in, by fixed hours: morning from 05:00,
 /// day from 12:00, twilight from 18:00 and night from 21:00.
 pub const DayPhase = enum {
@@ -3257,16 +3415,19 @@ pub const previews = struct {
     };
 
     pub const TimePicker = struct {
-        pub const Content = struct { step_minutes: u8 = 15 };
+        pub const Content = struct { step_minutes: u8 = 15, mode: TimeEntry = .typed, hour_cycle: HourCycle = .h24 };
 
         pub const zuiPreviews = .{
             .quarter_hours = Content{},
             .half_hours = Content{ .step_minutes = 30 },
+            .steps = Content{ .mode = .steps },
+            .columns = Content{ .mode = .columns, .step_minutes = 5 },
+            .columns_12_hour = Content{ .mode = .columns, .step_minutes = 5, .hour_cycle = .h12 },
         };
 
         pub fn declare(widgets: anytype, ui: anytype, content: Content) void {
             var time: Time = .{ .hour = 9, .minute = 45 };
-            _ = of(widgets).timePicker(ui, .of("preview.time_picker"), &time, .{ .step_minutes = content.step_minutes, .label = "Departs at" });
+            _ = of(widgets).timePicker(ui, .of("preview.time_picker"), &time, .{ .step_minutes = content.step_minutes, .mode = content.mode, .hour_cycle = content.hour_cycle, .label = "Departs at" });
         }
     };
 
@@ -3436,6 +3597,31 @@ const range_band_ramp_steps = 4;
 const date_field_width = 132;
 const time_list_rows = 6;
 const time_list_width = 112;
+const two_digit_labels = labels: {
+    var labels: [60][]const u8 = undefined;
+    for (&labels, 0..) |*label, value| {
+        const digits = [2]u8{ '0' + value / 10, '0' + value % 10 };
+        label.* = &digits;
+    }
+    break :labels labels;
+};
+const twelve_hour_labels = labels: {
+    var labels: [12][]const u8 = undefined;
+    for (&labels, 0..) |*label, hour| label.* = if (hour == 0) two_digit_labels[12] else if (hour < 10) two_digit_labels[hour][1..] else two_digit_labels[hour];
+    break :labels labels;
+};
+/// For each step from 1 to 60 minutes, the minutes it reaches in an hour.
+const minute_labels_by_step = tables: {
+    @setEvalBranchQuota(10_000);
+    var tables: [60][]const []const u8 = undefined;
+    for (&tables, 1..) |*table, step| {
+        var labels: [(60 + step - 1) / step][]const u8 = undefined;
+        for (&labels, 0..) |*label, row| label.* = two_digit_labels[row * step];
+        const final = labels;
+        table.* = &final;
+    }
+    break :tables tables;
+};
 const clock_diameter = 88;
 const clock_symbol_side = 32;
 const clock_hand_thickness = 3;

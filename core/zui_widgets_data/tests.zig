@@ -2542,6 +2542,228 @@ test "a time picker's list shows only the times in view, the nearest scrolled to
     try testing.expectEqual(2, timetable.changes);
 }
 
+const SlidingUi = zui.Context(.{ .limits = limits, .Text = Text, .features = .{ .semantics = true, .gestures = true } });
+const sliding_tokens = sliding: {
+    @setEvalBranchQuota(10_000_000);
+    var resolved: zui.design.Tokens(SlidingUi, void) = .{};
+    _ = zui_design.resolve(zui_design.default, .{ .theme = .dark }, &resolved);
+    break :sliding resolved;
+};
+const sliding_widgets: zui_widgets.Widgets(SlidingUi, zui_widgets.DesignSkin(SlidingUi)) = .{ .skin = .{ .tokens = &sliding_tokens } };
+const sliding_data = zui_widgets_data.of(sliding_widgets);
+
+const EnteredTimetable = struct {
+    time: Time = .{ .hour = 9, .minute = 45 },
+    mode: zui_widgets_data.TimeEntry,
+    hour_cycle: zui_widgets_data.HourCycle = .h24,
+    changes: u32 = 0,
+
+    fn declare(timetable: *EnteredTimetable, ui: *SlidingUi) void {
+        ui.open(.{ .layout = .{ .sizing = .grow_both, .child_alignment = .{ .x = .center, .y = .center } } });
+        if (sliding_data.timePicker(ui, time_picker_id, &timetable.time, .{ .label = "Departs at", .mode = timetable.mode, .hour_cycle = timetable.hour_cycle, .day_periods = .{ "am", "pm" } })) timetable.changes += 1;
+        ui.close();
+    }
+
+    fn settle(driver: *zui_testing.Driver(SlidingUi), timetable: *EnteredTimetable) !*const SlidingUi.Frame {
+        for (0..90) |_| _ = try driver.frame(timetable, declare, &.{});
+        return driver.frame(timetable, declare, &.{});
+    }
+
+    fn wheel(driver: *zui_testing.Driver(SlidingUi), timetable: *EnteredTimetable, over: zui.Id, rows: f32) !void {
+        const rect = driver.ui.rectOf(over) orelse return error.NotDeclared;
+        const height = if (timetable.mode == .columns) rect.height / 5 else rect.height;
+        const at = try driver.pointOn(over, .{ 0.5, 0.5 });
+        _ = try driver.frame(timetable, declare, &.{.{ .wheel = .{ .position = at, .delta = .{ 0, rows * height }, .at = driver.now } }});
+        _ = try settle(driver, timetable);
+    }
+
+    /// Pressed on `over`'s middle, moved `rows` of its rows down over a
+    /// sixth of a second and held still before the release, so it does not
+    /// coast.
+    fn drag(driver: *zui_testing.Driver(SlidingUi), timetable: *EnteredTimetable, over: zui.Id, rows: f32) !void {
+        const rect = driver.ui.rectOf(over) orelse return error.NotDeclared;
+        const distance = rows * if (timetable.mode == .columns) rect.height / 5 else rect.height;
+        const start = try driver.pointOn(over, .{ 0.5, 0.5 });
+        const pressed: zui.Pointer = .{ .id = .mouse, .kind = .mouse, .position = start, .at = driver.now, .buttons = .of(&.{.primary}) };
+        var released = pressed;
+        released.buttons = .{};
+        _ = try driver.frame(timetable, declare, &.{ .{ .pointer_move = .{ .pointer = released } }, .{ .pointer_down = .{ .pointer = pressed } } });
+        const steps = 10;
+        for (1..steps + 1) |step| {
+            var moved = pressed;
+            moved.position[1] = start[1] + distance * @as(f32, @floatFromInt(step)) / steps;
+            moved.at = driver.now;
+            _ = try driver.frame(timetable, declare, &.{.{ .pointer_move = .{ .pointer = moved } }});
+        }
+        for (0..12) |_| _ = try driver.frame(timetable, declare, &.{});
+        released.position[1] = start[1] + distance;
+        released.at = driver.now;
+        _ = try driver.frame(timetable, declare, &.{.{ .pointer_up = .{ .pointer = released } }});
+        _ = try settle(driver, timetable);
+    }
+
+    /// How far the middle of `row`'s option lies from its column's middle.
+    fn rowOffset(frame: *const SlidingUi.Frame, column: zui.Id, row: usize) !f32 {
+        const window = frame.rectOf(column) orelse return error.NoColumn;
+        const shown = frame.rectOf(column.indexedChild("option", row)) orelse return error.NoRow;
+        return (shown.y + shown.height / 2) - (window.y + window.height / 2);
+    }
+};
+
+test "a time picker of each mode follows the wheel and a drag on its hours and minutes, a later time upward" {
+    for ([_]zui_widgets_data.TimeEntry{ .typed, .steps, .columns }) |mode| {
+        errdefer std.debug.print("{t}\n", .{mode});
+        var fixture: FixtureOf(SlidingUi) = .{};
+        try fixture.init();
+        defer fixture.deinit();
+        const driver = &fixture.driver;
+        var timetable: EnteredTimetable = .{ .mode = mode };
+        _ = try driver.frame(&timetable, EnteredTimetable.declare, &.{});
+        _ = try driver.frame(&timetable, EnteredTimetable.declare, &.{});
+        try EnteredTimetable.wheel(driver, &timetable, time_picker_id.child("hour"), 1.2);
+        try testing.expectEqual(Time{ .hour = 10, .minute = 45 }, timetable.time);
+        try EnteredTimetable.wheel(driver, &timetable, time_picker_id.child("minute"), -1.2);
+        try testing.expectEqual(Time{ .hour = 10, .minute = 30 }, timetable.time);
+        try EnteredTimetable.drag(driver, &timetable, time_picker_id.child("hour"), -2.4);
+        try testing.expectEqual(Time{ .hour = 12, .minute = 30 }, timetable.time);
+        try EnteredTimetable.drag(driver, &timetable, time_picker_id.child("minute"), 1.4);
+        try testing.expectEqual(Time{ .hour = 12, .minute = 15 }, timetable.time);
+    }
+}
+
+test "a stepping time picker's buttons step each segment, and its segments still take keys" {
+    var fixture: FixtureOf(SlidingUi) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    var timetable: EnteredTimetable = .{ .mode = .steps };
+    const hour = time_picker_id.child("hour");
+    const minute = time_picker_id.child("minute");
+    _ = try driver.frame(&timetable, EnteredTimetable.declare, &.{});
+    var frame = try driver.frame(&timetable, EnteredTimetable.declare, &.{});
+    const later_hour = try nodeOf(frame, hour.child("later"));
+    try testing.expectEqual(zui.SemanticRole.button, later_hour.role);
+    try testing.expectEqualStrings("Later hour", later_hour.label);
+    try testing.expectEqualStrings("Earlier minutes", (try nodeOf(frame, minute.child("earlier"))).label);
+    try testing.expectEqual(zui.SemanticRole.slider, (try nodeOf(frame, hour)).role);
+    _ = try driver.click(&timetable, EnteredTimetable.declare, hour.child("later"));
+    try testing.expectEqual(Time{ .hour = 10, .minute = 45 }, timetable.time);
+    _ = try driver.click(&timetable, EnteredTimetable.declare, minute.child("earlier"));
+    _ = try driver.click(&timetable, EnteredTimetable.declare, minute.child("earlier"));
+    try testing.expectEqual(Time{ .hour = 10, .minute = 15 }, timetable.time);
+    _ = try driver.click(&timetable, EnteredTimetable.declare, hour.child("earlier"));
+    try testing.expectEqual(Time{ .hour = 9, .minute = 15 }, timetable.time);
+
+    _ = try driver.tabTo(&timetable, EnteredTimetable.declare, hour);
+    _ = try driver.pressKeys(&timetable, EnteredTimetable.declare, &.{.up});
+    try testing.expectEqual(Time{ .hour = 10, .minute = 15 }, timetable.time);
+    _ = try driver.typeText(&timetable, EnteredTimetable.declare, "07");
+    _ = try driver.frame(&timetable, EnteredTimetable.declare, &.{});
+    try testing.expect(fixture.ui.focused(minute));
+    _ = try driver.typeText(&timetable, EnteredTimetable.declare, "50");
+    try testing.expectEqual(Time{ .hour = 7, .minute = 50 }, timetable.time);
+    frame = try driver.frame(&timetable, EnteredTimetable.declare, &.{});
+    try testing.expect(frame.rectOf(time_picker_id.child("open")) != null);
+    try testing.expectEqual(7, timetable.changes);
+}
+
+test "a time picker's columns center the chosen time, take arrows, digits and a click on a row, and Left and Right move between them" {
+    var fixture: FixtureOf(SlidingUi) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    var timetable: EnteredTimetable = .{ .mode = .columns };
+    const hour = time_picker_id.child("hour");
+    const minute = time_picker_id.child("minute");
+    _ = try driver.frame(&timetable, EnteredTimetable.declare, &.{});
+    var frame = try driver.frame(&timetable, EnteredTimetable.declare, &.{});
+    try testing.expectApproxEqAbs(0, try EnteredTimetable.rowOffset(frame, hour, 9), 0.01);
+    try testing.expectApproxEqAbs(0, try EnteredTimetable.rowOffset(frame, minute, 3), 0.01);
+    try testing.expect(frame.rectOf(time_picker_id.child("period")) == null);
+    try testing.expect(frame.rectOf(time_picker_id.child("open")) == null);
+    const hours = try nodeOf(frame, hour);
+    try testing.expectEqual(zui.SemanticRole.list_box, hours.role);
+    try testing.expectEqualStrings("Hours", hours.label);
+    try testing.expectEqualStrings("09", hours.value.text);
+    try testing.expectEqualStrings("45", (try nodeOf(frame, minute)).value.text);
+
+    _ = try driver.focus(&timetable, EnteredTimetable.declare, hour);
+    _ = try driver.pressKeys(&timetable, EnteredTimetable.declare, &.{ .down, .down });
+    try testing.expectEqual(Time{ .hour = 11, .minute = 45 }, timetable.time);
+    frame = try EnteredTimetable.settle(driver, &timetable);
+    try testing.expectApproxEqAbs(0, try EnteredTimetable.rowOffset(frame, hour, 11), 0.01);
+    _ = try driver.pressKeys(&timetable, EnteredTimetable.declare, &.{.right});
+    _ = try driver.frame(&timetable, EnteredTimetable.declare, &.{});
+    try testing.expect(fixture.ui.focused(minute));
+    _ = try driver.pressKeys(&timetable, EnteredTimetable.declare, &.{.up});
+    try testing.expectEqual(Time{ .hour = 11, .minute = 30 }, timetable.time);
+    _ = try driver.pressKeys(&timetable, EnteredTimetable.declare, &.{.left});
+    _ = try driver.frame(&timetable, EnteredTimetable.declare, &.{});
+    try testing.expect(fixture.ui.focused(hour));
+    _ = try driver.typeText(&timetable, EnteredTimetable.declare, "18");
+    _ = try driver.frame(&timetable, EnteredTimetable.declare, &.{});
+    try testing.expect(fixture.ui.focused(minute));
+    _ = try driver.typeText(&timetable, EnteredTimetable.declare, "05");
+    try testing.expectEqual(Time{ .hour = 18, .minute = 5 }, timetable.time);
+
+    frame = try EnteredTimetable.settle(driver, &timetable);
+    _ = try driver.click(&timetable, EnteredTimetable.declare, minute.indexedChild("option", 2));
+    try testing.expectEqual(Time{ .hour = 18, .minute = 30 }, timetable.time);
+    frame = try EnteredTimetable.settle(driver, &timetable);
+    try testing.expectApproxEqAbs(0, try EnteredTimetable.rowOffset(frame, minute, 2), 0.01);
+}
+
+test "a time picker's columns on a 12-hour clock count 12 to 11 and add a column for the half of the day" {
+    var fixture: FixtureOf(SlidingUi) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    var timetable: EnteredTimetable = .{ .mode = .columns, .hour_cycle = .h12, .time = .{ .hour = 21, .minute = 0 } };
+    const hour = time_picker_id.child("hour");
+    const period = time_picker_id.child("period");
+    _ = try driver.frame(&timetable, EnteredTimetable.declare, &.{});
+    var frame = try driver.frame(&timetable, EnteredTimetable.declare, &.{});
+    try testing.expectEqualStrings("9", (try nodeOf(frame, hour)).value.text);
+    try testing.expectEqualStrings("pm", (try nodeOf(frame, period)).value.text);
+    try testing.expectEqualStrings("11", (try nodeOf(frame, hour.indexedChild("option", 11))).label);
+
+    _ = try driver.click(&timetable, EnteredTimetable.declare, period.indexedChild("option", 0));
+    try testing.expectEqual(Time{ .hour = 9, .minute = 0 }, timetable.time);
+    _ = try driver.focus(&timetable, EnteredTimetable.declare, hour);
+    _ = try driver.typeText(&timetable, EnteredTimetable.declare, "12");
+    try testing.expectEqual(Time{ .hour = 0, .minute = 0 }, timetable.time);
+    frame = try EnteredTimetable.settle(driver, &timetable);
+    try testing.expectEqualStrings("12", (try nodeOf(frame, hour.indexedChild("option", 0))).label);
+    try testing.expectApproxEqAbs(0, try EnteredTimetable.rowOffset(frame, hour, 0), 0.01);
+    _ = try driver.focus(&timetable, EnteredTimetable.declare, period);
+    _ = try driver.pressKeys(&timetable, EnteredTimetable.declare, &.{.down});
+    try testing.expectEqual(Time{ .hour = 12, .minute = 0 }, timetable.time);
+    _ = try driver.focus(&timetable, EnteredTimetable.declare, hour);
+    _ = try driver.typeText(&timetable, EnteredTimetable.declare, "3");
+    try testing.expectEqual(Time{ .hour = 15, .minute = 0 }, timetable.time);
+    frame = try driver.frame(&timetable, EnteredTimetable.declare, &.{});
+    try testing.expect(fixture.ui.focused(time_picker_id.child("minute")));
+}
+
+test "under reduced motion a time picker of each mode sets a time at once" {
+    for ([_]zui_widgets_data.TimeEntry{ .typed, .steps, .columns }) |mode| {
+        errdefer std.debug.print("{t}\n", .{mode});
+        var fixture: FixtureOf(SlidingUi) = .{};
+        try fixture.init();
+        defer fixture.deinit();
+        const driver = &fixture.driver;
+        var timetable: EnteredTimetable = .{ .mode = mode };
+        const hour = time_picker_id.child("hour");
+        _ = try driver.frame(&timetable, EnteredTimetable.declare, &.{.{ .environment = .{ .reduced_motion = true } }});
+        _ = try driver.frame(&timetable, EnteredTimetable.declare, &.{});
+        _ = try driver.focus(&timetable, EnteredTimetable.declare, hour);
+        const key: zui.Key = if (mode == .columns) .down else .up;
+        const frame = try driver.pressKeys(&timetable, EnteredTimetable.declare, &.{key});
+        try testing.expectEqual(Time{ .hour = 10, .minute = 45 }, timetable.time);
+        if (mode == .columns) try testing.expectApproxEqAbs(0, try EnteredTimetable.rowOffset(frame, hour, 10), 0.01);
+    }
+}
+
 const drop_zone_id: zui.Id = .of("papers");
 
 const Customs = struct {

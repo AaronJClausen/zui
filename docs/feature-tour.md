@@ -2673,14 +2673,21 @@ holds a date as ISO 8601 text in a field, with the calendar in a
 popover. A time picker edits hours and minutes in two segments, by the
 arrows or typed digits, and lists the day's times at its step; with
 `.clock = true` its popover shows a clock of the time chosen beside the
-list. A clock draws an analog face with its hands at the time, which
-move with the design's motion, the short way round midnight, and land at
-once under reduced motion, and beside it the phase of the day (morning,
-day, twilight or night, by fixed hours) as a sun or a moon with its name
-from `DayPhaseNames`; `data.clock` draws one alone, and a context that
-does not draw transforms shows the phase without hands. A drop zone
-takes the files dropped on it, of the types it accepts, and a dragged
-value of the type you name.
+list. `.mode = .steps` adds a button either side of each segment that
+steps it, and `.mode = .columns` draws a sliding column each for the
+hours and the minutes, and on a 12-hour clock (`.hour_cycle = .h12`) one
+for the half of the day, which the arrows, a click, the wheel and a drag
+move and which come to rest with the chosen time in their middle. Every
+mode takes typed digits and the arrows, and in a context with gestures
+the wheel and a drag on its segments or columns. A clock draws an analog
+face with its hands at the time, which move with the design's motion,
+the short way round midnight, and land at once under reduced motion, and
+beside it the phase of the day (morning, day, twilight or night, by
+fixed hours) as a sun or a moon with its name from `DayPhaseNames`;
+`data.clock` draws one alone, and a context that does not draw
+transforms shows the phase without hands. A drop zone takes the files
+dropped on it, of the types it accepts, and a dragged value of the type
+you name.
 
 `src/ui/voyage.zig`
 
@@ -2692,6 +2699,7 @@ fn voyage(app: *App, ui: *Ui) void {
     if (data.calendar(ui, .of("voyage.dates"), &app.last_chosen, .{ .range = &app.dates, .today = app.today, .earliest = app.today })) app.replan();
     _ = data.datePicker(ui, .of("voyage.sails"), &app.sails_on, .{ .earliest = app.today, .label = "Sails on" });
     _ = data.timePicker(ui, .of("voyage.departs"), &app.departs_at, .{ .step_minutes = 15, .label = "Departs at", .clock = true });
+    _ = data.timePicker(ui, .of("voyage.boards"), &app.boards_at, .{ .mode = .columns, .hour_cycle = .h12, .step_minutes = 5, .label = "Boards at" });
     data.clock(ui, .of("voyage.arrives"), app.arrives_at, .{ .label = "Arrives at" });
     _ = data.colorPicker(ui, .of("voyage.livery"), &app.hull_color, .{ .alpha = false, .swatches = &livery_colors });
     if (data.dropZone(ui, .of("voyage.papers"), ManifestCard, .{ .accept = &.{ "image/*", ".pdf" } })) |drop| switch (drop) {

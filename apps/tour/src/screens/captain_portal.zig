@@ -792,7 +792,7 @@ pub fn Using(comptime kit: type) type {
                 const today = dateOf(snapshot.now);
                 widgets.labeledRow(ui, shell.message(.captain_new_eta, .{}));
                 _ = data.datePicker(ui, delay_date_id, &portal.delay_date, .{ .today = today, .earliest = today, .label = shell.message(.captain_new_eta_date, .{}) });
-                _ = data.timePicker(ui, delay_time_id, &portal.delay_time, .{ .step_minutes = arrival_step_minutes, .label = shell.message(.captain_new_eta_time, .{}) });
+                _ = data.timePicker(ui, delay_time_id, &portal.delay_time, .{ .step_minutes = arrival_step_minutes, .mode = .columns, .label = shell.message(.captain_new_eta_time, .{}) });
                 ui.close();
                 const new_eta = secondsAt(portal.delay_date, portal.delay_time) orelse 0;
                 const at_sea = vessel.motion == .at_sea;

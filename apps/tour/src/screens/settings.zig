@@ -395,9 +395,9 @@ pub fn Using(comptime kit: type) type {
                 column.endRow(ui);
             }
             column.row(ui, shell.message(.settings_quiet_hours, .{}), .{ .description = shell.message(.settings_quiet_hours_description, .{}), .divider_above = true });
-            changed = data.timePicker(ui, .of("settings.quiet_from"), &chosen.quiet_from, .{ .label = shell.message(.settings_quiet_from, .{}) }) or changed;
+            changed = data.timePicker(ui, .of("settings.quiet_from"), &chosen.quiet_from, .{ .mode = .steps, .label = shell.message(.settings_quiet_from, .{}) }) or changed;
             shell.label(ui, .caption, shell.message(.settings_quiet_to, .{}));
-            changed = data.timePicker(ui, .of("settings.quiet_until"), &chosen.quiet_until, .{ .label = shell.message(.settings_quiet_until, .{}) }) or changed;
+            changed = data.timePicker(ui, .of("settings.quiet_until"), &chosen.quiet_until, .{ .mode = .steps, .label = shell.message(.settings_quiet_until, .{}) }) or changed;
             column.endRow(ui);
             column.row(ui, "", .{ .divider_above = true });
             if (widgets.button(ui, .of("settings.send_test"), shell.message(.settings_send_test, .{}), .{ .variant = .secondary, .size = .small })) {
