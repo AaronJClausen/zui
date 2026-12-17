@@ -972,7 +972,7 @@ The rules:
 pub const Environment = struct {
     theme: Theme = .light,                          // enum { light, dark }
     contrast: Contrast = .normal,                   // enum { normal, high }
-    reduced_motion: bool = false,
+    reduced_motion: bool = false,   // the system asks for less motion: `ReducedMotion.all` while `reduced_motion_choice` is null
     reduced_transparency: bool = false,
     text_scale: f32 = 1,            // the user's text size preference, e.g. 1.25; applied by skins, not by layout
     locale: Locale = .default,      // a BCP 47 tag of up to 23 bytes, e.g. "fr-CA"; zui_locale reads it (§19.13)
@@ -1012,7 +1012,13 @@ pub const Environment = struct {
     key_repeat_delay_seconds: f32 = 0.5,    // for what the application repeats itself, as a held stepper
     key_repeat_interval_seconds: f32 = 0.033,      // 0 where keys do not repeat
     scroll_bars: ScrollBars = .overlay,     // always, or overlay: shown while scrolling
+    reduced_motion_choice: ?ReducedMotion = null,  // the user's degree, sent by the application and never by a host; null follows `reduced_motion`
+
+    pub fn reducedMotion(self: *const Environment) ReducedMotion  // the choice, else `all` or `none` as the system asks
+    pub fn dropsMotion(self: *const Environment, pace: zui.motion.Pace) bool  // a motion of `pace` lands at once (§19.9)
 };
+/// How much motion the user drops: `some` drops `slow` motion, `most` `standard` too, `all` every motion.
+pub const ReducedMotion = enum(u8) { none, some, most, all };   // drops(pace)
 pub const Insets = struct { top: f32 = 0, right: f32 = 0, bottom: f32 = 0, left: f32 = 0 };
 pub const Pointing = packed struct(u8) {
     fine: bool = true,              // the primary pointer is a mouse, a touchpad or a pen; false for a finger or none
@@ -1106,9 +1112,11 @@ environment's `direction`, so it mirrors exactly where its layout does.
   reduced transparency, text scale, reduced motion, accent and pointing
   as the needs of §18.3, each as a description in `zui_design.settings`
   says (§18.10), so a field the environment gains that a need follows is
-  described there once. `contrast` stays the two levels a system
-  reports; the dial a user turns is `zui_design`'s. Until the
-  environment reports pointing, the pointer need follows `fine`.
+  described there once. Reduced motion follows `reduced_motion` as `all`
+  where the system asks and `none` where it does not. `contrast` stays
+  the two levels a system reports; the dial a user turns is
+  `zui_design`'s. Until the environment reports pointing, the pointer
+  need follows `fine`.
 - **The window's own state.** A custom title bar shows restore while
   `window_state` is `maximized`, and leaves itself out while it is
   `fullscreen`. A minimized window is `minimized` whatever it will be
@@ -1467,6 +1475,11 @@ application changes:
 - its handling of dropped files to `data_dropped` and `dataDropped()`,
   whose `iterator()` gives each item's kind and bytes;
 - `KeyEvent.scancode` used as a position to `KeyEvent.physical`;
+- `Environment.reduced_motion` read to decide whether to animate, to
+  `Environment.dropsMotion(pace)`, since the user's degree of reduced
+  motion is `reduced_motion_choice` (`11-polish:90-motion-feel`), and a
+  reduced motion it fixed, sent as `reduced_motion`, to
+  `reduced_motion_choice`; `reduced_motion` stays the system's;
 - `Gestures.touch_slop`, `double_tap_seconds` and `long_press_seconds`,
   where it read them, to the environment's settings;
 - an exhaustive `switch` over `Event`, `Key`, `Cursor`, `Lifecycle` or
@@ -6435,6 +6448,8 @@ pub const design = struct {
     pub const TextSize = enum { smallest, smaller, regular, larger, largest };
     pub const Face = enum { application, monospace, comic_neue };
     pub const BorderWidth = enum { none, thin, medium, thick };
+    pub const MotionStyle = enum { none, smooth, bouncy };
+    pub const MotionTarget = enum { fastest, faster, regular, slower, slowest };  // seconds, floorSeconds, ceilingSeconds, secondsOf(pace)
     pub const Pointer = enum { fine, coarse };
     pub const Typeface = struct { fonts: Design.Fonts = .{}, faces: Design.Faces = .{} };
     pub const Typefaces = std.EnumArray(Face, ?Typeface);          // the application's fonts of each face, given once
@@ -6543,6 +6558,8 @@ pub const design = struct {
       corner_radius: CornerSize = .sharp,      // the `control` shape role's
       border_width: BorderWidth = .thin,
       accent: ?zui.Color = null,               // null: the system's, else the design's seed
+      motion_style: MotionStyle = .smooth,
+      motion_target: MotionTarget = .regular,
   };
   ```
 
@@ -6555,6 +6572,8 @@ pub const design = struct {
   | `corner_radius` | the five `CornerSize`s | the `control` role's size, every other role keeping its distance from it (§18.7) |
   | `border_width` | `none` 0, `thin` 1, `medium` 1.5, `thick` 2 | every outline, divider and rim (§18.7) |
   | `accent` | a color, or null | the accent fill (§18.4) |
+  | `motion_style` | `none`, `smooth`, `bouncy` | every motion's curve and spring: `none` lands each at once, `smooth` eases as the design says and never passes a target, `bouncy` overshoots a tween that eases out (but a part's colors) and swings a spring at a damping ratio of 0.5, each 1.25 times as long |
+  | `motion_target` | `fastest` 0.1 s, `faster` 0.14, `regular` 0.2, `slower` 0.28, `slowest` 0.4 | every motion's time: a pace's, `quick` 0.6, `standard` 1 and `slow` 1.5 times the target, held between a floor of half the target and a ceiling of twice it; `instant` is 0 |
 
   Each step is a tag, so a preset is matched exactly; the accent is a
   color the user picks, compared by its bytes. Its defaults are a bare
@@ -6578,10 +6597,17 @@ pub const design = struct {
   `press`, `check`, `popover_enter` and `_exit`, `dialog_enter` and
   `_exit`, `toast_exit` and `disclosure`, a `zui.motion.SpringOptions`
   for `toggle`, `toast_enter`, `drawer` and `reorder`, and
-  `press_scale`, the scale a pressed control draws at. Its fields
-  default to `zui.motion`'s own options and a `press_scale` of 1. A
-  resolver copies it into the tokens as the design declares it: under
-  `reduced_motion` the tweens and springs land at once by themselves.
+  `press_scale`, the scale a pressed control draws at. Each kind names a
+  `Pace` rather than a time: `quick` for `state`, `press`, `check` and
+  the exits, `standard` for `toggle`, `popover_enter`, `dialog_enter`,
+  `reorder` and `disclosure`, and `slow` for `toast_enter` and `drawer`,
+  by default, the exits eased in and `disclosure` in and out; a design
+  gives each kind's pace and curve. A resolver writes each time from its
+  pace and the factors' `motion_target`, and each curve and spring from
+  `motion_style` (§18.1's table), whatever time the design wrote; a
+  motion lands at once by itself where the environment's reduced motion
+  drops its pace (§19.9). `zui_design.motionOf(motion, style, target)`
+  is that resolution alone.
 
   ```zig
   const knob_x = zui.motion.spring(ui, knob_id, f32, if (on) track_width else 0, tokens.motion.toggle);
@@ -6733,7 +6759,7 @@ pub const Choices = struct {
     contrast: ?f32 = null,                   // 0, today's normal targets, to 1, today's high
     transparency: ?f32 = null,               // 0, opaque, to 1, all the design allows
     text_scale: ?f32 = null,
-    reduced_motion: ?bool = null,
+    reduced_motion: ?zui.ReducedMotion = null, // enum { none, some, most, all }; null: the system's
     pointer: ?zui.design.Pointer = null,     // enum { fine, coarse }
     idiom: ?zui.Idiom = null,                // how the application behaves (§19.19.2); planned: 33-adaptive:02-device-facts
     color_adjustment: ColorAdjustment = .off, // enum { off, red_green_protan, red_green_deutan, blue_yellow, monochrome }
@@ -6749,7 +6775,7 @@ pub const Preferences = struct {
     contrast: f32 = 0,
     transparency: f32 = 1,
     text_scale: f32 = 1,
-    reduced_motion: bool = false,            // read by no resolve: core's motion reads the environment's
+    reduced_motion: zui.ReducedMotion = .none, // read by no resolve: core's motion reads the environment's
     pointer: zui.design.Pointer = .fine,     // `.coarse` raises every target floor to 44
     system_accent: ?zui.Color = null,        // the environment's, drawn while `factors.accent` is null
     color_adjustment: ColorAdjustment = .off,
@@ -6801,7 +6827,8 @@ if (!std.meta.eql(preferences, app.preferences)) {
   reported; contrast is 1 where `Environment.contrast` is `high` and 0
   where it is `normal`; transparency is 0 where
   `Environment.reduced_transparency` is true and 1 where it is not;
-  reduced motion is the system's; the pointer is `.coarse` where
+  reduced motion is `all` where `Environment.reduced_motion` is true and
+  `none` where it is not; the pointer is `.coarse` where
   `Environment.pointing.fine` is false and `.fine` where it is true
   (until `20-input:02-core-modules-adopt` adds `pointing`, `.fine`); and
   `system_accent` is `Environment.accent`. So contrast that follows a
@@ -6826,11 +6853,12 @@ if (!std.meta.eql(preferences, app.preferences)) {
   outline is narrower than 1 (§18.7) and no surface is translucent
   (§18.9).
 - **Reduced motion is applied by the environment.** Core's motion and
-  the widgets read `ui.environment().reduced_motion`, not the
-  preferences, so an application that fixes it also sends the user's
-  value as an `EnvironmentChange` in its next record, and the system's,
-  kept from what the host reported, when it is set back.
-  `zui_appearance.State` says when (§19.17).
+  the widgets read `ui.environment().dropsMotion(pace)`, not the
+  preferences, so an application that chooses a degree also sends it as
+  `EnvironmentChange.reduced_motion_choice` in its next record, and null
+  when it is set back, so the system's `reduced_motion`, which the host
+  keeps reporting, applies again. `zui_appearance.State` says when
+  (§19.17).
 - **The idiom is applied by the core.** `Choices.idiom` is in no
   `Preferences`, since no token depends on it. The application sends it
   as `EnvironmentChange.idiom_choice`, in its first record when it was
@@ -7670,6 +7698,7 @@ setting described later reaches every panel with no edit there.
 ```zig
 pub const Setting = enum {
     design, density, spacing, text_size, face, corner_shape, corner_radius, border_width, accent,
+    motion_style, motion_target,
     theme, page, contrast, transparency, text_scale, color_adjustment, reduced_motion, pointer,
     idiom,                                                      // planned: 33-adaptive:02-device-facts
     adjust_theme_colors, color_filter, color_filter_strength,   // planned: 17-draw:09-color-filter
@@ -7715,13 +7744,15 @@ a value a panel can hold at run time.
   | `corner_radius` | look | steps | `CornerSize` | | |
   | `border_width` | look | steps | `BorderWidth` | | |
   | `accent` | look | color | `zui.Color` | `Environment.accent`, else the design's | |
+  | `motion_style` | look | few | `MotionStyle` | | |
+  | `motion_target` | look | steps | `MotionTarget` | | |
   | `theme` | needs | few | `Environment.Theme` | `Environment.theme` | |
   | `page` | needs | color | `zui.Color` | | |
   | `contrast` | needs | range, 0 to 1 | `f32` | 1 at `high`, 0 at `normal` | |
   | `transparency` | needs | range, 0 to 1 | `f32` | 0 under reduced transparency, else 1 | |
   | `text_scale` | needs | range, 0.5 to 2 | `f32` | `Environment.text_scale` | |
   | `color_adjustment` | needs | many | `ColorAdjustment` | | |
-  | `reduced_motion` | needs | on_off | `bool` | `Environment.reduced_motion` | |
+  | `reduced_motion` | needs | few | `zui.ReducedMotion` | `all` where `Environment.reduced_motion` is true, else `none` | |
   | `pointer` | needs | few | `Pointer` | `.coarse` where `Environment.pointing.fine` is false | |
   | `idiom` | needs | few | `zui.Idiom` | `zui.idiomOf(environment)` | |
   | `adjust_theme_colors`, `color_filter`, `color_filter_strength` | needs | on_off, few, range | `bool`, `zui.ColorFilter.Scope`, `f32` | | |
@@ -9037,29 +9068,41 @@ draws none and counts it in `Diagnostics`.
 
 ### 19.9 `zui_motion`
 
-`Easing`, `TweenOptions`, `SpringOptions`, `tween` and `spring` live in
-the core as `zui.motion`, since `zui.design.Tokens` carries the design's
-motion as their options; `zui_motion` re-exports them under its own
-name. They are tweens and springs over `state(id, T)` and `dt()`, which
-ask for the next frame while they move, for a frame at the instant a
-delayed one starts, and for none at rest, and finish instantly under
-`reduced_motion`. Exit animations use the core's ghost buffer: an
-element with an `exit` keeps emitting its last commands for
-`exit.seconds` after it is last declared, taking no space and receiving
-no hits, from `limits.exit_ghost_commands` (0 compiles it out). The
-commands are those its subtree emitted in that frame, inside the clip
-and transforms around it, drawn at the end of their layers, a newer
-ghost over an older one; they do not follow a container that scrolls
-afterwards. A fade multiplies the alpha of every color they draw by an
-opacity from 1 to 0, linear or cubic as `zui_motion`'s easings; `.none`
-holds them unchanged and asks only for a frame at the instant it ends,
-and a fade asks for the next frame while it lasts. The fade is chosen
-once per ghost per frame, so `.none` runs no alpha code and `.linear` no
-easing, and no set of fades is declared. An element inside another that
-leaves with it is drawn only in the outer one's ghost. A ghost is
-dropped when its element is declared again, and every ghost at once
-under `reduced_motion`. A ghost whose commands or text do not fit is not
-kept, and reported as `exit_ghost_commands`.
+`Pace`, `Easing`, `TweenOptions`, `SpringOptions`, `tween` and `spring`
+live in the core as `zui.motion`, since `zui.design.Tokens` carries the
+design's motion as their options; `zui_motion` re-exports them under its
+own name. They are tweens and springs over `state(id, T)` and `dt()`,
+which ask for the next frame while they move, for a frame at the instant
+a delayed one starts, and for none at rest. Each options names its
+`pace`, `instant`, `quick`, `standard` (the default) or `slow`, and
+finishes instantly when the pace is `instant` or
+`Environment.dropsMotion(pace)` drops it: `some` drops `slow`, `most`
+`standard` too, and `all`, what the system's `reduced_motion` means,
+every pace. A looping animation, such as a spinner's turn, a skeleton's
+shimmer or an indeterminate bar's sweep, asks with `.slow`, so it stops
+first. `Easing` adds `overshoot`, a cubic back-out that passes its
+target by about a tenth and settles back. A spring's `damping_ratio`, 1
+by default and held between 0.1 and 1, swings it past its target below
+1; `SpringOptions.settlingIn(seconds, damping_ratio, pace)` makes one
+that comes to rest in about `seconds`, and `settlingSeconds()` reads
+that time back. Exit animations use the core's ghost buffer: an element
+with an `exit` keeps emitting its last commands for `exit.seconds` after
+it is last declared, taking no space and receiving no hits, from
+`limits.exit_ghost_commands` (0 compiles it out). The commands are those
+its subtree emitted in that frame, inside the clip and transforms around
+it, drawn at the end of their layers, a newer ghost over an older one;
+they do not follow a container that scrolls afterwards. A fade
+multiplies the alpha of every color they draw by an opacity from 1 to 0,
+linear or cubic as `zui_motion`'s easings; `.none` holds them unchanged
+and asks only for a frame at the instant it ends, and a fade asks for
+the next frame while it lasts. The fade is chosen once per ghost per
+frame, so `.none` runs no alpha code and `.linear` no easing, and no set
+of fades is declared. An element inside another that leaves with it is
+drawn only in the outer one's ghost. A ghost is dropped when its element
+is declared again, and at once when the environment's reduced motion
+drops its `exit.pace` (`standard` by default), every ghost under `all`.
+A ghost whose commands or text do not fit is not kept, and reported as
+`exit_ghost_commands`.
 
 ### 19.10 `zui_tracy`
 
@@ -12295,7 +12338,7 @@ pub fn State(comptime Tokens: type) type {                  // a zui.design.Toke
         pub fn presets(self: *const @This()) zui.design.Factors
         pub fn swatches(self: *const @This(), comptime setting: zui_design.Setting) []const zui.Color // `page_swatches` for the page, else `accent_swatches`
         pub fn designPage(self: *const @This()) zui.Color                   // the design's page for the theme, where the page's picker opens
-        pub fn systemEnvironment(self: *const @This(), environment: *const zui.Environment) zui.Environment // the system's reduced motion while the user fixes theirs
+        pub fn systemEnvironment(self: *const @This(), environment: *const zui.Environment) zui.Environment // without the user's `reduced_motion_choice`
     };
 }
 pub const Words = struct {
@@ -12310,10 +12353,10 @@ pub const Words = struct {
     groups: GroupWords = .{},                                // a title for each `SettingGroup`
     settings: SettingWords = .{},                            // a field per `Setting`: `label`, `description`, `values`, an enum's a label per tag
 };
-pub const previews = struct { Row, Panel };                  // each with `zuiPreviews`: a row of each kind, the look's and the needs' panels
+pub const previews = struct { Row, Panel };                  // each with `zuiPreviews`: a row of each kind a setting is described as, the look's and the needs' panels
 pub const Followed = struct {
     resolved: bool,                                          // the tokens changed
-    pass_on: ?zui.EnvironmentChange = null,                  // to send in the next record: reduced motion
+    pass_on: ?zui.EnvironmentChange = null,                  // to send in the next record: `reduced_motion_choice`
     pass_on_idiom: ?zui.EnvironmentChange = null,            // and the idiom chosen; planned: 33-adaptive:02-device-facts
 };
 
@@ -12333,9 +12376,9 @@ _ = appearance.setting(ui, .of("toolbar.theme"), .theme, &app.appearance);
   `follow(ui.environment())` makes the `Preferences` from the
   environment and the choices, resolves the tokens when they or the
   design changed, the design given `typefaces`, and says what the
-  application passes on: the user's reduced motion as an
-  `EnvironmentChange` when they fix it, and the system's, kept from what
-  the host reported, when they set it back (§18.3).
+  application passes on: the user's degree of reduced motion as
+  `EnvironmentChange.reduced_motion_choice` when they choose one, and
+  null when they set it back to the system's (§18.3).
 - **One setting.** `setting` declares the control its kind names
   (§18.10): a `choice` (§19.2) for a choice among few, a dropdown for a
   choice among many, a slider with a stop at each step, a slider between
