@@ -31,8 +31,8 @@ has an example.
 
 `table` and `tree` (a million rows cost what a hundred do), `splitPane`,
 `toolbar`, `statusBar`, `commandPalette`, `propertyGrid`, `colorPicker`,
-`calendar`, `datePicker`, `timePicker` (its popover can show a `clock`),
-`clock`, `dropZone`.
+`calendar`, `datePicker`, `timePicker` (typed, `.steps` or `.columns` by
+`mode`; its popover can show a `clock`), `clock`, `dropZone`.
 
 ## `kit.views()`: `core/zui_widgets_views/zui_widgets_views.zig`
 
