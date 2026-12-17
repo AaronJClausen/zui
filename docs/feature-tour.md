@@ -2629,24 +2629,25 @@ lightness and chroma across a field in OKLCh at the chosen hue, under a
 strip of hues and one of opacity, with a row of swatches and fields for
 the color in hex and in OKLCh. A calendar shows a month under the
 weekdays' names and chooses a day by a click or the keyboard, or a range
-by two; its heading's month and year are buttons that open a grid of the
-twelve months and a grid of years in pages, or typed digits, each
-choosing and returning to the days, and Page Up and Down move a month,
-with Shift a year; `earliest` and `latest` bound all of them. Its month
-and weekday names, the words of its buttons and its first weekday come
-from `DateNames`, in English by default. A date picker holds a date as
-ISO 8601 text in a field, with the calendar in a popover. A time picker
-edits hours and minutes in two segments, by the arrows or typed digits,
-and lists the day's times at its step; with `.clock = true` its popover
-shows a clock of the time chosen beside the list. A clock draws an
-analog face with its hands at the time, which move with the design's
-motion, the short way round midnight, and land at once under reduced
-motion, and beside it the phase of the day (morning, day, twilight or
-night, by fixed hours) as a sun or a moon with its name from
-`DayPhaseNames`; `data.clock` draws one alone, and a context that does
-not draw transforms shows the phase without hands. A drop zone takes the
-files dropped on it, of the types it accepts, and a dragged value of the
-type you name.
+by two, drawn as one band a row whose height, edges where it continues
+and borders `range_band` sets; its heading's month and year are buttons
+that open a grid of the twelve months and a grid of years in pages, or
+typed digits, each choosing and returning to the days, and Page Up and
+Down move a month, with Shift a year; `earliest` and `latest` bound all
+of them. Its month and weekday names, the words of its buttons and its
+first weekday come from `DateNames`, in English by default. A date
+picker holds a date as ISO 8601 text in a field, with the calendar in a
+popover. A time picker edits hours and minutes in two segments, by the
+arrows or typed digits, and lists the day's times at its step; with
+`.clock = true` its popover shows a clock of the time chosen beside the
+list. A clock draws an analog face with its hands at the time, which
+move with the design's motion, the short way round midnight, and land at
+once under reduced motion, and beside it the phase of the day (morning,
+day, twilight or night, by fixed hours) as a sun or a moon with its name
+from `DayPhaseNames`; `data.clock` draws one alone, and a context that
+does not draw transforms shows the phase without hands. A drop zone
+takes the files dropped on it, of the types it accepts, and a dragged
+value of the type you name.
 
 `src/ui/voyage.zig`
 
