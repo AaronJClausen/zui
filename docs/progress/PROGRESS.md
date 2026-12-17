@@ -334,6 +334,7 @@ In progress: [the group](../roadmap/16-defects/README.md).
 | [`16-defects:85-steady-snapping`](16-defects/85-steady-snapping.md) Snapping keeps a part's gaps and line widths the same wherever it lands | done: a fixed axis snaps its origin and rounds its size, a floating child sits by its nearer inset in its fixed parent; box tree +0.83%, the cells scenarios +6.3% and +3%, accepted by the owner |
 | [`16-defects:86-vulkan-window-validation`](16-defects/86-vulkan-window-validation.md) The GPU renderer's Vulkan windows pass the validation layer | done: a window's presents are waited for before its swapchain is destroyed; the layer's messages reach the test; conformance passes on Wayland and X11; the scRGB white is `16-defects:88-wayland-sdr-white` |
 | [`16-defects:87-card-script-hover`](16-defects/87-card-script-hover.md) The test card's script passes its hover step every run | done: the Linux hosts drop the display server's input while the script runs; 50 of 50 under every pointer condition, with every core busy and without |
+| [`16-defects:88-wayland-sdr-white`](16-defects/88-wayland-sdr-white.md) The GPU renderer reads the SDR white on Wayland | done: read through `wp_color_manager_v1`; Hyprland's reference white of 80 cd/m² presents at 1 |
 
 ## 17-draw: Drawing
 

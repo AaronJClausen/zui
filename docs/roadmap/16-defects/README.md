@@ -88,4 +88,3 @@ slices it then.
 | `16-defects:82-dropdown-item-corners` A dropdown's hovered item takes the corners of its open list | waiting on the owner's review |
 | `16-defects:83-soft-corners-overflow` Large corners leave a container's children inside it | waiting on the owner's review |
 | `16-defects:84-mirrored-tour` Right to left mirrors the tour's layout, its text and its hit regions together | waiting on the owner's review |
-| `16-defects:88-wayland-sdr-white` The GPU renderer reads the SDR white on Wayland | built: read through `wp_color_manager_v1`, 80 cd/m² (1) on Hyprland |

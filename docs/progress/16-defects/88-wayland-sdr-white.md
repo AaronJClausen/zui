@@ -33,21 +33,20 @@ protocol.
 
 **Spec.** §16.8.
 
-**Status.** Built, waiting on the orchestrator's landing. `SdrWhite`
-(`renderers/gpu/src/sdr_white.zig`) reads a `.wayland` window's
-reference white through `wp_color_manager_v1` (bound at version 1,
-`renderers/gpu/src/wayland_reference_white.zig`) on event queues of its
-own on the host's display: the round trips once per surface, and again
-when the feedback's `preferred_changed` arrives (checked each frame
-without a round trip, by dispatching the feedback's own queue); the
-scale is reference_lum / 80, at least 1, and 1 with no color manager, no
-answer within a second, or on X11. The renderer releases it with the
-swapchain. Unit tests cover the scale, the protocol-absent and
-unanswered readings, and an X11 window; the conformance test "a window's
-swapchain holds the frame…" expects the white `SdrWhite` reads for its
-window. Measured on Hyprland 0.57.2, which offers the protocol: a
-reference white of 80 cd/m², so "an scRGB window's white was presented
-at 1 times scRGB's 1.0", read through the protocol; with
-`ZUI_HOST_BACKEND=x11` no scRGB window is presented. What remains: a
-compositor whose reference white is above 80 cd/m² (an HDR output) to
-show a white above 1. Opened 2026-12-14.
+**Status.** Done. `SdrWhite` (`renderers/gpu/src/sdr_white.zig`) reads a
+`.wayland` window's reference white through `wp_color_manager_v1` (bound
+at version 1, `renderers/gpu/src/wayland_reference_white.zig`) on event
+queues of its own on the host's display: the round trips once per
+surface, and again when the feedback's `preferred_changed` arrives
+(checked each frame without a round trip, by dispatching the feedback's
+own queue); the scale is reference_lum / 80, at least 1, and 1 with no
+color manager, no answer within a second, or on X11. The renderer
+releases it with the swapchain. Unit tests cover the scale, the
+protocol-absent and unanswered readings, and an X11 window; the
+conformance test "a window's swapchain holds the frame…" expects the
+white `SdrWhite` reads for its window. Measured on Hyprland 0.57.2,
+which offers the protocol: a reference white of 80 cd/m², so "an scRGB
+window's white was presented at 1 times scRGB's 1.0", read through the
+protocol; with `ZUI_HOST_BACKEND=x11` no scRGB window is presented. What
+remains: a compositor whose reference white is above 80 cd/m² (an HDR
+output) to show a white above 1. Opened 2026-12-14.
