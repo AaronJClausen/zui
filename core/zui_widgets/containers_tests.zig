@@ -568,7 +568,7 @@ test "a group box titles a raised box of rows, with its description below" {
     const row = frame.rectOf(.of("row")).?;
     const title = textBounds(frame, "Account").?;
     const description = textBounds(frame, "Your team sees your name.").?;
-    const body_padding = tokens.space(.s);
+    const body_padding = tokens.space(.m);
     try testing.expectApproxEqAbs(tokens.space(.l), title.x, 0.5);
     try testing.expectApproxEqAbs(title.y + title.height + tokens.space(.s) + body_padding, row.y, 0.5);
     try testing.expectEqual(tokens.space(.l), row.x);

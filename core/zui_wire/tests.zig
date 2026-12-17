@@ -97,6 +97,7 @@ const every_event = [_]zui.Event{
     .{ .environment = .{ .key_repeat_delay_seconds = 0.25 } },
     .{ .environment = .{ .key_repeat_interval_seconds = 0.02 } },
     .{ .environment = .{ .scroll_bars = .overlay } },
+    .{ .environment = .{ .reduced_motion_choice = .most } },
     .{ .lifecycle = .terminate_requested },
     .{ .lifecycle = .background },
     .{ .action = .{ .target = 0x5a5a_0000_1234_abcd, .action = .{ .scroll = .{ 0, -40 } } } },

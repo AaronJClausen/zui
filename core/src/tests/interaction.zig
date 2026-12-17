@@ -1157,6 +1157,7 @@ test "every environment setting has its default until a change, which applies be
         .{ .key_repeat_delay_seconds = 0.25 },
         .{ .key_repeat_interval_seconds = 0.02 },
         .{ .scroll_bars = .always },
+        .{ .reduced_motion_choice = .some },
     };
     try testing.expectEqual(std.meta.tags(std.meta.Tag(zui.EnvironmentChange)).len, changes.len);
     for (changes, std.meta.tags(std.meta.Tag(zui.EnvironmentChange))) |change, setting| {
