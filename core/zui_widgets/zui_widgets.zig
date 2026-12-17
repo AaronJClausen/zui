@@ -2813,7 +2813,7 @@ const Designed = struct {
             break :today today;
         },
         .calendar_day_selected = .{ .surface = .accent, .text = .on_accent, .type = .body, .on = .calendar_day_selected, .shape = .indicator, .target = .pointer },
-        .calendar_day_in_range = .{ .surface = .accent_container, .text = .on_accent_container, .type = .body, .on = .calendar_day_in_range, .target = .pointer },
+        .calendar_day_in_range = .{ .surface = .accent_container, .text = .on_accent_container, .outline = .outline, .type = .body, .on = .calendar_day_in_range, .target = .pointer },
         .calendar_day_outside = calendarDay(.on_surface_muted, .body),
         .time_field = .{ .surface = .surface_sunken, .shape = .control, .padding = .{ .x = .s }, .gap = .xs },
         .time_segment = .{ .text = .on_surface, .type = .numeric, .on = .time_field, .shape = .control, .padding = .{ .x = .xs }, .target = .pointer },

@@ -14,6 +14,7 @@ const std = @import("std");
 const zui = @import("zui");
 const zui_widgets = @import("zui_widgets");
 const decorationOf = zui_widgets.decorationOf;
+const faded = zui_widgets.faded;
 const focusShown = zui_widgets.focusShown;
 const singleLine = zui_widgets.singleLine;
 const actionSteps = zui_widgets.actionSteps;
@@ -1487,6 +1488,8 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             names: *const DateNames = &english_date_names,
             /// Empty: the month shown.
             label: []const u8 = "",
+            /// How the days between a range's ends are drawn.
+            range_band: RangeBand = .{},
         };
 
         const CalendarView = enum { days, months, years };
@@ -1770,6 +1773,8 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             const first_shown = firstShownDay(state.shown_month_since_year_zero, names.first_weekday);
             for (0..calendar_weeks_shown) |week| {
                 ui.open(.{ .layout = .{ .direction = .left_to_right } });
+                const week_start = first_shown + @as(i64, @intCast(week * 7));
+                if (options.range) |range| self.rangeBand(ui, id.indexedChild("band", week), range.*, week_start, options.range_band, side);
                 for (0..7) |column| {
                     const cell = week * 7 + column;
                     const day = first_shown + @as(i64, @intCast(cell));
@@ -1865,7 +1870,15 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                 day > range.start.dayNumber() and day < range.end.dayNumber(),
             } else .{ day == date.dayNumber(), false };
             const part: zui_widgets.Part = if (range_ends) .calendar_day_selected else if (in_range) .calendar_day_in_range else if (is_today) .calendar_today else if (!in_month) .calendar_day_outside else .calendar_day;
-            const look = self.widgets.style(ui, part, if (choosable) ui.widgetState(day_id) else .disabled);
+            const day_state = if (choosable) ui.widgetState(day_id) else .disabled;
+            const look = self.widgets.style(ui, part, day_state);
+            var decoration = decorationOf(Ui, look, keyboard_here);
+            const band_shows_through = in_range and day_state != .hovered and day_state != .pressed;
+            if (band_shows_through) decoration.background = null;
+            if (in_range and !keyboard_here) decoration.border = null;
+            if (range_ends and options.range != null and options.range_band.bordered and !keyboard_here) {
+                decoration.border = self.widgets.style(ui, .calendar_day_in_range, .idle).border;
+            }
             const names = options.names;
             var label_buffer: [cell_text_capacity]u8 = undefined;
             var number_buffer: [4]u8 = undefined;
@@ -1879,12 +1892,107 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                     .label = std.fmt.bufPrint(&label_buffer, "{s} {d} {s} {d}", .{ names.weekdays[@intFromEnum(shown.weekday())], shown.day, names.months[shown.month - 1], shown.year }) catch "",
                     .state = .{ .selected = range_ends or in_range },
                 },
-                .decoration = decorationOf(Ui, look, keyboard_here),
+                .decoration = decoration,
                 .layout = .{ .sizing = .{ .width = .fixed(side), .height = .fixed(side) }, .child_alignment = .{ .x = .center, .y = .center } },
             });
             ui.text(std.fmt.bufPrint(&number_buffer, "{d}", .{shown.day}) catch "", singleLine(look.text));
             ui.close();
         }
+
+        /// One band behind a week's days in the range, from the start's
+        /// center or the row's edge to the end's center or the row's edge,
+        /// in pieces laid side by side so no gap opens between them.
+        fn rangeBand(self: Self, ui: *Ui, band_id: zui.Id, range: DateRange, week_start: i64, band: RangeBand, side: f32) void {
+            const first = @min(range.start.dayNumber(), range.end.dayNumber());
+            const last = @max(range.start.dayNumber(), range.end.dayNumber());
+            const week_end = week_start + 7;
+            if (first == last or last < week_start or first >= week_end) return;
+            const continues_before = first < week_start;
+            const continues_after = last >= week_end;
+            const start_column: f32 = if (continues_before) 0 else @as(f32, @floatFromInt(first - week_start)) + 0.5;
+            const end_column: f32 = if (continues_after) 7 else @as(f32, @floatFromInt(last - week_start)) + 0.5;
+            const look = self.widgets.style(ui, .calendar_day_in_range, .idle);
+            const fill = look.background orelse return;
+            const height_share = std.math.clamp(band.height, range_band_least_height, 1);
+            const pieces: BandPieces = .{
+                .height = .percent(height_share),
+                .radius = height_share * side / 2,
+                .outline = if (band.bordered) if (look.border) |border| .{ .color = border.color, .widths = .{ .top = border.widths.top, .bottom = border.widths.bottom } } else null else null,
+                .mirrored = ui.mirrored(),
+            };
+            const edge_columns = @min(range_band_edge_columns, (end_column - start_column) / 2);
+            const end_fill = self.widgets.style(ui, .calendar_day_selected, .idle).background orelse fill;
+            ui.open(.{
+                .id = band_id,
+                .floating = .{ .z = 0, .capture = false, .clip = .target },
+                .layout = .{ .direction = .left_to_right, .sizing = .{ .width = .percent(1), .height = .percent(1) }, .child_alignment = .{ .y = .center } },
+            });
+            defer ui.close();
+            if (start_column > 0) ui.box(.{ .layout = .{ .sizing = .{ .width = .percent(start_column / 7) } } });
+            pieces.edge(ui, edge_columns, .start, continues_before, band, fill, end_fill);
+            pieces.solid(ui, end_column - start_column - 2 * edge_columns, fill, pieces.outline, .zero);
+            pieces.edge(ui, edge_columns, .end, continues_after, band, fill, end_fill);
+        }
+
+        const BandSide = enum { start, end };
+
+        const BandPieces = struct {
+            height: zui.Sizing,
+            radius: f32,
+            outline: ?Ui.Border,
+            mirrored: bool,
+
+            fn edge(pieces: BandPieces, ui: *Ui, columns: f32, side: BandSide, continues: bool, band: RangeBand, fill: Ui.Color, end_fill: Ui.Color) void {
+                const outer_color = if (continues) faded(fill, 0) else end_fill;
+                const from, const to = if (side == .start) .{ outer_color, fill } else .{ fill, outer_color };
+                if (!continues) {
+                    if (band.blend_ends) pieces.ramp(ui, columns, from, to, pieces.outline) else pieces.solid(ui, columns, fill, pieces.outline, .zero);
+                    return;
+                }
+                switch (band.across_rows) {
+                    .fade => pieces.ramp(ui, columns, from, to, null),
+                    .square => pieces.solid(ui, columns, fill, pieces.outline, .zero),
+                    .round => {
+                        const outer_is_left = (side == .start) != pieces.mirrored;
+                        const r = pieces.radius;
+                        const corners: zui.CornerRadius = if (outer_is_left) .{ .top_left = r, .bottom_left = r } else .{ .top_right = r, .bottom_right = r };
+                        var rounded_outline = pieces.outline;
+                        if (rounded_outline) |*outline| {
+                            if (outer_is_left) outline.widths.left = outline.widths.top else outline.widths.right = outline.widths.top;
+                        }
+                        pieces.solid(ui, columns, fill, rounded_outline, corners);
+                    },
+                }
+            }
+
+            fn solid(pieces: BandPieces, ui: *Ui, columns: f32, color: Ui.Color, outline: ?Ui.Border, corners: zui.CornerRadius) void {
+                if (columns <= 0) return;
+                ui.box(.{
+                    .decoration = .{ .background = color, .border = outline, .corner_radius = corners },
+                    .layout = .{ .sizing = .{ .width = .percent(columns / 7), .height = pieces.height } },
+                });
+            }
+
+            /// From `from` at the piece's start to `to` at its end, in reading
+            /// order: a gradient where the context draws one, else steps.
+            fn ramp(pieces: BandPieces, ui: *Ui, columns: f32, from: Ui.Color, to: Ui.Color, outline: ?Ui.Border) void {
+                if (columns <= 0) return;
+                if (comptime Ui.RenderCommand.commands.contains(.gradient)) {
+                    const left, const right = if (pieces.mirrored) .{ to, from } else .{ from, to };
+                    const effects: Ui.Effects = .{ .gradient = .{ .from = left, .to = right } };
+                    ui.box(.{
+                        .decoration = .{ .border = outline },
+                        .effects = &effects,
+                        .layout = .{ .sizing = .{ .width = .percent(columns / 7), .height = pieces.height } },
+                    });
+                    return;
+                }
+                for (0..range_band_ramp_steps) |step| {
+                    const along = (@as(f32, @floatFromInt(step)) + 0.5) / range_band_ramp_steps;
+                    pieces.solid(ui, columns / range_band_ramp_steps, from.mixOklab(to, along), outline, .zero);
+                }
+            }
+        };
 
         fn isChoosable(day: i64, options: CalendarOptions) bool {
             if (options.earliest) |earliest| if (day < earliest.dayNumber()) return false;
@@ -2500,6 +2608,28 @@ pub const iso_date_text_capacity = 16;
 pub const Weekday = enum { monday, tuesday, wednesday, thursday, friday, saturday, sunday };
 
 /// The days from `start` to `end`, both included.
+/// How a calendar draws the days between a range's ends: one band a row
+/// behind the days, running into each end from its center.
+pub const RangeBand = struct {
+    /// The band's height as a share of a day's, from a quarter to whole.
+    height: f32 = 1,
+    /// How the band meets a row's edge where the range runs on.
+    across_rows: AcrossRows = .fade,
+    /// Shades from each end's color into the band's under the end.
+    blend_ends: bool = true,
+    /// Outlines the band and its ends at the design's border width.
+    bordered: bool = false,
+
+    pub const AcrossRows = enum {
+        /// Cut square at the edge.
+        square,
+        /// Fades out over the edge day's outer half, and in on the next row.
+        fade,
+        /// Rounded off at the edge.
+        round,
+    };
+};
+
 pub const DateRange = struct {
     start: Date,
     end: Date,
@@ -2919,20 +3049,27 @@ pub const previews = struct {
     };
 
     pub const Calendar = struct {
-        pub const Content = struct { range: bool = false };
+        pub const Content = struct { range: bool = false, band: RangeBand = .{} };
 
         pub const zuiPreviews = .{
             .single_day = Content{},
             .range = Content{ .range = true },
+            .range_shorter_band = Content{ .range = true, .band = .{ .height = 0.75 } },
+            .range_square_across_rows = Content{ .range = true, .band = .{ .across_rows = .square } },
+            .range_round_across_rows = Content{ .range = true, .band = .{ .across_rows = .round } },
+            .range_unblended_ends = Content{ .range = true, .band = .{ .blend_ends = false } },
+            .range_bordered = Content{ .range = true, .band = .{ .bordered = true } },
+            .range_shorter_bordered = Content{ .range = true, .band = .{ .height = 0.75, .bordered = true } },
         };
 
         pub fn declare(widgets: anytype, ui: anytype, content: Content) void {
             var day = preview_day;
-            var range: DateRange = .{ .start = preview_day, .end = preview_day.addDays(5) };
+            var range: DateRange = .{ .start = preview_day, .end = preview_day.addDays(12) };
             _ = of(widgets).calendar(ui, .of("preview.calendar"), &day, .{
                 .range = if (content.range) &range else null,
                 .today = preview_day.addDays(-2),
                 .label = "Sailing dates",
+                .range_band = content.band,
             });
         }
     };
@@ -3129,6 +3266,9 @@ const calendar_years_before_shown = 4;
 const calendar_year_digits = 4;
 const calendar_year_limit = 1_000_000;
 const calendar_days_shown = calendar_weeks_shown * 7;
+const range_band_least_height = 0.25;
+const range_band_edge_columns = 0.5;
+const range_band_ramp_steps = 4;
 const date_field_width = 132;
 const time_list_rows = 6;
 const time_list_width = 112;

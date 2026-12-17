@@ -8250,13 +8250,20 @@ months either side muted. A click or Enter chooses a day; while its days
 are focused, Left and Right move a day, mirrored right to left, Up and
 Down a week, Home and End to the week's ends, Page Up and Down a month,
 and with Shift a year. With a `range`, the first choice starts it and
-the second ends it, either way round, and the days between are banded in
-the accent's container with square corners. Days outside `earliest` and
-`latest` are disabled. Its days report the `list_box` role, and each day
-an `option` named by its weekday, day, month and year. A date picker is
-a text field of the date as ISO 8601 writes it, which takes a whole date
-typed, with a button that opens the calendar in a popover, as Alt+Down
-in the field does; a chosen day closes it.
+the second ends it, either way round, and the days between are drawn as
+one band a row in the accent's container, behind the row's days, from
+each end's center or the row's edge: the ends' shapes join it with no
+gap at every corner shape and size, and their color shades into the
+band's beneath them. `range_band`, a `RangeBand`, sets the band's height
+as a share of a day's, how it meets a row's edge where the range runs on
+(`fade`, the default, `square` or `round`), whether the ends blend, and
+whether the band and its ends are outlined, at the design's border
+width. Days outside `earliest` and `latest` are disabled. Its days
+report the `list_box` role, and each day an `option` named by its
+weekday, day, month and year. A date picker is a text field of the date
+as ISO 8601 writes it, which takes a whole date typed, with a button
+that opens the calendar in a popover, as Alt+Down in the field does; a
+chosen day closes it.
 
 A time picker edits hours and minutes in two segments of a field in the
 numeric role, each a `slider`: Up and Down step it, the minutes by

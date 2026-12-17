@@ -1590,7 +1590,8 @@ test "a range starts at one choice and ends at the next, either way round, bandi
     try testing.expectEqual(Date{ .year = 2026, .month = 11, .day = 17 }, almanac.range.end);
     const frame = try driver.frame(&almanac, Almanac.declare, &.{});
     try testing.expectEqual(skinColor(.calendar_day_selected, .hovered), rectangleColorAt(frame, frame.rectOf(dayId(10)).?).?);
-    try testing.expectEqual(skinColor(.calendar_day_in_range, .idle), rectangleColorAt(frame, frame.rectOf(dayId(15)).?).?);
+    try testing.expectEqual(null, rectangleColorAt(frame, frame.rectOf(dayId(15)).?));
+    try expectSeamlessRange(frame, 10, 22);
     try testing.expect((try nodeOf(frame, dayId(15))).state.selected);
     try testing.expect(!(try nodeOf(frame, dayId(23))).state.selected);
     const band = widgets.skin.zuiStyle(.calendar_day_in_range, .idle, &.{});
@@ -1598,6 +1599,230 @@ test "a range starts at one choice and ends at the next, either way round, bandi
     _ = try driver.click(&almanac, Almanac.declare, dayId(30));
     try testing.expectEqual(almanac.range.start, almanac.range.end);
     try testing.expectEqual(Date{ .year = 2026, .month = 11, .day = 25 }, almanac.range.start);
+}
+
+/// The days of November 2026 as the calendar's cells, from Monday 26 October.
+fn novemberDay(cell: usize) Date {
+    return .{ .year = 2026, .month = 11, .day = @intCast(cell - 5) };
+}
+
+fn sameBounds(a: zui.Rect, b: zui.Rect) bool {
+    return @abs(a.x - b.x) < 1 and @abs(a.y - b.y) < 1 and @abs(a.width - b.width) < 1 and @abs(a.height - b.height) < 1;
+}
+
+fn holds(outer: zui.Rect, inner: zui.Rect) bool {
+    return inner.x >= outer.x - 1 and inner.y >= outer.y - 1 and inner.x + inner.width <= outer.x + outer.width + 1 and inner.y + inner.height <= outer.y + outer.height + 1;
+}
+
+const BandPiece = struct { bounds: zui.Rect, command: usize };
+
+fn byLeft(_: void, a: BandPiece, b: BandPiece) bool {
+    return a.bounds.x < b.bounds.x;
+}
+
+/// The fills a week's band draws: each rectangle or gradient within the
+/// band's row that is not a range end's own box.
+fn bandPieces(frame: anytype, row: zui.Rect, ends: [2]zui.Rect, room: []BandPiece) []BandPiece {
+    var count: usize = 0;
+    for (frame.commands(), 0..) |command, index| {
+        const tag = @tagName(command.payload);
+        if (!std.mem.eql(u8, tag, "rectangle") and !std.mem.eql(u8, tag, "gradient")) continue;
+        if (command.bounds.width <= 0 or !holds(row, command.bounds)) continue;
+        if (sameBounds(command.bounds, ends[0]) or sameBounds(command.bounds, ends[1])) continue;
+        room[count] = .{ .bounds = command.bounds, .command = index };
+        count += 1;
+    }
+    const pieces = room[0..count];
+    std.mem.sort(BandPiece, pieces, {}, byLeft);
+    return pieces;
+}
+
+fn commandAt(frame: anytype, bounds: zui.Rect) ?usize {
+    for (frame.commands(), 0..) |command, index| {
+        if (command.payload == .rectangle and sameBounds(command.bounds, bounds)) return index;
+    }
+    return null;
+}
+
+/// The range from cell `first` to cell `last` draws one band a row, its
+/// pieces side by side with no gap, reaching from each end's center, beneath
+/// it, or from the row's edge where the range runs on.
+fn expectSeamlessRange(frame: anytype, first: usize, last: usize) !void {
+    const ends: [2]zui.Rect = .{ frame.rectOf(dayId(first)).?, frame.rectOf(dayId(last)).? };
+    const step = 1 / @max(frame.params.scale[0], 1);
+    var banded: usize = 0;
+    for (0..6) |week| {
+        const band = frame.rectOf(calendar_id.indexedChild("band", week));
+        if (week < first / 7 or week > last / 7) {
+            try testing.expectEqual(null, band);
+            continue;
+        }
+        const row = band orelse return error.RowWithoutBand;
+        banded += 1;
+        var room: [32]BandPiece = undefined;
+        const pieces = bandPieces(frame, row, ends, &room);
+        try testing.expect(pieces.len > 0);
+        for (pieces[0 .. pieces.len - 1], pieces[1..]) |before, after| {
+            try testing.expectApproxEqAbs(before.bounds.x + before.bounds.width, after.bounds.x, 0.001);
+            try testing.expectApproxEqAbs(before.bounds.y, after.bounds.y, 0.001);
+            try testing.expectApproxEqAbs(before.bounds.height, after.bounds.height, 0.001);
+        }
+        const left = pieces[0].bounds.x;
+        const right = pieces[pieces.len - 1].bounds.x + pieces[pieces.len - 1].bounds.width;
+        const top = pieces[0].bounds.y;
+        const bottom = top + pieces[0].bounds.height;
+        var edges_at_ends: usize = 0;
+        for (ends, [2]usize{ first, last }) |end, cell| {
+            if (cell / 7 != week) continue;
+            const center = end.x + end.width / 2;
+            const middle = end.y + end.height / 2;
+            const joining_edge = if (@abs(left - center) < @abs(right - center)) left else right;
+            try testing.expectApproxEqAbs(center, joining_edge, step + 0.001);
+            try testing.expect(top <= middle and bottom >= middle);
+            for (pieces) |piece| try testing.expect(piece.command < commandAt(frame, end).?);
+            edges_at_ends += 1;
+        }
+        const row_edges = @as(usize, @intFromBool(@abs(left - row.x) <= step)) + @intFromBool(@abs(right - (row.x + row.width)) <= step);
+        try testing.expectEqual(2, edges_at_ends + row_edges);
+    }
+    try testing.expectEqual(last / 7 - first / 7 + 1, banded);
+}
+
+fn RangedCalendar(comptime ContextType: type) type {
+    return struct {
+        const Shown = @This();
+        widgets: zui_widgets.Widgets(ContextType, zui_widgets.DesignSkin(ContextType)),
+        range: zui_widgets_data.DateRange,
+        band: zui_widgets_data.RangeBand = .{},
+
+        fn declare(shown: *Shown, ui: *ContextType) void {
+            ui.open(.{ .layout = .{ .padding = .all(16) } });
+            var date = shown.range.start;
+            _ = zui_widgets_data.of(shown.widgets).calendar(ui, calendar_id, &date, .{ .range = &shown.range, .range_band = shown.band });
+            ui.close();
+        }
+    };
+}
+
+/// Draws the range under `design` at `axes`, and checks it is seamless.
+fn expectSeamlessUnder(comptime ContextType: type, design: zui.design.Design, axes: zui_design.Axes, scale: f32, band: zui_widgets_data.RangeBand, first: usize, last: usize) !void {
+    var resolved: zui.design.Tokens(ContextType, void) = .{};
+    _ = zui_design.resolve(design, axes.preferences(design.factors, .{}), &resolved);
+    var events: [zui_design.Axes.environment_change_count]zui.Event = undefined;
+    for (axes.environmentChanges(), &events) |change, *event| event.* = .{ .environment = change };
+    var shown: RangedCalendar(ContextType) = .{ .widgets = .{ .skin = .{ .tokens = &resolved } }, .range = .{ .start = novemberDay(first), .end = novemberDay(last) }, .band = band };
+    var fixture: FixtureOf(ContextType) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    fixture.driver.scale = @splat(scale);
+    _ = try fixture.driver.frame(&shown, RangedCalendar(ContextType).declare, &events);
+    const frame = try fixture.driver.frame(&shown, RangedCalendar(ContextType).declare, &.{});
+    expectSeamlessRange(frame, first, last) catch |failure| {
+        std.debug.print("range {d}..{d} at {any}, scale {d}, band {any}\n", .{ first, last, axes, scale, band });
+        return failure;
+    };
+}
+
+fn designWithEnds(shape: zui.CornerShape, size: zui.design.CornerSize) zui.design.Design {
+    var design = zui_design.default;
+    design.factors.corner_shape = shape;
+    design.shapes.set(.indicator, size);
+    return design;
+}
+
+const GradientUi = zui.Context(.{ .limits = limits, .Text = Text, .features = .{ .semantics = true }, .commands = .initOne(.gradient) });
+
+test "a range draws one seamless band a row at every corner shape and size, border width, spacing, text size and direction" {
+    for (std.enums.values(zui.CornerShape)) |shape| {
+        for (std.enums.values(zui.design.CornerSize)) |size| {
+            const design = designWithEnds(shape, size);
+            for (std.enums.values(zui_design.BorderWidthStep)) |border_width| {
+                for (std.enums.values(zui.design.Density)) |spacing| {
+                    for (std.enums.values(zui_design.TextScale)) |text_scale| {
+                        for (std.enums.values(zui.ReadingDirection)) |direction| {
+                            const axes: zui_design.Axes = .{ .border_width = border_width, .spacing = spacing, .text_scale = text_scale, .direction = direction };
+                            try expectSeamlessUnder(Ui, design, axes, 1, .{}, 10, 24);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+test "every treatment of a range's band stays seamless, in steps or a gradient, at fractional scales" {
+    const treatments = [_]zui_widgets_data.RangeBand{
+        .{},
+        .{ .height = 0.75 },
+        .{ .across_rows = .square },
+        .{ .across_rows = .round },
+        .{ .blend_ends = false },
+        .{ .bordered = true },
+        .{ .height = 0.75, .bordered = true, .across_rows = .round },
+    };
+    const ranges = [_][2]usize{ .{ 10, 24 }, .{ 17, 23 }, .{ 13, 14 }, .{ 15, 18 }, .{ 6, 7 } };
+    for (std.enums.values(zui.CornerShape)) |shape| {
+        for ([_]zui.design.CornerSize{ .square, .smooth, .bubble }) |size| {
+            const design = designWithEnds(shape, size);
+            for (treatments) |band| {
+                for (std.enums.values(zui.ReadingDirection)) |direction| {
+                    for ([_]f32{ 1, 1.25, 1.5 }) |scale| {
+                        for (ranges) |range| {
+                            try expectSeamlessUnder(Ui, design, .{ .direction = direction }, scale, band, range[0], range[1]);
+                            try expectSeamlessUnder(GradientUi, design, .{ .direction = direction }, scale, band, range[0], range[1]);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+test "a range across two rows draws a band in each, and across three, in each of three" {
+    var fixture: Fixture = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    var almanac: Almanac = .{ .ranged = true, .range = .{ .start = novemberDay(17), .end = novemberDay(23) } };
+    _ = try driver.frame(&almanac, Almanac.declare, &.{});
+    try expectSeamlessRange(try driver.frame(&almanac, Almanac.declare, &.{}), 17, 23);
+    almanac.range = .{ .start = novemberDay(10), .end = novemberDay(24) };
+    try expectSeamlessRange(try driver.frame(&almanac, Almanac.declare, &.{}), 10, 24);
+}
+
+test "a bordered range outlines its band and its ends at the design's border width" {
+    for (std.enums.values(zui_design.BorderWidthStep)) |border_width| {
+        const axes: zui_design.Axes = .{ .border_width = border_width };
+        var resolved: zui.design.Tokens(Ui, void) = .{};
+        _ = zui_design.resolve(zui_design.default, axes.preferences(zui_design.default.factors, .{}), &resolved);
+        var shown: RangedCalendar(Ui) = .{ .widgets = .{ .skin = .{ .tokens = &resolved } }, .range = .{ .start = novemberDay(10), .end = novemberDay(24) }, .band = .{ .bordered = true, .across_rows = .square } };
+        var fixture: Fixture = .{};
+        try fixture.init();
+        defer fixture.deinit();
+        _ = try fixture.driver.frame(&shown, RangedCalendar(Ui).declare, &.{});
+        const frame = try fixture.driver.frame(&shown, RangedCalendar(Ui).declare, &.{});
+        const width = resolved.state_outline_width;
+        const end = frame.rectOf(dayId(10)).?;
+        const middle_row = frame.rectOf(calendar_id.indexedChild("band", 2)).?;
+        var end_borders: usize = 0;
+        var band_borders: usize = 0;
+        for (frame.commands()) |command| {
+            if (command.payload != .border) continue;
+            const widths = command.payload.border.widths;
+            if (sameBounds(command.bounds, end)) {
+                try testing.expectEqual(zui.Edges.all(width), widths);
+                end_borders += 1;
+            } else if (holds(middle_row, command.bounds)) {
+                try testing.expectEqual(zui.Edges{ .top = width, .bottom = width }, widths);
+                band_borders += 1;
+            }
+        }
+        try testing.expectEqual(1, end_borders);
+        try testing.expect(band_borders > 0);
+        shown.band.bordered = false;
+        const plain = try fixture.driver.frame(&shown, RangedCalendar(Ui).declare, &.{});
+        for (plain.commands()) |command| try testing.expect(command.payload != .border or !holds(middle_row, command.bounds));
+    }
 }
 
 test "days before the earliest cannot be chosen, and the application's names and first weekday are shown" {
