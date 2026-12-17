@@ -347,6 +347,9 @@ pub fn motionOf(designed: design.Motion, motion_style: design.MotionStyle, targe
 /// How much longer a bouncy motion takes, so its swing has time to settle.
 const bouncy_stretch: f32 = 1.25;
 const bouncy_damping_ratio: f32 = 0.5;
+/// A design's spring with a lower angular frequency than this settles
+/// proportionally slower than its pace says, looser.
+const default_angular_frequency = (zui.motion.SpringOptions{}).angular_frequency;
 
 fn motionSeconds(pace: zui.motion.Pace, stretch: f32, target: design.MotionTarget) f32 {
     if (pace == .instant) return 0;
@@ -374,7 +377,9 @@ fn springOf(designed: zui.motion.SpringOptions, motion_style: design.MotionStyle
         return instant;
     }
     const bouncy = motion_style == .bouncy;
-    var spring: zui.motion.SpringOptions = .settlingIn(motionSeconds(pace, if (bouncy) bouncy_stretch else 1, target), if (bouncy) bouncy_damping_ratio else 1, pace);
+    const looseness = default_angular_frequency / designed.angular_frequency;
+    const stretch = looseness * if (bouncy) bouncy_stretch else 1;
+    var spring: zui.motion.SpringOptions = .settlingIn(motionSeconds(pace, stretch, target), if (bouncy) bouncy_damping_ratio else 1, pace);
     spring.rest_distance = designed.rest_distance;
     return spring;
 }
