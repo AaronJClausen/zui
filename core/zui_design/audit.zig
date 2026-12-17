@@ -25,7 +25,31 @@ pub const Check = enum {
     /// Two parts a component's `zuiDistinguish` pairs that are told apart
     /// in no color they draw under some simulated color vision.
     distinguish,
+    /// A part that pads both axes whose larger padding is more than
+    /// `widest_padding_ratio` times its smaller.
+    padding_balance,
 };
+
+/// How many times the larger of a part's horizontal and vertical padding
+/// may exceed the smaller.
+pub const widest_padding_ratio: f32 = 2;
+
+/// The horizontal and vertical tiers of each part of zui_widgets that pads
+/// both axes by tiers that differ, which a design's spacing table keeps
+/// within `widest_padding_ratio` at every step.
+pub const unequal_container_paddings = [_][2]zui.design.Space{
+    .{ .s, .xs },
+    .{ .m, .s },
+    .{ .l, .m },
+    .{ .xl, .xxl },
+};
+
+/// Whether `horizontal` and `vertical` are within `widest_padding_ratio`
+/// of each other.
+pub fn paddingIsBalanced(horizontal: f32, vertical: f32) bool {
+    const ratio_tolerance = 1.0001;
+    return @max(horizontal, vertical) <= @min(horizontal, vertical) * widest_padding_ratio * ratio_tolerance;
+}
 
 pub const every_check: std.EnumSet(Check) = .initFull();
 
@@ -62,11 +86,18 @@ pub const Measured = union(Check) {
         lightness_difference: f32,
         least: f32,
     },
+    padding_balance: struct {
+        component: []const u8,
+        part: []const u8,
+        horizontal: f32,
+        vertical: f32,
+    },
 };
 
 pub const Finding = struct {
     /// The element's index in the frame, as `Frame.inspect` takes it; null
-    /// for a `distinguish` finding, which is of a component's appearance.
+    /// for a `distinguish` or `padding_balance` finding, which is of a
+    /// component's appearance.
     element: ?u32,
     /// The element's id hash, as its commands carry it.
     id: u64 = 0,
@@ -494,6 +525,22 @@ pub fn auditDistinguished(tokens: anytype, comptime components: anytype, finding
                     .least = color_adjustment.least_lightness_difference,
                 } } });
             }
+        }
+    }
+}
+
+pub fn auditPaddingBalance(tokens: anytype, comptime components: anytype, findings: *Findings) void {
+    inline for (components) |Component| {
+        inline for (comptime std.enums.values(Component.Part)) |part| {
+            const declared = comptime Component.zuiAppearance.of(part);
+            if (comptime declared.padding.x == .none or declared.padding.y == .none) continue;
+            const padding = tokens.look(Component, part, .idle).padding;
+            if (!paddingIsBalanced(padding.left, padding.top)) findings.record(.{ .element = null, .measured = .{ .padding_balance = .{
+                .component = @typeName(Component),
+                .part = @tagName(part),
+                .horizontal = padding.left,
+                .vertical = padding.top,
+            } } });
         }
     }
 }

@@ -3391,9 +3391,10 @@ past the side of a clip that does not scroll is reported as cut short;
 and two controls whose visible areas overlap in one layer are reported.
 `auditDistinguished` checks your components' `zuiDistinguish` pairs in
 the tokens you resolved, with the user's accent and color adjustment.
-Findings go into room you give, with a count of those that did not fit,
-and each names the element `inspect` takes, its check and the value it
-measured against its target.
+`auditPaddingBalance` finds the parts of your components whose larger
+padding is over twice their smaller. Findings go into room you give,
+with a count of those that did not fit, and each names the element
+`inspect` takes, its check and the value it measured against its target.
 
 `src/appearance.zig`
 
@@ -3402,6 +3403,7 @@ pub fn auditFrame(app: *App, frame: *const Ui.Frame) void {
     var room: [64]zui_design.Finding = undefined;
     var findings = zui_design.audit(frame, .fromTokensAt(&app.appearance.tokens, app.appearance.preferences.?.contrast), &room);
     zui_design.auditDistinguished(&app.appearance.tokens, .{AlbumChip}, &findings);
+    zui_design.auditPaddingBalance(&app.appearance.tokens, .{AlbumChip}, &findings);
     for (findings.slice()) |finding| switch (finding.measured) {
         .text_contrast => |measured| log.warn("text at element {?d}: Lc {d:.0}, needs {d:.0}", .{ finding.element, measured.measured.lightness_contrast, measured.target.lightness_contrast }),
         .target_size => |measured| log.warn("target at element {?d}: {d:.0}x{d:.0}, needs {d:.0}", .{ finding.element, measured.size[0], measured.size[1], measured.floor }),

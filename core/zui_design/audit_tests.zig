@@ -278,6 +278,41 @@ test "a zuiDistinguish pair drawn alike in the tokens is found, and one with a c
     try testing.expectEqual(zui_design.least_lightness_difference, alike.least);
 }
 
+const Panels = struct {
+    pub const Part = enum { balanced, lopsided, tall, wide_control };
+
+    pub const zuiAppearance = design.Appearance(Part, .{
+        .balanced = .{ .surface = .surface_raised, .padding = .{ .x = .l, .y = .m } },
+        .lopsided = .{ .surface = .surface_raised, .padding = .{ .x = .m, .y = .xs } },
+        .tall = .{ .surface = .surface_raised, .padding = .{ .x = .xs, .y = .m } },
+        .wide_control = .{ .surface = .surface_raised, .padding = .{ .x = .xl } },
+    });
+};
+
+test "a part whose larger padding is over twice its smaller is found, and one on a single axis is not" {
+    var tokens: design.Tokens(Ui, void) = .{};
+    _ = zui_design.resolve(harbor, .{}, &tokens);
+    var room: [4]zui_design.Finding = undefined;
+    var findings: zui_design.Findings = .init(&room);
+    zui_design.auditPaddingBalance(&tokens, .{Panels}, &findings);
+    try testing.expectEqual(2, findings.slice().len);
+    const lopsided = findings.slice()[0].measured.padding_balance;
+    try testing.expectEqual(null, findings.slice()[0].element);
+    try testing.expectEqualStrings("lopsided", lopsided.part);
+    try testing.expect(std.mem.endsWith(u8, lopsided.component, "Panels"));
+    try testing.expectEqual(tokens.space(.m), lopsided.horizontal);
+    try testing.expectEqual(tokens.space(.xs), lopsided.vertical);
+    try testing.expectEqualStrings("tall", findings.slice()[1].measured.padding_balance.part);
+}
+
+test "paddings are balanced up to twice, whichever axis is larger" {
+    try testing.expect(zui_design.paddingIsBalanced(16, 8));
+    try testing.expect(zui_design.paddingIsBalanced(8, 16));
+    try testing.expect(zui_design.paddingIsBalanced(12, 12));
+    try testing.expect(!zui_design.paddingIsBalanced(12, 4));
+    try testing.expect(!zui_design.paddingIsBalanced(4, 12));
+}
+
 test "options from tokens take their page, focus ring, floor and title size" {
     var tokens: design.Tokens(Ui, void) = .{};
     _ = zui_design.resolve(harbor, .{ .theme = .dark, .pointer = .coarse }, &tokens);

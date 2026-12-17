@@ -18,9 +18,9 @@ const recorded = [_]Recorded{
     .{ .name = "zui_themes.fluent", .density = .comfortable, .hash = 0xf5ada5a7e3c6dfc9 },
     .{ .name = "zui_themes.fluent", .density = .roomy, .hash = 0x78b7eae9478d045b },
     .{ .name = "zui_themes.libadwaita", .density = .compact, .hash = 0x9edd83261e39fc3f },
-    .{ .name = "zui_themes.libadwaita", .density = .comfortable, .hash = 0x1194ee67c87d27f0 },
+    .{ .name = "zui_themes.libadwaita", .density = .comfortable, .hash = 0x9a70084035956ef7 },
     .{ .name = "zui_themes.libadwaita", .density = .roomy, .hash = 0x2d165c805643d532 },
-    .{ .name = "zui_themes.breeze", .density = .compact, .hash = 0xaca3afbb6f7f00f1 },
+    .{ .name = "zui_themes.breeze", .density = .compact, .hash = 0x90a5a585a9fe98c3 },
     .{ .name = "zui_themes.breeze", .density = .comfortable, .hash = 0x255975ab15eda036 },
     .{ .name = "zui_themes.breeze", .density = .roomy, .hash = 0x231e9c8e2c50d1aa },
     .{ .name = "zui_themes.professional", .density = .compact, .hash = 0x6588cd17bd8c6ffd },
@@ -203,4 +203,8 @@ test "choosing each density names it on every shipped design, and moving its spa
         snug.spacing = .snug;
         try testing.expectEqual(null, zui_design.densityOf(snug));
     }
+}
+
+test "every shipped design keeps its containers' padding within 2:1 at every spacing step" {
+    for (shipped) |language| try design_checks.expectBalancedContainerPadding(language);
 }

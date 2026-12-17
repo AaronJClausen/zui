@@ -2463,7 +2463,7 @@ const Designed = struct {
         .scroll_edge_fade = .{ .surface = .surface },
         .scroll_edge_fade_raised = .{ .surface = .surface_raised },
         .group_box_title = .{ .text = .on_surface_muted, .type = .label_strong, .on = .page, .padding = .{ .x = .l }, .gap = .s },
-        .group_box_body = .{ .surface = .surface_raised, .shape = .container, .padding = .{ .x = .l, .y = .s }, .gap = .s },
+        .group_box_body = .{ .surface = .surface_raised, .shape = .container, .padding = .{ .x = .l, .y = .m }, .gap = .s },
         .group_box_description = .{ .text = .on_surface_muted, .type = .caption, .on = .page, .padding = .{ .x = .l }, .gap = .s },
         .tabs = .{ .outline = .outline_muted, .gap = .xs },
         .tab = tab(.on_surface_muted, .page),
@@ -2792,7 +2792,7 @@ const Designed = struct {
         },
         .command_palette_match = .{ .text = .on_surface_accent, .type = .body_strong, .on = .command_palette },
         .command_palette_shortcut = .{ .surface = .surface_sunken, .text = .on_surface_muted, .type = .label, .on = .command_palette_shortcut, .shape = .control, .padding = .{ .x = .xs } },
-        .command_palette_heading = .{ .text = .on_surface_muted, .type = .caption, .on = .command_palette, .padding = .{ .x = .m, .y = .xs } },
+        .command_palette_heading = .{ .text = .on_surface_muted, .type = .caption, .on = .command_palette, .padding = .{ .x = .m, .y = .s } },
         .property_row = .{ .padding = .{ .y = .xs }, .gap = .m },
         .property_label = .{ .text = .on_surface_muted, .type = .label, .on = .page },
         .property_changed = .{ .surface = .accent, .shape = .indicator },
@@ -2984,6 +2984,9 @@ const Designed = struct {
         };
     }
 };
+
+/// The parts `DesignSkin` draws and the roles and tiers each takes from the design, as `zui_design.auditPaddingBalance` reads them.
+pub const DesignedParts = Designed;
 
 /// How much a button stands out: `primary` for the one main action,
 /// `tertiary` unfilled until hovered, `danger` for one that destroys.
@@ -8023,4 +8026,5 @@ test {
     _ = @import("overlays_tests.zig");
     _ = @import("feedback_tests.zig");
     _ = @import("control_heights_tests.zig");
+    _ = @import("padding_tests.zig");
 }

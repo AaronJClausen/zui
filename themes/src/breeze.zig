@@ -19,7 +19,7 @@ pub const breeze: zui.design.Design = .{
     // Frame_FrameRadius, Units.cornerRadius 5 px; checkbox 4 px
     .shapes = .init(.{ .control = .sharp, .container = .sharp, .popup = .sharp, .chip = .sharp, .image = .sharp, .indicator = .bubble }),
     .spacing = .fromSpaces(
-        .init(.{ .none = 0, .hair = 1, .xs = 1, .s = 3, .m = 4, .l = 5, .xl = 7, .xxl = 12 }),
+        .init(.{ .none = 0, .hair = 1, .xs = 2, .s = 3, .m = 4, .l = 5, .xl = 7, .xxl = 12 }),
         .init(.{ .none = 0, .hair = 1, .xs = 2, .s = 4, .m = 6, .l = 8, .xl = 10, .xxl = 18 }), // Units: smallSpacing 4, mediumSpacing and Layout_DefaultSpacing 6, largeSpacing 8, gridUnit 18
         .init(.{ .none = 0, .hair = 2, .xs = 3, .s = 5, .m = 8, .l = 11, .xl = 13, .xxl = 24 }),
     ),

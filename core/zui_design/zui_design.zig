@@ -723,6 +723,20 @@ pub const audit = audit_file.audit;
 /// zui_design.auditDistinguished(&app.tokens, .{ Checkbox, Tab }, &findings);
 /// ```
 pub const auditDistinguished = audit_file.auditDistinguished;
+/// Adds a finding for each part of each component that pads both axes
+/// and whose larger padding exceeds `widest_padding_ratio` times its
+/// smaller, as the tokens resolve it at idle.
+///
+/// ```zig
+/// zui_design.auditPaddingBalance(&tokens, .{ Card, Toolbar }, &findings);
+/// ```
+pub const auditPaddingBalance = audit_file.auditPaddingBalance;
+/// How many times the larger of a part's two paddings may exceed the smaller.
+pub const widest_padding_ratio = audit_file.widest_padding_ratio;
+/// The tier pairs of `zui_widgets`' containers that a spacing table must keep within the ratio.
+pub const unequal_container_paddings = audit_file.unequal_container_paddings;
+/// Whether a horizontal and a vertical padding are within the ratio.
+pub const paddingIsBalanced = audit_file.paddingIsBalanced;
 /// What the audit checks.
 pub const AuditCheck = audit_file.Check;
 /// What the audit holds a frame to.

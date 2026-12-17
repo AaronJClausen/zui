@@ -1485,6 +1485,7 @@ export fn zuiCheckDesignResolve() f32 {
     var audit_room: [4]zui_design.Finding = undefined;
     var findings: zui_design.Findings = .init(&audit_room);
     zui_design.auditDistinguished(&resolved_extended_tokens, .{StatusBadge}, &findings);
+    zui_design.auditPaddingBalance(&resolved_extended_tokens, .{StatusBadge}, &findings);
     const audit_options: zui_design.AuditOptions = .fromTokens(&resolved_extended_tokens, .high);
     const repaired: f32 = @floatFromInt(repairs.slice().len + repairs.dropped + findings.slice().len);
     const italic_size = resolved_tokens.italic_text_styles.get(.body).size + tokens_resolved_at_comptime.italic_text_styles.get(.title).size;

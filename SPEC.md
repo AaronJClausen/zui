@@ -7187,6 +7187,27 @@ pub const SpacingTable = struct {
   a text size of its own. Every density keeps the design's text size, so
   naming one changes no text that today's densities leave alone.
 
+- **A container's padding is balanced.** A part that pads both axes pads
+  the larger at most twice the smaller, at every spacing step and text
+  scale (a text scale multiplies both). The unequal pairs of tiers the
+  default's containers pad by, horizontal then vertical, are `s` and
+  `xs` (a tooltip, a slider's bubble, a menu's section), `m` and `s` (a
+  navigation heading, the command palette's heading, a graph node), `l`
+  and `m` (a group box's body, a banner, a toast) and `xl` and `xxl` (an
+  empty state), and every design's table keeps each pair within 2:1 at
+  every step. `zui_design.auditPaddingBalance` finds a component's part
+  outside it in the resolved tokens, as a `padding_balance` finding. A
+  part that declares one axis only has no ratio to hold, the other axis
+  being a height, a line or a neighbor's: a control or a row (buttons,
+  fields, tabs, segments, chips, list, tree and table rows, menu items,
+  the toolbar, the status bar), where the height of its `ControlSize`
+  centers the label; a mark in a line of text (badges, shortcuts, a time
+  field's segments, a stepper's value, a code view's gutter and level
+  tags, a toolbar's separator); a line of text between gaps (a divider,
+  a group box's title and description); and a stack (the toast stack, a
+  property row). `zui_widgets`' tests name each, and fail when a part
+  that pads one axis is not named.
+
 - **Control heights and icon sizes** come from a `ControlSize` at the
   spacing step, and under `Preferences.pointer = .coarse` no height is
   below 44:
@@ -7505,10 +7526,11 @@ parser reads a former name.
   against its surroundings, hit target sizes, text cut short and
   overlapping controls. A frame does not say which part of a component
   an element is, so each `zuiDistinguish` pair is checked under every
-  simulation in the resolved tokens, by `zui_design.auditDistinguished`;
-  nor does it say what is focused, so a focus ring is a border in the
-  focus color. Each finding names its element, its check and the value,
-  into room the caller gives, the rest counted as dropped.
+  simulation in the resolved tokens, by `zui_design.auditDistinguished`,
+  and each part's padding within 2:1 by `zui_design.auditPaddingBalance`
+  (§18.5); nor does it say what is focused, so a focus ring is a border
+  in the focus color. Each finding names its element, its check and the
+  value, into room the caller gives, the rest counted as dropped.
 
 - **Keys and hashes.** Each permutation has a `PermutationKey`: the
   component, its preview and every axis value, written

@@ -224,6 +224,22 @@ pub fn expectTheDesignsShapesTypeAndMotion(language: design.Design) !void {
     }
 }
 
+/// At every spacing step, each pair of tiers the containers pad their two
+/// axes by lies within the widest ratio.
+pub fn expectBalancedContainerPadding(language: design.Design) !void {
+    for (std.enums.values(design.Spacing)) |spacing| {
+        const lengths = language.spacing.get(spacing).space;
+        for (zui_design.unequal_container_paddings) |pair| {
+            const horizontal = lengths.get(pair[0]);
+            const vertical = lengths.get(pair[1]);
+            if (!zui_design.paddingIsBalanced(horizontal, vertical)) {
+                std.debug.print("{s}: at {t} spacing, {t} is {d} and {t} is {d}, over {d}:1\n", .{ language.name, spacing, pair[0], horizontal, pair[1], vertical, zui_design.widest_padding_ratio });
+                return error.TestUnexpectedResult;
+            }
+        }
+    }
+}
+
 /// Each depth is lighter than the one below it or, where white stops it,
 /// as light with the elevation's rim; every emphasis of text meets its target.
 pub fn expectTheKinds(language: design.Design) !void {

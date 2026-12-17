@@ -20,7 +20,7 @@ pub const libadwaita: zui.design.Design = .{
     .shapes = .init(.{ .control = .smooth, .container = .soft, .popup = .soft, .chip = .bubble, .image = .smooth, .indicator = .bubble }),
     .spacing = .fromSpaces(
         .init(.{ .none = 0, .hair = 1, .xs = 2, .s = 4, .m = 8, .l = 12, .xl = 16, .xxl = 24 }),
-        .init(.{ .none = 0, .hair = 1, .xs = 3, .s = 6, .m = 12, .l = 18, .xl = 24, .xxl = 36 }), // $menu_margin 6, $menu_padding 12
+        .init(.{ .none = 0, .hair = 1, .xs = 4, .s = 6, .m = 12, .l = 18, .xl = 24, .xxl = 36 }), // $menu_margin 6, $menu_padding 12
         .init(.{ .none = 0, .hair = 2, .xs = 4, .s = 8, .m = 16, .l = 24, .xl = 32, .xxl = 48 }),
     ),
     .motion = .{

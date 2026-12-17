@@ -32,6 +32,7 @@ pub fn writeFinding(writer: *Writer, stored: StoredFinding) Writer.Error!void {
             try writer.print("controls overlapping by {d:.0}x{d:.0}, with element {d}", .{ measured.overlap.width, measured.overlap.height, measured.other_element });
             try writePart(writer, stored.finding);
         },
+        .padding_balance => |measured| try writer.print("{s} pads {d:.0} across and {d:.0} down, over {d:.0}:1", .{ measured.part, measured.horizontal, measured.vertical, zui_design.widest_padding_ratio }),
         .distinguish => |measured| try writer.print("{s} {s} and {s} {s} apart by {d:.3} under {t}, under {d:.3}", .{
             measured.first_part,
             @tagName(measured.first_state),
