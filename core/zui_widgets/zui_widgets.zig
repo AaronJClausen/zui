@@ -1622,7 +1622,7 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
 
         fn listItem(skin: *const Skin, designed: Designed.Part, state: zui.WidgetState, list: Designed.Part) Style(Ui) {
             const container = skin.styled(list, .idle);
-            var item = sized(skin.styled(designed, state), .{ 0, skin.tokens.control_heights.get(.medium) });
+            var item = sized(skin.styled(designed, state), .{ skin.tokens.target_floors.get(.pointer), skin.tokens.control_heights.get(.medium) });
             item.corner_radius = skin.nestedInList(container);
             item.corner_shape = container.corner_shape;
             return item;
@@ -4511,7 +4511,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             if (width.rule == .fit) {
                 var widest_label: f32 = 0;
                 for (labels) |option_label| widest_label = @max(widest_label, ui.measureText(option_label, row_look.text)[0]);
-                width.amount = @max(width.amount, widest_label + row_look.padding.total(.x));
+                width.amount = @max(width.amount, row_look.size[0], widest_label + row_look.padding.total(.x));
             }
             const list = self.style(ui, .dropdown_popup, .idle);
             ui.open(.{
