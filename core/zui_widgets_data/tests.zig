@@ -1460,6 +1460,7 @@ const Almanac = struct {
     earliest: ?Date = null,
     latest: ?Date = null,
     names: *const zui_widgets_data.DateNames = &zui_widgets_data.english_date_names,
+    jump_buttons: bool = true,
     chosen: u32 = 0,
 
     fn declare(almanac: *Almanac, ui: *Ui) void {
@@ -1469,6 +1470,7 @@ const Almanac = struct {
             .earliest = almanac.earliest,
             .latest = almanac.latest,
             .names = almanac.names,
+            .jump_buttons = almanac.jump_buttons,
         })) almanac.chosen += 1;
     }
 };
@@ -1530,6 +1532,122 @@ test "a click chooses a day, and the buttons move to the month before and after"
     try testing.expectEqual(Date{ .year = 2026, .month = 11, .day = 7 }, almanac.date);
     frame = try driver.frame(&almanac, Almanac.declare, &.{});
     try expectHeading(frame, "November", "2026");
+}
+
+const jump_today_id = calendar_id.child("jump_today");
+const jump_chosen_day_id = calendar_id.child("jump_chosen_day");
+const jump_range_start_id = calendar_id.child("jump_range_start");
+const jump_range_end_id = calendar_id.child("jump_range_end");
+
+fn expectJumpsShown(frame: *const Ui.Frame, today: bool, chosen_day: bool, range_start: bool, range_end: bool) !void {
+    try testing.expectEqual(today, frame.rectOf(jump_today_id) != null);
+    try testing.expectEqual(chosen_day, frame.rectOf(jump_chosen_day_id) != null);
+    try testing.expectEqual(range_start, frame.rectOf(jump_range_start_id) != null);
+    try testing.expectEqual(range_end, frame.rectOf(jump_range_end_id) != null);
+}
+
+test "a calendar's today and chosen day buttons show only out of view, and each moves the view there" {
+    var fixture: Fixture = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    var almanac: Almanac = .{};
+    var frame = try driver.frame(&almanac, Almanac.declare, &.{});
+    try expectJumpsShown(frame, false, false, false, false);
+    _ = try driver.click(&almanac, Almanac.declare, calendar_id.child("next"));
+    frame = try driver.frame(&almanac, Almanac.declare, &.{});
+    try expectJumpsShown(frame, true, true, false, false);
+    const chosen_button = try nodeOf(frame, jump_chosen_day_id);
+    try testing.expectEqual(zui.SemanticRole.button, chosen_button.role);
+    try testing.expectEqualStrings("Chosen", chosen_button.label);
+    try testing.expectEqualStrings("2026-11-12", chosen_button.value.text);
+    try testing.expectEqualStrings("Today", (try nodeOf(frame, jump_today_id)).label);
+    try testing.expect(textCommand(frame, "Today") != null);
+
+    _ = try driver.click(&almanac, Almanac.declare, jump_today_id);
+    frame = try driver.frame(&almanac, Almanac.declare, &.{});
+    try expectHeading(frame, "November", "2026");
+    try expectJumpsShown(frame, false, false, false, false);
+    try testing.expect(zui.Id.eql(driver.ui.focusedId(), calendar_id.child("grid")));
+    try testing.expectEqual(Date{ .year = 2026, .month = 11, .day = 12 }, almanac.date);
+
+    _ = try driver.click(&almanac, Almanac.declare, calendar_id.child("previous"));
+    _ = try driver.click(&almanac, Almanac.declare, calendar_id.child("previous"));
+    _ = try driver.click(&almanac, Almanac.declare, jump_chosen_day_id);
+    frame = try driver.frame(&almanac, Almanac.declare, &.{});
+    try expectHeading(frame, "November", "2026");
+    _ = try driver.pressKeys(&almanac, Almanac.declare, &.{ .down, .enter });
+    try testing.expectEqual(Date{ .year = 2026, .month = 11, .day = 19 }, almanac.date);
+}
+
+test "a calendar's range buttons show a range's ends out of view, the end only in another month than the start's" {
+    var fixture: Fixture = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    var almanac: Almanac = .{ .ranged = true, .range = .{ .start = .{ .year = 2026, .month = 10, .day = 20 }, .end = .{ .year = 2026, .month = 12, .day = 15 } } };
+    var frame = try driver.frame(&almanac, Almanac.declare, &.{});
+    try expectJumpsShown(frame, false, false, true, true);
+    _ = try driver.click(&almanac, Almanac.declare, jump_range_start_id);
+    frame = try driver.frame(&almanac, Almanac.declare, &.{});
+    try expectHeading(frame, "October", "2026");
+    try expectJumpsShown(frame, true, false, false, true);
+    _ = try driver.click(&almanac, Almanac.declare, jump_range_end_id);
+    frame = try driver.frame(&almanac, Almanac.declare, &.{});
+    try expectHeading(frame, "December", "2026");
+    try expectJumpsShown(frame, true, false, true, false);
+
+    almanac.range = .{ .start = .{ .year = 2026, .month = 10, .day = 20 }, .end = .{ .year = 2026, .month = 10, .day = 25 } };
+    _ = try driver.click(&almanac, Almanac.declare, jump_range_start_id);
+    frame = try driver.frame(&almanac, Almanac.declare, &.{});
+    try expectHeading(frame, "October", "2026");
+    _ = try driver.click(&almanac, Almanac.declare, calendar_id.child("next"));
+    frame = try driver.frame(&almanac, Almanac.declare, &.{});
+    try expectHeading(frame, "November", "2026");
+    try expectJumpsShown(frame, false, false, true, false);
+}
+
+test "a calendar keeps its size whichever jump buttons show, and without them has no row" {
+    var fixture: Fixture = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    var almanac: Almanac = .{};
+    var frame = try driver.frame(&almanac, Almanac.declare, &.{});
+    const none_shown = frame.rectOf(calendar_id).?;
+    _ = try driver.click(&almanac, Almanac.declare, calendar_id.child("next"));
+    frame = try driver.frame(&almanac, Almanac.declare, &.{});
+    try expectJumpsShown(frame, true, true, false, false);
+    try testing.expectEqual(none_shown.width, frame.rectOf(calendar_id).?.width);
+    try testing.expectEqual(none_shown.height, frame.rectOf(calendar_id).?.height);
+    _ = try driver.click(&almanac, Almanac.declare, calendar_id.child("month_button"));
+    frame = try driver.frame(&almanac, Almanac.declare, &.{});
+    try testing.expectEqual(none_shown.height, frame.rectOf(calendar_id).?.height);
+    _ = try driver.click(&almanac, Almanac.declare, jump_today_id);
+    frame = try driver.frame(&almanac, Almanac.declare, &.{});
+    try expectHeading(frame, "November", "2026");
+    try testing.expect(textCommand(frame, "Mo") != null);
+
+    var plain: Almanac = .{ .jump_buttons = false };
+    _ = try driver.frame(&plain, Almanac.declare, &.{});
+    _ = try driver.click(&plain, Almanac.declare, calendar_id.child("next"));
+    frame = try driver.frame(&plain, Almanac.declare, &.{});
+    try expectJumpsShown(frame, false, false, false, false);
+    try testing.expect(frame.rectOf(calendar_id).?.height < none_shown.height);
+}
+
+test "a calendar's jump buttons use the application's words" {
+    var fixture: Fixture = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    const names: zui_widgets_data.DateNames = .{ .show_today = "Aujourd'hui", .show_chosen_day = "Choisi" };
+    var almanac: Almanac = .{ .names = &names };
+    _ = try driver.frame(&almanac, Almanac.declare, &.{});
+    _ = try driver.click(&almanac, Almanac.declare, calendar_id.child("next"));
+    const frame = try driver.frame(&almanac, Almanac.declare, &.{});
+    try testing.expectEqualStrings("Aujourd'hui", (try nodeOf(frame, jump_today_id)).label);
+    try testing.expect(textCommand(frame, "Choisi") != null);
 }
 
 fn keyWith(key: zui.Key, modifiers: zui.Modifiers) [2]zui.Event {

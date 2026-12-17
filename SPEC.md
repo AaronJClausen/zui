@@ -8258,12 +8258,23 @@ band's beneath them. `range_band`, a `RangeBand`, sets the band's height
 as a share of a day's, how it meets a row's edge where the range runs on
 (`fade`, the default, `square` or `round`), whether the ends blend, and
 whether the band and its ends are outlined, at the design's border
-width. Days outside `earliest` and `latest` are disabled. Its days
-report the `list_box` role, and each day an `option` named by its
-weekday, day, month and year. A date picker is a text field of the date
-as ISO 8601 writes it, which takes a whole date typed, with a button
-that opens the calendar in a popover, as Alt+Down in the field does; a
-chosen day closes it.
+width. Under the heading a row of buttons, `jump_buttons` (on by
+default), takes the view to a day out of it: today, the chosen day when
+there is no `range`, and a range's start and its end, the end only when
+it is in another month than the start. Each shows only while its day
+exists, is not in the shown month and can be chosen; a click shows that
+day's month, closes an open picker and moves the keyboard's day and
+focus to it. The row keeps its height whichever buttons show, so the
+calendar does not change size from month to month, and `jump_buttons`
+off removes the row. Its words, `show_today`, `show_chosen_day`,
+`show_range_start` and `show_range_end` of `DateNames`, are English
+unless the application gives them; each button is a `button` named by
+its word, with the day in ISO 8601 as its value. Days outside `earliest`
+and `latest` are disabled. Its days report the `list_box` role, and each
+day an `option` named by its weekday, day, month and year. A date picker
+is a text field of the date as ISO 8601 writes it, which takes a whole
+date typed, with a button that opens the calendar in a popover, as
+Alt+Down in the field does; a chosen day closes it.
 
 A time picker edits hours and minutes in two segments of a field in the
 numeric role, each a `slider`: Up and Down step it, the minutes by

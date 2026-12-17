@@ -29,7 +29,7 @@ and each is given its Grounding, Plan and Done when as it is taken.
 | `11-polish:82-sibling-input-sizes` Controls side by side share a width, and keep it | not started; waits on `11-polish:79-steady-dropdown-width` and `11-polish:81-choice-by-count` |
 | `11-polish:83-date-range-shapes` A chosen range of dates is one seamless shape | built, waiting on the owner's review of the band's height, fade and borders |
 | `11-polish:85-today-marker` Today is marked so it reads as today | not started; waits on `11-polish:83-date-range-shapes` |
-| `11-polish:86-calendar-jumps` A calendar jumps to today, the selection and a range's ends | not started |
+| `11-polish:86-calendar-jumps` A calendar jumps to today, the selection and a range's ends | built, waiting on the owner's review of the jump row in the review's `Calendar` previews |
 | `11-polish:87-clock-face` A clock shows the time chosen, by day or night | waiting on the owner's review |
 | `11-polish:88-daylight-by-place` Day and night by the sun at a place and a date | not started; waits on open decision 6 and `11-polish:87-clock-face` |
 | `11-polish:89-time-entry` A time is entered by keys, by steps or by scrolling columns | not started; waits on `11-polish:80-dropdown-window` |

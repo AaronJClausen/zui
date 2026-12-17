@@ -1490,9 +1490,31 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             label: []const u8 = "",
             /// How the days between a range's ends are drawn.
             range_band: RangeBand = .{},
+            /// A row under the heading of buttons that show today, the chosen day and a range's ends, each only while out of view; its height is kept whichever show.
+            jump_buttons: bool = true,
         };
 
         const CalendarView = enum { days, months, years };
+
+        const CalendarJump = enum {
+            today,
+            chosen_day,
+            range_start,
+            range_end,
+
+            fn buttonId(comptime jump: CalendarJump, calendar_id: zui.Id) zui.Id {
+                return calendar_id.child("jump_" ++ @tagName(jump));
+            }
+
+            fn word(jump: CalendarJump, names: *const DateNames) []const u8 {
+                return switch (jump) {
+                    .today => names.show_today,
+                    .chosen_day => names.show_chosen_day,
+                    .range_start => names.show_range_start,
+                    .range_end => names.show_range_end,
+                };
+            }
+        };
 
         const CalendarState = struct {
             shown_month_since_year_zero: i64,
@@ -1531,6 +1553,11 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             const next_clicked = ui.clicked(id.child("next"));
             if (ui.clicked(id.child("month_button"))) togglePicker(ui, id, state, .months);
             if (ui.clicked(id.child("year_button"))) togglePicker(ui, id, state, .years);
+            inline for (comptime std.enums.values(CalendarJump)) |jump| {
+                if (calendarJumpTarget(jump, date.*, state, options)) |target| {
+                    if (ui.clicked(jump.buttonId(id))) showDay(ui, id, state, target);
+                }
+            }
             switch (state.view) {
                 .days => {
                     const first_shown = firstShownDay(state.shown_month_since_year_zero, options.names.first_weekday);
@@ -1589,6 +1616,29 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             const day = Date.fromDayNumber(state.keyboard_day_number).addMonths(@intCast(moved)).dayNumber();
             state.keyboard_day_number = clampedDay(day, options);
             state.shown_month_since_year_zero = monthsSinceYearZero(Date.fromDayNumber(state.keyboard_day_number));
+        }
+
+        /// The day a jump button shows the month of, or null while the button is hidden.
+        fn calendarJumpTarget(jump: CalendarJump, date: Date, state: *const CalendarState, options: CalendarOptions) ?Date {
+            if (!options.jump_buttons) return null;
+            const target: Date = switch (jump) {
+                .today => options.today orelse return null,
+                .chosen_day => if (options.range == null) date else return null,
+                .range_start => (options.range orelse return null).start,
+                .range_end => blk: {
+                    const range = options.range orelse return null;
+                    if (monthsSinceYearZero(range.end) == monthsSinceYearZero(range.start)) return null;
+                    break :blk range.end;
+                },
+            };
+            if (monthsSinceYearZero(target) == state.shown_month_since_year_zero) return null;
+            return if (isChoosable(target.dayNumber(), options)) target else null;
+        }
+
+        fn showDay(ui: *Ui, id: zui.Id, state: *CalendarState, target: Date) void {
+            closePicker(ui, id, state);
+            state.keyboard_day_number = target.dayNumber();
+            state.shown_month_since_year_zero = monthsSinceYearZero(target);
         }
 
         fn togglePicker(ui: *Ui, id: zui.Id, state: *CalendarState, view: CalendarView) void {
@@ -1746,6 +1796,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             self.calendarNavigation(ui, id.child("previous"), .calendar_previous, previous_label);
             self.calendarNavigation(ui, id.child("next"), .calendar_next, next_label);
             ui.close();
+            if (options.jump_buttons) self.calendarJumps(ui, id, date, state, options, side);
 
             const weekday_look = self.widgets.style(ui, .calendar_weekday, .idle);
             if (state.view != .days) {
@@ -1783,6 +1834,31 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                 ui.close();
             }
             ui.close();
+            ui.close();
+        }
+
+        fn calendarJumps(self: Self, ui: *Ui, id: zui.Id, date: Date, state: *const CalendarState, options: CalendarOptions, side: f32) void {
+            const header = self.widgets.style(ui, .calendar_header, .idle);
+            const row_height = self.widgets.style(ui, .calendar_previous, .idle).size[1];
+            ui.open(.{ .clip = .horizontal, .layout = .{ .sizing = .{ .width = .fixed(side * 7), .height = .fixed(row_height) }, .child_gap = header.gap, .child_alignment = .{ .y = .center } } });
+            inline for (comptime std.enums.values(CalendarJump)) |jump| {
+                if (calendarJumpTarget(jump, date, state, options)) |target| {
+                    var iso_buffer: [iso_date_text_capacity]u8 = undefined;
+                    const word = jump.word(options.names);
+                    const button_id = jump.buttonId(id);
+                    const look = self.widgets.style(ui, .calendar_previous, ui.widgetState(button_id));
+                    ui.open(.{
+                        .id = button_id,
+                        .focusable = true,
+                        .cursor = .pointer,
+                        .semantics = .{ .role = .button, .label = word, .value = .{ .text = target.isoText(&iso_buffer) } },
+                        .decoration = decorationOf(Ui, look, focusShown(ui, button_id)),
+                        .layout = .{ .sizing = .{ .height = .fixed(row_height) }, .padding = .{ .left = header.gap, .right = header.gap }, .child_alignment = .{ .x = .center, .y = .center } },
+                    });
+                    ui.text(word, singleLine(look.text));
+                    ui.close();
+                }
+            }
             ui.close();
         }
 
@@ -2669,6 +2745,11 @@ pub const DateNames = struct {
     previous_years: []const u8 = "Previous years",
     next_years: []const u8 = "Next years",
     choose_date: []const u8 = "Choose a date",
+    /// The buttons that bring a calendar back to each day, named by what they show.
+    show_today: []const u8 = "Today",
+    show_chosen_day: []const u8 = "Chosen",
+    show_range_start: []const u8 = "Start",
+    show_range_end: []const u8 = "End",
 };
 
 pub const english_date_names: DateNames = .{};
@@ -3049,7 +3130,7 @@ pub const previews = struct {
     };
 
     pub const Calendar = struct {
-        pub const Content = struct { range: bool = false, band: RangeBand = .{} };
+        pub const Content = struct { range: bool = false, band: RangeBand = .{}, reaching_other_months: bool = false };
 
         pub const zuiPreviews = .{
             .single_day = Content{},
@@ -3060,14 +3141,18 @@ pub const previews = struct {
             .range_unblended_ends = Content{ .range = true, .band = .{ .blend_ends = false } },
             .range_bordered = Content{ .range = true, .band = .{ .bordered = true } },
             .range_shorter_bordered = Content{ .range = true, .band = .{ .height = 0.75, .bordered = true } },
+            .range_and_today_in_other_months = Content{ .range = true, .reaching_other_months = true },
         };
 
         pub fn declare(widgets: anytype, ui: anytype, content: Content) void {
             var day = preview_day;
-            var range: DateRange = .{ .start = preview_day, .end = preview_day.addDays(12) };
+            var range: DateRange = if (content.reaching_other_months)
+                .{ .start = preview_day.addDays(-23), .end = preview_day.addDays(33) }
+            else
+                .{ .start = preview_day, .end = preview_day.addDays(12) };
             _ = of(widgets).calendar(ui, .of("preview.calendar"), &day, .{
                 .range = if (content.range) &range else null,
-                .today = preview_day.addDays(-2),
+                .today = preview_day.addDays(if (content.reaching_other_months) 54 else -2),
                 .label = "Sailing dates",
                 .range_band = content.band,
             });
