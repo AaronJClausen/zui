@@ -1479,8 +1479,9 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
         pub const CalendarOptions = struct {
             /// From a first choice to a second; null chooses a single day.
             range: ?*DateRange = null,
-            /// Ringed in the accent.
+            /// Marked as `today_mark` says, over a chosen day or a range's band too.
             today: ?Date = null,
+            today_mark: TodayMark = .{},
             /// Days before it cannot be chosen.
             earliest: ?Date = null,
             /// Days after it cannot be chosen.
@@ -1495,6 +1496,15 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
         };
 
         const CalendarView = enum { days, months, years };
+
+        fn insetCorners(radius: zui.CornerRadius, inset: f32) zui.CornerRadius {
+            return .{
+                .top_left = @max(0, radius.top_left - inset),
+                .top_right = @max(0, radius.top_right - inset),
+                .bottom_left = @max(0, radius.bottom_left - inset),
+                .bottom_right = @max(0, radius.bottom_right - inset),
+            };
+        }
 
         const CalendarJump = enum {
             today,
@@ -1945,7 +1955,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                 day == range.start.dayNumber() or day == range.end.dayNumber(),
                 day > range.start.dayNumber() and day < range.end.dayNumber(),
             } else .{ day == date.dayNumber(), false };
-            const part: zui_widgets.Part = if (range_ends) .calendar_day_selected else if (in_range) .calendar_day_in_range else if (is_today) .calendar_today else if (!in_month) .calendar_day_outside else .calendar_day;
+            const part: zui_widgets.Part = if (range_ends) .calendar_day_selected else if (in_range) .calendar_day_in_range else if (in_month or is_today) .calendar_day else .calendar_day_outside;
             const day_state = if (choosable) ui.widgetState(day_id) else .disabled;
             const look = self.widgets.style(ui, part, day_state);
             var decoration = decorationOf(Ui, look, keyboard_here);
@@ -1971,7 +1981,35 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                 .decoration = decoration,
                 .layout = .{ .sizing = .{ .width = .fixed(side), .height = .fixed(side) }, .child_alignment = .{ .x = .center, .y = .center } },
             });
-            ui.text(std.fmt.bufPrint(&number_buffer, "{d}", .{shown.day}) catch "", singleLine(look.text));
+            const number = std.fmt.bufPrint(&number_buffer, "{d}", .{shown.day}) catch "";
+            if (is_today) {
+                self.calendarTodayMark(ui, number, look, day_state, range_ends or in_range, options.today_mark, side);
+            } else ui.text(number, singleLine(look.text));
+            ui.close();
+            if (is_today and options.today_mark.tooltip) self.widgets.tooltip(ui, day_id, names.today, .{});
+        }
+
+        fn calendarTodayMark(self: Self, ui: *Ui, number: []const u8, day_look: zui_widgets.Style(Ui), day_state: zui.WidgetState, over_chosen_or_range: bool, mark: TodayMark, side: f32) void {
+            const filled = mark.look != .ring;
+            const look = self.widgets.style(ui, if (filled) .calendar_today_filled else .calendar_today, day_state);
+            const ring_width = if (look.border) |border| border.widths.top else 0;
+            const inset = ring_width + look.gap;
+            const inner_side = @max(0, side - 2 * inset);
+            var ring: ?Ui.Border = null;
+            if (mark.look != .fill) if (look.border) |border| {
+                ring = border;
+                if (over_chosen_or_range) ring.?.color = day_look.text.color;
+            };
+            ui.open(.{
+                .decoration = .{
+                    .background = if (filled) look.background else null,
+                    .border = ring,
+                    .corner_radius = insetCorners(day_look.corner_radius, inset),
+                    .corner_shape = day_look.corner_shape,
+                },
+                .layout = .{ .sizing = .{ .width = .fixed(inner_side), .height = .fixed(inner_side) }, .child_alignment = .{ .x = .center, .y = .center } },
+            });
+            ui.text(number, singleLine(if (filled or !over_chosen_or_range) look.text else day_look.text));
             ui.close();
         }
 
@@ -2084,8 +2122,9 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
         }
 
         pub const DatePickerOptions = struct {
-            /// Ringed in its calendar.
+            /// Marked in its calendar as `today_mark` says.
             today: ?Date = null,
+            today_mark: TodayMark = .{},
             earliest: ?Date = null,
             latest: ?Date = null,
             names: *const DateNames = &english_date_names,
@@ -2124,7 +2163,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             ui.close();
             if (self.widgets.popover(ui, id.child("popover"), button_id, &state.open, .{ .label = options.names.choose_date })) |shown| {
                 if (!state.was_open) ui.requestFocus(calendar_id.child("grid"));
-                if (self.calendar(ui, calendar_id, date, .{ .today = options.today, .earliest = options.earliest, .latest = options.latest, .names = options.names })) {
+                if (self.calendar(ui, calendar_id, date, .{ .today = options.today, .today_mark = options.today_mark, .earliest = options.earliest, .latest = options.latest, .names = options.names })) {
                     changed = true;
                     state.open = false;
                 }
@@ -2683,7 +2722,6 @@ pub const iso_date_text_capacity = 16;
 
 pub const Weekday = enum { monday, tuesday, wednesday, thursday, friday, saturday, sunday };
 
-/// The days from `start` to `end`, both included.
 /// How a calendar draws the days between a range's ends: one band a row
 /// behind the days, running into each end from its center.
 pub const RangeBand = struct {
@@ -2706,6 +2744,23 @@ pub const RangeBand = struct {
     };
 };
 
+/// How a calendar marks today's day: a box inset from the day, so it
+/// shows over a chosen day and a range's band.
+pub const TodayMark = struct {
+    look: Look = .ring,
+    /// Names the day with `DateNames.today` in a tooltip on hover.
+    tooltip: bool = false,
+
+    pub const Look = enum {
+        /// An accent border alone, in the text's color over a chosen day or a range.
+        ring,
+        /// A fill of its own, its text chosen for contrast against it.
+        fill,
+        fill_and_ring,
+    };
+};
+
+/// The days from `start` to `end`, both included.
 pub const DateRange = struct {
     start: Date,
     end: Date,
@@ -2750,6 +2805,8 @@ pub const DateNames = struct {
     show_chosen_day: []const u8 = "Chosen",
     show_range_start: []const u8 = "Start",
     show_range_end: []const u8 = "End",
+    /// A tooltip's word for today's day.
+    today: []const u8 = "Today",
 };
 
 pub const english_date_names: DateNames = .{};
@@ -3130,7 +3187,15 @@ pub const previews = struct {
     };
 
     pub const Calendar = struct {
-        pub const Content = struct { range: bool = false, band: RangeBand = .{}, reaching_other_months: bool = false };
+        pub const Content = struct {
+            range: bool = false,
+            band: RangeBand = .{},
+            reaching_other_months: bool = false,
+            today_over: TodayOver = .nothing,
+            today_mark: TodayMark = .{},
+        };
+
+        pub const TodayOver = enum { nothing, chosen_day, range_band };
 
         pub const zuiPreviews = .{
             .single_day = Content{},
@@ -3142,6 +3207,15 @@ pub const previews = struct {
             .range_bordered = Content{ .range = true, .band = .{ .bordered = true } },
             .range_shorter_bordered = Content{ .range = true, .band = .{ .height = 0.75, .bordered = true } },
             .range_and_today_in_other_months = Content{ .range = true, .reaching_other_months = true },
+            .today_fill = Content{ .today_mark = .{ .look = .fill } },
+            .today_fill_and_ring = Content{ .today_mark = .{ .look = .fill_and_ring } },
+            .today_ring_over_chosen_day = Content{ .today_over = .chosen_day },
+            .today_fill_over_chosen_day = Content{ .today_over = .chosen_day, .today_mark = .{ .look = .fill } },
+            .today_fill_and_ring_over_chosen_day = Content{ .today_over = .chosen_day, .today_mark = .{ .look = .fill_and_ring } },
+            .today_ring_over_range = Content{ .range = true, .today_over = .range_band },
+            .today_fill_over_range = Content{ .range = true, .today_over = .range_band, .today_mark = .{ .look = .fill } },
+            .today_fill_and_ring_over_range = Content{ .range = true, .today_over = .range_band, .today_mark = .{ .look = .fill_and_ring } },
+            .today_ring_over_range_end = Content{ .range = true, .today_over = .chosen_day },
         };
 
         pub fn declare(widgets: anytype, ui: anytype, content: Content) void {
@@ -3152,7 +3226,12 @@ pub const previews = struct {
                 .{ .start = preview_day, .end = preview_day.addDays(12) };
             _ = of(widgets).calendar(ui, .of("preview.calendar"), &day, .{
                 .range = if (content.range) &range else null,
-                .today = preview_day.addDays(if (content.reaching_other_months) 54 else -2),
+                .today = preview_day.addDays(switch (content.today_over) {
+                    .nothing => if (content.reaching_other_months) 54 else -2,
+                    .chosen_day => 0,
+                    .range_band => 5,
+                }),
+                .today_mark = content.today_mark,
                 .label = "Sailing dates",
                 .range_band = content.band,
             });

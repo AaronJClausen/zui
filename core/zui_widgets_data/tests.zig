@@ -1461,12 +1461,15 @@ const Almanac = struct {
     latest: ?Date = null,
     names: *const zui_widgets_data.DateNames = &zui_widgets_data.english_date_names,
     jump_buttons: bool = true,
+    today: Date = .{ .year = 2026, .month = 11, .day = 27 },
+    today_mark: zui_widgets_data.TodayMark = .{},
     chosen: u32 = 0,
 
     fn declare(almanac: *Almanac, ui: *Ui) void {
         if (data.calendar(ui, calendar_id, &almanac.date, .{
             .range = if (almanac.ranged) &almanac.range else null,
-            .today = .{ .year = 2026, .month = 11, .day = 27 },
+            .today = almanac.today,
+            .today_mark = almanac.today_mark,
             .earliest = almanac.earliest,
             .latest = almanac.latest,
             .names = almanac.names,
@@ -1508,6 +1511,103 @@ test "a calendar shows its month in weeks from Monday under the weekdays' names,
     try testing.expectEqual(1, today_ring.widths.top);
     try testing.expectEqual(tokens.colors.get(.idle).get(.on_surface_muted), textWithin(frame, frame.rectOf(dayId(0)).?, "26").?.payload.text.style.color);
     try testing.expectEqual(tokens.control_heights.get(.medium), frame.rectOf(dayId(17)).?.width);
+}
+
+fn borderWithin(frame: *const Ui.Frame, rect: zui.Rect) ?@TypeOf(frame.commands()[0]) {
+    for (frame.commands()) |command| {
+        const bounds = command.bounds;
+        const inside = bounds.x >= rect.x and bounds.y >= rect.y and bounds.x + bounds.width <= rect.x + rect.width and bounds.y + bounds.height <= rect.y + rect.height;
+        if (inside and command.payload == .border and command.payload.border.widths.top > 0) return command;
+    }
+    return null;
+}
+
+fn todayMarkInset() f32 {
+    return widgets.skin.zuiStyle(.calendar_today, .idle, &.{}).border.?.widths.top + widgets.skin.zuiStyle(.calendar_today, .idle, &.{}).gap;
+}
+
+fn expectMarkInsideDay(mark: zui.Rect, day: zui.Rect) !void {
+    const inset = todayMarkInset();
+    try testing.expect(inset > 1);
+    try testing.expectApproxEqAbs(day.x + inset, mark.x, 0.5);
+    try testing.expectApproxEqAbs(day.y + inset, mark.y, 0.5);
+    try testing.expectApproxEqAbs(day.width - 2 * inset, mark.width, 0.5);
+}
+
+test "today's ring is inset in its day, and shows over a chosen day and inside a range in the day's text color" {
+    var fixture: Fixture = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    const colors = tokens.colors.get(.idle);
+
+    var on_chosen: Almanac = .{ .today = november_12 };
+    _ = try driver.frame(&on_chosen, Almanac.declare, &.{});
+    var frame = try driver.frame(&on_chosen, Almanac.declare, &.{});
+    var day = frame.rectOf(dayId(17)).?;
+    var ring = borderWithin(frame, day).?;
+    try expectMarkInsideDay(ring.bounds, day);
+    try testing.expectEqual(colors.get(.on_accent), ring.payload.border.color);
+    try testing.expectEqual(colors.get(.on_accent), textWithin(frame, day, "12").?.payload.text.style.color);
+
+    var in_range: Almanac = .{ .ranged = true, .range = .{ .start = .{ .year = 2026, .month = 11, .day = 10 }, .end = .{ .year = 2026, .month = 11, .day = 24 } }, .today = .{ .year = 2026, .month = 11, .day = 15 } };
+    _ = try driver.frame(&in_range, Almanac.declare, &.{});
+    frame = try driver.frame(&in_range, Almanac.declare, &.{});
+    day = frame.rectOf(dayId(20)).?;
+    ring = borderWithin(frame, day).?;
+    try expectMarkInsideDay(ring.bounds, day);
+    try testing.expectEqual(colors.get(.on_accent_container), ring.payload.border.color);
+    try testing.expectEqual(colors.get(.on_accent_container), textWithin(frame, day, "15").?.payload.text.style.color);
+
+    var plain: Almanac = .{};
+    _ = try driver.frame(&plain, Almanac.declare, &.{});
+    frame = try driver.frame(&plain, Almanac.declare, &.{});
+    day = frame.rectOf(dayId(32)).?;
+    ring = borderWithin(frame, day).?;
+    try expectMarkInsideDay(ring.bounds, day);
+    try testing.expectEqual(colors.get(.accent), ring.payload.border.color);
+    try testing.expectEqual(colors.get(.on_surface_accent), textWithin(frame, day, "27").?.payload.text.style.color);
+}
+
+test "today's fill and its text color show over a chosen day, with a ring or without" {
+    var fixture: Fixture = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    const colors = tokens.colors.get(.idle);
+    for ([_]zui_widgets_data.TodayMark.Look{ .fill, .fill_and_ring }) |look| {
+        var almanac: Almanac = .{ .today = november_12, .today_mark = .{ .look = look } };
+        _ = try driver.frame(&almanac, Almanac.declare, &.{});
+        const frame = try driver.frame(&almanac, Almanac.declare, &.{});
+        const day = frame.rectOf(dayId(17)).?;
+        const inset = todayMarkInset();
+        const fill: zui.Rect = .{ .x = day.x + inset, .y = day.y + inset, .width = day.width - 2 * inset, .height = day.height - 2 * inset };
+        try testing.expectEqual(colors.get(.secondary_container), rectangleColorAt(frame, fill).?);
+        try testing.expectEqual(colors.get(.on_secondary_container), textWithin(frame, day, "12").?.payload.text.style.color);
+        const ring = borderWithin(frame, day);
+        try testing.expectEqual(look == .fill_and_ring, ring != null);
+        if (ring) |drawn| try testing.expectEqual(colors.get(.on_accent), drawn.payload.border.color);
+    }
+}
+
+test "today's tooltip names the day in the application's word, only when asked for" {
+    var fixture: Fixture = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    const french_names: zui_widgets_data.DateNames = .{ .today = "Aujourd'hui" };
+    var asked: Almanac = .{ .today_mark = .{ .tooltip = true }, .names = &french_names };
+    _ = try driver.frame(&asked, Almanac.declare, &.{});
+    _ = try driver.hover(&asked, Almanac.declare, dayId(32));
+    var frame = try waitFor(driver, &asked, Almanac.declare, 0.6);
+    frame = try waitFor(driver, &asked, Almanac.declare, tokens.motion.popover_enter.duration);
+    try testing.expectEqualStrings("Aujourd'hui", (try nodeOf(frame, dayId(32).child("tooltip"))).label);
+
+    var unasked: Almanac = .{};
+    _ = try driver.frame(&unasked, Almanac.declare, &.{});
+    _ = try driver.hover(&unasked, Almanac.declare, dayId(32));
+    frame = try waitFor(driver, &unasked, Almanac.declare, 0.6);
+    try testing.expectEqual(@as(?zui.Rect, null), frame.rectOf(dayId(32).child("tooltip")));
 }
 
 test "a click chooses a day, and the buttons move to the month before and after" {

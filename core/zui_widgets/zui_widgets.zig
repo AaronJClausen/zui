@@ -685,8 +685,13 @@ pub const Part = enum {
     /// `corner_radius`, `size[0]` for its side and `text`.
     calendar_day,
     /// Each reads as `calendar_day`; `calendar_day_selected` also marks a
-    /// range's ends.
+    /// range's ends. `calendar_today` is drawn in a box inset from the day
+    /// by its `border`'s width and its `gap`, and its `text` over a day
+    /// that is neither selected nor in the range.
     calendar_today,
+    /// Reads as `calendar_today`, with its `background` filling the box
+    /// and its `text` drawn on it.
+    calendar_today_filled,
     calendar_day_selected,
     calendar_day_in_range,
     calendar_day_outside,
@@ -866,6 +871,7 @@ pub const data_parts = [_]Part{
     .calendar_weekday,
     .calendar_day,
     .calendar_today,
+    .calendar_today_filled,
     .calendar_day_selected,
     .calendar_day_in_range,
     .calendar_day_outside,
@@ -1433,6 +1439,7 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
                 .calendar_weekday => sized(skin.styled(.calendar_weekday, state), .{ skin.calendarDaySide(), tokens.control_heights.get(.small) }),
                 .calendar_day => sized(skin.styled(.calendar_day, state), @splat(skin.calendarDaySide())),
                 .calendar_today => sized(skin.styled(.calendar_today, state), @splat(skin.calendarDaySide())),
+                .calendar_today_filled => sized(skin.styled(.calendar_today_filled, state), @splat(skin.calendarDaySide())),
                 .calendar_day_selected => sized(skin.styled(.calendar_day_selected, state), @splat(skin.calendarDaySide())),
                 .calendar_day_in_range => sized(skin.styled(.calendar_day_in_range, state), @splat(skin.calendarDaySide())),
                 .calendar_day_outside => sized(skin.styled(.calendar_day_outside, state), @splat(skin.calendarDaySide())),
@@ -2315,6 +2322,7 @@ const Designed = struct {
         calendar_weekday,
         calendar_day,
         calendar_today,
+        calendar_today_filled,
         calendar_day_selected,
         calendar_day_in_range,
         calendar_day_outside,
@@ -2810,7 +2818,18 @@ const Designed = struct {
         .calendar_today = today: {
             var today = calendarDay(.on_surface_accent, .body_strong);
             today.outline = .accent;
+            today.gap = .hair;
             break :today today;
+        },
+        .calendar_today_filled = .{
+            .surface = .secondary_container,
+            .text = .on_secondary_container,
+            .outline = .accent,
+            .type = .body_strong,
+            .on = .calendar_today_filled,
+            .shape = .indicator,
+            .gap = .hair,
+            .target = .pointer,
         },
         .calendar_day_selected = .{ .surface = .accent, .text = .on_accent, .type = .body, .on = .calendar_day_selected, .shape = .indicator, .target = .pointer },
         .calendar_day_in_range = .{ .surface = .accent_container, .text = .on_accent_container, .outline = .outline, .type = .body, .on = .calendar_day_in_range, .target = .pointer },

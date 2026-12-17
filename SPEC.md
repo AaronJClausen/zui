@@ -8260,37 +8260,43 @@ which `adjust` moves, the field in lightness.
 
 A calendar shows a month in six weeks of days, a medium control tall and
 square, under the weekdays' names in captions and its month and year in
-the title role between buttons to the month before and after. Today is
-ringed in the accent, the chosen day filled with it, and the days of the
-months either side muted. A click or Enter chooses a day; while its days
-are focused, Left and Right move a day, mirrored right to left, Up and
-Down a week, Home and End to the week's ends, Page Up and Down a month,
-and with Shift a year. With a `range`, the first choice starts it and
-the second ends it, either way round, and the days between are drawn as
-one band a row in the accent's container, behind the row's days, from
-each end's center or the row's edge: the ends' shapes join it with no
-gap at every corner shape and size, and their color shades into the
-band's beneath them. `range_band`, a `RangeBand`, sets the band's height
-as a share of a day's, how it meets a row's edge where the range runs on
-(`fade`, the default, `square` or `round`), whether the ends blend, and
-whether the band and its ends are outlined, at the design's border
-width. Under the heading a row of buttons, `jump_buttons` (on by
-default), takes the view to a day out of it: today, the chosen day when
-there is no `range`, and a range's start and its end, the end only when
-it is in another month than the start. Each shows only while its day
-exists, is not in the shown month and can be chosen; a click shows that
-day's month, closes an open picker and moves the keyboard's day and
-focus to it. The row keeps its height whichever buttons show, so the
-calendar does not change size from month to month, and `jump_buttons`
-off removes the row. Its words, `show_today`, `show_chosen_day`,
-`show_range_start` and `show_range_end` of `DateNames`, are English
-unless the application gives them; each button is a `button` named by
-its word, with the day in ISO 8601 as its value. Days outside `earliest`
-and `latest` are disabled. Its days report the `list_box` role, and each
-day an `option` named by its weekday, day, month and year. A date picker
-is a text field of the date as ISO 8601 writes it, which takes a whole
-date typed, with a button that opens the calendar in a popover, as
-Alt+Down in the field does; a chosen day closes it.
+the title role between buttons to the month before and after. The chosen
+day is filled with the accent and the days of the months either side are
+muted. Today is marked by a box inset from its day by the border width
+and a gap, so the mark shows over a chosen day and a range's band:
+`today_mark`, a `TodayMark`, sets its `look`, an accent `ring` (in the
+day's text color over a chosen day or a range), a `fill` of the
+secondary container with its own text, or `fill_and_ring`, and whether a
+`tooltip` names the day on hover, with `DateNames.today`. A click or
+Enter chooses a day; while its days are focused, Left and Right move a
+day, mirrored right to left, Up and Down a week, Home and End to the
+week's ends, Page Up and Down a month, and with Shift a year. With a
+`range`, the first choice starts it and the second ends it, either way
+round, and the days between are drawn as one band a row in the accent's
+container, behind the row's days, from each end's center or the row's
+edge: the ends' shapes join it with no gap at every corner shape and
+size, and their color shades into the band's beneath them. `range_band`,
+a `RangeBand`, sets the band's height as a share of a day's, how it
+meets a row's edge where the range runs on (`fade`, the default,
+`square` or `round`), whether the ends blend, and whether the band and
+its ends are outlined, at the design's border width. Under the heading a
+row of buttons, `jump_buttons` (on by default), takes the view to a day
+out of it: today, the chosen day when there is no `range`, and a range's
+start and its end, the end only when it is in another month than the
+start. Each shows only while its day exists, is not in the shown month
+and can be chosen; a click shows that day's month, closes an open picker
+and moves the keyboard's day and focus to it. The row keeps its height
+whichever buttons show, so the calendar does not change size from month
+to month, and `jump_buttons` off removes the row. Its words,
+`show_today`, `show_chosen_day`, `show_range_start` and `show_range_end`
+of `DateNames`, are English unless the application gives them; each
+button is a `button` named by its word, with the day in ISO 8601 as its
+value. Days outside `earliest` and `latest` are disabled. Its days
+report the `list_box` role, and each day an `option` named by its
+weekday, day, month and year. A date picker is a text field of the date
+as ISO 8601 writes it, which takes a whole date typed, with a button
+that opens the calendar in a popover, as Alt+Down in the field does; a
+chosen day closes it.
 
 A time picker edits hours and minutes in two segments of a field in the
 numeric role, each a `slider`: Up and Down step it, the minutes by
