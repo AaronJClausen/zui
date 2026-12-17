@@ -14,6 +14,8 @@ const SettingsWithoutPointer = struct {
     transparency: void,
     text_scale: void,
     reduced_motion: void,
+    motion_style: void,
+    motion_target: void,
     color_adjustment: void,
 };
 
