@@ -1535,7 +1535,7 @@ pub const Sizing = struct {
     pub fn percent(fraction: f32) Sizing
     pub fn growWeighted(weight: f32) Sizing   // 2: twice the free space of a `.grow` sibling
     pub fn fitBetween(min: f32, max: f32) Sizing
-    pub fn fitPreferring(preferred: f32) Sizing   // fit, at least `preferred` while the room allows
+    pub fn fitPreferring(preferred: f32) Sizing   // a width: fit, at least `preferred` while the room allows
     pub fn aspectRatio(width_over_height: f32) Sizing   // a height: .height = .aspectRatio(16.0 / 9.0)
 };
 ```
@@ -1547,7 +1547,7 @@ literals stay short:
 The meanings, which follow CSS where CSS has an answer:
 
 - **`fit`** is the size of the content, clamped to `min` and `max`. With
-  a preferred size in `amount` (`fitPreferring`), it is the larger of
+  a preferred width in `amount` (`fitPreferring`), it is the larger of
   that and the content's size, still clamped, as CSS `flex-basis`: a
   parent that fits it counts the preferred size, and when the room runs
   out it shrinks from it toward the content's minimum like any child. A

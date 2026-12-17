@@ -413,7 +413,7 @@ pub const Sizing = struct {
         return .{ .rule = .fit, .min = min, .max = max };
     }
 
-    /// Fits its content, but is at least `preferred` while the room allows,
+    /// For a width: fits its content, but is at least `preferred` while the room allows,
     /// shrinking from it toward the content's minimum when the room runs
     /// out, as CSS `flex-basis`.
     pub fn fitPreferring(preferred: f32) Sizing {

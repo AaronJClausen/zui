@@ -218,7 +218,7 @@ inline fn fitContent(comptime Ui: type, frame: *Ui.Frame, element: Ui.Index, com
     const a = @intFromEnum(axis);
     const sizing = content.sizing;
     const basis = if (Ui.has_image or Ui.has_streams) naturalContentSize(Ui, frame, element, axis) orelse content else content;
-    const preferred = if (sizing.rule == .fit) larger(basis.preferred, sizing.amount) else basis.preferred;
+    const preferred = if (axis == .x and sizing.rule == .fit) larger(basis.preferred, sizing.amount) else basis.preferred;
     frame.size[element][a] = clampSize(preferred, sizing.min, sizing.max);
     frame.min_size[element][a] = clampSize(basis.min, sizing.min, sizing.max);
 }
