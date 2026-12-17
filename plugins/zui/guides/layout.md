@@ -9,9 +9,12 @@ Every element is a row or a column. `.direction`, `.sizing`, `.padding`,
 | `.grow` | its content's size and a share of what is left |
 | `.grow_equal` | an equal share, whatever it holds |
 | `.fixed(260)` | that many units |
+| `.fitPreferring(240)` | at least 240 while the room allows, shrinking to its content's minimum |
 | `.{ .rule = .grow, .amount = 1, .max = 480 }` | grows up to a limit |
 
-Text wraps only when asked: `.wrap = .words`.
+Text wraps only when asked: `.wrap = .words`. A label that must stay one
+line but may narrow is `.wrap = .ellipsis`: cut with "…" when the room
+runs out.
 
 ## Choose by room, in one place
 
