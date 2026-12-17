@@ -146,14 +146,21 @@ each later one's, on the same display, at `zuiAttachSurface`, and
   resizes it and presents the frame again, counted in
   `presents_out_of_date`; `error.SurfaceLost` and `error.DeviceLost` are
   returned from `zuiSubmit`.
-- An `.scrgb_fp16` window is presented at the monitor's SDR white, read
-  from Windows' display configuration at most every half second, on
+- An `.scrgb_fp16` window is presented at the monitor's SDR white, on
   Direct3D 12, and on Vulkan where the window offers extended linear
-  sRGB, as Wayland on NVIDIA and anv and Win32 on NVIDIA do, at 1.
-  OpenGL presents `.sdr` windows alone, and Vulkan where the window
-  offers no such format: an `.scrgb_fp16` one is
-  `error.SurfaceUnsupported`, from `zuiAttachSurface` or `zuiSubmit`,
-  the backend's `failureMessage()` saying why.
+  sRGB, as Wayland on NVIDIA and anv and Win32 on NVIDIA do. On Win32 it
+  is read from Windows' display configuration at most every half second.
+  On Wayland it is the reference white of the surface's preferred image
+  description over scRGB's 80 cd/m², at least 1, read through
+  `wp_color_manager_v1` on an event queue of the renderer's own when the
+  swapchain is made and again when the compositor says the preferred
+  description changed; libwayland-client is loaded at run time, never
+  linked. Where the compositor offers no color manager, or does not
+  answer within a second, and on X11, it is 1. OpenGL presents `.sdr`
+  windows alone, and Vulkan where the window offers no such format: an
+  `.scrgb_fp16` one is `error.SurfaceUnsupported`, from
+  `zuiAttachSurface` or `zuiSubmit`, the backend's `failureMessage()`
+  saying why.
 - A Win32 swapchain is premultiplied, so a system material the host lays
   behind the window shows where the frame is transparent. A Wayland or
   X11 window keeps its alpha when its surface says `transparent`, and is
@@ -254,20 +261,21 @@ From this directory:
   largest difference at each; a second window attached, drawn and
   detached and the first resized with an allocator that fails after
   `init`; the swapchain read back after the present pass, upright, an
-  scRGB one's at the SDR white; an scRGB window refused where the
-  backend presents none; and, on Direct3D 12 and on Vulkan on Windows, a
-  window resized behind the renderer's back, then destroyed. A window
-  probed for scRGB on Vulkan is presented to once before it is detached:
-  NVIDIA's Vulkan driver ends a process in which Direct3D 12's debug
-  layer was turned on, with exit code 125, in `vkDestroyDevice`, when an
-  scRGB swapchain was destroyed unpresented and none was presented after
-  it. With `ZUI_GPU_BACKENDS=none` set for its `init`, every scene of
-  the test card presented into a window through the CPU renderer, read
-  back from what the compositor or X server reads, each its approved
-  image pixel for pixel, with an allocator that fails after `init`. It
-  reruns every time, since what it checks depends on the display the
-  environment names. `ZUI_DIRECT3D12_ADAPTER=warp` runs it on WARP; on
-  Linux, Mesa's llvmpipe is reached with
+  scRGB one's at the SDR white the renderer reads for that window; an
+  scRGB window refused where the backend presents none; and, on Direct3D
+  12 and on Vulkan on Windows, a window resized behind the renderer's
+  back, then destroyed. A window probed for scRGB on Vulkan is presented
+  to once before it is detached: NVIDIA's Vulkan driver ends a process
+  in which Direct3D 12's debug layer was turned on, with exit code 125,
+  in `vkDestroyDevice`, when an scRGB swapchain was destroyed
+  unpresented and none was presented after it. With
+  `ZUI_GPU_BACKENDS=none` set for its `init`, every scene of the test
+  card presented into a window through the CPU renderer, read back from
+  what the compositor or X server reads, each its approved image pixel
+  for pixel, with an allocator that fails after `init`. It reruns every
+  time, since what it checks depends on the display the environment
+  names. `ZUI_DIRECT3D12_ADAPTER=warp` runs it on WARP; on Linux, Mesa's
+  llvmpipe is reached with
   `__EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/50_mesa.json LIBGL_ALWAYS_SOFTWARE=1`,
   and its lavapipe with
   `VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json`. The windows

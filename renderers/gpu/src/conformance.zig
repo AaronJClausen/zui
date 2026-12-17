@@ -582,7 +582,9 @@ fn Conformance(comptime Backend: type) type {
                         var presented: [window_size[0] * window_size[1]][4]f16 = undefined;
                         try backend.readSwapchain(swapchain, .whole(window_size), std.mem.sliceAsBytes(&presented));
                         const sdr_white: f32 = presented[0][0];
-                        try testing.expect(sdr_white >= 1);
+                        var read_white: zui_gpu_renderer.SdrWhite = .{};
+                        defer read_white.deinit();
+                        try testing.expectApproxEqRel(read_white.of(window.surface(.main, window_size, format).nativeWindow().?), sdr_white, 0.001);
                         try testing.expectEqual(presented[0][0], presented[0][2]);
                         try testing.expectEqual(@as(f16, 1), presented[0][3]);
                         const red: f32 = presented[top_right][0];

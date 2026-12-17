@@ -310,6 +310,7 @@ pub fn Renderer(comptime options: Options) type {
         pub fn deinit(self: *Self) void {
             const gpa = self.gpa orelse return;
             if (self.drawing_through == .cpu_renderer) self.cpu_renderer.deinit();
+            for (&self.surfaces) |*slot| if (slot.*) |*state| if (state.swapchain) |*swapchain| swapchain.sdr_white.deinit();
             self.gpu.stop();
             self.backend_memory.?.releaseUnused();
             if (self.streams) |*streams| streams.deinit(gpa);
@@ -457,11 +458,16 @@ pub fn Renderer(comptime options: Options) type {
 
         fn forget(self: *Self, state: *SurfaceState) void {
             if (state.target) |target| self.releaseTargets(target);
-            if (state.swapchain) |swapchain| self.gpu.destroySwapchain(swapchain.handle);
+            if (state.swapchain) |*swapchain| self.destroyWindowSwapchain(swapchain);
             for (&self.surfaces) |*slot| if (slot.*) |*held| if (held == state) {
                 slot.* = null;
                 return;
             };
+        }
+
+        fn destroyWindowSwapchain(self: *Self, swapchain: *WindowSwapchain) void {
+            swapchain.sdr_white.deinit();
+            self.gpu.destroySwapchain(swapchain.handle);
         }
 
         fn makeSwapchain(self: *Self, surface: zui.Surface) !WindowSwapchain {
@@ -543,12 +549,12 @@ pub fn Renderer(comptime options: Options) type {
 
         fn swapchainFor(self: *Self, state: *SurfaceState, surface: zui.Surface) !?*WindowSwapchain {
             if (!presentsTo(surface)) {
-                if (state.swapchain) |held| self.gpu.destroySwapchain(held.handle);
+                if (state.swapchain) |*held| self.destroyWindowSwapchain(held);
                 state.swapchain = null;
                 return null;
             }
-            if (state.swapchain) |held| if (held.format != surface.format) {
-                self.gpu.destroySwapchain(held.handle);
+            if (state.swapchain) |*held| if (held.format != surface.format) {
+                self.destroyWindowSwapchain(held);
                 state.swapchain = null;
             };
             if (state.swapchain == null) state.swapchain = try self.makeSwapchain(surface);

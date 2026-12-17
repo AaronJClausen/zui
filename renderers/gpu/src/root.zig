@@ -23,6 +23,8 @@ pub const StreamCapacities = @import("streams.zig").StreamCapacities;
 pub const FrameCounts = renderer.FrameCounts;
 pub const DrawingThrough = renderer.DrawingThrough;
 pub const ReportText = renderer.ReportText;
+/// What an `.scrgb_fp16` window's SDR white is presented at, as the renderer reads it.
+pub const SdrWhite = @import("sdr_white.zig").SdrWhite;
 
 /// This target's backends, in the order they are tried: Direct3D 12, then
 /// Vulkan, on Windows; Vulkan, then OpenGL, then OpenGL ES, on Linux;
