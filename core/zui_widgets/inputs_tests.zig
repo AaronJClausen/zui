@@ -642,6 +642,30 @@ test "a dropdown held to a narrow width cuts its label with an ellipsis and keep
     try testing.expectEqual(narrow, try Steady.fieldWidth(&fixture, &app));
 }
 
+test "a fit dropdown in a column narrower than its widest option shrinks to the column and cuts its label" {
+    var fixture: Fixture(Ui) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const narrow: f32 = 150;
+    for ([_]zui.Sizing{ .fit, .grow }) |width| {
+        var app: Steady = .{ .column = narrow, .width = width };
+        app.choice = 2;
+        try testing.expectEqual(narrow, try Steady.fieldWidth(&fixture, &app));
+        const frame = try fixture.driver.frame(&app, Steady.declare, &.{});
+        try testing.expect(textCommand(frame, Steady.labels[2]) == null);
+        var cut: ?[]const u8 = null;
+        for (frame.commands()) |command| {
+            if (command.payload == .text and std.mem.endsWith(u8, command.payload.text.content, "…")) cut = command.payload.text.content;
+        }
+        const shown = cut orelse return error.NoEllipsis;
+        try testing.expect(std.mem.startsWith(u8, Steady.labels[2], shown[0 .. shown.len - "…".len]));
+        for ([_]usize{ 0, 1 }) |choice| {
+            app.choice = choice;
+            try testing.expectEqual(narrow, try Steady.fieldWidth(&fixture, &app));
+        }
+    }
+}
+
 const Rooms = struct {
     const Room = enum { single, double, family_suite };
     const id: zui.Id = .of("room");

@@ -7,11 +7,11 @@ the room runs out, so it never moves.
 **Grounding** (at `e9467fb3`, from the owner's review of the tour on
 2026-12-14).
 
-- `dropdown` (`core/zui_widgets/zui_widgets.zig:4076`) already gave a
-  `.fit` field a minimum of the widest label, but counted one
-  `child_gap` where the field has two (label, spacer, chevron), so the
-  widest option's field came out one gap wider than the others; a `.fit`
-  field's `max` lost to that minimum, and no label was ever cut.
+- `dropdown` (`core/zui_widgets/zui_widgets.zig:4076`, now `:4081`)
+  already gave a `.fit` field a minimum of the widest label, but counted
+  one `child_gap` where the field has two (label, spacer, chevron), so
+  the widest option's field came out one gap wider than the others; a
+  `.fit` field's `max` lost to that minimum, and no label was ever cut.
 
 **Plan.** Measure every label with the field's text style (the
 measurement cache makes this cheap after the first frame) and fit the
@@ -21,7 +21,7 @@ field to the widest plus its padding and chevron, capped by
 
 **Done when.**
 
-- [ ] a test finds a dropdown's field the same width for each option
+- [x] a test finds a dropdown's field the same width for each option
   chosen, and truncated, not wider, in a narrow column
 - [ ] `counts` within 2% for the scenarios without dropdowns
 
@@ -29,20 +29,31 @@ field to the widest plus its padding and chevron, capped by
 
 **Spec.** §19.2.
 
-**Status.** Built, waiting on the owner's review of the tour. The
-field's minimum now counts both gaps, so the width is the same for every
-option (the test fails by 8 units with one gap); a `.fit` width is held
-to its `max`; and a label wider than a `.fixed` width, or than that
-`max`, is cut at a character boundary with an ellipsis (a binary search
-over the measurement cache, in a 256-byte stack buffer; the semantics
-value keeps the whole label). `dropdownEnum` passes `width` through and
-`zui_appearance` needed no change: its compact dropdowns are `.grow` and
-wrap their label. `counts` for core are identical before and after (206
-lines, no dropdown among them).
+**Status.** Built, waiting on the owner's review of the tour's Settings
+dropdowns, at a wide and a narrow window; `counts` within 2% is the
+orchestrator's to measure, not run here.
 
-Limit: a default `.fit` field in a column narrower than its widest label
-still overflows, and a `.grow` one overflows unless it wraps, because a
-layout minimum cannot be lower than the label's own width; the cut
-applies where the width is known, `.fixed` or `.fitBetween(0, max)`.
-Shrinking a `.fit` field with the room needs the core's text to have a
-mode whose minimum width is not its full width.
+- First slice: the field's minimum counted both gaps, so its width is
+  the same for every option (the test fails by 8 units with one gap); a
+  `.fit` width was held to its `max`, and a label wider than a `.fixed`
+  width or that `max` was cut in the widget. `dropdownEnum` passes
+  `width` through; `zui_appearance`'s compact dropdowns are `.grow` and
+  wrap their label, so they needed no change. `counts` for core were
+  identical (206 lines, no dropdown among them).
+- Last slice: the core has a text mode, `TextWrap.ellipsis`, one line as
+  wide as its text whose minimum is the ellipsis's; the layout cuts it
+  at a character boundary where the room is less, with "…", writing the
+  cut after the frame's text (`text.cutWithEllipsis`, a binary search
+  over the measurement cache; `appendCutLine` in `layout.zig`, reached
+  only by an `.ellipsis` text that does not fit). And `.fit` takes a
+  preferred size, `Sizing.fitPreferring(w)` (`amount`, 0 for none), the
+  larger of it and the content, which shrinks toward the content's
+  minimum when the room runs out, as CSS `flex-basis`. The dropdown's
+  `.fit` field prefers its widest label with its padding and chevron,
+  its label an `.ellipsis` text unless it wraps, so a `.fit` or `.grow`
+  field narrower than its widest label shrinks with the room and cuts
+  its label; `labelWithin` is gone. Tests: three for the text mode and
+  three for the preferred size in `core/src/tests/golden.zig`, and a
+  `.fit` and a `.grow` dropdown in a 150-unit column in
+  `core/zui_widgets/inputs_tests.zig`, 150 wide for every option, the
+  long label cut.

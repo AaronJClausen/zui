@@ -12,7 +12,7 @@ has an example.
 | an action | `button` (`.variant`, `.leading_icon`), `iconButton`, `link` |
 | on or off | `toggle` for at once, `checkbox` for in a form |
 | one of a few | `segmented`, `radioGroup` |
-| one of many | `dropdown`, `dropdownEnum` |
+| one of many | `dropdown`, `dropdownEnum`, as wide as the widest option, its label cut with "…" in less room |
 | a number | `slider`, `numberStepper` |
 | typed text | `textField`, `searchField`, on an `EditableText` |
 | places | `navigationList`, `tabs`, `breadcrumbs` |

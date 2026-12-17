@@ -503,7 +503,7 @@ pub fn measurePendingRuns(measurer: anytype, text: []const u8, wrap: style.TextW
     var count = metrics.first_run;
     const runs: RunWriter = .{ .widths = run_widths, .count = &count };
     switch (wrap) {
-        .none => _ = runs.append(measurer.measure(text)[0]),
+        .none, .ellipsis => _ = runs.append(measurer.measure(text)[0]),
         .newlines => {
             var paragraphs = std.mem.splitScalar(u8, text, '\n');
             while (paragraphs.next()) |paragraph| _ = runs.append(measurer.width(paragraph));
@@ -516,7 +516,8 @@ pub fn measurePendingRuns(measurer: anytype, text: []const u8, wrap: style.TextW
 }
 
 /// Measures `text` and appends each run's width: each word for `.words`,
-/// each paragraph for `.newlines`, the whole text for `.none`. Wrapping
+/// each paragraph for `.newlines`, the whole text for `.none` and
+/// `.ellipsis`. Wrapping
 /// reads them back, so each run is looked up once per frame.
 pub fn measureMetrics(
     measurer: anytype,
@@ -543,6 +544,11 @@ pub fn measureMetrics(
             const width = runs.append(measurer.measure(text)[0]);
             metrics.preferred_width = width;
             metrics.min_width = width;
+        },
+        .ellipsis => {
+            const width = runs.append(measurer.measure(text)[0]);
+            metrics.preferred_width = width;
+            metrics.min_width = @min(width, measurer.width(ellipsis));
         },
         .newlines => {
             var widest: f32 = 0;
@@ -606,7 +612,7 @@ fn measureSegments(measurer: anytype, text: []const u8, space_width: f32, runs: 
 
 /// The runs `measureMetrics` measures, other than the space: each
 /// non-empty word for `.words`, each non-empty paragraph for `.newlines`,
-/// the whole text for `.none`.
+/// the whole text for `.none` and `.ellipsis`.
 pub fn RunIterator(comptime TextSegmenter: type) type {
     return struct {
         const Self = @This();
@@ -624,7 +630,7 @@ pub fn RunIterator(comptime TextSegmenter: type) type {
         pub fn next(self: *Self) ?[]const u8 {
             if (self.text.len == 0) return null;
             switch (self.wrap) {
-                .none => {
+                .none, .ellipsis => {
                     if (self.whole_text_done) return null;
                     self.whole_text_done = true;
                     return self.text;
@@ -685,6 +691,9 @@ pub fn wrapIntoLines(
     const output: LineOutput = .{ .lines = lines, .count = line_count };
     switch (wrap) {
         .none => unreachable,
+        // Cutting needs a measurer, so the layout cuts before it gets here;
+        // a caller without one keeps the whole line.
+        .ellipsis => return output.emit(base, base + @as(u32, @intCast(text.len)), metrics.preferred_width),
         .newlines => {
             var next_run = metrics.first_run;
             var start: u32 = 0;
@@ -739,9 +748,57 @@ pub fn wrapSegmentedIntoLines(
 pub fn fitsOneLine(wrap: style.TextWrap, metrics: Metrics, max_width: f32) bool {
     return switch (wrap) {
         .none => true,
+        .ellipsis => metrics.preferred_width <= max_width + tolerance,
         .newlines => !metrics.has_paragraph_break,
         .words => !metrics.has_paragraph_break and metrics.preferred_width <= max_width + tolerance,
     };
+}
+
+pub const ellipsis = "…";
+
+pub const Cut = struct { len: u32, width: f32 };
+
+/// Writes into `out` the longest start of `text`, cut at a character
+/// boundary, that fits `max_width` with an ellipsis after it, and the
+/// ellipsis; just the ellipsis when none does. Null when `out` cannot
+/// hold the ellipsis. Each width tried is measured through the cache, so a
+/// text cut at the same width again costs only probes.
+pub fn cutWithEllipsis(measurer: anytype, text: []const u8, max_width: f32, out: []u8) ?Cut {
+    if (out.len < ellipsis.len) return null;
+    var kept: usize = 0;
+    var kept_width = measurer.width(ellipsis);
+    var longest: usize = @min(text.len, out.len - ellipsis.len);
+    while (kept < longest) {
+        var middle = characterBoundaryAtOrBefore(text, kept + (longest - kept + 1) / 2);
+        if (middle <= kept) middle = characterBoundaryAfter(text, kept);
+        if (middle > longest) break;
+        @memcpy(out[0..middle], text[0..middle]);
+        @memcpy(out[middle..][0..ellipsis.len], ellipsis);
+        const width = measurer.width(out[0 .. middle + ellipsis.len]);
+        if (width <= max_width + tolerance) {
+            kept = middle;
+            kept_width = width;
+        } else longest = middle - 1;
+    }
+    @memcpy(out[0..kept], text[0..kept]);
+    @memcpy(out[kept..][0..ellipsis.len], ellipsis);
+    return .{ .len = @intCast(kept + ellipsis.len), .width = kept_width };
+}
+
+fn isContinuationByte(byte: u8) bool {
+    return byte & 0b1100_0000 == 0b1000_0000;
+}
+
+fn characterBoundaryAtOrBefore(text: []const u8, index: usize) usize {
+    var boundary = @min(index, text.len);
+    while (boundary > 0 and boundary < text.len and isContinuationByte(text[boundary])) boundary -= 1;
+    return boundary;
+}
+
+fn characterBoundaryAfter(text: []const u8, index: usize) usize {
+    var boundary = index + 1;
+    while (boundary < text.len and isContinuationByte(text[boundary])) boundary += 1;
+    return boundary;
 }
 
 /// Greedy wrapping at spaces; each newline ends a line. A word wider than

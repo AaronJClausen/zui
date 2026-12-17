@@ -182,7 +182,7 @@ last package has landed.
 | `16-defects:84-mirrored-tour` | `core/src/`, `core/zui_widgets/`, `apps/tour/` | | waiting on the owner's review: `zui_design.permutations`' `direction = .right_to_left` axis in the review |
 | `11-polish:77-alignment-pass` | `core/zui_design/`, `core/zui_widgets/`, `core/zui_widgets_data/`, `apps/tour/` | `16-defects:81-stepper-glyph-centering`, `16-defects:84-mirrored-tour`, `16-defects:85-steady-snapping` | |
 | `11-polish:78-balanced-padding` | `core/zui_design/`, `core/zui_widgets/`, `SPEC.md` | | |
-| `11-polish:79-steady-dropdown-width` | `core/zui_widgets/` | | in progress: the field is as wide as its widest option and cut with an ellipsis at a fixed or maximum width; next a `.fit` field that shrinks with the room, which needs a core text mode whose minimum is less than its width |
+| `11-polish:79-steady-dropdown-width` | `core/zui_widgets/` | | built, waiting on the owner's review: the field prefers its widest option (`Sizing.fitPreferring`) and shrinks with the room, its label an `.ellipsis` text; `counts` to be measured |
 | `11-polish:81-choice-by-count` | `core/zui_widgets/`, `core/zui_appearance/`, `apps/tour/`, `plugins/zui/`, `examples/template/` | `11-polish:79-steady-dropdown-width` | |
 | `11-polish:82-sibling-input-sizes` | `core/src/`, `core/zui_widgets/`, `apps/tour/` | `11-polish:79-steady-dropdown-width`, `11-polish:81-choice-by-count` | |
 | `11-polish:80-dropdown-window` | `core/zui_widgets/`, `apps/review/` | `11-polish:79-steady-dropdown-width` | |

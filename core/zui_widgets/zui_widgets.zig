@@ -4064,10 +4064,10 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
         pub const DropdownOptions = struct {
             disabled: bool = false,
             label: []const u8 = "",
-            /// `.fit` fits the widest label, so the size holds as the selection
-            /// changes, up to the width's `max`. A `.fixed` width, or that `max`
-            /// below the widest label, cuts a longer label short with an
-            /// ellipsis.
+            /// `.fit` prefers the widest label, so the size holds as the
+            /// selection changes, and narrows with the room or the width's
+            /// `max`; a label wider than the field is cut short with an
+            /// ellipsis unless `wraps_label`.
             width: zui.Sizing = .fit,
             /// Wraps a label wider than the control; needs a width other than
             /// `.fit`.
@@ -4075,26 +4075,6 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
         };
 
         const Popup = struct { open: bool };
-
-        const label_buffer_bytes = 256;
-
-        /// `full_label`, or its start and an ellipsis when it is wider than `room`.
-        fn labelWithin(ui: *Ui, full_label: []const u8, text_style: TextStyle, room: f32, buffer: *[label_buffer_bytes]u8) []const u8 {
-            if (ui.measureText(full_label, text_style)[0] <= room) return full_label;
-            const ellipsis = "…";
-            var kept: usize = 0;
-            var longest: usize = @min(full_label.len, buffer.len - ellipsis.len);
-            while (kept < longest) {
-                const middle = boundaryAtOrBefore(full_label, kept + (longest - kept + 1) / 2);
-                if (middle <= kept) break;
-                @memcpy(buffer[0..middle], full_label[0..middle]);
-                @memcpy(buffer[middle..][0..ellipsis.len], ellipsis);
-                if (ui.measureText(buffer[0 .. middle + ellipsis.len], text_style)[0] <= room) kept = middle else longest = middle - 1;
-            }
-            @memcpy(buffer[0..kept], full_label[0..kept]);
-            @memcpy(buffer[kept..][0..ellipsis.len], ellipsis);
-            return buffer[0 .. kept + ellipsis.len];
-        }
 
         /// A button showing `labels[selected.*]` that opens a list of `labels`;
         /// returns true when one is chosen into `selected`.
@@ -4133,25 +4113,17 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             const indicator = self.style(ui, .dropdown_indicator, state);
             const wraps_label = options.wraps_label;
             var text_style = look.text;
-            text_style.wrap = if (wraps_label) .words else .none;
+            text_style.wrap = if (wraps_label) .words else .ellipsis;
             const indicator_style = singleLine(indicator.text);
             var width = options.width;
-            var label_room: ?f32 = null;
-            if (width.rule == .fit or width.rule == .fixed) {
+            if (width.rule == .fit) {
                 const indicator_width = if (self.iconGlyph(.chevron_down) != null) indicator.size[0] else ui.measureText(indicator.glyph, indicator_style)[0];
                 const beside_label = indicator_width + 2 * look.gap + look.padding.total(.x);
-                if (width.rule == .fixed) {
-                    label_room = width.amount - beside_label;
-                } else {
-                    var widest_label: f32 = 0;
-                    for (labels) |option_label| widest_label = @max(widest_label, ui.measureText(option_label, text_style)[0]);
-                    if (widest_label + beside_label > width.max) label_room = width.max - beside_label;
-                    width.min = @max(width.min, @min(widest_label + beside_label, width.max));
-                }
+                var widest_label: f32 = 0;
+                for (labels) |option_label| widest_label = @max(widest_label, ui.measureText(option_label, text_style)[0]);
+                width.amount = @max(width.amount, widest_label + beside_label);
             }
             const selected_label = if (selected.* < labels.len) labels[selected.*] else "";
-            var shown_bytes: [label_buffer_bytes]u8 = undefined;
-            const shown_label = if (label_room != null and !wraps_label) labelWithin(ui, selected_label, text_style, @max(label_room.?, 0), &shown_bytes) else selected_label;
             ui.open(.{
                 .id = id,
                 .focusable = true,
@@ -4166,7 +4138,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                     .child_alignment = .{ .y = .center },
                 },
             });
-            ui.text(shown_label, text_style);
+            ui.text(selected_label, text_style);
             ui.box(.{ .layout = .{ .sizing = .{ .width = .grow } } });
             self.icon(ui, .chevron_down, indicator);
             ui.close();

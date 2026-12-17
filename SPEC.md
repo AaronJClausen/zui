@@ -1510,7 +1510,7 @@ pub const Mirrored = enum(u8) { inherit, yes, no };   // one byte: a `?bool` is 
 pub const Sizing = struct {
     rule: enum(u32) { fit, grow, grow_from_min, aspect_ratio, fixed, percent } = .fit,   // four bytes: no padding to copy
     /// fixed: the size. percent: fraction of the parent's content box. grow, grow_from_min: the weight.
-    /// aspect_ratio: width / height.
+    /// aspect_ratio: width / height. fit: a preferred size, 0 for none.
     amount: f32 = 0,
     min: f32 = 0,                                   // layout units, for every rule
     max: f32 = std.math.inf(f32),
@@ -1522,6 +1522,7 @@ pub const Sizing = struct {
     pub fn percent(fraction: f32) Sizing
     pub fn growWeighted(weight: f32) Sizing   // 2: twice the free space of a `.grow` sibling
     pub fn fitBetween(min: f32, max: f32) Sizing
+    pub fn fitPreferring(preferred: f32) Sizing   // fit, at least `preferred` while the room allows
     pub fn aspectRatio(width_over_height: f32) Sizing   // a height: .height = .aspectRatio(16.0 / 9.0)
 };
 ```
@@ -1532,7 +1533,14 @@ literals stay short:
 
 The meanings, which follow CSS where CSS has an answer:
 
-- **`fit`** is the size of the content, clamped to `min` and `max`.
+- **`fit`** is the size of the content, clamped to `min` and `max`. With
+  a preferred size in `amount` (`fitPreferring`), it is the larger of
+  that and the content's size, still clamped, as CSS `flex-basis`: a
+  parent that fits it counts the preferred size, and when the room runs
+  out it shrinks from it toward the content's minimum like any child. A
+  dropdown prefers the width of its widest option, so it holds that
+  width whichever is chosen, and narrows only when its room does.
+  Without one (`amount` 0) nothing changes.
 - **`grow`** has a content basis: it starts from its content and shares
   free space by weight, as `flex: auto`. **`grow_from_min`** has a zero
   basis: it starts from `min` and shares the content box by weight, as
@@ -1772,7 +1780,7 @@ pub const TextStyle = struct {
     letter_spacing: f32 = 0,              // layout units added after each glyph
     line_height: f32 = 0,                 // 0: the font's own
     color: config.Color = .black,
-    wrap: enum(u8) { words, newlines, none } = .words,   // at break opportunities; only at newlines; never
+    wrap: enum(u8) { words, newlines, none, ellipsis } = .words,   // at break opportunities; only at newlines; never; never, cut to fit
     alignment: enum(u8) { start, center, end } = .start, // of each line in the box; start follows direction
 };
 
@@ -1805,6 +1813,14 @@ may be reused at once.
 - **Segments are never broken.** A text's minimum width is its widest
   segment, and no pass makes an element narrower than its minimum, so an
   over-wide segment gets a line of its own and overflows, as in CSS.
+- **An `.ellipsis` text is one line that can narrow.** Its width is the
+  whole text's, as `.none`, but its minimum is the ellipsis's, so a
+  narrow parent shrinks it; given less room than the text, the layout
+  cuts it at the last character boundary where the start and "…" still
+  fit, or shows "…" alone, measuring each try through the segment cache.
+  The cut is written after the frame's text, against `max_text_bytes`;
+  without the room it overflows uncut and is reported. A text in the
+  other modes never takes this path.
 - **One command per line,** so renderers never wrap.
 - **Spaces before a break hang.** A line that breaks after a segment
   leaves the spaces that end it past its right edge, so they neither
@@ -7962,15 +7978,20 @@ rectangle, and `control_below`, which stacks the control under the label
 for a row without the room to hold it beside. A dragged slider shows its
 value in a bubble above the thumb and may tick each step; the dropdown
 checks its selected option and, given `wraps_label` and a width other
-than `.fit`, wraps the label it shows onto lines; the disclosure's
-chevron turns through `Tokens.motion.disclosure`, a pressed button
-shrinks through `motion.press` and a checkbox's mark grows in through
-`motion.check`, each landing at once under reduced motion. A skin draws
-icons through an optional `zuiIcon(name) ?zui.design.IconGlyph`, which
-`DesignSkin` answers from `Tokens.icon`. A component's own indicator
-without one falls back to the skin's glyph; an icon with no glyph to
-fall back to, such as one the application asked for, is not drawn and is
-counted in `Diagnostics.missing_icons`, which is not a failure.
+than `.fit`, wraps the label it shows onto lines. A dropdown's field
+prefers the width of its widest option (`.fit` becomes `fitPreferring`
+of it, with its padding and chevron), so it keeps one width whichever
+option is chosen; in less room, or at a `.fixed` width or a `max` below
+it, the field narrows to the room and its label is an `.ellipsis` text,
+cut with "…", unless it wraps; the disclosure's chevron turns through
+`Tokens.motion.disclosure`, a pressed button shrinks through
+`motion.press` and a checkbox's mark grows in through `motion.check`,
+each landing at once under reduced motion. A skin draws icons through an
+optional `zuiIcon(name) ?zui.design.IconGlyph`, which `DesignSkin`
+answers from `Tokens.icon`. A component's own indicator without one
+falls back to the skin's glyph; an icon with no glyph to fall back to,
+such as one the application asked for, is not drawn and is counted in
+`Diagnostics.missing_icons`, which is not a failure.
 
 What floats over the page is declared after what it floats beside. A
 tooltip shows after 0.5 s of hover, at once within 0.3 s of another

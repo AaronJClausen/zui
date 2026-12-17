@@ -647,6 +647,92 @@ test "no wrapping keeps one line and overflows a narrow parent" {
     try testing.expectEqualStrings("text 0 0 40 16 \"a b c\"\n", try support.snapshot(try harness.end(), &buffer));
 }
 
+fn ellipsisInRoom(harness: *support.Harness, room: f32, content: []const u8) !*const support.Ui.Frame {
+    const ui = harness.begin();
+    ui.open(.{ .layout = .{ .sizing = .{ .width = .fixed(room) } } });
+    ui.open(.{ .id = .of("label") });
+    ui.text(content, .{ .wrap = .ellipsis });
+    ui.close();
+    ui.close();
+    return harness.end();
+}
+
+test "an ellipsis text is as wide as its whole text when it fits" {
+    var harness: support.Harness = .{};
+    try harness.init();
+    defer harness.deinit();
+
+    const frame = try ellipsisInRoom(&harness, 200, "abcdefghij");
+    try testing.expectEqual(80, frame.rectOf(.of("label")).?.width);
+    var buffer: [256]u8 = undefined;
+    try testing.expectEqualStrings("text 0 0 80 16 \"abcdefghij\"\n", try support.snapshot(frame, &buffer));
+}
+
+test "an ellipsis text narrower than its whole text is cut at a character boundary and ends in an ellipsis" {
+    var harness: support.Harness = .{};
+    try harness.init();
+    defer harness.deinit();
+
+    var buffer: [256]u8 = undefined;
+    const frame = try ellipsisInRoom(&harness, 64, "abcdefghij");
+    try testing.expectEqual(64, frame.rectOf(.of("label")).?.width);
+    try testing.expectEqualStrings("text 0 0 64 16 \"abcde…\"\n", try support.snapshot(frame, &buffer));
+
+    const multi_byte = try ellipsisInRoom(&harness, 64, "ééééé");
+    try testing.expectEqualStrings("text 0 0 56 16 \"éé…\"\n", try support.snapshot(multi_byte, &buffer));
+}
+
+test "an ellipsis text narrows no further than the ellipsis alone" {
+    var harness: support.Harness = .{};
+    try harness.init();
+    defer harness.deinit();
+
+    const frame = try ellipsisInRoom(&harness, 8, "abcdefghij");
+    try testing.expectEqual(24, frame.rectOf(.of("label")).?.width);
+    var buffer: [256]u8 = undefined;
+    try testing.expectEqualStrings("text 0 0 24 16 \"…\"\n", try support.snapshot(frame, &buffer));
+}
+
+fn preferringInRoom(harness: *support.Harness, room: f32, preferred: f32) !*const support.Ui.Frame {
+    const ui = harness.begin();
+    ui.open(.{ .layout = .{ .sizing = .{ .width = .fixed(room) } } });
+    ui.open(.{ .id = .of("parent") });
+    ui.open(.{ .id = .of("preferring"), .layout = .{ .sizing = .{ .width = .fitPreferring(preferred) } } });
+    ui.text("abcdefghij", .{ .wrap = .ellipsis });
+    ui.close();
+    ui.close();
+    ui.close();
+    return harness.end();
+}
+
+test "a fit width preferring a size takes it while the room allows, and its fit parent fits it" {
+    var harness: support.Harness = .{};
+    try harness.init();
+    defer harness.deinit();
+
+    const frame = try preferringInRoom(&harness, 200, 100);
+    try testing.expectEqual(100, frame.rectOf(.of("preferring")).?.width);
+    try testing.expectEqual(100, frame.rectOf(.of("parent")).?.width);
+}
+
+test "a fit width preferring less than its content fits its content" {
+    var harness: support.Harness = .{};
+    try harness.init();
+    defer harness.deinit();
+
+    const frame = try preferringInRoom(&harness, 200, 40);
+    try testing.expectEqual(80, frame.rectOf(.of("preferring")).?.width);
+}
+
+test "a fit width preferring a size shrinks with the room, never below its content's minimum" {
+    var harness: support.Harness = .{};
+    try harness.init();
+    defer harness.deinit();
+
+    try testing.expectEqual(64, (try preferringInRoom(&harness, 64, 100)).rectOf(.of("preferring")).?.width);
+    try testing.expectEqual(24, (try preferringInRoom(&harness, 8, 100)).rectOf(.of("preferring")).?.width);
+}
+
 test "a word wider than its line overflows instead of breaking" {
     var harness: support.Harness = .{};
     try harness.init();

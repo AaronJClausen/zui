@@ -361,7 +361,7 @@ pub fn BorderWith(comptime ColorType: type) type {
 pub const Sizing = struct {
     rule: Rule = .fit,
     /// fixed: the size. percent: the fraction of the parent's content box (0..1). grow, grow_from_min: the weight.
-    /// aspect_ratio: width / height.
+    /// aspect_ratio: width / height. fit: a preferred size, 0 for none.
     amount: f32 = 0,
     min: f32 = 0,
     max: f32 = std.math.inf(f32),
@@ -411,6 +411,13 @@ pub const Sizing = struct {
 
     pub fn fitBetween(min: f32, max: f32) Sizing {
         return .{ .rule = .fit, .min = min, .max = max };
+    }
+
+    /// Fits its content, but is at least `preferred` while the room allows,
+    /// shrinking from it toward the content's minimum when the room runs
+    /// out, as CSS `flex-basis`.
+    pub fn fitPreferring(preferred: f32) Sizing {
+        return .{ .rule = .fit, .amount = preferred };
     }
 
     /// For a height: `.height = .aspectRatio(16.0 / 9.0)` is a 16:9 box at
@@ -888,6 +895,10 @@ pub const TextWrap = enum(u8) {
     newlines,
     /// Never break; the text is one line.
     none,
+    /// One line, as `none`, but able to narrow to an ellipsis: given less
+    /// room than its width, the text is cut at a character boundary and
+    /// ends in "…".
+    ellipsis,
 };
 
 /// What the text contract is asked to measure. `size` already includes the

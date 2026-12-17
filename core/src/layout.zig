@@ -218,7 +218,8 @@ inline fn fitContent(comptime Ui: type, frame: *Ui.Frame, element: Ui.Index, com
     const a = @intFromEnum(axis);
     const sizing = content.sizing;
     const basis = if (Ui.has_image or Ui.has_streams) naturalContentSize(Ui, frame, element, axis) orelse content else content;
-    frame.size[element][a] = clampSize(basis.preferred, sizing.min, sizing.max);
+    const preferred = if (sizing.rule == .fit) larger(basis.preferred, sizing.amount) else basis.preferred;
+    frame.size[element][a] = clampSize(preferred, sizing.min, sizing.max);
     frame.min_size[element][a] = clampSize(basis.min, sizing.min, sizing.max);
 }
 
@@ -645,6 +646,8 @@ fn wrapTexts(comptime Ui: type, ui: *Ui, frame: *Ui.Frame) void {
             true
         else if (text.fitsOneLine(record.style.wrap, record.metrics, width))
             appendLine(frame, record.bytes_start, record.bytes_start + record.bytes_len, record.metrics.preferred_width)
+        else if (record.style.wrap == .ellipsis)
+            appendCutLine(Ui, ui, frame, record, width)
         else
             wrapOrReuseLines(Ui, ui, frame, record, width);
         record.line_count = frame.line_count - record.first_line;
@@ -659,6 +662,27 @@ fn appendLine(frame: anytype, start: u32, end: u32, width: f32) bool {
     if (frame.line_count >= frame.lines.len) return false;
     frame.lines[frame.line_count] = .{ .start = start, .end = end, .width = width };
     frame.line_count += 1;
+    return true;
+}
+
+/// The text's start and an ellipsis, written after the frame's other text.
+/// Without the room for that, the whole text overflows its width.
+fn appendCutLine(comptime Ui: type, ui: *Ui, frame: *Ui.Frame, record: *const Ui.TextRecord, width: f32) bool {
+    const content = frame.text_bytes[record.bytes_start..][0..record.bytes_len];
+    const start = frame.text_bytes_used;
+    const most_needed = content.len + text.ellipsis.len;
+    const free = frame.text_bytes[start..];
+    const short_of_room = free.len < most_needed;
+    if (short_of_room) {
+        frame.diagnostics.exceeded.insert(.max_text_bytes);
+        if (frame.diagnostics.first_dropped_id == 0) frame.diagnostics.first_dropped_id = frame.element_id[record.element];
+    }
+    const cut = text.cutWithEllipsis(ui.measurer(record.style, frame.params.zoom), content, width, free[0..@min(free.len, most_needed)]);
+    const needed = &frame.diagnostics.needed;
+    needed.set(.max_text_bytes, needed.get(.max_text_bytes) + if (short_of_room or cut == null) @as(u32, @intCast(most_needed)) else cut.?.len);
+    const kept = cut orelse return appendLine(frame, record.bytes_start, record.bytes_start + record.bytes_len, record.metrics.preferred_width);
+    if (!appendLine(frame, start, start + kept.len, kept.width)) return false;
+    frame.text_bytes_used += kept.len;
     return true;
 }
 

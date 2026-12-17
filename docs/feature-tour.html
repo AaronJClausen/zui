@@ -501,6 +501,7 @@ fn settingsList(app: *App, ui: *Ui) void {
             <tr><td><code class="z">.grow_equal</code></td><td>CSS <code>flex: 1</code></td><td>equal columns</td></tr>
             <tr><td><code class="z">.growWeighted(3)</code></td><td><code>flex-grow: 3</code></td><td>uneven splits</td></tr>
             <tr><td><code class="z">.fitBetween(180, 320)</code></td><td>fit, clamped</td><td>a sidebar that respects its content</td></tr>
+            <tr><td><code class="z">.fitPreferring(240)</code></td><td>CSS <code>flex-basis</code></td><td>a control as wide as its widest state, narrowing when the room runs out</td></tr>
             <tr><td><code class="z">.aspectRatio(16.0 / 9.0)</code></td><td>CSS <code>aspect-ratio</code>, on the height</td><td>a video frame at whatever width it gets</td></tr>
           </tbody>
         </table></div>
@@ -782,7 +783,7 @@ fn tagChip(ui: *Ui, tag: []const u8) void {
 
       <article class="feature" id="text" data-title="Text">
         <div class="feature-head"><h3>Text</h3><span class="pill shipped">Shipped</span></div>
-        <p><code class="z">ui.text</code> copies its bytes into the frame, so the caller's buffer can be reused immediately. A <code class="z">TextStyle</code> carries font, size, letter spacing, line height, color, wrap mode and alignment. Measurements go through two caches, one per segment and one per whole string. With a thread-safe text contract, a cold frame with many misses measures them in parallel.</p>
+        <p><code class="z">ui.text</code> copies its bytes into the frame, so the caller's buffer can be reused immediately. A <code class="z">TextStyle</code> carries font, size, letter spacing, line height, color, wrap mode and alignment; <code class="z">.ellipsis</code> keeps one line and, given less room than the text, cuts it at a character boundary and ends it in "…". Measurements go through two caches, one per segment and one per whole string. With a thread-safe text contract, a cold frame with many misses measures them in parallel.</p>
         <ul class="api"><li><code class="z">ui.text</code></li><li><code class="z">Ui.TextStyle</code></li><li><code class="z">TextWrap</code></li><li><code class="z">ui.measureText</code></li><li><code class="z">ui.measureCalls</code></li></ul>
 <script type="text/x-zig" data-file="src/ui/viewer.zig">
 const caption_style: Ui.TextStyle = .{ .font = .serif, .size = 15, .line_height = 22, .color = .rgb(0xdcdce4) };
@@ -799,7 +800,7 @@ fn photoDetails(ui: *Ui, photo: *const Photo) void {
     ui.text(photo.caption, caption_style);
 
     ui.text("FILE", label_style);
-    ui.text(photo.path, .{ .size = 12, .wrap = .none, .color = .rgb(0x9a9aae) });
+    ui.text(photo.path, .{ .size = 12, .wrap = .ellipsis, .color = .rgb(0x9a9aae) });
 
     var buffer: [64]u8 = undefined;
     const dimensions = std.fmt.bufPrint(&buffer, "{d} × {d}", .{ photo.width, photo.height }) catch "";

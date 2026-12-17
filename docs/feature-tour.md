@@ -166,6 +166,7 @@ they hold.
 | `.grow_equal` | CSS `flex: 1` | equal columns |
 | `.growWeighted(3)` | `flex-grow: 3` | uneven splits |
 | `.fitBetween(180, 320)` | fit, clamped | a sidebar that respects its content |
+| `.fitPreferring(240)` | CSS `flex-basis` | a control as wide as its widest state, narrowing when the room runs out |
 | `.aspectRatio(16.0 / 9.0)` | CSS `aspect-ratio`, on the height | a video frame at whatever width it gets |
 
 `src/ui/library.zig`
@@ -605,9 +606,11 @@ fn tagChip(ui: *Ui, tag: []const u8) void {
 
 `ui.text` copies its bytes into the frame, so the caller's buffer can be
 reused immediately. A `TextStyle` carries font, size, letter spacing,
-line height, color, wrap mode and alignment. Measurements go through two
-caches, one per segment and one per whole string. With a thread-safe
-text contract, a cold frame with many misses measures them in parallel.
+line height, color, wrap mode and alignment; `.ellipsis` keeps one line
+and, given less room than the text, cuts it at a character boundary and
+ends it in "…". Measurements go through two caches, one per segment and
+one per whole string. With a thread-safe text contract, a cold frame
+with many misses measures them in parallel.
 
 - `ui.text`
 - `Ui.TextStyle`
@@ -632,7 +635,7 @@ fn photoDetails(ui: *Ui, photo: *const Photo) void {
     ui.text(photo.caption, caption_style);
 
     ui.text("FILE", label_style);
-    ui.text(photo.path, .{ .size = 12, .wrap = .none, .color = .rgb(0x9a9aae) });
+    ui.text(photo.path, .{ .size = 12, .wrap = .ellipsis, .color = .rgb(0x9a9aae) });
 
     var buffer: [64]u8 = undefined;
     const dimensions = std.fmt.bufPrint(&buffer, "{d} × {d}", .{ photo.width, photo.height }) catch "";
