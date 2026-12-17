@@ -23,15 +23,17 @@ field to the widest plus its padding and chevron, capped by
 
 - [x] a test finds a dropdown's field the same width for each option
   chosen, and truncated, not wider, in a narrow column
-- [ ] `counts` within 2% for the scenarios without dropdowns
+- [x] `counts` within 2% for the scenarios without dropdowns
 
 **Waits for** nothing.
 
 **Spec.** §19.2.
 
 **Status.** Built, waiting on the owner's review of the tour's Settings
-dropdowns, at a wide and a narrow window; `counts` within 2% is the
-orchestrator's to measure, not run here.
+dropdowns, at a wide and a narrow window. `counts` against `22d54667`:
+every scenario within 2%, the most `depth 64, endFrame` at +1.59% and
+`4096 boxes, depth 8, endFrame` at +1.52%, after the preferred size was
+kept to widths, where the height pass pays nothing for it.
 
 - First slice: the field's minimum counted both gaps, so its width is
   the same for every option (the test fails by 8 units with one gap); a
