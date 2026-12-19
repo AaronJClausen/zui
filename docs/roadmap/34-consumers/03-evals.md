@@ -12,6 +12,16 @@ installed. Record compile attempts, time, the audit's findings, frames
 drawn at rest and the images, which the owner ranks blind. Change or
 delete what does not help.
 
+Each brief also carries topics the guides once left out, so that a later
+miss is seen: a backdrop only a shader draws, which an agent should
+answer with an application material from `design.md`; a ring of its own
+that must show only for the keyboard, `zui_widgets.focusShown` from
+`components.md`; a stream of a window's size, whose capacities and
+stretching are in `live-data.md`; and a brand's raw color, which
+`.unchecked(color, reason)` from `quality.md` lists in the audit instead
+of failing it. Record which topics each agent found from the guides
+alone.
+
 **Done when.**
 
 - [ ] the three briefs and the runner are in the repository, and a run's

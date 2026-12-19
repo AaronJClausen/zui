@@ -36,4 +36,15 @@ there: materials in `design.md`, with their limits; `focusShown` beside
 
 **Spec.** None.
 
-**Status.** Not started.
+**Status.** Built, untested by an agent. `design.md` has materials with
+their limits, `components.md` `focusShown`, `live-data.md` the streams'
+capacities, `TooLarge` and `lastStreamRefusal`, and `quality.md`
+`.unchecked`; each claim was checked against its source, and
+`03-evals.md`'s plan names the four topics. The template has no
+material, stream or unchecked color, so those snippets are not from its
+code: materials quote `zui_gpu.Material.PatternMaterial` and
+`zui_gpu.pipelines.material`'s doc comments, the stream and `.unchecked`
+ones are written against the renderer options and `Design.pins`, and
+`focusShown`'s is a one-line use. The `window.zig` edits in the guides
+were not compiled. Remains: an agent asked to draw a shader backdrop
+finding materials from the guides alone, which the orchestrator judges.

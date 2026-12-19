@@ -24,6 +24,31 @@ view or a live plot, are no source: make a content stream with
 finishes smaller than the element is drawn stretched to it, so it may
 draw fewer pixels than the element has.
 
+A stream's frames are held in memory the renderer reserves at `init`, so
+`start.streams.make` can fail with `error.TooLarge`. Ask the renderer
+which limit it passed: `renderer.lastStreamRefusal()` names it, its
+value and the least value that would fit. A `.cpu` stream of a window's
+size is held by default: `copied_texels` (`texels` in the CPU renderer)
+is `1 << 23`, one 1920 by 1080 stream with its ring of 4, which is 32
+MiB, at most 8 streams together, and `staging_bytes` is 16 MiB, one such
+frame beside the scene's uploads. The longest side a frame may have is
+the device's, and no option changes it. A larger stream, or more of
+them, needs a renderer of your own in `src/renderers/window.zig`:
+
+```zig
+pub const Renderer = zui_gpu_renderer.Renderer(.{
+    .backends = zui_gpu_renderer.default_backends,
+    .materials = &.{zui_gpu.pipelines.patternMaterial(.color)},
+    .streams = .{ .copied_texels = 1 << 24 },
+    .staging_bytes = 32 << 20,
+});
+```
+
+Pick the stream's `max_pixel_size` and `ring` for the largest frame it
+draws, and let the producer finish smaller frames when the element is
+small, since a frame is drawn stretched to its element. The template has
+no stream.
+
 ## Work
 
 ```zig

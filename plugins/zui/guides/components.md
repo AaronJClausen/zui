@@ -59,6 +59,15 @@ pub fn declare(ui: *Ui, kit: Kit, id: zui.Id, options: Options) bool {
 - `ui.widgetState(id)` picks hovered, pressed and focused looks. A part
   with a `target` draws its own focus ring and is never too small to
   hit.
+- `zui_widgets.focusShown(ui, id)` says whether to draw the focus ring:
+  `ui.focused(id) and ui.focusVisible()`, so a click does not leave a
+  ring and Tab does. `widgetState` answers `.hovered` before `.focused`,
+  so a focused control under the pointer shows no ring through its look;
+  a ring of your own, or one that must stay while hovered, reads
+  `focusShown` instead:
+  `.border = if (zui_widgets.focusShown(ui, id)) look.focus_ring else look.border`
+  (a text entry reads `ui.focused`, as its ring shows however it was
+  focused).
 - Arrow keys within it: `ui.navigated(id)`. Steps of a value:
   `ui.adjusted(id)`.
 - It takes its state as options and returns what happened. It keeps

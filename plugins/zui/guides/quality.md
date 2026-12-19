@@ -60,6 +60,21 @@ test "a search narrows the list, and one that finds nothing can be cleared" {
 - [ ] `zig build test` and `zig build check` pass, and you looked at the
   images.
 
+A color that must be exactly as given, such as a brand's logo, is not
+failed by the checks: write it
+`.unchecked(.rgb(0xff00ff), "the brand's logo")` in a component's part,
+or as a pin in the design, and it is drawn as given in every state, and
+listed with its reason where the audit is read. It is not measured, so
+look at it yourself. Prefer a seed or a pin that is checked, and keep
+`.unchecked` for what is not the app's to change. In `src/design.zig`'s
+`base`:
+
+```zig
+app_design.pins = &.{
+    .{ .role = "brand", .light = .{ .unchecked = .{ .color = .rgb(0xff00ff), .reason = "the brand's logo" } } },
+};
+```
+
 Text in other languages is longer: if the app will be translated, use
 `zui_locale` from the start, and look at it in the pseudo-locale and
 right to left.
