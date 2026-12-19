@@ -66,14 +66,9 @@ failed by the checks: write it
 or as a pin in the design, and it is drawn as given in every state, and
 listed with its reason where the audit is read. It is not measured, so
 look at it yourself. Prefer a seed or a pin that is checked, and keep
-`.unchecked` for what is not the app's to change. In `src/design.zig`'s
-`base`:
-
-```zig
-app_design.pins = &.{
-    .{ .role = "brand", .light = .{ .unchecked = .{ .color = .rgb(0xff00ff), .reason = "the brand's logo" } } },
-};
-```
+`.unchecked` for what is not the app's to change. As a pin, in
+`src/design.zig`'s `base`, give the role's `.light` (and `.dark`)
+`.{ .unchecked = .{ .color = …, .reason = … } }` in `app_design.pins`.
 
 Text in other languages is longer: if the app will be translated, use
 `zui_locale` from the start, and look at it in the pseudo-locale and

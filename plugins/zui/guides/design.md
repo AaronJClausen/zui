@@ -54,12 +54,10 @@ A moving or procedural fill (an aurora, a sheen, a noise) is a
 box, in its corners, in place of its `background`. The window's
 renderer, `zui_gpu_renderer.Default`, has one already: a pattern between
 two colors, `solid`, `sheen` or `aurora`, moved by a phase you turn each
-frame.
-
-```zig
-const sea: zui_gpu.Material.PatternMaterial = .{ .pattern = .aurora, .first = .rgb(0x10304a), .second = .rgb(0x40e0a0), .phase = seconds / 8 };
-ui.open(.{ .decoration = .{ .background = .rgb(0x1a3050), .material = sea.material() } });
-```
+frame. Make a `zui_gpu.Material.PatternMaterial` with its `.pattern`,
+`.first` and `.second` colors and `.phase`, and give its `.material()`
+to an element's `.decoration` as `.material`, beside a `.background`
+close to its colors.
 
 For a shader of your own, give
 `zui_gpu_renderer.Renderer(.{ .materials = … })` a
@@ -68,19 +66,12 @@ For a shader of your own, give
 imports in `build.zig` as `zui_gpu_renderer` is. A material is named by
 its place in that list, and a list of your own replaces the pattern
 material, so keep `zui_gpu.pipelines.patternMaterial(.color)` first to
-keep `PatternMaterial`'s index 0:
-
-```zig
-const aurora = zui_gpu.pipelines.material(.{
-    .name = "aurora",
-    .color_function = @embedFile("aurora.glsl"),
-});
-pub const Renderer = zui_gpu_renderer.Renderer(.{
-    .backends = zui_gpu_renderer.default_backends,
-    .materials = &.{ zui_gpu.pipelines.patternMaterial(.color), aurora },
-});
-// element: .material = zui_gpu.Material{ .description = 1, .parameters = .{ phase, 0, 0, 0, 0, 0, 0, 0 } }
-```
+keep `PatternMaterial`'s index 0. Make yours with
+`zui_gpu.pipelines.material(.{ .name = "aurora", .color_function = @embedFile("aurora.glsl") })`,
+list it second in `.materials`, beside
+`.backends = zui_gpu_renderer.default_backends`, and give an element
+`.material = zui_gpu.Material{ .description = 1, .parameters = … }`, its
+eight parameters.
 
 `aurora.glsl` defines
 `vec4 zuiMaterialColor(vec2 point, vec2 size, vec4 fallback)`: the

@@ -34,15 +34,12 @@ MiB, at most 8 streams together, and `staging_bytes` is 16 MiB, one such
 frame beside the scene's uploads. The longest side a frame may have is
 the device's, and no option changes it. A larger stream, or more of
 them, needs a renderer of your own in `src/renderers/window.zig`:
-
-```zig
-pub const Renderer = zui_gpu_renderer.Renderer(.{
-    .backends = zui_gpu_renderer.default_backends,
-    .materials = &.{zui_gpu.pipelines.patternMaterial(.color)},
-    .streams = .{ .copied_texels = 1 << 24 },
-    .staging_bytes = 32 << 20,
-});
-```
+`zui_gpu_renderer.Renderer(.{ … })` with `.backends` set to
+`zui_gpu_renderer.default_backends`, `.materials` to
+`&.{zui_gpu.pipelines.patternMaterial(.color)}` to keep the default's
+pattern material, and larger `.streams = .{ .copied_texels = … }` and
+`.staging_bytes`, such as `1 << 24` and `32 << 20` for twice the
+default.
 
 Pick the stream's `max_pixel_size` and `ring` for the largest frame it
 draws, and let the producer finish smaller frames when the element is
