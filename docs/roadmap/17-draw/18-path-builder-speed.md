@@ -118,7 +118,7 @@ records and pixels the same:
   `17-draw:15-outline-icons`', since it assumes an atlas
 - [ ] `draw/`'s path tests pass unchanged, and every scene of the test
   card is its approved image
-- [ ] `bench-compare` in core calls no slowdown for frames without paths
+- [x] `bench-compare` in core calls no slowdown for frames without paths
 
 **Waits for** nothing: `17-draw:12-reference-paths`' slices 1 to 4 are
 in.
@@ -266,8 +266,20 @@ being vectors, so the instructions alone do not show the times met.
 Median builds at turbo over 9 runs, with other work on the machine, so
 only an indication: the chart 76.6 to 120.9 µs, the sparklines 147.8 to
 239.3, the node graph 128.5 to 200.9, the trail 4.4 to 7.1 and the
-shapes 33.1 to 56.5. Next: `bench-vector` and core's `bench-compare` in
-benchmarking mode, where the sparklines may still be over their 150 µs.
+shapes 33.1 to 56.5.
+
+Measured at `38ee169a` in benchmarking mode, on 2026-12-18,
+`bench-vector`'s median builds as paths at a scale of 1, each in one
+batch, nothing allocated after `init`: the chart 102.5 µs (budget 150,
+met), the sparklines 194.7 µs (150, over), the node graph 158.6 µs (250,
+met), the trail 5.9 µs (10, met) and the shapes between elements 43.9 µs
+(40, over); the icons 369.7 µs (15, `17-draw:15-outline-icons`'). Core
+has not changed for this item since `bench-compare` against `98d89ec`
+called no slowdown: every later step is in `draw/src/`. Next: the
+sparklines' build from 195 µs to under 150, about a quarter, and the
+shapes' from 44 µs to under 40, by time rather than instructions, since
+both are at their budgets in instructions; or the owner's decision on
+their budgets.
 
 Measured at `07307e4` in benchmarking mode, before step 14,
 `bench-vector`'s median builds as paths at a scale of 1, each in one
