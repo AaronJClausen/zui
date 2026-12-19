@@ -285,3 +285,15 @@ the spec.
    muted text. The other options: a per-call style, composed skins, raw
    sizes left raw, or a declared lower tier. Nothing is built until the
    owner chooses.
+
+8. **Memory reserved when it is first needed**
+   (`28-embed:08-memory-on-demand`, SPEC.md §22). Raised by the owner on
+   2026-12-19 over `16-defects:97-window-sized-streams`'s 32 MiB held
+   from `init` by every application: whether pools an application may
+   never use (streams, staging, atlases) stay fixed at `init` by
+   defaults, are declared at comptime with nothing by default, are
+   reserved once at first use and never grown, are sized from the
+   display, or come from memory the application hands over. A frame
+   allocates nothing under every option. Today's defaults stay until the
+   owner chooses; the item's first slice lays out the options with their
+   measurements.

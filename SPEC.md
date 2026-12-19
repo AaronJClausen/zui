@@ -13905,3 +13905,11 @@ settled, and its outcome is recorded in `docs/roadmap/decisions.md`.
    sees (§18.2 to §18.4, §18.8). Settled by
    `11-polish:100-brand-over-design` (`docs/roadmap/decisions.md`,
    *Open*).
+
+7. **Memory reserved when it is first needed.** Whether §2's single
+   reservation fixed at compile time, and §16.9's streams reserved when
+   the renderer starts, become pools declared at comptime with nothing
+   by default, or reserved once at first use and never grown, so an
+   application that shows no stream holds no stream memory; a frame
+   allocates nothing either way. Settled by
+   `28-embed:08-memory-on-demand` (`docs/roadmap/decisions.md`, *Open*).
