@@ -35,13 +35,13 @@ is relative to the target. Reduced motion becomes a choice of degree.
 
 **Done when.**
 
-- [ ] SPEC.md says it, with `11-polish`'s design-system decisions
+- [x] SPEC.md says it, with `11-polish`'s design-system decisions
   updated, and the second breaking change's list of the environment's
   fields where it changes
-- [ ] a test resolves each style and target and finds every motion's
+- [x] a test resolves each style and target and finds every motion's
   time between its floor and ceiling, and each reduced-motion degree
   dropping its set
-- [ ] the tour's Settings offers the style, the target and the degree,
+- [x] the tour's Settings offers the style, the target and the degree,
   and the owner accepts each style in the review
 
 **Waits for** nothing; the environment's change joins
@@ -49,26 +49,26 @@ is relative to the target. Reduced motion becomes a choice of degree.
 
 **Spec.** §7.2, §18.3, §18.10, §19.9.
 
-**Status.** Built, waiting on the owner's review of each style in the
-tour: in Settings, Appearance, set *Motion* to None, Smooth and Bouncy
-and *Motion pace* from Fastest to Slowest, and watch a switch, a
-checkbox, a dropdown's popover, a dialog, a toast and a disclosure; in
-Accessibility, set *Reduce motion* to None, Some, Most and All. SPEC.md
-§7.2, §7.6, §18.1, §18.3, §18.10, §19.9 and §19.17 say it, and
-`decisions.md` records the choices. Built: `zui.motion.Pace` on every
-`TweenOptions`, `SpringOptions` and `Exit`; springs below critical
-damping and `Easing.overshoot`; `Factors.motion_style` and
-`motion_target`, from which `zui_design.resolve` (`motionOf`) writes
-every motion's time and curve; `zui.ReducedMotion` and
-`Environment.reduced_motion_choice`, read through `dropsMotion(pace)` by
-the core's motion, the exits and the widgets' loops, the hosts'
-`reduced_motion` unchanged as the system's; the settings described in
-`zui_design.settings`, drawn by `zui_appearance` and offered in the
-tour; the shipped designs' motion as presets of target and style. Tests:
-every motion's time lies between the target's floor and ceiling at each
-style and target, each degree drops its set of paces, tweens and ghosts
-land by degree, an underdamped spring settles, and the tour passes the
-user's degree on through the system's changes. Remains: the owner's
-review, and any style it adds. The tour's test "every preference the
-system reports offers the system's first" already failed at `16632ede`,
-on the accent's "System (#3584e4)", before this item.
+**Status.** Done; the owner accepted each style, pace and degree of
+reduced motion in the tour on 2026-12-18, reviewed in Settings,
+Appearance, set *Motion* to None, Smooth and Bouncy and *Motion pace*
+from Fastest to Slowest, and watch a switch, a checkbox, a dropdown's
+popover, a dialog, a toast and a disclosure; in Accessibility, set
+*Reduce motion* to None, Some, Most and All. SPEC.md §7.2, §7.6, §18.1,
+§18.3, §18.10, §19.9 and §19.17 say it, and `decisions.md` records the
+choices. Built: `zui.motion.Pace` on every `TweenOptions`,
+`SpringOptions` and `Exit`; springs below critical damping and
+`Easing.overshoot`; `Factors.motion_style` and `motion_target`, from
+which `zui_design.resolve` (`motionOf`) writes every motion's time and
+curve; `zui.ReducedMotion` and `Environment.reduced_motion_choice`, read
+through `dropsMotion(pace)` by the core's motion, the exits and the
+widgets' loops, the hosts' `reduced_motion` unchanged as the system's;
+the settings described in `zui_design.settings`, drawn by
+`zui_appearance` and offered in the tour; the shipped designs' motion as
+presets of target and style. Tests: every motion's time lies between the
+target's floor and ceiling at each style and target, each degree drops
+its set of paces, tweens and ghosts land by degree, an underdamped
+spring settles, and the tour passes the user's degree on through the
+system's changes. The tour's test "every preference the system reports
+offers the system's first", which failed at `16632ede` before this item,
+passes at `215257f7`.
