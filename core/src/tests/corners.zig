@@ -222,16 +222,38 @@ test "a child that touches only the card's top edge follows only the top corners
     try testing.expectEqual(2, radius.bottom_right);
 }
 
+test "a chamfer's cut is held to a third of the part's shorter side, a full one draws round, and round corners are only clamped" {
+    var ui: EveryShapeUi = try .init(testing.allocator, testing.io);
+    defer ui.deinit(testing.allocator);
+    beginFrame(&ui);
+    ui.open(.{ .layout = .{ .direction = .top_to_bottom } });
+    const boxes = [_]struct { zui.CornerShape, f32, f32 }{ .{ .chamfer, 9, 21 }, .{ .chamfer, 9, 40 }, .{ .chamfer, 11, 21 }, .{ .round, 9, 21 } };
+    for (boxes) |box| ui.box(.{
+        .layout = .{ .sizing = .{ .width = .fixed(60), .height = .fixed(box[2]) } },
+        .decoration = .{ .background = .white, .corner_radius = .all(box[1]), .corner_shape = box[0] },
+    });
+    ui.close();
+    const frame = ui.endFrame();
+    defer ui.release(frame);
+    const expected = [_]struct { f32, zui.CornerShape }{ .{ 7, .chamfer }, .{ 9, .chamfer }, .{ 10.5, .round }, .{ 9, .round } };
+    for (frame.commands(), expected, 0..) |command, drawn, index| {
+        errdefer std.debug.print("box {d}\n", .{index});
+        try testing.expectEqual(zui.CornerRadius.all(drawn[0]), command.payload.rectangle.corner_radius);
+        try testing.expectEqual(drawn[1], command.payload.rectangle.corner_shape);
+        try testing.expectEqual(zui.CornerRadius.all(drawn[0]), frame.drawnCornerRadius(@intCast(index + 2)));
+    }
+}
+
 test "a chamfer nests by (2 - sqrt 2) times its inset" {
     var ui: NestingUi = try .init(testing.allocator, testing.io);
     defer ui.deinit(testing.allocator);
     beginFrame(&ui);
-    openCard(&ui, 16, .all(6), .chamfer);
+    openCard(&ui, 12, .all(6), .chamfer);
     nestedBox(&ui, fills_parent, .{}, .chamfer);
     ui.close();
     const frame = ui.endFrame();
     defer ui.release(frame);
-    const shortened_cut = 16 - (2 - std.math.sqrt2) * 6.0;
+    const shortened_cut = 12 - (2 - std.math.sqrt2) * 6.0;
     const radius = rectangleRadius(frame, 1);
     inline for (.{ "top_left", "top_right", "bottom_left", "bottom_right" }) |corner| {
         try testing.expectApproxEqAbs(shortened_cut, @field(radius, corner), 1e-4);
@@ -348,12 +370,15 @@ test "a part that encloses takes at each corner the radius of the child there pl
         const frame = ui.endFrame();
         defer ui.release(frame);
         const per_gap = shape.radiusPerGap();
+        const child_box: zui.Rect = .{ .width = 92, .height = 20 };
+        const upper = shape.radiusIn(.all(8), child_box).top_left;
+        const lower = shape.radiusIn(.all(6), child_box).top_left;
         const radius = rectangleRadius(frame, 0);
-        try testing.expectApproxEqAbs(8 + 4 * per_gap, radius.top_left, 1e-4);
-        try testing.expectApproxEqAbs(8 + 4 * per_gap, radius.top_right, 1e-4);
-        try testing.expectApproxEqAbs(6 + 4 * per_gap, radius.bottom_left, 1e-4);
-        try testing.expectApproxEqAbs(6 + 4 * per_gap, radius.bottom_right, 1e-4);
-        try testing.expectEqual(zui.CornerRadius.all(8), rectangleRadius(frame, 1));
+        try testing.expectApproxEqAbs(upper + 4 * per_gap, radius.top_left, 1e-4);
+        try testing.expectApproxEqAbs(upper + 4 * per_gap, radius.top_right, 1e-4);
+        try testing.expectApproxEqAbs(lower + 4 * per_gap, radius.bottom_left, 1e-4);
+        try testing.expectApproxEqAbs(lower + 4 * per_gap, radius.bottom_right, 1e-4);
+        try testing.expectEqual(zui.CornerRadius.all(upper), rectangleRadius(frame, 1));
         try testing.expectEqual(radius, frame.drawnCornerRadius(1));
     }
 }

@@ -299,7 +299,7 @@ pub fn resolve(resolved_design: Design, preferences: Preferences, tokens: anytyp
     const corner_steps = @as(i8, @intFromEnum(factors.corner_radius)) - @intFromEnum(resolved_design.shapes.get(.control));
     for (std.enums.values(design.ShapeRole)) |role| {
         const size = cornerSizeMovedBy(resolved_design.shapes.get(role), corner_steps);
-        tokens.corner_radii.set(role, .all(cornerRadiusOf(size, factors.spacing)));
+        tokens.corner_radii.set(role, .all(cornerRadiusIn(factors.corner_shape, size, factors.spacing)));
         tokens.corner_shapes.set(role, factors.corner_shape);
     }
     tokens.target_floors = targetFloorsFor(preferences.pointer);
@@ -618,6 +618,20 @@ pub fn cornerRadiusOf(size: CornerSize, spacing: design.Spacing) f32 {
         .soft => 16,
         .bubble => bubble_radius,
     };
+}
+
+/// How long a chamfer's cut is along each side for each unit of a round
+/// corner's radius, so the cut takes away the same area as the round
+/// corner: half the cut squared equals (1 - π/4) times the radius squared.
+pub const chamfer_cut_per_radius: f32 = @sqrt(2 - std.math.pi / 2.0);
+
+/// The radius of each corner of a shape role at `size` drawn in `shape`:
+/// `cornerRadiusOf` for `round` and `continuous`, and for `chamfer` the
+/// cut of the same size by `chamfer_cut_per_radius`. `bubble` stays a
+/// pill in every shape.
+pub fn cornerRadiusIn(shape: zui.CornerShape, size: CornerSize, spacing: design.Spacing) f32 {
+    const radius = cornerRadiusOf(size, spacing);
+    return if (shape == .chamfer and size != .bubble) radius * chamfer_cut_per_radius else radius;
 }
 
 /// A resolved color in OKLCH with its alpha.

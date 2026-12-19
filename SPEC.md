@@ -7419,6 +7419,13 @@ pub const SpacingTable = struct {
   | `soft` | 16 |
   | `bubble` | half the shorter side |
 
+  The radius is a `round` or `continuous` corner's. A `chamfer`'s cut is
+  that radius times `zui_design.chamfer_cut_per_radius`, √(2 − π/2),
+  about 0.655, so the cut takes away the same area as a round corner of
+  that radius and the two read as the same size;
+  `zui_design.cornerRadiusIn(shape, size, spacing)` gives either, and
+  `Tokens.corner_radii` holds it. `bubble` is a pill in every shape.
+
 - **Elevation.** Each `Elevation` is one shadow, since an element draws
   one, and a rim `outline_width` wide in the `rim` role. Its shadow is
   the `shadow` role at the level's alpha, denser in dark, where height
@@ -7459,6 +7466,16 @@ pub const SpacingTable = struct {
 
 - **Emission clamps** each corner to half the element's shorter side, so
   `bubble` is any radius that large.
+
+- **A chamfer keeps its sides.** On a part still drawn `chamfer`, each
+  cut is held to `CornerShape.chamfer_cut_share_of_shorter_side`, a
+  third of the part's shorter side, so at least a third of every side
+  stays straight between two cuts and a small part never turns into a
+  diamond. `CornerShape.radiusIn(radius, bounds)` fits a radius so, and
+  emission draws, nests, rings and reports (`frame.drawnCornerRadius`)
+  every part by it, so every renderer and the clearing of children
+  agree. `round` and `continuous` are only clamped. The rule and the
+  share are the owner's to judge in the review.
 
 - **A fully round part is round.** A part whose every corner that is not
   square reaches half its shorter side is drawn `round`, whatever its

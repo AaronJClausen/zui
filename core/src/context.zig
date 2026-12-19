@@ -811,12 +811,13 @@ pub fn Context(comptime config: Config) type {
             }
 
             /// The radius the element's corners were drawn with: as nested
-            /// corners resolved them, or its declared radius clamped to its
-            /// box; zero for an element without a decoration.
+            /// corners resolved them, or its declared radius fitted to its
+            /// box by `CornerShape.radiusIn`; zero for an element without a
+            /// decoration.
             pub fn drawnCornerRadius(self: *const Frame, index: Index) style.CornerRadius {
                 const decoration = self.decoration[index] orelse return .zero;
                 if (comptime features.nested_corners) return self.drawn_corner_radii[index];
-                return decoration.corner_radius.clampedTo(.{ .width = self.size[index][0], .height = self.size[index][1] });
+                return decoration.corner_shape.radiusIn(decoration.corner_radius, .{ .width = self.size[index][0], .height = self.size[index][1] });
             }
 
             /// Text elements use the default layout, so they are `.fit`.

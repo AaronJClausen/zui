@@ -1063,7 +1063,7 @@ fn Emitter(comptime Ui: type) type {
                 .parent => self.nestedCornerRadius(element, bounds, nested, decoration.corner_shape),
                 .children => self.enclosingCornerRadius(element, bounds, decoration),
             } else decoration.corner_radius;
-            self.drawn_corner_radii[element] = declared.clampedTo(self.snapElement(element, bounds));
+            self.drawn_corner_radii[element] = decoration.corner_shape.radiusIn(declared, self.snapElement(element, bounds));
         }
 
         const ShapedCorners = struct { radius: style.CornerRadius, shape: style.CornerShape };
@@ -1078,8 +1078,8 @@ fn Emitter(comptime Ui: type) type {
                 .children => self.enclosingCornerRadius(child, bounds, decoration),
             } else decoration.corner_radius;
             const snapped = self.snapElement(child, bounds);
-            const clamped = declared.clampedTo(snapped);
-            return .{ .radius = clamped, .shape = decoration.corner_shape.drawnAt(clamped, snapped) };
+            const fitted = decoration.corner_shape.radiusIn(declared, snapped);
+            return .{ .radius = fitted, .shape = decoration.corner_shape.drawnAt(fitted, snapped) };
         }
 
         const Lead = struct { radius: f32, shape: style.CornerShape, gap: f32, through: Ui.Index };
@@ -1198,13 +1198,14 @@ fn Emitter(comptime Ui: type) type {
             return @max(shape.radiusWithin(outer_shape, outer_radius, inside_inset), minimum);
         }
 
-        /// Each radius at most half the shorter side of `snapped`, and the
-        /// shape round when every rounded corner reaches that, or when the
-        /// renderer does not draw it, which is reported. Square corners have no shape to draw or lower.
+        /// Each radius as `CornerShape.radiusIn` fits it to `snapped`, and the
+        /// shape round when every rounded corner reaches half its shorter
+        /// side, or when the renderer does not draw it, which is reported.
+        /// Square corners have no shape to draw or lower.
         inline fn cornersIn(self: *Self, snapped: style.Rect, radius: style.CornerRadius, shape: style.CornerShape) Corners {
             if (isSquare(radius)) return .square;
-            const clamped = radius.clampedTo(snapped);
-            return .{ .radius = clamped, .shape = self.drawnShape(shape.drawnAt(clamped, snapped)) };
+            const fitted = shape.radiusIn(radius, snapped);
+            return .{ .radius = fitted, .shape = self.drawnShape(shape.drawnAt(fitted, snapped)) };
         }
 
         /// A ring's corners keep the shape its element is drawn in, even
@@ -1862,9 +1863,9 @@ fn Emitter(comptime Ui: type) type {
             if (snapped.intersect(level.outer_clip).isEmpty()) return;
             const element_radius = self.cornerRadiusOf(element, found);
             const corners = if (offsets_border) ringed: {
-                const clamped = element_radius.clampedTo(element_bounds);
-                const element_shape = found.corner_shape.drawnAt(clamped, element_bounds);
-                break :ringed self.ringCornersIn(snapped, ringRadius(clamped, growth, element_shape), element_shape);
+                const fitted = found.corner_shape.radiusIn(element_radius, element_bounds);
+                const element_shape = found.corner_shape.drawnAt(fitted, element_bounds);
+                break :ringed self.ringCornersIn(snapped, ringRadius(fitted, growth, element_shape), element_shape);
             } else self.cornersIn(snapped, element_radius, found.corner_shape);
             const element_id = frame.element_id[element];
             const command: Ui.RenderCommand = .{ .bounds = snapped, .id = element_id, .z = level.z, .payload = .{ .border = .{

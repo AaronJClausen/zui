@@ -17,8 +17,9 @@ meet across its short side and leave no straight edge.
   removes about 0.21 r² and a continuous one less. On a part whose
   radius nears half its height, as `indicator`s, chips and small
   controls do, the cuts meet and the part is a diamond or a hexagon.
-- `cornerRadiusClearing` (`core/src/design.zig:81`) already gives the
-  chamfer its own share of the inset it keeps clear of a child.
+- `CornerShape.radiusClearing` (`core/src/style.zig`, which replaced
+  `design.zig`'s `cornerRadiusClearing` in 16-defects:92) already gives
+  the chamfer its own share of the inset it keeps clear of a child.
 
 **Plan.**
 
@@ -45,4 +46,27 @@ meet across its short side and leave no straight edge.
 
 **Spec.** §18.2, §18.7.
 
-**Status.** Not started.
+**Status.** Built; the owner's look remains. A chamfer's cut is the
+round radius times `zui_design.chamfer_cut_per_radius`, √(2 − π/2) ≈
+0.655, the cut that takes away the same area as a round corner, in
+`zui_design.cornerRadiusIn`, which `resolve` writes to
+`Tokens.corner_radii` (`bubble` stays a pill). On a part still drawn
+`chamfer`, `CornerShape.radiusIn` (`core/src/style.zig`) holds each cut
+to `chamfer_cut_share_of_shorter_side`, a third of the shorter side, so
+a third of every side stays straight; emission fits every part's corners
+by it (drawing, nesting, enclosing, rings and
+`frame.drawnCornerRadius`). A third rather than a quarter keeps the
+renderer conformance suite's pixel checks of a 64-unit chamfer at radius
+24 true. SPEC.md §18.7 states both. Tested: every role's chamfer at
+every corner size and spacing on every shorter side from 1 to 128 is
+round or leaves a third straight; round and continuous radii are the
+size table's and the chamfer's cut has the round corner's area; emission
+holds a small chamfer and leaves round corners clamped only; 92's
+concentric sweep and the enclosing tests pass; `draw`'s `test-exactness`
+passes with the test card's images unchanged. Remains: the owner's look
+at the tour chamfered at each corner size and the review under
+`corners=chamfer`, both the share and the rule; counts and benchmarks.
+`themes/src/design_checks.zig` compares a theme's radii with
+`cornerRadiusOf`, which the chamfered themes (`angular`, `nerdy`) no
+longer meet; it should compare with
+`cornerRadiusIn(language.factors.corner_shape, …)`.

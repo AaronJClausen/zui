@@ -258,10 +258,15 @@ pub const CornerRadius = struct {
 
     /// Each corner at most half the shorter side of `bounds`.
     pub fn clampedTo(self: CornerRadius, bounds: Rect) CornerRadius {
+        return self.atMost(@min(bounds.width, bounds.height) * 0.5);
+    }
+
+    /// Each corner at most `limit`.
+    pub fn atMost(self: CornerRadius, limit: f32) CornerRadius {
         const Radii = @Vector(4, f32);
         const radii: Radii = .{ self.top_left, self.top_right, self.bottom_left, self.bottom_right };
-        const clamped = @min(radii, @as(Radii, @splat(@min(bounds.width, bounds.height) * 0.5)));
-        return .{ .top_left = clamped[0], .top_right = clamped[1], .bottom_left = clamped[2], .bottom_right = clamped[3] };
+        const held = @min(radii, @as(Radii, @splat(limit)));
+        return .{ .top_left = held[0], .top_right = held[1], .bottom_left = held[2], .bottom_right = held[3] };
     }
 };
 
@@ -314,6 +319,19 @@ pub const CornerShape = enum(u8) {
     /// shape otherwise.
     pub fn drawnAt(shape: CornerShape, radius: CornerRadius, bounds: Rect) CornerShape {
         return shape.drawnAtRadii(.{ radius.top_left, radius.top_right, radius.bottom_left, radius.bottom_right }, @min(bounds.width, bounds.height));
+    }
+
+    /// The most of a part's shorter side one chamfered corner cuts, so at
+    /// least a third of every side stays straight between its two cuts.
+    pub const chamfer_cut_share_of_shorter_side: f32 = 1.0 / 3.0;
+
+    /// The radii a part of this shape is drawn with in `bounds`: each at
+    /// most half the shorter side and, where the part is still drawn
+    /// `chamfer`, at most `chamfer_cut_share_of_shorter_side` of it.
+    pub fn radiusIn(shape: CornerShape, radius: CornerRadius, bounds: Rect) CornerRadius {
+        const clamped = radius.clampedTo(bounds);
+        if (shape.drawnAt(clamped, bounds) != .chamfer) return clamped;
+        return clamped.atMost(@min(bounds.width, bounds.height) * chamfer_cut_share_of_shorter_side);
     }
 
     /// `drawnAt` for four radii, in any order, and the shorter side.

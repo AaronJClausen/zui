@@ -327,6 +327,54 @@ test "the corner shape is a factor, and the design's preset where none is chosen
     for (tokens.corner_shapes.values) |shape| try testing.expectEqual(zui.CornerShape.continuous, shape);
 }
 
+test "every role's chamfer, at every corner size and spacing, leaves a straight third of every side on the shortest part it is drawn on, or the part is round" {
+    var tokens: Tokens = .{};
+    var factors = harbor.factors;
+    factors.corner_shape = .chamfer;
+    for (std.enums.values(design.CornerSize)) |size| for (every_spacing) |spacing| {
+        factors.corner_radius = size;
+        factors.spacing = spacing;
+        _ = zui_design.resolve(harbor, .{ .factors = factors }, &tokens);
+        for (std.enums.values(design.ShapeRole)) |role| {
+            errdefer std.debug.print("the {t} role at corner size {t}, {t} spacing\n", .{ role, size, spacing });
+            const radius = tokens.corner_radii.get(role);
+            var shorter_side: f32 = 1;
+            while (shorter_side <= 128) : (shorter_side += 1) {
+                for ([_]zui.Rect{ .{ .width = shorter_side, .height = shorter_side }, .{ .width = shorter_side * 3, .height = shorter_side } }) |part| {
+                    const cut = zui.CornerShape.chamfer.radiusIn(radius, part);
+                    switch (zui.CornerShape.chamfer.drawnAt(cut, part)) {
+                        .round => try testing.expectEqual(shorter_side / 2, cut.top_left),
+                        .chamfer => try testing.expect(shorter_side - 2 * cut.top_left >= shorter_side / 3 - 1e-4),
+                        .continuous => unreachable,
+                    }
+                }
+            }
+        }
+    };
+}
+
+test "a chamfer cuts as much as a round corner of its size takes away, and round and continuous radii are the size table's" {
+    var tokens: Tokens = .{};
+    var factors = harbor.factors;
+    for (std.enums.values(zui.CornerShape)) |shape| for (std.enums.values(design.CornerSize)) |size| for (every_spacing) |spacing| {
+        factors.corner_shape = shape;
+        factors.corner_radius = size;
+        factors.spacing = spacing;
+        _ = zui_design.resolve(harbor, .{ .factors = factors }, &tokens);
+        for (std.enums.values(design.ShapeRole)) |role| {
+            const role_size = zui_design.cornerSizeMovedBy(harbor.shapes.get(role), @as(i8, @intFromEnum(size)) - @intFromEnum(harbor.shapes.get(.control)));
+            const round_radius = zui_design.cornerRadiusOf(role_size, spacing);
+            const radius = tokens.corner_radii.get(role).top_left;
+            if (shape != .chamfer or role_size == .bubble) {
+                try testing.expectEqual(round_radius, radius);
+                continue;
+            }
+            const round_area = (1 - std.math.pi / 4.0) * round_radius * round_radius;
+            try testing.expectApproxEqAbs(round_area, radius * radius / 2, 1e-3);
+        }
+    };
+}
+
 test "target floors hold at every spacing, and a coarse pointer raises them" {
     for (every_spacing) |spacing| {
         var tokens: Tokens = .{};
