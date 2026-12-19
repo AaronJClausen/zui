@@ -23,7 +23,31 @@ pub const Options = struct {
     target_size_limit: [2]u32 = .{ 3840, 2160 },
     capacities: zui_draw.Capacities = .{},
     images: image_table.ImageCapacities = .{},
-    streams: zui_draw.StreamCapacities = .{ .texels = 1 << 22 },
+    /// The default `texels` hold one 1920 by 1080 stream with its ring of 4,
+    /// which is 32 MiB of memory.
+    streams: zui_draw.StreamCapacities = .{ .texels = 1 << 23 },
+};
+
+/// A limit a refused stream passed.
+pub const StreamLimit = enum {
+    /// `Options.streams.texels`, passed by the stream's width times its height
+    /// times its ring.
+    texels,
+    /// The longest side the drawing makes a frame of, which no option changes.
+    side_length,
+};
+
+/// Why `zuiMakeStream` returned `error.TooLarge`.
+pub const StreamRefusal = struct {
+    limit: StreamLimit,
+    /// What the limit was.
+    held: u64,
+    /// The least the limit may be for the stream to fit.
+    needed: u64,
+
+    pub fn format(refusal: StreamRefusal, writer: *std.Io.Writer) std.Io.Writer.Error!void {
+        try writer.print("a stream passed `{t}`, which is {d}; {d} would fit it", .{ refusal.limit, refusal.held, refusal.needed });
+    }
 };
 
 /// What presenting into windows left out; `diagnostics` holds what
@@ -39,7 +63,7 @@ pub const Presentation = struct {
 };
 
 /// `RendererWith` its defaults: windows up to 3840 by 2160 pixels, 64
-/// images of 4 MiB together, and 8 content streams of 16 MiB together.
+/// images of 4 MiB together, and 8 content streams of 32 MiB together.
 ///
 /// ```zig
 /// const App = struct {
@@ -97,6 +121,8 @@ pub fn RendererWith(comptime options: Options) type {
         /// What building the last frame left out, culled and lowered.
         diagnostics: zui_draw.Diagnostics = .{},
         presentation: Presentation = .{},
+        /// The newest stream `zuiMakeStream` refused as `error.TooLarge`.
+        last_stream_refusal: ?StreamRefusal = null,
         /// What did not load, when `init` returned `error.LibraryMissing`.
         missing_library: library.Missing = .{ .library = "" },
 
@@ -108,6 +134,7 @@ pub fn RendererWith(comptime options: Options) type {
             self.gpa = setup.gpa;
             self.diagnostics = .{};
             self.presentation = .{};
+            self.last_stream_refusal = null;
             self.x11_shared_memory = true;
             if (is_linux) self.windows = .{};
             errdefer if (is_linux) self.windows.deinit();
@@ -155,9 +182,26 @@ pub fn RendererWith(comptime options: Options) type {
         }
 
         /// A stream whose producer writes SDR pixels on the processor into
-        /// memory reserved at `init`.
+        /// memory reserved at `init`. `error.TooLarge` is explained by
+        /// `lastStreamRefusal`.
         pub fn zuiMakeStream(self: *Self, stream_options: zui.StreamOptions) zui.StreamError!zui.StreamHandle {
-            return self.drawing.zuiMakeStream(stream_options);
+            return self.drawing.zuiMakeStream(stream_options) catch |err| {
+                if (err == error.TooLarge) self.last_stream_refusal = refusalOf(stream_options);
+                return err;
+            };
+        }
+
+        /// The limit the newest stream refused as `error.TooLarge` passed, and
+        /// the value that would have fitted it; null before one was refused.
+        pub fn lastStreamRefusal(self: *const Self) ?StreamRefusal {
+            return self.last_stream_refusal;
+        }
+
+        fn refusalOf(stream_options: zui.StreamOptions) StreamRefusal {
+            const longest_side = @max(stream_options.max_pixel_size[0], stream_options.max_pixel_size[1]);
+            if (longest_side > zui_draw.target_side_limit) return .{ .limit = .side_length, .held = zui_draw.target_side_limit, .needed = longest_side };
+            const texels = @as(u64, stream_options.max_pixel_size[0]) * stream_options.max_pixel_size[1] * stream_options.ring;
+            return .{ .limit = .texels, .held = options.streams.texels, .needed = texels };
         }
 
         pub fn zuiDestroyStream(self: *Self, stream: zui.StreamId) void {

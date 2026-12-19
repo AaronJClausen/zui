@@ -9,6 +9,8 @@ const PixelLayout = @import("pixel_layout.zig").PixelLayout;
 const PresentedPixels = @import("pixel_layout.zig").PresentedPixels;
 const ServerFormats = @import("x11.zig").ServerFormats;
 const RendererWith = @import("renderer.zig").RendererWith;
+const Renderer = @import("renderer.zig").Renderer;
+const StreamRefusal = @import("renderer.zig").StreamRefusal;
 const ImageTable = @import("image_table.zig").ImageTable;
 
 const testing = std.testing;
@@ -309,4 +311,73 @@ test "an X server's setup says the layout of a 32-bit visual's pixels and its la
     try testing.expectEqual(null, server.layoutOf(16, 0x22));
     try testing.expectEqual(null, server.layoutOf(24, 0x99));
     try testing.expectEqual(null, ServerFormats.parse(setup[0..60]).layoutOf(24, 0x21));
+}
+
+fn paintHalves(producer: zui.StreamProducer, size: [2]u32, left: [4]u8, right: [4]u8) void {
+    const frame = producer.acquire().?;
+    for (0..size[1]) |row| for (0..size[0]) |column| {
+        const texel = if (column < size[0] / 2) left else right;
+        frame.pixels.bytes[row * frame.pixels.stride + column * 4 ..][0..4].* = texel;
+    };
+    producer.finish(frame, size);
+}
+
+test "a frame half its placement's size is drawn stretched over the element" {
+    const StreamUi = zui.Context(.{ .commands = SmallRenderer.zui_commands, .ImageHandle = SmallRenderer.ImageHandle, .stream_paths = SmallRenderer.zui_stream_paths });
+    var boxes: zui_glyphs.testing.BoxFonts = .{};
+    var renderer: SmallRenderer = undefined;
+    try renderer.init(.{ .gpa = testing.allocator, .io = testing.io, .surface = null }, &boxes);
+    defer renderer.deinit();
+    var ui: StreamUi = try .init(testing.allocator, testing.io);
+    defer ui.deinit(testing.allocator);
+    const stream = try renderer.zuiMakeStream(.{ .producer = .cpu, .max_pixel_size = .{ 8, 8 }, .ring = 2 });
+    defer renderer.zuiDestroyStream(stream.id);
+    paintHalves(renderer.zuiStreamProducer(stream.id), .{ 8, 8 }, .{ 255, 0, 0, 255 }, .{ 0, 0, 255, 255 });
+
+    ui.beginFrame(&.{ .params = .{ .now = .zero, .viewport = .{ 16, 16 } } });
+    ui.stream(.{ .handle = stream }, .{ .layout = .{ .sizing = .{ .width = .fixed(16), .height = .fixed(16) } } });
+    const frame = ui.endFrame();
+    defer ui.release(frame);
+    try renderer.zuiSubmit(.offscreen(.{ .pixel_size = .{ 16, 16 } }), frame);
+    try testing.expectEqual(zui.Color.rgb(0xff0000), renderer.pixel(2, 8));
+    try testing.expectEqual(zui.Color.rgb(0xff0000), renderer.pixel(6, 8));
+    try testing.expectEqual(zui.Color.rgb(0x0000ff), renderer.pixel(10, 8));
+    try testing.expectEqual(zui.Color.rgb(0x0000ff), renderer.pixel(14, 14));
+}
+
+test "a 1920 by 1080 stream is made and shown by the renderer with its default options" {
+    const DefaultUi = zui.Context(.{ .commands = Renderer.zui_commands, .ImageHandle = Renderer.ImageHandle, .stream_paths = Renderer.zui_stream_paths });
+    var boxes: zui_glyphs.testing.BoxFonts = .{};
+    const renderer = try testing.allocator.create(Renderer);
+    defer testing.allocator.destroy(renderer);
+    try renderer.init(.{ .gpa = testing.allocator, .io = testing.io, .surface = null }, &boxes);
+    defer renderer.deinit();
+    var ui: DefaultUi = try .init(testing.allocator, testing.io);
+    defer ui.deinit(testing.allocator);
+    const stream = try renderer.zuiMakeStream(.{ .producer = .cpu, .max_pixel_size = .{ 1920, 1080 } });
+    defer renderer.zuiDestroyStream(stream.id);
+    paintHalves(renderer.zuiStreamProducer(stream.id), .{ 1920, 1080 }, .{ 255, 128, 0, 255 }, .{ 0, 0, 255, 255 });
+
+    ui.beginFrame(&.{ .params = .{ .now = .zero, .viewport = .{ 32, 16 } } });
+    ui.stream(.{ .handle = stream }, .{ .layout = .{ .sizing = .{ .width = .fixed(32), .height = .fixed(16) } } });
+    const frame = ui.endFrame();
+    defer ui.release(frame);
+    try renderer.zuiSubmit(.offscreen(.{ .pixel_size = .{ 32, 16 } }), frame);
+    try testing.expectEqual(zui.Color.rgb(0xff8000), renderer.pixel(4, 8));
+    try testing.expectEqual(zui.Color.rgb(0x0000ff), renderer.pixel(28, 8));
+    try testing.expectEqual(null, renderer.lastStreamRefusal());
+}
+
+test "a stream past the texels reserved names texels, and past the longest side names side_length" {
+    var boxes: zui_glyphs.testing.BoxFonts = .{};
+    var renderer: SmallRenderer = undefined;
+    try renderer.init(.{ .gpa = testing.allocator, .io = testing.io, .surface = null }, &boxes);
+    defer renderer.deinit();
+    try testing.expectEqual(null, renderer.lastStreamRefusal());
+    try testing.expectError(error.TooLarge, renderer.zuiMakeStream(.{ .producer = .cpu, .max_pixel_size = .{ 16, 16 }, .ring = 2 }));
+    try testing.expectEqual(StreamRefusal{ .limit = .texels, .held = 256, .needed = 512 }, renderer.lastStreamRefusal().?);
+    try testing.expectError(error.TooLarge, renderer.zuiMakeStream(.{ .producer = .cpu, .max_pixel_size = .{ 20000, 1 } }));
+    try testing.expectEqual(StreamRefusal{ .limit = .side_length, .held = 16384, .needed = 20000 }, renderer.lastStreamRefusal().?);
+    const fitting = try renderer.zuiMakeStream(.{ .producer = .cpu, .max_pixel_size = .{ 8, 8 }, .ring = 4 });
+    renderer.zuiDestroyStream(fitting.id);
 }

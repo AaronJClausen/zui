@@ -34,12 +34,13 @@ try renderer.zuiSubmit(host.zuiSurface(.main), frame);
 compile time, the largest surface it draws (`target_size_limit`, 3840 by
 2160 pixels by default), the scene builder's `capacities`, and its
 `images`: how many it keeps (64) and the pixels they hold together (4
-MiB), and its `streams`, the same (8 and 16 MiB). It draws what the CPU
-reference draws: every optional command, every corner shape, gradients,
-shadows, transforms and extended colors, its text on the pixel grid in
-the fonts `init` is given. Its surfaces are `win32` windows on Windows,
-`wayland` and `x11` windows on Linux, and `offscreen` images of its own,
-read with `pixel` and `drawnTexels`.
+MiB), and its `streams`, the same (8, and 32 MiB, which hold one 1920 by
+1080 stream with its ring of 4). It draws what the CPU reference draws:
+every optional command, every corner shape, gradients, shadows,
+transforms and extended colors, its text on the pixel grid in the fonts
+`init` is given. Its surfaces are `win32` windows on Windows, `wayland`
+and `x11` windows on Linux, and `offscreen` images of its own, read with
+`pixel` and `drawnTexels`.
 
 On a `win32` window, `zuiSubmit` draws the frame into pixels reserved at
 `init` and writes them into the window's client area with GDI's
@@ -151,7 +152,9 @@ window's resize included.
   `.sdr`, is `error.Unsupported` from `zuiMakeStream`, and so is every
   `zuiExportStream`; a ring larger than all the pixels reserved is
   `error.TooLarge`, and one larger than other streams leave
-  `error.OutOfMemory`.
+  `error.OutOfMemory`. `lastStreamRefusal()` names the limit a
+  `TooLarge` stream passed, `texels` or `side_length`, what it was and
+  the least that would have fitted.
 - **Diagnostics.** `diagnostics` is what building the last frame left
   out, culled and lowered (`zui_draw.Diagnostics`); `presentation`
   counts the frames presented, cropped, skipped and drawn in SDR in

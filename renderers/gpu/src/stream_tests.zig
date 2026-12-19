@@ -20,6 +20,8 @@ const longest_wait_ms = 5000;
 const stall_ms = 1000;
 
 const Recording = zui_gpu.Recording(.{ .memory_bytes = 16 << 20 });
+const RecordingHoldingFullHdFrames = zui_gpu.Recording(.{ .memory_bytes = 64 << 20 });
+const full_hd: [2]u32 = .{ 1920, 1080 };
 
 const FixedWidthText = struct {
     pub fn zuiMeasure(_: *FixedWidthText, run: []const u8, key: zui.MeasureKey(u16)) [2]f32 {
@@ -493,4 +495,89 @@ test "with no backend starting, a stream of pixels is the CPU renderer's" {
     defer renderer.zuiDestroyStream(stream.id);
     try drawPixels(renderer.zuiStreamProducer(stream.id), 1);
     try testing.expectEqual(1, renderer.zuiStreamReport(stream.id).frames_finished);
+}
+
+test "a 1920 by 1080 stream of pixels is made and shown with the default options" {
+    var fixture: Fixture(RecordingHoldingFullHdFrames, .{}) = undefined;
+    try fixture.init();
+    defer fixture.deinit();
+    const stream = try fixture.renderer.zuiMakeStream(.{ .producer = .cpu, .max_pixel_size = full_hd });
+    defer fixture.renderer.zuiDestroyStream(stream.id);
+    const frame = fixture.renderer.zuiStreamProducer(stream.id).acquire().?;
+    @memset(frame.pixels.bytes, 0x80);
+    fixture.renderer.zuiStreamProducer(stream.id).finish(frame, full_hd);
+    try fixture.submit(.{ .stream = stream });
+    try testing.expectEqual(0, fixture.renderer.streamCopiesRefused());
+    try testing.expect(fixture.renderer.last_frame.bytes_uploaded >= full_hd[0] * full_hd[1] * 4);
+    try testing.expectEqual([2]f32{ 1, 1 }, fixture.renderer.streams.?.shownFrame(stream.id).?.drawn_part);
+    try testing.expectEqual(null, fixture.renderer.lastStreamRefusal());
+}
+
+test "a 1920 by 1080 stream of pixels is made with the default options when the CPU renderer draws" {
+    const OnFailing = zui_gpu_renderer.Renderer(.{ .backends = &.{zui_gpu.Recording(.{ .fail_at_start = error.DriverMissing })} });
+    var renderer: OnFailing = .{};
+    try renderer.init(.{ .gpa = testing.allocator, .io = testing.io, .surface = null }, &zui_glyphs.Fonts.none);
+    defer renderer.deinit();
+    const stream = try renderer.zuiMakeStream(.{ .producer = .cpu, .max_pixel_size = full_hd });
+    defer renderer.zuiDestroyStream(stream.id);
+    const frame = renderer.zuiStreamProducer(stream.id).acquire().?;
+    renderer.zuiStreamProducer(stream.id).finish(frame, full_hd);
+    try testing.expectEqual(1, renderer.zuiStreamReport(stream.id).frames_finished);
+    try testing.expectEqual(null, renderer.lastStreamRefusal());
+}
+
+test "a stream past the texels reserved names copied_texels, the texels it needs and those reserved" {
+    var fixture: Fixture(Recording, .{ .copied_texels = 1024 }) = undefined;
+    try fixture.init();
+    defer fixture.deinit();
+    try testing.expectEqual(null, fixture.renderer.lastStreamRefusal());
+    try testing.expectError(error.TooLarge, fixture.renderer.zuiMakeStream(.{ .producer = .cpu, .max_pixel_size = .{ 32, 32 } }));
+    try testing.expectEqual(zui_gpu_renderer.StreamRefusal{ .limit = .copied_texels, .held = 1024, .needed = 32 * 32 * 4 }, fixture.renderer.lastStreamRefusal().?);
+    const fitting = try fixture.renderer.zuiMakeStream(.{ .producer = .cpu, .max_pixel_size = .{ 16, 16 } });
+    fixture.renderer.zuiDestroyStream(fitting.id);
+}
+
+test "a stream whose frame staging memory cannot hold names staging_bytes" {
+    const OnSmallStaging = zui_gpu_renderer.Renderer(.{ .backends = &.{Recording}, .staging_bytes = 1 << 20 });
+    var renderer: OnSmallStaging = .{};
+    try renderer.init(.{ .gpa = testing.allocator, .io = testing.io, .surface = null }, &zui_glyphs.Fonts.none);
+    defer renderer.deinit();
+    try testing.expectError(error.TooLarge, renderer.zuiMakeStream(.{ .producer = .cpu, .max_pixel_size = .{ 1024, 1024 } }));
+    const refusal = renderer.lastStreamRefusal().?;
+    try testing.expectEqual(zui_gpu_renderer.StreamLimit.staging_bytes, refusal.limit);
+    try testing.expectEqual(1 << 20, refusal.held);
+    try testing.expect(refusal.needed > 1024 * 1024 * 4);
+}
+
+test "a stream past the longest side of a texture is refused as side_length" {
+    var fixture: Fixture(Recording, .{ .copied_texels = 1 << 24 }) = undefined;
+    try fixture.init();
+    defer fixture.deinit();
+    const largest_side = fixture.renderer.gpu.capabilities().max_texture_side;
+    try testing.expectError(error.TooLarge, fixture.renderer.zuiMakeStream(.{ .producer = .cpu, .max_pixel_size = .{ largest_side + 1, 1 } }));
+    try testing.expectEqual(zui_gpu_renderer.StreamRefusal{ .limit = .side_length, .held = largest_side, .needed = largest_side + 1 }, fixture.renderer.lastStreamRefusal().?);
+}
+
+test "a stream through the CPU renderer names copied_texels when it is refused" {
+    const OnFailing = zui_gpu_renderer.Renderer(.{ .backends = &.{zui_gpu.Recording(.{ .fail_at_start = error.DriverMissing })}, .streams = .{ .copied_texels = 1024 } });
+    var renderer: OnFailing = .{};
+    try renderer.init(.{ .gpa = testing.allocator, .io = testing.io, .surface = null }, &zui_glyphs.Fonts.none);
+    defer renderer.deinit();
+    try testing.expectError(error.TooLarge, renderer.zuiMakeStream(.{ .producer = .cpu, .max_pixel_size = .{ 32, 32 } }));
+    try testing.expectEqual(zui_gpu_renderer.StreamRefusal{ .limit = .copied_texels, .held = 1024, .needed = 32 * 32 * 4 }, renderer.lastStreamRefusal().?);
+}
+
+test "a frame smaller than its texture is sampled by the part drawn, which the element stretches over its box" {
+    var fixture: Fixture(Recording, .{}) = undefined;
+    try fixture.init();
+    defer fixture.deinit();
+    const stream = try fixture.renderer.zuiMakeStream(.{ .producer = .cpu, .max_pixel_size = stream_size });
+    defer fixture.renderer.zuiDestroyStream(stream.id);
+    const producer = fixture.renderer.zuiStreamProducer(stream.id);
+    const half = [2]u32{ stream_size[0] / 2, stream_size[1] / 2 };
+    const frame = producer.acquire().?;
+    @memset(frame.pixels.bytes, 0xff);
+    producer.finish(frame, half);
+    try fixture.submit(.{ .stream = stream });
+    try testing.expectEqual([2]f32{ 0.5, 0.5 }, fixture.renderer.streams.?.shownFrame(stream.id).?.drawn_part);
 }

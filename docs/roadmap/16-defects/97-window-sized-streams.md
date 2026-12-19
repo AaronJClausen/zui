@@ -50,4 +50,21 @@ rebuilt a web page's animated sign-in in zui
 
 **Spec.** §16.9.
 
-**Status.** Not started.
+**Status.** Built, with the owner's look and the instruction counts
+still to run. The GPU renderer's `copied_texels` and the CPU renderer's
+`texels` default to `1 << 23` (32 MiB held from `init`, up from 4 MiB
+and 16 MiB), which holds one 1920 by 1080 stream with its ring of 4.
+`staging_bytes` stays 16 MiB: it already leaves 8 MiB for a 1920 by 1080
+frame beside a scene's uploads, so the 1280 by 800 failure of the
+Grounding was `copied_texels` alone. Both renderers have
+`lastStreamRefusal()`, with `StreamRefusal { limit, held, needed }`
+(`copied_texels`, `staging_bytes` or `side_length` for the GPU renderer,
+`texels` or `side_length` for the CPU renderer), and the GPU renderer
+logs it as a warning; a stream's `error.TooLarge` itself is core's and
+unchanged. Tests: a 1920 by 1080 stream made and shown with default
+options on the recording backend and through the CPU fallback, and by
+the CPU renderer's `Renderer`; each refusal pinned; a frame half its
+placement's size drawn stretched in the CPU renderer's pixels, and
+sampled by its drawn part in the GPU renderer. SPEC.md §16.9.3 and the
+live-data guide say a smaller frame is stretched, and both renderers'
+READMEs state the new defaults.

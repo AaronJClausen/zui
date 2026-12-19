@@ -17,8 +17,9 @@ pub const StreamCapacities = struct {
     /// texture within `Options.staging_bytes`.
     copied: u16 = 8,
     /// The pixels of every ring of a `.cpu` producer together, 4 bytes
-    /// each.
-    copied_texels: u32 = 1 << 20,
+    /// each. The default holds one 1920 by 1080 stream with its ring of 4,
+    /// which is 32 MiB of memory.
+    copied_texels: u32 = 1 << 23,
     /// Streams of `.gpu` producers, which draw into textures on the
     /// renderer's device. With none, the backend makes no queue or context
     /// for producers.
@@ -27,6 +28,42 @@ pub const StreamCapacities = struct {
     /// below it, for a host that places layers; without them it stays as
     /// drawn.
     layers_below: bool = false,
+};
+
+/// A limit a refused stream passed.
+pub const StreamLimit = enum {
+    /// `StreamCapacities.copied_texels`, passed by the stream's width times
+    /// its height times its ring.
+    copied_texels,
+    /// `Options.staging_bytes`, passed by one frame of the stream beside
+    /// the scene's own uploads.
+    staging_bytes,
+    /// The longest side of a frame the drawing or the device allows, which
+    /// no option changes.
+    side_length,
+};
+
+/// Why `zuiMakeStream` returned `error.TooLarge`.
+pub const StreamRefusal = struct {
+    limit: StreamLimit,
+    /// What the limit was.
+    held: u64,
+    /// The least the limit may be for the stream to fit.
+    needed: u64,
+
+    pub fn format(refusal: StreamRefusal, writer: *std.Io.Writer) std.Io.Writer.Error!void {
+        try writer.print("a stream passed `{t}`, which is {d}; {d} would fit it", .{ refusal.limit, refusal.held, refusal.needed });
+    }
+};
+
+/// What staging memory leaves a stream's frame beside a scene's uploads.
+pub const StagingBudget = struct {
+    staging_bytes: u32,
+    reserved_for_scene_bytes: u64,
+
+    fn largestCopyBytes(budget: StagingBudget) u64 {
+        return budget.staging_bytes -| budget.reserved_for_scene_bytes;
+    }
 };
 
 /// A stream's newest finished frame, as a scene samples it.
@@ -92,6 +129,7 @@ pub fn Streams(comptime Gpu: type, comptime capacities: StreamCapacities) type {
         /// Copies left out for want of staging memory, each leaving its
         /// element as it was last drawn.
         copies_refused: u32 = 0,
+        last_refusal: ?StreamRefusal = null,
 
         pub fn init(self: *Self, gpa: std.mem.Allocator) error{OutOfMemory}!void {
             self.* = .{ .pixels = try .init(gpa, .{ .count = capacities.copied, .texels = capacities.copied_texels }) };
@@ -127,17 +165,23 @@ pub fn Streams(comptime Gpu: type, comptime capacities: StreamCapacities) type {
             return shares_textures and gpu.capabilities().sharing.contains(.within_device);
         }
 
-        pub fn make(self: *Self, gpu: *Gpu, options: zui.StreamOptions, largest_copy_bytes: u64) zui.StreamError!zui.StreamHandle {
+        pub fn make(self: *Self, gpu: *Gpu, options: zui.StreamOptions, staging: StagingBudget) zui.StreamError!zui.StreamHandle {
             if (gpu.lost()) return error.DeviceLost;
             if (options.producer == .gpu) return self.makeOnDevice(gpu, options);
-            const made = try self.pixels.make(options);
+            const made = self.pixels.make(options) catch |err| {
+                if (err == error.TooLarge) self.last_refusal = pixelsRefusal(options);
+                return err;
+            };
             errdefer self.pixels.destroy(made.id);
             const frame_bytes = @as(u64, options.max_pixel_size[0]) * options.max_pixel_size[1] * bytes_per_texel;
-            if (frame_bytes > largest_copy_bytes) return error.TooLarge;
+            if (frame_bytes > staging.largestCopyBytes()) {
+                self.last_refusal = .{ .limit = .staging_bytes, .held = staging.staging_bytes, .needed = frame_bytes + staging.reserved_for_scene_bytes };
+                return error.TooLarge;
+            }
             const copy = for (&self.copies) |*copy| {
                 if (copy.id == null) break copy;
             } else return error.TooManyStreams;
-            const texture = try makeTexture(gpu, options.max_pixel_size, .initOne(.sampled));
+            const texture = try self.makeTextureReporting(gpu, options.max_pixel_size, .initOne(.sampled));
             copy.* = .{ .id = made.id, .size = options.max_pixel_size, .texture = texture };
             return made;
         }
@@ -152,7 +196,7 @@ pub fn Streams(comptime Gpu: type, comptime capacities: StreamCapacities) type {
             var textures: [max_ring_length]zui_gpu.Texture = undefined;
             var made_count: u8 = 0;
             errdefer for (textures[0..made_count]) |texture| gpu.destroyTexture(texture);
-            while (made_count < options.ring) : (made_count += 1) textures[made_count] = try makeTexture(gpu, options.max_pixel_size, .initMany(&.{ .sampled, .drawn_into }));
+            while (made_count < options.ring) : (made_count += 1) textures[made_count] = try self.makeTextureReporting(gpu, options.max_pixel_size, .initMany(&.{ .sampled, .drawn_into }));
             const fence = gpu.createFence() catch |err| return streamError(err);
 
             self.made_on_device += 1;
@@ -169,6 +213,19 @@ pub fn Streams(comptime Gpu: type, comptime capacities: StreamCapacities) type {
 
         /// Past every id `zui_draw.PixelStreams` counts up to.
         const first_id_on_device = 1 << 31;
+
+        fn pixelsRefusal(options: zui.StreamOptions) StreamRefusal {
+            const longest_side = @max(options.max_pixel_size[0], options.max_pixel_size[1]);
+            if (longest_side > zui_draw.target_side_limit) return .{ .limit = .side_length, .held = zui_draw.target_side_limit, .needed = longest_side };
+            return .{ .limit = .copied_texels, .held = capacities.copied_texels, .needed = @as(u64, options.max_pixel_size[0]) * options.max_pixel_size[1] * options.ring };
+        }
+
+        fn makeTextureReporting(self: *Self, gpu: *Gpu, size: [2]u32, uses: zui_gpu.TextureUses) zui.StreamError!zui_gpu.Texture {
+            return makeTexture(gpu, size, uses) catch |err| {
+                if (err == error.TooLarge) self.last_refusal = .{ .limit = .side_length, .held = gpu.capabilities().max_texture_side, .needed = @max(size[0], size[1]) };
+                return err;
+            };
+        }
 
         fn makeTexture(gpu: *Gpu, size: [2]u32, uses: zui_gpu.TextureUses) zui.StreamError!zui_gpu.Texture {
             if (size[0] == 0 or size[1] == 0) return error.Unsupported;

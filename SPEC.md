@@ -5665,6 +5665,11 @@ pub const StreamNotLayer = enum { none, not_asked, no_layer_free, corners, trans
   size its element had when the frame was declared, one frame late at
   worst: a resize shows the producer's last frame scaled into the new
   bounds until the producer finishes one at the new size.
+- **A frame smaller than its placement is drawn stretched to it.** The
+  element shows the part the producer drew, from the top-left, over its
+  whole box, whatever size the frame was finished at, so a producer may
+  draw below `pixel_size`, such as at one pixel to a layout unit on a
+  denser display, to afford its per-pixel work.
 - **The host places a layer with it** (§16.3): `bounds` is where the
   layer goes, `clip` what of it shows, and both move in the commit of
   the frame they came from, so a layer follows its element through a

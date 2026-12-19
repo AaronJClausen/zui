@@ -95,10 +95,19 @@ transforms, extended colors, backdrop blurs, materials and paths.
 ## Content streams
 
 `Options.streams` reserves at `init` what an application's streams need
-(SPEC.md §16.9). By default that is 8 streams of `.cpu` producers and 4
-MiB of their pixels; each newer frame is copied into a texture within
-`staging_bytes`, and a copy that does not fit keeps the last frame,
-counted in `streamCopiesRefused()`.
+(SPEC.md §16.9). By default that is 8 streams of `.cpu` producers and
+`copied_texels` of their pixels, `1 << 23`: one 1920 by 1080 stream with
+its ring of 4 and a little more, which holds 32 MiB from `init`. Each
+newer frame is copied into a texture within `staging_bytes`, 16 MiB,
+which leaves one 1920 by 1080 frame (8 MiB) beside a scene's own
+uploads, and a copy that does not fit keeps the last frame, counted in
+`streamCopiesRefused()`.
+
+A stream that passes a limit is `error.TooLarge` from `zuiMakeStream`,
+and `lastStreamRefusal()` says which: `copied_texels`, `staging_bytes`
+or `side_length` (the device's or the drawing's longest side, which no
+option changes), the value it was and the least that would have fitted.
+The renderer logs the same as a warning.
 
 ```zig
 const Renderer = zui_gpu_renderer.Renderer(.{ .backends = zui_gpu_renderer.default_backends, .streams = .{ .on_device = 2 } });

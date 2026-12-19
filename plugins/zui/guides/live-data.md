@@ -20,7 +20,9 @@ process.
 Pixels another thread draws at its own rate, such as video, a game's
 view or a live plot, are no source: make a content stream with
 `start.streams.make` and show it with `ui.stream`, as the example above
-`Streams` in `core/zui_app/zui_app.zig` does.
+`Streams` in `core/zui_app/zui_app.zig` does. A frame the producer
+finishes smaller than the element is drawn stretched to it, so it may
+draw fewer pixels than the element has.
 
 ## Work
 

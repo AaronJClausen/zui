@@ -41,7 +41,9 @@ pub const Options = struct {
     /// `batches_past_variant_runs`. Null means 4,096 with a WebGL 2
     /// backend, and 0 otherwise.
     variant_runs: ?u32 = null,
-    /// Bytes written to the GPU between two frames, images included.
+    /// Bytes written to the GPU between two frames, images included. The
+    /// default leaves one 1920 by 1080 stream's frame, 8 MiB, beside a
+    /// scene's own uploads; some backends reserve it for each frame in flight.
     staging_bytes: u32 = 16 << 20,
     frames_in_flight: u8 = 2,
     streams: streams_module.StreamCapacities = .{},
@@ -361,7 +363,7 @@ pub fn Renderer(comptime options: Options) type {
             self.gpu.destroyImage(image);
         }
 
-        const largest_stream_copy = options.staging_bytes -| (uniform_bytes_capacity + glyph_atlas_bytes);
+        const stream_staging: streams_module.StagingBudget = .{ .staging_bytes = options.staging_bytes, .reserved_for_scene_bytes = uniform_bytes_capacity + glyph_atlas_bytes };
         const glyph_atlas_bytes = @sizeOf(@FieldType(zui_draw.GlyphAtlas, "texels"));
 
         /// A `.gpu` producer draws on `nativeDevice`, in `.sdr` only:
@@ -370,7 +372,28 @@ pub fn Renderer(comptime options: Options) type {
         pub fn zuiMakeStream(self: *Self, stream_options: zui.StreamOptions) zui.StreamError!zui.StreamHandle {
             if (self.drawing_through == .cpu_renderer) return self.cpu_renderer.zuiMakeStream(stream_options);
             const streams = if (self.streams) |*held| held else return error.Unsupported;
-            return streams.make(&self.gpu, stream_options, largest_stream_copy);
+            return streams.make(&self.gpu, stream_options, stream_staging) catch |err| {
+                if (err == error.TooLarge) log.warn("zuiMakeStream: {f}", .{self.lastStreamRefusal().?});
+                return err;
+            };
+        }
+
+        /// The limit the newest stream refused as `error.TooLarge` passed, and
+        /// the value that would have fitted it; null before one was refused.
+        pub fn lastStreamRefusal(self: *const Self) ?streams_module.StreamRefusal {
+            if (self.drawing_through == .cpu_renderer) {
+                const refusal = self.cpu_renderer.lastStreamRefusal() orelse return null;
+                return .{
+                    .limit = switch (refusal.limit) {
+                        .texels => .copied_texels,
+                        .side_length => .side_length,
+                    },
+                    .held = refusal.held,
+                    .needed = refusal.needed,
+                };
+            }
+            const streams = if (self.streams) |*held| held else return null;
+            return streams.last_refusal;
         }
 
         /// Call once the stream's producer has made its last call and the GPU
