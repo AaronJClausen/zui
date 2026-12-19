@@ -242,6 +242,7 @@ In progress: [the group](../roadmap/11-polish/README.md).
 | [`11-polish:81-choice-by-count`](11-polish/81-choice-by-count.md) A choice of few options is a segmented control | done: `choice` and `choiceIndex` draw segments for four options or fewer that fit, the limit the owner kept, and a dropdown otherwise |
 | [`11-polish:84-month-and-year`](11-polish/84-month-and-year.md) A calendar reaches a far month in a few clicks | done: the heading's month and year open a grid of months and a paged grid of years, typed digits go to a year; thirty years away in five actions by pointer and by keyboard |
 | [`11-polish:86-calendar-jumps`](11-polish/86-calendar-jumps.md) A calendar jumps to today, the selection and a range's ends | done: a row of buttons under the heading, each shown only when its target exists and is out of view; accepted by the owner |
+| [`11-polish:89-time-entry`](11-polish/89-time-entry.md) More ways to enter a time | done: `TimePickerOptions.mode`, typed, steps or drum columns with a 12-hour column, each taking every other's keys; accepted by the owner |
 
 ## 12-font-system: The font system
 
