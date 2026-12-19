@@ -20,7 +20,6 @@ and each is given its Grounding, Plan and Done when as it is taken.
 | `11-polish:72-surface-kinds` Surfaces by depth, tint, strength and material | in progress: 15 of 16 permutations accepted; next, alternate rows that show at high contrast, flagged in the dark high-contrast table |
 | `11-polish:76-card-surface-roles` The test card shows the surface kinds' roles | not started; waits on `11-polish:72-surface-kinds` and `17-draw:18-path-builder-speed` |
 | `11-polish:77-alignment-pass` Every part aligned at every setting | not started; waits on `16-defects:81-stepper-glyph-centering`, `16-defects:84-mirrored-tour` and `16-defects:85-steady-snapping` |
-| `11-polish:78-balanced-padding` A container's padding is balanced on its two axes | built, waiting on the owner's review of the review's `GroupBox` sheets and the tour's command palette headings |
 | `11-polish:79-steady-dropdown-width` A dropdown is as wide as its widest option | built, waiting on the owner's review of the tour's dropdowns at a wide and a narrow window; `counts` within 2% (at most +1.59%) |
 | `11-polish:80-dropdown-window` A dropdown whose field is a window onto its options | built, waiting on the owner's choice of treatment: `fade`, `drum` or `band`, the review's `SlidingColumn` previews |
 | `11-polish:81-choice-by-count` A choice of few options is a segmented control | built, waiting on the owner's review of the limit (4, 5 or 6) in the tour's Settings |

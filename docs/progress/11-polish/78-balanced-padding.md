@@ -22,15 +22,15 @@ and a check in the audit.
 
 - [x] a test lists every container part's padding at every spacing and
   finds each within the rule
-- [ ] the owner accepts the rule and the review's sheets
+- [x] the owner accepts the rule and the review's sheets
 
 **Waits for** nothing.
 
 **Spec.** §18.5.
 
-**Status.** Built, waiting on the owner's review of the review's
-`GroupBox` sheets (the settings-style panel at compact, comfortable and
-roomy) and the tour's command palette (its section headings). Done:
+**Status.** Done. On 2026-12-18 the owner accepted the rule and the
+review's `GroupBox` and `CommandPalette` sheets, with no notes, and left
+the parts that pad one axis only without a ratio. Done:
 
 - SPEC.md §18.5 states the rule: a part that pads both axes pads the
   larger at most twice the smaller, at every spacing and text scale.

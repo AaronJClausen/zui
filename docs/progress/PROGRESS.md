@@ -237,6 +237,7 @@ In progress: [the group](../roadmap/11-polish/README.md).
 | [`11-polish:73-translucent-surfaces`](11-polish/73-translucent-surfaces.md) Translucent and blurred surfaces, and their dial | done: Fluent's chrome and overlays at an alpha of 0.9 and a blur of 30, text solved over black and white, every recorded role unchanged at a transparency of 0, `counts` +0.00%; accepted by the owner in the review and in the tour |
 | [`11-polish:74-automatic-colors`](11-polish/74-automatic-colors.md) A whole design from an accent alone | done: the neutral optional, the status chroma following the accent's between 0.10 and 0.16, chroma by lightness and even depth steps; 100 resolves of the default +0.4%; the seven quiet designs' status colors approved by the owner |
 | [`11-polish:75-pinned-colors`](11-polish/75-pinned-colors.md) A design's own color for a role | done |
+| [`11-polish:78-balanced-padding`](11-polish/78-balanced-padding.md) A container's padding is balanced on its two axes | done: a part that pads both axes pads the larger at most twice the smaller, at every spacing and text scale; the group box's body and the command palette's headings brought within it; accepted by the owner |
 | [`11-polish:84-month-and-year`](11-polish/84-month-and-year.md) A calendar reaches a far month in a few clicks | done: the heading's month and year open a grid of months and a paged grid of years, typed digits go to a year; thirty years away in five actions by pointer and by keyboard |
 
 ## 12-font-system: The font system

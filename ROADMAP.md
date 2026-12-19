@@ -183,7 +183,6 @@ last package has landed.
 | `11-polish:93-toast-stack` | `core/zui_widgets/` | | |
 | `11-polish:94-toggles-at-the-end` | `core/zui_widgets/`, `core/zui_appearance/`, `apps/tour/` | | |
 | `11-polish:77-alignment-pass` | `core/zui_design/`, `core/zui_widgets/`, `core/zui_widgets_data/`, `apps/tour/` | `16-defects:81-stepper-glyph-centering`, `16-defects:84-mirrored-tour`, `16-defects:85-steady-snapping` | |
-| `11-polish:78-balanced-padding` | `core/zui_design/`, `core/zui_widgets/`, `SPEC.md` | | built, waiting on the owner's review of the review's `GroupBox` sheets and the tour's command palette headings |
 | `11-polish:79-steady-dropdown-width` | `core/zui_widgets/` | | built, waiting on the owner's review: the field prefers its widest option (`Sizing.fitPreferring`) and shrinks with the room, its label an `.ellipsis` text; `counts` within 2% (at most +1.59%) |
 | `11-polish:81-choice-by-count` | `core/zui_widgets/`, `core/zui_appearance/`, `apps/tour/`, `plugins/zui/`, `examples/template/` | `11-polish:79-steady-dropdown-width` | built, waiting on the owner's review of the limit (4, 5 or 6 options) in the tour's Settings |
 | `11-polish:82-sibling-input-sizes` | `core/src/`, `core/zui_widgets/`, `apps/tour/` | `11-polish:79-steady-dropdown-width`, `11-polish:81-choice-by-count` | built, waiting on the owner's review: `controlColumn` in the tour's Settings, each group's controls ending on one edge |
