@@ -86,8 +86,18 @@ outside 0 to 1, or a blur of radius 0, fails with §18.12's messages.
 
 **Spec.** §7.2, §13.3, §18.3, §18.4, §18.8, §18.9, §18.12.
 
-**Status.** Built; the owner's judging of the review is all that is
-left.
+**Status.** Built; the owner's look at the translucency in the tour is
+all that is left. On 2026-12-18 the owner reviewed Fluent's 53 menu,
+popover, dialog, dropdown, command palette, toolbar and status bar
+permutations, drawn on the review's flat stage, where the translucency
+has nothing to show through: their colors, rims, shadows and text were
+accepted, and three defects filed apart from this item, a checkable menu
+item's mark (`16-defects:89-menu-check-marks`), overlays opening from
+the wrong corner right to left (`16-defects:84-mirrored-tour`) and the
+command palette's focus ring against its corner
+(`16-defects:90-concentric-focus-rings`). What remains is the tour under
+Fluent, `--design fluent` or Settings, Appearance, where chrome and
+overlays lie over content.
 
 - **Built.** `core/zui_design/materials.zig` gives `surface_chrome` and
   `surface_overlay` their material's alpha, raises it to the floor their

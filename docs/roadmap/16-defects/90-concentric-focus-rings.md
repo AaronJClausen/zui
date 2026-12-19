@@ -1,0 +1,41 @@
+## 16-defects:90-concentric-focus-rings — A focus ring near its container's corner follows that corner
+
+A focused field close to the corner of the container it sits in draws
+its focus ring with the field's own small radius, so the ring and the
+container's corner do not run alongside each other.
+
+**Grounding** (at `bab7cc9b`, from the owner's review of
+`zui_widgets_data.previews.CommandPalette` under `zui_themes.fluent` on
+2026-12-18, at `spacing=compact, text_scale=200%` and the permutations
+beside it).
+
+- The palette's query field takes focus when it opens
+  (`core/zui_widgets_data/zui_widgets_data.zig:956`) and draws its focus
+  ring at its own corner radius, inside the palette, whose decoration
+  has the overlay's larger radius (`:1000`).
+- `16-defects:82-dropdown-item-corners` gives a list's highlighted items
+  the list's radius less its padding; nothing does the same for a
+  control's focus ring inside a container.
+
+**Plan.**
+
+- Where a control sits within its container's padding of a corner, give
+  its focus ring the container's radius less the gap between them, held
+  at no less than the control's own, as the highlighted items of
+  `16-defects:82-dropdown-item-corners` are.
+- Start with the command palette's query field, then find the other
+  controls placed flush in a padded container: a dialog's field, a
+  popover's first control, the search field of a toolbar.
+
+**Done when.**
+
+- [ ] the palette's focused query field draws its ring concentric with
+  the palette's corner at every spacing and text scale, pinned by a test
+- [ ] `CommandPalette`'s permutations approved by the owner in the
+  review
+
+**Waits for** nothing.
+
+**Spec.** §18.2, §19.2.
+
+**Status.** Not started.

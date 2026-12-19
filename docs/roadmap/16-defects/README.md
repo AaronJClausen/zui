@@ -63,7 +63,10 @@ review of the tour, are not started; and
 `16-defects:86-vulkan-window-validation`, added on 2026-12-14 when the
 Vulkan validation layer was installed, and
 `16-defects:87-card-script-hover`, added the same day from a failed run
-of the native smoke test, are not started.
+of the native smoke test, are not started; and
+`16-defects:89-menu-check-marks` and
+`16-defects:90-concentric-focus-rings`, added on 2026-12-18 from the
+owner's review of `zui_themes.fluent`, are not started.
 
 Each item's Grounding is the audit's, at `dbdf313`; the session that
 takes an item confirms it, as CLAUDE.md says, and researches, plans and
@@ -87,4 +90,6 @@ slices it then.
 | `16-defects:80-slider-track-and-ticks` A slider's ticks stay in its clip, and its track meets under the thumb | waiting on the owner's review |
 | `16-defects:82-dropdown-item-corners` A dropdown's hovered item takes the corners of its open list | waiting on the owner's review |
 | `16-defects:83-soft-corners-overflow` Large corners leave a container's children inside it | waiting on the owner's review |
-| `16-defects:84-mirrored-tour` Right to left mirrors the tour's layout, its text and its hit regions together | waiting on the owner's review |
+| `16-defects:84-mirrored-tour` Right to left mirrors the tour's layout, its text and its hit regions together | waiting on the owner's review; flagged: overlays open from the wrong corner right to left |
+| `16-defects:89-menu-check-marks` A checkable menu item shows a check the size of its text | not started |
+| `16-defects:90-concentric-focus-rings` A focus ring near its container's corner follows that corner | not started |
