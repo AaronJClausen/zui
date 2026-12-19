@@ -111,7 +111,14 @@ const PaddedPanel = struct {
 test "a padded container takes its role's radius as its target, and asks to enclose its children where the context nests corners" {
     var tokens = filledTokens(void);
     tokens.corner_radii.set(.container, .all(1000));
-    try testing.expectEqual(zui.CornerRadius.all(1000), tokens.look(PaddedPanel, .card, .idle).decoration.corner_radius);
+    tokens.corner_radii.set(.chip, .all(1000));
+    for ([_]zui.CornerShape{ .round, .continuous, .chamfer }, [_]f32{ 8.0 / (1 - std.math.sqrt1_2), 8.0 / (1 - 0.8408964152537145), 16 }) |shape, held| {
+        tokens.corner_shapes.set(.container, shape);
+        try testing.expectApproxEqAbs(held, tokens.look(PaddedPanel, .card, .idle).decoration.corner_radius.top_left, 0.01);
+    }
+    tokens.corner_radii.set(.container, .all(4));
+    try testing.expectEqual(zui.CornerRadius.all(4), tokens.look(PaddedPanel, .card, .idle).decoration.corner_radius);
+    try testing.expectEqual(zui.CornerRadius.all(1000), tokens.look(PaddedPanel, .chip, .idle).decoration.corner_radius);
 
     const NestingUi = zui.Context(.{ .features = .{ .nested_corners = true } });
     var nesting: design.Tokens(NestingUi, void) = .{ .spacing = tokens.spacing };

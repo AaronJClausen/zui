@@ -1186,7 +1186,16 @@ pub fn Tokens(comptime Ui: type, comptime ExtraRoles: type) type {
                 result.decoration.corner_radius = self.corner_radii.get(shape);
                 result.decoration.corner_shape = self.corner_shapes.get(shape);
                 const declares_padding = declared.padding.x != .none or declared.padding.y != .none;
-                if (comptime encloses_children and shape.padsChildren() and declares_padding) result.decoration.nested_corners = .{ .lead = .children };
+                if (shape.padsChildren() and declares_padding) {
+                    if (comptime encloses_children) {
+                        result.decoration.nested_corners = .{ .lead = .children };
+                    } else {
+                        const least_padding = @min(@min(result.padding.left, result.padding.right), @min(result.padding.top, result.padding.bottom));
+                        const most = result.decoration.corner_shape.radiusClearing(least_padding, least_padding);
+                        const radius = result.decoration.corner_radius;
+                        result.decoration.corner_radius = .{ .top_left = @min(radius.top_left, most), .top_right = @min(radius.top_right, most), .bottom_left = @min(radius.bottom_left, most), .bottom_right = @min(radius.bottom_right, most) };
+                    }
+                }
             }
             const draws_focus_ring = state == .focused and declared.target != .none and
                 (declared.states.focused == null or declared.states.focused.?.outline == null);

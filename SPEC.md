@@ -7467,10 +7467,12 @@ pub const SpacingTable = struct {
   the feature on, `Tokens.look` asks this of every part of the
   `container` and `popup` roles that declares padding, so a card, a
   menu, a dropdown's list and the command palette enclose what they hold
-  at every corner size; with it off, every part draws its own
-  `corner_radius`. Its padding never grows for the corner, so the layout
-  is the same at every corner size. `Tokens.corner_radii` holds each
-  role's target.
+  at every corner size. With it off, such a part's radius is held to
+  what its least padding p keeps clear, `radiusClearing(p, p)` (about
+  3.41 p for `round`, 6.29 p for `continuous` and 2 p for `chamfer`), so
+  no child crosses its curve. Its padding never grows for the corner, so
+  the layout is the same at every corner size. `Tokens.corner_radii`
+  holds each role's target.
 
 - **An override.** A child that names its own radius, in units or from
   another role's corner size, keeps it, and the part around it nests
