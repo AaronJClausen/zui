@@ -176,11 +176,12 @@ last package has landed.
 | `26-profile:05-analyzer` | `profile/` | `26-profile:03-io-and-waits`, `26-profile:04-counters-and-sampling` | waiting on `26-profile:08-startup-and-close`: built, but for the slow close |
 | `16-defects:92-concentric-corners` | `SPEC.md`, `core/src/`, `core/zui_design/`, `core/zui_widgets/`, `core/zui_widgets_data/`, `apps/tour/` | | |
 | `16-defects:82-dropdown-item-corners` | `core/zui_widgets/`, `core/zui_design/` | `16-defects:92-concentric-corners` | waiting on `16-defects:92-concentric-corners`: flagged by the owner at every corner shape; then the owner's look again |
-| `16-defects:84-mirrored-tour` | `core/src/`, `core/zui_widgets/`, `apps/tour/` | | waiting on the owner's review: `zui_design.permutations`' `direction = .right_to_left` axis in the review; flagged so far, overlays opening from the wrong corner |
+| `16-defects:84-mirrored-tour` | `core/src/`, `core/zui_widgets/`, `apps/tour/` | | in progress: the owner accepted the right-to-left permutations but for menus, dropdowns and popovers opening from the wrong corner; next, those |
 | `16-defects:89-menu-check-marks` | `core/zui_widgets/` | | |
 | `16-defects:90-concentric-focus-rings` | `core/zui_widgets/`, `core/zui_widgets_data/`, `core/zui_design/` | `16-defects:92-concentric-corners` | waiting on `16-defects:92-concentric-corners` |
 | `16-defects:91-chamfer-cut-size` | `core/zui_design/`, `core/src/`, `draw/` | | |
 | `11-polish:93-toast-stack` | `core/zui_widgets/` | | |
+| `11-polish:94-toggles-at-the-end` | `core/zui_widgets/`, `core/zui_appearance/`, `apps/tour/` | | |
 | `11-polish:77-alignment-pass` | `core/zui_design/`, `core/zui_widgets/`, `core/zui_widgets_data/`, `apps/tour/` | `16-defects:81-stepper-glyph-centering`, `16-defects:84-mirrored-tour`, `16-defects:85-steady-snapping` | |
 | `11-polish:78-balanced-padding` | `core/zui_design/`, `core/zui_widgets/`, `SPEC.md` | | built, waiting on the owner's review of the review's `GroupBox` sheets and the tour's command palette headings |
 | `11-polish:79-steady-dropdown-width` | `core/zui_widgets/` | | built, waiting on the owner's review: the field prefers its widest option (`Sizing.fitPreferring`) and shrinks with the room, its label an `.ellipsis` text; `counts` within 2% (at most +1.59%) |

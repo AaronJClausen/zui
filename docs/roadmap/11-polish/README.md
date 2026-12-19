@@ -35,6 +35,7 @@ and each is given its Grounding, Plan and Done when as it is taken.
 | `11-polish:91-static-maps` A map drawn from geographic data | not started; waits on open decision 5 and `17-draw:14-views-on-paths` |
 | `11-polish:92-interactive-maps` A map that pans, zooms and is chosen from | not started; waits on `11-polish:91-static-maps` |
 | `11-polish:93-toast-stack` Stacked toasts share one width and spread out on hover | not started |
+| `11-polish:94-toggles-at-the-end` A toggle sits at the end of its line | not started |
 
 ### The design system
 

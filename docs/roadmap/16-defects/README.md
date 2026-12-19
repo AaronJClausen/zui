@@ -92,7 +92,7 @@ slices it then.
 | `16-defects:70-host-shared-rules` The hosts count visibility and keep chrome regions by one rule | waiting on Windows: its tests run only there |
 | `16-defects:78-direct3d-materials` Direct3D 12 draws materials in a window | not started |
 | `16-defects:82-dropdown-item-corners` A dropdown's hovered item takes the corners of its open list | waiting on `16-defects:92-concentric-corners`: flagged by the owner at every shape |
-| `16-defects:84-mirrored-tour` Right to left mirrors the tour's layout, its text and its hit regions together | waiting on the owner's review; flagged: overlays open from the wrong corner right to left |
+| `16-defects:84-mirrored-tour` Right to left mirrors the tour's layout, its text and its hit regions together | in progress: the right-to-left permutations accepted but for overlays opening from the wrong corner, next |
 | `16-defects:89-menu-check-marks` A checkable menu item shows a check the size of its text | not started |
 | `16-defects:90-concentric-focus-rings` A focus ring near its container's corner follows that corner | waiting on `16-defects:92-concentric-corners` |
 | `16-defects:91-chamfer-cut-size` A chamfered corner cuts in proportion, so small parts keep their sides | not started |

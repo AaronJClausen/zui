@@ -55,20 +55,23 @@ so the selection shows on one option and a click lands on another.
 remains. Flagged on 2026-12-18, in `zui_themes.fluent`'s review: right
 to left, a menu, a dropdown's list and a popover still open from their
 opener's left corner, so they run off the stage's right edge; they must
-open from the mirrored corner. The core already mirrored rows,
-alignments, paddings and floating offsets once, by `mirrored`; what was
-wrong was that the tour's root overrode the environment with the
-language's direction, and that widgets steered by the environment's
-`direction` rather than the element's. The core gains `ui.mirrored()`,
-the open element's mirroring as layout will resolve it (a walk up the
-open stack, paid only by the widgets that ask), and every widget that
-read the environment's direction reads it instead; the sliding
-indicator's arithmetic does not double-count, since the core reflects
-its offset from the start side. The tour keeps
-`settings.layout_direction`, null following the language, which its root
-and the setting both use. A clock's face and a number stepper's number
-and unit are `.mirrored = .no`; the charts already were. Tests: the
-tour's every screen right to left, rows in reverse by
+open from the mirrored corner. The owner accepted the other 180
+right-to-left permutations the same day. Next: the overlays opening from
+the mirrored corner of their opener, toward the line's end, then the
+owner's look at them. The core already mirrored rows, alignments,
+paddings and floating offsets once, by `mirrored`; what was wrong was
+that the tour's root overrode the environment with the language's
+direction, and that widgets steered by the environment's `direction`
+rather than the element's. The core gains `ui.mirrored()`, the open
+element's mirroring as layout will resolve it (a walk up the open stack,
+paid only by the widgets that ask), and every widget that read the
+environment's direction reads it instead; the sliding indicator's
+arithmetic does not double-count, since the core reflects its offset
+from the start side. The tour keeps `settings.layout_direction`, null
+following the language, which its root and the setting both use. A
+clock's face and a number stepper's number and unit are
+`.mirrored = .no`; the charts already were. Tests: the tour's every
+screen right to left, rows in reverse by
 `zui_testing.frame_queries.rowOutOfOrder` and each segmented control's
 thumb under its checked segment; the setting mirroring the tour, a click
 on the thumb keeping the choice; the segmented control by the element's
