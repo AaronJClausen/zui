@@ -30,12 +30,16 @@ value moves nothing. Built on the core's layout where it can be, in
 - [ ] the tour's Settings shows it, accepted by the owner
 
 **Waits for** `11-polish:79-steady-dropdown-width`,
-`11-polish:81-choice-by-count`.
+`11-polish:81-choice-by-count`, `11-polish:95-shared-column-track`.
 
 **Spec.** §8, §19.2.
 
-**Status.** Built, waiting on the owner's review of the tour's Settings:
-in Profile, Appearance's Display, Notifications, Units and time,
+**Status.** Waiting on `11-polish:95-shared-column-track`. On 2026-12-18
+the owner found the controls ending on one edge, but moving there a
+frame after the page appears, since the column learns its width from the
+frame before; the owner chose a shared track in the layout, with any
+control free to keep a width of its own. What was built and asked for
+review: in Profile, Appearance's Display, Notifications, Units and time,
 Simulation, Performance and Developer's stress tests, each group's
 controls ending on one edge, and no control moving as its value changes
 (the zoom's percentage, a segment chosen). Built in `zui_widgets`, not

@@ -20,10 +20,8 @@ and each is given its Grounding, Plan and Done when as it is taken.
 | `11-polish:72-surface-kinds` Surfaces by depth, tint, strength and material | in progress: 15 of 16 permutations accepted; next, alternate rows that show at high contrast, flagged in the dark high-contrast table |
 | `11-polish:76-card-surface-roles` The test card shows the surface kinds' roles | not started; waits on `11-polish:72-surface-kinds` and `17-draw:18-path-builder-speed` |
 | `11-polish:77-alignment-pass` Every part aligned at every setting | not started; waits on `16-defects:81-stepper-glyph-centering`, `16-defects:84-mirrored-tour` and `16-defects:85-steady-snapping` |
-| `11-polish:79-steady-dropdown-width` A dropdown is as wide as its widest option | built, waiting on the owner's review of the tour's dropdowns at a wide and a narrow window; `counts` within 2% (at most +1.59%) |
 | `11-polish:80-dropdown-window` A dropdown whose field is a window onto its options | built, waiting on the owner's choice of treatment: `fade`, `drum` or `band`, the review's `SlidingColumn` previews |
-| `11-polish:81-choice-by-count` A choice of few options is a segmented control | built, waiting on the owner's review of the limit (4, 5 or 6) in the tour's Settings |
-| `11-polish:82-sibling-input-sizes` Controls side by side share a width, and keep it | built, waiting on the owner's review of the tour's Settings: each group's controls ending on one edge, none moving as its value changes |
+| `11-polish:82-sibling-input-sizes` Controls side by side share a width, and keep it | waiting on `11-polish:95-shared-column-track`: the controls end on one edge, but a frame late |
 | `11-polish:83-date-range-shapes` A chosen range of dates is one seamless shape | built, waiting on the owner's review of the band's height, fade and borders |
 | `11-polish:85-today-marker` Today is marked so it reads as today | built, waiting on the owner's choice of mark in the review's `Calendar` `today_*` previews |
 | `11-polish:86-calendar-jumps` A calendar jumps to today, the selection and a range's ends | built, waiting on the owner's review of the jump row in the review's `Calendar` previews |
@@ -35,6 +33,7 @@ and each is given its Grounding, Plan and Done when as it is taken.
 | `11-polish:92-interactive-maps` A map that pans, zooms and is chosen from | not started; waits on `11-polish:91-static-maps` |
 | `11-polish:93-toast-stack` Stacked toasts share one width and spread out on hover | not started |
 | `11-polish:94-toggles-at-the-end` A toggle sits at the end of its line | not started |
+| `11-polish:95-shared-column-track` Controls share a column's width in the frame they appear | not started |
 
 ### The design system
 

@@ -29,9 +29,10 @@ field to the widest plus its padding and chevron, capped by
 
 **Spec.** §19.2.
 
-**Status.** Built, waiting on the owner's review of the tour's Settings
-dropdowns, at a wide and a narrow window. `counts` against `22d54667`:
-every scenario within 2%, the most `depth 64, endFrame` at +1.59% and
+**Status.** Done; the owner accepted the tour's Settings dropdowns on
+2026-12-18, steady as their value changes and cut with an ellipsis in a
+narrow window. `counts` against `22d54667`: every scenario within 2%,
+the most `depth 64, endFrame` at +1.59% and
 `4096 boxes, depth 8, endFrame` at +1.52%, after the preferred size was
 kept to widths, where the height pass pays nothing for it.
 

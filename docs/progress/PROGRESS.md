@@ -238,6 +238,8 @@ In progress: [the group](../roadmap/11-polish/README.md).
 | [`11-polish:74-automatic-colors`](11-polish/74-automatic-colors.md) A whole design from an accent alone | done: the neutral optional, the status chroma following the accent's between 0.10 and 0.16, chroma by lightness and even depth steps; 100 resolves of the default +0.4%; the seven quiet designs' status colors approved by the owner |
 | [`11-polish:75-pinned-colors`](11-polish/75-pinned-colors.md) A design's own color for a role | done |
 | [`11-polish:78-balanced-padding`](11-polish/78-balanced-padding.md) A container's padding is balanced on its two axes | done: a part that pads both axes pads the larger at most twice the smaller, at every spacing and text scale; the group box's body and the command palette's headings brought within it; accepted by the owner |
+| [`11-polish:79-steady-dropdown-width`](11-polish/79-steady-dropdown-width.md) A dropdown is as wide as its widest option | done: the field prefers its widest option (`Sizing.fitPreferring`) and shrinks with the room, its label an `.ellipsis` text; `counts` within 2% (at most +1.59%); accepted by the owner |
+| [`11-polish:81-choice-by-count`](11-polish/81-choice-by-count.md) A choice of few options is a segmented control | done: `choice` and `choiceIndex` draw segments for four options or fewer that fit, the limit the owner kept, and a dropdown otherwise |
 | [`11-polish:84-month-and-year`](11-polish/84-month-and-year.md) A calendar reaches a far month in a few clicks | done: the heading's month and year open a grid of months and a paged grid of years, typed digits go to a year; thirty years away in five actions by pointer and by keyboard |
 
 ## 12-font-system: The font system

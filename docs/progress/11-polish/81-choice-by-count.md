@@ -27,20 +27,19 @@ beside narrower controls in the same place.
 
 **Done when.**
 
-- [ ] tests of `choice` at each count, at long labels and in a narrow
+- [x] tests of `choice` at each count, at long labels and in a narrow
   column
-- [ ] no screen of the tour shows a dropdown of four options or fewer
+- [x] no screen of the tour shows a dropdown of four options or fewer
   that fit as segments
-- [ ] the guides name `choice` where they name either control
+- [x] the guides name `choice` where they name either control
 
 **Waits for** `11-polish:79-steady-dropdown-width`.
 
 **Spec.** §19.2, §19.17.
 
-**Status.** Built, waiting on the owner's review of the tour's Settings
-page: whether four, five or six options is the limit
-(`zui_widgets.choice_most_segments`, 4 now; at 5 the Speed row becomes
-segments), at a wide and a narrow window.
+**Status.** Done; on 2026-12-18 the owner kept the limit at four options
+(`zui_widgets.choice_most_segments`), judging the tour's Settings, where
+the Speed row's five stay a dropdown.
 
 - `choice` (an enum) and `choiceIndex` (a `*usize` and labels) in
   `zui_widgets`: segments when the count is at most `most_segments` and
