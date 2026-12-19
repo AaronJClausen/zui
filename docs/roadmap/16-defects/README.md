@@ -102,3 +102,5 @@ slices it then.
 | `16-defects:93-systemic-snapping` One snapping rule, so designed alignment survives to the pixel | not started |
 | `16-defects:94-silent-input-queries` Asking about input an element cannot receive is reported | not started |
 | `16-defects:95-full-radius-circles` A fully round part is a circle in every corner shape | not started |
+| `16-defects:96-concealed-text` A concealed field does not show what is typed | not started |
+| `16-defects:97-window-sized-streams` A window-sized stream works with the defaults | not started |

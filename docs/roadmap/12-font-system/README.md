@@ -137,3 +137,4 @@ slices it then.
 | `12-font-system:04-shaping` Shaping | not started |
 | `12-font-system:05-bidirectional-and-complex` Bidirectional and complex scripts | not started |
 | `12-font-system:06-system-font-fallback` Fallback and the system's fonts | not started |
+| `12-font-system:07-underline` Underlined and struck text | not started |

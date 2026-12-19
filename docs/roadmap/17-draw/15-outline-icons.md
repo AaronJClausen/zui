@@ -21,6 +21,11 @@ the atlas, so no icon font is needed.
   icons as paths, each into bands with no atlas, in 1,609 µs at a scale
   of 1 in benchmarking mode, so their §20.2 row is this item's, not
   `17-draw:18-path-builder-speed`'.
+- **An application's own icons have no route** (the capability test of
+  2026-12-16, `zui-effect-capability-test`, `notes/zui-friction.md`):
+  the Tabler subset lacks layers, key and every brand mark, so the app
+  drew them from a Nerd Font, whose 0.6 em advance left each icon's gap
+  to its label 4 units short until it was wrapped in a fixed box.
 
 **Plan.** An outline is a path the application declares once, as a
 constant; `ui.icon(outline, size, color)` places it. The scene builder
@@ -30,10 +35,17 @@ its fill rule, never reading its points while warm, accumulates it there
 on a miss, and emits a `glyph`, so no renderer changes. An outline that
 does not fit the atlas is left out and counted, as a glyph is.
 
+An outline is also made at comptime from SVG path data (a `d` attribute
+and its view box), so an application takes any icon set's or a brand's
+mark as published; an icon is placed in a box of its size, not at a
+glyph's advance.
+
 **Done when.**
 
 - [ ] the test card's scene of paths draws icons from outlines, approved
   from the reference, with no icon font loaded
+- [ ] an icon made from SVG path data draws as the same outline written
+  as a path, centered in its box
 - [ ] the icon scene of `zig build bench-vector` meets its §20.2 budget
   with a warm atlas, and allocates nothing after `init`
 

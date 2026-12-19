@@ -25,6 +25,7 @@ which path each element took is reported in `Diagnostics`.
 | `28-embed:03-across-processes` GPU memory shared between processes | not started |
 | `28-embed:04-compositor-layers` Layers the system composites | not started |
 | `28-embed:05-minimap-sample` The minimap sample | not started |
+| `28-embed:06-streams-in-checks` Streams in the harness and in look | not started |
 
 The three paths, and what each costs:
 

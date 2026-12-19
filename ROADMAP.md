@@ -189,6 +189,14 @@ last package has landed.
 | `11-polish:95-shared-column-track` | `SPEC.md`, `core/src/`, `core/zui_widgets/`, `core/zui_appearance/`, `apps/tour/` | | |
 | `11-polish:96-icon-font-everywhere` | `apps/`, `hosts/`, `text/fonts/`, `core/zui_icons/`, `core/src/design.zig`, `examples/template/` | | |
 | `11-polish:97-hit-area-apart` | `SPEC.md`, `core/src/`, `core/zui_design/`, `core/zui_widgets/` | | |
+| `16-defects:96-concealed-text` | `core/zui_widgets/` | | |
+| `16-defects:97-window-sized-streams` | `renderers/gpu/`, `renderers/cpu/`, `SPEC.md`, `plugins/zui/` | | |
+| `11-polish:98-placeholder-until-typed` | `core/zui_widgets/` | | |
+| `11-polish:99-audit-over-streams` | `core/src/`, `core/zui_design/` | | |
+| `12-font-system:07-underline` | `core/src/`, `text/`, `draw/`, `renderers/terminal/`, `core/zui_widgets/` | | |
+| `28-embed:06-streams-in-checks` | `core/zui_testing/`, `examples/template/` | | |
+| `34-consumers:08-reference-images` | `draw/`, `core/zui_testing/`, `examples/template/`, `plugins/zui/` | | |
+| `34-consumers:09-guides-gaps` | `plugins/zui/` | | |
 | `11-polish:82-sibling-input-sizes` | `core/src/`, `core/zui_widgets/`, `apps/tour/` | `11-polish:95-shared-column-track` | waiting on `11-polish:95-shared-column-track`: the controls end on one edge, but move there a frame after the page appears |
 | `11-polish:80-dropdown-window` | `core/zui_widgets/`, `apps/review/` | `11-polish:79-steady-dropdown-width` | in progress: the owner kept `fade`, `drum` and `band`, `drum` the default; next, the wheel a notch an option, and clicks, keys and a released drag moving on the application's motion rather than snapping |
 | `11-polish:83-date-range-shapes` | `core/zui_widgets_data/`, `core/zui_widgets/` | `16-defects:85-steady-snapping` | in progress: the owner chose a band of about 0.8 of a day, a shorter fade across rows, unblended ends and no border, and rings at the border width, and a day hovered in the range shaped as any day's hover, dimming the end a click would move; next, those |

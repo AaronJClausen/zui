@@ -22,13 +22,19 @@ one's and gives the region that changed; a backend redraws and presents
 that region where its swapchain allows. A content stream whose newest
 finished frame changed damages its element's clip, and one that is a
 layer damages nothing of zui's, so a minimap over an idle UI redraws
-only its element (SPEC.md §16.9).
+only its element (SPEC.md §16.9). A `.cpu` producer may report the
+region of its frame it changed, so only that is copied and redrawn: the
+capability test of 2026-12-16 (`zui-effect-capability-test`,
+`notes/zui-friction.md`) repainted a whole window each frame where only
+a band moved.
 
 **Done when.**
 
 - [ ] a blinking caret redraws its own rectangle, shown by a count of
   pixels drawn
 - [ ] an unchanged frame is not presented again
+- [ ] a `.cpu` stream that reports a changed region copies only that
+  region's bytes, shown by `bytes_uploaded`
 - [ ] the cost of finding the damage is within a budget set here
 
 **Waits for** `19-present:03-hosts-keep-time`.

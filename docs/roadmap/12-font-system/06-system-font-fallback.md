@@ -23,6 +23,11 @@ what is installed.
   `:179`), and only its first face loads. A `Text` holds eight fonts
   (`text/truetype/src/root.zig:33`). Rasterizing is unhinted coverage
   with no subpixel offset (`text/truetype/src/face.zig:130`).
+- **A page's fonts cannot be named** (the capability test of 2026-12-16,
+  `zui-effect-capability-test`, `notes/zui-friction.md`): a web page's
+  "Inter, sans-serif" had to be found by hand and its file copied into
+  the app, and `✕`, `·` and `→` were drawn only because the mono font
+  loaded for other text happened to carry them.
 
 **Plan.** A chain of faces for each style, tried for each cluster. The
 system's fonts found by the host, as a service. Color glyphs. No fixed
@@ -33,7 +38,8 @@ count of fonts.
 - [ ] text mixing scripts and emoji draws with no missing-glyph box
   where any installed font has the glyph
 - [ ] an application lists and loads the system's fonts on Windows and
-  Linux
+  Linux, and resolves a CSS-style list of family names to the face a
+  browser would choose there
 - [ ] color emoji are drawn by every backend and the reference
 
 **Waits for** `12-font-system:03-runs-and-atlas`.

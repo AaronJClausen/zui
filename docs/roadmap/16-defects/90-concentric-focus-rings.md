@@ -26,6 +26,11 @@ beside it).
 - Start with the command palette's query field, then find the other
   controls placed flush in a padded container: a dialog's field, a
   popover's first control, the search field of a toolbar.
+- A text field draws its part's `shadow`, focused and not, as `card`
+  does, so a focus ring with a spread (a 3-unit halo outside a 1-unit
+  border) is the skin's, not an element the application wraps around the
+  field, as the capability test of 2026-12-16
+  (`zui-effect-capability-test`, `notes/zui-friction.md`) had to.
 
 **Done when.**
 
@@ -33,6 +38,8 @@ beside it).
   the palette's corner at every spacing and text scale, pinned by a test
 - [ ] `CommandPalette`'s permutations approved by the owner in the
   review
+- [ ] a skin's focused text-field shadow with a spread is drawn around
+  the field, concentric with it, in a test
 
 **Waits for** `16-defects:92-concentric-corners`, which makes this a
 case of one rule for every nested corner.

@@ -15,6 +15,12 @@ leaving its look and its layout alone. Several users have asked for it.
   drawn size.
 - A hit is tested against the element's laid-out box; nothing lets it
   reach past what is drawn.
+- In the capability test of 2026-12-16 (`zui-effect-capability-test`,
+  `notes/zui-friction.md`), five 16-unit swatches 22 apart could not
+  each be a 24-unit target without `overlapping_controls`, so the row
+  became one control picked by `ui.pointerLocal`; text links and sliders
+  reached 24 by padding the page does not draw, taken back from their
+  containers.
 
 **Plan.**
 
