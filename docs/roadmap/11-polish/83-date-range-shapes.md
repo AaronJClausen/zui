@@ -42,23 +42,30 @@ color and outline, with no gap at any setting.
 
 **Spec.** §19.2.1.
 
-**Status.** Built, waiting on the owner's review of the band's height,
-fade and borders. Each week's part of a range is one band (`rangeBand`),
-a floating layer behind the row's days whose pieces sit side by side in
-its flow, so their edges are the same numbers and snap alike: from the
-start's center or the row's edge to the end's center or the row's edge,
-the ends drawn over it. `CalendarOptions.range_band`, a `RangeBand`,
-holds the treatments: `height` (a share of a day's, 1 by default),
-`across_rows` (`fade` by default, `square`, `round`), `blend_ends` (on
-by default: the end's color shades into the band's under the end) and
-`bordered` (off by default). A fade or a blend is a gradient where the
-context draws one, else four steps. The band's part,
-`calendar_day_in_range`, now declares an `outline` outline, so a
-bordered band and its ends are outlined at `state_outline_width`, the
-design's border width. The review shows the calendar's previews `range`,
-`range_shorter_band`, `range_square_across_rows`,
-`range_round_across_rows`, `range_unblended_ends`, `range_bordered` and
-`range_shorter_bordered`, each a range across three rows. Tests in
+**Status.** In progress. On 2026-12-18 the owner chose the defaults in
+the review: a shorter band, a pixel or two taller than the
+`range_shorter_band` preview's 0.75 of a day (about 0.8); `fade` across
+rows, but a shorter fade, reaching transparent sooner; `blend_ends` off;
+`bordered` off. The rings drawn on a chosen day and on today follow the
+application's border width; today's ring is
+`11-polish:85-today-marker`'s. Next: those defaults and the shorter
+fade, and the owner's look at them. Built so far: Each week's part of a
+range is one band (`rangeBand`), a floating layer behind the row's days
+whose pieces sit side by side in its flow, so their edges are the same
+numbers and snap alike: from the start's center or the row's edge to the
+end's center or the row's edge, the ends drawn over it.
+`CalendarOptions.range_band`, a `RangeBand`, holds the treatments:
+`height` (a share of a day's, 1 by default), `across_rows` (`fade` by
+default, `square`, `round`), `blend_ends` (on by default: the end's
+color shades into the band's under the end) and `bordered` (off by
+default). A fade or a blend is a gradient where the context draws one,
+else four steps. The band's part, `calendar_day_in_range`, now declares
+an `outline` outline, so a bordered band and its ends are outlined at
+`state_outline_width`, the design's border width. The review shows the
+calendar's previews `range`, `range_shorter_band`,
+`range_square_across_rows`, `range_round_across_rows`,
+`range_unblended_ends`, `range_bordered` and `range_shorter_bordered`,
+each a range across three rows. Tests in
 `core/zui_widgets_data/tests.zig` find no gap between the band's pieces
 or between the band and its ends, and one band a row across one, two and
 three rows, at every corner shape and size of the ends, border width,

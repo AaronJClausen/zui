@@ -58,8 +58,8 @@ Space or a click chooses, and Escape closes. Rows fade under a veil of
 the popup's surface, so the contrast audit reads their labels as
 designed. The three treatments, `ColumnTreatment` `fade`, `drum` and
 `band`, are the review's `zui_widgets.previews.SlidingColumn` previews
-of those names; the owner picks one (or keeps the option), and the
-others go. Ten `Driver` tests in `core/zui_widgets/inputs_tests.zig`
-cover opening, keys, the wheel, a slow drag, a click on a row, Escape,
-each edge, a three-row window, each treatment's fade, the drum's
-overshoot and every treatment landing at once under reduced motion.
+of those names; the owner kept all three. Ten `Driver` tests in
+`core/zui_widgets/inputs_tests.zig` cover opening, keys, the wheel, a
+slow drag, a click on a row, Escape, each edge, a three-row window, each
+treatment's fade, the drum's overshoot and every treatment landing at
+once under reduced motion.

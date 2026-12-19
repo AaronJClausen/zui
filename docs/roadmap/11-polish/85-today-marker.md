@@ -29,13 +29,19 @@ replace.
 - [x] today is marked over a selected day and inside a range, in a test
   of the commands
 - [x] its text meets contrast in every scheme and color adjustment
-- [ ] the owner has chosen the mark
+- [x] the owner has chosen the mark
 
 **Waits for** `11-polish:83-date-range-shapes`.
 
 **Spec.** §19.2.1.
 
-**Status.** Built, waiting on the owner's choice of mark in the review.
+**Status.** In progress. On 2026-12-18 the owner chose `fill_and_ring`
+as the default look, and the tooltip on by default, as the most
+accessible and discoverable; today's ring keeps one shape and style
+wherever it is, alone, over a chosen day, in a range's band or on its
+end, and its width follows the application's border width, as the rings
+on chosen days do (`11-polish:83-date-range-shapes`). Next: those
+defaults and the one ring, and the owner's look at them. Built so far:
 `CalendarOptions.today_mark` (and `DatePickerOptions.today_mark`), a
 `TodayMark`, sets how today's day is marked: `look` is `ring` (the
 default), `fill` or `fill_and_ring`, and `tooltip` (off by default)

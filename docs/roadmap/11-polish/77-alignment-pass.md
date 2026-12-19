@@ -20,6 +20,10 @@ that has one clean answer falls short of it, and fixes it.
   `Widgets.icon`. The other single-symbol buttons of `zui_widgets_data`
   (the dropdown, tree and sort indicators, the drop zone arrow) already
   draw through `Widgets.icon`.
+- The calendar's day numbers sit below the middle of their days, most of
+  them too far from the day's top, centered by their line box rather
+  than their ink (the owner's review of the `Calendar` previews on
+  2026-12-18); every part of the calendar is in the pass.
 - `zui_design.permutations` (`core/zui_design/permutations.zig:268`)
   already walks a component's axes, `spacing`, `text_scale` and
   `direction` among them, for the review; the audit (`11-polish`'s
