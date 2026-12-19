@@ -172,7 +172,6 @@ last package has landed.
 | `16-defects:70-host-shared-rules` | `hosts/native/` | | waiting on Windows: `zig build test` in `hosts/native/` there, for the shared visibility and chrome-region rules |
 | `16-defects:78-direct3d-materials` | `renderers/gpu/`, `gpu/direct3d/` | | waiting on Windows: the run of the material on Direct3D 12 |
 | `11-polish:72-surface-kinds` | `core/src/design.zig`, `core/zui_design/`, `core/zui_widgets/`, `core/zui_widgets_data/`, `apps/tour/` | `11-polish:66-colors-from-bases` | in progress: the owner accepted 15 of 16 permutations; next, alternate rows that show in the dark high-contrast table, flagged |
-| `11-polish:74-automatic-colors` | `core/zui_design/`, `themes/` | `11-polish:66-colors-from-bases` | waiting on the owner's review of `zui_themes.boring`, `.breeze`, `.dystopian`, `.futuristic`, `.hobby`, `.professional` and `.tooling`: their status colors |
 | `17-draw:05-renderers-on-draw` | `renderers/`, `hosts/` | `17-draw:04-conformance-on-the-reference` | waiting on Windows: the tour and the test card to run there in a window on the GPU renderer; all else done |
 | `26-profile:05-analyzer` | `profile/` | `26-profile:03-io-and-waits`, `26-profile:04-counters-and-sampling` | waiting on `26-profile:08-startup-and-close`: built, but for the slow close |
 | `16-defects:80-slider-track-and-ticks` | `core/zui_widgets/` | | waiting on the owner's review: the tour's Settings, Appearance, scrolled, with no tick over the headers (Linux's tour takes no screenshot) |
@@ -181,6 +180,7 @@ last package has landed.
 | `16-defects:84-mirrored-tour` | `core/src/`, `core/zui_widgets/`, `apps/tour/` | | waiting on the owner's review: `zui_design.permutations`' `direction = .right_to_left` axis in the review; flagged so far, overlays opening from the wrong corner |
 | `16-defects:89-menu-check-marks` | `core/zui_widgets/` | | |
 | `16-defects:90-concentric-focus-rings` | `core/zui_widgets/`, `core/zui_widgets_data/`, `core/zui_design/` | | |
+| `11-polish:93-toast-stack` | `core/zui_widgets/` | | |
 | `11-polish:77-alignment-pass` | `core/zui_design/`, `core/zui_widgets/`, `core/zui_widgets_data/`, `apps/tour/` | `16-defects:81-stepper-glyph-centering`, `16-defects:84-mirrored-tour`, `16-defects:85-steady-snapping` | |
 | `11-polish:78-balanced-padding` | `core/zui_design/`, `core/zui_widgets/`, `SPEC.md` | | built, waiting on the owner's review of the review's `GroupBox` sheets and the tour's command palette headings |
 | `11-polish:79-steady-dropdown-width` | `core/zui_widgets/` | | built, waiting on the owner's review: the field prefers its widest option (`Sizing.fitPreferring`) and shrinks with the room, its label an `.ellipsis` text; `counts` within 2% (at most +1.59%) |

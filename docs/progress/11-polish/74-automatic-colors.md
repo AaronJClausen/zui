@@ -52,7 +52,7 @@ is below 0.16 are the ones judged again.
 - [x] its neutrals take the accent's hue, and the contrast between each
   two adjacent surfaces is within a tenth of that between any other two,
   in light and in dark
-- [ ] every shipped design that gives its seeds resolves to the colors
+- [x] every shipped design that gives its seeds resolves to the colors
   it had, but for the status roles named above, whose sheets the owner
   has approved in the review
 - [x] the status roles stay apart under every simulated color vision at
@@ -64,11 +64,14 @@ is below 0.16 are the ones judged again.
 
 **Spec.** §18.1, §18.4.
 
-**Status.** Built, waiting on the owner's review of the status colors of
+**Status.** Done. On 2026-12-18 the owner reviewed the status colors of
 `zui_themes.boring`, `.breeze`, `.dystopian`, `.futuristic`, `.hobby`,
 `.professional` and `.tooling`, the shipped designs whose accent's
-chroma is below 0.16; every other shipped design, `zui_design.default`
-among them, resolves to the colors it had.
+chroma is below 0.16, in their banners, badges and toasts at every
+glance permutation, and approved them; every other shipped design,
+`zui_design.default` among them, resolves to the colors it had. The
+review's stacked toasts, each as wide as its message, led to
+`11-polish:93-toast-stack`.
 
 - `Seeds.neutral` is optional: left out, `zui_design.neutralOf` gives
   the accent's hue at a twentieth of its chroma, and the pages follow.
@@ -104,6 +107,3 @@ Measured (100 resolves of `zui_design.default`, ReleaseFast, Callgrind):
 163,786,182 instructions in dark and 181,400,015 in light before;
 164,455,131 (+0.4%) and 182,116,959 (+0.4%) after. The default design
 without its neutral seed: 147,357,307 in dark and 148,957,140 in light.
-
-Remains: the owner's approval of the seven designs' sheets in the
-review, the third box.

@@ -18,7 +18,6 @@ and each is given its Grounding, Plan and Done when as it is taken.
 | `11-polish:31-rich-text-reordering` Rich text and the reorderable list | not started; waits on `12-font-system:03-runs-and-atlas` and `11-polish:06-text-editing` |
 | `11-polish:50-decorated-designs` Designs that need more than tokens | not started |
 | `11-polish:72-surface-kinds` Surfaces by depth, tint, strength and material | in progress: 15 of 16 permutations accepted; next, alternate rows that show at high contrast, flagged in the dark high-contrast table |
-| `11-polish:74-automatic-colors` A whole design from an accent alone | waiting on the owner's review of seven designs' status colors: the neutral optional, the status chroma by the accent's, chroma by lightness and even depth steps built, every other color of the shipped designs unchanged |
 | `11-polish:76-card-surface-roles` The test card shows the surface kinds' roles | not started; waits on `11-polish:72-surface-kinds` and `17-draw:18-path-builder-speed` |
 | `11-polish:77-alignment-pass` Every part aligned at every setting | not started; waits on `16-defects:81-stepper-glyph-centering`, `16-defects:84-mirrored-tour` and `16-defects:85-steady-snapping` |
 | `11-polish:78-balanced-padding` A container's padding is balanced on its two axes | built, waiting on the owner's review of the review's `GroupBox` sheets and the tour's command palette headings |
@@ -35,6 +34,7 @@ and each is given its Grounding, Plan and Done when as it is taken.
 | `11-polish:90-motion-feel` An application's motion has a feel and a pace the user chooses | built, waiting on the owner's review of each style in the tour |
 | `11-polish:91-static-maps` A map drawn from geographic data | not started; waits on open decision 5 and `17-draw:14-views-on-paths` |
 | `11-polish:92-interactive-maps` A map that pans, zooms and is chosen from | not started; waits on `11-polish:91-static-maps` |
+| `11-polish:93-toast-stack` Stacked toasts share one width and spread out on hover | not started |
 
 ### The design system
 
