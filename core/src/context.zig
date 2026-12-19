@@ -149,6 +149,9 @@ pub const Limits = struct {
 /// One field of `Limits`.
 pub const Limit = std.meta.FieldEnum(Limits);
 
+const DebugCount = if (options.debug) u8 else void;
+const debug_count_zero: DebugCount = if (options.debug) 0 else {};
+
 pub const Diagnostics = struct {
     exceeded: std.EnumSet(Limit) = .initEmpty(),
     /// What the frame asked for per limit, dropped included; with a
@@ -187,6 +190,15 @@ pub const Diagnostics = struct {
     /// Icons widgets were asked to draw while the design names no icon
     /// font, so each drew none. Saturates at 255. Not a failure.
     missing_icons: u8 = 0,
+    /// With `-Dzui-debug`: the ids the frame asked an input query about
+    /// (`clicked`, `pressed`, `click`, `contextRequested`, `doubleTapped`,
+    /// `manipulation`) whose elements declare nothing that gives them a hit
+    /// region, so the query answers false forever. Saturates at 255. Not a
+    /// failure; `Frame.silentInputQueryIds` names them. `void` without it.
+    silent_input_queries: DebugCount = debug_count_zero,
+    /// With `-Dzui-debug`: queries about ids that did not fit the record of
+    /// asked ids, which went unchecked. Saturates at 255. Not a failure.
+    unchecked_input_queries: DebugCount = debug_count_zero,
 
     pub fn ok(self: Diagnostics) bool {
         return self.exceeded.count() == 0 and self.duplicate_ids == 0 and !self.unbalanced and self.refused_publishes == 0 and !self.unordered_contexts;
@@ -670,6 +682,14 @@ pub fn Context(comptime config: Config) type {
                 return sweeps.run(Self, self);
             }
 
+            /// With `-Dzui-debug`: the first ids of `diagnostics.silent_input_queries`,
+            /// for naming; none without it.
+            pub fn silentInputQueryIds(self: *const Frame) []const u64 {
+                if (comptime !options.debug) return &.{};
+                const named = &self.frameSlot().silent_input_queries;
+                return named.ids[0..named.count];
+            }
+
             fn frameSlot(self: *const Frame) *const FrameSlot {
                 return @fieldParentPtr("frame", self);
             }
@@ -857,6 +877,7 @@ pub fn Context(comptime config: Config) type {
                     list.declared_count = 0;
                     list.shown_count = 0;
                 }
+                if (options.debug) self.mutableFrameSlot().silent_input_queries.count = 0;
                 self.diagnostics = .{};
                 self.host_requests = .{};
                 self.pixels_per_unit = .{ params.scale[0] * params.zoom, params.scale[1] * params.zoom };
@@ -875,6 +896,7 @@ pub fn Context(comptime config: Config) type {
             path_list: PathList,
             service_calls: [limits.max_service_calls]services_module.RecordedServiceCall,
             stream_list: StreamList,
+            silent_input_queries: SilentInputQueryList,
         };
 
         const StreamList = if (has_streams) struct {
@@ -969,7 +991,26 @@ pub fn Context(comptime config: Config) type {
             relayed_deliveries: Deliveries,
             exit_ghosts: ExitGhosts,
             stream_input: StreamInputMemory,
+            input_queries: AskedInputQueries,
         };
+
+        /// The distinct ids an input query asked about this frame, bar those
+        /// the previous frame showed with a hit region.
+        const AskedInputQueries = if (options.debug) struct {
+            ids: [asked_input_query_capacity]u64,
+            count: u32,
+            unrecorded: u32,
+        } else struct {};
+
+        /// The asked ids found without a hit region, kept for naming.
+        const SilentInputQueryList = if (options.debug) struct {
+            ids: [silent_input_ids_kept]u64,
+            count: u32,
+        } else struct {};
+
+        const asked_input_query_capacity = 256;
+        /// How many ids of `Diagnostics.silent_input_queries` the frame names.
+        pub const silent_input_ids_kept = 16;
 
         /// The frame's events and the elements each was for, kept only
         /// while the last frame declared a stream.
@@ -1080,10 +1121,12 @@ pub fn Context(comptime config: Config) type {
                 self.memory.stream_input.event_count = 0;
                 self.memory.stream_input.last_frame_declared_one = false;
             }
+            if (options.debug) self.forgetAskedInputQueries();
             for (&self.memory.frames) |*frame_slot| {
                 const frame = &frame_slot.frame;
                 frame.held = .init(false);
                 frame.element_count = 0;
+                if (options.debug) frame_slot.silent_input_queries.count = 0;
             }
         }
 
@@ -1149,6 +1192,7 @@ pub fn Context(comptime config: Config) type {
 
         fn begin(self: *Self, frame: *Frame, record: *const FrameRecord, sources: SourcesPointer) void {
             frame.reset(self.frames_begun, record.params);
+            if (options.debug) self.forgetAskedInputQueries();
             self.frames_begun += 1;
             self.previous_on_screen_instant = if (self.frames_begun > 1) self.on_screen_instant else null;
             self.now_instant = record.params.now;
@@ -1287,6 +1331,7 @@ pub fn Context(comptime config: Config) type {
 
             const results = &self.memory.results;
             results.has_frame = true;
+            if (options.debug) self.reportSilentInputQueries(frame);
             const focus = &self.memory.input.focus;
             if (focus.* != 0 and !results.isFocusable(focus.*)) focus.* = 0;
             if (has_sources) self.settleSources(frame);
@@ -1295,6 +1340,28 @@ pub fn Context(comptime config: Config) type {
             frame.held.store(true, .release);
             self.current = null;
             return frame;
+        }
+
+        fn forgetAskedInputQueries(self: *Self) void {
+            self.memory.input_queries.count = 0;
+            self.memory.input_queries.unrecorded = 0;
+        }
+
+        /// Names the asked ids whose elements this frame declared without a
+        /// hit region.
+        fn reportSilentInputQueries(self: *Self, frame: *Frame) void {
+            const asked = &self.memory.input_queries;
+            const named = &frame.mutableFrameSlot().silent_input_queries;
+            frame.diagnostics.unchecked_input_queries = std.math.lossyCast(u8, asked.unrecorded);
+            for (asked.ids[0..asked.count]) |hash| {
+                const entry = self.memory.results.find(hash) orelse continue;
+                if (entry.region != interaction.no_region) continue;
+                frame.diagnostics.silent_input_queries +|= 1;
+                if (named.count < named.ids.len) {
+                    named.ids[named.count] = hash;
+                    named.count += 1;
+                }
+            }
         }
 
         fn panicOnSweepFailure(frame: *const Frame, failure: sweeps.SweepFailure) noreturn {
@@ -3264,6 +3331,7 @@ pub fn Context(comptime config: Config) type {
         /// ```
         pub fn manipulation(self: *const Self, element_id: Id) ?input.Manipulation {
             comptime requireFeature(.gestures, "manipulation()");
+            self.noteInputQuery(element_id);
             if (element_id.isNone()) return null;
             return self.memory.input.manipulationOf(element_id.hash);
         }
@@ -3272,6 +3340,7 @@ pub fn Context(comptime config: Config) type {
         /// `.gestures.double_tap`, whose single taps are clicked late.
         pub fn doubleTapped(self: *const Self, element_id: Id) bool {
             comptime requireFeature(.gestures, "doubleTapped()");
+            self.noteInputQuery(element_id);
             return !element_id.isNone() and self.memory.input.isDoubleTapped(element_id.hash);
         }
 
@@ -3375,10 +3444,28 @@ pub fn Context(comptime config: Config) type {
             return null;
         }
 
+        /// Remembers an asked id for the end of the frame, unless the previous
+        /// frame showed its element with a hit region.
+        inline fn noteInputQuery(self: *const Self, element_id: Id) void {
+            if (comptime options.debug) {
+                if (element_id.isNone()) return;
+                if (self.memory.results.find(element_id.hash)) |entry| if (entry.region != interaction.no_region) return;
+                const asked = &self.memory.input_queries;
+                if (std.mem.indexOfScalar(u64, asked.ids[0..asked.count], element_id.hash) != null) return;
+                if (asked.count == asked.ids.len) {
+                    asked.unrecorded +|= 1;
+                    return;
+                }
+                asked.ids[asked.count] = element_id.hash;
+                asked.count += 1;
+            }
+        }
+
         /// The user asked for the element's context menu this frame: a
         /// right click on it, the menu key while it is focused, or, if it
         /// declares `.gestures.long_press`, a press held still on it.
         pub fn contextRequested(self: *const Self, element_id: Id) bool {
+            self.noteInputQuery(element_id);
             return !element_id.isNone() and self.memory.input.isContextRequested(element_id.hash);
         }
 
@@ -3447,12 +3534,14 @@ pub fn Context(comptime config: Config) type {
 
         /// A primary press that began on this element is still down.
         pub fn pressed(self: *const Self, element_id: Id) bool {
+            self.noteInputQuery(element_id);
             return !element_id.isNone() and self.memory.input.isPressed(element_id.hash);
         }
 
         /// A primary click on this element this frame: by a pointer, Enter or
         /// Space while focused, or an `invoke` action.
         pub fn clicked(self: *const Self, element_id: Id) bool {
+            self.noteInputQuery(element_id);
             return !element_id.isNone() and self.memory.input.isClicked(element_id.hash);
         }
 
@@ -3465,6 +3554,7 @@ pub fn Context(comptime config: Config) type {
         /// }
         /// ```
         pub fn click(self: *const Self, element_id: Id) ?input.Click {
+            self.noteInputQuery(element_id);
             if (element_id.isNone()) return null;
             return self.memory.input.clickOf(element_id.hash);
         }

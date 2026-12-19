@@ -689,3 +689,44 @@ test "driven over the Documents view, the inspector lists its tree and shows the
     try expectLine(lines, "decoration.background = #34344aff");
     try expectLine(lines, "          text \"Document 6\" 100x20");
 }
+
+const silent_id: zui.Id = .of("silent");
+
+const Asking = struct {
+    inspector: Inspector = .{},
+
+    fn declare(asking: *Asking, ui: *Ui) void {
+        ui.box(.{ .id = silent_id, .layout = .{ .sizing = .{ .width = .fixed(20), .height = .fixed(20) } } });
+        ui.box(.{ .id = .of("live"), .interactive = true });
+        _ = ui.clicked(silent_id);
+        _ = ui.contextRequested(silent_id);
+        _ = ui.clicked(.of("live"));
+        asking.inspector.declare(ui);
+    }
+};
+
+test "an id asked about with no hit region is named, once, in the panel" {
+    if (@FieldType(zui.Diagnostics, "silent_input_queries") == void) return error.SkipZigTest;
+    const asking = try testing.allocator.create(Asking);
+    defer testing.allocator.destroy(asking);
+    asking.* = .{};
+    var text: Text = .{};
+    var ui = try Ui.init(testing.allocator, testing.io, &text);
+    defer ui.deinit(testing.allocator);
+    var driver: Driver = .{ .ui = &ui };
+
+    const ended = try driver.frame(asking, Asking.declare, &.{});
+    asking.inspector.observe(ended, null);
+    try testing.expectEqual(@as(u8, 1), asking.inspector.diagnostics.silent_input_queries);
+
+    const shown = try driver.frame(asking, Asking.declare, &.{});
+    var buffer: [64][]const u8 = undefined;
+    const lines = panelLines(shown, &buffer);
+    try expectLine(lines, "1 queried ids declare nothing that gives them a hit region, so each query answers false");
+    try expectLine(lines, "  asked about, with no hit region: " ++ comptime labelOf(silent_id, "silent"));
+    var named: usize = 0;
+    for (lines) |line| {
+        if (std.mem.startsWith(u8, line, "  asked about, with no hit region")) named += 1;
+    }
+    try testing.expectEqual(@as(usize, 1), named);
+}

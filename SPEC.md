@@ -231,7 +231,7 @@ third-party library it binds, never another part of zui.
 
 | Option | Default | Effect |
 |---|---|---|
-| `-Dzui-debug=bool` | `false` | `Id.of` keeps its name, so panics and diagnostics name elements. Off, those paths are never analyzed. It is a build option, not a `Config` field, because ids are created outside any `Context`. |
+| `-Dzui-debug=bool` | `false` | `Id.of` keeps its name, so panics and diagnostics name elements, and each frame reports the input queries (§11.3) asked of an element with no hit region. Off, those paths are never analyzed. It is a build option, not a `Config` field, because ids are created outside any `Context`. |
 | `-Dzui-profile=bool` | `false` | `zui_profile` collects (§19.12): its `Tracer` records zones, `zone(@src())` and `mark` record the application's, and `zui_app` writes a trace. Off, `zui_profile.Tracer` is `void` and every call compiles to nothing. |
 | `-Dzui-agent=bool` *(planned: stage 29)* | `true` in Debug, `false` in the release modes | `zui_agent` builds (§19.14): `zui_app` attaches an agent when the run asks (`--agent`, `ZUI_AGENT`), and ids keep their names as with `-Dzui-debug`. Off, nothing of `zui_agent` is analyzed and `zui_app` opens no channel, so a release build reaches agents only through `zui_assist`'s grants. |
 | `-Dzui-stats=off\|basic\|detailed` *(planned: `32-stats:05-collection`)* | `off` | `zui_app` writes each frame's statistics into a ring of shared memory that the viewer `zui-stats` reads (§19.18): `basic` what `zui_app` knows of the frame, `detailed` also each zone's time and the renderer's statistics. Off, nothing of them is compiled. |
@@ -2646,6 +2646,20 @@ Queries that merge devices into what the user meant:
 which has no up or left. Only `doubleTapped` and `manipulation` need
 `features.gestures`; the others come from keys and buttons too, so a
 long press is the only part of `contextRequested` the feature adds.
+
+An element has a hit region only when it declares interaction, focus,
+gestures, scrolling, `disabled` or pointer capture; a query about any
+other answers false forever. With `-Dzui-debug`, `clicked`, `pressed`,
+`click`, `contextRequested`, `doubleTapped` and `manipulation` record
+the id they were asked about, in memory fixed at `init`, and at the end
+of the frame each recorded id whose element was declared that frame
+without a hit region is counted once in
+`Diagnostics.silent_input_queries` and listed by
+`Frame.silentInputQueryIds`, which `zui_debug`'s panel names. It is not
+a failure: `ok` and `check` ignore it. Ids past the record's capacity
+are counted in `Diagnostics.unchecked_input_queries` and not checked
+(§17.2). Without `-Dzui-debug` both fields are `void` and the queries do
+nothing more.
 
 ### 11.4 Gestures
 
@@ -6351,6 +6365,11 @@ Each "reported" above is a `Diagnostics` field that `check()` turns into
 an error (§6.5): `error.UnbalancedTree` for an unbalanced tree and
 `error.DuplicateId` for a duplicate id.
 
+An application that asks `clicked`, `contextRequested` or another input
+query (§11.3) about an element that declares nothing giving it a hit
+region gets false forever. With `-Dzui-debug` this is not silent: the
+frame counts it in `Diagnostics.silent_input_queries` and names the ids.
+
 ### 17.2 Limits
 
 Elements, depth, text bytes, commands, path points and paths, service
@@ -6367,6 +6386,11 @@ source capacities all fail the same way:
    needed, and the id where it first happened.
 3. `frame.diagnostics.check()` returns `error.CapacityExceeded` for
    applications that want to stop; `zui_app` logs it once per limit.
+
+The record of ids that input queries asked about (§11.3), kept with
+`-Dzui-debug`, holds 256 ids a frame. Past it, the queries are counted
+in `Diagnostics.unchecked_input_queries`, not checked, and nothing is
+corrupted.
 
 ---
 

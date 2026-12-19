@@ -587,7 +587,13 @@ scope ids under a parent so two dropdowns' options never collide,
 target, and `.dynamic` hashes a runtime string. `zui.ids` builds a
 struct of ids and fails to compile on a repeated name or a hash
 collision. Build with `-Dzui-debug=true` and duplicate-id panics name
-the element.
+the element. With it, a frame also counts the ids you asked `clicked`,
+`pressed`, `click`, `contextRequested`, `doubleTapped` or `manipulation`
+about whose elements declare nothing that gives them a hit region, so
+the query can only answer false:
+`frame.diagnostics.silent_input_queries` is their number and
+`frame.silentInputQueryIds()` lists them, and the inspector panel names
+them.
 
 `src/ui/ids.zig`
 

@@ -1216,3 +1216,70 @@ test "a composition lasts until it ends, is committed or focus moves, and a host
     try testing.expectEqual(@as(?zui.Composition, null), ui.composition());
     _ = try harness.end();
 }
+
+const silent_id: zui.Id = .of("silent");
+const live_id: zui.Id = .of("live");
+
+fn askAboutBoth(ui: *Ui) void {
+    ui.open(.{});
+    ui.box(.{ .id = silent_id, .layout = .{ .sizing = .{ .width = .fixed(100), .height = .fixed(40) } } });
+    ui.box(.{ .id = live_id, .interactive = true, .layout = .{ .sizing = .{ .width = .fixed(100), .height = .fixed(40) } } });
+    ui.close();
+    inline for (.{ silent_id, live_id }) |asked| {
+        _ = ui.clicked(asked);
+        _ = ui.contextRequested(asked);
+    }
+}
+
+test "asking clicked or contextRequested of an element with no hit region names it in the frame's diagnostics" {
+    if (@FieldType(zui.Diagnostics, "silent_input_queries") == void) return error.SkipZigTest;
+    var harness: Harness = .{};
+    try harness.init();
+    defer harness.deinit();
+
+    askAboutBoth(harness.begin());
+    const first = try harness.end();
+    try testing.expectEqual(@as(u8, 1), first.diagnostics.silent_input_queries);
+    try testing.expectEqualSlices(u64, &.{silent_id.hash}, first.silentInputQueryIds());
+    try testing.expect(first.diagnostics.ok());
+
+    askAboutBoth(harness.begin());
+    const second = try harness.end();
+    try testing.expectEqual(@as(u8, 1), second.diagnostics.silent_input_queries);
+    try testing.expectEqualSlices(u64, &.{silent_id.hash}, second.silentInputQueryIds());
+}
+
+test "asking input queries only of elements with a hit region reports nothing" {
+    if (@FieldType(zui.Diagnostics, "silent_input_queries") == void) return error.SkipZigTest;
+    var harness: Harness = .{};
+    try harness.init();
+    defer harness.deinit();
+
+    for (0..2) |_| {
+        const ui = harness.begin();
+        ui.open(.{});
+        ui.box(.{ .id = live_id, .interactive = true });
+        ui.box(.{ .id = silent_id, .disabled = true });
+        ui.close();
+        _ = ui.clicked(live_id);
+        _ = ui.pressed(live_id);
+        _ = ui.contextRequested(silent_id);
+        _ = ui.clicked(.of("not declared"));
+        const frame = try harness.end();
+        try testing.expectEqual(@as(u8, 0), frame.diagnostics.silent_input_queries);
+        try testing.expectEqual(@as(usize, 0), frame.silentInputQueryIds().len);
+    }
+}
+
+test "a frame that asks about more ids than the record holds counts those it left unchecked" {
+    if (@FieldType(zui.Diagnostics, "silent_input_queries") == void) return error.SkipZigTest;
+    var harness: Harness = .{};
+    try harness.init();
+    defer harness.deinit();
+
+    const ui = harness.begin();
+    for (0..300) |index| _ = ui.clicked(.indexed("hidden", @intCast(index)));
+    const frame = try harness.end();
+    try testing.expectEqual(@as(u8, 44), frame.diagnostics.unchecked_input_queries);
+    try testing.expectEqual(@as(u8, 0), frame.diagnostics.silent_input_queries);
+}

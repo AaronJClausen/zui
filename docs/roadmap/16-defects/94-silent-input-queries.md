@@ -32,4 +32,23 @@ says so, naming the id.
 
 **Spec.** §9, §17.2.
 
-**Status.** Not started.
+**Status.** Built; the owner's look and `counts` remain. With
+`-Dzui-debug`, `clicked`, `pressed`, `click`, `contextRequested`,
+`doubleTapped` and `manipulation` record the id asked about (unless the
+previous frame showed it with a hit region) in a 256-id record in
+`Memory`; at the end of `endFrame`, each recorded id whose element this
+frame's results show without a hit region is counted in
+`Diagnostics.silent_input_queries` and named in
+`Frame.silentInputQueryIds` (16 kept), which the `zui_debug` panel
+prints. Ids past the record are counted in
+`Diagnostics.unchecked_input_queries`. Not a failure: `ok` and `check`
+ignore both. Both fields are `void`, the record and lists zero-size and
+the recording an empty inline function without `-Dzui-debug`, so
+`counts` should not move; the orchestrator runs it. `hovered`, `dropped`
+and `draggedOver` are left out on purpose: they answer for an element
+through interactive descendants. Tested with `-Dzui-debug=true` and
+without (the tests skip): `core/src/tests/interaction.zig` (named, none
+for a region, overflow) and `core/zui_debug/tests.zig` (the panel);
+`zig build check` passes with and without. SPEC.md's input queries are
+§11.3 (the item's "§9" is the text chapter): it is now in §11.3, §17.1,
+§17.2 and the option table; `docs/feature-tour.*` note it under ids.

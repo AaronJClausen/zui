@@ -220,6 +220,7 @@ pub fn Inspector(comptime Ui: type) type {
         const CustomData = @FieldType(Ui.ElementContent, "custom");
         const DeclaredStream = @FieldType(Ui.ElementContent, "stream");
         const has_debug_names = DebugName != void;
+        const checks_input_queries = @FieldType(zui.Diagnostics, "silent_input_queries") != void;
         const Tracer = Ui.features.Tracer;
         /// Whether the context's tracer is a `ZoneTimer`.
         pub const times_zones = timesZones(Tracer);
@@ -313,6 +314,8 @@ pub fn Inspector(comptime Ui: type) type {
         hovered: ?Hovered = null,
         hovered_row: ?u32 = null,
         diagnostics: zui.Diagnostics = .{},
+        silent_input_query_ids: [if (checks_input_queries) Ui.silent_input_ids_kept else 0]u64 = undefined,
+        silent_input_query_id_count: u8 = 0,
         run_report_storage: [max_run_report_bytes]u8 = undefined,
         run_report_len: u16 = 0,
         zone_history: ZoneHistoryIfTimed = if (times_zones) .{} else {},
@@ -345,6 +348,11 @@ pub fn Inspector(comptime Ui: type) type {
         /// the thread that ran the frame and before the next `beginFrame`.
         pub fn observe(self: *Self, frame: *const Ui.Frame, pointer: ?[2]f32) void {
             self.diagnostics = frame.diagnostics;
+            if (checks_input_queries) {
+                const silent = frame.silentInputQueryIds();
+                @memcpy(self.silent_input_query_ids[0..silent.len], silent);
+                self.silent_input_query_id_count = @intCast(silent.len);
+            }
             if (times_zones) self.zone_history.record(Tracer.frameTimes());
             const panel_index = frame.lookup(self.panel_id.hash);
             const panel_rect: ?zui.Rect = if (panel_index) |index| frame.inspect(index).rect else null;
@@ -572,6 +580,15 @@ pub fn Inspector(comptime Ui: type) type {
             if (diagnostics.unbalanced) self.line(ui, "open and close are unbalanced", .{});
             if (diagnostics.refused_publishes != 0) {
                 self.line(ui, "{d} publishes refused, first by Sources.{s}", .{ diagnostics.refused_publishes, diagnostics.first_refusing_source });
+            }
+            if (checks_input_queries) {
+                if (diagnostics.silent_input_queries != 0) {
+                    self.line(ui, "{d} queried ids declare nothing that gives them a hit region, so each query answers false", .{diagnostics.silent_input_queries});
+                }
+                for (self.silent_input_query_ids[0..self.silent_input_query_id_count]) |id| self.line(ui, "  asked about, with no hit region: {f}", .{self.elementName(id)});
+                if (diagnostics.unchecked_input_queries != 0) {
+                    self.line(ui, "{d} more queried ids did not fit the record, so went unchecked", .{diagnostics.unchecked_input_queries});
+                }
             }
             if (diagnostics.ok()) self.line(ui, "every limit held", .{});
         }
