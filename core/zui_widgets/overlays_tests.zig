@@ -1441,20 +1441,24 @@ const ConcentricScreen = struct {
     }
 };
 
+fn drawnShapeOf(frame: *const NestingUi.Frame, index: NestingUi.Index, shape: zui.CornerShape) zui.CornerShape {
+    return shape.drawnAt(frame.drawnCornerRadius(index), frame.inspect(index).rect);
+}
+
 fn commandOf(frame: *const NestingUi.Frame, id: zui.Id, comptime payload: std.meta.Tag(NestingUi.RenderCommand.Payload)) ?NestingUi.RenderCommand {
     for (frame.commands()) |command| if (command.id == id.hash and command.payload == payload) return command;
     return null;
 }
 
-/// The gap between two top-left corners at their 45° point, which equals
-/// the gap along their sides when they are concentric. A square inner
-/// corner has no curve to keep a gap along, and leads nothing.
-fn expectConcentricAtTopLeft(outer: zui.Rect, outer_radius: f32, inner: zui.Rect, inner_radius: f32, shape: zui.CornerShape) !void {
+/// The gap between two top-left corners at their 45° point, each in the
+/// shape it is drawn in, which equals the gap along their sides when they
+/// are concentric. A square inner corner has no curve to keep a gap along,
+/// and leads nothing.
+fn expectConcentricAtTopLeft(outer: zui.Rect, outer_radius: f32, outer_shape: zui.CornerShape, inner: zui.Rect, inner_radius: f32, inner_shape: zui.CornerShape) !void {
     const across = inner.x - outer.x;
     try testing.expectApproxEqAbs(across, inner.y - outer.y, 0.01);
     if (inner_radius == 0) return;
-    const reach = shape.insetAtDiagonal();
-    const diagonal_gap = (across + inner_radius * reach - outer_radius * reach) * std.math.sqrt2;
+    const diagonal_gap = (across + inner_radius * inner_shape.insetAtDiagonal() - outer_radius * outer_shape.insetAtDiagonal()) * std.math.sqrt2;
     try testing.expectApproxEqAbs(across, diagonal_gap, 0.5);
 }
 
@@ -1488,17 +1492,16 @@ test "each nested pair keeps the gap at its corner's 45° point that its sides k
         const item_index = frame.lookup(first_item.hash).?;
         const panel_rect = frame.inspect(panel_index).rect;
         try testing.expectEqual(panel.payload.rectangle.corner_radius, frame.drawnCornerRadius(panel_index));
-        try expectConcentricAtTopLeft(panel_rect, frame.drawnCornerRadius(panel_index).top_left, frame.inspect(item_index).rect, frame.drawnCornerRadius(item_index).top_left, shape);
+        const panel_shape = panel.payload.rectangle.corner_shape;
+        try testing.expectEqual(shape.drawnAt(frame.drawnCornerRadius(panel_index), panel_rect), panel_shape);
+        try expectConcentricAtTopLeft(panel_rect, frame.drawnCornerRadius(panel_index).top_left, panel_shape, frame.inspect(item_index).rect, frame.drawnCornerRadius(item_index).top_left, drawnShapeOf(frame, item_index, shape));
 
         const ring = commandOf(frame, first_item, .border).?;
-        const ring_radius = ring.payload.border.corner_radius.top_left;
-        // A pill's ring grows by more than its gap in `continuous`, past
-        // half its side, and is clamped: a full-radius part's own case.
-        if (ring_radius < @min(ring.bounds.width, ring.bounds.height) / 2 - 0.01) try expectConcentricAtTopLeft(panel.bounds, panel.payload.rectangle.corner_radius.top_left, ring.bounds, ring.payload.border.corner_radius.top_left, shape);
+        try expectConcentricAtTopLeft(panel.bounds, panel.payload.rectangle.corner_radius.top_left, panel_shape, ring.bounds, ring.payload.border.corner_radius.top_left, ring.payload.border.corner_shape);
 
         const card_index = frame.lookup(ConcentricScreen.card.hash).?;
         const button_index = frame.lookup(ConcentricScreen.first_button.hash).?;
-        try expectConcentricAtTopLeft(frame.inspect(card_index).rect, frame.drawnCornerRadius(card_index).top_left, frame.inspect(button_index).rect, frame.drawnCornerRadius(button_index).top_left, shape);
+        try expectConcentricAtTopLeft(frame.inspect(card_index).rect, frame.drawnCornerRadius(card_index).top_left, drawnShapeOf(frame, card_index, shape), frame.inspect(button_index).rect, frame.drawnCornerRadius(button_index).top_left, drawnShapeOf(frame, button_index, shape));
     };
 }
 

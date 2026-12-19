@@ -1646,7 +1646,6 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
         fn radioCircle(skin: *const Skin, designed: Designed.Part, ring_width: f32, state: zui.WidgetState) Style(Ui) {
             const side = skin.checkboxSide();
             var circle = sized(skin.styled(designed, state), @splat(side));
-            if (circle.corner_radius.top_left >= side / 2) circle.corner_shape = .round;
             if (circle.border) |*border| border.widths = .all(ring_width);
             return circle;
         }

@@ -1479,7 +1479,7 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
                     .material_batch, .backdrop_blur_batch, .stream_hole_batch => try pass.addPrimitiveAlone(bounds, placement),
                 } orelse return;
                 record.rectangle = .{
-                    .header = pass.header(.rectangle, pass.cornerShape(corner_shape, radii), .solid),
+                    .header = pass.header(.rectangle, pass.cornerShape(corner_shape, radii, bounds), .solid),
                     .bounds = bounds,
                     .radii = radii,
                     .edge = .{ .border_widths = @splat(0) },
@@ -1502,7 +1502,7 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
                 const radii = pass.pixelRadii(border.corner_radius, bounds);
                 const record = try pass.addPrimitive(bounds) orelse return;
                 record.rectangle = .{
-                    .header = pass.header(.rectangle, pass.cornerShape(zui.cornerShapeOf(border), radii), .solid),
+                    .header = pass.header(.rectangle, pass.cornerShape(zui.cornerShapeOf(border), radii, bounds), .solid),
                     .bounds = bounds,
                     .radii = radii,
                     .edge = .{ .border_widths = widths },
@@ -1526,7 +1526,7 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
                 const start: f32 = if (length == 0) 0.5 else clampedCoordinate(0.5 - (step[0] * centre[0] + step[1] * centre[1]));
                 const record = try pass.addPrimitive(bounds) orelse return;
                 record.rectangle = .{
-                    .header = pass.header(.rectangle, pass.cornerShape(zui.cornerShapeOf(gradient), radii), .linear_gradient),
+                    .header = pass.header(.rectangle, pass.cornerShape(zui.cornerShapeOf(gradient), radii, bounds), .linear_gradient),
                     .bounds = bounds,
                     .radii = radii,
                     .edge = .{ .gradient = .{ step[0], step[1], start, 0 } },
@@ -1544,7 +1544,7 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
                 const offset: [2]f32 = .{ clampedCoordinate(shadow.offset[0] * pass.pixels_per_unit), clampedCoordinate(shadow.offset[1] * pass.pixels_per_unit) };
                 const bounds = boundsOf(.{ caster[0] + offset[0] - spread, caster[1] + offset[1] - spread, caster[2] + offset[0] + spread, caster[3] + offset[1] + spread }) orelse return pass.cull();
                 const declared_radii = pass.pixelRadii(shadow.corner_radius, caster);
-                const corner_shape = pass.cornerShape(zui.cornerShapeOf(shadow), declared_radii);
+                const corner_shape = pass.cornerShape(zui.cornerShapeOf(shadow), declared_radii, caster);
                 const growth = spread * (if (corner_shape == .chamfer) chamfer_inset else 1);
                 var radii: [4]f32 = undefined;
                 const half_shorter = @min(bounds[2] - bounds[0], bounds[3] - bounds[1]) * 0.5;
@@ -1570,7 +1570,7 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
                 const texture = try pass.textureOf(.{ .image = image.handle });
                 const record = try pass.addTexturedPrimitive(texture);
                 const drawn = &zeroed(record).image;
-                drawn.header = pass.header(.image, pass.cornerShape(zui.cornerShapeOf(image), radii), .solid);
+                drawn.header = pass.header(.image, pass.cornerShape(zui.cornerShapeOf(image), radii, bounds), .solid);
                 drawn.bounds = bounds;
                 drawn.radii = radii;
                 drawn.source = .{ 0, 0, 1, 1 };
@@ -1598,7 +1598,7 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
                 const radii = pass.pixelRadii(stream.corner_radius, bounds);
                 const texture = try pass.textureOf(.{ .stream = stream.id });
                 const drawn = &zeroed(try pass.addTexturedPrimitive(texture)).image;
-                drawn.header = pass.header(.image, pass.cornerShape(zui.cornerShapeOf(stream), radii), .solid);
+                drawn.header = pass.header(.image, pass.cornerShape(zui.cornerShapeOf(stream), radii, bounds), .solid);
                 drawn.bounds = bounds;
                 drawn.radii = radii;
                 drawn.source = .{ 0, 0, 1, 1 };
@@ -2016,7 +2016,10 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
                 };
             }
 
-            fn cornerShape(pass: *Pass, corner_shape: zui.CornerShape, radii: [4]f32) zui.CornerShape {
+            /// `round` for a circle or a capsule, as emission draws it, then
+            /// what the device draws.
+            fn cornerShape(pass: *Pass, declared: zui.CornerShape, radii: [4]f32, bounds: [4]f32) zui.CornerShape {
+                const corner_shape = declared.drawnAtRadii(radii, @min(bounds[2] - bounds[0], bounds[3] - bounds[1]));
                 if (pass.device.corner_shapes.contains(corner_shape)) return corner_shape;
                 if (!std.mem.allEqual(f32, &radii, 0)) pass.builder.diagnostics.lower(.corner_shape);
                 return .round;

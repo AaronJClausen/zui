@@ -43,4 +43,32 @@ round all the way has none left to smooth.
 
 **Spec.** §18.2, §18.7.
 
-**Status.** Not started.
+**Status.** Built; the owner's look and `counts` remain. One rule,
+`CornerShape.drawnAt(radius, bounds)` in `core/src/style.zig`: a part
+whose every corner that is not square reaches half its shorter side is
+drawn `round`, otherwise its own shape. Emission applies it in
+`cornersIn`, and the scene builder in `draw/` in `cornerShape`, so every
+renderer agrees; a circle in a shape the renderer lacks is no longer
+reported lowered. `radioCircle`'s own exception is gone. It decides
+before nesting: a ring follows the shape its element is drawn in, so a
+pill's focus ring is round and grows by 1 per unit, not 1.84, and is no
+longer clamped; a ring around a part that is not full keeps its shape
+even where it is clamped, which drawing it round would bring onto the
+part at 45°. A part enclosing a round child, or nested in a round
+parent, takes the radius that keeps the gap at 45° across the two
+shapes, `CornerShape.radiusAround` and `radiusWithin` (the same as
+`radiusPerGap` when the shapes agree); SPEC.md §18.7 says both. The
+concentric sweep in `core/zui_widgets/overlays_tests.zig` now checks the
+ring at every corner size, against the shapes each part is drawn in,
+with no skip. Tested by "every indicator and bubble part is drawn round
+…" (`core/zui_widgets/tests.zig`: 10 or more full parts in a
+`continuous` and a `chamfer` design, fill and ring, and a button keeping
+its shape) and three tests in `core/src/tests/corners.zig`; the
+slider-tick and radio tests now expect the design's shape in the style
+and `round` in the commands. The test card's scrollbar thumb, slider
+track and thumb are now round: its reference images and text snapshots
+of all six scenes are approved again, in a commit of their own, for the
+owner to approve. A `continuous` border's inner edge, which `draw/`
+still shrinks by one unit per unit of width, does not reach full-radius
+parts, which are drawn `round` now. The review's permutations of the
+indicator and bubble parts are the owner's to judge.

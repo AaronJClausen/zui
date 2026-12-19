@@ -7460,6 +7460,20 @@ pub const SpacingTable = struct {
 - **Emission clamps** each corner to half the element's shorter side, so
   `bubble` is any radius that large.
 
+- **A fully round part is round.** A part whose every corner that is not
+  square reaches half its shorter side is drawn `round`, whatever its
+  shape: a square part is a circle and a long one a capsule, since a
+  `continuous` corner smooths a corner and a `chamfer` cuts one, and
+  such a part has none left. `CornerShape.drawnAt(radius, bounds)` says
+  which shape a part is drawn in, and emission and the drawing stage
+  both apply it, so every renderer agrees, and a shape a renderer does
+  not draw is not lowered there. It decides before nesting: a ring
+  around a round part, and a part nested in or around one, follow it as
+  `round`. A ring keeps its element's shape otherwise, even where it
+  grows past half its own side and is clamped. A part whose four corners
+  are not all full, such as one with a single small corner, keeps its
+  shape.
+
 - **Nested corners are concentric.** A part inside a rounded part keeps
   the same gap to it all the way round the corner. Across a gap g, a
   corner's radius changes by g × its family's factor,
@@ -7470,7 +7484,10 @@ pub const SpacingTable = struct {
   offsets are curves of their own family, and at 45° for `continuous`,
   whose offset is not a superellipse. A ring, a border with an `offset`,
   follows its element's corners by the same factor, and a square corner
-  stays square.
+  stays square. Across corners of two shapes, as around a round part in
+  a `continuous` design, the outer radius is (g × (1 − 1/√2) + r × the
+  inner shape's inset at 45°) ÷ the outer's, `CornerShape.radiusAround`,
+  and inward `CornerShape.radiusWithin`, which keep the same gap at 45°.
 
 - **The corner size is a target.** A role's `CornerSize` is the radius
   the innermost parts take: a control, a list's item, a chip, a focus

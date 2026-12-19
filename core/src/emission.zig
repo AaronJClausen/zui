@@ -1066,19 +1066,23 @@ fn Emitter(comptime Ui: type) type {
             self.drawn_corner_radii[element] = declared.clampedTo(self.snapElement(element, bounds));
         }
 
-        /// A child's corners before it is drawn. One that follows its parent
-        /// counts as its `minimum`, which is what following its enclosing
-        /// parent gives it back.
-        fn cornersAhead(self: *const Self, child: Ui.Index, decoration: *const Ui.Decoration) style.CornerRadius {
+        const ShapedCorners = struct { radius: style.CornerRadius, shape: style.CornerShape };
+
+        /// A child's corners before it is drawn, and the shape they are drawn
+        /// in. One that follows its parent counts as its `minimum`, which is
+        /// what following its enclosing parent gives it back.
+        fn cornersAhead(self: *const Self, child: Ui.Index, decoration: *const Ui.Decoration) ShapedCorners {
             const bounds = self.rectOf(child);
             const declared = if (decoration.nestedCornersOf()) |nested| switch (nested.lead) {
                 .parent => style.CornerRadius.all(nested.minimum),
                 .children => self.enclosingCornerRadius(child, bounds, decoration),
             } else decoration.corner_radius;
-            return declared.clampedTo(self.snapElement(child, bounds));
+            const snapped = self.snapElement(child, bounds);
+            const clamped = declared.clampedTo(snapped);
+            return .{ .radius = clamped, .shape = decoration.corner_shape.drawnAt(clamped, snapped) };
         }
 
-        const Lead = struct { radius: f32, gap: f32, through: Ui.Index };
+        const Lead = struct { radius: f32, shape: style.CornerShape, gap: f32, through: Ui.Index };
         const corner_tolerance = 0.5;
 
         /// Each corner around the child that leads it plus the gap, or the
@@ -1092,7 +1096,7 @@ fn Emitter(comptime Ui: type) type {
             for (&radii, &leading_children, 0..) |*radius, *leading_child, corner| {
                 if (radius.* == 0) continue;
                 const lead = self.leadAt(element, bounds, corner) orelse continue;
-                radius.* = lead.radius + lead.gap * shape.radiusPerGap();
+                radius.* = shape.radiusAround(lead.shape, lead.radius, lead.gap);
                 leading_child.* = lead.through;
             }
             var children = frame.children(element);
@@ -1134,8 +1138,9 @@ fn Emitter(comptime Ui: type) type {
                 if (nearest == Ui.none_index or nearest_gap > reach + corner_tolerance) return null;
                 if (through == Ui.none_index) through = nearest;
                 if (frame.decorationOf(nearest)) |decoration| {
-                    const radius = cornerRadii(self.cornersAhead(nearest, decoration))[corner];
-                    return if (radius > 0) .{ .radius = radius, .gap = @max(nearest_gap, 0), .through = through } else null;
+                    const ahead = self.cornersAhead(nearest, decoration);
+                    const radius = cornerRadii(ahead.radius)[corner];
+                    return if (radius > 0) .{ .radius = radius, .shape = ahead.shape, .gap = @max(nearest_gap, 0), .through = through } else null;
                 }
                 if (frame.subtree_end[nearest] == nearest + 1) return null;
                 container = nearest;
@@ -1174,31 +1179,40 @@ fn Emitter(comptime Ui: type) type {
             if (ancestor == Ui.root_index) return .all(nested.minimum);
             const outer = self.rectOf(ancestor);
             const outer_radius = self.drawn_corner_radii[ancestor];
+            const outer_shape = frame.decorationOf(ancestor).?.corner_shape.drawnAt(outer_radius, self.snapElement(ancestor, outer));
             const left = bounds.x - outer.x;
             const top = bounds.y - outer.y;
             const right = (outer.x + outer.width) - (bounds.x + bounds.width);
             const bottom = (outer.y + outer.height) - (bounds.y + bounds.height);
-            const radius_lost_per_inset = shape.radiusPerGap();
             return .{
-                .top_left = concentricRadius(outer_radius.top_left, @max(left, top), radius_lost_per_inset, nested.minimum),
-                .top_right = concentricRadius(outer_radius.top_right, @max(right, top), radius_lost_per_inset, nested.minimum),
-                .bottom_left = concentricRadius(outer_radius.bottom_left, @max(left, bottom), radius_lost_per_inset, nested.minimum),
-                .bottom_right = concentricRadius(outer_radius.bottom_right, @max(right, bottom), radius_lost_per_inset, nested.minimum),
+                .top_left = concentricRadius(shape, outer_shape, outer_radius.top_left, @max(left, top), nested.minimum),
+                .top_right = concentricRadius(shape, outer_shape, outer_radius.top_right, @max(right, top), nested.minimum),
+                .bottom_left = concentricRadius(shape, outer_shape, outer_radius.bottom_left, @max(left, bottom), nested.minimum),
+                .bottom_right = concentricRadius(shape, outer_shape, outer_radius.bottom_right, @max(right, bottom), nested.minimum),
             };
         }
 
-        fn concentricRadius(outer_radius: f32, inset: f32, radius_lost_per_inset: f32, minimum: f32) f32 {
+        fn concentricRadius(shape: style.CornerShape, outer_shape: style.CornerShape, outer_radius: f32, inset: f32, minimum: f32) f32 {
             const inside_inset = @max(inset, 0);
             if (inside_inset > outer_radius) return minimum;
-            return @max(outer_radius - inside_inset * radius_lost_per_inset, minimum);
+            return @max(shape.radiusWithin(outer_shape, outer_radius, inside_inset), minimum);
         }
 
         /// Each radius at most half the shorter side of `snapped`, and the
-        /// shape round when the renderer does not draw it, which is
-        /// reported. Square corners have no shape to draw or lower.
+        /// shape round when every rounded corner reaches that, or when the
+        /// renderer does not draw it, which is reported. Square corners have no shape to draw or lower.
         inline fn cornersIn(self: *Self, snapped: style.Rect, radius: style.CornerRadius, shape: style.CornerShape) Corners {
             if (isSquare(radius)) return .square;
-            return .{ .radius = radius.clampedTo(snapped), .shape = self.drawnShape(shape) };
+            const clamped = radius.clampedTo(snapped);
+            return .{ .radius = clamped, .shape = self.drawnShape(shape.drawnAt(clamped, snapped)) };
+        }
+
+        /// A ring's corners keep the shape its element is drawn in, even
+        /// where a ring that grows faster than its gap is held to half its
+        /// side, so it never turns round around a part that is not.
+        inline fn ringCornersIn(self: *Self, snapped: style.Rect, radius: style.CornerRadius, element_shape: style.CornerShape) Corners {
+            if (isSquare(radius)) return .square;
+            return .{ .radius = radius.clampedTo(snapped), .shape = self.drawnShape(element_shape) };
         }
 
         /// By their bits, which tests all four in one instruction.
@@ -1847,8 +1861,11 @@ fn Emitter(comptime Ui: type) type {
             const snapped = if (offsets_border) grownBy(element_bounds, growth) else element_bounds;
             if (snapped.intersect(level.outer_clip).isEmpty()) return;
             const element_radius = self.cornerRadiusOf(element, found);
-            const radius = if (offsets_border) ringRadius(element_radius.clampedTo(element_bounds), growth, found.corner_shape) else element_radius;
-            const corners = self.cornersIn(snapped, radius, found.corner_shape);
+            const corners = if (offsets_border) ringed: {
+                const clamped = element_radius.clampedTo(element_bounds);
+                const element_shape = found.corner_shape.drawnAt(clamped, element_bounds);
+                break :ringed self.ringCornersIn(snapped, ringRadius(clamped, growth, element_shape), element_shape);
+            } else self.cornersIn(snapped, element_radius, found.corner_shape);
             const element_id = frame.element_id[element];
             const command: Ui.RenderCommand = .{ .bounds = snapped, .id = element_id, .z = level.z, .payload = .{ .border = .{
                 .color = self.commandColor(border.color),
@@ -1899,7 +1916,8 @@ fn Emitter(comptime Ui: type) type {
         }
 
         /// Each corner follows the element's at the ring's distance, by the
-        /// shape's `radiusPerGap`. Square corners stay square.
+        /// `radiusPerGap` of the shape the element is drawn in. Square
+        /// corners stay square.
         fn ringRadius(element_radius: style.CornerRadius, growth: style.Edges, shape: style.CornerShape) style.CornerRadius {
             const radius_per_growth = shape.radiusPerGap();
             return .{

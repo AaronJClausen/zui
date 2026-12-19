@@ -462,13 +462,14 @@ element's four corners `.continuous`, a superellipse that meets its
 sides with no break in curvature, or `.chamfer`, a 45° cut; an image
 takes `corner_shape` beside its `corner_radius`. Emission clamps each
 radius to half the element's shorter side, so `.all(1000)` makes a pill
-of any box. A renderer names the shapes it draws in `zui_corner_shapes`,
-always with `.round`, and `zui_app.contextConfig` carries them into
-`Config.corner_shapes`; only then do its commands carry `corner_shape`,
-so a context whose renderer draws round corners alone emits the same
-commands as before. A shape the renderer does not draw is drawn round,
-and `frame.diagnostics.lowered_corner_shapes` names it.
-`zui.cornerShapeOf(payload)` reads a command's shape either way.
+of any box, and draws such a part `round` whatever its shape: a circle
+or a capsule, never a squircle. A renderer names the shapes it draws in
+`zui_corner_shapes`, always with `.round`, and `zui_app.contextConfig`
+carries them into `Config.corner_shapes`; only then do its commands
+carry `corner_shape`, so a context whose renderer draws round corners
+alone emits the same commands as before. A shape the renderer does not
+draw is drawn round, and `frame.diagnostics.lowered_corner_shapes` names
+it. `zui.cornerShapeOf(payload)` reads a command's shape either way.
 `Tokens.look` gives each part its shape role's shape with its radius.
 
 `src/ui/albums.zig`

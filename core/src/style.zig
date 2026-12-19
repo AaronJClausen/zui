@@ -308,6 +308,46 @@ pub const CornerShape = enum(u8) {
         };
     }
 
+    /// The shape a part's corners are drawn in: `round` when every corner
+    /// that is not square reaches half the shorter side of `bounds`, as a
+    /// circle or a capsule has no corner left to smooth or cut, and this
+    /// shape otherwise.
+    pub fn drawnAt(shape: CornerShape, radius: CornerRadius, bounds: Rect) CornerShape {
+        return shape.drawnAtRadii(.{ radius.top_left, radius.top_right, radius.bottom_left, radius.bottom_right }, @min(bounds.width, bounds.height));
+    }
+
+    /// `drawnAt` for four radii, in any order, and the shorter side.
+    pub fn drawnAtRadii(shape: CornerShape, radii: [4]f32, shorter_side: f32) CornerShape {
+        if (shape == .round) return .round;
+        const Radii = @Vector(4, f32);
+        const corners: Radii = radii;
+        const square = corners == @as(Radii, @splat(0));
+        const full = corners >= @as(Radii, @splat(shorter_side * 0.5 - full_radius_tolerance));
+        const every_rounded_full = @reduce(.And, @select(bool, square, @as(@Vector(4, bool), @splat(true)), full));
+        return if (every_rounded_full and !@reduce(.And, square)) .round else shape;
+    }
+
+    /// Lets a radius computed to be half a side, a hair short of it after
+    /// rounding, still count as full.
+    const full_radius_tolerance = 0.01;
+
+    /// The radius of a corner of this shape `gap` outside a corner of
+    /// `inner`'s shape and radius, keeping the gap at their 45° points
+    /// that their sides keep. Of the same shape, that is
+    /// `inner_radius + gap * shape.radiusPerGap()`.
+    pub fn radiusAround(shape: CornerShape, inner: CornerShape, inner_radius: f32, gap: f32) f32 {
+        if (inner == shape) return inner_radius + gap * shape.radiusPerGap();
+        return (gap * CornerShape.round.insetAtDiagonal() + inner_radius * inner.insetAtDiagonal()) / shape.insetAtDiagonal();
+    }
+
+    /// The radius of a corner of this shape `gap` inside a corner of
+    /// `outer`'s shape and radius, keeping the gap at their 45° points
+    /// that their sides keep; negative when the corner is too far in.
+    pub fn radiusWithin(shape: CornerShape, outer: CornerShape, outer_radius: f32, gap: f32) f32 {
+        if (outer == shape) return outer_radius - gap * shape.radiusPerGap();
+        return (outer_radius * outer.insetAtDiagonal() - gap * CornerShape.round.insetAtDiagonal()) / shape.insetAtDiagonal();
+    }
+
     /// 2^-1/4: where |x|^4 + |y|^4 = 1 crosses the diagonal.
     const superellipse_diagonal = 0.8408964152537145;
 

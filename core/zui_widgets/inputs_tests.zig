@@ -2110,7 +2110,7 @@ const ShapedSteps = struct {
     }
 };
 
-test "a slider's ticks take the corners of the indicator shape, continuous or round" {
+test "a slider's ticks take the indicator's full corners, drawn round whether the shape is continuous or round" {
     inline for (.{ zui.CornerShape.continuous, zui.CornerShape.round }) |corner_shape| {
         const shaped_tokens = comptime shapedTokens(corner_shape);
         var fixture: Fixture(ShapedUi) = .{};
@@ -2126,7 +2126,7 @@ test "a slider's ticks take the corners of the indicator shape, continuous or ro
             const fill = command.payload.rectangle.color;
             if (!fill.eql(tick_colors.get(.on_accent)) and !fill.eql(tick_colors.get(.outline))) continue;
             ticks += 1;
-            try testing.expectEqual(corner_shape, command.payload.rectangle.corner_shape);
+            try testing.expectEqual(zui.CornerShape.round, command.payload.rectangle.corner_shape);
             try testing.expectEqual(zui.CornerRadius.all(@min(shaped_tokens.corner_radii.get(.indicator).top_left, 2)), command.payload.rectangle.corner_radius);
         }
         try testing.expectEqual(8, ticks);

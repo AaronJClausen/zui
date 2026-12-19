@@ -1180,7 +1180,7 @@ test "at no border width the design skin draws no muted edge, rim or divider, an
     try testing.expectEqual(zui.Edges.all(2), skin.zuiStyle(.checkbox_box, .idle, &.{}).focus_ring.?.widths);
 }
 
-test "a radio's ring and its dot are circles in the default design, as its indicator shape asks" {
+test "a radio's ring and its dot take the indicator's full radius in the design's shape, which draws them as circles" {
     var tokens: zui.design.Tokens(Ui, void) = .{};
     _ = zui_design.resolve(zui_design.default, .{ .theme = .dark }, &tokens);
     const skin: zui_widgets.DesignSkin(Ui) = .{ .tokens = &tokens };
@@ -1188,7 +1188,7 @@ test "a radio's ring and its dot are circles in the default design, as its indic
         for (std.enums.values(zui.WidgetState)) |state| {
             const style = skin.zuiStyle(part, state, &.{});
             try testing.expectEqual(zui.CornerRadius.all(zui_design.bubble_radius), style.corner_radius);
-            try testing.expectEqual(zui.CornerShape.round, style.corner_shape);
+            try testing.expectEqual(tokens.corner_shapes.get(.indicator), style.corner_shape);
         }
     }
 
@@ -1200,6 +1200,61 @@ test "a radio's ring and its dot are circles in the default design, as its indic
     const asked_for = sharp_skin.zuiStyle(.radio_circle, .idle, &.{});
     try testing.expectEqual(zui.CornerRadius.all(4), asked_for.corner_radius);
     try testing.expectEqual(zui.CornerShape.continuous, asked_for.corner_shape);
+}
+
+const ShapedUi = zui.Context(.{ .limits = .{ .max_elements = 16, .max_render_commands = 32 }, .Text = Text, .corner_shapes = .initFull() });
+
+/// The shapes of a part's fill and of its border, drawn at `size` with its
+/// style's corners.
+fn drawnShapes(ui: *ShapedUi, style: zui_widgets.Style(ShapedUi), size: [2]f32) !struct { fill: zui.CornerShape, ring: zui.CornerShape } {
+    ui.beginFrame(&.{ .params = .{ .now = .zero, .viewport = .{ 200, 200 } }, .events = &.{} });
+    ui.box(.{
+        .layout = .{ .sizing = .{ .width = .fixed(size[0]), .height = .fixed(size[1]) } },
+        .decoration = .{ .background = .white, .corner_radius = style.corner_radius, .corner_shape = style.corner_shape, .border = .{ .color = .black, .widths = .all(2), .offset = 2 } },
+    });
+    const frame = ui.endFrame();
+    defer ui.release(frame);
+    const commands = frame.commands();
+    try testing.expectEqual(2, commands.len);
+    return .{ .fill = commands[0].payload.rectangle.corner_shape, .ring = commands[1].payload.border.corner_shape };
+}
+
+test "every indicator and bubble part is drawn round, as a circle or a capsule, in a continuous and a chamfer design, and a part short of half its side keeps its shape" {
+    var text: Text = .{};
+    var ui: ShapedUi = try .init(testing.allocator, testing.io, &text);
+    defer ui.deinit(testing.allocator);
+    var tokens: zui.design.Tokens(ShapedUi, void) = .{};
+    for ([_]zui.CornerShape{ .continuous, .chamfer }) |shape| {
+        errdefer std.debug.print("in a {t} design\n", .{shape});
+        var factors = zui_design.default.factors;
+        factors.corner_shape = shape;
+        _ = zui_design.resolve(zui_design.default, .{ .factors = factors }, &tokens);
+        try testing.expectEqual(zui_design.bubble_radius, tokens.corner_radii.get(.indicator).top_left);
+        const skin: zui_widgets.DesignSkin(ShapedUi) = .{ .tokens = &tokens };
+        var full_parts: usize = 0;
+        for (std.enums.values(zui_widgets.Part)) |part| {
+            errdefer std.debug.print("the part {t}\n", .{part});
+            const style = skin.zuiStyle(part, .idle, &.{});
+            const radius = style.corner_radius.top_left;
+            const sized = style.size[0] > 0 and style.size[1] > 0;
+            const full = radius >= zui_design.bubble_radius or (sized and radius >= @min(style.size[0], style.size[1]) / 2);
+            if (!full or !std.meta.eql(style.corner_radius, zui.CornerRadius.all(radius))) continue;
+            full_parts += 1;
+            const sizes: []const [2]f32 = if (sized) &.{style.size} else &.{ .{ 24, 24 }, .{ 64, 20 } };
+            for (sizes) |size| {
+                const drawn = try drawnShapes(&ui, style, size);
+                try testing.expectEqual(zui.CornerShape.round, drawn.fill);
+                try testing.expectEqual(zui.CornerShape.round, drawn.ring);
+            }
+        }
+        try testing.expect(full_parts >= 10);
+
+        const button = skin.zuiStyle(.button, .idle, &.{});
+        try testing.expect(button.corner_radius.top_left > 0 and button.corner_radius.top_left < 20);
+        const kept = try drawnShapes(&ui, button, .{ 100, 40 });
+        try testing.expectEqual(shape, kept.fill);
+        try testing.expectEqual(shape, kept.ring);
+    }
 }
 
 test "the design skin's widths keep their ratio to the border width, and none is below 1 at high contrast" {

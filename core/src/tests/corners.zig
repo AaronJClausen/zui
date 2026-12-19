@@ -106,6 +106,64 @@ test "a renderer that draws every shape gets each as declared, on its effects to
     try testing.expectEqual(zui.CornerShape.continuous, commands[1].payload.rectangle.corner_shape);
 }
 
+test "a part whose every rounded corner is half its shorter side is drawn round, a circle or a capsule, and one short of that keeps its shape" {
+    const capsule: zui.Rect = .{ .x = 0, .y = 0, .width = 60, .height = 20 };
+    for ([_]zui.CornerShape{ .round, .continuous, .chamfer }) |shape| {
+        try testing.expectEqual(zui.CornerShape.round, shape.drawnAt(.all(10), capsule));
+        try testing.expectEqual(zui.CornerShape.round, shape.drawnAt(.{ .top_left = 10, .bottom_left = 10 }, capsule));
+        try testing.expectEqual(shape, shape.drawnAt(.all(9), capsule));
+        try testing.expectEqual(shape, shape.drawnAt(.{ .top_left = 10, .top_right = 4, .bottom_left = 10, .bottom_right = 10 }, capsule));
+        try testing.expectEqual(shape, shape.drawnAt(.zero, capsule));
+    }
+
+    var ui: EveryShapeUi = try .init(testing.allocator, testing.io);
+    defer ui.deinit(testing.allocator);
+    beginFrame(&ui);
+    ui.open(.{ .layout = .{ .direction = .top_to_bottom, .padding = .all(10) } });
+    ui.box(.{
+        .layout = .{ .sizing = .{ .width = .fixed(60), .height = .fixed(20) } },
+        .decoration = .{ .background = .white, .corner_radius = .all(1000), .corner_shape = .continuous, .border = .{ .color = .black, .widths = .all(2), .offset = 2 } },
+        .effects = &.{ .shadow = .{ .color = .black, .blur = 4 } },
+    });
+    ui.box(.{
+        .layout = .{ .sizing = .{ .width = .fixed(60), .height = .fixed(20) } },
+        .decoration = .{ .background = .white, .corner_radius = .all(9), .corner_shape = .chamfer, .border = .{ .color = .black, .widths = .all(2), .offset = 2 } },
+    });
+    ui.close();
+    const frame = ui.endFrame();
+    defer ui.release(frame);
+    const commands = frame.commands();
+    try testing.expectEqual(5, commands.len);
+    try testing.expectEqual(zui.CornerShape.round, commands[0].payload.shadow.corner_shape);
+    try testing.expectEqual(zui.CornerShape.round, commands[1].payload.rectangle.corner_shape);
+    try testing.expectEqual(zui.CornerShape.round, commands[2].payload.border.corner_shape);
+    try testing.expectEqual(zui.CornerRadius.all(14), commands[2].payload.border.corner_radius);
+    try testing.expectEqual(zui.CornerShape.chamfer, commands[3].payload.rectangle.corner_shape);
+    try testing.expectEqual(zui.CornerShape.chamfer, commands[4].payload.border.corner_shape);
+}
+
+test "a circle in a shape the renderer does not draw is round, so nothing is lowered" {
+    var ui: RoundUi = try .init(testing.allocator, testing.io);
+    defer ui.deinit(testing.allocator);
+    beginFrame(&ui);
+    ui.box(.{ .layout = .{ .sizing = .{ .width = .fixed(24), .height = .fixed(24) } }, .decoration = .{ .background = .white, .corner_radius = .all(12), .corner_shape = .continuous } });
+    const frame = ui.endFrame();
+    defer ui.release(frame);
+    try testing.expectEqual(0, frame.diagnostics.lowered_corner_shapes.count());
+}
+
+test "a corner around or within one of another shape keeps the gap at their 45° points that their sides keep" {
+    const shapes = [_]zui.CornerShape{ .round, .continuous, .chamfer };
+    for (shapes) |outer_shape| for (shapes) |inner_shape| {
+        const gap: f32 = 5;
+        const inner: f32 = 12;
+        const outer = outer_shape.radiusAround(inner_shape, inner, gap);
+        const along_diagonal = (gap + inner * inner_shape.insetAtDiagonal() - outer * outer_shape.insetAtDiagonal()) * std.math.sqrt2;
+        try testing.expectApproxEqAbs(gap, along_diagonal, 1e-4);
+        try testing.expectApproxEqAbs(inner, inner_shape.radiusWithin(outer_shape, outer, gap), 1e-4);
+    };
+}
+
 const NestingUi = zui.Context(.{ .limits = limits, .corner_shapes = .initFull(), .features = .{ .nested_corners = true } });
 
 const nested_card_size: zui.Sizing2 = .{ .width = .fixed(100), .height = .fixed(60) };
