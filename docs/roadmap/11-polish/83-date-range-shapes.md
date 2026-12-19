@@ -71,6 +71,4 @@ or between the band and its ends, and one band a row across one, two and
 three rows, at every corner shape and size of the ends, border width,
 density, text scale and direction (810 combinations), and every
 treatment in steps and as a gradient at scales 1, 1.25 and 1.5; another
-pins the borders' widths at each border width. Remains: the owner
-chooses the defaults in the review (`zig build review` in
-`hosts/native/`, the `Calendar` previews above).
+pins the borders' widths at each border width.
