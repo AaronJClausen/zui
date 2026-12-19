@@ -20,7 +20,7 @@ and each is given its Grounding, Plan and Done when as it is taken.
 | `11-polish:72-surface-kinds` Surfaces by depth, tint, strength and material | in progress: 15 of 16 permutations accepted; next, alternate rows that show at high contrast, flagged in the dark high-contrast table |
 | `11-polish:76-card-surface-roles` The test card shows the surface kinds' roles | not started; waits on `11-polish:72-surface-kinds` and `17-draw:18-path-builder-speed` |
 | `11-polish:77-alignment-pass` Every part aligned at every setting | not started; waits on `16-defects:81-stepper-glyph-centering`, `16-defects:84-mirrored-tour` and `16-defects:85-steady-snapping` |
-| `11-polish:80-dropdown-window` A dropdown whose field is a window onto its options | built, waiting on the owner's choice of treatment: `fade`, `drum` or `band`, the review's `SlidingColumn` previews |
+| `11-polish:80-dropdown-window` A dropdown whose field is a window onto its options | in progress: all three treatments kept, `drum` the default; next, the wheel a notch an option and every move on the application's motion |
 | `11-polish:82-sibling-input-sizes` Controls side by side share a width, and keep it | waiting on `11-polish:95-shared-column-track`: the controls end on one edge, but a frame late |
 | `11-polish:83-date-range-shapes` A chosen range of dates is one seamless shape | built, waiting on the owner's review of the band's height, fade and borders |
 | `11-polish:85-today-marker` Today is marked so it reads as today | built, waiting on the owner's choice of mark in the review's `Calendar` `today_*` previews |
