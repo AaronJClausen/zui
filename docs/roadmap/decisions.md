@@ -219,23 +219,12 @@ item that raised it.
 | Concentric corners (`16-defects:92-concentric-corners`) | chosen by the owner on 2026-12-18, after reviewing a list's item corners at every shape: the corner size is a target, the innermost parts that take one meet it, and each rounded part around them encloses them, its radius the child's plus the gap by each shape's own rule, worked out where the boxes are known for the elements that ask; any element may name its own radius or corner size, and the rest nest around it; it must be measured as fast as before. `16-defects:83-soft-corners-overflow`'s cap is retired into it, and `16-defects:82-dropdown-item-corners` and `16-defects:90-concentric-focus-rings` wait on it. Not taken: a patch for each place, a cap on a container's radius by its padding, or padding grown to hold a large radius |
 | Where a time zone's rules come from (`11-polish:88-daylight-by-place`) | chosen by the owner on 2026-12-18, closing open decision 6: the host's own database, the IANA files on Linux and macOS, the registry on Windows and `Intl` on the web, as a host service, and none bundled; a small difference between systems, or an old one's rules, is accepted over rules that only a release of zui could bring up to date. The user's place is a host service used only with consent. Not taken: the IANA rules compiled into a table zui bundles |
 | Where a map's data comes from (`11-polish:91-static-maps`) | chosen by the owner on 2026-12-18, closing open decision 5: the application gives a source (SPEC.md §14) of vector tiles in a documented format, such as Mapbox Vector Tiles, so a map follows the design's colors and schemes; zui bundles no map data and fetches nothing itself, and the sample uses a small extract under a licence that allows redistribution, kept beside its licence. A fetcher of a public tile service may come later as a module on it. Not taken: raster tiles only, which no design can restyle; a fetcher in zui, which needs the network, a usage policy and a cache on disk |
+| Asking about input on an element that cannot receive it (`16-defects:94-silent-input-queries`) | chosen by the owner on 2026-12-18, closing open decision 1: in a debug build, an id asked about whose element had no hit region is counted in `Diagnostics` and named in `zui_debug`, at no cost otherwise. Not taken: saying so only in each query's doc comment |
 
 ## Open
 
 Each is planned with its first option. SPEC.md §22 has those that change
 the spec.
-
-1. **Asking about input on an element that cannot receive it.**
-   `ui.contextRequested(id)`, `clicked`, `pressed` and their kin answer
-   false forever for an element that declares nothing giving it a hit
-   region (interaction, focus, gestures, scrolling, disabled, pointer
-   capture), with no signal to the application. The services example's
-   right-click menu failed this way until its root was made interactive
-   (`46880a2`), and only a person's check found it. Planned: a
-   debug-build diagnostic in `Diagnostics` or `zui_debug`, naming an id
-   asked about whose element had no region. The other option is only
-   saying so in each query's doc comment. No item is queued until the
-   owner chooses.
 
 2. **A catalog over the base language** (SPEC.md §22). Read as written,
    §19.13.1 makes `en-GB` over the base `en` carry every key, while

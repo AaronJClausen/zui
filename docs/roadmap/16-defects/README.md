@@ -71,7 +71,8 @@ owner's review of `zui_themes.fluent`, and
 look at the tour, and `16-defects:92-concentric-corners`, which the
 owner chose the same day over `16-defects:83-soft-corners-overflow`'s
 cap, and `16-defects:93-systemic-snapping`, from the owner's review the
-same day, are not started.
+same day, and `16-defects:94-silent-input-queries`, from open decision 1
+the same day, are not started.
 
 Each item's Grounding is the audit's, at `dbdf313`; the session that
 takes an item confirms it, as CLAUDE.md says, and researches, plans and
@@ -99,3 +100,4 @@ slices it then.
 | `16-defects:91-chamfer-cut-size` A chamfered corner cuts in proportion, so small parts keep their sides | not started |
 | `16-defects:92-concentric-corners` Nested corners are concentric, the corner size a target | not started |
 | `16-defects:93-systemic-snapping` One snapping rule, so designed alignment survives to the pixel | not started |
+| `16-defects:94-silent-input-queries` Asking about input an element cannot receive is reported | not started |

@@ -32,6 +32,7 @@ and each is given its Grounding, Plan and Done when as it is taken.
 | `11-polish:94-toggles-at-the-end` A toggle sits at the end of its line | not started |
 | `11-polish:95-shared-column-track` Controls share a column's width in the frame they appear | not started |
 | `11-polish:96-icon-font-everywhere` Every app draws its icons | not started |
+| `11-polish:97-hit-area-apart` A control's hit area grows without its look | not started |
 
 ### The design system
 
