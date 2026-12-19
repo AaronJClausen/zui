@@ -38,6 +38,31 @@ at no less than the design's smallest corner radius, and the list's
 corner shape.
 `a list's highlighted items take the list's corners less its padding at every corner size and shape`
 (`core/zui_widgets/overlays_tests.zig`) pins it for every corner size
-and shape, in every state. `zig build check` in `core/` passes. The
-review of the open dropdown and a menu at every corner size by the owner
-remains.
+and shape, in every state. `zig build check` in `core/` passes.
+
+Flagged by the owner on 2026-12-18, in the tour's account menu and
+Settings' dropdowns at every corner shape and size:
+
+- **Round,** `square`, `sharp` and `smooth`: the item's corner comes
+  within about a pixel of the list's at the 45° point. Likely the floor
+  at the design's smallest radius, which makes the item rounder than the
+  list's radius less its padding; concentric round corners keep the
+  padding all the way round only at exactly that radius, down to 0.
+- **Round,** `soft` and `bubble`: the items' corners look wrong against
+  the list's. Here the item's radius should lead: the list grows
+  rounder, to the item's radius plus its padding, rather than the item
+  shrinking to the list's less it.
+- **Continuous,** `soft` and `bubble`: the same pixel-close corner as
+  round's small sizes; a continuous curve inset by the padding is not
+  the same curve at the radius less the padding, so it needs its own
+  rule, as `cornerRadiusClearing` has one for each shape.
+- **Chamfer,** every size: small items run too close to the list's edge
+  without a cut of their own, large ones too far from it. A chamfer's
+  cut inset by p moves its leg by (2 − √2) p, not p, which is the same
+  fault seen plainly, along with the floor at small sizes.
+
+Next: the item's corner from the list's by each shape's own inset, no
+floor, and the list's radius raised to the item's plus its padding where
+the item's is the larger; the test extended to the gap at 45°; the
+owner's look again. `16-defects:91-chamfer-cut-size` changes the
+chamfer's cut, and whichever lands second checks the other.

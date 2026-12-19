@@ -89,7 +89,7 @@ slices it then.
 | `16-defects:64-gpu-test-support` One test window and test support for the GPU backends | waiting on Windows |
 | `16-defects:70-host-shared-rules` The hosts count visibility and keep chrome regions by one rule | waiting on Windows: its tests run only there |
 | `16-defects:78-direct3d-materials` Direct3D 12 draws materials in a window | not started |
-| `16-defects:82-dropdown-item-corners` A dropdown's hovered item takes the corners of its open list | waiting on the owner's review |
+| `16-defects:82-dropdown-item-corners` A dropdown's hovered item takes the corners of its open list | in progress: flagged by the owner at every shape; next, each shape's own inset, no floor, and the list rounder where its items are |
 | `16-defects:83-soft-corners-overflow` Large corners leave a container's children inside it | waiting on the owner's review |
 | `16-defects:84-mirrored-tour` Right to left mirrors the tour's layout, its text and its hit regions together | waiting on the owner's review; flagged: overlays open from the wrong corner right to left |
 | `16-defects:89-menu-check-marks` A checkable menu item shows a check the size of its text | not started |
