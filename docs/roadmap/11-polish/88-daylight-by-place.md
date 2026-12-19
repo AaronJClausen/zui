@@ -17,8 +17,10 @@ shows the time here and there.
 
 - **The sun.** Sunrise and sunset from a latitude, a longitude and a
   date, in Zig, without data.
-- **Time zones.** Where the rules of a zone come from is open decision 6
-  in `docs/roadmap/decisions.md`; this item waits for it.
+- **Time zones.** A zone's rules come from the host's own database, as a
+  host service, none bundled: the IANA files on Linux and macOS, the
+  registry on Windows, `Intl` on the web (decision 6, made). A host
+  without the service leaves the clock's phases at their fixed hours.
 - **The place.** A place the application gives, or the user's from a
   host service, asked for only with consent; otherwise a zone's
   representative place.
@@ -32,8 +34,10 @@ shows the time here and there.
 - [ ] the clock beside the date picker shows that date's daylight
 - [ ] a here-and-there clock shows both places
 
-**Waits for** `11-polish:87-clock-face`, and open decision 6.
+**Waits for** `11-polish:87-clock-face`. Decision 6 is made: the host's
+own database of time zones, as a host service, none bundled.
 
 **Spec.** §19.2.1, §19.13.
 
-**Status.** Not started; waits on open decision 6.
+**Status.** Not started; the owner chose the host's database on
+2026-12-18 (`docs/roadmap/decisions.md`, *Made*).

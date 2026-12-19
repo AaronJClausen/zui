@@ -191,7 +191,7 @@ last package has landed.
 | `11-polish:83-date-range-shapes` | `core/zui_widgets_data/`, `core/zui_widgets/` | `16-defects:85-steady-snapping` | in progress: the owner chose a band of about 0.8 of a day, a shorter fade across rows, unblended ends and no border, and rings at the border width, and a day hovered in the range shaped as any day's hover, dimming the end a click would move; next, those |
 | `11-polish:85-today-marker` | `core/zui_widgets_data/`, `core/zui_widgets/` | `11-polish:83-date-range-shapes` | in progress: the owner chose `fill_and_ring` and the tooltip on by default, and one ring everywhere at the border width; next, those |
 | `11-polish:87-clock-face` | `core/zui_widgets_data/`, `core/zui_icons/` | `11-polish:96-icon-font-everywhere` | in progress: the owner accepted the face and hands; next, a tick at each hour and a band behind them for the minutes; the phases' icons with `11-polish:96-icon-font-everywhere` |
-| `11-polish:88-daylight-by-place` | `core/zui_widgets_data/`, `core/zui_locale/`, `hosts/` | `11-polish:87-clock-face` | waiting on open decision 6 in `docs/roadmap/decisions.md` |
+| `11-polish:88-daylight-by-place` | `core/zui_widgets_data/`, `core/zui_locale/`, `hosts/` | `11-polish:87-clock-face` | |
 | `17-draw:06-effects` | `draw/`, `gpu/` | `17-draw:05-renderers-on-draw`, `18-gpu:01-contract`, `18-gpu:03-direct3d`, `18-gpu:04-opengl` | |
 | `11-polish:12-developer-experience-audit` | `examples/`, `README.md`, `docs/` | `11-polish:09-template-project`, `11-polish:10-samples`, `18-gpu:08-retire-sokol` | |
 | `17-draw:09-color-filter` | `core/src/`, `core/zui_design/`, `draw/`, `gpu/`, `renderers/`, `apps/tour/` | `11-polish:63-color-adjustments-and-high-contrast`, `17-draw:05-renderers-on-draw`, `19-present:01-contract`, `18-gpu:03-direct3d`, `18-gpu:04-opengl`, `18-gpu:05-webgl2` | |
@@ -380,10 +380,11 @@ audited" under *Made*:
   rows that wait on CI, Windows or the owner, since they wait for
   nothing but one another and the owner is reviewing the tour's look
   now; the defects first, which the alignment pass would otherwise
-  measure around. `11-polish:88-daylight-by-place` waits on open
-  decision 6. The maps, `11-polish:91-static-maps` and
-  `11-polish:92-interactive-maps`, follow `17-draw:14-views-on-paths`,
-  whose paths they draw with, and wait on open decision 5.
+  measure around. `11-polish:88-daylight-by-place` waited on open
+  decision 6, made on 2026-12-18. The maps, `11-polish:91-static-maps`
+  and `11-polish:92-interactive-maps`, follow
+  `17-draw:14-views-on-paths`, whose paths they draw with, and wait on
+  open decision 5.
 - **`29-agents`,** added on 2026-11-29 at the owner's request, after the
   second breaking change, which changes the record it drives, and ahead
   of what remains, since an agent that sees and drives an application
