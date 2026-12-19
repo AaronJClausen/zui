@@ -220,7 +220,7 @@ pub fn expectTheDesignsShapesTypeAndMotion(language: design.Design) !void {
         try testing.expectEqual(language.spacing.get(spacing).space, tokens.spacing);
         try testing.expectEqual(language.spacing.get(spacing).control_heights, tokens.control_heights);
         for (std.enums.values(design.ShapeRole)) |role| {
-            try testing.expectEqual(zui_design.cornerRadiusOf(language.shapes.get(role), spacing), tokens.corner_radii.get(role).top_left);
+            try testing.expectEqual(zui_design.cornerRadiusIn(language.factors.corner_shape, language.shapes.get(role), spacing), tokens.corner_radii.get(role).top_left);
             try testing.expectEqual(language.factors.corner_shape, tokens.corner_shapes.get(role));
         }
         try testing.expectApproxEqAbs(language.type.body_size, tokens.text_styles.get(.body).size, 0.001);
