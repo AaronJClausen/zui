@@ -24,7 +24,7 @@ and each is given its Grounding, Plan and Done when as it is taken.
 | `11-polish:82-sibling-input-sizes` Controls side by side share a width, and keep it | waiting on `11-polish:95-shared-column-track`: the controls end on one edge, but a frame late |
 | `11-polish:83-date-range-shapes` A chosen range of dates is one seamless shape | in progress: defaults chosen (a band of about 0.8, a shorter fade, unblended ends, no border, rings at the border width); next, those |
 | `11-polish:85-today-marker` Today is marked so it reads as today | in progress: `fill_and_ring` and the tooltip chosen as defaults, one ring everywhere at the border width; next, those |
-| `11-polish:87-clock-face` A clock shows the time chosen, by day or night | waiting on the owner's review |
+| `11-polish:87-clock-face` A clock shows the time chosen, by day or night | in progress: the face and hands accepted; next, a tick at each hour and a band for the minutes; its phases' icons wait on `11-polish:96-icon-font-everywhere` |
 | `11-polish:88-daylight-by-place` Day and night by the sun at a place and a date | not started; waits on open decision 6 and `11-polish:87-clock-face` |
 | `11-polish:89-time-entry` A time is entered by keys, by steps or by scrolling columns | built, waiting on the owner's review of the time picker's modes |
 | `11-polish:90-motion-feel` An application's motion has a feel and a pace the user chooses | built, waiting on the owner's review of each style in the tour |
@@ -33,6 +33,7 @@ and each is given its Grounding, Plan and Done when as it is taken.
 | `11-polish:93-toast-stack` Stacked toasts share one width and spread out on hover | not started |
 | `11-polish:94-toggles-at-the-end` A toggle sits at the end of its line | not started |
 | `11-polish:95-shared-column-track` Controls share a column's width in the frame they appear | not started |
+| `11-polish:96-icon-font-everywhere` Every app draws its icons | not started |
 
 ### The design system
 
