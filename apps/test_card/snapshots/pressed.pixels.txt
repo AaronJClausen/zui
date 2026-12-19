@@ -151,7 +151,7 @@ rectangle x=375 y=148 w=400 h=8 color=#2269cd
 rectangle x=328 y=164 w=304 h=24 color=#eef1f7
 text x=336 y=164 w=31 h=24 size=16 color=#181b1e "row 4"
 clip_begin x=328 y=112 w=304 h=64
-rectangle x=624 y=117 w=6 h=32 color=#181b1e47 shape=continuous radius=3
+rectangle x=624 y=117 w=6 h=32 color=#181b1e47 radius=3
 clip_end
 clip_end id=scroll_box
 clip_end id=clip_and_scroll
@@ -172,8 +172,8 @@ rectangle x=452 y=310 w=16 h=16 color=#2269cd radius=4
 rectangle x=457 y=315 w=7 h=7 color=#ffffff radius=2
 text x=472 y=306 w=56 h=24 size=16 color=#181b1e "Checkbox"
 text x=536 y=306 w=14 h=24 size=16 color=#181b1e "on"
-rectangle x=328 y=352 w=48 h=4 color=#2269cd shape=continuous radius=2
-rectangle x=376 y=352 w=48 h=4 color=#dce0e5 shape=continuous radius=2
+rectangle x=328 y=352 w=48 h=4 color=#2269cd radius=2
+rectangle x=376 y=352 w=48 h=4 color=#dce0e5 radius=2
 text x=432 y=342 w=27 h=24 size=16 color=#181b1e "0.50"
 rectangle id=text_field x=467 y=340 w=112 h=28 color=#eef1f7 shape=continuous radius=8
 clip_begin x=475 y=288 w=96 h=96
@@ -183,6 +183,6 @@ text x=587 y=342 w=16 h=24 size=16 color=#181b1e "zui"
 clip_end id=controls
 clip_end id=card
 clip_begin z=1 x=320 y=288 w=320 h=96
-rectangle z=1 x=366 y=344 w=20 h=20 color=#ffffff shape=continuous radius=10
-border z=1 x=366 y=344 w=20 h=20 color=#83868b widths=2 shape=continuous radius=10
+rectangle z=1 x=366 y=344 w=20 h=20 color=#ffffff radius=10
+border z=1 x=366 y=344 w=20 h=20 color=#83868b widths=2 radius=10
 clip_end z=1
