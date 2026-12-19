@@ -952,6 +952,9 @@ pub fn Style(comptime Ui: type) type {
         focus_ring: ?Ui.Border = null,
         corner_radius: zui.CornerRadius = .zero,
         corner_shape: zui.CornerShape = .round,
+        /// Where the context nests corners, `.lead = .children` on a
+        /// container or a popup, whose corners then enclose its children.
+        nested_corners: @FieldType(Ui.Decoration, "nested_corners") = (Ui.Decoration{}).nested_corners,
         shadow: ?Ui.Shadow = null,
         /// Always laid out on one line.
         text: Ui.TextStyle = .{},
@@ -1620,29 +1623,12 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
             return panel;
         }
 
+        /// Takes its own role's radius, the target, and the list's shape, so
+        /// the list can enclose it.
         fn listItem(skin: *const Skin, designed: Designed.Part, state: zui.WidgetState, list: Designed.Part) Style(Ui) {
-            const container = skin.styled(list, .idle);
             var item = sized(skin.styled(designed, state), .{ skin.tokens.target_floors.get(.pointer), skin.tokens.control_heights.get(.medium) });
-            item.corner_radius = skin.nestedInList(container);
-            item.corner_shape = container.corner_shape;
+            item.corner_shape = skin.styled(list, .idle).corner_shape;
             return item;
-        }
-
-        fn nestedInList(skin: *const Skin, list: Style(Ui)) zui.CornerRadius {
-            const padding = list.padding;
-            const least = skin.smallestCornerRadius();
-            return .{
-                .top_left = @max(list.corner_radius.top_left - @max(padding.left, padding.top), least),
-                .top_right = @max(list.corner_radius.top_right - @max(padding.right, padding.top), least),
-                .bottom_left = @max(list.corner_radius.bottom_left - @max(padding.left, padding.bottom), least),
-                .bottom_right = @max(list.corner_radius.bottom_right - @max(padding.right, padding.bottom), least),
-            };
-        }
-
-        fn smallestCornerRadius(skin: *const Skin) f32 {
-            var smallest = std.math.inf(f32);
-            for (skin.tokens.corner_radii.values) |radius| smallest = @min(smallest, radius.top_left);
-            return smallest;
         }
 
         fn exitThrough(tween: zui.motion.TweenOptions) zui.Exit {
@@ -1686,16 +1672,16 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
             return skin.heightBeforeTextScale(.small) - 4;
         }
 
+        /// The groove leads: it keeps the control's radius, which its
+        /// thumb nests inside at a hair's gap.
         fn nestedInGroove(skin: *const Skin) zui.CornerRadius {
-            return nestedCorner(skin.tokens.corner_radii.get(.control), skin.tokens.space(.hair));
-        }
-
-        fn nestedCorner(outer: zui.CornerRadius, padding: f32) zui.CornerRadius {
+            const control = skin.tokens.corner_radii.get(.control);
+            const lost = skin.tokens.space(.hair) * skin.tokens.corner_shapes.get(.control).radiusPerGap();
             return .{
-                .top_left = @max(outer.top_left - padding, 0),
-                .top_right = @max(outer.top_right - padding, 0),
-                .bottom_left = @max(outer.bottom_left - padding, 0),
-                .bottom_right = @max(outer.bottom_right - padding, 0),
+                .top_left = @max(control.top_left - lost, 0),
+                .top_right = @max(control.top_right - lost, 0),
+                .bottom_left = @max(control.bottom_left - lost, 0),
+                .bottom_right = @max(control.bottom_right - lost, 0),
             };
         }
 
@@ -1782,6 +1768,7 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
                 .focus_ring = if (targetless_parts.contains(designed)) null else focusRingOf(tokens.look(Designed, designed, .focused).decoration.border, tokens.focus_ring_width),
                 .corner_radius = look.decoration.corner_radius,
                 .corner_shape = look.decoration.corner_shape,
+                .nested_corners = look.decoration.nested_corners,
                 .text = look.text,
                 .padding = look.padding,
                 .gap = look.gap,
@@ -2036,6 +2023,7 @@ pub inline fn decorationOf(comptime Ui: type, look: Style(Ui), focused: bool) Ui
         .border = if (focused) look.focus_ring else look.border,
         .corner_radius = look.corner_radius,
         .corner_shape = look.corner_shape,
+        .nested_corners = look.nested_corners,
     };
 }
 

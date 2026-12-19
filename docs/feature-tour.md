@@ -492,21 +492,28 @@ fn reportShapes(frame: *const Ui.Frame) void {
 
 ### Nested corners · *shipped*
 
-With `features.nested_corners` on, `Decoration.nested_corners` gives an
-element corners concentric with those of its nearest decorated ancestor,
-in place of its own `corner_radius`. Each corner follows the ancestor's
-at the element's inset from that corner, the larger of its distances
-from the two sides, as laid out: `round` and `continuous` take the
-ancestor's drawn radius less the inset, so a card of radius 16 with
-padding 6 gives its filling child 10, and `chamfer` shortens its cut by
-(2 − √2) × the inset. A corner the element does not reach, one farther
-in than the ancestor's radius, takes `minimum`, as does any radius below
-it; a child touching only a card's top edge follows only the top
-corners. A row or column without a decoration is passed over, and nested
-elements resolve outermost first, so a thumbnail in a panel in a card
-follows the panel. Every effect and border on the element takes the
-resolved corners. With the feature off, declaring the field fails to
-compile with "zui: Decoration.nested_corners needs
+With `features.nested_corners` on, nested corners are concentric: a part
+inside a rounded part keeps the same gap to it at the corner's 45° point
+as along its sides. A radius changes across a gap g by g ×
+`CornerShape.radiusPerGap()`: 1 for `round`, about 1.84 for `continuous`
+and 2 − √2 for `chamfer`, and a focus ring follows its element by the
+same factor. The corner size is a target the innermost parts take;
+`Decoration.nested_corners = .{ .lead = .children }` makes a part
+enclose them, each corner the radius of the decorated child laid against
+its padding there plus the gap, looking through undecorated rows, and
+its own `corner_radius` where no child leads, held clear of every child,
+so text never crosses it; a square target stays square. `Tokens.look`
+asks it of every padded `container` and `popup`, so a card, a menu, a
+dropdown's list and the command palette enclose what they hold at every
+corner size. A child that names its own radius keeps it, and its parent
+nests around it. Inward, `.nested_corners = .{}` (`.lead = .parent`)
+gives an element corners concentric with its nearest decorated
+ancestor's, so a card of radius 16 with padding 6 gives its filling
+`round` child 10; a corner the element does not reach, or below
+`minimum`, takes `minimum`. A row or column without a decoration is
+passed over. `frame.drawnCornerRadius(index)` reads the radius an
+element was drawn with. With the feature off, declaring the field fails
+to compile with "zui: Decoration.nested_corners needs
 Config.features.nested_corners = true". With it on, `Ui.Decoration` is
 the context's own type, as it is with materials, so a `zui.Decoration`
 such as a look's is copied in field by field.
@@ -521,6 +528,12 @@ fn albumCard(ui: *Ui, album: *const Album) void {
     defer ui.close();
     ui.box(.{ .decoration = .{ .background = album.tint, .nested_corners = .{} }, .layout = .{ .sizing = .{ .width = .grow, .height = .fixed(120) } } });
     ui.box(.{ .decoration = .{ .background = .rgb(0x2e2e3a), .nested_corners = .{ .minimum = 4 } }, .layout = .{ .sizing = .{ .width = .grow, .height = .fixed(28) } } });
+}
+
+fn albumMenu(ui: *Ui, albums: []const Album) void {
+    ui.open(.{ .id = .of("albums.menu"), .decoration = .{ .background = .rgb(0x23232d), .corner_radius = .all(16), .nested_corners = .{ .lead = .children } }, .layout = .{ .direction = .top_to_bottom, .padding = .all(4) } });
+    defer ui.close();
+    for (albums, 0..) |album, index| ui.box(.{ .id = .indexed("album", index), .decoration = .{ .background = album.tint, .corner_radius = .all(8) }, .layout = .{ .sizing = .{ .width = .grow, .height = .fixed(32) } } }); // the menu's corners: 12
 }
 ```
 

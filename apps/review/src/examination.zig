@@ -97,7 +97,7 @@ pub fn Examination(comptime Reviewed: type, comptime FontSystem: type) type {
         const Self = @This();
 
         pub const Text = text_file.Text(FontSystem, ExaminedRenderer);
-        pub const Ui = zui.Context(zui_app.contextConfig(ExaminedRenderer, .{ .Text = Text }));
+        pub const Ui = zui.Context(zui_app.contextConfig(ExaminedRenderer, .{ .Text = Text, .features = .{ .nested_corners = true } }));
         pub const Tokens = zui.design.Tokens(Ui, void);
 
         text: Text,

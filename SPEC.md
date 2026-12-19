@@ -7436,19 +7436,46 @@ pub const SpacingTable = struct {
 - **Emission clamps** each corner to half the element's shorter side, so
   `bubble` is any radius that large.
 
-- **A container's corners clear its children.** A part of the
-  `container` or `popup` role that declares padding takes, in
-  `Tokens.look`, no larger a radius than its least padding p keeps
-  clear: a child p from both sides of a corner stays inside the curve.
-  That is p ÷ (1 − 1/√2), about 3.41 p, for `round`, p ÷ (1 − 2^−¼),
-  about 6.29 p, for `continuous`, and 2 p for `chamfer`. Its padding
-  never grows for the corner, so `soft` and `bubble` make a container as
-  round as its padding allows, and the layout is the same at every
-  corner size. `control`, `chip`, `image` and `indicator` keep their
-  radius: they hold a label centered in them or nothing laid out to
-  their corners, and a track's fill or a segmented control's thumb
-  follows their corners on purpose. `Tokens.corner_radii` holds each
-  role's radius before the cap.
+- **Nested corners are concentric.** A part inside a rounded part keeps
+  the same gap to it all the way round the corner. Across a gap g, a
+  corner's radius changes by g × its family's factor,
+  `CornerShape.radiusPerGap`: 1 for `round`, 1 + 2^−¼, about 1.84, for
+  `continuous`, and 2 − √2, about 0.59, for `chamfer`, which moves the
+  cut parallel to itself. The gap at the corner's 45° point is then the
+  gap along its sides: everywhere for `round` and `chamfer`, whose
+  offsets are curves of their own family, and at 45° for `continuous`,
+  whose offset is not a superellipse. A ring, a border with an `offset`,
+  follows its element's corners by the same factor, and a square corner
+  stays square.
+
+- **The corner size is a target.** A role's `CornerSize` is the radius
+  the innermost parts take: a control, a list's item, a chip, a focus
+  ring round them, each held to half its shorter side. A part around
+  them is as round as they make it.
+  `Decoration.nested_corners = .{ .lead = .children }` (behind
+  `Features.nested_corners`) gives each corner the drawn radius of the
+  decorated child that leads it plus the gap between them, by the factor
+  above. The child nearest a corner, by the farther of its two insets,
+  leads it when it lies against the part's padding on both of the
+  corner's sides; a child with no decoration there, such as a row, is
+  looked through to its own children, against its own padding. A corner
+  no child leads, or whose nearest child is text, an icon or square,
+  keeps the part's `corner_radius`, its target. Either way every other
+  child holds the corner to the largest radius that stays clear of it,
+  so no child crosses the curve, and a corner whose `corner_radius` is 0
+  stays square. Children away from a corner decide nothing there. With
+  the feature on, `Tokens.look` asks this of every part of the
+  `container` and `popup` roles that declares padding, so a card, a
+  menu, a dropdown's list and the command palette enclose what they hold
+  at every corner size; with it off, every part draws its own
+  `corner_radius`. Its padding never grows for the corner, so the layout
+  is the same at every corner size. `Tokens.corner_radii` holds each
+  role's target.
+
+- **An override.** A child that names its own radius, in units or from
+  another role's corner size, keeps it, and the part around it nests
+  around it. A child that follows its parent (`.lead = .parent`, below)
+  inside a part that encloses counts as its `minimum`, so the two agree.
 
 - **The families' curves.** Within a corner's radius along both sides,
   `round` is the quarter circle, `continuous` the quarter superellipse
@@ -7466,21 +7493,24 @@ pub const SpacingTable = struct {
   lowered (§13.3). Square corners, of radius 0, have no shape to draw,
   so they are never lowered.
 
-- **Nested corners.** `Decoration.nested_corners = .{ .minimum = 2 }`
-  (behind `Features.nested_corners`) gives each corner the radius that
-  is concentric with its parent's, in place of its own `corner_radius`.
-  The parent is the nearest ancestor with a decoration, so a row or
-  column that only lays children out is passed over; an element with
+- **Inward.** `Decoration.nested_corners = .{ .minimum = 2 }`, whose
+  `lead` is `.parent` by default, gives each corner the radius that is
+  concentric with its parent's, in place of its own `corner_radius`: for
+  a part whose parent leads, such as one inside a card that names its
+  radius. The parent is the nearest ancestor with a decoration, so a row
+  or column that only lays children out is passed over; an element with
   none sits in the window's square corners. Its inset is the child's
   distance from that corner of the parent, along the farther axis, as
   laid out, so a child that does not reach a corner does not follow it.
-  By the child's family: `round` and `continuous` take the parent's
-  drawn radius less the inset, and `chamfer` shortens its cut by (2 −
-  √2) × the inset. Below `minimum` (0 by default), or past the parent's
-  radius, a corner takes `minimum`. Emission resolves it, since only it
-  knows both boxes; a parent that is nested itself resolves first. With
-  the feature off the field holds nothing and `Decoration` keeps its
-  size; declaring it is a compile error,
+  It takes the parent's drawn radius less the inset times its family's
+  factor, down to `minimum` (0 by default), with no other floor; past
+  the parent's radius, a corner takes `minimum`. Emission resolves both
+  directions, since only it knows the boxes: a part that encloses reads
+  its children's drawn radii ahead of drawing them, and a parent that is
+  nested itself resolves first. `frame.drawnCornerRadius(index)` reads
+  the radius an element was drawn with. With the feature off the field
+  holds nothing and `Decoration` keeps its size; declaring it is a
+  compile error,
   `"zui: Decoration.nested_corners needs Config.features.nested_corners = true"`.
   A field's coercion can raise no custom error, so the message is the
   name of the field's type, which appears inside Zig's own error for the
@@ -7489,10 +7519,10 @@ pub const SpacingTable = struct {
   is copied into it field by field.
 
   ```zig
-  const look = tokens.look(Card, .container, .idle).decoration;
-  ui.open(.{ .id = .of("card"), .decoration = .{ .background = look.background, .border = look.border, .corner_radius = look.corner_radius, .corner_shape = look.corner_shape }, .layout = .{ .padding = .all(tokens.space(.m)) } });
+  const look = tokens.look(Card, .container, .idle).decoration; // .nested_corners = .{ .lead = .children }
+  ui.open(.{ .id = .of("card"), .decoration = .{ .background = look.background, .border = look.border, .corner_radius = look.corner_radius, .corner_shape = look.corner_shape, .nested_corners = look.nested_corners }, .layout = .{ .padding = .all(tokens.space(.m)) } });
   defer ui.close();
-  ui.box(.{ .id = .of("thumbnail"), .decoration = .{ .background = thumbnail_color, .nested_corners = .{} } });
+  ui.box(.{ .id = .of("thumbnail"), .decoration = .{ .background = thumbnail_color, .corner_radius = .all(6) }, .layout = .{ .sizing = .{ .width = .grow, .height = .fixed(120) } } }); // the card's top corners: 6 + m
   ```
 
 ### 18.8 Seeing every permutation

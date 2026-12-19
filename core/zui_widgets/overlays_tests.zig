@@ -1387,7 +1387,7 @@ test "overlays blur in their tint, and bars do unless the system's material lies
     try testing.expectEqual(null, skin.zuiStyle(.menu, .idle, &.{}).backdropBlur());
 }
 
-test "a list's highlighted items take the list's corners less its padding at every corner size and shape" {
+test "a list's items take their own role's radius in the list's shape, and the list asks to enclose them" {
     const lists = [_]struct { list: zui_widgets.Part, items: []const zui_widgets.Part }{
         .{ .list = .menu, .items = &.{ .menu_item, .menu_item_danger } },
         .{ .list = .dropdown_popup, .items = &.{ .dropdown_option, .dropdown_option_selected } },
@@ -1398,20 +1398,107 @@ test "a list's highlighted items take the list's corners less its padding at eve
         var factors = zui_design.default.factors;
         factors.corner_radius = size;
         factors.corner_shape = shape;
-        var resolved: zui.design.Tokens(Ui, void) = .{};
+        var resolved: zui.design.Tokens(NestingUi, void) = .{};
         _ = zui_design.resolve(zui_design.default, .{ .factors = factors }, &resolved);
-        const skin: zui_widgets.DesignSkin(Ui) = .{ .tokens = &resolved };
-        var smallest = std.math.inf(f32);
-        for (resolved.corner_radii.values) |radius| smallest = @min(smallest, radius.top_left);
+        const skin: zui_widgets.DesignSkin(NestingUi) = .{ .tokens = &resolved };
         for (lists) |kind| {
             const list = skin.zuiStyle(kind.list, .idle, &.{});
-            const nested = @max(list.corner_radius.top_left - list.padding.left, smallest);
+            try testing.expectEqual(zui.NestedCorners{ .lead = .children }, list.nested_corners.?);
             for (kind.items) |item_part| for ([_]zui.WidgetState{ .idle, .hovered, .pressed, .focused }) |state| {
                 const item = skin.zuiStyle(item_part, state, &.{});
-                try testing.expectEqual(zui.CornerRadius.all(nested), item.corner_radius);
+                try testing.expectEqual(resolved.corner_radii.get(.control), item.corner_radius);
                 try testing.expectEqual(list.corner_shape, item.corner_shape);
+                try testing.expectEqual(null, item.nested_corners);
             };
         }
+    };
+}
+
+const NestingUi = zui.Context(.{ .limits = limits, .Text = Text, .features = .{ .semantics = true, .nested_corners = true }, .commands = .initOne(.shadow), .corner_shapes = .initFull() });
+
+const ConcentricScreen = struct {
+    const anchor: zui.Id = .of("view");
+    const menu: zui.Id = .of("view.menu");
+    const card: zui.Id = .of("card");
+    const first_button: zui.Id = .of("card.first");
+
+    widgets: zui_widgets.Widgets(NestingUi, zui_widgets.DesignSkin(NestingUi)),
+    open: bool = false,
+
+    fn declare(screen: *ConcentricScreen, ui: *NestingUi) void {
+        const widgets_now = screen.widgets;
+        ui.open(.{ .layout = .{ .sizing = .grow_both, .padding = .all(40), .child_gap = 20 } });
+        _ = widgets_now.button(ui, anchor, "View", .{ .variant = .tertiary });
+        if (widgets_now.menu(ui, menu, anchor, &screen.open, .{ .label = "View" })) |view| {
+            for ([_][]const u8{ "Sort", "Group", "Filter", "Columns" }) |label| _ = view.item(ui, label, .{});
+            view.end(ui);
+        }
+        _ = widgets_now.card(ui, card, .{ .height = .fixed(400) });
+        _ = widgets_now.button(ui, first_button, "First", .{});
+        _ = widgets_now.button(ui, .of("card.second"), "Second", .{});
+        ui.close();
+        ui.close();
+    }
+};
+
+fn commandOf(frame: *const NestingUi.Frame, id: zui.Id, comptime payload: std.meta.Tag(NestingUi.RenderCommand.Payload)) ?NestingUi.RenderCommand {
+    for (frame.commands()) |command| if (command.id == id.hash and command.payload == payload) return command;
+    return null;
+}
+
+/// The gap between two top-left corners at their 45° point, which equals
+/// the gap along their sides when they are concentric. A square inner
+/// corner has no curve to keep a gap along, and leads nothing.
+fn expectConcentricAtTopLeft(outer: zui.Rect, outer_radius: f32, inner: zui.Rect, inner_radius: f32, shape: zui.CornerShape) !void {
+    const across = inner.x - outer.x;
+    try testing.expectApproxEqAbs(across, inner.y - outer.y, 0.01);
+    if (inner_radius == 0) return;
+    const reach = shape.insetAtDiagonal();
+    const diagonal_gap = (across + inner_radius * reach - outer_radius * reach) * std.math.sqrt2;
+    try testing.expectApproxEqAbs(across, diagonal_gap, 0.5);
+}
+
+test "each nested pair keeps the gap at its corner's 45° point that its sides keep, at every corner size and shape, spacing and text size: a list and its items, a container and its children, a focus ring and its list" {
+    var fixture: Fixture(NestingUi) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    var resolved: zui.design.Tokens(NestingUi, void) = .{};
+    _ = zui_design.resolve(zui_design.default, .{}, &resolved);
+    var screen: ConcentricScreen = .{ .widgets = .{ .skin = .{ .tokens = &resolved } } };
+    _ = try driver.frame(&screen, ConcentricScreen.declare, &.{});
+    _ = try driver.pressKeys(&screen, ConcentricScreen.declare, &.{.tab});
+    _ = try driver.pressKeys(&screen, ConcentricScreen.declare, &.{.enter});
+    _ = try waitFor(driver, &screen, ConcentricScreen.declare, resolved.motion.popover_enter.duration);
+    try testing.expect(screen.open);
+    const first_item = ConcentricScreen.menu.indexedChild("item", 0);
+    for (std.enums.values(zui.design.CornerSize)) |size| for (std.enums.values(zui.CornerShape)) |shape| for (std.enums.values(zui.design.Spacing)) |spacing| for (std.enums.values(zui.design.TextSize)) |text_size| {
+        errdefer std.debug.print("at corner size {t} and shape {t}, {t} spacing and {t} text\n", .{ size, shape, spacing, text_size });
+        var factors = zui_design.default.factors;
+        factors.corner_radius = size;
+        factors.corner_shape = shape;
+        factors.spacing = spacing;
+        factors.text_size = text_size;
+        _ = zui_design.resolve(zui_design.default, .{ .factors = factors }, &resolved);
+        const frame = try driver.frame(&screen, ConcentricScreen.declare, &.{});
+        try testing.expect(fixture.ui.focused(first_item));
+
+        const panel = commandOf(frame, ConcentricScreen.menu.child("panel"), .rectangle).?;
+        const panel_index = frame.lookup(ConcentricScreen.menu.child("panel").hash).?;
+        const item_index = frame.lookup(first_item.hash).?;
+        const panel_rect = frame.inspect(panel_index).rect;
+        try testing.expectEqual(panel.payload.rectangle.corner_radius, frame.drawnCornerRadius(panel_index));
+        try expectConcentricAtTopLeft(panel_rect, frame.drawnCornerRadius(panel_index).top_left, frame.inspect(item_index).rect, frame.drawnCornerRadius(item_index).top_left, shape);
+
+        const ring = commandOf(frame, first_item, .border).?;
+        const ring_radius = ring.payload.border.corner_radius.top_left;
+        // A pill's ring grows by more than its gap in `continuous`, past
+        // half its side, and is clamped: a full-radius part's own case.
+        if (ring_radius < @min(ring.bounds.width, ring.bounds.height) / 2 - 0.01) try expectConcentricAtTopLeft(panel.bounds, panel.payload.rectangle.corner_radius.top_left, ring.bounds, ring.payload.border.corner_radius.top_left, shape);
+
+        const card_index = frame.lookup(ConcentricScreen.card.hash).?;
+        const button_index = frame.lookup(ConcentricScreen.first_button.hash).?;
+        try expectConcentricAtTopLeft(frame.inspect(card_index).rect, frame.drawnCornerRadius(card_index).top_left, frame.inspect(button_index).rect, frame.drawnCornerRadius(button_index).top_left, shape);
     };
 }
 

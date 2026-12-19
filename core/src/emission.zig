@@ -125,7 +125,7 @@ fn emit(comptime Ui: type, ui: *Ui, frame: *Ui.Frame, comptime walk: Walk) void 
         .axes_finer_than_a_unit = .{ frame.pixels_per_unit[0] >= 1, frame.pixels_per_unit[1] >= 1 },
         .ghosts = if (Ui.keeps_exit_ghosts) &ui.memory.exit_ghosts else {},
         .on_screen = if (Ui.keeps_exit_ghosts) ui.expectedOnScreen() else {},
-        .drawn_corner_radii = if (Ui.nests_corners) &ui.memory.drawn_corner_radii else {},
+        .drawn_corner_radii = if (Ui.nests_corners) &frame.drawn_corner_radii else {},
         .kept_ring = &ui.emit_kept_ring,
         .contexts = &ui.emit_contexts,
     };
@@ -1056,10 +1056,115 @@ fn Emitter(comptime Ui: type) type {
         }
 
         /// Relies on pre-order emission: ancestors' corners are kept before
-        /// descendants read them.
+        /// descendants read them, and a part that encloses its children
+        /// reads theirs ahead.
         fn keepDrawnCorners(self: *Self, element: Ui.Index, bounds: style.Rect, decoration: *const Ui.Decoration) void {
-            const declared = if (decoration.nestedCornersOf()) |nested| self.nestedCornerRadius(element, bounds, nested, decoration.corner_shape) else decoration.corner_radius;
+            const declared = if (decoration.nestedCornersOf()) |nested| switch (nested.lead) {
+                .parent => self.nestedCornerRadius(element, bounds, nested, decoration.corner_shape),
+                .children => self.enclosingCornerRadius(element, bounds, decoration),
+            } else decoration.corner_radius;
             self.drawn_corner_radii[element] = declared.clampedTo(self.snapElement(element, bounds));
+        }
+
+        /// A child's corners before it is drawn. One that follows its parent
+        /// counts as its `minimum`, which is what following its enclosing
+        /// parent gives it back.
+        fn cornersAhead(self: *const Self, child: Ui.Index, decoration: *const Ui.Decoration) style.CornerRadius {
+            const bounds = self.rectOf(child);
+            const declared = if (decoration.nestedCornersOf()) |nested| switch (nested.lead) {
+                .parent => style.CornerRadius.all(nested.minimum),
+                .children => self.enclosingCornerRadius(child, bounds, decoration),
+            } else decoration.corner_radius;
+            return declared.clampedTo(self.snapElement(child, bounds));
+        }
+
+        const Lead = struct { radius: f32, gap: f32, through: Ui.Index };
+        const corner_tolerance = 0.5;
+
+        /// Each corner around the child that leads it plus the gap, or the
+        /// declared radius where none does; then held clear of every other
+        /// child. A square corner stays square.
+        fn enclosingCornerRadius(self: *const Self, element: Ui.Index, bounds: style.Rect, decoration: *const Ui.Decoration) style.CornerRadius {
+            const frame = self.frame;
+            const shape = decoration.corner_shape;
+            var radii = cornerRadii(decoration.corner_radius);
+            var leading_children: [4]Ui.Index = @splat(Ui.none_index);
+            for (&radii, &leading_children, 0..) |*radius, *leading_child, corner| {
+                if (radius.* == 0) continue;
+                const lead = self.leadAt(element, bounds, corner) orelse continue;
+                radius.* = lead.radius + lead.gap * shape.radiusPerGap();
+                leading_child.* = lead.through;
+            }
+            var children = frame.children(element);
+            while (children.next()) |child| {
+                if (!laidInside(frame, child)) continue;
+                const insets = cornerInsets(bounds, self.rectOf(child));
+                for (&radii, leading_children, insets) |*radius, leading_child, inset| {
+                    if (child == leading_child) continue;
+                    const across, const down = inset;
+                    if (across < -corner_tolerance or down < -corner_tolerance or across >= radius.* or down >= radius.*) continue;
+                    radius.* = @min(radius.*, shape.radiusClearing(across, down));
+                }
+            }
+            return .{ .top_left = radii[0], .top_right = radii[1], .bottom_left = radii[2], .bottom_right = radii[3] };
+        }
+
+        /// The decorated child nearest `corner` when it lies against the
+        /// padding there, looking through undecorated children; null for
+        /// text, an icon, a square corner or no child near.
+        fn leadAt(self: *const Self, element: Ui.Index, bounds: style.Rect, corner: usize) ?Lead {
+            const frame = self.frame;
+            var container = element;
+            var reach = largestSide(frame.layoutOf(element).padding);
+            var through: Ui.Index = Ui.none_index;
+            for (0..frame.element_count) |_| {
+                var nearest: Ui.Index = Ui.none_index;
+                var nearest_gap = std.math.inf(f32);
+                var children = frame.children(container);
+                while (children.next()) |child| {
+                    if (!laidInside(frame, child)) continue;
+                    const across, const down = cornerInsets(bounds, self.rectOf(child))[corner];
+                    if (across < -corner_tolerance or down < -corner_tolerance) continue;
+                    const gap = @max(across, down);
+                    if (gap < nearest_gap) {
+                        nearest = child;
+                        nearest_gap = gap;
+                    }
+                }
+                if (nearest == Ui.none_index or nearest_gap > reach + corner_tolerance) return null;
+                if (through == Ui.none_index) through = nearest;
+                if (frame.decorationOf(nearest)) |decoration| {
+                    const radius = cornerRadii(self.cornersAhead(nearest, decoration))[corner];
+                    return if (radius > 0) .{ .radius = radius, .gap = @max(nearest_gap, 0), .through = through } else null;
+                }
+                if (frame.subtree_end[nearest] == nearest + 1) return null;
+                container = nearest;
+                reach = nearest_gap + largestSide(frame.layoutOf(nearest).padding);
+            }
+            return null;
+        }
+
+        fn laidInside(frame: *const Ui.Frame, child: Ui.Index) bool {
+            return !frame.flags[child].floating and frame.size[child][0] > 0 and frame.size[child][1] > 0;
+        }
+
+        fn largestSide(padding: style.Edges) f32 {
+            return @max(@max(padding.left, padding.right), @max(padding.top, padding.bottom));
+        }
+
+        /// In the order of `CornerRadius`'s fields.
+        fn cornerRadii(radius: style.CornerRadius) [4]f32 {
+            return .{ radius.top_left, radius.top_right, radius.bottom_left, radius.bottom_right };
+        }
+
+        /// How far `inner` lies in from each corner of `outer`, across and
+        /// down, in the order of `CornerRadius`'s fields.
+        fn cornerInsets(outer: style.Rect, inner: style.Rect) [4][2]f32 {
+            const left = inner.x - outer.x;
+            const top = inner.y - outer.y;
+            const right = (outer.x + outer.width) - (inner.x + inner.width);
+            const bottom = (outer.y + outer.height) - (inner.y + inner.height);
+            return .{ .{ left, top }, .{ right, top }, .{ left, bottom }, .{ right, bottom } };
         }
 
         fn nestedCornerRadius(self: *const Self, element: Ui.Index, bounds: style.Rect, nested: style.NestedCorners, shape: style.CornerShape) style.CornerRadius {
@@ -1073,7 +1178,7 @@ fn Emitter(comptime Ui: type) type {
             const top = bounds.y - outer.y;
             const right = (outer.x + outer.width) - (bounds.x + bounds.width);
             const bottom = (outer.y + outer.height) - (bounds.y + bounds.height);
-            const radius_lost_per_inset: f32 = if (shape == .chamfer) 2 - std.math.sqrt2 else 1;
+            const radius_lost_per_inset = shape.radiusPerGap();
             return .{
                 .top_left = concentricRadius(outer_radius.top_left, @max(left, top), radius_lost_per_inset, nested.minimum),
                 .top_right = concentricRadius(outer_radius.top_right, @max(right, top), radius_lost_per_inset, nested.minimum),
@@ -1793,11 +1898,10 @@ fn Emitter(comptime Ui: type) type {
             };
         }
 
-        /// Each corner follows the element's at the ring's distance; a
-        /// chamfer's cut moves (2 − √2) times as far as a curve's radius.
-        /// Square corners stay square.
+        /// Each corner follows the element's at the ring's distance, by the
+        /// shape's `radiusPerGap`. Square corners stay square.
         fn ringRadius(element_radius: style.CornerRadius, growth: style.Edges, shape: style.CornerShape) style.CornerRadius {
-            const radius_per_growth: f32 = if (shape == .chamfer) 2 - std.math.sqrt2 else 1;
+            const radius_per_growth = shape.radiusPerGap();
             return .{
                 .top_left = ringCorner(element_radius.top_left, @max(growth.left, growth.top) * radius_per_growth),
                 .top_right = ringCorner(element_radius.top_right, @max(growth.right, growth.top) * radius_per_growth),

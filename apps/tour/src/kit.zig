@@ -60,7 +60,7 @@ pub fn Kit(comptime spec: Spec) type {
         pub const config = zui_app.contextConfig(Renderer, .{
             .Text = Text,
             .Sources = Sources,
-            .features = .{ .semantics = true, .chrome_regions = true, .flex_wrap = true, .Tracer = Tracer },
+            .features = .{ .semantics = true, .chrome_regions = true, .flex_wrap = true, .nested_corners = true, .Tracer = Tracer },
             .limits = .{
                 .max_elements = 16384,
                 .max_depth = 128,

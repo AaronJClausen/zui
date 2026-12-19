@@ -156,8 +156,12 @@ test "a child that touches only the card's top edge follows only the top corners
     ui.close();
     const frame = ui.endFrame();
     defer ui.release(frame);
-    const expected: zui.CornerRadius = .{ .top_left = 10, .top_right = 10, .bottom_left = 2, .bottom_right = 2 };
-    try testing.expectEqual(expected, rectangleRadius(frame, 1));
+    const followed = 16 - 6 * zui.CornerShape.continuous.radiusPerGap();
+    const radius = rectangleRadius(frame, 1);
+    try testing.expectApproxEqAbs(followed, radius.top_left, 1e-4);
+    try testing.expectApproxEqAbs(followed, radius.top_right, 1e-4);
+    try testing.expectEqual(2, radius.bottom_left);
+    try testing.expectEqual(2, radius.bottom_right);
 }
 
 test "a chamfer nests by (2 - sqrt 2) times its inset" {
@@ -234,4 +238,114 @@ test "nested corners follow on a border and on effects too" {
     try testing.expectEqual(3, commands.len);
     try testing.expectEqual(zui.CornerRadius.all(10), commands[1].payload.shadow.corner_radius);
     try testing.expectEqual(zui.CornerRadius.all(10), commands[2].payload.border.corner_radius);
+}
+
+test "a corner's 45° point keeps the gap its sides keep, in each shape, across a radius changed by radiusPerGap" {
+    for ([_]zui.CornerShape{ .round, .continuous, .chamfer }) |shape| {
+        const outer: f32 = 20;
+        const gap: f32 = 5;
+        const inner = outer - gap * shape.radiusPerGap();
+        const along_diagonal = (gap + inner * shape.insetAtDiagonal() - outer * shape.insetAtDiagonal()) * std.math.sqrt2;
+        try testing.expectApproxEqAbs(gap, along_diagonal, 1e-4);
+    }
+}
+
+test "the radius that clears a point puts the point on the corner's curve" {
+    const points = [_][2]f32{ .{ 4, 4 }, .{ 3, 9 }, .{ 12, 2 } };
+    for (points) |point| {
+        const across, const down = point;
+        const round = zui.CornerShape.round.radiusClearing(across, down);
+        try testing.expectApproxEqAbs(round * round, (round - across) * (round - across) + (round - down) * (round - down), 1e-2);
+        try testing.expectApproxEqAbs(across + down, zui.CornerShape.chamfer.radiusClearing(across, down), 1e-5);
+        const continuous = zui.CornerShape.continuous.radiusClearing(across, down);
+        const reach = std.math.pow(f32, continuous - across, 4) + std.math.pow(f32, continuous - down, 4);
+        try testing.expectApproxEqRel(std.math.pow(f32, continuous, 4), reach, 1e-3);
+    }
+    try testing.expectApproxEqAbs(4 / zui.CornerShape.continuous.insetAtDiagonal(), zui.CornerShape.continuous.radiusClearing(4, 4), 1e-3);
+    try testing.expectEqual(0, zui.CornerShape.round.radiusClearing(0, 6));
+}
+
+fn openEnclosing(ui: *NestingUi, sizing: zui.Sizing2, radius: zui.CornerRadius, shape: zui.CornerShape) void {
+    ui.open(.{
+        .layout = .{ .sizing = sizing, .padding = .all(4), .direction = .top_to_bottom, .child_gap = 4 },
+        .decoration = .{ .background = .white, .corner_radius = radius, .corner_shape = shape, .nested_corners = .{ .lead = .children } },
+    });
+}
+
+fn roundedBox(ui: *NestingUi, radius: f32, shape: zui.CornerShape) void {
+    ui.box(.{ .layout = .{ .sizing = .{ .width = .grow, .height = .fixed(20) } }, .decoration = .{ .background = .black, .corner_radius = .all(radius), .corner_shape = shape } });
+}
+
+const enclosing_width: zui.Sizing2 = .{ .width = .fixed(100), .height = .fit };
+
+test "a part that encloses takes at each corner the radius of the child there plus the gap, by its shape's factor" {
+    for ([_]zui.CornerShape{ .round, .continuous, .chamfer }) |shape| {
+        var ui: NestingUi = try .init(testing.allocator, testing.io);
+        defer ui.deinit(testing.allocator);
+        beginFrame(&ui);
+        openEnclosing(&ui, enclosing_width, .all(2), shape);
+        roundedBox(&ui, 8, shape);
+        roundedBox(&ui, 6, shape);
+        ui.close();
+        const frame = ui.endFrame();
+        defer ui.release(frame);
+        const per_gap = shape.radiusPerGap();
+        const radius = rectangleRadius(frame, 0);
+        try testing.expectApproxEqAbs(8 + 4 * per_gap, radius.top_left, 1e-4);
+        try testing.expectApproxEqAbs(8 + 4 * per_gap, radius.top_right, 1e-4);
+        try testing.expectApproxEqAbs(6 + 4 * per_gap, radius.bottom_left, 1e-4);
+        try testing.expectApproxEqAbs(6 + 4 * per_gap, radius.bottom_right, 1e-4);
+        try testing.expectEqual(zui.CornerRadius.all(8), rectangleRadius(frame, 1));
+        try testing.expectEqual(radius, frame.drawnCornerRadius(1));
+    }
+}
+
+test "a child keeps its own radius and the part around it nests around it, and a child that follows counts as its minimum" {
+    var ui: NestingUi = try .init(testing.allocator, testing.io);
+    defer ui.deinit(testing.allocator);
+    beginFrame(&ui);
+    openEnclosing(&ui, enclosing_width, .all(30), .round);
+    roundedBox(&ui, 6, .round);
+    nestedBox(&ui, .{ .width = .grow, .height = .fixed(20) }, .{ .minimum = 3 }, .round);
+    ui.close();
+    const frame = ui.endFrame();
+    defer ui.release(frame);
+    const expected: zui.CornerRadius = .{ .top_left = 10, .top_right = 10, .bottom_left = 7, .bottom_right = 7 };
+    try testing.expectEqual(expected, rectangleRadius(frame, 0));
+    try testing.expectEqual(zui.CornerRadius.all(6), rectangleRadius(frame, 1));
+    try testing.expectEqual(zui.CornerRadius.all(3), rectangleRadius(frame, 2));
+}
+
+test "a corner no child leads keeps its target held clear of the children near it, and a square target stays square" {
+    var ui: NestingUi = try .init(testing.allocator, testing.io);
+    defer ui.deinit(testing.allocator);
+    beginFrame(&ui);
+    openEnclosing(&ui, .{ .width = .fixed(100), .height = .fixed(64) }, .{ .top_left = 30, .top_right = 0, .bottom_left = 30, .bottom_right = 30 }, .round);
+    ui.box(.{ .layout = .{ .sizing = .{ .width = .grow, .height = .fixed(20) } } });
+    ui.close();
+    const frame = ui.endFrame();
+    defer ui.release(frame);
+    const radius = rectangleRadius(frame, 0);
+    try testing.expectApproxEqAbs(8 + @sqrt(32.0), radius.top_left, 1e-4);
+    try testing.expectEqual(0, radius.top_right);
+    try testing.expectEqual(30, radius.bottom_left);
+    try testing.expectEqual(30, radius.bottom_right);
+}
+
+test "a part encloses through an undecorated row and around a child that encloses its own" {
+    var ui: NestingUi = try .init(testing.allocator, testing.io);
+    defer ui.deinit(testing.allocator);
+    beginFrame(&ui);
+    openEnclosing(&ui, enclosing_width, .all(2), .round);
+    ui.open(.{ .layout = .{ .sizing = .{ .width = .grow } } });
+    openEnclosing(&ui, .{ .width = .grow, .height = .fit }, .all(2), .round);
+    roundedBox(&ui, 8, .round);
+    ui.close();
+    ui.close();
+    ui.close();
+    const frame = ui.endFrame();
+    defer ui.release(frame);
+    try testing.expectEqual(zui.CornerRadius.all(16), rectangleRadius(frame, 0));
+    try testing.expectEqual(zui.CornerRadius.all(12), rectangleRadius(frame, 1));
+    try testing.expectEqual(zui.CornerRadius.all(8), rectangleRadius(frame, 2));
 }

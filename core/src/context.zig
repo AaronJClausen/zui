@@ -84,7 +84,7 @@ pub const Features = struct {
     /// panicking on the first invariant the frame breaks.
     safety_sweeps: bool = std.debug.runtime_safety,
     /// `Decoration.nested_corners`: corners concentric with the nearest
-    /// decorated ancestor's, resolved at emission.
+    /// decorated ancestor's or around the children, resolved at emission.
     nested_corners: bool = false,
     /// `Stroke.widths` and `Stroke.colors`: a width and a color at each
     /// point of a path.
@@ -585,6 +585,9 @@ pub fn Context(comptime config: Config) type {
             /// What the element accepts from pointers. Written only for an
             /// element that is interactive or scrolls.
             gestures: [if (features.gestures) max_elements else 0]interaction.Gestures,
+            /// The corners emission drew each decorated element with, which
+            /// nested corners follow and enclose.
+            drawn_corner_radii: [if (features.nested_corners) max_elements else 0]style.CornerRadius,
 
             /// The configs an element set itself, copied in declaration.
             layouts: [max_elements]style.Layout,
@@ -787,6 +790,15 @@ pub fn Context(comptime config: Config) type {
                 return self.decoration[index];
             }
 
+            /// The radius the element's corners were drawn with: as nested
+            /// corners resolved them, or its declared radius clamped to its
+            /// box; zero for an element without a decoration.
+            pub fn drawnCornerRadius(self: *const Frame, index: Index) style.CornerRadius {
+                const decoration = self.decoration[index] orelse return .zero;
+                if (comptime features.nested_corners) return self.drawn_corner_radii[index];
+                return decoration.corner_radius.clampedTo(.{ .width = self.size[index][0], .height = self.size[index][1] });
+            }
+
             /// Text elements use the default layout, so they are `.fit`.
             pub fn sizingOf(self: *const Frame, index: Index, comptime axis: style.Axis) style.Sizing {
                 const sizing = &self.layoutOf(index).sizing;
@@ -956,9 +968,6 @@ pub fn Context(comptime config: Config) type {
             /// relay listener.
             relayed_deliveries: Deliveries,
             exit_ghosts: ExitGhosts,
-            /// Emission scratch: the corners each decorated element was drawn
-            /// with, which nested children follow.
-            drawn_corner_radii: [if (features.nested_corners) max_elements else 0]style.CornerRadius,
             stream_input: StreamInputMemory,
         };
 

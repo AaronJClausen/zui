@@ -70,22 +70,11 @@ pub const ShapeRole = enum {
     indicator,
 
     /// Whether a part of this role lays children out inside its padding,
-    /// so its corners are held to what that padding keeps clear.
+    /// so its corners enclose them where the context nests corners.
     pub fn padsChildren(role: ShapeRole) bool {
         return role == .container or role == .popup;
     }
 };
-
-/// The largest radius whose corner, in `shape`, stays outside a child
-/// placed `inset` from both of the corner's sides.
-fn cornerRadiusClearing(inset: f32, shape: style.CornerShape) f32 {
-    const inset_per_radius: f32 = switch (shape) {
-        .round => 1 - std.math.sqrt1_2,
-        .continuous => 1 - 0.8408964152537145,
-        .chamfer => 0.5,
-    };
-    return inset / inset_per_radius;
-}
 
 /// How round a shape role's corners are, from `square`, no radius, to
 /// `bubble`, half the shorter side: a pill.
@@ -1036,6 +1025,7 @@ pub fn Tokens(comptime Ui: type, comptime ExtraRoles: type) type {
         const Self = @This();
 
         pub const has_extra_roles = ExtraRoles != void;
+        const encloses_children = @hasDecl(Ui, "nests_corners") and Ui.nests_corners;
         pub const ColorsByRole = std.EnumArray(WidgetState, std.EnumArray(ColorRole, Ui.Color));
         pub const ExtraColorsByRole = if (has_extra_roles) std.EnumArray(WidgetState, std.EnumArray(ExtraRoles, Ui.Color)) else void;
 
@@ -1193,15 +1183,10 @@ pub fn Tokens(comptime Ui: type, comptime ExtraRoles: type) type {
                 } else result.decoration.background = color;
             }
             if (declared.shape) |shape| {
-                const corner_shape = self.corner_shapes.get(shape);
-                const radius = self.corner_radii.get(shape);
+                result.decoration.corner_radius = self.corner_radii.get(shape);
+                result.decoration.corner_shape = self.corner_shapes.get(shape);
                 const declares_padding = declared.padding.x != .none or declared.padding.y != .none;
-                result.decoration.corner_radius = if (shape.padsChildren() and declares_padding) held: {
-                    const least_padding = @min(@min(result.padding.left, result.padding.right), @min(result.padding.top, result.padding.bottom));
-                    const most = cornerRadiusClearing(least_padding, corner_shape);
-                    break :held .{ .top_left = @min(radius.top_left, most), .top_right = @min(radius.top_right, most), .bottom_left = @min(radius.bottom_left, most), .bottom_right = @min(radius.bottom_right, most) };
-                } else radius;
-                result.decoration.corner_shape = corner_shape;
+                if (comptime encloses_children and shape.padsChildren() and declares_padding) result.decoration.nested_corners = .{ .lead = .children };
             }
             const draws_focus_ring = state == .focused and declared.target != .none and
                 (declared.states.focused == null or declared.states.focused.?.outline == null);

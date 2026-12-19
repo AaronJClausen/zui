@@ -50,10 +50,11 @@ pub fn CornerCrossing(comptime Index: type) type {
 /// crosses the outline of a parent that pads every side by at least
 /// `least_padding`, at a rounded corner, or null. The outline is the
 /// parent's corner radius, clamped as emission clamps it, in its corner
-/// shape. A parent that pads less, such as a track holding its fill or a
-/// segmented control its thumb, means its children to meet its corners,
-/// and is not judged; nor is a parent with nested corners, a floating
-/// child, or one that leaves its parent's rectangle, as a scrolled one does.
+/// shape: the radius it was drawn with, `frame.drawnCornerRadius`. A parent
+/// that pads less, such as a track holding its fill or a segmented control
+/// its thumb, means its children to meet its corners, and is not judged;
+/// nor is a floating child, or one that leaves its parent's rectangle, as a
+/// scrolled one does.
 ///
 /// ```zig
 /// try std.testing.expectEqual(null, zui_testing.frame_queries.childAcrossCorner(frame, 0, tokens.space(.xs)));
@@ -63,11 +64,10 @@ pub fn childAcrossCorner(frame: anytype, start: @TypeOf(frame.elementCount()), l
     for (start..frame.elementCount()) |index| {
         const container: Index = @intCast(index);
         const decoration = frame.decorationOf(container) orelse continue;
-        if (decoration.nestedCornersOf() != null) continue;
         const padding = frame.layoutOf(container).padding;
         if (@min(@min(padding.left, padding.right), @min(padding.top, padding.bottom)) < least_padding) continue;
         const bounds = frame.inspect(container).rect;
-        const radii = decoration.corner_radius.clampedTo(bounds);
+        const radii = frame.drawnCornerRadius(container);
         var children = frame.children(container);
         while (children.next()) |child| {
             if (frame.flags[child].floating) continue;

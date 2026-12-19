@@ -268,7 +268,64 @@ pub const CornerRadius = struct {
 /// The family of an element's four corners, whatever their radii:
 /// `round` is circular arcs, `continuous` a superellipse whose curvature
 /// does not break where the corner meets the side, and `chamfer` a 45° cut.
-pub const CornerShape = enum(u8) { round, continuous, chamfer };
+pub const CornerShape = enum(u8) {
+    round,
+    continuous,
+    chamfer,
+
+    /// How far a corner of radius 1 lies in from each side at its 45°
+    /// point.
+    pub fn insetAtDiagonal(shape: CornerShape) f32 {
+        return switch (shape) {
+            .round => 1 - std.math.sqrt1_2,
+            .continuous => 1 - superellipse_diagonal,
+            .chamfer => 0.5,
+        };
+    }
+
+    /// How much a radius grows across each unit of gap, so that a part
+    /// `gap` inside another keeps that gap at the corner's 45° point too.
+    ///
+    /// ```zig
+    /// const list_radius = item_radius + padding * shape.radiusPerGap();
+    /// ```
+    pub fn radiusPerGap(shape: CornerShape) f32 {
+        return switch (shape) {
+            .round => 1,
+            .continuous => 1 + superellipse_diagonal,
+            .chamfer => 2 - std.math.sqrt2,
+        };
+    }
+
+    /// The largest radius whose corner stays clear of a point `across`
+    /// and `down` in from its two sides; 0 for a point on either side.
+    pub fn radiusClearing(shape: CornerShape, across: f32, down: f32) f32 {
+        if (!(across > 0) or !(down > 0)) return 0;
+        return switch (shape) {
+            .round => across + down + @sqrt(2 * across * down),
+            .chamfer => across + down,
+            .continuous => continuousRadiusClearing(across, down),
+        };
+    }
+
+    /// 2^-1/4: where |x|^4 + |y|^4 = 1 crosses the diagonal.
+    const superellipse_diagonal = 0.8408964152537145;
+
+    /// Bisects (r - across)^4 + (r - down)^4 = r^4, which has no closed form.
+    fn continuousRadiusClearing(across: f32, down: f32) f32 {
+        var clear = @max(across, down);
+        var crossing = clear / CornerShape.continuous.insetAtDiagonal();
+        for (0..24) |_| {
+            const radius = (clear + crossing) / 2;
+            const reach_across = radius - across;
+            const reach_down = radius - down;
+            const square_across = reach_across * reach_across;
+            const square_down = reach_down * reach_down;
+            if (square_across * square_across + square_down * square_down <= radius * radius * radius * radius) clear = radius else crossing = radius;
+        }
+        return clear;
+    }
+};
 
 /// The corner shapes a renderer draws, its `zui_corner_shapes`. It always
 /// holds `round`, which every other shape is drawn as where it is missing.
@@ -278,20 +335,31 @@ pub const CornerShape = enum(u8) { round, continuous, chamfer };
 /// ```
 pub const CornerShapeSet = std.EnumSet(CornerShape);
 
-/// Corners concentric with the nearest decorated ancestor's, in place of
-/// `corner_radius`. Each takes the ancestor's radius less its inset, and
-/// never less than `minimum`. With no decorated ancestor, the corners are
-/// square.
+/// Corners concentric with the parts they nest in or around. With `lead`
+/// `.parent`, each takes the nearest decorated ancestor's radius less its
+/// inset, by the shape's `radiusPerGap`, never less than `minimum`; with
+/// no decorated ancestor, the corners are square. With `.children`, each
+/// takes the radius of the decorated child laid against the padding at
+/// it, plus the gap, and `corner_radius` where no child leads, held clear
+/// of every child.
 ///
 /// ```zig
 /// ui.open(.{ .id = .of("card"), .decoration = .{ .background = .rgb(0x202830), .corner_radius = .all(16) }, .layout = .{ .padding = .all(6) } });
 /// defer ui.close();
 /// ui.box(.{ .id = .of("thumbnail"), .decoration = .{ .background = .rgb(0x405060), .nested_corners = .{ .minimum = 2 } } }); // radius 10
+///
+/// ui.open(.{ .id = .of("menu"), .decoration = .{ .background = .rgb(0x202830), .corner_radius = .all(16), .nested_corners = .{ .lead = .children } }, .layout = .{ .padding = .all(4), .direction = .top_to_bottom } });
+/// defer ui.close();
+/// ui.box(.{ .id = .of("item"), .decoration = .{ .background = .rgb(0x405060), .corner_radius = .all(8) }, .layout = .{ .sizing = .{ .width = .grow, .height = .fixed(32) } } }); // the menu's top corners: 12
 /// ```
 pub const NestedCorners = struct {
-    /// The least radius any corner takes; 0 leaves square the corners
-    /// that do not follow the ancestor's.
+    /// The least radius any corner takes while following its parent; 0
+    /// leaves square the corners that do not follow the ancestor's.
     minimum: f32 = 0,
+    lead: Lead = .parent,
+
+    /// Which side of the element sets its corners.
+    pub const Lead = enum { parent, children };
 };
 
 /// A field's coercion cannot raise a `@compileError`, so the type's name is
@@ -729,7 +797,8 @@ pub fn DecorationWith(comptime ColorType: type, comptime MaterialHandle: type, c
         /// Drawn as `round` by a renderer whose `zui_corner_shapes` lacks it.
         corner_shape: CornerShape = .round,
         /// Replaces `corner_radius` with corners concentric with the
-        /// nearest decorated ancestor's.
+        /// nearest decorated ancestor's, or keeps it as the target for
+        /// corners concentric around the children.
         nested_corners: if (has_nested_corners) ?NestedCorners else NestedCornersOff = if (has_nested_corners) null else .off,
         /// Drawn over the bounds, in the corners, by a renderer that
         /// declares `.material`. Any other draws `background` instead, so

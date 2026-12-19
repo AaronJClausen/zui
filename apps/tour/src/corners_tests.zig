@@ -25,7 +25,7 @@ test "no child crosses its container's rounded corner on any screen, at every co
             while (zui_testing.frame_queries.childAcrossCorner(settled, start, least_padding)) |crossing| : (start = crossing.container + 1) {
                 const container = settled.inspect(crossing.container);
                 const child = settled.inspect(crossing.child);
-                std.debug.print("{t}, {t} corners, {t}, {t} text: on {t}, {x}'s child {x} at {d},{d} crosses its corner of radius {d}\n", .{ size, shape, spacing, text_size, screen, container.id, child.id, child.rect.x - container.rect.x, child.rect.y - container.rect.y, container.decoration.?.corner_radius.top_left });
+                std.debug.print("{t}, {t} corners, {t}, {t} text: on {t}, {x}'s child {x} at {d},{d} crosses its corner of radius {d}\n", .{ size, shape, spacing, text_size, screen, container.id, child.id, child.rect.x - container.rect.x, child.rect.y - container.rect.y, settled.drawnCornerRadius(crossing.container).top_left });
                 crossings += 1;
             }
         }

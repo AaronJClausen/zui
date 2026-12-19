@@ -118,6 +118,11 @@ template has no material.
   around.
 - Group with space before lines, and lines before boxes. Not everything
   is a card.
+- Corners nest: with `.nested_corners = true` in `.features` (the
+  template has it), cards, menus and lists take their corners from what
+  they hold. A box of your own does the same with
+  `.nested_corners = .{ .lead = .children }` in its `decoration`; give a
+  child a `corner_radius` and its parent rounds around it.
 - Color says something: accent for what acts or is chosen, danger,
   warning and success for state. Never color alone.
 - Words: the verb on the button ("Export report"), the fix in the error.

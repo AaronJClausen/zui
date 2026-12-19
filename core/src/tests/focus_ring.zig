@@ -309,10 +309,10 @@ fn ringAt(offset: f32, shape: zui.CornerShape, radius: f32) !ShapedUi.RenderComm
     return error.CommandNotFound;
 }
 
-test "a ring at offsets -2, 0 and 2 has corners parallel to its control's, round, continuous or chamfered" {
+test "a ring at offsets -2, 0 and 2 keeps its gap to its control's corners, round, continuous or chamfered" {
     const control: zui.Rect = .{ .x = 20, .y = 10, .width = 100, .height = 40 };
     for ([_]zui.CornerShape{ .round, .continuous, .chamfer }) |shape| {
-        const radius_per_unit: f32 = if (shape == .chamfer) 2 - std.math.sqrt2 else 1;
+        const radius_per_unit = shape.radiusPerGap();
         for ([_]f32{ -2, 0, 2 }) |offset| {
             const ring = try ringAt(offset, shape, 8);
             const growth: f32 = if (offset > 0) offset + 2 else offset;

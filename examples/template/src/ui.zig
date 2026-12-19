@@ -11,7 +11,7 @@ pub const Text = zui_truetype.Text;
 pub const Ui = zui.Context(zui_app.contextConfig(Renderer, .{
     .Text = Text,
     .Sources = if (@typeInfo(Sources).@"struct".fields.len == 0) void else Sources,
-    .features = .{ .semantics = true, .flex_wrap = true },
+    .features = .{ .semantics = true, .flex_wrap = true, .nested_corners = true },
 }));
 pub const Tokens = zui.design.Tokens(Ui, void);
 pub const Widgets = zui_widgets.Widgets(Ui, zui_widgets.DesignSkin(Ui));

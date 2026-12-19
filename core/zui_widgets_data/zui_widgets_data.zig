@@ -997,7 +997,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                 .focus_scope = true,
                 .semantics = .{ .role = .dialog, .label = options.label, .actions = .initOne(.dismiss) },
                 .floating = .{ .attach_to = .root, .anchor = .top_center, .attach_point = .top_center, .offset = .{ 0, viewport[1] * palette_top_share - (1 - entered) * palette_enter_slide }, .z = panel_layer, .stack = .frame },
-                .decoration = .{ .background = look.backgroundOverBackdrop(), .border = look.border, .corner_radius = look.corner_radius, .corner_shape = look.corner_shape },
+                .decoration = .{ .background = look.backgroundOverBackdrop(), .border = look.border, .corner_radius = look.corner_radius, .corner_shape = look.corner_shape, .nested_corners = look.nested_corners },
                 .effects = if (effects.shadow != null or effects.backdrop_blur != null) &effects else null,
                 .exit = look.exit,
                 .layout = .{

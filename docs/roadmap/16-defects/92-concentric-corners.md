@@ -7,11 +7,12 @@ radius each role takes regardless of what lies inside it, and any
 element may still name its own.
 
 **Grounding** (at `d2fb168d`, from the owner's review of the tour's
-corners on 2026-12-18).
+corners on 2026-12-18; references checked again at `7155f084`).
 
 - A role's radius is a token, the same for every part of the role
-  (`cornerRadiusOf`, `core/zui_design/zui_design.zig:613`, set at
-  `:301`), so a part knows nothing of the part it sits in.
+  (`Tokens.corner_radii`, read in `Tokens.lookIn`,
+  `core/src/design.zig:1197`), so a part knows nothing of the part it
+  sits in.
 - Three patches each mend one place: a list's items take the list's
   radius less its padding (`16-defects:82-dropdown-item-corners`, the
   skin's `listItem`); containers and popups cap their radius by their
@@ -24,6 +25,10 @@ corners on 2026-12-18).
   since a chamfer inset by p moves its cut by (2 − √2) p.
 - `cornerRadiusClearing` (`core/src/design.zig:81`) already knows how
   far each shape's corner reaches in for a given inset.
+- An opt-in inward nesting already exists: `features.nested_corners`,
+  `Decoration.nested_corners` (`core/src/style.zig:291`), resolved in
+  emission by `keepDrawnCorners` (`core/src/emission.zig:1060`); its
+  `continuous` lost one unit of radius per unit of inset.
 
 **Plan.**
 
@@ -73,4 +78,38 @@ corners on 2026-12-18).
 
 **Spec.** §18.2, §18.5, §18.7.
 
-**Status.** Not started.
+**Status.** Built, waiting on the counts, the benchmarks and the owner's
+look. SPEC.md §18.7 states the rule, the target and the override.
+`CornerShape.radiusPerGap` (1, 1 + 2^−¼ and 2 − √2) and
+`CornerShape.radiusClearing` are the shared corner maths, in place of
+`cornerRadiusClearing`; inward nesting, offset rings and the groove's
+thumb use the factor, so `continuous` now loses 1.84 units of radius per
+unit of gap, not 1. `NestedCorners.lead = .children` makes a part
+enclose: emission (`enclosingCornerRadius`, `leadAt`) gives each corner
+the drawn radius of the decorated child laid against the padding there,
+looking through undecorated rows, plus the gap, and the part's
+`corner_radius` where none leads, held clear of every child; a square
+target or child leads nothing. It reads children's radii ahead of
+drawing them, so only an element that asks pays, and only in a context
+with `features.nested_corners`. `Tokens.look` asks it of every padded
+`container` and `popup` in such a context, replacing
+`16-defects:83-soft-corners-overflow`'s cap, which is gone; the skin's
+list items take their own `control` radius (the item rule of
+`16-defects:82-dropdown-item-corners` is gone), and the command
+palette's panel asks too. The drawn radii moved into the frame,
+`frame.drawnCornerRadius(index)`, which `childAcrossCorner` now reads
+instead of passing nested parts over. The tour, the review and the
+template turn the feature on. Tested: `core/src/tests/corners.zig` (the
+45° gap for each factor, the clearing radius on each curve, enclosing at
+each shape, an override kept and nested around, a follower as its
+minimum, a held corner and a square one, enclosing through a row and
+around an encloser), `core/zui_widgets/overlays_tests.zig` (a menu and
+its first item, its focus ring and the menu, and a card and its first
+button, the gap at the 45° point within half a unit of the side gap at
+every corner size and shape, spacing and text size), and the tour's
+corner sweep, with no cap. Left out of the sweep: a square inner corner,
+which leads nothing, and a pill's focus ring in `continuous`, which
+grows past half its side and is clamped, the full-radius case of
+`16-defects:95-full-radius-circles`. Remaining: `counts` and
+`bench-compare`, and the owner's look at the tour's menus, dropdowns,
+command palette and containers.

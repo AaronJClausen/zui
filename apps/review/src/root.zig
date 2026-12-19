@@ -164,7 +164,7 @@ pub fn App(comptime config: Config) type {
         pub const Host = config.Host;
         pub const Renderer = config.Renderer;
         pub const Text = text_file.Text(config.Text, Renderer);
-        pub const Ui = zui.Context(zui_app.contextConfig(Renderer, .{ .Text = Self.Text }));
+        pub const Ui = zui.Context(zui_app.contextConfig(Renderer, .{ .Text = Self.Text, .features = .{ .nested_corners = true } }));
         pub const Tokens = zui.design.Tokens(Ui, void);
         pub const Reviewed = Catalog(config.components, config.level);
         pub const Examined = Examination(Reviewed, config.Text);
