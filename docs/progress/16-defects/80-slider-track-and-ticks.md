@@ -44,25 +44,26 @@ round thumb.
   `continuous` design and a `round` one
 - [ ] the filled and empty halves overlap the thumb's rectangle at every
   value, including `min` and `max`, in a test of the commands
-- [ ] the tour's Settings, Appearance, scrolled, shows no tick over the
+- [x] the tour's Settings, Appearance, scrolled, shows no tick over the
   headers, seen in a screenshot
 
 **Waits for** nothing.
 
 **Spec.** §18.7, §19.2.
 
-**Status.** Built, waiting on the owner's review of the tour. The ticks
-float with `.clip = .target`, so the slider's list cuts them off; they
-name the `indicator` shape role, as the track and thumb do, and take its
-corner shape and radius (a full radius stays a squircle in a continuous
-design, as open decision 4 plans). Each half of the track keeps half a
-thumb as padding and grows by the value's weight, so both end at the
-thumb's center; the thumb floats over the filled half's end, with its
-list's clip and letting the pointer through to the slider. Three tests
-in `core/zui_widgets/inputs_tests.zig` cover the first three *Done
-when*: no tick shows outside a list scrolled 20 and 60 units, ticks
-carry `continuous` and `round` with the indicator's radius, and the
-halves meet at the thumb's center at all nine values of 0 to 8. Remains:
-the screenshot, which the native tour on Linux cannot take
-(`--screenshot` saves only on Windows) and which has no flag to scroll a
-screen.
+**Status.** Done; the owner judged the tour's Settings, Appearance,
+scrolled, on 2026-12-18 and found no tick over the headers and the track
+whole under the thumb. The ticks float with `.clip = .target`, so the
+slider's list cuts them off; they name the `indicator` shape role, as
+the track and thumb do, and take its corner shape and radius (a full
+radius stays a squircle in a continuous design, as open decision 4
+plans). Each half of the track keeps half a thumb as padding and grows
+by the value's weight, so both end at the thumb's center; the thumb
+floats over the filled half's end, with its list's clip and letting the
+pointer through to the slider. Three tests in
+`core/zui_widgets/inputs_tests.zig` cover the first three *Done when*:
+no tick shows outside a list scrolled 20 and 60 units, ticks carry
+`continuous` and `round` with the indicator's radius, and the halves
+meet at the thumb's center at all nine values of 0 to 8. The last box
+was judged by the owner's eye in the tour, since the native tour on
+Linux takes no screenshot.
