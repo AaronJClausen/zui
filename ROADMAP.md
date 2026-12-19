@@ -383,8 +383,8 @@ audited" under *Made*:
   measure around. `11-polish:88-daylight-by-place` waited on open
   decision 6, made on 2026-12-18. The maps, `11-polish:91-static-maps`
   and `11-polish:92-interactive-maps`, follow
-  `17-draw:14-views-on-paths`, whose paths they draw with, and wait on
-  open decision 5.
+  `17-draw:14-views-on-paths`, whose paths they draw with, and waited on
+  open decision 5, made on 2026-12-18.
 - **`29-agents`,** added on 2026-11-29 at the owner's request, after the
   second breaking change, which changes the record it drives, and ahead
   of what remains, since an agent that sees and drives an application

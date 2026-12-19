@@ -164,7 +164,8 @@ it found, `16-defects:80-slider-track-and-ticks` to
 - **Motion's feel:** a style, a target duration and degrees of reduced
   motion, the user's to choose (`11-polish:90-motion-feel`).
 - **Maps,** static and then interactive (`11-polish:91-static-maps`,
-  `11-polish:92-interactive-maps`), on paths and after open decision 5.
+  `11-polish:92-interactive-maps`), on paths, their data vector tiles
+  from the application's source (decision 5, made on 2026-12-18).
 
 Items that try several looks (the dropdown's window, the range's band,
 today's mark) are finished only once the owner has chosen in the review.
