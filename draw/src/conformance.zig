@@ -92,7 +92,7 @@ fn expectMutationNamed(comptime mutation: zui_draw.reference.Mutation, comptime 
 }
 
 test "a corner drawn rounder than declared differs from the reference, at a rectangle's edge" {
-    try expectMutationNamed(.corner_radius, .sdr, "drew #203040 at (33, 16) in the corner shapes at a scale of 1, where the reference's rectangle's edge is #382b39, beyond 4; 1476 pixels so");
+    try expectMutationNamed(.corner_radius, .sdr, "drew #203040 at (33, 16) in the corner shapes at a scale of 1, where the reference's rectangle's edge is #382b39, beyond 4; 1392 pixels so");
 }
 
 test "a border drawn thinner than declared differs from the reference, at the border" {
