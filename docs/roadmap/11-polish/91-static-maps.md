@@ -12,8 +12,9 @@ attribution its data needs.
 - Maps draw coastlines, roads and areas: paths,
   `17-draw:12-reference-paths` and `17-draw:13-gpu-paths`, and their
   views `17-draw:14-views-on-paths`.
-- Where the data comes from is open decision 5 in
-  `docs/roadmap/decisions.md`.
+- Where the data comes from is decision 5, made on 2026-12-18: vector
+  tiles in a documented format, such as Mapbox Vector Tiles, from a
+  source the application gives; zui bundles and fetches none.
 
 **Plan.**
 
@@ -34,8 +35,10 @@ attribution its data needs.
   dropped and counted in `Diagnostics`
 - [ ] a sample shows a map with markers and attribution
 
-**Waits for** `17-draw:14-views-on-paths`, and open decision 5.
+**Waits for** `17-draw:14-views-on-paths`.
 
 **Spec.** §14, §19.2; a section of its own when the decision places it.
 
-**Status.** Not started; waits on open decision 5.
+**Status.** Not started; the owner chose vector tiles from the
+application's source on 2026-12-18 (`docs/roadmap/decisions.md`,
+*Made*).

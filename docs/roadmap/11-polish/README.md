@@ -26,7 +26,7 @@ and each is given its Grounding, Plan and Done when as it is taken.
 | `11-polish:85-today-marker` Today is marked so it reads as today | in progress: `fill_and_ring` and the tooltip chosen as defaults, one ring everywhere at the border width; next, those |
 | `11-polish:87-clock-face` A clock shows the time chosen, by day or night | in progress: the face and hands accepted; next, a tick at each hour and a band for the minutes; its phases' icons wait on `11-polish:96-icon-font-everywhere` |
 | `11-polish:88-daylight-by-place` Day and night by the sun at a place and a date | not started; the host's time-zone database chosen |
-| `11-polish:91-static-maps` A map drawn from geographic data | not started; waits on open decision 5 and `17-draw:14-views-on-paths` |
+| `11-polish:91-static-maps` A map drawn from geographic data | not started; vector tiles from the application's source chosen |
 | `11-polish:92-interactive-maps` A map that pans, zooms and is chosen from | not started; waits on `11-polish:91-static-maps` |
 | `11-polish:93-toast-stack` Stacked toasts share one width and spread out on hover | not started |
 | `11-polish:94-toggles-at-the-end` A toggle sits at the end of its line | not started |

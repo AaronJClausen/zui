@@ -218,6 +218,7 @@ item that raised it.
 | A motion's feel and pace (`11-polish:90-motion-feel`) | settled with SPEC.md §7.2, §18.1, §18.3, §18.10 and §19.9, in the direction that keeps every application's source and every host as they are, the other option of each in brackets. Each kind of motion in `Motion` names a `zui.motion.Pace`, `instant`, `quick`, `standard` or `slow`, as a field of its `TweenOptions` or `SpringOptions`, and `resolve` writes its time, so `Tokens.motion` keeps the options the widgets pass [paces alone in the tokens, which every widget would convert]; a design's own durations are no longer read, and its curves are, under `smooth`. The motion style and the duration target are factors of the look, `motion_style` (`none`, `smooth`, `bouncy`) and `motion_target` (five steps, 0.1 s to 0.4 s, `regular` 0.2 s), so a design presets them and naming one names them [needs, which no design sets]. A pace is 0.6, 1 or 1.5 times the target, every time held between half the target and twice it; `bouncy` overshoots a tween that eases out, but never a part's colors, and swings a spring at a damping ratio of 0.5, each 1.25 times as long, and `none` makes every pace `instant`. Reduced motion is a degree, `zui.ReducedMotion` `none`, `some`, `most` or `all`, the slowest paces dropped first and a loop counted `slow`; the system's on or off stays `Environment.reduced_motion`, which hosts report unchanged and which reads as `all` or `none`, and the user's degree is a field of its own, `Environment.reduced_motion_choice`, sent by the application as `idiom_choice` is [one field of five values, which every host would have changed and which would have lost the system's setting while the user's held]. The default design's times moved to the paces': a hover 0.12 s as before, a press 0.12 s from 0.08, a popover's entrance 0.2 s from 0.16. Each shipped design keeps its character as a preset target and style: Boring `none`, Fun `bouncy`, the slow designs `slower` or `slowest` and the brisk ones `faster` or `fastest` |
 | Concentric corners (`16-defects:92-concentric-corners`) | chosen by the owner on 2026-12-18, after reviewing a list's item corners at every shape: the corner size is a target, the innermost parts that take one meet it, and each rounded part around them encloses them, its radius the child's plus the gap by each shape's own rule, worked out where the boxes are known for the elements that ask; any element may name its own radius or corner size, and the rest nest around it; it must be measured as fast as before. `16-defects:83-soft-corners-overflow`'s cap is retired into it, and `16-defects:82-dropdown-item-corners` and `16-defects:90-concentric-focus-rings` wait on it. Not taken: a patch for each place, a cap on a container's radius by its padding, or padding grown to hold a large radius |
 | Where a time zone's rules come from (`11-polish:88-daylight-by-place`) | chosen by the owner on 2026-12-18, closing open decision 6: the host's own database, the IANA files on Linux and macOS, the registry on Windows and `Intl` on the web, as a host service, and none bundled; a small difference between systems, or an old one's rules, is accepted over rules that only a release of zui could bring up to date. The user's place is a host service used only with consent. Not taken: the IANA rules compiled into a table zui bundles |
+| Where a map's data comes from (`11-polish:91-static-maps`) | chosen by the owner on 2026-12-18, closing open decision 5: the application gives a source (SPEC.md §14) of vector tiles in a documented format, such as Mapbox Vector Tiles, so a map follows the design's colors and schemes; zui bundles no map data and fetches nothing itself, and the sample uses a small extract under a licence that allows redistribution, kept beside its licence. A fetcher of a public tile service may come later as a module on it. Not taken: raster tiles only, which no design can restyle; a fetcher in zui, which needs the network, a usage policy and a cache on disk |
 
 ## Open
 
@@ -262,16 +263,6 @@ the spec.
    squircles. Planned: they stay. The other option makes every full
    radius a circle by one rule in `zui_design.resolve`, changing the
    look of each. No item is queued until the owner chooses.
-
-5. **Where a map's data comes from** (`11-polish:91-static-maps`).
-   Planned: the application gives a source (SPEC.md §14) of vector tiles
-   in a documented format, such as Mapbox Vector Tiles, and zui bundles
-   none and fetches nothing itself; the sample uses a small extract
-   under a licence that allows redistribution, kept beside its licence.
-   The other options: raster tiles only, simpler and heavier; or a
-   fetcher of a public tile service in a module, which needs the
-   network, a usage policy and a cache on disk. No item is started until
-   the owner chooses.
 
 Decisions
 
