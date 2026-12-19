@@ -16,7 +16,7 @@ and the owner ranks it above one made without the guides.
 
 | Item | Status |
 |---|---|
-| `34-consumers:02-first-installs` The first installs from GitHub | waiting on the owner's push |
+| `34-consumers:02-first-installs` The first installs from GitHub | not started; no tag yet, the installs tried against `main` |
 | `34-consumers:03-evals` Whether the skills help | not started |
 | `34-consumers:04-guides-on-web` The guides on the web | not started |
 | `34-consumers:05-directories` The agents' directories | not started |

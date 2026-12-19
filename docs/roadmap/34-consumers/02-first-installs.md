@@ -21,9 +21,10 @@ whether to tag a release, which then decides what `gh skill` installs.
 - [ ] in a checkout of zui, neither Claude Code nor Codex offers the
   skills
 
-**Waits for** the push of `34-consumers:01-scaffold-and-skills`, which
-the owner makes.
+**Waits for** nothing: `34-consumers:01-scaffold-and-skills` is pushed.
 
 **Spec.** None.
 
-**Status.** Not started.
+**Status.** Not started. On 2026-12-18 the owner chose to tag no release
+yet: the installs are tried against `main`, and a command that pins a
+version waits for the first tag.

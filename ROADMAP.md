@@ -298,7 +298,7 @@ last package has landed.
 | `25-audio:01-audio` | `SPEC.md`, a package the item names | `15-charter:01-scope-in-spec` | |
 | `14-macos:05-metal` | `gpu/metal/` | `18-gpu:02-shaders`, `14-macos:01-macos-host` | waiting on `14-macos:01-macos-host`, set aside |
 | `24-mobile:02-ios` | `hosts/` | `14-macos:05-metal`, `21-windowing:03-touch-and-pen` | waiting on `14-macos:05-metal` |
-| `34-consumers:02-first-installs` | `plugins/zui/`, `examples/template/` | `34-consumers:01-scaffold-and-skills` | waiting on the owner's push, then on whether to tag a release |
+| `34-consumers:02-first-installs` | `plugins/zui/`, `examples/template/` | `34-consumers:01-scaffold-and-skills` | no release tagged yet, at the owner's choice: the installs are tried against `main` |
 | `34-consumers:03-evals` | `plugins/zui/`, `examples/template/` | `34-consumers:02-first-installs` | waiting on `34-consumers:02-first-installs` |
 | `34-consumers:04-guides-on-web` | `hosts/web/`, `.github/workflows/` | | |
 | `34-consumers:06-more-parts` | `examples/template/`, `scaffold/`, `plugins/zui/` | `34-consumers:03-evals` | waiting on `34-consumers:03-evals` |
