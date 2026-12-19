@@ -8178,9 +8178,13 @@ Breadcrumbs past four fold their middle crumbs into such a menu. A
 popover opens below, above or beside its anchor and flips to the
 opposite side where the window has no room, kept inside it along the
 other axis; a pinned one has no backdrop and keeps no focus scope, so
-the page beside it still takes the pointer. A dialog stands over the
-`scrim` at the `modal` elevation, focuses the element it names, keeps
-Tab inside it, and is centred, no wider than the window less its
+the page beside it still takes the pointer. A menu, a dropdown's list
+and a popover below or above their opener line up with its start edge
+and run toward the line's end, so right to left they open from its right
+corner, a context menu runs from the pointer the same way, and each
+moves along the window's side to stay inside it. A dialog stands over
+the `scrim` at the `modal` elevation, focuses the element it names,
+keeps Tab inside it, and is centred, no wider than the window less its
 margins, or a sheet along the bottom: in a window narrower than 600
 units, when the last press before it opened was a touch
 (`lastPressDevice`, §11.1), and from

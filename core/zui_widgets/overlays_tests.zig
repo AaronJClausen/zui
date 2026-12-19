@@ -1321,6 +1321,146 @@ test "a dialog's close button sits at its trailing top corner, the left one righ
     }
 }
 
+const Opened = struct {
+    const opener: zui.Id = .of("opener");
+    const id: zui.Id = .of("opened");
+    const Kind = enum { menu, dropdown, popover };
+
+    kind: Kind,
+    /// From the start side, so right to left it is from the right.
+    position: [2]f32,
+    placement: zui_widgets.Placement = .below,
+    open: bool = true,
+    choice: usize = 0,
+
+    fn declare(app: *Opened, ui: *Ui) void {
+        ui.open(.{ .layout = .{ .sizing = .grow_both } });
+        switch (app.kind) {
+            .menu => {
+                app.declareOpener(ui);
+                if (widgets.menu(ui, id, opener, &app.open, .{ .label = "File" })) |file| {
+                    _ = file.item(ui, "Open", .{});
+                    _ = file.item(ui, "Publish", .{});
+                    file.end(ui);
+                }
+            },
+            .popover => {
+                app.declareOpener(ui);
+                if (widgets.popover(ui, id, opener, &app.open, .{ .placement = app.placement, .label = "Filters" })) |filters| {
+                    ui.box(.{ .layout = .{ .sizing = .{ .width = .fixed(200), .height = .fixed(100) } } });
+                    filters.end(ui);
+                }
+            },
+            .dropdown => {
+                ui.open(.{ .floating = .{ .attach_to = .root, .offset = app.position } });
+                _ = widgets.dropdown(ui, opener, &app.choice, &.{ "Short", "A much longer option than the field" }, .{ .label = "Density", .width = .fixed(60) });
+                ui.close();
+            },
+        }
+        ui.close();
+    }
+
+    fn declareOpener(app: *Opened, ui: *Ui) void {
+        ui.open(.{ .id = opener, .focusable = true, .floating = .{ .attach_to = .root, .offset = app.position }, .layout = .{ .sizing = .{ .width = .fixed(80), .height = .fixed(30) } } });
+        ui.close();
+    }
+
+    fn panel(kind: Kind) zui.Id {
+        return switch (kind) {
+            .menu, .popover => id.child("panel"),
+            .dropdown => opener.child("popup"),
+        };
+    }
+
+    fn opened(driver: anytype, app: *Opened, direction: zui.ReadingDirection) !*const Ui.Frame {
+        _ = try driver.frame(app, declare, &.{ .{ .environment = .{ .reduced_motion = true } }, .{ .environment = .{ .direction = direction } } });
+        if (app.kind == .dropdown) _ = try driver.click(app, declare, opener);
+        _ = try driver.frame(app, declare, &.{});
+        return driver.frame(app, declare, &.{});
+    }
+};
+
+test "a menu, a dropdown's list and a popover open below their opener from its left corner, and right to left from its right" {
+    for (std.enums.values(Opened.Kind)) |kind| for ([_]zui.ReadingDirection{ .left_to_right, .right_to_left }) |direction| {
+        errdefer std.debug.print("{t} {t}\n", .{ kind, direction });
+        var fixture: Fixture(Ui) = .{};
+        try fixture.init();
+        defer fixture.deinit();
+        var app: Opened = .{ .kind = kind, .position = .{ 300, 200 } };
+        const frame = try Opened.opened(&fixture.driver, &app, direction);
+        const panel = frame.rectOf(Opened.panel(kind)).?;
+        const opener = frame.rectOf(Opened.opener).?;
+        try testing.expect(panel.y >= opener.y + opener.height);
+        try testing.expect(panel.width > opener.width);
+        switch (direction) {
+            .left_to_right => try testing.expectApproxEqAbs(opener.x, panel.x, 0.01),
+            .right_to_left => try testing.expectApproxEqAbs(opener.x + opener.width, panel.x + panel.width, 0.01),
+        }
+    };
+}
+
+test "a menu, a dropdown's list and a popover that would run off the window's side move along it to stay inside, in both directions" {
+    for (std.enums.values(Opened.Kind)) |kind| for ([_]zui.ReadingDirection{ .left_to_right, .right_to_left }) |direction| {
+        errdefer std.debug.print("{t} {t}\n", .{ kind, direction });
+        var fixture: Fixture(Ui) = .{};
+        try fixture.init();
+        defer fixture.deinit();
+        var app: Opened = .{ .kind = kind, .position = .{ 730, 200 } };
+        const frame = try Opened.opened(&fixture.driver, &app, direction);
+        const panel = frame.rectOf(Opened.panel(kind)).?;
+        const opener = frame.rectOf(Opened.opener).?;
+        try testing.expect(panel.y >= opener.y + opener.height);
+        switch (direction) {
+            .left_to_right => try testing.expectApproxEqAbs(800 - 8, panel.x + panel.width, 0.01),
+            .right_to_left => try testing.expectApproxEqAbs(8, panel.x, 0.01),
+        }
+    };
+}
+
+test "right to left, a popover's leading side is the right and its trailing side the left" {
+    const cases = [_]struct { placement: zui_widgets.Placement, opens_right: bool }{
+        .{ .placement = .leading, .opens_right = true },
+        .{ .placement = .trailing, .opens_right = false },
+    };
+    for (cases) |case| {
+        var fixture: Fixture(Ui) = .{};
+        try fixture.init();
+        defer fixture.deinit();
+        var app: Opened = .{ .kind = .popover, .position = .{ 360, 200 }, .placement = case.placement };
+        const frame = try Opened.opened(&fixture.driver, &app, .right_to_left);
+        const panel = frame.rectOf(Opened.panel(.popover)).?;
+        const opener = frame.rectOf(Opened.opener).?;
+        if (case.opens_right) {
+            try testing.expect(panel.x >= opener.x + opener.width);
+        } else {
+            try testing.expect(panel.x + panel.width <= opener.x);
+        }
+    }
+}
+
+test "right to left, a context menu opens leftward from the pointer, and rightward where the left has no room" {
+    var fixture: Fixture(Ui) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    var app: Board = .{};
+    _ = try driver.frame(&app, Board.declare, &.{ .{ .environment = .{ .reduced_motion = true } }, .{ .environment = .{ .direction = .right_to_left } } });
+    const cases = [_]struct { point: [2]f32, leftward: bool }{
+        .{ .point = .{ 600, 120 }, .leftward = true },
+        .{ .point = .{ 40, 120 }, .leftward = false },
+    };
+    for (cases) |case| {
+        _ = try rightClick(driver, &app, Board.declare, case.point);
+        for (0..2) |_| {
+            const frame = try driver.frame(&app, Board.declare, &.{});
+            const panel = frame.rectOf(Board.id.child("panel")).?;
+            try testing.expectEqual(case.point[1], panel.y);
+            try testing.expectEqual(case.point[0], if (case.leftward) panel.x + panel.width else panel.x);
+        }
+        _ = try driver.pressKeys(&app, Board.declare, &.{.escape});
+    }
+}
+
 const page_room = 16;
 
 fn auditGlance(comptime Component: type, permutation: zui_design.Permutation, preview: anytype) !void {

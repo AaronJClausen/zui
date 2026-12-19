@@ -4565,14 +4565,21 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             const list = self.style(ui, .dropdown_popup, .idle);
             const backdrop_layer = list.layer;
             declareBackdrop(ui, backdrop_id, backdrop_layer);
-            const button_width = if (ui.rectOf(id)) |rect| rect.width else 0;
+            const field = ui.rectOf(id);
+            const button_width = if (field) |rect| rect.width else 0;
+            const mirrored = ui.mirrored();
+            var shift: f32 = 0;
+            if (field) |rect| if (ui.rectOf(id.child("popup"))) |shown| {
+                const start = if (mirrored) rect.x + rect.width - shown.width else rect.x;
+                shift = shiftOntoStage(start, shown.width, ui.viewport()[0]);
+            };
             const effects = overlayEffects(list, 1, .{ 0.5, 0.5 });
             ui.open(.{
                 .id = id.child("popup"),
                 .effects = effectsOrNull(&effects),
                 .focus_scope = true,
                 .semantics = .{ .role = .list_box, .actions = .initOne(.dismiss) },
-                .floating = .{ .attach_to = .{ .element = id }, .attach_point = .bottom_left, .offset = .{ 0, list.gap }, .z = backdrop_layer +| 1 },
+                .floating = .{ .attach_to = .{ .element = id }, .attach_point = .bottom_left, .offset = .{ if (mirrored) -shift else shift, list.gap }, .z = backdrop_layer +| 1 },
                 .decoration = overlayDecorationOf(list),
                 .layout = .{
                     .direction = .top_to_bottom,
@@ -7352,6 +7359,22 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             /// Away from the anchor.
             away: [2]f32,
             origin: [2]f32,
+
+            /// The placement that mirrored layout, reflecting it across its
+            /// target, turns back into this one, whose positions are physical.
+            fn unmirrored(beside: Beside) Beside {
+                var floating = beside.floating;
+                floating.anchor = reflectedPoint(floating.anchor);
+                floating.attach_point = reflectedPoint(floating.attach_point);
+                floating.offset[0] = -floating.offset[0];
+                return .{ .floating = floating, .away = .{ -beside.away[0], beside.away[1] }, .origin = beside.origin };
+            }
+
+            fn reflectedPoint(point: zui.AnchorPoint) zui.AnchorPoint {
+                const index = @intFromEnum(point);
+                const column = index % 3;
+                return @enumFromInt(index - column + (2 - column));
+            }
         };
 
         /// The panel's size comes from the previous frame, so in its first
@@ -7386,8 +7409,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                     .center => anchor_start + (anchor_length - length) / 2,
                     .start => if (at_end) anchor_start + anchor_length - length else anchor_start,
                 };
-                const kept = @max(@min(start, viewport[axis] - viewport_margin - length), viewport_margin);
-                shift = kept - start;
+                shift = shiftOntoStage(start, length, viewport[axis]);
             };
             const along: f32 = switch (side) {
                 .below, .right => gap,
@@ -7399,7 +7421,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 .right => .{ 1, 0 },
                 .left => .{ -1, 0 },
             };
-            return .{
+            const beside: Beside = .{
                 .floating = .{
                     .attach_to = .{ .element = anchor_id },
                     .anchor = panel_point,
@@ -7409,6 +7431,11 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 .away = away,
                 .origin = panel_point.fractions(),
             };
+            return if (mirrored) beside.unmirrored() else beside;
+        }
+
+        fn shiftOntoStage(start: f32, length: f32, viewport_length: f32) f32 {
+            return @max(@min(start, viewport_length - viewport_margin - length), viewport_margin) - start;
         }
 
         fn sideWithRoom(anchor: zui.Rect, panel: ?zui.Rect, viewport: [2]f32, preferred: Side, gap: f32) Side {
@@ -7440,24 +7467,28 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
 
         fn placeAtPoint(ui: *const Ui, panel_id: zui.Id, point: [2]f32) Beside {
             const viewport = ui.viewport();
-            var flips: [2]bool = .{ point[0] > viewport[0] / 2, point[1] > viewport[1] / 2 };
+            const mirrored = ui.mirrored();
+            var flips: [2]bool = .{ (point[0] > viewport[0] / 2) != mirrored, point[1] > viewport[1] / 2 };
             if (ui.rectOf(panel_id)) |rect| {
                 const size: [2]f32 = .{ rect.width, rect.height };
                 for (0..2) |axis| {
-                    const after = viewport[axis] - viewport_margin - point[axis];
-                    const before = point[axis] - viewport_margin;
+                    var after = viewport[axis] - viewport_margin - point[axis];
+                    var before = point[axis] - viewport_margin;
+                    if (axis == 0 and mirrored) std.mem.swap(f32, &after, &before);
                     flips[axis] = size[axis] > after and (size[axis] <= before or before > after);
                 }
             }
+            const leftward = flips[0] != mirrored;
             const corner: zui.AnchorPoint = if (flips[1])
-                (if (flips[0]) .bottom_right else .bottom_left)
+                (if (leftward) .bottom_right else .bottom_left)
             else
-                (if (flips[0]) .top_right else .top_left);
-            return .{
+                (if (leftward) .top_right else .top_left);
+            const beside: Beside = .{
                 .floating = .{ .attach_to = .root, .anchor = corner, .attach_point = .top_left, .offset = point },
                 .away = .{ 0, if (flips[1]) -1 else 1 },
                 .origin = corner.fractions(),
             };
+            return if (mirrored) beside.unmirrored() else beside;
         }
 
         fn slid(beside: Beside, entered: f32, z: i16, capture: bool, stack: zui.Stack) zui.Floating {

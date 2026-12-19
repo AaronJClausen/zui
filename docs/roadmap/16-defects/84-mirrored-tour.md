@@ -51,30 +51,47 @@ so the selection shows on one option and a click lands on another.
 
 **Spec.** §7.2, §8, §19.2.
 
-**Status.** Built; the owner's review of the right-to-left permutations
-remains. Flagged on 2026-12-18, in `zui_themes.fluent`'s review: right
-to left, a menu, a dropdown's list and a popover still open from their
-opener's left corner, so they run off the stage's right edge; they must
-open from the mirrored corner. The owner accepted the other 180
-right-to-left permutations the same day. Next: the overlays opening from
-the mirrored corner of their opener, toward the line's end, then the
-owner's look at them. The core already mirrored rows, alignments,
-paddings and floating offsets once, by `mirrored`; what was wrong was
-that the tour's root overrode the environment with the language's
-direction, and that widgets steered by the environment's `direction`
-rather than the element's. The core gains `ui.mirrored()`, the open
-element's mirroring as layout will resolve it (a walk up the open stack,
-paid only by the widgets that ask), and every widget that read the
-environment's direction reads it instead; the sliding indicator's
-arithmetic does not double-count, since the core reflects its offset
-from the start side. The tour keeps `settings.layout_direction`, null
-following the language, which its root and the setting both use. A
-clock's face and a number stepper's number and unit are
-`.mirrored = .no`; the charts already were. Tests: the tour's every
+**Status.** Built; the owner's look at the right-to-left menu, dropdown
+and popover permutations remains, with the orchestrator's `counts` and
+benchmarks. The owner accepted the other 180 right-to-left permutations
+on 2026-12-18, and flagged in `zui_themes.fluent`'s review that a menu,
+a dropdown's list and a popover still opened from their opener's left
+corner, so they ran off the stage's right edge. The cause was a double
+count: the core reflects a floating element across its target where its
+parent mirrors, and the overlays' placement (`placeBeside`, and
+`placeAtPoint` for a context menu) already chose the mirrored corner and
+side in physical terms, so the core turned them back. That placement now
+hands the core the reflection of its physical placement
+(`Beside.unmirrored`: anchor and attach point reflected, the horizontal
+offset and slide negated), so a menu and a popover line up with their
+opener's right edge and run left, `leading` and `trailing` beside it
+swap, and a context menu runs left from the pointer, flipping right
+where the left has no room. A dropdown's list, which the core already
+mirrored, now also moves along the window's side to stay inside it, in
+either direction. Earlier in this item: the core already mirrored rows,
+alignments, paddings and floating offsets once, by `mirrored`; what was
+wrong was that the tour's root overrode the environment with the
+language's direction, and that widgets steered by the environment's
+`direction` rather than the element's. The core gained `ui.mirrored()`,
+the open element's mirroring as layout will resolve it (a walk up the
+open stack, paid only by the widgets that ask), and every widget that
+read the environment's direction reads it instead; the sliding
+indicator's arithmetic does not double-count, since the core reflects
+its offset from the start side. The tour keeps
+`settings.layout_direction`, null following the language, which its root
+and the setting both use. A clock's face and a number stepper's number
+and unit are `.mirrored = .no`; the charts already were. Tests: in
+`core/zui_widgets/overlays_tests.zig`, a menu, a dropdown's list and a
+popover open below their opener from its left corner left to right and
+from its right right to left, and move along the window's side to stay
+inside it in both directions; right to left a popover's leading side is
+the right; a context menu opens leftward from the pointer, and rightward
+where the left has no room; each failed before the fix. The tour's every
 screen right to left, rows in reverse by
 `zui_testing.frame_queries.rowOutOfOrder` and each segmented control's
 thumb under its checked segment; the setting mirroring the tour, a click
 on the thumb keeping the choice; the segmented control by the element's
 mirroring against the environment's; `ui.mirrored()`; the clock face and
-the number stepper unmirrored. `counts`: no scenario changed, the box
-tree's declare 441 762 and endFrame 1 268 034 instructions, as before.
+the number stepper unmirrored. `counts` at the previous slice: no
+scenario changed, the box tree's declare 441 762 and endFrame 1 268 034
+instructions, as before.
