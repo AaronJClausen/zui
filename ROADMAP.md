@@ -184,6 +184,7 @@ last package has landed.
 | `11-polish:94-toggles-at-the-end` | `core/zui_widgets/`, `core/zui_appearance/`, `apps/tour/` | | |
 | `16-defects:93-systemic-snapping` | `core/src/`, `core/zui_testing/`, `text/glyphs/`, `draw/` | | |
 | `16-defects:94-silent-input-queries` | `core/src/`, `core/zui_debug/` | | |
+| `16-defects:95-full-radius-circles` | `SPEC.md`, `core/src/`, `core/zui_design/`, `draw/` | | |
 | `11-polish:77-alignment-pass` | `core/zui_design/`, `core/zui_widgets/`, `core/zui_widgets_data/`, `apps/tour/` | `16-defects:81-stepper-glyph-centering`, `16-defects:84-mirrored-tour`, `16-defects:85-steady-snapping`, `16-defects:93-systemic-snapping` | |
 | `11-polish:95-shared-column-track` | `SPEC.md`, `core/src/`, `core/zui_widgets/`, `core/zui_appearance/`, `apps/tour/` | | |
 | `11-polish:96-icon-font-everywhere` | `apps/`, `hosts/`, `text/fonts/`, `core/zui_icons/`, `core/src/design.zig`, `examples/template/` | | |

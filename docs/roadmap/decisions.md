@@ -220,6 +220,7 @@ item that raised it.
 | Where a time zone's rules come from (`11-polish:88-daylight-by-place`) | chosen by the owner on 2026-12-18, closing open decision 6: the host's own database, the IANA files on Linux and macOS, the registry on Windows and `Intl` on the web, as a host service, and none bundled; a small difference between systems, or an old one's rules, is accepted over rules that only a release of zui could bring up to date. The user's place is a host service used only with consent. Not taken: the IANA rules compiled into a table zui bundles |
 | Where a map's data comes from (`11-polish:91-static-maps`) | chosen by the owner on 2026-12-18, closing open decision 5: the application gives a source (SPEC.md §14) of vector tiles in a documented format, such as Mapbox Vector Tiles, so a map follows the design's colors and schemes; zui bundles no map data and fetches nothing itself, and the sample uses a small extract under a licence that allows redistribution, kept beside its licence. A fetcher of a public tile service may come later as a module on it. Not taken: raster tiles only, which no design can restyle; a fetcher in zui, which needs the network, a usage policy and a cache on disk |
 | Asking about input on an element that cannot receive it (`16-defects:94-silent-input-queries`) | chosen by the owner on 2026-12-18, closing open decision 1: in a debug build, an id asked about whose element had no hit region is counted in `Diagnostics` and named in `zui_debug`, at no cost otherwise. Not taken: saying so only in each query's doc comment |
+| Round parts in a continuous design (`16-defects:95-full-radius-circles`) | chosen by the owner on 2026-12-18, closing open decision 4: a part whose radius reaches half its shorter side is a circle, or a capsule, whatever the design's corner shape, as people expect of a thumb, an avatar or a round button. Not taken: keeping them squircles in a continuous design |
 
 ## Open
 
@@ -243,15 +244,6 @@ the spec.
    caret. The other option adds each line's box and byte range to a text
    node. `23-accessibility:01-semantics` takes the planned option unless
    a screen reader's checks need the other.
-
-4. **Round parts in a continuous design.** Where a design's corners are
-   `continuous`, as the default's are, a part with a full radius is a
-   squircle. `16-defects:44-square-radio-buttons` made a radio's ring
-   and dot circles; the slider's and scrollbar's thumbs, round icon
-   buttons, avatars, swatches and the other `indicator` parts remain
-   squircles. Planned: they stay. The other option makes every full
-   radius a circle by one rule in `zui_design.resolve`, changing the
-   look of each. No item is queued until the owner chooses.
 
 Decisions
 
