@@ -35,6 +35,7 @@ and each is given its Grounding, Plan and Done when as it is taken.
 | `11-polish:97-hit-area-apart` A control's hit area grows without its look | not started |
 | `11-polish:98-placeholder-until-typed` A placeholder stays until something is typed | not started |
 | `11-polish:99-audit-over-streams` The audit measures text over a stream or an image | not started |
+| `11-polish:100-brand-over-design` An application's brand over a design | not started; open decision 10 |
 
 ### The design system
 

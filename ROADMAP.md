@@ -197,6 +197,10 @@ last package has landed.
 | `28-embed:06-streams-in-checks` | `core/zui_testing/`, `examples/template/` | | |
 | `34-consumers:08-reference-images` | `draw/`, `core/zui_testing/`, `examples/template/`, `plugins/zui/` | | |
 | `34-consumers:09-guides-gaps` | `plugins/zui/` | | |
+| `17-draw:19-layers-and-shading` | `SPEC.md`, `draw/`, `gpu/`, `renderers/gpu/`, `core/src/` | | open decision 7: its first slice lays out the options; then the owner's choice |
+| `28-embed:07-cpu-producers` | `SPEC.md`, `core/zui_async/`, `core/zui_app/`, `renderers/` | | open decision 8: its first slice lays out the options; then the owner's choice |
+| `12-font-system:08-sizes-and-families` | `SPEC.md`, `core/src/`, `text/`, `core/zui_design/` | | open decision 9: its first slice lays out the options; then the owner's choice |
+| `11-polish:100-brand-over-design` | `SPEC.md`, `core/zui_design/`, `core/zui_widgets/`, `core/src/` | | open decision 10: its first slice lays out the options; then the owner's choice |
 | `11-polish:82-sibling-input-sizes` | `core/src/`, `core/zui_widgets/`, `apps/tour/` | `11-polish:95-shared-column-track` | waiting on `11-polish:95-shared-column-track`: the controls end on one edge, but move there a frame after the page appears |
 | `11-polish:80-dropdown-window` | `core/zui_widgets/`, `apps/review/` | `11-polish:79-steady-dropdown-width` | in progress: the owner kept `fade`, `drum` and `band`, `drum` the default; next, the wheel a notch an option, and clicks, keys and a released drag moving on the application's motion rather than snapping |
 | `11-polish:83-date-range-shapes` | `core/zui_widgets_data/`, `core/zui_widgets/` | `16-defects:85-steady-snapping` | in progress: the owner chose a band of about 0.8 of a day, a shorter fade across rows, unblended ends and no border, and rings at the border width, and a day hovered in the range shaped as any day's hover, dimming the end a click would move; next, those |

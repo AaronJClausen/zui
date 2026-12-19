@@ -13778,3 +13778,31 @@ settled, and its outcome is recorded in `docs/roadmap/decisions.md`.
    which a host divides further, at a cost in every frame with the
    feature on, and is taken by `23-accessibility:01-semantics` if a
    screen reader's checks need it (`docs/roadmap/decisions.md`, *Open*).
+
+3. **Offscreen layers and application shading.** A layer (an element
+   drawn into a texture at a scale, filtered and composited with an
+   opacity and a blend mode) as the one mechanism under backdrop blur,
+   group opacity and frosted glass; materials that sample a layer and
+   draw above their children; the language an application's shader is
+   written in; whether the CPU reference evaluates a material; and
+   whether `Shadow.blur` (§9.1) becomes CSS's Gaussian, clipped outside
+   its element. Settled by `17-draw:19-layers-and-shading`
+   (`docs/roadmap/decisions.md`, *Open*).
+
+4. **A producer's kit for CPU streams.** Whether §16.9 gives a `.cpu`
+   producer the UI's state, an `std.Io` and a pool, half-float pixels
+   and the frame's instant. Settled by `28-embed:07-cpu-producers`
+   (`docs/roadmap/decisions.md`, *Open*).
+
+5. **What a text size means, and families.** Whether `TextStyle.size`
+   (§9.1) is the em rather than ascent − descent, and whether a font id
+   names a family of weights and styles with fallbacks (§9.4, §18.6).
+   Settled by `12-font-system:08-sizes-and-families`
+   (`docs/roadmap/decisions.md`, *Open*).
+
+6. **An application's brand over a design.** How an application restyles
+   components, moves a color at run time, sizes raw text and keeps text
+   a designer approved below the audit's target, by one route the audit
+   sees (§18.2 to §18.4, §18.8). Settled by
+   `11-polish:100-brand-over-design` (`docs/roadmap/decisions.md`,
+   *Open*).

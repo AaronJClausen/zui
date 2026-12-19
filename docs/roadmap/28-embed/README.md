@@ -26,6 +26,7 @@ which path each element took is reported in `Diagnostics`.
 | `28-embed:04-compositor-layers` Layers the system composites | not started |
 | `28-embed:05-minimap-sample` The minimap sample | not started |
 | `28-embed:06-streams-in-checks` Streams in the harness and in look | not started |
+| `28-embed:07-cpu-producers` A producer's kit for CPU streams | not started; open decision 8 |
 
 The three paths, and what each costs:
 

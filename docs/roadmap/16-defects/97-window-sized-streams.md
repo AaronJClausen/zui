@@ -22,7 +22,10 @@ rebuilt a web page's animated sign-in in zui
 - A frame finished smaller than its placement is drawn scaled to it
   (`drawn_part`, `renderers/gpu/src/streams.zig:36`); the app draws at
   most one pixel per layout unit on a scale of 1.25 to afford its
-  per-pixel work, and SPEC.md §16.9 does not say this works.
+  per-pixel work. SPEC.md §16.9.4 (`SPEC.md:5743`) says only how the
+  edges of a frame smaller than its texture are blended, not that a
+  producer may draw below the placement's `pixel_size`, and no guide
+  says it.
 
 **Plan.**
 

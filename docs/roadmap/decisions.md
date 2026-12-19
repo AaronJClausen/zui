@@ -244,3 +244,44 @@ the spec.
    caret. The other option adds each line's box and byte range to a text
    node. `23-accessibility:01-semantics` takes the planned option unless
    a screen reader's checks need the other.
+
+4. **Offscreen layers and application shading**
+   (`17-draw:19-layers-and-shading`, SPEC.md §22). Planned: one
+   mechanism, an element drawn into a texture at a scale, filtered and
+   composited with an opacity and a blend mode, on which backdrop blur,
+   group opacity and frosted glass are built; materials that may sample
+   a layer and draw above their element's children; blend modes on
+   layers only; no meshes; `Shadow.blur` made CSS's Gaussian, clipped
+   outside its element. To choose with it: the shading language (one
+   portable source compiled at build time, a source per backend, or an
+   expression language in Zig) and whether the CPU reference evaluates a
+   material. The item's first slice lays out the options with their
+   measurements; nothing is built until the owner chooses.
+
+5. **A producer's kit for CPU streams** (`28-embed:07-cpu-producers`,
+   SPEC.md §22). Planned: after decision 7, scoped to what a CPU
+   producer still needs then: a `zui_async` cell from the frame to a
+   worker, an `std.Io` and a parked pool's `parallelRows` given by
+   `zui_app`, half-float `.cpu` pixels dithered once by the renderer,
+   and the frame's instant in the placement. The other options: now, and
+   each part left to the application. Nothing is built until the owner
+   chooses.
+
+6. **What a text size means, and families**
+   (`12-font-system:08-sizes-and-families`, SPEC.md §22). Planned: a
+   size is the em, as in CSS and every platform, the type scale
+   re-derived so roles look as before; a `FontId` names a family of
+   faces by weight and style with ordered fallbacks; weights 100 to 900.
+   The other options keep ascent − descent with a conversion or only
+   document it, and keep a face per file. Nothing is built until the
+   owner chooses.
+
+7. **An application's brand over a design**
+   (`11-polish:100-brand-over-design`, SPEC.md §22). Planned: a brand is
+   a partial design applied over the base, one `Widgets` type for both,
+   the audit seeing every color; a pin that moves re-solves its family
+   alone; raw text sizes follow the environment's text scale; brand text
+   below Lc 75 is `.unchecked` with its reason, keeping the decision on
+   muted text. The other options: a per-call style, composed skins, raw
+   sizes left raw, or a declared lower tier. Nothing is built until the
+   owner chooses.
