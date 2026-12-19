@@ -51,8 +51,9 @@ that has one clean answer falls short of it, and fixes it.
 - [ ] the owner has gone over the review's sheets and found none left
 
 **Waits for** `16-defects:81-stepper-glyph-centering`,
-`16-defects:84-mirrored-tour` and `16-defects:85-steady-snapping`, whose
-fixes the pass would otherwise measure around.
+`16-defects:84-mirrored-tour`, `16-defects:85-steady-snapping` and
+`16-defects:93-systemic-snapping`, whose fixes the pass would otherwise
+measure around.
 
 **Spec.** §18.5, §18.8, §19.2.
 

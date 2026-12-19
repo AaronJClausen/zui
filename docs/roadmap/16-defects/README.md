@@ -70,7 +70,8 @@ owner's review of `zui_themes.fluent`, and
 `16-defects:91-chamfer-cut-size`, added the same day from the owner's
 look at the tour, and `16-defects:92-concentric-corners`, which the
 owner chose the same day over `16-defects:83-soft-corners-overflow`'s
-cap, are not started.
+cap, and `16-defects:93-systemic-snapping`, from the owner's review the
+same day, are not started.
 
 Each item's Grounding is the audit's, at `dbdf313`; the session that
 takes an item confirms it, as CLAUDE.md says, and researches, plans and
@@ -97,3 +98,4 @@ slices it then.
 | `16-defects:90-concentric-focus-rings` A focus ring near its container's corner follows that corner | waiting on `16-defects:92-concentric-corners` |
 | `16-defects:91-chamfer-cut-size` A chamfered corner cuts in proportion, so small parts keep their sides | not started |
 | `16-defects:92-concentric-corners` Nested corners are concentric, the corner size a target | not started |
+| `16-defects:93-systemic-snapping` One snapping rule, so designed alignment survives to the pixel | not started |
