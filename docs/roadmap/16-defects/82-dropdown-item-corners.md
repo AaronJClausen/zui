@@ -61,8 +61,9 @@ Settings' dropdowns at every corner shape and size:
   cut inset by p moves its leg by (2 − √2) p, not p, which is the same
   fault seen plainly, along with the floor at small sizes.
 
-Next: the item's corner from the list's by each shape's own inset, no
-floor, and the list's radius raised to the item's plus its padding where
-the item's is the larger; the test extended to the gap at 45°; the
-owner's look again. `16-defects:91-chamfer-cut-size` changes the
-chamfer's cut, and whichever lands second checks the other.
+The owner chose on 2026-12-18 to mend this by one rule for every nested
+corner, `16-defects:92-concentric-corners`, which this item now waits
+on; when it lands, the owner's look at the open dropdown and a menu at
+every corner size again closes this item.
+`16-defects:91-chamfer-cut-size` changes the chamfer's cut, and
+whichever lands second checks the other.

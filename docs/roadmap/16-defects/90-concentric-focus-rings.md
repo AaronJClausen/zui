@@ -34,8 +34,11 @@ beside it).
 - [ ] `CommandPalette`'s permutations approved by the owner in the
   review
 
-**Waits for** nothing.
+**Waits for** `16-defects:92-concentric-corners`, which makes this a
+case of one rule for every nested corner.
 
 **Spec.** §18.2, §19.2.
 
-**Status.** Not started.
+**Status.** Waiting on `16-defects:92-concentric-corners`, the owner's
+choice of 2026-12-18; what remains then is the owner's look at the
+command palette.
