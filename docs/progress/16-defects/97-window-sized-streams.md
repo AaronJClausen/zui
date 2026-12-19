@@ -50,8 +50,10 @@ rebuilt a web page's animated sign-in in zui
 
 **Spec.** §16.9.
 
-**Status.** Built, with the owner's look and the instruction counts
-still to run. The GPU renderer's `copied_texels` and the CPU renderer's
+**Status.** Done: a 1920 by 1080 `.cpu` stream is made and shown with
+default options by `Default` and the CPU renderer, each refusal names
+its option, and a half-size frame is drawn stretched, all pinned by
+tests. The GPU renderer's `copied_texels` and the CPU renderer's
 `texels` default to `1 << 23` (32 MiB held from `init`, up from 4 MiB
 and 16 MiB), which holds one 1920 by 1080 stream with its ring of 4.
 `staging_bytes` stays 16 MiB: it already leaves 8 MiB for a 1920 by 1080

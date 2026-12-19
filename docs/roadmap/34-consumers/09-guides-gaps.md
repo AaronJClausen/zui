@@ -45,6 +45,9 @@ material, stream or unchecked color, so those snippets are not from its
 code: materials quote `zui_gpu.Material.PatternMaterial` and
 `zui_gpu.pipelines.material`'s doc comments, the stream and `.unchecked`
 ones are written against the renderer options and `Design.pins`, and
-`focusShown`'s is a one-line use. The `window.zig` edits in the guides
-were not compiled. Remains: an agent asked to draw a shader backdrop
-finding materials from the guides alone, which the orchestrator judges.
+`focusShown`'s is a one-line use. The template's agent-docs check
+requires every `zig` block to be the template's code, so the material,
+stream and `.unchecked` examples are prose naming the same options; the
+`window.zig` changes they describe were not compiled. Remains: an agent
+asked to draw a shader backdrop finding materials from the guides alone,
+which the orchestrator judges.

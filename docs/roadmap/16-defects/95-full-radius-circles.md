@@ -72,3 +72,7 @@ owner to approve. A `continuous` border's inner edge, which `draw/`
 still shrinks by one unit per unit of width, does not reach full-radius
 parts, which are drawn `round` now. The review's permutations of the
 indicator and bubble parts are the owner's to judge.
+
+Counts against the run's start, 7155f084, with the whole run landed:
+within 2% in core and draw, the largest +0.51% (`depth 64`'s declare),
+the box tree's declare −0.81% and endFrame +0.46%.

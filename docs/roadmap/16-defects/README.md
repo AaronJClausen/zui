@@ -93,14 +93,10 @@ slices it then.
 | `16-defects:64-gpu-test-support` One test window and test support for the GPU backends | waiting on Windows |
 | `16-defects:70-host-shared-rules` The hosts count visibility and keep chrome regions by one rule | waiting on Windows: its tests run only there |
 | `16-defects:78-direct3d-materials` Direct3D 12 draws materials in a window | not started |
-| `16-defects:82-dropdown-item-corners` A dropdown's hovered item takes the corners of its open list | waiting on `16-defects:92-concentric-corners`: flagged by the owner at every shape |
-| `16-defects:84-mirrored-tour` Right to left mirrors the tour's layout, its text and its hit regions together | in progress: the right-to-left permutations accepted but for overlays opening from the wrong corner, next |
-| `16-defects:89-menu-check-marks` A checkable menu item shows a check the size of its text | not started |
-| `16-defects:90-concentric-focus-rings` A focus ring near its container's corner follows that corner | waiting on `16-defects:92-concentric-corners` |
-| `16-defects:91-chamfer-cut-size` A chamfered corner cuts in proportion, so small parts keep their sides | not started |
-| `16-defects:92-concentric-corners` Nested corners are concentric, the corner size a target | not started |
+| `16-defects:84-mirrored-tour` Right to left mirrors the tour's layout, its text and its hit regions together | built; the owner's look at the right-to-left overlays remains |
+| `16-defects:89-menu-check-marks` A checkable menu item shows a check the size of its text | built; the owner's look at the `checkable` menu remains |
+| `16-defects:91-chamfer-cut-size` A chamfered corner cuts in proportion, so small parts keep their sides | built; the owner's look at the chamfer remains |
+| `16-defects:92-concentric-corners` Nested corners are concentric, the corner size a target | built; the owner's look and `bench-compare` remain |
 | `16-defects:93-systemic-snapping` One snapping rule, so designed alignment survives to the pixel | not started |
-| `16-defects:94-silent-input-queries` Asking about input an element cannot receive is reported | not started |
-| `16-defects:95-full-radius-circles` A fully round part is a circle in every corner shape | not started |
+| `16-defects:95-full-radius-circles` A fully round part is a circle in every corner shape | built; the owner's look at the test card's images and the review's full parts remains |
 | `16-defects:96-concealed-text` A concealed field does not show what is typed | not started |
-| `16-defects:97-window-sized-streams` A window-sized stream works with the defaults | not started |

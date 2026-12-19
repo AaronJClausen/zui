@@ -113,3 +113,7 @@ grows past half its side and is clamped, the full-radius case of
 `16-defects:95-full-radius-circles`. Remaining: `counts` and
 `bench-compare`, and the owner's look at the tour's menus, dropdowns,
 command palette and containers.
+
+Counts against the run's start, 7155f084, with the whole run landed:
+within 2% in core and draw, the largest +0.51% (`depth 64`'s declare),
+the box tree's declare −0.81% and endFrame +0.46%.

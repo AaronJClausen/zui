@@ -23,7 +23,7 @@ and the owner ranks it above one made without the guides.
 | `34-consumers:06-more-parts` More parts to add | not started |
 | `34-consumers:07-later-skills` Skills for what zui gains | not started |
 | `34-consumers:08-reference-images` Comparing with a reference image | not started |
-| `34-consumers:09-guides-gaps` What the guides leave out | not started |
+| `34-consumers:09-guides-gaps` What the guides leave out | built; an agent's test of the guides remains |
 
 The guides, skills and parts change with the items that change what they
 describe, in the same commit (CLAUDE.md, *Keeping the documents

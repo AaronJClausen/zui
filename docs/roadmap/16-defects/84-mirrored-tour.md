@@ -95,3 +95,7 @@ mirroring against the environment's; `ui.mirrored()`; the clock face and
 the number stepper unmirrored. `counts` at the previous slice: no
 scenario changed, the box tree's declare 441 762 and endFrame 1 268 034
 instructions, as before.
+
+Counts against the run's start, 7155f084, with the whole run landed:
+within 2% in core and draw, the largest +0.51% (`depth 64`'s declare),
+the box tree's declare −0.81% and endFrame +0.46%.

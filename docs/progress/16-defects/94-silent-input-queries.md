@@ -32,13 +32,14 @@ says so, naming the id.
 
 **Spec.** §9, §17.2.
 
-**Status.** Built; the owner's look and `counts` remain. With
-`-Dzui-debug`, `clicked`, `pressed`, `click`, `contextRequested`,
-`doubleTapped` and `manipulation` record the id asked about (unless the
-previous frame showed it with a hit region) in a 256-id record in
-`Memory`; at the end of `endFrame`, each recorded id whose element this
-frame's results show without a hit region is counted in
-`Diagnostics.silent_input_queries` and named in
+**Status.** Done: without `-Dzui-debug` the counts stay within 2% of the
+run's start, 7155f084 (the largest +0.51%, from the corners landed
+beside it). With `-Dzui-debug`, `clicked`, `pressed`, `click`,
+`contextRequested`, `doubleTapped` and `manipulation` record the id
+asked about (unless the previous frame showed it with a hit region) in a
+256-id record in `Memory`; at the end of `endFrame`, each recorded id
+whose element this frame's results show without a hit region is counted
+in `Diagnostics.silent_input_queries` and named in
 `Frame.silentInputQueryIds` (16 kept), which the `zui_debug` panel
 prints. Ids past the record are counted in
 `Diagnostics.unchecked_input_queries`. Not a failure: `ok` and `check`

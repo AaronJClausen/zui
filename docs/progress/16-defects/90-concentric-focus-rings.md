@@ -46,6 +46,9 @@ case of one rule for every nested corner.
 
 **Spec.** §18.2, §19.2.
 
-**Status.** Waiting on `16-defects:92-concentric-corners`, the owner's
-choice of 2026-12-18; what remains then is the owner's look at the
-command palette.
+**Status.** Retired on 2026-12-19 into
+`16-defects:92-concentric-corners`, at the owner's choice: a focus ring
+and its container are nested corners, which 92 makes concentric and
+tests at every corner size and shape, spacing and text size, and the
+command palette's panel encloses its field; the owner's look at the
+command palette is 92's.

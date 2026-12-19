@@ -45,3 +45,7 @@ x-height at every text scale" in `core/zui_widgets/overlays_tests.zig`
 glyph, so it was not reused. The fallback is still a dot, only as large
 as the text. Remains: the owner's look at `Menu`'s `checkable`
 permutations; counts and benchmarks are the orchestrator's.
+
+Counts against the run's start, 7155f084, with the whole run landed:
+within 2% in core and draw, the largest +0.51% (`depth 64`'s declare),
+the box tree's declare −0.81% and endFrame +0.46%.

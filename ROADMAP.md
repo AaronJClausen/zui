@@ -174,29 +174,25 @@ last package has landed.
 | `11-polish:72-surface-kinds` | `core/src/design.zig`, `core/zui_design/`, `core/zui_widgets/`, `core/zui_widgets_data/`, `apps/tour/` | `11-polish:66-colors-from-bases` | in progress: the owner accepted 15 of 16 permutations; next, alternate rows that show in the dark high-contrast table, flagged |
 | `17-draw:05-renderers-on-draw` | `renderers/`, `hosts/` | `17-draw:04-conformance-on-the-reference` | waiting on Windows: the tour and the test card to run there in a window on the GPU renderer; all else done |
 | `26-profile:05-analyzer` | `profile/` | `26-profile:03-io-and-waits`, `26-profile:04-counters-and-sampling` | waiting on `26-profile:08-startup-and-close`: built, but for the slow close |
-| `16-defects:92-concentric-corners` | `SPEC.md`, `core/src/`, `core/zui_design/`, `core/zui_widgets/`, `core/zui_widgets_data/`, `apps/tour/` | | |
-| `16-defects:82-dropdown-item-corners` | `core/zui_widgets/`, `core/zui_design/` | `16-defects:92-concentric-corners` | waiting on `16-defects:92-concentric-corners`: flagged by the owner at every corner shape; then the owner's look again |
-| `16-defects:84-mirrored-tour` | `core/src/`, `core/zui_widgets/`, `apps/tour/` | | in progress: the owner accepted the right-to-left permutations but for menus, dropdowns and popovers opening from the wrong corner; next, those |
-| `16-defects:89-menu-check-marks` | `core/zui_widgets/` | | |
-| `16-defects:90-concentric-focus-rings` | `core/zui_widgets/`, `core/zui_widgets_data/`, `core/zui_design/` | `16-defects:92-concentric-corners` | waiting on `16-defects:92-concentric-corners` |
-| `16-defects:91-chamfer-cut-size` | `core/zui_design/`, `core/src/`, `draw/` | | |
+| `16-defects:92-concentric-corners` | `SPEC.md`, `core/src/`, `core/zui_design/`, `core/zui_widgets/`, `core/zui_widgets_data/`, `apps/tour/` | waiting on the owner: built, counts within 2%; the owner's look at the tour's menus, dropdowns, command palette and containers, and `bench-compare` in benchmarking mode | |
+| `16-defects:84-mirrored-tour` | `core/src/`, `core/zui_widgets/`, `apps/tour/` | waiting on the owner: built; the right-to-left menu, dropdown and popover permutations | |
+| `16-defects:89-menu-check-marks` | `core/zui_widgets/` | waiting on the owner: built; `Menu`'s `checkable` permutations | |
+| `16-defects:91-chamfer-cut-size` | `core/zui_design/`, `core/src/`, `draw/` | waiting on the owner: built, counts within 2%; the tour chamfered at each corner size and the review under `corners=chamfer`, the cut of 0.655 and the third kept straight | |
 | `11-polish:93-toast-stack` | `core/zui_widgets/` | | |
 | `11-polish:94-toggles-at-the-end` | `core/zui_widgets/`, `core/zui_appearance/`, `apps/tour/` | | |
 | `16-defects:93-systemic-snapping` | `core/src/`, `core/zui_testing/`, `text/glyphs/`, `draw/` | | |
-| `16-defects:94-silent-input-queries` | `core/src/`, `core/zui_debug/` | | |
-| `16-defects:95-full-radius-circles` | `SPEC.md`, `core/src/`, `core/zui_design/`, `draw/` | | |
+| `16-defects:95-full-radius-circles` | `SPEC.md`, `core/src/`, `core/zui_design/`, `draw/` | waiting on the owner: built, counts within 2%; the test card's six approved images and the review's indicator and bubble parts to judge | |
 | `11-polish:77-alignment-pass` | `core/zui_design/`, `core/zui_widgets/`, `core/zui_widgets_data/`, `apps/tour/` | `16-defects:81-stepper-glyph-centering`, `16-defects:84-mirrored-tour`, `16-defects:85-steady-snapping`, `16-defects:93-systemic-snapping` | |
 | `11-polish:95-shared-column-track` | `SPEC.md`, `core/src/`, `core/zui_widgets/`, `core/zui_appearance/`, `apps/tour/` | | |
 | `11-polish:96-icon-font-everywhere` | `apps/`, `hosts/`, `text/fonts/`, `core/zui_icons/`, `core/src/design.zig`, `examples/template/` | | |
 | `11-polish:97-hit-area-apart` | `SPEC.md`, `core/src/`, `core/zui_design/`, `core/zui_widgets/` | | |
 | `16-defects:96-concealed-text` | `core/zui_widgets/` | | |
-| `16-defects:97-window-sized-streams` | `renderers/gpu/`, `renderers/cpu/`, `SPEC.md`, `plugins/zui/` | | |
 | `11-polish:98-placeholder-until-typed` | `core/zui_widgets/` | | |
 | `11-polish:99-audit-over-streams` | `core/src/`, `core/zui_design/` | | |
 | `12-font-system:07-underline` | `core/src/`, `text/`, `draw/`, `renderers/terminal/`, `core/zui_widgets/` | | |
 | `28-embed:06-streams-in-checks` | `core/zui_testing/`, `examples/template/` | | |
 | `34-consumers:08-reference-images` | `draw/`, `core/zui_testing/`, `examples/template/`, `plugins/zui/` | | |
-| `34-consumers:09-guides-gaps` | `plugins/zui/` | | |
+| `34-consumers:09-guides-gaps` | `plugins/zui/` | built; an agent asked for a shader backdrop finding materials from the guides alone | |
 | `17-draw:19-layers-and-shading` | `SPEC.md`, `draw/`, `gpu/`, `renderers/gpu/`, `core/src/` | | open decision 7: its first slice lays out the options; then the owner's choice |
 | `28-embed:07-cpu-producers` | `SPEC.md`, `core/zui_async/`, `core/zui_app/`, `renderers/` | | open decision 8: its first slice lays out the options; then the owner's choice |
 | `12-font-system:08-sizes-and-families` | `SPEC.md`, `core/src/`, `text/`, `core/zui_design/` | | open decision 9: its first slice lays out the options; then the owner's choice |

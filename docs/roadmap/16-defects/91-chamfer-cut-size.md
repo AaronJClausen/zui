@@ -66,7 +66,10 @@ concentric sweep and the enclosing tests pass; `draw`'s `test-exactness`
 passes with the test card's images unchanged. Remains: the owner's look
 at the tour chamfered at each corner size and the review under
 `corners=chamfer`, both the share and the rule; counts and benchmarks.
-`themes/src/design_checks.zig` compares a theme's radii with
-`cornerRadiusOf`, which the chamfered themes (`angular`, `nerdy`) no
-longer meet; it should compare with
-`cornerRadiusIn(language.factors.corner_shape, …)`.
+`themes/src/design_checks.zig` now compares a theme's radii with
+`cornerRadiusIn(language.factors.corner_shape, …)`, and the chamfered
+themes' (`angular`, `nerdy`) token hashes are recorded again.
+
+Counts against the run's start, 7155f084, with the whole run landed:
+within 2% in core and draw, the largest +0.51% (`depth 64`'s declare),
+the box tree's declare −0.81% and endFrame +0.46%.

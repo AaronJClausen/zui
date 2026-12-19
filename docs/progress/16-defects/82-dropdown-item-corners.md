@@ -32,10 +32,14 @@ matches; the same for menus, which share the part.
 
 **Spec.** §18.7, §19.2.
 
-**Status.** The skin's `listItem` gives the items of a menu, a dropdown
-and the command palette the radius of their list less its padding, held
-at no less than the design's smallest corner radius, and the list's
-corner shape.
+**Status.** Retired on 2026-12-19 into
+`16-defects:92-concentric-corners`, at the owner's choice: a list's
+items take their own `control` radius and the list encloses them, so
+this item's rule is gone, and the owner's look at the open dropdown and
+a menu at every corner size is 92's. Before then: the skin's `listItem`
+gave the items of a menu, a dropdown and the command palette the radius
+of their list less its padding, held at no less than the design's
+smallest corner radius, and the list's corner shape.
 `a list's highlighted items take the list's corners less its padding at every corner size and shape`
 (`core/zui_widgets/overlays_tests.zig`) pins it for every corner size
 and shape, in every state. `zig build check` in `core/` passes.
