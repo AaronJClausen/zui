@@ -33,4 +33,15 @@ is small beside the item's text.
 
 **Spec.** §19.2.
 
-**Status.** Not started.
+**Status.** Built. A checked item's mark (the design's `check` icon, or
+the `•` glyph when the design has no icon font) is drawn at the item's
+text size, and the leading column is at least that wide, so the mark is
+never smaller than the label's text at any text scale; an unchecked item
+keeps the empty slot, so labels stay aligned. Pinned by the test "a
+checked menu item draws its check at least as tall as its text's
+x-height at every text scale" in `core/zui_widgets/overlays_tests.zig`
+(text scales 0.75 to 2), which passes, with `zig build check` in
+`core/`. The checkbox's own mark is a filled rounded square, not a check
+glyph, so it was not reused. The fallback is still a dot, only as large
+as the text. Remains: the owner's look at `Menu`'s `checkable`
+permutations; counts and benchmarks are the orchestrator's.

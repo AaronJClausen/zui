@@ -404,7 +404,8 @@ pub const Part = enum {
     /// The shortcut at an item's end: `text`, and `gap` before it.
     menu_shortcut,
     /// The check of a checked item: `glyph`, `text`, and `size[0]` for the
-    /// leading column's width.
+    /// leading column's least width. The check is drawn at the item's text
+    /// size.
     menu_check,
     /// The line between groups of items: `background`, `size[1]` for its
     /// thickness and `padding` round it.
@@ -6356,7 +6357,9 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 },
             });
             if (state.leading_column or leading) {
-                const check = self.style(ui, .menu_check, item_state);
+                var check = self.style(ui, .menu_check, item_state);
+                check.size[0] = @max(check.size[0], look.text.size);
+                check.text.size = look.text.size;
                 ui.open(.{ .layout = .{ .sizing = .{ .width = .fixed(check.size[0]) }, .child_alignment = .{ .x = .center, .y = .center } } });
                 if (options.checked orelse false) {
                     self.icon(ui, .check, check);

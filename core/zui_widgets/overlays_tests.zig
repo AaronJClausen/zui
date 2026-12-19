@@ -264,6 +264,61 @@ const FileMenu = struct {
     }
 };
 
+fn CheckableMenuAt(comptime text_scale: f32) type {
+    return struct {
+        const scaled_tokens = TokensIn(Ui, .{ .theme = .dark, .text_scale = text_scale });
+        const scaled_widgets: Widgets = .{ .skin = .{ .tokens = &scaled_tokens } };
+        const anchor: zui.Id = .of("view");
+        const id: zui.Id = .of("view.menu");
+
+        open: bool = false,
+
+        fn declare(app: *@This(), ui: *Ui) void {
+            ui.open(.{ .layout = .{ .sizing = .grow_both, .padding = .all(40), .child_gap = 20 } });
+            _ = scaled_widgets.button(ui, anchor, "View", .{});
+            if (scaled_widgets.menu(ui, id, anchor, &app.open, .{ .label = "View" })) |view| {
+                _ = view.item(ui, "Ruler", .{ .checked = true });
+                _ = view.item(ui, "Grid", .{ .checked = false });
+                view.end(ui);
+            }
+            ui.close();
+        }
+    };
+}
+
+test "a checked menu item draws its check at least as tall as its text's x-height at every text scale, and an unchecked one draws none" {
+    inline for ([_]f32{ 0.75, 1, 1.5, 2 }) |text_scale| {
+        const Menu = CheckableMenuAt(text_scale);
+        var fixture: Fixture(Ui) = .{};
+        try fixture.init();
+        defer fixture.deinit();
+        const driver = &fixture.driver;
+        var app: Menu = .{};
+        _ = try driver.frame(&app, Menu.declare, &.{});
+        _ = try driver.click(&app, Menu.declare, Menu.anchor);
+        const frame = try waitFor(driver, &app, Menu.declare, Menu.scaled_tokens.motion.popover_enter.duration);
+
+        const label = zui_testing.frame_queries.textCommand(frame, "Ruler").?;
+        const x_height = label.payload.text.style.size * @as(f32, 6) / 15;
+        const check_content = if (Menu.scaled_tokens.icon(.check)) |glyph| glyph.utf8() else "•";
+        var marks: usize = 0;
+        for (frame.commands()) |command| {
+            if (command.payload != .text or !std.mem.eql(u8, command.payload.text.content, check_content)) continue;
+            marks += 1;
+            errdefer std.debug.print("at a text scale of {d}\n", .{text_scale});
+            try testing.expect(command.payload.text.style.size >= x_height);
+            try testing.expect(command.payload.text.style.size >= label.payload.text.style.size);
+        }
+        try testing.expectEqual(@as(usize, 1), marks);
+
+        const ruler = frame.rectOf(Menu.id.indexedChild("item", 0)).?;
+        const grid = frame.rectOf(Menu.id.indexedChild("item", 1)).?;
+        const ruler_label = zui_testing.frame_queries.textCommand(frame, "Ruler").?;
+        const grid_label = zui_testing.frame_queries.textCommand(frame, "Grid").?;
+        try testing.expectEqual(ruler_label.bounds.x - ruler.x, grid_label.bounds.x - grid.x);
+    }
+}
+
 test "a menu opens from its anchor focusing its first item, and the arrows, Home and End skip the disabled one" {
     var fixture: Fixture(Ui) = .{};
     try fixture.init();
