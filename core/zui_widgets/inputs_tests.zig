@@ -1446,17 +1446,34 @@ test "a focused empty text field keeps its placeholder beside its caret until a 
     var app: Placeheld = .{};
     app.text = .init(&app.bytes, "");
     var frame = try driver.frame(&app, Placeheld.declare, &.{});
-    try testing.expect(textCommand(frame, "Ada Lovelace") != null);
+    const unfocused = (textCommand(frame, "Ada Lovelace") orelse return error.PlaceholderHidden).bounds;
     try testing.expectEqual(null, frame.rectOf(Placeheld.id.child("caret")));
 
     frame = try driver.focus(&app, Placeheld.declare, Placeheld.id);
-    const placeholder = textCommand(frame, "Ada Lovelace") orelse return error.PlaceholderHidden;
+    const placeholder = (textCommand(frame, "Ada Lovelace") orelse return error.PlaceholderHidden).bounds;
     const caret = frame.rectOf(Placeheld.id.child("caret")) orelse return error.NoCaret;
-    try testing.expect(caret.x + caret.width <= placeholder.bounds.x + 0.5);
+    try testing.expectEqual(unfocused, placeholder);
+    try testing.expectApproxEqAbs(placeholder.x, caret.x, 0.5);
 
     frame = try driver.typeText(&app, Placeheld.declare, "A");
     try testing.expectEqual(null, textCommand(frame, "Ada Lovelace"));
     try testing.expect(textCommand(frame, "A") != null);
+}
+
+test "right to left, a focused empty text field's caret sits at the right edge where its placeholder starts" {
+    var fixture: Fixture(Ui) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    var app: Placeheld = .{};
+    app.text = .init(&app.bytes, "");
+    _ = try driver.frame(&app, Placeheld.declare, &.{.{ .environment = .{ .direction = .right_to_left } }});
+    const unfocused = (textCommand(try driver.frame(&app, Placeheld.declare, &.{}), "Ada Lovelace") orelse return error.PlaceholderHidden).bounds;
+    const frame = try driver.focus(&app, Placeheld.declare, Placeheld.id);
+    const placeholder = (textCommand(frame, "Ada Lovelace") orelse return error.PlaceholderHidden).bounds;
+    const caret = frame.rectOf(Placeheld.id.child("caret")) orelse return error.NoCaret;
+    try testing.expectEqual(unfocused, placeholder);
+    try testing.expectApproxEqAbs(placeholder.x + placeholder.width, caret.x + caret.width, 0.5);
 }
 
 test "a composition in progress hides a text field's placeholder" {

@@ -4124,6 +4124,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 composedText(ui, id.child("composed before"), shown.composed_before, text_style);
                 ui.box(.{
                     .id = id.child("caret"),
+                    .floating = if (placeholder_visible) .{ .anchor = .center_left, .attach_point = .center_left, .capture = false } else null,
                     .decoration = .{
                         .background = if (caret_shown) caret_look.background else null,
                     },
