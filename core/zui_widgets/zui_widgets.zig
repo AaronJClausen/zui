@@ -4259,11 +4259,13 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             const popup = ui.state(id, Popup);
             const backdrop_id = id.child("backdrop");
             var changed = false;
+            var opening = false;
 
             if (options.disabled) {
                 popup.open = false;
             } else if (ui.clicked(id)) {
                 popup.open = !popup.open;
+                opening = popup.open;
                 if (popup.open) {
                     const reach = if (options.style == .window) self.windowReach(ui, id, labels.len) else null;
                     popup.as_window = reach != null;
@@ -4346,7 +4348,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             self.icon(ui, .chevron_down, indicator);
             ui.close();
 
-            if (popup.open and !popup.as_window) self.declarePopup(ui, id, backdrop_id, selected.*, labels);
+            if (popup.open and !popup.as_window) self.declarePopup(ui, id, backdrop_id, selected.*, labels, opening);
             return changed;
         }
 
@@ -4562,7 +4564,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             return @min(@as(usize, @intFromFloat(@max(row, 0))), last);
         }
 
-        fn declarePopup(self: Self, ui: *Ui, id: zui.Id, backdrop_id: zui.Id, selected: usize, labels: []const []const u8) void {
+        fn declarePopup(self: Self, ui: *Ui, id: zui.Id, backdrop_id: zui.Id, selected: usize, labels: []const []const u8, opening: bool) void {
             const list = self.style(ui, .dropdown_popup, .idle);
             const backdrop_layer = list.layer;
             declareBackdrop(ui, backdrop_id, backdrop_layer);
@@ -4574,13 +4576,14 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 const start = if (mirrored) rect.x + rect.width - shown.width else rect.x;
                 shift = shiftOntoStage(start, shown.width, ui.viewport()[0]);
             };
-            const effects = overlayEffects(list, 1, .{ 0.5, 0.5 });
+            const entered = entrance(ui, id.child("popup").child("enter"), opening, list.motion);
+            const effects = overlayEffects(list, enteredScale(entered), .{ @floatFromInt(@intFromBool(mirrored)), 0 });
             ui.open(.{
                 .id = id.child("popup"),
                 .effects = effectsOrNull(&effects),
                 .focus_scope = true,
                 .semantics = .{ .role = .list_box, .actions = .initOne(.dismiss) },
-                .floating = .{ .attach_to = .{ .element = id }, .attach_point = .bottom_left, .offset = .{ if (mirrored) -shift else shift, list.gap }, .z = backdrop_layer +| 1 },
+                .floating = .{ .attach_to = .{ .element = id }, .attach_point = .bottom_left, .offset = .{ if (mirrored) -shift else shift, list.gap - (1 - entered) * enter_slide }, .z = backdrop_layer +| 1 },
                 .decoration = overlayDecorationOf(list),
                 .layout = .{
                     .direction = .top_to_bottom,
@@ -7365,6 +7368,8 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
 
             /// The placement that mirrored layout, reflecting it across its
             /// target, turns back into this one, whose positions are physical.
+            /// The origin is kept: it is a fraction of the panel as painted,
+            /// which mirroring does not reflect.
             fn unmirrored(beside: Beside) Beside {
                 var floating = beside.floating;
                 floating.anchor = reflectedPoint(floating.anchor);

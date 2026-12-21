@@ -1516,6 +1516,165 @@ test "right to left, a context menu opens leftward from the pointer, and rightwa
     }
 }
 
+const MotionUi = zui.Context(.{ .limits = limits, .Text = Text, .features = .{ .semantics = true }, .commands = .initMany(&.{ .transform, .shadow }) });
+const motion_tokens = TokensIn(MotionUi, .{ .theme = .dark });
+const motion_widgets: zui_widgets.Widgets(MotionUi, zui_widgets.DesignSkin(MotionUi)) = .{ .skin = .{ .tokens = &motion_tokens } };
+
+const Growing = struct {
+    const opener: zui.Id = .of("grower");
+    const id: zui.Id = .of("grown");
+    const Kind = enum { menu, popover, tooltip, dropdown, context_menu };
+
+    kind: Kind,
+    placement: zui_widgets.Placement = .below,
+    open: bool = false,
+    choice: usize = 0,
+
+    fn declare(app: *Growing, ui: *MotionUi) void {
+        ui.open(.{ .layout = .{ .sizing = .grow_both } });
+        switch (app.kind) {
+            .menu => {
+                declareOpener(ui);
+                if (motion_widgets.menu(ui, id, opener, &app.open, .{ .label = "File", .placement = app.placement })) |file| {
+                    _ = file.item(ui, "Open", .{});
+                    _ = file.item(ui, "Publish", .{});
+                    file.end(ui);
+                }
+            },
+            .popover => {
+                declareOpener(ui);
+                if (motion_widgets.popover(ui, id, opener, &app.open, .{ .placement = app.placement, .label = "Filters" })) |filters| {
+                    ui.box(.{ .layout = .{ .sizing = .{ .width = .fixed(200), .height = .fixed(100) } } });
+                    filters.end(ui);
+                }
+            },
+            .tooltip => {
+                declareOpener(ui);
+                motion_widgets.tooltip(ui, opener, "Copy a link", .{ .placement = app.placement });
+            },
+            .dropdown => {
+                ui.open(.{ .floating = .{ .attach_to = .root, .offset = opener_position } });
+                _ = motion_widgets.dropdown(ui, opener, &app.choice, &.{ "Short", "A much longer option than the field" }, .{ .label = "Density", .width = .fixed(60) });
+                ui.close();
+            },
+            .context_menu => {
+                ui.open(.{ .id = opener, .focusable = true, .layout = .{ .sizing = .grow_both } });
+                ui.close();
+                if (motion_widgets.contextMenu(ui, id, opener, &app.open, .{ .label = "Board" })) |board| {
+                    _ = board.item(ui, "Rename", .{});
+                    _ = board.item(ui, "Duplicate", .{});
+                    board.end(ui);
+                }
+            },
+        }
+        ui.close();
+    }
+
+    const opener_position: [2]f32 = .{ 360, 285 };
+
+    fn declareOpener(ui: *MotionUi) void {
+        ui.open(.{ .id = opener, .focusable = true, .floating = .{ .attach_to = .root, .offset = opener_position }, .layout = .{ .sizing = .{ .width = .fixed(80), .height = .fixed(30) } } });
+        ui.close();
+    }
+
+    fn panel(kind: Kind) zui.Id {
+        return switch (kind) {
+            .menu, .popover, .context_menu => id.child("panel"),
+            .tooltip => opener.child("tooltip"),
+            .dropdown => opener.child("popup"),
+        };
+    }
+};
+
+const Growth = struct { bounds: zui.Rect, origin: [2]f32 };
+
+fn growthOf(frame: *const MotionUi.Frame, panel: zui.Id) ?Growth {
+    for (frame.commands()) |command| {
+        if (command.id != panel.hash or command.payload != .transform_begin) continue;
+        const transform = command.payload.transform_begin;
+        if (transform.scale[0] == 1) continue;
+        const bounds = command.bounds;
+        return .{ .bounds = bounds, .origin = .{ bounds.x + transform.origin[0] * bounds.width, bounds.y + transform.origin[1] * bounds.height } };
+    }
+    return null;
+}
+
+/// The first frame that draws `panel` growing, and the frame once it has entered.
+fn growthAndRest(driver: *zui_testing.Driver(MotionUi), app: *Growing, panel: zui.Id) !struct { growth: Growth, rest: zui.Rect } {
+    var growth: ?Growth = null;
+    for (0..4) |_| {
+        growth = growthOf(try driver.frame(app, Growing.declare, &.{}), panel);
+        if (growth != null) break;
+    }
+    _ = try waitFor(driver, app, Growing.declare, motion_tokens.motion.popover_enter.duration + 0.1);
+    const rest = (try driver.frame(app, Growing.declare, &.{})).rectOf(panel).?;
+    return .{ .growth = growth orelse return error.NeverGrew, .rest = rest };
+}
+
+const tolerance = 0.51;
+
+/// The point on the panel's edge facing its anchor that the panel grows from:
+/// `along` the anchor's side, where it starts in the reading direction or
+/// at its middle.
+fn expectGrowsFromEdgeFacing(anchor: zui.Rect, rest: zui.Rect, growth: Growth, direction: zui.ReadingDirection, centered: bool) !void {
+    const bounds = growth.bounds;
+    const origin = growth.origin;
+    const vertical = rest.y >= anchor.y + anchor.height or rest.y + rest.height <= anchor.y;
+    if (vertical) {
+        const facing_edge = if (rest.y >= anchor.y + anchor.height) bounds.y else bounds.y + bounds.height;
+        try testing.expectApproxEqAbs(facing_edge, origin[1], tolerance);
+        const start_x = if (direction == .left_to_right) anchor.x else anchor.x + anchor.width;
+        try testing.expectApproxEqAbs(if (centered) anchor.x + anchor.width / 2 else start_x, origin[0], tolerance);
+    } else {
+        const facing_edge = if (rest.x >= anchor.x + anchor.width) bounds.x else bounds.x + bounds.width;
+        try testing.expectApproxEqAbs(facing_edge, origin[0], tolerance);
+        try testing.expectApproxEqAbs(if (centered) anchor.y + anchor.height / 2 else anchor.y, origin[1], tolerance);
+    }
+}
+
+test "a menu, a dropdown's list, a popover and a tooltip grow from the point of their edge that meets their opener, in every placement and direction" {
+    for ([_]Growing.Kind{ .menu, .popover, .tooltip, .dropdown }) |kind| for (std.enums.values(zui_widgets.Placement)) |placement| for ([_]zui.ReadingDirection{ .left_to_right, .right_to_left }) |direction| {
+        if (kind == .dropdown and placement != .below) continue;
+        errdefer std.debug.print("{t} {t} {t}\n", .{ kind, placement, direction });
+        var fixture: Fixture(MotionUi) = .{};
+        try fixture.init();
+        defer fixture.deinit();
+        const driver = &fixture.driver;
+        var app: Growing = .{ .kind = kind, .placement = placement };
+        _ = try driver.frame(&app, Growing.declare, &.{.{ .environment = .{ .direction = direction } }});
+        switch (kind) {
+            .menu, .popover => app.open = true,
+            .tooltip => _ = try driver.pressKeys(&app, Growing.declare, &.{.tab}),
+            .dropdown => _ = try driver.click(&app, Growing.declare, Growing.opener),
+            .context_menu => unreachable,
+        }
+        const panel = Growing.panel(kind);
+        const grown = try growthAndRest(driver, &app, panel);
+        const anchor = fixture.ui.rectOf(Growing.opener).?;
+        try expectGrowsFromEdgeFacing(anchor, grown.rest, grown.growth, direction, kind == .tooltip);
+    };
+}
+
+test "a context menu grows from its corner at the pointer, whichever way it opens, in both directions" {
+    const points = [_][2]f32{ .{ 200, 150 }, .{ 600, 150 }, .{ 200, 450 }, .{ 600, 450 }, .{ 40, 120 }, .{ 780, 590 } };
+    for (points) |point| for ([_]zui.ReadingDirection{ .left_to_right, .right_to_left }) |direction| {
+        errdefer std.debug.print("{any} {t}\n", .{ point, direction });
+        var fixture: Fixture(MotionUi) = .{};
+        try fixture.init();
+        defer fixture.deinit();
+        const driver = &fixture.driver;
+        var app: Growing = .{ .kind = .context_menu };
+        _ = try driver.frame(&app, Growing.declare, &.{.{ .environment = .{ .direction = direction } }});
+        _ = try rightClick(driver, &app, Growing.declare, point);
+        const grown = try growthAndRest(driver, &app, Growing.panel(.context_menu));
+        const bounds = grown.growth.bounds;
+        try testing.expectApproxEqAbs(point[0], grown.growth.origin[0], tolerance);
+        try testing.expectApproxEqAbs(point[0], if (grown.rest.x < point[0]) grown.rest.x + grown.rest.width else grown.rest.x, tolerance);
+        const facing_edge = if (grown.rest.y >= point[1]) bounds.y else bounds.y + bounds.height;
+        try testing.expectApproxEqAbs(facing_edge, grown.growth.origin[1], tolerance);
+    };
+}
+
 const page_room = 16;
 
 fn auditGlance(comptime Component: type, permutation: zui_design.Permutation, preview: anytype) !void {
