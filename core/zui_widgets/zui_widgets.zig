@@ -4568,22 +4568,16 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             const list = self.style(ui, .dropdown_popup, .idle);
             const backdrop_layer = list.layer;
             declareBackdrop(ui, backdrop_id, backdrop_layer);
-            const field = ui.rectOf(id);
-            const button_width = if (field) |rect| rect.width else 0;
-            const mirrored = ui.mirrored();
-            var shift: f32 = 0;
-            if (field) |rect| if (ui.rectOf(id.child("popup"))) |shown| {
-                const start = if (mirrored) rect.x + rect.width - shown.width else rect.x;
-                shift = shiftOntoStage(start, shown.width, ui.viewport()[0]);
-            };
+            const button_width = if (ui.rectOf(id)) |rect| rect.width else 0;
+            const placed = placeBeside(ui, id, id.child("popup"), .below, list.gap, .start);
             const entered = entrance(ui, id.child("popup").child("enter"), opening, list.motion);
-            const effects = overlayEffects(list, enteredScale(entered), .{ @floatFromInt(@intFromBool(mirrored)), 0 });
+            const effects = overlayEffects(list, enteredScale(entered), placed.origin);
             ui.open(.{
                 .id = id.child("popup"),
                 .effects = effectsOrNull(&effects),
                 .focus_scope = true,
                 .semantics = .{ .role = .list_box, .actions = .initOne(.dismiss) },
-                .floating = .{ .attach_to = .{ .element = id }, .attach_point = .bottom_left, .offset = .{ if (mirrored) -shift else shift, list.gap - (1 - entered) * enter_slide }, .z = backdrop_layer +| 1 },
+                .floating = slid(placed, entered, backdrop_layer +| 1, true, .context),
                 .decoration = overlayDecorationOf(list),
                 .layout = .{
                     .direction = .top_to_bottom,
@@ -7358,7 +7352,42 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
         }
 
         const Alignment = enum { start, center };
-        const Side = enum { below, above, left, right };
+
+        const Side = enum {
+            below,
+            above,
+            left,
+            right,
+
+            fn opposite(side: Side) Side {
+                return switch (side) {
+                    .below => .above,
+                    .above => .below,
+                    .left => .right,
+                    .right => .left,
+                };
+            }
+
+            fn isVertical(side: Side) bool {
+                return side == .below or side == .above;
+            }
+        };
+
+        /// Which edges of a panel and its anchor line up along the side it
+        /// is on: the left or top ones, the middles, or the right or bottom ones.
+        const Flush = enum {
+            near,
+            middle,
+            far,
+
+            fn opposite(flush: Flush) Flush {
+                return switch (flush) {
+                    .near => .far,
+                    .middle => .middle,
+                    .far => .near,
+                };
+            }
+        };
 
         const Beside = struct {
             floating: zui.Floating,
@@ -7386,42 +7415,65 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
         };
 
         /// The panel's size comes from the previous frame, so in its first
-        /// frame it takes the side with more room.
+        /// frame it takes whichever of its first two sides has more room.
         fn placeBeside(ui: *const Ui, anchor_id: zui.Id, panel_id: zui.Id, placement: Placement, gap: f32, alignment: Alignment) Beside {
             const viewport = ui.viewport();
             const mirrored = ui.mirrored();
-            const preferred: Side = switch (placement) {
-                .below => .below,
-                .above => .above,
-                .leading => if (mirrored) .right else .left,
-                .trailing => if (mirrored) .left else .right,
-            };
+            const order = fallbackOrder(placement, mirrored);
             const panel = ui.rectOf(panel_id);
             const anchor = ui.rectOf(anchor_id);
-            const side = if (anchor) |rect| sideWithRoom(rect, panel, viewport, preferred, gap) else preferred;
-            const vertical = side == .below or side == .above;
-            const at_end = vertical and mirrored and alignment == .start;
-            const panel_point: zui.AnchorPoint, const anchor_point: zui.AnchorPoint = switch (side) {
-                .below => if (alignment == .center) .{ .top_center, .bottom_center } else if (at_end) .{ .top_right, .bottom_right } else .{ .top_left, .bottom_left },
-                .above => if (alignment == .center) .{ .bottom_center, .top_center } else if (at_end) .{ .bottom_right, .top_right } else .{ .bottom_left, .top_left },
-                .right => if (alignment == .center) .{ .center_left, .center_right } else .{ .top_left, .top_right },
-                .left => if (alignment == .center) .{ .center_right, .center_left } else .{ .top_right, .top_left },
+            const side = if (anchor) |rect| sideThatFits(order, rect, panel, viewport, gap) else order[0];
+            const vertical = side.isVertical();
+            var flush: Flush = switch (alignment) {
+                .center => .middle,
+                .start => if (vertical and mirrored) .far else .near,
             };
-            var shift: f32 = 0;
+            var offset: [2]f32 = .{ 0, 0 };
+            const across: usize = if (vertical) 0 else 1;
+            const own = 1 - across;
+            offset[own] = switch (side) {
+                .below, .right => gap,
+                .above, .left => -gap,
+            };
             if (anchor) |rect| if (panel) |size| {
-                const axis: usize = if (vertical) 0 else 1;
                 const anchor_start = if (vertical) rect.x else rect.y;
                 const anchor_length = if (vertical) rect.width else rect.height;
                 const length = if (vertical) size.width else size.height;
-                const start = switch (alignment) {
-                    .center => anchor_start + (anchor_length - length) / 2,
-                    .start => if (at_end) anchor_start + anchor_length - length else anchor_start,
+                const keeps_far = across == 0 and mirrored;
+                if (!liesOnStage(flushStart(flush, anchor_start, anchor_length, length), length, viewport[across]) and
+                    liesOnStage(flushStart(flush.opposite(), anchor_start, anchor_length, length), length, viewport[across]))
+                    flush = flush.opposite();
+                offset[across] = shiftOntoStage(flushStart(flush, anchor_start, anchor_length, length), length, viewport[across], keeps_far);
+                const own_length = if (vertical) size.height else size.width;
+                const own_start = switch (side) {
+                    .below => rect.y + rect.height + gap,
+                    .above => rect.y - gap - own_length,
+                    .right => rect.x + rect.width + gap,
+                    .left => rect.x - gap - own_length,
                 };
-                shift = shiftOntoStage(start, length, viewport[axis]);
+                offset[own] += shiftOntoStage(own_start, own_length, viewport[own], own == 0 and mirrored);
             };
-            const along: f32 = switch (side) {
-                .below, .right => gap,
-                .above, .left => -gap,
+            const panel_point: zui.AnchorPoint, const anchor_point: zui.AnchorPoint = switch (side) {
+                .below => switch (flush) {
+                    .near => .{ .top_left, .bottom_left },
+                    .middle => .{ .top_center, .bottom_center },
+                    .far => .{ .top_right, .bottom_right },
+                },
+                .above => switch (flush) {
+                    .near => .{ .bottom_left, .top_left },
+                    .middle => .{ .bottom_center, .top_center },
+                    .far => .{ .bottom_right, .top_right },
+                },
+                .right => switch (flush) {
+                    .near => .{ .top_left, .top_right },
+                    .middle => .{ .center_left, .center_right },
+                    .far => .{ .bottom_left, .bottom_right },
+                },
+                .left => switch (flush) {
+                    .near => .{ .top_right, .top_left },
+                    .middle => .{ .center_right, .center_left },
+                    .far => .{ .bottom_right, .bottom_left },
+                },
             };
             const away: [2]f32 = switch (side) {
                 .below => .{ 0, 1 },
@@ -7434,7 +7486,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                     .attach_to = .{ .element = anchor_id },
                     .anchor = panel_point,
                     .attach_point = anchor_point,
-                    .offset = if (vertical) .{ shift, along } else .{ along, shift },
+                    .offset = offset,
                 },
                 .away = away,
                 .origin = panel_point.fractions(),
@@ -7442,25 +7494,68 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             return if (mirrored) beside.unmirrored() else beside;
         }
 
-        fn shiftOntoStage(start: f32, length: f32, viewport_length: f32) f32 {
-            return @max(@min(start, viewport_length - viewport_margin - length), viewport_margin) - start;
+        /// The sides a panel tries, in order: the one asked for, its
+        /// opposite, then the two across it, the line's end before its start
+        /// and below before above.
+        fn fallbackOrder(placement: Placement, mirrored: bool) [4]Side {
+            const leading: Side = if (mirrored) .right else .left;
+            const trailing = leading.opposite();
+            return switch (placement) {
+                .below => .{ .below, .above, trailing, leading },
+                .above => .{ .above, .below, trailing, leading },
+                .leading => .{ leading, trailing, .below, .above },
+                .trailing => .{ trailing, leading, .below, .above },
+            };
         }
 
-        fn sideWithRoom(anchor: zui.Rect, panel: ?zui.Rect, viewport: [2]f32, preferred: Side, gap: f32) Side {
-            const opposite: Side = switch (preferred) {
-                .below => .above,
-                .above => .below,
-                .left => .right,
-                .right => .left,
+        /// The first side of `order` with room for the panel that leaves it
+        /// whole along the stage too, else the first with room, else the one
+        /// it runs over least.
+        fn sideThatFits(order: [4]Side, anchor: zui.Rect, panel: ?zui.Rect, viewport: [2]f32, gap: f32) Side {
+            const size = panel orelse {
+                const first_room = roomOn(order[0], anchor, viewport, gap);
+                return if (roomOn(order[1], anchor, viewport, gap) > first_room) order[1] else order[0];
             };
-            const preferred_room = roomOn(preferred, anchor, viewport, gap);
-            const opposite_room = roomOn(opposite, anchor, viewport, gap);
-            const roomier = if (opposite_room > preferred_room) opposite else preferred;
-            const rect = panel orelse return roomier;
-            const needed = if (preferred == .below or preferred == .above) rect.height else rect.width;
-            if (preferred_room >= needed) return preferred;
-            if (opposite_room >= needed) return opposite;
-            return roomier;
+            for (order) |side| if (overrunOn(side, anchor, size, viewport, gap) <= 0 and fitsAlong(side, size, viewport)) return side;
+            for (order) |side| if (overrunOn(side, anchor, size, viewport, gap) <= 0) return side;
+            var least = order[0];
+            for (order[1..]) |side| {
+                if (overrunOn(side, anchor, size, viewport, gap) < overrunOn(least, anchor, size, viewport, gap)) least = side;
+            }
+            return least;
+        }
+
+        fn overrunOn(side: Side, anchor: zui.Rect, panel: zui.Rect, viewport: [2]f32, gap: f32) f32 {
+            const length = if (side.isVertical()) panel.height else panel.width;
+            return length - roomOn(side, anchor, viewport, gap);
+        }
+
+        fn fitsAlong(side: Side, panel: zui.Rect, viewport: [2]f32) bool {
+            const along_stage = if (side.isVertical()) panel.width else panel.height;
+            const stage_length = if (side.isVertical()) viewport[0] else viewport[1];
+            return along_stage <= stage_length - 2 * viewport_margin;
+        }
+
+        fn flushStart(flush: Flush, anchor_start: f32, anchor_length: f32, length: f32) f32 {
+            return switch (flush) {
+                .near => anchor_start,
+                .middle => anchor_start + (anchor_length - length) / 2,
+                .far => anchor_start + anchor_length - length,
+            };
+        }
+
+        fn liesOnStage(start: f32, length: f32, viewport_length: f32) bool {
+            return start >= viewport_margin and start + length <= viewport_length - viewport_margin;
+        }
+
+        /// How far a span starting at `start` moves to lie on the stage within
+        /// its margins; one longer than the stage keeps its near edge on it,
+        /// or its far edge when `keeps_far`.
+        fn shiftOntoStage(start: f32, length: f32, viewport_length: f32, keeps_far: bool) f32 {
+            const lowest: f32 = viewport_margin;
+            const highest = viewport_length - viewport_margin - length;
+            const moved = if (keeps_far) @min(@max(start, lowest), highest) else @max(@min(start, highest), lowest);
+            return moved - start;
         }
 
         fn roomOn(side: Side, anchor: zui.Rect, viewport: [2]f32, gap: f32) f32 {
@@ -7477,6 +7572,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             const viewport = ui.viewport();
             const mirrored = ui.mirrored();
             var flips: [2]bool = .{ (point[0] > viewport[0] / 2) != mirrored, point[1] > viewport[1] / 2 };
+            var offset = point;
             if (ui.rectOf(panel_id)) |rect| {
                 const size: [2]f32 = .{ rect.width, rect.height };
                 for (0..2) |axis| {
@@ -7484,6 +7580,9 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                     var before = point[axis] - viewport_margin;
                     if (axis == 0 and mirrored) std.mem.swap(f32, &after, &before);
                     flips[axis] = size[axis] > after and (size[axis] <= before or before > after);
+                    const backward = if (axis == 0) flips[0] != mirrored else flips[1];
+                    const start = if (backward) point[axis] - size[axis] else point[axis];
+                    offset[axis] += shiftOntoStage(start, size[axis], viewport[axis], axis == 0 and mirrored);
                 }
             }
             const leftward = flips[0] != mirrored;
@@ -7492,7 +7591,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             else
                 (if (leftward) .top_right else .top_left);
             const beside: Beside = .{
-                .floating = .{ .attach_to = .root, .anchor = corner, .attach_point = .top_left, .offset = point },
+                .floating = .{ .attach_to = .root, .anchor = corner, .attach_point = .top_left, .offset = offset },
                 .away = .{ 0, if (flips[1]) -1 else 1 },
                 .origin = corner.fractions(),
             };

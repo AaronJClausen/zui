@@ -25,4 +25,24 @@ context menu where the side asked for has no room.
 
 **Spec.** §19.2.
 
-**Status.** Not started.
+**Status.** Built: SPEC.md §19.2 lists each overlay's order of
+fallbacks. `placeBeside` tries the side asked for, its opposite, then
+the two across it (toward the line's end first for below and above;
+below first for leading and trailing), taking the first with room whose
+length along the stage fits; on that side a start-aligned panel lines up
+with its opener's end edge where only that keeps it whole, then slides;
+where no side has room it takes the one it runs over least and is
+clamped onto the stage, keeping its top and reading-start edges. A
+dropdown's list is placed by it too, asking for below; a context menu
+now slides onto the stage where neither way from the pointer has room.
+The origin still follows the side and corner taken. Pinned in
+`core/zui_widgets/overlays_tests.zig`: every menu, popover, tooltip and
+dropdown list, at every placement, both alignments, both directions,
+text scales 1 and 2, nine opener positions and two stages, lies inside
+the stage on the first side of the order that fits, and placed by the
+order where none does; the start-to-end alignment fallback in both
+directions; the review's menu and popover previews, `Popover` *beside*
+right to left at 200% text among them, inside a 560 × 400 stage; and a
+context menu at every point, direction and text scale. Waiting on the
+owner: a look at the review's overlay permutations (`Popover` *below*
+and *beside*, `Menu`, `Tooltip`) right to left at 200% text.

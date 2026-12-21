@@ -8197,16 +8197,37 @@ region, focusing its first item; its items take a shortcut, an icon, a
 check and the danger colors, the arrows, Home and End move through them
 past the disabled ones, and a letter jumps to the next item it starts.
 Breadcrumbs past four fold their middle crumbs into such a menu. A
-popover opens below, above or beside its anchor and flips to the
-opposite side where the window has no room, kept inside it along the
-other axis; a pinned one has no backdrop and keeps no focus scope, so
-the page beside it still takes the pointer. A menu, a dropdown's list
-and a popover below or above their opener line up with its start edge
-and run toward the line's end, so right to left they open from its right
-corner, a context menu runs from the pointer the same way, and each
-moves along the window's side to stay inside it. A dialog stands over
-the `scrim` at the `modal` elevation, focuses the element it names,
-keeps Tab inside it, and is centred, no wider than the window less its
+popover opens below, above or beside its anchor; a pinned one has no
+backdrop and keeps no focus scope, so the page beside it still takes the
+pointer. A menu, a dropdown's list and a popover below or above their
+opener line up with its start edge and run toward the line's end, so
+right to left they open from its right corner, and a context menu runs
+from the pointer the same way. Each keeps to the window, less a margin
+of 8 units:
+
+- A menu, a dropdown's list, a popover and a tooltip try four sides of
+  their opener in order: the side asked for, its opposite, then the two
+  across it. Below or above, those are beside it toward the line's end
+  and then its start; leading or trailing, below and then above. A
+  dropdown's list asks for below. It takes the first side with room for
+  it whose length along the window it fits; else the first with room;
+  else the one it runs over least.
+- On that side, one lined up with its opener's start edge lines up with
+  its end edge instead where only that keeps it whole, and otherwise
+  moves along the window's side onto it. A tooltip stays centred and
+  moves the same way.
+- A context menu runs from the pointer toward the line's end and down,
+  and turns back along an axis where that way has no room and the other
+  has, or has more; where neither has, it moves along that axis onto the
+  window.
+- Where no side has room for it, it is clamped onto the window on the
+  side it takes, over its opener if it must. One longer than the window
+  along an axis keeps its top edge and its start edge inside: its left
+  left to right, its right right to left.
+
+Each grows from the side and corner it takes. A dialog stands over the
+`scrim` at the `modal` elevation, focuses the element it names, keeps
+Tab inside it, and is centred, no wider than the window less its
 margins, or a sheet along the bottom: in a window narrower than 600
 units, when the last press before it opened was a touch
 (`lastPressDevice`, §11.1), and from
