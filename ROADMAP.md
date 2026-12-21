@@ -174,14 +174,13 @@ last package has landed.
 | `11-polish:72-surface-kinds` | `core/src/design.zig`, `core/zui_design/`, `core/zui_widgets/`, `core/zui_widgets_data/`, `apps/tour/` | `11-polish:66-colors-from-bases` | in progress: the owner accepted 15 of 16 permutations; next, alternate rows that show in the dark high-contrast table, flagged |
 | `17-draw:05-renderers-on-draw` | `renderers/`, `hosts/` | `17-draw:04-conformance-on-the-reference` | waiting on Windows: the tour and the test card to run there in a window on the GPU renderer; all else done |
 | `26-profile:05-analyzer` | `profile/` | `26-profile:03-io-and-waits`, `26-profile:04-counters-and-sampling` | waiting on `26-profile:08-startup-and-close`: built, but for the slow close |
-| `16-defects:92-concentric-corners` | `SPEC.md`, `core/src/`, `core/zui_design/`, `core/zui_widgets/`, `core/zui_widgets_data/`, `apps/tour/` | waiting on the owner: built, counts within 2%; the owner's look at the tour's menus, dropdowns, command palette and containers, and `bench-compare` in benchmarking mode | |
-| `16-defects:84-mirrored-tour` | `core/src/`, `core/zui_widgets/`, `apps/tour/` | waiting on the owner: built; the right-to-left menu, dropdown and popover permutations | |
-| `16-defects:89-menu-check-marks` | `core/zui_widgets/` | waiting on the owner: built; `Menu`'s `checkable` permutations | |
-| `16-defects:91-chamfer-cut-size` | `core/zui_design/`, `core/src/`, `draw/` | waiting on the owner: built, counts within 2%; the tour chamfered at each corner size and the review under `corners=chamfer`, the cut of 0.655 and the third kept straight | |
+| `11-polish:101-corner-system` | `SPEC.md`, `core/src/`, `core/zui_design/`, `draw/`, `themes/` | | open decision: its first slice, discovery planned outside this repository, lays out the options; then the owner's choice |
+| `11-polish:102-overlay-motion-origin` | `core/zui_widgets/` | | |
+| `11-polish:103-overlay-fallback-placement` | `SPEC.md`, `core/zui_widgets/` | | |
+| `16-defects:89-menu-check-marks` | `core/zui_widgets/` | waiting on the owner: built; `Menu`'s `checkable` permutations | waiting on `11-polish:96-icon-font-everywhere`: built; the owner's look at the check icon, which no app draws until the icon font loads |
 | `11-polish:93-toast-stack` | `core/zui_widgets/` | | |
 | `11-polish:94-toggles-at-the-end` | `core/zui_widgets/`, `core/zui_appearance/`, `apps/tour/` | | |
 | `16-defects:93-systemic-snapping` | `core/src/`, `core/zui_testing/`, `text/glyphs/`, `draw/` | | |
-| `16-defects:95-full-radius-circles` | `SPEC.md`, `core/src/`, `core/zui_design/`, `draw/` | waiting on the owner: built, counts within 2%; the test card's six approved images and the review's indicator and bubble parts to judge | |
 | `11-polish:77-alignment-pass` | `core/zui_design/`, `core/zui_widgets/`, `core/zui_widgets_data/`, `apps/tour/` | `16-defects:81-stepper-glyph-centering`, `16-defects:84-mirrored-tour`, `16-defects:85-steady-snapping`, `16-defects:93-systemic-snapping` | |
 | `11-polish:95-shared-column-track` | `SPEC.md`, `core/src/`, `core/zui_widgets/`, `core/zui_appearance/`, `apps/tour/` | | |
 | `11-polish:96-icon-font-everywhere` | `apps/`, `hosts/`, `text/fonts/`, `core/zui_icons/`, `core/src/design.zig`, `examples/template/` | | |

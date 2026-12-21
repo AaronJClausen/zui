@@ -46,7 +46,11 @@ meet across its short side and leave no straight edge.
 
 **Spec.** §18.2, §18.7.
 
-**Status.** Built; the owner's look remains. A chamfer's cut is the
+**Status.** Retired on 2026-12-21 into `11-polish:101-corner-system`, at
+the owner's choice: corners are to be one system defined in one place,
+with any shape and none at all, and this item's rules were not it. What
+it built stays on `main` as the interim until that item replaces it.
+Before then: built; the owner's look remained. A chamfer's cut is the
 round radius times `zui_design.chamfer_cut_per_radius`, √(2 − π/2) ≈
 0.655, the cut that takes away the same area as a round corner, in
 `zui_design.cornerRadiusIn`, which `resolve` writes to

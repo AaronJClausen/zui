@@ -7396,6 +7396,9 @@ pub const SpacingTable = struct {
 
 ### 18.7 Shape
 
+The rules below for nesting, a full radius and a chamfer's cut are the
+interim until §22's *One corner system* is settled.
+
 - **A family and a size.** `zui.CornerShape` is `round` (circular arcs),
   `continuous` (a superellipse, with no break in curvature where the
   corner meets the side) or `chamfer` (a 45° cut);
@@ -13913,3 +13916,10 @@ settled, and its outcome is recorded in `docs/roadmap/decisions.md`.
    application that shows no stream holds no stream memory; a frame
    allocates nothing either way. Settled by
    `28-embed:08-memory-on-demand` (`docs/roadmap/decisions.md`, *Open*).
+
+8. **One corner system.** Whether §18.7's shapes and rules become one
+   system in one place: any corner shape, zui's beside an application's
+   own; no corner shapes paying nothing; and one rule set for size,
+   nesting and fit. The rules this section states for nesting, a full
+   radius and a chamfer's cut are the interim until it is settled by
+   `11-polish:101-corner-system` (`docs/roadmap/decisions.md`, *Open*).

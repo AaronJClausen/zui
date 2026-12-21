@@ -78,8 +78,14 @@ corners on 2026-12-18; references checked again at `7155f084`).
 
 **Spec.** §18.2, §18.5, §18.7.
 
-**Status.** Built, waiting on the counts, the benchmarks and the owner's
-look. SPEC.md §18.7 states the rule, the target and the override.
+**Status.** Retired on 2026-12-21 into `11-polish:101-corner-system`, at
+the owner's choice: corners are to be one system defined in one place,
+with any shape and none at all, and this item's rules were not it. What
+it built stays on `main` as the interim until that item replaces it.
+`bench-compare` in benchmarking mode against `7155f084` called no
+change; the box tree and warm text within 0.3%. Before then: built,
+waiting on the counts, the benchmarks and the owner's look. SPEC.md
+§18.7 states the rule, the target and the override.
 `CornerShape.radiusPerGap` (1, 1 + 2^−¼ and 2 − √2) and
 `CornerShape.radiusClearing` are the shared corner maths, in place of
 `cornerRadiusClearing`; inward nesting, offset rings and the groove's

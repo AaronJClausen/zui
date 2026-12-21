@@ -49,3 +49,7 @@ permutations; counts and benchmarks are the orchestrator's.
 Counts against the run's start, 7155f084, with the whole run landed:
 within 2% in core and draw, the largest +0.51% (`depth 64`'s declare),
 the box tree's declare −0.81% and endFrame +0.46%.
+
+The owner's look waits on `11-polish:96-icon-font-everywhere`
+(2026-12-21): no app loads the icon font yet, so only the `•` fallback
+can be seen.

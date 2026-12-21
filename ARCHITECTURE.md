@@ -394,6 +394,7 @@ roadmap item named:
 
 | Today | The spec | Where today | Item |
 |---|---|---|---|
+| corners are a closed set of three shapes whose rules for size, nesting and fit are split between `core/src/style.zig`, emission, `zui_design`, `draw/` and the themes | the interim rules of §18.7, to be replaced by one corner system | `core/src/style.zig`, `core/src/emission.zig`, `core/zui_design/zui_design.zig`, `draw/`, `themes/src/design_checks.zig` | `11-polish:101-corner-system` |
 | a component asked for an icon under a design without an icon font draws none, as `Tokens.icon` gives null, but counts nothing: no widget draws an icon yet | it also counts it in `Diagnostics` (SPEC.md §19.8) | `core/src/context.zig`, `core/zui_widgets/` | `11-polish:27-essential-inputs` |
 | the review's report shows an image of each permutation only when the native host's target saves them, drawn by the CPU reference; the web host's and the check's reports name the images without saving them | each permutation's image saved by every target, drawn the same on every machine (SPEC.md §3.1, §18.8) | `hosts/native/examples/review.zig`, `apps/review/src/report.zig` | not queued: a page keeps no file |
 | `Choices` and `Preferences` have no color filter's switches | `adjust_theme_colors`, `color_filter` and `color_filter_strength`, described in `zui_design.settings` (SPEC.md §18.3, §18.10) | `core/zui_design/` | `17-draw:09-color-filter` |

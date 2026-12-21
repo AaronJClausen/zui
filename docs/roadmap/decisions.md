@@ -297,3 +297,13 @@ the spec.
    allocates nothing under every option. Today's defaults stay until the
    owner chooses; the item's first slice lays out the options with their
    measurements.
+
+9. **One corner system** (`11-polish:101-corner-system`, SPEC.md §22).
+   Raised by the owner on 2026-12-21, on reviewing the chamfer's cut,
+   concentric corners and round full-radius parts: corners defined in
+   one place, any shape (zui's built on the system beside an
+   application's own), none at all paying nothing, and one rule set for
+   size, nesting and fit that every call site reaches through. The rules
+   of `16-defects:91`, `92` and `95` stay as the interim. The item's
+   first slice, planned outside this repository, lays out the options
+   with their measurements; nothing is built until the owner chooses.

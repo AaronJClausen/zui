@@ -52,3 +52,6 @@ and its container are nested corners, which 92 makes concentric and
 tests at every corner size and shape, spacing and text size, and the
 command palette's panel encloses its field; the owner's look at the
 command palette is 92's.
+
+On 2026-12-21 `16-defects:92-concentric-corners` was itself retired into
+`11-polish:101-corner-system`.

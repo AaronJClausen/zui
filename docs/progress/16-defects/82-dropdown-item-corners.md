@@ -71,3 +71,6 @@ on; when it lands, the owner's look at the open dropdown and a menu at
 every corner size again closes this item.
 `16-defects:91-chamfer-cut-size` changes the chamfer's cut, and
 whichever lands second checks the other.
+
+On 2026-12-21 `16-defects:92-concentric-corners` was itself retired into
+`11-polish:101-corner-system`.

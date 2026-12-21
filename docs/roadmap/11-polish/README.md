@@ -36,6 +36,9 @@ and each is given its Grounding, Plan and Done when as it is taken.
 | `11-polish:98-placeholder-until-typed` A placeholder stays until something is typed | not started |
 | `11-polish:99-audit-over-streams` The audit measures text over a stream or an image | not started |
 | `11-polish:100-brand-over-design` An application's brand over a design | not started; open decision 10 |
+| `11-polish:101-corner-system` One corner system, any shape | not started; an open decision, its discovery planned outside this repository |
+| `11-polish:102-overlay-motion-origin` An overlay grows from the corner it is anchored to | not started |
+| `11-polish:103-overlay-fallback-placement` An overlay that does not fit moves until it does | not started |
 
 ### The design system
 

@@ -43,10 +43,15 @@ round all the way has none left to smooth.
 
 **Spec.** §18.2, §18.7.
 
-**Status.** Built; the owner's look and `counts` remain. One rule,
-`CornerShape.drawnAt(radius, bounds)` in `core/src/style.zig`: a part
-whose every corner that is not square reaches half its shorter side is
-drawn `round`, otherwise its own shape. Emission applies it in
+**Status.** Retired on 2026-12-21 into `11-polish:101-corner-system`, at
+the owner's choice: corners are to be one system defined in one place,
+with any shape and none at all, and this item's rules were not it. What
+it built stays on `main` as the interim until that item replaces it. The
+owner approved the test card's six images on 2026-12-19, which stay its
+reference. Before then: built; the owner's look and `counts` remained.
+One rule, `CornerShape.drawnAt(radius, bounds)` in `core/src/style.zig`:
+a part whose every corner that is not square reaches half its shorter
+side is drawn `round`, otherwise its own shape. Emission applies it in
 `cornersIn`, and the scene builder in `draw/` in `cornerShape`, so every
 renderer agrees; a circle in a shape the renderer lacks is no longer
 reported lowered. `radioCircle`'s own exception is gone. It decides
