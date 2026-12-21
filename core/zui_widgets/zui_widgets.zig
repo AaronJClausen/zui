@@ -4116,8 +4116,9 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 .scroll = .{ .horizontal = true, .vertical = false },
                 .layout = .{ .sizing = .{ .width = .grow }, .child_alignment = .{ .y = .center } },
             });
+            const placeholder_visible = text.len == 0 and composing == null and options.placeholder.len != 0;
             if (text.len == 0 and !focused) {
-                if (options.placeholder.len != 0) ui.text(options.placeholder, singleLine(self.style(ui, .text_field_placeholder, state).text));
+                if (placeholder_visible) ui.text(options.placeholder, singleLine(self.style(ui, .text_field_placeholder, state).text));
             } else {
                 if (before.len != 0) ui.text(before, text_style);
                 composedText(ui, id.child("composed before"), shown.composed_before, text_style);
@@ -4130,6 +4131,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 });
                 composedText(ui, id.child("composed after"), shown.composed_after, text_style);
                 if (after.len != 0) ui.text(after, text_style);
+                if (placeholder_visible) ui.text(options.placeholder, singleLine(self.style(ui, .text_field_placeholder, state).text));
             }
             ui.close();
             if (options.trailing.len != 0) ui.text(options.trailing, singleLine(self.style(ui, .text_field_trailing, state).text));

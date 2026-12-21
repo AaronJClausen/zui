@@ -1426,6 +1426,55 @@ test "a search field shows its shortcut while empty and unfocused, and a clear b
     try testing.expectEqualStrings("", app.query.slice());
 }
 
+const Placeheld = struct {
+    const id: zui.Id = .of("placeheld");
+    bytes: [32]u8 = undefined,
+    text: zui_widgets.EditableText = undefined,
+
+    fn declare(app: *Placeheld, ui: *Ui) void {
+        ui.open(.{ .layout = .{ .sizing = .{ .width = .fixed(300) }, .padding = .all(10) } });
+        _ = widgets.textField(ui, id, &app.text, .{ .label = "Name", .placeholder = "Ada Lovelace" });
+        ui.close();
+    }
+};
+
+test "a focused empty text field keeps its placeholder beside its caret until a character is typed" {
+    var fixture: Fixture(Ui) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    var app: Placeheld = .{};
+    app.text = .init(&app.bytes, "");
+    var frame = try driver.frame(&app, Placeheld.declare, &.{});
+    try testing.expect(textCommand(frame, "Ada Lovelace") != null);
+    try testing.expectEqual(null, frame.rectOf(Placeheld.id.child("caret")));
+
+    frame = try driver.focus(&app, Placeheld.declare, Placeheld.id);
+    const placeholder = textCommand(frame, "Ada Lovelace") orelse return error.PlaceholderHidden;
+    const caret = frame.rectOf(Placeheld.id.child("caret")) orelse return error.NoCaret;
+    try testing.expect(caret.x + caret.width <= placeholder.bounds.x + 0.5);
+
+    frame = try driver.typeText(&app, Placeheld.declare, "A");
+    try testing.expectEqual(null, textCommand(frame, "Ada Lovelace"));
+    try testing.expect(textCommand(frame, "A") != null);
+}
+
+test "a composition in progress hides a text field's placeholder" {
+    var fixture: Fixture(Ui) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    var app: Placeheld = .{};
+    app.text = .init(&app.bytes, "");
+    _ = try driver.frame(&app, Placeheld.declare, &.{});
+    _ = try driver.focus(&app, Placeheld.declare, Placeheld.id);
+    _ = try driver.frame(&app, Placeheld.declare, &.{});
+    const preedit = "かな";
+    const frame = try driver.frame(&app, Placeheld.declare, &.{.{ .composition = .{ .field = Placeheld.id.hash, .text = preedit, .caret = 6, .at = driver.now } }});
+    try testing.expectEqual(null, textCommand(frame, "Ada Lovelace"));
+    try testing.expect(textCommand(frame, preedit) != null);
+}
+
 test "Escape clears a search field, and a second Escape leaves it" {
     var fixture: Fixture(Ui) = .{};
     try fixture.init();
