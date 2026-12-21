@@ -228,6 +228,117 @@ test "large text is held to the large text's target" {
     try testing.expectEqualStrings("Body", frame.inspect(@intCast(body.element.?)).content.text.bytes);
 }
 
+const OverUi = zui.Context(.{
+    .limits = .{ .max_elements = 32, .max_text_bytes = 256, .max_render_commands = 64, .max_streams = 2 },
+    .Text = HalfEmText,
+    .ImageHandle = u32,
+    .MaterialHandle = u32,
+    .commands = .initOne(.material),
+    .stream_paths = .initOne(.pixels_copied),
+});
+
+const Over = enum { stream, image, material };
+
+const night: zui.Color = .rgb(0x101820);
+const day: zui.Color = .rgb(0xd0d8e0);
+const over_id = zui.Id.of("over");
+const label_id = zui.Id.of("label");
+
+fn declareOver(ui: *OverUi, over: Over, declared: ?zui.ColorRange, text_color: zui.Color) void {
+    const box = fixed(160, 40);
+    switch (over) {
+        .stream => {
+            ui.open(.{ .layout = box });
+            ui.stream(.{ .handle = .{ .id = @enumFromInt(1), .layer = .none }, .natural_size = .{ 160, 40 }, .stands_for = declared }, .{ .id = over_id });
+        },
+        .image => {
+            ui.open(.{ .layout = box });
+            ui.image(.{ .handle = 1, .natural_size = .{ 160, 40 }, .stands_for = declared }, .{ .id = over_id });
+        },
+        .material => ui.open(.{ .id = over_id, .layout = box, .decoration = .{ .background = .rgb(0x808080), .material = 1, .material_stands_for = declared } }),
+    }
+    ui.open(.{ .id = label_id, .floating = .{ .attach_to = .parent, .anchor = .center, .attach_point = .center, .capture = false } });
+    ui.text("Label", .{ .color = text_color, .wrap = .none });
+    ui.close();
+    ui.close();
+}
+
+const OverResult = struct {
+    findings: [4]zui_design.Finding = undefined,
+    unmeasured: [4]zui_design.Unmeasured = undefined,
+    result: zui_design.AuditResult = undefined,
+};
+
+fn auditOver(over: Over, declared: ?zui.ColorRange, text_color: zui.Color, out: *OverResult) !void {
+    var text: HalfEmText = .{};
+    var ui: OverUi = try .init(testing.allocator, testing.io, &text);
+    defer ui.deinit(testing.allocator);
+    ui.beginFrame(&.{ .params = .{ .now = .zero, .viewport = .{ 200, 100 } } });
+    declareOver(&ui, over, declared, text_color);
+    const frame = ui.endFrame();
+    defer ui.release(frame);
+    out.result = zui_design.auditListingUnmeasured(frame, options, &out.findings, &out.unmeasured);
+}
+
+test "text over a stream, an image or a material declared dark and light is measured against both, and fails where either fails" {
+    const range: zui.ColorRange = .{ .darkest = night, .lightest = day };
+    for ([_]Over{ .stream, .image, .material }) |over| {
+        var out: OverResult = .{};
+        try auditOver(over, range, black, &out);
+        try testing.expect(out.result.unmeasured.isEmpty());
+        try testing.expectEqual(1, out.result.findings.slice().len);
+        try testing.expectEqual(night, out.result.findings.slice()[0].measured.text_contrast.background);
+
+        out = .{};
+        try auditOver(over, range, white, &out);
+        try testing.expectEqual(1, out.result.findings.slice().len);
+        try testing.expectEqual(day, out.result.findings.slice()[0].measured.text_contrast.background);
+
+        out = .{};
+        try auditOver(over, range, .rgb(0x777777), &out);
+        try testing.expectEqual(1, out.result.findings.slice().len);
+    }
+}
+
+test "text over a stream declared as one color is measured against it alone" {
+    for ([_]Over{ .stream, .image, .material }) |over| {
+        var out: OverResult = .{};
+        try auditOver(over, .only(night), white, &out);
+        try testing.expect(out.result.findings.isEmpty());
+        try testing.expect(out.result.unmeasured.isEmpty());
+
+        out = .{};
+        try auditOver(over, .only(night), black, &out);
+        try testing.expectEqual(1, out.result.findings.slice().len);
+    }
+}
+
+test "text over a stream, an image or a material that declares no color is listed as unmeasured, not found" {
+    for ([_]Over{ .stream, .image, .material }) |over| {
+        var out: OverResult = .{};
+        try auditOver(over, null, .rgb(0x777777), &out);
+        try testing.expect(out.result.findings.isEmpty());
+        try testing.expectEqual(1, out.result.unmeasured.slice().len);
+        const unmeasured = out.result.unmeasured.slice()[0];
+        try testing.expect(unmeasured.element != null);
+        try testing.expectEqual(.text_contrast, unmeasured.check);
+        try testing.expectEqual(0, out.result.unmeasured.dropped);
+    }
+}
+
+test "an audit that is not asked to list the unmeasured still finds what it measured" {
+    var text: HalfEmText = .{};
+    var ui: OverUi = try .init(testing.allocator, testing.io, &text);
+    defer ui.deinit(testing.allocator);
+    ui.beginFrame(&.{ .params = .{ .now = .zero, .viewport = .{ 200, 100 } } });
+    declareOver(&ui, .stream, .{ .darkest = night, .lightest = day }, black);
+    const frame = ui.endFrame();
+    defer ui.release(frame);
+    var room: [4]zui_design.Finding = undefined;
+    const findings = zui_design.audit(frame, options, &room);
+    try testing.expectEqual(1, findings.countOf(.text_contrast));
+}
+
 const harbor: design.Design = .{
     .seeds = .{ .accent = .{ .lightness = 0.55, .chroma = 0.14, .hue = 250 }, .neutral = .{ .lightness = 0.5, .chroma = 0.01, .hue = 250 } },
 };

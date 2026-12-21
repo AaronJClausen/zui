@@ -839,6 +839,26 @@ pub const Transform = struct {
 /// behind and around its children.
 pub const Decoration = DecorationWith(Color, void, false);
 
+/// The darkest and the lightest color that something the audit cannot see
+/// into, an image, a content stream or a material, shows under text.
+///
+/// ```zig
+/// ui.stream(.{ .handle = camera, .stands_for = .{ .darkest = .rgb(0x101820), .lightest = .rgb(0xd0d8e0) } }, .{ .id = .of("camera") });
+/// ```
+pub fn ColorRangeWith(comptime ColorType: type) type {
+    return struct {
+        darkest: ColorType,
+        lightest: ColorType,
+
+        /// A range of one color, for something that shows only that.
+        pub fn only(color: ColorType) @This() {
+            return .{ .darkest = color, .lightest = color };
+        }
+    };
+}
+
+pub const ColorRange = ColorRangeWith(Color);
+
 /// `Decoration` in a context's color type, with `material` when
 /// `MaterialHandle` is not `void` and `nested_corners` when that feature is
 /// on: `Ui.Decoration`.
@@ -862,6 +882,9 @@ pub fn DecorationWith(comptime ColorType: type, comptime MaterialHandle: type, c
         /// declares `.material`. Any other draws `background` instead, so
         /// the background is the material's fallback.
         material: if (MaterialHandle == void) void else ?MaterialHandle = if (MaterialHandle == void) {} else null,
+        /// What the audit measures text over the material against; without
+        /// it, that text is listed as unmeasured.
+        material_stands_for: if (MaterialHandle == void) void else ?ColorRangeWith(ColorType) = if (MaterialHandle == void) {} else null,
 
         const has_material = MaterialHandle != void;
 

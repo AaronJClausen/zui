@@ -143,6 +143,54 @@ pub const Findings = struct {
     }
 };
 
+/// A contrast the audit could not measure, because what lies beneath it is
+/// an image, a stream, a material or a custom payload that declares no
+/// color it stands for.
+pub const Unmeasured = struct {
+    /// The element's index in the frame, as `Frame.inspect` takes it.
+    element: ?u32,
+    /// The element's id hash, as its commands carry it.
+    id: u64,
+    /// `text_contrast` or `focus_ring_contrast`.
+    check: Check,
+};
+
+/// The elements an audit could not measure, kept in its caller's room, and
+/// a count of the rest.
+pub const Unmeasureds = struct {
+    room: []Unmeasured,
+    kept_count: u32 = 0,
+    /// Found but not kept, past the room.
+    dropped: u32 = 0,
+
+    pub fn init(room: []Unmeasured) Unmeasureds {
+        return .{ .room = room };
+    }
+
+    pub fn record(self: *Unmeasureds, unmeasured: Unmeasured) void {
+        if (self.kept_count == self.room.len) {
+            self.dropped += 1;
+            return;
+        }
+        self.room[self.kept_count] = unmeasured;
+        self.kept_count += 1;
+    }
+
+    pub fn slice(self: *const Unmeasureds) []const Unmeasured {
+        return self.room[0..self.kept_count];
+    }
+
+    pub fn isEmpty(self: *const Unmeasureds) bool {
+        return self.kept_count == 0 and self.dropped == 0;
+    }
+};
+
+/// What `auditListingUnmeasured` returns.
+pub const AuditResult = struct {
+    findings: Findings,
+    unmeasured: Unmeasureds,
+};
+
 pub const Options = struct {
     checks: std.EnumSet(Check) = every_check,
     /// What is beneath every command: the color the renderer clears to.
@@ -186,13 +234,28 @@ pub const Options = struct {
 };
 
 pub fn audit(frame: anytype, options: Options, room: []Finding) Findings {
+    var no_room: [0]Unmeasured = undefined;
+    return auditListingUnmeasured(frame, options, room, &no_room).findings;
+}
+
+/// As `audit`, and lists in `unmeasured_room` each text and focus ring over
+/// something that declares no color it stands for, so that no findings is
+/// not mistaken for everything measured.
+///
+/// ```zig
+/// var room: [64]zui_design.Finding = undefined;
+/// var unmeasured_room: [16]zui_design.Unmeasured = undefined;
+/// const result = zui_design.auditListingUnmeasured(frame, options, &room, &unmeasured_room);
+/// ```
+pub fn auditListingUnmeasured(frame: anytype, options: Options, room: []Finding, unmeasured_room: []Unmeasured) AuditResult {
     var findings: Findings = .init(room);
+    var unmeasured: Unmeasureds = .init(unmeasured_room);
     const commands = frame.commands();
-    if (options.checks.contains(.text_contrast) or options.checks.contains(.focus_ring_contrast)) checkContrasts(frame, commands, options, &findings);
+    if (options.checks.contains(.text_contrast) or options.checks.contains(.focus_ring_contrast)) checkContrasts(frame, commands, options, &findings, &unmeasured);
     if (options.checks.contains(.target_size)) checkTargetSizes(frame, options, &findings);
     if (options.checks.contains(.text_cut_short)) checkTextCutShort(frame, commands, &findings);
     if (options.checks.contains(.overlapping_controls)) checkOverlaps(frame, &findings);
-    return findings;
+    return .{ .findings = findings, .unmeasured = unmeasured };
 }
 
 fn encodedColor(color: anytype) zui.Color {
@@ -203,9 +266,10 @@ fn tagIs(comptime tag: anytype, comptime name: []const u8) bool {
     return comptime std.mem.eql(u8, @tagName(tag), name);
 }
 
-fn checkContrasts(frame: anytype, commands: anytype, options: Options, findings: *Findings) void {
+fn checkContrasts(frame: anytype, commands: anytype, options: Options, findings: *Findings, unmeasured: *Unmeasureds) void {
     var transform_depth: u32 = 0;
     var last_text_reported: ?u64 = null;
+    var last_text_unmeasured: ?u64 = null;
     var cursor: u32 = 0;
     for (commands, 0..) |command, index| switch (command.payload) {
         inline else => |payload, tag| {
@@ -217,18 +281,21 @@ fn checkContrasts(frame: anytype, commands: anytype, options: Options, findings:
                 if (options.checks.contains(.text_contrast) and transform_depth == 0 and last_text_reported != command.id and !disabled) {
                     const large = payload.style.size >= options.large_text_size;
                     const tier: contrast.Tier = if (large) .large_text else .text;
-                    if (measuredAgainstBeneath(commands, index, middleOf(command.bounds), encodedColor(payload.style.color), tier.target(options.contrast), options.page_background)) |measured| {
+                    if (measuredAgainstBeneath(frame, commands, index, middleOf(command.bounds), encodedColor(payload.style.color), tier.target(options.contrast), options.page_background)) |measured| {
                         if (!measured.measured.meets(measured.target)) {
                             findings.record(.{ .element = element, .id = command.id, .measured = .{ .text_contrast = measured } });
                             last_text_reported = command.id;
                         }
+                    } else if (last_text_unmeasured != command.id) {
+                        unmeasured.record(.{ .element = element, .id = command.id, .check = .text_contrast });
+                        last_text_unmeasured = command.id;
                     }
                 }
             }
             if (comptime tagIs(tag, "border")) {
                 if (options.focus_ring_color) |ring_color| {
                     if (options.checks.contains(.focus_ring_contrast) and transform_depth == 0 and encodedColor(payload.color).eql(ring_color)) {
-                        checkFocusRing(commands, index, elementOf(frame, command.id, &cursor), command.id, command.bounds, payload.widths, ring_color, options, findings);
+                        checkFocusRing(frame, commands, index, elementOf(frame, command.id, &cursor), command.id, command.bounds, payload.widths, ring_color, options, findings, unmeasured);
                     }
                 }
             }
@@ -236,16 +303,21 @@ fn checkContrasts(frame: anytype, commands: anytype, options: Options, findings:
     };
 }
 
-fn checkFocusRing(commands: anytype, index: usize, element: ?u32, id: u64, bounds: Rect, widths: zui.Edges, ring_color: zui.Color, options: Options, findings: *Findings) void {
+fn checkFocusRing(frame: anytype, commands: anytype, index: usize, element: ?u32, id: u64, bounds: Rect, widths: zui.Edges, ring_color: zui.Color, options: Options, findings: *Findings, unmeasured: *Unmeasureds) void {
     const middle_y = bounds.y + bounds.height / 2;
     const just_outside: [2]f32 = .{ bounds.x - 1, middle_y };
     const just_inside: [2]f32 = .{ bounds.x + widths.left + 1, middle_y };
     const target = contrast.Tier.non_text.target(options.contrast);
     var weakest: ?MeasuredContrast = null;
+    var any_unmeasured = false;
     for ([_][2]f32{ just_outside, just_inside }) |point| {
-        const measured = measuredAgainstBeneath(commands, index, point, ring_color, target, options.page_background) orelse continue;
+        const measured = measuredAgainstBeneath(frame, commands, index, point, ring_color, target, options.page_background) orelse {
+            any_unmeasured = true;
+            continue;
+        };
         if (weakest == null or @abs(measured.measured.lightness_contrast) < @abs(weakest.?.measured.lightness_contrast)) weakest = measured;
     }
+    if (any_unmeasured) unmeasured.record(.{ .element = element, .id = id, .check = .focus_ring_contrast });
     const found = weakest orelse return;
     if (!found.measured.meets(found.target)) findings.record(.{ .element = element, .id = id, .measured = .{ .focus_ring_contrast = found } });
 }
@@ -254,15 +326,36 @@ fn middleOf(bounds: Rect) [2]f32 {
     return .{ bounds.x + bounds.width / 2, bounds.y + bounds.height / 2 };
 }
 
-fn measuredAgainstBeneath(commands: anytype, before: usize, point: [2]f32, foreground: zui.Color, target: contrast.Target, page: zui.Color) ?MeasuredContrast {
-    const background = paintedBeneath(commands, before, point, page) orelse return null;
+fn measuredAgainstBeneath(frame: anytype, commands: anytype, before: usize, point: [2]f32, foreground: zui.Color, target: contrast.Target, page: zui.Color) ?MeasuredContrast {
+    const beneath = paintedBeneath(frame, commands, before, point, page) orelse return null;
+    const against_darkest = measuredOver(foreground, beneath.darkest, target);
+    const against_lightest = measuredOver(foreground, beneath.lightest, target);
+    if (!against_darkest.measured.meets(target) and !against_lightest.measured.meets(target)) {
+        return if (@abs(against_lightest.measured.lightness_contrast) < @abs(against_darkest.measured.lightness_contrast)) against_lightest else against_darkest;
+    }
+    return if (against_darkest.measured.meets(target)) against_lightest else against_darkest;
+}
+
+fn measuredOver(foreground: zui.Color, background: zui.Color, target: contrast.Target) MeasuredContrast {
     const drawn = over(foreground, background);
     return .{ .measured = .of(drawn, background), .target = target, .foreground = drawn, .background = background };
 }
 
+/// What lies beneath a point: one color, or the darkest and the lightest of
+/// what something there stands for.
+const Beneath = struct {
+    darkest: zui.Color,
+    lightest: zui.Color,
+
+    fn only(color: zui.Color) Beneath {
+        return .{ .darkest = color, .lightest = color };
+    }
+};
+
 const Paint = union(enum) {
     nothing,
     color: zui.Color,
+    stands_for: Beneath,
     unknown,
 };
 
@@ -272,14 +365,14 @@ const max_translucent_layers = 8;
 /// Clips deeper than this are taken to hide what they hold.
 const max_clip_depth = 64;
 
-fn paintedBeneath(commands: anytype, before: usize, point: [2]f32, page: zui.Color) ?zui.Color {
+fn paintedBeneath(frame: anytype, commands: anytype, before: usize, point: [2]f32, page: zui.Color) ?Beneath {
     var layers: [max_translucent_layers]zui.Color = undefined;
     var layer_count: usize = 0;
     var clips: [max_clip_depth]Rect = undefined;
     var clip_depth: usize = 0;
     var clips_past_depth: usize = 0;
     var transforms_entered: u32 = 0;
-    var base = page;
+    var base: Beneath = .only(page);
     var index = before;
     walk: while (index > 0) {
         index -= 1;
@@ -304,13 +397,18 @@ fn paintedBeneath(commands: anytype, before: usize, point: [2]f32, page: zui.Col
                 const hidden = transforms_entered > 0 or clips_past_depth > 0 or
                     (clip_depth > 0 and !clips[clip_depth - 1].contains(point));
                 if (hidden) continue :walk;
-                switch (paintOf(tag, payload, command.bounds, point)) {
+                switch (paintOf(tag, payload, frame, command.id, command.bounds, point)) {
                     .nothing => {},
                     .unknown => return null,
+                    .stands_for => |range| {
+                        base = range;
+                        break :walk;
+                    },
                     .color => |color| {
                         if (color.a == 255 or layer_count == max_translucent_layers) {
-                            base = color;
-                            base.a = 255;
+                            base = .only(color);
+                            base.darkest.a = 255;
+                            base.lightest.a = 255;
                             break :walk;
                         }
                         layers[layer_count] = color;
@@ -323,12 +421,13 @@ fn paintedBeneath(commands: anytype, before: usize, point: [2]f32, page: zui.Col
     var blended = base;
     while (layer_count > 0) {
         layer_count -= 1;
-        blended = over(layers[layer_count], blended);
+        blended.darkest = over(layers[layer_count], blended.darkest);
+        blended.lightest = over(layers[layer_count], blended.lightest);
     }
     return blended;
 }
 
-fn paintOf(comptime tag: anytype, payload: anytype, bounds: Rect, point: [2]f32) Paint {
+fn paintOf(comptime tag: anytype, payload: anytype, frame: anytype, id: u64, bounds: Rect, point: [2]f32) Paint {
     if (!bounds.contains(point)) return .nothing;
     if (comptime tagIs(tag, "rectangle")) return .{ .color = encodedColor(payload.color) };
     if (comptime tagIs(tag, "border")) {
@@ -343,8 +442,34 @@ fn paintOf(comptime tag: anytype, payload: anytype, bounds: Rect, point: [2]f32)
     }
     if (comptime tagIs(tag, "gradient")) return .{ .color = encodedColor(payload.colorAt(bounds, point)) };
     if (comptime tagIs(tag, "backdrop_blur")) return .{ .color = encodedColor(payload.tint) };
-    if (comptime tagIs(tag, "image") or tagIs(tag, "material") or tagIs(tag, "custom")) return .unknown;
+    if (comptime tagIs(tag, "image") or tagIs(tag, "stream") or tagIs(tag, "material")) {
+        const range = standsForOf(tag, frame, id) orelse return .unknown;
+        return .{ .stands_for = .{ .darkest = range.darkest, .lightest = range.lightest } };
+    }
+    if (comptime tagIs(tag, "custom")) return .unknown;
     return .nothing;
+}
+
+/// The colors the element of `id` declares it stands for, if any, from its
+/// image, stream or decoration.
+fn standsForOf(comptime tag: anytype, frame: anytype, id: u64) ?zui.ColorRange {
+    var cursor: u32 = 0;
+    const element = elementOf(frame, id, &cursor) orelse return null;
+    if (comptime tagIs(tag, "image")) {
+        if (frame.kindOf(@intCast(element)) != .image) return null;
+        return rangeOf(frame.imageOf(@intCast(element)).stands_for);
+    }
+    if (comptime tagIs(tag, "stream")) {
+        if (frame.kindOf(@intCast(element)) != .stream) return null;
+        return rangeOf(frame.streamOf(@intCast(element)).stands_for);
+    }
+    const decoration = frame.decorationOf(@intCast(element)) orelse return null;
+    return rangeOf(decoration.material_stands_for);
+}
+
+fn rangeOf(declared: anytype) ?zui.ColorRange {
+    const range = declared orelse return null;
+    return .{ .darkest = encodedColor(range.darkest), .lightest = encodedColor(range.lightest) };
 }
 
 /// Commands come in nearly declaration order, so a search by id starts at

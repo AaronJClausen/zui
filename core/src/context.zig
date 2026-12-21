@@ -416,6 +416,9 @@ pub fn Context(comptime config: Config) type {
             /// Clamped to half the shorter side.
             corner_radius: style.CornerRadius = .zero,
             corner_shape: style.CornerShape = .round,
+            /// What the audit measures text over the image against; without
+            /// it, that text is listed as unmeasured.
+            stands_for: ?style.ColorRangeWith(Color) = null,
         };
         // 8, 16 or 32 bits: a u13 is stored in 16 anyway, and every load of it is masked.
         /// An element's index in its frame.

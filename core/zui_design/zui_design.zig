@@ -776,8 +776,12 @@ pub fn checkDistinguished(comptime resolved_design: Design, comptime components:
 /// ring contrast, target sizes, text cut short and overlapping controls.
 ///
 /// Text is measured at the middle of each line, against what is painted
-/// there over `page_background`. A line over an image, a material or a custom command, or inside a
-/// transform, is not measured, nor is a disabled element. It costs
+/// there over `page_background`. A line over an image, a stream or a
+/// material is measured against the colors it declares it stands for, and
+/// fails where either fails; one over any of them without a declaration,
+/// or over a custom command, or inside a transform, is not measured, nor is
+/// a disabled element. `auditListingUnmeasured` lists the lines not
+/// measured for want of a declaration. It costs
 /// commands × (texts + rings), plus a pair test of the interactive elements.
 ///
 /// ```zig
@@ -788,6 +792,8 @@ pub fn checkDistinguished(comptime resolved_design: Design, comptime components:
 /// for (findings.slice()) |finding| log.warn("{t} at element {?d}", .{ finding.check(), finding.element });
 /// ```
 pub const audit = audit_file.audit;
+/// As `audit`, and lists each text and focus ring it could not measure.
+pub const auditListingUnmeasured = audit_file.auditListingUnmeasured;
 /// Adds a finding for each `zuiDistinguish` pair that a resolve's tokens
 /// draw too alike, unless a part declares a `cue`: `checkDistinguished` at
 /// run time, seeing a chosen accent and color adjustment too.
@@ -820,6 +826,12 @@ pub const Finding = audit_file.Finding;
 pub const Measured = audit_file.Measured;
 /// The findings an audit kept in its caller's room, and a count of the rest.
 pub const Findings = audit_file.Findings;
+/// A text or focus ring the audit could not measure, over something that declares no color it stands for.
+pub const Unmeasured = audit_file.Unmeasured;
+/// The elements an audit could not measure, kept in its caller's room.
+pub const Unmeasureds = audit_file.Unmeasureds;
+/// What `auditListingUnmeasured` returns.
+pub const AuditResult = audit_file.AuditResult;
 
 /// One value of every axis a component is seen under but its content, by
 /// default what a user who changed nothing sees.

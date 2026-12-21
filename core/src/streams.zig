@@ -53,6 +53,9 @@ pub const Stream = struct {
     corner_radius: style.CornerRadius = .zero,
     /// Drawn as `round` by a renderer whose `zui_corner_shapes` lacks it.
     corner_shape: style.CornerShape = .round,
+    /// What the audit measures text over the stream against; without it,
+    /// that text is listed as unmeasured.
+    stands_for: ?style.ColorRange = null,
 };
 
 /// A rectangle in a surface's pixels, from its top-left.

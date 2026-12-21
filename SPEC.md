@@ -5616,6 +5616,7 @@ pub const Stream = struct {
     natural_size: ?[2]f32 = null,       // layout units: a `fit` element takes this size
     corner_radius: CornerRadius = .{},
     corner_shape: CornerShape = .round,
+    stands_for: ?ColorRange = null,     // the darkest and lightest color it shows, for the audit
 };
 
 ui.stream(.{ .handle = minimap, .natural_size = .{ 192, 192 } }, .{ .id = .of("minimap"), .interactive = true });
@@ -5650,6 +5651,10 @@ ui.stream(.{ .handle = minimap, .natural_size = .{ 192, 192 } }, .{ .id = .of("m
   has no placement: its producer draws at the first's size.
 - **A limit.** A frame places at most `Limits.max_streams` streams; an
   element past them draws nothing and is reported on that limit (§17.2).
+- **The audit cannot see its pixels.** `stands_for` is the darkest and
+  the lightest color the stream shows, `.only(color)` for one; text over
+  the stream is measured against each, as §18.8 says. A stream that
+  declares none is unknown paint, as an image is.
 
 #### 16.9.3 The placement report
 
@@ -7656,7 +7661,16 @@ parser reads a former name.
   and each part's padding within 2:1 by `zui_design.auditPaddingBalance`
   (§18.5); nor does it say what is focused, so a focus ring is a border
   in the focus color. Each finding names its element, its check and the
-  value, into room the caller gives, the rest counted as dropped.
+  value, into room the caller gives, the rest counted as dropped. An
+  image, a content stream or a material (§16.9) holds pixels the
+  commands do not, so each may declare `stands_for`, a `ColorRange` of
+  the darkest and the lightest color it shows (a material's is
+  `material_stands_for` in its decoration): text over it is measured
+  against each, and fails where either fails. Text and focus rings over
+  one that declares none, or over a custom command, are not measured and
+  not failed: `zui_design.auditListingUnmeasured` lists each in a second
+  room the caller gives, so that no finding is not taken for every
+  element measured.
 
 - **Keys and hashes.** Each permutation has a `PermutationKey`: the
   component, its preview and every axis value, written
