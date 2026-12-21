@@ -12,6 +12,7 @@ this version. `zig build guides` prints where they are:
 | plan a screen or change the look | `design.md`, `layout.md` |
 | load, stream or compute something | `live-data.md` |
 | draw a control yourself | `components.md` |
+| rebuild a design from screenshots | `quality.md` |
 | call anything done | `quality.md` |
 
 ## Work like this

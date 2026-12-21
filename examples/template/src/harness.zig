@@ -1,7 +1,9 @@
 const std = @import("std");
 const zui = @import("zui");
 const zui_design = @import("zui_design");
+const zui_draw = @import("zui_draw");
 const zui_testing = @import("zui_testing");
+const look_output = @import("look_output");
 const ui_types = @import("ui.zig");
 const App = @import("app.zig").App;
 const Components = @import("components.zig").Components;
@@ -44,6 +46,7 @@ pub const Harness = struct {
     const most_frames_to_settle = 240;
 
     gpa: std.mem.Allocator,
+    io: std.Io,
     text: ui_types.Text,
     app: App,
     ui: Ui,
@@ -57,6 +60,7 @@ pub const Harness = struct {
 
     pub fn initShowing(harness: *Harness, gpa: std.mem.Allocator, io: std.Io, shown: Shown) !void {
         harness.gpa = gpa;
+        harness.io = io;
         harness.text = .{};
         try harness.app.init(&harness.text);
         harness.ui = try .init(gpa, io, &harness.text);
@@ -129,6 +133,175 @@ pub const Harness = struct {
     pub fn audit(harness: *const Harness, room: []zui_design.Finding) zui_design.Findings {
         const appearance = &harness.app.appearance;
         return zui_design.audit(harness.last_frame, .fromTokensAt(&appearance.tokens, appearance.preferences.?.contrast), room);
+    }
+
+    /// A part of a view compared with a reference on its own: where the
+    /// element `id` was laid out.
+    pub const ReferenceArea = struct { name: []const u8, id: zui.Id };
+
+    /// How far an area's pixels are from the reference's, in levels of the
+    /// sRGB encoding, 0 to 255.
+    pub const AreaDifference = struct {
+        name: []const u8,
+        mean: f32 = 0,
+        largest: f32 = 0,
+        pixels: usize = 0,
+
+        fn add(area: *AreaDifference, difference: f32) void {
+            area.mean += difference;
+            area.largest = @max(area.largest, difference);
+            area.pixels += 1;
+        }
+    };
+
+    pub const most_reference_areas = 16;
+
+    /// How a view differs from a reference, the whole view first, then each
+    /// area named.
+    pub const ReferenceComparison = struct {
+        areas: [most_reference_areas + 1]AreaDifference = undefined,
+        area_count: usize = 0,
+        /// Areas past `most_reference_areas`, not compared.
+        areas_left_out: usize = 0,
+        image: zui_testing.ImageComparison = .{},
+
+        pub fn differences(comparison: *const ReferenceComparison) []const AreaDifference {
+            return comparison.areas[0..comparison.area_count];
+        }
+
+        /// The area that differs most on average, if its mean is past `most_mean`.
+        pub fn worstBeyond(comparison: *const ReferenceComparison, most_mean: f32) ?AreaDifference {
+            var worst: ?AreaDifference = null;
+            for (comparison.differences()) |area| {
+                if (area.mean > most_mean and (worst == null or area.mean > worst.?.mean)) worst = area;
+            }
+            return worst;
+        }
+
+        pub fn format(comparison: ReferenceComparison, writer: *std.Io.Writer) std.Io.Writer.Error!void {
+            for (comparison.differences()) |area| {
+                try writer.print("\n  {s}: a mean difference of {d:.2} levels, at most {d:.0}, over {d} pixels", .{ area.name, area.mean, area.largest, area.pixels });
+            }
+            if (comparison.areas_left_out > 0) try writer.print("\n  and {d} areas more, not compared", .{comparison.areas_left_out});
+        }
+    };
+
+    /// Draws the view and compares it with `reference_png`, a PNG of the
+    /// view's size such as a screenshot of the design being rebuilt, each
+    /// area on its own. Writes `<name>.drawn.png`, `<name>.reference.png`
+    /// and `<name>.diff.png` into zig-out/look; in the difference, red is
+    /// beyond 2 levels, amber within them, and grey the same.
+    ///
+    /// ```zig
+    /// try harness.expectLooksLike(Harness.views[0], @embedFile("references/settings-wide.png"), &.{
+    ///     .{ .name = "appearance", .id = .of("settings.appearance") },
+    /// }, "settings-wide", 4);
+    /// ```
+    pub fn compareWithReference(harness: *Harness, view: View, reference_png: []const u8, areas: []const ReferenceArea, name: []const u8) !ReferenceComparison {
+        const reference = try zui_draw.png.read(harness.gpa, reference_png);
+        defer reference.deinit(harness.gpa);
+        if (reference.width != view.size[0] or reference.height != view.size[1]) {
+            std.debug.print("the reference for {s} is {d}x{d}; the {s} view is {d}x{d}\n", .{ name, reference.width, reference.height, view.name, view.size[0], view.size[1] });
+            return error.ReferenceSizeDiffers;
+        }
+        var renderer: zui_draw.CpuRenderer = try .init(harness.gpa, &harness.text, .{ .target_size_limit = view.size });
+        defer renderer.deinit(harness.gpa);
+        const drawn = try harness.draw(view, &renderer);
+
+        var comparison: ReferenceComparison = .{};
+        var regions: [most_reference_areas]zui_testing.SnapshotRegion = undefined;
+        comparison.areas[0] = .{ .name = "the whole view" };
+        comparison.area_count = 1;
+        for (areas) |area| {
+            if (comparison.area_count > most_reference_areas) {
+                comparison.areas_left_out += 1;
+                continue;
+            }
+            regions[comparison.area_count - 1] = .{ .name = area.name, .rect = harness.last_frame.rectOf(area.id) orelse {
+                std.debug.print("the area {s} of {s} was not laid out in the {s} view\n", .{ area.name, name, view.name });
+                return error.AreaNotShown;
+            } };
+            comparison.areas[comparison.area_count] = .{ .name = area.name };
+            comparison.area_count += 1;
+        }
+        const named_regions = regions[0 .. comparison.area_count - 1];
+
+        const diff = try harness.gpa.alloc([4]u8, drawn.len);
+        defer harness.gpa.free(diff);
+        comparison.image = zui_testing.compareImages(EveryPixelDrawn{}, view.size, drawn, reference.texels, named_regions, .{ 1, 1 }, diff);
+        for (0..view.size[1]) |y| for (0..view.size[0]) |x| {
+            const index = y * view.size[0] + x;
+            const difference = zui_testing.levelDifference(levelsOf(drawn[index]), levelsOf(reference.texels[index]));
+            comparison.areas[0].add(difference);
+            const center: [2]f32 = .{ @as(f32, @floatFromInt(x)) + 0.5, @as(f32, @floatFromInt(y)) + 0.5 };
+            for (named_regions, comparison.areas[1..comparison.area_count]) |region, *area| {
+                const rect = region.rect;
+                if (center[0] >= rect.x and center[0] < rect.x + rect.width and center[1] >= rect.y and center[1] < rect.y + rect.height) area.add(difference);
+            }
+        };
+        for (comparison.areas[0..comparison.area_count]) |*area| {
+            if (area.pixels > 0) area.mean /= @floatFromInt(area.pixels);
+        }
+
+        const directory = try std.Io.Dir.cwd().createDirPathOpen(harness.io, look_output.directory, .{});
+        defer directory.close(harness.io);
+        const images = [_]struct { part: []const u8, texels: []const [4]u8 }{
+            .{ .part = "drawn", .texels = drawn },
+            .{ .part = "reference", .texels = reference.texels },
+            .{ .part = "diff", .texels = diff },
+        };
+        for (images) |image| {
+            var file_name: [256]u8 = undefined;
+            var encoded: std.Io.Writer.Allocating = .init(harness.gpa);
+            defer encoded.deinit();
+            try zui_draw.png.write(harness.gpa, &encoded.writer, .{ .width = view.size[0], .height = view.size[1], .texels = image.texels });
+            try directory.writeFile(harness.io, .{ .sub_path = try std.fmt.bufPrint(&file_name, "{s}.{s}.png", .{ name, image.part }), .data = encoded.written() });
+        }
+        return comparison;
+    }
+
+    /// Fails when an area of the view differs from `reference_png` by more
+    /// than `most_mean` levels on average, naming the area that differs most.
+    pub fn expectLooksLike(harness: *Harness, view: View, reference_png: []const u8, areas: []const ReferenceArea, name: []const u8, most_mean: f32) !void {
+        const comparison = try harness.compareWithReference(view, reference_png, areas, name);
+        const worst = comparison.worstBeyond(most_mean) orelse return;
+        std.debug.print("{s} differs from its reference most in {s}, by a mean of {d:.2} levels; images in {s}:{f}\n", .{ name, worst.name, worst.mean, look_output.directory, comparison });
+        return error.LooksDifferent;
+    }
+
+    /// Draws the view and writes it as a PNG, as `zig build look` does.
+    pub fn writeLook(harness: *Harness, view: View, writer: *std.Io.Writer) !void {
+        var renderer: zui_draw.CpuRenderer = try .init(harness.gpa, &harness.text, .{ .target_size_limit = view.size });
+        defer renderer.deinit(harness.gpa);
+        const drawn = try harness.draw(view, &renderer);
+        try zui_draw.png.write(harness.gpa, writer, .{ .width = view.size[0], .height = view.size[1], .texels = drawn });
+    }
+
+    fn draw(harness: *Harness, view: View, renderer: *zui_draw.CpuRenderer) ![]const [4]u8 {
+        try harness.look(view);
+        try renderer.zuiSubmit(.offscreen(.{ .pixel_size = view.size }), harness.last_frame);
+        return renderer.sdrTarget().texels[0 .. @as(usize, view.size[0]) * view.size[1]];
+    }
+
+    const EveryPixelDrawn = struct {
+        pub fn kindsAt(_: EveryPixelDrawn, _: u32, _: u32) DrawnKinds {
+            return .{};
+        }
+    };
+
+    const DrawnKinds = struct {
+        rectangle_interior: bool = false,
+        rectangle_edge: bool = false,
+        border: bool = false,
+        gradient: bool = false,
+        glyph: bool = false,
+        image: bool = true,
+        shadow: bool = false,
+        topmost: zui_testing.PixelKind = .image,
+    };
+
+    fn levelsOf(texel: [4]u8) [3]f32 {
+        return .{ @floatFromInt(texel[0]), @floatFromInt(texel[1]), @floatFromInt(texel[2]) };
     }
 
     fn declare(harness: *Harness, ui: *Ui) void {

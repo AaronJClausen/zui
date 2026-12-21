@@ -21,10 +21,13 @@ pub fn build(b: *std.Build) void {
 
     addScaffoldSteps(b, zui);
 
+    const look_output = b.addOptions();
+    look_output.addOption([]const u8, "directory", b.getInstallPath(.prefix, "look"));
+
     const offscreen_renderer = b.createModule(.{ .root_source_file = b.path("src/renderers/offscreen.zig"), .target = target, .optimize = optimize });
     offscreen_renderer.addImport("zui_draw", zui.module("zui_draw"));
 
-    const tests = b.addTest(.{ .filters = test_filters, .root_module = appModule(b, zui, "src/tests.zig", offscreen_renderer, target, optimize) });
+    const tests = b.addTest(.{ .filters = test_filters, .root_module = appModule(b, zui, "src/tests.zig", offscreen_renderer, look_output, target, optimize) });
     test_step.dependOn(&b.addRunArtifact(tests).step);
     // scaffold:template-only
     test_step.dependOn(generatedAppTest(b, zui));
@@ -36,7 +39,7 @@ pub fn build(b: *std.Build) void {
     // scaffold:end
     check_step.dependOn(&tests.step);
 
-    const look = b.addExecutable(.{ .name = "look", .root_module = appModule(b, zui, "src/look.zig", offscreen_renderer, target, optimize) });
+    const look = b.addExecutable(.{ .name = "look", .root_module = appModule(b, zui, "src/look.zig", offscreen_renderer, look_output, target, optimize) });
     const run_look = b.addRunArtifact(look);
     run_look.addArg(b.getInstallPath(.prefix, "look"));
     if (b.args) |arguments| run_look.addArgs(arguments);
@@ -53,7 +56,7 @@ pub fn build(b: *std.Build) void {
     }
     const window_renderer = b.createModule(.{ .root_source_file = b.path("src/renderers/window.zig"), .target = target, .optimize = optimize });
     window_renderer.addImport("zui_gpu_renderer", zui.builder.dependency("zui_gpu_renderer", zui_arguments).module("zui_gpu_renderer"));
-    const app_module = appModule(b, zui, "src/main.zig", window_renderer, target, optimize);
+    const app_module = appModule(b, zui, "src/main.zig", window_renderer, look_output, target, optimize);
     app_module.addImport("zui_host", zui.builder.dependency("zui_host", zui_arguments).module("zui_host"));
 
     const app = b.addExecutable(.{ .name = "zui-template", .root_module = app_module });
@@ -108,10 +111,11 @@ fn generatedAppTest(b: *std.Build, zui: *std.Build.Dependency) *std.Build.Step {
 
 const zui_modules = [_][]const u8{ "zui", "zui_app", "zui_appearance", "zui_async", "zui_design", "zui_draw", "zui_fonts", "zui_icons", "zui_testing", "zui_truetype", "zui_widgets", "zui_widgets_data", "zui_widgets_views" };
 
-fn appModule(b: *std.Build, zui: *std.Build.Dependency, root: []const u8, renderer: *std.Build.Module, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) *std.Build.Module {
+fn appModule(b: *std.Build, zui: *std.Build.Dependency, root: []const u8, renderer: *std.Build.Module, look_output: *std.Build.Step.Options, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) *std.Build.Module {
     const module = b.createModule(.{ .root_source_file = b.path(root), .target = target, .optimize = optimize });
     for (zui_modules) |name| module.addImport(name, zui.module(name));
     module.addImport("renderer", renderer);
+    module.addOptions("look_output", look_output);
     return module;
 }
 

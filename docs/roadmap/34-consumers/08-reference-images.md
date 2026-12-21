@@ -35,4 +35,18 @@ with ImageMagick).
 
 **Spec.** §19.4.
 
-**Status.** Not started.
+**Status.** Done. `png.read` reads 8-bit grey, grey with alpha, RGB,
+RGBA and palette images with their transparency, grey and palette ones
+of 1, 2 and 4 bits, Adam7-interlaced or not, and 16-bit ones reduced to
+8 by their high byte; it is pinned by a test per kind in
+`draw/src/png.zig` against ImageMagick's 8-bit RGBA reading of the same
+picture, over fixtures written by ImageMagick and one screenshot written
+by headless Chromium (`draw/src/testdata/png/`, 5 KB). The template's
+`Harness.compareWithReference` and `expectLooksLike` compare a view's
+`look` with a reference PNG the app keeps, reporting the whole view's
+and each named area's mean and largest difference, and write the drawn,
+reference and `compareImages` difference images into `zig-out/look`; the
+template's test passes its own look against itself and names the area of
+a changed one. `quality.md` says when to use it, and
+`scaffold/app/agents.md` sends an agent rebuilding from screenshots
+there.

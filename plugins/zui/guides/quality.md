@@ -17,6 +17,31 @@ Fix the worst, draw again, and stop when a pass finds nothing. To see a
 screen in a state, put it there in a test or in `look.zig`: the harness
 clicks, types and delivers data.
 
+## Rebuilding a design from screenshots
+
+When the app rebuilds a design you have as screenshots, keep each one in
+the app, at the size of a view in `Harness.views`, and compare the view
+with it in a test, naming the areas to judge by the ids of their
+elements:
+
+```zig
+const areas = [_]Harness.ReferenceArea{
+    .{ .name = "page", .id = .of("settings") },
+    .{ .name = "appearance", .id = .of("settings.appearance") },
+};
+```
+
+`try harness.expectLooksLike(view, @embedFile("references/settings-wide.png"), &areas, "settings-wide", 4);`
+fails when an area differs from the screenshot by more than 4 levels of
+255 on average, and names the area that differs most;
+`harness.compareWithReference` returns each area's mean and largest
+difference instead. Either writes `settings-wide.drawn.png`,
+`.reference.png` and `.diff.png` into `zig-out/look`: in the difference,
+red pixels are off by more than 2 levels. Text drawn by another program
+never matches pixel for pixel, so judge by the mean of an area and look
+at the difference, and lower the limit as the rebuild gets closer. PNGs
+of any kind are read, Chromium's screenshots among them.
+
 ## What the tests check
 
 `zig build test` puts every screen and component in every view of
