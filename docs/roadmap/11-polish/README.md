@@ -17,7 +17,7 @@ and each is given its Grounding, Plan and Done when as it is taken.
 | `11-polish:12-developer-experience-audit` A developer-experience audit | not started |
 | `11-polish:31-rich-text-reordering` Rich text and the reorderable list | not started; waits on `12-font-system:03-runs-and-atlas` and `11-polish:06-text-editing` |
 | `11-polish:50-decorated-designs` Designs that need more than tokens | not started |
-| `11-polish:72-surface-kinds` Surfaces by depth, tint, strength and material | in progress: 15 of 16 permutations accepted; next, alternate rows that show at high contrast, flagged in the dark high-contrast table |
+| `11-polish:72-surface-kinds` Surfaces by depth, tint, strength and material | in progress: 15 of 16 permutations accepted; alternate rows now show at dark high contrast; the owner judges `Table/alternate_rows` again |
 | `11-polish:76-card-surface-roles` The test card shows the surface kinds' roles | not started; waits on `11-polish:72-surface-kinds` and `17-draw:18-path-builder-speed` |
 | `11-polish:77-alignment-pass` Every part aligned at every setting | not started; waits on `16-defects:81-stepper-glyph-centering`, `16-defects:84-mirrored-tour` and `16-defects:85-steady-snapping` |
 | `11-polish:80-dropdown-window` A dropdown whose field is a window onto its options | in progress: all three treatments kept, `drum` the default; next, the wheel a notch an option and every move on the application's motion |
@@ -34,11 +34,10 @@ and each is given its Grounding, Plan and Done when as it is taken.
 | `11-polish:96-icon-font-everywhere` Every app draws its icons | not started |
 | `11-polish:97-hit-area-apart` A control's hit area grows without its look | not started |
 | `11-polish:98-placeholder-until-typed` A placeholder stays until something is typed | not started |
-| `11-polish:99-audit-over-streams` The audit measures text over a stream or an image | not started |
 | `11-polish:100-brand-over-design` An application's brand over a design | not started; open decision 10 |
 | `11-polish:101-corner-system` One corner system, any shape | not started; open decision 12, its discovery planned outside this repository |
-| `11-polish:102-overlay-motion-origin` An overlay grows from the corner it is anchored to | not started |
-| `11-polish:103-overlay-fallback-placement` An overlay that does not fit moves until it does | not started |
+| `11-polish:102-overlay-motion-origin` An overlay grows from the corner it is anchored to | built; the owner's look at the overlays opening in the tour |
+| `11-polish:103-overlay-fallback-placement` An overlay that does not fit moves until it does | built, the order in SPEC.md §19.2; the owner's look at the review's overlay permutations |
 
 ### The design system
 

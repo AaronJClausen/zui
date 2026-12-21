@@ -244,6 +244,7 @@ In progress: [the group](../roadmap/11-polish/README.md).
 | [`11-polish:86-calendar-jumps`](11-polish/86-calendar-jumps.md) A calendar jumps to today, the selection and a range's ends | done: a row of buttons under the heading, each shown only when its target exists and is out of view; accepted by the owner |
 | [`11-polish:89-time-entry`](11-polish/89-time-entry.md) More ways to enter a time | done: `TimePickerOptions.mode`, typed, steps or drum columns with a 12-hour column, each taking every other's keys; accepted by the owner |
 | [`11-polish:90-motion-feel`](11-polish/90-motion-feel.md) An application's motion has a feel and a pace the user chooses | done: a motion style (none, smooth, bouncy), a pace target and degrees of reduced motion, every motion's time from them; accepted by the owner in the tour |
+| [`11-polish:99-audit-over-streams`](11-polish/99-audit-over-streams.md) The audit measures text over a stream or an image | done: `stands_for` on streams, images and materials; the audit measures text over them against both colors and lists what it could not measure |
 
 ## 12-font-system: The font system
 
@@ -439,6 +440,7 @@ In progress: [the group](../roadmap/28-embed/README.md).
 |---|---|
 | [`28-embed:01-embedding-in-spec`](28-embed/01-embedding-in-spec.md) Content drawn elsewhere, in the spec | done |
 | [`28-embed:02-shared-textures`](28-embed/02-shared-textures.md) Textures shared on one device | done: streams in the core, `zui_draw`, the CPU and GPU renderers and `zui_app`, shared with a producer on another thread on Direct3D 12, Vulkan, OpenGL and OpenGL ES, and copied from its pixels everywhere |
+| [`28-embed:06-streams-in-checks`](28-embed/06-streams-in-checks.md) Streams in the harness and in look | done: `zui_testing.Driver` draws a stream's producer after each frame that places it; the template's harness and `look` draw a screen with a `.cpu` stream |
 
 ## 29-agents: Agents in development
 
@@ -490,3 +492,4 @@ In progress: [the group](../roadmap/34-consumers/README.md).
 | Item | Status |
 |---|---|
 | [`34-consumers:01-scaffold-and-skills`](34-consumers/01-scaffold-and-skills.md) A scaffold, guides and skills for agents outside | done |
+| [`34-consumers:08-reference-images`](34-consumers/08-reference-images.md) Comparing with a reference image | done: `png.read` reads every color type, interlaced and 16-bit, from ImageMagick and Chromium; the template compares a view with a reference PNG by named areas |

@@ -187,10 +187,7 @@ last package has landed.
 | `11-polish:97-hit-area-apart` | `SPEC.md`, `core/src/`, `core/zui_design/`, `core/zui_widgets/` | | |
 | `16-defects:96-concealed-text` | `core/zui_widgets/` | | |
 | `11-polish:98-placeholder-until-typed` | `core/zui_widgets/` | | |
-| `11-polish:99-audit-over-streams` | `core/src/`, `core/zui_design/` | | |
 | `12-font-system:07-underline` | `core/src/`, `text/`, `draw/`, `renderers/terminal/`, `core/zui_widgets/` | | |
-| `28-embed:06-streams-in-checks` | `core/zui_testing/`, `examples/template/` | | |
-| `34-consumers:08-reference-images` | `draw/`, `core/zui_testing/`, `examples/template/`, `plugins/zui/` | | |
 | `34-consumers:09-guides-gaps` | `plugins/zui/` | built; an agent asked for a shader backdrop finding materials from the guides alone | |
 | `17-draw:19-layers-and-shading` | `SPEC.md`, `draw/`, `gpu/`, `renderers/gpu/`, `core/src/` | | open decision 7: its first slice lays out the options; then the owner's choice |
 | `28-embed:07-cpu-producers` | `SPEC.md`, `core/zui_async/`, `core/zui_app/`, `renderers/` | | open decision 8: its first slice lays out the options; then the owner's choice |
