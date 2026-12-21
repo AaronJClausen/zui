@@ -50,6 +50,16 @@ control is too small or overlaps another, a limit is exceeded, or the
 app never goes idle. Do not remove a view or loosen a check to pass: the
 finding names the element's place and what was measured.
 
+Text over a photo, a content stream or a material is measured only
+against the colors it declares it stands for: give the picture or stream
+`.stands_for`, a `zui.ColorRange` of its darkest and lightest color
+(`.only(color)` for one), and a decoration with a material
+`.material_stands_for`. Text over one that declares none is not
+measured, and a check with no findings does not say it was.
+`harness.audit` keeps only findings; `zui_design.auditListingUnmeasured`
+on `harness.last_frame` also lists each text and focus ring left
+unmeasured, to declare or to look at yourself.
+
 Add a test for what the app is for, beside the screen it tests:
 
 ```zig

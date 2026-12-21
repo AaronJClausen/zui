@@ -10,18 +10,18 @@ has an example.
 |---|---|
 | text | `label`, `labelWith`, `mutedLabel` |
 | an action | `button` (`.variant`, `.leading_icon`), `iconButton`, `link` |
-| on or off | `toggle` for at once, `checkbox` for in a form |
+| on or off | `toggle` for at once, `checkbox` for in a form; a `toggle` given no content sits alone at the end of its line, which is what a settings row wants, and `.alignment` places it otherwise |
 | one of a few or many | `choice` over an enum, `choiceIndex` over labels: segments for four options or fewer whose labels fit, else a dropdown |
 | one of a few, always shown | `segmented`, `radioGroup` |
 | one of many, always a list | `dropdown`, `dropdownEnum`, as wide as the widest option, its label cut with "…" in less room; `.style = .window` slides the options behind the field instead (an experiment) |
 | a wheel of values, such as hours | `slidingColumn`, the column a window dropdown slides |
 | a number | `slider`, `numberStepper` |
-| typed text | `textField`, `searchField`, on an `EditableText` |
+| typed text | `textField`, `searchField`, on an `EditableText`; `.purpose = .password` or `.pin` draws one `.mask` ("•" by default) for each character and reports the masks, never the text; a focused empty field keeps its `.placeholder` until something is typed |
 | places | `navigationList`, `tabs`, `breadcrumbs` |
 | grouping | `card`, `groupBox`, `labeledRow`, `disclosure`, `divider`, `scrollArea` |
 | a list of settings | `controlColumn`, its rows' controls ending on one edge at the widest's width; give a slider or a text field a width of its own |
 | a choice that interrupts | `dialog`, `popover`, `menu`, `contextMenu` |
-| news | `toasts` through `kit.notices`, `banner` for what stays |
+| news | `toasts` through `kit.notices`, every toast of the stack as wide as the widest shown (`toastsWith` with `.width = .fixed` makes each as wide as a toast may be), spread open on hover or focus; `banner` for what stays |
 | waiting | `skeleton` for content, `progressBar` for known length, `spinner` |
 | nothing to show | `emptyState`, with the first step as its action |
 | a live number | `readout`, which never moves its neighbours |

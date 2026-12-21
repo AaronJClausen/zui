@@ -840,7 +840,7 @@ pub const App = struct {
     pub fn zuiDeclare(app: *App, ui: *Ui) void {
         var events = ui.streamInput(.of("minimap"));
         while (events.next()) |event| game.minimap_input.push(event);
-        ui.stream(.{ .handle = app.minimap.handle, .natural_size = .{ 192, 192 }, .corner_radius = .all(12) }, .{ .id = .of("minimap"), .interactive = true });
+        ui.stream(.{ .handle = app.minimap.handle, .natural_size = .{ 192, 192 }, .corner_radius = .all(12), .stands_for = .{ .darkest = .rgb(0x101820), .lightest = .rgb(0x405060) } }, .{ .id = .of("minimap"), .interactive = true });
     }
 
     pub fn deinit(app: *App) void {
@@ -859,6 +859,32 @@ fn drawMinimap(io: std.Io, producer: zui.StreamProducer) void {
         game.paintMinimap(target.pixels.bytes, target.pixels.stride, drawn);
         producer.finish(target, drawn);
     }
+}
+```
+
+In a test, a `Driver` needs no thread: its `streams` field takes a
+`zui_testing.StreamDrawing` for each stream, naming the stream, its
+producer and a function that fills one frame. After each frame that
+places the stream, the driver calls that function once, with the
+placement the layout gave it and the driver's clock, and submits what it
+drew, so the renderer shows the frame the test has just declared. A ring
+with no frame free leaves the stream as it was.
+
+`tests/minimap.zig`
+
+```zig
+fn paintMinimapFrame(context: *anyopaque, frame: zui.StreamFrame, placement: zui.StreamPlacement, _: zui.Instant) [2]u32 {
+    const game: *Game = @ptrCast(@alignCast(context));
+    game.paintMinimap(frame.pixels.bytes, frame.pixels.stride, placement.pixel_size);
+    return placement.pixel_size;
+}
+
+test "the minimap shows the player's room" {
+    // ui, app and game are made as in the other tests; the stream as App.init makes it
+    const drawings = [_]zui_testing.StreamDrawing{.{ .stream = app.minimap.handle.id, .producer = app.minimap.producer, .context = &game, .drawFn = paintMinimapFrame }};
+    var driver: zui_testing.Driver(TestUi) = .{ .ui = &ui, .streams = &drawings };
+    _ = try driver.frame(&app, App.zuiDeclare, &.{});
+    try std.testing.expect(game.minimap_drawn);
 }
 ```
 
@@ -2389,22 +2415,29 @@ segmented control for up to four options whose labels fit and a dropdown
 otherwise (by the labels and the room, never the selection, so it holds
 its form as the choice changes), a number stepper over any integer or
 float, a search field with a clear button, filter chips and closable
-tags, and switches. The arrow keys move a radio group's or a segmented
-control's choice and its focus. A number stepper steps with Up and Down,
-repeats while a button is held, takes typed digits and scrubs when
-dragged sideways. Escape clears a search field, and a second Escape
+tags, and switches. A switch declared with no content draws alone
+against the end of its line, the right left to right and the left right
+to left, so it ends a settings row; `ToggleOptions.alignment`, `.end` by
+default, places it otherwise. The arrow keys move a radio group's or a
+segmented control's choice and its focus. A number stepper steps with Up
+and Down, repeats while a button is held, takes typed digits and scrubs
+when dragged sideways. Escape clears a search field, and a second Escape
 leaves it. A text field takes a label, help or error text, a leading
 icon and a trailing unit; its `purpose` chooses the on-screen keyboard,
-and `password` keeps the text from the input method. A dragged slider
-shows its value in a bubble, and `ticks` marks each step. Tabs,
-segmented controls, radio groups and enum dropdowns label each tag from
-its identifier, or from `.labels`, a `zui_widgets.TagLabels(Enum)` with
-a field for every tag, so a catalog can translate each and a tag left
-without a label is a compile error. A `controlColumn` lines up the
-controls of labeled rows: each ends on one edge, in a slot as wide as
-the column's widest control, so a stepper and a switch line up and a
-change of value moves nothing. A dropdown given `.style = .window`, as
-in
+and `password` and `pin` keep the text from the input method, draw one
+mask for each character, "•" unless the field's `mask` says otherwise,
+and give assistive technology as many masks as the field has characters
+and none of its text. A focused field with nothing in it keeps its
+`placeholder`, with the caret drawn over its start, until something is
+typed or composed. A dragged slider shows its value in a bubble, and
+`ticks` marks each step. Tabs, segmented controls, radio groups and enum
+dropdowns label each tag from its identifier, or from `.labels`, a
+`zui_widgets.TagLabels(Enum)` with a field for every tag, so a catalog
+can translate each and a tag left without a label is a compile error. A
+`controlColumn` lines up the controls of labeled rows: each ends on one
+edge, in a slot as wide as the column's widest control, so a stepper and
+a switch line up and a change of value moves nothing. A dropdown given
+`.style = .window`, as in
 `widgets.dropdownEnum(ui, .of("repeat"), &app.repeat, .{ .style = .window })`,
 opens as one column sliding behind its field, the selected option in the
 field and its neighbours fading above and below; the arrow keys, the
@@ -2447,6 +2480,7 @@ fn booking(app: *App, ui: *Ui) void {
         .error_message = if (app.emailValid()) "" else "Enter a whole address.",
         .purpose = .email,
     });
+    _ = widgets.textField(ui, .of("door_code"), &app.door_code, .{ .label = "Door code", .placeholder = "Four digits", .purpose = .pin, .mask = "*" });
 }
 ```
 
@@ -2485,12 +2519,28 @@ shows after half a second of hover, and at once on keyboard focus; an
 icon button shows its label as one. A menu opens from its anchor, and a
 context menu at the pointer when the user asks for it. A menu's items
 take shortcuts, icons, checks and the danger colors. A popover opens on
-its side of its anchor, flipped where it would leave the window, and can
-be pinned so that a click outside does not close it. A dialog stands
-over a scrim, keeps Tab inside it and gives focus back to what opened
-it. One opened by touch in a window under 600 units wide is a sheet
-along the bottom. Toasts wait in a queue in storage you own, show for
-five seconds unless hovered, and offer an action such as Undo.
+its side of its anchor and can be pinned so that a click outside does
+not close it. A menu, a dropdown's list, a popover and a tooltip try
+four sides of their opener in order: the side asked for, its opposite,
+then the two across it, taking the first with room for them. On that
+side, a panel lined up with its opener's start edge lines up with its
+end edge where only that keeps it whole, and otherwise slides along the
+window's side; where no side has room, it is clamped onto the window. A
+context menu slides onto the window where neither way from the pointer
+has room. Each grows from the side and corner it takes, a dropdown's
+list from its opener's start corner, and settles at once under reduced
+motion. A dialog stands over a scrim, keeps Tab inside it and gives
+focus back to what opened it. One opened by touch in a window under 600
+units wide is a sheet along the bottom. Toasts wait in a queue in
+storage you own, show for five seconds unless hovered, and offer an
+action such as Undo. A stack of them is one width, chosen by
+`toastsWith(ui, id, queue, .{ .width = … })`, a
+`zui_widgets.ToastStackWidth`: `.widest`, the default, gives every toast
+the width of the widest one shown, and `.fixed` the greatest width a
+toast may have in the window. Hovering a toast or the stack, or focusing
+a toast's action, spreads the stack open so that each toast is read and
+hit where it is drawn, and it closes again when the pointer leaves;
+under reduced motion both happen at once.
 
 `src/ui/board.zig`
 
@@ -2524,7 +2574,7 @@ fn board(app: *App, ui: *Ui) void {
         ui.close();
         confirm.end(ui);
     }
-    if (widgets.toasts(ui, .of("notices"), &app.notices)) |board_id| app.restoreBoard(board_id);
+    if (widgets.toastsWith(ui, .of("notices"), &app.notices, .{ .width = .fixed })) |board_id| app.restoreBoard(board_id);
 }
 ```
 
@@ -2543,10 +2593,11 @@ for a value too wide and changes at most once in `hold_seconds`, 0.25 by
 default. A spinner and an indeterminate progress bar ask for every frame
 unless motion is reduced. An avatar without its picture shows the
 initials of a name on one of eight `Tokens.categories` colors, the same
-wherever the name is drawn. An async image takes a
-`zui.Status(ImageHandle)` or a value whose `status()` returns one,
-shimmers while it loads, fades in, and shows a broken image once it
-fails.
+wherever the name is drawn. A stack of toasts, which the overlays
+describe, is one width: `toastsWith`'s `.width` chooses it. An async
+image takes a `zui.Status(ImageHandle)` or a value whose `status()`
+returns one, shimmers while it loads, fades in, and shows a broken image
+once it fails.
 
 `src/ui/inbox.zig`
 
@@ -3222,7 +3273,9 @@ kind's color with its `regular`, `muted` and `accent` text, each meeting
 its target, so a part of yours reads a kind no role names as a plain
 value with `tokens.kind`; and a role of your own declares a kind in
 `zuiKinds` instead of a pair, and is colored as that kind, layered as a
-fill.
+fill. At high contrast `surface_alternate` stands at least as far from
+`surface` as at normal contrast, so a table's alternate rows still show
+on black.
 
 `src/ui/vessel_card.zig`
 
@@ -3438,6 +3491,14 @@ the focus color is measured against what is just outside and just inside
 it; every enabled control is held to the 24-unit floor; a line that runs
 past the side of a clip that does not scroll is reported as cut short;
 and two controls whose visible areas overlap in one layer are reported.
+Text over an image, a stream or a material is measured against what it
+declares it stands for: `stands_for` on the `Image` or `Stream` you pass
+to `ui.image` or `ui.stream`, and `material_stands_for` on a decoration,
+each a `zui.ColorRange` of its darkest and lightest color, or
+`.only(color)` for one, and the text must meet its target against both.
+Text over one that declares none is not measured, and
+`auditListingUnmeasured` lists each such text and focus ring in room you
+give, so that no findings is not mistaken for everything measured.
 `auditDistinguished` checks your components' `zuiDistinguish` pairs in
 the tokens you resolved, with the user's accent and color adjustment.
 `auditPaddingBalance` finds the parts of your components whose larger
@@ -3450,7 +3511,10 @@ with a count of those that did not fit, and each names the element
 ```zig
 pub fn auditFrame(app: *App, frame: *const Ui.Frame) void {
     var room: [64]zui_design.Finding = undefined;
-    var findings = zui_design.audit(frame, .fromTokensAt(&app.appearance.tokens, app.appearance.preferences.?.contrast), &room);
+    var unmeasured_room: [16]zui_design.Unmeasured = undefined;
+    const options: zui_design.AuditOptions = .fromTokensAt(&app.appearance.tokens, app.appearance.preferences.?.contrast);
+    const result = zui_design.auditListingUnmeasured(frame, options, &room, &unmeasured_room);
+    var findings = result.findings;
     zui_design.auditDistinguished(&app.appearance.tokens, .{AlbumChip}, &findings);
     zui_design.auditPaddingBalance(&app.appearance.tokens, .{AlbumChip}, &findings);
     for (findings.slice()) |finding| switch (finding.measured) {
@@ -3459,6 +3523,7 @@ pub fn auditFrame(app: *App, frame: *const Ui.Frame) void {
         else => log.warn("{t} at element {?d}", .{ finding.check(), finding.element }),
     };
     if (findings.dropped > 0) log.warn("{d} more findings", .{findings.dropped});
+    for (result.unmeasured.slice()) |unmeasured| log.warn("{t} at element {?d} stands over something with no declared colors", .{ unmeasured.check, unmeasured.element });
 }
 ```
 

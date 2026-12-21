@@ -1,7 +1,11 @@
 # A component of your own
 
 First look for it in [the widgets](widgets.md), then try composing two
-of them. Write one when neither does.
+of them. Write one when neither does. Some looks are an option of a
+widget, not a component: a field that hides what is typed is `textField`
+with `.purpose = .password` or `.pin` and its `.mask`, a settings row's
+switch is a `toggle` with no content and its `.alignment`, and a stack
+of toasts takes one width from `toastsWith`.
 `zig build add -- component <name>` writes a working one to change.
 
 ## The look is in roles

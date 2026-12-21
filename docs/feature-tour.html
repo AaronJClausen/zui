@@ -935,7 +935,7 @@ pub const App = struct {
     pub fn zuiDeclare(app: *App, ui: *Ui) void {
         var events = ui.streamInput(.of("minimap"));
         while (events.next()) |event| game.minimap_input.push(event);
-        ui.stream(.{ .handle = app.minimap.handle, .natural_size = .{ 192, 192 }, .corner_radius = .all(12) }, .{ .id = .of("minimap"), .interactive = true });
+        ui.stream(.{ .handle = app.minimap.handle, .natural_size = .{ 192, 192 }, .corner_radius = .all(12), .stands_for = .{ .darkest = .rgb(0x101820), .lightest = .rgb(0x405060) } }, .{ .id = .of("minimap"), .interactive = true });
     }
 
     pub fn deinit(app: *App) void {
@@ -954,6 +954,22 @@ fn drawMinimap(io: std.Io, producer: zui.StreamProducer) void {
         game.paintMinimap(target.pixels.bytes, target.pixels.stride, drawn);
         producer.finish(target, drawn);
     }
+}
+</script>
+        <p>In a test, a <code class="z">Driver</code> needs no thread: its <code class="z">streams</code> field takes a <code class="z">zui_testing.StreamDrawing</code> for each stream, naming the stream, its producer and a function that fills one frame. After each frame that places the stream, the driver calls that function once, with the placement the layout gave it and the driver's clock, and submits what it drew, so the renderer shows the frame the test has just declared. A ring with no frame free leaves the stream as it was.</p>
+<script type="text/x-zig" data-file="tests/minimap.zig">
+fn paintMinimapFrame(context: *anyopaque, frame: zui.StreamFrame, placement: zui.StreamPlacement, _: zui.Instant) [2]u32 {
+    const game: *Game = @ptrCast(@alignCast(context));
+    game.paintMinimap(frame.pixels.bytes, frame.pixels.stride, placement.pixel_size);
+    return placement.pixel_size;
+}
+
+test "the minimap shows the player's room" {
+    // ui, app and game are made as in the other tests; the stream as App.init makes it
+    const drawings = [_]zui_testing.StreamDrawing{.{ .stream = app.minimap.handle.id, .producer = app.minimap.producer, .context = &game, .drawFn = paintMinimapFrame }};
+    var driver: zui_testing.Driver(TestUi) = .{ .ui = &ui, .streams = &drawings };
+    _ = try driver.frame(&app, App.zuiDeclare, &.{});
+    try std.testing.expect(game.minimap_drawn);
 }
 </script>
       </article>
@@ -1975,7 +1991,7 @@ fn library(app: *App, ui: *Ui) void {
 
       <article class="feature" id="widget-inputs" data-title="Inputs">
         <div class="feature-head"><h3>Inputs</h3><span class="pill shipped">Shipped</span></div>
-        <p>Radio groups and segmented controls over an enum, a <code class="z">choice</code> that is a segmented control for up to four options whose labels fit and a dropdown otherwise (by the labels and the room, never the selection, so it holds its form as the choice changes), a number stepper over any integer or float, a search field with a clear button, filter chips and closable tags, and switches. The arrow keys move a radio group's or a segmented control's choice and its focus. A number stepper steps with Up and Down, repeats while a button is held, takes typed digits and scrubs when dragged sideways. Escape clears a search field, and a second Escape leaves it. A text field takes a label, help or error text, a leading icon and a trailing unit; its <code class="z">purpose</code> chooses the on-screen keyboard, and <code class="z">password</code> keeps the text from the input method. A dragged slider shows its value in a bubble, and <code class="z">ticks</code> marks each step. Tabs, segmented controls, radio groups and enum dropdowns label each tag from its identifier, or from <code class="z">.labels</code>, a <code class="z">zui_widgets.TagLabels(Enum)</code> with a field for every tag, so a catalog can translate each and a tag left without a label is a compile error. A <code class="z">controlColumn</code> lines up the controls of labeled rows: each ends on one edge, in a slot as wide as the column's widest control, so a stepper and a switch line up and a change of value moves nothing. A dropdown given <code class="z">.style = .window</code>, as in <code class="z">widgets.dropdownEnum(ui, .of("repeat"), &amp;app.repeat, .{ .style = .window })</code>, opens as one column sliding behind its field, the selected option in the field and its neighbours fading above and below; the arrow keys, the wheel and a drag slide it to rest on an option, Enter or a click chooses, and near the screen's top or bottom it opens as a list. Its <code class="z">.treatment</code>, <code class="z">fade</code>, <code class="z">drum</code> or <code class="z">band</code>, is still an experiment; the column alone is <code class="z">slidingColumn</code>.</p>
+        <p>Radio groups and segmented controls over an enum, a <code class="z">choice</code> that is a segmented control for up to four options whose labels fit and a dropdown otherwise (by the labels and the room, never the selection, so it holds its form as the choice changes), a number stepper over any integer or float, a search field with a clear button, filter chips and closable tags, and switches. A switch declared with no content draws alone against the end of its line, the right left to right and the left right to left, so it ends a settings row; <code class="z">ToggleOptions.alignment</code>, <code class="z">.end</code> by default, places it otherwise. The arrow keys move a radio group's or a segmented control's choice and its focus. A number stepper steps with Up and Down, repeats while a button is held, takes typed digits and scrubs when dragged sideways. Escape clears a search field, and a second Escape leaves it. A text field takes a label, help or error text, a leading icon and a trailing unit; its <code class="z">purpose</code> chooses the on-screen keyboard, and <code class="z">password</code> and <code class="z">pin</code> keep the text from the input method, draw one mask for each character, "•" unless the field's <code class="z">mask</code> says otherwise, and give assistive technology as many masks as the field has characters and none of its text. A focused field with nothing in it keeps its <code class="z">placeholder</code>, with the caret drawn over its start, until something is typed or composed. A dragged slider shows its value in a bubble, and <code class="z">ticks</code> marks each step. Tabs, segmented controls, radio groups and enum dropdowns label each tag from its identifier, or from <code class="z">.labels</code>, a <code class="z">zui_widgets.TagLabels(Enum)</code> with a field for every tag, so a catalog can translate each and a tag left without a label is a compile error. A <code class="z">controlColumn</code> lines up the controls of labeled rows: each ends on one edge, in a slot as wide as the column's widest control, so a stepper and a switch line up and a change of value moves nothing. A dropdown given <code class="z">.style = .window</code>, as in <code class="z">widgets.dropdownEnum(ui, .of("repeat"), &amp;app.repeat, .{ .style = .window })</code>, opens as one column sliding behind its field, the selected option in the field and its neighbours fading above and below; the arrow keys, the wheel and a drag slide it to rest on an option, Enter or a click chooses, and near the screen's top or bottom it opens as a list. Its <code class="z">.treatment</code>, <code class="z">fade</code>, <code class="z">drum</code> or <code class="z">band</code>, is still an experiment; the column alone is <code class="z">slidingColumn</code>.</p>
 <script type="text/x-zig" data-file="src/ui/booking.zig">
 const Room = enum { cabin, lodge, treehouse };
 
@@ -2008,6 +2024,7 @@ fn booking(app: *App, ui: *Ui) void {
         .error_message = if (app.emailValid()) "" else "Enter a whole address.",
         .purpose = .email,
     });
+    _ = widgets.textField(ui, .of("door_code"), &app.door_code, .{ .label = "Door code", .placeholder = "Four digits", .purpose = .pin, .mask = "*" });
 }
 </script>
       </article>
@@ -2028,7 +2045,7 @@ fn toolbar(app: *App, ui: *Ui) void {
 
       <article class="feature" id="widget-overlays" data-title="Overlays">
         <div class="feature-head"><h3>Overlays</h3><span class="pill shipped">Shipped</span></div>
-        <p>Tooltips, menus, context menus, popovers, dialogs and toasts. A tooltip shows after half a second of hover, and at once on keyboard focus; an icon button shows its label as one. A menu opens from its anchor, and a context menu at the pointer when the user asks for it. A menu's items take shortcuts, icons, checks and the danger colors. A popover opens on its side of its anchor, flipped where it would leave the window, and can be pinned so that a click outside does not close it. A dialog stands over a scrim, keeps Tab inside it and gives focus back to what opened it. One opened by touch in a window under 600 units wide is a sheet along the bottom. Toasts wait in a queue in storage you own, show for five seconds unless hovered, and offer an action such as Undo.</p>
+        <p>Tooltips, menus, context menus, popovers, dialogs and toasts. A tooltip shows after half a second of hover, and at once on keyboard focus; an icon button shows its label as one. A menu opens from its anchor, and a context menu at the pointer when the user asks for it. A menu's items take shortcuts, icons, checks and the danger colors. A popover opens on its side of its anchor and can be pinned so that a click outside does not close it. A menu, a dropdown's list, a popover and a tooltip try four sides of their opener in order: the side asked for, its opposite, then the two across it, taking the first with room for them. On that side, a panel lined up with its opener's start edge lines up with its end edge where only that keeps it whole, and otherwise slides along the window's side; where no side has room, it is clamped onto the window. A context menu slides onto the window where neither way from the pointer has room. Each grows from the side and corner it takes, a dropdown's list from its opener's start corner, and settles at once under reduced motion. A dialog stands over a scrim, keeps Tab inside it and gives focus back to what opened it. One opened by touch in a window under 600 units wide is a sheet along the bottom. Toasts wait in a queue in storage you own, show for five seconds unless hovered, and offer an action such as Undo. A stack of them is one width, chosen by <code class="z">toastsWith(ui, id, queue, .{ .width = … })</code>, a <code class="z">zui_widgets.ToastStackWidth</code>: <code class="z">.widest</code>, the default, gives every toast the width of the widest one shown, and <code class="z">.fixed</code> the greatest width a toast may have in the window. Hovering a toast or the stack, or focusing a toast's action, spreads the stack open so that each toast is read and hit where it is drawn, and it closes again when the pointer leaves; under reduced motion both happen at once.</p>
 <script type="text/x-zig" data-file="src/ui/board.zig">
 fn board(app: *App, ui: *Ui) void {
     _ = widgets.button(ui, .of("more"), "More", .{ .variant = .tertiary });
@@ -2059,14 +2076,14 @@ fn board(app: *App, ui: *Ui) void {
         ui.close();
         confirm.end(ui);
     }
-    if (widgets.toasts(ui, .of("notices"), &app.notices)) |board_id| app.restoreBoard(board_id);
+    if (widgets.toastsWith(ui, .of("notices"), &app.notices, .{ .width = .fixed })) |board_id| app.restoreBoard(board_id);
 }
 </script>
       </article>
 
       <article class="feature" id="widget-feedback" data-title="Feedback and media">
         <div class="feature-head"><h3>Feedback and media</h3><span class="pill shipped">Shipped</span></div>
-        <p>Banners, badges, readouts, spinners, skeletons, progress bars and empty states tell the user how things stand; avatars and async images show who and what. A banner spans the page in its tone's colors with an icon, a title, one action and a close button, and is announced as it appears. A badge is a label or a count in a pill, shown as "99+" past 99, or a dot over a corner. A readout is a live value in a slot as wide as its <code class="z">widest</code> text, so it never moves what is beside it; it shows <code class="z">overflow</code> for a value too wide and changes at most once in <code class="z">hold_seconds</code>, 0.25 by default. A spinner and an indeterminate progress bar ask for every frame unless motion is reduced. An avatar without its picture shows the initials of a name on one of eight <code class="z">Tokens.categories</code> colors, the same wherever the name is drawn. An async image takes a <code class="z">zui.Status(ImageHandle)</code> or a value whose <code class="z">status()</code> returns one, shimmers while it loads, fades in, and shows a broken image once it fails.</p>
+        <p>Banners, badges, readouts, spinners, skeletons, progress bars and empty states tell the user how things stand; avatars and async images show who and what. A banner spans the page in its tone's colors with an icon, a title, one action and a close button, and is announced as it appears. A badge is a label or a count in a pill, shown as "99+" past 99, or a dot over a corner. A readout is a live value in a slot as wide as its <code class="z">widest</code> text, so it never moves what is beside it; it shows <code class="z">overflow</code> for a value too wide and changes at most once in <code class="z">hold_seconds</code>, 0.25 by default. A spinner and an indeterminate progress bar ask for every frame unless motion is reduced. An avatar without its picture shows the initials of a name on one of eight <code class="z">Tokens.categories</code> colors, the same wherever the name is drawn. A stack of toasts, which the overlays describe, is one width: <code class="z">toastsWith</code>'s <code class="z">.width</code> chooses it. An async image takes a <code class="z">zui.Status(ImageHandle)</code> or a value whose <code class="z">status()</code> returns one, shimmers while it loads, fades in, and shows a broken image once it fails.</p>
 <script type="text/x-zig" data-file="src/ui/inbox.zig">
 fn inbox(app: *App, ui: *Ui) void {
     if (app.offline) {
@@ -2464,7 +2481,7 @@ pub fn declare(app: *App, ui: *Ui) void {
 
       <article class="feature" id="design-surface-kinds" data-title="Surfaces by kind">
         <div class="feature-head"><h3>Surfaces by kind: chrome, alternate rows and <code>tokens.kind</code></h3><span class="pill shipped">Shipped</span></div>
-        <p>A surface is described by what it is for: a neutral depth, <code class="z">sunken</code>, <code class="z">page</code>, <code class="z">surface</code>, <code class="z">raised</code> or <code class="z">overlay</code>, or a tint, neutral, the accent, a status or a category, at a strength, <code class="z">faint</code>, <code class="z">subtle</code>, <code class="z">strong</code> or <code class="z">solid</code>. Two roles join the built-in ones: <code class="z">surface_chrome</code>, a window's title bar, rail, toolbar and status bar, and <code class="z">surface_alternate</code>, a list's alternate rows. The tokens hold every kind's color with its <code class="z">regular</code>, <code class="z">muted</code> and <code class="z">accent</code> text, each meeting its target, so a part of yours reads a kind no role names as a plain value with <code class="z">tokens.kind</code>; and a role of your own declares a kind in <code class="z">zuiKinds</code> instead of a pair, and is colored as that kind, layered as a fill.</p>
+        <p>A surface is described by what it is for: a neutral depth, <code class="z">sunken</code>, <code class="z">page</code>, <code class="z">surface</code>, <code class="z">raised</code> or <code class="z">overlay</code>, or a tint, neutral, the accent, a status or a category, at a strength, <code class="z">faint</code>, <code class="z">subtle</code>, <code class="z">strong</code> or <code class="z">solid</code>. Two roles join the built-in ones: <code class="z">surface_chrome</code>, a window's title bar, rail, toolbar and status bar, and <code class="z">surface_alternate</code>, a list's alternate rows. The tokens hold every kind's color with its <code class="z">regular</code>, <code class="z">muted</code> and <code class="z">accent</code> text, each meeting its target, so a part of yours reads a kind no role names as a plain value with <code class="z">tokens.kind</code>; and a role of your own declares a kind in <code class="z">zuiKinds</code> instead of a pair, and is colored as that kind, layered as a fill. At high contrast <code class="z">surface_alternate</code> stands at least as far from <code class="z">surface</code> as at normal contrast, so a table's alternate rows still show on black.</p>
 <script type="text/x-zig" data-file="src/ui/vessel_card.zig">
 const HarbourRoles = enum {
     berth,
@@ -2603,11 +2620,14 @@ pub fn designFor(comptime name: []const u8) zui.design.Design {
 
       <article class="feature" id="design-audit" data-title="zui_design.audit">
         <div class="feature-head"><h3><code>zui_design.audit</code>: checks of a finished frame</h3><span class="pill shipped">Shipped</span></div>
-        <p><code class="z">zui_design.audit</code> checks a frame after <code class="z">endFrame</code>, so it sees what the declarations cannot: custom drawing, colors declared <code class="z">.unchecked</code>, and text laid over a photo's tint. Each line of text is measured against what is painted beneath its middle, blending translucent fills, and held to Lc 75 and 4.5:1, or Lc 60 and 3:1 from the title size up; a border in the focus color is measured against what is just outside and just inside it; every enabled control is held to the 24-unit floor; a line that runs past the side of a clip that does not scroll is reported as cut short; and two controls whose visible areas overlap in one layer are reported. <code class="z">auditDistinguished</code> checks your components' <code class="z">zuiDistinguish</code> pairs in the tokens you resolved, with the user's accent and color adjustment. <code class="z">auditPaddingBalance</code> finds the parts of your components whose larger padding is over twice their smaller. Findings go into room you give, with a count of those that did not fit, and each names the element <code class="z">inspect</code> takes, its check and the value it measured against its target.</p>
+        <p><code class="z">zui_design.audit</code> checks a frame after <code class="z">endFrame</code>, so it sees what the declarations cannot: custom drawing, colors declared <code class="z">.unchecked</code>, and text laid over a photo's tint. Each line of text is measured against what is painted beneath its middle, blending translucent fills, and held to Lc 75 and 4.5:1, or Lc 60 and 3:1 from the title size up; a border in the focus color is measured against what is just outside and just inside it; every enabled control is held to the 24-unit floor; a line that runs past the side of a clip that does not scroll is reported as cut short; and two controls whose visible areas overlap in one layer are reported. Text over an image, a stream or a material is measured against what it declares it stands for: <code class="z">stands_for</code> on the <code class="z">Image</code> or <code class="z">Stream</code> you pass to <code class="z">ui.image</code> or <code class="z">ui.stream</code>, and <code class="z">material_stands_for</code> on a decoration, each a <code class="z">zui.ColorRange</code> of its darkest and lightest color, or <code class="z">.only(color)</code> for one, and the text must meet its target against both. Text over one that declares none is not measured, and <code class="z">auditListingUnmeasured</code> lists each such text and focus ring in room you give, so that no findings is not mistaken for everything measured. <code class="z">auditDistinguished</code> checks your components' <code class="z">zuiDistinguish</code> pairs in the tokens you resolved, with the user's accent and color adjustment. <code class="z">auditPaddingBalance</code> finds the parts of your components whose larger padding is over twice their smaller. Findings go into room you give, with a count of those that did not fit, and each names the element <code class="z">inspect</code> takes, its check and the value it measured against its target.</p>
 <script type="text/x-zig" data-file="src/appearance.zig">
 pub fn auditFrame(app: *App, frame: *const Ui.Frame) void {
     var room: [64]zui_design.Finding = undefined;
-    var findings = zui_design.audit(frame, .fromTokensAt(&app.appearance.tokens, app.appearance.preferences.?.contrast), &room);
+    var unmeasured_room: [16]zui_design.Unmeasured = undefined;
+    const options: zui_design.AuditOptions = .fromTokensAt(&app.appearance.tokens, app.appearance.preferences.?.contrast);
+    const result = zui_design.auditListingUnmeasured(frame, options, &room, &unmeasured_room);
+    var findings = result.findings;
     zui_design.auditDistinguished(&app.appearance.tokens, .{AlbumChip}, &findings);
     zui_design.auditPaddingBalance(&app.appearance.tokens, .{AlbumChip}, &findings);
     for (findings.slice()) |finding| switch (finding.measured) {
@@ -2616,6 +2636,7 @@ pub fn auditFrame(app: *App, frame: *const Ui.Frame) void {
         else => log.warn("{t} at element {?d}", .{ finding.check(), finding.element }),
     };
     if (findings.dropped > 0) log.warn("{d} more findings", .{findings.dropped});
+    for (result.unmeasured.slice()) |unmeasured| log.warn("{t} at element {?d} stands over something with no declared colors", .{ unmeasured.check, unmeasured.element });
 }
 </script>
       </article>
