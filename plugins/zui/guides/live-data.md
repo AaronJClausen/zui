@@ -43,8 +43,20 @@ default.
 
 Pick the stream's `max_pixel_size` and `ring` for the largest frame it
 draws, and let the producer finish smaller frames when the element is
-small, since a frame is drawn stretched to its element. The template has
-no stream.
+small, since a frame is drawn stretched to its element.
+
+A test draws a stream with no thread: `harness.makeStream` takes the
+function the producer's thread would call for each frame, and after each
+frame that places the stream calls it once, with that placement and the
+test's clock, so `harness.draw` shows what it drew. `.own` shows a
+screen the test declares itself; `src/tests.zig` holds the whole test.
+
+```zig
+var painter: Painter = .{};
+var screen: PictureScreen = .{ .stream = try harness.makeStream(.{ .producer = .cpu, .max_pixel_size = .{ 640, 360 } }, &painter, Painter.drawFrame) };
+harness.show(.{ .own = .{ .context = &screen, .declareFn = PictureScreen.declare } });
+const drawn = try harness.draw(view);
+```
 
 ## Work
 

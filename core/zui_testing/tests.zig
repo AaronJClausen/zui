@@ -756,6 +756,73 @@ test "a driver acts as an agent when told, and a recording replays each event wi
     try testing.expectEqual(@as(u32, 1), replayed.agent_clicks);
 }
 
+const StreamUi = zui.Context(.{
+    .limits = .{ .max_elements = 8, .max_streams = 1 },
+    .stream_paths = .initOne(.pixels_copied),
+});
+
+const OneFrameRing = struct {
+    texels: [8 * 4][4]u8 = @splat(.{ 0, 0, 0, 0 }),
+    finished_size: ?[2]u32 = null,
+    drawn_at: ?zui.Instant = null,
+
+    const calls: zui.StreamProducer.Calls = .{ .placement = noPlacement, .acquire = acquire, .finish = finish, .close = close };
+
+    fn producer(ring: *OneFrameRing) zui.StreamProducer {
+        return .{ .context = ring, .calls = &calls };
+    }
+
+    fn noPlacement(_: *anyopaque) ?zui.StreamPlacement {
+        return null;
+    }
+
+    fn acquire(context: *anyopaque) ?zui.StreamFrame {
+        const ring: *OneFrameRing = @ptrCast(@alignCast(context));
+        return .{ .pixels = .{ .bytes = std.mem.sliceAsBytes(&ring.texels), .stride = 8 * 4 } };
+    }
+
+    fn finish(context: *anyopaque, _: zui.StreamFrame, drawn: [2]u32) void {
+        const ring: *OneFrameRing = @ptrCast(@alignCast(context));
+        ring.finished_size = drawn;
+    }
+
+    fn close(_: *anyopaque) void {}
+
+    fn fill(context: *anyopaque, frame: zui.StreamFrame, placement: zui.StreamPlacement, now: zui.Instant) [2]u32 {
+        const ring: *OneFrameRing = @ptrCast(@alignCast(context));
+        ring.drawn_at = now;
+        @memset(frame.pixels.bytes, 0xff);
+        return placement.pixel_size;
+    }
+};
+
+const StreamScreen = struct {
+    shown: bool = true,
+
+    const handle: zui.StreamHandle = .{ .id = @enumFromInt(1), .layer = .none };
+
+    fn declare(screen: *StreamScreen, ui: *StreamUi) void {
+        if (screen.shown) ui.stream(.{ .handle = handle }, .{ .layout = .{ .sizing = .{ .width = .fixed(6), .height = .fixed(4) } } });
+    }
+};
+
+test "a driver draws a stream once after each frame that places it, at that placement and the driver's clock" {
+    var ui: StreamUi = try .init(testing.allocator, testing.io);
+    defer ui.deinit(testing.allocator);
+    var ring: OneFrameRing = .{};
+    const drawings = [_]zui_testing.StreamDrawing{.{ .stream = StreamScreen.handle.id, .producer = ring.producer(), .context = &ring, .drawFn = OneFrameRing.fill }};
+    var driver: zui_testing.Driver(StreamUi) = .{ .ui = &ui, .streams = &drawings };
+    var screen: StreamScreen = .{ .shown = false };
+    _ = try driver.frame(&screen, StreamScreen.declare, &.{});
+    try testing.expectEqual(null, ring.finished_size);
+
+    screen.shown = true;
+    _ = try driver.frame(&screen, StreamScreen.declare, &.{});
+    try testing.expectEqual([2]u32{ 6, 4 }, ring.finished_size.?);
+    try testing.expectEqual(driver.now, ring.drawn_at.?);
+    try testing.expectEqual([4]u8{ 0xff, 0xff, 0xff, 0xff }, ring.texels[0]);
+}
+
 test "a recording keeps a UI font's family after the host reuses its bytes" {
     var ui: OriginUi = try .init(testing.allocator, testing.io);
     defer ui.deinit(testing.allocator);

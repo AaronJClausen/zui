@@ -6,6 +6,7 @@ const zui_testing = @import("zui_testing");
 const look_output = @import("look_output");
 const ui_types = @import("ui.zig");
 const App = @import("app.zig").App;
+const Kit = @import("kit.zig").Kit;
 const Components = @import("components.zig").Components;
 
 const Ui = ui_types.Ui;
@@ -21,7 +22,13 @@ const Driver = zui_testing.Driver(Ui);
 /// _ = try harness.click(.of("settings.save"));
 /// ```
 pub const Harness = struct {
-    pub const Shown = union(enum) { screen: App.ScreenName, components };
+    pub const Shown = union(enum) { screen: App.ScreenName, components, own: OwnScreen };
+
+    /// A screen a test declares itself, in the app's window.
+    pub const OwnScreen = struct {
+        context: *anyopaque,
+        declareFn: *const fn (context: *anyopaque, ui: *Ui, kit: Kit) void,
+    };
 
     /// A window as people have it. Every screen is checked in all of them.
     pub const View = struct {
@@ -44,6 +51,13 @@ pub const Harness = struct {
     };
 
     const most_frames_to_settle = 240;
+    pub const most_streams = 4;
+
+    const largest_view: [2]u32 = largest: {
+        var size: [2]u32 = .{ 0, 0 };
+        for (views) |view| size = .{ @max(size[0], view.size[0]), @max(size[1], view.size[1]) };
+        break :largest size;
+    };
 
     gpa: std.mem.Allocator,
     io: std.Io,
@@ -53,6 +67,9 @@ pub const Harness = struct {
     driver: Driver,
     shown: Shown,
     last_frame: *const Ui.Frame,
+    /// Made when first drawn with, as large as the largest of `views`.
+    renderer: ?zui_draw.CpuRenderer,
+    stream_drawings: [most_streams]zui_testing.StreamDrawing,
 
     pub fn init(harness: *Harness, screen: App.ScreenName) !void {
         try harness.initShowing(std.testing.allocator, std.testing.io, .{ .screen = screen });
@@ -64,15 +81,50 @@ pub const Harness = struct {
         harness.text = .{};
         try harness.app.init(&harness.text);
         harness.ui = try .init(gpa, io, &harness.text);
-        errdefer harness.ui.deinit(gpa);
-        harness.driver = .{ .ui = &harness.ui };
+        harness.renderer = null;
+        harness.driver = .{ .ui = &harness.ui, .streams = harness.stream_drawings[0..0] };
+        errdefer harness.deinit();
         if (Ui.has_sources) harness.driver.sources = &harness.app.sources;
         harness.show(shown);
         try harness.look(views[0]);
     }
 
     pub fn deinit(harness: *Harness) void {
+        if (harness.renderer) |*renderer| renderer.deinit(harness.gpa);
         harness.ui.deinit(harness.gpa);
+    }
+
+    /// A content stream drawn without its producer's thread: after each
+    /// frame that places it, `drawFrame` fills one of its frames at that
+    /// placement and the driver's clock, and returns the size it drew; the
+    /// view drawn next shows it.
+    ///
+    /// ```zig
+    /// const stream = try harness.makeStream(.{ .producer = .cpu, .max_pixel_size = .{ 320, 180 } }, &painter, Painter.drawFrame);
+    /// ```
+    pub fn makeStream(
+        harness: *Harness,
+        options: zui.StreamOptions,
+        producer: anytype,
+        comptime drawFrame: fn (@TypeOf(producer), zui.StreamFrame, zui.StreamPlacement, zui.Instant) [2]u32,
+    ) !zui.StreamHandle {
+        const count = harness.driver.streams.len;
+        if (count == most_streams) return error.TooManyStreams;
+        const renderer = try harness.drawingRenderer();
+        const stream = try renderer.zuiMakeStream(options);
+        const Erased = struct {
+            fn drawErased(context: *anyopaque, frame: zui.StreamFrame, placement: zui.StreamPlacement, now: zui.Instant) [2]u32 {
+                return drawFrame(@ptrCast(@alignCast(context)), frame, placement, now);
+            }
+        };
+        harness.stream_drawings[count] = .{ .stream = stream.id, .producer = renderer.zuiStreamProducer(stream.id), .context = producer, .drawFn = Erased.drawErased };
+        harness.driver.streams = harness.stream_drawings[0 .. count + 1];
+        return stream;
+    }
+
+    fn drawingRenderer(harness: *Harness) !*zui_draw.CpuRenderer {
+        if (harness.renderer == null) harness.renderer = try .init(harness.gpa, &harness.text, .{ .target_size_limit = largest_view });
+        return &harness.renderer.?;
     }
 
     pub fn show(harness: *Harness, shown: Shown) void {
@@ -204,9 +256,7 @@ pub const Harness = struct {
             std.debug.print("the reference for {s} is {d}x{d}; the {s} view is {d}x{d}\n", .{ name, reference.width, reference.height, view.name, view.size[0], view.size[1] });
             return error.ReferenceSizeDiffers;
         }
-        var renderer: zui_draw.CpuRenderer = try .init(harness.gpa, &harness.text, .{ .target_size_limit = view.size });
-        defer renderer.deinit(harness.gpa);
-        const drawn = try harness.draw(view, &renderer);
+        const drawn = try harness.draw(view);
 
         var comparison: ReferenceComparison = .{};
         var regions: [most_reference_areas]zui_testing.SnapshotRegion = undefined;
@@ -271,13 +321,13 @@ pub const Harness = struct {
 
     /// Draws the view and writes it as a PNG, as `zig build look` does.
     pub fn writeLook(harness: *Harness, view: View, writer: *std.Io.Writer) !void {
-        var renderer: zui_draw.CpuRenderer = try .init(harness.gpa, &harness.text, .{ .target_size_limit = view.size });
-        defer renderer.deinit(harness.gpa);
-        const drawn = try harness.draw(view, &renderer);
+        const drawn = try harness.draw(view);
         try zui_draw.png.write(harness.gpa, writer, .{ .width = view.size[0], .height = view.size[1], .texels = drawn });
     }
 
-    fn draw(harness: *Harness, view: View, renderer: *zui_draw.CpuRenderer) ![]const [4]u8 {
+    /// Draws the view with every stream made, for a view no larger than the largest of `views`.
+    pub fn draw(harness: *Harness, view: View) ![]const [4]u8 {
+        const renderer = try harness.drawingRenderer();
         try harness.look(view);
         try renderer.zuiSubmit(.offscreen(.{ .pixel_size = view.size }), harness.last_frame);
         return renderer.sdrTarget().texels[0 .. @as(usize, view.size[0]) * view.size[1]];
@@ -308,7 +358,15 @@ pub const Harness = struct {
         switch (harness.shown) {
             .screen => harness.app.declare(ui),
             .components => declareComponents(ui, &harness.app),
+            .own => |own| declareOwn(ui, &harness.app, own),
         }
+    }
+
+    fn declareOwn(ui: *Ui, app: *App, own: OwnScreen) void {
+        const kit = app.kitFor(ui);
+        ui.open(.{ .id = .of("window"), .layout = .{ .sizing = .grow_both }, .decoration = .{ .background = kit.tokens.colors.get(.idle).get(.background) } });
+        defer ui.close();
+        own.declareFn(own.context, ui, kit);
     }
 
     fn declareComponents(ui: *Ui, app: *App) void {

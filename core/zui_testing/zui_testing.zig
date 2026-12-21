@@ -100,6 +100,18 @@ pub fn FixedMetricsText(comptime FontId: type) type {
     };
 }
 
+/// A content stream a `Driver` draws in place of its producer's thread.
+/// After each frame that places the stream, `drawFn` fills one frame of
+/// `producer` at that placement, at the driver's clock, and returns the
+/// size it drew; a renderer submitted that frame shows it. A ring with no
+/// frame free leaves the stream as it was.
+pub const StreamDrawing = struct {
+    stream: zui.StreamId,
+    producer: zui.StreamProducer,
+    context: *anyopaque,
+    drawFn: *const fn (context: *anyopaque, frame: zui.StreamFrame, placement: zui.StreamPlacement, now: zui.Instant) [2]u32,
+};
+
 /// Runs complete frames from events, calling `declare(app, ui)` once a frame.
 /// Interaction answers for the previous frame's layout, so a helper that
 /// targets an element by id needs it declared in an earlier frame.
@@ -112,6 +124,7 @@ pub fn Driver(comptime Ui: type) type {
     return struct {
         const Self = @This();
         const SourcesPointer = if (Ui.has_sources) ?*Ui.Sources else void;
+        const shows_streams = @hasField(Ui.RenderCommand.Payload, "stream");
 
         /// For `frameDelivering`: null for a source that receives nothing.
         pub const OptionalDeliveries = if (Ui.has_sources) optionalDeliveries(Ui.Deliveries) else void;
@@ -126,6 +139,9 @@ pub fn Driver(comptime Ui: type) type {
         /// Held for every key and pointer event the driver makes.
         modifiers: zui.Modifiers = .{},
         origin: zui.EventOrigin = .host,
+        /// Drawn after each frame that places them; `void` for a context
+        /// that declares no streams.
+        streams: if (shows_streams) []const StreamDrawing else void = if (shows_streams) &.{} else {},
 
         /// One frame from `events`: begin, declare, end and release. The
         /// frame stays readable until the next one begins.
@@ -167,7 +183,25 @@ pub fn Driver(comptime Ui: type) type {
             const ended = self.ui.endFrame();
             self.ui.release(ended);
             try ended.diagnostics.check();
+            self.drawStreams(ended);
             return ended;
+        }
+
+        fn drawStreams(self: *const Self, ended: *const Ui.Frame) void {
+            if (!shows_streams) return;
+            for (self.streams) |drawing| {
+                const placement = placementOf(ended, drawing.stream) orelse continue;
+                const stream_frame = drawing.producer.acquire() orelse continue;
+                drawing.producer.finish(stream_frame, drawing.drawFn(drawing.context, stream_frame, placement, self.now));
+            }
+        }
+
+        fn placementOf(ended: *const Ui.Frame, stream: zui.StreamId) ?zui.StreamPlacement {
+            for (ended.commands()) |*command| {
+                if (command.payload != .stream or command.payload.stream.id != stream) continue;
+                if (zui.streamPlacementOf(command, ended.params)) |placement| return placement;
+            }
+            return null;
         }
 
         const DeliveriesOrVoid = if (Ui.has_sources) Ui.Deliveries else void;
@@ -389,6 +423,7 @@ pub fn Driver(comptime Ui: type) type {
             const ended = self.ui.endFrame();
             self.ui.release(ended);
             try ended.diagnostics.check();
+            self.drawStreams(ended);
             return ended;
         }
     };

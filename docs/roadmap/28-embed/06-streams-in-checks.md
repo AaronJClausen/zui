@@ -23,12 +23,30 @@ with a stream (`plugins/zui/guides/live-data.md`) is tested this way.
 
 **Done when.**
 
-- [ ] a test of a screen with a `.cpu` stream sees the producer's pixels
+- [x] a test of a screen with a `.cpu` stream sees the producer's pixels
   in the frame's read-back, deterministic across runs
-- [ ] the template's `look` draws a screen with a stream in it
+- [x] the template's `look` draws a screen with a stream in it
 
 **Waits for** nothing.
 
 **Spec.** §16.9, §19.4.
 
-**Status.** Not started.
+**Status.** Done. `zui_testing.StreamDrawing` and `Driver.streams` (void
+for a context without streams): after each frame that places a stream,
+the driver finds its placement in the frame's commands, acquires a frame
+of its producer, has the function draw it at the driver's clock and
+finishes it, with no thread; pinned by "a driver draws a stream once
+after each frame that places it, at that placement and the driver's
+clock" in `core/zui_testing/tests.zig`. `zui_testing` cannot import
+`zui_draw`, so the driver takes the `zui.StreamProducer` the renderer
+gives, and the template's `Harness` wires it: `makeStream` makes the
+stream on a `CpuRenderer` the harness keeps (made when first needed, the
+size of the largest view), and `draw`, `writeLook`,
+`compareWithReference` and `zig build look` all draw through it. No
+template part has a stream, so `Harness.Shown` gained `.own`, a screen a
+test declares, and "a screen with a stream shows what its producer drew,
+the same each time" in `examples/template/src/tests.zig` draws one with
+a `.cpu` stream through the look's drawing twice, finding the producer's
+red and blue in the read-back and the two images equal.
+`plugins/zui/guides/live-data.md` shows it in place of "the template has
+no stream".
