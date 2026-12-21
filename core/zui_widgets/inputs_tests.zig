@@ -265,6 +265,93 @@ test "a control column ends its rows' controls on one edge, and none changes wid
     try ColumnOfSettings.expectEndingOn(frame, end, widths);
 }
 
+const ToggleOnItsLine = struct {
+    const ids = zui.ids(.{ "container", "row", "alone", "beside", "wide", "start", "labeled", "column", "units", "wifi" });
+    const padding = 20;
+    const width = 400;
+    on: bool = false,
+
+    fn declare(app: *ToggleOnItsLine, ui: *Ui) void {
+        ui.open(.{ .id = ids.container, .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .fixed(width) }, .padding = .all(padding) } });
+        defer ui.close();
+        _ = widgets.toggle(ui, ids.alone, "", &app.on, .{ .label = "Alone" });
+        widgets.labeledRowWith(ui, "Wi-Fi only", .{ .description = "Waits for Wi-Fi", .id = ids.row });
+        _ = widgets.toggle(ui, ids.beside, "", &app.on, .{ .label = "Wi-Fi only" });
+        ui.close();
+        ui.box(.{ .id = ids.wide, .layout = .{ .sizing = .{ .width = .grow, .height = .fixed(20) } } });
+        _ = widgets.toggle(ui, ids.start, "", &app.on, .{ .label = "Start", .alignment = .start });
+        _ = widgets.toggle(ui, ids.labeled, "Labeled", &app.on, .{});
+    }
+
+    fn inColumn(app: *ToggleOnItsLine, ui: *Ui) void {
+        ui.open(.{ .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .fixed(width) }, .padding = .all(padding) } });
+        defer ui.close();
+        const column = widgets.controlColumn(ui, ids.column);
+        column.row(ui, "Units", .{});
+        var units: ColumnOfSettings.Units = .metric;
+        _ = widgets.choice(ui, ids.units, &units, .{ .label = "Units", .room = column.room });
+        column.endRow(ui);
+        column.row(ui, "Wi-Fi only", .{ .divider_above = true });
+        _ = widgets.toggle(ui, ids.wifi, "", &app.on, .{ .label = "Wi-Fi only" });
+        column.endRow(ui);
+    }
+
+    fn settle(app: *ToggleOnItsLine, driver: *zui_testing.Driver(Ui), comptime declareFn: anytype, direction: zui.ReadingDirection) !*const Ui.Frame {
+        for (0..4) |_| _ = try driver.frame(app, declareFn, &.{.{ .environment = .{ .direction = direction } }});
+        return try driver.frame(app, declareFn, &.{.{ .environment = .{ .direction = direction } }});
+    }
+
+    fn expectOnEnd(rect: zui.Rect, container: zui.Rect, direction: zui.ReadingDirection) !void {
+        switch (direction) {
+            .left_to_right => try testing.expectApproxEqAbs(container.x + container.width - padding, rect.x + rect.width, 0.01),
+            .right_to_left => try testing.expectApproxEqAbs(container.x + padding, rect.x, 0.01),
+        }
+    }
+};
+
+test "a toggle drawn alone sits against the end of its line, less the padding, alone and in a labeled row, in both directions" {
+    var fixture: Fixture(Ui) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    var app: ToggleOnItsLine = .{};
+    for ([_]zui.ReadingDirection{ .left_to_right, .right_to_left }) |direction| {
+        const frame = try app.settle(&fixture.driver, ToggleOnItsLine.declare, direction);
+        const container = frame.rectOf(ToggleOnItsLine.ids.container).?;
+        try testing.expectApproxEqAbs(@as(f32, ToggleOnItsLine.width), container.width, 0.01);
+        try ToggleOnItsLine.expectOnEnd(frame.rectOf(ToggleOnItsLine.ids.alone).?, container, direction);
+        try ToggleOnItsLine.expectOnEnd(frame.rectOf(ToggleOnItsLine.ids.beside).?, container, direction);
+        try testing.expectEqual(frame.rectOf(ToggleOnItsLine.ids.alone).?.width, frame.rectOf(ToggleOnItsLine.ids.beside).?.width);
+
+        const start = frame.rectOf(ToggleOnItsLine.ids.start).?;
+        switch (direction) {
+            .left_to_right => try testing.expectApproxEqAbs(container.x + ToggleOnItsLine.padding, start.x, 0.01),
+            .right_to_left => try testing.expectApproxEqAbs(container.x + container.width - ToggleOnItsLine.padding, start.x + start.width, 0.01),
+        }
+        const labeled = frame.rectOf(ToggleOnItsLine.ids.labeled).?;
+        switch (direction) {
+            .left_to_right => try testing.expectApproxEqAbs(container.x + ToggleOnItsLine.padding, labeled.x, 0.01),
+            .right_to_left => try testing.expectApproxEqAbs(container.x + container.width - ToggleOnItsLine.padding, labeled.x + labeled.width, 0.01),
+        }
+    }
+}
+
+test "a toggle in a control column ends on the edge of the wider controls beside it, in both directions" {
+    var fixture: Fixture(Ui) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    var app: ToggleOnItsLine = .{};
+    for ([_]zui.ReadingDirection{ .left_to_right, .right_to_left }) |direction| {
+        const frame = try app.settle(&fixture.driver, ToggleOnItsLine.inColumn, direction);
+        const units = frame.rectOf(ToggleOnItsLine.ids.units).?;
+        const wifi = frame.rectOf(ToggleOnItsLine.ids.wifi).?;
+        try testing.expect(wifi.width < units.width);
+        switch (direction) {
+            .left_to_right => try testing.expectApproxEqAbs(units.x + units.width, wifi.x + wifi.width, 0.01),
+            .right_to_left => try testing.expectApproxEqAbs(units.x, wifi.x, 0.01),
+        }
+    }
+}
+
 const Section = struct {
     const id: zui.Id = .of("advanced");
     expanded: bool = false,

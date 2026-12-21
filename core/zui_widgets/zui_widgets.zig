@@ -6029,10 +6029,14 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             disabled: bool = false,
             /// `content` when empty.
             label: []const u8 = "",
+            /// Where a switch drawn alone sits on its line: the line's end by
+            /// default, the right left to right and the left right to left.
+            alignment: zui.Alignment = .end,
         };
 
         /// A switch after its label, true in the frame it flips `on`. An empty
-        /// `content` draws the switch alone, for the end of a settings row.
+        /// `content` draws the switch alone, against the end of its line in
+        /// the room its container gives it, for the end of a settings row.
         ///
         /// ```zig
         /// widgets.labeledRowWith(ui, "Breakfast", .{ .description = "Served from 7 to 10." });
@@ -6050,6 +6054,8 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             const widening = if (state == .pressed) thumb.gap else 0;
             const travel = track.size[0] - 2 * inset - thumb.size[0] - widening;
             const placed = animate(ui, id.child("thumb"), [2]f32, .{ if (on.*) travel else 0, thumb.size[0] + widening }, thumb.motion);
+            const alone = content.len == 0;
+            if (alone) ui.open(.{ .layout = .{ .sizing = .{ .width = .grow }, .child_alignment = .{ .x = options.alignment } } });
             ui.open(.{
                 .id = id,
                 .focusable = true,
@@ -6072,6 +6078,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             });
             ui.close();
             ui.close();
+            if (alone) ui.close();
             return toggled;
         }
 
