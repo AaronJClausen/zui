@@ -40,7 +40,7 @@ say that more is waiting, so their own widths tell the reader nothing.
   `zui_testing` test of the pointer
 - [ ] `Toasts`' `stacked` permutations, in both modes, approved by the
   owner in the review, and the default chosen
-- [ ] `counts` within 2% of the parent commit
+- [x] `counts` within 2% of the parent commit
 
 **Waits for** nothing.
 
@@ -61,5 +61,5 @@ spreads, every message and action drawn and hit where drawn, leaving
 settles; focus spreads, reduced motion at once). The preview `Toasts`
 gains `stacked_fixed_width` beside `stacked`. Waiting on the owner: the
 `Toasts` `stacked` and `stacked_fixed_width` permutations in both modes,
-and which width is the default (`.widest` for now). `counts` is left to
-the orchestrator.
+and which width is the default (`.widest` for now). `counts` unchanged
+against `41105a3e`, every scenario of core and draw +0.00%.
