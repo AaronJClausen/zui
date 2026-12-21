@@ -3935,6 +3935,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
 
         const default_mask = "•";
         const masked_run_bytes = 96;
+        const masked_value_bytes = 1024;
 
         pub const TextFieldResult = struct {
             changed: bool = false,
@@ -4104,12 +4105,13 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 ui.setScrollOffset(scroll_id, offset);
             };
 
+            var masked_value: [masked_value_bytes]u8 = undefined;
             ui.open(.{
                 .id = id,
                 .focusable = true,
                 .disabled = options.disabled,
                 .cursor = if (options.disabled) null else .text,
-                .semantics = .{ .role = .text_field, .label = if (options.label.len != 0) options.label else options.placeholder, .value = if (mask == null) .{ .text = text.slice() } else .none },
+                .semantics = .{ .role = .text_field, .label = if (options.label.len != 0) options.label else options.placeholder, .value = .{ .text = if (mask) |shown_mask| maskRun(&masked_value, characterCount(text.slice()), shown_mask) else text.slice() } },
                 .decoration = decorationOf(Ui, field, ui.focused(id)),
                 .layout = .{
                     .sizing = .{ .width = options.width, .height = .fixed(field.size[1]) },
@@ -4235,14 +4237,20 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 return;
             }
             var run: [masked_run_bytes]u8 = undefined;
-            const masks_per_run = masked_run_bytes / shown_mask.len;
             var remaining = characterCount(text);
             while (remaining != 0) {
-                const count = @min(remaining, masks_per_run);
-                for (0..count) |index| @memcpy(run[index * shown_mask.len ..][0..shown_mask.len], shown_mask);
-                ui.text(run[0 .. count * shown_mask.len], text_style);
-                remaining -= count;
+                const masks = maskRun(&run, remaining, shown_mask);
+                ui.text(masks, text_style);
+                remaining -= masks.len / shown_mask.len;
             }
+        }
+
+        /// As many whole copies of `mask` as `count` asks for and `buffer` holds.
+        fn maskRun(buffer: []u8, count: usize, mask: []const u8) []const u8 {
+            if (mask.len == 0) return buffer[0..0];
+            const kept = @min(count, buffer.len / mask.len);
+            for (0..kept) |index| @memcpy(buffer[index * mask.len ..][0..mask.len], mask);
+            return buffer[0 .. kept * mask.len];
         }
 
         fn shownWidth(ui: *Ui, text: []const u8, mask: ?[]const u8, text_style: TextStyle) f32 {

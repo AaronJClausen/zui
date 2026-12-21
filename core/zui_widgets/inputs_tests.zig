@@ -658,7 +658,7 @@ test "a click between masks puts a password field's caret at that character, and
     try testing.expectEqualStrings("huter2", app.password_text.slice());
 }
 
-test "a password field refuses copy and gives assistive technology and the input method none of its text" {
+test "a password field refuses copy, gives the input method none of its text, and reports its value as masks" {
     var fixture: Fixture(Ui) = .{};
     try fixture.init();
     defer fixture.deinit();
@@ -672,7 +672,9 @@ test "a password field refuses copy and gives assistive technology and the input
     const session = frame.requests().text_input.?;
     try testing.expect(session.hints.concealed);
     try testing.expectEqualStrings("", session.surrounding);
-    try testing.expectEqual(zui.SemanticValue.none, (try nodeOf(frame, SignIn.password)).value);
+    const value = (try nodeOf(frame, SignIn.password)).value.text;
+    try testing.expectEqualStrings(SignIn.mask ** 7, value);
+    try testing.expectEqual(null, std.mem.indexOfAny(u8, value, SignIn.typed));
 }
 
 const Frequency = struct {
