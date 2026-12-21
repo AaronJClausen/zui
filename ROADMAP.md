@@ -176,7 +176,7 @@ last package has landed.
 | `26-profile:05-analyzer` | `profile/` | `26-profile:03-io-and-waits`, `26-profile:04-counters-and-sampling` | waiting on `26-profile:08-startup-and-close`: built, but for the slow close |
 | `11-polish:101-corner-system` | `SPEC.md`, `core/src/`, `core/zui_design/`, `draw/`, `themes/` | | open decision 12: its first slice, discovery planned outside this repository, lays out the options; then the owner's choice |
 | `11-polish:102-overlay-motion-origin` | `core/zui_widgets/` | | waiting on the owner: built; the overlays opening in the tour, both directions |
-| `11-polish:103-overlay-fallback-placement` | `SPEC.md`, `core/zui_widgets/` | | |
+| `11-polish:103-overlay-fallback-placement` | `SPEC.md`, `core/zui_widgets/` | | waiting on the owner: built, the order in SPEC.md §19.2; the review's overlay permutations, right to left at 200% text |
 | `16-defects:89-menu-check-marks` | `core/zui_widgets/` | waiting on the owner: built; `Menu`'s `checkable` permutations | waiting on `11-polish:96-icon-font-everywhere`: built; the owner's look at the check icon, which no app draws until the icon font loads |
 | `11-polish:93-toast-stack` | `core/zui_widgets/` | | |
 | `11-polish:94-toggles-at-the-end` | `core/zui_widgets/`, `core/zui_appearance/`, `apps/tour/` | | |
