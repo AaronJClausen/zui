@@ -95,4 +95,3 @@ slices it then.
 | `16-defects:78-direct3d-materials` Direct3D 12 draws materials in a window | not started |
 | `16-defects:89-menu-check-marks` A checkable menu item shows a check the size of its text | built; the owner's look waits on `11-polish:96-icon-font-everywhere` |
 | `16-defects:93-systemic-snapping` One snapping rule, so designed alignment survives to the pixel | not started |
-| `16-defects:96-concealed-text` A concealed field does not show what is typed | not started |

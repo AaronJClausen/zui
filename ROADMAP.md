@@ -185,7 +185,6 @@ last package has landed.
 | `11-polish:95-shared-column-track` | `SPEC.md`, `core/src/`, `core/zui_widgets/`, `core/zui_appearance/`, `apps/tour/` | | |
 | `11-polish:96-icon-font-everywhere` | `apps/`, `hosts/`, `text/fonts/`, `core/zui_icons/`, `core/src/design.zig`, `examples/template/` | | |
 | `11-polish:97-hit-area-apart` | `SPEC.md`, `core/src/`, `core/zui_design/`, `core/zui_widgets/` | | |
-| `16-defects:96-concealed-text` | `core/zui_widgets/` | | |
 | `11-polish:98-placeholder-until-typed` | `core/zui_widgets/` | | waiting on the owner: built; the text field's focused permutations |
 | `12-font-system:07-underline` | `core/src/`, `text/`, `draw/`, `renderers/terminal/`, `core/zui_widgets/` | | |
 | `34-consumers:09-guides-gaps` | `plugins/zui/` | built; an agent asked for a shader backdrop finding materials from the guides alone | |
