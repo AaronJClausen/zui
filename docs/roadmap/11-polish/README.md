@@ -28,7 +28,7 @@ and each is given its Grounding, Plan and Done when as it is taken.
 | `11-polish:88-daylight-by-place` Day and night by the sun at a place and a date | not started; the host's time-zone database chosen |
 | `11-polish:91-static-maps` A map drawn from geographic data | not started; vector tiles from the application's source chosen |
 | `11-polish:92-interactive-maps` A map that pans, zooms and is chosen from | not started; waits on `11-polish:91-static-maps` |
-| `11-polish:93-toast-stack` Stacked toasts share one width and spread out on hover | not started |
+| `11-polish:93-toast-stack` Stacked toasts share one width and spread out on hover | built; the owner's review of `Toasts`' `stacked` permutations and the default width |
 | `11-polish:94-toggles-at-the-end` A toggle sits at the end of its line | not started |
 | `11-polish:95-shared-column-track` Controls share a column's width in the frame they appear | not started |
 | `11-polish:96-icon-font-everywhere` Every app draws its icons | not started |

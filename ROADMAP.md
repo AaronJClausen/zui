@@ -178,7 +178,7 @@ last package has landed.
 | `11-polish:102-overlay-motion-origin` | `core/zui_widgets/` | | waiting on the owner: built; the overlays opening in the tour, both directions |
 | `11-polish:103-overlay-fallback-placement` | `SPEC.md`, `core/zui_widgets/` | | waiting on the owner: built, the order in SPEC.md §19.2; the review's overlay permutations, right to left at 200% text |
 | `16-defects:89-menu-check-marks` | `core/zui_widgets/` | waiting on the owner: built; `Menu`'s `checkable` permutations | waiting on `11-polish:96-icon-font-everywhere`: built; the owner's look at the check icon, which no app draws until the icon font loads |
-| `11-polish:93-toast-stack` | `core/zui_widgets/` | | |
+| `11-polish:93-toast-stack` | `core/zui_widgets/` | | waiting on the owner: built, `toastsWith` and `ToastStackWidth`; `Toasts`' `stacked` permutations in both widths, and the default; `counts` at the run's end |
 | `11-polish:94-toggles-at-the-end` | `core/zui_widgets/`, `core/zui_appearance/`, `apps/tour/` | | |
 | `16-defects:93-systemic-snapping` | `core/src/`, `core/zui_testing/`, `text/glyphs/`, `draw/` | | |
 | `11-polish:77-alignment-pass` | `core/zui_design/`, `core/zui_widgets/`, `core/zui_widgets_data/`, `apps/tour/` | `16-defects:81-stepper-glyph-centering`, `16-defects:84-mirrored-tour`, `16-defects:85-steady-snapping`, `16-defects:93-systemic-snapping` | |
