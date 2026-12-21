@@ -47,6 +47,28 @@ test "at nine positions between the contrast dial's ends, in light and dark, eve
     }
 }
 
+fn alternateRowsRatio(language: design.Design, side: zui.Environment.Theme, contrast_dial: f32) f32 {
+    var tokens: design_checks.Tokens = .{};
+    var preferences = design_checks.preferencesOf(language, zui_design.Scheme.of(side, .normal), .comfortable);
+    preferences.contrast = contrast_dial;
+    _ = zui_design.resolve(language, preferences, &tokens);
+    const idle = tokens.colors.get(.idle);
+    return zui_design.Contrast.of(idle.get(.surface_alternate), idle.get(.surface)).ratio;
+}
+
+test "alternate rows stand at least as far from surface at high contrast as at normal, in light and dark, for every shipped design" {
+    for (design_checks.shipped) |language| {
+        for ([_]zui.Environment.Theme{ .light, .dark }) |side| {
+            const at_normal = alternateRowsRatio(language, side, 0);
+            const at_high = alternateRowsRatio(language, side, 1);
+            if (at_high < at_normal) {
+                std.debug.print("{s}: alternate rows in {t} are {d:.4}:1 from surface at high contrast, {d:.4}:1 at normal\n", .{ language.name, side, at_high, at_normal });
+                return error.TestUnexpectedResult;
+            }
+        }
+    }
+}
+
 test "each target lies in proportion between normal's and high's: body text at 0.5 needs Lc 82.5 and 5.75:1" {
     const body = zui_design.tierOf(.on_surface).?;
     try testing.expectEqual(zui_design.ContrastTarget{ .lightness_contrast = 82.5, .ratio = 5.75 }, body.target(0.5));

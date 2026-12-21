@@ -117,4 +117,19 @@ in five axes, `overflowing` in two), `StatusBar` (`short` in five,
 `busy` in two) and the new `Table/alternate_rows` (two). The test card
 keeps today's 36 swatches, the new two left to
 `11-polish:76-card-surface-roles`. `counts` are unchanged, every
-scenario +0.00% against `2d50c76`.
+scenario +0.00% against `2d50c76`. Since: alternate rows at dark high
+contrast are placed 0.055 above `surface` in OKLab lightness, not 0.02,
+so on black they stand about 1.054:1 from it, where they stood about
+1.017:1: the default's are `0a0c10` on a `surface` of `020305`, where
+they were `040608`; every other scheme's colors are as they were, and no
+recorded color or presets hash moved, since both leave out the roles the
+kinds added. A test of `themes` pins, for the default and every shipped
+design in light and dark, that alternate rows stand at least as far from
+`surface` in WCAG 2's ratio at high contrast as at normal, and one of
+`zui_design` the same for the default; every emphasis still meets its
+target on them. At dark high contrast they now stand farther from
+`surface` than `surface_raised` does, about 1.035:1, so SPEC.md §18.9's
+"less than the step between two depths" holds there no more. Between the
+dial's ends the ratio dips a little below normal's near it, 1.042:1
+against 1.044:1 at 0.1. Next: the owner judges `Table/alternate_rows` at
+dark, high contrast, compact, 200% text and right to left again.

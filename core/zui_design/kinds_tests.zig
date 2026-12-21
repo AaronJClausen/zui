@@ -77,7 +77,7 @@ test "the text of each emphasis meets its target on every kind, in every scheme"
     }
 }
 
-test "chrome is the page's color, and alternate rows lie between surface and its text, less than a step from surface" {
+test "chrome is the page's color, and alternate rows lie between surface and its text, near surface" {
     for (every_scheme) |scheme| {
         const tokens = resolvedIn(scheme);
         const idle = tokens.colors.get(.idle);
@@ -87,9 +87,19 @@ test "chrome is the page's color, and alternate rows lie between surface and its
         const text = lightnessOf(idle.get(.on_surface));
         const toward_text = (text - surface) * (alternate - surface);
         try testing.expect(toward_text > 0);
-        try testing.expect(@abs(alternate - surface) < 0.03);
+        try testing.expect(@abs(alternate - surface) < 0.06);
         try testing.expect(@abs(alternate - surface) > 0.008);
     }
+}
+
+fn alternateRowsRatioIn(scheme: zui_design.Scheme) f32 {
+    const idle = resolvedIn(scheme).colors.get(.idle);
+    return zui_design.Contrast.of(idle.get(.surface_alternate), idle.get(.surface)).ratio;
+}
+
+test "alternate rows stand at least as far from surface at high contrast as at normal, where black would hide a small step" {
+    try testing.expect(alternateRowsRatioIn(.light_high_contrast) >= alternateRowsRatioIn(.light));
+    try testing.expect(alternateRowsRatioIn(.dark_high_contrast) >= alternateRowsRatioIn(.dark));
 }
 
 test "an application's part reads a kind no role names, tinted by its category" {
