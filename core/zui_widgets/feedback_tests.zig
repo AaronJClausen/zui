@@ -83,6 +83,10 @@ fn reducedMotion(driver: anytype, app: anytype, comptime declare: anytype) !void
 
 const waitFor = zui_testing.frame_queries.waitFor;
 
+fn moveTo(driver: anytype, app: anytype, comptime declare: anytype, position: [2]f32) !*const @TypeOf(driver.ui.*).Frame {
+    return driver.frame(app, declare, &.{.{ .pointer_move = .{ .pointer = zui_testing.frame_queries.mouse(driver, position) } }});
+}
+
 fn centerOf(rect: zui.Rect) [2]f32 {
     return .{ rect.x + rect.width / 2, rect.y + rect.height / 2 };
 }
@@ -804,6 +808,146 @@ fn auditGlance(comptime Component: type, permutation: zui_design.Permutation, pr
     const findings = zui_design.audit(frame, options, &room);
     for (findings.slice()) |finding| std.debug.print("{s} {d} {any}: element {?d} {any}\n", .{ @typeName(Component), permutation.preview, permutation.axes, finding.element, finding.measured });
     try testing.expectEqual(0, findings.slice().len + findings.dropped);
+}
+
+const Toasts = struct {
+    const id: zui.Id = .of("notices");
+    const page: zui.Id = .of("page");
+    storage: [3]zui_widgets.ToastEntry = undefined,
+    queue: zui_widgets.ToastQueue = undefined,
+    width: zui_widgets.ToastStackWidth = .widest,
+    chosen: ?u32 = null,
+
+    fn init(app: *Toasts, messages: []const []const u8) void {
+        app.queue = .init(&app.storage);
+        for (messages, 0..) |message, tag| _ = app.queue.push(.{ .message = message, .action = "View", .tag = @intCast(tag) });
+    }
+
+    fn declare(app: *Toasts, ui: *Ui) void {
+        ui.open(.{ .layout = .{ .sizing = .grow_both } });
+        _ = widgets.button(ui, page, "Page", .{});
+        ui.close();
+        if (widgets.toastsWith(ui, id, &app.queue, .{ .width = app.width })) |tag| app.chosen = tag;
+    }
+
+    fn toast(key: u32) zui.Id {
+        return id.indexedChild("toast", key);
+    }
+
+    fn rects(frame: anytype) ![3]zui.Rect {
+        var found: [3]zui.Rect = undefined;
+        for (&found, 0..) |*rect, key| rect.* = frame.rectOf(toast(@intCast(key))) orelse return error.TestUnexpectedResult;
+        return found;
+    }
+};
+
+const toast_messages = [_][]const u8{ "Saved", "Lisbon cabin saved for three nights in May", "Porto loft saved" };
+
+fn expectTucked(found: [3]zui.Rect) !void {
+    const gap = widgets.skin.zuiStyle(.toast_stack, .idle, &.{}).gap;
+    for (found[0..2], found[1..]) |behind, in_front| try testing.expectApproxEqAbs(gap, (in_front.y + in_front.height) - (behind.y + behind.height), 0.01);
+}
+
+fn expectSpread(found: [3]zui.Rect) !void {
+    const gap = widgets.skin.zuiStyle(.toast_stack, .idle, &.{}).gap;
+    for (found[0..2], found[1..]) |behind, in_front| try testing.expectApproxEqAbs(gap, in_front.y - (behind.y + behind.height), 0.01);
+}
+
+fn settle(driver: anytype, app: *Toasts) !*const Ui.Frame {
+    var frame = try driver.frame(app, Toasts.declare, &.{});
+    for (0..90) |_| frame = try driver.frame(app, Toasts.declare, &.{});
+    return frame;
+}
+
+test "stacked toasts of different message lengths share the widest one's width, or a toast's greatest width whatever their content" {
+    var fixture: Fixture(Ui) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    var app: Toasts = .{};
+    app.init(&toast_messages);
+    try reducedMotion(driver, &app, Toasts.declare);
+    var frame = try driver.frame(&app, Toasts.declare, &.{});
+    var found = try Toasts.rects(frame);
+    const greatest = widgets.skin.zuiStyle(.toast, .idle, &.{}).size[0];
+    for (found[1..]) |rect| try testing.expectEqual(found[0].width, rect.width);
+    try testing.expect(found[0].width < greatest);
+    const one_line = textCommand(frame, toast_messages[0]).?.bounds.height;
+    for (toast_messages[1..]) |message| try testing.expectEqual(one_line, textCommand(frame, message).?.bounds.height);
+    const widest_message = textCommand(frame, toast_messages[1]).?.bounds;
+    const widest_action = frame.rectOf(Toasts.toast(1).child("action")).?;
+    try testing.expect(widest_message.x + widest_message.width <= widest_action.x + 0.01);
+    try testing.expect(widest_action.x + widest_action.width <= found[1].x + found[1].width + 0.01);
+
+    app.width = .fixed;
+    frame = try driver.frame(&app, Toasts.declare, &.{});
+    found = try Toasts.rects(frame);
+    for (found) |rect| try testing.expectEqual(greatest, rect.width);
+    const short_action = frame.rectOf(Toasts.toast(0).child("action")).?;
+    const look = widgets.skin.zuiStyle(.toast, .idle, &.{});
+    try testing.expectApproxEqAbs(found[0].x + found[0].width - look.padding.right, short_action.x + short_action.width, 0.01);
+}
+
+test "hovering the stack spreads its toasts, each shown and hit where drawn, and leaving it settles them on the design's motion" {
+    var fixture: Fixture(Ui) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    var app: Toasts = .{};
+    app.init(&toast_messages);
+    var frame = try settle(driver, &app);
+    try expectTucked(try Toasts.rects(frame));
+
+    frame = try driver.hover(&app, Toasts.declare, Toasts.toast(2));
+    try expectTucked(try Toasts.rects(frame));
+    frame = try settle(driver, &app);
+    const spread = try Toasts.rects(frame);
+    try expectSpread(spread);
+    for (toast_messages) |message| try testing.expect(textCommand(frame, message) != null);
+    var actions_drawn: usize = 0;
+    for (frame.commands()) |command| {
+        if (command.payload == .text and std.mem.eql(u8, command.payload.text.content, "View")) actions_drawn += 1;
+    }
+    try testing.expectEqual(3, actions_drawn);
+    for (0..3) |key| {
+        const action = Toasts.toast(@intCast(key)).child("action");
+        _ = try driver.hover(&app, Toasts.declare, action);
+        try testing.expect(fixture.ui.hovered(action));
+    }
+
+    const gap_between = [2]f32{ spread[1].x + spread[1].width / 2, spread[1].y + spread[1].height + 0.5 };
+    frame = try moveTo(driver, &app, Toasts.declare, gap_between);
+    frame = try settle(driver, &app);
+    try expectSpread(try Toasts.rects(frame));
+
+    frame = try moveTo(driver, &app, Toasts.declare, .{ 10, 10 });
+    try testing.expectApproxEqAbs(spread[0].y, (try Toasts.rects(frame))[0].y, 0.01);
+    frame = try settle(driver, &app);
+    const tucked = try Toasts.rects(frame);
+    try expectTucked(tucked);
+    try testing.expect(tucked[0].y > spread[0].y);
+
+    _ = try driver.hover(&app, Toasts.declare, Toasts.toast(2));
+    _ = try settle(driver, &app);
+    _ = try driver.click(&app, Toasts.declare, Toasts.toast(0).child("action"));
+    try testing.expectEqual(@as(?u32, 0), app.chosen);
+}
+
+test "focus on a toast's action spreads the stack, and under reduced motion it spreads and settles at once" {
+    var fixture: Fixture(Ui) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    var app: Toasts = .{};
+    app.init(&toast_messages);
+    try reducedMotion(driver, &app, Toasts.declare);
+    _ = try driver.frame(&app, Toasts.declare, &.{});
+    _ = try driver.focus(&app, Toasts.declare, Toasts.toast(2).child("action"));
+    var frame = try driver.frame(&app, Toasts.declare, &.{});
+    try expectSpread(try Toasts.rects(frame));
+    _ = try driver.focus(&app, Toasts.declare, Toasts.page);
+    frame = try driver.frame(&app, Toasts.declare, &.{});
+    try expectTucked(try Toasts.rects(frame));
 }
 
 test "every feedback and media component's glance permutations audit clean" {

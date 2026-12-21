@@ -3150,6 +3150,10 @@ pub const Placement = enum { below, above, leading, trailing };
 
 pub const ToastTone = enum { neutral, success, danger };
 
+/// How wide a stack of toasts is: as wide as its widest toast's content,
+/// or as wide as a toast may be, whatever its content.
+pub const ToastStackWidth = enum { widest, fixed };
+
 /// How a banner stands out: `info` in the accent's container, the rest in
 /// their status containers.
 pub const BannerTone = enum {
@@ -3613,13 +3617,24 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
         /// counting it in `Diagnostics.missing_icons`.
         pub fn icon(self: Self, ui: *Ui, name: zui.design.Icon, look: SkinStyle) void {
             if (self.iconGlyph(name)) |glyph| {
-                var icon_style = singleLine(look.text);
-                icon_style.font = fontOf(glyph.font);
-                if (look.size[0] > 0) icon_style.size = look.size[0];
-                ui.text(glyph.utf8(), icon_style);
+                ui.text(glyph.utf8(), glyphStyle(glyph, look));
             } else if (look.glyph.len != 0) {
                 ui.text(look.glyph, singleLine(look.text));
             } else ui.countMissingIcon();
+        }
+
+        /// How wide `icon` draws, or null where it draws nothing.
+        fn iconWidth(self: Self, ui: *Ui, name: zui.design.Icon, look: SkinStyle) ?f32 {
+            if (self.iconGlyph(name)) |glyph| return ui.measureText(glyph.utf8(), glyphStyle(glyph, look))[0];
+            if (look.glyph.len != 0) return ui.measureText(look.glyph, singleLine(look.text))[0];
+            return null;
+        }
+
+        fn glyphStyle(glyph: zui.design.IconGlyph, look: SkinStyle) TextStyle {
+            var icon_style = singleLine(look.text);
+            icon_style.font = fontOf(glyph.font);
+            if (look.size[0] > 0) icon_style.size = look.size[0];
+            return icon_style;
         }
 
         fn iconGlyph(self: Self, name: zui.design.Icon) ?zui.design.IconGlyph {
@@ -6631,6 +6646,11 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             ui.close();
         }
 
+        pub const ToastsOptions = struct {
+            /// How wide every toast of the stack is, the same for each.
+            width: ToastStackWidth = .widest,
+        };
+
         /// The toasts of `queue`, each leaving after a few seconds; returns the
         /// `tag` of the toast whose action was chosen this frame.
         ///
@@ -6638,6 +6658,15 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
         /// if (widgets.toasts(ui, .of("notices"), &app.notices)) |booking_id| app.undoBooking(booking_id);
         /// ```
         pub fn toasts(self: Self, ui: *Ui, id: zui.Id, queue: *ToastQueue) ?u32 {
+            return self.toastsWith(ui, id, queue, .{});
+        }
+
+        /// `toasts`, with the stack's width chosen by `options`.
+        ///
+        /// ```zig
+        /// _ = widgets.toastsWith(ui, .of("notices"), &app.notices, .{ .width = .fixed });
+        /// ```
+        pub fn toastsWith(self: Self, ui: *Ui, id: zui.Id, queue: *ToastQueue, options: ToastsOptions) ?u32 {
             var index: usize = 0;
             while (index < queue.len) {
                 if (queue.entries[index].leaving) queue.remove(index) else index += 1;
@@ -6652,7 +6681,8 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             }
 
             const now = ui.now();
-            var held = false;
+            const spread_area_id = id.child("spread_area");
+            var held = ui.hovered(spread_area_id);
             for (queue.entries[0..@min(queue.len, toasts_shown_most)]) |*entry| {
                 const toast_id = id.indexedChild("toast", entry.key);
                 if (ui.hovered(toast_id) or ui.focused(toast_id.child("action"))) held = true;
@@ -6671,16 +6701,52 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
 
             const shown_count = @min(queue.len, toasts_shown_most);
             if (shown_count == 0) return chosen;
+            const shown = queue.entries[0..shown_count];
             const stack = self.style(ui, .toast_stack, .idle);
-            for (queue.entries[0..shown_count], 0..) |*entry, position| {
+            const look = self.style(ui, .toast, .idle);
+            const width = self.toastStackWidth(ui, shown, look, options.width);
+            const spread: f32 = if (shown_count > 1) std.math.clamp(animate(ui, id.child("spread"), f32, if (held) 1 else 0, look.motion), 0, 1) else 0;
+
+            var rises: [toasts_shown_most]f32 = undefined;
+            var spread_rise: f32 = 0;
+            var spread_height: f32 = 0;
+            var position = shown_count;
+            while (position > 0) {
+                position -= 1;
+                const tucked_rise = @as(f32, @floatFromInt(shown_count - 1 - position)) * stack.gap;
+                rises[position] = tucked_rise + spread * (spread_rise - tucked_rise);
+                if (spread == 0) continue;
+                const height = if (ui.rectOf(id.indexedChild("toast", shown[position].key))) |rect| rect.height else height: {
+                    ui.requestFrame();
+                    break :height 0;
+                };
+                spread_rise += height + stack.gap;
+                spread_height = @max(spread_height, rises[position] + height);
+            }
+            if (spread > 0) ui.box(.{
+                .id = spread_area_id,
+                .interactive = true,
+                .floating = .{ .attach_to = .root, .anchor = .bottom_center, .attach_point = .bottom_center, .offset = .{ 0, -stack.padding.bottom }, .z = stack.layer, .stack = .frame },
+                .layout = .{ .sizing = .{ .width = .fixed(width), .height = .fixed(spread_height) } },
+            });
+
+            for (shown, 0..) |*entry, shown_position| {
                 const opening = !entry.shown;
                 if (opening) {
                     entry.shown = true;
                     entry.deadline = now.addSeconds(toast_seconds);
                 }
                 if (!entry.paused and !entry.leaving) ui.requestFrameAt(entry.deadline);
-                const z = stack.layer + @as(i16, @intCast(position));
-                self.declareToast(ui, id.indexedChild("toast", entry.key), entry, shown_count - 1 - position, stack, z, opening);
+                const depth: f32 = @floatFromInt(shown_count - 1 - shown_position);
+                const scale = if (Ui.draws_transforms) std.math.pow(f32, look.scale, depth * (1 - spread)) else 1;
+                self.declareToast(ui, id.indexedChild("toast", entry.key), entry, .{
+                    .look = look,
+                    .z = stack.layer + @as(i16, @intCast(shown_position)),
+                    .width = width,
+                    .rise = stack.padding.bottom + rises[shown_position],
+                    .scale = scale,
+                    .opening = opening,
+                });
             }
             return chosen;
         }
@@ -6690,13 +6756,43 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             ui.requestFrame();
         }
 
-        fn declareToast(self: Self, ui: *Ui, toast_id: zui.Id, entry: *const ToastEntry, behind: usize, stack: SkinStyle, z: i16, opening: bool) void {
-            const look = self.style(ui, .toast, .idle);
-            const risen = entrance(ui, toast_id.child("enter"), opening, look.motion);
-            const depth: f32 = @floatFromInt(behind);
-            const scale = if (Ui.draws_transforms) std.math.pow(f32, look.scale, depth) else 1;
-            const effects = overlayEffects(look, scale, .{ 0.5, 0 });
-            const viewport = ui.viewport();
+        fn toastStackWidth(self: Self, ui: *Ui, shown: []const ToastEntry, look: SkinStyle, mode: ToastStackWidth) f32 {
+            const room = @min(look.size[0], @max(ui.viewport()[0] - 2 * viewport_margin, 0));
+            if (mode == .fixed) return room;
+            const action_text = singleLine(self.style(ui, .toast_action, .idle).text);
+            var widest: f32 = 0;
+            for (shown) |*entry| {
+                var content = look.padding.total(.x) + ui.measureText(entry.message(), look.text)[0];
+                const tone_icon, const tone_part = toastToneIcon(entry.tone);
+                if (self.iconWidth(ui, tone_icon, self.style(ui, tone_part, .idle))) |icon_width| content += look.gap + icon_width;
+                if (entry.action_len != 0) content += look.gap + ui.measureText(entry.action(), action_text)[0];
+                widest = @max(widest, content);
+            }
+            return @min(room, @ceil(widest));
+        }
+
+        fn toastToneIcon(tone: ToastTone) struct { zui.design.Icon, Part } {
+            return switch (tone) {
+                .neutral => .{ .info, .toast_icon },
+                .success => .{ .success, .toast_icon_success },
+                .danger => .{ .danger, .toast_icon_danger },
+            };
+        }
+
+        const ToastPlacement = struct {
+            look: SkinStyle,
+            z: i16,
+            width: f32,
+            /// From the window's bottom edge to the toast's, before it has risen in.
+            rise: f32,
+            scale: f32,
+            opening: bool,
+        };
+
+        fn declareToast(self: Self, ui: *Ui, toast_id: zui.Id, entry: *const ToastEntry, placement: ToastPlacement) void {
+            const look = placement.look;
+            const risen = entrance(ui, toast_id.child("enter"), placement.opening, look.motion);
+            const effects = overlayEffects(look, placement.scale, .{ 0.5, 0 });
             ui.open(.{
                 .id = toast_id,
                 .interactive = true,
@@ -6705,27 +6801,25 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                     .attach_to = .root,
                     .anchor = .bottom_center,
                     .attach_point = .bottom_center,
-                    .offset = .{ 0, (1 - risen) * toast_enter_slide - stack.padding.bottom - depth * stack.gap },
-                    .z = z,
+                    .offset = .{ 0, (1 - risen) * toast_enter_slide - placement.rise },
+                    .z = placement.z,
                     .stack = .frame,
                 },
                 .decoration = overlayDecorationOf(look),
                 .effects = effectsOrNull(&effects),
                 .exit = look.exit,
                 .layout = .{
-                    .sizing = .{ .width = .fitBetween(0, @min(look.size[0], @max(viewport[0] - 2 * viewport_margin, 0))) },
+                    .sizing = .{ .width = .fixed(placement.width) },
                     .padding = look.padding,
                     .child_gap = look.gap,
                     .child_alignment = .{ .y = .center },
                 },
             });
-            const tone_icon: zui.design.Icon, const tone_part: Part = switch (entry.tone) {
-                .neutral => .{ .info, .toast_icon },
-                .success => .{ .success, .toast_icon_success },
-                .danger => .{ .danger, .toast_icon_danger },
-            };
+            const tone_icon, const tone_part = toastToneIcon(entry.tone);
             self.icon(ui, tone_icon, self.style(ui, tone_part, .idle));
+            ui.open(.{ .layout = .{ .sizing = .{ .width = .grow } } });
             ui.text(entry.message(), look.text);
+            ui.close();
             if (entry.action_len != 0) self.toastAction(ui, toast_id.child("action"), entry.action());
             ui.close();
         }
@@ -8250,13 +8344,14 @@ pub const previews = struct {
     };
 
     pub const Toasts = struct {
-        pub const Content = struct { message: []const u8, action: []const u8 = "", tone: ToastTone = .neutral, stacked: bool = false };
+        pub const Content = struct { message: []const u8, action: []const u8 = "", tone: ToastTone = .neutral, stacked: bool = false, width: ToastStackWidth = .widest };
 
         pub const zuiPreviews = .{
             .neutral = Content{ .message = "Link copied" },
             .undo = Content{ .message = "Booking confirmed for three nights", .action = "Undo", .tone = .success },
             .failed = Content{ .message = "Could not reach the server", .action = "Retry", .tone = .danger },
             .stacked = Content{ .message = "Two cabins saved", .action = "View", .stacked = true },
+            .stacked_fixed_width = Content{ .message = "Two cabins saved", .action = "View", .stacked = true, .width = .fixed },
         };
 
         pub fn declare(widgets: anytype, ui: anytype, content: Content) void {
@@ -8267,7 +8362,7 @@ pub const previews = struct {
                 _ = queue.push(.{ .message = "Porto loft saved" });
             }
             _ = queue.push(.{ .message = content.message, .action = content.action, .tone = content.tone });
-            _ = widgets.toasts(ui, .of("preview.toasts"), &queue);
+            _ = widgets.toastsWith(ui, .of("preview.toasts"), &queue, .{ .width = content.width });
         }
     };
 

@@ -46,4 +46,20 @@ say that more is waiting, so their own widths tell the reader nothing.
 
 **Spec.** §19.2.
 
-**Status.** Not started.
+**Status.** Built: `toastsWith` and `ToastsOptions.width`
+(`ToastStackWidth`: `.widest`, the default, measured in the same frame
+from each shown toast's icon, message and action; or `.fixed`, the
+toast's `size[0]` within the viewport), each toast fixed at the stack's
+width with its action at the trailing end; `toasts` keeps its signature
+and takes the defaults. Hovering a toast or the area the spread stack
+covers, or focus on a toast's action, springs the stack open on the
+toast's motion (at once under reduced motion): each toast behind rises
+by the heights of those in front plus the stack's `gap`, at full scale,
+and settles back when the pointer leaves. Pinned by three tests in
+`core/zui_widgets/feedback_tests.zig` (one width in both modes; hover
+spreads, every message and action drawn and hit where drawn, leaving
+settles; focus spreads, reduced motion at once). The preview `Toasts`
+gains `stacked_fixed_width` beside `stacked`. Waiting on the owner: the
+`Toasts` `stacked` and `stacked_fixed_width` permutations in both modes,
+and which width is the default (`.widest` for now). `counts` is left to
+the orchestrator.
