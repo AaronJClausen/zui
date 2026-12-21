@@ -171,7 +171,7 @@ last package has landed.
 | `16-defects:64-gpu-test-support` | `gpu/`, `gpu/gl/`, `gpu/vulkan/`, `gpu/direct3d/`, `CLAUDE.md` | `16-defects:63-gpu-contract-checks` | waiting on Windows: `conformance` in `gpu/direct3d/` and Vulkan's Win32 window |
 | `16-defects:70-host-shared-rules` | `hosts/native/` | | waiting on Windows: `zig build test` in `hosts/native/` there, for the shared visibility and chrome-region rules |
 | `16-defects:78-direct3d-materials` | `renderers/gpu/`, `gpu/direct3d/` | | waiting on Windows: the run of the material on Direct3D 12 |
-| `11-polish:72-surface-kinds` | `core/src/design.zig`, `core/zui_design/`, `core/zui_widgets/`, `core/zui_widgets_data/`, `apps/tour/` | `11-polish:66-colors-from-bases` | in progress: the owner accepted 15 of 16 permutations; next, alternate rows that show in the dark high-contrast table, flagged |
+| `11-polish:72-surface-kinds` | `core/src/design.zig`, `core/zui_design/`, `core/zui_widgets/`, `core/zui_widgets_data/`, `apps/tour/` | `11-polish:66-colors-from-bases` | waiting on the owner: alternate rows now show at dark high contrast; `Table/alternate_rows` judged again |
 | `17-draw:05-renderers-on-draw` | `renderers/`, `hosts/` | `17-draw:04-conformance-on-the-reference` | waiting on Windows: the tour and the test card to run there in a window on the GPU renderer; all else done |
 | `26-profile:05-analyzer` | `profile/` | `26-profile:03-io-and-waits`, `26-profile:04-counters-and-sampling` | waiting on `26-profile:08-startup-and-close`: built, but for the slow close |
 | `11-polish:101-corner-system` | `SPEC.md`, `core/src/`, `core/zui_design/`, `draw/`, `themes/` | | open decision 12: its first slice, discovery planned outside this repository, lays out the options; then the owner's choice |

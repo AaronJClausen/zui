@@ -7752,7 +7752,9 @@ pub const SurfaceKind = union(enum) {
   is `background`'s color while the material is opaque and nothing is
   pinned. `surface_alternate` is a list's or a table's alternate rows,
   half a step from `surface` toward its text, less than the step between
-  two depths. `on_surface` and `on_surface_muted` are checked on both.
+  two depths; at high contrast it stands at least as far from `surface`
+  as at normal contrast, so the rows still show on black. `on_surface`
+  and `on_surface_muted` are checked on both.
 
 - **A kind no role names.** `Tokens.kinds` holds each kind's idle color
   and its text of each emphasis, resolved with the rest, so a part of an
