@@ -3924,11 +3924,17 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             /// Text at the field's end, such as a unit.
             trailing: []const u8 = "",
             /// Chooses the on-screen keyboard; `password` and `pin` hide the
-            /// text from the input method.
+            /// text from the input method, draw `mask` in its place and give
+            /// assistive technology no value.
             purpose: zui.TextPurpose = .text,
+            /// Drawn once for each character of a concealed field.
+            mask: []const u8 = default_mask,
             disabled: bool = false,
             width: zui.Sizing = .grow,
         };
+
+        const default_mask = "•";
+        const masked_run_bytes = 96;
 
         pub const TextFieldResult = struct {
             changed: bool = false,
@@ -3970,6 +3976,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 .leading_icon = options.leading_icon,
                 .trailing = options.trailing,
                 .purpose = options.purpose,
+                .mask = options.mask,
                 .disabled = options.disabled,
                 .width = if (framed) .grow else options.width,
             });
@@ -3998,6 +4005,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             shortcut: []const u8 = "",
             clearable: bool = false,
             purpose: zui.TextPurpose = .text,
+            mask: []const u8 = default_mask,
             disabled: bool,
             width: zui.Sizing,
         };
@@ -4014,6 +4022,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 ui.requestFocus(id);
             }
             const text_style = singleLine(field.text);
+            const mask: ?[]const u8 = if (options.purpose == .password or options.purpose == .pin) options.mask else null;
             const scroll_id = id.child("scroll");
             const caret = ui.state(id, Caret);
             const focused = ui.focused(id) and !options.disabled;
@@ -4025,7 +4034,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             caret.was_focused = focused;
 
             if (!options.disabled and pointerActivated(ui, id)) if (ui.pointerLocal(scroll_id)) |local| {
-                position = nearestCharacterBoundary(ui, text.slice(), text_style, local[0] + ui.scrollOffset(scroll_id)[0]);
+                position = nearestCharacterBoundary(ui, text.slice(), mask, text_style, local[0] + ui.scrollOffset(scroll_id)[0]);
                 moved_itself = true;
             };
 
@@ -4087,8 +4096,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             const before = text.slice()[0..shown.before_end];
             const after = text.slice()[shown.after_start..];
             if (focused) if (ui.rectOf(scroll_id)) |visible| {
-                var caret_left = if (before.len == 0) 0 else ui.measureText(before, text_style)[0];
-                if (shown.composed_before.len != 0) caret_left += ui.measureText(shown.composed_before, text_style)[0];
+                const caret_left = shownWidth(ui, before, mask, text_style) + shownWidth(ui, shown.composed_before, mask, text_style);
                 const caret_right = caret_left + caret_look.size[0];
                 var offset = ui.scrollOffset(scroll_id);
                 if (caret_left < offset[0]) offset[0] = caret_left;
@@ -4101,7 +4109,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 .focusable = true,
                 .disabled = options.disabled,
                 .cursor = if (options.disabled) null else .text,
-                .semantics = .{ .role = .text_field, .label = if (options.label.len != 0) options.label else options.placeholder, .value = .{ .text = text.slice() } },
+                .semantics = .{ .role = .text_field, .label = if (options.label.len != 0) options.label else options.placeholder, .value = if (mask == null) .{ .text = text.slice() } else .none },
                 .decoration = decorationOf(Ui, field, ui.focused(id)),
                 .layout = .{
                     .sizing = .{ .width = options.width, .height = .fixed(field.size[1]) },
@@ -4120,8 +4128,8 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             if (text.len == 0 and !focused) {
                 if (placeholder_visible) ui.text(options.placeholder, singleLine(self.style(ui, .text_field_placeholder, state).text));
             } else {
-                if (before.len != 0) ui.text(before, text_style);
-                composedText(ui, id.child("composed before"), shown.composed_before, text_style);
+                shownText(ui, before, mask, text_style);
+                composedText(ui, id.child("composed before"), shown.composed_before, mask, text_style);
                 ui.box(.{
                     .id = id.child("caret"),
                     .floating = if (placeholder_visible) .{ .anchor = .center_left, .attach_point = .center_left, .capture = false } else null,
@@ -4130,8 +4138,8 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                     },
                     .layout = .{ .sizing = .{ .width = .fixed(caret_look.size[0]), .height = .fixed(text_style.size) } },
                 });
-                composedText(ui, id.child("composed after"), shown.composed_after, text_style);
-                if (after.len != 0) ui.text(after, text_style);
+                composedText(ui, id.child("composed after"), shown.composed_after, mask, text_style);
+                shownText(ui, after, mask, text_style);
                 if (placeholder_visible) ui.text(options.placeholder, singleLine(self.style(ui, .text_field_placeholder, state).text));
             }
             ui.close();
@@ -4209,20 +4217,48 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             return .{ .before_end = before_end, .composed_before = preedit.text[0..split], .composed_after = preedit.text[split..], .after_start = after_start };
         }
 
-        fn composedText(ui: *Ui, id: zui.Id, composed: []const u8, text_style: TextStyle) void {
+        fn composedText(ui: *Ui, id: zui.Id, composed: []const u8, mask: ?[]const u8, text_style: TextStyle) void {
             if (composed.len == 0) return;
             ui.open(.{ .id = id, .decoration = .{ .border = .{ .color = text_style.color, .widths = .{ .bottom = 1 } } } });
-            ui.text(composed, text_style);
+            shownText(ui, composed, mask, text_style);
             ui.close();
         }
 
-        fn nearestCharacterBoundary(ui: *Ui, text: []const u8, text_style: TextStyle, x: f32) usize {
+        /// Draws `text`, or one `mask` for each of its characters, in runs
+        /// laid side by side.
+        fn shownText(ui: *Ui, text: []const u8, mask: ?[]const u8, text_style: TextStyle) void {
+            if (text.len == 0) return;
+            const shown_mask = mask orelse return ui.text(text, text_style);
+            if (shown_mask.len == 0) return;
+            if (shown_mask.len > masked_run_bytes) {
+                for (0..characterCount(text)) |_| ui.text(shown_mask, text_style);
+                return;
+            }
+            var run: [masked_run_bytes]u8 = undefined;
+            const masks_per_run = masked_run_bytes / shown_mask.len;
+            var remaining = characterCount(text);
+            while (remaining != 0) {
+                const count = @min(remaining, masks_per_run);
+                for (0..count) |index| @memcpy(run[index * shown_mask.len ..][0..shown_mask.len], shown_mask);
+                ui.text(run[0 .. count * shown_mask.len], text_style);
+                remaining -= count;
+            }
+        }
+
+        fn shownWidth(ui: *Ui, text: []const u8, mask: ?[]const u8, text_style: TextStyle) f32 {
+            if (text.len == 0) return 0;
+            const shown_mask = mask orelse return ui.measureText(text, text_style)[0];
+            if (shown_mask.len == 0) return 0;
+            return @as(f32, @floatFromInt(characterCount(text))) * ui.measureText(shown_mask, text_style)[0];
+        }
+
+        fn nearestCharacterBoundary(ui: *Ui, text: []const u8, mask: ?[]const u8, text_style: TextStyle, x: f32) usize {
             var nearest: usize = 0;
             var nearest_distance = @abs(x);
             var boundary: usize = 0;
             while (boundary < text.len) {
                 boundary = nextBoundary(text, boundary);
-                const width = ui.measureText(text[0..boundary], text_style)[0];
+                const width = shownWidth(ui, text[0..boundary], mask, text_style);
                 const distance = @abs(width - x);
                 if (distance < nearest_distance) {
                     nearest = boundary;
@@ -8465,6 +8501,14 @@ fn floatToNumber(comptime Number: type, float: f64) Number {
         .float => @floatCast(float),
         else => comptime unreachable,
     };
+}
+
+fn characterCount(text: []const u8) usize {
+    var count: usize = 0;
+    for (text) |byte| {
+        if (!isContinuationByte(byte)) count += 1;
+    }
+    return count;
 }
 
 fn isContinuationByte(byte: u8) bool {

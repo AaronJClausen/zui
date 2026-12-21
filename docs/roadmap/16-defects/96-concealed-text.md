@@ -30,14 +30,30 @@ rebuilt a web page's animated sign-in in zui
 
 **Done when.**
 
-- [ ] a password field drawn after typing "hunter2" contains no glyph of
+- [x] a password field drawn after typing "hunter2" contains no glyph of
   that text in its commands, and seven mask glyphs, in a test
-- [ ] the caret after a click between the third and fourth mask is at
+- [x] the caret after a click between the third and fourth mask is at
   byte 3, and Backspace removes the third character
-- [ ] copy is refused and the semantics carry no value
+- [x] copy is refused and the semantics carry no value
 
 **Waits for** nothing.
 
 **Spec.** §16.2, §19.2.
 
-**Status.** Not started.
+**Status.** Done. A `password` or `pin` `textField` draws one mask for
+each character of its text and of a composition, in runs of up to 96
+bytes laid side by side, so no buffer limits the length; the caret, the
+scroll and a click measure the masked run while editing works on the
+real text. The mask is the field's option `mask`, `•` by default: the
+design has no glyph tokens, so it is not the design's. Characters are
+code points, as the field's editing is; core has no grapheme
+segmentation. The field's semantics give no value; `state.concealed` is
+not reported, since core's `SemanticState` has no such field yet. The
+field has no copy or cut of its own, so Ctrl+C and Ctrl+X do nothing,
+and the input method gets no surrounding text. No reveal option: the
+design offers no reveal button. Pinned in
+`core/zui_widgets/inputs_tests.zig` by "a password field draws one mask
+for each character typed and none of the text", "a click between masks
+puts a password field's caret at that character, and Backspace removes
+the one before it" and "a password field refuses copy and gives
+assistive technology and the input method none of its text".

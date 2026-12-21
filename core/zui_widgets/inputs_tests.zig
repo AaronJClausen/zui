@@ -591,6 +591,90 @@ test "a text field draws its leading icon before the text and its trailing text 
     try testing.expectApproxEqAbs(weight_field.x + weight_field.width - icon_tokens.space(.m), unit.bounds.x + unit.bounds.width, 0.5);
 }
 
+const SignIn = struct {
+    const password: zui.Id = .of("password");
+    const typed = "hunter2";
+    const mask = "•";
+    password_bytes: [32]u8 = undefined,
+    password_text: zui_widgets.EditableText = undefined,
+
+    fn init(app: *SignIn) void {
+        app.password_text = .init(&app.password_bytes, "");
+    }
+
+    fn declare(app: *SignIn, ui: *Ui) void {
+        ui.open(.{ .layout = .{ .sizing = .{ .width = .fixed(400) } } });
+        _ = widgets.textField(ui, password, &app.password_text, .{ .label = "Password", .purpose = .password });
+        ui.close();
+    }
+
+    fn typeIn(app: *SignIn, driver: *zui_testing.Driver(Ui)) !*const Ui.Frame {
+        _ = try driver.frame(app, declare, &.{});
+        _ = try driver.focus(app, declare, password);
+        return driver.typeText(app, declare, typed);
+    }
+
+    fn masksDrawn(frame: *const Ui.Frame) usize {
+        var count: usize = 0;
+        for (frame.commands()) |command| {
+            if (command.payload == .text) count += std.mem.count(u8, command.payload.text.content, mask);
+        }
+        return count;
+    }
+
+    fn anyTypedCharacterDrawn(frame: *const Ui.Frame) bool {
+        for (frame.commands()) |command| {
+            if (command.payload == .text and std.mem.indexOfAny(u8, command.payload.text.content, typed) != null) return true;
+        }
+        return false;
+    }
+};
+
+test "a password field draws one mask for each character typed and none of the text" {
+    var fixture: Fixture(Ui) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    var app: SignIn = .{};
+    app.init();
+    const frame = try app.typeIn(&fixture.driver);
+    try testing.expectEqualStrings(SignIn.typed, app.password_text.slice());
+    try testing.expectEqual(7, SignIn.masksDrawn(frame));
+    try testing.expect(!SignIn.anyTypedCharacterDrawn(frame));
+}
+
+test "a click between masks puts a password field's caret at that character, and Backspace removes the one before it" {
+    var fixture: Fixture(Ui) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    var app: SignIn = .{};
+    app.init();
+    const typed_frame = try app.typeIn(&fixture.driver);
+    const masks = textCommand(typed_frame, SignIn.mask ** 7) orelse return error.NoMasks;
+    const mask_width = masks.bounds.width / 7;
+    const field = typed_frame.rectOf(SignIn.password).?;
+    const clicked = try fixture.driver.clickAt(&app, SignIn.declare, SignIn.password, .{ (masks.bounds.x + 3 * mask_width + 2 - field.x) / field.width, 0.5 });
+    try testing.expectEqual([2]u32{ 3, 3 }, clicked.requests().text_input.?.selection);
+    _ = try fixture.driver.pressKeys(&app, SignIn.declare, &.{.backspace});
+    try testing.expectEqualStrings("huter2", app.password_text.slice());
+}
+
+test "a password field refuses copy and gives assistive technology and the input method none of its text" {
+    var fixture: Fixture(Ui) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    var app: SignIn = .{};
+    app.init();
+    _ = try app.typeIn(&fixture.driver);
+    fixture.driver.modifiers = .{ .control = true };
+    const frame = try fixture.driver.pressKeys(&app, SignIn.declare, &.{ .c, .x });
+    try testing.expectEqualStrings(SignIn.typed, app.password_text.slice());
+    try testing.expectEqual(0, frame.requests().services.len);
+    const session = frame.requests().text_input.?;
+    try testing.expect(session.hints.concealed);
+    try testing.expectEqualStrings("", session.surrounding);
+    try testing.expectEqual(zui.SemanticValue.none, (try nodeOf(frame, SignIn.password)).value);
+}
+
 const Frequency = struct {
     const id: zui.Id = .of("frequency");
     choice: usize = 1,
