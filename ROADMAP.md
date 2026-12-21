@@ -174,7 +174,7 @@ last package has landed.
 | `11-polish:72-surface-kinds` | `core/src/design.zig`, `core/zui_design/`, `core/zui_widgets/`, `core/zui_widgets_data/`, `apps/tour/` | `11-polish:66-colors-from-bases` | in progress: the owner accepted 15 of 16 permutations; next, alternate rows that show in the dark high-contrast table, flagged |
 | `17-draw:05-renderers-on-draw` | `renderers/`, `hosts/` | `17-draw:04-conformance-on-the-reference` | waiting on Windows: the tour and the test card to run there in a window on the GPU renderer; all else done |
 | `26-profile:05-analyzer` | `profile/` | `26-profile:03-io-and-waits`, `26-profile:04-counters-and-sampling` | waiting on `26-profile:08-startup-and-close`: built, but for the slow close |
-| `11-polish:101-corner-system` | `SPEC.md`, `core/src/`, `core/zui_design/`, `draw/`, `themes/` | | open decision: its first slice, discovery planned outside this repository, lays out the options; then the owner's choice |
+| `11-polish:101-corner-system` | `SPEC.md`, `core/src/`, `core/zui_design/`, `draw/`, `themes/` | | open decision 12: its first slice, discovery planned outside this repository, lays out the options; then the owner's choice |
 | `11-polish:102-overlay-motion-origin` | `core/zui_widgets/` | | |
 | `11-polish:103-overlay-fallback-placement` | `SPEC.md`, `core/zui_widgets/` | | |
 | `16-defects:89-menu-check-marks` | `core/zui_widgets/` | waiting on the owner: built; `Menu`'s `checkable` permutations | waiting on `11-polish:96-icon-font-everywhere`: built; the owner's look at the check icon, which no app draws until the icon font loads |
@@ -218,7 +218,7 @@ last package has landed.
 | `26-profile:08-startup-and-close` | `core/zui_profile/`, `profile/` | `26-profile:05-analyzer`, `19-present:03-hosts-keep-time` | |
 | `19-present:04-loss-and-resize` | `hosts/`, `gpu/`, `core/zui_app/` | `19-present:03-hosts-keep-time` | |
 | `18-gpu:06-vulkan` | `gpu/vulkan/` | `18-gpu:03-direct3d`, `19-present:02-the-app-loop` | in progress: slices 1 to 4, Vulkan 1.3 through `libvulkan.so.1` or `vulkan-1.dll` loaded at run time, offscreen and in Wayland, X11 and Win32 windows, passing the contract's suite and the test card's scenes on NVIDIA, anv and lavapipe on Linux and on NVIDIA on Windows (`conformance` by hand), first in `renderers/gpu`'s `default_backends` on Linux and after Direct3D 12 on Windows, `ZUI_GPU_BACKENDS=vulkan` starting OpenGL and `ZUI_GPU_BACKENDS=direct3d12` Vulkan; waiting on `19-present:04-loss-and-resize` for a lost device recovered |
-| `28-embed:08-memory-on-demand` | `SPEC.md`, `core/src/`, `renderers/`, `hosts/` | | open decision: its first slice lays out the options; then the owner's choice; taken late |
+| `28-embed:08-memory-on-demand` | `SPEC.md`, `core/src/`, `renderers/`, `hosts/` | | open decision 11: its first slice lays out the options; then the owner's choice; taken late |
 | `31-compute:02-adopt-a-device` | `gpu/`, `hosts/native/` | `31-compute:01-in-spec`, `18-gpu:03-direct3d`, `18-gpu:06-vulkan` | |
 | `31-compute:03-gpu-timing` | `gpu/`, `core/zui_profile/` | `31-compute:02-adopt-a-device` | |
 | `31-compute:05-record-into` | `gpu/`, `renderers/`, `core/zui_app/` | `31-compute:02-adopt-a-device` | |

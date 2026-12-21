@@ -224,86 +224,86 @@ item that raised it.
 
 ## Open
 
-Each is planned with its first option. SPEC.md §22 has those that change
-the spec.
+Each keeps its number for good, which items and *Made* cite, and a
+number is never reused. Each is planned with its first option. SPEC.md
+§22 has those that change the spec.
 
-2. **A catalog over the base language** (SPEC.md §22). Read as written,
-   §19.13.1 makes `en-GB` over the base `en` carry every key, while
-   `fr-CA` over `fr` may leave keys out (found by
-   `27-locale:02-catalogs`). Planned: a catalog may leave out what an
-   earlier catalog of its own language in its chain has. The other
-   option keeps §19.13.1 as written. `27-locale:04-pseudo-locale` and
-   any later catalog work take the planned option unless the owner
-   chooses the other.
+- **2. A catalog over the base language** (SPEC.md §22). Read as
+  written, §19.13.1 makes `en-GB` over the base `en` carry every key,
+  while `fr-CA` over `fr` may leave keys out (found by
+  `27-locale:02-catalogs`). Planned: a catalog may leave out what an
+  earlier catalog of its own language in its chain has. The other option
+  keeps §19.13.1 as written. `27-locale:04-pseudo-locale` and any later
+  catalog work take the planned option unless the owner chooses the
+  other.
 
-3. **The bounds of a character, for accessibility** (SPEC.md §22). A
-   platform's text pattern asks for the rectangle of any range of a
-   field's text, which the frame does not carry (found by
-   `20-input:01-contract`). Planned: a host answers a range with its
-   node's bounds, and the caret's rectangle for an empty range at the
-   caret. The other option adds each line's box and byte range to a text
-   node. `23-accessibility:01-semantics` takes the planned option unless
-   a screen reader's checks need the other.
+- **3. The bounds of a character, for accessibility** (SPEC.md §22). A
+  platform's text pattern asks for the rectangle of any range of a
+  field's text, which the frame does not carry (found by
+  `20-input:01-contract`). Planned: a host answers a range with its
+  node's bounds, and the caret's rectangle for an empty range at the
+  caret. The other option adds each line's box and byte range to a text
+  node. `23-accessibility:01-semantics` takes the planned option unless
+  a screen reader's checks need the other.
 
-4. **Offscreen layers and application shading**
-   (`17-draw:19-layers-and-shading`, SPEC.md §22). Planned: one
-   mechanism, an element drawn into a texture at a scale, filtered and
-   composited with an opacity and a blend mode, on which backdrop blur,
-   group opacity and frosted glass are built; materials that may sample
-   a layer and draw above their element's children; blend modes on
-   layers only; no meshes; `Shadow.blur` made CSS's Gaussian, clipped
-   outside its element. To choose with it: the shading language (one
-   portable source compiled at build time, a source per backend, or an
-   expression language in Zig) and whether the CPU reference evaluates a
-   material. The item's first slice lays out the options with their
-   measurements; nothing is built until the owner chooses.
+- **7. Offscreen layers and application shading**
+  (`17-draw:19-layers-and-shading`, SPEC.md §22). Planned: one
+  mechanism, an element drawn into a texture at a scale, filtered and
+  composited with an opacity and a blend mode, on which backdrop blur,
+  group opacity and frosted glass are built; materials that may sample a
+  layer and draw above their element's children; blend modes on layers
+  only; no meshes; `Shadow.blur` made CSS's Gaussian, clipped outside
+  its element. To choose with it: the shading language (one portable
+  source compiled at build time, a source per backend, or an expression
+  language in Zig) and whether the CPU reference evaluates a material.
+  The item's first slice lays out the options with their measurements;
+  nothing is built until the owner chooses.
 
-5. **A producer's kit for CPU streams** (`28-embed:07-cpu-producers`,
-   SPEC.md §22). Planned: after decision 7, scoped to what a CPU
-   producer still needs then: a `zui_async` cell from the frame to a
-   worker, an `std.Io` and a parked pool's `parallelRows` given by
-   `zui_app`, half-float `.cpu` pixels dithered once by the renderer,
-   and the frame's instant in the placement. The other options: now, and
-   each part left to the application. Nothing is built until the owner
-   chooses.
+- **8. A producer's kit for CPU streams** (`28-embed:07-cpu-producers`,
+  SPEC.md §22). Planned: after decision 7, scoped to what a CPU producer
+  still needs then: a `zui_async` cell from the frame to a worker, an
+  `std.Io` and a parked pool's `parallelRows` given by `zui_app`,
+  half-float `.cpu` pixels dithered once by the renderer, and the
+  frame's instant in the placement. The other options: now, and each
+  part left to the application. Nothing is built until the owner
+  chooses.
 
-6. **What a text size means, and families**
-   (`12-font-system:08-sizes-and-families`, SPEC.md §22). Planned: a
-   size is the em, as in CSS and every platform, the type scale
-   re-derived so roles look as before; a `FontId` names a family of
-   faces by weight and style with ordered fallbacks; weights 100 to 900.
-   The other options keep ascent − descent with a conversion or only
-   document it, and keep a face per file. Nothing is built until the
-   owner chooses.
+- **9. What a text size means, and families**
+  (`12-font-system:08-sizes-and-families`, SPEC.md §22). Planned: a size
+  is the em, as in CSS and every platform, the type scale re-derived so
+  roles look as before; a `FontId` names a family of faces by weight and
+  style with ordered fallbacks; weights 100 to 900. The other options
+  keep ascent − descent with a conversion or only document it, and keep
+  a face per file. Nothing is built until the owner chooses.
 
-7. **An application's brand over a design**
-   (`11-polish:100-brand-over-design`, SPEC.md §22). Planned: a brand is
-   a partial design applied over the base, one `Widgets` type for both,
-   the audit seeing every color; a pin that moves re-solves its family
-   alone; raw text sizes follow the environment's text scale; brand text
-   below Lc 75 is `.unchecked` with its reason, keeping the decision on
-   muted text. The other options: a per-call style, composed skins, raw
-   sizes left raw, or a declared lower tier. Nothing is built until the
-   owner chooses.
+- **10. An application's brand over a design**
+  (`11-polish:100-brand-over-design`, SPEC.md §22). Planned: a brand is
+  a partial design applied over the base, one `Widgets` type for both,
+  the audit seeing every color; a pin that moves re-solves its family
+  alone; raw text sizes follow the environment's text scale; brand text
+  below Lc 75 is `.unchecked` with its reason, keeping the decision on
+  muted text. The other options: a per-call style, composed skins, raw
+  sizes left raw, or a declared lower tier. Nothing is built until the
+  owner chooses.
 
-8. **Memory reserved when it is first needed**
-   (`28-embed:08-memory-on-demand`, SPEC.md §22). Raised by the owner on
-   2026-12-19 over `16-defects:97-window-sized-streams`'s 32 MiB held
-   from `init` by every application: whether pools an application may
-   never use (streams, staging, atlases) stay fixed at `init` by
-   defaults, are declared at comptime with nothing by default, are
-   reserved once at first use and never grown, are sized from the
-   display, or come from memory the application hands over. A frame
-   allocates nothing under every option. Today's defaults stay until the
-   owner chooses; the item's first slice lays out the options with their
-   measurements.
+- **11. Memory reserved when it is first needed**
+  (`28-embed:08-memory-on-demand`, SPEC.md §22). Raised by the owner on
+  2026-12-19 over `16-defects:97-window-sized-streams`'s 32 MiB held
+  from `init` by every application: whether pools an application may
+  never use (streams, staging, atlases) stay fixed at `init` by
+  defaults, are declared at comptime with nothing by default, are
+  reserved once at first use and never grown, are sized from the
+  display, or come from memory the application hands over. A frame
+  allocates nothing under every option. Today's defaults stay until the
+  owner chooses; the item's first slice lays out the options with their
+  measurements.
 
-9. **One corner system** (`11-polish:101-corner-system`, SPEC.md §22).
-   Raised by the owner on 2026-12-21, on reviewing the chamfer's cut,
-   concentric corners and round full-radius parts: corners defined in
-   one place, any shape (zui's built on the system beside an
-   application's own), none at all paying nothing, and one rule set for
-   size, nesting and fit that every call site reaches through. The rules
-   of `16-defects:91`, `92` and `95` stay as the interim. The item's
-   first slice, planned outside this repository, lays out the options
-   with their measurements; nothing is built until the owner chooses.
+- **12. One corner system** (`11-polish:101-corner-system`, SPEC.md
+  §22). Raised by the owner on 2026-12-21, on reviewing the chamfer's
+  cut, concentric corners and round full-radius parts: corners defined
+  in one place, any shape (zui's built on the system beside an
+  application's own), none at all paying nothing, and one rule set for
+  size, nesting and fit that every call site reaches through. The rules
+  of `16-defects:91`, `92` and `95` stay as the interim. The item's
+  first slice, planned outside this repository, lays out the options
+  with their measurements; nothing is built until the owner chooses.

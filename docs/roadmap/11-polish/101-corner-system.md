@@ -5,7 +5,7 @@ application defines, and none at all when an application declares none,
 with one set of rules for size, nesting and fit that every call site
 reaches through, so the rules are simple to use and to extend.
 
-**How to take it.** This item settles the open decision *One corner
+**How to take it.** This item settles open decision 12, *One corner
 system* in `docs/roadmap/decisions.md` with the owner, then builds what
 was chosen. Its first slice is discovery and needs no decision: find
 every case corners meet (below and any others), design the API that

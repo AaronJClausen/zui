@@ -4,7 +4,7 @@ An application holds memory only for what it declares or uses, still
 reserved once and never during a frame, so a framework that is safe by
 default also lets an application slim itself down.
 
-**How to take it.** This item settles the open decision *Memory reserved
+**How to take it.** This item settles open decision 11, *Memory reserved
 when it is first needed* in `docs/roadmap/decisions.md` with the owner,
 then builds what was chosen. It is late work: taken after the stages
 before it, not ahead of the queue. Its first slice needs no decision:
