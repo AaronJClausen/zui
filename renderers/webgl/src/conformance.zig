@@ -154,12 +154,11 @@ const DrawnHarness = struct {
     }
 };
 
-/// The reference draws a backdrop blur as its tint and a material as its
-/// fallback, so the compared frames have neither.
+/// The reference draws a material as its fallback, so the compared frames
+/// have none.
 const ComparedHarness = struct {
     pub const config = config: {
         var compared = DrawnHarness.config;
-        compared.commands.remove(.backdrop_blur);
         compared.commands.remove(.material);
         compared.MaterialHandle = void;
         break :config compared;

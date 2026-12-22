@@ -36,11 +36,11 @@ compile time, the largest surface it draws (`target_size_limit`, 3840 by
 `images`: how many it keeps (64) and the pixels they hold together (4
 MiB), and its `streams`, the same (8, and 32 MiB, which hold one 1920 by
 1080 stream with its ring of 4). It draws what the CPU reference draws:
-every optional command, every corner shape, gradients, shadows,
-transforms and extended colors, its text on the pixel grid in the fonts
-`init` is given. Its surfaces are `win32` windows on Windows, `wayland`
-and `x11` windows on Linux, and `offscreen` images of its own, read with
-`pixel` and `drawnTexels`.
+every optional command but materials, every corner shape, gradients,
+shadows, backdrop blurs, transforms and extended colors, its text on the
+pixel grid in the fonts `init` is given. Its surfaces are `win32`
+windows on Windows, `wayland` and `x11` windows on Linux, and
+`offscreen` images of its own, read with `pixel` and `drawnTexels`.
 
 On a `win32` window, `zuiSubmit` draws the frame into pixels reserved at
 `init` and writes them into the window's client area with GDI's

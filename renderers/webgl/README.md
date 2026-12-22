@@ -65,10 +65,10 @@ frames, backdrop blurs among them, and the test card's seven scenes, and
 compares each with the CPU reference. Its `test-gpu` runs
 `src/conformance.zig` in the same headless Chromium, zui's renderer
 suite on a page's canvas, read back from its drawing buffer: once with
-backdrop blurs and the pattern material's `solid`, and once compared
-with the CPU reference at scales of 1, 1.25, 1.5 and 2. The pixels of
-`sheen` and `aurora` are compared with nothing yet, since the reference
-draws a material as its fallback.
+the pattern material's `solid`, and once compared with the CPU
+reference, backdrop blurs among them, at scales of 1, 1.25, 1.5 and 2.
+The pixels of `sheen` and `aurora` are compared with nothing yet, since
+the reference draws a material as its fallback.
 
 Everything in it compiles for `wasm32-freestanding`; off WebAssembly the
 backend does not start.

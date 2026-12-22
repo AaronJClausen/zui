@@ -46,7 +46,7 @@ pub fn CpuRendererOf(comptime Images: type, comptime draw_options: reference.Dra
         const Memory = SceneMemoryOf(ImageHandle, true);
 
         pub const zui_surfaces: zui.SurfaceKinds = .initOne(.offscreen);
-        pub const zui_commands: zui.CommandSet = .initMany(&.{ .gradient, .shadow, .transform, .path });
+        pub const zui_commands: zui.CommandSet = .initMany(&.{ .gradient, .shadow, .backdrop_blur, .transform, .path });
         pub const zui_corner_shapes: zui.CornerShapeSet = .initFull();
         pub const zui_extended_color = true;
         pub const zui_output_formats: zui.OutputFormats = .initMany(&.{ .sdr, .scrgb_fp16 });
@@ -70,6 +70,7 @@ pub fn CpuRendererOf(comptime Images: type, comptime draw_options: reference.Dra
         streams: PixelStreams,
         sdr_texels: [][4]u8,
         half_float_texels: [][4]f16,
+        blurred_rows: []reference.BlurredTexel,
         target_size_limit: [2]u32,
         drawn_size: [2]u32 = .{ 0, 0 },
         drawn_format: zui.OutputFormat = .sdr,
@@ -82,6 +83,8 @@ pub fn CpuRendererOf(comptime Images: type, comptime draw_options: reference.Dra
             errdefer gpa.free(sdr_texels);
             const half_float_texels = try gpa.alloc([4]f16, if (options.output_formats.contains(.scrgb_fp16)) texel_count else 0);
             errdefer gpa.free(half_float_texels);
+            const blurred_rows = try gpa.alloc(reference.BlurredTexel, reference.blurredTexelCount(options.target_size_limit[0], options.target_size_limit[1]));
+            errdefer gpa.free(blurred_rows);
             var streams: PixelStreams = try .init(gpa, options.streams);
             errdefer streams.deinit(gpa);
             return .{
@@ -90,6 +93,7 @@ pub fn CpuRendererOf(comptime Images: type, comptime draw_options: reference.Dra
                 .storage = try .init(gpa, options.capacities),
                 .sdr_texels = sdr_texels,
                 .half_float_texels = half_float_texels,
+                .blurred_rows = blurred_rows,
                 .target_size_limit = options.target_size_limit,
             };
         }
@@ -97,6 +101,7 @@ pub fn CpuRendererOf(comptime Images: type, comptime draw_options: reference.Dra
         pub fn deinit(self: *Self, gpa: std.mem.Allocator) void {
             self.storage.deinit(gpa);
             self.streams.deinit(gpa);
+            gpa.free(self.blurred_rows);
             gpa.free(self.half_float_texels);
             gpa.free(self.sdr_texels);
         }
@@ -158,7 +163,7 @@ pub fn CpuRendererOf(comptime Images: type, comptime draw_options: reference.Dra
             const sampled: Sampled = .{ .images = self.images, .streams = &self.streams };
             const Builder = scene_builder.SceneBuilder(RenderCommand);
             const builder = self.storage.builder(Builder);
-            const device: scene_builder.Device = .{ .extended_range = surface.format == .scrgb_fp16, .materials = false, .paths = true };
+            const device: scene_builder.Device = .{ .extended_range = surface.format == .scrgb_fp16, .materials = false, .backdrop_blurs = true, .paths = true };
             if (Builder.draws_paths) builder.buildWithPaths(commands, frame.paths(), frame.params, &self.fonts, device) else builder.build(commands, frame.params, &self.fonts, device);
             const scene = builder.scene();
             self.diagnostics = scene.diagnostics;
@@ -167,7 +172,7 @@ pub fn CpuRendererOf(comptime Images: type, comptime draw_options: reference.Dra
                 inline else => |format| {
                     const target = self.targetOf(format, size) orelse return error.OutputFormatNotReserved;
                     reference.clear(target, self.clear_color);
-                    reference.drawSceneWith(scene, target, sampled, draw_options);
+                    reference.drawSceneBlurringBackdropsWith(scene, target, sampled, self.blurred_rows, draw_options);
                 },
             }
             if (kinds) |marked| {

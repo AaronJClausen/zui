@@ -4603,9 +4603,10 @@ make and serve streams, `zuiMakeStream`, `zuiDestroyStream`,
 | a glyph, an image | 2 | the blend's level, and a GPU's bilinear weights in steps of 1/256 |
 | a shadow | 2 | the blend's level, and its smoothstep and distance in binary32 with fused operations |
 
-A pixel several kinds drew takes the largest of their tolerances. In a
-`.scrgb_fp16` target each channel is compared in the same levels,
-encoded, past 255 above SDR white.
+A pixel several kinds drew takes the largest of their tolerances, and a
+backdrop blur counts as its tint's rectangle. In a `.scrgb_fp16` target
+each channel is compared in the same levels, encoded, past 255 above SDR
+white.
 
 `zui_app.contextConfig(Renderer, .{ ... })` builds a `Config` from a
 renderer's declarations (commands, payload types, and text unless the

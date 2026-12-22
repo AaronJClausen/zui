@@ -25,6 +25,7 @@ const conformance: zui_testing.RendererConformance = .{ .gpa = testing.allocator
 test {
     _ = solid_material;
     _ = conformance_windows;
+    _ = @import("effects_conformance.zig");
 }
 
 /// Runs `case`, a function of `Conformance(Backend)`, on each backend this
@@ -185,12 +186,11 @@ fn Conformance(comptime Backend: type) type {
 
         /// The suite compared with the CPU reference at every scale, into
         /// surfaces of `format`: offscreen, or `window` resized to each frame and
-        /// presented to. The reference draws a backdrop blur as its tint and a
-        /// material as its fallback, so the compared frames have neither.
+        /// presented to. The reference draws a material as its fallback, so the
+        /// compared frames have none.
         const ComparedHarness = struct {
             pub const config = config: {
                 var compared = DrawnHarness.config;
-                compared.commands.remove(.backdrop_blur);
                 compared.commands.remove(.material);
                 compared.MaterialHandle = void;
                 break :config compared;

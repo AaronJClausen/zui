@@ -137,10 +137,10 @@ zui_draw.reference.drawScene(builder.scene(), target, {});
 
 `zui_draw.CpuRenderer` is a renderer of the contract (SPEC.md §16.2) for
 `offscreen` surfaces, on the reference. It declares gradients, shadows,
-transforms, paths, every corner shape and `zui_extended_color`, draws
-`.sdr` and `.scrgb_fp16` targets, places text on the pixel grid, and its
-`ImageHandle` is a `reference.Image`. A backdrop blur is drawn as its
-tint, until `17-draw:06-effects`; it declares no `MaterialHandle`.
+backdrop blurs, transforms, paths, every corner shape and
+`zui_extended_color`, draws `.sdr` and `.scrgb_fp16` targets, places
+text on the pixel grid, and its `ImageHandle` is a `reference.Image`. It
+declares no `MaterialHandle`.
 
 ```zig
 const Ui = zui.Context(zui_app.contextConfig(zui_draw.CpuRenderer, .{ .Text = MyText }));
@@ -152,11 +152,12 @@ const drawn = renderer.sdrTarget(); // or renderer.pixel(x, y)
 ```
 
 `init` reserves its targets (`target_size_limit`, by default 1440 × 900,
-in the `output_formats` asked for, `.sdr` alone by default), the scene
-builder's memory for frames of either color and the glyph atlas; nothing
-is allocated after it. A surface larger than the limit, of a format not
-reserved or not `offscreen` is refused with an error. Its last frame's
-`diagnostics` are the scene builder's.
+in the `output_formats` asked for, `.sdr` alone by default), 8 bytes a
+pixel for its backdrop blurs, the scene builder's memory for frames of
+either color and the glyph atlas; nothing is allocated after it. A
+surface larger than the limit, of a format not reserved or not
+`offscreen` is refused with an error. Its last frame's `diagnostics` are
+the scene builder's.
 
 **Content streams.** `CpuRenderer` shows streams whose producers write
 SDR pixels on the processor (`pixels_copied`), kept in
@@ -185,7 +186,8 @@ pub fn reference(harness: *OffscreenHarness) *zui_draw.ConformanceReference {
 try harness.cpu_reference.init(gpa, &fonts, zui_testing.largest_reference_target);
 ```
 
-`reference.drawSceneWith(scene, target, images, .{ .mutation = … })` and
+`reference.drawSceneWith(scene, target, images, .{ .mutation = … })`,
+`drawSceneBlurringBackdropsWith` and
 `zui_draw.testing.MutatedCpuRenderer(mutation)` draw with one kind's
 drawing deliberately wrong, a `reference.Mutation`, for a test that
 shows the suite names that kind; `.none`, which `drawScene` and

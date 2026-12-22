@@ -211,12 +211,12 @@ warning(zui_gpu_renderer): drawing through the CPU renderer: no backend started:
 `drawing_through` says which is drawing, `.gpu_backend` or
 `.cpu_renderer`, and `startReport()` still lists each attempt. Images
 are `zui_gpu.Image`s either way, so `makeImage`, `updateImage` and
-`destroyImage` go to whichever is drawing; materials and backdrop blurs
-are drawn as their fallbacks and tints, as the reference draws them,
-counted in `diagnostics`; `readFrame` reads the last frame drawn, for
-any window; `swapchainOf` is null. The CPU renderer's memory is reserved
-by `init` only when it is taken, and the GPU path's only when a backend
-starts, so nothing is allocated after `init` either way.
+`destroyImage` go to whichever is drawing; materials are drawn as their
+fallbacks, as the reference draws them, counted in `diagnostics`;
+`readFrame` reads the last frame drawn, for any window; `swapchainOf` is
+null. The CPU renderer's memory is reserved by `init` only when it is
+taken, and the GPU path's only when a backend starts, so nothing is
+allocated after `init` either way.
 
 `ZUI_GPU_BACKENDS` in the environment names backends `init` does not
 try, as a comma-separated list of `zui_gpu.Api` names in any case, or
@@ -296,7 +296,10 @@ From this directory:
   `VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json`. The windows
   are opened through `libwayland-client.so.0` and `libX11.so.6`, loaded
   at run time, so it links nothing for them, and each wait for the
-  display server is bounded at 5 s.
+  display server is bounded at 5 s. Each effect is also drawn alone and
+  compared with the reference (shadows, gradients, backdrop blurs, a
+  material), and one frame of them in `.sdr` with itself in
+  `.scrgb_fp16`.
 - `zig build bench-blur`: times one backdrop blur over 2560 × 1440
   pixels at each radius, on each backend that starts, in ReleaseFast;
   `-- --repeats <n>` takes the fastest of n.
