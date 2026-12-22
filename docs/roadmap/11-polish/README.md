@@ -22,7 +22,7 @@ and each is given its Grounding, Plan and Done when as it is taken.
 | `11-polish:80-dropdown-window` A dropdown whose field is a window onto its options | waiting on the owner: the column's motion, the wheel a notch an option and `drum` the default |
 | `11-polish:82-sibling-input-sizes` Controls side by side share a width, and keep it | waiting on `11-polish:95-shared-column-track`: the controls end on one edge, but a frame late |
 | `11-polish:83-date-range-shapes` A chosen range of dates is one seamless shape | waiting on the owner: the defaults, the short fade and the hover in the review |
-| `11-polish:85-today-marker` Today is marked so it reads as today | in progress: `fill_and_ring` and the tooltip chosen as defaults, one ring everywhere at the border width; next, those |
+| `11-polish:85-today-marker` Today is marked so it reads as today | waiting on the owner: the default mark (a fill inside a ring, tooltip on) and the one ring, in the review's `Calendar` previews named `today_*` |
 | `11-polish:87-clock-face` A clock shows the time chosen, by day or night | in progress: the face and hands accepted; next, a tick at each hour and a band for the minutes; its phases' icons wait on `11-polish:96-icon-font-everywhere` |
 | `11-polish:88-daylight-by-place` Day and night by the sun at a place and a date | not started; the host's time-zone database chosen |
 | `11-polish:91-static-maps` A map drawn from geographic data | not started; vector tiles from the application's source chosen |

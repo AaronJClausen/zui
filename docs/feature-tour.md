@@ -2744,13 +2744,14 @@ weekdays' names and chooses a day by a click or the keyboard, or a range
 by two, a click between its ends moving the nearer one, drawn as one
 band a row whose height, edges where it continues and borders
 `range_band` sets; today is marked by a box inset in its day, over a
-chosen day and a range too, as a ring, a fill or both, with an optional
-tooltip, by `today_mark`; its heading's month and year are buttons that
-open a grid of the twelve months and a grid of years in pages, or typed
-digits, each choosing and returning to the days, and Page Up and Down
-move a month, with Shift a year; `earliest` and `latest` bound all of
-them. A row of buttons under its heading takes the view back to today,
-the chosen day or a range's ends while one is out of view, and keeps its
+chosen day and a range too, as a fill inside a ring by default, or a
+ring or a fill alone, with a tooltip on hover that `tooltip` turns off,
+by `today_mark`; its heading's month and year are buttons that open a
+grid of the twelve months and a grid of years in pages, or typed digits,
+each choosing and returning to the days, and Page Up and Down move a
+month, with Shift a year; `earliest` and `latest` bound all of them. A
+row of buttons under its heading takes the view back to today, the
+chosen day or a range's ends while one is out of view, and keeps its
 height whichever show; `jump_buttons` off removes it. Its month and
 weekday names, the words of its buttons and its first weekday come from
 `DateNames`, in English by default. A date picker holds a date as ISO

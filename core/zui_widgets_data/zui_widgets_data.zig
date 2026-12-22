@@ -2027,26 +2027,27 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
         }
 
         fn calendarTodayMark(self: Self, ui: *Ui, number: []const u8, day_look: zui_widgets.Style(Ui), day_state: zui.WidgetState, over_chosen_or_range: bool, mark: TodayMark, side: f32) void {
+            const ring_look = self.widgets.style(ui, .calendar_today, day_state);
             const filled = mark.look != .ring;
-            const look = self.widgets.style(ui, if (filled) .calendar_today_filled else .calendar_today, day_state);
-            const ring_width = if (look.border) |border| border.widths.top else 0;
-            const inset = ring_width + look.gap;
+            const fill_look = if (filled) self.widgets.style(ui, .calendar_today_filled, day_state) else ring_look;
+            const ring_width = if (ring_look.border) |border| border.widths.top else 0;
+            const inset = ring_width + ring_look.gap;
             const inner_side = @max(0, side - 2 * inset);
             var ring: ?Ui.Border = null;
-            if (mark.look != .fill) if (look.border) |border| {
+            if (mark.look != .fill) if (ring_look.border) |border| {
                 ring = border;
                 if (over_chosen_or_range) ring.?.color = day_look.text.color;
             };
             ui.open(.{
                 .decoration = .{
-                    .background = if (filled) look.background else null,
+                    .background = if (filled) fill_look.background else null,
                     .border = ring,
-                    .corner_radius = insetCorners(day_look.corner_radius, inset),
-                    .corner_shape = day_look.corner_shape,
+                    .corner_radius = insetCorners(ring_look.corner_radius, inset),
+                    .corner_shape = ring_look.corner_shape,
                 },
                 .layout = .{ .sizing = .{ .width = .fixed(inner_side), .height = .fixed(inner_side) }, .child_alignment = .{ .x = .center, .y = .center } },
             });
-            ui.text(number, singleLine(if (filled or !over_chosen_or_range) look.text else day_look.text));
+            ui.text(number, singleLine(if (filled or !over_chosen_or_range) fill_look.text else day_look.text));
             ui.close();
         }
 
@@ -2940,15 +2941,16 @@ pub const RangeBand = struct {
 /// How a calendar marks today's day: a box inset from the day, so it
 /// shows over a chosen day and a range's band.
 pub const TodayMark = struct {
-    look: Look = .ring,
+    look: Look = .fill_and_ring,
     /// Names the day with `DateNames.today` in a tooltip on hover.
-    tooltip: bool = false,
+    tooltip: bool = true,
 
     pub const Look = enum {
         /// An accent border alone, in the text's color over a chosen day or a range.
         ring,
         /// A fill of its own, its text chosen for contrast against it.
         fill,
+        /// The fill inside the ring, which is the same ring as `ring`.
         fill_and_ring,
     };
 };
@@ -3417,15 +3419,18 @@ pub const previews = struct {
             .range_bordered = Content{ .range = true, .band = .{ .bordered = true } },
             .range_full_height_bordered = Content{ .range = true, .band = .{ .height = 1, .bordered = true } },
             .range_and_today_in_other_months = Content{ .range = true, .reaching_other_months = true },
+            .today_ring = Content{ .today_mark = .{ .look = .ring } },
             .today_fill = Content{ .today_mark = .{ .look = .fill } },
             .today_fill_and_ring = Content{ .today_mark = .{ .look = .fill_and_ring } },
-            .today_ring_over_chosen_day = Content{ .today_over = .chosen_day },
+            .today_ring_over_chosen_day = Content{ .today_over = .chosen_day, .today_mark = .{ .look = .ring } },
             .today_fill_over_chosen_day = Content{ .today_over = .chosen_day, .today_mark = .{ .look = .fill } },
             .today_fill_and_ring_over_chosen_day = Content{ .today_over = .chosen_day, .today_mark = .{ .look = .fill_and_ring } },
-            .today_ring_over_range = Content{ .range = true, .today_over = .range_band },
+            .today_ring_over_range = Content{ .range = true, .today_over = .range_band, .today_mark = .{ .look = .ring } },
             .today_fill_over_range = Content{ .range = true, .today_over = .range_band, .today_mark = .{ .look = .fill } },
             .today_fill_and_ring_over_range = Content{ .range = true, .today_over = .range_band, .today_mark = .{ .look = .fill_and_ring } },
-            .today_ring_over_range_end = Content{ .range = true, .today_over = .chosen_day },
+            .today_ring_over_range_end = Content{ .range = true, .today_over = .chosen_day, .today_mark = .{ .look = .ring } },
+            .today_fill_over_range_end = Content{ .range = true, .today_over = .chosen_day, .today_mark = .{ .look = .fill } },
+            .today_fill_and_ring_over_range_end = Content{ .range = true, .today_over = .chosen_day, .today_mark = .{ .look = .fill_and_ring } },
         };
 
         pub fn declare(widgets: anytype, ui: anytype, content: Content) void {

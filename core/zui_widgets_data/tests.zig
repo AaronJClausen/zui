@@ -1486,7 +1486,7 @@ fn expectHeading(frame: *const Ui.Frame, month: []const u8, year: []const u8) !v
     try testing.expect(textCommand(frame, year) != null);
 }
 
-test "a calendar shows its month in weeks from Monday under the weekdays' names, today ringed and the chosen day filled" {
+test "a calendar shows its month in weeks from Monday under the weekdays' names, today filled and ringed and the chosen day filled" {
     var fixture: Fixture = .{};
     try fixture.init();
     defer fixture.deinit();
@@ -1505,7 +1505,7 @@ test "a calendar shows its month in weeks from Monday under the weekdays' names,
     try testing.expectEqual(zui.SemanticRole.list_box, (try nodeOf(frame, calendar_id.child("grid"))).role);
     try testing.expectEqual(skinColor(.calendar_day_selected, .idle), rectangleColorAt(frame, frame.rectOf(dayId(17)).?).?);
     try testing.expectEqual(tokens.colors.get(.idle).get(.on_accent), textCommand(frame, "12").?.payload.text.style.color);
-    try testing.expectEqual(tokens.colors.get(.idle).get(.on_surface_accent), textWithin(frame, frame.rectOf(dayId(32)).?, "27").?.payload.text.style.color);
+    try testing.expectEqual(tokens.colors.get(.idle).get(.on_secondary_container), textWithin(frame, frame.rectOf(dayId(32)).?, "27").?.payload.text.style.color);
     const today_ring = widgets.skin.zuiStyle(.calendar_today, .idle, &.{}).border.?;
     try testing.expectEqual(tokens.colors.get(.idle).get(.accent), today_ring.color);
     try testing.expectEqual(1, today_ring.widths.top);
@@ -1541,7 +1541,7 @@ test "today's ring is inset in its day, and shows over a chosen day and inside a
     const driver = &fixture.driver;
     const colors = tokens.colors.get(.idle);
 
-    var on_chosen: Almanac = .{ .today = november_12 };
+    var on_chosen: Almanac = .{ .today = november_12, .today_mark = .{ .look = .ring } };
     _ = try driver.frame(&on_chosen, Almanac.declare, &.{});
     var frame = try driver.frame(&on_chosen, Almanac.declare, &.{});
     var day = frame.rectOf(dayId(17)).?;
@@ -1550,7 +1550,7 @@ test "today's ring is inset in its day, and shows over a chosen day and inside a
     try testing.expectEqual(colors.get(.on_accent), ring.payload.border.color);
     try testing.expectEqual(colors.get(.on_accent), textWithin(frame, day, "12").?.payload.text.style.color);
 
-    var in_range: Almanac = .{ .ranged = true, .range = .{ .start = .{ .year = 2026, .month = 11, .day = 10 }, .end = .{ .year = 2026, .month = 11, .day = 24 } }, .today = .{ .year = 2026, .month = 11, .day = 15 } };
+    var in_range: Almanac = .{ .ranged = true, .range = .{ .start = .{ .year = 2026, .month = 11, .day = 10 }, .end = .{ .year = 2026, .month = 11, .day = 24 } }, .today = .{ .year = 2026, .month = 11, .day = 15 }, .today_mark = .{ .look = .ring } };
     _ = try driver.frame(&in_range, Almanac.declare, &.{});
     frame = try driver.frame(&in_range, Almanac.declare, &.{});
     day = frame.rectOf(dayId(20)).?;
@@ -1559,7 +1559,7 @@ test "today's ring is inset in its day, and shows over a chosen day and inside a
     try testing.expectEqual(colors.get(.on_accent_container), ring.payload.border.color);
     try testing.expectEqual(colors.get(.on_accent_container), textWithin(frame, day, "15").?.payload.text.style.color);
 
-    var plain: Almanac = .{};
+    var plain: Almanac = .{ .today_mark = .{ .look = .ring } };
     _ = try driver.frame(&plain, Almanac.declare, &.{});
     frame = try driver.frame(&plain, Almanac.declare, &.{});
     day = frame.rectOf(dayId(32)).?;
@@ -1590,20 +1590,30 @@ test "today's fill and its text color show over a chosen day, with a ring or wit
     }
 }
 
-test "today's tooltip names the day in the application's word, only when asked for" {
+test "today's mark defaults to a fill inside a ring, with a tooltip, in a calendar and a date picker" {
+    const mark: zui_widgets_data.TodayMark = .{};
+    try testing.expectEqual(zui_widgets_data.TodayMark.Look.fill_and_ring, mark.look);
+    try testing.expect(mark.tooltip);
+    const calendar_options: @TypeOf(data).CalendarOptions = .{};
+    try testing.expectEqual(mark, calendar_options.today_mark);
+    const picker_options: @TypeOf(data).DatePickerOptions = .{};
+    try testing.expectEqual(mark, picker_options.today_mark);
+}
+
+test "today's tooltip names the day in the application's word by default, and not once turned off" {
     var fixture: Fixture = .{};
     try fixture.init();
     defer fixture.deinit();
     const driver = &fixture.driver;
     const french_names: zui_widgets_data.DateNames = .{ .today = "Aujourd'hui" };
-    var asked: Almanac = .{ .today_mark = .{ .tooltip = true }, .names = &french_names };
+    var asked: Almanac = .{ .names = &french_names };
     _ = try driver.frame(&asked, Almanac.declare, &.{});
     _ = try driver.hover(&asked, Almanac.declare, dayId(32));
     var frame = try waitFor(driver, &asked, Almanac.declare, 0.6);
     frame = try waitFor(driver, &asked, Almanac.declare, tokens.motion.popover_enter.duration);
     try testing.expectEqualStrings("Aujourd'hui", (try nodeOf(frame, dayId(32).child("tooltip"))).label);
 
-    var unasked: Almanac = .{};
+    var unasked: Almanac = .{ .today_mark = .{ .tooltip = false } };
     _ = try driver.frame(&unasked, Almanac.declare, &.{});
     _ = try driver.hover(&unasked, Almanac.declare, dayId(32));
     frame = try waitFor(driver, &unasked, Almanac.declare, 0.6);
@@ -2151,6 +2161,84 @@ test "a click inside a range moves its nearer end, the end when both are as near
             try testing.expectEqual(novemberDay(30), almanac.range.start);
             try testing.expectEqual(novemberDay(30), almanac.range.end);
         }
+    }
+}
+
+const TodayShown = struct {
+    widgets: zui_widgets.Widgets(Ui, zui_widgets.DesignSkin(Ui)),
+    today: Date,
+    range: ?zui_widgets_data.DateRange,
+    mark: zui_widgets_data.TodayMark,
+
+    fn declare(shown: *TodayShown, ui: *Ui) void {
+        ui.open(.{ .layout = .{ .padding = .all(16) } });
+        var date = november_12;
+        _ = zui_widgets_data.of(shown.widgets).calendar(ui, calendar_id, &date, .{
+            .range = if (shown.range) |*range| range else null,
+            .today = shown.today,
+            .today_mark = shown.mark,
+        });
+        ui.close();
+    }
+};
+
+const SeenRing = struct { offset: [2]f32, width: f32, widths: zui.Edges, corners: zui.CornerRadius };
+
+fn ringWithin(frame: *const Ui.Frame, day: zui.Rect) ?@TypeOf(frame.commands()[0]) {
+    for (frame.commands()) |command| {
+        if (command.payload == .border and command.payload.border.widths.top > 0 and command.bounds.width < day.width - 1 and holds(day, command.bounds)) return command;
+    }
+    return null;
+}
+
+test "today's ring is one ring alone, over a chosen day, inside a range and on its ends, at every border width and scale" {
+    const range: zui_widgets_data.DateRange = .{ .start = novemberDay(15), .end = novemberDay(29) };
+    const situations = [_]struct { today: Date, range: ?zui_widgets_data.DateRange, cell: usize }{
+        .{ .today = novemberDay(32), .range = null, .cell = 32 },
+        .{ .today = novemberDay(17), .range = null, .cell = 17 },
+        .{ .today = novemberDay(20), .range = range, .cell = 20 },
+        .{ .today = novemberDay(15), .range = range, .cell = 15 },
+        .{ .today = novemberDay(29), .range = range, .cell = 29 },
+    };
+    for ([_]zui_design.BorderWidthStep{ .thin, .thick }) |border_width| {
+        const axes: zui_design.Axes = .{ .border_width = border_width };
+        var resolved: zui.design.Tokens(Ui, void) = .{};
+        _ = zui_design.resolve(zui_design.default, axes.preferences(zui_design.default.factors, .{}), &resolved);
+        for ([_]f32{ 1, 1.5 }) |scale| {
+            for ([_]zui_widgets_data.TodayMark.Look{ .ring, .fill_and_ring }) |look| {
+                var first: ?SeenRing = null;
+                for (situations) |situation| {
+                    var shown: TodayShown = .{ .widgets = .{ .skin = .{ .tokens = &resolved } }, .today = situation.today, .range = situation.range, .mark = .{ .look = look } };
+                    var fixture: Fixture = .{};
+                    try fixture.init();
+                    defer fixture.deinit();
+                    fixture.driver.scale = @splat(scale);
+                    _ = try fixture.driver.frame(&shown, TodayShown.declare, &.{});
+                    const frame = try fixture.driver.frame(&shown, TodayShown.declare, &.{});
+                    const day = frame.rectOf(dayId(situation.cell)).?;
+                    const ring = ringWithin(frame, day).?;
+                    const seen: SeenRing = .{
+                        .offset = .{ ring.bounds.x - day.x, ring.bounds.y - day.y },
+                        .width = ring.bounds.width,
+                        .widths = ring.payload.border.widths,
+                        .corners = ring.payload.border.corner_radius,
+                    };
+                    try testing.expectEqual(zui.Edges.all(resolved.state_outline_width), seen.widths);
+                    if (first) |reference| {
+                        try testing.expectApproxEqAbs(reference.offset[0], seen.offset[0], 0.01);
+                        try testing.expectApproxEqAbs(reference.offset[1], seen.offset[1], 0.01);
+                        try testing.expectApproxEqAbs(reference.width, seen.width, 0.01);
+                        try testing.expectEqual(reference.corners, seen.corners);
+                    } else {
+                        const inset = resolved.state_outline_width + shown.widgets.skin.zuiStyle(.calendar_today, .idle, &.{}).gap;
+                        try testing.expectApproxEqAbs(inset, seen.offset[0], 0.5);
+                        try testing.expectApproxEqAbs(day.width - 2 * inset, seen.width, 0.5);
+                        first = seen;
+                    }
+                }
+            }
+        }
+        try testing.expect(resolved.state_outline_width > 0);
     }
 }
 
