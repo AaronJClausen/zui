@@ -43,6 +43,52 @@ pub const StartOptions = struct {
     surface: ?zui.Surface = null,
     /// Sharing to make; `Capabilities.sharing` says what the device gave.
     sharing: SharingKinds = .initEmpty(),
+    /// A device the program made, to start on instead of making one. Its
+    /// adapter is the program's choice, so `power` is ignored.
+    adopt: ?zui.AdoptedDevice = null,
+    /// For the queue the backend makes; `Capabilities.queue_priority` says
+    /// what the system gave.
+    queue_priority: QueuePriority = .high,
+    /// The most device memory the backend may hold, on a backend that
+    /// declares `zuiDeviceReport`.
+    memory_budget_bytes: ?u64 = null,
+};
+
+pub const QueuePriority = zui.QueuePriority;
+
+/// What a backend does as one tenant of a device among several.
+pub const Tenancy = enum {
+    /// Starts on a device the program made.
+    adopt,
+    timing,
+    record_into,
+    compute_streams,
+};
+pub const TenancyKinds = std.EnumSet(Tenancy);
+
+/// What a backend reserves or bounds, by its field of `Capacities`.
+pub const Capacity = enum { textures, buffers, pipelines, swapchains, fences, passes, draws, staging_bytes };
+
+/// The images of a window's swapchain are the system's and not counted.
+pub const MemoryReport = struct {
+    /// Everything the backend allocated through the API, staging included.
+    held_bytes: u64 = 0,
+    /// What the system lets the process use of the adapter's own memory, at
+    /// most a second old; null where the API does not say.
+    system_budget_bytes: ?u64 = null,
+
+    pub fn exceedsSystemBudget(memory: MemoryReport) bool {
+        return if (memory.system_budget_bytes) |budget| memory.held_bytes > budget else false;
+    }
+};
+
+/// What a backend says beside its errors; after a start that failed, why.
+pub const DeviceReport = struct {
+    /// What the adopted device lacks, by the API's name for it.
+    missing: ?[]const u8 = null,
+    /// What last did not fit `StartOptions.memory_budget_bytes`.
+    over_budget: ?Capacity = null,
+    memory: MemoryReport = .{},
 };
 
 pub const StartError = error{
@@ -51,8 +97,13 @@ pub const StartError = error{
     NoSuitableAdapter,
     /// The device lacks something the contract needs.
     FeatureMissing,
+    /// Past `StartOptions.memory_budget_bytes`, or the device's own memory.
     OutOfMemory,
     DeviceLost,
+    /// The backend adopts no device of `StartOptions.adopt`'s API.
+    CannotAdopt,
+    /// The adopted device's queue cannot present to `StartOptions.surface`.
+    CannotPresent,
 };
 
 pub const TextureFormat = enum {
@@ -360,17 +411,7 @@ pub const NativeDevice = union(enum) {
     recording,
 };
 
-/// Held around each submission to a queue two threads share:
-///
-/// ```zig
-/// if (device.queue_lock) |queue_lock| queue_lock.lock(queue_lock.context);
-/// defer if (device.queue_lock) |queue_lock| queue_lock.unlock(queue_lock.context);
-/// ```
-pub const QueueLock = struct {
-    context: *anyopaque,
-    lock: *const fn (context: *anyopaque) void,
-    unlock: *const fn (context: *anyopaque) void,
-};
+pub const QueueLock = zui.QueueLock;
 
 /// A texture as the API's object: an `ID3D12Resource`, a `VkImage` or an
 /// OpenGL name.
@@ -420,6 +461,12 @@ pub const Capabilities = struct {
     /// The device runs every branch at every pixel, so narrow per-kind
     /// programs beat one program for every kind; WebGL 2 sets it.
     prefers_narrow_programs: bool = false,
+    /// What the system gave the queue the backend made; `normal` on a queue
+    /// the program made, whose priority zui cannot ask.
+    queue_priority: QueuePriority = .normal,
+    /// What `zuiStart` reserved, before any texture, buffer or swapchain; 0
+    /// where the backend does not count it.
+    device_memory_bytes: u64 = 0,
 
     /// Colors past SDR white and outside sRGB's gamut, drawn into a
     /// half-float target.

@@ -11,6 +11,7 @@ const semantics = @import("semantics.zig");
 const chrome = @import("chrome.zig");
 const services = @import("services.zig");
 const streams = @import("streams.zig");
+const adopted_device = @import("adopted_device.zig");
 const design = @import("design.zig");
 const WidgetState = @import("interaction.zig").WidgetState;
 
@@ -25,7 +26,7 @@ const renderer_declarations = [_][]const u8{ "zuiSubmit", "zui_surfaces", "zui_c
 const renderer_surface_calls = [_][]const u8{ "zuiAttachSurface", "zuiDetachSurface" };
 const renderer_stream_calls = [_][]const u8{ "zuiMakeStream", "zuiDestroyStream", "zuiStreamProducer", "zuiExportStream", "zuiStreamReport" };
 const stream_surface_call = "zuiStreamSurface";
-const host_declarations = [_][]const u8{ "zuiPoll", "zuiWaker", "zuiSurface", "zuiApply", "zui_capabilities", "zui_output_formats", "zui_present_paths" } ++ host_loop_calls ++ host_window_calls ++ host_frame_calls ++ host_clock_calls ++ host_services;
+const host_declarations = [_][]const u8{ "zuiPoll", "zuiWaker", "zuiSurface", "zuiApply", "zui_capabilities", "zui_output_formats", "zui_present_paths" } ++ host_loop_calls ++ host_window_calls ++ host_frame_calls ++ host_clock_calls ++ [_][]const u8{"zuiSurfaceAdapter"} ++ host_services;
 const host_loop_calls = [_][]const u8{ "zuiWait", "zuiRun" };
 const host_window_calls = [_][]const u8{ "zuiOpenWindow", "zuiCloseWindow" };
 const host_frame_calls = [_][]const u8{ "zuiSemantics", "zuiChromeRegions" };
@@ -37,7 +38,7 @@ const wire_declarations = [_][]const u8{ "zuiSerialize", "zuiDeserialize" };
 const app_declarations = [_][]const u8{ "zuiDeclare", "zuiLoader", "zuiModel" };
 const design_declarations = [_][]const u8{ "zuiAppearance", "zuiDistinguish", "zuiKinds", "zuiPairs", "zuiPreviews" };
 /// Besides `zui_surfaces` and `zui_render_thread`, shared with renderers.
-const gpu_declarations = [_][]const u8{"zui_api"} ++ gpu_required_calls ++ [_][]const u8{"zui_sharing"} ++ gpu_fence_calls ++ gpu_process_calls;
+const gpu_declarations = [_][]const u8{"zui_api"} ++ gpu_required_calls ++ [_][]const u8{"zui_sharing"} ++ gpu_fence_calls ++ gpu_process_calls ++ [_][]const u8{ "zui_tenancy", device_report_call };
 const gpu_required_calls = [_][]const u8{
     "zuiStart",            "zuiStop",          "zuiCapabilities",    "zuiCreatePipeline",
     "zuiCreateTexture",    "zuiWriteTexture",  "zuiDestroyTexture",  "zuiCreateBuffer",
@@ -46,6 +47,7 @@ const gpu_required_calls = [_][]const u8{
 };
 const gpu_fence_calls = [_][]const u8{ "zuiCreateFence", "zuiDestroyFence", "zuiFenceCompleted", "zuiNativeDevice", "zuiNativeTexture", "zuiNativeFence", "zuiProducerFinished" };
 const gpu_process_calls = [_][]const u8{ "zuiExport", "zuiImport" };
+const device_report_call = "zuiDeviceReport";
 const model_declarations = [_][]const u8{ "zuiTurn", "zuiCancel" };
 const model_vocabulary_declarations = [_][]const u8{ "Conversation", "AnswerSink", "TurnError", "TurnId" };
 const gpu_vocabulary_declarations = [_][]const u8{
@@ -53,7 +55,8 @@ const gpu_vocabulary_declarations = [_][]const u8{
     "PipelineError", "Texture",           "TextureDescription", "PixelRegion",          "ResourceError",  "WriteError",
     "Buffer",        "BufferDescription", "Swapchain",          "SwapchainDescription", "SwapchainError", "Pass",
     "ExecuteError",  "PresentError",      "ReadError",          "SharingKinds",         "Fence",          "Shareable",
-    "SharedHandle",  "ShareError",        "FenceValue",         "NativeDevice",         "NativeTexture",
+    "SharedHandle",  "ShareError",        "FenceValue",         "NativeDevice",         "NativeTexture",  "TenancyKinds",
+    "DeviceReport",
 };
 
 pub fn checkText(comptime Text: type, comptime FontId: type) void {
@@ -344,10 +347,15 @@ const HostCall = struct {
     expected_name: []const u8,
 };
 
-/// Their slice is valid only during the call.
+/// A slice they take is valid only during the call.
 fn hostFrameCalls(comptime Host: type) []const HostCall {
     const host_pointer = "*" ++ @typeName(Host);
     return &.{
+        .{
+            .declaration = "zuiSurfaceAdapter",
+            .Expected = fn (*Host, host.WindowId) ?adopted_device.AdapterId,
+            .expected_name = "fn (" ++ host_pointer ++ ", zui.WindowId) ?zui.AdapterId",
+        },
         .{
             .declaration = "zuiSemantics",
             .Expected = fn (*Host, host.WindowId, []const semantics.SemanticNode) semantics.SemanticsDropped,
@@ -456,6 +464,22 @@ pub fn checkGpu(comptime Backend: type, comptime gpu: type) void {
         if (@hasDecl(Backend, call.declaration)) expectHostCall(Backend, call.declaration, call.Expected, call.expected_name);
     }
     checkGpuSharing(Backend, gpu);
+    checkGpuTenancy(Backend, gpu);
+}
+
+fn checkGpuTenancy(comptime Backend: type, comptime gpu: type) void {
+    const name = @typeName(Backend);
+    const tenancy = if (@hasDecl(Backend, "zui_tenancy")) tenancy: {
+        expectDeclarationType(Backend, "zui_tenancy", gpu.TenancyKinds, "zui_gpu.TenancyKinds");
+        break :tenancy Backend.zui_tenancy;
+    } else gpu.TenancyKinds.initEmpty();
+    if (!tenancy.contains(.adopt)) return;
+    if (!@hasField(adopted_device.AdoptedDevice, @tagName(Backend.zui_api))) {
+        @compileError("zui: " ++ name ++ ".zui_tenancy includes .adopt but zui.AdoptedDevice has no case for ." ++ @tagName(Backend.zui_api));
+    }
+    if (!@hasDecl(Backend, device_report_call)) {
+        @compileError("zui: " ++ name ++ ".zui_tenancy includes .adopt but " ++ name ++ " does not declare `" ++ device_report_call ++ "`, which must be " ++ gpuCallNamed(Backend, gpu, device_report_call).expected_name);
+    }
 }
 
 fn checkGpuSharing(comptime Backend: type, comptime gpu: type) void {
@@ -515,6 +539,7 @@ fn gpuCalls(comptime Backend: type, comptime gpu: type) []const HostCall {
         .{ .declaration = "zuiNativeTexture", .Expected = fn (*Backend, gpu.Texture) gpu.NativeTexture, .expected_name = "fn (" ++ self ++ ", zui_gpu.Texture) zui_gpu.NativeTexture" },
         .{ .declaration = "zuiNativeFence", .Expected = fn (*Backend, gpu.Fence) u64, .expected_name = "fn (" ++ self ++ ", zui_gpu.Fence) u64" },
         .{ .declaration = "zuiProducerFinished", .Expected = fn (*Backend, gpu.FenceValue, u64) bool, .expected_name = "fn (" ++ self ++ ", zui_gpu.FenceValue, u64) bool" },
+        .{ .declaration = device_report_call, .Expected = fn (*Backend) gpu.DeviceReport, .expected_name = "fn (" ++ self ++ ") zui_gpu.DeviceReport" },
         .{ .declaration = "zuiExport", .Expected = fn (*Backend, gpu.Shareable) gpu.ShareError!gpu.SharedHandle, .expected_name = "fn (" ++ self ++ ", zui_gpu.Shareable) zui_gpu.ShareError!zui_gpu.SharedHandle" },
         .{ .declaration = "zuiImport", .Expected = fn (*Backend, gpu.Shareable, gpu.SharedHandle) gpu.ShareError!void, .expected_name = "fn (" ++ self ++ ", zui_gpu.Shareable, zui_gpu.SharedHandle) zui_gpu.ShareError!void" },
     };

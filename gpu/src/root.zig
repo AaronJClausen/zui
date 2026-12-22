@@ -16,6 +16,7 @@ const gpu = @import("gpu.zig");
 const recording = @import("recording.zig");
 const embedding = @import("embedding.zig");
 const conformance = @import("conformance.zig");
+const device_memory = @import("device_memory.zig");
 const producer_conformance = @import("producer_conformance.zig");
 
 /// The drawing stage's pipelines in every shader language, and the
@@ -27,6 +28,9 @@ pub const validation = @import("validation.zig");
 
 pub const Message = @import("message.zig").Message;
 
+pub const DeviceMemory = device_memory.DeviceMemory;
+pub const monotonicMilliseconds = device_memory.monotonicMilliseconds;
+
 pub const Api = contract.Api;
 pub const Texture = contract.Texture;
 pub const Buffer = contract.Buffer;
@@ -37,6 +41,11 @@ pub const Capacities = contract.Capacities;
 pub const PowerPreference = contract.PowerPreference;
 pub const StartOptions = contract.StartOptions;
 pub const StartError = contract.StartError;
+pub const Tenancy = contract.Tenancy;
+pub const TenancyKinds = contract.TenancyKinds;
+pub const QueuePriority = contract.QueuePriority;
+pub const DeviceReport = contract.DeviceReport;
+pub const MemoryReport = contract.MemoryReport;
 pub const TextureFormat = contract.TextureFormat;
 pub const TextureFormats = contract.TextureFormats;
 pub const TextureUse = contract.TextureUse;
@@ -105,6 +114,7 @@ pub const Call = recording.Call;
 
 pub const expectGpuConforms = conformance.expectGpuConforms;
 pub const ConformanceOptions = conformance.ConformanceOptions;
+pub const OtherWork = conformance.OtherWork;
 pub const expectProducerConforms = producer_conformance.expectProducerConforms;
 pub const producer_start_options = producer_conformance.producer_start_options;
 pub const RecordingPictureProducer = @import("recording_picture_producer.zig").RecordingPictureProducer;

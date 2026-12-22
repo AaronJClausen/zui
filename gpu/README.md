@@ -40,10 +40,10 @@ ui.open(.{ .decoration = .{ .background = .rgb(0x1a3050), .material = sea.materi
 
 A backend is a struct with `zui_api`, `zui_surfaces` and every call from
 `zuiStart` to `zuiReadTexture`, each of exactly the type SPEC.md §16.8
-gives, and optionally `zui_render_thread` and `zui_sharing`.
-`zui_gpu.check(Backend)` is `zui.checkGpu(Backend, zui_gpu)`; the core
-takes the vocabulary as an argument, since it cannot import this
-package.
+gives, and optionally `zui_render_thread`, `zui_sharing` and
+`zui_tenancy`. `zui_gpu.check(Backend)` is
+`zui.checkGpu(Backend, zui_gpu)`; the core takes the vocabulary as an
+argument, since it cannot import this package.
 
 | Part | What it is |
 |---|---|
@@ -55,6 +55,8 @@ package.
 | `Capabilities` | what this device can do, which the renderer makes `zui_draw.Device` |
 | `TextureRing`, `SharedHandle`, `Shareable` | content drawn on another thread or in another process: textures marked finished by a fence, and handles to share them by, which no backend gives yet |
 | `NativeDevice`, `NativeTexture`, `QueueLock` | the API's device, queue or context and textures as integers, for a content stream's producer that draws with the API on its own thread (SPEC.md §16.9.4); made only when `StartOptions.sharing` asks |
+| `StartOptions.adopt`, `Tenancy` | a device the program made, which the backend draws on and never destroys, waiting only for its own work (SPEC.md §16.10); `Gpu.start` tries only backends whose `zui_tenancy` includes `.adopt` for its API, each other failing with `CannotAdopt` |
+| `DeviceReport`, `DeviceMemory` | what a backend says of the device beside its errors: what an adopted one lacks, the capacity that did not fit `StartOptions.memory_budget_bytes`, the memory held and the system's budget; `Direct3D12`, `Vulkan` and `Recording` report it, and the others keep no budget |
 | `validation` | the contract's checks, each giving a `Violation` (why a call breaks the contract, printed as a backend's panic prints it) or null, and `Table`, the slots a backend holds a kind of resource in, refusing a handle past its capacity, not made or made twice; every backend panics through them on a call the contract forbids, such as a pipeline drawn into a target of another format or a fence signalled out of order |
 
 ## The set of backends
@@ -81,6 +83,9 @@ draw past its capacity with `CapacityExceeded`, counted in
 device is `DeviceLost` from every call after it, and `gpu.lost()`. A
 material whose pipeline this device did not make is drawn as its
 fallback and counted in `diagnostics.lowered_materials`.
+`diagnostics.missing` names what an adopted device lacks,
+`diagnostics.over_budget` the capacity whose memory passed the budget,
+and `diagnostics.memory` what the backend holds.
 
 ## The drawing stage's pipelines
 
@@ -205,8 +210,10 @@ refusals past its limits, clears into SDR and HDR targets, pipelines and
 draws, a swapchain made, resized and presented, nothing allocated after
 `zuiStart`, and starting again after it stops. It starts the backend for
 `.surface`, as `StartOptions.surface`, so a backend that must make its
-device on a window's display can present to it. A draw's pixels are
-checked against the CPU reference by
+device on a window's display can present to it. With `.adopt` it starts
+on a device the test made, and with `.other_work`, a job on another
+queue of that device, it fails if the backend waits for the job. A
+draw's pixels are checked against the CPU reference by
 `17-draw:04-conformance-on-the-reference`.
 
 ## Development

@@ -13,6 +13,24 @@ pub const ConformanceOptions = struct {
     /// must be made on the window's own display; without one, swapchains
     /// are not checked.
     surface: ?zui.Surface = null,
+    /// A device the test made, to start on.
+    adopt: ?zui.AdoptedDevice = null,
+    /// Work on another queue of `adopt`, which the backend must never wait
+    /// for; needs `surface`.
+    other_work: ?OtherWork = null,
+};
+
+/// A job on a queue of the device that is not the backend's, in many short
+/// submissions, as the system resets a device over one that is long.
+pub const OtherWork = struct {
+    /// How long the job runs on an idle device.
+    pub const duration_ns = 3 * std.time.ns_per_s / 2;
+
+    io: std.Io,
+    context: *anyopaque,
+    start: *const fn (context: *anyopaque) anyerror!void,
+    isRunning: *const fn (context: *anyopaque) bool,
+    waitUntilDone: *const fn (context: *anyopaque) void,
 };
 
 const capacities: contract.Capacities = .{
@@ -40,7 +58,7 @@ pub fn expectGpuConforms(comptime Backend: type, gpa: Allocator, options: Confor
     comptime zui.checkGpu(Backend, contract);
     var counting: std.testing.FailingAllocator = .init(gpa, .{});
     var backend: Backend = .{};
-    try backend.zuiStart(counting.allocator(), &.{ .capacities = capacities, .surface = options.surface, .sharing = .initOne(.within_device) });
+    try backend.zuiStart(counting.allocator(), &.{ .capacities = capacities, .surface = options.surface, .sharing = .initOne(.within_device), .adopt = options.adopt });
     {
         errdefer backend.zuiStop();
         const allocations_at_start = counting.allocations;
@@ -54,12 +72,13 @@ pub fn expectGpuConforms(comptime Backend: type, gpa: Allocator, options: Confor
             if (capabilities.sharing.contains(.within_device)) try expectTextureRing(&backend, capabilities);
         }
         if (options.surface) |surface| try expectSwapchain(&backend, surface);
+        if (options.other_work) |other_work| try expectNoWaitForOtherWork(&backend, options.surface.?, other_work);
         try testing.expectEqual(allocations_at_start, counting.allocations);
     }
     backend.zuiStop();
     try testing.expectEqual(counting.allocations, counting.deallocations);
 
-    try backend.zuiStart(counting.allocator(), &.{ .capacities = capacities, .surface = options.surface });
+    try backend.zuiStart(counting.allocator(), &.{ .capacities = capacities, .surface = options.surface, .adopt = options.adopt });
     defer backend.zuiStop();
     try testing.expectEqual(0, backend.zuiCapabilities().sharing.count());
     try backend.zuiCreateTexture(texture(0), .{ .size = .{ 4, 4 }, .format = .rgba8_unorm });
@@ -270,4 +289,86 @@ fn expectSwapchain(backend: anytype, surface: zui.Surface) !void {
     try backend.zuiResizeSwapchain(swapchain, .{ 32, 8 });
     try backend.zuiExecute(&.{.{ .target = .{ .swapchain = swapchain }, .load = .{ .clear = .{ 1, 1, 1, 1 } } }});
     try backend.zuiPresent(swapchain);
+}
+
+const TimedCall = enum { create_texture, write_texture, destroy_texture, create_swapchain, execute, present, resize_swapchain, destroy_swapchain };
+
+const CallTimes = struct {
+    io: std.Io,
+    quickest_ns: std.EnumArray(TimedCall, u64) = .initFill(std.math.maxInt(u64)),
+    longest_ns: u64 = 0,
+    longest_call: TimedCall = .execute,
+    started: std.Io.Timestamp = .zero,
+
+    fn begin(times: *CallTimes) void {
+        times.started = std.Io.Clock.awake.now(times.io);
+    }
+
+    fn end(times: *CallTimes, call: TimedCall) void {
+        const elapsed: u64 = @intCast(times.started.durationTo(std.Io.Clock.awake.now(times.io)).nanoseconds);
+        times.quickest_ns.set(call, @min(times.quickest_ns.get(call), elapsed));
+        if (elapsed <= times.longest_ns) return;
+        times.longest_ns = elapsed;
+        times.longest_call = call;
+    }
+};
+
+const frame_ns = std.time.ns_per_s / 60;
+const other_work_rounds = 6;
+
+/// A call that waited for the other queue would end only after its job, so
+/// the job still running at the end proves that none did, however busy the
+/// machine. Each call's quickest round is held to a frame, as a slower one
+/// may be the machine's.
+fn expectNoWaitForOtherWork(backend: anytype, surface: zui.Surface, other_work: OtherWork) !void {
+    const swapchain: contract.Swapchain = @enumFromInt(0);
+    const sizes = [2][2]u32{ .{ 64, 32 }, .{ 96, 48 } };
+    const texture_size: [2]u32 = .{ 64, 64 };
+    const texels: [64 * 64 * 4]u8 = @splat(0x7f);
+    var times: CallTimes = .{ .io = other_work.io };
+    try other_work.start(other_work.context);
+    defer other_work.waitUntilDone(other_work.context);
+    for (0..other_work_rounds) |round| {
+        times.begin();
+        try backend.zuiCreateSwapchain(swapchain, surface, .of(surface));
+        times.end(.create_swapchain);
+        times.begin();
+        try backend.zuiCreateTexture(texture(0), .{ .size = texture_size, .format = .rgba8_unorm, .uses = .initMany(&.{ .sampled, .render_target, .read_back }) });
+        times.end(.create_texture);
+        times.begin();
+        try backend.zuiWriteTexture(texture(0), .whole(texture_size), &texels);
+        times.end(.write_texture);
+        for (sizes) |size| {
+            times.begin();
+            try backend.zuiExecute(&.{
+                .{ .target = .{ .texture = texture(0) }, .load = .{ .clear = @splat(1) } },
+                .{ .target = .{ .swapchain = swapchain }, .load = .{ .clear = .{ 0, 0, 0, 1 } } },
+            });
+            times.end(.execute);
+            times.begin();
+            try backend.zuiPresent(swapchain);
+            times.end(.present);
+            times.begin();
+            try backend.zuiResizeSwapchain(swapchain, size);
+            times.end(.resize_swapchain);
+        }
+        var read: [4]u8 = undefined;
+        try backend.zuiReadTexture(texture(0), .{ .width = 1, .height = 1 }, &read);
+        try testing.expectEqual([4]u8{ 255, 255, 255, 255 }, read);
+        times.begin();
+        backend.zuiDestroyTexture(texture(0));
+        times.end(.destroy_texture);
+        times.begin();
+        backend.zuiDestroySwapchain(swapchain);
+        times.end(.destroy_swapchain);
+        if (!other_work.isRunning(other_work.context)) {
+            std.debug.print("the other queue's job ended in round {d} of {d}: a call waited for it, or it is shorter than a second; {t} took longest, {d} us\n", .{ round + 1, other_work_rounds, times.longest_call, times.longest_ns / std.time.ns_per_us });
+            return error.WaitedForOtherWork;
+        }
+    }
+    for (std.enums.values(TimedCall)) |call| {
+        if (times.quickest_ns.get(call) <= frame_ns) continue;
+        std.debug.print("{t} took {d} us at its quickest, longer than a frame\n", .{ call, times.quickest_ns.get(call) / std.time.ns_per_us });
+        return error.CallLongerThanAFrame;
+    }
 }

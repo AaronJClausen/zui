@@ -2,7 +2,7 @@
 
 const std = @import("std");
 
-pub const Api = enum { vulkan };
+pub const Api = enum { vulkan, opengl };
 pub const StartOptions = struct {};
 pub const StartError = error{DriverMissing};
 pub const Capabilities = struct {};
@@ -32,3 +32,6 @@ pub const NativeTexture = struct { texture: u64 };
 pub const Shareable = union(enum) { fence: Fence };
 pub const SharedHandle = union(enum) { file_descriptor: i32 };
 pub const ShareError = error{Unsupported};
+pub const Tenancy = enum { adopt, timing, record_into, compute_streams };
+pub const TenancyKinds = std.EnumSet(Tenancy);
+pub const DeviceReport = struct {};

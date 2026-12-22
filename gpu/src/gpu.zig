@@ -160,15 +160,27 @@ pub const StartFailure = error{
     OutOfMemory,
 };
 
-/// What `Gpu` hands out handles for, and what one execute holds.
-pub const Capacity = enum { textures, buffers, pipelines, swapchains, fences, passes, draws };
+pub const Capacity = contract.Capacity;
 
 /// What `Gpu` refused since it started, by capacity, each with the most
-/// it was asked to hold; and the materials drawn as their fallbacks.
+/// it was asked to hold; the materials drawn as their fallbacks; and what the
+/// backend's `zuiDeviceReport` says, where it has one.
 pub const Diagnostics = struct {
     refused: std.EnumArray(Capacity, u32) = .initFill(0),
     peak: std.EnumArray(Capacity, u32) = .initFill(0),
     lowered_materials: u32 = 0,
+    /// What the device given in `StartOptions.adopt` lacks, by the API's name
+    /// for it, such as "VK_KHR_swapchain"; null when it was not refused.
+    missing: ?[]const u8 = null,
+    /// What last did not fit `StartOptions.memory_budget_bytes`.
+    over_budget: ?Capacity = null,
+    memory: contract.MemoryReport = .{},
+
+    fn noteReport(diagnostics: *Diagnostics, report: contract.DeviceReport) void {
+        if (report.missing) |missing| diagnostics.missing = missing;
+        if (report.over_budget) |capacity| diagnostics.over_budget = capacity;
+        diagnostics.memory = report.memory;
+    }
 
     pub fn check(diagnostics: *const Diagnostics) error{CapacityExceeded}!void {
         for (diagnostics.refused.values) |refused| {
@@ -258,6 +270,9 @@ pub fn Gpu(comptime backends: anytype) type {
         pub fn start(self: *Self, gpa: Allocator, options: Options) StartFailure!void {
             std.debug.assert(self.active == .none);
             self.* = .{ .diagnostics = self.diagnostics };
+            self.diagnostics.missing = null;
+            self.diagnostics.over_budget = null;
+            self.diagnostics.memory = .{};
             const pipeline_count = options.pipelines.len + options.narrow_pipelines.len + options.materials.len * options.material_target.formats.len;
             const capacities = options.start.capacities;
             try self.diagnostics.need(.pipelines, @intCast(pipeline_count), capacities.pipelines);
@@ -266,6 +281,8 @@ pub fn Gpu(comptime backends: anytype) type {
             inline for (0..backend_count) |index| {
                 if (options.switched_off.contains(Backends[index].zui_api)) {
                     self.attempts[index].outcome = .switched_off;
+                } else if (options.start.adopt != null and !adopts(Backends[index], options.start.adopt.?)) {
+                    self.attempts[index].outcome = .{ .failed = error.CannotAdopt };
                 } else {
                     const field = comptime backendField(index);
                     self.active = @unionInit(Active, field, .{});
@@ -308,6 +325,7 @@ pub fn Gpu(comptime backends: anytype) type {
         }
 
         fn startBackend(self: *Self, backend: anytype, gpa: Allocator, options: Options) AttemptError!void {
+            defer self.noteDeviceReport(backend);
             try backend.zuiStart(gpa, &options.start);
             errdefer backend.zuiStop();
             for (options.pipelines, 0..) |*description, index| try backend.zuiCreatePipeline(@enumFromInt(index), description);
@@ -458,7 +476,9 @@ pub fn Gpu(comptime backends: anytype) type {
             try passes_fit;
             try draws_fit;
             self.staged_bytes = 0;
-            return self.noteLoss(self.call("zuiExecute", .{passes}));
+            const executed = self.noteLoss(self.call("zuiExecute", .{passes}));
+            self.noteActiveDeviceReport();
+            return executed;
         }
 
         /// `error.Unsupported` where the device shares nothing, as
@@ -565,8 +585,21 @@ pub fn Gpu(comptime backends: anytype) type {
         fn noteLoss(self: *Self, result: anytype) @TypeOf(result) {
             _ = result catch |err| {
                 if (err == error.DeviceLost) self.device_lost = true;
+                if (err == error.OutOfMemory) self.noteActiveDeviceReport();
             };
             return result;
+        }
+
+        fn noteActiveDeviceReport(self: *Self) void {
+            switch (self.active) {
+                .none => {},
+                inline else => |*backend| self.noteDeviceReport(backend),
+            }
+        }
+
+        fn noteDeviceReport(self: *Self, backend: anytype) void {
+            if (comptime !@hasDecl(@TypeOf(backend.*), "zuiDeviceReport")) return;
+            self.diagnostics.noteReport(backend.zuiDeviceReport());
         }
     };
 }
@@ -585,6 +618,15 @@ fn backendTypes(comptime backends: anytype) []const type {
 
 fn sharesWithinDevice(comptime Backend: type) bool {
     return @hasDecl(Backend, "zui_sharing") and Backend.zui_sharing.contains(.within_device);
+}
+
+fn tenancyOf(comptime Backend: type) contract.TenancyKinds {
+    return if (@hasDecl(Backend, "zui_tenancy")) Backend.zui_tenancy else .initEmpty();
+}
+
+fn adopts(comptime Backend: type, device: zui.AdoptedDevice) bool {
+    if (comptime !tenancyOf(Backend).contains(.adopt)) return false;
+    return device == @field(std.meta.Tag(zui.AdoptedDevice), @tagName(Backend.zui_api));
 }
 
 fn backendField(comptime index: usize) [:0]const u8 {

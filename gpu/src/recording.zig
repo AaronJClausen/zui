@@ -2,6 +2,7 @@ const std = @import("std");
 const zui = @import("zui");
 const contract = @import("contract.zig");
 const validation = @import("validation.zig");
+const DeviceMemory = @import("device_memory.zig").DeviceMemory;
 
 const Allocator = std.mem.Allocator;
 const Texture = contract.Texture;
@@ -46,6 +47,8 @@ pub const Call = union(enum) {
     execute: struct { passes: u32, draws: u32 },
     present: Swapchain,
     read_texture: Texture,
+    /// The execute waited for, counted from 1.
+    wait: u64,
 };
 
 /// A GPU backend with no GPU: it records each call, keeps textures,
@@ -64,6 +67,8 @@ pub fn Recording(comptime behaviour: RecordingBehaviour) type {
         pub const zui_surfaces: zui.SurfaceKinds = .initOne(.offscreen);
         pub const zui_render_thread = true;
         pub const zui_sharing: contract.SharingKinds = .initOne(.within_device);
+        /// Adopts a device of the API it stands for, touching none of it.
+        pub const zui_tenancy: contract.TenancyKinds = if (@hasField(zui.AdoptedDevice, @tagName(behaviour.api))) .initOne(.adopt) else .initEmpty();
 
         const block_bytes = 256;
 
@@ -81,6 +86,8 @@ pub fn Recording(comptime behaviour: RecordingBehaviour) type {
         calls_dropped: u32 = 0,
         staged_bytes: u32 = 0,
         executes: u64 = 0,
+        device_memory: DeviceMemory = .{},
+        queue_priority: contract.QueuePriority = .normal,
         shares: bool = false,
         fences: Table(.fence, FenceState) = .{},
 
@@ -104,13 +111,16 @@ pub fn Recording(comptime behaviour: RecordingBehaviour) type {
             description: contract.SwapchainDescription,
             image: Image,
             presented: u32 = 0,
+            /// The last execute presented.
+            presented_execute: u64 = 0,
         };
 
         pub fn zuiStart(self: *Self, gpa: Allocator, options: *const contract.StartOptions) contract.StartError!void {
             if (behaviour.fail_at_start) |failure| return failure;
             const capacities = options.capacities;
-            self.* = .{ .gpa = gpa, .capacities = capacities };
+            self.* = .{ .gpa = gpa, .capacities = capacities, .device_memory = .{ .limit_bytes = options.memory_budget_bytes }, .queue_priority = options.queue_priority };
             errdefer self.release();
+            try self.device_memory.take(behaviour.memory_bytes, .textures);
             self.memory = try gpa.alloc(u8, behaviour.memory_bytes);
             self.used_blocks = try .initEmpty(gpa, behaviour.memory_bytes / block_bytes);
             self.textures = try .reserve(gpa, capacities.textures);
@@ -175,7 +185,13 @@ pub fn Recording(comptime behaviour: RecordingBehaviour) type {
                 .read_back = true,
                 .prefers_narrow_programs = behaviour.prefers_narrow_programs,
                 .sharing = if (self.shares) .initOne(.within_device) else .initEmpty(),
+                .queue_priority = self.queue_priority,
+                .device_memory_bytes = behaviour.memory_bytes,
             };
+        }
+
+        pub fn zuiDeviceReport(self: *Self) contract.DeviceReport {
+            return .{ .over_budget = self.device_memory.over_budget, .memory = self.device_memory.report() };
         }
 
         pub fn zuiCreateFence(self: *Self, fence: contract.Fence) contract.ResourceError!void {
@@ -294,6 +310,7 @@ pub fn Recording(comptime behaviour: RecordingBehaviour) type {
         pub fn zuiResizeSwapchain(self: *Self, swapchain: Swapchain, size: [2]u32) contract.SwapchainError!void {
             try self.expectRunning();
             const held = self.swapchainAt(swapchain);
+            self.waitFor(held.presented_execute);
             self.give(held.image.texels);
             held.description.size = size;
             held.image = try self.swapchainImage(held.description);
@@ -339,7 +356,9 @@ pub fn Recording(comptime behaviour: RecordingBehaviour) type {
 
         pub fn zuiPresent(self: *Self, swapchain: Swapchain) contract.PresentError!void {
             try self.expectRunning();
-            self.swapchainAt(swapchain).presented += 1;
+            const held = self.swapchainAt(swapchain);
+            held.presented += 1;
+            held.presented_execute = self.executes;
             self.record(.{ .present = swapchain });
         }
 
@@ -347,6 +366,7 @@ pub fn Recording(comptime behaviour: RecordingBehaviour) type {
             try self.expectRunning();
             const image = self.textureAt(texture);
             if (validation.readBackViolation(texture, image.description.uses)) |reason| refuse(reason);
+            self.waitFor(self.executes);
             readRegion(image, region, into);
             self.record(.{ .read_texture = texture });
         }
@@ -357,6 +377,10 @@ pub fn Recording(comptime behaviour: RecordingBehaviour) type {
                 .lost => return error.DeviceLost,
                 .stopped => violation("called before zuiStart", .{}),
             }
+        }
+
+        fn waitFor(self: *Self, execute: u64) void {
+            if (execute != 0) self.record(.{ .wait = execute });
         }
 
         fn record(self: *Self, call: Call) void {

@@ -1,5 +1,8 @@
 const std = @import("std");
 const WindowId = @import("host.zig").WindowId;
+const adopted_device = @import("adopted_device.zig");
+const AdoptedDevice = adopted_device.AdoptedDevice;
+const QueuePriority = adopted_device.QueuePriority;
 
 pub const SurfaceKind = enum {
     win32,
@@ -241,6 +244,8 @@ pub const RendererSetup = struct {
     /// The first window, or null; the renderer then gets it through `zuiAttachSurface`.
     surface: ?Surface,
     preferences: RendererPreferences = .{},
+    /// A device the program made, to draw on instead of one zui makes.
+    device: ?AdoptedDevice = null,
 };
 
 /// How the application would have its renderer start; a renderer may ignore it.
@@ -248,6 +253,9 @@ pub const RendererPreferences = struct {
     power: PowerPreference = .default,
     /// The graphics API's validation layers, where it has them.
     validation: bool = false,
+    queue_priority: QueuePriority = .high,
+    /// The most device memory the renderer may hold.
+    memory_budget_bytes: ?u64 = null,
 };
 
 /// Which GPU a renderer prefers.

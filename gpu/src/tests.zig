@@ -51,6 +51,85 @@ test "a renderer built with two backends starts the second when the first fails,
     try testing.expect(gpu.backendAt(1) != null);
 }
 
+const vulkan_device: zui.AdoptedDevice = .{ .vulkan = .{
+    .get_instance_proc_addr = 1,
+    .instance = 1,
+    .physical_device = 1,
+    .device = 1,
+    .api_version = 0,
+    .queue_family = 0,
+    .queue_index = 0,
+    .extensions = &.{},
+    .features = 0,
+} };
+
+test "a set of backends given a device tries only those that adopt its API" {
+    const direct3d12 = zui_gpu.Recording(.{ .api = .direct3d12 });
+    const vulkan = zui_gpu.Recording(.{ .api = .vulkan });
+    var gpu: zui_gpu.Gpu(.{ direct3d12, opengl, vulkan }) = .{};
+    try gpu.start(testing.allocator, .{ .start = .{ .adopt = vulkan_device }, .pipelines = &drawing_pipelines });
+    defer gpu.stop();
+    const report = gpu.report();
+    try testing.expectEqual(zui_gpu.Outcome{ .failed = error.CannotAdopt }, report.attempts[0].outcome);
+    try testing.expectEqual(zui_gpu.Outcome{ .failed = error.CannotAdopt }, report.attempts[1].outcome);
+    try testing.expectEqual(zui_gpu.Api.vulkan, report.startedApi());
+}
+
+test "a start past its memory budget fails, and the diagnostics name the capacity that did not fit" {
+    const memory_bytes = 1 << 20;
+    var gpu: zui_gpu.Gpu(.{zui_gpu.Recording(.{ .memory_bytes = memory_bytes })}) = .{};
+    try testing.expectError(error.NoBackendStarted, gpu.start(testing.allocator, .{ .start = .{ .memory_budget_bytes = memory_bytes - 1 } }));
+    try testing.expectEqual(zui_gpu.Outcome{ .failed = error.OutOfMemory }, gpu.report().attempts[0].outcome);
+    try testing.expectEqual(zui_gpu.Capacity.textures, gpu.diagnostics.over_budget);
+    try gpu.start(testing.allocator, .{ .start = .{ .memory_budget_bytes = memory_bytes } });
+    defer gpu.stop();
+    try testing.expectEqual(null, gpu.diagnostics.over_budget);
+    try testing.expectEqual(memory_bytes, gpu.diagnostics.memory.held_bytes);
+    try testing.expectEqual(memory_bytes, gpu.capabilities().device_memory_bytes);
+    try testing.expectEqual(zui_gpu.QueuePriority.high, gpu.capabilities().queue_priority);
+}
+
+test "device memory is refused past its limit, naming the capacity, and the system's budget is read at most once a second" {
+    var memory: zui_gpu.DeviceMemory = .{ .limit_bytes = 100 };
+    try memory.take(60, .staging_bytes);
+    try testing.expectError(error.OutOfMemory, memory.take(41, .buffers));
+    try testing.expectEqual(zui_gpu.Capacity.buffers, memory.over_budget);
+    memory.give(20);
+    try memory.take(60, .textures);
+    try testing.expect(memory.takeReading(5_000));
+    try testing.expect(!memory.takeReading(5_999));
+    try testing.expect(memory.takeReading(6_000));
+    try testing.expect(!memory.report().exceedsSystemBudget());
+    memory.system_budget_bytes = 99;
+    try testing.expect(memory.report().exceedsSystemBudget());
+}
+
+test "the recording backend waits only for its own executes: the last presented at a resize, and the last at a read back" {
+    var backend: zui_gpu.Recording(.{}) = .{};
+    try backend.zuiStart(testing.allocator, &.{});
+    defer backend.zuiStop();
+    const surface: zui.Surface = .offscreen(.{ .pixel_size = .{ 16, 16 } });
+    const swapchain: zui_gpu.Swapchain = @enumFromInt(0);
+    const texture: zui_gpu.Texture = @enumFromInt(0);
+    try backend.zuiCreateSwapchain(swapchain, surface, .of(surface));
+    try backend.zuiCreateTexture(texture, .{ .size = .{ 1, 1 }, .format = .rgba8_unorm, .uses = .initMany(&.{ .render_target, .read_back }) });
+    try backend.zuiExecute(&.{.{ .target = .{ .swapchain = swapchain } }});
+    try backend.zuiPresent(swapchain);
+    try backend.zuiExecute(&.{.{ .target = .{ .texture = texture } }});
+    try backend.zuiResizeSwapchain(swapchain, .{ 8, 8 });
+    var read: [4]u8 = undefined;
+    try backend.zuiReadTexture(texture, .whole(.{ 1, 1 }), &read);
+    backend.zuiDestroyTexture(texture);
+    backend.zuiDestroySwapchain(swapchain);
+    var waits: [2]u64 = undefined;
+    var wait_count: usize = 0;
+    for (backend.calls()) |call| if (call == .wait) {
+        waits[wait_count] = call.wait;
+        wait_count += 1;
+    };
+    try testing.expectEqualSlices(u64, &.{ 1, 2 }, waits[0..wait_count]);
+}
+
 test "a backend switched off is not tried, the next is started, and the report says it was switched off" {
     const vulkan = zui_gpu.Recording(.{ .api = .vulkan });
     var gpu: zui_gpu.Gpu(.{ vulkan, opengl }) = .{};

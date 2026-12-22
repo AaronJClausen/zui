@@ -5277,6 +5277,7 @@ const VulkanBackend = struct {
     pub const zui_surfaces: zui.SurfaceKinds = .initMany(&.{ .win32, .wayland, .x11 }); // what it makes swapchains for
     pub const zui_render_thread = true;                                                // optional: any one thread at a time
     pub const zui_sharing: zui_gpu.SharingKinds = .initEmpty();                         // optional: content drawn elsewhere
+    pub const zui_tenancy: zui_gpu.TenancyKinds = .initEmpty();                         // optional: sharing the GPU with a program (§16.10)
 
     pub fn zuiStart(self: *VulkanBackend, gpa: std.mem.Allocator, options: *const zui_gpu.StartOptions) zui_gpu.StartError!void { ... }
     pub fn zuiStop(self: *VulkanBackend) void { ... }
@@ -5297,11 +5298,11 @@ const VulkanBackend = struct {
 };
 ```
 
-Every declaration above but `zui_render_thread` and `zui_sharing` is
-required. Each function's type is exactly the one shown, its error set
-the vocabulary's own, so a backend never returns an error the front end
-does not handle. A backend's fields all have defaults: `Gpu` makes it
-with `.{}` and starts it.
+Every declaration above but `zui_render_thread`, `zui_sharing` and
+`zui_tenancy` is required. Each function's type is exactly the one
+shown, its error set the vocabulary's own, so a backend never returns an
+error the front end does not handle. A backend's fields all have
+defaults: `Gpu` makes it with `.{}` and starts it.
 
 - **Starting.** `zuiStart` finds a driver, an adapter and a device, and
   reserves everything the backend will need from `gpa`:
@@ -6080,9 +6081,10 @@ pub const TenancyKinds = std.EnumSet(Tenancy);
 ```
 
 Without `zui_tenancy`, a backend does none of them, and the calls each
-needs are not declared. Direct3D 12 and Vulkan declare all four
-(`31-compute:02-adopt-a-device` to `31-compute:06-compute-streams`);
-OpenGL declares `.timing` alone; the other backends declare none.
+needs are not declared. Direct3D 12 and Vulkan declare `.adopt`, and
+will declare the other three (`31-compute:03-gpu-timing` to
+`31-compute:06-compute-streams`); OpenGL will declare `.timing` alone;
+the other backends declare none.
 
 #### 16.10.1 A device the program made
 
@@ -6111,7 +6113,7 @@ pub const QueueLock = struct {
     unlock: *const fn (context: *anyopaque) void,
 };
 /// The adapter a device runs on, as the API names it: a LUID on Direct3D 12, a deviceUUID on Vulkan.
-pub const AdapterId = struct { bytes: [16]u8 };
+pub const AdapterId = struct { bytes: [16]u8 };   // a LUID's eight bytes first, the rest zero
 ```
 
 - **Asked for in `RendererSetup.device`** (§16.2) and passed to the
@@ -6121,9 +6123,17 @@ pub const AdapterId = struct { bytes: [16]u8 };
   that it has everything zui's own drawing needs: its API version, the
   extensions and features its pipelines use, and a queue that can
   present to `options.surface`. A device that lacks one fails with
-  `FeatureMissing`, and `zui_gpu.Diagnostics.missing` names it, so the
-  program can make its device with it. A device whose adapter cannot
-  present to the surface fails with `CannotPresent`.
+  `FeatureMissing`, and `zui_gpu.Diagnostics.missing` names it as the
+  API does (`"D3D_FEATURE_LEVEL_11_0"`, `"VK_KHR_swapchain"`,
+  `"dynamicRendering"`), so the program can make its device with it. A
+  Vulkan device whose queue cannot present to the surface fails with
+  `CannotPresent`; Direct3D 12 presents from any adapter.
+- **A backend reports beside its errors.** A backend with `.adopt`
+  declares `zuiDeviceReport(self: *Backend) zui_gpu.DeviceReport`: what
+  the device lacks, the capacity that did not fit the memory budget, and
+  the memory held (§16.10.3). `Gpu` copies it into its `Diagnostics`
+  after a start, failed or not, after each execute and after a call that
+  ran out of memory.
 - **The device stays the program's.** zui makes its own objects on it,
   and `zuiStop` destroys only those. A power preference is ignored on an
   adopted device; the program chose the adapter.
@@ -6141,7 +6151,11 @@ pub const AdapterId = struct { bytes: [16]u8 };
   `zuiSurfaceAdapter(self, window: zui.WindowId) ?zui.AdapterId`, the
   adapter driving the display the window is on most, so a program makes
   its device there rather than paying a copy to present from another.
-  `zui_app` gives it to `zuiDevice`.
+  `zui_app` gives it to `zuiDevice`. The Windows host asks DXGI, which
+  is no graphics API. The Linux host declares none: Wayland and X11 name
+  at most a DRM device, and only a Vulkan instance
+  (`VK_EXT_physical_device_drm`) turns one into a `deviceUUID`, which a
+  host that links no graphics API cannot ask.
 
 `zui_gpu.StartError` gains `CannotAdopt` (no backend of the set adopts a
 device of that API) and `CannotPresent`.
@@ -6161,10 +6175,19 @@ would stall the program's work too. Every backend, adopted or not:
 
 `zui_gpu.expectGpuConforms` checks it: a second queue of the same device
 runs a job of a second's length while the backend resizes, presents,
-frees textures and reads back; the check fails if any call but
-`zuiReadTexture`, which waits for zui's own executes, takes longer than
-a frame. `Recording` passes it by recording every wait it makes, each on
-a fence of its own.
+frees textures and reads back. The check fails if the job has ended when
+the backend has done all of it, since a call that waited for the other
+queue returns only then, or if any call but `zuiReadTexture`, which
+waits for zui's own executes, takes longer than a frame in every round,
+one slow round being the machine's. The job is the test's, as only the
+program that made the device has a second queue. `Recording` passes it
+by recording every wait it makes, each on an execute of its own.
+
+A driver may wait where zui does not. NVIDIA's on Windows empties every
+queue of a Vulkan device when a mailbox or immediate swapchain is made
+again, or presented to a window that is not shown, and does neither with
+FIFO, so on an adopted device the Vulkan backend presents to a Win32
+window with FIFO.
 
 #### 16.10.3 Priority and memory
 
@@ -6184,18 +6207,26 @@ pub const QueuePriority = enum { normal, high };
   `HIGH` on Vulkan, on the queue zui makes or, adopted, as the program
   made it. A UI frame is small and late frames show, so the program's
   background work yields to it. A priority the system refuses is not an
-  error: `Capabilities.queue_priority` says what was given.
-- **zui's device memory is fixed at `zuiStart`** (§16.8), and with
-  `memory_budget_bytes` it reserves no more: a start whose capacities
-  need more fails with `OutOfMemory`, and `Diagnostics` names the
-  capacity that did not fit. `Capabilities.device_memory_bytes` says
-  what zui reserved, so a program can plan the rest of the device's
-  memory around it.
+  error: `Capabilities.queue_priority` says what was given, and `normal`
+  for a queue the program made, whose priority Vulkan does not say.
+- **zui's device memory is counted, and bounded by
+  `memory_budget_bytes`.** `zuiStart` reserves the staging and read-back
+  memory, which `Capabilities.device_memory_bytes` gives; textures and
+  buffers take theirs when they are made, as their sizes are not known
+  before. All of it is `Diagnostics.memory.held_bytes`, so a program can
+  plan the rest of the device's memory around it. A start, a texture or
+  a buffer that would pass the budget fails with `OutOfMemory`, and
+  `Diagnostics.over_budget` names the capacity that did not fit
+  (`.staging_bytes`, `.textures`, `.buffers` or `.swapchains`). The
+  images of a window's swapchain are the system's, and not counted.
 - **The system's budget is watched.** Where the API reports one
-  (`QueryVideoMemoryInfo`, `VK_EXT_memory_budget`), zui reads it once a
-  second, and when it falls below what zui holds, says so in
-  `Diagnostics` and through `zui_app`'s notify: what the program does
-  about it is the program's.
+  (`QueryVideoMemoryInfo`, `VK_EXT_memory_budget`), zui reads it at most
+  once a second, as frames are executed, into
+  `Diagnostics.memory.system_budget_bytes`;
+  `memory.exceedsSystemBudget()` says when it falls below what zui
+  holds, and `zui_app` passes it on through its notify
+  (`31-compute:08-adopted-loss`): what the program does about it is the
+  program's.
 
 `RendererPreferences` (§16.2) gains `queue_priority`,
 `memory_budget_bytes` and `timing`, which a GPU renderer passes on and
@@ -6403,6 +6434,7 @@ Each is pinned by a compile-error test:
 
 - `"zui: VulkanBackend.zui_tenancy must be a zui_gpu.TenancyKinds, found @EnumLiteral()"`;
 - `"zui: OpenGlBackend.zui_tenancy includes .adopt but zui.AdoptedDevice has no case for .opengl"`;
+- `` "zui: VulkanBackend.zui_tenancy includes .adopt but VulkanBackend does not declare `zuiDeviceReport`, which must be fn (*VulkanBackend) zui_gpu.DeviceReport" ``;
 - `` "zui: VulkanBackend.zui_tenancy includes .timing but VulkanBackend does not declare `zuiTimings`, which must be fn (*VulkanBackend, []zui_gpu.ExecuteTiming) usize" ``,
   and so for `.record_into`'s `zuiRecordInto` and `zuiImportFence`, and
   `.compute_streams`' `zuiImportFence`;
