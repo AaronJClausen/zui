@@ -14,6 +14,8 @@ pub const FontsViolation = error{
     MetricsInverted,
     /// Not `0 < x_height <= cap_height <= ascent`.
     HeightsOutOfOrder,
+    /// A stroke of `decorationMetrics` has no thickness, or is not a number.
+    DecorationNotAStroke,
     LineHeightNotTheFonts,
     CellsNotOneCellWide,
     /// A run's width is not the sum of its parts' widths, split around its spaces.
@@ -43,6 +45,10 @@ pub fn expectFontsConform(text: anytype, gpa: std.mem.Allocator) !void {
     const metrics = text.fontMetrics(0) orelse return error.NoFontZero;
     if (!(metrics.ascent > 0 and metrics.descent <= 0 and metrics.line_gap >= 0)) return error.MetricsInverted;
     if (!(metrics.x_height > 0 and metrics.x_height <= metrics.cap_height and metrics.cap_height <= metrics.ascent)) return error.HeightsOutOfOrder;
+    const decoration = fonts.Fonts.of(text).decorationMetrics(0).?;
+    for ([_]fonts.DecorationMetrics.Stroke{ decoration.underline, decoration.strike }) |stroke| {
+        if (!(stroke.thickness > 0 and std.math.isFinite(stroke.thickness) and std.math.isFinite(stroke.top))) return error.DecorationNotAStroke;
+    }
 
     for ([_]f32{ 0, 1.5 }) |letter_spacing| {
         const key: Key = .{ .size = 17, .letter_spacing = letter_spacing };

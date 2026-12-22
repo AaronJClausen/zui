@@ -28,6 +28,28 @@ pub const FontMetrics = struct {
     }
 };
 
+/// Where a font draws the lines that decorate its text, in font units.
+pub const DecorationMetrics = struct {
+    underline: Stroke,
+    strike: Stroke,
+
+    pub const Stroke = struct {
+        /// The stroke's upper edge above the baseline, so negative below it.
+        top: f32,
+        thickness: f32,
+    };
+
+    /// For a font that gives none: an underline a little below the baseline,
+    /// and a strike through the middle of the lowercase letters.
+    pub fn estimatedFrom(metrics: FontMetrics) DecorationMetrics {
+        const thickness = (metrics.ascent - metrics.descent) / 20;
+        return .{
+            .underline = .{ .top = -1.5 * thickness, .thickness = thickness },
+            .strike = .{ .top = (metrics.x_height + thickness) / 2, .thickness = thickness },
+        };
+    }
+};
+
 /// The pixels a glyph's coverage covers when it is rasterized at a size.
 pub const GlyphBox = struct {
     offset_from_pen: [2]i32 = .{ 0, 0 },
@@ -48,6 +70,9 @@ pub const GlyphBox = struct {
 /// // only from `scratch`; false when that ran out and the glyph is left blank.
 /// pub fn rasterize(self: *const Self, font: FontId, glyph: GlyphId, pixel_size: f32, box: GlyphBox, coverage: []u8, stride: usize, scratch: []align(16) u8) bool;
 ///
+/// // Optional; without it, or where it gives null, they are estimated from `fontMetrics`.
+/// pub fn decorationMetrics(self: *const Self, font: FontId) ?DecorationMetrics;
+///
 /// // A renderer keeps them as:
 /// renderer.fonts = zui_glyphs.Fonts.of(&text);
 /// ```
@@ -61,6 +86,7 @@ pub const Fonts = struct {
         glyphIndex: *const fn (?*const anyopaque, FontId, u21) GlyphId,
         glyphBox: *const fn (?*const anyopaque, FontId, GlyphId, f32) GlyphBox,
         rasterize: *const fn (?*const anyopaque, FontId, GlyphId, f32, GlyphBox, []u8, usize, []align(16) u8) bool,
+        decorationMetrics: *const fn (?*const anyopaque, FontId) ?DecorationMetrics = noDecorationMetrics,
     };
 
     /// No fonts at all: a renderer given these draws text only in fonts of
@@ -98,12 +124,16 @@ pub const Fonts = struct {
             fn rasterizeOf(context: ?*const anyopaque, font: FontId, glyph: GlyphId, pixel_size: f32, box: GlyphBox, coverage: []u8, stride: usize, scratch: []align(16) u8) bool {
                 return cast(context).rasterize(font, glyph, pixel_size, box, coverage, stride, scratch);
             }
+            fn decorationMetricsOf(context: ?*const anyopaque, font: FontId) ?DecorationMetrics {
+                return cast(context).decorationMetrics(font);
+            }
             const functions: Functions = .{
                 .fontMetrics = fontMetricsOf,
                 .advance = advanceOf,
                 .glyphIndex = glyphIndexOf,
                 .glyphBox = glyphBoxOf,
                 .rasterize = rasterizeOf,
+                .decorationMetrics = if (@hasDecl(Provider, "decorationMetrics")) decorationMetricsOf else noDecorationMetrics,
             };
         };
         return .{ .context = provider, .functions = &erased.functions };
@@ -111,6 +141,13 @@ pub const Fonts = struct {
 
     pub fn fontMetrics(self: *const Fonts, font: FontId) ?FontMetrics {
         return self.functions.fontMetrics(self.context, font);
+    }
+
+    /// The font's own, or estimated from its metrics when it gives none;
+    /// null for a font that is not one of these.
+    pub fn decorationMetrics(self: *const Fonts, font: FontId) ?DecorationMetrics {
+        if (self.functions.decorationMetrics(self.context, font)) |given| return given;
+        return .estimatedFrom(self.fontMetrics(font) orelse return null);
     }
 
     pub fn advance(self: *const Fonts, font: FontId, codepoint: u21) f32 {
@@ -131,6 +168,10 @@ pub const Fonts = struct {
 };
 
 fn noFontMetrics(_: ?*const anyopaque, _: FontId) ?FontMetrics {
+    return null;
+}
+
+fn noDecorationMetrics(_: ?*const anyopaque, _: FontId) ?DecorationMetrics {
     return null;
 }
 
@@ -161,3 +202,47 @@ test "erased fonts answer as the font system does" {
     try std.testing.expectEqual(null, Fonts.none.fontMetrics(0));
     try std.testing.expectEqual(fonts, Fonts.of(&fonts));
 }
+
+test "decoration metrics are the font system's where it gives them, and estimated where it does not" {
+    const boxes: BoxFonts = .{};
+    const estimated: DecorationMetrics = .estimatedFrom(BoxFonts.metrics);
+    try std.testing.expectEqual(DecorationMetrics.Stroke{ .top = -75, .thickness = 50 }, estimated.underline);
+    try std.testing.expectEqual(DecorationMetrics.Stroke{ .top = 275, .thickness = 50 }, estimated.strike);
+    try std.testing.expectEqual(estimated, Fonts.of(&boxes).decorationMetrics(0));
+    try std.testing.expectEqual(null, Fonts.of(&boxes).decorationMetrics(BoxFonts.font_count));
+    try std.testing.expectEqual(null, Fonts.none.decorationMetrics(0));
+
+    const decorated: DecoratedBoxFonts = .{};
+    try std.testing.expectEqual(DecoratedBoxFonts.decoration, Fonts.of(&decorated).decorationMetrics(0));
+    try std.testing.expectEqual(estimated, Fonts.of(&decorated).decorationMetrics(1));
+}
+
+const DecoratedBoxFonts = struct {
+    boxes: BoxFonts = .{},
+
+    const decoration: DecorationMetrics = .{ .underline = .{ .top = -120, .thickness = 40 }, .strike = .{ .top = 260, .thickness = 60 } };
+
+    pub fn fontMetrics(self: *const DecoratedBoxFonts, font: FontId) ?FontMetrics {
+        return self.boxes.fontMetrics(font);
+    }
+
+    pub fn advance(self: *const DecoratedBoxFonts, font: FontId, codepoint: u21) f32 {
+        return self.boxes.advance(font, codepoint);
+    }
+
+    pub fn glyphIndex(self: *const DecoratedBoxFonts, font: FontId, codepoint: u21) GlyphId {
+        return self.boxes.glyphIndex(font, codepoint);
+    }
+
+    pub fn glyphBox(self: *const DecoratedBoxFonts, font: FontId, glyph: GlyphId, pixel_size: f32) GlyphBox {
+        return self.boxes.glyphBox(font, glyph, pixel_size);
+    }
+
+    pub fn rasterize(self: *const DecoratedBoxFonts, font: FontId, glyph: GlyphId, pixel_size: f32, box: GlyphBox, coverage: []u8, stride: usize, scratch: []align(16) u8) bool {
+        return self.boxes.rasterize(font, glyph, pixel_size, box, coverage, stride, scratch);
+    }
+
+    pub fn decorationMetrics(_: *const DecoratedBoxFonts, font: FontId) ?DecorationMetrics {
+        return if (font == 0) decoration else null;
+    }
+};

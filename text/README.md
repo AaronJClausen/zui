@@ -52,6 +52,16 @@ of its ascent. The bundled faces carry them: Atkinson Hyperlegible's are
 496 and 668 of 1,240 units from ascent to descent, Liberation Mono's
 1,082 and 1,349 of 2,320.
 
+Underlined and struck text (`TextStyle.decoration`) lies where its font
+says. A font system may declare
+`decorationMetrics(font) ?zui_glyphs.DecorationMetrics`, the top and the
+thickness of each line in font units above the baseline; one that does
+not has them estimated from its `FontMetrics`. `zui_truetype` reads them
+from the `post` and `OS/2` tables, estimating a line whose table is
+missing or gives it no thickness. `zui_glyphs.decorationPixels` turns
+them into the whole pixels a line of text is decorated over, and is what
+the drawing stage fills.
+
 ## Development
 
 Run from each package's directory, `zig build test` and

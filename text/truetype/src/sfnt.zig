@@ -221,6 +221,9 @@ fn characterMapOf(table: []const u8) Error!CharacterMap {
 /// In font units.
 pub const Bounds = struct { x_min: i16, y_min: i16, x_max: i16, y_max: i16 };
 
+/// A line's upper edge above the baseline and its thickness, in font units.
+pub const Stroke = struct { top: i16, thickness: i16 };
+
 pub const Font = struct {
     glyph_count: u16,
     long_offsets: bool,
@@ -233,6 +236,7 @@ pub const Font = struct {
     descent: i16,
     line_gap: i16,
     os2: ?[]const u8,
+    post: ?[]const u8,
 
     pub fn init(data: []const u8, font_index: u32) Error!Font {
         const directory: TableDirectory = try .at(data, try fontStart(data, font_index));
@@ -269,6 +273,7 @@ pub const Font = struct {
             .descent = readInt(i16, hhea, 6).?,
             .line_gap = readInt(i16, hhea, 8).?,
             .os2 = directory.find("OS/2"),
+            .post = directory.find("post"),
         };
     }
 
@@ -292,6 +297,23 @@ pub const Font = struct {
             .{ 2 * @as(u64, readInt(u16, self.loca, 2 * glyph).?), 2 * @as(u64, readInt(u16, self.loca, 2 * glyph + 2).?) };
         if (start >= end) return null;
         return sliceAt(self.glyf, start, end - start);
+    }
+
+    /// Null when the `post` table is missing or cut short.
+    pub fn underline(self: *const Font) ?Stroke {
+        return strokeAt(self.post orelse return null, 8, 10);
+    }
+
+    /// Null when the `OS/2` table is missing or cut short.
+    pub fn strikeout(self: *const Font) ?Stroke {
+        return strokeAt(self.os2 orelse return null, 28, 26);
+    }
+
+    fn strokeAt(table: []const u8, top_offset: usize, thickness_offset: usize) ?Stroke {
+        return .{
+            .top = readInt(i16, table, top_offset) orelse return null,
+            .thickness = readInt(i16, table, thickness_offset) orelse return null,
+        };
     }
 
     pub fn glyphBounds(self: *const Font, glyph: u32) ?Bounds {

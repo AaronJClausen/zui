@@ -29,6 +29,7 @@ const Workspace = struct {
         const face_count = @min(Face.countIn(data), 4);
         for (0..face_count + 1) |face_index| {
             const face = Face.initInCollection(data, @intCast(face_index)) catch continue;
+            std.mem.doNotOptimizeAway(face.decorationMetrics());
             for ([_]u21{ 0, 'A', 'o', 0xe9, 0x2014, 0xffff, 0x10000, 0x10ffff }) |codepoint| {
                 std.mem.doNotOptimizeAway(face.advance(codepoint));
                 std.mem.doNotOptimizeAway(face.glyphIndex(codepoint));

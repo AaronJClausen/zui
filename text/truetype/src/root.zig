@@ -5,6 +5,7 @@ const zui_fonts = @import("zui_fonts");
 const FontId = zui_glyphs.FontId;
 const GlyphId = zui_glyphs.GlyphId;
 const FontMetrics = zui_glyphs.FontMetrics;
+const DecorationMetrics = zui_glyphs.DecorationMetrics;
 const GlyphBox = zui_glyphs.GlyphBox;
 
 pub const Face = @import("face.zig").Face;
@@ -74,6 +75,10 @@ pub const Text = struct {
 
     pub fn fontMetrics(self: *const Text, font: FontId) ?FontMetrics {
         return if (self.face(font)) |found| found.metrics else null;
+    }
+
+    pub fn decorationMetrics(self: *const Text, font: FontId) ?DecorationMetrics {
+        return if (self.face(font)) |found| found.decorationMetrics() else null;
     }
 
     pub fn advance(self: *const Text, font: FontId, codepoint: u21) f32 {

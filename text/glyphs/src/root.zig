@@ -7,6 +7,7 @@ const run_store = @import("run_store.zig");
 pub const FontId = fonts.FontId;
 pub const GlyphId = fonts.GlyphId;
 pub const FontMetrics = fonts.FontMetrics;
+pub const DecorationMetrics = fonts.DecorationMetrics;
 pub const GlyphBox = fonts.GlyphBox;
 pub const Fonts = fonts.Fonts;
 
@@ -31,6 +32,7 @@ pub const glyphPositionOf = pixel_grid.glyphPositionOf;
 pub const GlyphExtent = pixel_grid.GlyphExtent;
 pub const PlacedGlyph = pixel_grid.PlacedGlyph;
 pub const RunMetrics = pixel_grid.RunMetrics;
+pub const decorationPixels = pixel_grid.decorationPixels;
 
 pub const TexelLayout = atlas.TexelLayout;
 pub const Atlas = atlas.Atlas;

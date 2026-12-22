@@ -5,6 +5,7 @@ const sfnt = @import("sfnt.zig");
 const outline = @import("outline.zig");
 const raster = @import("raster.zig");
 const FontMetrics = zui_glyphs.FontMetrics;
+const DecorationMetrics = zui_glyphs.DecorationMetrics;
 const GlyphBox = zui_glyphs.GlyphBox;
 const GlyphId = zui_glyphs.GlyphId;
 
@@ -66,6 +67,16 @@ pub const Face = struct {
         return @floatFromInt(self.font.advanceWidth(self.glyphIndex(codepoint)));
     }
 
+    /// Each line as the font's tables give it, or estimated from its metrics
+    /// where they give none or one with no thickness.
+    pub fn decorationMetrics(self: *const Face) DecorationMetrics {
+        const estimated: DecorationMetrics = .estimatedFrom(self.metrics);
+        return .{
+            .underline = strokeOf(self.font.underline()) orelse estimated.underline,
+            .strike = strokeOf(self.font.strikeout()) orelse estimated.strike,
+        };
+    }
+
     /// For the glyph rasterized so the font's ascent minus descent spans
     /// `pixel_size` pixels: every pixel its bounding box touches.
     pub fn glyphBox(self: *const Face, glyph: GlyphId, pixel_size: f32) GlyphBox {
@@ -109,6 +120,12 @@ pub const Face = struct {
         return true;
     }
 };
+
+fn strokeOf(read: ?sfnt.Stroke) ?DecorationMetrics.Stroke {
+    const stroke = read orelse return null;
+    if (stroke.thickness <= 0) return null;
+    return .{ .top = @floatFromInt(stroke.top), .thickness = @floatFromInt(stroke.thickness) };
+}
 
 const furthest_pixel = 1 << 24;
 
@@ -186,4 +203,36 @@ test "a face with neither the heights nor an x or H estimates them from its asce
     try std.testing.expectEqual(null, os2HeightsOf("too short"));
     const face: Face = try .init(zui_fonts.atkinson_hyperlegible_regular);
     try std.testing.expectEqual(null, glyphTopOf(&face.font, ' '));
+}
+
+test "each bundled face decorates text where its post and OS/2 tables say" {
+    const Expected = struct { []const u8, DecorationMetrics };
+    for ([_]Expected{
+        .{ zui_fonts.atkinson_hyperlegible_regular, .{ .underline = .{ .top = -78, .thickness = 57 }, .strike = .{ .top = 258, .thickness = 49 } } },
+        .{ zui_fonts.liberation_mono_regular, .{ .underline = .{ .top = -393, .thickness = 84 }, .strike = .{ .top = 530, .thickness = 102 } } },
+    }) |expected| {
+        const font, const decoration = expected;
+        const face: Face = try .init(font);
+        try std.testing.expectEqual(decoration, face.decorationMetrics());
+    }
+}
+
+test "a decoration line a face's tables cut short, leave out or give no thickness is estimated, alone" {
+    const whole: Face = try .init(zui_fonts.atkinson_hyperlegible_regular);
+    const given = whole.decorationMetrics();
+    const estimated: DecorationMetrics = .estimatedFrom(whole.metrics);
+
+    var face = whole;
+    face.font.post = null;
+    try std.testing.expectEqual(DecorationMetrics{ .underline = estimated.underline, .strike = given.strike }, face.decorationMetrics());
+    face.font.post = whole.font.post.?[0..11];
+    try std.testing.expectEqual(estimated.underline, face.decorationMetrics().underline);
+    face.font.post = &(whole.font.post.?[0..10].* ++ .{ 0, 0 });
+    try std.testing.expectEqual(estimated.underline, face.decorationMetrics().underline);
+
+    face = whole;
+    face.font.os2 = whole.font.os2.?[0..29];
+    try std.testing.expectEqual(DecorationMetrics{ .underline = given.underline, .strike = estimated.strike }, face.decorationMetrics());
+    face.font.os2 = null;
+    try std.testing.expectEqual(estimated.strike, face.decorationMetrics().strike);
 }
