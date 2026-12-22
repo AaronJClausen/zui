@@ -3,6 +3,7 @@ const zui = @import("zui");
 const cells = @import("cells.zig");
 const Cell = cells.Cell;
 const CellBuffer = cells.CellBuffer;
+const CellDecoration = cells.CellDecoration;
 
 /// Alternate screen, hidden cursor, no autowrap (so the bottom-right cell
 /// can be written without scrolling), SGR mouse reports for every motion,
@@ -43,6 +44,7 @@ pub const Screen = struct {
         var cursor: ?[2]usize = null;
         var foreground: ?zui.Color = null;
         var background: ?zui.Color = null;
+        var decoration: CellDecoration = .none;
         for (0..self.back.rows) |row| {
             for (0..self.back.columns) |column| {
                 const index = row * self.back.columns + column;
@@ -52,12 +54,15 @@ pub const Screen = struct {
                 if (cursor == null or cursor.?[0] != column or cursor.?[1] != row) try writer.print("\x1b[{d};{d}H", .{ row + 1, column + 1 });
                 if (foreground == null or !foreground.?.eql(cell.foreground)) try writer.print("\x1b[38;2;{d};{d};{d}m", .{ cell.foreground.r, cell.foreground.g, cell.foreground.b });
                 if (background == null or !background.?.eql(cell.background)) try writer.print("\x1b[48;2;{d};{d};{d}m", .{ cell.background.r, cell.background.g, cell.background.b });
+                try changeDecoration(writer, decoration, cell.decoration);
                 try writeCodepoint(writer, cell.codepoint);
                 cursor = .{ column + 1, row };
                 foreground = cell.foreground;
                 background = cell.background;
+                decoration = cell.decoration;
             }
         }
+        try changeDecoration(writer, decoration, .none);
         if (cursor != null) self.cursor_placed_at = null;
         try self.placeCursor(writer);
         try writer.writeAll(end_synchronized_update);
@@ -75,6 +80,37 @@ pub const Screen = struct {
         self.cursor_placed_at = .{ column, row };
     }
 };
+
+fn changeDecoration(writer: *std.Io.Writer, from: CellDecoration, to: CellDecoration) std.Io.Writer.Error!void {
+    if (from.eql(to)) return;
+    if (std.meta.activeTag(from) != to) {
+        switch (from) {
+            .none => {},
+            .underline => try writer.writeAll("\x1b[24m"),
+            .strike => try writer.writeAll("\x1b[29m"),
+        }
+        switch (to) {
+            .none => {},
+            .underline => try writer.writeAll("\x1b[4m"),
+            .strike => try writer.writeAll("\x1b[9m"),
+        }
+    }
+    const color_before = underlineColorOf(from);
+    const color_after = underlineColorOf(to);
+    if (std.meta.eql(color_before, color_after)) return;
+    // In colons a terminal without underline colors ignores the whole
+    // parameter; in semicolons it would read the parts as other attributes.
+    if (color_after) |color| {
+        try writer.print("\x1b[58:2::{d}:{d}:{d}m", .{ color.r, color.g, color.b });
+    } else try writer.writeAll("\x1b[59m");
+}
+
+fn underlineColorOf(decoration: CellDecoration) ?zui.Color {
+    return switch (decoration) {
+        .none, .strike => null,
+        .underline => |color| color,
+    };
+}
 
 fn writeCodepoint(writer: *std.Io.Writer, codepoint: u21) std.Io.Writer.Error!void {
     var bytes: [4]u8 = undefined;
@@ -125,4 +161,26 @@ test "only changed cells are written after the first present" {
     buffer.at(2, 0).codepoint = 'x';
     try screen.present(&output.writer);
     try std.testing.expectEqualStrings(begin_synchronized_update ++ "\x1b[1;3H\x1b[38;2;0;0;0m\x1b[48;2;0;0;0mx" ++ end_synchronized_update, output.written());
+}
+
+test "a decorated cell is written with its attribute and underline color, which end with its run and the frame" {
+    var screen: Screen = .{};
+    defer screen.deinit(std.testing.allocator);
+    var output: std.Io.Writer.Allocating = .init(std.testing.allocator);
+    defer output.deinit();
+
+    const buffer = try screen.begin(std.testing.allocator, .{ 6, 1 }, .black);
+    for ("abcdef", buffer.cells) |byte, *cell| cell.codepoint = byte;
+    for (buffer.cells[1..3]) |*cell| cell.decoration = .{ .underline = null };
+    buffer.cells[3].decoration = .{ .underline = .rgb(0xff8000) };
+    buffer.cells[5].decoration = .strike;
+    try screen.present(&output.writer);
+    try std.testing.expect(std.mem.endsWith(u8, output.written(), "a\x1b[4mbc\x1b[58:2::255:128:0md\x1b[24m\x1b[59me\x1b[9mf\x1b[29m" ++ end_synchronized_update));
+    output.clearRetainingCapacity();
+
+    const next = try screen.begin(std.testing.allocator, .{ 6, 1 }, .black);
+    @memcpy(next.cells, screen.front.cells);
+    next.cells[1].decoration = .none;
+    try screen.present(&output.writer);
+    try std.testing.expectEqualStrings(begin_synchronized_update ++ "\x1b[1;2H\x1b[38;2;0;0;0m\x1b[48;2;0;0;0mb" ++ end_synchronized_update, output.written());
 }

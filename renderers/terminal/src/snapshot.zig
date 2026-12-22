@@ -3,6 +3,7 @@ const zui = @import("zui");
 const cells = @import("cells.zig");
 const Cell = cells.Cell;
 const CellBuffer = cells.CellBuffer;
+const CellDecoration = cells.CellDecoration;
 
 /// A named part of the frame, in layout units, that names the differing
 /// cells centered in it.
@@ -14,7 +15,8 @@ pub const SnapshotRegion = struct {
 /// Writes `buffer` as text to read and compare exactly: its size, its glyphs
 /// a row a line, then each row's backgrounds and glyph foregrounds as runs of
 /// columns, both ends included. A foreground run spans the blanks between
-/// glyphs of its color:
+/// glyphs of its color. Where any cell is underlined or struck, a line for
+/// each row that has one follows, an underline's own color after a colon:
 ///
 /// ```text
 /// cells 4x2
@@ -27,6 +29,8 @@ pub const SnapshotRegion = struct {
 /// foregrounds
 /// 00 0-1 #ffffff
 /// 01 0-3 #6b7280
+/// decorations
+/// 00 0-0 underline 1-1 underline:#3b82f6
 /// ```
 pub fn writeSnapshot(buffer: *const CellBuffer, writer: *std.Io.Writer) std.Io.Writer.Error!void {
     try writer.print("cells {d}x{d}\nglyphs\n", .{ buffer.columns, buffer.rows });
@@ -72,6 +76,40 @@ pub fn writeSnapshot(buffer: *const CellBuffer, writer: *std.Io.Writer) std.Io.W
         if (open_run) |run| try writeRun(writer, run.start, run.last_glyph, run.color);
         try writer.writeByte('\n');
     }
+    try writeDecorations(buffer, writer);
+}
+
+fn writeDecorations(buffer: *const CellBuffer, writer: *std.Io.Writer) !void {
+    var headed = false;
+    for (0..buffer.rows) |row| {
+        const row_cells = rowOf(buffer, row);
+        var row_started = false;
+        var run_start: usize = 0;
+        for (1..row_cells.len + 1) |column| {
+            const decoration = row_cells[run_start].decoration;
+            if (column < row_cells.len and row_cells[column].decoration.eql(decoration)) continue;
+            defer run_start = column;
+            if (decoration == .none) continue;
+            if (!headed) try writer.writeAll("decorations\n");
+            headed = true;
+            if (!row_started) try writer.print("{d:0>2}", .{row});
+            row_started = true;
+            try writer.print(" {d}-{d} ", .{ run_start, column - 1 });
+            try writeDecoration(writer, decoration);
+        }
+        if (row_started) try writer.writeByte('\n');
+    }
+}
+
+fn writeDecoration(writer: *std.Io.Writer, decoration: CellDecoration) !void {
+    try writer.writeAll(@tagName(decoration));
+    switch (decoration) {
+        .none, .strike => {},
+        .underline => |own_color| if (own_color) |color| {
+            try writer.writeByte(':');
+            try writeColor(writer, color);
+        },
+    }
 }
 
 fn rowOf(buffer: *const CellBuffer, row: usize) []const Cell {
@@ -106,6 +144,7 @@ pub fn readSnapshot(buffer: *CellBuffer, text: []const u8) ReadSnapshotError!voi
         if (line.len < 2 or line[0] != '|' or line[line.len - 1] != '|') return error.MalformedSnapshot;
         var codepoints = (std.unicode.Utf8View.init(line[1 .. line.len - 1]) catch return error.MalformedSnapshot).iterator();
         for (rowCells(buffer, row)) |*cell| cell.codepoint = codepoints.nextCodepoint() orelse return error.MalformedSnapshot;
+        for (rowCells(buffer, row)) |*cell| cell.decoration = .none;
         if (codepoints.nextCodepoint() != null) return error.MalformedSnapshot;
     }
 
@@ -136,8 +175,34 @@ pub fn readSnapshot(buffer: *CellBuffer, text: []const u8) ReadSnapshotError!voi
             covered = run.last_column + 1;
         }
     }
-    const rest = lines.rest();
-    if (rest.len != 0) return error.MalformedSnapshot;
+    if (lines.rest().len == 0) return;
+    try expectLine(&lines, "decorations");
+    while (lines.rest().len != 0) try readDecorations(buffer, lines.next().?);
+}
+
+fn readDecorations(buffer: *CellBuffer, line: []const u8) ReadSnapshotError!void {
+    var words = std.mem.tokenizeScalar(u8, line, ' ');
+    const row = parseNumber(words.next()) orelse return error.MalformedSnapshot;
+    if (row >= buffer.rows) return error.MalformedSnapshot;
+    const row_cells = rowCells(buffer, row);
+    while (words.next()) |range| {
+        const first_column, const last_column = parseColumns(range) orelse return error.MalformedSnapshot;
+        if (last_column < first_column or last_column >= row_cells.len) return error.MalformedSnapshot;
+        const decoration = parseDecoration(words.next() orelse "") orelse return error.MalformedSnapshot;
+        for (row_cells[first_column .. last_column + 1]) |*cell| cell.decoration = decoration;
+    }
+}
+
+fn parseDecoration(word: []const u8) ?CellDecoration {
+    if (std.mem.eql(u8, word, "underline")) return .{ .underline = null };
+    if (std.mem.eql(u8, word, "strike")) return .strike;
+    const own_color = std.mem.cutPrefix(u8, word, "underline:") orelse return null;
+    return .{ .underline = parseColor(own_color) orelse return null };
+}
+
+fn parseColumns(range: []const u8) ?struct { usize, usize } {
+    const dash = std.mem.indexOfScalar(u8, range, '-') orelse return null;
+    return .{ parseNumber(range[0..dash]) orelse return null, parseNumber(range[dash + 1 ..]) orelse return null };
 }
 
 fn rowCells(buffer: *CellBuffer, row: usize) []Cell {
@@ -160,10 +225,10 @@ const RowRuns = struct {
     fn next(runs: *RowRuns) ReadSnapshotError!?ColorRun {
         const range = runs.words.next() orelse return null;
         const color = runs.words.next() orelse return error.MalformedSnapshot;
-        const dash = std.mem.indexOfScalar(u8, range, '-') orelse return error.MalformedSnapshot;
+        const first_column, const last_column = parseColumns(range) orelse return error.MalformedSnapshot;
         return .{
-            .first_column = parseNumber(range[0..dash]) orelse return error.MalformedSnapshot,
-            .last_column = parseNumber(range[dash + 1 ..]) orelse return error.MalformedSnapshot,
+            .first_column = first_column,
+            .last_column = last_column,
             .color = parseColor(color) orelse return error.MalformedSnapshot,
         };
     }
@@ -182,9 +247,10 @@ fn parseColor(word: []const u8) ?zui.Color {
 }
 
 /// Whether `expected` and `actual` look the same on a terminal: the same
-/// glyph and background, and the same foreground unless the glyph is blank.
+/// glyph, background and decoration, and the same foreground unless the glyph
+/// is blank.
 pub fn cellsLookAlike(expected: Cell, actual: Cell) bool {
-    if (expected.codepoint != actual.codepoint or !expected.background.eql(actual.background)) return false;
+    if (expected.codepoint != actual.codepoint or !expected.background.eql(actual.background) or !expected.decoration.eql(actual.decoration)) return false;
     return expected.codepoint == ' ' or expected.foreground.eql(actual.foreground);
 }
 
@@ -249,6 +315,9 @@ fn writeCell(writer: *std.Io.Writer, cell: Cell) !void {
         try writer.writeAll(" on ");
     }
     try writeColor(writer, cell.background);
+    if (cell.decoration == .none) return;
+    try writer.writeByte(' ');
+    try writeDecoration(writer, cell.decoration);
 }
 
 const testing = std.testing;
@@ -314,6 +383,35 @@ test "a snapshot reads back as the cells it was written from" {
     defer too_small.deinit(testing.allocator);
     try testing.expectError(error.SnapshotSizeDiffers, readSnapshot(&too_small, writer.buffered()));
     try testing.expectError(error.MalformedSnapshot, readSnapshot(&read, writer.buffered()[0 .. writer.buffered().len - 10]));
+}
+
+test "a snapshot holds the decorations of its cells and reads them back, and a decoration that differs is named" {
+    var buffer = try testBuffer(5, 2);
+    defer buffer.deinit(testing.allocator);
+    putText(&buffer, 0, 1, "ab cd", .white);
+    for (buffer.cells[5..8]) |*cell| cell.decoration = .{ .underline = null };
+    buffer.at(3, 1).decoration = .{ .underline = .rgb(0x3b82f6) };
+    buffer.at(4, 1).decoration = .strike;
+    var written: [512]u8 = undefined;
+    var writer: std.Io.Writer = .fixed(&written);
+    try writeSnapshot(&buffer, &writer);
+    const end = "decorations\n01 0-2 underline 3-3 underline:#3b82f6 4-4 strike\n";
+    try testing.expect(std.mem.endsWith(u8, writer.buffered(), end));
+
+    var read = try testBuffer(5, 2);
+    defer read.deinit(testing.allocator);
+    try readSnapshot(&read, writer.buffered());
+    for (buffer.cells, read.cells) |expected, actual| try testing.expect(cellsLookAlike(expected, actual));
+    try testing.expectError(error.MalformedSnapshot, readSnapshot(&read, writer.buffered()[0 .. writer.buffered().len - 3]));
+
+    try readSnapshot(&read, writer.buffered()[0 .. writer.buffered().len - end.len]);
+    var differences: std.Io.Writer = .fixed(written[256..]);
+    try testing.expectEqual(5, try writeSnapshotDifferences(&differences, &buffer, &read, cells.scale, &.{}, 1));
+    try testing.expectEqualStrings(
+        \\  column 0, row 1, in no region: expected 'a' #ffffff on #102030 underline, actual 'a' #ffffff on #102030
+        \\  ...and 4 more
+        \\
+    , differences.buffered());
 }
 
 test "a cell that looks different is named with its region, and a blank's foreground is not compared" {

@@ -128,6 +128,7 @@ host's viewport and the pointer shrink by it, over the same cells.
 |---|---|
 | `rectangle` | cell backgrounds; translucent colors blend over what is below |
 | `border` | box drawing (`┌─┐`, or `╭─╮` with a corner radius, of any corner shape, since zui draws the others round here); `[` `]` on a one-row box |
+| `text` decoration | the underline attribute (SGR 4, ended by 24), in a color of its own (`58:2::r:g:b`, ended by 59) where the style has one, and the strike attribute (SGR 9, ended by 29), always in the text's color, since a terminal has no color for it; a style's thickness is not used, and a decoration whose color is transparent is not drawn |
 | `text` | one glyph per code point, one line per command, in the cell where `zui_glyphs`' cell placement puts it; letter spacing moves each glyph to the nearest cell; C0, DEL and C1 control characters are painted as spaces, so none reaches the terminal |
 | `clip_begin` / `clip_end` | a stack of cell rectangles |
 | pointer | SGR mouse reports as `pointer_move`, `pointer_down` and `pointer_up`, in the order they arrived, with the Shift, Alt and Control the report names as `modifiers` and every button held after the event as `buttons`; buttons 8 to 11 are `back`, `forward` and two numbered buttons; a move that names no button, as a terminal sends once a button is let go outside the window, ends every press |
@@ -209,7 +210,7 @@ without a terminal and prints the glyphs: the tour's a screen at 180×56
 cells (`--screen <name>`, in a design with `--design <name>`), or every
 screen it is offered in every design (`--every-screen`), failing when
 one cuts text short; the test card's every scene once, in turn
-(`--frames 6`), or one scene once it settles (`--scene <name>`), ending
+(`--frames 7`), or one scene once it settles (`--scene <name>`), ending
 with whether every frame's diagnostics were clean. `--frames <count>`
 ends a run after that many frames, through `Host.close`.
 
@@ -222,8 +223,10 @@ when either is given; the installed program is given it the same way. A
 snapshot is `writeSnapshot`'s text: the glyphs framed in `|`, a row a
 line, then each row's backgrounds and the foregrounds of its glyphs as
 runs of columns, both ends included. A blank cell's foreground is not
-drawn, so it is not kept, and a cell has no attributes, since the
-renderer draws none:
+drawn, so it is not kept. Where any cell is underlined or struck, a
+`decorations` section follows with a line for each row that has one, its
+runs `underline`, `underline:#3b82f6` for a color of its own, or
+`strike`:
 
 ```text
 cells 80x24
@@ -247,7 +250,7 @@ rest: 2 cells differ from rest.terminal.txt:
   column 41, row 5, in `swatches`: expected ' ' on #777777, actual ' ' on #777778
   column 42, row 5, in `swatches`: expected ' ' on #777777, actual ' ' on #777778
 ...
-error: 6 of 6 scenes differ from their snapshots in .../apps/test_card/snapshots; zig build test-card -- --dump --approve writes them again
+error: 7 of 7 scenes differ from their snapshots in .../apps/test_card/snapshots; zig build test-card -- --dump --approve writes them again
 ```
 
 `readSnapshot` reads a snapshot back into a `CellBuffer` of its size,
@@ -271,7 +274,7 @@ out one glyph per cell:
 | `zig build tour -- --dump --screen harbor` | render a screen offscreen at 180×56 and print its glyphs; `--design <name>` shows it in one of `zui_themes`' designs, and `--locale <tag>` in one of the tour's languages, `en`, `en-XA` or `ar-XB` |
 | `zig build tour -- --dump --every-screen` | print every screen a terminal is offered, in every design, the same way, failing when one cuts a line of text short at the side of its clip (a line in an element that scrolls sideways is scrolled, not cut short); `--locale <tag>` does so in that language |
 | `zig build test-card` | run the test card in this terminal, at rest; `-- --scene <name>` holds one scene |
-| `zig build test-card -- --dump --frames 6` | print every scene of the test card once, in turn, at 80×24, and whether every frame's diagnostics were clean (`diagnostics ok: true`) |
+| `zig build test-card -- --dump --frames 7` | print every scene of the test card once, in turn, at 80×24, and whether every frame's diagnostics were clean (`diagnostics ok: true`) |
 | `zig build test-card -- --dump --check` | compare every scene's cells, each drawn from a card of its own once it settles, with `apps/test_card/snapshots/<scene>.terminal.txt`, failing with the cells that differ and their region; `--scene <name>` checks one |
 | `zig build smoke` | print every screen of the tour a terminal is offered, failing on text cut short, compare the test card's cells with its snapshots, and run its script; it fails by its exit code, and keeps each run's standard output, so a failing snapshot shows its summary and how to reproduce it but not the cells that differ, which `zig build test-card -- --dump --check` prints |
 | `zig build test-card -- --dump --approve` | write every scene's cells into `apps/test_card/snapshots/<scene>.terminal.txt` |

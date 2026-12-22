@@ -62,7 +62,7 @@ pub fn build(b: *std.Build) void {
     const check_step = b.step("check", "Compile the backend and the targets without producing output");
     check_step.dependOn(&unit_tests.step);
     const tour_step = b.step("tour", "Run zui's tour in this terminal (Ctrl+C or Ctrl+Q quits); --dump --screen <name> prints a screen's glyphs");
-    const test_card_step = b.step("test-card", "Run zui's test card in this terminal (Ctrl+C or Ctrl+Q quits); --dump --frames 6 prints every scene's glyphs, --dump --check compares their cells with snapshots/");
+    const test_card_step = b.step("test-card", "Run zui's test card in this terminal (Ctrl+C or Ctrl+Q quits); --dump --frames 7 prints every scene's glyphs, --dump --check compares their cells with snapshots/");
     const truetype_dependency = b.dependency("zui_truetype", core_options.on(target, optimize));
     const tour = b.addExecutable(.{
         .name = "zui-terminal-tour",

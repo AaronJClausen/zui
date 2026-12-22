@@ -13,13 +13,27 @@ pub const Cell = struct {
     codepoint: u21 = ' ',
     foreground: zui.Color = .white,
     background: zui.Color = .black,
+    decoration: CellDecoration = .none,
 
     pub fn eql(self: Cell, other: Cell) bool {
-        return self.codepoint == other.codepoint and self.foreground.eql(other.foreground) and self.background.eql(other.background);
+        return self.codepoint == other.codepoint and self.foreground.eql(other.foreground) and self.background.eql(other.background) and self.decoration.eql(other.decoration);
     }
 
     fn isBlankOrBoxDrawing(self: Cell) bool {
         return self.codepoint == ' ' or (self.codepoint >= 0x2500 and self.codepoint <= 0x257F);
+    }
+};
+
+/// The attribute that underlines or strikes a cell. A terminal colors only
+/// an underline apart from its text.
+pub const CellDecoration = union(zui.TextDecorationLine) {
+    none,
+    /// Null for the foreground's color.
+    underline: ?zui.Color,
+    strike,
+
+    pub fn eql(self: CellDecoration, other: CellDecoration) bool {
+        return std.meta.eql(self, other);
     }
 };
 
@@ -141,8 +155,15 @@ fn fillRectangle(buffer: *CellBuffer, area: CellRect, color: zui.Color) void {
             cell.background = blend(cell.background, color);
             if (color.a == 255) {
                 cell.codepoint = ' ';
+                cell.decoration = .none;
             } else {
                 cell.foreground = blend(cell.foreground, color);
+                switch (cell.decoration) {
+                    .none, .strike => {},
+                    .underline => |*underline_color| if (underline_color.*) |below| {
+                        underline_color.* = blend(below, color);
+                    },
+                }
             }
         }
     }
@@ -202,19 +223,48 @@ fn putBorderGlyph(buffer: *CellBuffer, clip: CellRect, column: i32, row: i32, gl
     if (!cell.isBlankOrBoxDrawing()) return;
     cell.codepoint = glyph;
     cell.foreground = blend(cell.background, color);
+    cell.decoration = .none;
 }
 
 fn drawText(buffer: *CellBuffer, area: CellRect, clip: CellRect, cells_per_unit: [2]f32, content: []const u8, style: anytype) void {
     const row = area.top;
+    const decorated_length = if (style.decoration.line == .none) 0 else std.mem.trimEnd(u8, content, " ").len;
+    var next_column = area.left;
     var glyphs = zui_glyphs.layOut({}, content, style, .{ .cells = units_per_cell }).?;
-    while (glyphs.next()) |glyph| {
+    while (true) {
+        const is_decorated = glyphs.codepoints.index < decorated_length;
+        const glyph = glyphs.next() orelse return;
         const column = area.left + roundToCell(glyph.pen_x * cells_per_unit[0]);
+        if (is_decorated) decorateBlanks(buffer, clip, row, next_column, column, style);
+        next_column = column + 1;
         if (column >= clip.right) return;
         if (!clip.contains(column, row)) continue;
         const cell = buffer.at(column, row);
         cell.codepoint = if (isControl(glyph.codepoint)) ' ' else glyph.codepoint;
         cell.foreground = blend(cell.background, style.color);
+        cell.decoration = if (is_decorated) decorationOn(cell.background, style.decoration) else .none;
     }
+}
+
+/// The cells letter spacing skips between two glyphs, so their line is unbroken.
+fn decorateBlanks(buffer: *CellBuffer, clip: CellRect, row: i32, first_column: i32, end_column: i32, style: anytype) void {
+    var column = @max(first_column, clip.left);
+    while (column < @min(end_column, clip.right)) : (column += 1) {
+        if (!clip.contains(column, row)) return;
+        const cell = buffer.at(column, row);
+        if (cell.codepoint != ' ') continue;
+        cell.foreground = blend(cell.background, style.color);
+        cell.decoration = decorationOn(cell.background, style.decoration);
+    }
+}
+
+fn decorationOn(background: zui.Color, decoration: zui.TextDecoration) CellDecoration {
+    if (decoration.color) |color| if (color.a == 0) return .none;
+    return switch (decoration.line) {
+        .none => .none,
+        .underline => .{ .underline = if (decoration.color) |color| blend(background, color) else null },
+        .strike => .strike,
+    };
 }
 
 /// A terminal acts on these instead of showing them.
@@ -398,4 +448,44 @@ test "letter spacing spreads glyphs over the cells it covers" {
     render(&buffer, scale, &commands);
     var output: [16]u8 = undefined;
     try testing.expectEqualStrings("a b c ", rowText(&buffer, 0, &output));
+}
+
+fn decoratedText(bounds: zui.Rect, content: []const u8, letter_spacing: f32, decoration: zui.TextDecoration) TestCommand {
+    return .{ .bounds = bounds, .id = 0, .z = 0, .payload = .{ .text = .{ .content = content, .style = .{ .color = .white, .letter_spacing = letter_spacing, .decoration = decoration }, .line = 0 } } };
+}
+
+test "decorated text sets its cells' attribute up to its trailing spaces, across the cells letter spacing skips" {
+    var buffer = try testBuffer(8, 3);
+    defer buffer.deinit(testing.allocator);
+    const commands = [_]TestCommand{
+        decoratedText(.{ .width = 64, .height = 16 }, "a b  ", 0, .underline),
+        decoratedText(.{ .y = 16, .width = 64, .height = 16 }, "ab", 8, .{ .line = .underline, .color = .rgba(0xffffff80) }),
+        decoratedText(.{ .y = 32, .width = 64, .height = 16 }, "abc", 0, .strike),
+    };
+    render(&buffer, scale, &commands);
+    for (0..8) |column| {
+        const underlined: CellDecoration = .{ .underline = null };
+        const faintly_underlined: CellDecoration = .{ .underline = blend(.black, .rgba(0xffffff80)) };
+        for ([_]CellDecoration{ underlined, faintly_underlined, .strike }, 0..) |expected, row| {
+            const cell = buffer.at(@intCast(column), @intCast(row));
+            try testing.expectEqual(if (column < 3) expected else CellDecoration.none, cell.decoration);
+            if (column < 3) try testing.expectEqual(zui.Color.white, cell.foreground);
+        }
+    }
+}
+
+test "what is drawn over decorated text takes its attribute away" {
+    var buffer = try testBuffer(4, 2);
+    defer buffer.deinit(testing.allocator);
+    const row: zui.Rect = .{ .width = 32, .height = 16 };
+    const commands = [_]TestCommand{
+        decoratedText(row, "abcd", 0, .underline),
+        .{ .bounds = .{ .width = 8, .height = 16 }, .id = 0, .z = 0, .payload = .{ .rectangle = .{ .color = .white, .corner_radius = .zero } } },
+        decoratedText(.{ .x = 8, .width = 8, .height = 16 }, "x", 0, .none),
+        decoratedText(.{ .x = 24, .width = 8, .height = 16 }, "y", 0, .{ .line = .strike, .color = .transparent }),
+    };
+    render(&buffer, scale, &commands);
+    for ([_]CellDecoration{ .none, .none, .{ .underline = null }, .none }, 0..) |expected, column| {
+        try testing.expectEqual(expected, buffer.at(@intCast(column), 0).decoration);
+    }
 }
