@@ -8670,8 +8670,9 @@ muted. Today is marked by a box inset from its day by the border width
 and a gap, so the mark shows over a chosen day and a range's band:
 `today_mark`, a `TodayMark`, sets its `look`, an accent `ring` (in the
 day's text color over a chosen day or a range), a `fill` of the
-secondary container with its own text, or `fill_and_ring`, and whether a
-`tooltip` names the day on hover, with `DateNames.today`. A click or
+secondary container with its own text, or `fill_and_ring`, the default,
+the ring the same in every look and place, and whether a `tooltip`, on
+by default, names the day on hover, with `DateNames.today`. A click or
 Enter chooses a day; while its days are focused, Left and Right move a
 day, mirrored right to left, Up and Down a week, Home and End to the
 week's ends, Page Up and Down a month, and with Shift a year. With a
