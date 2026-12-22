@@ -1,7 +1,7 @@
 cells 80x24
 glyphs
 | zui test card   scene: focused   renderer: terminal   host: none (--dump)      |
-| viewport: 640x384   placement: cells 8x16   fonts: bc9879a240d42133            |
+| viewport: 640x384   placement: cells 8x16   fonts: fde0dee14cba30e2            |
 |   bg     sf     sfr    sfs    sfo    sfi    on     onm    oni    ona    ac     |
 |   oac    acc    oacc   sec    osec   dg     odg    dgc    odgc   wn     own    |
 |   wnc    ownc   ok     ook    okc    ookc   sel    osel   ol     olm    fo     |

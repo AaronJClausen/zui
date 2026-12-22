@@ -157,8 +157,8 @@ regions and the elements its scenes reach named by id:
 ```text
 viewport 640x384, 1 pixels a unit
 placement pixel_grid
-fonts df582f8282bf04c6
-glyphs 131, coverage 94e0b6798b656dbf
+fonts 447af3491f9ac649
+glyphs 132, coverage 108984145008d56c
 rectangle id=card x=0 y=0 w=640 h=384 color=#f5f8fe
 clip_begin id=card x=0 y=0 w=640 h=384
 rectangle id=identity x=0 y=0 w=640 h=32 color=#24272a

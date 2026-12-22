@@ -1,13 +1,13 @@
 viewport 640x384, 1 pixels a unit
 placement cells 8x16
-fonts bc9879a240d42133
+fonts fde0dee14cba30e2
 glyphs not rasterized
 rectangle id=card x=0 y=0 w=640 h=384 color=#f5f8fe
 clip_begin id=card x=0 y=0 w=640 h=384
 rectangle id=identity x=0 y=0 w=640 h=32 color=#24272a
 clip_begin id=identity x=0 y=0 w=640 h=32
 text x=8 y=0 w=600 h=16 size=11.109375 color=#f2f5fb "zui test card   scene: scrolled   renderer: a fake renderer   host: no host"
-text x=8 y=16 w=536 h=16 size=11.109375 color=#f2f5fb "viewport: 640x384   placement: cells 8x16   fonts: bc9879a240d42133"
+text x=8 y=16 w=536 h=16 size=11.109375 color=#f2f5fb "viewport: 640x384   placement: cells 8x16   fonts: fde0dee14cba30e2"
 clip_end id=identity
 rectangle id=swatches x=0 y=32 w=640 h=64 color=#ffffff
 clip_begin id=swatches x=0 y=32 w=640 h=64
