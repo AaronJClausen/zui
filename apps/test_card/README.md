@@ -65,6 +65,7 @@ A **scene** is the card in one state, `zui_test_card.Scene`:
 | `focused` | Tab pressed from nothing focused: the `layers` region's anchor focused, with its ring and its tooltip above it |
 | `dialog` | the modal dialog open over the page, behind its scrim |
 | `scrolled` | the scroll box scrolled further |
+| `decorated` | the `text` region's lines underlined and struck: at the display and body sizes, in a color and a thickness of its own, and one that wraps, underlined on both its lines |
 
 Each scene is a pure function of its state: drawn after any other scene,
 or held, its frame is the same. Only a context's very first frame
@@ -84,7 +85,7 @@ Its flags:
 | Flag | What it does |
 |---|---|
 | `--scene <name>` | hold one scene; without it, the scenes in turn, a frame each, while `--frames` is given, and `rest` otherwise |
-| `--frames <count>` | quit after this many frames, printing the frames drawn, the renderer's overflows where it counts them, and whether every frame's diagnostics were clean: `--frames 6` draws every scene once |
+| `--frames <count>` | quit after this many frames, printing the frames drawn, the renderer's overflows where it counts them, and whether every frame's diagnostics were clean: `--frames 7` draws every scene once |
 | `--hidden` | for the target: keep the window hidden |
 | `--screenshot <path>` | for the target: save the window once the scene settles, then quit; no target saves one yet |
 | `--script` | run [the script](#the-script) through the host's own input, checking each step, then quit, exiting with an error at the first step that fails |

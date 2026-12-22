@@ -18,6 +18,8 @@ pub const Scene = enum {
     focused,
     dialog,
     scrolled,
+    /// The `text` region's lines underlined and struck.
+    decorated,
 
     pub const count = std.enums.values(Scene).len;
 
@@ -265,7 +267,7 @@ pub fn Card(comptime Ui: type) type {
                 {
                     ui.open(.{ .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .fixed(size[0] / 2), .height = .grow } } });
                     defer ui.close();
-                    card.declareText(ui);
+                    if (scene == .decorated) card.declareDecoratedText(ui) else card.declareText(ui);
                     card.declareGeometry(ui);
                 }
                 ui.open(.{ .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .fixed(size[0] / 2), .height = .grow } } });
@@ -378,8 +380,36 @@ pub fn Card(comptime Ui: type) type {
             }
         }
 
-        fn declareText(card: *const Self, ui: *Ui) void {
+        fn openTextRegion(card: *const Self, ui: *Ui) void {
             card.openRegion(ui, .text, .{ size[0] / 2, 208 }, .{ .direction = .top_to_bottom, .padding = .symmetric(8, 0) }, .surface_sunken);
+        }
+
+        fn declareDecoratedText(card: *const Self, ui: *Ui) void {
+            card.openTextRegion(ui);
+            defer ui.close();
+            const Line = struct { []const u8, zui.design.TypeRole, zui.design.ColorRole, @FieldType(Ui.TextStyle, "decoration") };
+            for ([_]Line{
+                .{ "Underlined", .display, .on_surface, .underline },
+                .{ "Underlined Hxgjpqy", .body, .on_surface, .underline },
+                .{ "Struck Hxgjpqy", .body, .on_surface, .strike },
+                .{ "Struck and strong", .body_strong, .on_surface_muted, .strike },
+                .{ "Underlined, 2 units, its own color", .label, .on_surface, .{ .line = .underline, .color = card.color(.danger), .thickness = 2 } },
+            }) |line| {
+                const content, const role, const color_role, const decoration = line;
+                var text_style = card.textStyle(role, color_role);
+                text_style.decoration = decoration;
+                ui.text(content, text_style);
+            }
+            ui.open(.{ .layout = .{ .sizing = .{ .width = .fixed(192) } } });
+            defer ui.close();
+            var wrapped_style = card.textStyle(.body, .on_surface_accent);
+            wrapped_style.wrap = .words;
+            wrapped_style.decoration = .underline;
+            ui.text("A line that wraps is underlined on each line", wrapped_style);
+        }
+
+        fn declareText(card: *const Self, ui: *Ui) void {
+            card.openTextRegion(ui);
             defer ui.close();
             {
                 ui.open(.{ .layout = .{ .sizing = .{ .width = .grow } } });
