@@ -21,14 +21,14 @@ the cost the spec states, measured by `bench-compare`; and the tour, the
 inspector and every other app draw no performance readout of their own.
 
 **Status.** In progress: `32-stats:01-stats-in-spec` is done, SPEC.md
-§19.18.
+§19.18, and `32-stats:03-ring-and-format` is built, waiting on CI.
 
 ## Items
 
 | Item | Status |
 |---|---|
 | `32-stats:02-web-transport` The web's transport, measured | not started |
-| `32-stats:03-ring-and-format` The ring and its format | not started |
+| `32-stats:03-ring-and-format` The ring and its format | waiting on CI: built; the nightly ThreadSanitizer job to pass with its tests |
 | `32-stats:04-shared-memory` Shared memory and finding applications | not started |
 | `32-stats:05-collection` Collecting in `zui_app` | not started |
 | `32-stats:06-viewer` The viewer | not started |

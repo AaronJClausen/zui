@@ -208,7 +208,7 @@ last package has landed.
 | `26-profile:09-scripted-runs` | `core/zui_profile/`, `profile/` | `26-profile:05-analyzer`, `20-input:02-core-modules-adopt` | |
 | `26-profile:10-guided-runs` | `core/zui_profile/` | `26-profile:07-viewer`, `20-input:04-hosts-adopt` | |
 | `32-stats:02-web-transport` | `hosts/web/`, `SPEC.md` | `32-stats:01-stats-in-spec` | |
-| `32-stats:03-ring-and-format` | `core/zui_stats/`, `core/zui_profile/`, `core/build.zig` | `32-stats:01-stats-in-spec` | |
+| `32-stats:03-ring-and-format` | `core/zui_stats/`, `core/zui_profile/`, `core/build.zig` | `32-stats:01-stats-in-spec` | waiting on CI: built; the nightly full matrix's ThreadSanitizer job to pass with `zui_stats`' tests |
 | `32-stats:04-shared-memory` | `hosts/` | `32-stats:02-web-transport`, `32-stats:03-ring-and-format` | |
 | `32-stats:05-collection` | `core/zui_app/`, `renderers/`, `build.zig` | `32-stats:03-ring-and-format`, `32-stats:04-shared-memory` | |
 | `32-stats:06-viewer` | `apps/stats/`, `hosts/native/` | `32-stats:05-collection` | |

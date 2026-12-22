@@ -47,8 +47,8 @@ application runs and the reader a viewer runs, over memory it is handed.
 
 **Spec.** The section on `zui_stats`; §3.3.
 
-**Status.** Built; waiting on Linux for ThreadSanitizer alone, the first
-box:
+**Status.** Built; waiting on CI for ThreadSanitizer alone, the first
+box, which the nightly full matrix runs on Linux, or by hand:
 `zig build test-unit-1 -Dzui-sanitize-thread=true -Dtest-filter=zui_stats`
 in `core/`, on Linux.
 
