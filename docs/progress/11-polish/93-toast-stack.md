@@ -33,12 +33,12 @@ say that more is waiting, so their own widths tell the reader nothing.
 
 **Done when.**
 
-- [ ] stacked toasts of different message lengths draw at one width in
+- [x] stacked toasts of different message lengths draw at one width in
   both modes, pinned by a test in `core/zui_widgets/feedback_tests.zig`
-- [ ] hovering the stack spreads it, every toast's message and action
+- [x] hovering the stack spreads it, every toast's message and action
   shown and hit where drawn, and leaving it settles it, by a
   `zui_testing` test of the pointer
-- [ ] `Toasts`' `stacked` permutations, in both modes, approved by the
+- [x] `Toasts`' `stacked` permutations, in both modes, approved by the
   owner in the review, and the default chosen
 - [x] `counts` within 2% of the parent commit
 
@@ -46,7 +46,7 @@ say that more is waiting, so their own widths tell the reader nothing.
 
 **Spec.** §19.2.
 
-**Status.** Built: `toastsWith` and `ToastsOptions.width`
+**Status.** Done: `toastsWith` and `ToastsOptions.width`
 (`ToastStackWidth`: `.widest`, the default, measured in the same frame
 from each shown toast's icon, message and action; or `.fixed`, the
 toast's `size[0]` within the viewport), each toast fixed at the stack's
@@ -59,7 +59,7 @@ and settles back when the pointer leaves. Pinned by three tests in
 `core/zui_widgets/feedback_tests.zig` (one width in both modes; hover
 spreads, every message and action drawn and hit where drawn, leaving
 settles; focus spreads, reduced motion at once). The preview `Toasts`
-gains `stacked_fixed_width` beside `stacked`. Waiting on the owner: the
-`Toasts` `stacked` and `stacked_fixed_width` permutations in both modes,
-and which width is the default (`.widest` for now). `counts` unchanged
-against `41105a3e`, every scenario of core and draw +0.00%.
+gains `stacked_fixed_width` beside `stacked`. The owner accepted the
+`Toasts` `stacked` and `stacked_fixed_width` permutations on 2026-12-21
+and kept `.widest` as the default. `counts` unchanged against
+`41105a3e`, every scenario of core and draw +0.00%.

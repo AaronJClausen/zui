@@ -18,13 +18,13 @@ reflects the anchor and the offsets but passes the origin on as it was
 - [x] a test finds, for every placement, alignment and reading
   direction, the scale's origin at the corner or edge point of the
   overlay that touches its anchor
-- [ ] the owner's look at the overlays opening, in the tour, both ways
+- [x] the owner's look at the overlays opening, in the tour, both ways
 
 **Waits for** nothing.
 
 **Spec.** §19.2.
 
-**Status.** Built: a menu, a popover, a tooltip and a context menu
+**Status.** Done: a menu, a popover, a tooltip and a context menu
 already grew from the point of their edge that meets their anchor in
 both directions, the origin being a fraction of the panel as painted,
 which mirroring does not reflect, so `Beside.unmirrored` rightly keeps
@@ -37,5 +37,6 @@ meets their opener, in every placement and direction" (every
 `Placement`, start and centred alignment, both reading directions) and
 "a context menu grows from its corner at the pointer, whichever way it
 opens, in both directions"; reflecting the origin in `unmirrored` fails
-both. Waiting on the owner: the menus, popovers, tooltips, context menus
-and dropdown lists opening in the tour, left to right and right to left.
+both. The owner accepted the menus, popovers, tooltips, context menus
+and dropdown lists opening in the tour, in both directions, on
+2026-12-21.

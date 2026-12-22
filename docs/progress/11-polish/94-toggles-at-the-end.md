@@ -28,15 +28,16 @@ right-to-left permutations on 2026-12-18).
 
 **Done when.**
 
-- [ ] a test finds a toggle's end edge on its column's end, less the
+- [x] a test finds a toggle's end edge on its column's end, less the
   padding, in both directions, alone and beside wider controls
-- [ ] the tour's Settings judged by the owner
+- [x] the tour's Settings judged by the owner
 
 **Waits for** nothing.
 
 **Spec.** §19.2.
 
-**Status.** Built; waiting on the owner's look at the tour's Settings.
+**Status.** Done: the owner accepted the tour's Settings and the
+appearance panel, in both directions, on 2026-12-21.
 
 A toggle drawn alone (empty `content`) now opens a growing wrapper whose
 `child_alignment.x` is `ToggleOptions.alignment` (`.end` by default,
@@ -55,6 +56,3 @@ drawn alone sits against the end of its line, less the padding, alone
 and in a labeled row, in both directions" (also `.start` and a labeled
 toggle), and "a toggle in a control column ends on the edge of the wider
 controls beside it, in both directions".
-
-Waiting on the owner: the tour's Settings (Performance toggles) and the
-appearance panel, in both directions.

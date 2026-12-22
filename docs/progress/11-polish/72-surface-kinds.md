@@ -73,25 +73,25 @@ by `11-polish:64-appearance-in-spec`):
 
 **Done when.**
 
-- [ ] in every scheme and at both ends of contrast, the neutral kinds
+- [x] in every scheme and at both ends of contrast, the neutral kinds
   are in the order of their depth, each a step from the next or, where
   white stops it, told apart by its rim
-- [ ] text of each emphasis meets its target on every kind, the two new
+- [x] text of each emphasis meets its target on every kind, the two new
   roles among them, at comptime for every shipped design
-- [ ] every role of today resolves to the color it had
-- [ ] a table draws alternate rows, and the tour's rail and title bar
+- [x] every role of today resolves to the color it had
+- [x] a table draws alternate rows, and the tour's rail and title bar
   are on chrome, with the audit clean; the permutations whose drawing
   changed are judged again in the review
-- [ ] an extra role that declares a kind takes that kind's color, and a
+- [x] an extra role that declares a kind takes that kind's color, and a
   kind out of range fails to compile with its message pinned
-- [ ] `counts` stay within 2% of the parent commit
+- [x] `counts` stay within 2% of the parent commit
 
 **Waits for** `11-polish:66-colors-from-bases`.
 
 **Spec.** §18.1, §18.2, §18.4, §18.9, §18.12, §19.2.
 
-**Status.** The owner reviewed the 16 permutations on 2026-12-18 and
-accepted 15. Flagged: `Table/alternate_rows` in dark, high contrast,
+**Status.** Done. The owner reviewed the 16 permutations on 2026-12-18
+and accepted 15. Flagged: `Table/alternate_rows` in dark, high contrast,
 compact, 200% text and right to left, whose alternate rows cannot be
 told from the others on black, the same image as `plain` there. Next:
 alternate rows that show at high contrast, and the permutation judged
@@ -131,5 +131,6 @@ target on them. At dark high contrast they now stand farther from
 `surface` than `surface_raised` does, about 1.035:1, so SPEC.md §18.9's
 "less than the step between two depths" holds there no more. Between the
 dial's ends the ratio dips a little below normal's near it, 1.042:1
-against 1.044:1 at 0.1. Next: the owner judges `Table/alternate_rows` at
-dark, high contrast, compact, 200% text and right to left again.
+against 1.044:1 at 0.1. The owner accepted `Table/alternate_rows` there
+on 2026-12-21. `counts` unchanged against `41105a3e`, every scenario of
+core and draw +0.00%.

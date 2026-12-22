@@ -19,16 +19,16 @@ the field. The review's text-field permutations are judged again.
 
 **Done when.**
 
-- [ ] a focused, empty field draws its placeholder and its caret, and
+- [x] a focused, empty field draws its placeholder and its caret, and
   one character removes the placeholder, in a test
-- [ ] a composition in progress hides it
-- [ ] the owner's look at the text field's focused permutations
+- [x] a composition in progress hides it
+- [x] the owner's look at the text field's focused permutations
 
 **Waits for** nothing.
 
 **Spec.** §19.2.
 
-**Status.** Built: a focused, empty text field keeps its placeholder
+**Status.** Done: a focused, empty text field keeps its placeholder
 where it was, the caret floating over its start (the right edge in right
 to left) and taking no width, and a composition in progress or one typed
 character hides it; the placeholder's rect is the same unfocused and
@@ -36,6 +36,6 @@ focused, in both directions; the search field's shortcut hint still
 shows only while empty and unfocused, as SPEC §19.2 says. Pinned by "a
 focused empty text field keeps its placeholder beside its caret until a
 character is typed" and "a composition in progress hides a text field's
-placeholder" in `core/zui_widgets/inputs_tests.zig`. Waiting on the
-owner: the text field's focused permutations in the review, including
-right to left.
+placeholder" in `core/zui_widgets/inputs_tests.zig`. The owner accepted
+the text field's focused permutations in the review, right to left among
+them, on 2026-12-21.

@@ -234,6 +234,7 @@ In progress: [the group](../roadmap/11-polish/README.md).
 | [`11-polish:69-border-width`](11-polish/69-border-width.md) Border width as a factor | done |
 | [`11-polish:70-contrast-dial`](11-polish/70-contrast-dial.md) Contrast as a dial | done |
 | [`11-polish:71-page-color`](11-polish/71-page-color.md) A page color the user chooses | done |
+| [`11-polish:72-surface-kinds`](11-polish/72-surface-kinds.md) Surfaces by depth, tint, strength and material | done |
 | [`11-polish:73-translucent-surfaces`](11-polish/73-translucent-surfaces.md) Translucent and blurred surfaces, and their dial | done: Fluent's chrome and overlays at an alpha of 0.9 and a blur of 30, text solved over black and white, every recorded role unchanged at a transparency of 0, `counts` +0.00%; accepted by the owner in the review and in the tour |
 | [`11-polish:74-automatic-colors`](11-polish/74-automatic-colors.md) A whole design from an accent alone | done: the neutral optional, the status chroma following the accent's between 0.10 and 0.16, chroma by lightness and even depth steps; 100 resolves of the default +0.4%; the seven quiet designs' status colors approved by the owner |
 | [`11-polish:75-pinned-colors`](11-polish/75-pinned-colors.md) A design's own color for a role | done |
@@ -244,7 +245,12 @@ In progress: [the group](../roadmap/11-polish/README.md).
 | [`11-polish:86-calendar-jumps`](11-polish/86-calendar-jumps.md) A calendar jumps to today, the selection and a range's ends | done: a row of buttons under the heading, each shown only when its target exists and is out of view; accepted by the owner |
 | [`11-polish:89-time-entry`](11-polish/89-time-entry.md) More ways to enter a time | done: `TimePickerOptions.mode`, typed, steps or drum columns with a 12-hour column, each taking every other's keys; accepted by the owner |
 | [`11-polish:90-motion-feel`](11-polish/90-motion-feel.md) An application's motion has a feel and a pace the user chooses | done: a motion style (none, smooth, bouncy), a pace target and degrees of reduced motion, every motion's time from them; accepted by the owner in the tour |
+| [`11-polish:93-toast-stack`](11-polish/93-toast-stack.md) Stacked toasts share one width and spread out on hover | done |
+| [`11-polish:94-toggles-at-the-end`](11-polish/94-toggles-at-the-end.md) A toggle sits at the end of its line | done |
+| [`11-polish:98-placeholder-until-typed`](11-polish/98-placeholder-until-typed.md) A placeholder stays until something is typed | done |
 | [`11-polish:99-audit-over-streams`](11-polish/99-audit-over-streams.md) The audit measures text over a stream or an image | done: `stands_for` on streams, images and materials; the audit measures text over them against both colors and lists what it could not measure |
+| [`11-polish:102-overlay-motion-origin`](11-polish/102-overlay-motion-origin.md) An overlay grows from the corner it is anchored to | done |
+| [`11-polish:103-overlay-fallback-placement`](11-polish/103-overlay-fallback-placement.md) An overlay that does not fit moves until it does | done |
 
 ## 12-font-system: The font system
 
