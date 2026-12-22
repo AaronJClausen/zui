@@ -108,6 +108,15 @@ pub const AdapterDesc1 = extern struct {
     SharedSystemMemory: usize,
     AdapterLuid: Luid,
     Flags: u32,
+
+    const vendor_microsoft = 0x1414;
+
+    /// On a machine without a GPU, DXGI lists the software rasterizer as
+    /// the display's adapter without the software flag. Microsoft makes no
+    /// GPU, so its vendor id tells.
+    pub fn isSoftware(description: *const AdapterDesc1) bool {
+        return description.Flags & adapter_flag_software != 0 or description.VendorId == vendor_microsoft;
+    }
 };
 
 pub const Factory6 = extern struct {

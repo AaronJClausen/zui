@@ -6187,7 +6187,9 @@ A driver may wait where zui does not. NVIDIA's on Windows empties every
 queue of a Vulkan device when a mailbox or immediate swapchain is made
 again, or presented to a window that is not shown, and does neither with
 FIFO, so on an adopted device the Vulkan backend presents to a Win32
-window with FIFO.
+window with FIFO. Direct3D 12's software adapter, WARP, empties every
+queue of the device when a swapchain that has presented is resized, so
+the check of a second queue runs on hardware adapters alone.
 
 #### 16.10.3 Priority and memory
 

@@ -2,6 +2,7 @@ const std = @import("std");
 const zui = @import("zui");
 const zui_gpu = @import("zui_gpu");
 const d3d12 = @import("d3d12.zig");
+const forced_adapter_variable = @import("direct3d12.zig").forced_adapter_variable;
 
 const resource_state = d3d12.resource_state;
 const longest_wait_milliseconds = 10_000;
@@ -28,6 +29,7 @@ pub const ProgramDevice = struct {
     fence: ?*d3d12.Fence = null,
     event: ?d3d12.Event = null,
     last_submitted: u64 = 0,
+    is_software: bool = false,
 
     pub const Options = struct { debug_layer: bool = false };
 
@@ -36,8 +38,8 @@ pub const ProgramDevice = struct {
     const warm_up_submits = 8;
     const max_submits = 1024;
 
-    /// On the first adapter that is no software one; without any,
-    /// `error.SkipZigTest`.
+    /// On the first hardware adapter, or on WARP where there is none or
+    /// `forced_adapter_variable` asks for it, which sets `is_software`.
     pub fn init(self: *ProgramDevice, io: std.Io, options: Options) !void {
         if (!d3d12.is_windows) return error.SkipZigTest;
         self.io = io;
@@ -88,17 +90,29 @@ pub const ProgramDevice = struct {
         try check(library.createFactory2(0, &d3d12.Factory6.iid, @ptrCast(&made)));
         const factory = made.?;
         defer d3d12.release(factory);
-        var index: u32 = 0;
-        while (true) : (index += 1) {
-            var adapter: ?*d3d12.Adapter1 = null;
-            if (!d3d12.succeeded(factory.enumAdapterByGpuPreference(index, .high_performance, &adapter))) break;
-            defer d3d12.release(adapter.?);
-            const description = adapter.?.description() orelse continue;
-            if (description.Flags & d3d12.adapter_flag_software != 0) continue;
-            if (d3d12.succeeded(library.createDevice(adapter.?, d3d12.feature_level_11_0, &d3d12.Device.iid, @ptrCast(&self.device)))) return;
+        if (!d3d12.environmentIs(forced_adapter_variable, "warp")) {
+            var index: u32 = 0;
+            while (true) : (index += 1) {
+                var adapter: ?*d3d12.Adapter1 = null;
+                if (!d3d12.succeeded(factory.enumAdapterByGpuPreference(index, .high_performance, &adapter))) break;
+                defer d3d12.release(adapter.?);
+                const description = adapter.?.description() orelse continue;
+                if (description.isSoftware()) continue;
+                if (self.makeDeviceOn(adapter.?)) return;
+            }
         }
-        std.debug.print("skipped, as no hardware adapter makes a Direct3D 12 device\n", .{});
+        var warp: ?*d3d12.Adapter1 = null;
+        if (d3d12.succeeded(factory.enumWarpAdapter(&warp))) {
+            defer d3d12.release(warp.?);
+            self.is_software = true;
+            if (self.makeDeviceOn(warp.?)) return;
+        }
+        std.debug.print("skipped, as no adapter, WARP among them, makes a Direct3D 12 device\n", .{});
         return error.SkipZigTest;
+    }
+
+    fn makeDeviceOn(self: *ProgramDevice, adapter: *d3d12.Adapter1) bool {
+        return d3d12.succeeded(self.library.?.createDevice(adapter, d3d12.feature_level_11_0, &d3d12.Device.iid, @ptrCast(&self.device)));
     }
 
     /// A list may not be submitted again while it runs, so each submit has

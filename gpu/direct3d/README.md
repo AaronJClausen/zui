@@ -142,7 +142,7 @@ Run from `gpu/direct3d/`:
 | Command | What it does |
 |---|---|
 | `zig build test` | with the debug layer where it is installed: the backend through `zui_gpu.expectGpuConforms` with the primitive pipeline of either color and an `offscreen` swapchain; `zui_gpu.Gpu` starting it; a program's device drawn on and left to it, and one below feature level 11_0 refused; a memory budget kept; a window's swapchain refused, with its reason, as is a surface it cannot draw to; every pipeline of the drawing stage made, a broken one refused; a write and a read wider than a frame's staging done in parts; the present pass copying an SDR scene exactly and decoding into scRGB, a backdrop blur of one color leaving it, the sheen material drawing; and every scene of the test card built by `zui_draw`, drawn, read back and compared with its approved image within SPEC.md §16.2's tolerance for each kind that drew a pixel. The tests that draw fail on any error the debug layer reports. Where no adapter starts, they are skipped, saying why |
-| `zig build conformance` | with the debug layer where it is installed, in a Win32 window of the test card's size that is never shown: `zui_gpu.expectGpuConforms` on the window's swapchain, and again on a program's device while its compute queue copies for 1.5 s, which no call waits for; every scene of the test card drawn into the window, read back before each present and compared with its approved image; a transparent swapchain keeping its alpha through a resize; an scRGB swapchain holding the half floats the present pass decodes; `error.OutOfDate` once the window is resized behind its swapchain's back, until the swapchain is resized, and `error.SurfaceLost` once it is destroyed. Skipped on any system but Windows, and where no adapter starts |
+| `zig build conformance` | with the debug layer where it is installed, in a Win32 window of the test card's size that is never shown: `zui_gpu.expectGpuConforms` on the window's swapchain, and again on a program's device, on a hardware adapter while its compute queue copies for 1.5 s, which no call waits for; every scene of the test card drawn into the window, read back before each present and compared with its approved image; a transparent swapchain keeping its alpha through a resize; an scRGB swapchain holding the half floats the present pass decodes; `error.OutOfDate` once the window is resized behind its swapchain's back, until the swapchain is resized, and `error.SurfaceLost` once it is destroyed. Skipped on any system but Windows, and where no adapter starts |
 | `zig build check` | compiles the tests and the conformance harness; on Linux and macOS, where they would skip |
 | `zig build fmt` | formats the package |
 
@@ -153,6 +153,12 @@ instead, as CI's runner, which has no GPU, does:
 ZUI_DIRECT3D12_ADAPTER=warp zig build test -Dtest-filter=e
 ZUI_DIRECT3D12_ADAPTER=warp zig build conformance -Dtest-filter=e
 ```
+
+On WARP, the check that no call waits for the program's compute queue is
+left out, and the run says so: once a swapchain has presented, WARP's
+`ResizeBuffers` waits for every queue of the device, with zui or without
+it. So CI does not cover that check; run `conformance` on a GPU after
+changing what the backend waits for.
 
 A run's result is cached by its build, not by the environment, so a
 filter (here, every test whose name holds an "e") makes it run again.

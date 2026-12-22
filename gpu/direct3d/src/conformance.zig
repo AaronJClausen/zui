@@ -49,7 +49,10 @@ test "Direct3D 12 keeps the GPU contract on a program's device, and waits for no
     var program: zui_gpu_direct3d.ProgramDevice = .{};
     try program.init(testing.io, .{});
     defer program.deinit();
-    try zui_gpu.expectGpuConforms(Direct3D12, testing.allocator, .{ .pipeline = pipelines.primitives(.{}), .surface = window.surface(.sdr), .adopt = program.adopted(), .other_work = program.otherWork() });
+    // DXGI itself waits for every queue of a WARP device when it resizes a swapchain that has presented.
+    const other_work = if (program.is_software) null else program.otherWork();
+    if (other_work == null) std.debug.print("the check beside another queue's work is left out, as the adapter is software, on which DXGI's resize waits for every queue\n", .{});
+    try zui_gpu.expectGpuConforms(Direct3D12, testing.allocator, .{ .pipeline = pipelines.primitives(.{}), .surface = window.surface(.sdr), .adopt = program.adopted(), .other_work = other_work });
 }
 
 test "every scene of the test card, drawn into a window by Direct3D 12, is its approved image within the reference's tolerance for each kind" {

@@ -47,6 +47,13 @@ conformance check of a second queue never waited on, on both backends.
   swapchain's resize or a present to a hidden window (1.4 s measured),
   so there the backend presents with FIFO, whose resizes took 2 to 14 ms
   while the job ran.
+- **Not on WARP.** Once a swapchain has presented, WARP's
+  `ResizeBuffers` waits for every queue of the device: 1.4 to 2.1 s
+  beside the 1.5 s job in calls to DXGI alone, without zui, on 1, 2 and
+  20 logical cores, where the GPU took 1.4 ms. So Direct3D 12's second
+  queue is checked on hardware adapters alone, and not by CI, whose
+  runner has only WARP; the rest of the suite runs on a program's WARP
+  device there.
 - **Priority and memory.** Direct3D 12 gives the high priority. NVIDIA's
   Vulkan driver refuses it here (`VK_ERROR_NOT_PERMITTED`), which costs
   the start 5 ms, and the queue is then normal.
