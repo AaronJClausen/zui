@@ -30,7 +30,7 @@ slices it then.
 
 | Item | Status |
 |---|---|
-| `17-draw:06-effects` Effects on the new pipeline | not started |
+| `17-draw:06-effects` Effects on the new pipeline | waiting on CI: built; OpenGL to match the reference on Linux |
 | `17-draw:07-vocabulary` A larger vocabulary | not started |
 | `17-draw:09-color-filter` A color filter over everything zui draws | not started |
 | `17-draw:12-reference-paths` Paths in the scene builder and the CPU reference | waiting on `17-draw:18-path-builder-speed`: slices 1 to 4, the core's `path` command, `ui.path`, `ui.beginPath`, the frame's columns, its flattening, `zui.paths`, the lowering to rectangles and the hit test along a stroke, the scene builder's segments, bands and edge table, drawn by the reference, `zui_curves`, and the path rows of `bench-vector`, built in 7 to 107 times their provisional budgets in benchmarking mode; the test card's scene with or after `17-draw:13-gpu-paths` |

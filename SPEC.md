@@ -4189,15 +4189,15 @@ coverage, quantized to 8 bits, moves by at most 1/510.
 A backdrop blur on a device that declares backdrop blurs is a batch of
 its own, its tint's rectangle, before which the renderer blurs what lies
 beneath the rectangle and draws that inside its shape; on a device that
-does not, it is its tint alone (§13.6.2). `17-draw:06-effects` moves the
-blur onto the GPU contract and blurs a reduced copy of what lies
-beneath. A material is a batch of its own, whose one rectangle its
-pipeline draws (§16.8). Each covers its shape with the same
-`shapeCoverage` and clip as any rectangle. `17-draw:07-vocabulary` adds
-group opacity, rounded and rotated clips, more gradient stops, radial
-gradients and image source rectangles, which `Image.source` already
-carries, each as a field, a fill or a kind with its own coverage written
-here first. Paths are §13.6.2's segments and bands.
+does not, it is its tint alone (§13.6.2). A blur of 8 pixels or more is
+drawn on a reduced copy of what lies beneath (§16.8). A material is a
+batch of its own, whose one rectangle its pipeline draws (§16.8). Each
+covers its shape with the same `shapeCoverage` and clip as any
+rectangle. `17-draw:07-vocabulary` adds group opacity, rounded and
+rotated clips, more gradient stops, radial gradients and image source
+rectangles, which `Image.source` already carries, each as a field, a
+fill or a kind with its own coverage written here first. Paths are
+§13.6.2's segments and bands.
 
 ---
 

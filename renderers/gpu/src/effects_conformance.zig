@@ -129,7 +129,7 @@ fn Fixture(comptime Backend: type, comptime Color: type, comptime material_outpu
         const Renderer = zui_gpu_renderer.Renderer(.{
             .backends = &.{Backend},
             .materials = &.{solid_material.description(colors)},
-            .material_target = .{ .colors = colors, .output = material_output },
+            .material_target = .{ .colors = colors, .outputs = .initOne(material_output) },
         });
         const Ui = zui.Context(config: {
             var config = zui_app.contextConfig(Renderer, .{ .Text = zui_truetype.Text });
