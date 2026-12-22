@@ -94,6 +94,26 @@ test "with no backend starting, the renderer draws through the CPU renderer, and
     try testing.expectEqual(0, renderer.glyphOverflows());
 }
 
+test "a program's device, and the preferences for the queue and memory, reach the backend that adopts it" {
+    const memory_bytes = 16 << 20;
+    var renderer: Renderer(.{ .backends = &.{ zui_gpu.Recording(.{ .api = .opengl }), zui_gpu.Recording(.{ .api = .direct3d12, .memory_bytes = memory_bytes }) } }) = .{};
+    var setup = setupOf(testing.allocator);
+    var stand_in: u8 = 0;
+    setup.device = .{ .direct3d12 = .{ .device = @intFromPtr(&stand_in) } };
+    setup.preferences = .{ .queue_priority = .normal, .memory_budget_bytes = memory_bytes };
+    try renderer.init(setup, &zui_glyphs.Fonts.none);
+    try testing.expectEqual(zui_gpu.Outcome{ .failed = error.CannotAdopt }, renderer.startReport().attempts[0].outcome);
+    try testing.expectEqual(zui_gpu.Api.direct3d12, renderer.startReport().startedApi().?);
+    try testing.expectEqual(zui_gpu.QueuePriority.normal, renderer.gpu.capabilities().queue_priority);
+    renderer.deinit();
+
+    setup.preferences.memory_budget_bytes = memory_bytes - 1;
+    try renderer.init(setup, &zui_glyphs.Fonts.none);
+    defer renderer.deinit();
+    try testing.expectEqual(root.DrawingThrough.cpu_renderer, renderer.drawing_through);
+    try testing.expectEqual(zui_gpu.Capacity.textures, renderer.gpuDiagnostics().over_budget);
+}
+
 test "a renderer that started a backend says so" {
     var renderer: OnRecording = .{};
     try renderer.init(setupOf(testing.allocator), &zui_glyphs.Fonts.none);

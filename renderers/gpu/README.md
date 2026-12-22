@@ -54,6 +54,14 @@ allocates what a backend that fails before the one that starts needs,
 and no other allocates. Every swapchain, texture and image went with the
 old device, so other windows are attached again and images made again.
 
+`RendererSetup.device` gives it a device the program made, on Direct3D
+12 or Vulkan, which the program keeps, with the extensions and features
+it names, until `deinit` (SPEC.md §16.10.1). A device lacking something
+zui needs leaves the CPU renderer drawing, and
+`gpuDiagnostics().missing` names it.
+`RendererPreferences.queue_priority` and `memory_budget_bytes` reach the
+backend, and `gpuDiagnostics().memory.held_bytes` is what it holds.
+
 `zuiSubmit` builds the frame's scene, writes the primitives, the tables
 and every batch's uniforms once each and the glyph atlas only when it
 changed, and executes the frame's passes into the surface's texture,

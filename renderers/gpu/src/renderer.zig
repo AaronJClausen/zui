@@ -192,6 +192,9 @@ pub fn Renderer(comptime options: Options) type {
         /// What each frame's target is cleared to.
         clear_color: zui.Color = .black,
         preferences: zui.RendererPreferences = .{},
+        /// The program's, which keeps it, and what its fields point to, until
+        /// `deinit`.
+        device: ?zui.AdoptedDevice = null,
         scene_memory: ?zui_draw.SceneMemoryOf(zui_gpu.Image, true) = null,
         tables: ?Tables = null,
         streams: ?Streams = null,
@@ -220,7 +223,7 @@ pub fn Renderer(comptime options: Options) type {
         /// anything `zui_glyphs.Fonts.of` erases, and outlives the renderer.
         pub fn init(self: *Self, setup: zui.RendererSetup, text: anytype) !void {
             const gpa = setup.gpa;
-            self.* = .{ .gpa = gpa, .backend_memory = .{ .gpa = gpa }, .fonts = .of(text), .preferences = setup.preferences };
+            self.* = .{ .gpa = gpa, .backend_memory = .{ .gpa = gpa }, .fonts = .of(text), .preferences = setup.preferences, .device = setup.device };
             errdefer self.deinit();
             const started = self.startGpu(setup.surface);
             self.backend_memory.?.releaseUnused();
@@ -258,6 +261,9 @@ pub fn Renderer(comptime options: Options) type {
                     .validation = self.preferences.validation,
                     .surface = surface,
                     .sharing = Streams.sharing,
+                    .adopt = self.device,
+                    .queue_priority = self.preferences.queue_priority,
+                    .memory_budget_bytes = self.preferences.memory_budget_bytes,
                 },
                 .pipelines = made_by_every_backend,
                 .narrow_pipelines = narrow_pipelines,
