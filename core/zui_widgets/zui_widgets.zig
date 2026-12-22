@@ -356,7 +356,8 @@ pub const Part = enum {
     /// `link`: `focus_ring`, `corner_radius`, `size[1]` for its least
     /// height, and `text`.
     link,
-    /// The line under a link's text: `background` and `size[1]`.
+    /// The line under a link's text: `background` for its color and
+    /// `size[1]` for its thickness.
     link_underline,
     /// `chip`: `background`, `border`, `focus_ring`, `corner_radius`,
     /// `size[1]`, `padding`, `gap` and `text`.
@@ -5907,8 +5908,8 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             return ui.clicked(id);
         }
 
-        /// Underlined text, true in the frame it is clicked; the application
-        /// opens `url`.
+        /// Underlined text that wraps in its parent's width, true in the frame
+        /// it is clicked; the application opens `url`.
         ///
         /// ```zig
         /// if (widgets.link(ui, .of("policy"), "Cancellation policy", "https://example.com/cancellation")) try services.open_url(url);
@@ -5928,10 +5929,9 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                     .child_alignment = .{ .x = .center, .y = .center },
                 },
             });
-            ui.open(.{ .layout = .{ .direction = .top_to_bottom } });
-            ui.text(content, singleLine(look.text));
-            ui.box(.{ .decoration = .{ .background = underline.background }, .layout = .{ .sizing = .{ .width = .grow, .height = .fixed(underline.size[1]) } } });
-            ui.close();
+            var text_style = look.text;
+            if (underline.background) |line| text_style.decoration = .{ .line = .underline, .color = line, .thickness = underline.size[1] };
+            ui.text(content, text_style);
             ui.close();
             return ui.clicked(id);
         }

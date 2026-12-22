@@ -626,15 +626,20 @@ fn tagChip(ui: *Ui, tag: []const u8) void {
 
 `ui.text` copies its bytes into the frame, so the caller's buffer can be
 reused immediately. A `TextStyle` carries font, size, letter spacing,
-line height, color, wrap mode and alignment; `.ellipsis` keeps one line
-and, given less room than the text, cuts it at a character boundary and
-ends it in "…". Measurements go through two caches, one per segment and
-one per whole string. With a thread-safe text contract, a cold frame
-with many misses measures them in parallel.
+line height, color, wrap mode, alignment and decoration; `.ellipsis`
+keeps one line and, given less room than the text, cuts it at a
+character boundary and ends it in "…". A decoration underlines or
+strikes each wrapped line where its font says, in the text's color and
+the font's thickness unless it names its own, and never changes how the
+text measures; a terminal draws it as a cell attribute. Measurements go
+through two caches, one per segment and one per whole string. With a
+thread-safe text contract, a cold frame with many misses measures them
+in parallel.
 
 - `ui.text`
 - `Ui.TextStyle`
 - `TextWrap`
+- `zui.TextDecoration`
 - `ui.measureText`
 - `ui.measureCalls`
 
@@ -660,6 +665,8 @@ fn photoDetails(ui: *Ui, photo: *const Photo) void {
     var buffer: [64]u8 = undefined;
     const dimensions = std.fmt.bufPrint(&buffer, "{d} × {d}", .{ photo.width, photo.height }) catch "";
     ui.text(dimensions, .{ .size = 12, .alignment = .end });
+    if (photo.is_rejected) ui.text("Rejected", .{ .size = 12, .decoration = .strike });
+    if (photo.is_favorite) ui.text("Favorite", .{ .size = 12, .decoration = .{ .line = .underline, .color = .rgb(0xf5b942), .thickness = 2 } });
 }
 
 fn truncatedWidth(ui: *Ui, name: []const u8) f32 {
@@ -2491,12 +2498,13 @@ fn booking(app: *App, ui: *Ui) void {
 A button takes a size, `small`, `medium` or `large`, which sets its
 height and its label's type, and a leading icon; a pressed button
 shrinks through the design's press motion. An icon button is a square of
-its size; its label is required and is also its tooltip. A link returns
-true when clicked and leaves opening the address to the host's
-`open_url` service. `labelWith` draws text in any type role and tone.
-Icons come from the design's icon font through the skin's `zuiIcon`.
-Without one, a widget's own chevrons fall back to text, and any other
-icon is not drawn and is counted in `Diagnostics.missing_icons`.
+its size; its label is required and is also its tooltip. A link wraps in
+a narrow parent, underlined on each line, returns true when clicked and
+leaves opening the address to the host's `open_url` service. `labelWith`
+draws text in any type role and tone. Icons come from the design's icon
+font through the skin's `zuiIcon`. Without one, a widget's own chevrons
+fall back to text, and any other icon is not drawn and is counted in
+`Diagnostics.missing_icons`.
 
 `src/ui/toolbar.zig`
 

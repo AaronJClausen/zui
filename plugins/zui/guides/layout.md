@@ -14,7 +14,9 @@ Every element is a row or a column. `.direction`, `.sizing`, `.padding`,
 
 Text wraps only when asked: `.wrap = .words`. A label that must stay one
 line but may narrow is `.wrap = .ellipsis`: cut with "…" when the room
-runs out.
+runs out. Underline or strike text with `.decoration = .underline` or
+`.strike`, never with a box under it: each wrapped line gets its own, at
+the font's position. A `link` is underlined already, and wraps.
 
 ## Choose by room, in one place
 

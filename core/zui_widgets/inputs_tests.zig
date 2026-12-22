@@ -1697,11 +1697,8 @@ const Toolbar = struct {
     }
 
     fn underline(frame: *const Ui.Frame) ?zui.Color {
-        const text = textCommand(frame, "Help").?.bounds;
-        for (frame.commands()) |command| {
-            if (command.payload == .rectangle and command.bounds.height == 1 and command.bounds.y >= text.y + text.height - 0.5) return command.payload.rectangle.color;
-        }
-        return null;
+        const decoration = textCommand(frame, "Help").?.payload.text.style.decoration;
+        return if (decoration.line == .underline) decoration.color else null;
     }
 };
 
@@ -1755,6 +1752,37 @@ test "a link is underlined faintly until hovered, reports its address, and is fo
     _ = try driver.focus(&app, Toolbar.declare, Toolbar.help);
     _ = try driver.pressKeys(&app, Toolbar.declare, &.{.enter});
     try testing.expectEqual(@as(u32, 2), app.follows);
+}
+
+const WrappedLink = struct {
+    const id: zui.Id = .of("wrapped_link");
+
+    fn declare(_: *WrappedLink, ui: *Ui) void {
+        ui.open(.{ .layout = .{ .sizing = .{ .width = .fixed(80) } } });
+        _ = widgets.link(ui, id, "Terms of carriage by sea", "https://example.com/terms");
+        ui.close();
+    }
+};
+
+test "a link wrapped by its parent is underlined on each of its lines and is as tall as they are" {
+    var fixture: Fixture(Ui) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    var app: WrappedLink = .{};
+    const frame = try fixture.driver.frame(&app, WrappedLink.declare, &.{});
+    var lines: f32 = 0;
+    var line_height: f32 = 0;
+    for (frame.commands()) |command| if (command.payload == .text) {
+        const decoration = command.payload.text.style.decoration;
+        try testing.expectEqual(zui.TextDecorationLine.underline, decoration.line);
+        try testing.expectEqual(1, decoration.thickness);
+        lines += 1;
+        line_height = command.bounds.height;
+    };
+    try testing.expect(lines >= 2);
+    const link = frame.rectOf(WrappedLink.id).?;
+    try testing.expectEqual(80, link.width);
+    try testing.expectEqual(lines * line_height, link.height);
 }
 
 const ShortLink = struct {
