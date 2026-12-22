@@ -85,7 +85,7 @@ const ColorsByRole = std.EnumArray(design.ColorRole, zui.Color);
 
 /// Icons added after `recorded` was written, which its hashes leave out of
 /// every icon set.
-const icons_added_after_recording = [_]design.Icon{ .plus, .minus };
+const icons_added_after_recording = [_]design.Icon{ .plus, .minus, .chevron_left, .calendar, .clock, .sun, .moon, .sunrise, .sunset };
 const IconCodepoints = std.EnumArray(design.Icon, u21);
 
 fn isAddedAfterRecording(comptime name: []const u8) bool {
