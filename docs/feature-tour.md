@@ -2450,11 +2450,13 @@ a switch line up and a change of value moves nothing. A dropdown given
 `.style = .window`, as in
 `widgets.dropdownEnum(ui, .of("repeat"), &app.repeat, .{ .style = .window })`,
 opens as one column sliding behind its field, the selected option in the
-field and its neighbours fading above and below; the arrow keys, the
-wheel and a drag slide it to rest on an option, Enter or a click
-chooses, and near the screen's top or bottom it opens as a list. Its
-`.treatment`, `fade`, `drum` or `band`, is still an experiment; the
-column alone is `slidingColumn`.
+field and its neighbours fading above and below; the arrow keys and the
+wheel, an option a notch, slide it over the design's motion to rest on
+an option, a drag eases to the option nearest where it is let go, and
+under reduced motion each lands at once. Enter or a click chooses, and
+near the screen's top or bottom it opens as a list. Its `.treatment`,
+`drum` by default, `fade` or `band`, is still an experiment; the column
+alone is `slidingColumn`.
 
 `src/ui/booking.zig`
 

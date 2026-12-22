@@ -2460,24 +2460,8 @@ const Windowed = struct {
         return fixture.driver.frame(app, declare, &.{});
     }
 
-    /// Pressed on the column's middle, moved `distance` down over a
-    /// sixth of a second and held still before the release, so it does
-    /// not coast.
     fn slowDrag(fixture: *Fixture(Ui), app: *Windowed, distance: f32) !*const Ui.Frame {
-        const driver = &fixture.driver;
-        const start = try driver.pointOn(column(), .{ 0.5, 0.5 });
-        const pressed: zui.Pointer = .{ .id = .mouse, .kind = .mouse, .position = start, .at = driver.now, .buttons = .of(&.{.primary}) };
-        _ = try driver.frame(app, declare, &.{ .{ .pointer_move = .{ .pointer = mouse(driver, start) } }, .{ .pointer_down = .{ .pointer = pressed } } });
-        const steps = 10;
-        for (1..steps + 1) |step| {
-            var moved = pressed;
-            moved.position[1] = start[1] + distance * @as(f32, @floatFromInt(step)) / steps;
-            moved.at = driver.now;
-            _ = try driver.frame(app, declare, &.{.{ .pointer_move = .{ .pointer = moved } }});
-        }
-        for (0..12) |_| _ = try driver.frame(app, declare, &.{});
-        const end: [2]f32 = .{ start[0], start[1] + distance };
-        return driver.frame(app, declare, &.{.{ .pointer_up = .{ .pointer = mouse(driver, end) } }});
+        return slowDragOn(fixture, app, declare, column(), distance);
     }
 
     fn settled(fixture: *Fixture(Ui), app: *Windowed) !*const Ui.Frame {
@@ -2485,6 +2469,25 @@ const Windowed = struct {
         return fixture.driver.frame(app, declare, &.{});
     }
 };
+
+/// Pressed on `target`'s middle, moved `distance` down over a sixth of a
+/// second and held still before the release, so it does not coast.
+fn slowDragOn(fixture: *Fixture(Ui), app: anytype, comptime declare: anytype, target: zui.Id, distance: f32) !*const Ui.Frame {
+    const driver = &fixture.driver;
+    const start = try driver.pointOn(target, .{ 0.5, 0.5 });
+    const pressed: zui.Pointer = .{ .id = .mouse, .kind = .mouse, .position = start, .at = driver.now, .buttons = .of(&.{.primary}) };
+    _ = try driver.frame(app, declare, &.{ .{ .pointer_move = .{ .pointer = mouse(driver, start) } }, .{ .pointer_down = .{ .pointer = pressed } } });
+    const steps = 10;
+    for (1..steps + 1) |step| {
+        var moved = pressed;
+        moved.position[1] = start[1] + distance * @as(f32, @floatFromInt(step)) / steps;
+        moved.at = driver.now;
+        _ = try driver.frame(app, declare, &.{.{ .pointer_move = .{ .pointer = moved } }});
+    }
+    for (0..12) |_| _ = try driver.frame(app, declare, &.{});
+    const end: [2]f32 = .{ start[0], start[1] + distance };
+    return driver.frame(app, declare, &.{.{ .pointer_up = .{ .pointer = mouse(driver, end) } }});
+}
 
 test "a window dropdown opens with its selected option over the field, as wide as the field, and the rows around it in view" {
     var fixture: Fixture(Ui) = .{};
@@ -2675,4 +2678,154 @@ test "a drum's sliding column swings past the option it comes to rest on" {
         if (try Windowed.rowOffset(frame, 3) < -0.5) passed = true;
     }
     try testing.expect(passed);
+}
+
+/// A sliding column on its own, which stays in view when it chooses.
+const Column = struct {
+    const id: zui.Id = .of("column");
+    index: usize = 2,
+    choices: usize = 0,
+    treatment: zui_widgets.ColumnTreatment = .fade,
+
+    fn declare(app: *Column, ui: *Ui) void {
+        ui.open(.{ .layout = .{ .sizing = .grow_both, .child_alignment = .{ .x = .center, .y = .center } } });
+        defer ui.close();
+        if (widgets.slidingColumn(ui, id, &app.index, &Windowed.labels, .{ .label = "Repeat", .treatment = app.treatment }) == .chosen) app.choices += 1;
+    }
+
+    fn row(index: usize) zui.Id {
+        return id.indexedChild("option", index);
+    }
+
+    /// How far the middle of `index`'s row lies from the column's middle.
+    fn rowOffset(frame: *const Ui.Frame, index: usize) !f32 {
+        const column = frame.rectOf(id) orelse return error.NoColumn;
+        const shown = frame.rectOf(row(index)) orelse return error.NoRow;
+        return Windowed.middleOf(shown) - Windowed.middleOf(column);
+    }
+
+    fn rowHeight(frame: *const Ui.Frame) !f32 {
+        return (frame.rectOf(row(2)) orelse return error.NoRow).height;
+    }
+
+    /// Declared twice, so the wheel finds it, and focused by a click on its
+    /// middle row, which chooses the option already there.
+    fn focused(fixture: *Fixture(Ui), app: *Column) !*const Ui.Frame {
+        _ = try fixture.driver.frame(app, declare, &.{});
+        _ = try fixture.driver.frame(app, declare, &.{});
+        _ = try fixture.driver.click(app, declare, row(2));
+        return fixture.driver.frame(app, declare, &.{});
+    }
+
+    fn wheel(fixture: *Fixture(Ui), app: *Column, rows: f32) !*const Ui.Frame {
+        const row_height = (fixture.ui.rectOf(row(2)) orelse return error.NoRow).height;
+        const over = try fixture.driver.pointOn(id, .{ 0.5, 0.5 });
+        return fixture.driver.frame(app, declare, &.{.{ .wheel = .{ .position = over, .delta = .{ 0, rows * row_height }, .at = fixture.driver.now } }});
+    }
+};
+
+/// The time the column's motion takes to move from one option to another.
+const column_seconds = tokens.motion.reorder.settlingSeconds();
+
+/// Expects `index`'s row partway to the column's middle halfway through the
+/// motion, and on it once the motion's time is up.
+fn expectSlidesOver(fixture: *Fixture(Ui), app: *Column, index: usize, from: f32) !void {
+    const waitFor = zui_testing.frame_queries.waitFor;
+    var frame = try waitFor(&fixture.driver, app, Column.declare, column_seconds / 2);
+    const partway = try Column.rowOffset(frame, index);
+    errdefer std.debug.print("partway {d} of {d}\n", .{ partway, from });
+    try testing.expect(@abs(partway) > 0.5 and @abs(partway) < @abs(from) - 0.5);
+    try testing.expect(std.math.sign(partway) == std.math.sign(from));
+    frame = try waitFor(&fixture.driver, app, Column.declare, column_seconds / 2 + 1.0 / 30.0);
+    try testing.expectApproxEqAbs(0, try Column.rowOffset(frame, index), 0.01);
+}
+
+test "a sliding column moves to a clicked row, a key's option and a wheel notch's over the motion of a list item" {
+    var fixture: Fixture(Ui) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    var app: Column = .{};
+    var frame = try Column.focused(&fixture, &app);
+    const row_height = try Column.rowHeight(frame);
+    try testing.expectEqual(1, app.choices);
+
+    _ = try fixture.driver.click(&app, Column.declare, Column.row(3));
+    try testing.expectEqual(3, app.index);
+    try testing.expectEqual(2, app.choices);
+    try expectSlidesOver(&fixture, &app, 3, row_height);
+
+    _ = try fixture.driver.pressKeys(&app, Column.declare, &.{.up});
+    try testing.expectEqual(2, app.index);
+    try expectSlidesOver(&fixture, &app, 2, -row_height);
+
+    frame = try Column.wheel(&fixture, &app, 0.8);
+    try testing.expectEqual(3, app.index);
+    try expectSlidesOver(&fixture, &app, 3, row_height);
+}
+
+test "a wheel notch moves a sliding column one option however far it travels, and never leaves it between options" {
+    var fixture: Fixture(Ui) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    var app: Column = .{};
+    _ = try Column.focused(&fixture, &app);
+    var frame = try Column.wheel(&fixture, &app, 2.6);
+    try testing.expectEqual(3, app.index);
+    for (0..90) |_| frame = try fixture.driver.frame(&app, Column.declare, &.{});
+    try testing.expectApproxEqAbs(0, try Column.rowOffset(frame, 3), 0.01);
+
+    frame = try Column.wheel(&fixture, &app, -0.3);
+    for (0..90) |_| frame = try fixture.driver.frame(&app, Column.declare, &.{});
+    try testing.expectEqual(3, app.index);
+    try testing.expectApproxEqAbs(0, try Column.rowOffset(frame, 3), 0.01);
+    frame = try Column.wheel(&fixture, &app, -0.3);
+    try testing.expectEqual(2, app.index);
+    for (0..90) |_| frame = try fixture.driver.frame(&app, Column.declare, &.{});
+    try testing.expectApproxEqAbs(0, try Column.rowOffset(frame, 2), 0.01);
+    try testing.expectEqual(1, app.choices);
+}
+
+test "a sliding column let go between options eases to the nearest over the motion of a list item" {
+    var fixture: Fixture(Ui) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    var app: Column = .{};
+    var frame = try Column.focused(&fixture, &app);
+    const row_height = try Column.rowHeight(frame);
+    _ = try slowDragOn(&fixture, &app, Column.declare, Column.id, -1.3 * row_height);
+    frame = try fixture.driver.frame(&app, Column.declare, &.{});
+    try testing.expectEqual(3, app.index);
+    const let_go = try Column.rowOffset(frame, 3);
+    try testing.expect(let_go < -0.5 and let_go > -0.5 * row_height);
+    try expectSlidesOver(&fixture, &app, 3, let_go);
+    try testing.expectEqual(1, app.choices);
+}
+
+test "under reduced motion a sliding column lands at once on a clicked row, a key's option, a wheel notch's and where a drag lets it go" {
+    var fixture: Fixture(Ui) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    inline for (comptime std.enums.values(zui_widgets.ColumnTreatment)) |treatment| {
+        errdefer std.debug.print("{t}\n", .{treatment});
+        var app: Column = .{ .treatment = treatment };
+        _ = try fixture.driver.frame(&app, Column.declare, &.{.{ .environment = .{ .reduced_motion = true } }});
+        var frame = try Column.focused(&fixture, &app);
+        const row_height = try Column.rowHeight(frame);
+        frame = try fixture.driver.click(&app, Column.declare, Column.row(3));
+        try testing.expectApproxEqAbs(0, try Column.rowOffset(frame, 3), 0.01);
+        frame = try fixture.driver.pressKeys(&app, Column.declare, &.{.up});
+        try testing.expectApproxEqAbs(0, try Column.rowOffset(frame, 2), 0.01);
+        frame = try Column.wheel(&fixture, &app, 0.8);
+        try testing.expectApproxEqAbs(0, try Column.rowOffset(frame, 3), 0.01);
+        _ = try slowDragOn(&fixture, &app, Column.declare, Column.id, 0.7 * row_height);
+        frame = try fixture.driver.frame(&app, Column.declare, &.{});
+        try testing.expectEqual(2, app.index);
+        try testing.expectApproxEqAbs(0, try Column.rowOffset(frame, 2), 0.01);
+    }
+}
+
+test "a window dropdown's and a sliding column's treatment is the drum unless one is chosen" {
+    try testing.expectEqual(.drum, (Widgets.DropdownOptions{}).treatment);
+    try testing.expectEqual(.drum, (Widgets.SlidingColumnOptions{}).treatment);
+    try testing.expectEqual(.drum, (Widgets.DropdownEnumOptions(Seat){}).treatment);
 }

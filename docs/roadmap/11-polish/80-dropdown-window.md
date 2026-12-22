@@ -6,9 +6,9 @@ the selected option in it, so choosing another slides the column until
 it sits there, with smooth slide and fade transitions.
 
 **Grounding** (at `e9467fb3`, from the owner's review of the tour on
-2026-12-14).
+2026-12-14; the line rechecked at `d785de22`).
 
-- `dropdown` (`core/zui_widgets/zui_widgets.zig:4270`) opens a popup
+- `dropdown` (`core/zui_widgets/zui_widgets.zig:4328`) opens a popup
   list attached under its field; `zui_motion` and the core's springs
   (`core/src/motion.zig`) give the movement, under reduced motion
   landing at once.
@@ -37,29 +37,37 @@ it sits there, with smooth slide and fade transitions.
 
 **Spec.** §19.2, §19.9.
 
-**Status.** In progress. On 2026-12-18 the owner tried the three
-treatments in the review and kept all three, since a treatment costs one
-switch for each of at most five rows while the column is open and no
-layout, with `drum` the default. Next, from the same review: the wheel
-moves one option a notch and lands on it; a click, a key or a wheel
-notch moves the column to the new option over the time and curve of the
-application's motion (`11-polish:90-motion-feel`), at once with motion
-off; and a released drag eases to the nearest option on the same motion
-rather than snapping; then `drum` as the default, and the owner's look
-again. Built so far: `DropdownOptions.style` (and
-`DropdownEnumOptions.style`) is `.list` or `.window`; `.window` opens
-`slidingColumn`, a reusable `zui_widgets` function over `*usize` and
-labels that `11-polish:89-time-entry`'s `.columns` can call, floating
-over the field with up to two rows either side (fewer, then a list,
-where the screen has no room). The keys, the wheel and a drag (with
-`features.gestures`) slide it, it rests on an option through
-`dropdown_popup`'s motion, now `Tokens.motion.popover_enter`, Enter,
-Space or a click chooses, and Escape closes. Rows fade under a veil of
-the popup's surface, so the contrast audit reads their labels as
-designed. The three treatments, `ColumnTreatment` `fade`, `drum` and
-`band`, are the review's `zui_widgets.previews.SlidingColumn` previews
-of those names; the owner kept all three. Ten `Driver` tests in
-`core/zui_widgets/inputs_tests.zig` cover opening, keys, the wheel, a
-slow drag, a click on a row, Escape, each edge, a three-row window, each
-treatment's fade, the drum's overshoot and every treatment landing at
-once under reduced motion.
+**Status.** Built; waiting on the owner: the look of the column's motion
+in the review's `SlidingColumn` previews and a `.window` dropdown. On
+2026-12-18 the owner tried the three treatments in the review and kept
+all three, since a treatment costs one switch for each of at most five
+rows while the column is open and no layout. Built since, as that review
+asked: `drum` is the default `ColumnTreatment` of `DropdownOptions`,
+`DropdownEnumOptions` and `SlidingColumnOptions`; the wheel moves the
+column one option a notch, however far the notch travels (a touchpad one
+a half row of its travel, at most one a frame), and never leaves it
+between options; a click on a row, a key or a notch slides the column to
+the new option, and a drag let go between options eases to the nearest,
+all through the motion of `dropdown_option`, which the design skin gives
+`Tokens.motion.reorder` (an item of a list moving to its new place,
+`standard` pace), its curve the treatment's, and all land at once under
+reduced motion or with motion off. The column's state grows by one
+`f32`, the wheel's travel since its last notch. Built before:
+`DropdownOptions.style` (and `DropdownEnumOptions.style`) is `.list` or
+`.window`; `.window` opens `slidingColumn`, a reusable `zui_widgets`
+function over `*usize` and labels that `11-polish:89-time-entry`'s
+`.columns` calls, floating over the field with up to two rows either
+side (fewer, then a list, where the screen has no room). The keys, the
+wheel and a drag (with `features.gestures`) slide it, Enter, Space or a
+click chooses, and Escape closes. Rows fade under a veil of the popup's
+surface, so the contrast audit reads their labels as designed. The three
+treatments, `ColumnTreatment` `fade`, `drum` and `band`, are the
+review's `zui_widgets.previews.SlidingColumn` previews of those names.
+Fifteen `Driver` tests in `core/zui_widgets/inputs_tests.zig` cover
+opening, keys, the wheel, a slow drag, a click on a row, Escape, each
+edge, a three-row window, each treatment's fade, the drum's overshoot,
+every treatment landing at once under reduced motion for a click, a key,
+a notch and a drag, a notch moving one option however far it travels,
+the column between options halfway through the motion and on the option
+at its end for a click, a key and a notch, a released drag easing to the
+nearest option, and `drum` the default.

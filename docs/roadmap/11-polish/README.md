@@ -19,7 +19,7 @@ and each is given its Grounding, Plan and Done when as it is taken.
 | `11-polish:50-decorated-designs` Designs that need more than tokens | not started |
 | `11-polish:76-card-surface-roles` The test card shows the surface kinds' roles | not started; waits on `17-draw:18-path-builder-speed` |
 | `11-polish:77-alignment-pass` Every part aligned at every setting | not started; waits on `16-defects:81-stepper-glyph-centering`, `16-defects:84-mirrored-tour` and `16-defects:85-steady-snapping` |
-| `11-polish:80-dropdown-window` A dropdown whose field is a window onto its options | in progress: all three treatments kept, `drum` the default; next, the wheel a notch an option and every move on the application's motion |
+| `11-polish:80-dropdown-window` A dropdown whose field is a window onto its options | waiting on the owner: the column's motion, the wheel a notch an option and `drum` the default |
 | `11-polish:82-sibling-input-sizes` Controls side by side share a width, and keep it | waiting on `11-polish:95-shared-column-track`: the controls end on one edge, but a frame late |
 | `11-polish:83-date-range-shapes` A chosen range of dates is one seamless shape | in progress: defaults chosen (a band of about 0.8, a shorter fade, unblended ends, no border, rings at the border width); next, those |
 | `11-polish:85-today-marker` Today is marked so it reads as today | in progress: `fill_and_ring` and the tooltip chosen as defaults, one ring everywhere at the border width; next, those |

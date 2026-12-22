@@ -213,10 +213,11 @@ pub const Part = enum {
     dropdown_indicator,
     /// The open list: `background`, `backdrop_blur_radius`, `border`,
     /// `corner_radius`, `shadow`, `padding`, `gap` between it and the button,
-    /// and `layer`.
+    /// `layer`, and `motion` as it enters.
     dropdown_popup,
     /// An option in the list: `background`, `border`, `focus_ring`,
-    /// `corner_radius`, `size[1]`, `padding` and `text`.
+    /// `corner_radius`, `size[1]`, `padding` and `text`; at `.idle`, the
+    /// `motion` a `slidingColumn` moves from one option to another by.
     dropdown_option,
     /// Read as `dropdown_option`.
     dropdown_option_selected,
@@ -1145,7 +1146,11 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
                     panel.motion = .{ .tween = tokens.motion.popover_enter };
                     break :panel panel;
                 },
-                .dropdown_option => skin.listItem(.dropdown_option, state, .dropdown_popup),
+                .dropdown_option => option: {
+                    var option = skin.listItem(.dropdown_option, state, .dropdown_popup);
+                    option.motion = .{ .spring = tokens.motion.reorder };
+                    break :option option;
+                },
                 .dropdown_option_selected => skin.listItem(.dropdown_option_selected, state, .dropdown_popup),
                 .dropdown_check => sized(skin.styled(.dropdown_check, state), .{ small_icon, 0 }),
                 .card => card: {
@@ -1989,8 +1994,11 @@ const window_greatest_reach = 2;
 const drum_least_scale = 0.8;
 /// Below 1, so a drum's spring swings past its rest and back.
 const drum_damping_ratio = 0.6;
-/// A drum settles in this many times the design's popover time.
+/// A drum settles in this many times the time of the column's motion.
 const drum_settling_share = 2;
+/// The share of a row the wheel travels before the column moves an option:
+/// a mouse's notch moves one, and a touchpad one a half row of its travel.
+const wheel_notch_share = 0.5;
 const most_crumbs_shown = 4;
 const collapsed_crumbs_glyph = "…";
 
@@ -4366,7 +4374,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             wraps_label: bool = false,
             style: DropdownStyle = .list,
             /// How `.window`'s column slides and fades.
-            treatment: ColumnTreatment = .fade,
+            treatment: ColumnTreatment = .drum,
         };
 
         const Popup = struct {
@@ -4539,7 +4547,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             reach: usize = 2,
             /// `.fit` is as wide as the widest label.
             width: zui.Sizing = .fit,
-            treatment: ColumnTreatment = .fade,
+            treatment: ColumnTreatment = .drum,
             /// The option drawn in the selected option's look.
             selected: ?usize = null,
         };
@@ -4548,17 +4556,20 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             /// Where the column was drawn: the option at the middle, between
             /// two while it moves.
             shown: f32,
-            /// Names a fresh rest motion each time the pointer or the wheel
-            /// lets the column go, so it starts from where it was let go.
+            /// Names a fresh rest motion each time a drag lets the column
+            /// go, so it starts from where it was let go.
             releases: u32,
+            /// The wheel's travel since it last moved the column an option.
+            wheel_travel: f32,
             follows_pointer: bool,
         };
 
         /// A window `2 * reach + 1` rows tall onto `labels` as one column,
         /// `middle.*` at rest in its middle. The arrow keys, Page Up, Page
-        /// Down, Home, End, the wheel and a drag move the column, which comes
-        /// to rest on an option through the motion of `dropdown_popup`, and
-        /// lands at once under reduced motion. The wheel and a drag need
+        /// Down, Home, End, a click on a row, the wheel, an option a notch,
+        /// and a drag move the column, which slides to rest on an option
+        /// through the motion of `dropdown_option`, and lands at once under
+        /// reduced motion. The wheel and a drag need
         /// `Config.features.gestures`.
         ///
         /// ```zig
@@ -4597,10 +4608,21 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
 
             var moved_by_pointer = false;
             if (comptime Ui.features.gestures) if (ui.manipulation(id)) |moved| {
-                motion.shown = std.math.clamp(motion.shown - moved.translation[1] / row_height, 0, @as(f32, @floatFromInt(last)));
-                motion.follows_pointer = true;
-                moved_by_pointer = true;
-                middle.* = @intFromFloat(@round(motion.shown));
+                // Unpressed, a manipulation is the wheel, or a flung drag
+                // coasting on.
+                if (ui.pressed(id) or motion.follows_pointer) {
+                    motion.shown = std.math.clamp(motion.shown - moved.translation[1] / row_height, 0, @as(f32, @floatFromInt(last)));
+                    motion.follows_pointer = true;
+                    motion.wheel_travel = 0;
+                    moved_by_pointer = true;
+                    middle.* = @intFromFloat(@round(motion.shown));
+                } else {
+                    motion.wheel_travel += moved.translation[1];
+                    if (@abs(motion.wheel_travel) >= wheel_notch_share * row_height) {
+                        middle.* = if (motion.wheel_travel > 0) middle.* -| 1 else @min(middle.* + 1, last);
+                        motion.wheel_travel = 0;
+                    }
+                }
             };
 
             if (ui.clicked(id) and outcome == .none) {
@@ -4610,7 +4632,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 outcome = .chosen;
             }
 
-            const column_motion = columnMotion(self.style(ui, .dropdown_popup, .idle).motion, options.treatment);
+            const column_motion = columnMotion(row_look.motion, options.treatment);
             const let_go = motion.follows_pointer and !moved_by_pointer and !ui.pressed(id);
             if (let_go) {
                 motion.follows_pointer = false;
@@ -4746,7 +4768,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 wraps_label: bool = false,
                 style: DropdownStyle = .list,
                 /// As `DropdownOptions.treatment`.
-                treatment: ColumnTreatment = .fade,
+                treatment: ColumnTreatment = .drum,
             };
         }
 
