@@ -9,11 +9,11 @@ every GPU backend draws with, into the drawing buffer of the canvas a
 `.web` surface names, a native window whose handle is
 `.{ .web = .{ .canvas = id } }`: rectangles, borders, clips, gradients,
 shadows and transforms, with every corner shape, text from `zui_draw`'s
-atlas, and backdrop blurs in two passes where the context draws into
-`rgba16_float` (`EXT_color_buffer_float`), each a tint alone otherwise.
-It keeps no JavaScript of its own: the page instantiates the module with
-the backend's executor, `webgl2Imports` from `webgl2_backend.mjs`, and
-lends it the canvas by its id with `registerCanvas` before the renderer
+atlas, and backdrop blurs where the context draws into `rgba16_float`
+(`EXT_color_buffer_float`), each a tint alone otherwise. It keeps no
+JavaScript of its own: the page instantiates the module with the
+backend's executor, `webgl2Imports` from `webgl2_backend.mjs`, and lends
+it the canvas by its id with `registerCanvas` before the renderer
 starts, in the realm that instantiates the module.
 
 Its `init(setup, text)` takes a `zui.RendererSetup`, whose surface the

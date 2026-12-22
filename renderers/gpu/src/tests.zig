@@ -134,6 +134,34 @@ test "a frame with a backdrop blur is drawn in three passes, the blur's two draw
     try testing.expectError(error.UnsupportedSurface, renderer.zuiSubmit(window, frame));
 }
 
+test "a wide backdrop blur is reduced, blurred both ways and enlarged into the scene in five passes, in half-size textures that later frames reuse" {
+    const Ui = ContextOf(OnRecording);
+    var renderer: OnRecording = .{};
+    try renderer.init(setupOf(testing.allocator), &zui_glyphs.Fonts.none);
+    defer renderer.deinit();
+    var text: FixedWidthText = .{};
+    var ui: Ui = try .init(testing.allocator, testing.io, &text);
+    defer ui.deinit(testing.allocator);
+    ui.beginFrame(&.{ .params = .{ .now = .zero, .viewport = .{ 101, 60 } } });
+    ui.open(.{ .layout = .{ .sizing = .{ .width = .fixed(101), .height = .fixed(60) } }, .effects = &.{
+        .backdrop_blur = .{ .radius = 12, .tint = .rgba(0xffffff80) },
+    } });
+    ui.close();
+    const frame = ui.endFrame();
+    defer ui.release(frame);
+    try frame.diagnostics.check();
+
+    try renderer.zuiSubmit(.offscreen(.{ .pixel_size = .{ 101, 60 } }), frame);
+    try testing.expectEqual(5, renderer.last_frame.passes);
+    try testing.expectEqual(5, renderer.last_frame.draws);
+    const target = renderer.surfaces[0].?.target.?;
+    try testing.expectEqual(null, target.blurred_rows);
+    const made = target.reduced_backdrops.?;
+    try renderer.zuiSubmit(.offscreen(.{ .pixel_size = .{ 101, 60 } }), frame);
+    try testing.expectEqual(made, renderer.surfaces[0].?.target.?.reduced_backdrops.?);
+    try testing.expectEqual(0, renderer.backdrop_blurs_lowered);
+}
+
 fn RecordingWithRuns(comptime prefers_narrow_programs: bool, comptime variant_runs: ?u32) type {
     return Renderer(.{
         .backends = &.{zui_gpu.Recording(.{ .api = .vulkan, .memory_bytes = 16 << 20, .prefers_narrow_programs = prefers_narrow_programs })},

@@ -41,6 +41,7 @@ pub const SceneBuilder = scene_builder.SceneBuilder;
 pub const SceneMemory = @import("scene_memory.zig").SceneMemory;
 pub const SceneMemoryOf = @import("scene_memory.zig").SceneMemoryOf;
 pub const BlurTaps = @import("blur_taps.zig").BlurTaps;
+pub const BackdropReduction = @import("backdrop_reduction.zig").BackdropReduction;
 pub const Device = scene_builder.Device;
 pub const Capacities = scene_builder.Capacities;
 pub const coordinate_limit = scene_builder.coordinate_limit;
@@ -77,6 +78,7 @@ test {
     _ = reference;
     _ = png;
     _ = @import("blur_taps.zig");
+    _ = @import("backdrop_reduction.zig");
     _ = @import("tests.zig");
     _ = @import("reference_tests.zig");
     _ = @import("path_tests.zig");

@@ -325,15 +325,17 @@ shape of the element's decoration and its corner radius, and paint from
 the bottom up as shadow, backdrop blur, background, gradient, then the
 element's content. A `backdrop_blur` is frosted glass: it blurs what zui
 drew beneath the element, within its rounded box, and lays its `tint`
-over it. The effects are copied when the element is declared, so a
-pointer to a local works. Up to `limits.max_effects` elements a frame
-keep their effects, 256 by default; past it, an element is drawn without
-them and the diagnostics name the limit. A renderer that declares
-`.gradient` and `.shadow` in `zui_commands` gets those commands. For any
-other renderer, a gradient is lowered to a rectangle in its middle color
-and a shadow to nothing, and `frame.diagnostics.lowered` names what was
-lowered. A renderer that does not declare `.backdrop_blur` draws the
-tint alone, so pick a tint that reads well unblurred.
+over it. Its `radius` is the blur's standard deviation, up to 512
+pixels, and a wide blur costs the GPU less than one with a radius of 4.
+The effects are copied when the element is declared, so a pointer to a
+local works. Up to `limits.max_effects` elements a frame keep their
+effects, 256 by default; past it, an element is drawn without them and
+the diagnostics name the limit. A renderer that declares `.gradient` and
+`.shadow` in `zui_commands` gets those commands. For any other renderer,
+a gradient is lowered to a rectangle in its middle color and a shadow to
+nothing, and `frame.diagnostics.lowered` names what was lowered. A
+renderer that does not declare `.backdrop_blur` draws the tint alone, so
+pick a tint that reads well unblurred.
 
 `src/ui/viewer.zig`
 

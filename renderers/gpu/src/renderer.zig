@@ -123,22 +123,23 @@ pub fn Renderer(comptime options: Options) type {
 
         const uniform_alignment = zui_gpu.uniform_alignment;
         const blur_uniforms_stride = std.mem.alignForward(u32, @sizeOf(pipelines.BlurUniforms), uniform_alignment);
+        const reduction_uniforms_bytes = std.mem.alignForward(u32, @sizeOf(pipelines.DrawUniforms), uniform_alignment) + std.mem.alignForward(u32, @sizeOf(pipelines.BackdropReductionUniforms), uniform_alignment);
         const batch_uniforms_bytes = scene_capacities.batches * uniform_alignment;
         /// Each batch's `DrawUniforms`, then pass uniforms: a material's
         /// parameters per batch, each blur's taps, the present's.
-        const uniform_bytes_capacity = 2 * batch_uniforms_bytes + @as(u32, options.max_backdrop_blurs) * blur_uniforms_stride + present_uniforms_bytes;
+        const uniform_bytes_capacity = 2 * batch_uniforms_bytes + @as(u32, options.max_backdrop_blurs) * (blur_uniforms_stride + reduction_uniforms_bytes) + present_uniforms_bytes;
         const present_uniforms_bytes = std.mem.alignForward(u32, @sizeOf(pipelines.DrawUniforms), uniform_alignment) + uniform_alignment;
-        const pass_capacity = 2 + 2 * @as(u16, options.max_backdrop_blurs);
+        const pass_capacity = 2 + 4 * @as(u16, options.max_backdrop_blurs);
         const variant_runs = options.variant_runs orelse defaultVariantRuns(options.backends);
         const narrow_pipelines: []const zui_gpu.PipelineDescription = if (variant_runs > 0) &drawing_pipelines.narrow else &.{};
         const made_by_every_backend: []const zui_gpu.PipelineDescription = if (options.streams.layers_below) &(drawing_pipelines.all ++ drawing_pipelines.holes) else &drawing_pipelines.all;
-        const draw_capacity_without_runs = scene_capacities.batches + 2 * @as(u32, options.max_backdrop_blurs) + 1;
+        const draw_capacity_without_runs = scene_capacities.batches + 4 * @as(u32, options.max_backdrop_blurs) + 1;
         const draw_capacity = draw_capacity_without_runs + variant_runs;
         const largest_primitive = @sizeOf(zui_draw.Primitives(zui.ExtendedColor).Primitive);
         const glyph_atlas_side = zui_draw.GlyphAtlas.side;
 
         const gpu_capacities: zui_gpu.Capacities = .{
-            .textures = 3 + 2 * max_surfaces + options.max_images + Streams.texture_count,
+            .textures = 3 + 4 * max_surfaces + options.max_images + Streams.texture_count,
             .buffers = 2,
             .pipelines = made_by_every_backend.len + narrow_pipelines.len + options.materials.len * material_formats.len,
             .swapchains = max_surfaces,
@@ -177,6 +178,8 @@ pub fn Renderer(comptime options: Options) type {
             format: zui.OutputFormat,
             scene: zui_gpu.Texture,
             blurred_rows: ?zui_gpu.Texture = null,
+            /// A wide blur's passes read one and draw into the other.
+            reduced_backdrops: ?[2]zui_gpu.Texture = null,
         };
 
         gpu: Gpu = .{},
@@ -633,6 +636,7 @@ pub fn Renderer(comptime options: Options) type {
         fn releaseTargets(self: *Self, target: SurfaceTarget) void {
             self.gpu.destroyTexture(target.scene);
             if (target.blurred_rows) |blurred_rows| self.gpu.destroyTexture(blurred_rows);
+            if (target.reduced_backdrops) |reduced_backdrops| for (reduced_backdrops) |texture| self.gpu.destroyTexture(texture);
         }
 
         fn blurredRowsOf(self: *Self, target: *SurfaceTarget) !zui_gpu.Texture {
@@ -640,6 +644,15 @@ pub fn Renderer(comptime options: Options) type {
             const made = try self.gpu.createTexture(.{ .size = target.size, .format = .rgba16_float, .uses = .initMany(&.{ .render_target, .sampled }) });
             target.blurred_rows = made;
             return made;
+        }
+
+        fn reducedBackdropsOf(self: *Self, target: *SurfaceTarget) ![2]zui_gpu.Texture {
+            if (target.reduced_backdrops) |reduced_backdrops| return reduced_backdrops;
+            const description: zui_gpu.TextureDescription = .{ .size = largestReducedSize(target.size), .format = .rgba16_float, .uses = .initMany(&.{ .render_target, .sampled }) };
+            const first = try self.gpu.createTexture(description);
+            errdefer self.gpu.destroyTexture(first);
+            target.reduced_backdrops = .{ first, try self.gpu.createTexture(description) };
+            return target.reduced_backdrops.?;
         }
 
         /// Never less than what `writeScene` and `recordPasses` write.
@@ -689,8 +702,8 @@ pub fn Renderer(comptime options: Options) type {
             rows_count_up: bool,
         };
 
-        /// The scene's pass, split at each backdrop blur by its pass along
-        /// rows, then a window's present pass.
+        /// The scene's pass, split at each backdrop blur by the passes that
+        /// blur what lies beneath it, then a window's present pass.
         fn recordPasses(self: *Self, scene: anytype, commands: anytype, target: *SurfaceTarget, colors: Colors, presented_to: ?PresentedTo, counts: *FrameCounts) !Recorded {
             const tables = self.tables.?;
             const Primitive = @typeInfo(@TypeOf(scene.primitives)).pointer.child;
@@ -721,31 +734,44 @@ pub fn Renderer(comptime options: Options) type {
                 const draw_uniforms = uniforms.writeBatch(index, batch_uniforms);
                 batch_draw.uniforms[pipelines.uniform_ranges.draw] = draw_uniforms;
 
-                if (batch.backdrop_blur_command) |command_index| blur: {
+                if (batch.backdrop_blur_command != null) blur: {
                     const region = pixelRegionWithinTarget(scene.touchedPixels(&scene.primitives[batch.first_primitive]), target.size) orelse break :blur;
                     if (blurs_drawn == options.max_backdrop_blurs) {
                         self.backdrop_blurs_lowered += 1;
                         break :blur;
                     }
                     blurs_drawn += 1;
-                    const blurred_rows = try self.blurredRowsOf(target);
-                    const taps: zui_draw.BlurTaps = .gaussian(blurRadius(commands[command_index]) * scene.pixels_per_unit);
-                    const blur_uniforms = uniforms.writePass(pipelines.BlurUniforms.init(region, taps.offsets[0..taps.count], taps.weights[0..taps.count]));
-
-                    var along_rows: zui_gpu.Draw = .{ .pipeline = drawing_pipelines.blur_horizontally, .vertex_count = pipelines.vertex_count, .scissor = region };
-                    along_rows.textures[pipelines.texture_slots.source] = target.scene;
-                    along_rows.uniforms[pipelines.uniform_ranges.draw] = draw_uniforms;
-                    along_rows.uniforms[pipelines.uniform_ranges.pass] = blur_uniforms;
-                    recorder.begin(.{ .target = .{ .texture = blurred_rows }, .load = .{ .clear = @splat(0) } });
-                    recorder.add(along_rows);
-
-                    var along_columns: zui_gpu.Draw = .{ .pipeline = drawing_pipelines.blurredBackdrop(colors, target.format), .vertex_count = pipelines.vertex_count, .instance_count = batch.primitive_count, .instances = instances };
-                    bindTables(&along_columns, tables);
-                    along_columns.textures[pipelines.texture_slots.source] = blurred_rows;
-                    along_columns.uniforms[pipelines.uniform_ranges.draw] = draw_uniforms;
-                    along_columns.uniforms[pipelines.uniform_ranges.pass] = blur_uniforms;
+                    var draw_backdrop: zui_gpu.Draw = .{ .pipeline = undefined, .vertex_count = pipelines.vertex_count, .instance_count = batch.primitive_count, .instances = instances };
+                    bindTables(&draw_backdrop, tables);
+                    draw_backdrop.uniforms[pipelines.uniform_ranges.draw] = draw_uniforms;
+                    const reduction: zui_draw.BackdropReduction = .of(batch.backdrop_blur_radius);
+                    if (reduction.factor == 1) {
+                        const blurred_rows = try self.blurredRowsOf(target);
+                        const blur_uniforms = uniforms.writePass(blurUniformsOf(region, reduction.sigma));
+                        recorder.begin(.{ .target = .{ .texture = blurred_rows }, .load = .{ .clear = @splat(0) } });
+                        recorder.add(passOver(region, drawing_pipelines.blur_horizontally, target.scene, draw_uniforms, blur_uniforms));
+                        draw_backdrop.pipeline = drawing_pipelines.blurredBackdrop(colors, target.format);
+                        draw_backdrop.textures[pipelines.texture_slots.source] = blurred_rows;
+                        draw_backdrop.uniforms[pipelines.uniform_ranges.pass] = blur_uniforms;
+                    } else {
+                        const reduced, const blurred_rows = try self.reducedBackdropsOf(target);
+                        const reduced_target_size = largestReducedSize(target.size);
+                        const reduced_region: zui_gpu.PixelRegion = .{ .x = 0, .y = 0, .width = reduction.reducedLength(region.width), .height = reduction.reducedLength(region.height) };
+                        const reduced_draw_uniforms = uniforms.writePass(pipelines.DrawUniforms{ .target_size = .{ @floatFromInt(reduced_target_size[0]), @floatFromInt(reduced_target_size[1]) } });
+                        const reduction_uniforms = uniforms.writePass(pipelines.BackdropReductionUniforms.init(region, reduction.factor));
+                        const blur_uniforms = uniforms.writePass(blurUniformsOf(reduced_region, reduction.sigma));
+                        recorder.begin(.{ .target = .{ .texture = reduced }, .load = .{ .clear = @splat(0) } });
+                        recorder.add(passOver(reduced_region, drawing_pipelines.reduced_backdrop, target.scene, reduced_draw_uniforms, reduction_uniforms));
+                        recorder.begin(.{ .target = .{ .texture = blurred_rows }, .load = .{ .clear = @splat(0) } });
+                        recorder.add(passOver(reduced_region, drawing_pipelines.blur_horizontally, reduced, reduced_draw_uniforms, blur_uniforms));
+                        recorder.begin(.{ .target = .{ .texture = reduced }, .load = .{ .clear = @splat(0) } });
+                        recorder.add(passOver(reduced_region, drawing_pipelines.blur_vertically, blurred_rows, reduced_draw_uniforms, blur_uniforms));
+                        draw_backdrop.pipeline = drawing_pipelines.enlargedBackdrop(colors, target.format);
+                        draw_backdrop.textures[pipelines.texture_slots.source] = reduced;
+                        draw_backdrop.uniforms[pipelines.uniform_ranges.pass] = reduction_uniforms;
+                    }
                     recorder.begin(.{ .target = scene_target, .load = .keep });
-                    recorder.add(along_columns);
+                    recorder.add(draw_backdrop);
                 }
                 if (batch.material_command) |command_index| if (materialOf(commands[command_index])) |material| {
                     if (self.gpu.materialPipeline(material, drawing_pipelines.textureFormatOf(target.format))) |material_pipeline| {
@@ -999,12 +1025,22 @@ fn pixelRegionWithinTarget(box: zui_draw.PixelBox, size: [2]u32) ?zui_gpu.PixelR
     return .{ .x = @intCast(left), .y = @intCast(top), .width = @intCast(right - left), .height = @intCast(bottom - top) };
 }
 
-fn blurRadius(command: anytype) f32 {
-    if (!@hasField(@TypeOf(command.payload), "backdrop_blur")) return 0;
-    return switch (command.payload) {
-        .backdrop_blur => |blur| blur.radius,
-        else => 0,
-    };
+fn largestReducedSize(size: [2]u32) [2]u32 {
+    return .{ zui_draw.BackdropReduction.largestReducedLength(size[0]), zui_draw.BackdropReduction.largestReducedLength(size[1]) };
+}
+
+fn blurUniformsOf(region: zui_gpu.PixelRegion, sigma: f32) pipelines.BlurUniforms {
+    const taps: zui_draw.BlurTaps = .gaussian(sigma);
+    return .init(region, taps.offsets[0..taps.count], taps.weights[0..taps.count]);
+}
+
+/// A draw of `region` that reads `source` and has no instances.
+fn passOver(region: zui_gpu.PixelRegion, pipeline: zui_gpu.Pipeline, source: zui_gpu.Texture, draw_uniforms: zui_gpu.BufferRange, pass_uniforms: zui_gpu.BufferRange) zui_gpu.Draw {
+    var draw: zui_gpu.Draw = .{ .pipeline = pipeline, .vertex_count = pipelines.vertex_count, .scissor = region };
+    draw.textures[pipelines.texture_slots.source] = source;
+    draw.uniforms[pipelines.uniform_ranges.draw] = draw_uniforms;
+    draw.uniforms[pipelines.uniform_ranges.pass] = pass_uniforms;
+    return draw;
 }
 
 fn materialOf(command: anytype) ?zui_gpu.Material {

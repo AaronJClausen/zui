@@ -114,6 +114,59 @@ pub fn blurredBackdrop(comptime options: BlurredBackdropOptions) contract.Pipeli
     };
 }
 
+/// The first of a wide backdrop blur's four passes: each pixel is the
+/// mean of a square of the scene's, `BackdropReductionUniforms.factor` on a
+/// side. One draw reads the scene at `texture_slots.source`, its `scissor`
+/// the reduced region at the target's top left, a pixel past each of its
+/// edges among them.
+/// `blurHorizontally` and `blurVertically` then blur that region, and
+/// `enlargedBackdrop` draws it into the resumed scene.
+pub fn reducedBackdrop() contract.PipelineDescription {
+    return .{
+        .name = "reduced backdrop",
+        .shaders = comptime shadersOf(.cover_vertex, .reduced_backdrop_fragment),
+        .target_format = .rgba16_float,
+    };
+}
+
+/// `blurHorizontally` along columns, for a reduced backdrop.
+pub fn blurVertically() contract.PipelineDescription {
+    return .{
+        .name = "blur vertically",
+        .shaders = comptime shadersOf(.cover_vertex, .blur_vertically_fragment),
+        .target_format = .rgba16_float,
+    };
+}
+
+/// The last pass of a wide backdrop blur, drawn as `blurredBackdrop` is:
+/// the reduced and blurred region at `texture_slots.source`, interpolated
+/// back to the scene's size, times the rectangle's coverage.
+pub fn enlargedBackdrop(comptime options: BlurredBackdropOptions) contract.PipelineDescription {
+    return .{
+        .name = "enlarged backdrop, " ++ @tagName(options.colors) ++ ", " ++ @tagName(options.target_format),
+        .shaders = comptime shadersOf(.primitiveVertex(options.colors), .enlarged_backdrop_fragment),
+        .target_format = options.target_format,
+        .instance_stride = instanceStride(options.colors),
+    };
+}
+
+/// The uniforms, std140, of `reducedBackdrop` and `enlargedBackdrop` at
+/// `uniform_ranges.pass`.
+pub const BackdropReductionUniforms = extern struct {
+    /// Left, top, right and bottom of the scene's pixels blurred.
+    region: [4]f32,
+    factor: u32,
+    reserved: [3]u32 = @splat(0),
+
+    pub fn init(region: contract.PixelRegion, factor: u32) BackdropReductionUniforms {
+        return .{ .region = edgesOf(region), .factor = factor };
+    }
+};
+
+fn edgesOf(region: contract.PixelRegion) [4]f32 {
+    return .{ @floatFromInt(region.x), @floatFromInt(region.y), @floatFromInt(region.x + region.width), @floatFromInt(region.y + region.height) };
+}
+
 /// `zui_draw.BlurTaps.max_count`: the pixel and 64 taps on each side.
 pub const max_blur_taps = 129;
 
@@ -137,7 +190,7 @@ pub const BlurUniforms = extern struct {
     pub fn init(region: contract.PixelRegion, offsets: []const f32, weights: []const f32) BlurUniforms {
         std.debug.assert(offsets.len == weights.len and offsets.len <= max_blur_taps);
         var uniforms: BlurUniforms = .{
-            .region = .{ @floatFromInt(region.x), @floatFromInt(region.y), @floatFromInt(region.x + region.width), @floatFromInt(region.y + region.height) },
+            .region = edgesOf(region),
             .tap_count = @intCast(offsets.len),
             .taps = @splat(@splat(0)),
         };

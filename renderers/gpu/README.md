@@ -67,7 +67,10 @@ transforms, extended colors, backdrop blurs, materials and paths.
 
 - A **backdrop blur** ends the scene's pass, blurs the region's rows
   into a half-float texture of the surface's, and resumes the scene's
-  pass with the blurred backdrop and its tint; past
+  pass with the blurred backdrop and its tint. From a radius of 8 pixels
+  the region is first reduced into one of two half-size half-float
+  textures and blurred there, so a wide blur costs less than one of 4
+  pixels. The textures are made at the first blur that needs them; past
   `Options.max_backdrop_blurs` a frame, a blur is drawn as its tint and
   counted in `backdrop_blurs_lowered`.
 

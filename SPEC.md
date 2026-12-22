@@ -5358,9 +5358,18 @@ with `.{}` and starts it.
   before `primitives` draws the tint. Each tap's sample is clamped to
   the region's first and last pixel centres and interpolated linearly
   between the two pixels either side, so no sample is taken outside the
-  region. `present` writes a scene drawn into a texture into a
-  swapchain's image: as it is in SDR, and in `scrgb_fp16` as §13.6.5's
-  present pass.
+  region. A blur whose radius is 8 pixels or more is drawn on a reduced
+  copy, so its cost does not grow with its radius:
+  `zui_draw.BackdropReduction` gives a factor f, the least power of 2
+  that leaves the radius under 8 reduced pixels, at most 64, a radius
+  past 512 drawn as 512. `reducedBackdrop` makes each reduced pixel the
+  mean of f × f of the region's, its edges repeated for one reduced
+  pixel past each; `blurHorizontally` and `blurVertically` blur the
+  copy, by the radius less what the mean and the interpolation blur; and
+  `enlargedBackdrop`, in the resumed pass, interpolates it linearly back
+  to the scene's pixels in `blurredBackdrop`'s place. `present` writes a
+  scene drawn into a texture into a swapchain's image: as it is in SDR,
+  and in `scrgb_fp16` as §13.6.5's present pass.
 - **Textures** are `rgba8_unorm`, holding sRGB-encoded values with no
   conversion by the GPU, `rg8_unorm` (the glyph atlas), `rgba16_float`
   (an HDR target) or `rgba32_float` (tables), and are sampled, drawn

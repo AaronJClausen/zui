@@ -415,6 +415,10 @@ const every_pass_pipeline = [_]zui_gpu.PipelineDescription{
     zui_gpu.pipelines.blurHorizontally(.{ .target_format = .rgba8_unorm }),
     zui_gpu.pipelines.blurredBackdrop(.{}),
     zui_gpu.pipelines.blurredBackdrop(.{ .colors = .extended_color, .target_format = .rgba16_float }),
+    zui_gpu.pipelines.reducedBackdrop(),
+    zui_gpu.pipelines.blurVertically(),
+    zui_gpu.pipelines.enlargedBackdrop(.{}),
+    zui_gpu.pipelines.enlargedBackdrop(.{ .colors = .extended_color, .target_format = .rgba16_float }),
     zui_gpu.pipelines.present(.{}),
     zui_gpu.pipelines.present(.{ .output = .scrgb_fp16 }),
 };
@@ -482,7 +486,7 @@ test "each pass reads its source and its own uniforms by the names an OpenGL bac
     const source = names.textures[zui_gpu.pipelines.texture_slots.source];
     const draw = names.uniform_blocks[zui_gpu.pipelines.uniform_ranges.draw];
     const pass = names.uniform_blocks[zui_gpu.pipelines.uniform_ranges.pass];
-    for ([_]zui_gpu.PipelineDescription{ zui_gpu.pipelines.blurHorizontally(.{}), zui_gpu.pipelines.blurredBackdrop(.{}), zui_gpu.pipelines.present(.{ .output = .scrgb_fp16 }) }) |description| {
+    for ([_]zui_gpu.PipelineDescription{ zui_gpu.pipelines.blurHorizontally(.{}), zui_gpu.pipelines.blurredBackdrop(.{}), zui_gpu.pipelines.reducedBackdrop(), zui_gpu.pipelines.enlargedBackdrop(.{}), zui_gpu.pipelines.present(.{ .output = .scrgb_fp16 }) }) |description| {
         const fragment = description.shaders.glsl_es.?.fragment.code;
         for ([_][]const u8{ source, draw, pass }) |name| try testing.expect(std.mem.indexOf(u8, fragment, name) != null);
     }
@@ -491,6 +495,12 @@ test "each pass reads its source and its own uniforms by the names an OpenGL bac
     const sheen_fragment = zui_gpu.pipelines.sheenMaterial(.color).shaders.glsl.?.fragment.code;
     try testing.expect(std.mem.indexOf(u8, sheen_fragment, pass) != null);
     try testing.expect(std.mem.indexOf(u8, sheen_fragment, source) == null);
+}
+
+test "a reduced backdrop's uniforms hold the region's edges and the square's side" {
+    const uniforms: zui_gpu.pipelines.BackdropReductionUniforms = .init(.{ .x = 4, .y = 6, .width = 20, .height = 10 }, 8);
+    try testing.expectEqual([4]f32{ 4, 6, 24, 16 }, uniforms.region);
+    try testing.expectEqual(8, uniforms.factor);
 }
 
 test "a blur's uniforms hold its region and two taps to an element" {
@@ -692,6 +702,12 @@ test "each WGSL uniform block lays out the bytes of its Zig struct" {
         .{ "reserved_frame_word", "reserved" },
         .{ "scene_texture_in_slot", "scene_texture_in_slot" },
     });
+    for ([_]zui_gpu.PipelineDescription{ pipelines.reducedBackdrop(), pipelines.enlargedBackdrop(.{}) }) |description| {
+        try expectWgslStructMatches(pipelines.BackdropReductionUniforms, description.shaders.wgsl.?.fragment.code, "BackdropReductionUniforms", &.{
+            .{ "reduced_region", "region" },
+            .{ "reduction_factor", "factor" },
+        });
+    }
     try expectWgslStructMatches(pipelines.BlurUniforms, pipelines.blurHorizontally(.{}).shaders.wgsl.?.fragment.code, "BlurUniforms", &.{
         .{ "blur_region", "region" },
         .{ "blur_tap_count", "tap_count" },
@@ -877,6 +893,12 @@ test "each MSL uniform block lays out the bytes of its Zig struct" {
         .{ "reserved_frame_word", "reserved" },
         .{ "scene_texture_in_slot", "scene_texture_in_slot" },
     });
+    for ([_]zui_gpu.PipelineDescription{ pipelines.reducedBackdrop(), pipelines.enlargedBackdrop(.{}) }) |description| {
+        try expectMslStructMatches(pipelines.BackdropReductionUniforms, description.shaders.msl.?.fragment.code, "BackdropReductionUniforms", &.{
+            .{ "reduced_region", "region" },
+            .{ "reduction_factor", "factor" },
+        });
+    }
     try expectMslStructMatches(pipelines.BlurUniforms, pipelines.blurHorizontally(.{}).shaders.msl.?.fragment.code, "BlurUniforms", &.{
         .{ "blur_region", "region" },
         .{ "blur_tap_count", "tap_count" },

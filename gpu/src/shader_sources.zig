@@ -247,6 +247,9 @@ pub const Variant = struct {
         .cover_vertex,
         .blur_horizontally_fragment,
         .blurred_backdrop_fragment,
+        .reduced_backdrop_fragment,
+        .blur_vertically_fragment,
+        .enlarged_backdrop_fragment,
         .sheen_material_fragment,
         .pattern_material_fragment,
         .presentFragment(.sdr),
@@ -307,6 +310,24 @@ pub const Variant = struct {
         .stage = .fragment,
         .name = "blurred_backdrop.frag",
         .parts = &.{ "draw_uniforms", "primitive_interface", "fragment", "primitive_coverage", "blur", "blurred_backdrop.frag" },
+    };
+
+    pub const reduced_backdrop_fragment: Variant = .{
+        .stage = .fragment,
+        .name = "reduced_backdrop.frag",
+        .parts = &.{ "draw_uniforms", "fragment", "backdrop_reduction", "reduced_backdrop.frag" },
+    };
+
+    pub const blur_vertically_fragment: Variant = .{
+        .stage = .fragment,
+        .name = "blur_vertically.frag",
+        .parts = &.{ "draw_uniforms", "fragment", "blur", "blur_vertically.frag" },
+    };
+
+    pub const enlarged_backdrop_fragment: Variant = .{
+        .stage = .fragment,
+        .name = "enlarged_backdrop.frag",
+        .parts = &.{ "draw_uniforms", "primitive_interface", "fragment", "primitive_coverage", "backdrop_reduction", "enlarged_backdrop.frag" },
     };
 
     /// `color_function` defines `zuiMaterialColor`, and is the stage's

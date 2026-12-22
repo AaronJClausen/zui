@@ -20,16 +20,19 @@ pub fn textureFormatOf(output: zui.OutputFormat) zui_gpu.TextureFormat {
 }
 
 /// The pipelines every backend is started with, in the order of their handles.
-pub const all: [2 * target_count + 1 + outputs.len]zui_gpu.PipelineDescription = made: {
+pub const all: [3 * target_count + 3 + outputs.len]zui_gpu.PipelineDescription = made: {
     @setEvalBranchQuota(100_000);
-    var descriptions: [2 * target_count + 1 + outputs.len]zui_gpu.PipelineDescription = undefined;
+    var descriptions: [3 * target_count + 3 + outputs.len]zui_gpu.PipelineDescription = undefined;
     for (outputs) |output| for (color_types) |colors| {
         const target = targetOf(colors, output);
         descriptions[target] = pipelines.primitives(.{ .colors = colors, .target_format = textureFormatOf(output) });
         descriptions[target_count + target] = pipelines.blurredBackdrop(.{ .colors = colors, .target_format = textureFormatOf(output) });
+        descriptions[2 * target_count + target] = pipelines.enlargedBackdrop(.{ .colors = colors, .target_format = textureFormatOf(output) });
     };
-    descriptions[2 * target_count] = pipelines.blurHorizontally(.{});
-    for (outputs, 0..) |output, index| descriptions[2 * target_count + 1 + index] = pipelines.present(.{ .output = output });
+    descriptions[@intFromEnum(blur_horizontally)] = pipelines.blurHorizontally(.{});
+    descriptions[@intFromEnum(blur_vertically)] = pipelines.blurVertically();
+    descriptions[@intFromEnum(reduced_backdrop)] = pipelines.reducedBackdrop();
+    for (outputs) |output| descriptions[@intFromEnum(present(output))] = pipelines.present(.{ .output = output });
     break :made descriptions;
 };
 
@@ -83,10 +86,16 @@ pub fn blurredBackdrop(colors: Colors, output: zui.OutputFormat) zui_gpu.Pipelin
     return @enumFromInt(target_count + targetOf(colors, output));
 }
 
-pub const blur_horizontally: zui_gpu.Pipeline = @enumFromInt(2 * target_count);
+pub fn enlargedBackdrop(colors: Colors, output: zui.OutputFormat) zui_gpu.Pipeline {
+    return @enumFromInt(2 * target_count + targetOf(colors, output));
+}
+
+pub const blur_horizontally: zui_gpu.Pipeline = @enumFromInt(3 * target_count);
+pub const blur_vertically: zui_gpu.Pipeline = @enumFromInt(3 * target_count + 1);
+pub const reduced_backdrop: zui_gpu.Pipeline = @enumFromInt(3 * target_count + 2);
 
 pub fn present(output: zui.OutputFormat) zui_gpu.Pipeline {
-    return @enumFromInt(2 * target_count + 1 + @as(usize, @intFromEnum(output)));
+    return @enumFromInt(3 * target_count + 3 + @as(usize, @intFromEnum(output)));
 }
 
 test "each pipeline is found where the lists hold it" {
@@ -106,7 +115,10 @@ test "each pipeline is found where the lists hold it" {
             try std.testing.expect(std.mem.indexOf(u8, variant_pipeline.name, ", " ++ comptime variant.name() ++ ", ") != null);
         }
         try std.testing.expect(std.mem.startsWith(u8, all[@intFromEnum(blurredBackdrop(colors, output))].name, "blurred backdrop"));
+        try std.testing.expect(std.mem.startsWith(u8, all[@intFromEnum(enlargedBackdrop(colors, output))].name, "enlarged backdrop"));
     };
     try std.testing.expect(std.mem.startsWith(u8, all[@intFromEnum(blur_horizontally)].name, "blur horizontally"));
+    try std.testing.expectEqualStrings("blur vertically", all[@intFromEnum(blur_vertically)].name);
+    try std.testing.expectEqualStrings("reduced backdrop", all[@intFromEnum(reduced_backdrop)].name);
     try std.testing.expectEqual(zui_gpu.TextureFormat.rgba16_float, all[@intFromEnum(present(.scrgb_fp16))].target_format);
 }

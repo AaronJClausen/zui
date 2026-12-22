@@ -211,6 +211,39 @@ test "a backdrop blur averages what lies beneath its tint within its region, and
     try testing.expectEqual([4]u8{ 255, 255, 255, 255 }, texels[8 * 32 + 9]);
 }
 
+test "a wide backdrop blur, drawn from a reduced copy, is the Gaussian of its radius with the region's edges extended" {
+    const Blurred = zui.Context(.{ .commands = .initOne(.backdrop_blur), .limits = .{ .max_elements = 8 } }).RenderCommand;
+    const width = 160;
+    const height = 24;
+    var builder: zui_draw.SceneBuilder(Blurred) = try .init(testing.allocator, .{});
+    defer builder.deinit(testing.allocator);
+    const texels = try testing.allocator.create([width * height][4]u8);
+    defer testing.allocator.destroy(texels);
+    const blurred_rows = try testing.allocator.create([width * height]reference.BlurredTexel);
+    defer testing.allocator.destroy(blurred_rows);
+    const target: reference.SdrTarget = .{ .texels = texels, .width = width, .height = height };
+    for ([_]f32{ 8, 13, 16, 30, 70 }) |radius| {
+        const white_from = 70;
+        builder.build(&.{
+            command(Blurred, rect(white_from, 0, width - white_from, height), .{ .rectangle = .{ .color = white, .corner_radius = .zero } }),
+            command(Blurred, rect(0, 0, width, height), .{ .backdrop_blur = .{ .radius = radius, .tint = .transparent } }),
+        }, .{ .now = .zero, .viewport = .{ width, height } }, &fonts, .{ .backdrop_blurs = true });
+        reference.clear(target, black);
+        reference.drawSceneBlurringBackdrops(builder.scene(), target, {}, blurred_rows);
+        for (0..width) |x| {
+            var covered: f32 = 0;
+            var total: f32 = 0;
+            for (0..1001) |step| {
+                const distance = @as(f32, @floatFromInt(step)) - 500;
+                const weight = @exp(-distance * distance / (2 * radius * radius));
+                total += weight;
+                if (@as(f32, @floatFromInt(x)) + distance >= white_from) covered += weight;
+            }
+            try testing.expectApproxEqAbs(255 * covered / total, @as(f32, @floatFromInt(target.texel(@intCast(x), height / 2)[0])), 1.5);
+        }
+    }
+}
+
 test "a half-float target keeps a color past SDR white, and an SDR one holds it as white" {
     const hdr_white: zui.ExtendedColor = .linear(4, 4, 4, 1);
     const commands = [_]ExtendedCommand{command(ExtendedCommand, rect(0, 0, 4, 4), .{ .rectangle = .{ .color = hdr_white, .corner_radius = .zero } })};
