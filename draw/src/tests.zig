@@ -142,6 +142,89 @@ test "text is a glyph for each glyph that covers a pixel, at its atlas texels, i
     }
 }
 
+fn decorated(plain: Command, decoration: zui.TextDecoration) Command {
+    var with_decoration = plain;
+    with_decoration.payload.text.style.decoration = decoration;
+    return with_decoration;
+}
+
+fn copyOfPrimitives(scene: Builder.Scene, storage: []Builder.Primitive) []const Builder.Primitive {
+    @memcpy(storage[0..scene.primitives.len], scene.primitives);
+    return storage[0..scene.primitives.len];
+}
+
+fn expectSamePrimitives(expected: []const Builder.Primitive, actual: []const Builder.Primitive) !void {
+    try testing.expectEqualSlices(u8, std.mem.sliceAsBytes(expected), std.mem.sliceAsBytes(actual));
+}
+
+test "a decoration is one solid rectangle of whole pixels, an underline beneath the text's glyphs and a strike over them" {
+    const builder = try sharedBuilder();
+    const plain = line(3, rect(10, 10, 200, 20), "Hi W  ");
+    var storage: [8]Builder.Primitive = undefined;
+    const glyphs = copyOfPrimitives(built(builder, &.{plain}, .{}), &storage);
+
+    const underlined = built(builder, &.{decorated(plain, .underline)}, .{}).primitives;
+    try testing.expectEqual(4, underlined.len);
+    try expectSamePrimitives(glyphs, underlined[1..]);
+    try testing.expectEqual(zui.Color.white, underlined[0].rectangle.first);
+    // At 0.032 pixels a font unit the run is 62.4 wide, its baseline at 49.6.
+    try testing.expectEqual([4]f32{ 20, 50 + 2, 82, 50 + 2 + 2 }, underlined[0].rectangle.bounds);
+
+    const struck = built(builder, &.{decorated(plain, .{ .line = .strike, .color = red, .thickness = 2 })}, .{}).primitives;
+    try testing.expectEqual(4, struck.len);
+    try expectSamePrimitives(glyphs, struck[0..3]);
+    try testing.expectEqual(red, struck[3].rectangle.first);
+    try testing.expectEqual(4, struck[3].rectangle.bounds[3] - struck[3].rectangle.bounds[1]);
+}
+
+test "a decoration turns with its text, whole pixels in the text's own space" {
+    const builder = try sharedBuilder();
+    const underlined = decorated(line(3, rect(10, 10, 200, 20), "Hi"), .underline);
+    var storage: [8]Builder.Primitive = undefined;
+    const upright = copyOfPrimitives(built(builder, &.{underlined}, .{}), &storage);
+    const turned = built(builder, &.{ command(9, rect(0, 0, 400, 300), .{ .transform_begin = .{ .rotation = 0.1 } }), underlined, transform_end }, .{}).primitives;
+    try testing.expectEqual(upright.len, turned.len);
+    try testing.expectEqual(upright[0].rectangle.bounds, turned[0].rectangle.bounds);
+    try testing.expectEqual(turned[1].header.transform, turned[0].header.transform);
+    try testing.expect(turned[0].header.transform != 0);
+}
+
+test "a decoration with its own color is drawn under transparent text, and a transparent one is not drawn" {
+    const builder = try sharedBuilder();
+    var unseen = decorated(line(3, rect(10, 10, 200, 20), "Hi"), .{ .line = .underline, .color = red });
+    unseen.payload.text.style.color = .transparent;
+    const alone = built(builder, &.{unseen}, .{}).primitives;
+    try testing.expectEqual(1, alone.len);
+    try testing.expectEqual(red, alone[0].rectangle.first);
+    const clear = built(builder, &.{decorated(line(3, rect(10, 10, 200, 20), "Hi"), .{ .line = .strike, .color = .transparent })}, .{}).primitives;
+    try testing.expectEqual(2, clear.len);
+}
+
+test "a decoration past the primitives' capacity is left out and counted, and its text drawn without it" {
+    const plain = line(7, rect(10, 10, 200, 20), "Hi");
+    for ([_]zui.TextDecoration{ .underline, .strike }) |decoration| {
+        var tight: Builder = try .init(testing.allocator, .{ .primitives = 2 });
+        defer tight.deinit(testing.allocator);
+        var storage: [2]Builder.Primitive = undefined;
+        const glyphs = copyOfPrimitives(built(&tight, &.{plain}, .{}), &storage);
+        for (0..2) |_| {
+            const scene = built(&tight, &.{decorated(plain, decoration)}, .{});
+            try expectSamePrimitives(glyphs, scene.primitives);
+            try testing.expectEqual(1, scene.diagnostics.left_out.get(.primitives));
+            try testing.expectEqual(7, scene.diagnostics.first_left_out_id.get(.primitives));
+            try testing.expectEqual(3, scene.diagnostics.needed.get(.primitives));
+            try testing.expectError(error.CapacityExceeded, scene.diagnostics.check());
+        }
+        try expectSamePrimitives(glyphs, built(&tight, &.{plain}, .{}).primitives);
+    }
+}
+
+test "a decorated text's kept records are those laid out, with its decoration added, changed or taken away" {
+    const underlined = [_]Command{ kept_lines[0], decorated(kept_lines[1], .underline), decorated(kept_lines[2], .strike), clip_end, kept_lines[4] };
+    const struck = [_]Command{ kept_lines[0], decorated(kept_lines[1], .strike), kept_lines[2], clip_end, decorated(kept_lines[4], .underline) };
+    try expectKeptTextsExact(Builder, &.{ .{ .commands = &kept_lines }, .{ .commands = &underlined }, .{ .commands = &underlined }, .{ .commands = &struck }, .{ .commands = &kept_lines } }, false, true);
+}
+
 test "text in a font the text has no face for makes no glyphs, and is counted" {
     const builder = try sharedBuilder();
     var unknown = line(3, rect(10, 10, 200, 20), "Hi");

@@ -51,6 +51,69 @@ test "every scene of the test card becomes primitives, with nothing left out, on
     }
 }
 
+test "the reference draws a decoration at the font's own position on each wrapped line, at every scale" {
+    const ink: zui.Color = .rgb(0xff0000);
+    const font = struct {
+        const ascent = 950;
+        const height = 950 + 290;
+        const underline: [2]f32 = .{ -78, 57 };
+        const strike: [2]f32 = .{ 258, 49 };
+    };
+    const Ui = zui.Context(.{ .Text = zui_truetype.Text, .limits = .{ .max_elements = 8 } });
+    var text: zui_truetype.Text = .{};
+    var ui: Ui = try .init(testing.allocator, testing.io, &text);
+    defer ui.deinit(testing.allocator);
+    var renderer: zui_draw.CpuRenderer = try .init(testing.allocator, &text, .{ .target_size_limit = .{ 320, 240 } });
+    defer renderer.deinit(testing.allocator);
+
+    for ([_]f32{ 1, 1.25, 1.5, 2 }) |scale| for ([_]zui.TextDecorationLine{ .underline, .strike }) |decoration| {
+        ui.beginFrame(&.{ .params = .{ .now = .zero, .viewport = .{ 160, 120 }, .scale = @splat(scale) } });
+        ui.open(.{ .layout = .{ .padding = .all(10), .sizing = .{ .width = .fixed(110) } } });
+        ui.text("Terms of carriage by sea", .{ .size = 17, .color = .white, .decoration = .{ .line = decoration, .color = ink } });
+        ui.close();
+        const frame = ui.endFrame();
+        defer ui.release(frame);
+        const size: [2]u32 = .{ @intFromFloat(160 * scale), @intFromFloat(120 * scale) };
+        try renderer.zuiSubmit(.offscreen(.{ .pixel_size = size }), frame);
+        try renderer.diagnostics.check();
+        const target = renderer.sdrTarget();
+
+        const pixels_per_font_unit = 17 * scale / font.height;
+        const top_units, const thickness_units = if (decoration == .underline) font.underline else font.strike;
+        const thickness = @max(1, @round(thickness_units * pixels_per_font_unit));
+        const lines = frame.commands();
+        try testing.expect(lines.len >= 2);
+        var ink_pixels_in_lines: usize = 0;
+        for (lines) |line| {
+            const bounds = line.bounds;
+            const width = text.zuiMeasure(line.payload.text.content, .{ .font = 0, .size = 17, .letter_spacing = 0 })[0];
+            const baseline = @round((bounds.y + (bounds.height - 17) / 2) * scale + font.ascent * pixels_per_font_unit);
+            const middle = baseline - (top_units - thickness_units / 2) * pixels_per_font_unit;
+            const left: usize = @intFromFloat(@round(bounds.x * scale));
+            const right: usize = @intFromFloat(@round((bounds.x + width) * scale));
+            var top: usize = @intFromFloat(@floor(middle - thickness / 2));
+            while (!isInk(target, left, top)) top += 1;
+            try testing.expectApproxEqAbs(middle, @as(f32, @floatFromInt(top)) + thickness / 2, 1);
+
+            const bottom = top + @as(usize, @intFromFloat(thickness));
+            var ink_pixels: usize = 0;
+            for (top..bottom) |row| for (left..right) |column| {
+                ink_pixels += @intFromBool(isInk(target, column, row));
+            };
+            const area = (bottom - top) * (right - left);
+            if (decoration == .strike) try testing.expectEqual(area, ink_pixels) else try testing.expect(ink_pixels > area / 2);
+            ink_pixels_in_lines += ink_pixels;
+        }
+        var ink_pixels_drawn: usize = 0;
+        for (target.texels) |texel| ink_pixels_drawn += @intFromBool(std.mem.eql(u8, &texel, &.{ 255, 0, 0, 255 }));
+        try testing.expectEqual(ink_pixels_in_lines, ink_pixels_drawn);
+    };
+}
+
+fn isInk(target: anytype, column: usize, row: usize) bool {
+    return std.mem.eql(u8, &target.texels[row * target.width + column], &.{ 255, 0, 0, 255 });
+}
+
 fn TourHarness(comptime Renderer: type) type {
     return struct {
         const Self = @This();

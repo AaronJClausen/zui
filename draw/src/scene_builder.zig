@@ -1135,13 +1135,18 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
                 if (pass.skip) |*skip| return pass.skipCommand(skip, command);
                 const before = builder.mark();
                 pass.draw(command, index) catch {
-                    builder.rollBack(before);
-                    builder.rewritten_through = @intCast(builder.primitive_storage.len);
-                    if (pass.glyph_atlas_texture) |texture| {
-                        if (texture >= before.texture_count) pass.glyph_atlas_texture = null;
-                    }
+                    pass.takeBack(before);
                     builder.diagnostics.leaveOut(pass.full_capacity, command.id);
                 };
+            }
+
+            fn takeBack(pass: *Pass, to: Mark) void {
+                const builder = pass.builder;
+                builder.rollBack(to);
+                builder.rewritten_through = @intCast(builder.primitive_storage.len);
+                if (pass.glyph_atlas_texture) |texture| {
+                    if (texture >= to.texture_count) pass.glyph_atlas_texture = null;
+                }
             }
 
             fn draw(pass: *Pass, command: *const RenderCommand, index: u32) Full!void {
@@ -1150,7 +1155,9 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
                     inline else => |*payload, tag| switch (comptime kindOf(@tagName(tag))) {
                         .rectangle => try pass.fillRectangle(bounds, payload.corner_radius, zui.cornerShapeOf(payload), payload.color),
                         .border => try pass.strokeBorder(bounds, payload),
-                        .text => try pass.drawText(bounds, payload),
+                        .text => if (payload.style.decoration.line == .none) {
+                            try @call(.always_inline, drawText, .{ pass, bounds, payload });
+                        } else try pass.drawDecoratedText(bounds, payload, command.id),
                         .image => try pass.drawImage(bounds, payload),
                         .clip_begin => pass.beginClip(payload.*, command.id),
                         .clip_end => pass.endClip(),
@@ -1604,6 +1611,39 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
                 drawn.source = .{ 0, 0, 1, 1 };
                 drawn.tint = .white;
                 drawn.texture = texture;
+            }
+
+            /// An underline lies beneath the glyphs and a strike over them.
+            /// Without room for both, the glyphs are drawn alone.
+            noinline fn drawDecoratedText(pass: *Pass, rect: zui.Rect, line: anytype, id: u64) Full!void {
+                const pixels = zui_glyphs.decorationPixels(pass.fonts, line.content, rect, line.style, pass.pixels_per_unit) orelse return pass.drawText(rect, line);
+                const diagnostics = &pass.builder.diagnostics;
+                const before = pass.builder.mark();
+                const needed_before = diagnostics.needed;
+                const culled_before = diagnostics.culled;
+                pass.drawDecorationAndText(pixels, rect, line) catch {
+                    const capacity = pass.full_capacity;
+                    pass.takeBack(before);
+                    diagnostics.needed = needed_before;
+                    diagnostics.culled = culled_before;
+                    try pass.drawText(rect, line);
+                    diagnostics.needed.getPtr(.primitives).* += 1;
+                    diagnostics.leaveOut(capacity, id);
+                };
+            }
+
+            fn drawDecorationAndText(pass: *Pass, pixels: zui_glyphs.Edges, rect: zui.Rect, line: anytype) Full!void {
+                if (line.style.decoration.line == .underline) try pass.fillDecoration(pixels, line.style);
+                try pass.drawText(rect, line);
+                if (line.style.decoration.line == .strike) try pass.fillDecoration(pixels, line.style);
+            }
+
+            fn fillDecoration(pass: *Pass, pixels: zui_glyphs.Edges, style: anytype) Full!void {
+                const color = style.decoration.color orelse style.color;
+                if (isTransparent(color)) return pass.cull();
+                var clamped = false;
+                try pass.addSolidRectangle(.{ pixels.left, pixels.top, pixels.right, pixels.bottom }, @splat(0), pass.deviceColor(color, &clamped));
+                pass.countClamped(clamped);
             }
 
             fn drawText(pass: *Pass, rect: zui.Rect, line: anytype) Full!void {

@@ -52,13 +52,17 @@ holds until the next `build`:
 | `glyph_atlas` | the `zui_glyphs.Atlas(.rg8)` the glyphs sample, kept between frames; whoever uploads it clears its `texels_need_upload` |
 | `diagnostics` | what was left out, culled and lowered |
 
-Each command becomes primitives as SPEC.md §13.6.2's table says. The
-builder guarantees what an executor then checks none of: every `f32` is
-finite and within ±2²⁴, a radius is at most half its bounds' shorter
-side, nothing has no area, every index names its table's entry, and a
-primitive that touches no pixel or is transparent is not made.
-`Scene.touchedPixels` gives the pixels a primitive may cover, the same
-for every executor. `zui_draw.testing.expectGuarantees` checks a scene.
+Each command becomes primitives as SPEC.md §13.6.2's table says. A line
+of text that is underlined or struck is its glyphs and one more solid
+`rectangle`, before them for an underline and after them for a strike;
+without room for it the glyphs are drawn alone and the decoration
+counted in `Diagnostics.left_out`. The builder guarantees what an
+executor then checks none of: every `f32` is finite and within ±2²⁴, a
+radius is at most half its bounds' shorter side, nothing has no area,
+every index names its table's entry, and a primitive that touches no
+pixel or is transparent is not made. `Scene.touchedPixels` gives the
+pixels a primitive may cover, the same for every executor.
+`zui_draw.testing.expectGuarantees` checks a scene.
 
 A frame with one atlas page and no image, material, backdrop blur or
 custom command is one batch. A batch ends only where a primitive needs a

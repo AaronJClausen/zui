@@ -75,7 +75,8 @@ pub const Diagnostics = struct {
     needed: std.EnumArray(Capacity, u32) = .initFill(0),
     /// The most each capacity needed since `init`: size capacities by this.
     peak_needed: std.EnumArray(Capacity, u32) = .initFill(0),
-    /// Commands left out because a capacity was full, by that capacity.
+    /// Commands left out because a capacity was full, by that capacity, and
+    /// the decorations of texts drawn without them.
     left_out: std.EnumArray(Capacity, u32) = .initFill(0),
     first_left_out_id: std.EnumArray(Capacity, u64) = .initFill(0),
     /// Primitives drawn another way, by how.
