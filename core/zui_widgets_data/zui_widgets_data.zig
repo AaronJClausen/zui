@@ -2661,20 +2661,20 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
         fn dayPhaseSymbol(self: Self, ui: *Ui, symbol_id: zui.Id, phase: DayPhase, chip: SkinStyle, scale: f32) void {
             const side = clock_symbol_side * scale;
             const pale = self.widgets.style(ui, .time_segment, .idle).text.color;
-            const warm = self.widgets.style(ui, .badge_dot_warning, .idle).background orelse pale;
-            const cool = self.widgets.style(ui, .badge_dot_accent, .idle).background orelse pale;
-            const icon: zui.design.Icon, const color = switch (phase) {
-                .morning => .{ .sunrise, warm },
-                .day => .{ .sun, warm },
-                .twilight => .{ .sunset, cool },
-                .night => .{ .moon, pale },
+            const warm = self.widgets.style(ui, .badge_warning, .idle);
+            const cool = self.widgets.style(ui, .banner, .idle);
+            const icon: zui.design.Icon, const color, const background = switch (phase) {
+                .morning => .{ .sunrise, warm.text.color, warm.background },
+                .day => .{ .sun, warm.text.color, warm.background },
+                .twilight => .{ .sunset, cool.text.color, cool.background },
+                .night => .{ .moon, pale, chip.background },
             };
             var look = self.widgets.style(ui, .muted_label, .idle);
             look.text.color = color;
             look.size[0] = side * clock_symbol_icon_share;
             ui.open(.{
                 .id = symbol_id,
-                .decoration = .{ .background = chip.background, .border = chip.border, .corner_radius = .all(side / 2) },
+                .decoration = .{ .background = background, .border = chip.border, .corner_radius = .all(side / 2) },
                 .layout = .{ .sizing = .{ .width = .fixed(side), .height = .fixed(side) }, .child_alignment = .{ .x = .center, .y = .center } },
             });
             self.widgets.icon(ui, icon, look);
