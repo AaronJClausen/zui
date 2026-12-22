@@ -37,16 +37,19 @@ with two notifications in a row.
 
 - [x] each finding has a test that failed before its fix, or a line in
   the Status saying why it is no bug
-- [ ] the Windows suite passes on Windows in Debug and ReleaseSafe
+- [x] the Windows suite passes on Windows in Debug and ReleaseSafe
 
 **Waits for** nothing; it needs Windows.
 
 **Spec.** §16.3.
 
-**Status.** The seven findings are settled on Windows 11; what remains
-is the whole Windows suite in Debug and ReleaseSafe. Four were bugs,
-each with a test in `windows/conformance.zig` that failed before its
-fix; three were wrong only in words or not at all.
+**Status.** Done. The seven findings are settled on Windows 11, and on
+2026-12-22, on Windows 11, `zig build test` in `hosts/native/` passes in
+Debug and ReleaseSafe, 187 of 188 tests; the one skipped is the
+shown-window pacing check, which passes with
+`ZUI_HOST_TEST_SHOWN_WINDOW=1`. Four were bugs, each with a test in
+`windows/conformance.zig` that failed before its fix; three were wrong
+only in words or not at all.
 
 - **A cancelled session end: fixed.** The owner decided that a request
   already polled still closes the window, and that one not yet polled is

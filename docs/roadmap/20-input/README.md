@@ -18,8 +18,9 @@ is shown at the caret on every desktop host and the web.
 **Status.** In progress: the vocabulary is in the spec
 (`20-input:01-contract`), and the core, the modules and the wire carry
 it (`20-input:02-core-modules-adopt`), declaration asks for the host's
-services (`20-input:03-frame-requests`), and the hosts report it, but
-for the Windows IME (`20-input:04-hosts-adopt`).
+services (`20-input:03-frame-requests`), and the hosts report it, the
+Windows IME yet to be tried with a real input method
+(`20-input:04-hosts-adopt`).
 
 Each item's Grounding is the audit's, at `dbdf313`; the session that
 takes an item confirms it, as CLAUDE.md says, and researches, plans and
@@ -29,4 +30,4 @@ slices it then.
 
 | Item | Status |
 |---|---|
-| `20-input:04-hosts-adopt` The hosts report it | in progress: every host moved and the old names gone; next the Windows IME, on Windows |
+| `20-input:04-hosts-adopt` The hosts report it | in progress: every host moved, the old names gone and the Windows IME built; next, composing with a real IME by hand, and each host's conformance covering every event |

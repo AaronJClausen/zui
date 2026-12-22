@@ -5413,9 +5413,9 @@ blending as any rectangle, so its shader computes only a color:
 pixel's place in the rectangle and its size in pixels, the fallback as a
 working color and the parameters as `material_parameters[0]` and `[1]`,
 at uniform range 1, and returning a working color with straight alpha. A
-material's pipeline is made for each format in `material_target.formats`,
-and one this device could not make is not an error:
-`gpu.materialPipeline` is null for it, and the renderer draws its
+material's pipeline is made for each format in
+`material_target.formats`, and one this device could not make is not an
+error: `gpu.materialPipeline` is null for it, and the renderer draws its
 batch's rectangle, the fallback, with the drawing pipeline, counting it
 in `zui_gpu.Diagnostics.lowered_materials`. An executor with no material
 pipelines at all, as the CPU reference, builds with
@@ -13674,10 +13674,7 @@ provisional, and `33-adaptive:05-shell` measures them (§20.2).
   `test-draw` draws the tour's frames in headless Chromium, with one
   sample a pixel and with four, and compares each pixel with the CPU
   reference's within the tolerance of the kinds that drew it; a full
-  draw list or glyph atlas fails it. Until
-  `17-draw:05-renderers-on-draw` puts the page on `zui_draw`, it fails
-  only at a rectangle's interior, and reports every other kind's largest
-  difference and pixels beyond its tolerance, temporarily.
+  draw list or glyph atlas fails it.
 - **Compile-error tests** for every message in this document.
 - **Sources under ThreadSanitizer,** with many producers against a
   reader that swaps at random intervals, and on a single-threaded `Io`

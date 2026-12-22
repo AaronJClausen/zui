@@ -42,8 +42,8 @@ backdrops, frosted-glass pills and a glass card
   draws one rectangle as a batch of its own (§13.6.3) and samples no
   texture. Its `Shaders` holds a source per backend language, HLSL,
   SPIR-V, MSL, WGSL, GLSL and GLSL ES (`gpu/src/contract.zig:161`), so
-  an application writes or compiles each; whether Direct3D 12 draws one
-  in a window is unproven (`16-defects:78-direct3d-materials`). The CPU
+  an application writes or compiles each; every backend draws one in SDR
+  and HDR windows (`16-defects:78-direct3d-materials`). The CPU
   reference draws a material's fallback color. `Default` carries only
   the pattern material (`renderers/gpu/src/root.zig:40`), and no guide
   names materials, so the agent concluded zui has no application shaders

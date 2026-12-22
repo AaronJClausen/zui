@@ -14,18 +14,23 @@ or more.
 
 **Done when.**
 
-- [ ] `hosts/native/shared/watched_name.zig` holds the rule, and both
+- [x] `hosts/native/shared/watched_name.zig` holds the rule, and both
   file watches call it
-- [ ] `zig build test` passes in `hosts/native/`, and on Windows its
+- [x] `zig build test` passes in `hosts/native/`, and on Windows its
   file-watch test of a lone surrogate
 
 **Waits for** nothing.
 
 **Spec.** §16.4.
 
-**Status.** Built in the orchestrated run of 2026-12-13:
+**Status.** Done. Built in the orchestrated run of 2026-12-13:
 `hosts/native/shared/watched_name.zig` holds the rule
 (`joinedPathIfNameable`), both file watches call it, and Windows
 converts strictly from UTF-16, a lone surrogate a `.rescan`;
-`zig build check` passes in `hosts/native/` for Windows. Waiting on
-Windows: its file-watch test of a lone surrogate runs only there.
+`zig build check` passes in `hosts/native/` for Windows. Its file-watch
+test of a lone surrogate, "a change names its path with forward slashes,
+and asks for a rescan when the path does not fit or is not UTF-8",
+passes: on 2026-12-22, on Windows 11, `zig build test` in
+`hosts/native/` passes in Debug and ReleaseSafe, 187 of 188 tests; the
+one skipped is the shown-window pacing check, which passes with
+`ZUI_HOST_TEST_SHOWN_WINDOW=1`.

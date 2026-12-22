@@ -162,16 +162,7 @@ last package has landed.
 |---|---|---|---|
 | `16-defects:20-pipeline-in-stages` | `.github/`, `tools/ci/`, `.githooks/`, `build.zig`, `core/build.zig`, `apps/tour/`, `apps/test_card/`, `hosts/native/`, `renderers/terminal/`, `examples/template/`, `CLAUDE.md`, `docs/` | | waiting on CI: the audit's §7, the first runs on GitHub (jobs, runner-minutes, wall time, caches, Pages) |
 | `16-defects:30-windows-runner-exit` | `core/build.zig`, `.github/workflows/full.yml` | | waiting on CI: three nightly full-matrix runs that pass core's Windows shards; a `zui_app` hang was reproduced on Windows and fixed, CI's own "failed to respond" was not, and came back in `zui_motion` (run 47530953947) and `zui_async` (run 47958531169) |
-| `16-defects:35-host-settings-unset` | `hosts/native/` | | waiting on Windows: built, its conformance suite to run there |
-| `16-defects:38-windows-host-leftovers` | `hosts/native/windows/` | | waiting on Windows: its tests run only there |
 | `16-defects:43-small-packages-time` | `.github/workflows/ci.yml`, `docs/development.md` | | waiting on CI: the first run of a UTC day, whose cold cache must leave the small packages' job under 10 minutes; `themes: tests and checks` took 6 cold |
-| `16-defects:59-shared-card-drawing` | `gpu/gl/`, `gpu/vulkan/`, `gpu/direct3d/`, `core/zui_testing/` | | waiting on Windows: `test` and `conformance` in `gpu/direct3d/` |
-| `16-defects:62-windows-watched-names` | `hosts/native/` | | waiting on Windows: its file-watch test of a lone surrogate |
-| `16-defects:63-gpu-contract-checks` | `gpu/`, `gpu/gl/`, `gpu/vulkan/`, `gpu/direct3d/`, `gpu/webgl/`, `SPEC.md` | | waiting on Windows: `test` and `conformance` in `gpu/direct3d/`, also with WARP; and the nightly full matrix |
-| `16-defects:64-gpu-test-support` | `gpu/`, `gpu/gl/`, `gpu/vulkan/`, `gpu/direct3d/`, `CLAUDE.md` | `16-defects:63-gpu-contract-checks` | waiting on Windows: `conformance` in `gpu/direct3d/` and Vulkan's Win32 window |
-| `16-defects:70-host-shared-rules` | `hosts/native/` | | waiting on Windows: `zig build test` in `hosts/native/` there, for the shared visibility and chrome-region rules |
-| `16-defects:78-direct3d-materials` | `renderers/gpu/`, `gpu/direct3d/` | | waiting on Windows: the run of the material on Direct3D 12 |
-| `17-draw:05-renderers-on-draw` | `renderers/`, `hosts/` | `17-draw:04-conformance-on-the-reference` | waiting on Windows: the tour and the test card to run there in a window on the GPU renderer; all else done |
 | `26-profile:05-analyzer` | `profile/` | `26-profile:03-io-and-waits`, `26-profile:04-counters-and-sampling` | waiting on `26-profile:08-startup-and-close`: built, but for the slow close |
 | `11-polish:101-corner-system` | `SPEC.md`, `core/src/`, `core/zui_design/`, `draw/`, `themes/` | | open decision 12: its first slice, discovery planned outside this repository, lays out the options; then the owner's choice |
 | `16-defects:89-menu-check-marks` | `core/zui_widgets/` | waiting on the owner: built; `Menu`'s `checkable` permutations | waiting on `11-polish:96-icon-font-everywhere`: built; the owner's look at the check icon, which no app draws until the icon font loads |
@@ -212,7 +203,7 @@ last package has landed.
 | `31-compute:02-adopt-a-device` | `gpu/`, `hosts/native/` | `31-compute:01-in-spec`, `18-gpu:03-direct3d`, `18-gpu:06-vulkan` | |
 | `31-compute:03-gpu-timing` | `gpu/`, `core/zui_profile/` | `31-compute:02-adopt-a-device` | |
 | `31-compute:05-record-into` | `gpu/`, `renderers/`, `core/zui_app/` | `31-compute:02-adopt-a-device` | |
-| `20-input:04-hosts-adopt` | `hosts/`, `renderers/terminal/` | `20-input:02-core-modules-adopt` | in progress: every host moved and the old names gone; next the Windows IME, on Windows |
+| `20-input:04-hosts-adopt` | `hosts/`, `renderers/terminal/` | `20-input:02-core-modules-adopt` | in progress: every host moved and the old names gone; the Windows IME built; next, composing with a real IME on Windows by hand, and a check that each host's conformance covers every event |
 | `21-windowing:10-fullscreen` | `core/src/`, `core/zui_app/`, `hosts/`, `apps/tour/` | `33-adaptive:01-adaptive-in-spec`, `20-input:04-hosts-adopt` | |
 | `26-profile:09-scripted-runs` | `core/zui_profile/`, `profile/` | `26-profile:05-analyzer`, `20-input:02-core-modules-adopt` | |
 | `26-profile:10-guided-runs` | `core/zui_profile/` | `26-profile:07-viewer`, `20-input:04-hosts-adopt` | |

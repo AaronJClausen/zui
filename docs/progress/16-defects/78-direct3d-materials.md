@@ -22,12 +22,25 @@ say in `renderers/gpu/README.md` which backends draw materials.
 
 **Done when.**
 
-- [ ] a run on Windows shows whether Direct3D 12 draws the material or
+- [x] a run on Windows shows whether Direct3D 12 draws the material or
   lowers it
-- [ ] `renderers/gpu/README.md` says so
+- [x] `renderers/gpu/README.md` says so
 
 **Waits for** nothing.
 
 **Spec.** §13.
 
-**Status.** Not started. Opened 2026-12-13.
+**Status.** Done, measured on 2026-12-22 on Windows 11 with the tour's
+Harbour map in its satellite style. Direct3D 12 drew the material in an
+SDR window and lowered it in an HDR one: 8 draws a frame against 6, and
+one material in `diagnostics.lowered`, while
+`gpuDiagnostics().lowered_materials`, which the plan reads, stayed 0. A
+material's pipeline was made for `Options.material_target`'s one output,
+SDR, on every backend. Each material now has a pipeline for each of
+`material_target.outputs`, both by default and SDR alone on WebGL 2, and
+the HDR window draws it, 8 draws a frame with nothing lowered. The
+pattern material's conformance test draws into both outputs, on Direct3D
+12 and Vulkan. The same display showed `test-card -- --check` reading an
+HDR window back as 4 bytes a pixel, which panicked; it now reads the
+half floats, and all six scenes match the reference there. Opened
+2026-12-13.

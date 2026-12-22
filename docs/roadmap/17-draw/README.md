@@ -18,8 +18,9 @@ calls sokol_gl, and raylib is gone.
 
 **Status.** In progress: `17-draw:01-primitives-in-spec`,
 `17-draw:02-scene-builder`, `17-draw:03-cpu-reference`,
-`17-draw:04-conformance-on-the-reference`, `17-draw:10-vector-research`
-and `17-draw:11-paths-in-spec` are done.
+`17-draw:04-conformance-on-the-reference`,
+`17-draw:05-renderers-on-draw`, `17-draw:10-vector-research` and
+`17-draw:11-paths-in-spec` are done.
 
 Each item's Grounding is the audit's, at `dbdf313`; the session that
 takes an item confirms it, as CLAUDE.md says, and researches, plans and
@@ -29,7 +30,6 @@ slices it then.
 
 | Item | Status |
 |---|---|
-| `17-draw:05-renderers-on-draw` The renderers on the drawing stage | waiting on Windows: slices 1 to 4, raylib removed and the sokol and WebGL renderers on `zui_draw` (the tour on sokol from 165 draws and 978 KB a frame to 1.6 and 167 KB, on the page from 1.35 MB a frame to 79 KB), sokol run on Windows; sokol has left (`18-gpu:08-retire-sokol`) and every renderer that draws pixels is on `zui_draw`; the tour and the test card to run in a window on Windows on the GPU renderer |
 | `17-draw:06-effects` Effects on the new pipeline | not started |
 | `17-draw:07-vocabulary` A larger vocabulary | not started |
 | `17-draw:09-color-filter` A color filter over everything zui draws | not started |

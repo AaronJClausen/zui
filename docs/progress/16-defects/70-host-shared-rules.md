@@ -14,17 +14,19 @@ or more.
 
 **Done when.**
 
-- [ ] `hosts/native/shared/` holds both rules, with tests
-- [ ] `zig build test` passes in `hosts/native/`, and on Windows
+- [x] `hosts/native/shared/` holds both rules, with tests
+- [x] `zig build test` passes in `hosts/native/`, and on Windows
 
 **Waits for** `16-defects:69-linux-wait-loop`.
 
 **Spec.** §16.4.
 
-**Status.** In progress. Opened 2026-12-13. Plan item 20 is built:
+**Status.** Done. Opened 2026-12-13. Plan item 20 is built:
 `ApplicationVisibility.Windows.count` counts every host's windows by its
 own "seen" predicate, and `shared/chrome_regions.zig` holds the capacity
 with drops counted, the last region on top and `windowManagerKind`,
-which both `ChromeSnapshot`s and the Windows hit test use. Next:
-`zig build test` in `hosts/native/` at the end of the orchestrated run,
-then on Windows.
+which both `ChromeSnapshot`s and the Windows hit test use. Both rules'
+tests pass on Windows: on 2026-12-22, on Windows 11, `zig build test` in
+`hosts/native/` passes in Debug and ReleaseSafe, 187 of 188 tests; the
+one skipped is the shown-window pacing check, which passes with
+`ZUI_HOST_TEST_SHOWN_WINDOW=1`.

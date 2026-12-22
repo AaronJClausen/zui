@@ -26,9 +26,9 @@ only how it starts or skips and how its window's rows count. Remove the
 
 **Done when.**
 
-- [ ] no backend package has a `card_drawing.zig`, and each
+- [x] no backend package has a `card_drawing.zig`, and each
   `test_card_tests.zig` holds only what differs
-- [ ] every scene of the test card passes in `gpu/gl/` and `gpu/vulkan/`
+- [x] every scene of the test card passes in `gpu/gl/` and `gpu/vulkan/`
   (`zig build test`, `zig build conformance`), and `gpu/direct3d/`
   compiles here and passes on Windows
 
@@ -36,9 +36,11 @@ only how it starts or skips and how its window's rows count. Remove the
 
 **Spec.** §16.8.
 
-**Status.** Built; waiting on Windows: `zig build test` and
-`zig build conformance` in `gpu/direct3d/`. The card's drawing, handles,
-table writes, start or skip and comparison are one harness,
+**Status.** Done. On 2026-12-22, on Windows 11, `zig build test` (13)
+and `zig build conformance` (5) in `gpu/direct3d/` pass on an NVIDIA
+adapter in Debug, ReleaseSafe and ReleaseFast, and in Debug on WARP, the
+largest difference 2 and no pixel beyond tolerance. The card's drawing,
+handles, table writes, start or skip and comparison are one harness,
 `gpu/src/test_card_drawing.zig` (`CardOn(Backend, start)` with
 `expectEveryScene`), built into each backend's tests by `zui_gpu`'s
 build function `testCardModule`, since it needs `zui_draw` and the test

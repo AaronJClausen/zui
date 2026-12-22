@@ -31,9 +31,7 @@ the testing and CI pipeline, is planned and not started;
 `16-defects:34-input-outruns-display`, added on 2026-12-02 from a
 profiled run of the tour, is done; and
 `16-defects:35-host-settings-unset` to `16-defects:40-sea-state-pacing`,
-added on 2026-12-07 from the comment audit of `hosts/`, are done, but
-for `16-defects:35-host-settings-unset`, whose suite is to run on
-Windows, and `16-defects:38-windows-host-leftovers`, not started; and
+added on 2026-12-07 from the comment audit of `hosts/`, are done; and
 `16-defects:41-path-record-tails`, added on 2026-12-07 from CI run
 47958531169, is done; and `16-defects:42-dialog-sheet-by-width`, added
 on 2026-12-07 from the brainstorm of stage 33, is done; and
@@ -49,15 +47,13 @@ are not started; and `16-defects:55-bsd-loader-libc` to
 `16-defects:61-feature-tour-gpu`, added on 2026-12-12 from the comment
 audit of `draw/` and `gpu/`, the first three to find out first whether
 each is a defect, the rest to merge copies and correct the feature tour,
-are not started, but for the last, which is done; and
-`16-defects:62-windows-watched-names` to
+are done; and `16-defects:62-windows-watched-names` to
 `16-defects:71-shared-test-helpers`, added on 2026-12-13 from
-`SEAM-AUDIT-2026-12-13-a61d5d3a.md`, are done, but for `:62`, `:63`,
-`:64` and `:70`, whose tests wait on Windows; and
+`SEAM-AUDIT-2026-12-13-a61d5d3a.md`, are done; and
 `16-defects:72-gpu-renderer-paths` to
 `16-defects:79-table-super-modifier`, added on 2026-12-13 from the
 documentation audit of `docs/`, each to find out first whether it is a
-defect, are not started; and `16-defects:80-slider-track-and-ticks` to
+defect, are done; and `16-defects:80-slider-track-and-ticks` to
 `16-defects:85-steady-snapping`, added on 2026-12-14 from the owner's
 review of the tour, are not started; and
 `16-defects:86-vulkan-window-validation`, added on 2026-12-14 when the
@@ -84,14 +80,6 @@ slices it then.
 |---|---|
 | `16-defects:20-pipeline-in-stages` A pipeline that runs each check once, at the stage that can catch it | waiting on CI: every package of `PIPELINE-AUDIT-2026-11-29-c93dd25.md` landed; §7's first runs to read |
 | `16-defects:30-windows-runner-exit` core's test runner exits on Windows in ReleaseFast | in progress: a hang of `zui_app` reproduced on Windows, its stacks taken and fixed; three full-matrix runs to pass |
-| `16-defects:35-host-settings-unset` Every native example and test sets the host settings `init` reads | waiting on Windows: built, its conformance suite to run there |
-| `16-defects:38-windows-host-leftovers` The Windows host's session end, handles, titles and watches | not started |
 | `16-defects:43-small-packages-time` The small packages' CI job fits its ten minutes cold | waiting on CI: the first run of a UTC day, whose cold cache must leave `themes: tests and checks` and the small packages' job under 10 minutes |
-| `16-defects:59-shared-card-drawing` One test-card harness for the GPU backends | waiting on Windows: its tests run only there |
-| `16-defects:62-windows-watched-names` The Windows file watch reports only UTF-8 names | waiting on Windows |
-| `16-defects:63-gpu-contract-checks` One set of contract checks for every GPU backend | waiting on Windows |
-| `16-defects:64-gpu-test-support` One test window and test support for the GPU backends | waiting on Windows |
-| `16-defects:70-host-shared-rules` The hosts count visibility and keep chrome regions by one rule | waiting on Windows: its tests run only there |
-| `16-defects:78-direct3d-materials` Direct3D 12 draws materials in a window | not started |
 | `16-defects:89-menu-check-marks` A checkable menu item shows a check the size of its text | built; the owner's look waits on `11-polish:96-icon-font-everywhere` |
 | `16-defects:93-systemic-snapping` One snapping rule, so designed alignment survives to the pixel | not started |
