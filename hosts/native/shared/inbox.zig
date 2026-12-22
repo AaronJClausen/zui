@@ -12,6 +12,9 @@ pub const Inbox = struct {
     dropped_item_len: usize = 0,
     dropped_events: u32 = 0,
     dropped_bytes: u32 = 0,
+    /// Counts the terminate requests queued before it, which never move past
+    /// each other, while an index into `events` would go stale.
+    revocable_terminate_request: ?usize = null,
 
     pub const event_capacity = 512;
     pub const text_capacity = 1024;
@@ -57,6 +60,36 @@ pub const Inbox = struct {
         for (queued, 0..) |before, index| if (before == .text and before.text.len != 0) {
             return std.mem.rotate(zui.Event, queued[index..], queued.len - index - 1);
         };
+    }
+
+    /// Queues a terminate request that `revokeTerminateRequest` can take back
+    /// until it is drained.
+    pub fn pushRevocableTerminateRequest(self: *Inbox) void {
+        var requested_before: usize = 0;
+        for (self.events[0..self.event_count]) |queued| {
+            if (isTerminateRequest(queued)) requested_before += 1;
+        }
+        const dropped_before = self.dropped_events;
+        self.push(.{ .lifecycle = .terminate_requested });
+        if (self.dropped_events == dropped_before) self.revocable_terminate_request = requested_before;
+    }
+
+    pub fn revokeTerminateRequest(self: *Inbox) void {
+        var requests_to_pass = self.revocable_terminate_request orelse return;
+        self.revocable_terminate_request = null;
+        const queued = self.events[0..self.event_count];
+        for (queued, 0..) |event, index| if (isTerminateRequest(event)) {
+            if (requests_to_pass == 0) {
+                std.mem.copyForwards(zui.Event, queued[index .. queued.len - 1], queued[index + 1 ..]);
+                self.event_count -= 1;
+                return;
+            }
+            requests_to_pass -= 1;
+        };
+    }
+
+    fn isTerminateRequest(event: zui.Event) bool {
+        return event == .lifecycle and event.lifecycle == .terminate_requested;
     }
 
     fn makeRoom(self: *Inbox) bool {
@@ -173,7 +206,7 @@ pub const Inbox = struct {
     pub fn drainInto(self: *Inbox, record: *zui.RecordBuilder, surface_coordinates_per_unit: f32) bool {
         var terminate_requested = false;
         for (self.events[0..self.event_count]) |queued| {
-            if (queued == .lifecycle and queued.lifecycle == .terminate_requested) terminate_requested = true;
+            if (isTerminateRequest(queued)) terminate_requested = true;
             record.append(inLayoutUnits(queued, surface_coordinates_per_unit));
         }
         record.dropped_events +|= self.dropped_events;
@@ -183,6 +216,7 @@ pub const Inbox = struct {
         self.dropped_item_len = 0;
         self.dropped_events = 0;
         self.dropped_bytes = 0;
+        self.revocable_terminate_request = null;
         return terminate_requested;
     }
 
@@ -392,6 +426,41 @@ test "edits pushed before typed text keep their order ahead of it, and stay afte
     try std.testing.expectEqual(@as(u32, 1), inbox.events[1].text_edit.revision);
     try std.testing.expectEqual(@as(u32, 2), inbox.events[2].text_edit.revision);
     try std.testing.expectEqualStrings("a", inbox.events[3].text);
+}
+
+test "a terminate request that can be taken back leaves alone, wherever it was moved, and not once it is drained or dropped" {
+    const terminate_requested: zui.Event = .{ .lifecycle = .terminate_requested };
+    var inbox: Inbox = .{};
+    inbox.push(terminate_requested);
+    inbox.pushText("a");
+    inbox.pushRevocableTerminateRequest();
+    inbox.push(.redraw);
+    inbox.push(terminate_requested);
+    inbox.pushBeforeTypedText(.{ .text_edit = .{ .field = 1, .revision = 1, .replace = .{ 0, 0 }, .text = "", .at = .zero } });
+    for (0..2) |_| {
+        inbox.revokeTerminateRequest();
+        try std.testing.expectEqual(@as(usize, 5), inbox.event_count);
+    }
+    try std.testing.expectEqual(terminate_requested, inbox.events[0]);
+    try std.testing.expect(inbox.events[1] == .text_edit);
+    try std.testing.expectEqualStrings("a", inbox.events[2].text);
+    try std.testing.expect(inbox.events[3] == .redraw);
+    try std.testing.expectEqual(terminate_requested, inbox.events[4]);
+
+    inbox = .{};
+    var events: [1]zui.Event = undefined;
+    var record: zui.RecordBuilder = .init(&events, &.{});
+    inbox.pushRevocableTerminateRequest();
+    try std.testing.expect(inbox.drainInto(&record, 1));
+    inbox.push(terminate_requested);
+    inbox.revokeTerminateRequest();
+    try std.testing.expectEqual(@as(usize, 1), inbox.event_count);
+
+    inbox = .{};
+    for (0..Inbox.event_capacity) |_| inbox.push(terminate_requested);
+    inbox.pushRevocableTerminateRequest();
+    inbox.revokeTerminateRequest();
+    try std.testing.expectEqual(@as(usize, Inbox.event_capacity), inbox.event_count);
 }
 
 test "draining converts positions to layout units, reports a terminate request and what was dropped, and keeps nothing queued" {

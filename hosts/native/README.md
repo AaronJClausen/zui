@@ -160,9 +160,11 @@ while the user drags its edges or moves it. It:
   console's closing, logging off and shutting down, after which Windows
   ends the process, are held until a poll has reported the request, or
   for `Host.default_session_end_wait_ms` (5 s, Windows' own wait) at
-  most; the system sleeping and waking are `.suspend` and `.resume`;
-  every window minimized is `.background`, and one restored
-  `.foreground`; low memory is `.low_memory`;
+  most; a session end that Windows then cancels takes its request back
+  if no poll has reported it, and the window goes on, while a request
+  already reported still closes it; the system sleeping and waking are
+  `.suspend` and `.resume`; every window minimized is `.background`, and
+  one restored `.foreground`; low memory is `.low_memory`;
 - reports `window_state`: normal, maximized or minimized;
 - reports files dropped onto the window (`WM_DROPFILES`) as
   `data_dropped`, with their paths and where; it takes no dragged text

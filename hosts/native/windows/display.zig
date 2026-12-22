@@ -128,7 +128,7 @@ fn readSdrWhiteNits(device_name: *const [32]u16) ?f32 {
     return null;
 }
 
-/// More displays than this are read as SDR.
+/// With more active displays than this, an HDR one's SDR white is taken as 80 nits.
 const max_paths = 32;
 
 fn nitsFromThousandthsOf80Nits(thousandths: u32) f32 {

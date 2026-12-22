@@ -945,7 +945,9 @@ The rules:
 - **A terminate request ends the window.** The host delivers
   `.terminate_requested` in one record, so the application can save, and
   its next `zuiPoll` returns false: the OS default, with one frame to
-  react.
+  react. When the system calls off what caused the request, such as a
+  session's end, a request not yet polled is taken back and the window
+  goes on, while one already polled still ends it.
 - **A record builder copies.** `RecordBuilder.append` copies the bytes
   an event points to, text cut at a character and dropped items whole,
   into the builder's text buffer, so a host appends from its own

@@ -389,6 +389,84 @@ test "the session's end waits no longer than it is given, and is reported withou
     try testing.expectEqual(@as(usize, 1), terminateRequests(&polled));
 }
 
+test "a session end cancelled before its terminate request is polled takes back that request alone, and the next is reported" {
+    var window: HiddenWindow = .{};
+    try window.open(1);
+    defer window.close();
+    const host = &window.window_host;
+    var polled: zui_testing.PolledRecord = .{};
+    polled.init();
+    _ = polled.poll(host);
+
+    window.send(win32.WM_POWERBROADCAST, win32.PBT_APMSUSPEND, 0);
+    window.send(win32.WM_QUERYENDSESSION, 0, 0);
+    window.send(win32.WM_POWERBROADCAST, win32.PBT_APMRESUMEAUTOMATIC, 0);
+    window.send(win32.WM_ENDSESSION, 0, 0);
+    try testing.expect(polled.poll(host));
+    try testing.expectEqual(@as(usize, 0), terminateRequests(&polled));
+    try testing.expectEqual(zui.Lifecycle.@"suspend", polled.builder.events()[0].lifecycle);
+    try testing.expectEqual(zui.Lifecycle.@"resume", polled.builder.events()[1].lifecycle);
+    try testing.expect(polled.poll(host));
+
+    window.send(win32.WM_QUERYENDSESSION, 0, 0);
+    try testing.expectEqual(@as(win32.BOOL, 1), zui_host.windows.onConsoleControl(win32.CTRL_C_EVENT));
+    window.send(win32.WM_ENDSESSION, 0, 0);
+    window.send(win32.WM_ENDSESSION, 0, 0);
+    try testing.expect(polled.poll(host));
+    try testing.expectEqual(@as(usize, 1), terminateRequests(&polled));
+    try testing.expect(!polled.poll(host));
+}
+
+test "a session end cancelled after its terminate request was polled still closes the window" {
+    var window: HiddenWindow = .{};
+    try window.open(1);
+    defer window.close();
+    var polled: zui_testing.PolledRecord = .{};
+    polled.init();
+    _ = polled.poll(&window.window_host);
+
+    window.send(win32.WM_QUERYENDSESSION, 0, 0);
+    try testing.expect(polled.poll(&window.window_host));
+    try testing.expectEqual(@as(usize, 1), terminateRequests(&polled));
+    window.send(win32.WM_ENDSESSION, 0, 0);
+    try testing.expect(!polled.poll(&window.window_host));
+}
+
+test "after a session end cancelled once one window had polled it, the next is held for the window that had not, and not for the one that had" {
+    var window: HiddenWindow = .{};
+    try window.open(1);
+    defer window.close();
+    const host = &window.window_host;
+    const second = try host.zuiOpenWindow(second_window_options);
+    const second_hwnd = host.windowById(second).?.hwnd;
+    var polled: zui_testing.PolledRecord = .{};
+    polled.init();
+    _ = polled.poll(host);
+    _ = polled.pollWindow(host, second);
+
+    const hwnds = [_]win32.HWND{ host.main_hwnd, second_hwnd };
+    for (hwnds) |hwnd| _ = win32.SendMessageW(hwnd, win32.WM_QUERYENDSESSION, 0, 0);
+    try testing.expect(polled.pollWindow(host, second));
+    for (hwnds) |hwnd| _ = win32.SendMessageW(hwnd, win32.WM_ENDSESSION, 0, 0);
+    try testing.expect(polled.poll(host));
+    try testing.expectEqual(@as(usize, 0), terminateRequests(&polled));
+
+    for (hwnds) |hwnd| _ = win32.SendMessageW(hwnd, win32.WM_QUERYENDSESSION, 0, 0);
+    const started = host.now();
+    _ = win32.SendMessageW(second_hwnd, win32.WM_ENDSESSION, 1, 0);
+    try testing.expect(host.now().nanoseconds - started.nanoseconds < 2 * std.time.ns_per_s);
+
+    var returned: std.atomic.Value(bool) = .init(false);
+    const ender = try std.Thread.spawn(.{}, endSession, .{ host.main_hwnd, &returned });
+    try testing.io.sleep(.fromMilliseconds(200), .awake);
+    const held_before_the_poll = !returned.load(.acquire);
+    const polled_open = polled.poll(host);
+    ender.join();
+    try testing.expect(held_before_the_poll);
+    try testing.expect(polled_open);
+    try testing.expectEqual(@as(usize, 1), terminateRequests(&polled));
+}
+
 test "Alt with a letter types nothing in a window without a menu bar" {
     var window: HiddenWindow = .{};
     try window.open(1);
@@ -605,6 +683,28 @@ test "a notification shows as a balloon of the window's icon, its title cut at a
     try testing.expectEqual(saved, reply.request);
     try testing.expectEqual(.notification_activated, reply.kind);
     try testing.expectEqual(@as(u32, 1), window.service_fake.notifyIconCalls(win32.NIM_DELETE));
+}
+
+test "a title too long for the window and the notification's icon is cut at a character, and one that is not UTF-8 is left out" {
+    const WM_GETTEXT = 0x000D;
+    const Case = struct { title: [:0]const u8, window_text: []const u16, icon_tip: []const u16 };
+    for ([_]Case{
+        .{ .title = "\u{1F600}" ** 200, .window_text = &([_]u16{ 0xD83D, 0xDE00 } ** 127), .icon_tip = &([_]u16{ 0xD83D, 0xDE00 } ** 63) },
+        .{ .title = "\u{E9}" ** 300, .window_text = &([_]u16{0xE9} ** 255), .icon_tip = &([_]u16{0xE9} ** 127) },
+        .{ .title = "caf\xe9", .window_text = W(""), .icon_tip = W("") },
+    }) |case| {
+        var window: HiddenWindow = .{};
+        try window.openWith(1, .{ .title = case.title, .size = .{ 320, 240 }, .visible = false });
+        defer window.close();
+        var text: [512]u16 = undefined;
+        const text_len: usize = @intCast(win32.SendMessageW(window.window_host.main_hwnd, WM_GETTEXT, text.len, @bitCast(@intFromPtr(&text))));
+        try testing.expectEqualSlices(u16, case.window_text, text[0..text_len]);
+
+        var replies: Replies = .{};
+        try Host.zuiNotifications.show(&window.window_host, .of("saved"), .{ .title = "Saved" }, .of(&replies));
+        try awaitNotifyIconCalls(&window, win32.NIM_ADD, 1);
+        try testing.expectEqualSlices(u16, case.icon_tip, std.mem.sliceTo(&window.service_fake.icon_tip, 0));
+    }
 }
 
 test "a notification replaced by the next is dismissed, so is one that times out, and the icon goes with the last" {
@@ -1127,6 +1227,25 @@ test "watching a directory that does not exist fails, and so does watching more 
     try testing.expectError(error.TooManyWatches, Host.zuiFileWatch.watch(host, ".", .of(&changes)));
 }
 
+test "a watch whose first read fails is refused, reports nothing and takes no place" {
+    var window: HiddenWindow = .{};
+    try window.open(1);
+    defer window.close();
+    const host = &window.window_host;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "theme.zon", .data = ".{}" });
+    var path_buffer: [128]u8 = undefined;
+    const file_not_directory = try std.fmt.bufPrint(&path_buffer, ".zig-cache/tmp/{s}/theme.zon", .{&tmp.sub_path});
+    var changes: FileChanges = .{};
+    for (0..zui_host.windows.file_watch.Watches.capacity + 1) |_| {
+        try testing.expectError(error.DirectoryUnavailable, Host.zuiFileWatch.watch(host, file_not_directory, .of(&changes)));
+    }
+    changes.zuiSwap();
+    var items = changes.zuiView().items();
+    try testing.expectEqual(null, items.next());
+}
+
 const toolbar_id = 0x1111_2222_3333_4444;
 const save_id = 0x8000_0001_0000_0002;
 const open_id = 0x0000_0005_0000_0006;
@@ -1214,6 +1333,40 @@ test "an assistive technology's focus arrives as a focus action, and a disabled 
     const open = (try client.findByName(window_element, "Open")).?;
     defer open.release();
     try testing.expect(!try open.invoke());
+}
+
+test "a list may have nothing selected, and a selected option cannot be taken out of the selection" {
+    var window: HiddenWindow = .{};
+    try window.openWithSemantics(1, .{ .nodes = 8, .text_bytes = 64 });
+    defer window.close();
+    const host = &window.window_host;
+    var polled: zui_testing.PolledRecord = .{};
+    polled.init();
+    _ = polled.poll(host);
+    var nodes = [_]zui.SemanticNode{
+        .{ .id = toolbar_id, .parent = null, .role = .list_box, .label = "Seats", .value = .none, .bounds = .{ .x = 10, .y = 20, .width = 200, .height = 80 }, .state = .{}, .actions = .initEmpty() },
+        .{ .id = save_id, .parent = 0, .role = .option, .label = "Aisle", .value = .none, .bounds = .{ .x = 10, .y = 20, .width = 200, .height = 40 }, .state = .{}, .actions = .initOne(.invoke) },
+        .{ .id = open_id, .parent = 0, .role = .option, .label = "Window", .value = .none, .bounds = .{ .x = 10, .y = 60, .width = 200, .height = 40 }, .state = .{}, .actions = .initOne(.invoke) },
+    };
+    try testing.expectEqual(zui.SemanticsDropped{}, host.zuiSemantics(.main, &nodes));
+
+    var client: uia_client.Client = try .init();
+    defer client.deinit();
+    const window_element = try client.elementFromHandle(host.main_hwnd);
+    defer window_element.release();
+    const list = try findNamed(&client, window_element, "Seats");
+    defer list.release();
+    const aisle = try findNamed(&client, window_element, "Aisle");
+    defer aisle.release();
+    try testing.expectEqual(@as(i32, 0), (try list.firstSelected()).?.count);
+    try testing.expectEqual(@as(?bool, false), try list.selectionIsRequired());
+    try testing.expect(try aisle.removeFromSelection());
+
+    nodes[1].state.selected = true;
+    try testing.expectEqual(zui.SemanticsDropped{}, host.zuiSemantics(.main, &nodes));
+    try testing.expectEqual(@as(?bool, true), try aisle.isSelected());
+    try testing.expectEqual(@as(?bool, false), try list.selectionIsRequired());
+    try testing.expectError(error.AutomationFailed, aisle.removeFromSelection());
 }
 
 test "a window opened without room for semantics leaves UI Automation to Windows, and keeps none" {
@@ -1815,6 +1968,41 @@ test "Ctrl+C reaches every window, and each then reports itself closed" {
         try testing.expectEqual(zui.Lifecycle.terminate_requested, polled.find(.lifecycle).?);
         try testing.expect(!polled.pollWindow(host, id));
     }
+}
+
+test "with the main window closed, closing, minimizing and maximizing it leave a window that took its handle alone" {
+    var window: HiddenWindow = .{};
+    try window.open(1);
+    defer window.close();
+    const host = &window.window_host;
+    const second = try host.zuiOpenWindow(second_window_options);
+    const second_hwnd = host.windowById(second).?.hwnd;
+    var polled: zui_testing.PolledRecord = .{};
+    polled.init();
+    host.zuiCloseWindow(.main);
+    host.main_hwnd = second_hwnd;
+
+    host.close();
+    try testing.expect(polled.pollWindow(host, second));
+    host.toggleMaximized();
+    try handlePostedMessages(host, second);
+    try testing.expect(win32.IsZoomed(second_hwnd) == 0);
+    host.minimize();
+    try handlePostedMessages(host, second);
+    try testing.expect(win32.IsIconic(second_hwnd) == 0);
+}
+
+/// Posted messages arrive in order, so once the requests posted last are
+/// applied, everything posted before them is handled.
+fn handlePostedMessages(host: *Host, id: zui.WindowId) !void {
+    const window = host.windowById(id).?;
+    const other_cursor: zui.Cursor = if (window.thread_state.applied.cursor == .text) .default else .text;
+    host.zuiApply(id, .{ .cursor = other_cursor });
+    for (0..200) |_| {
+        if (window.thread_state.applied.cursor == other_cursor) return;
+        try testing.io.sleep(.fromMilliseconds(5), .awake);
+    }
+    return error.RequestsNotApplied;
 }
 
 test "past the windows the host holds, one more is refused, and after one closes a new one opens with a new id" {

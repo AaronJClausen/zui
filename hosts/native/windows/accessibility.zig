@@ -1101,7 +1101,7 @@ const Element = struct {
         return SelectionItem.object(selection_item).request(.invoke, .invoke, Node.isSelected);
     }
 
-    /// One choice is always made, so a selected one cannot be taken away.
+    /// zui has no action that takes a choice away.
     fn removeFromSelection(selection_item: *uia.ISelectionItemProvider) callconv(.winapi) HRESULT {
         const self = SelectionItem.object(selection_item);
         const reading = self.read() orelse return uia.UIA_E_ELEMENTNOTAVAILABLE;

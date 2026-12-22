@@ -183,6 +183,10 @@ pub const Element = struct {
         return self.callPattern(uia.UIA_SelectionItemPatternId, &IID_IUIAutomationSelectionItemPattern, 3);
     }
 
+    pub fn removeFromSelection(self: Element) !bool {
+        return self.callPattern(uia.UIA_SelectionItemPatternId, &IID_IUIAutomationSelectionItemPattern, 5);
+    }
+
     pub fn isSelected(self: Element) !?bool {
         const selected = try self.readPattern(win32.BOOL, uia.UIA_SelectionItemPatternId, &IID_IUIAutomationSelectionItemPattern, 6) orelse return null;
         return selected != 0;
@@ -208,6 +212,11 @@ pub const Element = struct {
         var first: ?*Object = null;
         try check(array.?.method(4, fn (*Object, i32, *?*Object) callconv(.winapi) HRESULT)(array.?, 0, &first));
         return .{ .count = count, .first = .{ .object = first.? } };
+    }
+
+    pub fn selectionIsRequired(self: Element) !?bool {
+        const required = try self.readPattern(win32.BOOL, uia.UIA_SelectionPatternId, &IID_IUIAutomationSelectionPattern, 5) orelse return null;
+        return required != 0;
     }
 
     pub fn scrollBy(self: Element, horizontal: uia.ScrollAmount, vertical: uia.ScrollAmount) !bool {

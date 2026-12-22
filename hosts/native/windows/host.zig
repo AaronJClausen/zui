@@ -194,7 +194,6 @@ pub const Host = struct {
     low_memory: ?win32.HANDLE,
     next_window_id: u32,
     notification_tip: [128]u16,
-    notification_tip_len: usize,
 
     /// Guards each window's `inbox`, `requests`, `in_use`, `close_requested`,
     /// `client_size`, `dpi`, `output_format`, `pixels_per_unit`,
@@ -269,7 +268,6 @@ pub const Host = struct {
         backdrop_applied: bool = false,
         monitor: ?win32.HMONITOR = null,
         title: [256:0]u16 = @splat(0),
-        title_len: usize = 0,
         tracking_non_client: bool = false,
         pressed_caption_button: ?usize = null,
         session_ending: bool = false,
@@ -550,10 +548,11 @@ pub const Host = struct {
                 win32.WM_ENDSESSION => {
                     if (wparam == 0) {
                         state.session_ending = false;
+                        self.revokeSessionEndRequest();
                         return 0;
                     }
                     self.reportSessionEnding();
-                    host.awaitTerminatePolled();
+                    if (!self.isTerminateDelivered()) host.awaitTerminatePolled();
                     return 0;
                 },
                 win32.WM_POWERBROADCAST => switch (wparam) {
@@ -592,7 +591,24 @@ pub const Host = struct {
         fn reportSessionEnding(self: *Window) void {
             if (self.thread_state.session_ending) return;
             self.thread_state.session_ending = true;
-            self.deliver(.{ .lifecycle = .terminate_requested });
+            win32.AcquireSRWLockExclusive(&self.host.lock);
+            defer win32.ReleaseSRWLockExclusive(&self.host.lock);
+            self.inbox.pushRevocableTerminateRequest();
+            self.endWaitsUntilPolled();
+        }
+
+        fn revokeSessionEndRequest(self: *Window) void {
+            win32.AcquireSRWLockExclusive(&self.host.lock);
+            defer win32.ReleaseSRWLockExclusive(&self.host.lock);
+            self.inbox.revokeTerminateRequest();
+            // Left set by another window's poll, it would end the next session end's wait at once.
+            _ = win32.ResetEvent(self.host.terminate_polled);
+        }
+
+        fn isTerminateDelivered(self: *Window) bool {
+            win32.AcquireSRWLockExclusive(&self.host.lock);
+            defer win32.ReleaseSRWLockExclusive(&self.host.lock);
+            return self.terminate_delivered;
         }
 
         fn reportState(self: *Window, window_state: zui.Environment.WindowState) void {
@@ -808,7 +824,6 @@ pub const Host = struct {
             .low_memory = win32.CreateMemoryResourceNotification(0),
             .next_window_id = 1,
             .notification_tip = @splat(0),
-            .notification_tip_len = 0,
             .lock = .{},
             .windows = undefined,
             .dropped_path_utf16 = undefined,
@@ -822,7 +837,7 @@ pub const Host = struct {
             .services = .{ .fake = service_fake },
         };
         for (&self.windows) |*window| window.* = .{ .host = self };
-        self.notification_tip_len = std.unicode.utf8ToUtf16Le(self.notification_tip[0 .. self.notification_tip.len - 1], options.title[0..@min(options.title.len, self.notification_tip.len - 1)]) catch 0;
+        titleCutToFit(options.title, &self.notification_tip);
         try self.prepareWindow(&self.windows[0], .main, options);
         errdefer self.windows[0].accessibility.deinit();
         _ = win32.SetProcessDpiAwarenessContext(win32.DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
@@ -1143,17 +1158,20 @@ pub const Host = struct {
     /// Closes the main window as its close button does: the next poll
     /// returns false.
     pub fn close(self: *Host) void {
-        _ = win32.SendMessageW(self.main_hwnd, win32.WM_CLOSE, 0, 0);
+        const window = self.windowById(.main) orelse return;
+        _ = win32.SendMessageW(window.hwnd, win32.WM_CLOSE, 0, 0);
     }
 
     /// Minimizes the main window as its minimize button does.
     pub fn minimize(self: *Host) void {
-        _ = win32.PostMessageW(self.main_hwnd, win32.WM_SYSCOMMAND, win32.SC_MINIMIZE, 0);
+        const window = self.windowById(.main) orelse return;
+        _ = win32.PostMessageW(window.hwnd, win32.WM_SYSCOMMAND, win32.SC_MINIMIZE, 0);
     }
 
     /// Maximizes the main window, or restores it when it is maximized.
     pub fn toggleMaximized(self: *Host) void {
-        _ = win32.PostMessageW(self.main_hwnd, win32.WM_SYSCOMMAND, if (win32.IsZoomed(self.main_hwnd) != 0) win32.SC_RESTORE else win32.SC_MAXIMIZE, 0);
+        const window = self.windowById(.main) orelse return;
+        _ = win32.PostMessageW(window.hwnd, win32.WM_SYSCOMMAND, if (win32.IsZoomed(window.hwnd) != 0) win32.SC_RESTORE else win32.SC_MAXIMIZE, 0);
     }
 
     /// The main window's client area, in physical pixels.
@@ -1252,7 +1270,7 @@ pub const Host = struct {
                 return 0;
             },
             wm_show_notification => {
-                self.services.showNotification(hwnd, wm_notify_icon, self.notification_tip[0..self.notification_tip_len], self.zuiWaker());
+                self.services.showNotification(hwnd, wm_notify_icon, &self.notification_tip, self.zuiWaker());
                 return 0;
             },
             wm_notify_icon => {
@@ -1327,12 +1345,10 @@ pub const Host = struct {
         _ = win32.RegisterClassExW(&class);
 
         const options = state.options;
-        const title = &state.title;
-        state.title_len = std.unicode.utf8ToUtf16Le(title[0 .. title.len - 1], options.title[0..@min(options.title.len, 255)]) catch 0;
-        title[state.title_len] = 0;
+        titleCutToFit(options.title, &state.title);
         const style = windowStyle(options);
 
-        const hwnd = win32.CreateWindowExW(0, class_name, title, style, win32.CW_USEDEFAULT, win32.CW_USEDEFAULT, win32.CW_USEDEFAULT, win32.CW_USEDEFAULT, null, null, instance, null) orelse return error.WindowNotCreated;
+        const hwnd = win32.CreateWindowExW(0, class_name, &state.title, style, win32.CW_USEDEFAULT, win32.CW_USEDEFAULT, win32.CW_USEDEFAULT, win32.CW_USEDEFAULT, null, null, instance, null) orelse return error.WindowNotCreated;
         window.accessibility.hwnd = hwnd;
         _ = win32.SetWindowLongPtrW(hwnd, win32.GWLP_USERDATA, @bitCast(@intFromPtr(window)));
 
@@ -1352,6 +1368,11 @@ pub const Host = struct {
         window.reportEnvironment(hwnd, true);
         if (options.visible) _ = win32.ShowWindow(hwnd, win32.SW_SHOWNORMAL);
         return hwnd;
+    }
+
+    /// A title that is not UTF-8 is left out, and its window still opens.
+    fn titleCutToFit(title: []const u8, buffer: []u16) void {
+        services.utf16CutToFit(if (std.unicode.utf8ValidateSlice(title)) title else "", buffer);
     }
 
     fn dropCaption(hwnd: win32.HWND, window_size: [2]i32, size: [2]u32, dpi: u32) void {

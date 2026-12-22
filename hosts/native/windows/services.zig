@@ -245,7 +245,7 @@ pub const Services = struct {
     }
 
     /// Windows 10 and 11 show the balloon as a toast.
-    pub fn showNotification(self: *Services, hwnd: win32.HWND, callback_message: win32.UINT, title: []const u16, waker: zui.Waker) void {
+    pub fn showNotification(self: *Services, hwnd: win32.HWND, callback_message: win32.UINT, tip: *const [128]u16, waker: zui.Waker) void {
         var balloon: win32.NOTIFYICONDATAW = .{ .hWnd = hwnd, .uID = notify_icon_id, .uFlags = win32.NIF_INFO, .dwInfoFlags = win32.NIIF_INFO };
         win32.AcquireSRWLockExclusive(&self.lock);
         const pending = self.notification_pending orelse {
@@ -266,9 +266,8 @@ pub const Services = struct {
                 .uFlags = win32.NIF_MESSAGE | win32.NIF_ICON | win32.NIF_TIP,
                 .uCallbackMessage = callback_message,
                 .hIcon = win32.LoadIconW(null, win32.IDI_APPLICATION),
+                .szTip = tip.*,
             };
-            const tip_len = @min(title.len, icon.szTip.len - 1);
-            @memcpy(icon.szTip[0..tip_len], title[0..tip_len]);
             if (!self.notifyIcon(win32.NIM_ADD, &icon)) return self.answerShown(.{ .failed = .unavailable }, waker);
             self.notify_icon_added = true;
             icon.uVersion = win32.NOTIFYICON_VERSION_4;
@@ -425,6 +424,7 @@ pub const ServiceFake = struct {
     opened_url_len: std.atomic.Value(usize) = .init(0),
     scripted_notification_event: std.atomic.Value(win32.UINT) = .init(0),
     notify_icon_calls_by_message: [notify_icon_messages]std.atomic.Value(u32) = @splat(.init(0)),
+    icon_tip: [128]u16 = @splat(0),
     balloon_title: Services.NotificationTitle = @splat(0),
     balloon_body: Services.NotificationBody = @splat(0),
     scripted_paths: [1024]u8 = undefined,
@@ -635,6 +635,7 @@ pub const ServiceFake = struct {
     }
 
     fn recordNotifyIcon(self: *ServiceFake, message: win32.DWORD, data: *const win32.NOTIFYICONDATAW) bool {
+        if (message == win32.NIM_ADD) self.icon_tip = data.szTip;
         if (message == win32.NIM_MODIFY and data.uFlags & win32.NIF_INFO != 0) {
             self.balloon_title = data.szInfoTitle;
             self.balloon_body = data.szInfo;

@@ -29,6 +29,7 @@ const Watch = struct {
     stop_requested: win32.HANDLE,
     read_completed: win32.HANDLE,
     first_read_issued: win32.HANDLE,
+    first_read_started: bool,
     thread: std.Thread,
     sink: zui.FileChangeSink,
     waker: zui.Waker,
@@ -70,6 +71,7 @@ const Watch = struct {
             .stop_requested = stop_requested,
             .read_completed = read_completed,
             .first_read_issued = first_read_issued,
+            .first_read_started = false,
             .thread = undefined,
             .sink = sink,
             .waker = waker,
@@ -84,6 +86,10 @@ const Watch = struct {
             self.thread.join();
             return error.DirectoryUnavailable;
         }
+        if (!self.first_read_started) {
+            self.thread.join();
+            return error.DirectoryUnavailable;
+        }
     }
 
     fn close(self: *Watch) void {
@@ -93,17 +99,21 @@ const Watch = struct {
     }
 
     fn run(self: *Watch) void {
-        while (self.read()) {}
+        self.first_read_started = self.startRead();
+        _ = win32.SetEvent(self.first_read_issued);
+        if (!self.first_read_started) return;
+        while (self.finishRead()) {
+            if (!self.startRead()) return self.publish(.{ .kind = .rescan });
+        }
     }
 
-    fn read(self: *Watch) bool {
+    fn startRead(self: *Watch) bool {
         _ = win32.ResetEvent(self.read_completed);
-        const started = win32.ReadDirectoryChangesW(self.directory, &self.notifications, self.notifications.len, 1, notify_filter, null, &self.overlapped, null);
-        _ = win32.SetEvent(self.first_read_issued);
-        if (started == 0) {
-            self.publish(.{ .kind = .rescan });
-            return false;
-        }
+        return win32.ReadDirectoryChangesW(self.directory, &self.notifications, self.notifications.len, 1, notify_filter, null, &self.overlapped, null) != 0;
+    }
+
+    /// False once asked to stop.
+    fn finishRead(self: *Watch) bool {
         const handles = [_]win32.HANDLE{ self.read_completed, self.stop_requested };
         if (win32.WaitForMultipleObjects(handles.len, &handles, 0, win32.INFINITE) != win32.WAIT_OBJECT_0) {
             _ = win32.CancelIoEx(self.directory, &self.overlapped);
