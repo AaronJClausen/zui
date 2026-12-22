@@ -14,13 +14,15 @@ pub const Check = enum {
     /// A border in the focus ring's color against what is painted just
     /// outside and just inside it.
     focus_ring_contrast,
-    /// An interactive element narrower or shorter than the target floor.
+    /// An interactive element hit across less than the target floor on
+    /// either axis.
     target_size,
     /// A line of text that runs past the side of the clip it is drawn in,
     /// where that clip does not scroll sideways.
     text_cut_short,
-    /// Two interactive elements whose visible areas overlap, in one
-    /// floating layer, neither inside the other.
+    /// Two interactive elements whose visible boxes overlap, in one
+    /// floating layer, neither inside the other; hit regions grown past
+    /// their boxes may overlap, since the nearer box takes the pointer.
     overlapping_controls,
     /// Two parts a component's `zuiDistinguish` pairs that are told apart
     /// in no color they draw under some simulated color vision.
@@ -513,7 +515,7 @@ fn checkTargetSizes(frame: anytype, options: Options, findings: *Findings) void 
         const view = frame.inspect(element);
         if (!view.flags.interactive or isDisabledAt(frame, element)) continue;
         if (visibleRectOf(frame, element).isEmpty()) continue;
-        const size: [2]f32 = .{ view.rect.width, view.rect.height };
+        const size: [2]f32 = .{ view.hit_rect.width, view.hit_rect.height };
         if (size[0] + size_tolerance >= options.target_floor and size[1] + size_tolerance >= options.target_floor) continue;
         findings.record(.{ .element = element, .id = view.id, .measured = .{ .target_size = .{ .size = size, .floor = options.target_floor } } });
     }

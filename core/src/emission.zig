@@ -1770,7 +1770,7 @@ fn Emitter(comptime Ui: type) type {
 
         /// `paint` is where the element's own commands end. Sorting moves it
         /// with them.
-        fn addRegion(self: *Self, element: Ui.Index, visible: style.Rect, level: *const Level, parent_region: u32) u32 {
+        inline fn addRegion(self: *Self, element: Ui.Index, visible: style.Rect, level: *const Level, parent_region: u32) u32 {
             const frame = self.frame;
             const flags = frame.flags[element];
             const index = self.results.region_count;
@@ -1798,7 +1798,18 @@ fn Emitter(comptime Ui: type) type {
                 .stroke_hits = if (Ui.has_paths) interaction.hit_across_bounds else {},
             };
             self.results.region_count += 1;
+            if (flags.grows_hit) @call(.never_inline, growToHitSize, .{ self, index, element, level.outer_clip });
             return index;
+        }
+
+        fn growToHitSize(self: *Self, index: u32, element: Ui.Index, clip: style.Rect) void {
+            const box = self.rectOf(element);
+            const grown = box.grownTo(self.frame.hit_sizes[element]);
+            if (grown.width == box.width and grown.height == box.height) return;
+            const region = &self.results.regions[index];
+            region.bounds = grown.intersect(clip);
+            region.flags.grown = true;
+            self.results.grown_boxes[index] = box;
         }
 
         inline fn emitText(self: *Self, element: Ui.Index, element_id: u64, level: Level) void {

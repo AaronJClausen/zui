@@ -125,6 +125,14 @@ pub const Face = enum {
 /// An outline that shows a state is never narrower than 1.
 pub const BorderWidth = enum { none, thin, medium, thick };
 
+/// A part a pointer hits is drawn at least this wide and tall, whatever the
+/// spacing; `Tokens.target_floors` is how far it is hit, which a coarse
+/// pointer raises.
+pub const pointer_floor: f32 = 24;
+/// A part a finger hits, or a pointer under `.coarse`, is hit across at
+/// least this width and height.
+pub const touch_floor: f32 = 44;
+
 /// How precisely the user points: `coarse`, a finger, raises every target
 /// floor and control height to 44.
 pub const Pointer = enum { fine, coarse };
@@ -1050,13 +1058,15 @@ pub fn Tokens(comptime Ui: type, comptime ExtraRoles: type) type {
         italic_text_styles: std.EnumArray(TypeRole, Ui.TextStyle) = .initFill(.{}),
         corner_radii: std.EnumArray(ShapeRole, style.CornerRadius) = .initFill(.zero),
         corner_shapes: std.EnumArray(ShapeRole, style.CornerShape) = .initFill(.round),
-        /// The least width and height of a part with each target.
+        /// The least width and height the pointer hits a part with each
+        /// target across, which a part declares as its hit size.
         target_floors: std.EnumArray(Target, f32) = .initFill(0),
         /// A control's height at each size, at the spacing step, with room
         /// for its line of text at the text scale.
         control_heights: std.EnumArray(ControlSize, f32) = .initFill(0),
-        /// How much of each of `control_heights` the text scale added, for
-        /// a mark in a control, such as a check box, that keeps its size.
+        /// How much of each of `control_heights` the text scale and a coarse
+        /// pointer added, for a mark in a control, such as a check box, that
+        /// keeps its size.
         control_height_growth: std.EnumArray(ControlSize, f32) = .initFill(0),
         /// The side of the icon a control of each size draws.
         icon_sizes: std.EnumArray(ControlSize, f32) = .initFill(0),
@@ -1131,7 +1141,9 @@ pub fn Tokens(comptime Ui: type, comptime ExtraRoles: type) type {
             gap: f32 = 0,
             /// The part's type role's style, colored by its text or icon role.
             text: Ui.TextStyle = .{},
-            min_size: [2]f32 = .{ 0, 0 },
+            /// The least width and height the part is hit across, its
+            /// target's floor; it does not size the part.
+            hit_size: [2]f32 = .{ 0, 0 },
         };
 
         pub fn space(self: *const Self, tier: Space) f32 {
@@ -1175,7 +1187,7 @@ pub fn Tokens(comptime Ui: type, comptime ExtraRoles: type) type {
             const colors = comptime declared.colorsIn(state);
             var result: Look = .{
                 .gap = self.space(declared.gap),
-                .min_size = @splat(self.target_floors.get(declared.target)),
+                .hit_size = @splat(self.target_floors.get(declared.target)),
             };
             const padding_scale = if (colors.text != null) self.text_padding_scale else 1;
             result.padding = .symmetric(self.space(declared.padding.x) * padding_scale, self.space(declared.padding.y) * padding_scale);

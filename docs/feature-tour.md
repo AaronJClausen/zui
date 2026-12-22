@@ -956,6 +956,40 @@ fn importButton(app: *App, ui: *Ui) void {
 Enter or Space on a focused element clicks it, so the button works from
 the keyboard.
 
+<a id="hit-size"></a>
+
+### Hit sizes: targets larger than what they draw · *shipped*
+
+`hit_size` sets the least width and height the pointer hits an element
+across. Its hit region grows evenly about its box, cut by the clips
+around it, and nothing it draws or the layout around it moves. A point
+on a drawn box still goes to that element; where two grown regions
+overlap, the nearer box takes the point. The audit's target check and
+the accessible bounds read the grown region. The widgets give their
+target floor this way, so under a coarse pointer a check box, a switch
+and a link keep their look and are hit across 44.
+
+`src/ui/palette.zig`
+
+```zig
+fn swatchRow(app: *App, ui: *Ui, tokens: *const Tokens) void {
+    ui.open(.{ .layout = .{ .child_gap = 6 } });
+    for (app.palette, 0..) |color, index| {
+        const id: zui.Id = .indexed("swatch", index);
+        if (ui.clicked(id)) app.chosen = index;
+        ui.box(.{
+            .id = id,
+            .interactive = true,
+            .cursor = .pointer,
+            .hit_size = @splat(tokens.target_floors.get(.pointer)),
+            .layout = .{ .sizing = .{ .width = .fixed(16), .height = .fixed(16) } },
+            .decoration = .{ .background = color, .corner_radius = .all(4) },
+        });
+    }
+    ui.close();
+}
+```
+
 <a id="focus"></a>
 
 ### Focus, tab order and focus scopes · *shipped*

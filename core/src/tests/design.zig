@@ -94,7 +94,7 @@ test "look answers the tokens of the roles a part names, in each state" {
         try testing.expect(label.decoration.background == null);
         try testing.expectEqual(tokens.text_styles.get(.label).size, label.text.size);
         try testing.expectEqual(colorFor(state, @intFromEnum(design.ColorRole.on_secondary_container)), label.text.color);
-        try testing.expectEqual([2]f32{ 0, 0 }, label.min_size);
+        try testing.expectEqual([2]f32{ 0, 0 }, label.hit_size);
     }
 }
 
@@ -141,10 +141,10 @@ test "look gives a part its shape role's corner shape with its radius, and a par
     try testing.expectEqual(zui.CornerShape.round, tokens.look(Chip, .label, .idle).decoration.corner_shape);
 }
 
-test "a part's target sets its least size, and draws the focus ring while focused" {
+test "a part's target sets its hit size, and draws the focus ring while focused" {
     const tokens = filledTokens(void);
     const idle = tokens.look(Chip, .close, .idle);
-    try testing.expectEqual([2]f32{ 44, 44 }, idle.min_size);
+    try testing.expectEqual([2]f32{ 44, 44 }, idle.hit_size);
     try testing.expectEqual(colorFor(.idle, @intFromEnum(design.ColorRole.on_secondary_container)), idle.text.color);
     try testing.expectEqual(colorFor(.idle, @intFromEnum(design.ColorRole.outline)), idle.decoration.border.?.color);
     try testing.expectEqual(zui.Edges.all(1), idle.decoration.border.?.widths);

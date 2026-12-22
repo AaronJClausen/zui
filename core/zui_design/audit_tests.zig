@@ -175,6 +175,28 @@ test "room for fewer findings than faults keeps the first and counts the rest" {
     try testing.expectEqualDeep(all.slice()[0..2], findings.slice());
 }
 
+test "the target check reads hit regions, and grown regions that overlap are not overlapping controls" {
+    var scene: Scene = .{};
+    try scene.init();
+    defer scene.deinit();
+    for ([_]?[2]f32{ null, @splat(24) }) |hit_size| {
+        scene.ui.beginFrame(&.{ .params = .{ .now = .zero, .viewport = .{ 200, 200 } } });
+        scene.ui.open(.{ .layout = .{ .padding = .all(16), .child_gap = 6 } });
+        for ([_]zui.Id{ ids.first_button, ids.second_button }) |id| {
+            scene.ui.box(.{ .id = id, .interactive = true, .hit_size = hit_size, .layout = fixed(16, 16), .decoration = .{ .background = .rgb(0xdddddd) } });
+        }
+        scene.ui.close();
+        const frame = scene.ui.endFrame();
+        defer scene.ui.release(frame);
+        var room: [8]zui_design.Finding = undefined;
+        var targets_and_overlaps = options;
+        targets_and_overlaps.checks = .initMany(&.{ .target_size, .overlapping_controls });
+        const findings = zui_design.audit(frame, targets_and_overlaps, &room);
+        try testing.expectEqual(@as(usize, if (hit_size == null) 2 else 0), findings.slice().len);
+        for (findings.slice()) |finding| try testing.expectEqual(.target_size, finding.check());
+    }
+}
+
 test "the checks an audit is not asked for find nothing" {
     var scene: Scene = .{};
     try scene.init();

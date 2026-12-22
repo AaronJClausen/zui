@@ -8,11 +8,11 @@ leaving its look and its layout alone. Several users have asked for it.
 
 **Grounding** (at `13b952a7`, the owner's request of 2026-12-18).
 
-- `Tokens.target_floors` (`core/src/design.zig:1057`) becomes a part's
-  `min_size` (`:1181`), and the widgets size checkboxes, radios, links,
-  closes and actions to it (`core/zui_widgets/zui_widgets.zig:1080`,
-  `:1181`, `:1206`, `:1223`, `:1288`, `:1306`), so the floor is the
-  drawn size.
+- `Tokens.target_floors` (`core/src/design.zig:1054`) becomes a part's
+  `min_size` (`:1178`), and the widgets size checkboxes, radios, links,
+  closes and actions to it (`core/zui_widgets/zui_widgets.zig:1085`,
+  `:1190`, `:1215`, `:1232`, `:1297`, `:1315`, `:1316`), so the floor is
+  the drawn size; lines as of `f0384ea3`.
 - A hit is tested against the element's laid-out box; nothing lets it
   reach past what is drawn.
 - In the capability test of 2026-12-16 (`zui-effect-capability-test`,
@@ -38,16 +38,34 @@ leaving its look and its layout alone. Several users have asked for it.
 
 **Done when.**
 
-- [ ] with a coarse pointer, a toggle, a checkbox and a link draw at
+- [x] with a coarse pointer, a toggle, a checkbox and a link draw at
   their fine-pointer size and are hit across the touch floor, in tests
-- [ ] neighbours' overlapping regions give each pointer position to the
+- [x] neighbours' overlapping regions give each pointer position to the
   nearer control, and a clip cuts a region
-- [ ] the audit's target check passes on the hit regions
+- [x] the audit's target check passes on the hit regions
 - [ ] `counts` within 2% and `bench-compare` calls no slowdown
 - [ ] the owner's look at the tour with a coarse pointer
 
 **Waits for** nothing.
 
-**Spec.** §9, §18.5, §18.8, §19.2.
+**Spec.** §10.1, §11.1, §13.5, §18.5, §18.8, §19.2.
 
-**Status.** Not started.
+**Status.** Built; waiting on the owner. SPEC.md states the hit region
+(§11.1, `Element.hit_size` in §10.1, accessible bounds in §13.5, the
+floors in §18.5, the audit in §18.8, the widgets in §19.2): a region
+grows evenly about its box, cut by its clip; a point on a drawn box goes
+to that element as before, and the growth takes a point only inside the
+element it lies in, or on none, the nearer box winning between two grown
+regions, ties to the one painted last; the layout keeps no room for it.
+The core keeps the box of each grown region beside it and tests it only
+when a hit lands outside a box. `Look.min_size` is now `hit_size`; the
+widgets' `Style.hit_size` carries it, and a check box, a radio, a
+switch, a link, a chip's close and a toast's or a banner's action and
+close declare it, drawn at `zui.design.pointer_floor`;
+`control_height_growth` holds what a coarse pointer added too, so the
+marks keep a fine pointer's size. The audit's `target_size` reads hit
+regions; `overlapping_controls` keeps the drawn boxes. `counts` against
+`f0384ea3`: every scenario within 2%, the most +1.19% (4096
+static-styled boxes, declare), `--compare` passing. Remains:
+`bench-compare` in benchmarking mode, and the owner's look at the tour
+with a coarse pointer.

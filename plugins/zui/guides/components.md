@@ -62,7 +62,14 @@ pub fn declare(ui: *Ui, kit: Kit, id: zui.Id, options: Options) bool {
   role.
 - `ui.widgetState(id)` picks hovered, pressed and focused looks. A part
   with a `target` draws its own focus ring and is never too small to
-  hit.
+  hit: its look's `hit_size` is the target floor, which a coarse pointer
+  raises to 44.
+- A target smaller than the floor, such as a 16-unit swatch, keeps its
+  size and declares `.hit_size = look.hit_size` (or
+  `@splat(tokens.target_floors.get(.pointer))`): the pointer hits it
+  across the floor without the layout keeping room for it. Neighbours'
+  grown regions may overlap; the nearer box takes the pointer, and a
+  point on a drawn box always goes to its element.
 - `zui_widgets.focusShown(ui, id)` says whether to draw the focus ring:
   `ui.focused(id) and ui.focusVisible()`, so a click does not leave a
   ring and Tab does. `widgetState` answers `.hovered` before `.focused`,

@@ -385,6 +385,7 @@ test {
     _ = @import("tests/invariants.zig");
     _ = @import("tests/memory.zig");
     _ = @import("tests/interaction.zig");
+    _ = @import("tests/hit_size.zig");
     _ = @import("tests/layers.zig");
     _ = @import("tests/frames.zig");
     _ = @import("tests/parallel.zig");

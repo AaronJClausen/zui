@@ -163,6 +163,86 @@ test "a check box, a switch, a badge and a scroll thumb keep their size at large
     }
 }
 
+const Marks = struct {
+    const ids = zui.ids(.{ "checkbox", "toggle", "link" });
+
+    widgets: Widgets,
+    checked: bool = true,
+    on: bool = true,
+    follows: u32 = 0,
+
+    fn declare(marks: *Marks, ui: *Ui) void {
+        ui.open(.{ .layout = .{ .direction = .top_to_bottom, .padding = .all(40), .child_gap = 40 } });
+        _ = marks.widgets.checkbox(ui, ids.checkbox, "", &marks.checked, .{ .label = "Box" });
+        _ = marks.widgets.toggle(ui, ids.toggle, "", &marks.on, .{ .label = "Switch" });
+        if (marks.widgets.link(ui, ids.link, "?", "https://example.com")) marks.follows += 1;
+        ui.close();
+    }
+};
+
+const DrawnSize = struct { tag: std.meta.Tag(Ui.RenderCommand.Payload), size: [2]f32 };
+
+fn drawnSizes(frame: *const Ui.Frame, sizes: []DrawnSize) []DrawnSize {
+    var count: usize = 0;
+    for (frame.commands()) |command| {
+        sizes[count] = .{ .tag = command.payload, .size = .{ command.bounds.width, command.bounds.height } };
+        count += 1;
+    }
+    return sizes[0..count];
+}
+
+fn hitRectOf(frame: *const Ui.Frame, id: zui.Id) zui.Rect {
+    return frame.inspect(frame.lookup(id.hash).?).hit_rect;
+}
+
+test "with a coarse pointer a check box, a switch and a link draw at their fine size and are hit across the touch floor" {
+    var fine: Tokens = .{};
+    var coarse: Tokens = .{};
+    _ = zui_design.resolve(zui_design.default, .{}, &fine);
+    _ = zui_design.resolve(zui_design.default, .{ .pointer = .coarse }, &coarse);
+    var fine_sizes: [64]DrawnSize = undefined;
+    var coarse_sizes: [64]DrawnSize = undefined;
+    var drawn: [2][]DrawnSize = undefined;
+    var link_rects: [2]zui.Rect = undefined;
+    for ([_]*const Tokens{ &fine, &coarse }, [_][]DrawnSize{ &fine_sizes, &coarse_sizes }, 0..) |tokens, sizes, index| {
+        var text: Text = .{};
+        var ui: Ui = try .init(testing.allocator, testing.io, &text);
+        defer ui.deinit(testing.allocator);
+        var driver: zui_testing.Driver(Ui) = .{ .ui = &ui };
+        var marks: Marks = .{ .widgets = .{ .skin = .{ .tokens = tokens } } };
+        const frame = try driver.frame(&marks, Marks.declare, &.{});
+        drawn[index] = drawnSizes(frame, sizes);
+        link_rects[index] = frame.rectOf(Marks.ids.link).?;
+        if (tokens == &coarse) {
+            for ([_]zui.Id{ Marks.ids.checkbox, Marks.ids.toggle, Marks.ids.link }) |id| {
+                const hit = hitRectOf(frame, id);
+                try testing.expect(hit.width >= zui_design.touch_floor and hit.height >= zui_design.touch_floor);
+            }
+            _ = try driver.clickAt(&marks, Marks.declare, Marks.ids.checkbox, .{ -0.3, 0.5 });
+            try testing.expect(!marks.checked);
+            _ = try driver.clickAt(&marks, Marks.declare, Marks.ids.link, .{ 0.5, -0.3 });
+            try testing.expectEqual(1, marks.follows);
+        }
+    }
+    try testing.expectEqualSlices(DrawnSize, drawn[0], drawn[1]);
+    try testing.expectEqual(link_rects[0].width, link_rects[1].width);
+    try testing.expectEqual(link_rects[0].height, link_rects[1].height);
+}
+
+test "with a coarse pointer the marks keep their fine size" {
+    const marks = [_]zui_widgets.Part{ .checkbox_box, .checkbox_mark, .radio_circle, .toggle_track, .toggle_thumb, .badge, .link, .chip_close, .banner_close };
+    for (std.enums.values(zui.design.Spacing)) |spacing| {
+        var fine: Tokens = .{};
+        var coarse: Tokens = .{};
+        _ = zui_design.resolve(zui_design.default, .{ .factors = spacedAt(spacing) }, &fine);
+        _ = zui_design.resolve(zui_design.default, .{ .factors = spacedAt(spacing), .pointer = .coarse }, &coarse);
+        const fine_skin: zui_widgets.DesignSkin(Ui) = .{ .tokens = &fine };
+        const coarse_skin: zui_widgets.DesignSkin(Ui) = .{ .tokens = &coarse };
+        for (marks) |mark| try testing.expectEqual(fine_skin.zuiStyle(mark, .idle, &.{}).size, coarse_skin.zuiStyle(mark, .idle, &.{}).size);
+        try testing.expectEqual([2]f32{ zui_design.touch_floor, zui_design.touch_floor }, coarse_skin.zuiStyle(.link, .idle, &.{}).hit_size);
+    }
+}
+
 const stepper_icon_font = 7;
 const stepper_signs: zui.design.IconSet = signs: {
     var set: zui.design.IconSet = .{ .codepoints = .initFill(0xe000) };

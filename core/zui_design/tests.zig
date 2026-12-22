@@ -249,9 +249,8 @@ test "past a text scale of 1 a control is its line of text and the room around o
             _ = zui_design.resolve(harbor, .{ .factors = factors, .text_scale = 2, .pointer = pointer }, &tokens);
             for (std.enums.values(design.ControlSize), heights_at_two.get(spacing)) |size, height_at_two| {
                 const floor: f32 = if (pointer == .coarse) zui_design.touch_floor else 0;
-                const least = @max(lengths.control_heights.get(size), floor);
                 try testing.expectEqual(@max(height_at_two, floor), tokens.control_heights.get(size));
-                try testing.expectEqual(tokens.control_heights.get(size) - least, tokens.control_height_growth.get(size));
+                try testing.expectEqual(tokens.control_heights.get(size) - lengths.control_heights.get(size), tokens.control_height_growth.get(size));
             }
         }
     }
@@ -518,9 +517,9 @@ test "a pointer target is 24 on each side and a touch target 44, at every spacin
                         _ = zui_design.resolve(harbor, .{ .theme = theme, .contrast = contrast, .factors = spacedAt(harbor.factors, spacing), .text_scale = text_scale, .pointer = pointer }, &tokens);
                         const pointer_floor: f32 = if (pointer == .coarse) 44 else 24;
                         for (std.enums.values(zui.WidgetState)) |state| {
-                            try testing.expectEqual([2]f32{ pointer_floor, pointer_floor }, tokens.look(DensityProbe, .button, state).min_size);
-                            try testing.expectEqual([2]f32{ 44, 44 }, tokens.look(DensityProbe, .close, state).min_size);
-                            try testing.expectEqual([2]f32{ 0, 0 }, tokens.look(DensityProbe, .panel, state).min_size);
+                            try testing.expectEqual([2]f32{ pointer_floor, pointer_floor }, tokens.look(DensityProbe, .button, state).hit_size);
+                            try testing.expectEqual([2]f32{ 44, 44 }, tokens.look(DensityProbe, .close, state).hit_size);
+                            try testing.expectEqual([2]f32{ 0, 0 }, tokens.look(DensityProbe, .panel, state).hit_size);
                         }
                         const focus = tokens.colors.get(.focused).get(.focus);
                         for ([_]DensityProbe.Part{ .button, .close }) |part| {

@@ -20,7 +20,10 @@ pub const RegionFlags = packed struct(u8) {
     scroll_y: bool = false,
     /// Its horizontal offset grows to the left, as a mirrored row's does.
     scroll_x_reversed: bool = false,
-    _: u2 = 0,
+    /// Its bounds reach past its box to its hit size; the box is in
+    /// `Results.grown_boxes`.
+    grown: bool = false,
+    _: u1 = 0,
 
     pub fn scrolls(self: RegionFlags, axis: usize) bool {
         return if (axis == 0) self.scroll_x else self.scroll_y;
@@ -192,8 +195,8 @@ pub fn StrokeHitsOf(comptime max_points: u32, comptime max_paths: u32) type {
 pub fn RegionOf(comptime has_gestures: bool, comptime has_spaces: bool, comptime has_stroke_hits: bool) type {
     return struct {
         hash: u64,
-        /// The element's rectangle, clipped by its ancestors, in its space's
-        /// units.
+        /// The element's rectangle, grown to its hit size and clipped by its
+        /// ancestors, in its space's units.
         bounds: style.Rect,
         /// The innermost transformed element's space around it, or `no_space`.
         space: if (has_spaces) u32 else void,
@@ -271,6 +274,9 @@ pub fn Results(comptime max_regions: u32, comptime table_slots: u32, comptime ha
         entry_count: u32,
         regions: [max_regions]Region,
         region_count: u32,
+        /// Each `grown` region's box as laid out, unclipped, at its index;
+        /// not written for any other.
+        grown_boxes: [max_regions]style.Rect,
         focusables: [max_regions]Focusable,
         focusable_count: u32,
         spaces: [max_spaces]Space,
@@ -359,15 +365,58 @@ pub fn Results(comptime max_regions: u32, comptime table_slots: u32, comptime ha
             return entry.region_flags;
         }
 
-        /// The region the pointer hits: the one painted last, and of an
-        /// element and its descendant painted together, the descendant.
+        /// The region the pointer hits: of those whose box holds it, the one
+        /// painted last, and of an element and its descendant painted
+        /// together, the descendant. A region reaching it only by its hit
+        /// size takes it when it lies inside that one, or there is none.
         pub fn topmostAt(self: *const Self, point: [2]f32) ?u32 {
             var top: ?u32 = null;
+            var reached_by_growth = false;
             for (self.regions[0..self.region_count], 0..) |*region, index| {
                 if (!self.hits(region, point)) continue;
+                if (region.flags.grown and !self.grown_boxes[index].contains(self.inSpaceOf(region, point))) {
+                    reached_by_growth = true;
+                    continue;
+                }
                 if (top == null or paintsOver(region, &self.regions[top.?])) top = @intCast(index);
             }
-            return top;
+            if (!reached_by_growth) return top;
+            return self.nearestGrownAt(point, top) orelse top;
+        }
+
+        /// Of the regions reaching `point` only by their hit size and lying
+        /// inside `top`, the one whose box is nearest, ties to the one
+        /// painted last.
+        fn nearestGrownAt(self: *const Self, point: [2]f32, top: ?u32) ?u32 {
+            var nearest: ?u32 = null;
+            var nearest_distance: f32 = 0;
+            for (self.regions[0..self.region_count], 0..) |*region, index| {
+                if (!region.flags.grown or !self.hits(region, point)) continue;
+                const local = self.inSpaceOf(region, point);
+                const box = self.grown_boxes[index];
+                if (box.contains(local)) continue;
+                if (top) |inside| if (!self.descendsFrom(@intCast(index), inside) or !paintsOver(region, &self.regions[inside])) continue;
+                const distance = box.distanceSquaredTo(local);
+                if (nearest == null or distance < nearest_distance or (distance == nearest_distance and paintsOver(region, &self.regions[nearest.?]))) {
+                    nearest = @intCast(index);
+                    nearest_distance = distance;
+                }
+            }
+            return nearest;
+        }
+
+        fn descendsFrom(self: *const Self, region: u32, ancestor: u32) bool {
+            var enclosing = self.regions[region].parent;
+            while (enclosing != no_region) : (enclosing = self.regions[enclosing].parent) {
+                if (enclosing == ancestor) return true;
+            }
+            return false;
+        }
+
+        fn inSpaceOf(self: *const Self, region: *const Region, point: [2]f32) [2]f32 {
+            if (comptime max_spaces == 0) return point;
+            if (region.space == no_space) return point;
+            return self.spaces[region.space].from_window.apply(point);
         }
 
         fn paintsOver(later: *const Region, earlier: *const Region) bool {

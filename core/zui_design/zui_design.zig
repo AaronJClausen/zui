@@ -319,7 +319,7 @@ pub fn resolve(resolved_design: Design, preferences: Preferences, tokens: anytyp
         const room_around_line = @max(spaced_height - control_line_at_one, 0) * tokens.text_padding_scale;
         const height = if (preferences.text_scale > 1) @max(least_height, @round(control_line + room_around_line)) else least_height;
         tokens.control_heights.set(size, height);
-        tokens.control_height_growth.set(size, height - least_height);
+        tokens.control_height_growth.set(size, height - spaced_height);
         tokens.icon_sizes.set(size, lengths.icon_sizes.get(size));
     }
     const border_widths = borderWidthsOf(factors.border_width, placed_page.scheme.contrast);
@@ -603,12 +603,12 @@ pub const elevation_levels = elevation.levels;
 /// One elevation's shadow and rim in one scheme.
 pub const ElevationLevel = elevation.Level;
 
-/// A part a pointer hits is at least this wide and tall, whatever the
+/// A part a pointer hits is drawn at least this wide and tall, whatever the
 /// spacing.
-pub const pointer_floor: f32 = 24;
-/// A part a finger hits, or a pointer under `.coarse`, is at least this
-/// wide and tall.
-pub const touch_floor: f32 = 44;
+pub const pointer_floor = design.pointer_floor;
+/// A part a finger hits, or a pointer under `.coarse`, is hit across at
+/// least this width and height.
+pub const touch_floor = design.touch_floor;
 
 /// `size` moved `steps` rounder, or sharper where negative, held at
 /// `square` and `bubble`.

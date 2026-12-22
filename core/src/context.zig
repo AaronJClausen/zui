@@ -265,6 +265,10 @@ pub fn ElementWith(comptime ContextDecoration: type) type {
         /// The pointer's shape while hovering this element; only interactive
         /// elements set it.
         cursor: ?Cursor = null,
+        /// The least width and height the pointer hits it across: its hit
+        /// region grows evenly about its box to this, cut by its clip,
+        /// without moving or resizing what it draws or how it is laid out.
+        hit_size: ?[2]f32 = null,
         /// What this element is to the window manager in a custom title bar;
         /// its own interaction is unchanged. Ignored without
         /// `features.chrome_regions`.
@@ -327,7 +331,9 @@ pub const ElementFlags = packed struct(u32) {
     isolate: bool = false,
     /// A text with a decoration in the frame's list.
     decorated_text: bool = false,
-    unused: u14 = 0,
+    /// Declares a hit size, kept in `Frame.hit_sizes`.
+    grows_hit: bool = false,
+    unused: u13 = 0,
 
     pub fn clips(self: ElementFlags) bool {
         return self.clip_x or self.clip_y;
@@ -341,6 +347,7 @@ pub const ElementFlags = packed struct(u32) {
     /// element.
     pub fn emits(self: ElementFlags) bool {
         var without_flow = self;
+        without_flow.grows_hit = false;
         without_flow.top_to_bottom = false;
         without_flow.mirrored = false;
         without_flow.reversed = false;
@@ -551,6 +558,8 @@ pub fn Context(comptime config: Config) type {
             subtree_end: Index,
             /// As laid out, untransformed.
             rect: style.Rect,
+            /// `rect` grown about its middle to its hit size, unclipped.
+            hit_rect: style.Rect,
             min_size: [2]f32,
             /// The extent of its children plus padding, which it scrolls over.
             content_size: [2]f32,
@@ -611,6 +620,8 @@ pub fn Context(comptime config: Config) type {
             /// the layout. Written only for a wrapping row's children in the
             /// flow.
             starts_line: [if (features.flex_wrap) max_elements else 0]bool,
+            /// Written only for an element whose flags say `grows_hit`.
+            hit_sizes: [max_elements][2]f32,
             /// What the element accepts from pointers. Written only for an
             /// element that is interactive or scrolls.
             gestures: [if (features.gestures) max_elements else 0]interaction.Gestures,
@@ -748,12 +759,8 @@ pub fn Context(comptime config: Config) type {
                     .name = self.element_name[index],
                     .parent = if (index == root_index) null else self.parent[index],
                     .subtree_end = self.subtree_end[index],
-                    .rect = .{
-                        .x = self.position[index][0],
-                        .y = self.position[index][1],
-                        .width = self.size[index][0],
-                        .height = self.size[index][1],
-                    },
+                    .rect = self.laidOutRect(index),
+                    .hit_rect = self.hitRectOf(index),
                     .min_size = self.min_size[index],
                     .content_size = self.content_size[index],
                     .flags = flags,
@@ -763,6 +770,15 @@ pub fn Context(comptime config: Config) type {
                     .floating = if (flags.floating) self.floatingOf(index) else null,
                     .content = self.contentOf(index),
                 };
+            }
+
+            fn laidOutRect(self: *const Frame, index: Index) style.Rect {
+                return .{ .x = self.position[index][0], .y = self.position[index][1], .width = self.size[index][0], .height = self.size[index][1] };
+            }
+
+            fn hitRectOf(self: *const Frame, index: Index) style.Rect {
+                const rect = self.laidOutRect(index);
+                return if (self.flags[index].grows_hit) rect.grownTo(self.hit_sizes[index]) else rect;
             }
 
             fn effectsOf(self: *const Frame, index: Index) ?*const Effects {
@@ -2211,6 +2227,11 @@ pub fn Context(comptime config: Config) type {
 
             if (element.cursor) |cursor| if (frame.flags[index].interactive) self.offerCursor(frame, hash, cursor);
 
+            if (element.hit_size) |hit_size| {
+                frame.flags[index].grows_hit = true;
+                frame.hit_sizes[index] = hit_size;
+            }
+
             if (element.floating) |floating| {
                 frame.floating_index[index] = @intCast(frame.floating_count);
                 frame.floatings[frame.floating_count] = floating;
@@ -2375,7 +2396,7 @@ pub fn Context(comptime config: Config) type {
             for (list.nodes[0..list.count], list.elements[0..list.count], 0..) |*node, index, node_index| {
                 while (depth > 0 and index >= frame.subtree_end[list.elements[enclosing[depth - 1]]]) depth -= 1;
                 node.parent = if (depth == 0) null else enclosing[depth - 1];
-                node.bounds = .{ .x = frame.position[index][0], .y = frame.position[index][1], .width = frame.size[index][0], .height = frame.size[index][1] };
+                node.bounds = frame.hitRectOf(index);
                 const flags = frame.flags[index];
                 if (flags.scroll_x or flags.scroll_y) node.scroll = .{
                     .offset = if (self.memory.states.get(frame.element_id[index], interaction.ScrollState, self.stateGeneration(), .existing_only)) |scroll| scroll.offset else .{ 0, 0 },

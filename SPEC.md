@@ -2146,6 +2146,7 @@ pub const Element = struct {
     disabled: ?bool = null,             // no hover, press or focus; queries report `.disabled`
     gestures: Gestures = .{},           // features.gestures, ignored without it; makes it interactive (§11.4)
     cursor: ?Cursor = null,             // the pointer's shape while this element is hot
+    hit_size: ?[2]f32 = null,           // the least width and height it is hit across, its hit region grown about its box (§11.1)
     chrome: ?ChromeKind = null,         // features.chrome_regions: a title bar, caption button or resize edge (§13.4)
     semantics: ?Semantics = null,       // features.semantics (§13.5)
     exit: ?Exit = null,                 // limits.exit_ghost_commands, ignored without it; needs an id (§19.9)
@@ -2570,6 +2571,23 @@ pub fn measureText(self: *Self, content: []const u8, style: TextStyle) [2]f32   
   hovering pointer: the one painted last (§13.2), so what paints over an
   element also takes the pointer from it. It and each interactive
   ancestor containing the pointer are hovered.
+- **A hit size grows the region, not the element.** An element that
+  declares `hit_size` is hit across at least that width and height: its
+  hit region grows evenly about its box to it, cut by the clips around
+  it, so a control at a scroll view's edge is not hit outside the view.
+  What it draws and how it is laid out do not change, and the layout
+  keeps no room for the growth: the gaps the design's spacing gives are
+  all that lie between neighbours. A point on an element's drawn box
+  goes to that element as above; the growth takes a point only where it
+  lies inside the element the point is on, or on none, so it reaches
+  over its containers and the page but never over a neighbour's box.
+  Where two grown regions hold the point, the element whose box is
+  nearer, by the distance from the point to the box, takes it, a tie
+  going to the one painted last. Every query of the pointer, hover,
+  press, click, the wheel and the gestures, reads the grown region; the
+  audit's target check (§18.8) and the accessible bounds (§13.5) read it
+  too. An element without one is hit across its box, as before, and
+  costs nothing more.
 - **Press and click** go to the hot element. A click is a press and a
   release on the same element by the same pointer, and lasts one frame.
   `click(id)` says more of it:
@@ -3134,6 +3152,8 @@ as other input (§11.3). An element's flags and gestures are the actions
 it reports, beyond those it declares: `invoke` when it is interactive,
 `focus` when focusable, `scroll` when it scrolls or pans, `show_menu`
 when it takes a long press; a disabled element reports and takes none.
+An element's bounds are its hit region (§11.1): its box, grown about its
+middle to its `hit_size`.
 
 ```zig
 pub const Semantics = struct {
@@ -7439,10 +7459,16 @@ pub const SpacingTable = struct {
   | `medium` | 28 | 32 | 36 | 40 | 44 | 16 | 18 | 20 | 22 | 24 |
   | `large` | 36 | 40 | 44 | 48 | 52 | 20 | 22 | 24 | 26 | 28 |
 
-- **Floors no spacing breaks:** a part with `target = .pointer` is at
-  least 24 units on each side, with `.touch` (or
-  `Preferences.pointer = .coarse`) at least 44; the focus ring keeps at
-  least its 2 units, drawn 2 units outside the part's edge.
+- **Floors no spacing breaks:** a part with `target = .pointer` is hit
+  across at least 24 units on each side, with `.touch` (or
+  `Preferences.pointer = .coarse`) at least 44: `Tokens.target_floors`,
+  which `Look.hit_size` gives the part to declare as its `hit_size`
+  (§11.1). The floor grows what the pointer hits, not what is drawn: a
+  part the widgets size to the floor, a check box's row, a radio, a
+  link, a chip's close, a toast's or a banner's action and close, is
+  drawn at `zui.design.pointer_floor`, 24, under a coarse pointer too.
+  The focus ring keeps at least its 2 units, drawn 2 units outside the
+  part's edge.
 
 - **At a distance** *(planned: `33-adaptive:09-steady-route`)*.
   `zui_design.resolveAt(design, preferences, distance, viewport, *tokens)`
@@ -7483,9 +7509,11 @@ pub const SpacingTable = struct {
 
   At 1 and below every height is the table's. `Tokens.control_heights`
   holds the result and `Tokens.control_height_growth` what the text
-  scale added, which a check box, a radio's circle, a switch, a badge
-  and a scroll thumb do not grow by. A calendar's day, a square, grows
-  only to its line, so a week fits its popover.
+  scale and a coarse pointer added, which a check box, a radio's circle,
+  a switch, a badge and a scroll thumb do not grow by, so under a coarse
+  pointer they draw at a fine pointer's size and are hit across the
+  touch floor (§11.1). A calendar's day, a square, grows only to its
+  line and the pointer's target floor, so a week fits its popover.
 
 ### 18.6 Typography
 
@@ -7813,9 +7841,11 @@ parser reads a former name.
 - **The audit** (`zui_design.audit`) checks a finished frame's commands,
   not the declarations, so custom drawing and `.unchecked` colors are
   caught too: text against what is painted beneath it, the focus ring
-  against its surroundings, hit target sizes, text cut short and
-  overlapping controls. A frame does not say which part of a component
-  an element is, so each `zuiDistinguish` pair is checked under every
+  against its surroundings, hit target sizes, read from each element's
+  hit region (§11.1), text cut short and overlapping controls, read from
+  their drawn boxes, since grown regions may overlap and the nearer box
+  takes the pointer. A frame does not say which part of a component an
+  element is, so each `zuiDistinguish` pair is checked under every
   simulation in the resolved tokens, by `zui_design.auditDistinguished`,
   and each part's padding within 2:1 by `zui_design.auditPaddingBalance`
   (§18.5); nor does it say what is focused, so a focus ring is a border
@@ -8328,14 +8358,18 @@ family. A number stepper steps with its − and + buttons, each disabled
 at its limit, and with Up and Down; typing replaces its value, and
 dragging the value sideways scrubs it a step for every 4 units. It is
 its size's height, or its value's when large text makes the value
-taller. A link is hit across at least the pointer's target floor each
-way, its text centred in it at its own width; in a narrower parent it
-wraps, underlined on each line (§9.1). A search field shows its shortcut
-while empty and unfocused and a clear button while it has text; Escape
-clears it, and a second Escape leaves it. An icon button's accessible
-label is required. A chip is selectable, toggling a `*bool`, or
-closable, by its close button, Delete, Backspace or a `dismiss` action.
-A toggle's thumb slides through `motion.toggle` and widens while
+taller. A link is drawn at least `zui.design.pointer_floor` each way and
+hit across at least the pointer's target floor, its text centred in it
+at its own width; in a narrower parent it wraps, underlined on each line
+(§9.1). A check box, a radio, a switch, a link, a chip's close and a
+toast's or a banner's action and close declare the target floor as their
+`hit_size`, so a coarse pointer grows what they take, not what they
+draw. A search field shows its shortcut while empty and unfocused and a
+clear button while it has text; Escape clears it, and a second Escape
+leaves it. An icon button's accessible label is required. A chip is
+selectable, toggling a `*bool`, or closable, by its close button,
+Delete, Backspace or a `dismiss` action. A toggle's thumb slides through
+`motion.toggle` and widens while
 pressed.
 
 A button takes a `ControlSize`, which sets its height and its label's

@@ -962,6 +962,9 @@ pub fn Style(comptime Ui: type) type {
         /// Always laid out on one line.
         text: Ui.TextStyle = .{},
         size: [2]f32 = .{ 0, 0 },
+        /// The least width and height the pointer hits the part across,
+        /// grown about it without changing its size or its layout.
+        hit_size: [2]f32 = .{ 0, 0 },
         padding: zui.Edges = .zero,
         gap: f32 = 0,
         /// An indicator's text, such as a dropdown's arrow.
@@ -1102,7 +1105,7 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
                 .button_tonal => skin.button(.button_tonal, state),
                 .button_tertiary => skin.button(.button_tertiary, state),
                 .button_danger => skin.button(.button_danger, state),
-                .checkbox => sized(skin.styled(.checkbox, state), .{ tokens.target_floors.get(.pointer), tokens.control_heights.get(.small) }),
+                .checkbox => sized(skin.styled(.checkbox, state), .{ zui.design.pointer_floor, tokens.control_heights.get(.small) }),
                 .checkbox_box => skin.checkboxBox(.checkbox_box, state),
                 .checkbox_box_checked => skin.checkboxBox(.checkbox_box_checked, state),
                 .checkbox_mark => mark: {
@@ -1207,7 +1210,7 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
                 .crumb_separator => withGlyph(skin.styled(.crumb_separator, state), "›"),
                 .radio_group => skin.styled(.radio_group, state),
                 .radio_group_horizontal => skin.styled(.radio_group_horizontal, state),
-                .radio => sized(skin.styled(.radio, state), .{ tokens.target_floors.get(.pointer), tokens.control_heights.get(.small) }),
+                .radio => sized(skin.styled(.radio, state), .{ zui.design.pointer_floor, tokens.control_heights.get(.small) }),
                 .radio_circle => skin.radioCircle(.radio_circle, skin.checkboxBorderWidth(), state),
                 .radio_circle_selected => skin.radioCircle(.radio_circle_selected, skin.checkboxBorderWidth() + radio_mark_ring_widening, state),
                 .segmented => sized(skin.styled(.segmented, state), .{ 0, medium_height }),
@@ -1232,7 +1235,7 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
                 .icon_button => skin.button(.icon_button, state),
                 .icon_button_filled => skin.button(.icon_button_filled, state),
                 .icon_button_tonal => skin.button(.icon_button_tonal, state),
-                .link => sized(skin.styled(.link, state), @splat(tokens.target_floors.get(.pointer))),
+                .link => sized(skin.styled(.link, state), @splat(zui.design.pointer_floor)),
                 .link_underline => underline: {
                     var underline = sized(skin.styled(.link_underline, state), .{ 0, link_underline_thickness });
                     const hovered = state == .hovered or state == .pressed;
@@ -1249,7 +1252,7 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
                     break :check check;
                 },
                 .chip_icon => sized(skin.styled(.chip_icon, state), .{ small_icon, 0 }),
-                .chip_close => sized(withGlyph(skin.styled(.chip_close, state), "×"), .{ small_icon, tokens.target_floors.get(.pointer) }),
+                .chip_close => sized(withGlyph(skin.styled(.chip_close, state), "×"), .{ small_icon, zui.design.pointer_floor }),
                 .toggle => sized(skin.styled(.toggle, state), .{ 0, tokens.control_heights.get(.small) }),
                 .toggle_track => skin.toggleTrack(.toggle_track, state),
                 .toggle_track_on => skin.toggleTrack(.toggle_track_on, state),
@@ -1314,7 +1317,7 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
                     toast.exit = exitThrough(tokens.motion.toast_exit);
                     break :toast toast;
                 },
-                .toast_action => sized(skin.styled(.toast_action, state), .{ 0, tokens.target_floors.get(.pointer) }),
+                .toast_action => sized(skin.styled(.toast_action, state), .{ 0, zui.design.pointer_floor }),
                 .toast_action_underline => underline: {
                     var underline = sized(skin.styled(.toast_action_underline, state), .{ 0, link_underline_thickness });
                     const hovered = state == .hovered or state == .pressed;
@@ -1332,8 +1335,8 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
                 .banner_danger => skin.styled(.banner_danger, state),
                 .banner_title => skin.styled(.label_body_strong, state),
                 .banner_icon => .{ .size = .{ tokens.icon_sizes.get(.medium), 0 } },
-                .banner_action => sized(skin.styled(.banner_action, state), .{ 0, tokens.target_floors.get(.pointer) }),
-                .banner_close => sized(withGlyph(skin.styled(.banner_close, state), "×"), .{ small_icon, tokens.target_floors.get(.pointer) }),
+                .banner_action => sized(skin.styled(.banner_action, state), .{ 0, zui.design.pointer_floor }),
+                .banner_close => sized(withGlyph(skin.styled(.banner_close, state), "×"), .{ small_icon, zui.design.pointer_floor }),
                 .badge => skin.badge(.badge, state),
                 .badge_accent => skin.badge(.badge_accent, state),
                 .badge_success => skin.badge(.badge_success, state),
@@ -1586,7 +1589,7 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
 
         fn tableRow(skin: *const Skin, designed: Designed.Part, state: zui.WidgetState) Style(Ui) {
             const tokens = skin.tokens;
-            const compact = skin.heightBeforeTextScale(.small) == small_control_compact_height;
+            const compact = skin.heightBeforeGrowth(.small) == small_control_compact_height;
             var row = sized(skin.styled(designed, state), .{ 0, tokens.control_heights.get(if (compact) .medium else .large) });
             if (row.border) |*border| border.widths = .{ .bottom = tokens.outline_width };
             if (designed != .table_row_selected and state == .hovered) if (row.background) |color| {
@@ -1601,7 +1604,7 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
         }
 
         fn badge(skin: *const Skin, designed: Designed.Part, state: zui.WidgetState) Style(Ui) {
-            return sized(skin.styled(designed, state), .{ 0, badge_least_height + (skin.heightBeforeTextScale(.small) - small_control_compact_height) / 2 });
+            return sized(skin.styled(designed, state), .{ 0, badge_least_height + (skin.heightBeforeGrowth(.small) - small_control_compact_height) / 2 });
         }
 
         fn categoryAvatar(skin: *const Skin, category: zui.design.Category) Style(Ui) {
@@ -1694,7 +1697,7 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
         }
 
         fn toggleTrackHeight(skin: *const Skin) f32 {
-            return skin.heightBeforeTextScale(.small) - 4;
+            return skin.heightBeforeGrowth(.small) - 4;
         }
 
         /// The groove leads: it keeps the control's radius, which its
@@ -1735,7 +1738,7 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
 
         fn scrollThumb(skin: *const Skin, state: zui.WidgetState) Style(Ui) {
             const tokens = skin.tokens;
-            const resting_thickness = (skin.heightBeforeTextScale(.medium) - 4) / 4;
+            const resting_thickness = (skin.heightBeforeGrowth(.medium) - 4) / 4;
             const widened = state == .hovered or state == .pressed;
             const least_length = @max(scroll_thumb_least_length, tokens.target_floors.get(.pointer));
             var thumb = sized(skin.styled(.scroll_thumb, state), .{ if (widened) resting_thickness + scroll_thumb_widening else resting_thickness, least_length });
@@ -1750,7 +1753,8 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
             return thumb;
         }
 
-        fn heightBeforeTextScale(skin: *const Skin, size: zui.design.ControlSize) f32 {
+        /// Without what the text scale or a coarse pointer added.
+        fn heightBeforeGrowth(skin: *const Skin, size: zui.design.ControlSize) f32 {
             return skin.tokens.control_heights.get(size) - skin.tokens.control_height_growth.get(size);
         }
 
@@ -1758,7 +1762,7 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
         /// popover.
         fn calendarDaySide(skin: *const Skin) f32 {
             const line = skin.tokens.text_styles.get(.body).line_height;
-            return @min(skin.tokens.control_heights.get(.medium), @max(skin.heightBeforeTextScale(.medium), line));
+            return @min(skin.tokens.control_heights.get(.medium), @max(skin.heightBeforeGrowth(.medium), skin.tokens.target_floors.get(.pointer), line));
         }
 
         fn controlOfSize(skin: *const Skin, designed: Designed.Part, size: zui.design.ControlSize, state: zui.WidgetState) Style(Ui) {
@@ -1777,7 +1781,7 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
         }
 
         fn checkboxSide(skin: *const Skin) f32 {
-            return skin.heightBeforeTextScale(.small) / 2 + 4;
+            return skin.heightBeforeGrowth(.small) / 2 + 4;
         }
 
         fn checkboxBox(skin: *const Skin, designed: Designed.Part, state: zui.WidgetState) Style(Ui) {
@@ -1807,6 +1811,7 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
                 .text = look.text,
                 .padding = look.padding,
                 .gap = look.gap,
+                .hit_size = look.hit_size,
             };
         }
 
@@ -3795,6 +3800,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 .disabled = options.disabled,
                 .cursor = if (options.disabled) null else .pointer,
                 .semantics = .{ .role = .checkbox, .label = if (options.label.len != 0) options.label else content, .state = .{ .checked = checked.* } },
+                .hit_size = box.hit_size,
                 .layout = .{ .sizing = .{ .width = .fitBetween(row.size[0], std.math.inf(f32)), .height = .fixed(row.size[1]) }, .child_gap = row.gap, .child_alignment = .{ .y = .center } },
             });
             ui.open(.{
@@ -5518,6 +5524,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                     .disabled = options.disabled,
                     .cursor = if (options.disabled) null else .pointer,
                     .semantics = .{ .role = .radio, .label = option_label, .state = .{ .checked = is_selected } },
+                    .hit_size = row.hit_size,
                     .decoration = .{ .border = if (focusShown(ui, option_id)) row.focus_ring else null, .corner_radius = row.corner_radius, .corner_shape = row.corner_shape },
                     .layout = .{
                         .sizing = .{ .width = .fitBetween(row.size[0], std.math.inf(f32)), .height = .fixed(row.size[1]) },
@@ -6006,6 +6013,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 .focusable = true,
                 .cursor = .pointer,
                 .semantics = .{ .role = .link, .label = content, .value = .{ .text = url } },
+                .hit_size = look.hit_size,
                 .decoration = .{ .border = if (focusShown(ui, id)) look.focus_ring else null, .corner_radius = look.corner_radius, .corner_shape = look.corner_shape },
                 .layout = .{
                     .sizing = .{ .width = .fitBetween(look.size[0], std.math.inf(f32)), .height = .fitBetween(look.size[1], std.math.inf(f32)) },
@@ -6098,6 +6106,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                     .interactive = !options.disabled,
                     .cursor = if (options.disabled) null else .pointer,
                     .semantics = .{ .role = .button, .label = "Remove" },
+                    .hit_size = close.hit_size,
                     .decoration = decorationOf(Ui, close, false),
                     .layout = .{ .sizing = .{ .width = .fixed(close.size[1]), .height = .fixed(close.size[1]) }, .child_alignment = .{ .x = .center, .y = .center } },
                 });
@@ -6145,6 +6154,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 .disabled = options.disabled,
                 .cursor = if (options.disabled) null else .pointer,
                 .semantics = .{ .role = .toggle, .label = if (options.label.len != 0) options.label else content, .state = .{ .checked = on.* } },
+                .hit_size = track.hit_size,
                 .layout = .{ .sizing = .{ .height = .fixed(row.size[1]) }, .child_gap = row.gap, .child_alignment = .{ .y = .center } },
             });
             if (content.len != 0) ui.text(content, singleLine(row.text));
@@ -6923,6 +6933,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 .focusable = true,
                 .cursor = .pointer,
                 .semantics = .{ .role = .button, .label = content },
+                .hit_size = look.hit_size,
                 .decoration = .{ .border = if (focusShown(ui, action_id)) look.focus_ring else null, .corner_radius = look.corner_radius, .corner_shape = look.corner_shape },
                 .layout = .{ .direction = .top_to_bottom, .sizing = .{ .height = .fitBetween(look.size[1], std.math.inf(f32)) }, .child_alignment = .{ .y = .center } },
             });
@@ -7006,6 +7017,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 .focusable = true,
                 .cursor = .pointer,
                 .semantics = .{ .role = .button, .label = content },
+                .hit_size = look.hit_size,
                 .decoration = .{ .border = if (focusShown(ui, action_id)) ringIn(look, ink) else null, .corner_radius = look.corner_radius, .corner_shape = look.corner_shape },
                 .layout = .{ .direction = .top_to_bottom, .sizing = .{ .height = .fitBetween(look.size[1], std.math.inf(f32)) }, .child_alignment = .{ .y = .center } },
             });
@@ -7024,6 +7036,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 .focusable = true,
                 .cursor = .pointer,
                 .semantics = .{ .role = .button, .label = "Dismiss" },
+                .hit_size = close.hit_size,
                 .decoration = .{
                     .background = if (hovered) faded(ink, banner_close_hover_share) else null,
                     .border = if (focusShown(ui, close_id)) ringIn(close, ink) else null,

@@ -1418,7 +1418,7 @@ export fn zuiCheckDesign(state_index: u8) usize {
     const check_design: zui.design.Design = .{ .seeds = .{ .accent = .{ .lightness = 0.6, .chroma = 0.1, .hue = 200 }, .neutral = .{ .lightness = 0.5, .chroma = 0, .hue = 0 } } };
     const shape: zui.CornerShape = check_design.factors.corner_shape;
     return @intFromBool(container.decoration.background != null) + @intFromBool(close.decoration.border != null) + body.decoration.background.?.r +
-        count.text.color.g + label.text.color.b + @as(usize, @intFromFloat(container.padding.left + close.min_size[0] + check_tokens.space(.m))) +
+        count.text.color.g + label.text.color.b + @as(usize, @intFromFloat(container.padding.left + close.hit_size[0] + check_tokens.space(.m))) +
         @intFromEnum(shape) + CheckChip.zuiAppearance.unchecked_colors.len;
 }
 

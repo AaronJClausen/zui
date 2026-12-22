@@ -448,6 +448,20 @@ pub const Rect = struct {
     pub fn isEmpty(self: Rect) bool {
         return self.width <= 0 or self.height <= 0;
     }
+
+    /// At least `least` wide and tall, grown evenly about its middle.
+    pub fn grownTo(self: Rect, least: [2]f32) Rect {
+        const width = larger(self.width, least[0]);
+        const height = larger(self.height, least[1]);
+        return .{ .x = self.x - (width - self.width) / 2, .y = self.y - (height - self.height) / 2, .width = width, .height = height };
+    }
+
+    /// The square of the distance from `point` to its nearest edge; 0 inside.
+    pub fn distanceSquaredTo(self: Rect, point: [2]f32) f32 {
+        const dx = larger(larger(self.x - point[0], point[0] - (self.x + self.width)), 0);
+        const dy = larger(larger(self.y - point[1], point[1] - (self.y + self.height)), 0);
+        return dx * dx + dy * dy;
+    }
 };
 
 /// Drawn over the element's children, after its subtree.
