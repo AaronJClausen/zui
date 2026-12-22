@@ -60,6 +60,5 @@ card's new images and for the checks below, which need another machine.
   and again with `ZUI_HOST_BACKEND=x11` (a Wayland compositor and an X
   server); `test-demo`, `test-input`, `test-draw`, `test-gpu`,
   `test-host` and `test-site` in `hosts/web/` (Node and Chromium).
-- **Left for `hosts/web/`:** its `Text` (`hosts/web/src/text.zig`) does
-  not forward `decorationMetrics`, so the web client estimates the
-  lines' position until it does.
+- The web client's `Text` (`hosts/web/src/text.zig`) gives its fonts'
+  own lines too.

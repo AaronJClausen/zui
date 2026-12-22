@@ -26,7 +26,7 @@ display:
 | `zig build` | write the client, `zig-out/web/zui-web.wasm`, and the tour for a worker, `zig-out/web/zui-web-tour.wasm` |
 | `zig build check` | compile without running: the client, the tour and the appearance review on the web host and the tour's and the test card's workers for `wasm32-freestanding`, and the native tools that run or draw them |
 | `zig build test-demo` | stream the tour to the client under Node, and check every frame decodes to what was drawn; run the tour, then the [test card](../../apps/test_card/README.md)'s scenes, in a worker under Node, and check every frame is the one drawn natively |
-| `zig build test-draw` | draw a frame of each of the tour's screens in headless Chromium through the client's renderer on WebGL 2, with text and without, a frame of images the check's module declares and makes the image of, and the test card's six scenes, and check each against the CPU reference's drawing of it, backdrop blurs blurred, failing on any pixel beyond its kind's tolerance, the test card's named by the region that holds it, and on a full scene or glyph atlas; it reports each kind's largest difference, and the bytes uploaded and draw calls a frame |
+| `zig build test-draw` | draw a frame of each of the tour's screens in headless Chromium through the client's renderer on WebGL 2, with text and without, a frame of images the check's module declares and makes the image of, and the test card's seven scenes, and check each against the CPU reference's drawing of it, backdrop blurs blurred, failing on any pixel beyond its kind's tolerance, the test card's named by the region that holds it, and on a full scene or glyph atlas; it reports each kind's largest difference, and the bytes uploaded and draw calls a frame |
 | `zig build test-gpu` | run [`zui_gpu_webgl`](../../gpu/webgl/README.md)'s browser suite in headless Chromium, a test at a time, printing each test's outcome and what it printed: the WebGL 2 backend through the GPU contract's conformance suite, every pipeline of the drawing stage made from its GLSL ES, the present pass's pixels, a broken stage refused, and a canvas the page registers drawn, read back, resized and lost, and one not registered refused; then [`zui_webgl`](../../renderers/webgl/README.md)'s conformance the same way: zui's renderer suite on a canvas, compared with the CPU reference at scales of 1, 1.25, 1.5 and 2 |
 | `zig build test-input` | give the page input in headless Chromium, also through the hidden text field an IME composes in, run the tour on the records the client wrote of it, and check the tour took them and the page shows the cursor it asks for |
 | `zig build site` | write the published page, the tour on the web host, to `zig-out/site`: its page, the scripts of its page and worker, the WebGL 2 backend's executor, `zui-tour.wasm` and its fonts' licences; serve that directory over HTTP (or HTTPS, off `localhost`) to run the tour in a browser |
@@ -94,7 +94,7 @@ tour's screens with the CPU reference, `zui_draw.reference`, natively
 twice, on two canvases: with text, and without; and a frame of images
 (`src/image_frame.zig`), which a check's build of the client
 (`src/browser_draw_check.zig`) declares and makes the image of, on a
-third. That build also declares the test card's six scenes through the
+third. That build also declares the test card's seven scenes through the
 card's headless harness, each held until it settles, and draws them on a
 fourth canvas at 640 × 384, in the card's own fonts; the native tool
 declares the same scenes and writes each region's id and rectangle from
@@ -184,10 +184,10 @@ alike, and that the client decodes every frame. Real timings differ from
 run to run, so there both time frames on a steady stopwatch, 1 µs a
 reading. The test card runs the same way in a module of its own
 (`src/test_card_worker.zig`), on the same exports
-(`src/session_worker.zig`) and script: it draws its six scenes in turn,
-twice, making their input itself, and each of the 12 frames must be the
-one `tools/test_card_frames.zig` lays out natively, a frame that differs
-named by its scene.
+(`src/session_worker.zig`) and script: it draws its seven scenes in
+turn, twice, making their input itself, and each of the 14 frames must
+be the one `tools/test_card_frames.zig` lays out natively, a frame that
+differs named by its scene.
 
 **The web host** is `HostOn(Platform)` (`src/host.zig`), a pushed host
 whose loop is the page's event loop, with its logic apart from the

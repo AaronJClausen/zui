@@ -61,7 +61,7 @@ code, as `.materials`, or other backends, as its tests run it on a
 recording one.
 
 `hosts/web`'s `test-draw` draws a frame of images through it, the tour's
-frames, backdrop blurs among them, and the test card's six scenes, and
+frames, backdrop blurs among them, and the test card's seven scenes, and
 compares each with the CPU reference. Its `test-gpu` runs
 `src/conformance.zig` in the same headless Chromium, zui's renderer
 suite on a page's canvas, read back from its drawing buffer: once with

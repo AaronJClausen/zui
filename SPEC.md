@@ -3395,7 +3395,7 @@ reads as the run from `first_edge`, `edge_count` long.
 | `rectangle` | a solid rectangle, its color first, its border widths zero |
 | `border` | a solid rectangle, transparent first, its color second, its widths |
 | `gradient` | a `linear_gradient` rectangle: with d = (cos angle, sin angle), the bounds' width w and height h in pixels and their centre (x, y), length = abs(w·d.x) + abs(h·d.y); step = d / length and start = 0.5 − (step_x·x + step_y·y), or step 0 and start 0.5 when length is 0 |
-| `text` | a glyph for each glyph of the command's run (§9.4, §13.1) that covers a pixel, in the style's color; bounds are its coverage's rectangle and `atlas` its texels |
+| `text` | a glyph for each glyph of the command's run (§9.4, §13.1) that covers a pixel, in the style's color; bounds are its coverage's rectangle and `atlas` its texels; for a decorated line (§13.1) also a solid `rectangle`, before the glyphs of an underline and after those of a strike |
 | `image` | an image, its tint and corners, source 0, 0, 1, 1 |
 | `shadow` | a shadow: the bounds moved by the offset and grown by the spread on every side, the spread first raised to at least minus half the shorter side; each radius grown by the spread times m (§13.6.4), then clamped to half the shorter side |
 | `clip_begin`, `clip_end` | none: the clip stack; an entry is the device bounding box of the clip through its transforms, intersected with the enclosing entry |
@@ -9158,9 +9158,9 @@ const App = struct {
 
 A versioned, little-endian encoding of both sides of the frame boundary:
 records in, frames out, as deltas from the previous frame. Its version
-is 3: 2 gave the scale an axis each, and 3 is the second breaking
-change's (§7). A stream of any other version is refused with
-`error.UnsupportedVersion`.
+is 5: 2 gave the scale an axis each, 3 and 4 are the second breaking
+change's (§7), and 5 gave text its decoration (§9.1). A stream of any
+other version is refused with `error.UnsupportedVersion`.
 
 ```zig
 pub fn writeHeader(writer: *std.Io.Writer, fingerprint: ?u64) !void   // fingerprintOf(&fonts)
@@ -13758,7 +13758,7 @@ provisional, and `33-adaptive:05-shell` measures them (§20.2).
 - **Replay:** a recorded session replays to identical commands without
   starting any work.
 - **The test card** (`zui_test_card`): seven regions, each with an id,
-  at 640×384 units, in six scenes, each a pure function of its state,
+  at 640×384 units, in seven scenes, each a pure function of its state,
   with no clock and no motion. Its headless test declares every scene on
   renderers that draw every optional command and none, in pixels and in
   cells, and finds a scene drawn after another the same as the scene

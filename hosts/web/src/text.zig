@@ -4,6 +4,7 @@ const zui_truetype = @import("zui_truetype");
 const FontId = zui_glyphs.FontId;
 const GlyphId = zui_glyphs.GlyphId;
 const FontMetrics = zui_glyphs.FontMetrics;
+const DecorationMetrics = zui_glyphs.DecorationMetrics;
 const GlyphBox = zui_glyphs.GlyphBox;
 
 /// The TrueType fonts the page hands over, in the order the stream's
@@ -47,6 +48,10 @@ pub const Text = struct {
         return if (self.face(font)) |found| found.metrics else null;
     }
 
+    pub fn decorationMetrics(self: *const Text, font: FontId) ?DecorationMetrics {
+        return if (self.face(font)) |found| found.decorationMetrics() else null;
+    }
+
     pub fn advance(self: *const Text, font: FontId, codepoint: u21) f32 {
         return self.face(font).?.advance(codepoint);
     }
@@ -73,6 +78,7 @@ test "bytes that are not a TrueType font are refused, and the room is kept for t
     try std.testing.expectEqual(0, text.font_bytes_used);
     try std.testing.expectEqual(null, text.roomForFont(Text.max_font_bytes + 1));
     try std.testing.expectEqual(null, text.fontMetrics(0));
+    try std.testing.expectEqual(null, text.decorationMetrics(0));
 }
 
 test "fonts the page hands over are numbered from 0, fingerprint as zui_truetype's, and conform" {
@@ -85,5 +91,7 @@ test "fonts the page hands over are numbered from 0, fingerprint as zui_truetype
     var measured_with: zui_truetype.Text = .{};
     _ = try measured_with.addFont(regular);
     try std.testing.expectEqual(measured_with.zuiFingerprint(), text.zuiFingerprint());
+    try std.testing.expectEqual(measured_with.decorationMetrics(0), text.decorationMetrics(0));
+    try std.testing.expectEqual(null, text.decorationMetrics(1));
     try zui_glyphs.expectFontsConform(&text.truetype, std.testing.allocator);
 }
