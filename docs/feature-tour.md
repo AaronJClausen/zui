@@ -2746,32 +2746,35 @@ band a row whose height, edges where it continues and borders
 `range_band` sets; today is marked by a box inset in its day, over a
 chosen day and a range too, as a fill inside a ring by default, or a
 ring or a fill alone, with a tooltip on hover that `tooltip` turns off,
-by `today_mark`; its heading's month and year are buttons that open a
-grid of the twelve months and a grid of years in pages, or typed digits,
-each choosing and returning to the days, and Page Up and Down move a
-month, with Shift a year; `earliest` and `latest` bound all of them. A
-row of buttons under its heading takes the view back to today, the
-chosen day or a range's ends while one is out of view, and keeps its
-height whichever show; `jump_buttons` off removes it. Its month and
-weekday names, the words of its buttons and its first weekday come from
-`DateNames`, in English by default. A date picker holds a date as ISO
-8601 text in a field, with the calendar in a popover. A time picker
-edits hours and minutes in two segments, by the arrows or typed digits,
-and lists the day's times at its step; with `.clock = true` its popover
-shows a clock of the time chosen beside the list. `.mode = .steps` adds
-a button either side of each segment that steps it, and
-`.mode = .columns` draws a sliding column each for the hours and the
-minutes, and on a 12-hour clock (`.hour_cycle = .h12`) one for the half
-of the day, which the arrows, a click, the wheel and a drag move and
-which come to rest with the chosen time in their middle. Every mode
-takes typed digits and the arrows, and in a context with gestures the
-wheel and a drag on its segments or columns. A clock draws an analog
-face with its hands at the time, which move with the design's motion,
-the short way round midnight, and land at once under reduced motion, and
-beside it the phase of the day (morning, day, twilight or night, by
-fixed hours) as a sun or a moon with its name from `DayPhaseNames`;
-`data.clock` draws one alone, and a context that does not draw
-transforms shows the phase without hands. A drop zone takes the files
+by `today_mark`; its previous and next buttons are chevron icons, each
+turned the other way right to left; its heading's month and year are
+buttons that open a grid of the twelve months and a grid of years in
+pages, or typed digits, each choosing and returning to the days, and
+Page Up and Down move a month, with Shift a year; `earliest` and
+`latest` bound all of them. A row of buttons under its heading takes the
+view back to today, the chosen day or a range's ends while one is out of
+view, and keeps its height whichever show; `jump_buttons` off removes
+it. Its month and weekday names, the words of its buttons and its first
+weekday come from `DateNames`, in English by default. A date picker
+holds a date as ISO 8601 text in a field, with the calendar in a
+popover. A time picker edits hours and minutes in two segments, by the
+arrows or typed digits, and lists the day's times at its step; with
+`.clock = true` its popover shows a clock of the time chosen beside the
+list. `.mode = .steps` adds a button either side of each segment that
+steps it, and `.mode = .columns` draws a sliding column each for the
+hours and the minutes, and on a 12-hour clock (`.hour_cycle = .h12`) one
+for the half of the day, which the arrows, a click, the wheel and a drag
+move and which come to rest with the chosen time in their middle. Every
+mode takes typed digits and the arrows, and in a context with gestures
+the wheel and a drag on its segments or columns. A clock draws an analog
+face with a tick at each of the twelve hours over a band that stands for
+the minute ticks, and its hands at the time, which move with the
+design's motion, the short way round midnight, and land at once under
+reduced motion, and beside it the phase of the day (morning, day,
+twilight or night, by fixed hours) as an icon, a sunrise, a sun, a
+sunset or a moon, with its name from `DayPhaseNames`; `data.clock` draws
+one alone, and a context that does not draw transforms shows the four
+ticks at the quarter hours and no hands. A drop zone takes the files
 dropped on it, of the types it accepts, and a dragged value of the type
 you name.
 

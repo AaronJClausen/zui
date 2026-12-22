@@ -23,12 +23,12 @@ and each is given its Grounding, Plan and Done when as it is taken.
 | `11-polish:82-sibling-input-sizes` Controls side by side share a width, and keep it | waiting on `11-polish:95-shared-column-track`: the controls end on one edge, but a frame late |
 | `11-polish:83-date-range-shapes` A chosen range of dates is one seamless shape | waiting on the owner: the defaults, the short fade and the hover in the review |
 | `11-polish:85-today-marker` Today is marked so it reads as today | waiting on the owner: the default mark (a fill inside a ring, tooltip on) and the one ring, in the review's `Calendar` previews named `today_*` |
-| `11-polish:87-clock-face` A clock shows the time chosen, by day or night | in progress: the face and hands accepted; next, a tick at each hour and a band for the minutes; its phases' icons wait on `11-polish:96-icon-font-everywhere` |
+| `11-polish:87-clock-face` A clock shows the time chosen, by day or night | waiting on the owner: the twelve ticks, the band and the phase icons of `Clock`'s previews |
 | `11-polish:88-daylight-by-place` Day and night by the sun at a place and a date | not started; the host's time-zone database chosen |
 | `11-polish:91-static-maps` A map drawn from geographic data | not started; vector tiles from the application's source chosen |
 | `11-polish:92-interactive-maps` A map that pans, zooms and is chosen from | not started; waits on `11-polish:91-static-maps` |
 | `11-polish:95-shared-column-track` Controls share a column's width in the frame they appear | not started |
-| `11-polish:96-icon-font-everywhere` Every app draws its icons | in progress: every app loads the icon font and the design names the new icons; the widgets' fallbacks and the clock's and calendar's icons remain |
+| `11-polish:96-icon-font-everywhere` Every app draws its icons | in progress: every app loads the icon font and the design names the new icons; the widgets' fallbacks remain; the clock's and calendar's icons are built |
 | `11-polish:97-hit-area-apart` A control's hit area grows without its look | not started |
 | `11-polish:100-brand-over-design` An application's brand over a design | not started; open decision 10 |
 | `11-polish:101-corner-system` One corner system, any shape | not started; open decision 12, its discovery planned outside this repository |

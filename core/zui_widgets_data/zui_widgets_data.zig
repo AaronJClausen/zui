@@ -1835,8 +1835,9 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                 .months => .{ names.previous_year, names.next_year },
                 .years => .{ names.previous_years, names.next_years },
             };
-            self.calendarNavigation(ui, id.child("previous"), .calendar_previous, previous_label);
-            self.calendarNavigation(ui, id.child("next"), .calendar_next, next_label);
+            const mirrored = ui.mirrored();
+            self.calendarNavigation(ui, id.child("previous"), .calendar_previous, if (mirrored) .chevron_right else .chevron_left, previous_label);
+            self.calendarNavigation(ui, id.child("next"), .calendar_next, if (mirrored) .chevron_left else .chevron_right, next_label);
             ui.close();
             if (options.jump_buttons) self.calendarJumps(ui, id, date, state, options, side);
 
@@ -1964,7 +1965,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             ui.close();
         }
 
-        fn calendarNavigation(self: Self, ui: *Ui, button_id: zui.Id, comptime part: zui_widgets.Part, label: []const u8) void {
+        fn calendarNavigation(self: Self, ui: *Ui, button_id: zui.Id, comptime part: zui_widgets.Part, icon: zui.design.Icon, label: []const u8) void {
             const look = self.widgets.style(ui, part, ui.widgetState(button_id));
             ui.open(.{
                 .id = button_id,
@@ -1974,7 +1975,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                 .decoration = decorationOf(Ui, look, focusShown(ui, button_id)),
                 .layout = .{ .sizing = .{ .width = .fixed(look.size[1]), .height = .fixed(look.size[1]) }, .child_alignment = .{ .x = .center, .y = .center } },
             });
-            ui.text(look.glyph, singleLine(look.text));
+            self.widgets.icon(ui, icon, look);
             ui.close();
             self.widgets.tooltip(ui, button_id, label, .{});
         }
@@ -2550,11 +2551,13 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             started: bool,
         };
 
-        /// An analog face with its hands at `time`, and beside it the phase
-        /// of the day as a sun or a moon and its name. Its hands move with
-        /// the design's motion, the short way round midnight, and land at
-        /// once under reduced motion; a context that does not draw transforms
-        /// shows the phase alone. Right to left, the phase moves to the
+        /// An analog face with its hands at `time`, a tick at each hour over a
+        /// band that stands for the minute ticks, and beside it the phase of
+        /// the day as an icon (sunrise, sun, sunset or moon) and its name. Its
+        /// hands move with the design's motion, the short way round midnight,
+        /// and land at once under reduced motion; a context that does not
+        /// draw transforms shows the four ticks at the quarter hours and no
+        /// hands. Right to left, the phase moves to the
         /// face's other side, but the face itself never mirrors.
         ///
         /// ```zig
@@ -2592,10 +2595,26 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             const tick = clock_tick_length * scale;
             const inset = clock_hand_thickness * scale;
             const width = clock_hand_thickness * scale / 2;
-            clockPiece(ui, .{ width, tick }, .top_center, .{ 0, inset }, tick_color, .all(0));
-            clockPiece(ui, .{ tick, width }, .center_right, .{ -inset, 0 }, tick_color, .all(0));
-            clockPiece(ui, .{ width, tick }, .bottom_center, .{ 0, -inset }, tick_color, .all(0));
-            clockPiece(ui, .{ tick, width }, .center_left, .{ inset, 0 }, tick_color, .all(0));
+            const band_width = tick * clock_band_share;
+            ui.box(.{
+                .decoration = .{
+                    .border = .{ .color = tick_color.mixOklab(face.background orelse tick_color, clock_band_fade), .widths = .all(band_width) },
+                    .corner_radius = .all(diameter / 2 - inset),
+                },
+                .floating = .{ .anchor = .center, .attach_point = .center, .capture = false },
+                .layout = .{ .sizing = .{ .width = .fixed(diameter - 2 * inset), .height = .fixed(diameter - 2 * inset) } },
+            });
+            if (Ui.draws_transforms) {
+                for (0..clock_hours) |hour| {
+                    const turn = @as(f32, @floatFromInt(hour)) / clock_hours * std.math.tau;
+                    clockSpoke(ui, face_id.indexedChild("tick", hour), diameter / 2 - inset, tick, width, turn, tick_color);
+                }
+            } else {
+                clockPiece(ui, .{ width, tick }, .top_center, .{ 0, inset }, tick_color, .all(0));
+                clockPiece(ui, .{ tick, width }, .center_right, .{ -inset, 0 }, tick_color, .all(0));
+                clockPiece(ui, .{ width, tick }, .bottom_center, .{ 0, -inset }, tick_color, .all(0));
+                clockPiece(ui, .{ tick, width }, .center_left, .{ inset, 0 }, tick_color, .all(0));
+            }
             if (Ui.draws_transforms) {
                 const now: i32 = time.minutesOfDay();
                 if (!state.started) {
@@ -2609,20 +2628,20 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                 const shown_minutes = Widgets.animate(ui, face_id.child("hands"), f32, state.target_minutes, self.widgets.style(ui, .disclosure_collapsed, .idle).motion);
                 const hour_color = self.widgets.style(ui, .time_segment, .idle).text.color;
                 const minute_color = self.widgets.style(ui, .label_accent, .idle).text.color;
-                clockHand(ui, face_id.child("hour_hand"), diameter * 0.26, inset, shown_minutes / 720 * std.math.tau, hour_color);
-                clockHand(ui, face_id.child("minute_hand"), diameter * 0.38, width * 1.5, shown_minutes / 60 * std.math.tau, minute_color);
+                clockSpoke(ui, face_id.child("hour_hand"), diameter * 0.26, diameter * 0.26, inset, shown_minutes / 720 * std.math.tau, hour_color);
+                clockSpoke(ui, face_id.child("minute_hand"), diameter * 0.38, diameter * 0.38, width * 1.5, shown_minutes / 60 * std.math.tau, minute_color);
                 clockPiece(ui, @splat(inset * 2), .center, .{ 0, 0 }, hour_color, .all(inset));
             }
             ui.close();
         }
 
-        fn clockHand(ui: *Ui, hand_id: zui.Id, length: f32, thickness: f32, turn: f32, color: Ui.Color) void {
+        fn clockSpoke(ui: *Ui, spoke_id: zui.Id, reach: f32, length: f32, thickness: f32, turn: f32, color: Ui.Color) void {
             const effects: Ui.Effects = .{ .transform = .{ .rotation = turn } };
             ui.open(.{
-                .id = hand_id,
+                .id = spoke_id,
                 .floating = .{ .anchor = .center, .attach_point = .center, .capture = false },
                 .effects = &effects,
-                .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .fixed(thickness), .height = .fixed(2 * length) } },
+                .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .fixed(thickness), .height = .fixed(2 * reach) } },
             });
             ui.box(.{
                 .decoration = .{ .background = color, .corner_radius = .all(thickness / 2) },
@@ -2644,37 +2663,21 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             const pale = self.widgets.style(ui, .time_segment, .idle).text.color;
             const warm = self.widgets.style(ui, .badge_dot_warning, .idle).background orelse pale;
             const cool = self.widgets.style(ui, .badge_dot_accent, .idle).background orelse pale;
-            const line = clock_hand_thickness * scale / 2;
+            const icon: zui.design.Icon, const color = switch (phase) {
+                .morning => .{ .sunrise, warm },
+                .day => .{ .sun, warm },
+                .twilight => .{ .sunset, cool },
+                .night => .{ .moon, pale },
+            };
+            var look = self.widgets.style(ui, .muted_label, .idle);
+            look.text.color = color;
+            look.size[0] = side * clock_symbol_icon_share;
             ui.open(.{
                 .id = symbol_id,
                 .decoration = .{ .background = chip.background, .border = chip.border, .corner_radius = .all(side / 2) },
-                .layout = .{ .sizing = .{ .width = .fixed(side), .height = .fixed(side) } },
+                .layout = .{ .sizing = .{ .width = .fixed(side), .height = .fixed(side) }, .child_alignment = .{ .x = .center, .y = .center } },
             });
-            switch (phase) {
-                .day => {
-                    const disc = side * 0.34;
-                    const ray = side * 0.12;
-                    const reach = side * 0.12;
-                    clockPiece(ui, @splat(disc), .center, .{ 0, 0 }, warm, .all(disc / 2));
-                    clockPiece(ui, .{ line, ray }, .top_center, .{ 0, reach }, warm, .all(0));
-                    clockPiece(ui, .{ ray, line }, .center_right, .{ -reach, 0 }, warm, .all(0));
-                    clockPiece(ui, .{ line, ray }, .bottom_center, .{ 0, -reach }, warm, .all(0));
-                    clockPiece(ui, .{ ray, line }, .center_left, .{ reach, 0 }, warm, .all(0));
-                },
-                .morning, .twilight => {
-                    const sun = if (phase == .morning) warm else cool;
-                    const width = side * (if (phase == .morning) @as(f32, 0.46) else 0.36);
-                    const below = side * 0.3;
-                    clockPiece(ui, .{ side * 0.64, line }, .bottom_center, .{ 0, -below }, pale, .all(0));
-                    clockPiece(ui, .{ width, width / 2 }, .bottom_center, .{ 0, -below - line }, sun, .{ .top_left = width / 2, .top_right = width / 2 });
-                },
-                .night => {
-                    const moon = side * 0.46;
-                    const bite = side * 0.38;
-                    clockPiece(ui, @splat(moon), .center, .{ -side * 0.04, side * 0.03 }, pale, .all(moon / 2));
-                    clockPiece(ui, @splat(bite), .center, .{ side * 0.06, -side * 0.04 }, chip.background orelse .transparent, .all(bite / 2));
-                },
-            }
+            self.widgets.icon(ui, icon, look);
             ui.close();
         }
 
@@ -3685,6 +3688,10 @@ const clock_diameter = 88;
 const clock_symbol_side = 32;
 const clock_hand_thickness = 3;
 const clock_tick_length = 6;
+const clock_hours = 12;
+const clock_band_share = 0.5;
+const clock_band_fade = 0.6;
+const clock_symbol_icon_share = 0.62;
 const clock_summary_capacity = 64;
 const drop_refused_seconds = 1.5;
 

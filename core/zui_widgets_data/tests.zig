@@ -35,6 +35,33 @@ const Widgets = zui_widgets.Widgets(Ui, zui_widgets.DesignSkin(Ui));
 const widgets: Widgets = .{ .skin = .{ .tokens = &tokens } };
 const data = zui_widgets_data.of(widgets);
 
+const icon_font = 7;
+const icon_codepoint_base: u21 = 0xe000;
+const iconed_design = iconed: {
+    var lettered = zui_design.default;
+    lettered.type.fonts.icons = icon_font;
+    var codepoints: std.EnumArray(zui.design.Icon, u21) = .initUndefined();
+    for (std.enums.values(zui.design.Icon)) |name| codepoints.set(name, icon_codepoint_base + @as(u21, @intFromEnum(name)));
+    lettered.icons = .{ .codepoints = codepoints };
+    break :iconed lettered;
+};
+
+fn IconedTokensOf(comptime ContextType: type) zui.design.Tokens(ContextType, void) {
+    @setEvalBranchQuota(10_000_000);
+    var resolved: zui.design.Tokens(ContextType, void) = .{};
+    _ = zui_design.resolve(iconed_design, .{ .theme = .dark }, &resolved);
+    return resolved;
+}
+
+const iconed_tokens = IconedTokensOf(Ui);
+const iconed_widgets: Widgets = .{ .skin = .{ .tokens = &iconed_tokens } };
+const iconed_data = zui_widgets_data.of(iconed_widgets);
+
+fn iconContent(name: zui.design.Icon, buffer: *[4]u8) []const u8 {
+    const length = std.unicode.utf8Encode(icon_codepoint_base + @as(u21, @intFromEnum(name)), buffer) catch unreachable;
+    return buffer[0..length];
+}
+
 const Fixture = FixtureOf(Ui);
 
 fn FixtureOf(comptime ContextType: type) type {
@@ -1791,6 +1818,36 @@ test "the arrows move the keyboard's day, Home and End to its week's ends, Page 
     try testing.expectEqual(6, almanac.chosen);
 }
 
+const IconedAlmanac = struct {
+    date: Date = november_12,
+
+    fn declare(almanac: *IconedAlmanac, ui: *Ui) void {
+        _ = iconed_data.calendar(ui, calendar_id, &almanac.date, .{});
+    }
+};
+
+test "a calendar's month buttons draw chevrons as icons, and right to left each points the other way" {
+    var buffer: [4]u8 = undefined;
+    for ([_]zui.ReadingDirection{ .left_to_right, .right_to_left }) |direction| {
+        var fixture: Fixture = .{};
+        try fixture.init();
+        defer fixture.deinit();
+        var almanac: IconedAlmanac = .{};
+        _ = try fixture.driver.frame(&almanac, IconedAlmanac.declare, &.{.{ .environment = .{ .direction = direction } }});
+        const frame = try fixture.driver.frame(&almanac, IconedAlmanac.declare, &.{});
+        const previous = frame.rectOf(calendar_id.child("previous")).?;
+        const next = frame.rectOf(calendar_id.child("next")).?;
+        const rtl = direction == .right_to_left;
+        try testing.expectEqual(rtl, previous.x > next.x);
+        const toward_start = iconContent(if (rtl) .chevron_right else .chevron_left, &buffer);
+        try testing.expect(textWithin(frame, previous, toward_start) != null);
+        const toward_end = iconContent(if (rtl) .chevron_left else .chevron_right, &buffer);
+        try testing.expect(textWithin(frame, next, toward_end) != null);
+        try testing.expectEqual(0, frame.diagnostics.missing_icons);
+        try testing.expect(textCommand(frame, "<") == null and textCommand(frame, ">") == null);
+    }
+}
+
 test "in a right-to-left layout Left moves a calendar's keyboard day forward" {
     var fixture: Fixture = .{};
     try fixture.init();
@@ -2550,12 +2607,7 @@ test "a time picker's segments step with Up and Down, the minutes by its step, t
 }
 
 const TurningWidgets = zui_widgets.Widgets(TurningUi, zui_widgets.DesignSkin(TurningUi));
-const turning_tokens = turning: {
-    @setEvalBranchQuota(10_000_000);
-    var resolved: zui.design.Tokens(TurningUi, void) = .{};
-    _ = zui_design.resolve(zui_design.default, .{ .theme = .dark }, &resolved);
-    break :turning resolved;
-};
+const turning_tokens = IconedTokensOf(TurningUi);
 const turning_widgets: TurningWidgets = .{ .skin = .{ .tokens = &turning_tokens } };
 const turning_data = zui_widgets_data.of(turning_widgets);
 
@@ -2570,17 +2622,25 @@ const Dial = struct {
 
 const Hands = struct { hour: f32, minute: f32 };
 
-fn handsOf(frame: anytype) !Hands {
-    var turns: [2]f32 = undefined;
+const clock_hour_ticks = 12;
+
+/// The turns of every transform of a clock in the order it draws them: the twelve ticks, then the hour and minute hands.
+fn clockTurns(frame: anytype, buffer: *[clock_hour_ticks + 2]f32) ![]const f32 {
     var found: usize = 0;
     for (frame.commands()) |command| {
         if (command.payload != .transform_begin) continue;
-        if (found == turns.len) return error.MoreThanTwoHands;
-        turns[found] = command.payload.transform_begin.rotation;
+        if (found == buffer.len) return error.MoreTurnsThanTicksAndHands;
+        buffer[found] = command.payload.transform_begin.rotation;
         found += 1;
     }
-    if (found != turns.len) return error.HandsMissing;
-    return .{ .hour = turns[0], .minute = turns[1] };
+    return buffer[0..found];
+}
+
+fn handsOf(frame: anytype) !Hands {
+    var buffer: [clock_hour_ticks + 2]f32 = undefined;
+    const turns = try clockTurns(frame, &buffer);
+    if (turns.len != buffer.len) return error.TicksOrHandsMissing;
+    return .{ .hour = turns[clock_hour_ticks], .minute = turns[clock_hour_ticks + 1] };
 }
 
 fn expectSameTurn(expected_fraction: f32, turn: f32) !void {
@@ -2622,7 +2682,7 @@ test "a clock at each hour turns its hour hand by the hours since 12 and its min
     }
 }
 
-fn clockFacePieces(frame: anytype, face: zui.Rect, pieces: *[16]zui.Rect) ![]const zui.Rect {
+fn clockFacePieces(frame: anytype, face: zui.Rect, pieces: *[32]zui.Rect) ![]const zui.Rect {
     var count: usize = 0;
     for (frame.commands()) |command| {
         if (command.payload != .rectangle) continue;
@@ -2637,7 +2697,7 @@ fn clockFacePieces(frame: anytype, face: zui.Rect, pieces: *[16]zui.Rect) ![]con
 }
 
 test "right to left, a clock's phase moves to the other side of its face, and the face does not mirror" {
-    var placed: [2][16]zui.Rect = undefined;
+    var placed: [2][32]zui.Rect = undefined;
     var pieces: [2][]const zui.Rect = undefined;
     for ([_]zui.ReadingDirection{ .left_to_right, .right_to_left }, 0..) |direction, run| {
         var fixture: FixtureOf(TurningUi) = .{};
@@ -2697,6 +2757,87 @@ test "a clock without transforms shows the phase and no hands" {
     try testing.expect(textCommand(frame, "Twilight") != null);
     try testing.expect(frame.rectOf(zui.Id.of("dial").indexedChild("symbol", @intFromEnum(zui_widgets_data.DayPhase.twilight))) != null);
     try testing.expect(frame.rectOf(zui.Id.of("dial").child("face").child("hour_hand")) == null);
+    try testing.expect(frame.rectOf(zui.Id.of("dial").child("face").indexedChild("tick", 1)) == null);
+    try testing.expectEqual(1, frame.diagnostics.missing_icons);
+}
+
+test "a clock draws a tick at each of the twelve hours, turned by thirty degrees from the top, and the hands after them" {
+    var fixture: FixtureOf(TurningUi) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    var dial: Dial = .{ .id = .of("dial"), .time = .{ .hour = 3, .minute = 0 } };
+    _ = try fixture.driver.frame(&dial, Dial.declare, &.{});
+    const frame = try fixture.driver.frame(&dial, Dial.declare, &.{});
+    var buffer: [clock_hour_ticks + 2]f32 = undefined;
+    const turns = try clockTurns(frame, &buffer);
+    try testing.expectEqual(clock_hour_ticks + 2, turns.len);
+    for (turns[0..clock_hour_ticks], 0..) |turn, hour| {
+        try expectSameTurn(@as(f32, @floatFromInt(hour)) / clock_hour_ticks, turn);
+        const tick = frame.rectOf(dial.id.child("face").indexedChild("tick", hour)).?;
+        const face = frame.rectOf(dial.id.child("face")).?;
+        try testing.expectApproxEqAbs(face.x + face.width / 2, tick.x + tick.width / 2, 0.01);
+        try testing.expectApproxEqAbs(face.y + face.height / 2, tick.y + tick.height / 2, 0.01);
+    }
+}
+
+test "behind its ticks a clock draws one band round the face in one shade, standing for the minute ticks" {
+    var fixture: FixtureOf(TurningUi) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    var dial: Dial = .{ .id = .of("dial"), .time = .{ .hour = 3, .minute = 0 } };
+    _ = try fixture.driver.frame(&dial, Dial.declare, &.{});
+    const frame = try fixture.driver.frame(&dial, Dial.declare, &.{});
+    const face = frame.rectOf(dial.id.child("face")).?;
+    var bands: usize = 0;
+    var band_position: usize = 0;
+    var first_tick_position: usize = 0;
+    var first_transform_seen = false;
+    for (frame.commands(), 0..) |command, position| {
+        if (command.payload == .transform_begin and !first_transform_seen) {
+            first_transform_seen = true;
+            first_tick_position = position;
+        }
+        if (command.payload != .border) continue;
+        const bounds = command.bounds;
+        const is_face = bounds.width == face.width and bounds.height == face.height;
+        const inside = bounds.x >= face.x and bounds.y >= face.y and bounds.x + bounds.width <= face.x + face.width and bounds.y + bounds.height <= face.y + face.height;
+        if (is_face or !inside) continue;
+        bands += 1;
+        band_position = position;
+        try testing.expectApproxEqAbs(face.x + face.width / 2, bounds.x + bounds.width / 2, 0.01);
+        try testing.expect(bounds.width < face.width and bounds.width > face.width * 0.8);
+        try testing.expect(command.payload.border.color.a > 0);
+    }
+    try testing.expectEqual(1, bands);
+    try testing.expect(band_position < first_tick_position);
+}
+
+test "a clock shows the phase of the day as an icon: sunrise in the morning, the sun by day, sunset at twilight and the moon at night" {
+    var fixture: FixtureOf(TurningUi) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const DayPhase = zui_widgets_data.DayPhase;
+    for (0..24) |hour| {
+        const time: Time = .{ .hour = @intCast(hour), .minute = 0 };
+        var dial: Dial = .{ .id = zui.Id.of("dial").indexedChild("at", hour), .time = time };
+        _ = try fixture.driver.frame(&dial, Dial.declare, &.{});
+        const frame = try fixture.driver.frame(&dial, Dial.declare, &.{});
+        const phase = DayPhase.of(time);
+        const drawn: zui.design.Icon = switch (phase) {
+            .morning => .sunrise,
+            .day => .sun,
+            .twilight => .sunset,
+            .night => .moon,
+        };
+        const symbol = frame.rectOf(dial.id.indexedChild("symbol", @intFromEnum(phase))).?;
+        var buffer: [4]u8 = undefined;
+        try testing.expect(textWithin(frame, symbol, iconContent(drawn, &buffer)) != null);
+        for ([_]zui.design.Icon{ .sunrise, .sun, .sunset, .moon }) |other| {
+            if (other == drawn) continue;
+            try testing.expect(textCommand(frame, iconContent(other, &buffer)) == null);
+        }
+        try testing.expectEqual(0, frame.diagnostics.missing_icons);
+    }
 }
 
 const ClockedTimetable = struct {

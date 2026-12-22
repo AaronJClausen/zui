@@ -73,10 +73,14 @@ asserts the same for every permutation.
 
 The tour now adds 8 fonts, the most `zui_truetype.Text` takes.
 
-Remains: the widgets' fallbacks, the calendar's arrows and the clock's
-phases (`zui_widgets`, `zui_widgets_data`); the review's glance audit
-finds four text-contrast failures once icons draw (the text field's, and
-two toast previews'), in widgets this part does not own; the approved
-review and test-card images, the test card's fonts fingerprint in its
-README and the terminal snapshots, which change where icons or the fonts
-appear; the owner's look.
+The calendar's month buttons now draw `chevron_left` and `chevron_right`
+(turned the other way right to left) and the clock's phases draw
+`sunrise`, `sun`, `sunset` and `moon`, through `Widgets.icon` (03a of
+the orchestrated run).
+
+Remains: the widgets' fallbacks (`zui_widgets`); the review's glance
+audit finds four text-contrast failures once icons draw (the text
+field's, and two toast previews'), in widgets this part does not own;
+the approved review and test-card images, the test card's fonts
+fingerprint in its README and the terminal snapshots, which change where
+icons or the fonts appear; the owner's look.
