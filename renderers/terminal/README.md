@@ -147,6 +147,9 @@ What a terminal cannot do:
   point is one cell, plus the letter spacing after it, and an invalid
   byte one cell of U+FFFD. Wide characters (CJK, most emoji) take two
   cells on screen but are measured as one.
+- **No icon font.** An icon is a private-use code point of an icon font,
+  which a terminal cannot be told to draw, so the cell holds a small
+  square, ▪, in the icon's color.
 - **Borders never overwrite glyphs.** zui draws borders after their
   children, so a border cell that already holds text keeps it.
 - **No cursor shapes.** The frame's cursor request is not applied.

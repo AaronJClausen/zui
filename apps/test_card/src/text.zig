@@ -7,12 +7,14 @@ pub const Typeface = enum {
     regular,
     bold,
     mono,
+    tabler_icons,
 
     pub fn bytes(typeface: Typeface) []const u8 {
         return switch (typeface) {
             .regular => zui_fonts.atkinson_hyperlegible_regular,
             .bold => zui_fonts.atkinson_hyperlegible_bold,
             .mono => zui_fonts.liberation_mono_regular,
+            .tabler_icons => zui_fonts.tabler_icons,
         };
     }
 };

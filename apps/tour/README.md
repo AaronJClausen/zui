@@ -11,8 +11,9 @@ a simulated harbour, in its training environment:
 const Tour = zui_tour.App(.{ .Host = zui_host.Host, .Renderer = zui_gpu_renderer.Default, .Text = zui_truetype.Text, .renderer_name = "gpu" });
 ```
 
-is an application `zui_app.run` runs. It sets its text in the three
-`zui_fonts` typefaces, laid out for the placement the renderer draws,
+is an application `zui_app.run` runs. It sets its text in `zui_fonts`'
+typefaces and draws every design's icons in its Tabler Icons subset
+(`zui_icons.tabler`), laid out for the placement the renderer draws,
 draws every color from the tokens `zui_design` resolves from zui's
 default design and the user's preferences, and offers a page only when
 the renderer draws what it needs: Sea state 9 only where it draws

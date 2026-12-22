@@ -30,6 +30,19 @@ test "tabler gives every component icon a codepoint of the subset" {
     try testing.expectEqual(zui_icons.codepoint(.x), zui_icons.tabler.codepoints.get(.close));
 }
 
+test "tabler draws the left chevron, calendar, clock and the day's phases" {
+    const drawn = [_]struct { zui.design.Icon, zui_icons.Name }{
+        .{ .chevron_left, .chevron_left },
+        .{ .calendar, .calendar },
+        .{ .clock, .clock },
+        .{ .sun, .sun },
+        .{ .moon, .moon },
+        .{ .sunrise, .sunrise },
+        .{ .sunset, .sunset },
+    };
+    for (drawn) |pair| try testing.expectEqual(zui_icons.codepoint(pair[1]), zui_icons.tabler.codepoints.get(pair[0]));
+}
+
 test "tabler resolves into tokens beside the application's font" {
     var tokens: Tokens = .{ .icon_font = 3, .icon_codepoints = zui_icons.tabler.codepoints };
     const spinner = tokens.icon(.spinner).?;

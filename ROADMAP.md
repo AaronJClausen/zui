@@ -169,7 +169,7 @@ last package has landed.
 | `16-defects:93-systemic-snapping` | `core/src/`, `core/zui_testing/`, `text/glyphs/`, `draw/` | | |
 | `11-polish:77-alignment-pass` | `core/zui_design/`, `core/zui_widgets/`, `core/zui_widgets_data/`, `apps/tour/` | `16-defects:81-stepper-glyph-centering`, `16-defects:84-mirrored-tour`, `16-defects:85-steady-snapping`, `16-defects:93-systemic-snapping` | |
 | `11-polish:95-shared-column-track` | `SPEC.md`, `core/src/`, `core/zui_widgets/`, `core/zui_appearance/`, `apps/tour/` | | |
-| `11-polish:96-icon-font-everywhere` | `apps/`, `hosts/`, `text/fonts/`, `core/zui_icons/`, `core/src/design.zig`, `examples/template/` | | |
+| `11-polish:96-icon-font-everywhere` | `apps/`, `hosts/`, `text/fonts/`, `core/zui_icons/`, `core/src/design.zig`, `examples/template/` | | in progress: every app loads the icon font and `zui.design.Icon` names the new icons; next, the widgets' fallbacks, the calendar's arrows and the clock's phases, then the owner's look |
 | `11-polish:97-hit-area-apart` | `SPEC.md`, `core/src/`, `core/zui_design/`, `core/zui_widgets/` | | |
 | `12-font-system:07-underline` | `core/src/`, `text/`, `draw/`, `renderers/terminal/`, `core/zui_widgets/` | | waiting on CI: built; core's and draw's instruction counts within 2%, and the Linux display and browser suites |
 | `11-polish:104-tour-window-material` | `apps/tour/`, `core/zui_widgets/`, `core/zui_design/`, `hosts/native/` | | waiting on the owner: built; the owner's look at the tour on Mica, in `hosts/native/` |

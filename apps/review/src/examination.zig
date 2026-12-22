@@ -3,6 +3,7 @@ const zui = @import("zui");
 const zui_app = @import("zui_app");
 const zui_design = @import("zui_design");
 const zui_glyphs = @import("zui_glyphs");
+const zui_icons = @import("zui_icons");
 const text_file = @import("text.zig");
 const catalog_file = @import("catalog.zig");
 
@@ -34,6 +35,8 @@ pub const Result = struct {
     /// Past the room of the permutation or of the examination.
     findings_dropped: u16 = 0,
     diagnostics_ok: bool = true,
+    /// Icons the permutation's frame asked for and had no font to draw.
+    missing_icons: u8 = 0,
 
     pub fn failsAudit(result: Result) bool {
         return result.finding_count != 0 or result.findings_dropped != 0;
@@ -72,7 +75,9 @@ pub fn designInFonts(design: zui.design.Design, fonts: anytype) zui.design.Desig
         .regular = fontIndex(fonts.regular),
         .strong = fontIndex(fonts.bold),
         .monospace = fontIndex(fonts.mono),
+        .icons = fontIndex(fonts.tabler_icons),
     };
+    result.icons = zui_icons.tabler;
     return result;
 }
 
@@ -141,6 +146,12 @@ pub fn Examination(comptime Reviewed: type, comptime FontSystem: type) type {
             return examination.finding_room[result.first_finding..][0..result.finding_count];
         }
 
+        pub fn missingIcons(examination: *const Self) u32 {
+            var missing: u32 = 0;
+            for (examination.results) |result| missing += result.missing_icons;
+            return missing;
+        }
+
         pub fn diagnosticsOk(examination: *const Self) bool {
             for (examination.results) |result| if (!result.diagnostics_ok) return false;
             return true;
@@ -160,6 +171,7 @@ pub fn Examination(comptime Reviewed: type, comptime FontSystem: type) type {
                 .first_finding = examination.findings_kept,
                 .findings_dropped = @intCast(@min(findings.dropped, std.math.maxInt(u16))),
                 .diagnostics_ok = frame.diagnostics.ok(),
+                .missing_icons = frame.diagnostics.missing_icons,
             };
             for (findings.slice()) |finding| {
                 if (examination.findings_kept == examination.finding_room.len) {

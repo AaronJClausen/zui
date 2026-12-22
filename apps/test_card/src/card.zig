@@ -3,6 +3,7 @@ const zui = @import("zui");
 const zui_widgets = @import("zui_widgets");
 const zui_design = @import("zui_design");
 const zui_glyphs = @import("zui_glyphs");
+const zui_icons = @import("zui_icons");
 
 const terminal_cells: [2]f32 = .{ 80, 24 };
 const cell_size: [2]f32 = .{ 8, 16 };
@@ -148,7 +149,9 @@ pub fn Card(comptime Ui: type) type {
                 .regular = fontIndex(fonts.regular),
                 .strong = fontIndex(fonts.bold),
                 .monospace = fontIndex(fonts.mono),
+                .icons = fontIndex(fonts.tabler_icons),
             };
+            design.icons = zui_icons.tabler;
             _ = zui_design.resolve(design, preferences, tokens);
         }
 

@@ -15,12 +15,12 @@ pub fn main(init: std.process.Init) !void {
 is an application `zui_app.run` runs. The card is 640×384 units, which
 is 80×24 cells of 8×16, so a terminal lays out the same card. It sets
 its text in `zui_fonts`' Atkinson Hyperlegible, its bold and Liberation
-Mono, laid out for the placement the renderer draws, and takes every
-color from the tokens `zui_design` resolves from zui's default design,
-light and compact, whatever the environment reports. It imports no
-renderer, host or font system, and compiles for `wasm32-freestanding`.
-`host_name` names the host in the `identity` region; without it, the
-host's type name does.
+Mono, and its icons in the Tabler Icons subset, laid out for the
+placement the renderer draws, and takes every color from the tokens
+`zui_design` resolves from zui's default design, light and compact,
+whatever the environment reports. It imports no renderer, host or font
+system, and compiles for `wasm32-freestanding`. `host_name` names the
+host in the `identity` region; without it, the host's type name does.
 
 ## The card
 

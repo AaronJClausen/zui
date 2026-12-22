@@ -235,6 +235,7 @@ fn expectGlanceAuditClean(comptime Catalogued: type) !void {
         }
         try testing.expectEqual(0, failing);
         try testing.expect(examination.diagnosticsOk());
+        try testing.expectEqual(0, examination.missingIcons());
     }
 }
 

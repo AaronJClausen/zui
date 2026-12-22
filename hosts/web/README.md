@@ -445,18 +445,20 @@ nothing, so a returning visitor gets what the site serves now.
 `zig build site` writes it to `zig-out/site`: the page, the scripts its
 page and worker load, the WebGL 2 backend's executor and its layout,
 `zui-tour.wasm`, which embeds the tour's fonts (2.7 MB in ReleaseSmall,
-513 KB gzipped), and the fonts' licences. The Pages workflow
-(`.github/workflows/pages.yml`) builds it in ReleaseSmall, checks it,
-and publishes it from `main`. `zig build test-site` serves that site
-without the isolation headers, as GitHub Pages does, opens it in
-headless Chromium, and reads the worker through the DevTools protocol:
-the service worker must isolate it after one reload; the tour must draw
-at least 64 colors at the canvas's size, its frames timed above 0 µs;
-idle, it must draw at most 3 frames and take at most 3 turns in 2 s on
-the Handbook, the heartbeat alone, while the display runs on; the mouse
-over the rail must show the pointer cursor the tour asks for, and
-Ctrl+PageDown draw the next screen; a click on Telemetry must start its
-producers' tasks, whose frames keep coming without input, the host never
-scheduling a turn later than their next publication; and on Inspections
-every capture's load must finish without input, the host never waiting
-for input while a task is left, and the worker sleep again.
+513 KB gzipped), and the fonts' licences, Tabler Icons' among them. The
+Pages workflow (`.github/workflows/pages.yml`) builds it in
+ReleaseSmall, checks it, and publishes it from `main`.
+`zig build test-site` serves that site without the isolation headers, as
+GitHub Pages does, opens it in headless Chromium, and reads the worker
+through the DevTools protocol: the site must ship each font's licence,
+Tabler Icons' among them, with the licence's own words; the service
+worker must isolate it after one reload; the tour must draw at least 64
+colors at the canvas's size, its frames timed above 0 µs; idle, it must
+draw at most 3 frames and take at most 3 turns in 2 s on the Handbook,
+the heartbeat alone, while the display runs on; the mouse over the rail
+must show the pointer cursor the tour asks for, and Ctrl+PageDown draw
+the next screen; a click on Telemetry must start its producers' tasks,
+whose frames keep coming without input, the host never scheduling a turn
+later than their next publication; and on Inspections every capture's
+load must finish without input, the host never waiting for input while a
+task is left, and the worker sleep again.

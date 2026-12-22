@@ -273,9 +273,10 @@ const tour_fonts = [_][]const u8{
     "AtkinsonHyperlegible-BoldItalic.ttf",
     "ComicNeue-Regular.ttf",
     "ComicNeue-Bold.ttf",
+    "TablerIcons-Subset.ttf",
 };
 
-const tour_font_licences = [_][]const u8{ "OFL.txt", "LiberationMono-LICENSE.txt", "ComicNeue-OFL.txt" };
+const tour_font_licences = [_][]const u8{ "OFL.txt", "LiberationMono-LICENSE.txt", "ComicNeue-OFL.txt", "TablerIcons-LICENSE.txt" };
 
 /// Checks that `worker`'s frames are the ones `native_frames` writes on the
 /// same ticks; the check picks `application`'s input by its name.

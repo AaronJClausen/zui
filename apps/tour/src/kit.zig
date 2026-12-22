@@ -31,6 +31,7 @@ pub fn Kit(comptime spec: Spec) type {
         pub const zui_reflect = @import("zui_reflect");
         pub const zui_async = @import("zui_async");
         pub const zui_motion = @import("zui_motion");
+        pub const zui_icons = @import("zui_icons");
         pub const port = port_feed.port;
         pub const port_feed = @import("port_feed.zig");
         pub const PortView = port_feed.PortView;
@@ -178,6 +179,41 @@ pub fn Kit(comptime spec: Spec) type {
                 .monospace = .{ .fonts = .{ .regular = mono, .strong = mono, .monospace = mono } },
                 .comic_neue = .{ .fonts = .{ .regular = fontIndex(fonts.comic_neue), .strong = fontIndex(fonts.comic_neue_bold), .monospace = mono } },
             });
+        }
+
+        pub const DesignsWithIcons = [designs.all.len]zui.design.Design;
+        pub const DesignsWithIconsByTheme = std.EnumArray(zui.Environment.Theme, DesignsWithIcons);
+
+        /// Each set of offered designs the tour may show, drawing its icons in
+        /// the tour's icon font.
+        pub const DesignSets = struct {
+            opaque_window: DesignsWithIcons,
+            on_material: DesignsWithIconsByTheme,
+            on_tinted_material: DesignsWithIconsByTheme,
+        };
+
+        pub fn designSetsIn(fonts: Fonts) DesignSets {
+            return .{
+                .opaque_window = withIcons(designs.all_designs, fonts),
+                .on_material = .init(.{
+                    .light = withIcons(designs.all_designs_on_material.get(.light), fonts),
+                    .dark = withIcons(designs.all_designs_on_material.get(.dark), fonts),
+                }),
+                .on_tinted_material = .init(.{
+                    .light = withIcons(designs.all_designs_on_tinted_material.get(.light), fonts),
+                    .dark = withIcons(designs.all_designs_on_tinted_material.get(.dark), fonts),
+                }),
+            };
+        }
+
+        fn withIcons(offered: []const zui.design.Design, fonts: Fonts) DesignsWithIcons {
+            var drawn_with_icons: DesignsWithIcons = undefined;
+            for (offered, &drawn_with_icons) |design, *with_icons| {
+                with_icons.* = design;
+                with_icons.icons = zui_icons.tabler;
+                with_icons.type.fonts.icons = fontIndex(fonts.tabler_icons);
+            }
+            return drawn_with_icons;
         }
 
         fn fontIndex(font: Ui.FontId) u32 {

@@ -225,6 +225,8 @@ pub fn Tour(comptime kit: type) type {
         started_at: zui.Instant,
         fonts: kit.Fonts,
         typefaces: zui.design.Typefaces = .initFill(null),
+        /// `appearance.designs` points into `design_sets` after `init`.
+        design_sets: kit.DesignSets = undefined,
         /// `appearance.typefaces` points at `typefaces` after `init`.
         appearance: kit.AppearanceState = kit.appearance_offered,
         /// As the host reported it, without the tour's own changes. Dark until
@@ -276,8 +278,9 @@ pub fn Tour(comptime kit: type) type {
 
         /// The tour must stay put from here on.
         pub fn init(tour: *Self, io: std.Io, started_at: zui.Instant, fonts: kit.Fonts) void {
-            tour.* = .{ .io = io, .started_at = started_at, .fonts = fonts, .screens = undefined, .typefaces = kit.typefacesOf(fonts) };
+            tour.* = .{ .io = io, .started_at = started_at, .fonts = fonts, .screens = undefined, .typefaces = kit.typefacesOf(fonts), .design_sets = kit.designSetsIn(fonts) };
             tour.appearance.typefaces = &tour.typefaces;
+            tour.appearance.designs = &tour.design_sets.opaque_window;
             tour.messages = messages_module.initIn(&tour.messages_memory);
             tour.settings.init();
             tour.port_feed.init(io, .{ .snapshot = &tour.sources.port_snapshot, .events = &tour.sources.port_events, .telemetry = &tour.sources.port_telemetry }, port_scenario_indices[0]);
@@ -376,12 +379,12 @@ pub fn Tour(comptime kit: type) type {
             const shows = tour.system_environment.system_material;
             const range = if (shows) tour.system_environment.system_material_range else null;
             tour.appearance.beneath_chrome = range;
-            const designs = if (!shows)
-                kit.designs.all_designs
+            const designs: []const zui.design.Design = if (!shows)
+                &tour.design_sets.opaque_window
             else if (range != null and isTintedTo(range.?, theme))
-                kit.designs.all_designs_on_tinted_material.get(theme)
+                tour.design_sets.on_tinted_material.getPtrConst(theme)
             else
-                kit.designs.all_designs_on_material.get(theme);
+                tour.design_sets.on_material.getPtrConst(theme);
             if (tour.appearance.designs.ptr == designs.ptr) return;
             tour.appearance.designs = designs;
             tour.appearance.resolved_design = null;

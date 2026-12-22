@@ -1,4 +1,4 @@
-import { readdir } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { extname, join, relative, sep } from "node:path";
 import { openHeadlessPage } from "./headless_page.mjs";
 
@@ -33,6 +33,13 @@ async function fail(message) {
 }
 
 const watchdog = setTimeout(() => fail(`not done after ${watchdogMilliseconds / 1000} s`), watchdogMilliseconds);
+
+const fontLicences = { "OFL.txt": "SIL OPEN FONT LICENSE", "LiberationMono-LICENSE.txt": "Red Hat", "ComicNeue-OFL.txt": "SIL OPEN FONT LICENSE", "TablerIcons-LICENSE.txt": "MIT License" };
+for (const [file, phrase] of Object.entries(fontLicences)) {
+  const shipped = served[`/fonts/${file}`];
+  if (!shipped) await fail(`the site does not ship the font licence fonts/${file}`);
+  if (!(await readFile(shipped.path, "utf8")).includes(phrase)) await fail(`fonts/${file} is not the licence it should be: it lacks "${phrase}"`);
+}
 
 try {
   page = await openHeadlessPage(chromiumPath, served, { attachWorkers: true });

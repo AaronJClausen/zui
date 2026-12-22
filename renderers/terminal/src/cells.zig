@@ -240,7 +240,7 @@ fn drawText(buffer: *CellBuffer, area: CellRect, clip: CellRect, cells_per_unit:
         if (column >= clip.right) return;
         if (!clip.contains(column, row)) continue;
         const cell = buffer.at(column, row);
-        cell.codepoint = if (isControl(glyph.codepoint)) ' ' else glyph.codepoint;
+        cell.codepoint = shownAs(glyph.codepoint);
         cell.foreground = blend(cell.background, style.color);
         cell.decoration = if (is_decorated) decorationOn(cell.background, decoration) else .none;
     }
@@ -266,6 +266,19 @@ fn decorationOn(background: zui.Color, decoration: zui.TextDecoration) CellDecor
         .strike => .strike,
     };
 }
+
+/// What a cell holds for `codepoint`: a control is a space, and a private-use
+/// codepoint, which an icon font draws and no terminal font is known to, a
+/// small square.
+fn shownAs(codepoint: u21) u21 {
+    if (isControl(codepoint)) return ' ';
+    if (codepoint >= private_use_first and codepoint <= private_use_last) return icon_stand_in;
+    return codepoint;
+}
+
+const private_use_first = 0xE000;
+const private_use_last = 0xF8FF;
+const icon_stand_in = '▪';
 
 /// A terminal acts on these instead of showing them.
 fn isControl(codepoint: u21) bool {
@@ -387,6 +400,17 @@ test "text is clipped and borders do not overwrite it" {
     try testing.expectEqualStrings("┌────────┐", rowText(&buffer, 0, &output));
     try testing.expectEqualStrings("│clipp   │", rowText(&buffer, 1, &output));
     try testing.expectEqualStrings("└────────┘", rowText(&buffer, 2, &output));
+}
+
+test "an icon font's private-use codepoints are painted as a small square" {
+    var buffer = try testBuffer(4, 1);
+    defer buffer.deinit(testing.allocator);
+    const commands = [_]TestCommand{
+        .{ .bounds = .{ .x = 0, .y = 0, .width = 32, .height = 16 }, .id = 0, .z = 0, .payload = .{ .text = .{ .content = "a\u{ea5f}\u{f8ff}\u{e000}", .style = .{}, .line = 0 } } },
+    };
+    render(&buffer, scale, &commands, &.{});
+    const codepoints = [_]u21{ 'a', '▪', '▪', '▪' };
+    for (codepoints, 0..) |codepoint, column| try testing.expectEqual(codepoint, buffer.at(@intCast(column), 0).codepoint);
 }
 
 test "control characters are painted as spaces, C1 among them" {

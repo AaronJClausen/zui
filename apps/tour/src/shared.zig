@@ -178,6 +178,7 @@ pub const Typeface = enum {
     bold_italic,
     comic_neue,
     comic_neue_bold,
+    tabler_icons,
 
     pub fn name(typeface: Typeface) []const u8 {
         return switch (typeface) {
@@ -188,6 +189,7 @@ pub const Typeface = enum {
             .bold_italic => "Atkinson Hyperlegible Bold Italic",
             .comic_neue => "Comic Neue",
             .comic_neue_bold => "Comic Neue Bold",
+            .tabler_icons => "Tabler Icons",
         };
     }
 
@@ -200,6 +202,7 @@ pub const Typeface = enum {
             .bold_italic => zui_fonts.atkinson_hyperlegible_bold_italic,
             .comic_neue => zui_fonts.comic_neue_regular,
             .comic_neue_bold => zui_fonts.comic_neue_bold,
+            .tabler_icons => zui_fonts.tabler_icons,
         };
     }
 };

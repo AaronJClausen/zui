@@ -299,6 +299,22 @@ pub fn Harness(comptime kit: type) type {
             }
         }
 
+        pub fn expectNoScreenMissesAnIcon() !void {
+            var harness: Self = .{};
+            try harness.init();
+            defer harness.deinit();
+            for (0..kit.designs.all.len) |design_index| {
+                harness.tour.appearance.chooseDesign(design_index);
+                for (kit.offered_screens) |screen| {
+                    const settled = harness.settledFrame(screen, default_window);
+                    defer harness.ui.release(settled);
+                    try testing.expectEqual(screen, harness.tour.current);
+                    try testing.expect(harness.tour.appearance.tokens.icon_font != null);
+                    try testing.expectEqual(0, settled.diagnostics.missing_icons);
+                }
+            }
+        }
+
         pub fn chooseLanguage(harness: *Self, tag: []const u8) void {
             harness.tour.chooseLanguage(tag);
             harness.ui.release(harness.frame(default_window));
@@ -474,6 +490,10 @@ pub fn printFinding(theme: zui.Environment.Theme, screen: tour.Screen, finding: 
     }
 }
 
+test "no screen of the tour misses an icon in any design, in pixels and in cells" {
+    inline for (renderers) |Renderer| try Harness(KitFor(Renderer)).expectNoScreenMissesAnIcon();
+}
+
 test "the status bar keeps its place and its readouts' width over frames of different timings, on every screen" {
     inline for (renderers) |Renderer| try Harness(KitFor(Renderer)).expectTheStatusBarStill();
 }
@@ -614,8 +634,9 @@ test "the tour's tint is nearly clear only over a material tinted to the theme i
                 harness.ui.release(harness.settledFrame(.settings, default_window));
                 const shown = chosen_theme orelse system_theme;
                 const nearly_clear = desktop == .tinted and shown == system_theme;
-                const designs = if (nearly_clear) &kit.designs.all_designs_on_tinted_material else &kit.designs.all_designs_on_material;
-                try testing.expectEqual(designs.get(shown).ptr, harness.tour.appearance.designs.ptr);
+                const design_sets = &harness.tour.design_sets;
+                const designs = if (nearly_clear) &design_sets.on_tinted_material else &design_sets.on_material;
+                try testing.expectEqual(&designs.getPtrConst(shown)[0], &harness.tour.appearance.designs[0]);
                 if (!nearly_clear) continue;
                 const range = desktop.range(system_theme).?;
                 const page = if (system_theme == .dark) range.lightest else range.darkest;

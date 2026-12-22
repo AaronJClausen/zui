@@ -86,12 +86,12 @@ fn addTourTests(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
 }
 
 fn tourModuleOptions(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, core_options: CoreOptions) std.Build.Module.CreateOptions {
-    const imports = b.allocator.alloc(std.Build.Module.Import, 17) catch @panic("out of memory");
-    for (imports[0..14], [_][]const u8{ "zui", "zui_app", "zui_widgets", "zui_widgets_data", "zui_widgets_views", "zui_reflect", "zui_async", "zui_debug", "zui_tracy", "zui_profile", "zui_motion", "zui_design", "zui_locale", "zui_appearance" }) |*import, name| {
+    const imports = b.allocator.alloc(std.Build.Module.Import, 18) catch @panic("out of memory");
+    for (imports[0..15], [_][]const u8{ "zui", "zui_app", "zui_widgets", "zui_widgets_data", "zui_widgets_views", "zui_reflect", "zui_async", "zui_debug", "zui_tracy", "zui_profile", "zui_motion", "zui_design", "zui_locale", "zui_appearance", "zui_icons" }) |*import, name| {
         import.* = .{ .name = name, .module = coreModule(b, target, optimize, core_options, name) };
     }
-    imports[14] = .{ .name = "zui_glyphs", .module = b.dependency("zui_glyphs", .{ .target = target, .optimize = optimize }).module("zui_glyphs") };
-    imports[15] = .{ .name = "zui_fonts", .module = b.dependency("zui_fonts", .{ .target = target, .optimize = optimize }).module("zui_fonts") };
-    imports[16] = .{ .name = "zui_themes", .module = b.dependency("zui_themes", core_options.on(target, optimize)).module("zui_themes") };
+    imports[15] = .{ .name = "zui_glyphs", .module = b.dependency("zui_glyphs", .{ .target = target, .optimize = optimize }).module("zui_glyphs") };
+    imports[16] = .{ .name = "zui_fonts", .module = b.dependency("zui_fonts", .{ .target = target, .optimize = optimize }).module("zui_fonts") };
+    imports[17] = .{ .name = "zui_themes", .module = b.dependency("zui_themes", core_options.on(target, optimize)).module("zui_themes") };
     return .{ .root_source_file = b.path("src/root.zig"), .target = target, .optimize = optimize, .imports = imports };
 }

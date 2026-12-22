@@ -41,7 +41,7 @@ pub const comic_neue_regular: []const u8 = @embedFile("ComicNeue-Regular.ttf");
 /// SHA-256 3e7e5fccfd7e0788f317b43312151c1bd5cf058c9697a8d83eac3939050bd61e.
 pub const comic_neue_bold: []const u8 = @embedFile("ComicNeue-Bold.ttf");
 
-/// 51 of Tabler Icons' glyphs, by Paweł Kuna, under the MIT licence
+/// 55 of Tabler Icons' glyphs, by Paweł Kuna, under the MIT licence
 /// (`TablerIcons-LICENSE.txt`): those `zui_icons.Name` lists, at the
 /// codepoints `zui_icons.codepoint` gives. Cut from `@tabler/icons-webfont`
 /// 3.52.0's `dist/fonts/tabler-icons.ttf` with

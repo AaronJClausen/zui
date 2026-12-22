@@ -53,17 +53,18 @@ zui_review: app.Badge has no `declare`; a reviewed component declares itself thr
 ```
 
 At `init`, every permutation is **examined**: declared alone on a stage
-of 560×400 units, in a context of its own measured in the review's fonts
-for a renderer that draws every optional command on the pixel grid, so
-its command hash is the same whichever renderer shows it. It is styled
-by `Config.design` resolved for its axes, given its axes' environment
-with reduced motion, and declared for three frames after three empty
-ones, so nothing an earlier permutation left in the context reaches it.
-The last frame is hashed with `zui_design.hashCommands` and audited with
-`zui_design.audit` against the tokens' page, focus color and target
-floor. A permutation's `WidgetState` is shown by `PermutationSkin`,
-which styles every part of the component in it. `App.examine(design)`
-examines them again, under another design.
+of 560×400 units, in a context of its own measured in the review's
+fonts, its design's icons in the Tabler Icons subset `zui_fonts`
+bundles, for a renderer that draws every optional command on the pixel
+grid, so its command hash is the same whichever renderer shows it. It is
+styled by `Config.design` resolved for its axes, given its axes'
+environment with reduced motion, and declared for three frames after
+three empty ones, so nothing an earlier permutation left in the context
+reaches it. The last frame is hashed with `zui_design.hashCommands` and
+audited with `zui_design.audit` against the tokens' page, focus color
+and target floor. A permutation's `WidgetState` is shown by
+`PermutationSkin`, which styles every part of the component in it.
+`App.examine(design)` examines them again, under another design.
 
 ## The keys
 

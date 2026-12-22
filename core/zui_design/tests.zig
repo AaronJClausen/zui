@@ -1494,6 +1494,7 @@ test "the factors' accent is drawn over the system's, and the system's over the 
 const lettered_icons: design.IconSet = .{ .codepoints = .init(.{
     .chevron_down = 'v',
     .chevron_right = '>',
+    .chevron_left = '<',
     .check = 0xea5e,
     .close = 'x',
     .search = '?',
@@ -1508,6 +1509,12 @@ const lettered_icons: design.IconSet = .{ .codepoints = .init(.{
     .spinner = '@',
     .plus = '+',
     .minus = '-',
+    .calendar = 'c',
+    .clock = 'k',
+    .sun = 'o',
+    .moon = 'm',
+    .sunrise = 'u',
+    .sunset = 'z',
 }) };
 
 fn harborWithIcons(font: ?u32, icons: ?design.IconSet) design.Design {

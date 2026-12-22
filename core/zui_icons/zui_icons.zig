@@ -65,6 +65,10 @@ pub const Name = enum(u21) {
     lock_open = 0xeae1,
     player_play = 0xed46,
     player_pause = 0xed45,
+    sun = 0xeb30,
+    moon = 0xeaf8,
+    sunrise = 0xef1c,
+    sunset = 0xec31,
 };
 
 /// `name`'s codepoint in `zui_fonts.tabler_icons`.
@@ -91,6 +95,7 @@ fn encoded(comptime name: Name) []const u8 {
 pub const tabler: zui.design.IconSet = .{ .codepoints = .init(.{
     .chevron_down = codepoint(.chevron_down),
     .chevron_right = codepoint(.chevron_right),
+    .chevron_left = codepoint(.chevron_left),
     .check = codepoint(.check),
     .close = codepoint(.x),
     .search = codepoint(.search),
@@ -105,6 +110,12 @@ pub const tabler: zui.design.IconSet = .{ .codepoints = .init(.{
     .spinner = codepoint(.loader_2),
     .plus = codepoint(.plus),
     .minus = codepoint(.minus),
+    .calendar = codepoint(.calendar),
+    .clock = codepoint(.clock),
+    .sun = codepoint(.sun),
+    .moon = codepoint(.moon),
+    .sunrise = codepoint(.sunrise),
+    .sunset = codepoint(.sunset),
 }) };
 
 test {

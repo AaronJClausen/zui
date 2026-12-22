@@ -3386,9 +3386,11 @@ pub fn emphasized(ui: *Ui, tokens: *const zui.design.Tokens(Ui, void), content: 
 the control. Give your design `icons = zui_icons.tabler` and the font in
 `type.fonts.icons`, and `tokens.icon(.success)` gives the font and
 codepoint of each icon a component draws, or null when the design has no
-icon font, so nothing is drawn. A design resolved at comptime with the
-font and not the icons, or the icons and not the font, fails to compile
-with a message naming it.
+icon font, so nothing is drawn. Besides the arrows, chevrons, status and
+editing icons, the subset has a calendar, a clock, a sun, a moon, a
+sunrise and a sunset. A design resolved at comptime with the font and
+not the icons, or the icons and not the font, fails to compile with a
+message naming it.
 
 `src/appearance.zig`
 

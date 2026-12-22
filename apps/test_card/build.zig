@@ -69,11 +69,11 @@ fn testsModule(b: *std.Build, root_source_file: []const u8, target: std.Build.Re
 }
 
 fn testCardModuleOptions(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, core_options: CoreOptions) std.Build.Module.CreateOptions {
-    const imports = b.allocator.alloc(std.Build.Module.Import, 6) catch @panic("out of memory");
-    for (imports[0..4], [_][]const u8{ "zui", "zui_app", "zui_widgets", "zui_design" }) |*import, name| {
+    const imports = b.allocator.alloc(std.Build.Module.Import, 7) catch @panic("out of memory");
+    for (imports[0..5], [_][]const u8{ "zui", "zui_app", "zui_widgets", "zui_design", "zui_icons" }) |*import, name| {
         import.* = .{ .name = name, .module = coreModule(b, target, optimize, core_options, name) };
     }
-    imports[4] = .{ .name = "zui_glyphs", .module = b.dependency("zui_glyphs", .{ .target = target, .optimize = optimize }).module("zui_glyphs") };
-    imports[5] = .{ .name = "zui_fonts", .module = b.dependency("zui_fonts", .{ .target = target, .optimize = optimize }).module("zui_fonts") };
+    imports[5] = .{ .name = "zui_glyphs", .module = b.dependency("zui_glyphs", .{ .target = target, .optimize = optimize }).module("zui_glyphs") };
+    imports[6] = .{ .name = "zui_fonts", .module = b.dependency("zui_fonts", .{ .target = target, .optimize = optimize }).module("zui_fonts") };
     return .{ .root_source_file = b.path("src/root.zig"), .target = target, .optimize = optimize, .imports = imports };
 }

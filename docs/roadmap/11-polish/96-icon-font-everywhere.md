@@ -14,7 +14,7 @@ and gains the symbols the widgets improvise today.
   which no target of the tour loads", the breadcrumbs', dropdown's and
   disclosure's chevrons fall back to "›", "v" and ">", and a check, an
   alert or an application's icon is not drawn, counted in
-  `Diagnostics.missing_icons` (`core/src/context.zig:189`); the same for
+  `Diagnostics.missing_icons` (`core/src/context.zig:192`); the same for
   menus' checks, toasts' and banners' tone icons, the sort arrows and
   the tree's chevrons.
 - `zui.design.Icon` has no left chevron, calendar or clock, and the
@@ -44,11 +44,39 @@ and gains the symbols the widgets improvise today.
 - [ ] `Diagnostics.missing_icons` is 0 on every tour screen and every
   review permutation, on the native and web targets
 - [ ] the clock's phases and the calendar's arrows are icons
-- [ ] the site ships Tabler's licence, checked by `test-site`
+- [x] the site ships Tabler's licence, checked by `test-site`
 - [ ] the owner's look at the tour and the review with icons
 
 **Waits for** nothing.
 
 **Spec.** §18.6, §19.2.
 
-**Status.** Not started.
+**Status.** In progress: part 1 built; the widgets' part is not.
+
+Built: the subset was cut again from `@tabler/icons-webfont` 3.52.0 (its
+51 glyphs' outlines and metrics compared equal to the old subset's, and
+the pinned glyph index of `chevron_down` is unchanged) with four glyphs
+more, `sun`, `moon`, `sunrise` and `sunset`; the chevron left, calendar
+and clock were in it already, unnamed by the design. `zui.design.Icon`
+names `chevron_left`, `calendar`, `clock`, `sun`, `moon`, `sunrise` and
+`sunset`, `zui_icons.tabler` gives each its codepoint. The tour, the
+review and the test card each add `tabler_icons` to their `Typeface` and
+set their designs' `icons` and `type.fonts.icons` (the tour at run time,
+on a copy of each offered design, since the font's index is known only
+once the fonts are added); on the web the site's page and `tour_fonts`
+carry the font, and `test-site` fails when the site lacks any font's
+licence, Tabler's with its words. The terminal paints an icon's
+private-use codepoint as a small square. `Diagnostics.missing_icons` is
+0 on every screen of the tour in every design
+(`no screen of the tour misses an icon`), and the review's glance walk
+asserts the same for every permutation.
+
+The tour now adds 8 fonts, the most `zui_truetype.Text` takes.
+
+Remains: the widgets' fallbacks, the calendar's arrows and the clock's
+phases (`zui_widgets`, `zui_widgets_data`); the review's glance audit
+finds four text-contrast failures once icons draw (the text field's, and
+two toast previews'), in widgets this part does not own; the approved
+review and test-card images, the test card's fonts fingerprint in its
+README and the terminal snapshots, which change where icons or the fonts
+appear; the owner's look.

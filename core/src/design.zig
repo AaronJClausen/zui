@@ -242,6 +242,7 @@ pub const SpacingTable = struct {
 pub const Icon = enum {
     chevron_down,
     chevron_right,
+    chevron_left,
     check,
     close,
     search,
@@ -256,6 +257,12 @@ pub const Icon = enum {
     spinner,
     plus,
     minus,
+    calendar,
+    clock,
+    sun,
+    moon,
+    sunrise,
+    sunset,
 };
 
 /// Each `Icon`'s codepoint in the font a design names in
