@@ -127,11 +127,11 @@ fn emit(comptime Ui: type, ui: *Ui, frame: *Ui.Frame, comptime walk: Walk) void 
         .on_screen = if (Ui.keeps_exit_ghosts) ui.expectedOnScreen() else {},
         .drawn_corner_radii = if (Ui.nests_corners) &frame.drawn_corner_radii else {},
         .kept_ring = &ui.emit_kept_ring,
-        .contexts = &ui.emit_contexts,
+        .contexts = &ui.memory.emit_contexts,
     };
 
     const viewport: style.Rect = .{ .width = frame.params.viewport[0], .height = frame.params.viewport[1] };
-    const levels = &ui.emit_levels;
+    const levels = &ui.memory.emit_levels;
     levels[0] = .{
         .element = Ui.root_index,
         .subtree_end = @intCast(frame.element_count),

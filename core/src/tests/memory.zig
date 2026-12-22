@@ -4,6 +4,11 @@ const support = @import("support.zig");
 
 const testing = std.testing;
 
+test "a context stays small beside the page its declarations' stack slots alias" {
+    if (@sizeOf(usize) != 8) return error.SkipZigTest;
+    try testing.expect(@sizeOf(zui.Context(.{ .Text = support.FixedMetricsText })) <= 1024);
+}
+
 test "init makes exactly one allocation, of required_bytes" {
     var text_contract: support.FixedMetricsText = .{};
 

@@ -996,6 +996,11 @@ pub fn Context(comptime config: Config) type {
             exit_ghosts: ExitGhosts,
             stream_input: StreamInputMemory,
             input_queries: AskedInputQueries,
+            // Scratch for the emission pass. In `Context`, its kilobytes put
+            // the fields every declaration reads a page away from the stack
+            // that declaration writes, and the loads waited on those writes.
+            emit_levels: [max_depth + 1]emission.EmitLevel(Index, draws_transforms, keeps_exit_ghosts),
+            emit_contexts: [max_depth + 1]emission.OpenContext(draws_transforms),
         };
 
         /// The distinct ids an input query asked about this frame, bar those
@@ -1046,9 +1051,6 @@ pub fn Context(comptime config: Config) type {
         depth: u32 = 0,
         dropped_depth: u32 = 0,
 
-        /// Scratch for the emission pass, kept here so frames stay plain data.
-        emit_levels: [max_depth + 1]emission.EmitLevel(Index, draws_transforms, keeps_exit_ghosts) = undefined,
-        emit_contexts: [max_depth + 1]emission.OpenContext(draws_transforms) = undefined,
         /// The effects whose transform made each space, so a floating
         /// element its context moves can begin its ancestors' transforms
         /// again where it lands.
