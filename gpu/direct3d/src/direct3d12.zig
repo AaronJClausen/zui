@@ -43,15 +43,21 @@ pub const Direct3D12 = struct {
     pub const zui_surfaces: zui.SurfaceKinds = .initMany(&.{ .offscreen, .win32 });
 
     pub const zui_sharing: zui_gpu.SharingKinds = .initOne(.within_device);
+    pub const zui_tenancy: zui_gpu.TenancyKinds = .initOne(.adopt);
 
     gpa: ?Allocator = null,
     device_state: enum { stopped, running, lost } = .stopped,
     library: ?d3d12.Library = null,
     window_library: ?d3d12.WindowLibrary = null,
     factory: ?*d3d12.Factory6 = null,
+    adapter: ?*d3d12.Adapter3 = null,
     device: ?*d3d12.Device = null,
     info_queue: ?*d3d12.InfoQueue = null,
+    /// The program made the device, and clears its messages itself.
+    is_adopted: bool = false,
+    messages_read: u64 = 0,
     queue: ?*d3d12.CommandQueue = null,
+    queue_priority: zui_gpu.QueuePriority = .normal,
     /// Null unless sharing.
     producer_queue: ?*d3d12.CommandQueue = null,
     shared_fences: Table(.fence, FenceObject) = .{},
@@ -80,6 +86,10 @@ pub const Direct3D12 = struct {
     adapter_name: [128 * 3]u8 = undefined,
     adapter_name_len: usize = 0,
     message: Message = .{},
+    /// What an adopted device lacks, by Direct3D's name for it.
+    missing: ?[]const u8 = null,
+    memory: zui_gpu.DeviceMemory = .{},
+    memory_bytes_at_start: u64 = 0,
 
     const FenceObject = struct {
         fence: *d3d12.Fence,
@@ -133,6 +143,8 @@ pub const Direct3D12 = struct {
 
     const TrackedResource = struct {
         resource: *d3d12.Resource,
+        /// 0 of a window's buffer, which is the system's.
+        allocated_bytes: u64 = 0,
         state: d3d12.ResourceStates = resource_state.common,
         written_since_barrier: bool = false,
         last_use: u64 = 0,
@@ -197,6 +209,7 @@ pub const Direct3D12 = struct {
 
     const Retired = struct {
         object: *d3d12.Unknown,
+        allocated_bytes: u64,
         last_use: u64,
     };
 
@@ -243,9 +256,10 @@ pub const Direct3D12 = struct {
     };
 
     /// Falls back to WARP where no adapter makes a device at feature
-    /// level 11_0. Validation uses the debug layer only where installed.
+    /// level 11_0. Validation uses the debug layer only where installed,
+    /// and on an adopted device only where the program enabled it.
     pub fn zuiStart(self: *Self, gpa: Allocator, options: *const zui_gpu.StartOptions) zui_gpu.StartError!void {
-        self.* = .{ .capacities = options.capacities };
+        self.* = .{ .capacities = options.capacities, .memory = .{ .limit_bytes = options.memory_budget_bytes } };
         if (!d3d12.is_windows) {
             self.message.set("Direct3D 12 is Windows' own", .{});
             return error.DriverMissing;
@@ -253,6 +267,7 @@ pub const Direct3D12 = struct {
             self.gpa = gpa;
             errdefer self.release();
             try self.startOnWindows(gpa, options);
+            self.memory_bytes_at_start = self.memory.held_bytes;
             self.device_state = .running;
         }
     }
@@ -266,21 +281,53 @@ pub const Direct3D12 = struct {
             }
             return error.DriverMissing;
         };
-        if (options.validation) self.enableDebugLayer();
-        try self.makeDevice(options.power, options.validation);
+        if (options.adopt) |adopted| {
+            try self.adoptDevice(adopted);
+        } else {
+            if (options.validation) self.enableDebugLayer();
+            try self.makeFactory(options.validation);
+            try self.makeDevice(options.power);
+        }
         if (options.validation) {
             var info_queue: ?*d3d12.InfoQueue = null;
-            if (d3d12.succeeded(self.device.?.queryInfoQueue(&info_queue))) self.info_queue = info_queue;
+            if (d3d12.succeeded(self.device.?.queryInfoQueue(&info_queue))) {
+                self.info_queue = info_queue;
+                if (self.is_adopted) self.messages_read = info_queue.?.storedCount();
+            }
         }
         const shares = options.sharing.contains(.within_device);
         try self.reserveTables(gpa, shares);
-        try self.makeQueue();
+        try self.makeQueue(options.queue_priority);
         if (shares) try self.startCheck(self.device.?.createCommandQueue(.{}, &self.producer_queue), "making the producers' command queue");
         try self.makeRootSignature();
         try self.makeDescriptorHeaps();
         try self.makeStagingBuffers();
     }
 
+    fn adoptDevice(self: *Self, adopted: zui.AdoptedDevice) zui_gpu.StartError!void {
+        const device: *d3d12.Device = switch (adopted) {
+            .direct3d12 => |given| @ptrFromInt(@as(usize, @intCast(given.device))),
+            else => {
+                self.message.set("a {t} device is not one Direct3D 12 draws on", .{adopted});
+                return error.CannotAdopt;
+            },
+        };
+        device.addReference();
+        self.device = device;
+        self.is_adopted = true;
+        if (!device.supportsFeatureLevel(d3d12.feature_level_11_0)) {
+            self.missing = "D3D_FEATURE_LEVEL_11_0";
+            self.message.set("the program's Direct3D 12 device has no D3D_FEATURE_LEVEL_11_0", .{});
+            return error.FeatureMissing;
+        }
+        try self.makeFactory(false);
+        var adapter: ?*d3d12.Adapter1 = null;
+        if (!d3d12.succeeded(self.factory.?.enumAdapterByLuid(device.adapterLuid(), &adapter))) return;
+        defer d3d12.release(adapter.?);
+        if (adapter.?.description()) |description| self.keepAdapter(adapter.?, &description);
+    }
+
+    /// Enabling it removes every device the process already has.
     fn enableDebugLayer(self: *Self) void {
         var debug: ?*d3d12.Debug = null;
         if (!d3d12.succeeded(self.library.?.getDebugInterface(&d3d12.Debug.iid, @ptrCast(&debug)))) return;
@@ -288,7 +335,7 @@ pub const Direct3D12 = struct {
         d3d12.release(debug.?);
     }
 
-    fn makeDevice(self: *Self, power: zui_gpu.PowerPreference, debug_layer_requested: bool) zui_gpu.StartError!void {
+    fn makeFactory(self: *Self, debug_layer_requested: bool) zui_gpu.StartError!void {
         const library = &self.library.?;
         var factory: ?*d3d12.Factory6 = null;
         var result = library.createFactory2(if (debug_layer_requested) d3d12.create_factory_debug else 0, &d3d12.Factory6.iid, @ptrCast(&factory));
@@ -298,6 +345,10 @@ pub const Direct3D12 = struct {
             return error.DriverMissing;
         }
         self.factory = factory;
+    }
+
+    fn makeDevice(self: *Self, power: zui_gpu.PowerPreference) zui_gpu.StartError!void {
+        const factory = self.factory;
         if (!d3d12.environmentIs(forced_adapter_variable, "warp")) {
             const preference: d3d12.GpuPreference = switch (power) {
                 .default => .unspecified,
@@ -329,8 +380,13 @@ pub const Direct3D12 = struct {
         var device: ?*d3d12.Device = null;
         if (!d3d12.succeeded(self.library.?.createDevice(adapter, d3d12.feature_level_11_0, &d3d12.Device.iid, @ptrCast(&device)))) return false;
         self.device = device;
-        self.adapter_name_len = std.unicode.utf16LeToUtf8(&self.adapter_name, std.mem.sliceTo(&description.Description, 0)) catch 0;
+        self.keepAdapter(adapter, description);
         return true;
+    }
+
+    fn keepAdapter(self: *Self, adapter: *d3d12.Adapter1, description: *const d3d12.AdapterDesc1) void {
+        self.adapter = adapter.queryAdapter3();
+        self.adapter_name_len = std.unicode.utf16LeToUtf8(&self.adapter_name, std.mem.sliceTo(&description.Description, 0)) catch 0;
     }
 
     fn reserveTables(self: *Self, gpa: Allocator, shares: bool) Allocator.Error!void {
@@ -345,13 +401,15 @@ pub const Direct3D12 = struct {
         self.retired = try gpa.alloc(Retired, @as(usize, capacities.textures) + capacities.buffers + self.shared_fences.entries.len + @as(usize, capacities.swapchains) * (window_buffer_count + 1) + 1);
     }
 
-    fn makeQueue(self: *Self) zui_gpu.StartError!void {
+    fn makeQueue(self: *Self, priority: zui_gpu.QueuePriority) zui_gpu.StartError!void {
         const device = self.device.?;
-        try self.startCheck(device.createCommandQueue(.{}, &self.queue), "making the command queue");
+        if (priority == .high and d3d12.succeeded(device.createCommandQueue(.{ .Priority = d3d12.command_queue_priority_high }, &self.queue))) {
+            self.queue_priority = .high;
+        } else try self.startCheck(device.createCommandQueue(.{}, &self.queue), "making the command queue");
         try self.startCheck(device.createFence(&self.fence), "making the fence");
         self.fence_event = d3d12.Event.create() orelse return error.OutOfMemory;
-        for (self.frames) |*frame| try self.startCheck(device.createCommandAllocator(&frame.allocator), "making a command allocator");
-        try self.startCheck(device.createCommandList(self.frames[0].allocator.?, &self.command_list), "making the command list");
+        for (self.frames) |*frame| try self.startCheck(device.createCommandAllocator(.direct, &frame.allocator), "making a command allocator");
+        try self.startCheck(device.createCommandList(.direct, self.frames[0].allocator.?, &self.command_list), "making the command list");
         try self.startCheck(self.command_list.?.close(), "closing the command list");
     }
 
@@ -413,17 +471,18 @@ pub const Direct3D12 = struct {
     }
 
     fn makeStagingBuffers(self: *Self) zui_gpu.StartError!void {
-        const device = self.device.?;
         self.slot_bytes = std.mem.alignForward(u64, @max(self.capacities.staging_bytes, widest_row_pitch), placement_alignment);
         self.upload = try self.makeMappedBuffer(.upload, self.slot_bytes * self.frames.len, resource_state.generic_read, .{ .Begin = 0, .End = 0 });
         self.readback = try self.makeMappedBuffer(.readback, self.slot_bytes, resource_state.copy_dest, null);
-        try self.startCheck(device.createCommittedResource(.default, .buffer(zui_gpu.max_uniform_range), resource_state.common, &self.unbound_uniforms), "making the unbound uniforms");
+        var allocated_bytes: u64 = 0;
+        try self.startCheck(self.commitResource(.default, .buffer(zui_gpu.max_uniform_range), resource_state.common, .buffers, &self.unbound_uniforms, &allocated_bytes), "making the unbound uniforms");
         self.unbound_uniforms_address = self.unbound_uniforms.?.gpuAddress();
     }
 
     fn makeMappedBuffer(self: *Self, heap: d3d12.HeapType, size: u64, initial_state: d3d12.ResourceStates, read: ?d3d12.Range) zui_gpu.StartError!MappedBuffer {
         var resource: ?*d3d12.Resource = null;
-        try self.startCheck(self.device.?.createCommittedResource(heap, .buffer(size), initial_state, &resource), "making a staging buffer");
+        var allocated_bytes: u64 = 0;
+        try self.startCheck(self.commitResource(heap, .buffer(size), initial_state, .staging_bytes, &resource, &allocated_bytes), "making a staging buffer");
         var bytes: ?[*]u8 = null;
         const result = resource.?.map(read, &bytes);
         if (!d3d12.succeeded(result)) {
@@ -431,6 +490,19 @@ pub const Direct3D12 = struct {
             try self.startCheck(result, "mapping a staging buffer");
         }
         return .{ .resource = resource.?, .bytes = bytes.? };
+    }
+
+    /// `allocated_bytes` is what the resource counts for, given back when it
+    /// is released; past the memory budget, `E_OUTOFMEMORY`.
+    fn commitResource(self: *Self, heap: d3d12.HeapType, desc: d3d12.ResourceDesc, initial_state: d3d12.ResourceStates, capacity: zui_gpu.Capacity, resource: *?*d3d12.Resource, allocated_bytes: *u64) d3d12.HRESULT {
+        const size = self.device.?.allocationSize(desc) orelse 0;
+        self.memory.take(size, capacity) catch {
+            self.message.set("{d} bytes more for {t} would pass the budget of {d}", .{ size, capacity, self.memory.limit_bytes.? });
+            return d3d12.E_OUTOFMEMORY;
+        };
+        const result = self.device.?.createCommittedResource(heap, desc, initial_state, resource);
+        if (d3d12.succeeded(result)) allocated_bytes.* = size else self.memory.give(size);
+        return result;
     }
 
     fn startCheck(self: *Self, result: d3d12.HRESULT, comptime what: []const u8) zui_gpu.StartError!void {
@@ -445,11 +517,13 @@ pub const Direct3D12 = struct {
         self.release();
     }
 
-    /// The message is kept so a failed start says why.
+    /// What a failed start said of why is kept.
     fn release(self: *Self) void {
         defer {
             const message = self.message;
-            self.* = .{ .message = message };
+            const missing = self.missing;
+            const over_budget = self.memory.over_budget;
+            self.* = .{ .message = message, .missing = missing, .memory = .{ .over_budget = over_budget } };
         }
         const gpa = self.gpa orelse return;
         if (self.recording != null) {
@@ -481,6 +555,7 @@ pub const Direct3D12 = struct {
         if (self.queue) |queue| d3d12.release(queue);
         if (self.info_queue) |info_queue| d3d12.release(info_queue);
         if (self.device) |device| d3d12.release(device);
+        if (self.adapter) |adapter| d3d12.release(adapter);
         if (self.factory) |factory| d3d12.release(factory);
         if (self.window_library) |*library| library.unload();
         if (self.library) |*library| library.unload();
@@ -504,7 +579,8 @@ pub const Direct3D12 = struct {
         const info_queue = self.info_queue orelse return 0;
         var storage: [4096]u8 align(@alignOf(d3d12.Message)) = undefined;
         var errors: u64 = 0;
-        for (0..info_queue.storedCount()) |index| {
+        const stored = info_queue.storedCount();
+        for (@min(self.messages_read, stored)..stored) |index| {
             const message = info_queue.message(index, &storage) orelse continue;
             if (message.Severity <= d3d12.message_severity_error) errors += 1;
         }
@@ -522,7 +598,16 @@ pub const Direct3D12 = struct {
             .output_formats = .initFull(),
             .read_back = true,
             .sharing = if (self.producer_queue != null) .initOne(.within_device) else .initEmpty(),
+            .queue_priority = self.queue_priority,
+            .device_memory_bytes = self.memory_bytes_at_start,
         };
+    }
+
+    pub fn zuiDeviceReport(self: *Self) zui_gpu.DeviceReport {
+        if (self.adapter) |adapter| if (self.memory.takeReading(zui_gpu.monotonicMilliseconds())) {
+            self.memory.system_budget_bytes = adapter.localMemoryBudget();
+        };
+        return .{ .missing = self.missing, .over_budget = self.memory.over_budget, .memory = self.memory.report() };
     }
 
     pub fn zuiCreateFence(self: *Self, fence: zui_gpu.Fence) zui_gpu.ResourceError!void {
@@ -536,7 +621,7 @@ pub const Direct3D12 = struct {
 
     pub fn zuiDestroyFence(self: *Self, fence: zui_gpu.Fence) void {
         const held = self.shared_fences.remove(fence).foundOr(refuse);
-        self.retireObject(d3d12.Unknown.of(held.fence), held.last_use);
+        self.retireObject(d3d12.Unknown.of(held.fence), held.last_use, 0);
     }
 
     pub fn zuiFenceCompleted(self: *Self, fence: zui_gpu.Fence) u64 {
@@ -607,18 +692,19 @@ pub const Direct3D12 = struct {
         try self.expectRunning();
         const slot = self.textures.vacantSlot(texture).foundOr(refuse);
         if (!self.zuiCapabilities().allows(description)) return error.Unsupported;
-        slot.* = try self.makeTexture(description, @intFromEnum(texture));
+        slot.* = try self.makeTexture(description, @intFromEnum(texture), .textures);
     }
 
-    fn makeTexture(self: *Self, description: zui_gpu.TextureDescription, descriptor: u32) zui_gpu.ResourceError!TextureObject {
+    fn makeTexture(self: *Self, description: zui_gpu.TextureDescription, descriptor: u32, capacity: zui_gpu.Capacity) zui_gpu.ResourceError!TextureObject {
         const device = self.device.?;
         const is_drawn_into = description.uses.contains(.render_target) or description.uses.contains(.drawn_into);
         const flags: u32 = if (is_drawn_into) d3d12.resource_flag_allow_render_target else 0;
         var resource: ?*d3d12.Resource = null;
-        try self.resourceCheck(device.createCommittedResource(.default, .texture(description.size, dxgiFormat(description.format), flags), resource_state.common, &resource));
+        var allocated_bytes: u64 = 0;
+        try self.resourceCheck(self.commitResource(.default, .texture(description.size, dxgiFormat(description.format), flags), resource_state.common, capacity, &resource, &allocated_bytes));
         if (description.uses.contains(.sampled)) device.createShaderResourceView(resource.?, null, self.heaps.view(descriptor));
         if (description.uses.contains(.render_target)) device.createRenderTargetView(resource.?, self.heaps.renderTarget(descriptor));
-        return .{ .description = description, .tracked = .{ .resource = resource.? }, .descriptor = descriptor };
+        return .{ .description = description, .tracked = .{ .resource = resource.?, .allocated_bytes = allocated_bytes }, .descriptor = descriptor };
     }
 
     fn resourceCheck(self: *Self, result: d3d12.HRESULT) zui_gpu.ResourceError!void {
@@ -680,8 +766,9 @@ pub const Direct3D12 = struct {
             .uniforms => std.mem.alignForward(u64, description.size, zui_gpu.uniform_alignment) + zui_gpu.max_uniform_range,
         };
         var resource: ?*d3d12.Resource = null;
-        try self.resourceCheck(self.device.?.createCommittedResource(.default, .buffer(size), resource_state.common, &resource));
-        slot.* = .{ .description = description, .tracked = .{ .resource = resource.? }, .address = resource.?.gpuAddress() };
+        var allocated_bytes: u64 = 0;
+        try self.resourceCheck(self.commitResource(.default, .buffer(size), resource_state.common, .buffers, &resource, &allocated_bytes));
+        slot.* = .{ .description = description, .tracked = .{ .resource = resource.?, .allocated_bytes = allocated_bytes }, .address = resource.?.gpuAddress() };
     }
 
     pub fn zuiWriteBuffer(self: *Self, buffer: Buffer, offset: u32, bytes: []const u8) zui_gpu.WriteError!void {
@@ -738,7 +825,7 @@ pub const Direct3D12 = struct {
             self.message.set("a swapchain of {d} × {d} is past the largest texture", .{ description.size[0], description.size[1] });
             return error.SurfaceUnsupported;
         }
-        return self.makeTexture(texture, self.firstSwapchainDescriptor(index)) catch |err| switch (err) {
+        return self.makeTexture(texture, self.firstSwapchainDescriptor(index), .swapchains) catch |err| switch (err) {
             error.Unsupported => error.SurfaceUnsupported,
             error.OutOfMemory => error.OutOfMemory,
             error.DeviceLost => error.DeviceLost,
@@ -879,7 +966,7 @@ pub const Direct3D12 = struct {
                     last_use = @max(last_use, buffer.last_use);
                     self.retire(buffer);
                 };
-                self.retireObject(d3d12.Unknown.of(window.swapchain.?), last_use);
+                self.retireObject(d3d12.Unknown.of(window.swapchain.?), last_use, 0);
             },
         }
     }
@@ -1145,28 +1232,32 @@ pub const Direct3D12 = struct {
     }
 
     fn retire(self: *Self, tracked: TrackedResource) void {
-        self.retireObject(d3d12.Unknown.of(tracked.resource), tracked.last_use);
+        self.retireObject(d3d12.Unknown.of(tracked.resource), tracked.last_use, tracked.allocated_bytes);
     }
 
-    fn retireObject(self: *Self, object: *d3d12.Unknown, last_use: u64) void {
-        if (self.device_state != .running or last_use <= self.fence.?.completedValue()) {
-            d3d12.release(object);
-            return;
-        }
-        if (self.retired_count == self.retired.len) self.drainRetired();
-        if (self.device_state != .running) {
-            d3d12.release(object);
-            return;
-        }
-        self.retired[self.retired_count] = .{ .object = object, .last_use = last_use };
+    fn retireObject(self: *Self, object: *d3d12.Unknown, last_use: u64, allocated_bytes: u64) void {
+        const retired: Retired = .{ .object = object, .allocated_bytes = allocated_bytes, .last_use = last_use };
+        if (self.device_state != .running or last_use <= self.fence.?.completedValue()) return self.releaseRetired(retired);
+        if (self.retired_count == self.retired.len) self.makeRoomInRetired();
+        if (self.device_state != .running) return self.releaseRetired(retired);
+        self.retired[self.retired_count] = retired;
         self.retired_count += 1;
     }
 
-    fn drainRetired(self: *Self) void {
-        if (self.recording != null) self.submit() catch {};
-        if (self.device_state == .running) self.waitFor(self.last_signaled) catch {};
-        for (self.retired[0..self.retired_count]) |retired| d3d12.release(retired.object);
-        self.retired_count = 0;
+    fn releaseRetired(self: *Self, retired: Retired) void {
+        d3d12.release(retired.object);
+        self.memory.give(retired.allocated_bytes);
+    }
+
+    /// Waits for the oldest only where none has finished.
+    fn makeRoomInRetired(self: *Self) void {
+        self.releaseFinishedRetired();
+        if (self.retired_count < self.retired.len) return;
+        var oldest: u64 = std.math.maxInt(u64);
+        for (self.retired) |retired| oldest = @min(oldest, retired.last_use);
+        if (oldest > self.last_signaled) self.submit() catch return;
+        self.waitFor(oldest) catch return;
+        self.releaseFinishedRetired();
     }
 
     fn releaseFinishedRetired(self: *Self) void {
@@ -1174,7 +1265,7 @@ pub const Direct3D12 = struct {
         var kept: usize = 0;
         for (self.retired[0..self.retired_count]) |retired| {
             if (retired.last_use <= completed) {
-                d3d12.release(retired.object);
+                self.releaseRetired(retired);
             } else {
                 self.retired[kept] = retired;
                 kept += 1;
@@ -1201,11 +1292,12 @@ pub const Direct3D12 = struct {
     fn appendDriverMessages(self: *Self) void {
         const info_queue = self.info_queue orelse return;
         var storage: [4096]u8 align(@alignOf(d3d12.Message)) = undefined;
-        for (0..info_queue.storedCount()) |index| {
+        const stored = info_queue.storedCount();
+        for (@min(self.messages_read, stored)..stored) |index| {
             const message = info_queue.message(index, &storage) orelse continue;
             self.message.append("\n{s}", .{std.mem.trimEnd(u8, message.pDescription[0..message.DescriptionByteLength], "\x00")});
         }
-        info_queue.clear();
+        if (self.is_adopted) self.messages_read = stored else info_queue.clear();
     }
 
     fn expectRunning(self: *Self) error{DeviceLost}!void {

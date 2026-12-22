@@ -4,6 +4,8 @@ const zui_gpu = @import("zui_gpu");
 const zui_draw = @import("zui_draw");
 const test_support = @import("zui_gpu_test_support");
 const Direct3D12 = @import("direct3d12.zig").Direct3D12;
+const ProgramDevice = @import("program_device.zig").ProgramDevice;
+const d3d12 = @import("d3d12.zig");
 
 const testing = std.testing;
 const pipelines = zui_gpu.pipelines;
@@ -90,6 +92,97 @@ test "a swapchain for a window that is no window is lost, and one for a surface 
     try testing.expectEqualStrings("a web surface is not one Direct3D 12 presents to", backend.failureMessage());
     try backend.zuiCreateSwapchain(swapchain, offscreen, .of(offscreen));
     backend.zuiDestroySwapchain(swapchain);
+}
+
+test "a program's device is drawn on without a debug layer error, keeps its name and memory in the report, and is left to the program" {
+    var program: ProgramDevice = .{};
+    try program.init(testing.io, .{ .debug_layer = true });
+    defer program.deinit();
+    var backend: Direct3D12 = .{};
+    try backend.zuiStart(testing.allocator, &.{ .capacities = capacities, .adopt = program.adopted(), .validation = true, .sharing = .initOne(.within_device) });
+    const capabilities = backend.zuiCapabilities();
+    try testing.expect(capabilities.adapter.len != 0);
+    try testing.expectEqual(zui_gpu.QueuePriority.high, capabilities.queue_priority);
+    try testing.expect(capabilities.device_memory_bytes > capacities.staging_bytes);
+    try backend.zuiCreateSwapchain(@enumFromInt(0), offscreen, .of(offscreen));
+    const memory = backend.zuiDeviceReport().memory;
+    try testing.expect(memory.held_bytes > capabilities.device_memory_bytes);
+    try testing.expect(memory.system_budget_bytes.? > memory.held_bytes);
+    try backend.zuiExecute(&.{.{ .target = .{ .swapchain = @enumFromInt(0) }, .load = .{ .clear = .{ 1, 1, 1, 1 } } }});
+    var read: [4]u8 = undefined;
+    try backend.readSwapchain(@enumFromInt(0), .{ .width = 1, .height = 1 }, &read);
+    try testing.expectEqual([4]u8{ 255, 255, 255, 255 }, read);
+    try expectNoValidationErrors(&backend);
+    backend.zuiStop();
+    try testing.expect(d3d12.succeeded(program.device.?.removedReason()));
+}
+
+const DeviceBelowGraphicsLevel = struct {
+    device: d3d12.Device,
+    references: i32 = 0,
+
+    const VTable = @typeInfo(@FieldType(d3d12.Device, "vtable")).pointer.child;
+    const vtable: VTable = made: {
+        var table: VTable = undefined;
+        table.AddRef = addReference;
+        table.Release = release;
+        table.CheckFeatureSupport = checkFeatureSupport;
+        break :made table;
+    };
+
+    fn addReference(device: *d3d12.Device) callconv(d3d12.winapi) u32 {
+        const self: *DeviceBelowGraphicsLevel = @fieldParentPtr("device", device);
+        self.references += 1;
+        return 1;
+    }
+
+    fn release(device: *d3d12.Device) callconv(d3d12.winapi) u32 {
+        const self: *DeviceBelowGraphicsLevel = @fieldParentPtr("device", device);
+        self.references -= 1;
+        return 1;
+    }
+
+    fn checkFeatureSupport(_: *d3d12.Device, _: i32, _: *anyopaque, _: u32) callconv(d3d12.winapi) d3d12.HRESULT {
+        const invalid_argument: u32 = 0x80070057;
+        return @bitCast(invalid_argument);
+    }
+};
+
+test "a program's device below feature level 11_0 is refused, naming the level, and released" {
+    if (!d3d12.is_windows) return error.SkipZigTest;
+    var given: DeviceBelowGraphicsLevel = .{ .device = .{ .vtable = &DeviceBelowGraphicsLevel.vtable } };
+    var gpu: zui_gpu.Gpu(.{Direct3D12}) = .{};
+    try testing.expectError(error.NoBackendStarted, gpu.start(testing.allocator, .{ .start = .{ .adopt = .{ .direct3d12 = .{ .device = @intFromPtr(&given.device) } } } }));
+    try testing.expectEqual(zui_gpu.Outcome{ .failed = error.FeatureMissing }, gpu.report().attempts[0].outcome);
+    try testing.expectEqualStrings("D3D_FEATURE_LEVEL_11_0", gpu.diagnostics.missing.?);
+    try testing.expectEqual(0, given.references);
+}
+
+test "a memory budget bounds the start and each texture, naming what did not fit" {
+    try skipWithoutAdapter();
+    try expectMemoryBudgetKept();
+}
+
+fn expectMemoryBudgetKept() !void {
+    var backend: Direct3D12 = .{};
+    try testing.expectError(error.OutOfMemory, backend.zuiStart(testing.allocator, &.{ .capacities = capacities, .memory_budget_bytes = capacities.staging_bytes }));
+    try testing.expectEqual(zui_gpu.Capacity.staging_bytes, backend.zuiDeviceReport().over_budget);
+    try backend.zuiStart(testing.allocator, &.{ .capacities = capacities });
+    const at_start = backend.zuiCapabilities().device_memory_bytes;
+    backend.zuiStop();
+    const texture_bytes = 4 << 20;
+    try backend.zuiStart(testing.allocator, &.{ .capacities = capacities, .memory_budget_bytes = at_start + texture_bytes });
+    defer backend.zuiStop();
+    const description: zui_gpu.TextureDescription = .{ .size = .{ 512, 512 }, .format = .rgba8_unorm, .uses = .initOne(.sampled) };
+    var made: u32 = 0;
+    while (made < capacities.textures) : (made += 1) backend.zuiCreateTexture(@enumFromInt(made), description) catch |err| {
+        try testing.expectEqual(error.OutOfMemory, err);
+        break;
+    };
+    try testing.expect(made > 0 and made < capacities.textures);
+    try testing.expectEqual(zui_gpu.Capacity.textures, backend.zuiDeviceReport().over_budget);
+    backend.zuiDestroyTexture(@enumFromInt(0));
+    try backend.zuiCreateTexture(@enumFromInt(0), description);
 }
 
 test "a backend without validation starts" {

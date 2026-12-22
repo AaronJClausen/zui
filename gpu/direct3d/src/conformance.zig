@@ -43,6 +43,15 @@ test "Direct3D 12 keeps the GPU contract on a window's swapchain" {
     try zui_gpu.expectGpuConforms(Direct3D12, testing.allocator, .{ .pipeline = pipelines.primitives(.{}), .surface = window.surface(.sdr) });
 }
 
+test "Direct3D 12 keeps the GPU contract on a program's device, and waits for none of the work on its compute queue" {
+    var window = try openWindow();
+    defer window.close();
+    var program: zui_gpu_direct3d.ProgramDevice = .{};
+    try program.init(testing.io, .{});
+    defer program.deinit();
+    try zui_gpu.expectGpuConforms(Direct3D12, testing.allocator, .{ .pipeline = pipelines.primitives(.{}), .surface = window.surface(.sdr), .adopt = program.adopted(), .other_work = program.otherWork() });
+}
+
 test "every scene of the test card, drawn into a window by Direct3D 12, is its approved image within the reference's tolerance for each kind" {
     var window = try openWindow();
     defer window.close();

@@ -33,8 +33,8 @@ pub const PictureProducer = struct {
         const device: *d3d12.Device = @ptrFromInt(address(given.device));
         var self: PictureProducer = .{ .queue = @ptrFromInt(address(given.queue)) };
         errdefer self.deinit();
-        try check(device.createCommandAllocator(&self.allocator));
-        try check(device.createCommandList(self.allocator.?, &self.list));
+        try check(device.createCommandAllocator(.direct, &self.allocator));
+        try check(device.createCommandList(.direct, self.allocator.?, &self.list));
         try check(self.list.?.close());
         try check(device.createCommittedResource(.upload, .buffer(@as(u64, rowPitch(max_size[0])) * max_size[1]), resource_state.generic_read, &self.upload));
         try check(self.upload.?.map(.{ .Begin = 0, .End = 0 }, &self.mapped));

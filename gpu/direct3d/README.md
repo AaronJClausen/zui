@@ -44,6 +44,27 @@ and no adapter, WARP among them, making a device is
 but Windows the module compiles and `zuiStart` returns
 `error.DriverMissing`.
 
+## On a program's device
+
+```zig
+try gpu.start(gpa, .{ .start = .{ .adopt = .{ .direct3d12 = .{ .device = @intFromPtr(d3d12_device) } } }, .pipelines = &drawing_pipelines });
+```
+
+The backend keeps a reference to the `ID3D12Device`, makes its own
+direct queue on it, and releases both at `zuiStop`. A device below
+feature level 11_0 is `error.FeatureMissing`, named in
+`zuiDeviceReport().missing`. `StartOptions.validation` never enables the
+debug layer there, which would remove the program's device: it reads the
+messages stored after the start where the program enabled it, and clears
+none.
+
+The queue zui draws on is made at `D3D12_COMMAND_QUEUE_PRIORITY_HIGH` on
+any device, or at normal priority where the system refuses it, as
+`Capabilities.queue_priority` says. Each resource counts for what
+`GetResourceAllocationInfo` gives, against
+`StartOptions.memory_budget_bytes`, and `QueryVideoMemoryInfo` is read
+at most once a second.
+
 ## What it draws
 
 Everything is reserved at `zuiStart`: one direct queue and one fence of
@@ -112,8 +133,7 @@ device, from a present or a resize, is `DeviceLost`.
   same device from its own thread, on a direct queue made for producers;
   a shared texture is lent and returned in `COMMON`, finished by an
   `ID3D12Fence`. A producer in another process (SPEC.md §16.9) waits for
-  `28-embed:03-across-processes`, and adopting a program's device
-  (SPEC.md §16.10) for `31-compute:02-adopt-a-device`.
+  `28-embed:03-across-processes`.
 
 ## Development
 
@@ -121,8 +141,8 @@ Run from `gpu/direct3d/`:
 
 | Command | What it does |
 |---|---|
-| `zig build test` | with the debug layer where it is installed: the backend through `zui_gpu.expectGpuConforms` with the primitive pipeline of either color and an `offscreen` swapchain; `zui_gpu.Gpu` starting it; a window's swapchain refused, with its reason, as is a surface it cannot draw to; every pipeline of the drawing stage made, a broken one refused; a write and a read wider than a frame's staging done in parts; the present pass copying an SDR scene exactly and decoding into scRGB, a backdrop blur of one color leaving it, the sheen material drawing; and every scene of the test card built by `zui_draw`, drawn, read back and compared with its approved image within SPEC.md §16.2's tolerance for each kind that drew a pixel. The tests that draw fail on any error the debug layer reports. Where no adapter starts, they are skipped, saying why |
-| `zig build conformance` | with the debug layer where it is installed, in a Win32 window of the test card's size that is never shown: `zui_gpu.expectGpuConforms` on the window's swapchain; every scene of the test card drawn into the window, read back before each present and compared with its approved image; a transparent swapchain keeping its alpha through a resize; an scRGB swapchain holding the half floats the present pass decodes; `error.OutOfDate` once the window is resized behind its swapchain's back, until the swapchain is resized, and `error.SurfaceLost` once it is destroyed. Skipped on any system but Windows, and where no adapter starts |
+| `zig build test` | with the debug layer where it is installed: the backend through `zui_gpu.expectGpuConforms` with the primitive pipeline of either color and an `offscreen` swapchain; `zui_gpu.Gpu` starting it; a program's device drawn on and left to it, and one below feature level 11_0 refused; a memory budget kept; a window's swapchain refused, with its reason, as is a surface it cannot draw to; every pipeline of the drawing stage made, a broken one refused; a write and a read wider than a frame's staging done in parts; the present pass copying an SDR scene exactly and decoding into scRGB, a backdrop blur of one color leaving it, the sheen material drawing; and every scene of the test card built by `zui_draw`, drawn, read back and compared with its approved image within SPEC.md §16.2's tolerance for each kind that drew a pixel. The tests that draw fail on any error the debug layer reports. Where no adapter starts, they are skipped, saying why |
+| `zig build conformance` | with the debug layer where it is installed, in a Win32 window of the test card's size that is never shown: `zui_gpu.expectGpuConforms` on the window's swapchain, and again on a program's device while its compute queue copies for 1.5 s, which no call waits for; every scene of the test card drawn into the window, read back before each present and compared with its approved image; a transparent swapchain keeping its alpha through a resize; an scRGB swapchain holding the half floats the present pass decodes; `error.OutOfDate` once the window is resized behind its swapchain's back, until the swapchain is resized, and `error.SurfaceLost` once it is destroyed. Skipped on any system but Windows, and where no adapter starts |
 | `zig build check` | compiles the tests and the conformance harness; on Linux and macOS, where they would skip |
 | `zig build fmt` | formats the package |
 

@@ -121,7 +121,8 @@ pub const Factory6 = extern struct {
         Release: *const fn (*Factory6) callconv(winapi) u32,
         object_to_unregister_occlusion_status: [21]Placeholder,
         CreateSwapChainForComposition: *const fn (*Factory6, *CommandQueue, *const SwapChainDesc1, ?*anyopaque, *?*SwapChain1) callconv(winapi) HRESULT,
-        creation_flags_to_enum_adapter_by_luid: [2]Placeholder,
+        GetCreationFlags: Placeholder,
+        EnumAdapterByLuid: *const fn (*Factory6, Luid, *const Guid, Out) callconv(winapi) HRESULT,
         EnumWarpAdapter: *const fn (*Factory6, *const Guid, Out) callconv(winapi) HRESULT,
         CheckFeatureSupport: Placeholder,
         EnumAdapterByGpuPreference: *const fn (*Factory6, u32, GpuPreference, *const Guid, Out) callconv(winapi) HRESULT,
@@ -129,6 +130,10 @@ pub const Factory6 = extern struct {
 
     pub fn enumAdapterByGpuPreference(factory: *Factory6, index: u32, preference: GpuPreference, adapter: *?*Adapter1) HRESULT {
         return factory.vtable.EnumAdapterByGpuPreference(factory, index, preference, &Adapter1.iid, @ptrCast(adapter));
+    }
+
+    pub fn enumAdapterByLuid(factory: *Factory6, luid: Luid, adapter: *?*Adapter1) HRESULT {
+        return factory.vtable.EnumAdapterByLuid(factory, luid, &Adapter1.iid, @ptrCast(adapter));
     }
 
     pub fn enumWarpAdapter(factory: *Factory6, adapter: *?*Adapter1) HRESULT {
@@ -286,7 +291,7 @@ pub const Adapter1 = extern struct {
     pub const iid: Guid = .parse("29038f61-3839-4626-91fd-086879011a05");
 
     const VTable = extern struct {
-        QueryInterface: Placeholder,
+        QueryInterface: *const fn (*Adapter1, *const Guid, Out) callconv(winapi) HRESULT,
         AddRef: Placeholder,
         Release: *const fn (*Adapter1) callconv(winapi) u32,
         object_to_check_interface_support: [7]Placeholder,
@@ -297,11 +302,41 @@ pub const Adapter1 = extern struct {
         var desc: AdapterDesc1 = undefined;
         return if (succeeded(adapter.vtable.GetDesc1(adapter, &desc))) desc else null;
     }
+
+    /// `adapter` keeps its reference.
+    pub fn queryAdapter3(adapter: *Adapter1) ?*Adapter3 {
+        var adapter3: ?*Adapter3 = null;
+        return if (succeeded(adapter.vtable.QueryInterface(adapter, &Adapter3.iid, @ptrCast(&adapter3)))) adapter3 else null;
+    }
+};
+
+pub const Adapter3 = extern struct {
+    vtable: *const VTable,
+
+    pub const iid: Guid = .parse("645967a4-1392-4310-a798-8053ce3e93fd");
+
+    const VTable = extern struct {
+        QueryInterface: Placeholder,
+        AddRef: Placeholder,
+        Release: *const fn (*Adapter3) callconv(winapi) u32,
+        object_to_unregister_content_protection_teardown: [11]Placeholder,
+        QueryVideoMemoryInfo: *const fn (*Adapter3, u32, i32, *VideoMemoryInfo) callconv(winapi) HRESULT,
+    };
+
+    const VideoMemoryInfo = extern struct { Budget: u64, CurrentUsage: u64, AvailableForReservation: u64, CurrentReservation: u64 };
+
+    pub fn localMemoryBudget(adapter: *Adapter3) ?u64 {
+        const memory_segment_group_local = 0;
+        var info: VideoMemoryInfo = undefined;
+        return if (succeeded(adapter.vtable.QueryVideoMemoryInfo(adapter, 0, memory_segment_group_local, &info))) info.Budget else null;
+    }
 };
 
 pub const feature_level_11_0: i32 = 0xb000;
 
 pub const CommandListType = enum(i32) { direct = 0, bundle = 1, compute = 2, copy = 3 };
+
+pub const command_queue_priority_high: i32 = 100;
 
 pub const CommandQueueDesc = extern struct {
     Type: CommandListType = .direct,
@@ -618,6 +653,16 @@ pub const Message = extern struct {
     DescriptionByteLength: usize,
 };
 
+const FeatureLevels = extern struct {
+    NumFeatureLevels: u32,
+    pFeatureLevelsRequested: [*]const i32,
+    MaxSupportedFeatureLevel: i32 = 0,
+
+    const feature = 2;
+};
+
+/// Methods returning a struct return it through a pointer passed after
+/// `this`, as Microsoft's C++ ABI does.
 pub const Device = extern struct {
     vtable: *const VTable,
 
@@ -625,7 +670,7 @@ pub const Device = extern struct {
 
     const VTable = extern struct {
         QueryInterface: *const fn (*Device, *const Guid, Out) callconv(winapi) HRESULT,
-        AddRef: Placeholder,
+        AddRef: *const fn (*Device) callconv(winapi) u32,
         Release: *const fn (*Device) callconv(winapi) u32,
         object_to_get_node_count: [5]Placeholder,
         CreateCommandQueue: *const fn (*Device, *const CommandQueueDesc, *const Guid, Out) callconv(winapi) HRESULT,
@@ -633,7 +678,7 @@ pub const Device = extern struct {
         CreateGraphicsPipelineState: *const fn (*Device, *const GraphicsPipelineStateDesc, *const Guid, Out) callconv(winapi) HRESULT,
         CreateComputePipelineState: Placeholder,
         CreateCommandList: *const fn (*Device, u32, CommandListType, *CommandAllocator, ?*PipelineState, *const Guid, Out) callconv(winapi) HRESULT,
-        CheckFeatureSupport: Placeholder,
+        CheckFeatureSupport: *const fn (*Device, i32, *anyopaque, u32) callconv(winapi) HRESULT,
         CreateDescriptorHeap: *const fn (*Device, *const DescriptorHeapDesc, *const Guid, Out) callconv(winapi) HRESULT,
         GetDescriptorHandleIncrementSize: *const fn (*Device, DescriptorHeapType) callconv(winapi) u32,
         CreateRootSignature: *const fn (*Device, u32, *const anyopaque, usize, *const Guid, Out) callconv(winapi) HRESULT,
@@ -643,13 +688,40 @@ pub const Device = extern struct {
         CreateRenderTargetView: *const fn (*Device, ?*Resource, ?*const anyopaque, CpuDescriptorHandle) callconv(winapi) void,
         depth_stencil_view_to_copy_descriptors: [3]Placeholder,
         CopyDescriptorsSimple: *const fn (*Device, u32, CpuDescriptorHandle, CpuDescriptorHandle, DescriptorHeapType) callconv(winapi) void,
-        GetResourceAllocationInfo: Placeholder,
+        GetResourceAllocationInfo: *const fn (*Device, *ResourceAllocationInfo, u32, u32, [*]const ResourceDesc) callconv(winapi) *ResourceAllocationInfo,
         GetCustomHeapProperties: Placeholder,
         CreateCommittedResource: *const fn (*Device, *const HeapProperties, u32, *const ResourceDesc, ResourceStates, ?*const anyopaque, *const Guid, Out) callconv(winapi) HRESULT,
         heap_to_evict: [8]Placeholder,
         CreateFence: *const fn (*Device, u64, u32, *const Guid, Out) callconv(winapi) HRESULT,
         GetDeviceRemovedReason: *const fn (*Device) callconv(winapi) HRESULT,
+        copyable_footprints_to_get_resource_tiling: [5]Placeholder,
+        GetAdapterLuid: *const fn (*Device, *Luid) callconv(winapi) *Luid,
     };
+
+    const ResourceAllocationInfo = extern struct { SizeInBytes: u64, Alignment: u64 };
+
+    pub fn addReference(device: *Device) void {
+        _ = device.vtable.AddRef(device);
+    }
+
+    pub fn supportsFeatureLevel(device: *Device, level: i32) bool {
+        const requested = [1]i32{level};
+        var levels: FeatureLevels = .{ .NumFeatureLevels = requested.len, .pFeatureLevelsRequested = &requested };
+        return succeeded(device.vtable.CheckFeatureSupport(device, FeatureLevels.feature, &levels, @sizeOf(FeatureLevels))) and levels.MaxSupportedFeatureLevel >= level;
+    }
+
+    /// Null of a resource the device would refuse.
+    pub fn allocationSize(device: *Device, desc: ResourceDesc) ?u64 {
+        const descs = [1]ResourceDesc{desc};
+        var info: ResourceAllocationInfo = undefined;
+        const size = device.vtable.GetResourceAllocationInfo(device, &info, 0, descs.len, &descs).SizeInBytes;
+        return if (size == std.math.maxInt(u64)) null else size;
+    }
+
+    pub fn adapterLuid(device: *Device) Luid {
+        var luid: Luid = undefined;
+        return device.vtable.GetAdapterLuid(device, &luid).*;
+    }
 
     pub fn queryInfoQueue(device: *Device, info_queue: *?*InfoQueue) HRESULT {
         return device.vtable.QueryInterface(device, &InfoQueue.iid, @ptrCast(info_queue));
@@ -659,16 +731,16 @@ pub const Device = extern struct {
         return device.vtable.CreateCommandQueue(device, &desc, &CommandQueue.iid, @ptrCast(queue));
     }
 
-    pub fn createCommandAllocator(device: *Device, allocator: *?*CommandAllocator) HRESULT {
-        return device.vtable.CreateCommandAllocator(device, .direct, &CommandAllocator.iid, @ptrCast(allocator));
+    pub fn createCommandAllocator(device: *Device, list_type: CommandListType, allocator: *?*CommandAllocator) HRESULT {
+        return device.vtable.CreateCommandAllocator(device, list_type, &CommandAllocator.iid, @ptrCast(allocator));
     }
 
     pub fn createGraphicsPipelineState(device: *Device, desc: *const GraphicsPipelineStateDesc, state: *?*PipelineState) HRESULT {
         return device.vtable.CreateGraphicsPipelineState(device, desc, &PipelineState.iid, @ptrCast(state));
     }
 
-    pub fn createCommandList(device: *Device, allocator: *CommandAllocator, list: *?*GraphicsCommandList) HRESULT {
-        return device.vtable.CreateCommandList(device, 0, .direct, allocator, null, &GraphicsCommandList.iid, @ptrCast(list));
+    pub fn createCommandList(device: *Device, list_type: CommandListType, allocator: *CommandAllocator, list: *?*GraphicsCommandList) HRESULT {
+        return device.vtable.CreateCommandList(device, 0, list_type, allocator, null, &GraphicsCommandList.iid, @ptrCast(list));
     }
 
     pub fn createDescriptorHeap(device: *Device, desc: DescriptorHeapDesc, heap: *?*DescriptorHeap) HRESULT {
@@ -1202,6 +1274,8 @@ comptime {
         std.debug.assert(@sizeOf(AdapterDesc1) == 312);
         std.debug.assert(@offsetOf(GraphicsCommandList.VTable, "ClearRenderTargetView") == 48 * 8);
         std.debug.assert(@offsetOf(Device.VTable, "GetDeviceRemovedReason") == 37 * 8);
+        std.debug.assert(@offsetOf(Device.VTable, "GetAdapterLuid") == 43 * 8);
+        std.debug.assert(@offsetOf(Adapter3.VTable, "QueryVideoMemoryInfo") == 14 * 8);
         std.debug.assert(@offsetOf(Factory6.VTable, "EnumAdapterByGpuPreference") == 29 * 8);
         std.debug.assert(@offsetOf(CommandQueue.VTable, "Signal") == 14 * 8);
         std.debug.assert(@offsetOf(Resource.VTable, "GetGPUVirtualAddress") == 11 * 8);
