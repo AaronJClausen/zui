@@ -10,7 +10,7 @@ const tour = @import("zui_tour");
 const testing = std.testing;
 
 fn expectBuiltWhole(builder: anytype, frame: anytype, text: anytype) !void {
-    builder.build(frame.commands(), frame.params, text, .{});
+    builder.build(frame.commands(), frame.textDecorations(), frame.params, text, .{});
     const scene = builder.scene();
     const diagnostics = scene.diagnostics;
     if (!diagnostics.ok()) {
@@ -193,7 +193,7 @@ test "a frame drawn at a scale of 2 makes the same primitives as at 1, twice as 
     defer harness.ui.release(settled);
     var doubled = settled.params;
     doubled.scale = @splat(2);
-    builder.build(settled.commands(), doubled, &harness.text, .{});
+    builder.build(settled.commands(), settled.textDecorations(), doubled, &harness.text, .{});
     const scene = builder.scene();
     try testing.expectEqual([2]u32{ 2880, 1800 }, scene.target_size);
     try scene.diagnostics.check();

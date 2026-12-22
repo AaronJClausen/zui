@@ -551,7 +551,7 @@ pub fn Renderer(comptime options: Options) type {
                 .materials = drawsMaterials(colors, surface.format),
                 .backdrop_blurs = capabilities.render_target_formats.contains(.rgba16_float),
             };
-            if (Builder.draws_paths) builder.buildWithPaths(commands, frame.paths(), frame.params, &self.fonts, device) else builder.build(commands, frame.params, &self.fonts, device);
+            if (Builder.draws_paths) builder.buildWithPaths(commands, frame.textDecorations(), frame.paths(), frame.params, &self.fonts, device) else builder.build(commands, frame.textDecorations(), frame.params, &self.fonts, device);
             const scene = builder.scene();
             self.diagnostics = scene.diagnostics;
             self.diagnostics.streams.addReportsOf(self);

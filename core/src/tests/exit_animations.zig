@@ -200,6 +200,38 @@ test "a ghost's text outlives the frame it came from" {
     try testing.expectEqualStrings("bye", texts[1]);
 }
 
+test "a ghost's text keeps its decoration, whose own color fades with it, beside a declared text's" {
+    var fixture: Fixture(GhostUi(ghost_limits, 1)) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+
+    var ui = fixture.begin();
+    ui.open(.{ .id = ids.toast, .layout = fixedLayout(100, 40), .exit = .{ .seconds = 0.064 } });
+    ui.text("plain", .{});
+    ui.text("bye", .{ .decoration = .{ .line = .underline, .color = red, .thickness = 2 } });
+    ui.close();
+    _ = fixture.end();
+
+    for (0..2) |_| {
+        ui = fixture.begin();
+        ui.text("here", .{ .decoration = .strike });
+        const frame = fixture.end();
+        const commands = frame.commands();
+        try testing.expectEqual(2, frame.textDecorations().len);
+        try testing.expectEqual(zui.TextDecoration.strike, commands[0].payload.text.decorationIn(frame.textDecorations()));
+        for (commands) |command| if (command.payload == .text) {
+            const text = command.payload.text;
+            const decoration = text.decorationIn(frame.textDecorations());
+            if (std.mem.eql(u8, text.content, "plain")) try testing.expectEqual(zui.TextDecorationLine.none, decoration.line);
+            if (!std.mem.eql(u8, text.content, "bye")) continue;
+            try testing.expectEqual(zui.TextDecorationLine.underline, decoration.line);
+            try testing.expectEqual(2, decoration.thickness);
+            try testing.expect(text.style.color.a < 255);
+            try testing.expectEqual(text.style.color.a, decoration.color.?.a);
+        };
+    }
+}
+
 test "a ghost keeps its layer and the clip around it" {
     var fixture: Fixture(GhostUi(ghost_limits, 2)) = .{};
     try fixture.init();

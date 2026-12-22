@@ -3,7 +3,7 @@
 //! ```zig
 //! const zui_draw = @import("zui_draw");
 //! var builder: zui_draw.SceneBuilder(Ui.RenderCommand) = try .init(gpa, .{});
-//! builder.build(frame.commands(), frame.params, &text, .{});
+//! builder.build(frame.commands(), frame.textDecorations(), frame.params, &text, .{});
 //! const scene = builder.scene();
 //! for (scene.batches) |batch| execute(scene, batch);
 //! ```

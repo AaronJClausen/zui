@@ -201,7 +201,7 @@ fn drawStreamFrames(gpa: std.mem.Allocator, drawing: *Drawing, stream: []const u
             kept[kept_count] = command;
             kept_count += 1;
         };
-        builder.build(kept[0..kept_count], frame.params, &fonts, drawn_by_page);
+        builder.build(kept[0..kept_count], frame.textDecorations(), frame.params, &fonts, drawn_by_page);
         var name_buffer: [32]u8 = undefined;
         try drawing.writeFrame(.{ .number = @intCast(frame.number), .name = try std.fmt.bufPrint(&name_buffer, "frame {d}", .{frame.number}) }, builder.scene(), NoImages{});
     }
@@ -215,7 +215,7 @@ fn drawImageFrame(gpa: std.mem.Allocator, drawing: *Drawing) !void {
     var builder: zui_draw.SceneBuilder(image_frame.ImageUi.RenderCommand) = try .init(gpa, .{});
     defer builder.deinit(gpa);
     var no_fonts: zui_glyphs.Fonts = .none;
-    builder.build(frame.commands(), frame.params, &no_fonts, .{ .extended_range = false });
+    builder.build(frame.commands(), frame.textDecorations(), frame.params, &no_fonts, .{ .extended_range = false });
     try drawing.writeFrame(.{ .number = 0, .name = "the frame" }, builder.scene(), ImageFrameImages{});
 }
 
@@ -239,7 +239,7 @@ fn drawTestCard(gpa: std.mem.Allocator, drawing: *Drawing) !void {
         }
         std.mem.sort(FrameHeading.Region, &regions, {}, FrameHeading.Region.isSmaller);
 
-        builder.build(frame.commands(), frame.params, &fonts, drawn_by_page);
+        builder.build(frame.commands(), frame.textDecorations(), frame.params, &fonts, drawn_by_page);
         var name_buffer: [32]u8 = undefined;
         const name = try std.fmt.bufPrint(&name_buffer, "the {t} scene", .{scene});
         try drawing.writeFrame(.{ .number = @intFromEnum(scene), .name = name, .regions_innermost_first = &regions }, builder.scene(), NoImages{});

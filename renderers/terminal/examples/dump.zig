@@ -54,7 +54,7 @@ pub const Cells = struct {
 
     pub fn draw(self: *Cells, background: zui.Color, frame: anytype) void {
         self.buffer.fill(.{ .foreground = background, .background = background });
-        zui_terminal.render(&self.buffer, zui_terminal.cellsPerUnit(frame.params), frame.commands());
+        zui_terminal.render(&self.buffer, zui_terminal.cellsPerUnit(frame.params), frame.commands(), frame.textDecorations());
     }
 
     pub fn countTextLinesCutShort(self: *const Cells, frame: anytype) usize {

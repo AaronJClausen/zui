@@ -135,8 +135,8 @@ fn measure(comptime drawing: Drawing, gpa: std.mem.Allocator, io: Io, scene: *co
 
 fn build(comptime drawing: Drawing, builder: anytype, frame: anytype) void {
     switch (drawing) {
-        .boxes => builder.build(frame.commands(), frame.params, &scenarios.fonts, .{}),
-        .paths => builder.buildWithPaths(frame.commands(), frame.paths(), frame.params, &scenarios.fonts, .{ .paths = true }),
+        .boxes => builder.build(frame.commands(), frame.textDecorations(), frame.params, &scenarios.fonts, .{}),
+        .paths => builder.buildWithPaths(frame.commands(), frame.textDecorations(), frame.paths(), frame.params, &scenarios.fonts, .{ .paths = true }),
     }
 }
 

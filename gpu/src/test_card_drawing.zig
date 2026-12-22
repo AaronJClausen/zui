@@ -153,7 +153,7 @@ pub fn CardOn(comptime Backend: type, comptime start: Start) type {
             try card.reference.draw(frame, card_size, .sdr);
             card.areas = headless.regionsOf(frame);
             const builder = card.memory.builder(Builder);
-            builder.build(frame.commands(), frame.params, &card.harness.text, .{ .extended_range = false, .materials = false });
+            builder.build(frame.commands(), frame.textDecorations(), frame.params, &card.harness.text, .{ .extended_range = false, .materials = false });
             const built = builder.scene();
             try built.diagnostics.check();
 

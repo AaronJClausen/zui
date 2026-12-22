@@ -357,6 +357,7 @@ pub const TextWrap = style.TextWrap;
 pub const TextDecoration = style.TextDecoration;
 pub const TextDecorationWith = style.TextDecorationWith;
 pub const TextDecorationLine = style.TextDecorationLine;
+pub const UndecoratedTextStyleWith = style.UndecoratedTextStyleWith;
 pub const MeasureKey = style.MeasureKey;
 pub const BreakSink = text.BreakSink;
 pub const Scroll = style.Scroll;

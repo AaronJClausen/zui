@@ -13,7 +13,7 @@ const scene_builder = @import("scene_builder.zig");
 /// // Each frame, whatever context made it:
 /// const commands = frame.commands();
 /// const builder = memory.builder(zui_draw.SceneBuilder(@typeInfo(@TypeOf(commands)).pointer.child));
-/// builder.build(commands, frame.params, &text, .{});
+/// builder.build(commands, frame.textDecorations(), frame.params, &text, .{});
 /// ```
 pub fn SceneMemory(comptime ImageHandle: type) type {
     return SceneMemoryOf(ImageHandle, false);
@@ -24,7 +24,7 @@ pub fn SceneMemory(comptime ImageHandle: type) type {
 /// ```zig
 /// var memory: zui_draw.SceneMemoryOf(MyImage, true) = try .init(gpa, .{ .edges = 1 << 14 });
 /// const builder = memory.builder(zui_draw.SceneBuilder(Ui.RenderCommand));
-/// builder.buildWithPaths(frame.commands(), frame.paths(), frame.params, &text, .{ .paths = true });
+/// builder.buildWithPaths(frame.commands(), frame.textDecorations(), frame.paths(), frame.params, &text, .{ .paths = true });
 /// ```
 pub fn SceneMemoryOf(comptime ImageHandle: type, comptime draws_paths: bool) type {
     return struct {

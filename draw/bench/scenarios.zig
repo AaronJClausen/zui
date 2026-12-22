@@ -63,7 +63,7 @@ pub fn Frames(comptime Scenario: type) type {
         }
 
         pub fn build(self: *Self, frame: *const Ui.Frame) void {
-            self.builder.build(frame.commands(), frame.params, &fonts, .{});
+            self.builder.build(frame.commands(), frame.textDecorations(), frame.params, &fonts, .{});
         }
 
         pub fn release(self: *Self, frame: *const Ui.Frame) void {

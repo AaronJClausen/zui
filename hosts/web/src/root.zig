@@ -42,6 +42,10 @@ const ListedFrame = struct {
         return self.list;
     }
 
+    pub fn textDecorations(_: *const ListedFrame) []const Command.TextDecoration {
+        return &.{};
+    }
+
     pub fn requests(_: *const ListedFrame) zui.HostRequests {
         return .{ .cursor = .pointer };
     }
@@ -405,7 +409,7 @@ const demo_params: zui.FrameParams = .{ .now = .zero, .viewport = .{ 200, 100 },
 
 fn sceneOf(builder: *zui_draw.SceneBuilder(DemoCommand), text: *const Text, list: []const DemoCommand) zui_draw.SceneBuilder(DemoCommand).Scene {
     var fonts: zui_glyphs.Fonts = .of(text);
-    builder.build(list, demo_params, &fonts, .{});
+    builder.build(list, &.{}, demo_params, &fonts, .{});
     return builder.scene();
 }
 

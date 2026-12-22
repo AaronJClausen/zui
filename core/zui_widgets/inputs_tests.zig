@@ -1697,7 +1697,7 @@ const Toolbar = struct {
     }
 
     fn underline(frame: *const Ui.Frame) ?zui.Color {
-        const decoration = textCommand(frame, "Help").?.payload.text.style.decoration;
+        const decoration = textCommand(frame, "Help").?.payload.text.decorationIn(frame.textDecorations());
         return if (decoration.line == .underline) decoration.color else null;
     }
 };
@@ -1773,7 +1773,7 @@ test "a link wrapped by its parent is underlined on each of its lines and is as 
     var lines: f32 = 0;
     var line_height: f32 = 0;
     for (frame.commands()) |command| if (command.payload == .text) {
-        const decoration = command.payload.text.style.decoration;
+        const decoration = command.payload.text.decorationIn(frame.textDecorations());
         try testing.expectEqual(zui.TextDecorationLine.underline, decoration.line);
         try testing.expectEqual(1, decoration.thickness);
         lines += 1;

@@ -93,7 +93,7 @@ fn checkRenderCommand(comptime RenderCommand: type) void {
 /// var builder: zui_draw.SceneBuilder(Ui.RenderCommand) = try .init(gpa, .{});
 /// defer builder.deinit(gpa);
 /// // Each frame:
-/// builder.build(frame.commands(), frame.params, &text, .{ .corner_shapes = .initOne(.round) });
+/// builder.build(frame.commands(), frame.textDecorations(), frame.params, &text, .{ .corner_shapes = .initOne(.round) });
 /// const scene = builder.scene();
 /// ```
 pub fn SceneBuilder(comptime RenderCommand: type) type {
@@ -105,6 +105,7 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
         pub const Primitive = primitives.Primitives(Color).Primitive;
         pub const Scene = scene_.Scene(Color, ImageHandle);
         pub const Texture = scene_.Texture(ImageHandle);
+        pub const TextDecoration = RenderCommand.TextDecoration;
         pub const PathData = zui.PathDataWith(Color);
         /// Whether the commands hold `path` commands, which only
         /// `buildWithPaths` builds, with their columns.
@@ -233,26 +234,27 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
             gpa.free(self.primitive_storage);
         }
 
-        /// Replaces the scene with `commands`, at `params.scale[0] ×
+        /// Replaces the scene with `commands`, whose decorated texts index
+        /// `text_decorations`, at `params.scale[0] ×
         /// params.zoom` pixels per unit on both axes, its text from `text`
         /// (anything `zui_glyphs.Fonts.of` takes).
-        pub fn build(self: *Self, commands: []const RenderCommand, params: zui.FrameParams, text: anytype, device: Device) void {
+        pub fn build(self: *Self, commands: []const RenderCommand, text_decorations: []const TextDecoration, params: zui.FrameParams, text: anytype, device: Device) void {
             if (draws_paths) @compileError("zui_draw: a frame whose commands draw paths is built by buildWithPaths, with its Frame.paths()");
-            self.buildWithPaths(commands, .empty, params, text, device);
+            self.buildWithPaths(commands, text_decorations, .empty, params, text, device);
         }
 
         /// `build` for commands that may draw paths, with the columns
         /// their `path` commands index.
         ///
         /// ```zig
-        /// builder.buildWithPaths(frame.commands(), frame.paths(), frame.params, &text, .{ .paths = true });
+        /// builder.buildWithPaths(frame.commands(), frame.textDecorations(), frame.paths(), frame.params, &text, .{ .paths = true });
         /// ```
-        pub fn buildWithPaths(self: *Self, commands: []const RenderCommand, path_data: PathData, params: zui.FrameParams, text: anytype, device: Device) void {
+        pub fn buildWithPaths(self: *Self, commands: []const RenderCommand, text_decorations: []const TextDecoration, path_data: PathData, params: zui.FrameParams, text: anytype, device: Device) void {
             const fonts = zui_glyphs.Fonts.of(text);
             const pixels_per_unit = params.scale[0] * params.zoom;
             self.reset(params.viewport, pixels_per_unit);
             self.addFrameGlyphs(fonts, commands);
-            var pass: Pass = .{ .builder = self, .fonts = fonts, .device = device, .pixels_per_unit = pixels_per_unit, .clip_box = self.clip_storage[0], .path_data = path_data };
+            var pass: Pass = .{ .builder = self, .fonts = fonts, .device = device, .pixels_per_unit = pixels_per_unit, .clip_box = self.clip_storage[0], .text_decorations = text_decorations, .path_data = path_data };
             for (commands, 0..) |*command, index| pass.consume(command, @intCast(index));
             if (self.batch_count > 0) {
                 const last = &self.batch_storage[self.batch_count - 1];
@@ -1124,6 +1126,7 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
             glyph_atlas_texture: ?u16 = null,
             last_binding: ?struct { batch_index: u32, slot: u8, texture: u16 } = null,
             text_ordinal: u32 = 0,
+            text_decorations: []const TextDecoration,
             path_data: PathData,
 
             fn consume(pass: *Pass, command: *const RenderCommand, index: u32) void {
@@ -1155,7 +1158,7 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
                     inline else => |*payload, tag| switch (comptime kindOf(@tagName(tag))) {
                         .rectangle => try pass.fillRectangle(bounds, payload.corner_radius, zui.cornerShapeOf(payload), payload.color),
                         .border => try pass.strokeBorder(bounds, payload),
-                        .text => if (payload.style.decoration.line == .none) {
+                        .text => if (payload.decoration == RenderCommand.undecorated) {
                             try @call(.always_inline, drawText, .{ pass, bounds, payload });
                         } else try pass.drawDecoratedText(bounds, payload, command.id),
                         .image => try pass.drawImage(bounds, payload),
@@ -1616,12 +1619,13 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
             /// An underline lies beneath the glyphs and a strike over them.
             /// Without room for both, the glyphs are drawn alone.
             noinline fn drawDecoratedText(pass: *Pass, rect: zui.Rect, line: anytype, id: u64) Full!void {
-                const pixels = zui_glyphs.decorationPixels(pass.fonts, line.content, rect, line.style, pass.pixels_per_unit) orelse return pass.drawText(rect, line);
+                const decoration = line.decorationIn(pass.text_decorations);
+                const pixels = zui_glyphs.decorationPixels(pass.fonts, line.content, rect, line.style, decoration, pass.pixels_per_unit) orelse return pass.drawText(rect, line);
                 const diagnostics = &pass.builder.diagnostics;
                 const before = pass.builder.mark();
                 const needed_before = diagnostics.needed;
                 const culled_before = diagnostics.culled;
-                pass.drawDecorationAndText(pixels, rect, line) catch {
+                pass.drawDecorationAndText(decoration, pixels, rect, line) catch {
                     const capacity = pass.full_capacity;
                     pass.takeBack(before);
                     diagnostics.needed = needed_before;
@@ -1632,14 +1636,14 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
                 };
             }
 
-            fn drawDecorationAndText(pass: *Pass, pixels: zui_glyphs.Edges, rect: zui.Rect, line: anytype) Full!void {
-                if (line.style.decoration.line == .underline) try pass.fillDecoration(pixels, line.style);
+            fn drawDecorationAndText(pass: *Pass, decoration: TextDecoration, pixels: zui_glyphs.Edges, rect: zui.Rect, line: anytype) Full!void {
+                const color = decoration.color orelse line.style.color;
+                if (decoration.line == .underline) try pass.fillDecoration(pixels, color);
                 try pass.drawText(rect, line);
-                if (line.style.decoration.line == .strike) try pass.fillDecoration(pixels, line.style);
+                if (decoration.line == .strike) try pass.fillDecoration(pixels, color);
             }
 
-            fn fillDecoration(pass: *Pass, pixels: zui_glyphs.Edges, style: anytype) Full!void {
-                const color = style.decoration.color orelse style.color;
+            fn fillDecoration(pass: *Pass, pixels: zui_glyphs.Edges, color: Color) Full!void {
                 if (isTransparent(color)) return pass.cull();
                 var clamped = false;
                 try pass.addSolidRectangle(.{ pixels.left, pixels.top, pixels.right, pixels.bottom }, @splat(0), pass.deviceColor(color, &clamped));

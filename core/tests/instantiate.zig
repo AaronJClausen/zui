@@ -127,7 +127,7 @@ export fn zuiCheckFrame(width: f32, height: f32, pointer_x: f32, pointer_y: f32)
     inspector.observe(frame, .{ pointer_x, pointer_y });
     var snapshot_buffer: [256]u8 = undefined;
     var snapshot_writer: std.Io.Writer = .fixed(&snapshot_buffer);
-    zui_testing.snapshot(&snapshot_writer, frame.commands(), zui.ids(.{"save"})) catch {};
+    zui_testing.snapshot(&snapshot_writer, frame.commands(), frame.textDecorations(), zui.ids(.{"save"})) catch {};
     const violation_count = @intFromBool(zui_testing.findViolation(frame) != null);
     const failed_check = @intFromBool(std.meta.isError(frame.diagnostics.check()));
     const broken_invariant = @intFromBool(frame.sweep() != null);
@@ -137,7 +137,7 @@ export fn zuiCheckFrame(width: f32, height: f32, pointer_x: f32, pointer_y: f32)
     const inspected_content = @intFromEnum(inspected.content) + @intFromBool(inspected.effects != null and inspected.floating != null);
     var audit_room: [8]zui_design.Finding = undefined;
     const findings = zui_design.audit(frame, .{ .page_background = .white, .focus_ring_color = .black }, &audit_room);
-    const command_hash: usize = @truncate(zui_design.hashCommands(frame.commands()));
+    const command_hash: usize = @truncate(zui_design.hashCommands(frame.commands(), frame.textDecorations()));
     return command_hash +% findings.slice().len + findings.dropped + frame.commands().len + @intFromBool(ui.nextFrame() == .immediately) + violation_count + failed_check + broken_invariant + frame.elementCount() + host_requests + frame.semantics().len + frame.chromeRegions().len + inspected_content + inspector.rows().len;
 }
 

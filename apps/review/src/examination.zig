@@ -156,7 +156,7 @@ pub fn Examination(comptime Reviewed: type, comptime FontSystem: type) type {
             const findings = zui_design.audit(frame, .fromTokens(&examination.tokens, axes.contrast), &room);
             const result = &examination.results[index];
             result.* = .{
-                .hash = zui_design.hashCommands(frame.commands()),
+                .hash = zui_design.hashCommands(frame.commands(), frame.textDecorations()),
                 .first_finding = examination.findings_kept,
                 .findings_dropped = @intCast(@min(findings.dropped, std.math.maxInt(u16))),
                 .diagnostics_ok = frame.diagnostics.ok(),

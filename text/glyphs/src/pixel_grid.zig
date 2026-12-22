@@ -186,14 +186,15 @@ pub fn glyphQuads(fonts: anytype, atlas: anytype, content: []const u8, bounds: a
 /// The whole pixels a text command's decoration covers, its edges in pixels,
 /// its glyphs drawn where `glyphQuads` puts them: from the run's start to the
 /// end of its last glyph before any trailing spaces, without the spacing after
-/// it, and at least a pixel thick. Null when `style` has no decoration, the
+/// it, and at least a pixel thick. Null when `decoration.line` is `none`, the
 /// text is blank or `style.font` is not one of `fonts`.
 ///
 /// ```zig
-/// if (zui_glyphs.decorationPixels(fonts, line.content, bounds, line.style, pixels_per_unit)) |box| fillPixels(box, line.style.color);
+/// const decoration = line.decorationIn(frame.textDecorations());
+/// if (zui_glyphs.decorationPixels(fonts, line.content, bounds, line.style, decoration, pixels_per_unit)) |box| fillPixels(box, decoration.color orelse line.style.color);
 /// ```
-pub fn decorationPixels(fonts: Fonts, content: []const u8, bounds: anytype, style: anytype, pixels_per_unit: f32) ?Edges {
-    if (style.decoration.line == .none) return null;
+pub fn decorationPixels(fonts: Fonts, content: []const u8, bounds: anytype, style: anytype, decoration: anytype, pixels_per_unit: f32) ?Edges {
+    if (decoration.line == .none) return null;
     const decorated = std.mem.trimEnd(u8, content, " ");
     if (decorated.len == 0) return null;
     const metrics = fonts.fontMetrics(style.font) orelse return null;
@@ -203,14 +204,14 @@ pub fn decorationPixels(fonts: Fonts, content: []const u8, bounds: anytype, styl
     const right = @round((bounds.x + width) * pixels_per_unit);
 
     const pixels_per_font_unit = metrics.scaleFor(style.size) * pixels_per_unit;
-    const stroke: DecorationMetrics.Stroke = switch (style.decoration.line) {
+    const stroke: DecorationMetrics.Stroke = switch (decoration.line) {
         .none => unreachable,
         .underline => decoration_metrics.underline,
         .strike => decoration_metrics.strike,
     };
     const font_thickness = stroke.thickness * pixels_per_font_unit;
-    const thickness = @max(1, @round(if (style.decoration.thickness > 0) style.decoration.thickness * pixels_per_unit else font_thickness));
-    const top_above_baseline = switch (style.decoration.line) {
+    const thickness = @max(1, @round(if (decoration.thickness > 0) decoration.thickness * pixels_per_unit else font_thickness));
+    const top_above_baseline = switch (decoration.line) {
         .none => unreachable,
         .underline => stroke.top * pixels_per_font_unit,
         // A stroke of another thickness than the font's keeps its middle.
@@ -277,11 +278,18 @@ test "glyph coverage starts on whole pixels from the run's start, its baseline o
     try std.testing.expectEqual(null, glyphQuads(fonts, atlas, "x", bounds, Style{ .font = 9 }, 2));
 }
 
-const DecoratedStyle = struct {
+const TestStyle = struct {
     font: u16 = 0,
     size: f32 = 20,
     letter_spacing: f32 = 0,
-    decoration: struct { line: enum { none, underline, strike } = .none, thickness: f32 = 0 } = .{},
+};
+
+const TestDecoration = struct {
+    line: enum { none, underline, strike } = .none,
+    thickness: f32 = 0,
+
+    const underline: TestDecoration = .{ .line = .underline };
+    const strike: TestDecoration = .{ .line = .strike };
 };
 
 test "a decoration is whole pixels at the font's position, at every scale, and at least one pixel thick" {
@@ -289,8 +297,8 @@ test "a decoration is whole pixels at the font's position, at every scale, and a
     const bounds = .{ .x = 10, .y = 5, .width = 100, .height = 20 };
     for ([_]f32{ 0.25, 1, 1.25, 1.5, 2 }) |scale| {
         const baseline = @round(21 * scale);
-        const underline = decorationPixels(fonts, "ab", bounds, DecoratedStyle{ .decoration = .{ .line = .underline } }, scale).?;
-        const strike = decorationPixels(fonts, "ab", bounds, DecoratedStyle{ .decoration = .{ .line = .strike } }, scale).?;
+        const underline = decorationPixels(fonts, "ab", bounds, TestStyle{}, TestDecoration.underline, scale).?;
+        const strike = decorationPixels(fonts, "ab", bounds, TestStyle{}, TestDecoration.strike, scale).?;
         for ([_]Edges{ underline, strike }) |drawn| {
             try std.testing.expectEqual(@round(10 * scale), drawn.left);
             try std.testing.expectEqual(@round(30 * scale), drawn.right);
@@ -305,23 +313,23 @@ test "a decoration is whole pixels at the font's position, at every scale, and a
 test "a decoration ends with the last glyph before the trailing spaces, without the spacing after it" {
     const fonts = Fonts.of(&BoxFonts{});
     const bounds = .{ .x = 0, .y = 0, .width = 100, .height = 20 };
-    const spaced: DecoratedStyle = .{ .letter_spacing = 3, .decoration = .{ .line = .underline } };
-    const drawn = decorationPixels(fonts, "a b  ", bounds, spaced, 1).?;
+    const spaced: TestStyle = .{ .letter_spacing = 3 };
+    const drawn = decorationPixels(fonts, "a b  ", bounds, spaced, TestDecoration.underline, 1).?;
     try std.testing.expectEqual(10 + 3 + 6 + 3 + 10, drawn.right);
-    try std.testing.expectEqual(drawn, decorationPixels(fonts, "a b", bounds, spaced, 1).?);
-    try std.testing.expectEqual(null, decorationPixels(fonts, "   ", bounds, spaced, 1));
-    try std.testing.expectEqual(null, decorationPixels(fonts, "a", bounds, DecoratedStyle{}, 1));
-    try std.testing.expectEqual(null, decorationPixels(fonts, "a", bounds, DecoratedStyle{ .font = 9, .decoration = .{ .line = .strike } }, 1));
+    try std.testing.expectEqual(drawn, decorationPixels(fonts, "a b", bounds, spaced, TestDecoration.underline, 1).?);
+    try std.testing.expectEqual(null, decorationPixels(fonts, "   ", bounds, spaced, TestDecoration.underline, 1));
+    try std.testing.expectEqual(null, decorationPixels(fonts, "a", bounds, TestStyle{}, TestDecoration{}, 1));
+    try std.testing.expectEqual(null, decorationPixels(fonts, "a", bounds, TestStyle{ .font = 9 }, TestDecoration.strike, 1));
 }
 
 test "a decoration's own thickness grows an underline downward and a strike about its middle" {
     const fonts = Fonts.of(&BoxFonts{});
     const bounds = .{ .x = 0, .y = 0, .width = 100, .height = 20 };
-    const thin = decorationPixels(fonts, "a", bounds, DecoratedStyle{ .decoration = .{ .line = .underline } }, 2).?;
-    const thick = decorationPixels(fonts, "a", bounds, DecoratedStyle{ .decoration = .{ .line = .underline, .thickness = 3 } }, 2).?;
+    const thin = decorationPixels(fonts, "a", bounds, TestStyle{}, TestDecoration.underline, 2).?;
+    const thick = decorationPixels(fonts, "a", bounds, TestStyle{}, TestDecoration{ .line = .underline, .thickness = 3 }, 2).?;
     try std.testing.expectEqual(thin.top, thick.top);
     try std.testing.expectEqual(6, thick.bottom - thick.top);
-    const thin_strike = decorationPixels(fonts, "a", bounds, DecoratedStyle{ .decoration = .{ .line = .strike } }, 2).?;
-    const thick_strike = decorationPixels(fonts, "a", bounds, DecoratedStyle{ .decoration = .{ .line = .strike, .thickness = 3 } }, 2).?;
+    const thin_strike = decorationPixels(fonts, "a", bounds, TestStyle{}, TestDecoration.strike, 2).?;
+    const thick_strike = decorationPixels(fonts, "a", bounds, TestStyle{}, TestDecoration{ .line = .strike, .thickness = 3 }, 2).?;
     try std.testing.expectEqual(thin_strike.top + thin_strike.bottom, thick_strike.top + thick_strike.bottom);
 }

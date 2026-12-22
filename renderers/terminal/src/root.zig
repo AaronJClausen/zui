@@ -84,7 +84,7 @@ pub const Renderer = struct {
             else => return error.UnsupportedSurface,
         };
         const cells_per_unit = cellsPerUnit(frame.params);
-        render(try self.screen.begin(self.gpa, gridOf(surface), self.background), cells_per_unit, frame.commands());
+        render(try self.screen.begin(self.gpa, gridOf(surface), self.background), cells_per_unit, frame.commands(), frame.textDecorations());
         self.screen.caret = if (frame.requests().text_input) |session| cellOf(session.caret, cells_per_unit) else null;
         try self.screen.present(grid.output);
     }

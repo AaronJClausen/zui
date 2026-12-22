@@ -3590,7 +3590,7 @@ pub fn reviewAlbumChip(app: *App, ui: *Ui) !void {
         declareAlbumChip(ui, &app.review_tokens, Pairs.preview(permutation), permutation.axes.state);
         const frame = ui.endFrame();
         defer ui.release(frame);
-        try app.verdicts.record(Pairs.key(permutation), zui_design.hashCommands(frame.commands()));
+        try app.verdicts.record(Pairs.key(permutation), zui_design.hashCommands(frame.commands(), frame.textDecorations()));
     }
 }
 ```
@@ -4359,7 +4359,7 @@ test "the toolbar's layout" {
 
     const frame = try driver.frame(&app, TestApp.declareToolbar, &.{});
     try zui_testing.checkCommands(frame);
-    try zui_testing.expectSnapshot(frame.commands(), zui.ids(.{ "toolbar", "import" }),
+    try zui_testing.expectSnapshot(frame.commands(), frame.textDecorations(), zui.ids(.{ "toolbar", "import" }),
         \\rectangle id=toolbar x=0 y=0 w=800 h=44 color=#202028
         \\border id=toolbar x=0 y=0 w=800 h=44 color=#2c2c38
         \\text x=12 y=14 w=60 h=15 size=15 color=#ffffff "Darkroom"
@@ -4432,7 +4432,7 @@ test "the settings screen draws its approved cells" {
     defer drawn.deinit(gpa);
     try drawn.resize(gpa, 80, 24);
     drawn.fill(.{ .foreground = app.background, .background = app.background });
-    zui_terminal.render(&drawn, zui_terminal.cellsPerUnit(frame.params), frame.commands());
+    zui_terminal.render(&drawn, zui_terminal.cellsPerUnit(frame.params), frame.commands(), frame.textDecorations());
 
     var approved: zui_terminal.CellBuffer = .{};
     defer approved.deinit(gpa);
@@ -4806,7 +4806,7 @@ var builder: zui_draw.SceneBuilder(Ui.RenderCommand) = try .init(gpa, .{});
 defer builder.deinit(gpa);
 
 const frame = ui.endFrame();
-builder.build(frame.commands(), frame.params, &text, .{ .corner_shapes = .initOne(.round) });
+builder.build(frame.commands(), frame.textDecorations(), frame.params, &text, .{ .corner_shapes = .initOne(.round) });
 const scene = builder.scene();
 try scene.diagnostics.check();
 for (scene.batches) |batch| myBackend.draw(scene, batch);

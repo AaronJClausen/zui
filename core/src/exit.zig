@@ -77,6 +77,8 @@ pub fn GhostStore(comptime RenderCommand: type, comptime command_capacity: u32, 
         const Self = @This();
 
         commands: [command_capacity]RenderCommand,
+        /// Each decorated text command's, at the command's own index.
+        text_decorations: [command_capacity]RenderCommand.TextDecoration,
         command_count: u32,
         text: [text_capacity]u8,
         text_count: u32,
@@ -99,8 +101,9 @@ pub fn GhostStore(comptime RenderCommand: type, comptime command_capacity: u32, 
             self.pending_ghost_abandoned = false;
         }
 
-        /// Copies `command` and the text it draws.
-        pub fn append(self: *Self, command: RenderCommand) void {
+        /// Copies `command`, the text it draws and that text's decoration
+        /// in `text_decorations`.
+        pub fn append(self: *Self, command: RenderCommand, text_decorations: []const RenderCommand.TextDecoration) void {
             if (self.pending_ghost_abandoned) return;
             if (self.command_count == command_capacity) {
                 self.pending_ghost_abandoned = true;
@@ -117,6 +120,11 @@ pub fn GhostStore(comptime RenderCommand: type, comptime command_capacity: u32, 
                 @memcpy(copy, content);
                 self.text_count += @intCast(content.len);
                 kept.payload.text.content = copy;
+                const decoration = command.payload.text.decorationIn(text_decorations);
+                if (decoration.line != .none) {
+                    self.text_decorations[self.command_count] = decoration;
+                    kept.payload.text.decoration = @intCast(self.command_count);
+                }
             }
             self.commands[self.command_count] = kept;
             self.command_count += 1;
@@ -142,6 +150,10 @@ pub fn GhostStore(comptime RenderCommand: type, comptime command_capacity: u32, 
 
         pub fn commandsOf(self: *const Self, ghost: *const Ghost) []const RenderCommand {
             return self.commands[ghost.first_command..][0..ghost.command_count];
+        }
+
+        pub fn textDecorations(self: *const Self) []const RenderCommand.TextDecoration {
+            return self.text_decorations[0..self.command_count];
         }
 
         pub fn keptGhosts(self: *const Self) []const Ghost {

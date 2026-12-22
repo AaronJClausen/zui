@@ -291,6 +291,14 @@ fn checkColor(comptime Color: type) void {
 
 const ContentKind = enum(u8) { none, text, image, custom, stream };
 
+pub const FrameTraits = packed struct(u8) {
+    /// A right-to-left environment or a `mirrored` or `right_to_left`
+    /// parent; only then does layout resolve mirroring.
+    may_mirror: bool = false,
+    decorates_text: bool = false,
+    unused: u6 = 0,
+};
+
 pub const ElementFlags = packed struct(u32) {
     explicit_id: bool = false,
     interactive: bool = false,
@@ -317,7 +325,9 @@ pub const ElementFlags = packed struct(u32) {
     wraps: bool = false,
     /// Starts a stacking context without floating.
     isolate: bool = false,
-    unused: u15 = 0,
+    /// A text with a decoration in the frame's list.
+    decorated_text: bool = false,
+    unused: u14 = 0,
 
     pub fn clips(self: ElementFlags) bool {
         return self.clip_x or self.clip_y;
@@ -387,11 +397,13 @@ pub fn Context(comptime config: Config) type {
         pub const CommandColor = if (config.extended_color) Color else style.Color;
         pub const clamps_colors = Color != CommandColor;
         pub const TextStyle = style.TextStyleWith(config.FontId, Color);
+        pub const UndecoratedTextStyle = style.UndecoratedTextStyleWith(config.FontId, Color);
         pub const MeasureKey = style.MeasureKey(config.FontId);
         /// A renderer's exhaustive `switch` over `payload` covers exactly the
         /// commands it draws.
         pub const RenderCommand = command_types.RenderCommand(.{
-            .TextStyle = style.TextStyleWith(config.FontId, CommandColor),
+            .TextStyle = style.UndecoratedTextStyleWith(config.FontId, CommandColor),
+            .TextDecorationIndex = if (max_text_decorations < std.math.maxInt(u16)) u16 else u32,
             .Color = CommandColor,
             .ImageHandle = config.ImageHandle,
             .CustomData = config.CustomData,
@@ -401,6 +413,8 @@ pub fn Context(comptime config: Config) type {
             .paths = has_paths,
             .streams = has_streams,
         });
+        /// The most decorated texts a frame draws, its exit ghosts' included.
+        pub const max_text_decorations = limits.max_elements + limits.exit_ghost_commands;
         /// The focused element's border, kept until its stacking context ends.
         pub const KeptRing = emission.KeptRing(RenderCommand, draws_transforms);
         pub const has_streams = config.stream_paths.count() != 0;
@@ -516,7 +530,7 @@ pub fn Context(comptime config: Config) type {
             element: Index,
             bytes_start: u32,
             bytes_len: u32,
-            style: TextStyle,
+            style: UndecoratedTextStyle,
             metrics: text_layout.Metrics,
             string_index: if (has_text) Cache.StringIndex else void,
             first_line: u32,
@@ -631,9 +645,7 @@ pub fn Context(comptime config: Config) type {
             command_count: u32,
 
             id_table: [id_table_slots]Index,
-            /// A right-to-left environment or a `mirrored` or `right_to_left`
-            /// parent; only then does layout resolve mirroring.
-            may_mirror: bool,
+            traits: FrameTraits,
             pixels_per_unit: [2]f32,
             held: std.atomic.Value(bool),
 
@@ -657,6 +669,14 @@ pub fn Context(comptime config: Config) type {
                 comptime requireFeature(.chrome_regions, "chromeRegions()");
                 const list = &self.frameSlot().chrome_list;
                 return list.regions[0..list.region_count];
+            }
+
+            /// The decorations `text` commands index, valid until the frame
+            /// is released.
+            pub fn textDecorations(self: *const Frame) []const RenderCommand.TextDecoration {
+                if (!has_text or !self.traits.decorates_text) return &.{};
+                const list = &self.frameSlot().text_decoration_list;
+                return list.decorations[0..list.count];
             }
 
             /// The columns every `path` command of the frame indexes, valid
@@ -760,11 +780,21 @@ pub fn Context(comptime config: Config) type {
                     .none => .none,
                     .text => if (has_text) text: {
                         const record = &self.texts[record_index];
-                        break :text .{ .text = .{ .bytes = self.text_bytes[record.bytes_start..][0..record.bytes_len], .style = record.style } };
+                        break :text .{ .text = .{ .bytes = self.text_bytes[record.bytes_start..][0..record.bytes_len], .style = record.style.withDecoration(self.declaredTextDecoration(index)) } };
                     } else unreachable,
                     .image => if (has_image) .{ .image = self.images[record_index] } else unreachable,
                     .custom => .{ .custom = self.customs[record_index] },
                     .stream => if (has_streams) .{ .stream = self.streamOf(index) } else unreachable,
+                };
+            }
+
+            fn declaredTextDecoration(self: *const Frame, index: Index) style.TextDecorationWith(Color) {
+                if (!self.flags[index].decorated_text) return .none;
+                const kept = self.textDecorations()[textDecorationIndexOf(self, index)];
+                return .{
+                    .line = kept.line,
+                    .color = if (kept.color) |color| (if (clamps_colors) .fromColor(color) else color) else null,
+                    .thickness = kept.thickness,
                 };
             }
 
@@ -882,6 +912,7 @@ pub fn Context(comptime config: Config) type {
                     list.shown_count = 0;
                 }
                 if (options.debug) self.mutableFrameSlot().silent_input_queries.count = 0;
+                self.traits = .{};
                 self.diagnostics = .{};
                 self.host_requests = .{};
                 self.pixels_per_unit = .{ params.scale[0] * params.zoom, params.scale[1] * params.zoom };
@@ -901,7 +932,30 @@ pub fn Context(comptime config: Config) type {
             service_calls: [limits.max_service_calls]services_module.RecordedServiceCall,
             stream_list: StreamList,
             silent_input_queries: SilentInputQueryList,
+            text_decoration_list: TextDecorationList,
         };
+
+        const TextDecorationList = if (has_text) struct {
+            /// The declared texts', then the exit ghosts'.
+            decorations: [max_text_decorations]RenderCommand.TextDecoration,
+            /// Written only in a frame that decorates text.
+            count: u32,
+            /// Written only for an element whose flags say `decorated_text`.
+            index_of_element: [max_elements]RenderCommand.TextDecorationIndex,
+        } else struct {};
+
+        pub fn appendTextDecoration(frame: *Frame, decoration: RenderCommand.TextDecoration) RenderCommand.TextDecorationIndex {
+            const list = &frame.mutableFrameSlot().text_decoration_list;
+            const index = if (frame.traits.decorates_text) list.count else 0;
+            list.decorations[index] = decoration;
+            list.count = index + 1;
+            frame.traits.decorates_text = true;
+            return @intCast(index);
+        }
+
+        pub fn textDecorationIndexOf(frame: *const Frame, element: Index) RenderCommand.TextDecorationIndex {
+            return frame.frameSlot().text_decoration_list.index_of_element[element];
+        }
 
         const StreamList = if (has_streams) struct {
             declared: [max_elements]streams_module.Stream,
@@ -1219,7 +1273,7 @@ pub fn Context(comptime config: Config) type {
             self.current = frame;
             self.dropped_depth = 0;
             self.depth = 0;
-            frame.may_mirror = self.current_environment.direction == .right_to_left;
+            frame.traits.may_mirror = self.current_environment.direction == .right_to_left;
 
             const root_layout: style.Layout = .{
                 .direction = .top_to_bottom,
@@ -1450,11 +1504,11 @@ pub fn Context(comptime config: Config) type {
             return @truncate(self.frames_begun);
         }
 
-        pub fn measureKeyOf(text_style: TextStyle, zoom: f32) MeasureKey {
+        pub fn measureKeyOf(text_style: UndecoratedTextStyle, zoom: f32) MeasureKey {
             return .{ .font = text_style.font, .size = text_style.size * zoom, .letter_spacing = text_style.letter_spacing * zoom };
         }
 
-        pub fn measurer(self: *Self, text_style: TextStyle, zoom: f32) text_layout.Measurer(Cache, TextContract) {
+        pub fn measurer(self: *Self, text_style: UndecoratedTextStyle, zoom: f32) text_layout.Measurer(Cache, TextContract) {
             return .{ .cache = &self.memory.cache, .text_contract = self.text_contract, .key = measureKeyOf(text_style, zoom), .inverse_zoom = 1 / zoom, .segmenter = self.segmenter() };
         }
 
@@ -1467,7 +1521,7 @@ pub fn Context(comptime config: Config) type {
         pub fn measureText(self: *Self, content: []const u8, text_style: TextStyle) [2]f32 {
             if (!has_text) @compileError("zui: measureText() needs Config.Text set to a text contract");
             const frame = self.current orelse @panic("zui: measureText() is only available between beginFrame() and endFrame()");
-            return self.measurer(text_style, frame.params.zoom).measure(content);
+            return self.measurer(text_style.withoutDecoration(), frame.params.zoom).measure(content);
         }
 
         /// The current frame's viewport, from its record.
@@ -1728,8 +1782,29 @@ pub fn Context(comptime config: Config) type {
 
         /// A leaf showing `content`. The bytes are copied, so the caller's
         /// buffer may be reused immediately.
-        pub fn text(self: *Self, content: []const u8, text_style: TextStyle) void {
+        pub inline fn text(self: *Self, content: []const u8, text_style: TextStyle) void {
             if (!has_text) @compileError("zui: text() needs Config.Text set to a text contract");
+            if (text_style.decoration.line == .none) {
+                self.undecoratedText(content, text_style.withoutDecoration());
+            } else self.decoratedText(content, text_style);
+        }
+
+        noinline fn decoratedText(self: *Self, content: []const u8, text_style: TextStyle) void {
+            const frame = self.declaring();
+            const text_count = frame.text_count;
+            self.undecoratedText(content, text_style.withoutDecoration());
+            if (frame.text_count == text_count) return;
+            const element = frame.texts[text_count].element;
+            const decoration = text_style.decoration;
+            frame.flags[element].decorated_text = true;
+            frame.mutableFrameSlot().text_decoration_list.index_of_element[element] = appendTextDecoration(frame, .{
+                .line = decoration.line,
+                .color = if (decoration.color) |color| commandColorOf(frame, color) else null,
+                .thickness = decoration.thickness,
+            });
+        }
+
+        fn undecoratedText(self: *Self, content: []const u8, text_style: UndecoratedTextStyle) void {
             const frame = self.declaring();
             if (self.dropped_depth > 0) {
                 self.countDropped(frame, .max_elements);

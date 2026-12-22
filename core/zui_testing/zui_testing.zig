@@ -993,13 +993,13 @@ test "snapshots name the ids they are given" {
     var counter: Counter = .{};
     const frame = try driver.frame(&counter, Counter.declare, &.{});
     try checkCommands(frame);
-    try expectSnapshot(frame.commands(), Counter.ids,
+    try expectSnapshot(frame.commands(), frame.textDecorations(), Counter.ids,
         \\rectangle id=panel x=0 y=0 w=84 h=36 color=#202020
         \\rectangle id=increment x=8 y=8 w=40 h=20 color=#3366ff80 radius=4
         \\text x=52 y=8 w=24 h=16 size=16 color=#ffffff "Add"
         \\
     );
-    try expectSnapshot(frame.commands(), .{ .panel = Counter.ids.panel },
+    try expectSnapshot(frame.commands(), frame.textDecorations(), .{ .panel = Counter.ids.panel },
         \\rectangle id=panel x=0 y=0 w=84 h=36 color=#202020
         \\rectangle x=8 y=8 w=40 h=20 color=#3366ff80 radius=4
         \\text x=52 y=8 w=24 h=16 size=16 color=#ffffff "Add"
@@ -1013,7 +1013,7 @@ test "snapshots write an image's handle, tint and corner radius" {
         .{ .bounds = .{ .width = 8, .height = 8 }, .id = 1, .payload = .{ .image = .{ .handle = 7 } } },
         .{ .bounds = .{ .width = 8, .height = 8 }, .id = 2, .payload = .{ .image = .{ .handle = 8, .tint = .rgba(0xff800080), .corner_radius = .all(4) } } },
     };
-    try expectSnapshot(&commands, .{},
+    try expectSnapshot(&commands, &.{}, .{},
         \\image x=0 y=0 w=8 h=8 handle=7
         \\image x=0 y=0 w=8 h=8 handle=8 tint=#ff800080 radius=4
         \\
@@ -1027,7 +1027,7 @@ test "snapshots write a gradient's ends and angle and a shadow's offset, blur an
         .{ .bounds = .{ .width = 8, .height = 8 }, .id = 1, .payload = .{ .shadow = .{ .color = .white } } },
         .{ .bounds = .{ .width = 8, .height = 8 }, .id = 1, .payload = .{ .gradient = .{ .from = .rgb(0x3a1c71), .to = .rgb(0xffaf7b), .angle = 1.5 } } },
     };
-    try expectSnapshot(&commands, .{},
+    try expectSnapshot(&commands, &.{}, .{},
         \\shadow x=0 y=0 w=8 h=8 color=#00000060 offset=0,4 blur=12 spread=2 radius=4
         \\shadow x=0 y=0 w=8 h=8 color=#ffffff
         \\gradient x=0 y=0 w=8 h=8 from=#3a1c71 to=#ffaf7b angle=1.5
@@ -1040,7 +1040,7 @@ test "snapshots write a backdrop blur's radius as its blur, beside its tint and 
     const commands = [_]Command{
         .{ .bounds = .{ .width = 8, .height = 8 }, .id = 1, .payload = .{ .backdrop_blur = .{ .radius = 12, .tint = .rgba(0xffffff40), .corner_radius = .all(4) } } },
     };
-    try expectSnapshot(&commands, .{},
+    try expectSnapshot(&commands, &.{}, .{},
         \\backdrop_blur x=0 y=0 w=8 h=8 blur=12 tint=#ffffff40 radius=4
         \\
     );
@@ -1052,7 +1052,7 @@ test "snapshots write a material's handle beside its fallback and corners" {
         .{ .bounds = .{ .width = 8, .height = 8 }, .id = 1, .payload = .{ .material = .{ .handle = .frosted_glass, .fallback = .rgb(0x202830), .corner_radius = .all(4) } } },
         .{ .bounds = .{ .width = 8, .height = 8 }, .id = 1, .payload = .{ .material = .{ .handle = .frosted_glass, .fallback = .transparent } } },
     };
-    try expectSnapshot(&commands, .{},
+    try expectSnapshot(&commands, &.{}, .{},
         \\material x=0 y=0 w=8 h=8 handle=frosted_glass fallback=#202830 radius=4
         \\material x=0 y=0 w=8 h=8 handle=frosted_glass fallback=#00000000
         \\
@@ -1068,7 +1068,7 @@ test "snapshots write what a transform changes from its defaults, and its end al
         .{ .bounds = bounds, .id = 1, .payload = .transform_end },
         .{ .bounds = bounds, .id = 1, .payload = .transform_end },
     };
-    try expectSnapshot(&commands, .{},
+    try expectSnapshot(&commands, &.{}, .{},
         \\transform_begin x=0 y=0 w=8 h=8 translate=2,-3 scale=2,1 rotate=0.5 origin=0,1
         \\transform_begin x=0 y=0 w=8 h=8
         \\transform_end

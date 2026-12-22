@@ -1108,6 +1108,32 @@ pub fn TextStyleWith(comptime FontId: type, comptime ColorType: type) type {
         wrap: TextWrap = .words,
         alignment: Alignment = .start,
         decoration: TextDecorationWith(ColorType) = .none,
+
+        pub fn withoutDecoration(self: @This()) UndecoratedTextStyleWith(FontId, ColorType) {
+            var kept: UndecoratedTextStyleWith(FontId, ColorType) = undefined;
+            inline for (@typeInfo(@TypeOf(kept)).@"struct".fields) |field| @field(kept, field.name) = @field(self, field.name);
+            return kept;
+        }
+    };
+}
+
+/// A text's style in the records every text pays for. The few texts that are
+/// decorated keep their decoration in `Frame.textDecorations()`.
+pub fn UndecoratedTextStyleWith(comptime FontId: type, comptime ColorType: type) type {
+    return struct {
+        font: FontId = std.mem.zeroes(FontId),
+        size: f32 = 16,
+        letter_spacing: f32 = 0,
+        line_height: f32 = 0,
+        color: ColorType = .black,
+        wrap: TextWrap = .words,
+        alignment: Alignment = .start,
+
+        pub fn withDecoration(self: @This(), decoration: TextDecorationWith(ColorType)) TextStyleWith(FontId, ColorType) {
+            var decorated: TextStyleWith(FontId, ColorType) = .{ .decoration = decoration };
+            inline for (@typeInfo(@This()).@"struct".fields) |field| @field(decorated, field.name) = @field(self, field.name);
+            return decorated;
+        }
     };
 }
 

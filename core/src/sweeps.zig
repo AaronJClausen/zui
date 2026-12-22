@@ -97,7 +97,7 @@ fn sizingAlong(comptime Ui: type, frame: *const Ui.Frame, element: Ui.Index, axi
 }
 
 fn isReversed(comptime Ui: type, frame: *const Ui.Frame, parent: Ui.Index) bool {
-    return frame.may_mirror and frame.flags[parent].reversed;
+    return frame.traits.may_mirror and frame.flags[parent].reversed;
 }
 
 /// Scrolled axes are skipped: their offset is state the frame does not keep.

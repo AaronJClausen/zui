@@ -2,7 +2,8 @@ const std = @import("std");
 const zui = @import("zui");
 
 /// Writes one line per render command, in paint order, each length to the
-/// nearest 1/64 unit. Only ids that are fields of `names` are written.
+/// nearest 1/64 unit, with a frame's `textDecorations()`. Only ids that are
+/// fields of `names` are written.
 ///
 /// ```text
 /// rectangle id=toolbar x=0 y=0 w=800 h=40 color=#202020
@@ -10,7 +11,7 @@ const zui = @import("zui");
 /// clip_begin x=0 y=40 w=200 h=560
 /// clip_end
 /// ```
-pub fn snapshot(writer: *std.Io.Writer, commands: anytype, names: anytype) std.Io.Writer.Error!void {
+pub fn snapshot(writer: *std.Io.Writer, commands: anytype, text_decorations: anytype, names: anytype) std.Io.Writer.Error!void {
     for (commands) |command| {
         try writer.writeAll(@tagName(command.payload));
         if (nameOf(names, command.id)) |name| try writer.print(" id={s}", .{name});
@@ -36,7 +37,7 @@ pub fn snapshot(writer: *std.Io.Writer, commands: anytype, names: anytype) std.I
                 try writer.print(" size={d}", .{roundedToSixtyFourth(text.style.size)});
                 if (text.style.letter_spacing != 0) try writer.print(" spacing={d}", .{roundedToSixtyFourth(text.style.letter_spacing)});
                 try writeColor(writer, text.style.color);
-                try writeDecoration(writer, text.style.decoration);
+                try writeDecoration(writer, text.decorationIn(text_decorations));
                 try writer.print(" \"{s}\"", .{text.content});
             },
             inline else => |payload, kind| if (comptime std.mem.eql(u8, @tagName(kind), "image")) {
@@ -73,12 +74,12 @@ pub fn snapshot(writer: *std.Io.Writer, commands: anytype, names: anytype) std.I
     }
 }
 
-/// Compares `snapshot(commands, names)` with `expected`, printing both on
+/// Compares `snapshot(commands, text_decorations, names)` with `expected`, printing both on
 /// a mismatch.
-pub fn expectSnapshot(commands: anytype, names: anytype, expected: []const u8) !void {
+pub fn expectSnapshot(commands: anytype, text_decorations: anytype, names: anytype, expected: []const u8) !void {
     var actual: std.Io.Writer.Allocating = .init(std.testing.allocator);
     defer actual.deinit();
-    try snapshot(&actual.writer, commands, names);
+    try snapshot(&actual.writer, commands, text_decorations, names);
     try std.testing.expectEqualStrings(expected, actual.written());
 }
 
@@ -222,7 +223,7 @@ pub fn writeFrameSnapshot(writer: *std.Io.Writer, frame: anytype, names: anytype
     if (header.glyph_coverage) |coverage| {
         try writer.print("glyphs {d}, coverage {x:0>16}\n", .{ coverage.glyph_count, coverage.hash });
     } else try writer.writeAll("glyphs not rasterized\n");
-    try snapshot(writer, frame.commands(), names);
+    try snapshot(writer, frame.commands(), frame.textDecorations(), names);
 }
 
 /// A part of a frame a snapshot's difference is named by.

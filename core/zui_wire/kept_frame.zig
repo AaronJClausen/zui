@@ -12,6 +12,8 @@ pub fn KeptFrame(comptime Ui: type) type {
         count: usize = 0,
         chrome_region_memory: []zui.ChromeRegion,
         chrome_regions: []const zui.ChromeRegion = &.{},
+        text_decoration_memory: []Command.TextDecoration,
+        text_decorations: []const Command.TextDecoration = &.{},
         host_requests: zui.HostRequests = .{},
         storage: wire.Storage,
         request_storage: wire.Storage,
@@ -23,15 +25,18 @@ pub fn KeptFrame(comptime Ui: type) type {
             errdefer gpa.free(commands);
             const chrome_region_memory = try gpa.alloc(zui.ChromeRegion, capacity.chrome_regions);
             errdefer gpa.free(chrome_region_memory);
+            const text_decoration_memory = try gpa.alloc(Command.TextDecoration, capacity.text_decorations);
+            errdefer gpa.free(text_decoration_memory);
             const bytes = try gpa.alloc(u8, capacity.frame_bytes);
             errdefer gpa.free(bytes);
             const request_bytes = try gpa.alloc(u8, zui.TextInputSession.surrounding_capacity);
-            return .{ .commands = commands, .chrome_region_memory = chrome_region_memory, .storage = .{ .bytes = bytes }, .request_storage = .{ .bytes = request_bytes } };
+            return .{ .commands = commands, .chrome_region_memory = chrome_region_memory, .text_decoration_memory = text_decoration_memory, .storage = .{ .bytes = bytes }, .request_storage = .{ .bytes = request_bytes } };
         }
 
         pub fn deinit(self: *Self, gpa: std.mem.Allocator) void {
             gpa.free(self.request_storage.bytes);
             gpa.free(self.storage.bytes);
+            gpa.free(self.text_decoration_memory);
             gpa.free(self.chrome_region_memory);
             gpa.free(self.commands);
         }
@@ -39,6 +44,7 @@ pub fn KeptFrame(comptime Ui: type) type {
         pub fn reset(self: *Self) void {
             self.count = 0;
             self.chrome_regions = &.{};
+            self.text_decorations = &.{};
             self.host_requests = .{};
             self.storage.used = 0;
             self.request_storage.used = 0;
@@ -54,6 +60,7 @@ pub fn KeptFrame(comptime Ui: type) type {
             errdefer self.complete = false;
             try self.keepRequests(frame.requests());
             try self.keepChromeRegions(chromeRegionsOf(Ui, frame));
+            try self.keepTextDecorations(frame.textDecorations());
             for (frame.commands()) |command| try self.appendCopy(command);
         }
 
@@ -71,6 +78,17 @@ pub fn KeptFrame(comptime Ui: type) type {
             const room = self.chrome_region_memory[0..count];
             self.chrome_regions = room;
             return room;
+        }
+
+        pub fn keepTextDecorations(self: *Self, decorations: []const Command.TextDecoration) wire.ReadError!void {
+            @memcpy(try self.roomForTextDecorations(decorations.len), decorations);
+        }
+
+        pub fn roomForTextDecorations(self: *Self, count: usize) wire.ReadError![]Command.TextDecoration {
+            if (count > self.text_decoration_memory.len) return error.CapacityExceeded;
+            const decorations = self.text_decoration_memory[0..count];
+            self.text_decorations = decorations;
+            return decorations;
         }
 
         /// `command`'s text must already be in `storage`.

@@ -55,7 +55,7 @@ fn Drawing(comptime RenderCommand: type, comptime format: zui.OutputFormat) type
         }
 
         fn draw(self: *Self, commands: []const RenderCommand, viewport: [2]f32, scale: f32, clear_color: anytype) !void {
-            self.builder.build(commands, .{ .now = .zero, .viewport = viewport, .scale = @splat(scale) }, &fonts, .{ .extended_range = format == .scrgb_fp16, .materials = false });
+            self.builder.build(commands, &.{}, .{ .now = .zero, .viewport = viewport, .scale = @splat(scale) }, &fonts, .{ .extended_range = format == .scrgb_fp16, .materials = false });
             const scene = self.builder.scene();
             try scene.diagnostics.check();
             try zui_draw.testing.expectGuarantees(scene);
@@ -192,7 +192,7 @@ test "a backdrop blur averages what lies beneath its tint within its region, and
         stripe.* = command(Blurred, rect(@floatFromInt(index * 4), 0, 4, 16), .{ .rectangle = .{ .color = if (index % 2 == 0) white else black, .corner_radius = .zero } });
     }
     commands[8] = command(Blurred, rect(4, 4, 24, 8), .{ .backdrop_blur = .{ .radius = 4, .tint = .transparent } });
-    builder.build(&commands, .{ .now = .zero, .viewport = .{ 32, 16 } }, &fonts, .{ .backdrop_blurs = true });
+    builder.build(&commands, &.{}, .{ .now = .zero, .viewport = .{ 32, 16 } }, &fonts, .{ .backdrop_blurs = true });
     const scene = builder.scene();
     try testing.expectEqual(4, scene.batches[1].backdrop_blur_radius);
 
@@ -227,7 +227,7 @@ test "a wide backdrop blur, drawn from a reduced copy, is the Gaussian of its ra
         builder.build(&.{
             command(Blurred, rect(white_from, 0, width - white_from, height), .{ .rectangle = .{ .color = white, .corner_radius = .zero } }),
             command(Blurred, rect(0, 0, width, height), .{ .backdrop_blur = .{ .radius = radius, .tint = .transparent } }),
-        }, .{ .now = .zero, .viewport = .{ width, height } }, &fonts, .{ .backdrop_blurs = true });
+        }, &.{}, .{ .now = .zero, .viewport = .{ width, height } }, &fonts, .{ .backdrop_blurs = true });
         reference.clear(target, black);
         reference.drawSceneBlurringBackdrops(builder.scene(), target, {}, blurred_rows);
         for (0..width) |x| {

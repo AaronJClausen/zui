@@ -114,7 +114,7 @@ pub const Diagnostics = struct {
     /// For applications that would rather stop than draw what fit.
     ///
     /// ```zig
-    /// builder.build(frame.commands(), frame.params, &text, .{});
+    /// builder.build(frame.commands(), frame.textDecorations(), frame.params, &text, .{});
     /// try builder.scene().diagnostics.check();
     /// ```
     pub fn check(self: Diagnostics) error{CapacityExceeded}!void {

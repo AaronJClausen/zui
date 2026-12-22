@@ -128,7 +128,7 @@ host's viewport and the pointer shrink by it, over the same cells.
 |---|---|
 | `rectangle` | cell backgrounds; translucent colors blend over what is below |
 | `border` | box drawing (`┌─┐`, or `╭─╮` with a corner radius, of any corner shape, since zui draws the others round here); `[` `]` on a one-row box |
-| `text` decoration | the underline attribute (SGR 4, ended by 24), in a color of its own (`58:2::r:g:b`, ended by 59) where the style has one, and the strike attribute (SGR 9, ended by 29), always in the text's color, since a terminal has no color for it; a style's thickness is not used, and a decoration whose color is transparent is not drawn |
+| `text` decoration | the underline attribute (SGR 4, ended by 24), in a color of its own (`58:2::r:g:b`, ended by 59) where the decoration has one, and the strike attribute (SGR 9, ended by 29), always in the text's color, since a terminal has no color for it; a decoration's thickness is not used, and a decoration whose color is transparent is not drawn |
 | `text` | one glyph per code point, one line per command, in the cell where `zui_glyphs`' cell placement puts it; letter spacing moves each glyph to the nearest cell; C0, DEL and C1 control characters are painted as spaces, so none reaches the terminal |
 | `clip_begin` / `clip_end` | a stack of cell rectangles |
 | pointer | SGR mouse reports as `pointer_move`, `pointer_down` and `pointer_up`, in the order they arrived, with the Shift, Alt and Control the report names as `modifiers` and every button held after the event as `buttons`; buttons 8 to 11 are `back`, `forward` and two numbered buttons; a move that names no button, as a terminal sends once a button is let go outside the window, ends every press |

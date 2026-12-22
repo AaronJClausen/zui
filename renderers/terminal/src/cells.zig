@@ -124,16 +124,16 @@ pub const CellBuffer = struct {
     }
 };
 
-/// Paints one frame's commands into `buffer` at `cells_per_unit`, the
+/// Paints one frame's commands and `textDecorations()` into `buffer` at `cells_per_unit`, the
 /// frame's `zui_terminal.cellsPerUnit`.
-pub fn render(buffer: *CellBuffer, cells_per_unit: [2]f32, commands: anytype) void {
+pub fn render(buffer: *CellBuffer, cells_per_unit: [2]f32, commands: anytype, text_decorations: []const zui.TextDecoration) void {
     var clips: ClipStack = .{ .whole_buffer = buffer.bounds() };
     for (commands) |command| {
         const area = CellRect.fromLayout(command.bounds, cells_per_unit);
         switch (command.payload) {
             .rectangle => |rectangle| fillRectangle(buffer, area.intersect(clips.current()), rectangle.color),
             .border => |border| drawBorder(buffer, area, clips.current(), border.color, border.widths, border.corner_radius),
-            .text => |text| drawText(buffer, area, clips.current(), cells_per_unit, text.content, text.style),
+            .text => |text| drawText(buffer, area, clips.current(), cells_per_unit, text.content, text.style, text.decorationIn(text_decorations)),
             .clip_begin => |clip| clips.push(CellRect.fromLayout(clip, cells_per_unit)),
             .clip_end => clips.pop(),
         }
@@ -226,35 +226,35 @@ fn putBorderGlyph(buffer: *CellBuffer, clip: CellRect, column: i32, row: i32, gl
     cell.decoration = .none;
 }
 
-fn drawText(buffer: *CellBuffer, area: CellRect, clip: CellRect, cells_per_unit: [2]f32, content: []const u8, style: anytype) void {
+fn drawText(buffer: *CellBuffer, area: CellRect, clip: CellRect, cells_per_unit: [2]f32, content: []const u8, style: anytype, decoration: zui.TextDecoration) void {
     const row = area.top;
-    const decorated_length = if (style.decoration.line == .none) 0 else std.mem.trimEnd(u8, content, " ").len;
+    const decorated_length = if (decoration.line == .none) 0 else std.mem.trimEnd(u8, content, " ").len;
     var next_column = area.left;
     var glyphs = zui_glyphs.layOut({}, content, style, .{ .cells = units_per_cell }).?;
     while (true) {
         const is_decorated = glyphs.codepoints.index < decorated_length;
         const glyph = glyphs.next() orelse return;
         const column = area.left + roundToCell(glyph.pen_x * cells_per_unit[0]);
-        if (is_decorated) decorateBlanks(buffer, clip, row, next_column, column, style);
+        if (is_decorated) decorateBlanks(buffer, clip, row, next_column, column, style.color, decoration);
         next_column = column + 1;
         if (column >= clip.right) return;
         if (!clip.contains(column, row)) continue;
         const cell = buffer.at(column, row);
         cell.codepoint = if (isControl(glyph.codepoint)) ' ' else glyph.codepoint;
         cell.foreground = blend(cell.background, style.color);
-        cell.decoration = if (is_decorated) decorationOn(cell.background, style.decoration) else .none;
+        cell.decoration = if (is_decorated) decorationOn(cell.background, decoration) else .none;
     }
 }
 
 /// The cells letter spacing skips between two glyphs, so their line is unbroken.
-fn decorateBlanks(buffer: *CellBuffer, clip: CellRect, row: i32, first_column: i32, end_column: i32, style: anytype) void {
+fn decorateBlanks(buffer: *CellBuffer, clip: CellRect, row: i32, first_column: i32, end_column: i32, text_color: zui.Color, decoration: zui.TextDecoration) void {
     var column = @max(first_column, clip.left);
     while (column < @min(end_column, clip.right)) : (column += 1) {
         if (!clip.contains(column, row)) return;
         const cell = buffer.at(column, row);
         if (cell.codepoint != ' ') continue;
-        cell.foreground = blend(cell.background, style.color);
-        cell.decoration = decorationOn(cell.background, style.decoration);
+        cell.foreground = blend(cell.background, text_color);
+        cell.decoration = decorationOn(cell.background, decoration);
     }
 }
 
@@ -382,7 +382,7 @@ test "text is clipped and borders do not overwrite it" {
         .{ .bounds = .{}, .id = 0, .z = 0, .payload = .clip_end },
         .{ .bounds = .{ .x = 0, .y = 0, .width = 80, .height = 48 }, .id = 0, .z = 0, .payload = .{ .border = .{ .color = .white, .widths = .all(1), .corner_radius = .zero } } },
     };
-    render(&buffer, scale, &commands);
+    render(&buffer, scale, &commands, &.{});
     var output: [64]u8 = undefined;
     try testing.expectEqualStrings("┌────────┐", rowText(&buffer, 0, &output));
     try testing.expectEqualStrings("│clipp   │", rowText(&buffer, 1, &output));
@@ -395,7 +395,7 @@ test "control characters are painted as spaces, C1 among them" {
     const commands = [_]TestCommand{
         .{ .bounds = .{ .x = 0, .y = 0, .width = 48, .height = 16 }, .id = 0, .z = 0, .payload = .{ .text = .{ .content = "a\x1b\x7f\u{9b}\u{85}\u{a0}", .style = .{}, .line = 0 } } },
     };
-    render(&buffer, scale, &commands);
+    render(&buffer, scale, &commands, &.{});
     const codepoints = [_]u21{ 'a', ' ', ' ', ' ', ' ', 0xA0 };
     for (codepoints, 0..) |codepoint, column| try testing.expectEqual(codepoint, buffer.at(@intCast(column), 0).codepoint);
 }
@@ -422,7 +422,7 @@ test "a one-row border becomes brackets" {
     const commands = [_]TestCommand{
         .{ .bounds = .{ .width = 32, .height = 16 }, .id = 0, .z = 0, .payload = .{ .border = .{ .color = .white, .widths = .all(1), .corner_radius = .zero } } },
     };
-    render(&buffer, scale, &commands);
+    render(&buffer, scale, &commands, &.{});
     var output: [16]u8 = undefined;
     try testing.expectEqualStrings("[  ]", rowText(&buffer, 0, &output));
 }
@@ -434,7 +434,7 @@ test "translucent rectangles blend over what is below" {
         .{ .bounds = .{ .width = 16, .height = 16 }, .id = 0, .z = 0, .payload = .{ .rectangle = .{ .color = .white, .corner_radius = .zero } } },
         .{ .bounds = .{ .width = 8, .height = 16 }, .id = 0, .z = 0, .payload = .{ .rectangle = .{ .color = .rgba(0x00000080), .corner_radius = .zero } } },
     };
-    render(&buffer, scale, &commands);
+    render(&buffer, scale, &commands, &.{});
     try testing.expect(buffer.at(0, 0).background.r < 200);
     try testing.expectEqual(@as(u8, 255), buffer.at(1, 0).background.r);
 }
@@ -445,24 +445,25 @@ test "letter spacing spreads glyphs over the cells it covers" {
     const commands = [_]TestCommand{
         .{ .bounds = .{ .width = 48, .height = 16 }, .id = 0, .z = 0, .payload = .{ .text = .{ .content = "abc", .style = .{ .letter_spacing = 8 }, .line = 0 } } },
     };
-    render(&buffer, scale, &commands);
+    render(&buffer, scale, &commands, &.{});
     var output: [16]u8 = undefined;
     try testing.expectEqualStrings("a b c ", rowText(&buffer, 0, &output));
 }
 
-fn decoratedText(bounds: zui.Rect, content: []const u8, letter_spacing: f32, decoration: zui.TextDecoration) TestCommand {
-    return .{ .bounds = bounds, .id = 0, .z = 0, .payload = .{ .text = .{ .content = content, .style = .{ .color = .white, .letter_spacing = letter_spacing, .decoration = decoration }, .line = 0 } } };
+fn decoratedText(bounds: zui.Rect, content: []const u8, letter_spacing: f32, decoration: @FieldType(TestCommand.Text, "decoration")) TestCommand {
+    return .{ .bounds = bounds, .id = 0, .z = 0, .payload = .{ .text = .{ .content = content, .style = .{ .color = .white, .letter_spacing = letter_spacing }, .line = 0, .decoration = decoration } } };
 }
 
 test "decorated text sets its cells' attribute up to its trailing spaces, across the cells letter spacing skips" {
     var buffer = try testBuffer(8, 3);
     defer buffer.deinit(testing.allocator);
+    const decorations = [_]zui.TextDecoration{ .underline, .{ .line = .underline, .color = .rgba(0xffffff80) }, .strike };
     const commands = [_]TestCommand{
-        decoratedText(.{ .width = 64, .height = 16 }, "a b  ", 0, .underline),
-        decoratedText(.{ .y = 16, .width = 64, .height = 16 }, "ab", 8, .{ .line = .underline, .color = .rgba(0xffffff80) }),
-        decoratedText(.{ .y = 32, .width = 64, .height = 16 }, "abc", 0, .strike),
+        decoratedText(.{ .width = 64, .height = 16 }, "a b  ", 0, 0),
+        decoratedText(.{ .y = 16, .width = 64, .height = 16 }, "ab", 8, 1),
+        decoratedText(.{ .y = 32, .width = 64, .height = 16 }, "abc", 0, 2),
     };
-    render(&buffer, scale, &commands);
+    render(&buffer, scale, &commands, &decorations);
     for (0..8) |column| {
         const underlined: CellDecoration = .{ .underline = null };
         const faintly_underlined: CellDecoration = .{ .underline = blend(.black, .rgba(0xffffff80)) };
@@ -478,13 +479,14 @@ test "what is drawn over decorated text takes its attribute away" {
     var buffer = try testBuffer(4, 2);
     defer buffer.deinit(testing.allocator);
     const row: zui.Rect = .{ .width = 32, .height = 16 };
+    const decorations = [_]zui.TextDecoration{ .underline, .{ .line = .strike, .color = .transparent } };
     const commands = [_]TestCommand{
-        decoratedText(row, "abcd", 0, .underline),
+        decoratedText(row, "abcd", 0, 0),
         .{ .bounds = .{ .width = 8, .height = 16 }, .id = 0, .z = 0, .payload = .{ .rectangle = .{ .color = .white, .corner_radius = .zero } } },
-        decoratedText(.{ .x = 8, .width = 8, .height = 16 }, "x", 0, .none),
-        decoratedText(.{ .x = 24, .width = 8, .height = 16 }, "y", 0, .{ .line = .strike, .color = .transparent }),
+        decoratedText(.{ .x = 8, .width = 8, .height = 16 }, "x", 0, TestCommand.undecorated),
+        decoratedText(.{ .x = 24, .width = 8, .height = 16 }, "y", 0, 1),
     };
-    render(&buffer, scale, &commands);
+    render(&buffer, scale, &commands, &decorations);
     for ([_]CellDecoration{ .none, .none, .{ .underline = null }, .none }, 0..) |expected, column| {
         try testing.expectEqual(expected, buffer.at(@intCast(column), 0).decoration);
     }

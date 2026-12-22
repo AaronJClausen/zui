@@ -35,10 +35,12 @@ sets the cell attribute. The link widget and rich text adopt it.
 **Status.** Built, 2026-12-22; it waits for the checks below, which need
 another machine.
 
-- `TextStyle.decoration` reaches every line's command, the wire (its
-  version is now 5) and the frame snapshots, and is in no measurement's
-  key. `zui_truetype` reads each face's lines from `post` and `OS/2`,
-  and a font system without `decorationMetrics` has them estimated.
+- `TextStyle.decoration` reaches every line's command, which indexes it
+  in `Frame.textDecorations()`, the wire (its version is now 6, which
+  sends those beside the commands) and the frame snapshots, and is in no
+  measurement's key. `zui_truetype` reads each face's lines from `post`
+  and `OS/2`, and a font system without `decorationMetrics` has them
+  estimated.
 - The reference draws both lines at the font's own position on each
   wrapped line at scales of 1, 1.25, 1.5 and 2
   (`draw/src/frame_tests.zig`). An undecorated text makes the same
@@ -51,18 +53,28 @@ another machine.
   (`apps/test_card/snapshots/decorated.*`), on 2026-12-22. Direct3D 12
   and Vulkan match its image on Windows within the reference's
   tolerances.
-- **Not measured:** the instruction counts. `Ui.TextStyle` grew from 20
-  to 32 bytes and `Ui.RenderCommand` from 80 to 96 in the default
-  context. `zig build counts -- --json <file>` at the commit before this
-  item's first, then `zig build counts -- --compare <file>`, in `core/`
-  and `draw/`, on Linux with Valgrind.
-- Measured on Windows against the commit before it (`bench-compare`, 76
-  rounds): declaring 1000 texts takes 5% longer and their whole frame
-  the same time within the 2% band. Declaring 4096 interactive boxes,
-  which hold no text, takes 15% longer and their whole frame the same
-  time; 12 unused bytes added to the earlier `TextStyle` do the same, so
-  it is where the frame's arrays fall in memory. The drawing stage's
-  times are unchanged.
+- `Ui.TextStyle` is 32 bytes, 20 before decorations. What every text and
+  command pays for is the size it was: `TextRecord` 64 bytes and
+  `Ui.RenderCommand` 80 in the default context, which first grew to 76
+  and 96. A frame's memory has room for a decoration a text, about 14
+  bytes an element.
+- **Not measured:** the instruction counts.
+  `zig build counts -- --json <file>` at the commit before this item's
+  first, then `zig build counts -- --compare <file>`, in `core/` and
+  `draw/`, on Linux with Valgrind.
+- Measured on Windows against the commit before it (`bench-compare`, 74
+  rounds), no whole frame is slower, and declaring 1000 warm texts, 1000
+  labels or 4096 interactive boxes takes the time it did. Three times
+  are called slower: declaring 1000 new strings, 3.8% (0.7 µs);
+  declaring the documents view, 3.7%, which is one 100 ns tick of the
+  timer; and `init`, 3.8% (2.2 µs), which unused bytes of the same size
+  in a frame's memory reproduce, with about 1 µs of it off the first
+  frame.
+- At first, declaring those boxes, which hold no text, took 15% longer.
+  A `Context` was longer than a page and the grown command moved its
+  fields, which put loads 4096 bytes from the stack's stores; a context
+  is now under a kilobyte. Declaring texts took 5% to 7% longer for the
+  grown record. The drawing stage's times are unchanged.
 - **Not run:** `zig build smoke` in `hosts/native/` (a Wayland
   compositor); `zig build conformance` in `gpu/gl/` and `gpu/vulkan/`,
   and again with `ZUI_HOST_BACKEND=x11` (a Wayland compositor and an X

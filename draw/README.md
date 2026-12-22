@@ -20,9 +20,9 @@ var builder: zui_draw.SceneBuilder(Ui.RenderCommand) = try .init(gpa, .{});
 defer builder.deinit(gpa);
 
 // Each frame, with what this device cannot draw:
-builder.build(frame.commands(), frame.params, &text, .{ .corner_shapes = .initOne(.round), .extended_range = false });
+builder.build(frame.commands(), frame.textDecorations(), frame.params, &text, .{ .corner_shapes = .initOne(.round), .extended_range = false });
 // or, when the commands draw paths, with their columns:
-builder.buildWithPaths(frame.commands(), frame.paths(), frame.params, &text, .{ .paths = true });
+builder.buildWithPaths(frame.commands(), frame.textDecorations(), frame.paths(), frame.params, &text, .{ .paths = true });
 const scene = builder.scene();
 if (scene.glyph_atlas.texels_need_upload) upload(&scene.glyph_atlas.texels);
 for (scene.batches) |batch| {

@@ -96,7 +96,7 @@ pub fn Host(comptime Ui: type) type {
             errdefer gpa.free(event_buffer);
             const text_buffer = try gpa.alloc(u8, recordTextBytes());
             errdefer gpa.free(text_buffer);
-            var decoder: wire.Decoder(Ui) = try .init(gpa, .{ .events = Ui.limits.max_events_per_frame, .record_bytes = recordTextBytes(), .commands = 0, .chrome_regions = 0, .frame_bytes = 0 });
+            var decoder: wire.Decoder(Ui) = try .init(gpa, .{ .events = Ui.limits.max_events_per_frame, .record_bytes = recordTextBytes(), .commands = 0, .chrome_regions = 0, .text_decorations = 0, .frame_bytes = 0 });
             errdefer decoder.deinit(gpa);
             var encoder: wire.Encoder(Ui) = try .init(gpa);
             errdefer encoder.deinit(gpa);
@@ -425,6 +425,7 @@ pub fn Client(comptime Ui: type) type {
                     .params = decoded.params,
                     .host_requests = self.kept.host_requests,
                     .chrome_region_list = self.kept.chrome_regions,
+                    .text_decoration_list = self.kept.text_decorations,
                     .command_list = self.kept.items(),
                 };
             }

@@ -174,7 +174,7 @@ test "a snapshot rounds to 1/64 unit, and never writes negative zero" {
     const commands = [_]Command{
         .{ .bounds = .{ .x = 0.3, .y = -0.001, .width = 10.01, .height = 1.0 / 3.0 }, .id = 1, .payload = .{ .rectangle = .{ .color = .white, .corner_radius = .all(2.01) } } },
     };
-    try zui_testing.expectSnapshot(&commands, .{},
+    try zui_testing.expectSnapshot(&commands, &.{}, .{},
         \\rectangle x=0.296875 y=0 w=10.015625 h=0.328125 color=#ffffff radius=2.015625
         \\
     );
@@ -184,10 +184,11 @@ test "a snapshot names a text's decoration, with its color and thickness when th
     const Command = zui.Context(.{ .limits = .{ .max_elements = 8 } }).RenderCommand;
     const bounds: zui.Rect = .{ .x = 0, .y = 0, .width = 16, .height = 16 };
     const commands = [_]Command{
-        .{ .bounds = bounds, .id = 1, .payload = .{ .text = .{ .content = "ab", .style = .{ .decoration = .strike }, .line = 0 } } },
-        .{ .bounds = bounds, .id = 1, .payload = .{ .text = .{ .content = "cd", .style = .{ .decoration = .{ .line = .underline, .color = .white, .thickness = 1.5 } }, .line = 0 } } },
+        .{ .bounds = bounds, .id = 1, .payload = .{ .text = .{ .content = "ab", .style = .{}, .line = 0, .decoration = 0 } } },
+        .{ .bounds = bounds, .id = 1, .payload = .{ .text = .{ .content = "cd", .style = .{}, .line = 0, .decoration = 1 } } },
     };
-    try zui_testing.expectSnapshot(&commands, .{},
+    const decorations = [_]zui.TextDecoration{ .strike, .{ .line = .underline, .color = .white, .thickness = 1.5 } };
+    try zui_testing.expectSnapshot(&commands, &decorations, .{},
         \\text x=0 y=0 w=16 h=16 size=16 color=#000000 decoration=strike "ab"
         \\text x=0 y=0 w=16 h=16 size=16 color=#000000 decoration=underline decoration_color=#ffffff thickness=1.5 "cd"
         \\

@@ -135,7 +135,7 @@ pub fn Workbench(comptime Reviewed: type, comptime Examined: type) type {
             params.zoom = 1;
             params.viewport = stage_size;
             const builder = &self.builders[lane];
-            builder.build(frame.commands(), params, self.text, .{ .extended_range = false, .materials = false });
+            builder.build(frame.commands(), frame.textDecorations(), params, self.text, .{ .extended_range = false, .materials = false });
             const scene = builder.scene();
             if (!scene.diagnostics.ok()) self.frames_drawn_incompletely +|= 1;
             const target: zui_draw.reference.SdrTarget = .{

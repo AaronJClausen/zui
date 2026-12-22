@@ -435,10 +435,32 @@ pub const PermutationKey = struct {
     }
 };
 
-pub fn hashCommands(commands: anytype) u64 {
+pub fn hashCommands(commands: anytype, text_decorations: anytype) u64 {
     var hasher: std.hash.Wyhash = .init(0);
-    for (commands) |command| hashValue(&hasher, command);
+    for (commands) |command| {
+        inline for (@typeInfo(@TypeOf(command)).@"struct".fields) |field| {
+            if (comptime std.mem.eql(u8, field.name, "payload")) {
+                hashPayload(&hasher, command.payload, text_decorations);
+            } else hashValue(&hasher, @field(command, field.name));
+        }
+    }
     return hasher.final();
+}
+
+fn hashPayload(hasher: *std.hash.Wyhash, payload: anytype, text_decorations: anytype) void {
+    switch (payload) {
+        .text => |text| {
+            hashName(hasher, "text");
+            hashValue(hasher, text.content);
+            hashValue(hasher, text.style);
+            // An undecorated text keeps the hash it had before texts could be
+            // decorated, and with it the verdicts recorded by that hash.
+            const decoration = text.decorationIn(text_decorations);
+            if (decoration.line != .none) hashValue(hasher, decoration);
+            hashValue(hasher, @as(u32, text.line));
+        },
+        else => hashValue(hasher, payload),
+    }
 }
 
 fn hashValue(hasher: *std.hash.Wyhash, value: anytype) void {
@@ -463,14 +485,7 @@ fn hashValue(hasher: *std.hash.Wyhash, value: anytype) void {
             hashValue(hasher, present);
         } else hasher.update(&.{0}),
         .array => for (value) |element| hashValue(hasher, element),
-        .@"struct" => |structure| {
-            // An undecorated text keeps the hash it had before texts could be
-            // decorated, and with it the verdicts recorded by that hash.
-            if (T == zui.TextDecoration or T == zui.TextDecorationWith(zui.ExtendedColor)) {
-                if (value.line == .none) return;
-            }
-            inline for (structure.fields) |field| hashValue(hasher, @field(value, field.name));
-        },
+        .@"struct" => |structure| inline for (structure.fields) |field| hashValue(hasher, @field(value, field.name)),
         .@"union" => switch (value) {
             inline else => |payload, tag| {
                 hashName(hasher, @tagName(tag));

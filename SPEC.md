@@ -2902,28 +2902,37 @@ Adding an optional command to zui never breaks an existing renderer;
 adding a base command always does, at compile time.
 
 A `text` command is one wrapped line (§9.2): its bytes, its style, its
-index among its text's lines, and its run, a range of the frame's
-glyphs, which `Frame.glyphs()` returns, shaped once by the text contract
-and kept by the core (§9.4). A renderer that draws pixels sets each
-glyph of the run at the left of the command's bounds plus its `x`, on
-the line's baseline plus its `y`, and lays nothing out; one that draws
-cells, the semantics and the wire read the bytes, and the wire sends
-them without the run, to be shaped again where they are drawn.
+index among its text's lines, where its decoration is, and its run, a
+range of the frame's glyphs, which `Frame.glyphs()` returns, shaped once
+by the text contract and kept by the core (§9.4). A renderer that draws
+pixels sets each glyph of the run at the left of the command's bounds
+plus its `x`, on the line's baseline plus its `y`, and lays nothing out;
+one that draws cells, the semantics and the wire read the bytes, and the
+wire sends them without the run, to be shaped again where they are
+drawn.
 
 ```zig
 pub const Text = struct {             // RenderCommand.Text: one wrapped line
     content: []const u8,              // its UTF-8, which cells, semantics and the wire read
-    style: TextStyle,
-    line: u32,                        // its index among its text's lines
+    style: UndecoratedTextStyle,      // a `TextStyle` (§9.1) without its decoration
+    line: u16,                        // its index among its text's lines; the 65,535th stands for every later one
+    decoration: u16 = undecorated,    // into Frame.textDecorations(); u32 where a frame can decorate more texts
     first_glyph: u32,                 // into Frame.glyphs(): its run, in visual order
     glyph_count: u32,
+
+    pub fn decorationIn(self: *const Text, decorations: []const TextDecoration) TextDecoration   // `.none` when undecorated
 };
 ```
 
-A decorated line (§9.1) is still one command, its decoration in its
-style. A renderer that draws pixels draws it as one solid rectangle over
-the line's decorated run: an underline beneath the line's glyphs, which
-is not broken around their descenders, and a strike over them. It lies
+A decorated line (§9.1) is still one command. Few texts are decorated
+and a frame moves and copies every command, so a decoration is not in
+the command: `Frame.textDecorations()` returns one for each decorated
+text of the frame, valid as long as its commands, which each of the
+text's lines indexes. Whatever takes a frame's commands and draws,
+hashes, prints or sends text takes these decorations beside them. A
+renderer that draws pixels draws it as one solid rectangle over the
+line's decorated run: an underline beneath the line's glyphs, which is
+not broken around their descenders, and a strike over them. It lies
 where the line's font says, measured from the line's baseline on the
 pixel grid, in whole device pixels: its thickness is the style's, or the
 font's, rounded and at least one pixel; its ends are rounded each on its
@@ -7798,10 +7807,11 @@ parser reads a former name.
 - **Keys and hashes.** Each permutation has a `PermutationKey`: the
   component, its preview and every axis value, written
   `demo.Chip/long/theme=dark,contrast=high,…` and parsed back. Its
-  command hash, `zui_design.hashCommands(frame.commands())`, is the same
-  in Debug and release and on every target: each field little-endian at
-  a fixed width, floats by their bits with `-0` and NaN made one, enums
-  and union tags by name, and no padding or pointer.
+  command hash,
+  `zui_design.hashCommands(frame.commands(), frame.textDecorations())`,
+  is the same in Debug and release and on every target: each field
+  little-endian at a fixed width, floats by their bits with `-0` and NaN
+  made one, enums and union tags by name, and no padding or pointer.
 
 - **Previews.** `zuiPreviews` is a struct literal of named previews, all
   of one type, such as

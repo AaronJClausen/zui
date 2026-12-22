@@ -54,7 +54,7 @@ const red: zui.Color = .rgb(0xff0000);
 const blue: zui.Color = .rgb(0x0000ff);
 
 fn built(builder: *Builder, commands: []const Command, device: zui_draw.Device) Builder.Scene {
-    builder.build(commands, params, &fonts, device);
+    builder.build(commands, &test_decorations, params, &fonts, device);
     const scene = builder.scene();
     zui_draw.testing.expectGuarantees(scene) catch |err| std.debug.panic("a scene broke the builder's guarantees: {t}", .{err});
     return scene;
@@ -142,9 +142,20 @@ test "text is a glyph for each glyph that covers a pixel, at its atlas texels, i
     }
 }
 
+/// What `decorated` indexes, given to every scene `built` builds.
+const test_decorations = [_]zui.TextDecoration{
+    .underline,
+    .strike,
+    .{ .line = .strike, .color = red, .thickness = 2 },
+    .{ .line = .underline, .color = red },
+    .{ .line = .strike, .color = .transparent },
+};
+
 fn decorated(plain: Command, decoration: zui.TextDecoration) Command {
     var with_decoration = plain;
-    with_decoration.payload.text.style.decoration = decoration;
+    with_decoration.payload.text.decoration = for (test_decorations, 0..) |listed, index| {
+        if (std.meta.eql(listed, decoration)) break @intCast(index);
+    } else unreachable;
     return with_decoration;
 }
 
@@ -240,12 +251,12 @@ test "a text kept from the last frame, or with no room to be kept, makes the pri
     var cramped: Builder = try .init(testing.allocator, .{ .primitives = 256, .text_store = .{ .runs = 1 } });
     defer cramped.deinit(testing.allocator);
     const commands = [_]Command{ line(1, rect(10.3, 10, 200, 20), "Hi"), line(2, rect(10, 40.7, 200, 20), "Wide"), line(3, rect(5.6, 80, 200, 20), "Hi") };
-    roomy.build(&commands, params, &fonts, .{});
+    roomy.build(&commands, &.{}, params, &fonts, .{});
     var laid_out: [8]Builder.Primitive = undefined;
     @memcpy(&laid_out, roomy.scene().primitives);
     for (0..2) |_| {
-        roomy.build(&commands, params, &fonts, .{});
-        cramped.build(&commands, params, &fonts, .{});
+        roomy.build(&commands, &.{}, params, &fonts, .{});
+        cramped.build(&commands, &.{}, params, &fonts, .{});
         try testing.expectEqualSlices(u8, std.mem.sliceAsBytes(&laid_out), std.mem.sliceAsBytes(roomy.scene().primitives));
         try testing.expectEqualSlices(u8, std.mem.sliceAsBytes(&laid_out), std.mem.sliceAsBytes(cramped.scene().primitives));
         try testing.expectEqual(0, roomy.scene().diagnostics.texts_not_stored);
@@ -283,8 +294,8 @@ fn expectKeptTextsExactWithin(comptime SceneBuilder: type, capacities: zui_draw.
             keeping.glyph_atlas.reset();
             laying_out.glyph_atlas.reset();
         }
-        keeping.build(frame.commands, frame.params, &fonts, frame.device);
-        laying_out.build(frame.commands, frame.params, &fonts, frame.device);
+        keeping.build(frame.commands, if (SceneBuilder.TextDecoration == zui.TextDecoration) &test_decorations else &.{}, frame.params, &fonts, frame.device);
+        laying_out.build(frame.commands, if (SceneBuilder.TextDecoration == zui.TextDecoration) &test_decorations else &.{}, frame.params, &fonts, frame.device);
         const kept = keeping.scene();
         const laid_out = laying_out.scene();
 
@@ -792,10 +803,10 @@ test "an ExtendedColor past what the target holds is clamped, and listed as lowe
     defer builder.deinit(testing.allocator);
     const bright: zui.ExtendedColor = .linear(2.5, -0.25, 0.5, 1);
     const commands = [_]Extended.RenderCommand{.{ .bounds = rect(0, 0, 10, 10), .id = 1, .payload = .{ .rectangle = .{ .color = bright, .corner_radius = .zero } } }};
-    builder.build(&commands, params, &fonts, .{});
+    builder.build(&commands, &.{}, params, &fonts, .{});
     try testing.expectEqual(bright, builder.scene().primitives[0].rectangle.first);
     try testing.expectEqual(72, @sizeOf(ExtendedBuilder.Primitive));
-    builder.build(&commands, params, &fonts, .{ .extended_range = false });
+    builder.build(&commands, &.{}, params, &fonts, .{ .extended_range = false });
     try testing.expectEqual(zui.ExtendedColor.linear(1, 0, 0.5, 1), builder.scene().primitives[0].rectangle.first);
     try testing.expectEqual(1, builder.scene().diagnostics.lowered.get(.extended_color));
 }

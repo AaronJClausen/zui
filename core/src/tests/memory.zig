@@ -9,6 +9,13 @@ test "a context stays small beside the page its declarations' stack slots alias"
     try testing.expect(@sizeOf(zui.Context(.{ .Text = support.FixedMetricsText })) <= 1024);
 }
 
+test "what every text and command pays for stays the size its layout was measured at" {
+    if (@sizeOf(usize) != 8) return error.SkipZigTest;
+    const Ui = zui.Context(.{ .Text = support.FixedMetricsText });
+    try testing.expectEqual(64, @sizeOf(Ui.TextRecord));
+    try testing.expectEqual(80, @sizeOf(Ui.RenderCommand));
+}
+
 test "init makes exactly one allocation, of required_bytes" {
     var text_contract: support.FixedMetricsText = .{};
 

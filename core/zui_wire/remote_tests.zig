@@ -319,6 +319,10 @@ const AskingFrame = struct {
         return &.{};
     }
 
+    pub fn textDecorations(_: *const AskingFrame) []const Ui.RenderCommand.TextDecoration {
+        return &.{};
+    }
+
     pub fn requests(self: *const AskingFrame) zui.HostRequests {
         return .{ .window = .{ .operation = self.operation } };
     }

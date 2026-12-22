@@ -174,7 +174,7 @@ fn hashOfPermutation(ui: *Ui, tokens: *const design.Tokens(Ui, void), permutatio
     declareSwatch(ui, tokens, permutation);
     const frame = ui.endFrame();
     defer ui.release(frame);
-    return zui_design.hashCommands(frame.commands());
+    return zui_design.hashCommands(frame.commands(), frame.textDecorations());
 }
 
 test "a change of one color moves only the hashes of the permutations that draw it" {
@@ -216,7 +216,7 @@ test "a fixed declaration hashes the same in every mode and on every target" {
     declareFixed(&ui);
     const frame = ui.endFrame();
     defer ui.release(frame);
-    try testing.expectEqual(fixed_declaration_hash, zui_design.hashCommands(frame.commands()));
+    try testing.expectEqual(fixed_declaration_hash, zui_design.hashCommands(frame.commands(), frame.textDecorations()));
 }
 
 test "negative zero and every NaN hash as zero and one NaN, and a changed field changes the hash" {
@@ -224,32 +224,33 @@ test "negative zero and every NaN hash as zero and one NaN, and a changed field 
     const rectangle: Command = comptime .{ .bounds = .{ .x = 0, .y = 1, .width = 10, .height = 4 }, .id = 7, .payload = .{ .rectangle = .{ .color = .rgb(0x102030), .corner_radius = .zero } } };
     var negative_zero = rectangle;
     negative_zero.bounds.x = -0.0;
-    try testing.expectEqual(zui_design.hashCommands(&[_]Command{rectangle}), zui_design.hashCommands(&[_]Command{negative_zero}));
+    try testing.expectEqual(zui_design.hashCommands(&[_]Command{rectangle}, &.{}), zui_design.hashCommands(&[_]Command{negative_zero}, &.{}));
     var quiet_nan = rectangle;
     quiet_nan.bounds.width = std.math.nan(f32);
     var other_nan = rectangle;
     other_nan.bounds.width = @bitCast(@as(u32, 0x7fc00123));
-    try testing.expectEqual(zui_design.hashCommands(&[_]Command{quiet_nan}), zui_design.hashCommands(&[_]Command{other_nan}));
+    try testing.expectEqual(zui_design.hashCommands(&[_]Command{quiet_nan}, &.{}), zui_design.hashCommands(&[_]Command{other_nan}, &.{}));
     var recolored = rectangle;
     recolored.payload.rectangle.color.b += 1;
-    try testing.expect(zui_design.hashCommands(&[_]Command{rectangle}) != zui_design.hashCommands(&[_]Command{recolored}));
-    const at_comptime = comptime zui_design.hashCommands(&[_]Command{rectangle});
-    try testing.expectEqual(at_comptime, zui_design.hashCommands(&[_]Command{rectangle}));
+    try testing.expect(zui_design.hashCommands(&[_]Command{rectangle}, &.{}) != zui_design.hashCommands(&[_]Command{recolored}, &.{}));
+    const at_comptime = comptime zui_design.hashCommands(&[_]Command{rectangle}, &.{});
+    try testing.expectEqual(at_comptime, zui_design.hashCommands(&[_]Command{rectangle}, &.{}));
 }
 
 test "a text's decoration is part of the hash, in either color type, and an undecorated text adds nothing to it" {
     inline for (.{ Ui, zui.Context(.{ .limits = .{ .max_elements = 4 }, .Text = HalfEmText, .Color = zui.ExtendedColor }) }) |Context| {
         const plain: Context.RenderCommand = .{ .bounds = .{ .x = 0, .y = 0, .width = 8, .height = 8 }, .id = 1, .payload = .{ .text = .{ .content = "Help", .style = .{}, .line = 0 } } };
+        const decorations = [_]Context.RenderCommand.TextDecoration{ .{ .line = .none, .thickness = 2 }, .underline, .strike };
         var thick_without_a_line = plain;
-        thick_without_a_line.payload.text.style.decoration.thickness = 2;
+        thick_without_a_line.payload.text.decoration = 0;
         var underlined = plain;
-        underlined.payload.text.style.decoration = .underline;
+        underlined.payload.text.decoration = 1;
         var struck = plain;
-        struck.payload.text.style.decoration = .strike;
-        const hash = zui_design.hashCommands(&[_]Context.RenderCommand{plain});
-        try testing.expectEqual(hash, zui_design.hashCommands(&[_]Context.RenderCommand{thick_without_a_line}));
-        try testing.expect(hash != zui_design.hashCommands(&[_]Context.RenderCommand{underlined}));
-        try testing.expect(zui_design.hashCommands(&[_]Context.RenderCommand{struck}) != zui_design.hashCommands(&[_]Context.RenderCommand{underlined}));
+        struck.payload.text.decoration = 2;
+        const hash = zui_design.hashCommands(&[_]Context.RenderCommand{plain}, &decorations);
+        try testing.expectEqual(hash, zui_design.hashCommands(&[_]Context.RenderCommand{thick_without_a_line}, &decorations));
+        try testing.expect(hash != zui_design.hashCommands(&[_]Context.RenderCommand{underlined}, &decorations));
+        try testing.expect(zui_design.hashCommands(&[_]Context.RenderCommand{struck}, &decorations) != zui_design.hashCommands(&[_]Context.RenderCommand{underlined}, &decorations));
     }
 }
 
@@ -262,6 +263,6 @@ test "a command holding a non-exhaustive enum hashes it by its integer" {
     const first: Command = .{ .bounds = .{ .x = 0, .y = 0, .width = 8, .height = 8 }, .id = 1, .payload = .{ .image = .{ .handle = .{ .texture = @enumFromInt(3), .size = .{ 8, 8 } } } } };
     var other_texture = first;
     other_texture.payload.image.handle.texture = @enumFromInt(4);
-    try testing.expectEqual(zui_design.hashCommands(&[_]Command{first}), zui_design.hashCommands(&[_]Command{first}));
-    try testing.expect(zui_design.hashCommands(&[_]Command{first}) != zui_design.hashCommands(&[_]Command{other_texture}));
+    try testing.expectEqual(zui_design.hashCommands(&[_]Command{first}, &.{}), zui_design.hashCommands(&[_]Command{first}, &.{}));
+    try testing.expect(zui_design.hashCommands(&[_]Command{first}, &.{}) != zui_design.hashCommands(&[_]Command{other_texture}, &.{}));
 }

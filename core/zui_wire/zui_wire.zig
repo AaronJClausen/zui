@@ -32,7 +32,7 @@ pub const Renderer = remote.Renderer;
 pub const Client = remote.Client;
 
 /// Written in every header; a reader rejects a stream of any other version.
-pub const version: u16 = 5;
+pub const version: u16 = 6;
 const magic = "zuiw";
 
 pub const WriteError = std.Io.Writer.Error;
@@ -147,6 +147,7 @@ pub const Capacity = struct {
     record_bytes: u32,
     commands: u32,
     chrome_regions: u32,
+    text_decorations: u32,
     /// The text of one frame's commands.
     frame_bytes: u32,
 
@@ -157,6 +158,7 @@ pub const Capacity = struct {
             .record_bytes = @as(u32, Ui.limits.max_text_input_bytes) + Ui.limits.max_dropped_path_bytes,
             .commands = Ui.limits.max_render_commands,
             .chrome_regions = if (Ui.features.chrome_regions) Ui.limits.max_elements else 0,
+            .text_decorations = Ui.max_text_decorations,
             .frame_bytes = Ui.limits.max_text_bytes,
         };
     }
@@ -195,7 +197,7 @@ pub fn Encoder(comptime Ui: type) type {
         /// Writes what a renderer and a host need of `frame`, as changes from
         /// the last frame written. `frame` is a `*const Ui.Frame`, a decoded
         /// frame, or anything with `number`, `params`, `requests()`,
-        /// `commands()` and, with `features.chrome_regions`, `chromeRegions()`.
+        /// `commands()`, `textDecorations()` and, with `features.chrome_regions`, `chromeRegions()`.
         pub fn writeFrame(self: *Self, writer: *std.Io.Writer, frame: anytype) WriteError!void {
             const last = self.last_heading orelse return self.writeKeyFrame(writer, frame);
             if (!self.last_frame.complete or frame.number <= last.number) return self.writeKeyFrame(writer, frame);
@@ -207,10 +209,12 @@ pub fn Encoder(comptime Ui: type) type {
             const changed: FrameChanged = .{
                 .requests = !deepEqual(requests, self.last_frame.host_requests),
                 .chrome_regions = !deepEqual(chrome_regions, self.last_frame.chrome_regions),
+                .text_decorations = !deepEqual(frame.textDecorations(), self.last_frame.text_decorations),
             };
             try writer.writeByte(@bitCast(changed));
             if (changed.requests) try encodeRequests(writer, requests);
             if (changed.chrome_regions) try encodeValue(writer, chrome_regions);
+            if (changed.text_decorations) try encodeValue(writer, frame.textDecorations());
             try writeCommands(Ui.RenderCommand, writer, self.last_frame.items(), frame.commands());
             self.remember(frame);
         }
@@ -222,6 +226,7 @@ pub fn Encoder(comptime Ui: type) type {
             try writeParams(writer, null, frame.params);
             try encodeRequests(writer, frame.requests());
             try encodeValue(writer, chromeRegionsOf(Ui, frame));
+            try encodeValue(writer, frame.textDecorations());
             try writeCommands(Ui.RenderCommand, writer, &.{}, frame.commands());
             self.remember(frame);
         }
@@ -248,12 +253,17 @@ pub fn Decoder(comptime Ui: type) type {
             params: zui.FrameParams,
             host_requests: zui.HostRequests = .{},
             chrome_region_list: []const zui.ChromeRegion = &.{},
+            text_decoration_list: []const Command.TextDecoration = &.{},
             command_list: []const Command = &.{},
 
             pub const none: Frame = .{ .number = 0, .params = .{ .now = .zero, .viewport = .{ 0, 0 } } };
 
             pub fn commands(self: *const Frame) []const Command {
                 return self.command_list;
+            }
+
+            pub fn textDecorations(self: *const Frame) []const Command.TextDecoration {
+                return self.text_decoration_list;
             }
 
             pub fn requests(self: *const Frame) zui.HostRequests {
@@ -342,7 +352,7 @@ pub fn Decoder(comptime Ui: type) type {
                 .number = if (whole) number else std.math.add(u64, self.frame.number, number) catch return error.Malformed,
                 .params = try readParams(reader, if (whole) null else self.frame.params),
             };
-            const changed: FrameChanged = if (whole) .{ .requests = true, .chrome_regions = true } else @bitCast(try reader.takeByte());
+            const changed: FrameChanged = if (whole) .{ .requests = true, .chrome_regions = true, .text_decorations = true } else @bitCast(try reader.takeByte());
             if (changed.reserved != 0) return error.Malformed;
             if (changed.requests) {
                 decoded.host_requests = try decodeRequests(reader, &decoded.request_storage);
@@ -350,9 +360,13 @@ pub fn Decoder(comptime Ui: type) type {
             if (changed.chrome_regions) {
                 for (try decoded.roomForChromeRegions(try readLength(reader))) |*region| region.* = try decodeValue(zui.ChromeRegion, reader, undefined);
             } else try decoded.keepChromeRegions(last.chrome_regions);
+            if (changed.text_decorations) {
+                for (try decoded.roomForTextDecorations(try readLength(reader))) |*decoration| decoration.* = try decodeValue(Command.TextDecoration, reader, undefined);
+            } else try decoded.keepTextDecorations(last.text_decorations);
             try readCommands(Ui, reader, if (whole) &.{} else last.items(), decoded);
             frame.host_requests = decoded.host_requests;
             frame.chrome_region_list = decoded.chrome_regions;
+            frame.text_decoration_list = decoded.text_decorations;
             frame.command_list = decoded.items();
             self.frame = frame;
             self.current ^= 1;
@@ -395,7 +409,8 @@ const FrameHeading = struct {
 const FrameChanged = packed struct(u8) {
     requests: bool,
     chrome_regions: bool,
-    reserved: u6 = 0,
+    text_decorations: bool,
+    reserved: u5 = 0,
 };
 
 fn writeEventCountAndOrigins(writer: *std.Io.Writer, event_count: usize, origin_starts: zui.OriginStarts) WriteError!void {

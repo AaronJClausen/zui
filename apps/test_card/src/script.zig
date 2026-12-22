@@ -271,7 +271,7 @@ pub fn Run(comptime Ui: type) type {
             for (expected_commands[0..compared], found_commands[0..compared], 0..) |expected_command, found_command, index| {
                 const expected_one: [1]@TypeOf(expected_command) = .{expected_command};
                 const found_one: [1]@TypeOf(found_command) = .{found_command};
-                if (zui_design.hashCommands(&expected_one) == zui_design.hashCommands(&found_one)) continue;
+                if (zui_design.hashCommands(&expected_one, drawn.textDecorations()) == zui_design.hashCommands(&found_one, frame.textDecorations())) continue;
                 run.fail("its frame differs from the `{t}` scene's at command {d} of {d}:\n  expected: {any}\n  found:    {any}", .{ scene, index, expected_commands.len, expected_command, found_command });
                 return false;
             }

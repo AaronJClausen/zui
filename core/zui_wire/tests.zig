@@ -353,10 +353,15 @@ fn ListedFrame(comptime ListedCommand: type) type {
         params: zui.FrameParams,
         host_requests: zui.HostRequests = .{},
         chrome_region_list: []const zui.ChromeRegion = &.{},
+        text_decoration_list: []const ListedCommand.TextDecoration = &.{},
         list: []const ListedCommand,
 
         pub fn commands(self: *const @This()) []const ListedCommand {
             return self.list;
+        }
+
+        pub fn textDecorations(self: *const @This()) []const ListedCommand.TextDecoration {
+            return self.text_decoration_list;
         }
 
         pub fn requests(self: *const @This()) zui.HostRequests {
@@ -393,15 +398,15 @@ const rounded: zui.CornerRadius = .all(4);
 fn CommandsFor(comptime Ui: type) type {
     return struct {
         const RenderCommand = Ui.RenderCommand;
-        const text_style: Ui.TextStyle = .{ .size = 14, .color = .white, .letter_spacing = 0.5 };
-        const decorated_style: Ui.TextStyle = .{ .size = 14, .color = .white, .decoration = .{ .line = .underline, .color = .black, .thickness = 1.5 } };
+        const text_style: @FieldType(RenderCommand.Text, "style") = .{ .size = 14, .color = .white, .letter_spacing = 0.5 };
+        const decorations = [_]RenderCommand.TextDecoration{ .strike, .{ .line = .underline, .color = .black, .thickness = 1.5 } };
         const brightest: Ui.CommandColor = if (Ui.CommandColor == zui.ExtendedColor) .linear(4, 2, -0.25, 1) else .white;
 
         const every = [_]RenderCommand{
             .{ .bounds = .{ .x = 0, .y = 0, .width = 100, .height = 50 }, .id = 1, .payload = .{ .rectangle = .{ .color = .rgb(0x202020), .corner_radius = rounded } } },
             .{ .bounds = .{ .x = 0, .y = 0, .width = 100, .height = 50 }, .id = 1, .payload = .{ .clip_begin = .{ .x = 0, .y = 0, .width = 100, .height = 50 } } },
             .{ .bounds = .{ .x = 4, .y = 4, .width = 60, .height = 14 }, .id = 2, .payload = .{ .text = .{ .content = "first line", .style = text_style, .line = 0 } } },
-            .{ .bounds = .{ .x = 4, .y = 18, .width = 60, .height = 14 }, .id = 2, .payload = .{ .text = .{ .content = "second", .style = decorated_style, .line = 1 } } },
+            .{ .bounds = .{ .x = 4, .y = 18, .width = 60, .height = 14 }, .id = 2, .payload = .{ .text = .{ .content = "second", .style = text_style, .line = 1, .decoration = 1 } } },
             .{ .bounds = .{ .x = 70, .y = 4, .width = 20, .height = 20 }, .id = 3, .payload = .{ .image = .{ .handle = 42 } } },
             .{ .bounds = .{ .x = 0, .y = 30, .width = 50, .height = 20 }, .id = 4, .payload = .{ .custom = .{ .camera = .{ 1, 2, 3 }, .layer = 2 } } },
             .{ .bounds = .{ .x = 0, .y = 0, .width = 100, .height = 50 }, .id = 5, .z = 3, .payload = .{ .gradient = .{ .from = .black, .to = brightest, .angle = 1.5, .corner_radius = rounded } } },
@@ -446,10 +451,10 @@ fn expectCommandsRoundTrip(comptime Ui: type) !void {
     const params: zui.FrameParams = .{ .now = at(16), .viewport = .{ 100, 50 }, .scale = @splat(2) };
     const typing: zui.HostRequests = .{ .cursor = .text, .text_input = typing_session };
     const frames = [_]ListedFrame(fixtures.RenderCommand){
-        .{ .number = 10, .params = params, .list = &fixtures.every },
-        .{ .number = 11, .params = params, .list = fixtures.changed, .host_requests = typing, .chrome_region_list = &title_bar_regions },
-        .{ .number = 12, .params = params, .list = fixtures.changed, .host_requests = typing, .chrome_region_list = &title_bar_regions },
-        .{ .number = 14, .params = .{ .now = at(48), .viewport = .{ 120, 50 }, .scale = @splat(2) }, .list = &fixtures.every },
+        .{ .number = 10, .params = params, .text_decoration_list = &fixtures.decorations, .list = &fixtures.every },
+        .{ .number = 11, .params = params, .text_decoration_list = &fixtures.decorations, .list = fixtures.changed, .host_requests = typing, .chrome_region_list = &title_bar_regions },
+        .{ .number = 12, .params = params, .text_decoration_list = &fixtures.decorations, .list = fixtures.changed, .host_requests = typing, .chrome_region_list = &title_bar_regions },
+        .{ .number = 14, .params = .{ .now = at(48), .viewport = .{ 120, 50 }, .scale = @splat(2) }, .text_decoration_list = fixtures.decorations[0..1], .list = &fixtures.every },
         .{ .number = 15, .params = params, .list = &.{} },
         .{ .number = 3, .params = params, .list = fixtures.every[0..3] },
     };
@@ -476,6 +481,7 @@ fn expectCommandsRoundTrip(comptime Ui: type) !void {
         try testing.expectEqualDeep(frame.params, decoded.params);
         try testing.expectEqualDeep(frame.requests(), decoded.requests());
         try testing.expectEqualDeep(frame.chromeRegions(), decoded.chromeRegions());
+        try testing.expectEqualDeep(frame.textDecorations(), decoded.textDecorations());
         try testing.expectEqualDeep(frame.commands(), decoded.commands());
     }
 }
@@ -642,7 +648,11 @@ test "a message beyond the decoder's capacity fails instead of overrunning it" {
     var too_many_regions: Stream = .init();
     defer too_many_regions.deinit();
     try encoder.writeKeyFrame(too_many_regions.writer(), &ListedCommands{ .number = 0, .params = .{ .now = at(0), .viewport = .{ 1, 1 } }, .chrome_region_list = &title_bar_regions, .list = &.{} });
-    inline for (.{ &overlong_session, &too_many_regions }) |overfull| {
+    without_regions.text_decorations = 1;
+    var too_many_decorations: Stream = .init();
+    defer too_many_decorations.deinit();
+    try encoder.writeKeyFrame(too_many_decorations.writer(), &ListedCommands{ .number = 0, .params = .{ .now = at(0), .viewport = .{ 1, 1 } }, .text_decoration_list = &.{ .underline, .strike }, .list = &.{} });
+    inline for (.{ &overlong_session, &too_many_regions, &too_many_decorations }) |overfull| {
         var short_of_room: zui_wire.Decoder(EveryCommandUi) = try .init(testing.allocator, without_regions);
         defer short_of_room.deinit(testing.allocator);
         reader = overfull.reader();

@@ -253,7 +253,7 @@ test "a frame that cannot mirror leaves every element unmirrored" {
     ui.text("ab", .{});
     ui.close();
     const frame = try harness.end();
-    try testing.expect(!frame.may_mirror);
+    try testing.expect(!frame.traits.may_mirror);
     for (frame.flags[0..frame.element_count]) |flags| try testing.expect(!flags.mirrored and !flags.reversed);
 }
 

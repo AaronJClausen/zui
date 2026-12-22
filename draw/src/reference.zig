@@ -168,7 +168,7 @@ pub const BlurredTexel = [4]f16;
 ///
 /// ```zig
 /// const blurred_rows = try gpa.alloc(zui_draw.reference.BlurredTexel, width * height);
-/// builder.build(commands, params, &fonts, .{ .backdrop_blurs = true });
+/// builder.build(commands, text_decorations, params, &fonts, .{ .backdrop_blurs = true });
 /// zui_draw.reference.drawSceneBlurringBackdrops(builder.scene(), target, {}, blurred_rows);
 /// ```
 pub fn drawSceneBlurringBackdrops(scene: anytype, target: anytype, images: anytype, blurred_rows: []BlurredTexel) void {

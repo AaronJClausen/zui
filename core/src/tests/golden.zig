@@ -961,7 +961,7 @@ test "a decoration reaches every line's command and is measured as the same text
         ui.close();
         const frame = try harness.end();
         try testing.expectEqual(2, frame.commands().len);
-        for (frame.commands()) |command| try testing.expectEqual(declared, command.payload.text.style.decoration);
+        for (frame.commands()) |command| try testing.expectEqual(declared, command.payload.text.decorationIn(frame.textDecorations()));
         if (declared.line == .none) measured_plain = harness.ui.measureCalls();
     }
     try testing.expectEqual(measured_plain, harness.ui.measureCalls());

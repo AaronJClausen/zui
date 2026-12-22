@@ -138,7 +138,7 @@ fn Drawing(comptime format: zui.OutputFormat) type {
         fn draw(self: *Self, paths: *const Paths, device: zui_draw.Device) !Builder.Scene {
             const scale = paths.scale;
             const viewport: [2]f32 = .{ @as(f32, @floatFromInt(self.target.width)) / scale, @as(f32, @floatFromInt(self.target.height)) / scale };
-            self.builder.buildWithPaths(paths.commands[0..paths.command_count], paths.data(), .{ .now = .zero, .viewport = viewport, .scale = @splat(scale) }, &fonts, device);
+            self.builder.buildWithPaths(paths.commands[0..paths.command_count], &.{}, paths.data(), .{ .now = .zero, .viewport = viewport, .scale = @splat(scale) }, &fonts, device);
             const scene = self.builder.scene();
             try zui_draw.testing.expectGuarantees(scene);
             reference.clear(self.target, zui.Color.black);
@@ -468,7 +468,7 @@ test "an extended trail's colors at its points are its own exactly, where a mix 
     } } }};
     var builder: ExtendedBuilder = try .init(testing.allocator, .{ .primitives = 8, .edges = 8 });
     defer builder.deinit(testing.allocator);
-    builder.buildWithPaths(&commands, .{ .points = &points, .verbs = &.{ .move, .line, .line }, .weights = &.{}, .widths = &.{}, .colors = &colors, .paints = &paints }, .{ .now = .zero, .viewport = .{ 40, 20 }, .scale = @splat(1) }, &fonts, .{ .paths = true, .extended_range = true });
+    builder.buildWithPaths(&commands, &.{}, .{ .points = &points, .verbs = &.{ .move, .line, .line }, .weights = &.{}, .widths = &.{}, .colors = &colors, .paints = &paints }, .{ .now = .zero, .viewport = .{ 40, 20 }, .scale = @splat(1) }, &fonts, .{ .paths = true, .extended_range = true });
     const scene = builder.scene();
     try testing.expectEqual(2, scene.primitives.len);
     try testing.expectEqual(blue, scene.primitives[0].segment.from_color);
@@ -873,7 +873,7 @@ test "building paths allocates nothing after init" {
     defer builder.deinit(testing.allocator);
     failing.fail_index = failing.alloc_index;
     const allocations = failing.allocations;
-    for (0..3) |_| builder.buildWithPaths(paths.commands[0..paths.command_count], paths.data(), .{ .now = .zero, .viewport = .{ 32, 32 }, .scale = @splat(1) }, &fonts, on_device);
+    for (0..3) |_| builder.buildWithPaths(paths.commands[0..paths.command_count], &.{}, paths.data(), .{ .now = .zero, .viewport = .{ 32, 32 }, .scale = @splat(1) }, &fonts, on_device);
     try testing.expectEqual(allocations, failing.allocations);
     try testing.expect(builder.scene().primitives.len >= 4);
 }

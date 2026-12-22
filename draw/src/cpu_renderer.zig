@@ -164,7 +164,7 @@ pub fn CpuRendererOf(comptime Images: type, comptime draw_options: reference.Dra
             const Builder = scene_builder.SceneBuilder(RenderCommand);
             const builder = self.storage.builder(Builder);
             const device: scene_builder.Device = .{ .extended_range = surface.format == .scrgb_fp16, .materials = false, .backdrop_blurs = true, .paths = true };
-            if (Builder.draws_paths) builder.buildWithPaths(commands, frame.paths(), frame.params, &self.fonts, device) else builder.build(commands, frame.params, &self.fonts, device);
+            if (Builder.draws_paths) builder.buildWithPaths(commands, frame.textDecorations(), frame.paths(), frame.params, &self.fonts, device) else builder.build(commands, frame.textDecorations(), frame.params, &self.fonts, device);
             const scene = builder.scene();
             self.diagnostics = scene.diagnostics;
             self.diagnostics.streams.addReportsOf(self);

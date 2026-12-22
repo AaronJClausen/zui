@@ -302,7 +302,7 @@ test "a layer below is a hole cleared through what lies beneath it, alone in its
     var texels: [64][4]u8 = undefined;
     const target: reference.SdrTarget = .{ .texels = &texels, .width = 8, .height = 8 };
     for ([_]zui.StreamPlacementPath{ .layer_below, .layer_above }) |path| {
-        builder.build(&.{ box, layerCommand(path), dot }, .{ .now = .zero, .viewport = .{ 8, 8 } }, &fonts, .{});
+        builder.build(&.{ box, layerCommand(path), dot }, &.{}, .{ .now = .zero, .viewport = .{ 8, 8 } }, &fonts, .{});
         const scene = builder.scene();
         try zui_draw.testing.expectGuarantees(scene);
         try testing.expectEqual(zui.StreamPath.layer, scene.diagnostics.streams.slice()[0].path);

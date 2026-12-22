@@ -716,8 +716,8 @@ fn wrapOrReuseLines(comptime Ui: type, ui: *Ui, frame: *Ui.Frame, record: *const
 /// parent, then again after the target. Runs without mirroring until a parent
 /// mirrors, then starts again.
 fn position(comptime Ui: type, ui: *Ui, frame: *Ui.Frame) void {
-    if (!frame.may_mirror and positionUnlessMirrored(Ui, ui, frame, false)) return;
-    frame.may_mirror = true;
+    if (!frame.traits.may_mirror and positionUnlessMirrored(Ui, ui, frame, false)) return;
+    frame.traits.may_mirror = true;
     @call(.never_inline, positionMirrored, .{ Ui, ui, frame });
 }
 

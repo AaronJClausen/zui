@@ -41,6 +41,13 @@ face, glyph, size and a fraction of a pixel, with eviction, uploads of
 only what changed, one byte for a texel of coverage and a page for
 color. Renderers place glyphs and lay nothing out.
 
+The `text` command is 80 bytes in the default context, and its size is
+paid by every command of a frame (`12-font-system:07-underline`), so it
+should not grow: `first_glyph` and `glyph_count` beside its `line` and
+`decoration` would make it 88. Those two are 4 bytes together, as an
+index into a column of the frame with a record for each line would be,
+holding its glyph range, its index and its decoration.
+
 **Done when.**
 
 - [ ] no renderer walks codepoints, and warm text draws with no call

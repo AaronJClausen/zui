@@ -362,6 +362,10 @@ fn expectHoleCleared(comptime Backend: type) !void {
         pub fn commands(self: *const @This()) []const Command {
             return &self.list;
         }
+
+        pub fn textDecorations(_: *const @This()) []const Command.TextDecoration {
+            return &.{};
+        }
     };
     const frame: Commands = .{ .list = .{
         .{ .bounds = .{ .width = 8, .height = 8 }, .id = 2, .payload = .{ .rectangle = .{ .color = .white, .corner_radius = .zero } } },

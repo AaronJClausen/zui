@@ -226,7 +226,7 @@ fn emitGhosts(comptime Ui: type, ui: *Ui, emitter: *Emitter(Ui)) void {
             const commands = previous.commandsOf(ghost);
             emitter.ghost_commands_needed += @intCast(commands.len);
             next.begin();
-            for (commands) |command| next.append(command);
+            for (commands) |command| next.append(command, previous.textDecorations());
             var kept = ghost.*;
             kept.exited = true;
             if (!next.finish(kept)) {
@@ -236,11 +236,11 @@ fn emitGhosts(comptime Ui: type, ui: *Ui, emitter: *Emitter(Ui)) void {
             const copied = next.commandsOf(&next.keptGhosts()[next.ghost_count - 1]);
             switch (ghost.exit.fade) {
                 .none => {
-                    emitter.pushGhost(copied, false, 1);
+                    emitter.pushGhost(copied, next.textDecorations(), false, 1);
                     ui.requestFrameAt(ui.now().addNanoseconds(ghost.last_declared_on_screen.addSeconds(ghost.exit.seconds).nanoseconds -| on_screen.nanoseconds));
                 },
                 else => |curve| {
-                    emitter.pushGhost(copied, true, curve.opacityAt(progress));
+                    emitter.pushGhost(copied, next.textDecorations(), true, curve.opacityAt(progress));
                     fading = true;
                 },
             }
@@ -540,7 +540,7 @@ fn Emitter(comptime Ui: type) type {
             return color.toColor();
         }
 
-        inline fn commandTextStyle(self: *Self, text_style: Ui.TextStyle) @FieldType(Ui.RenderCommand.Text, "style") {
+        inline fn commandTextStyle(self: *Self, text_style: Ui.UndecoratedTextStyle) @FieldType(Ui.RenderCommand.Text, "style") {
             if (comptime !Ui.clamps_colors) return text_style;
             return .{
                 .font = text_style.font,
@@ -550,11 +550,6 @@ fn Emitter(comptime Ui: type) type {
                 .color = self.commandColor(text_style.color),
                 .wrap = text_style.wrap,
                 .alignment = text_style.alignment,
-                .decoration = .{
-                    .line = text_style.decoration.line,
-                    .color = if (text_style.decoration.color) |color| self.commandColor(color) else null,
-                    .thickness = text_style.decoration.thickness,
-                },
             };
         }
 
@@ -935,10 +930,10 @@ fn Emitter(comptime Ui: type) type {
             const store = self.ghosts.next();
             store.begin();
             const transforms = if (Ui.draws_transforms) self.keepTransformBegins(store, track.outer_space, level.z) else 0;
-            if (track.outer_clip) |clip| store.append(.{ .bounds = self.snap(clip), .id = element_id, .z = level.z, .payload = .{ .clip_begin = self.snap(clip) } });
-            for (frame.render_commands[track.first_command..frame.command_count]) |command| store.append(command);
-            if (track.outer_clip) |clip| store.append(.{ .bounds = self.snap(clip), .id = element_id, .z = level.z, .payload = .clip_end });
-            if (Ui.draws_transforms) for (0..transforms) |_| store.append(.{ .bounds = self.snap(self.rectOf(level.element)), .id = element_id, .z = level.z, .payload = .transform_end });
+            if (track.outer_clip) |clip| store.append(.{ .bounds = self.snap(clip), .id = element_id, .z = level.z, .payload = .{ .clip_begin = self.snap(clip) } }, &.{});
+            for (frame.render_commands[track.first_command..frame.command_count]) |command| store.append(command, frame.textDecorations());
+            if (track.outer_clip) |clip| store.append(.{ .bounds = self.snap(clip), .id = element_id, .z = level.z, .payload = .clip_end }, &.{});
+            if (Ui.draws_transforms) for (0..transforms) |_| store.append(.{ .bounds = self.snap(self.rectOf(level.element)), .id = element_id, .z = level.z, .payload = .transform_end }, &.{});
             self.ghost_commands_needed += pushed + 2 * (transforms + @as(u32, @intFromBool(track.outer_clip != null)));
             const kept = store.finish(.{
                 .id = element_id,
@@ -965,14 +960,14 @@ fn Emitter(comptime Ui: type) type {
                 for (1..still_to_begin) |_| outermost_left = spaces[outermost_left].parent;
                 const effect_index = self.space_effects[outermost_left];
                 const element = self.frame.effect_elements[effect_index];
-                store.append(.{ .bounds = self.snap(self.rectOf(element)), .id = self.frame.element_id[element], .z = z, .payload = .{ .transform_begin = self.frame.effects[effect_index].transform.? } });
+                store.append(.{ .bounds = self.snap(self.rectOf(element)), .id = self.frame.element_id[element], .z = z, .payload = .{ .transform_begin = self.frame.effects[effect_index].transform.? } }, &.{});
             }
             return count;
         }
 
         /// A ghost's text is copied into the frame, which a renderer may
         /// hold after the store it came from is written again.
-        fn pushGhost(self: *Self, commands: []const Ui.RenderCommand, comptime fades: bool, opacity: f32) void {
+        fn pushGhost(self: *Self, commands: []const Ui.RenderCommand, text_decorations: []const Ui.RenderCommand.TextDecoration, comptime fades: bool, opacity: f32) void {
             const frame = self.frame;
             for (commands) |command| {
                 var drawn = command;
@@ -993,6 +988,13 @@ fn Emitter(comptime Ui: type) type {
                     @memcpy(copy, content);
                     frame.text_bytes_used += @intCast(content.len);
                     drawn.payload.text.content = copy;
+                    var decoration = drawn.payload.text.decorationIn(text_decorations);
+                    if (decoration.line != .none) {
+                        if (fades) if (decoration.color) |*color| {
+                            color.* = exit_module.faded(color.*, opacity);
+                        };
+                        drawn.payload.text.decoration = Ui.appendTextDecoration(frame, decoration);
+                    }
                 }
                 self.ghostRun(drawn.z);
                 self.push(drawn);
@@ -1804,6 +1806,7 @@ fn Emitter(comptime Ui: type) type {
             const record = frame.texts[frame.content_index[element]];
             const line_height = record.metrics.line_height;
             const alignment = record.style.alignment.fraction();
+            const decoration = if (frame.flags[element].decorated_text) Ui.textDecorationIndexOf(frame, element) else Ui.RenderCommand.undecorated;
             for (frame.lines[record.first_line..][0..record.line_count], 0..) |line, line_number| {
                 const free = frame.size[element][0] - line.width;
                 const line_bounds: style.Rect = .{
@@ -1816,7 +1819,8 @@ fn Emitter(comptime Ui: type) type {
                 self.push(.{ .bounds = self.snap(line_bounds), .id = element_id, .z = level.z, .payload = .{ .text = .{
                     .content = frame.text_bytes[line.start..line.end],
                     .style = self.commandTextStyle(record.style),
-                    .line = @intCast(line_number),
+                    .line = std.math.lossyCast(u16, line_number),
+                    .decoration = decoration,
                 } } });
             }
         }

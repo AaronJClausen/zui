@@ -29,7 +29,10 @@ pub fn cornerShapeOf(payload: anytype) style.CornerShape {
 }
 
 pub const CommandOptions = struct {
+    /// A `zui.UndecoratedTextStyleWith`.
     TextStyle: type,
+    /// Counts the texts a frame can decorate.
+    TextDecorationIndex: type = u16,
     /// `zui.Color`, or `zui.ExtendedColor` for a renderer that draws HDR.
     Color: type = style.Color,
     /// `void` leaves out the `image` command.
@@ -114,11 +117,27 @@ pub fn RenderCommand(comptime options: CommandOptions) type {
             corner_shape: CornerShape = round_corners,
         };
 
+        pub const TextDecoration = style.TextDecorationWith(options.Color);
+        pub const TextDecorationIndex = options.TextDecorationIndex;
+        pub const undecorated: TextDecorationIndex = std.math.maxInt(TextDecorationIndex);
+
         /// One wrapped line. Renderers never wrap text themselves.
         pub const Text = struct {
             content: []const u8,
             style: options.TextStyle,
-            line: u32,
+            /// Its index among its text's lines; the 65,535th stands for
+            /// every line after it.
+            line: u16,
+            /// Into `Frame.textDecorations()`, or `undecorated`.
+            decoration: TextDecorationIndex = undecorated,
+
+            /// ```zig
+            /// const decoration = text.decorationIn(frame.textDecorations());
+            /// if (decoration.line == .underline) drawUnderline(command.bounds, decoration.color orelse text.style.color);
+            /// ```
+            pub fn decorationIn(self: *const Text, decorations: []const TextDecoration) TextDecoration {
+                return if (self.decoration < decorations.len) decorations[self.decoration] else .none;
+            }
         };
 
         pub const Image = struct {
@@ -227,7 +246,7 @@ pub fn RenderCommand(comptime options: CommandOptions) type {
 }
 
 test "a renderer that declares nothing optional switches over the base commands only" {
-    const Command = RenderCommand(.{ .TextStyle = style.TextStyle(u16) });
+    const Command = RenderCommand(.{ .TextStyle = style.UndecoratedTextStyleWith(u16, style.Color) });
     const fields = @typeInfo(Command.Payload).@"union".fields;
     try std.testing.expectEqual(5, fields.len);
     const command: Command = .{ .bounds = .{}, .id = 0, .payload = .clip_end };
@@ -242,22 +261,22 @@ test "a renderer that declares nothing optional switches over the base commands 
 }
 
 test "a renderer that declares paths has a path variant only in a context with paths" {
-    const Declared = RenderCommand(.{ .TextStyle = style.TextStyle(u16), .commands = .initOne(.path) });
+    const Declared = RenderCommand(.{ .TextStyle = style.UndecoratedTextStyleWith(u16, style.Color), .commands = .initOne(.path) });
     try std.testing.expect(!@hasField(Declared.Payload, "path"));
-    const Drawn = RenderCommand(.{ .TextStyle = style.TextStyle(u16), .commands = .initOne(.path), .paths = true });
+    const Drawn = RenderCommand(.{ .TextStyle = style.UndecoratedTextStyleWith(u16, style.Color), .commands = .initOne(.path), .paths = true });
     try std.testing.expect(@hasField(Drawn.Payload, "path"));
 }
 
 test "only a context with stream paths has a stream variant" {
-    const Without = RenderCommand(.{ .TextStyle = style.TextStyle(u16) });
+    const Without = RenderCommand(.{ .TextStyle = style.UndecoratedTextStyleWith(u16, style.Color) });
     try std.testing.expect(!@hasField(Without.Payload, "stream"));
-    const With = RenderCommand(.{ .TextStyle = style.TextStyle(u16), .streams = true });
+    const With = RenderCommand(.{ .TextStyle = style.UndecoratedTextStyleWith(u16, style.Color), .streams = true });
     try std.testing.expect(@hasField(With.Payload, "stream"));
 }
 
 test "payload types and optional commands add their variants in order" {
     const Command = RenderCommand(.{
-        .TextStyle = style.TextStyle(u16),
+        .TextStyle = style.UndecoratedTextStyleWith(u16, style.Color),
         .ImageHandle = u32,
         .CustomData = u8,
         .MaterialHandle = u16,
