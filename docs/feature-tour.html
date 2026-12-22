@@ -3572,6 +3572,7 @@ try renderer.readFrame(.main, pixels);
         <li><b>WebGPU and Metal</b><span>zui's own backends for them are to come.</span></li>
         <li><b>Running a model, <code class="z">zui_assist</code></b><span><code class="z">zui_assist.checkModel</code> checks a model, <code class="z">RecordingModel</code> answers from a file of JSON lines, and <code class="z">zui_assist.testing.expectModelConforms</code> runs the contract's suite. Nothing runs a model yet: the actions, plans and grants are to come.</span></li>
         <li><b>The journal of an agent's runs, <code class="z">zui_assist.Journal</code></b><span>it records a run's domains and steps, and <code class="z">takeBack</code> undoes the run, one domain or one row. Nothing calls it yet: the runner of plans and actions, the storage that keeps runs, and the history page are to come.</span></li>
+        <li><b>Live frame statistics, <code class="z">zui_stats</code></b><span>a sample of each frame goes into a ring that another thread or process reads while the application runs; the writer never waits, and the reader counts what it lost. <code class="z">zui_stats.ZoneTimer</code> sums each frame's zones. Nothing fills a ring for you yet: collecting in <code class="z">zui_app</code>, the memory processes share, and the viewer, <code>zui-stats</code>, are to come.</span></li>
         <li><b>The profiler's later parts</b><span><code>zui-profile record</code> and <code>run</code>, and the reports' startup and closing, are to come. <code>zui-profile</code> reads symbols only from DWARF, and nothing is sampled on Windows yet.</span></li>
         <li><b>Still to come</b><span>multi-line text editing, and hosts for macOS, iOS and Android, which run their own loop through <code class="z">zuiRun</code> as the web host does.</span></li>
       </ul>
@@ -3604,6 +3605,32 @@ const VesselTable = struct {
 
 pub fn zuiJournal(app: *App) struct { vessels: *VesselTable } {
     return .{ .vessels = &app.vessels };
+}
+      </script>
+      <script type="text/x-zig" data-file="src/stats.zig">
+test "the harbour's viewer reads what its frames wrote" {
+    var memory: [zui_stats.ringBytes(.basic, .frames_128)]u8 align(zui_stats.ring_alignment) = undefined;
+    const source = zui_clock.detect();
+    var writer: zui_stats.Writer(.basic) = try .init(&memory, .{
+        .name = "Harbor",
+        .process = 48121,
+        .clock = switch (source) {
+            .rdtsc => .rdtsc,
+            .cntvct_el0 => .cntvct_el0,
+            .monotonic => .monotonic,
+        },
+        .calibration = zui_clock.calibrate(source, std.testing.io),
+        .started_unix_ns = 0,
+        .limits = @splat(0),
+        .frames = .frames_128,
+    });
+    var sample = std.mem.zeroes(zui_stats.BasicSample);
+    sample.frame = 1;
+    writer.write(&sample);
+
+    var reader: zui_stats.Reader = try .open(&memory);
+    try std.testing.expectEqual(1, reader.next().?.basic.frame);
+    try std.testing.expectEqual(0, reader.lost);
 }
       </script>
     </section>

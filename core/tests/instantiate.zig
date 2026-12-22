@@ -10,6 +10,8 @@ const zui_widgets_views = @import("zui_widgets_views");
 const zui_reflect = @import("zui_reflect");
 const zui_tracy = @import("zui_tracy");
 const zui_profile = @import("zui_profile");
+const zui_clock = @import("zui_clock");
+const zui_stats = @import("zui_stats");
 const zui_locale = @import("zui_locale");
 const zui_app = @import("zui_app");
 const zui_wire = @import("zui_wire");
@@ -1311,6 +1313,33 @@ export fn zuiCheckProfile(io: *const std.Io, writer: *std.Io.Writer) usize {
     const cost = ProfilingCollector.ownCost().nanosecondsPerZone() + zui_profile.ownCost().nanosecondsPerZone();
     const total = std.math.lossyCast(u64, cost) + ProfilingCollector.frameTimes().get(.end_frame) + zui_profile.frameTimes().get(.end_frame) + @intFromBool(zui_profile.Tracer == void);
     return @truncate(total);
+}
+
+const CheckStatsTimer = zui_stats.ZoneTimer(CheckTracer);
+const StatsUi = zui.Context(.{ .limits = .{ .max_elements = 8 }, .features = .{ .Tracer = CheckStatsTimer } });
+
+var stats_ui_memory: [StatsUi.required_bytes]u8 align(StatsUi.buffer_alignment) = undefined;
+var stats_ring: [zui_stats.ringBytes(.detailed, .frames_128)]u8 align(zui_stats.ring_alignment) = undefined;
+
+export fn zuiCheckStats(io: *const std.Io, sample: *const zui_stats.DetailedSample) u64 {
+    const source = zui_clock.detect();
+    const calibration = zui_clock.calibrate(source, io.*);
+    CheckStatsTimer.useClock(.{ .machine = .{ .source = source, .io = io.* } });
+    var ui = StatsUi.initBuffer(&stats_ui_memory, io.*) catch return 0;
+    ui.tryBeginFrame(&.{ .params = .{ .now = .zero, .viewport = .{ 100, 100 } } }) catch return 0;
+    ui.release(ui.endFrame());
+    const written = checkStatsRing(.basic, &sample.basic, calibration) + checkStatsRing(.detailed, sample, calibration);
+    return written +% CheckStatsTimer.frameTicks().get(.end_frame) +% @intFromEnum(zui_stats.level);
+}
+
+fn checkStatsRing(comptime level: zui.StatsLevel, sample: *const zui_stats.Sample(level), calibration: zui_clock.Pair) u64 {
+    var writer = zui_stats.Writer(level).init(&stats_ring, .{ .name = "check", .process = 1, .clock = .monotonic, .calibration = calibration, .started_unix_ns = 0, .limits = @splat(0), .frames = .frames_128 }) catch return 0;
+    writer.woke();
+    writer.write(sample);
+    writer.close();
+    var reader = zui_stats.Reader.open(&stats_ring) catch return 0;
+    const read = reader.next() orelse return reader.lost;
+    return reader.nanoseconds(read.basic.ended -% read.basic.began, calibration) +% reader.wakes() +% @intFromEnum(reader.state());
 }
 
 const CheckZoneTimer = zui_debug.ZoneTimer(CheckTracer);

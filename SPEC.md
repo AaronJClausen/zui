@@ -12678,6 +12678,7 @@ two, which the viewer takes.
 ```zig
 pub const limit_room = 25;   // at least the fields of zui.Limit, checked at comptime
 pub const zone_room = 28;    // at least the fields of zui.TraceZone, checked at comptime
+pub fn checkRooms(comptime limits: usize, comptime zones: usize) void   // the check, a compile error past either room
 
 pub const BasicSample = extern struct {   // 248 bytes
     frame: u64,                // Frame.number
@@ -12908,6 +12909,12 @@ sample is never returned. The release stores are plain moves on x86.
   `capacity - 1` behind `head`, it skips to the oldest slot not about to
   be overwritten and adds the numbers skipped to `lost`, as it adds each
   slot refused at step 2 or 4.
+- **`open` begins at the oldest sample kept,** at most `capacity - 1`
+  behind `head`. A `head` below that means the older slots were never
+  written, unless the numbers have wrapped, which `open` tells by the
+  last slot's `sequence`: it is 2³² − 1 only after a wrap. So a ring
+  whose numbers passed 0, which is then a sample's number like any
+  other, is still read whole.
 - **`open` trusts nothing.** `magic`, loaded with acquire, is 0 in a
   ring not ready yet, `error.NotReady`, and any other value but
   `ready_magic`, as from a machine of the other byte order, is

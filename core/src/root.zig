@@ -33,6 +33,7 @@ pub const Diagnostics = context.Diagnostics;
 pub const ElementFlags = context.ElementFlags;
 
 pub const TraceZone = trace.TraceZone;
+pub const StatsLevel = @import("stats.zig").StatsLevel;
 
 pub const Invariant = sweeps.Invariant;
 pub const SweepFailure = sweeps.SweepFailure;

@@ -174,6 +174,8 @@ exe.root_module.addImport("zui_tracy", zui.module("zui_tracy"));
 exe.root_module.addImport("zui_clock", zui.module("zui_clock"));
 // zui's own profiler; `.@"zui-profile" = true` in the options above collects.
 exe.root_module.addImport("zui_profile", zui.module("zui_profile"));
+// Each frame's statistics in a ring another process reads: so far the format, its writer and its reader.
+exe.root_module.addImport("zui_stats", zui.module("zui_stats"));
 // Message catalogs, one per language, checked at comptime.
 exe.root_module.addImport("zui_locale", zui.module("zui_locale"));
 // What an application's users bring an agent through: so far the model contract and a recording model.
@@ -216,7 +218,7 @@ API, what it draws or reports, its limits, and its build steps.
 
 | Package | Directory | What it is |
 |---|---|---|
-| `zui` and its modules | `core/`, re-exported by the root | the engine, `zui_async`, `zui_widgets`, `zui_widgets_data`, `zui_widgets_views`, `zui_reflect`, `zui_app`, `zui_wire`, `zui_debug`, `zui_motion`, `zui_color`, `zui_design`, `zui_appearance`, `zui_icons`, `zui_curves`, `zui_testing`, `zui_tracy`, `zui_clock`, `zui_profile`, `zui_locale` and `zui_assist` |
+| `zui` and its modules | `core/`, re-exported by the root | the engine, `zui_async`, `zui_widgets`, `zui_widgets_data`, `zui_widgets_views`, `zui_reflect`, `zui_app`, `zui_wire`, `zui_debug`, `zui_motion`, `zui_color`, `zui_design`, `zui_appearance`, `zui_icons`, `zui_curves`, `zui_testing`, `zui_tracy`, `zui_clock`, `zui_profile`, `zui_stats`, `zui_locale` and `zui_assist` |
 | `zui_draw` | [draw/](draw/README.md) | the drawing stage: a frame's commands built into primitives and batches for every output that draws pixels, with run-time lowering reported; the CPU and GPU renderers draw through it |
 | `zui_gpu` | [gpu/](gpu/README.md) | the GPU contract: a set of backends of which the first to start is kept, images and materials as zui's handles, its conformance suite, and a recording backend with no GPU |
 | `zui_gpu_gl` | [gpu/gl/](gpu/gl/README.md) | zui's GPU backends on OpenGL 3.3 core and OpenGL ES 3.0, through EGL opened at run time, drawing the drawing stage's pipelines into textures of its own and into Wayland and X11 windows; the GPU renderer drives it |

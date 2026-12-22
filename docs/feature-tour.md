@@ -4937,6 +4937,42 @@ These names compile, but they don't do anything yet.
   }
   ```
 
+- **Live frame statistics, `zui_stats`**: a sample of each frame goes
+  into a ring that another thread or process reads while the application
+  runs; the writer never waits, and the reader counts what it lost.
+  `zui_stats.ZoneTimer` sums each frame's zones. Nothing fills a ring
+  for you yet: collecting in `zui_app`, the memory processes share, and
+  the viewer, `zui-stats`, are to come.
+
+  `src/stats.zig`
+
+  ```zig
+  test "the harbour's viewer reads what its frames wrote" {
+      var memory: [zui_stats.ringBytes(.basic, .frames_128)]u8 align(zui_stats.ring_alignment) = undefined;
+      const source = zui_clock.detect();
+      var writer: zui_stats.Writer(.basic) = try .init(&memory, .{
+          .name = "Harbor",
+          .process = 48121,
+          .clock = switch (source) {
+              .rdtsc => .rdtsc,
+              .cntvct_el0 => .cntvct_el0,
+              .monotonic => .monotonic,
+          },
+          .calibration = zui_clock.calibrate(source, std.testing.io),
+          .started_unix_ns = 0,
+          .limits = @splat(0),
+          .frames = .frames_128,
+      });
+      var sample = std.mem.zeroes(zui_stats.BasicSample);
+      sample.frame = 1;
+      writer.write(&sample);
+
+      var reader: zui_stats.Reader = try .open(&memory);
+      try std.testing.expectEqual(1, reader.next().?.basic.frame);
+      try std.testing.expectEqual(0, reader.lost);
+  }
+  ```
+
 - **The profiler's later parts**: `zui-profile record` and `run`, and
   the reports' startup and closing, are to come. `zui-profile` reads
   symbols only from DWARF, and nothing is sampled on Windows yet.

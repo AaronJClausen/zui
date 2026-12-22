@@ -198,6 +198,12 @@ const compile_error_cases = [_]struct { name: []const u8, expected_error: []cons
     .{ .name = "wire_image_handle_holds_pointer", .expected_error = "zui_wire: ImageHandle holds a pointer (*const wire_image_handle_holds_pointer.Texture); declare zuiSerialize on it to send it" },
     .{ .name = "wire_serialize_without_deserialize", .expected_error = "zui_wire: wire_serialize_without_deserialize.Handle declares zuiSerialize but not zuiDeserialize" },
     .{ .name = "debug_without_text", .expected_error = "zui_debug: Inspector needs a context with Config.Text, which draws its panel" },
+    .{ .name = "stats_zone_timer_inner_not_tracer", .expected_error = "zui_stats: ZoneTimer passes its zones on to a tracer or to void, got stats_zone_timer_inner_not_tracer.Fonts" },
+    .{ .name = "stats_writer_at_no_level", .expected_error = "zui_stats: Writer takes .basic or .detailed, got .off" },
+    .{ .name = "stats_sample_at_no_level", .expected_error = "zui_stats: Sample takes .basic or .detailed, got .off" },
+    .{ .name = "stats_slot_at_no_level", .expected_error = "zui_stats: Slot takes .basic or .detailed, got .off" },
+    .{ .name = "stats_too_many_limits", .expected_error = "zui_stats: a sample has room for 25 limits, but zui.Limit has 26; raise limit_room and format_version" },
+    .{ .name = "stats_too_many_zones", .expected_error = "zui_stats: a sample has room for 28 zones, but zui.TraceZone has 29; raise zone_room and format_version" },
     .{ .name = "debug_zone_timer_inner_not_tracer", .expected_error = "zui_debug: ZoneTimer passes its zones on to a tracer or to void, got debug_zone_timer_inner_not_tracer.Fonts" },
     .{ .name = "debug_theme_changes_not_file_changes", .expected_error = "zui_debug: Sources.theme_files is not a stream of zui.FileChange, such as zui_async.Stream(zui.FileChange, ...)" },
     .{ .name = "debug_theme_source_not_theme", .expected_error = "zui_debug: Sources.theme does not hold the panel's theme, as a zui_async.Latest(zui_debug.PanelTheme(FontId, Color)) does" },
@@ -357,6 +363,7 @@ const ZuiModules = module_graph.Modules(&.{
     .{ .name = "zui_tracy", .root_source_file = "zui_tracy/zui_tracy.zig", .imports = &.{"zui"}, .test_imports = &.{"zui_testing"} },
     .{ .name = "zui_clock", .root_source_file = "zui_clock/zui_clock.zig" },
     .{ .name = "zui_profile", .root_source_file = "zui_profile/zui_profile.zig", .imports = &.{ "zui", "zui_clock" }, .test_imports = &.{"zui_testing"} },
+    .{ .name = "zui_stats", .root_source_file = "zui_stats/zui_stats.zig", .imports = &.{ "zui", "zui_clock" } },
     .{ .name = "zui_locale", .root_source_file = "zui_locale/zui_locale.zig", .imports = &.{"zui"} },
     .{ .name = "zui_assist", .root_source_file = "zui_assist/zui_assist.zig", .imports = &.{"zui"}, .test_imports = &.{"zui_testing"} },
     .{ .name = "zui_widgets", .root_source_file = "zui_widgets/zui_widgets.zig", .imports = &.{"zui"}, .test_imports = &.{ "zui_testing", "zui_design" } },
@@ -412,6 +419,9 @@ pub fn build(b: *std.Build) void {
     const commit: BuildCommit = if (!profiling) .not_read else if (!stamping_commit) .not_stamped else .read(b);
     profile_module.addImport("zui_profile_options", profileOptions(b, profiling, commit));
 
+    const stats_level = b.option(StatsLevel, "zui-stats", "How much zui_stats has an application publish of each frame, for a viewer in another process to read") orelse .off;
+    modules.get("zui_stats").addImport("zui_stats_options", statsOptions(b, stats_level));
+
     const test_step = b.step("test", "Run the unit tests and the compile-error tests, and compile the benchmark tools");
     const unit_test_step = b.step("test-unit", "Run the unit tests, in the selected optimize mode");
     const compile_error_test_step = b.step("test-compile-errors", "Check every compile error's message, which no optimize mode changes");
@@ -443,7 +453,7 @@ pub fn build(b: *std.Build) void {
     // outlasts a small CI runner, and CI runs each shard as a job of its own.
     // zui's own binary is the longest, so its shard takes the cheap ones.
     const unit_test_shards = [_][]const TestedModule{
-        &.{ .{ .name = "zui", .module = zui_module }, .{ .name = "zui_bench_statistics", .module = bench_statistics_module }, .{ .name = "zui_bench_callgrind_counts", .module = bench_callgrind_counts_module }, .{ .name = "zui_bench_report", .module = bench_report_tests_module }, .{ .name = "module_graph", .module = module_graph_tests_module }, testedModule(modules, "zui_color"), testedModule(modules, "zui_design"), testedModule(modules, "zui_icons"), testedModule(modules, "zui_curves"), testedModule(modules, "zui_motion"), .{ .name = "zui_tracy", .module = tracy_module }, testedModule(modules, "zui_clock"), .{ .name = "zui_profile", .module = profile_module }, testedModule(modules, "zui_locale"), testedModule(modules, "zui_reflect"), testedModule(modules, "zui_assist") },
+        &.{ .{ .name = "zui", .module = zui_module }, .{ .name = "zui_bench_statistics", .module = bench_statistics_module }, .{ .name = "zui_bench_callgrind_counts", .module = bench_callgrind_counts_module }, .{ .name = "zui_bench_report", .module = bench_report_tests_module }, .{ .name = "module_graph", .module = module_graph_tests_module }, testedModule(modules, "zui_color"), testedModule(modules, "zui_design"), testedModule(modules, "zui_icons"), testedModule(modules, "zui_curves"), testedModule(modules, "zui_motion"), .{ .name = "zui_tracy", .module = tracy_module }, testedModule(modules, "zui_clock"), .{ .name = "zui_profile", .module = profile_module }, testedModule(modules, "zui_stats"), testedModule(modules, "zui_locale"), testedModule(modules, "zui_reflect"), testedModule(modules, "zui_assist") },
         &.{ testedModule(modules, "zui_testing"), testedModule(modules, "zui_app"), testedModule(modules, "zui_debug"), testedModule(modules, "zui_async"), testedModule(modules, "zui_widgets"), testedModule(modules, "zui_widgets_data"), testedModule(modules, "zui_widgets_views"), testedModule(modules, "zui_appearance"), testedModule(modules, "zui_wire") },
     };
     for (unit_test_shards, 1..) |shard_modules, shard_number| {
@@ -514,6 +524,7 @@ pub fn build(b: *std.Build) void {
     check_step.dependOn(&assist_check_object.step);
 
     const bench_zui = releaseFastZui(b, target, build_options);
+    const bench_clock = optimizedClock(b, target, .ReleaseFast);
     const bench_options = b.addOptions();
     bench_options.addOption(u64, "layout_seed", b.option(u64, "bench-layout-seed", "Move every function of the benchmark by a seed-chosen offset, as bench-compare's layouts do") orelse 0);
     const bench_executable = b.addExecutable(.{
@@ -527,7 +538,8 @@ pub fn build(b: *std.Build) void {
                 .{ .name = "zui_async", .module = releaseFastAsync(b, target, bench_zui) },
                 .{ .name = "zui_testing", .module = releaseFastTesting(b, target, bench_zui) },
                 .{ .name = "zui_locale", .module = releaseFastLocale(b, target, bench_zui) },
-                .{ .name = "zui_profile", .module = machineProfile(b, target, .ReleaseFast, bench_zui) },
+                .{ .name = "zui_profile", .module = machineProfile(b, target, .ReleaseFast, bench_zui, bench_clock) },
+                .{ .name = "zui_stats", .module = releaseFastStats(b, target, bench_zui, bench_clock) },
                 .{ .name = "bench_options", .module = bench_options.createModule() },
             },
         }),
@@ -575,7 +587,7 @@ pub fn build(b: *std.Build) void {
             .target = b.graph.host,
             // Resampling the intervals after every round is slow in Debug.
             .optimize = .ReleaseSafe,
-            .imports = &.{.{ .name = "zui_profile", .module = machineProfile(b, b.graph.host, .ReleaseSafe, optimizedZui(b, b.graph.host, .ReleaseSafe, build_options)) }},
+            .imports = &.{.{ .name = "zui_profile", .module = machineProfile(b, b.graph.host, .ReleaseSafe, optimizedZui(b, b.graph.host, .ReleaseSafe, build_options), optimizedClock(b, b.graph.host, .ReleaseSafe)) }},
         }),
     });
     b.addNamedLazyPath("zui-bench-compare", bench_compare_executable.getEmittedBin());
@@ -591,7 +603,7 @@ pub fn build(b: *std.Build) void {
             .root_source_file = b.path("bench/report.zig"),
             .target = b.graph.host,
             .optimize = .ReleaseSafe,
-            .imports = &.{.{ .name = "zui_profile", .module = machineProfile(b, b.graph.host, .ReleaseSafe, optimizedZui(b, b.graph.host, .ReleaseSafe, build_options)) }},
+            .imports = &.{.{ .name = "zui_profile", .module = machineProfile(b, b.graph.host, .ReleaseSafe, optimizedZui(b, b.graph.host, .ReleaseSafe, build_options), optimizedClock(b, b.graph.host, .ReleaseSafe)) }},
         }),
     });
     b.addNamedLazyPath("zui-bench-report", bench_report_executable.getEmittedBin());
@@ -612,7 +624,7 @@ pub fn build(b: *std.Build) void {
                 .optimize = .ReleaseFast,
                 .imports = &.{
                     .{ .name = "zui", .module = bench_zui },
-                    .{ .name = "zui_clock", .module = optimizedClock(b, target, .ReleaseFast) },
+                    .{ .name = "zui_clock", .module = bench_clock },
                     .{ .name = "zui_profile_options", .module = profileOptions(b, true, .not_read) },
                 },
             }) }},
@@ -622,7 +634,7 @@ pub fn build(b: *std.Build) void {
 
     addCldrStep(b);
 
-    const formatted_paths: []const []const u8 = &.{ "build.zig", "build.zig.zon", "module_graph.zig", "src", "tests", "bench", "zui_testing", "zui_async", "zui_widgets", "zui_widgets_data", "zui_widgets_views", "zui_appearance", "zui_reflect", "zui_tracy", "zui_clock", "zui_profile", "zui_locale", "zui_assist", "zui_app", "zui_wire", "zui_debug", "zui_motion", "zui_color", "zui_design", "zui_icons", "zui_curves" };
+    const formatted_paths: []const []const u8 = &.{ "build.zig", "build.zig.zon", "module_graph.zig", "src", "tests", "bench", "zui_testing", "zui_async", "zui_widgets", "zui_widgets_data", "zui_widgets_views", "zui_appearance", "zui_reflect", "zui_tracy", "zui_clock", "zui_profile", "zui_stats", "zui_locale", "zui_assist", "zui_app", "zui_wire", "zui_debug", "zui_motion", "zui_color", "zui_design", "zui_icons", "zui_curves" };
     b.step("fmt", "Format all Zig sources").dependOn(&b.addFmt(.{ .paths = formatted_paths }).step);
     b.step("fmt-check", "Fail if any Zig source is not formatted").dependOn(&b.addFmt(.{ .paths = formatted_paths, .check = true }).step);
 }
@@ -634,6 +646,14 @@ fn profileOptions(b: *std.Build, enabled: bool, commit: BuildCommit) *std.Build.
     options.addOption(bool, "enabled", enabled);
     options.addOption([]const u8, "commit", commit.hash);
     options.addOption([]const u8, "commit_unknown_because", commit.unknown_because);
+    return options.createModule();
+}
+
+const StatsLevel = enum { off, basic, detailed };
+
+fn statsOptions(b: *std.Build, level: StatsLevel) *std.Build.Module {
+    const options = b.addOptions();
+    options.addOption(StatsLevel, "level", level);
     return options.createModule();
 }
 
@@ -672,14 +692,14 @@ fn optimizedZui(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
 }
 
 /// `zui_profile` without its collector, for the benchmark tools that read the machine through its parsers.
-fn machineProfile(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, zui_module: *std.Build.Module) *std.Build.Module {
+fn machineProfile(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, zui_module: *std.Build.Module, clock_module: *std.Build.Module) *std.Build.Module {
     return b.createModule(.{
         .root_source_file = b.path("zui_profile/zui_profile.zig"),
         .target = target,
         .optimize = optimize,
         .imports = &.{
             .{ .name = "zui", .module = zui_module },
-            .{ .name = "zui_clock", .module = optimizedClock(b, target, optimize) },
+            .{ .name = "zui_clock", .module = clock_module },
             .{ .name = "zui_profile_options", .module = profileOptions(b, false, .not_read) },
         },
     });
@@ -695,6 +715,19 @@ fn releaseFastAsync(b: *std.Build, target: std.Build.ResolvedTarget, zui_module:
         .target = target,
         .optimize = .ReleaseFast,
         .imports = &.{.{ .name = "zui", .module = zui_module }},
+    });
+}
+
+fn releaseFastStats(b: *std.Build, target: std.Build.ResolvedTarget, zui_module: *std.Build.Module, clock_module: *std.Build.Module) *std.Build.Module {
+    return b.createModule(.{
+        .root_source_file = b.path("zui_stats/zui_stats.zig"),
+        .target = target,
+        .optimize = .ReleaseFast,
+        .imports = &.{
+            .{ .name = "zui", .module = zui_module },
+            .{ .name = "zui_clock", .module = clock_module },
+            .{ .name = "zui_stats_options", .module = statsOptions(b, .off) },
+        },
     });
 }
 

@@ -32,6 +32,7 @@
         "zui_tracy",
         "zui_clock",
         "zui_profile",
+        "zui_stats",
         "zui_locale",
         "zui_assist",
         "zui_app",

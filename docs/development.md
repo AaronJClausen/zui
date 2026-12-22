@@ -8,7 +8,9 @@ with its own `test` and `check` and a README that lists its other steps.
 ## The root's steps
 
 Run these from the root. `zig build -h` lists the options, such as
-`-Dtest-filter`, `-Dzui-debug` and `-Dzui-tracy`.
+`-Dtest-filter`, `-Dzui-debug` and `-Dzui-tracy`. `core/` alone also
+takes `-Dzui-stats=off|basic|detailed`, the level `zui_stats` is built
+at, `off` by default; no application collects at it yet.
 
 | Step | What it does |
 |---|---|
