@@ -3562,6 +3562,19 @@ const logo = try renderer.makeImage(.{ .size = .{ 64, 64 }, .rgba = logo_rgba })
 try renderer.zuiSubmit(.offscreen(.{ .pixel_size = .{ 640, 384 } }), frame);
 try renderer.readFrame(.main, pixels);
 </script>
+        <p><code class="z">RendererSetup.device</code> draws on a Direct3D 12 or Vulkan device your program made, such as a game's: zui makes its own queue on it or takes the one you reserve, never waits for your work, and leaves the device to you. A device lacking something zui needs is named in <code class="z">gpuDiagnostics().missing</code>, and the CPU renderer draws. <code class="z">preferences.memory_budget_bytes</code> bounds the device memory zui holds.</p>
+<script type="text/x-zig" data-file="src/game.zig">
+const adapter = host.zuiSurfaceAdapter(.main); // the display's adapter, to make the device on
+const device = try game.makeDevice(adapter);
+try renderer.init(.{
+    .gpa = gpa,
+    .io = io,
+    .surface = host.zuiSurface(.main),
+    .device = .{ .direct3d12 = .{ .device = @intFromPtr(device) } },
+    .preferences = .{ .memory_budget_bytes = 256 << 20 },
+}, &text);
+if (renderer.gpuDiagnostics().missing) |missing| std.log.warn("the game's device has no {s}", .{missing});
+</script>
       </article>
     </section>
 

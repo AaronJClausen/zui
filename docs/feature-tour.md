@@ -4879,6 +4879,28 @@ try renderer.zuiSubmit(.offscreen(.{ .pixel_size = .{ 640, 384 } }), frame);
 try renderer.readFrame(.main, pixels);
 ```
 
+`RendererSetup.device` draws on a Direct3D 12 or Vulkan device your
+program made, such as a game's: zui makes its own queue on it or takes
+the one you reserve, never waits for your work, and leaves the device to
+you. A device lacking something zui needs is named in
+`gpuDiagnostics().missing`, and the CPU renderer draws.
+`preferences.memory_budget_bytes` bounds the device memory zui holds.
+
+`src/game.zig`
+
+```zig
+const adapter = host.zuiSurfaceAdapter(.main); // the display's adapter, to make the device on
+const device = try game.makeDevice(adapter);
+try renderer.init(.{
+    .gpa = gpa,
+    .io = io,
+    .surface = host.zuiSurface(.main),
+    .device = .{ .direct3d12 = .{ .device = @intFromPtr(device) } },
+    .preferences = .{ .memory_budget_bytes = 256 << 20 },
+}, &text);
+if (renderer.gpuDiagnostics().missing) |missing| std.log.warn("the game's device has no {s}", .{missing});
+```
+
 <a id="gaps"></a>
 
 ## 08. Declared but not working yet

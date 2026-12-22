@@ -199,6 +199,9 @@ while the user drags its edges or moves it. It:
   compositor composes it. Without the compositor's timing the clock
   reports the defaults. `WM_PAINT`, a new size and a DPI change append
   one `.redraw` to the window's next record;
+- names the adapter driving the display a window is on most
+  (`host.zuiSurfaceAdapter(window)`), a LUID, null where DXGI lists
+  none, so a program makes its own device there;
 - waits as `nextFrame` says: at once, until an instant on a
   high-resolution timer, until input or a wake, which is sticky and
   works from any thread, or for `.next_display_frame` until the next
@@ -275,6 +278,10 @@ host are also `zui_host.linux.WaylandHost` and `zui_host.linux.X11Host`.
 ```sh
 ZUI_HOST_BACKEND=x11 zig build tour    # the tour on X11, under Xwayland too
 ```
+
+It declares no `zuiSurfaceAdapter`: the display server names at most a
+DRM device, and turning one into the `deviceUUID` a program matches
+needs a Vulkan instance, which the host does not make.
 
 ### On Wayland
 

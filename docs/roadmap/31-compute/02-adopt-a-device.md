@@ -18,15 +18,51 @@ conformance check of a second queue never waited on, on both backends.
 
 **Done when.**
 
-- [ ] each backend passes the GPU suite on a device a test made, with
+- [x] each backend passes the GPU suite on a device a test made, with
   the features it chose
-- [ ] a second queue's job of a second is never waited on while zui
+- [x] a second queue's job of a second is never waited on while zui
   resizes, presents, and frees textures, on both backends
-- [ ] a device missing a feature zui needs is refused, naming it
+- [x] a device missing a feature zui needs is refused, naming it
 
 **Waits for** `31-compute:01-in-spec`, `18-gpu:03-direct3d`,
 `18-gpu:06-vulkan`.
 
 **Spec.** §16.8.
 
-**Status.** Not started.
+**Status.** Built, and checked on Windows on an NVIDIA RTX 2060 SUPER.
+
+- **Adoption.** `zui.AdoptedDevice`, `RendererSetup.device` and
+  `zui_gpu.StartOptions.adopt`; `zui_tenancy = .initOne(.adopt)` on
+  Direct3D 12, Vulkan and `Recording`. A test makes a device of its own
+  on each API and runs the GPU suite on it, on a window. A Direct3D 12
+  device below feature level 11_0 and a Vulkan device without the
+  version, a feature or `VK_KHR_swapchain` are refused by name, and a
+  Vulkan queue that cannot present is `CannotPresent`.
+- **Waits.** `vkQueueWaitIdle` is gone: a present is followed by an
+  empty submit that signals zui's semaphore, which a resize waits for. A
+  full list of retired objects waits for the oldest alone. A second
+  queue copying for 1.5 s is never waited for on either backend, each
+  call's quickest round within a 60 Hz frame. NVIDIA's Windows driver
+  itself emptied every queue of an adopted Vulkan device at a mailbox
+  swapchain's resize or a present to a hidden window (1.4 s measured),
+  so there the backend presents with FIFO, whose resizes took 2 to 14 ms
+  while the job ran.
+- **Priority and memory.** Direct3D 12 gives the high priority. NVIDIA's
+  Vulkan driver refuses it here (`VK_ERROR_NOT_PERMITTED`), which costs
+  the start 5 ms, and the queue is then normal.
+- **Changed from the plan.** Textures and buffers take their memory when
+  made, not at the start, so the budget bounds both and SPEC.md §16.10.3
+  says so. `zuiDeviceReport` is a new call, by which a backend tells
+  `Gpu` what is missing and what it holds. The Linux host has no
+  `zuiSurfaceAdapter`: a `deviceUUID` needs a Vulkan instance.
+- **Left to others.** `timing` comes with `31-compute:03-gpu-timing`;
+  `zui_app`'s `zuiDevice` and its notice of the system's budget with
+  `31-compute:08-adopted-loss`.
+- **Not checked here.** Vulkan on Linux, where a driver may wait for
+  other queues with mailbox as well: in `gpu/vulkan/`,
+  `timeout 600 zig build test conformance -Dtest-filter="program's"`,
+  and `conformance` again with `ZUI_HOST_BACKEND=x11`, on a machine with
+  a Vulkan 1.3 device, a Wayland compositor and Xwayland. The Vulkan
+  validation layer is not installed here, so its silence is unchecked
+  too: `timeout 600 zig build test` in `gpu/vulkan/`, with
+  `VK_LAYER_KHRONOS_validation` installed.

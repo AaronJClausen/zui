@@ -1346,6 +1346,11 @@ pub const Host = struct {
         };
     }
 
+    /// Panics if the window is not open.
+    pub fn zuiSurfaceAdapter(self: *Host, id: zui.WindowId) ?zui.AdapterId {
+        return @import("surface_adapter.zig").ofWindow(self.openWindowOrPanic(id).hwnd);
+    }
+
     pub fn zuiApply(self: *Host, id: zui.WindowId, requests: zui.HostRequests) void {
         const window = self.windowById(id) orelse return;
         win32.AcquireSRWLockExclusive(&self.lock);
