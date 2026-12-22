@@ -1428,6 +1428,29 @@ test "the system material is reported only where the window asked for it and the
         var environment: zui.Environment = .{ .system_material = true };
         for (polled.builder.events()) |event| if (event == .environment) environment.apply(event.environment);
         try testing.expect(!environment.system_material);
+        try testing.expectEqual(null, environment.system_material_range);
+    }
+}
+
+test "Mica reports a range on its theme's side, and Acrylic none" {
+    for ([_]zui.SystemMaterial{ .window, .transient }) |material| {
+        var window: HiddenWindow = .{ .forced_scale = 1 };
+        try window.start(.{ .title = "zui host suite", .size = .{ 320, 240 }, .visible = false, .material = material });
+        defer window.close();
+        var polled: zui_testing.PolledRecord = .{};
+        polled.init();
+        _ = polled.poll(&window.window_host);
+        const environment = polled.reportedEnvironment();
+        if (!environment.system_material) return error.SkipZigTest;
+        if (material == .transient) {
+            try testing.expectEqual(null, environment.system_material_range);
+            continue;
+        }
+        const range = environment.system_material_range.?;
+        switch (environment.theme) {
+            .dark => try testing.expect(range.lightest.g < 128),
+            .light => try testing.expect(range.darkest.g > 128),
+        }
     }
 }
 

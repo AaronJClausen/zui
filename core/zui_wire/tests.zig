@@ -70,6 +70,7 @@ const every_event = [_]zui.Event{
     .{ .environment = .{ .power = .saver } },
     .{ .environment = .{ .window_focused = false } },
     .{ .environment = .{ .system_material = true } },
+    .{ .environment = .{ .system_material_range = .{ .darkest = .rgb(0x101010), .lightest = .rgb(0x303050) } } },
     .{ .environment = .{ .custom_title_bar = true } },
     .{ .environment = .{ .window_state = .fullscreen } },
     .{ .environment = .{ .accent = .rgb(0x3366ff) } },

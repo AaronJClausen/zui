@@ -1132,6 +1132,7 @@ test "every environment setting has its default until a change, which applies be
         .{ .power = .saver },
         .{ .window_focused = false },
         .{ .system_material = true },
+        .{ .system_material_range = .{ .darkest = .rgb(0x101010), .lightest = .rgb(0x303050) } },
         .{ .custom_title_bar = true },
         .{ .window_state = .fullscreen },
         .{ .accent = .rgb(0x3366ff) },

@@ -24,6 +24,7 @@ const InteractionSettings = @import("../shared/interaction_settings.zig").Intera
 const windows_interaction = @import("../shared/windows_interaction.zig");
 const RefreshTiming = refresh_timing.RefreshTiming;
 const earlier = refresh_timing.earlier;
+const mica = @import("mica.zig");
 const RegistryWatch = @import("registry_watch.zig").RegistryWatch;
 
 const W = std.unicode.utf8ToUtf16LeStringLiteral;
@@ -245,6 +246,7 @@ pub const Host = struct {
         power: zui.Environment.Power,
         reduced_transparency: bool,
         system_material: bool,
+        system_material_range: ?zui.ColorRange,
         accent: ?zui.Color,
         text_scale: f32,
         locale: zui.Locale,
@@ -938,13 +940,16 @@ pub const Host = struct {
             const reported = &self.thread_state.environment;
             const locale = readLocale(self.host.forced_locale);
             const reduced_transparency = !readTransparencyEnabled();
+            const theme = readTheme();
+            const shows_material = self.thread_state.backdrop_applied and !reduced_transparency;
             const current: ReportedSettings = .{
-                .theme = readTheme(),
+                .theme = theme,
                 .contrast = readContrast(),
                 .reduced_motion = readReducedMotion(),
                 .power = readPower(),
                 .reduced_transparency = reduced_transparency,
-                .system_material = self.thread_state.backdrop_applied and !reduced_transparency,
+                .system_material = shows_material,
+                .system_material_range = if (shows_material and self.thread_state.options.material == .window) mica.ranges.get(theme) else null,
                 .accent = self.host.forced_accent orelse readAccent(),
                 .text_scale = readTextScale(self.host.text_scale_registry_key),
                 .locale = locale.locale,
@@ -1879,6 +1884,7 @@ test {
     _ = frame_clock;
     _ = regional;
     _ = @import("registry_watch.zig");
+    _ = mica;
     _ = ime;
     _ = keys;
     _ = file_watch;

@@ -2,6 +2,7 @@ const std = @import("std");
 const Instant = @import("record.zig").Instant;
 const ActionEvent = @import("semantics.zig").ActionEvent;
 const Color = @import("style.zig").Color;
+const ColorRange = @import("style.zig").ColorRange;
 const Rect = @import("style.zig").Rect;
 const Id = @import("id.zig").Id;
 const Pace = @import("motion.zig").Pace;
@@ -1053,6 +1054,10 @@ pub const Environment = struct {
     /// False where the OS has none, transparency is off, or the window did
     /// not ask for it.
     system_material: bool = false,
+    /// What the material may come to over any desktop, channel by channel:
+    /// null for any color, as where it only blurs. One that also mixes the
+    /// desktop into a gray of the system's theme, as Mica does, has a range.
+    system_material_range: ?ColorRange = null,
     /// The window opened with `title_bar = .custom` has no system title bar,
     /// so the application draws one. False on a host without
     /// `custom_title_bar`, or where the system kept its own.
@@ -1153,6 +1158,7 @@ pub const EnvironmentChange = union(enum) {
     power: Environment.Power,
     window_focused: bool,
     system_material: bool,
+    system_material_range: ?ColorRange,
     custom_title_bar: bool,
     window_state: Environment.WindowState,
     accent: ?Color,

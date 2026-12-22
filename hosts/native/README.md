@@ -242,7 +242,10 @@ while the user drags its edges or moves it. It:
   and reports whether it shows as `Environment.system_material`: false
   on Windows 10 and Windows 11 before 22H2, with transparency effects
   turned off, or for `.none`. Under a custom title bar the system draws
-  no caption of its own on it, so a title bar may be left clear;
+  no caption of its own on it, so a title bar may be left clear. For
+  Mica, `Environment.system_material_range` says what it may come to
+  over any wallpaper in the system's theme, derived from its published
+  recipe (`windows/mica.zig`); for Acrylic it is any color;
 - opens the surface in `.scrgb_fp16` while the window's monitor runs in
   HDR, if the window was opened with it (`zui_app` passes it when the
   renderer declares it too), and in `.sdr` otherwise, and reports

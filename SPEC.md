@@ -990,6 +990,7 @@ pub const Environment = struct {
     window_focused: bool = true,    // the OS window has keyboard focus, not an element
     window_state: WindowState = .normal,   // normal, maximized, fullscreen or minimized
     system_material: bool = false,  // the window shows the system's material where nothing is drawn
+    system_material_range: ?ColorRange = null, // .{ .darkest, .lightest }: what the material may come to over any desktop; null for any color (§16.3)
     custom_title_bar: bool = false, // the application draws the title bar (§13.4)
     popup_surfaces: bool = false,   // the host makes a popup a surface of its own (§7.3)
     pointer_lock: PointerLock = .none,      // the lock the host holds now: none, locked or confined (§7.3)
@@ -4965,6 +4966,16 @@ pub fn checkHostAndRenderer(comptime Host: type, comptime Renderer: type) void  
   to transparent and keeps the alpha it draws, and the application's
   root leaves its background off while `system_material` is true, so the
   same code shows the material or its own solid background.
+  `Environment.system_material_range` bounds what the material may come
+  to over any desktop, channel by channel. It is null, any color, for a
+  material that only blurs, as a Linux compositor's, or whose recipe the
+  host does not know, as Acrylic's. Mica gives the blurred wallpaper the
+  luminosity of a gray, #202020 in dark and #F3F3F3 in light, and mixes
+  that gray over it at 0.8 and 0.5, values WinUI's own Mica publishes,
+  so over any wallpaper it lies between #1A1A1A and #2F244D in dark and
+  #E5EFC2 and #F9F9F9 in light; the Windows host reports those with 8
+  added at each end. The range is of the system's theme, so an
+  application drawn in the other theme finds it on the wrong side.
 
 - **Signal handlers** only set an atomic flag and wake; the lifecycle
   event arrives in the next record. SIGKILL and SIGSTOP cannot be
