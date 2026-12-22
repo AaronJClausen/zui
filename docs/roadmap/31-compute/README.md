@@ -28,7 +28,7 @@ rather than changed to afterwards.
 
 | Item | Status |
 |---|---|
-| `31-compute:02-adopt-a-device` A device the program made | not started |
+| `31-compute:02-adopt-a-device` A device the program made | waiting on Linux: built; Vulkan's windows there, and the validation layer |
 | `31-compute:03-gpu-timing` zui's GPU time | not started |
 | `31-compute:04-frame-budget` Each frame's budget | not started |
 | `31-compute:05-record-into` Drawing into the program's frame | not started |
