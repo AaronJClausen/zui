@@ -23,7 +23,7 @@ sets the cell attribute. The link widget and rich text adopt it.
 
 **Done when.**
 
-- [ ] an underlined and a struck line are drawn by the reference and
+- [x] an underlined and a struck line are drawn by the reference and
   every backend at the font's own position, approved in the test card
 - [x] a wrapped link is underlined on each of its lines
 - [x] the terminal draws both as attributes
@@ -32,8 +32,8 @@ sets the cell attribute. The link widget and rich text adopt it.
 
 **Spec.** §9.1, §9.4, §13.1.
 
-**Status.** Built, 2026-12-22; it waits for the owner's look at the test
-card's new images and for the checks below, which need another machine.
+**Status.** Built, 2026-12-22; it waits for the checks below, which need
+another machine.
 
 - `TextStyle.decoration` reaches every line's command, the wire (its
   version is now 5) and the frame snapshots, and is in no measurement's
@@ -47,9 +47,10 @@ card's new images and for the checks below, which need another machine.
 - The terminal draws them as attributes, an underline in its own color.
 - `zui_widgets`' link is an underlined text, and wraps. Rich text will
   adopt it when it is built (`11-polish:31-rich-text-reordering`).
-- **For the owner:** the test card's seventh scene, `decorated`, in
-  `apps/test_card/snapshots/decorated.*`. Direct3D 12 and Vulkan match
-  its image on Windows within the reference's tolerances.
+- The owner approved the test card's seventh scene, `decorated`
+  (`apps/test_card/snapshots/decorated.*`), on 2026-12-22. Direct3D 12
+  and Vulkan match its image on Windows within the reference's
+  tolerances.
 - **Not measured:** the instruction counts. `Ui.TextStyle` grew from 20
   to 32 bytes and `Ui.RenderCommand` from 80 to 96 in the default
   context. `zig build counts -- --json <file>` at the commit before this
