@@ -1061,6 +1061,35 @@ pub fn MeasureKey(comptime FontId: type) type {
     };
 }
 
+/// Where a decoration's line runs: under the text or through it.
+pub const TextDecorationLine = enum(u8) { none, underline, strike };
+
+pub const TextDecoration = TextDecorationWith(Color);
+
+/// A line under or through each line of a text, from its first glyph to the
+/// last before its trailing spaces.
+///
+/// ```zig
+/// ui.text("Terms of carriage", .{ .decoration = .underline });
+/// ui.text("Terns", .{ .decoration = .{ .line = .underline, .color = red, .thickness = 2 } });
+/// ```
+pub fn TextDecorationWith(comptime ColorType: type) type {
+    return struct {
+        const Self = @This();
+
+        line: TextDecorationLine = .none,
+        /// Null means the text's color.
+        color: ?ColorType = null,
+        /// Layout units. 0 means the font's own, and what is drawn is at
+        /// least a device pixel.
+        thickness: f32 = 0,
+
+        pub const none: Self = .{};
+        pub const underline: Self = .{ .line = .underline };
+        pub const strike: Self = .{ .line = .strike };
+    };
+}
+
 pub fn TextStyle(comptime FontId: type) type {
     return TextStyleWith(FontId, Color);
 }
@@ -1078,6 +1107,7 @@ pub fn TextStyleWith(comptime FontId: type, comptime ColorType: type) type {
         color: ColorType = .black,
         wrap: TextWrap = .words,
         alignment: Alignment = .start,
+        decoration: TextDecorationWith(ColorType) = .none,
     };
 }
 

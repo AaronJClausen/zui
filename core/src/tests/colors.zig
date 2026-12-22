@@ -85,6 +85,17 @@ test "for a renderer that draws only Color, ExtendedColor is clamped as it is em
     try testing.expectEqual(zui.Color.white, frame.commands()[3].payload.text.style.color);
 }
 
+test "a decoration's own color is clamped as its text's is" {
+    var ui: ClampingUi = try .init(testing.allocator, testing.io, &fixed_text);
+    defer ui.deinit(testing.allocator);
+    ui.beginFrame(&support.record(.zero, &.{}));
+    ui.text("glow", .{ .decoration = .{ .line = .underline, .color = hdr_white, .thickness = 2 } });
+    const frame = ui.endFrame();
+    defer ui.release(frame);
+    try testing.expect(frame.diagnostics.clamped_colors);
+    try testing.expectEqual(zui.TextDecoration{ .line = .underline, .color = .white, .thickness = 2 }, frame.commands()[0].payload.text.style.decoration);
+}
+
 test "colors inside SDR and sRGB's gamut are not reported as clamped" {
     var ui: ClampingUi = try .init(testing.allocator, testing.io, &fixed_text);
     defer ui.deinit(testing.allocator);

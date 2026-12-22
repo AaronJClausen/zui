@@ -77,7 +77,7 @@ export fn zuiCheckFrame(width: f32, height: f32, pointer_x: f32, pointer_y: f32)
     const save: zui.Id = .of("save");
     const list: zui.Id = .of("list");
     ui.open(.{ .id = .of("root"), .chrome = if (ui.environment().custom_title_bar) .title_bar else null, .layout = .{ .sizing = .grow_both, .padding = .all(4), .child_gap = 2 }, .decoration = .{ .background = .white, .border = .{ .color = .black, .widths = .all(1) } } });
-    ui.text("check every pass", .{ .wrap = .words, .alignment = .center, .letter_spacing = 1 });
+    ui.text("check every pass", .{ .wrap = .words, .alignment = .center, .letter_spacing = 1, .decoration = .underline });
     ui.image(.{ .handle = 1 }, .{ .layout = .{ .sizing = .{ .width = .fixed(8), .height = .percent(0.5) } } });
     ui.image(.{ .handle = 1, .natural_size = .{ 16, 9 } }, .{ .layout = .{ .sizing = .{ .width = .grow } } });
     ui.box(.{ .layout = .{ .sizing = .{ .width = .grow, .height = .aspectRatio(16.0 / 9.0) }, .padding = .all(@round(2 * ui.pixelsPerUnit()[0]) / ui.pixelsPerUnit()[0]) } });

@@ -393,13 +393,14 @@ fn CommandsFor(comptime Ui: type) type {
     return struct {
         const RenderCommand = Ui.RenderCommand;
         const text_style: Ui.TextStyle = .{ .size = 14, .color = .white, .letter_spacing = 0.5 };
+        const decorated_style: Ui.TextStyle = .{ .size = 14, .color = .white, .decoration = .{ .line = .underline, .color = .black, .thickness = 1.5 } };
         const brightest: Ui.CommandColor = if (Ui.CommandColor == zui.ExtendedColor) .linear(4, 2, -0.25, 1) else .white;
 
         const every = [_]RenderCommand{
             .{ .bounds = .{ .x = 0, .y = 0, .width = 100, .height = 50 }, .id = 1, .payload = .{ .rectangle = .{ .color = .rgb(0x202020), .corner_radius = rounded } } },
             .{ .bounds = .{ .x = 0, .y = 0, .width = 100, .height = 50 }, .id = 1, .payload = .{ .clip_begin = .{ .x = 0, .y = 0, .width = 100, .height = 50 } } },
             .{ .bounds = .{ .x = 4, .y = 4, .width = 60, .height = 14 }, .id = 2, .payload = .{ .text = .{ .content = "first line", .style = text_style, .line = 0 } } },
-            .{ .bounds = .{ .x = 4, .y = 18, .width = 60, .height = 14 }, .id = 2, .payload = .{ .text = .{ .content = "second", .style = text_style, .line = 1 } } },
+            .{ .bounds = .{ .x = 4, .y = 18, .width = 60, .height = 14 }, .id = 2, .payload = .{ .text = .{ .content = "second", .style = decorated_style, .line = 1 } } },
             .{ .bounds = .{ .x = 70, .y = 4, .width = 20, .height = 20 }, .id = 3, .payload = .{ .image = .{ .handle = 42 } } },
             .{ .bounds = .{ .x = 0, .y = 30, .width = 50, .height = 20 }, .id = 4, .payload = .{ .custom = .{ .camera = .{ 1, 2, 3 }, .layer = 2 } } },
             .{ .bounds = .{ .x = 0, .y = 0, .width = 100, .height = 50 }, .id = 5, .z = 3, .payload = .{ .gradient = .{ .from = .black, .to = brightest, .angle = 1.5, .corner_radius = rounded } } },
@@ -881,7 +882,7 @@ test "a stream carries the fingerprint of its fonts, and a reader with other fon
 
     var bytes: [32]u8 = undefined;
     @memcpy(bytes[0..stream.out.written().len], stream.out.written());
-    for ([_]u8{ 1, 2, 3, zui_wire.version + 1 }) |other_version| {
+    for ([_]u8{ 1, 2, 3, 4, zui_wire.version + 1 }) |other_version| {
         bytes[4] = other_version;
         var unsupported: std.Io.Reader = .fixed(bytes[0..stream.out.written().len]);
         try testing.expectError(error.UnsupportedVersion, zui_wire.readHeader(&unsupported, null));

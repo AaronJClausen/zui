@@ -180,6 +180,20 @@ test "a snapshot rounds to 1/64 unit, and never writes negative zero" {
     );
 }
 
+test "a snapshot names a text's decoration, with its color and thickness when they are its own" {
+    const Command = zui.Context(.{ .limits = .{ .max_elements = 8 } }).RenderCommand;
+    const bounds: zui.Rect = .{ .x = 0, .y = 0, .width = 16, .height = 16 };
+    const commands = [_]Command{
+        .{ .bounds = bounds, .id = 1, .payload = .{ .text = .{ .content = "ab", .style = .{ .decoration = .strike }, .line = 0 } } },
+        .{ .bounds = bounds, .id = 1, .payload = .{ .text = .{ .content = "cd", .style = .{ .decoration = .{ .line = .underline, .color = .white, .thickness = 1.5 } }, .line = 0 } } },
+    };
+    try zui_testing.expectSnapshot(&commands, .{},
+        \\text x=0 y=0 w=16 h=16 size=16 color=#000000 decoration=strike "ab"
+        \\text x=0 y=0 w=16 h=16 size=16 color=#000000 decoration=underline decoration_color=#ffffff thickness=1.5 "cd"
+        \\
+    );
+}
+
 test "a placement with a pixel grid and cells is a snapshot's placement" {
     const Placement = union(enum) { pixel_grid, cells: [2]f32 };
     try testing.expectEqual(zui_testing.SnapshotPlacement.pixel_grid, zui_testing.SnapshotPlacement.of(@as(Placement, .pixel_grid)));

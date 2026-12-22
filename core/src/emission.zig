@@ -550,6 +550,11 @@ fn Emitter(comptime Ui: type) type {
                 .color = self.commandColor(text_style.color),
                 .wrap = text_style.wrap,
                 .alignment = text_style.alignment,
+                .decoration = .{
+                    .line = text_style.decoration.line,
+                    .color = if (text_style.decoration.color) |color| self.commandColor(color) else null,
+                    .thickness = text_style.decoration.thickness,
+                },
             };
         }
 

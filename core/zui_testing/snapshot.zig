@@ -36,6 +36,7 @@ pub fn snapshot(writer: *std.Io.Writer, commands: anytype, names: anytype) std.I
                 try writer.print(" size={d}", .{roundedToSixtyFourth(text.style.size)});
                 if (text.style.letter_spacing != 0) try writer.print(" spacing={d}", .{roundedToSixtyFourth(text.style.letter_spacing)});
                 try writeColor(writer, text.style.color);
+                try writeDecoration(writer, text.style.decoration);
                 try writer.print(" \"{s}\"", .{text.content});
             },
             inline else => |payload, kind| if (comptime std.mem.eql(u8, @tagName(kind), "image")) {
@@ -100,6 +101,13 @@ fn writeColor(writer: *std.Io.Writer, color: zui.Color) !void {
 fn writeNamedColor(writer: *std.Io.Writer, name: []const u8, color: zui.Color) !void {
     try writer.print(" {s}=#{x:0>2}{x:0>2}{x:0>2}", .{ name, color.r, color.g, color.b });
     if (color.a != 255) try writer.print("{x:0>2}", .{color.a});
+}
+
+fn writeDecoration(writer: *std.Io.Writer, decoration: zui.TextDecoration) !void {
+    if (decoration.line == .none) return;
+    try writer.print(" decoration={t}", .{decoration.line});
+    if (decoration.color) |color| try writeNamedColor(writer, "decoration_color", color);
+    if (decoration.thickness != 0) try writer.print(" thickness={d}", .{roundedToSixtyFourth(decoration.thickness)});
 }
 
 fn writeCorners(writer: *std.Io.Writer, payload: anytype) !void {

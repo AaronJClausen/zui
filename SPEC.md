@@ -1798,6 +1798,16 @@ pub const TextStyle = struct {
     color: config.Color = .black,
     wrap: enum(u8) { words, newlines, none, ellipsis } = .words,   // at break opportunities; only at newlines; never; never, cut to fit
     alignment: enum(u8) { start, center, end } = .start, // of each line in the box; start follows direction
+    decoration: TextDecoration = .none,   // a line under each line, or through it
+};
+
+pub const TextDecoration = struct {
+    line: enum(u8) { none, underline, strike } = .none,
+    color: ?config.Color = null,          // null: the text's own
+    thickness: f32 = 0,                   // layout units; 0: the font's own
+
+    pub const underline: TextDecoration = .{ .line = .underline };   // `.decoration = .underline`
+    pub const strike: TextDecoration = .{ .line = .strike };
 };
 
 pub fn MeasureKey(comptime FontId: type) type {   // a Context's is `Ui.MeasureKey`
@@ -1814,6 +1824,16 @@ type, so a text contract names it with that type: `zui.MeasureKey(u16)`.
 
 Text is UTF-8 and is copied into the frame arena, so the caller's buffer
 may be reused at once.
+
+**A decoration** changes how text is drawn and never how it measures or
+wraps, so it is in no `MeasureKey` and no cache's key: a text underlined
+on hover is not measured again. Each wrapped line is decorated on its
+own, from its first glyph's pen to the end of its last glyph's advance,
+spaces between words and at its start included. The spaces a line ends
+with are left bare, and so is the letter spacing after its last glyph; a
+line of nothing but spaces has no decoration. The rule is the same for a
+line read right to left, whose ending spaces hang at its left. §13.1
+says where the line is drawn, §9.4 where a font says it lies.
 
 ### 9.2 Wrapping
 
@@ -1946,6 +1966,32 @@ neighbours, so `AV` may measure less than `A` and `V`. A contract with
 letter spacing counts the spacing after every glyph, including the last.
 Kerning across a break opportunity is the one effect this cannot
 express, and is usually negligible there.
+
+**Where a font underlines and strikes** is a fact of the face, which the
+renderer asks of its fonts as it asks for their coverage, and not of the
+text contract, which measures nothing by it. A font system may give
+`zui_glyphs` a face's `DecorationMetrics`:
+
+```zig
+/// Optional. Null for a font it has no face for.
+pub fn decorationMetrics(self: *const Fonts, font: u16) ?zui_glyphs.DecorationMetrics { ... }
+
+pub const DecorationMetrics = struct {   // in font units, upward from the baseline
+    underline: Stroke,
+    strike: Stroke,
+
+    pub const Stroke = struct { top: f32, thickness: f32 };
+};
+```
+
+`zui_truetype` reads them from the font's `post` table
+(`underlinePosition`, `underlineThickness`) and its `OS/2` table
+(`yStrikeoutPosition`, `yStrikeoutSize`), each position the top of its
+line. A line whose table is missing or cut short, or gives a thickness
+of zero or less, and both lines of a font system without the
+declaration, are estimated from the face's `FontMetrics`: a twentieth of
+the ascent and descent together thick, the underline one and a half
+thicknesses under the baseline, the strike centred on half the x-height.
 
 zui splits a text at newlines itself, so `zuiSegment` sees one paragraph
 at a time and never a newline. It is called on the thread that runs
@@ -2872,6 +2918,18 @@ pub const Text = struct {             // RenderCommand.Text: one wrapped line
     glyph_count: u32,
 };
 ```
+
+A decorated line (§9.1) is still one command, its decoration in its
+style. A renderer that draws pixels draws it as one solid rectangle over
+the line's decorated run: an underline beneath the line's glyphs, which
+is not broken around their descenders, and a strike over them. It lies
+where the line's font says, measured from the line's baseline on the
+pixel grid, in whole device pixels: its thickness is the style's, or the
+font's, rounded and at least one pixel; its ends are rounded each on its
+own; an underline keeps its top, so a thicker one grows downward, and a
+strike its middle. Inside a transform it is rounded in the text's own
+space and then turned with the glyphs. A renderer that draws cells sets
+the cells' underline or strike attribute, thickness aside.
 
 A `path` (§10.4) carries no points itself. Its payload says where its
 data starts in the frame's columns, which `Frame.paths()` returns, and
@@ -4444,6 +4502,11 @@ const GpuRenderer = struct {
 holds is its exhaustive `switch` over each command's payload: a command
 the renderer did not declare is a compile error at that `switch`.
 `zui.checkRenderer(Renderer)` checks the rest of the contract.
+
+A text command's decoration (§9.1) is part of the base `text` command,
+so it is not declared and never lowered: every renderer draws it, as
+§13.1 says. One with no room for the decoration's rectangle draws the
+line without it and counts it among what it left out.
 
 `zui_render_thread` (default `false`) says that `zuiSubmit` may be
 called on a thread other than the one that made the renderer and its
@@ -8148,13 +8211,14 @@ at its limit, and with Up and Down; typing replaces its value, and
 dragging the value sideways scrubs it a step for every 4 units. It is
 its size's height, or its value's when large text makes the value
 taller. A link is hit across at least the pointer's target floor each
-way, its text and underline centred in it at their own width. A search
-field shows its shortcut while empty and unfocused and a clear button
-while it has text; Escape clears it, and a second Escape leaves it. An
-icon button's accessible label is required. A chip is selectable,
-toggling a `*bool`, or closable, by its close button, Delete, Backspace
-or a `dismiss` action. A toggle's thumb slides through `motion.toggle`
-and widens while pressed.
+way, its text centred in it at its own width; in a narrower parent it
+wraps, underlined on each line (§9.1). A search field shows its shortcut
+while empty and unfocused and a clear button while it has text; Escape
+clears it, and a second Escape leaves it. An icon button's accessible
+label is required. A chip is selectable, toggling a `*bool`, or
+closable, by its close button, Delete, Backspace or a `dismiss` action.
+A toggle's thumb slides through `motion.toggle` and widens while
+pressed.
 
 A button takes a `ControlSize`, which sets its height and its label's
 type, and a leading icon; a text field shows its label above it, its

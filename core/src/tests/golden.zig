@@ -947,6 +947,26 @@ test "letter spacing is part of the measurement key" {
     try expectRect(frame, .of("spaced"), 0, 16, 30, 16);
 }
 
+test "a decoration reaches every line's command and is measured as the same text without one" {
+    var harness: support.Harness = .{};
+    try harness.init();
+    defer harness.deinit();
+
+    const decoration: zui.TextDecoration = .{ .line = .underline, .color = .rgb(0xff0000), .thickness = 2 };
+    var measured_plain: u64 = 0;
+    for ([_]zui.TextDecoration{ .none, decoration, .strike }) |declared| {
+        const ui = harness.begin();
+        ui.open(.{ .layout = .{ .sizing = .{ .width = .fixed(64) } } });
+        ui.text("one two three", .{ .decoration = declared });
+        ui.close();
+        const frame = try harness.end();
+        try testing.expectEqual(2, frame.commands().len);
+        for (frame.commands()) |command| try testing.expectEqual(declared, command.payload.text.style.decoration);
+        if (declared.line == .none) measured_plain = harness.ui.measureCalls();
+    }
+    try testing.expectEqual(measured_plain, harness.ui.measureCalls());
+}
+
 test "letter spacing widens every character, including the last, and wraps sooner" {
     var harness: support.Harness = .{};
     try harness.init();
