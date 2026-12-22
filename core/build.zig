@@ -355,7 +355,8 @@ const ZuiModules = module_graph.Modules(&.{
     .{ .name = "zui_curves", .root_source_file = "zui_curves/zui_curves.zig", .imports = &.{"zui"} },
     .{ .name = "zui_motion", .root_source_file = "zui_motion/zui_motion.zig", .imports = &.{"zui"}, .test_imports = &.{"zui_testing"} },
     .{ .name = "zui_tracy", .root_source_file = "zui_tracy/zui_tracy.zig", .imports = &.{"zui"}, .test_imports = &.{"zui_testing"} },
-    .{ .name = "zui_profile", .root_source_file = "zui_profile/zui_profile.zig", .imports = &.{"zui"}, .test_imports = &.{"zui_testing"} },
+    .{ .name = "zui_clock", .root_source_file = "zui_clock/zui_clock.zig" },
+    .{ .name = "zui_profile", .root_source_file = "zui_profile/zui_profile.zig", .imports = &.{ "zui", "zui_clock" }, .test_imports = &.{"zui_testing"} },
     .{ .name = "zui_locale", .root_source_file = "zui_locale/zui_locale.zig", .imports = &.{"zui"} },
     .{ .name = "zui_assist", .root_source_file = "zui_assist/zui_assist.zig", .imports = &.{"zui"}, .test_imports = &.{"zui_testing"} },
     .{ .name = "zui_widgets", .root_source_file = "zui_widgets/zui_widgets.zig", .imports = &.{"zui"}, .test_imports = &.{ "zui_testing", "zui_design" } },
@@ -442,7 +443,7 @@ pub fn build(b: *std.Build) void {
     // outlasts a small CI runner, and CI runs each shard as a job of its own.
     // zui's own binary is the longest, so its shard takes the cheap ones.
     const unit_test_shards = [_][]const TestedModule{
-        &.{ .{ .name = "zui", .module = zui_module }, .{ .name = "zui_bench_statistics", .module = bench_statistics_module }, .{ .name = "zui_bench_callgrind_counts", .module = bench_callgrind_counts_module }, .{ .name = "zui_bench_report", .module = bench_report_tests_module }, .{ .name = "module_graph", .module = module_graph_tests_module }, testedModule(modules, "zui_color"), testedModule(modules, "zui_design"), testedModule(modules, "zui_icons"), testedModule(modules, "zui_curves"), testedModule(modules, "zui_motion"), .{ .name = "zui_tracy", .module = tracy_module }, .{ .name = "zui_profile", .module = profile_module }, testedModule(modules, "zui_locale"), testedModule(modules, "zui_reflect"), testedModule(modules, "zui_assist") },
+        &.{ .{ .name = "zui", .module = zui_module }, .{ .name = "zui_bench_statistics", .module = bench_statistics_module }, .{ .name = "zui_bench_callgrind_counts", .module = bench_callgrind_counts_module }, .{ .name = "zui_bench_report", .module = bench_report_tests_module }, .{ .name = "module_graph", .module = module_graph_tests_module }, testedModule(modules, "zui_color"), testedModule(modules, "zui_design"), testedModule(modules, "zui_icons"), testedModule(modules, "zui_curves"), testedModule(modules, "zui_motion"), .{ .name = "zui_tracy", .module = tracy_module }, testedModule(modules, "zui_clock"), .{ .name = "zui_profile", .module = profile_module }, testedModule(modules, "zui_locale"), testedModule(modules, "zui_reflect"), testedModule(modules, "zui_assist") },
         &.{ testedModule(modules, "zui_testing"), testedModule(modules, "zui_app"), testedModule(modules, "zui_debug"), testedModule(modules, "zui_async"), testedModule(modules, "zui_widgets"), testedModule(modules, "zui_widgets_data"), testedModule(modules, "zui_widgets_views"), testedModule(modules, "zui_appearance"), testedModule(modules, "zui_wire") },
     };
     for (unit_test_shards, 1..) |shard_modules, shard_number| {
@@ -611,6 +612,7 @@ pub fn build(b: *std.Build) void {
                 .optimize = .ReleaseFast,
                 .imports = &.{
                     .{ .name = "zui", .module = bench_zui },
+                    .{ .name = "zui_clock", .module = optimizedClock(b, target, .ReleaseFast) },
                     .{ .name = "zui_profile_options", .module = profileOptions(b, true, .not_read) },
                 },
             }) }},
@@ -620,7 +622,7 @@ pub fn build(b: *std.Build) void {
 
     addCldrStep(b);
 
-    const formatted_paths: []const []const u8 = &.{ "build.zig", "build.zig.zon", "module_graph.zig", "src", "tests", "bench", "zui_testing", "zui_async", "zui_widgets", "zui_widgets_data", "zui_widgets_views", "zui_appearance", "zui_reflect", "zui_tracy", "zui_profile", "zui_locale", "zui_assist", "zui_app", "zui_wire", "zui_debug", "zui_motion", "zui_color", "zui_design", "zui_icons", "zui_curves" };
+    const formatted_paths: []const []const u8 = &.{ "build.zig", "build.zig.zon", "module_graph.zig", "src", "tests", "bench", "zui_testing", "zui_async", "zui_widgets", "zui_widgets_data", "zui_widgets_views", "zui_appearance", "zui_reflect", "zui_tracy", "zui_clock", "zui_profile", "zui_locale", "zui_assist", "zui_app", "zui_wire", "zui_debug", "zui_motion", "zui_color", "zui_design", "zui_icons", "zui_curves" };
     b.step("fmt", "Format all Zig sources").dependOn(&b.addFmt(.{ .paths = formatted_paths }).step);
     b.step("fmt-check", "Fail if any Zig source is not formatted").dependOn(&b.addFmt(.{ .paths = formatted_paths, .check = true }).step);
 }
@@ -677,9 +679,14 @@ fn machineProfile(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std
         .optimize = optimize,
         .imports = &.{
             .{ .name = "zui", .module = zui_module },
+            .{ .name = "zui_clock", .module = optimizedClock(b, target, optimize) },
             .{ .name = "zui_profile_options", .module = profileOptions(b, false, .not_read) },
         },
     });
+}
+
+fn optimizedClock(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) *std.Build.Module {
+    return b.createModule(.{ .root_source_file = b.path("zui_clock/zui_clock.zig"), .target = target, .optimize = optimize });
 }
 
 fn releaseFastAsync(b: *std.Build, target: std.Build.ResolvedTarget, zui_module: *std.Build.Module) *std.Build.Module {

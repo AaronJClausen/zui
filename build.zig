@@ -33,7 +33,7 @@ const packages_without_core = [_][]const u8{ "text/glyphs", "text/fonts" };
 
 const core_options = [_][]const u8{ "zui-debug", "zui-sanitize-thread", "zui-tracy", "zui-profile", "zui-profile-commit" };
 
-const core_modules = [_][]const u8{ "zui", "zui_testing", "zui_widgets", "zui_widgets_data", "zui_widgets_views", "zui_appearance", "zui_async", "zui_tracy", "zui_profile", "zui_locale", "zui_assist", "zui_reflect", "zui_app", "zui_wire", "zui_debug", "zui_motion", "zui_color", "zui_design", "zui_icons", "zui_curves" };
+const core_modules = [_][]const u8{ "zui", "zui_testing", "zui_widgets", "zui_widgets_data", "zui_widgets_views", "zui_appearance", "zui_async", "zui_tracy", "zui_clock", "zui_profile", "zui_locale", "zui_assist", "zui_reflect", "zui_app", "zui_wire", "zui_debug", "zui_motion", "zui_color", "zui_design", "zui_icons", "zui_curves" };
 
 /// Re-exported by module name. A package that links a C library is reached
 /// through `zui.builder.dependency` instead, so a user fetches only the

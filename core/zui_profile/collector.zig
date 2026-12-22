@@ -2,7 +2,7 @@ const std = @import("std");
 const builtin = @import("builtin");
 const zui = @import("zui");
 const format = @import("trace_format.zig");
-const clock = @import("clock.zig");
+const clock = @import("zui_clock");
 const machine = @import("machine.zig");
 const configuration = @import("config.zig");
 const checks = @import("checks.zig");
@@ -1466,7 +1466,7 @@ pub fn Collector(comptime enabled: bool) type {
             var run_length: u64 = 8 + 4 + 8 + 1 + 1 + format.capacity_count * 4;
             for (strings) |text| run_length += format.stringLength(text);
             try format.writeSectionHeader(out, .run, run_length);
-            try out.writeInt(i64, clock.wallClockNanoseconds(io), .little);
+            try out.writeInt(i64, std.math.lossyCast(i64, std.Io.Timestamp.now(io, .real).toNanoseconds()), .little);
             try out.writeInt(u32, machine.processId(), .little);
             try out.writeInt(u64, 0, .little);
             try out.writeByte(@intFromEnum(format.BuildMode.of(builtin.mode)));

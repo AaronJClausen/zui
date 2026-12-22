@@ -1,7 +1,7 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const format = @import("trace_format.zig");
-const clock = @import("clock.zig");
+const clock = @import("zui_clock");
 
 /// The four registers of one CPUID call.
 pub const CpuidLeaf = clock.CpuidLeaf;

@@ -30,6 +30,7 @@
         "zui_appearance",
         "zui_reflect",
         "zui_tracy",
+        "zui_clock",
         "zui_profile",
         "zui_locale",
         "zui_assist",

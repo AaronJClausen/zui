@@ -13,6 +13,7 @@
 //! ```
 
 const std = @import("std");
+const zui_clock = @import("zui_clock");
 
 pub const magic = "ZUIPROF\n".*;
 pub const version: u16 = 1;
@@ -117,7 +118,7 @@ pub const region_end: u8 = 1;
 /// An `io_end` record's `detail`.
 pub const IoOutcome = enum(u8) { done = 0, failed = 1, canceled = 2, _ };
 
-pub const ClockSource = enum(u8) { rdtsc = 0, cntvct_el0 = 1, monotonic = 2 };
+pub const ClockSource = zui_clock.Source;
 
 pub const BuildMode = enum(u8) {
     debug = 0,

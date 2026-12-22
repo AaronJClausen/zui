@@ -218,14 +218,15 @@ refuses a graph with a cycle or a name it does not declare. So
 `zui_assist`, which names `zui_agent`, `zui_widgets` and
 `zui_widgets_data` (§19.15), and `zui_appearance`, which names
 `zui_design`, `zui_widgets` and `zui_widgets_data`, its tests
-`zui_testing` too (§19.17), and *(planned: stage 32)* `zui_profile` and
-`zui_stats` name `zui_clock`, which names no module, and `zui_app` names
-`zui_stats` (§19.18), and *(planned: `33-adaptive:04-kept-panes`)*
-`zui_adaptive` names `zui_widgets` and `zui_widgets_data`, its tests
-`zui_testing` and `zui_design` too, and no module names `zui_adaptive`
-(§19.19). A module may also import its own build options
-(`zui_tracy_options`, `zui_profile_options`, `zui_stats_options`) and a
-third-party library it binds, never another part of zui.
+`zui_testing` too (§19.17), and `zui_profile` and `zui_stats` name
+`zui_clock`, which names no module, and *(planned:
+`32-stats:05-collection`)* `zui_app` names `zui_stats` (§19.18), and
+*(planned: `33-adaptive:04-kept-panes`)* `zui_adaptive` names
+`zui_widgets` and `zui_widgets_data`, its tests `zui_testing` and
+`zui_design` too, and no module names `zui_adaptive` (§19.19). A module
+may also import its own build options (`zui_tracy_options`,
+`zui_profile_options`, `zui_stats_options`) and a third-party library it
+binds, never another part of zui.
 
 ### 3.4 Build options
 
@@ -9327,9 +9328,8 @@ native program in `profile/`, reads the trace after the run, writes a
 report for a person and one for an agent, answers queries over the
 trace, and puts the machine into a steady state and back. The viewer,
 `apps/profile/`, is an application on zui like the tour. `zui_profile`
-imports only `zui`, *(planned: `32-stats:03-ring-and-format`)*
-`zui_clock`, whose clock it shares with `zui_stats` (§19.18.4), and its
-own build options, `zui_profile_options`.
+imports only `zui`, `zui_clock`, whose clock it shares with `zui_stats`
+(§19.18.4), and its own build options, `zui_profile_options`.
 
 #### 19.12.1 Turning it on
 
@@ -12789,7 +12789,9 @@ own ticks. One without `zuiStats` gives zeros.
 The clock is `zui_profile`'s (§19.12.3): the processor's counter where
 it runs at a constant rate, and the monotonic clock through the `Io`
 elsewhere. It lives in a module of its own, `zui_clock`, beneath both in
-the module graph, so neither copies it nor imports the other:
+the module graph, so neither copies it nor imports the other. The CPUID
+call `detect` needs is there too, and `zui_profile` names the processor
+through it:
 
 ```zig
 // zui_clock
@@ -12800,6 +12802,9 @@ pub inline fn read(source: Source, io: std.Io) u64
 pub fn monotonicNanoseconds(io: std.Io) u64
 pub fn calibrate(source: Source, io: std.Io) Pair                           // the closest of five
 pub fn ticksPerNanosecond(first: Pair, second: Pair) f64
+pub const CpuidLeaf = struct { eax: u32, ebx: u32, ecx: u32, edx: u32 };
+pub fn cpuid(leaf: u32, subleaf: u32) CpuidLeaf                             // x86 only, as is the next; detect asks it for a constant rate
+pub fn highestExtendedLeaf() u32
 
 // zui_stats
 pub const Clock = union(enum) {
