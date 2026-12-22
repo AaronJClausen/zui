@@ -1,6 +1,7 @@
 const std = @import("std");
 const zui = @import("zui");
 const zui_testing = @import("zui_testing");
+const zui_stats = @import("zui_stats");
 const Io = std.Io;
 
 const bench_options = @import("bench_options");
@@ -377,6 +378,66 @@ fn FirstFrame(comptime name: []const u8, comptime limits: zui.Limits, comptime S
     };
 }
 
+const samples_per_stats_batch = 64;
+
+const StatsMeasurement = struct {
+    name: []const u8,
+    /// Each time is a batch of `samples_per_stats_batch` samples, since one is
+    /// shorter than some clocks' tick.
+    batch: Spread,
+    sample_target_ns: u64,
+};
+
+/// Each sample of a batch goes into a ring of its own, so its slot has left the
+/// nearest caches, as a frame's has, and is not fetched ahead with the last.
+fn StatsWriting(comptime level: zui.StatsLevel) type {
+    return struct {
+        const name = "stats samples, " ++ @tagName(level);
+        const frames_kept: zui_stats.RingFrames = .frames_512;
+        const bytes_per_ring = std.mem.alignForward(usize, zui_stats.ringBytes(level, frames_kept), zui_stats.ring_alignment);
+        /// What the cost of a frame's statistics allows for its slot: 80 ns for each cache line.
+        const sample_target_ns = switch (level) {
+            .basic => 320,
+            .detailed => 480,
+            else => unreachable,
+        };
+
+        fn run(io: Io, gpa: std.mem.Allocator, _: Layout) anyerror!Run {
+            var counting: zui_testing.CountingAllocator = .{ .backing = gpa };
+            const allocator = counting.allocator();
+            const rings = try allocator.alignedAlloc(u8, .fromByteUnits(zui_stats.ring_alignment), samples_per_stats_batch * bytes_per_ring);
+            defer allocator.free(rings);
+            var writers: [samples_per_stats_batch]zui_stats.Writer(level) = undefined;
+            for (&writers, 0..) |*writer, index| writer.* = try .init(@alignCast(rings[index * bytes_per_ring ..][0..bytes_per_ring]), .{
+                .name = "bench",
+                .process = 0,
+                .clock = .monotonic,
+                .calibration = .{ .ticks = 0, .nanoseconds = 0 },
+                .started_unix_ns = 0,
+                .limits = @splat(0),
+                .frames = frames_kept,
+            });
+            const allocations_after_init = counting.allocations;
+
+            var sample = std.mem.zeroes(zui_stats.Sample(level));
+            const basic = if (level == .detailed) &sample.basic else &sample;
+            var times: [max_timed_frames]u64 = undefined;
+            for (&times) |*time| {
+                const start = Io.Timestamp.now(io, .awake);
+                for (&writers) |*writer| {
+                    basic.frame += 1;
+                    std.mem.doNotOptimizeAway(&sample);
+                    writer.write(&sample);
+                }
+                time.* = @intCast(start.durationTo(Io.Timestamp.now(io, .awake)).nanoseconds);
+            }
+            if (counting.allocations != allocations_after_init) return error.FramesAllocated;
+            std.mem.sortUnstable(u64, &times, {}, std.sort.asc(u64));
+            return .{ .stats = .{ .name = name, .batch = .of(&times), .sample_target_ns = sample_target_ns } };
+        }
+    };
+}
+
 const RenderThreadRates = struct {
     one_thread: f64,
     render_thread: f64,
@@ -386,12 +447,14 @@ const Run = union(enum) {
     frames: Measurement,
     startup: StartupMeasurement,
     render_thread: RenderThreadRates,
+    stats: StatsMeasurement,
 };
 
 const Kind = enum {
     /// Single-threaded, so other cores do not move the times.
     compared_frames,
     reported_frames,
+    compared_stats,
     /// Runs after every other scenario: its page faults depend on memory no
     /// scenario has touched yet.
     startup,
@@ -400,7 +463,7 @@ const Kind = enum {
     /// The second column of `--list-scenarios`, which `bench-compare` reads.
     fn listedAs(kind: Kind) []const u8 {
         return switch (kind) {
-            .compared_frames => "compared",
+            .compared_frames, .compared_stats => "compared",
             .reported_frames, .render_thread => "reported",
             .startup => "startup",
         };
@@ -420,6 +483,10 @@ fn frames(comptime kind: Kind, comptime limits: zui.Limits, comptime Text: type,
             return .{ .frames = try Scenario(limits, Text, Scene).run(io, gpa, layout, warmup_frames, timed_frames) };
         }
     }.run };
+}
+
+fn stats(comptime level: zui.StatsLevel) Entry {
+    return .{ .name = StatsWriting(level).name, .kind = .compared_stats, .run = StatsWriting(level).run };
 }
 
 fn startup(comptime name: []const u8, comptime timeStartup: anytype) Entry {
@@ -459,6 +526,8 @@ const entries = [_]Entry{
     frames(.compared_frames, RenderedLabels.limits, GlyphTableText, RenderedLabels),
     frames(.reported_frames, shaping_limits, ShapingText(false), ShapedTextWall(false)),
     frames(.reported_frames, shaping_limits, ShapingText(true), ShapedTextWall(true)),
+    stats(.basic),
+    stats(.detailed),
     .{ .name = "render thread", .kind = .render_thread, .run = timeRenderThread },
     startup("init, default config", timeInit),
     startup("initBuffer, default config", timeInitBuffer),
@@ -678,6 +747,10 @@ fn comparedTimes(runs: []const ?Run, times: *[max_compared_values]ComparedTime) 
                 times[count] = .init("{s}", measurement.name, measurement.spread.min_ns);
                 count += 1;
             },
+            .stats => |measurement| {
+                times[count] = .init("{s}", measurement.name, measurement.batch.min_ns);
+                count += 1;
+            },
             .render_thread => {},
         }
     }
@@ -712,7 +785,9 @@ pub fn main(init: std.process.Init) !void {
         runs[entry_index] = try layout.runShifted(entries[entry_index], io, gpa);
     }
 
-    const missed_target = try printFrames(out, &runs);
+    const missed_frame_target = try printFrames(out, &runs);
+    const missed_stats_target = try printStats(out, &runs);
+    const missed_target = missed_frame_target or missed_stats_target;
     try printReads(out, &runs);
     try printRates(out, &runs);
     try printStartup(out, &runs);
@@ -762,6 +837,36 @@ fn printFrames(out: *Io.Writer, runs: []const ?Run) !bool {
     }
     if (printed_header) try out.writeAll("allocations after init: 0 in every scenario\n");
     return missed_target;
+}
+
+fn printStats(out: *Io.Writer, runs: []const ?Run) !bool {
+    var missed_target = false;
+    var printed_header = false;
+    for (runs) |maybe_run| {
+        const measurement = if (maybe_run) |run| switch (run) {
+            .stats => |stats_run| stats_run,
+            else => continue,
+        } else continue;
+        if (!printed_header) {
+            try out.print("\n{s:<28} {s:>11} {s:>11} {s:>11} {s:>14}\n", .{ "writing one sample", "min", "median", "p95", "budget" });
+            printed_header = true;
+        }
+        const met = measurement.batch.min_ns <= measurement.sample_target_ns * samples_per_stats_batch;
+        if (!met) missed_target = true;
+        try out.print("{s:<28} {d:>9.1}ns {d:>9.1}ns {d:>9.1}ns {s:>7} {d:>4}ns\n", .{
+            measurement.name,
+            nanosecondsPerSample(measurement.batch.min_ns),
+            nanosecondsPerSample(measurement.batch.median_ns),
+            nanosecondsPerSample(measurement.batch.p95_ns),
+            if (met) "ok" else "MISS",
+            measurement.sample_target_ns,
+        });
+    }
+    return missed_target;
+}
+
+fn nanosecondsPerSample(batch_ns: u64) f64 {
+    return @as(f64, @floatFromInt(batch_ns)) / samples_per_stats_batch;
 }
 
 fn printReads(out: *Io.Writer, runs: []const ?Run) !void {
@@ -834,6 +939,7 @@ fn printClusterWarnings(out: *Io.Writer, runs: []const ?Run) !void {
                 if (measurement.read) |read| try printClusterWarning(out, measurement.name, ", read", read);
             },
             .startup => |measurement| try printClusterWarning(out, measurement.name, "", measurement.spread),
+            .stats => |measurement| try printClusterWarning(out, measurement.name, "", measurement.batch),
             .render_thread => {},
         }
     }

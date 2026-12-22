@@ -39,12 +39,36 @@ application runs and the reader a viewer runs, over memory it is handed.
 - [ ] a reader on another thread reads every slot the writer finished,
   or counts it lost, and never returns a torn one, under
   `-Dzui-sanitize-thread=true`
-- [ ] writing a sample costs no more than the spec's budget, measured by
+- [x] writing a sample costs no more than the spec's budget, measured by
   a benchmark scenario in `core/bench/`
-- [ ] the module compiles for `wasm32-freestanding`
+- [x] the module compiles for `wasm32-freestanding`
 
 **Waits for** `32-stats:01-stats-in-spec`.
 
 **Spec.** The section on `zui_stats`; §3.3.
 
-**Status.** Not started.
+**Status.** Built; waiting on Linux for ThreadSanitizer alone, the first
+box:
+`zig build test-unit-1 -Dzui-sanitize-thread=true -Dtest-filter=zui_stats`
+in `core/`, on Linux.
+
+- `zui_clock` holds the clock and `zui_profile` imports it, its trace
+  unchanged. It also exports `cpuid`, which `detect` needs and
+  `zui_profile` names the processor by.
+- `zui_stats` holds the samples, the ring, `Writer`, `Reader` and
+  `ZoneTimer`, each layout and enum order pinned by a test, so a new
+  `zui.Limit`, `zui.TraceZone`, `zui.OptionalCommand` or
+  `zui.CornerShape` fails one until `format_version` is considered.
+- On two threads a reader got or counted each of 50,000 samples at each
+  level, none torn, in Debug and in ReleaseFast on Windows.
+- The heartbeat is `Writer.woke`, which nothing calls yet, as nothing
+  outside the module uses it. `-Dzui-stats` is an option of `core/`
+  alone: the packages pass it on with `32-stats:05-collection`.
+- One sample costs 19 ns at `basic` and 28 ns at `detailed` at the
+  fastest, 25 ns and 33 ns at the median, against the 320 ns and 480 ns
+  the budget gives a slot
+  (`zig build bench -- --scenario "stats samples, basic"`, and
+  `detailed`). This is an indication: an i9-10900K on Windows with other
+  builds running and not in benchmarking mode, and the benchmark's rings
+  fit the last-level cache, where the budget takes each line from
+  memory. `32-stats:05-collection` judges the whole.
