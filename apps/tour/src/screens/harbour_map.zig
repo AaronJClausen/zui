@@ -1068,7 +1068,7 @@ pub fn Using(comptime kit: type) type {
                 const colors = shell.colors;
                 ui.open(.{
                     .layout = .{ .direction = .top_to_bottom, .sizing = .grow_both },
-                    .decoration = .{ .background = colors.get(.surface), .border = .{ .color = colors.get(.outline_muted), .widths = .all(1) }, .corner_radius = .all(8), .corner_shape = look.panel_corners },
+                    .decoration = .{ .background = shell.cardSurface(), .border = .{ .color = colors.get(.outline_muted), .widths = .all(1) }, .corner_radius = .all(8), .corner_shape = look.panel_corners },
                 });
                 defer ui.close();
                 const area = shell.widgets.scrollArea(ui, side_panel_id, .{ .padding = .all(14), .child_gap = 8, .label = shell.message(.harbour_map_selected_vessels, .{}) });

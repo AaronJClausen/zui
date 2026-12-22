@@ -669,7 +669,7 @@ pub fn Using(comptime kit: type) type {
                 const views = views_of(shell.widgets);
                 ui.open(.{
                     .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .grow }, .padding = .symmetric(16, 10), .child_gap = 6 },
-                    .decoration = .{ .background = shell.colors.get(.surface), .border = .{ .color = shell.colors.get(.outline_muted), .widths = .all(1) }, .corner_radius = .all(8), .corner_shape = kit.panel_corner_shape },
+                    .decoration = .{ .background = shell.cardSurface(), .border = .{ .color = shell.colors.get(.outline_muted), .widths = .all(1) }, .corner_radius = .all(8), .corner_shape = kit.panel_corner_shape },
                 });
                 defer ui.close();
                 self.streamCounts(ui, shell);

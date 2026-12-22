@@ -694,7 +694,7 @@ pub fn Using(comptime kit: type) type {
                 ui.open(.{
                     .id = id,
                     .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .grow }, .padding = .all(10), .child_gap = 4 },
-                    .decoration = .{ .background = colors.get(.surface), .border = .{ .color = colors.get(.outline_muted), .widths = .all(1) }, .corner_radius = .all(6), .corner_shape = kit.panel_corner_shape },
+                    .decoration = .{ .background = shell.cardSurface(), .border = .{ .color = colors.get(.outline_muted), .widths = .all(1) }, .corner_radius = .all(6), .corner_shape = kit.panel_corner_shape },
                 });
                 defer ui.close();
                 var opened = false;

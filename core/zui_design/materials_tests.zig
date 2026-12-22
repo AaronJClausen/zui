@@ -9,7 +9,7 @@ const ColorRole = design.ColorRole;
 const Ui = zui.Context(.{});
 const Tokens = design.Tokens(Ui, void);
 const material_roles = [_]ColorRole{ .surface_chrome, .surface_overlay };
-const text_roles = [_]ColorRole{ .on_surface, .on_surface_muted, .on_surface_accent, .on_danger_container };
+const roles_drawn_on_materials = [_]ColorRole{ .on_surface, .on_surface_muted, .on_surface_accent, .on_danger_container, .focus };
 const dial_values = [_]f32{ 0, 0.25, 0.5, 0.75, 1 };
 
 fn harborWith(materials: design.Design.Materials) design.Design {
@@ -28,22 +28,22 @@ const glassy = harborWith(.{
     .overlay = .{ .blurred = .{ .alpha = 0.1, .radius = 24 } },
 });
 
-fn expectTextMeetsItsTargetOverAnyBackdrop(tokens: *const Tokens, contrast_dial: f32) !void {
+fn expectWhatIsDrawnMeetsItsTargetOverAnyBackdrop(tokens: *const Tokens, contrast_dial: f32) !void {
     const colors = tokens.colors.getPtrConst(.idle);
     for (material_roles) |surface| {
         if (colors.get(surface).a == 255) continue;
-        for (text_roles) |text| {
-            const measured = zui_design.weakestOverAnyBackdrop(colors.get(text), colors.get(surface));
-            const target = zui_design.tierOf(text).?.target(contrast_dial);
+        for (roles_drawn_on_materials) |drawn| {
+            const measured = zui_design.weakestOverAnyBackdrop(colors.get(drawn), colors.get(surface));
+            const target = zui_design.tierOf(drawn).?.target(contrast_dial);
             if (!measured.meets(target)) {
-                std.debug.print("{t} on {t}: {any}, target {any}\n", .{ text, surface, measured, target });
-                return error.TextTooFaint;
+                std.debug.print("{t} on {t}: {any}, target {any}\n", .{ drawn, surface, measured, target });
+                return error.TooFaint;
             }
         }
     }
 }
 
-test "text on a translucent surface meets its target over black and over white along both dials" {
+test "text and the focus ring on a translucent surface meet their targets over black and over white along both dials" {
     for ([_]design.Design{ frosted, glassy }) |harbor| {
         for ([_]zui.Environment.Theme{ .light, .dark }) |theme| {
             for (dial_values) |transparency| {
@@ -51,7 +51,7 @@ test "text on a translucent surface meets its target over black and over white a
                     var tokens: Tokens = .{};
                     _ = zui_design.resolve(harbor, .{ .theme = theme, .transparency = transparency, .contrast = contrast }, &tokens);
                     errdefer std.debug.print("{t}, transparency {d}, contrast {d}\n", .{ theme, transparency, contrast });
-                    try expectTextMeetsItsTargetOverAnyBackdrop(&tokens, contrast);
+                    try expectWhatIsDrawnMeetsItsTargetOverAnyBackdrop(&tokens, contrast);
                 }
             }
         }

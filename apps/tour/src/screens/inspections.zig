@@ -552,7 +552,7 @@ pub fn Using(comptime kit: type) type {
 
                 ui.open(.{
                     .layout = .{ .sizing = .grow_both, .padding = .{ .left = grid_panel_padding, .top = grid_panel_padding, .bottom = grid_panel_padding } },
-                    .decoration = .{ .background = colors.get(.surface), .border = .{ .color = colors.get(.outline_muted), .widths = .all(1) }, .corner_radius = .all(8) },
+                    .decoration = .{ .background = shell.cardSurface(), .border = .{ .color = colors.get(.outline_muted), .widths = .all(1) }, .corner_radius = .all(8) },
                 });
                 defer ui.close();
                 {
@@ -737,7 +737,7 @@ pub fn Using(comptime kit: type) type {
                     .semantics = .{ .role = .group, .label = name },
                     .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .grow, .height = .fixed(76) }, .padding = .all(8), .child_gap = 2, .child_alignment = .{ .x = .center, .y = .center } },
                     .decoration = .{
-                        .background = if (hovering) emphasis.container(colors) else colors.get(.surface),
+                        .background = if (hovering) emphasis.container(colors) else shell.cardSurface(),
                         .border = .{ .color = if (hovering) emphasis.fill(colors) else colors.get(.outline_muted), .widths = .all(if (hovering) 2 else 1) },
                         .corner_radius = .all(8),
                     },

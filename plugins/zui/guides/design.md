@@ -47,6 +47,19 @@ every text size and every space, and keeps text legible in each.
 then start `base` from one. Never copy a vendor's fonts, icons, images
 or wording.
 
+## The system's material behind the window
+
+`WindowOptions.material = .window` puts Mica, or the desktop blurred,
+behind the window where the system has it, which
+`ui.environment().system_material` says. For one surface behind the
+whole window, set `app_design.materials.chrome` to
+`.{ .translucent = .{ .alpha = 0.9 } }`, paint the root in
+`surface_chrome`, and while the material shows set
+`.on_window_material = true` on the `DesignSkin`: bars then draw no
+surface of their own and cards let the material through. Give a panel
+you draw yourself `skin.cardSurface(.surface)`. Paint the root in
+`background` where the material does not show.
+
 ## A backdrop only a shader draws
 
 A moving or procedural fill (an aurora, a sheen, a noise) is a

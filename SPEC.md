@@ -7903,16 +7903,27 @@ pub const SurfaceKind = union(enum) {
   meets its target composited over black and over white, within the
   window as over the system's material: an image may lie beneath, every
   scheme's palette already holds white and near black, and any other
-  color lies between them. Each emphasis, and `on_danger_container`,
-  which a menu's destructive item draws on the overlay, moves in
-  lightness away from the surface until it does. The tint's alpha is
-  raised to the floor that makes that possible, or that a pinned text
-  needs, and the raise is returned in `Repairs` as `.material`, with the
-  alpha asked for and the one drawn; it never fails to compile, and text
-  moved for a translucent surface is no repair. A surface pinned
-  `.unchecked` stays as given. Where the host shows the system's
-  material (`Environment.system_material`), the chrome lets it through:
-  a bar draws its tint alone, since the system blurs its own.
+  color lies between them. Each emphasis, `on_danger_container`, which a
+  menu's destructive item draws on the overlay, and `focus`, whose ring
+  stands outside its control on whatever is there, moves in lightness
+  away from the surface until it does. The tint's alpha is raised to the
+  floor that makes that possible, or that a pinned text needs, and the
+  raise is returned in `Repairs` as `.material`, with the alpha asked
+  for and the one drawn; it never fails to compile, and text moved for a
+  translucent surface is no repair. A surface pinned `.unchecked` stays
+  as given. Where the host shows the system's material
+  (`Environment.system_material`), the chrome lets it through: a bar
+  draws its tint alone, since the system blurs its own.
+
+- **One material behind a whole window.** An application whose root
+  paints `surface_chrome` over the system's material, so that its bars
+  and its page are one surface, sets `DesignSkin.on_window_material`: a
+  toolbar and a status bar then draw no surface and no line of their
+  own, since a second tint would show as a seam, and a card and a group
+  box draw `cardSurface`, a translucent color that composites over the
+  page to the card's own, or its nearest, with no shadow, which would
+  darken it from beneath. Popups, fields and controls keep their
+  surfaces.
 
 ### 18.10 Settings as data
 

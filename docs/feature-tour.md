@@ -3053,6 +3053,15 @@ says. `DesignSkin` declares the blur for menus, popovers, dialogs and
 bars, and a renderer that does not blur draws the tint alone. Of the
 shipped designs, Fluent is blurred.
 
+Over the system's material (`WindowOptions.material`), an application
+that wants one surface behind its whole window, as Windows' settings
+have, gives its design a translucent chrome, paints its root in
+`surface_chrome` and sets `.on_window_material = true` on its
+`DesignSkin` while `ui.environment().system_material`: toolbars and
+status bars draw no surface of their own, and cards let the material
+through. `skin.cardSurface(.surface)` is that color, for a panel the
+application draws itself.
+
 Core's motion and the widgets read reduced motion from the environment,
 so an application whose user chooses a degree, `none`, `some`, `most` or
 `all`, sends it there as `EnvironmentChange.reduced_motion_choice` in

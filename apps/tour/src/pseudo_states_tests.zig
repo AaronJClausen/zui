@@ -14,11 +14,14 @@ fn Pages(comptime Renderer: type) type {
 
         harness: Harness = .{},
         tag: []const u8 = "",
+        desktop: tests.Desktop = .hidden,
         findings: [256]zui_design.Finding = undefined,
 
-        fn init(pages: *Self, tag: []const u8) !void {
+        fn init(pages: *Self, tag: []const u8, desktop: tests.Desktop) !void {
             try pages.harness.init();
             pages.tag = tag;
+            pages.desktop = desktop;
+            if (desktop == .through_the_material) pages.harness.reportSystemMaterial(true);
             pages.harness.chooseLanguage(tag);
             for (0..3) |_| _ = pages.harness.tour.port_feed.advanceBy(20 * std.time.ns_per_s);
         }
@@ -28,30 +31,51 @@ fn Pages(comptime Renderer: type) type {
         }
 
         fn expectFits(pages: *Self, screen: tour.Screen, state: []const u8) !void {
+            try pages.expectFitsIn(.light, screen, state);
+            if (pages.desktop == .through_the_material) try pages.expectFitsIn(.dark, screen, state);
+        }
+
+        fn expectFitsIn(pages: *Self, theme: zui.Environment.Theme, screen: tour.Screen, state: []const u8) !void {
             const harness = &pages.harness;
-            const audited = harness.frameToAudit(screen, .light);
+            const audited = harness.frameToAudit(screen, theme);
             defer harness.ui.release(audited);
             const tokens = &harness.tour.appearance.tokens;
-            const findings = zui_design.audit(audited, .{ .page_background = tokens.colors.get(.idle).get(.background), .focus_ring_color = tokens.colors.get(.focused).get(.focus) }, &pages.findings);
-            for (findings.slice()) |finding| {
-                std.debug.print("{s}, {s}, {s}, {s}: ", .{ pages.tag, @typeName(Renderer), @tagName(screen), state });
-                tests.printFinding(.light, screen, finding);
-                for (audited.commands()) |command| {
-                    if (command.id == finding.id and command.payload == .text) std.debug.print("    its text: {s} at {d} {d}\n", .{ command.payload.text.content, command.bounds.x, command.bounds.y });
+            var finding_count: usize = 0;
+            for (pages.desktop.colorsBeneath(harness.tour.background())) |beneath| {
+                const findings = zui_design.audit(audited, .{ .page_background = beneath, .focus_ring_color = tokens.colors.get(.focused).get(.focus) }, &pages.findings);
+                for (findings.slice()) |finding| {
+                    std.debug.print("{s}, {s}, {s}, {s}: ", .{ pages.tag, @typeName(Renderer), @tagName(screen), state });
+                    tests.printFinding(theme, screen, finding);
+                    for (audited.commands()) |command| {
+                        if (command.id == finding.id and command.payload == .text) std.debug.print("    its text: {s} at {d} {d}\n", .{ command.payload.text.content, command.bounds.x, command.bounds.y });
+                    }
                 }
+                finding_count += findings.slice().len;
+                if (pages.desktop == .hidden) break;
             }
             const where = .{ pages.tag, @tagName(screen), state, @typeName(Renderer) };
             try expect(audited.diagnostics.ok(), "its frame's diagnostics are not ok", where);
             try expect(harness.tour.messages.diagnostics().cut_arguments == 0, "a message's text argument was cut", where);
             try expect(Harness.stageOverflow(audited)[0] == 0, "the page scrolls sideways", where);
             try expect(Harness.textPastStage(audited) == 0, "text runs past the stage", where);
-            try expect(findings.slice().len == 0, "the audit found something", where);
+            try expect(finding_count == 0, "the audit found something", where);
         }
 
         fn expect(ok: bool, reason: []const u8, where: anytype) !void {
             if (ok) return;
             std.debug.print("{s}, {s}, {s}, {s}: {s}\n", .{ where[0], where[1], where[2], where[3], reason });
             return error.TestUnexpectedResult;
+        }
+
+        fn expectEveryStateFits(pages: *Self) !void {
+            try pages.vessels();
+            try pages.schedule();
+            try pages.manifests();
+            try pages.inspections();
+            try pages.captainPortal();
+            try pages.harbourMap();
+            try pages.settings();
+            try pages.handbook();
         }
 
         fn vessels(pages: *Self) !void {
@@ -178,16 +202,16 @@ test "the pages' other states fit and audit clean in en-XA and ar-XB, in pixels 
     inline for (tests.renderers) |Renderer| {
         for (tour.messages.tags[1..]) |tag| {
             var pages: Pages(Renderer) = .{};
-            try pages.init(tag);
+            try pages.init(tag, .hidden);
             defer pages.deinit();
-            try pages.vessels();
-            try pages.schedule();
-            try pages.manifests();
-            try pages.inspections();
-            try pages.captainPortal();
-            try pages.harbourMap();
-            try pages.settings();
-            try pages.handbook();
+            try pages.expectEveryStateFits();
         }
     }
+}
+
+test "the pages' other states audit clean over a black and a white desktop shown by the system's material, in light and dark" {
+    var pages: Pages(tests.renderers[0]) = .{};
+    try pages.init("en", .through_the_material);
+    defer pages.deinit();
+    try pages.expectEveryStateFits();
 }

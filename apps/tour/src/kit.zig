@@ -214,7 +214,7 @@ pub fn Kit(comptime spec: Spec) type {
             messages: *Messages,
 
             /// `appearance` must have followed this frame's environment.
-            pub fn init(messages: *Messages, io: std.Io, seconds: f64, fonts: Fonts, appearance: *AppearanceState, units: Units, stress: Stress, perf: *const Perf, port_view: PortView, sources: *Sources, waker: zui.Waker, environment_changes: *EnvironmentQueue, requested_screen: *?Screen, host_services: *shared.host_services.HostServices) Shell {
+            pub fn init(messages: *Messages, io: std.Io, seconds: f64, fonts: Fonts, appearance: *AppearanceState, units: Units, stress: Stress, perf: *const Perf, port_view: PortView, sources: *Sources, waker: zui.Waker, environment_changes: *EnvironmentQueue, requested_screen: *?Screen, host_services: *shared.host_services.HostServices, on_system_material: bool) Shell {
                 const preferences = appearance.preferences.?;
                 return .{
                     .io = io,
@@ -224,7 +224,7 @@ pub fn Kit(comptime spec: Spec) type {
                     .appearance = appearance,
                     .units = units,
                     .stress = stress,
-                    .widgets = .{ .skin = .{ .tokens = &appearance.tokens } },
+                    .widgets = .{ .skin = .{ .tokens = &appearance.tokens, .on_window_material = on_system_material } },
                     .fonts = fonts,
                     .text_scale = preferences.text_scale,
                     .reduced_motion = preferences.reduced_motion.drops(.slow),
@@ -238,6 +238,23 @@ pub fn Kit(comptime spec: Spec) type {
                     .host_services = host_services,
                     .messages = messages,
                 };
+            }
+
+            /// What the root paints behind the whole window.
+            pub fn windowBackground(self: *const Shell) zui.Color {
+                return self.colors.get(if (self.widgets.skin.on_window_material) .surface_chrome else .background);
+            }
+
+            /// A bar of the window's chrome, with a line along `edges`, or bare
+            /// on the system's material, where the bars and the page are one
+            /// surface.
+            pub fn barDecoration(self: *const Shell, edges: zui.Edges) ?Ui.Decoration {
+                if (self.widgets.skin.on_window_material) return null;
+                return .{ .background = self.colors.get(.surface_chrome), .border = .{ .color = self.colors.get(.outline_muted), .widths = edges } };
+            }
+
+            pub fn cardSurface(self: *const Shell) zui.Color {
+                return self.widgets.skin.cardSurface(.surface);
             }
 
             /// The message `key` in this frame's language.
@@ -353,7 +370,7 @@ pub fn Kit(comptime spec: Spec) type {
             fn openCardWith(self: *const Shell, ui: *Ui, element: Ui.Element, title: []const u8) void {
                 var card = element;
                 card.layout = .{ .direction = .top_to_bottom, .sizing = element.layout.?.sizing, .padding = .all(16), .child_gap = 10 };
-                card.decoration = .{ .background = self.colors.get(.surface), .border = .{ .color = self.colors.get(.outline_muted), .widths = .all(1) }, .corner_radius = .all(8), .corner_shape = panel_corner_shape };
+                card.decoration = .{ .background = self.cardSurface(), .border = .{ .color = self.colors.get(.outline_muted), .widths = .all(1) }, .corner_radius = .all(8), .corner_shape = panel_corner_shape };
                 ui.open(card);
                 if (title.len != 0) self.label(ui, .heading, title);
             }

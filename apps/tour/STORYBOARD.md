@@ -149,8 +149,15 @@ model does not say.
   `avatar` menu: *Profile*, *Switch to captain portal*, *Settings*,
   *Keyboard shortcuts*, *About zui*, *Sign out*.
 - **Rail.** `navigationList` in three sections, with counts that mean
-  something: requests waiting in Schedule, open incidents. On a host
-  with `system_material`, the rail shows the system's material.
+  something: requests waiting in Schedule, open incidents.
+- **The system's material.** On a host with `system_material`, one
+  continuous material lies behind the title bar, the rail, the page and
+  the status bar, with no line between them, and headings stand on it.
+  Whatever has a background of its own keeps it: cards and panels let
+  the material through a little, and fields, controls, warnings, dense
+  boards, the map and the other canvases, and popups are opaque. The
+  owner asked for it on 2026-12-22, as Windows' own settings do it; it
+  was to show behind the rail alone.
 - **Status bar.** `statusBar`: connection, vessels tracked, grid load,
   the frame's diagnostics, and the performance readout (§7).
 - **Native menus.** On a host with `zuiMenus.setBar`, a menu bar (File:

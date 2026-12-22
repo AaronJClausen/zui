@@ -9,7 +9,7 @@ const ColorRole = zui.design.ColorRole;
 const Design = zui.design.Design;
 const Material = zui.design.Material;
 
-const text_roles_on_materials = [_]ColorRole{ .on_surface, .on_surface_muted, .on_surface_accent, .on_danger_container };
+const roles_drawn_on_materials = [_]ColorRole{ .on_surface, .on_surface_muted, .on_surface_accent, .on_danger_container, .focus };
 
 pub const TranslucentRoles = std.EnumSet(ColorRole);
 
@@ -84,7 +84,7 @@ pub fn apply(idle: *palette.Palette, materials: Design.Materials, transparency: 
         translucent.insert(role);
     }
     if (translucent.count() == 0) return translucent;
-    for (text_roles_on_materials) |role| {
+    for (roles_drawn_on_materials) |role| {
         if (pinned.get(role) == .free) moveTextUntilMet(idle, role, translucent, targetOf(role, scheme.contrast));
     }
     return translucent;
@@ -119,7 +119,7 @@ const AlphaFloor = struct {
     fn firstShortAt(self: AlphaFloor, alpha: u8) ?Short {
         var tint = self.surface.encoded(zui.Color);
         tint.a = alpha;
-        for (text_roles_on_materials) |role| {
+        for (roles_drawn_on_materials) |role| {
             const text = self.idle.get(role);
             const strongest = switch (self.pinned.get(role)) {
                 .unchecked => continue,

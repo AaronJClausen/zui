@@ -13,7 +13,15 @@ const Tour = zui_tour.App(.{ .Host = zui_host.Host, .Renderer = window_renderer.
 pub fn main(init: std.process.Init) !void {
     const options = try zui_tour.Options.parse(try init.minimal.args.toSlice(init.arena.allocator()));
     if (options.list_screens) return listOfferedScreens(init.io);
-    try zui_tour.run(TourOnHost, init, .{ .title = "zui tour (zui_host, " ++ window_renderer.name ++ ")", .size = .{ 1440, 900 }, .title_bar = .custom });
+    try zui_tour.run(TourOnHost, init, .{ .title = "zui tour (zui_host, " ++ window_renderer.name ++ ")", .size = .{ 1440, 900 }, .title_bar = .custom, .material = .window });
+}
+
+fn saveWindow(app: *TourOnHost, io: std.Io, path: []const u8) !void {
+    const window = app.tour.host.main_hwnd;
+    if (app.tour.options.hidden or !app.tour.tour.showsSystemMaterial()) return capture.saveClientArea(app.gpa, io, window, path);
+    // Long enough for the compositor to show the window and its backdrop.
+    try io.sleep(.fromMilliseconds(750), .awake);
+    try capture.saveScreenArea(app.gpa, io, window, path);
 }
 
 fn listOfferedScreens(io: std.Io) !void {
@@ -67,7 +75,7 @@ const TourOnHost = struct {
         const path = app.tour.options.screenshot_path orelse return;
         if (app.tour.frames_drawn != settling_frames) return;
         if (comptime builtin.os.tag == .windows) {
-            capture.saveClientArea(app.gpa, io, app.tour.host.main_hwnd, path) catch |err| std.log.err("could not save {s}: {t}", .{ path, err });
+            saveWindow(app, io, path) catch |err| std.log.err("could not save {s}: {t}", .{ path, err });
         } else {
             std.log.err("could not save {s}: this host does not capture its window yet", .{path});
         }

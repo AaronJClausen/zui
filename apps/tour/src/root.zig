@@ -339,8 +339,7 @@ pub fn App(comptime config: Config) type {
             if (app.tour.window_request) |request| app.applyWindowRequest(request);
             app.tour.window_request = null;
             app.declared_at = app.now();
-            const background = app.tour.background();
-            if (@hasField(Renderer, "clear_color")) app.renderer.clear_color = background;
+            if (@hasField(Renderer, "clear_color")) app.renderer.clear_color = app.tour.clearColor();
         }
 
         pub fn zuiObserve(app: *Self, ui: *const Ui, frame: *const Ui.Frame) void {

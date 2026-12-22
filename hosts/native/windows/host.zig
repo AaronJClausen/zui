@@ -923,8 +923,15 @@ pub const Host = struct {
                 .transient => win32.DWMSBT_TRANSIENTWINDOW,
             };
             if (win32.DwmSetWindowAttribute(hwnd, win32.DWMWA_SYSTEMBACKDROP_TYPE, &backdrop, @sizeOf(win32.DWORD)) != 0) return false;
-            const whole_window: win32.MARGINS = .{ .left = -1, .right = -1, .top = -1, .bottom = -1 };
-            return win32.DwmExtendFrameIntoClientArea(hwnd, &whole_window) == 0;
+            // Extended from the top, or as a whole sheet, the frame brings the
+            // system's caption and its buttons, which show through a clear
+            // custom title bar. Extended from the bottom it brings neither.
+            const taller_than_any_window = 0x4000;
+            const frame_margins: win32.MARGINS = if (self.custom_title_bar)
+                .{ .left = 0, .right = 0, .top = 0, .bottom = taller_than_any_window }
+            else
+                .{ .left = -1, .right = -1, .top = -1, .bottom = -1 };
+            return win32.DwmExtendFrameIntoClientArea(hwnd, &frame_margins) == 0;
         }
 
         fn reportEnvironment(self: *Window, hwnd: win32.HWND, first: bool) void {

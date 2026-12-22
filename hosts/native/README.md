@@ -241,7 +241,8 @@ while the user drags its edges or moves it. It:
   (`WindowOptions.material`: `.window` is Mica, `.transient` Acrylic),
   and reports whether it shows as `Environment.system_material`: false
   on Windows 10 and Windows 11 before 22H2, with transparency effects
-  turned off, or for `.none`;
+  turned off, or for `.none`. Under a custom title bar the system draws
+  no caption of its own on it, so a title bar may be left clear;
 - opens the surface in `.scrgb_fp16` while the window's monitor runs in
   HDR, if the window was opened with it (`zui_app` passes it when the
   renderer declares it too), and in `.sdr` otherwise, and reports
@@ -1067,10 +1068,15 @@ Layout Lab screen used 0.0 ms of CPU over 10 s with no frames and no
 wakes in three runs of four (Windows counts CPU time in 15.6 ms ticks).
 On Linux, under Hyprland with an NVIDIA RTX 2060 SUPER, the tour used
 26.5 ms over 10 s in Debug, with 6 frames. `--screenshot` saves the
-window on Windows only so far. With `--frames`, it prints the frames
-drawn, the renderer's layer and glyph atlas overflows, and whether every
-frame's diagnostics were clean (`diagnostics ok: true`), which CI checks
-on Linux under a headless Weston; the test card prints the same with
+window on Windows only so far, and what the screen shows of it where the
+system's material does, which the window's own pixels lack; on an HDR
+display, where the desktop is composited brighter than SDR, such an
+image comes out too bright. The tour asks for `.material = .window`, so
+it shows Mica on Windows 11 and the desktop, blurred, on a Linux
+compositor that blurs. With `--frames`, it prints the frames drawn, the
+renderer's layer and glyph atlas overflows, and whether every frame's
+diagnostics were clean (`diagnostics ok: true`), which CI checks on
+Linux under a headless Weston; the test card prints the same with
 `--frames 6`, after drawing every scene once.
 
 With `--script`, the test card runs its script on the Linux host, on

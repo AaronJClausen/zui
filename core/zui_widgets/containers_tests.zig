@@ -1042,3 +1042,52 @@ pub fn EveryContainer(comptime SkinnedWidgets: type) type {
         }
     };
 }
+
+const ExtendedUi = zui.Context(.{ .limits = .{ .max_elements = 8 }, .Color = zui.ExtendedColor });
+
+/// A white card is reached only by an opaque white, so a translucent one stays
+/// this many of 255 short.
+const nearest_translucent_white: f32 = 3;
+
+test "on the window's material a card composites over the page to its own surface, or its nearest" {
+    inline for (.{ Ui, ExtendedUi }) |Context| {
+        inline for (.{ zui.Environment.Theme.light, zui.Environment.Theme.dark }) |theme| {
+            const themed = comptime TokensIn(Context, .{ .theme = theme });
+            const opaque_skin: zui_widgets.DesignSkin(Context) = .{ .tokens = &themed };
+            const material_skin: zui_widgets.DesignSkin(Context) = .{ .tokens = &themed, .on_window_material = true };
+            const colors = themed.colors.getPtrConst(.idle);
+            const surface = opaque_skin.cardSurface(.surface);
+            try testing.expectEqual(colors.get(.surface), surface);
+            const translucent = material_skin.cardSurface(.surface);
+            if (Context == ExtendedUi) {
+                try expectCompositesTo(surface.toColor(), translucent.toColor(), colors.get(.background).toColor());
+            } else {
+                try expectCompositesTo(surface, translucent, colors.get(.background));
+            }
+        }
+    }
+}
+
+fn expectCompositesTo(expected: zui.Color, translucent: zui.Color, page: zui.Color) !void {
+    try testing.expect(translucent.a < 255);
+    var solid = translucent;
+    solid.a = 255;
+    const composited = page.mix(solid, @as(f32, @floatFromInt(translucent.a)) / 255);
+    inline for (.{ "r", "g", "b" }) |channel| {
+        try testing.expectApproxEqAbs(@as(f32, @floatFromInt(@field(expected, channel))), @as(f32, @floatFromInt(@field(composited, channel))), if (@field(expected, channel) == 255) nearest_translucent_white else 1);
+    }
+}
+
+test "on the window's material a card casts no shadow, and a toolbar and a status bar draw no surface of their own" {
+    const environment: zui.Environment = .{};
+    const material_skin: zui_widgets.DesignSkin(Ui) = .{ .tokens = &tokens, .on_window_material = true };
+    try testing.expect(widgets.skin.zuiStyle(.card, .idle, &environment).shadow != null);
+    try testing.expectEqual(null, material_skin.zuiStyle(.card, .idle, &environment).shadow);
+    for ([_]zui_widgets.Part{ .toolbar, .status_bar }) |bar| {
+        const drawn = widgets.skin.zuiStyle(bar, .idle, &environment);
+        try testing.expect(drawn.background != null and drawn.border != null);
+        const bare = material_skin.zuiStyle(bar, .idle, &environment);
+        try testing.expectEqual(null, bare.background);
+        try testing.expectEqual(null, bare.border);
+    }
+}

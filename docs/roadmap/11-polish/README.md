@@ -32,6 +32,7 @@ and each is given its Grounding, Plan and Done when as it is taken.
 | `11-polish:97-hit-area-apart` A control's hit area grows without its look | not started |
 | `11-polish:100-brand-over-design` An application's brand over a design | not started; open decision 10 |
 | `11-polish:101-corner-system` One corner system, any shape | not started; open decision 12, its discovery planned outside this repository |
+| `11-polish:104-tour-window-material` The system's material behind the whole tour | waiting on the owner's look |
 
 ### The design system
 

@@ -363,11 +363,31 @@ pub fn Tour(comptime kit: type) type {
             if (tour.host_waker) |host_waker| host_waker.wake();
         }
 
-        fn shell(tour: *Self, ui: *const Ui) Shell {
+        pub fn shell(tour: *Self, ui: *const Ui) Shell {
             const seconds: f64 = ui.now().secondsSince(tour.started_at);
+            tour.followSystemMaterial();
             const followed = tour.appearance.follow(&kit.fittedEnvironment(&tour.system_environment));
             if (followed.pass_on) |change| tour.environment_changes.push(change);
-            return .init(&tour.messages, tour.io, seconds, tour.fonts, &tour.appearance, tour.settings.units, tour.settings.stress, &tour.perf, tour.port_feed.viewOf(tour.port_snapshot, tour.telemetry_frames_unread), &tour.sources, tour.waker(), &tour.environment_changes, &tour.requested_screen, &tour.host_services);
+            return .init(&tour.messages, tour.io, seconds, tour.fonts, &tour.appearance, tour.settings.units, tour.settings.stress, &tour.perf, tour.port_feed.viewOf(tour.port_snapshot, tour.telemetry_frames_unread), &tour.sources, tour.waker(), &tour.environment_changes, &tour.requested_screen, &tour.host_services, tour.showsSystemMaterial());
+        }
+
+        fn followSystemMaterial(tour: *Self) void {
+            const theme = tour.appearance.shown(.theme) orelse tour.system_environment.theme;
+            const designs = if (tour.system_environment.system_material) kit.designs.all_designs_on_material.get(theme) else kit.designs.all_designs;
+            if (tour.appearance.designs.ptr == designs.ptr) return;
+            tour.appearance.designs = designs;
+            tour.appearance.resolved_design = null;
+        }
+
+        /// False once the user's transparency or contrast makes every surface
+        /// opaque. Valid once a frame has been declared.
+        pub fn showsSystemMaterial(tour: *const Self) bool {
+            return tour.system_environment.system_material and tour.appearance.tokens.colors.get(.idle).get(.surface_chrome).a < 255;
+        }
+
+        /// What the renderer clears to. Valid once a frame has been declared.
+        pub fn clearColor(tour: *const Self) zui.Color {
+            return if (tour.showsSystemMaterial()) .transparent else tour.background();
         }
 
         /// Valid once a frame has been declared.
@@ -384,7 +404,7 @@ pub fn Tour(comptime kit: type) type {
             tour.countRequests(&frame_shell);
             tour.handleShortcuts(ui);
 
-            ui.open(.{ .id = ids.root, .layout = .{ .direction = .top_to_bottom, .sizing = .grow_both, .mirrored = tour.rootMirrored() }, .decoration = .{ .background = frame_shell.colors.get(.background) } });
+            ui.open(.{ .id = ids.root, .layout = .{ .direction = .top_to_bottom, .sizing = .grow_both, .mirrored = tour.rootMirrored() }, .decoration = .{ .background = frame_shell.windowBackground() } });
             tour.titleBar(ui, &frame_shell);
             tour.roleStrip(ui, &frame_shell);
             tour.trainingBanner(ui, &frame_shell);
@@ -533,7 +553,7 @@ pub fn Tour(comptime kit: type) type {
                 .id = ids.title_bar,
                 .chrome = if (custom) .title_bar else null,
                 .layout = .{ .sizing = .{ .width = .grow, .height = .fixed(title_bar_height) }, .padding = .{ .left = 16, .right = if (custom) 0 else 16 }, .child_gap = 12, .child_alignment = .{ .y = .center } },
-                .decoration = .{ .background = colors.get(.surface_chrome), .border = .{ .color = colors.get(.outline_muted), .widths = .{ .bottom = frame_shell.tokens.outline_width } } },
+                .decoration = frame_shell.barDecoration(.{ .bottom = frame_shell.tokens.outline_width }),
             });
             defer ui.close();
             ui.text("Berthline", .{ .size = 18 * frame_shell.text_scale, .font = frame_shell.fonts.bold, .color = colors.get(.on_surface) });
@@ -734,11 +754,10 @@ pub fn Tour(comptime kit: type) type {
         }
 
         fn rail(tour: *Self, ui: *Ui, frame_shell: *const Shell) void {
-            const colors = frame_shell.colors;
             ui.open(.{
                 .id = ids.rail,
                 .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .fitBetween(rail_least_width, rail_most_width), .height = .grow } },
-                .decoration = .{ .background = colors.get(.surface_chrome), .border = .{ .color = colors.get(.outline_muted), .widths = .{ .right = frame_shell.tokens.outline_width } } },
+                .decoration = frame_shell.barDecoration(.{ .right = frame_shell.tokens.outline_width }),
             });
             defer ui.close();
             const area = frame_shell.widgets.scrollArea(ui, ids.@"rail.scroll", .{ .padding = .all(10), .child_gap = 4, .label = frame_shell.message(.rail_label, .{}) });
@@ -775,7 +794,7 @@ pub fn Tour(comptime kit: type) type {
             ui.open(.{
                 .id = captain_portal.role_strip_id,
                 .layout = .{ .sizing = .{ .width = .grow }, .padding = .symmetric(16, 2), .child_gap = 10, .child_alignment = .{ .y = .center } },
-                .decoration = .{ .background = colors.get(.surface_chrome), .border = .{ .color = colors.get(.outline_muted), .widths = .{ .bottom = frame_shell.tokens.outline_width } } },
+                .decoration = frame_shell.barDecoration(.{ .bottom = frame_shell.tokens.outline_width }),
             });
             defer ui.close();
             ui.box(.{ .layout = .{ .sizing = .{ .width = .fixed(3), .height = .fixed(16) } }, .decoration = .{ .background = colors.get(.accent), .corner_radius = .all(1.5) } });
@@ -799,12 +818,11 @@ pub fn Tour(comptime kit: type) type {
         }
 
         fn strip(tour: *Self, ui: *Ui, frame_shell: *const Shell) void {
-            const colors = frame_shell.colors;
             const latest = tour.perf.latest();
             ui.open(.{
                 .id = ids.strip,
                 .layout = .{ .sizing = .{ .width = .grow }, .padding = .symmetric(16, 4), .child_gap = 16, .child_alignment = .{ .y = .center } },
-                .decoration = .{ .background = colors.get(.surface_chrome), .border = .{ .color = colors.get(.outline_muted), .widths = .{ .top = frame_shell.tokens.outline_width } } },
+                .decoration = frame_shell.barDecoration(.{ .top = frame_shell.tokens.outline_width }),
             });
             defer ui.close();
             sparkline(ui, frame_shell, &tour.perf, strip_sparkline_height);

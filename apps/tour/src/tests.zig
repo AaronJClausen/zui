@@ -188,6 +188,10 @@ pub fn Harness(comptime kit: type) type {
             return .{ @max(0, content[0] - stage.width), @max(0, content[1] - stage.height) };
         }
 
+        pub fn reportSystemMaterial(harness: *Self, shows: bool) void {
+            harness.ui.release(harness.frameWith(default_window, &.{.{ .environment = .{ .system_material = shows } }}));
+        }
+
         /// Tab focuses the first control so its ring shows; the caller releases
         /// the frame.
         pub fn frameToAudit(harness: *Self, screen: tour.Screen, theme: zui.Environment.Theme) *const Ui.Frame {
@@ -478,12 +482,27 @@ test "the status bar's readout and Ctrl+I open the performance panel inside the 
     inline for (renderers) |Renderer| try Harness(KitFor(Renderer)).expectThePerformancePanelFits();
 }
 
-fn expectEveryScreenAuditsClean(comptime Renderer: type, tag: []const u8, design_count: usize) !void {
+pub const Desktop = enum {
+    hidden,
+    through_the_material,
+
+    /// What lies beneath the window's own paint, which the material may show as
+    /// anything between black and white.
+    pub fn colorsBeneath(desktop: Desktop, page: zui.Color) [2]zui.Color {
+        return switch (desktop) {
+            .hidden => .{ page, page },
+            .through_the_material => .{ .black, .white },
+        };
+    }
+};
+
+fn expectEveryScreenAuditsClean(comptime Renderer: type, tag: []const u8, design_count: usize, desktop: Desktop) !void {
     const kit = KitFor(Renderer);
     var harness: Harness(kit) = .{};
     try harness.init();
     defer harness.deinit();
     harness.chooseLanguage(tag);
+    if (desktop == .through_the_material) harness.reportSystemMaterial(true);
     try testing.expectEqualStrings(tag, harness.tour.messages.selected());
     const room = try testing.allocator.alloc(zui_design.Finding, 1024);
     defer testing.allocator.free(room);
@@ -496,15 +515,19 @@ fn expectEveryScreenAuditsClean(comptime Renderer: type, tag: []const u8, design
                 defer harness.ui.release(audited);
                 try testing.expectEqual(theme, harness.tour.appearance.preferences.?.theme);
                 try testing.expectEqual(design_index, harness.tour.appearance.chosen_design);
+                try testing.expectEqual(desktop == .through_the_material, harness.tour.showsSystemMaterial());
                 try testing.expect(audited.diagnostics.ok());
                 const tokens = &harness.tour.appearance.tokens;
-                const findings = zui_design.audit(audited, .{ .page_background = tokens.colors.get(.idle).get(.background), .focus_ring_color = tokens.colors.get(.focused).get(.focus) }, room);
-                try testing.expectEqual(0, findings.dropped);
-                for (findings.slice()) |finding| {
-                    std.debug.print("{s}, {s}, {s}: ", .{ tag, design.name, @typeName(Renderer) });
-                    printFinding(theme, screen, finding);
+                for (desktop.colorsBeneath(harness.tour.background())) |beneath| {
+                    const findings = zui_design.audit(audited, .{ .page_background = beneath, .focus_ring_color = tokens.colors.get(.focused).get(.focus) }, room);
+                    try testing.expectEqual(0, findings.dropped);
+                    for (findings.slice()) |finding| {
+                        std.debug.print("{s}, {s}, {s}: ", .{ tag, design.name, @typeName(Renderer) });
+                        printFinding(theme, screen, finding);
+                    }
+                    finding_count += findings.slice().len;
+                    if (desktop == .hidden) break;
                 }
-                finding_count += findings.slice().len;
             }
         }
     }
@@ -512,12 +535,87 @@ fn expectEveryScreenAuditsClean(comptime Renderer: type, tag: []const u8, design
 }
 
 test "every screen audits clean in every design, in light and dark, after Tab focuses a control, in pixels and in cells" {
-    inline for (renderers) |Renderer| try expectEveryScreenAuditsClean(Renderer, "en", KitFor(Renderer).designs.all.len);
+    inline for (renderers) |Renderer| try expectEveryScreenAuditsClean(Renderer, "en", KitFor(Renderer).designs.all.len, .hidden);
+}
+
+test "every screen audits clean over a black and a white desktop shown by the system's material, in every design, in light and dark" {
+    try expectEveryScreenAuditsClean(renderers[0], "en", KitFor(renderers[0]).designs.all.len, .through_the_material);
+}
+
+fn expectOpaque(color: ?zui.Color) !void {
+    try testing.expectEqual(255, (color orelse return error.NoBackground).a);
+}
+
+fn backgroundOf(frame: anytype, element_id: zui.Id) ?zui.Color {
+    const decoration = frame.decorationOf(frame.lookup(element_id.hash).?) orelse return null;
+    return decoration.background;
+}
+
+test "the system's material shows behind the title bar, the rail, the page and the status bar as one surface, and through cards, until the host, the user's transparency or a high contrast hides it" {
+    var harness: Harness(KitFor(renderers[0])) = .{};
+    try harness.init();
+    defer harness.deinit();
+    const chrome = [_]zui.Id{ tour.title_bar_id, tour.rail_id, tour.status_bar_id };
+
+    const Hidden = enum { by_the_host, by_transparency, by_contrast };
+    for ([_]?Hidden{ .by_the_host, null, .by_transparency, null, .by_contrast, null }) |hidden| {
+        harness.reportSystemMaterial(hidden != .by_the_host);
+        harness.tour.appearance.choices.transparency = if (hidden == .by_transparency) 0 else null;
+        harness.tour.appearance.choices.contrast = if (hidden == .by_contrast) 1 else null;
+        const shown = harness.settledFrame(.settings, default_window);
+        defer harness.ui.release(shown);
+        try testing.expect(shown.diagnostics.ok());
+        try testing.expectEqual(hidden == null, harness.tour.showsSystemMaterial());
+        const card = harness.tour.shell(&harness.ui).cardSurface();
+        if (hidden != null) {
+            try expectOpaque(backgroundOf(shown, tour.root_id));
+            for (chrome) |element_id| try expectOpaque(backgroundOf(shown, element_id));
+            try expectOpaque(card);
+            try testing.expectEqual(harness.tour.background(), harness.tour.clearColor());
+        } else {
+            try testing.expect(backgroundOf(shown, tour.root_id).?.a < 255);
+            for (chrome) |element_id| try testing.expectEqual(null, backgroundOf(shown, element_id));
+            try testing.expect(card.a < 255);
+            try testing.expectEqual(zui.Color.transparent, harness.tour.clearColor());
+        }
+    }
+}
+
+test "popups stay opaque over the system's material" {
+    var harness: Harness(KitFor(renderers[0])) = .{};
+    try harness.init();
+    defer harness.deinit();
+    harness.reportSystemMaterial(true);
+    harness.tour.openWatch();
+    const shown = harness.settledFrame(.dashboard, default_window);
+    defer harness.ui.release(shown);
+    try expectOpaque(backgroundOf(shown, tour.watch_id.child("panel")));
+}
+
+test "once the system's material is gone every screen is drawn as if it had never shown" {
+    const kit = KitFor(renderers[0]);
+    var never: Harness(kit) = .{};
+    try never.init();
+    defer never.deinit();
+    var once: Harness(kit) = .{};
+    try once.init();
+    defer once.deinit();
+    once.reportSystemMaterial(true);
+    never.reportSystemMaterial(false);
+    once.reportSystemMaterial(false);
+    never.reportSystemMaterial(false);
+    for (kit.offered_screens) |screen| {
+        const expected = never.settledFrame(screen, default_window);
+        defer never.ui.release(expected);
+        const actual = once.settledFrame(screen, default_window);
+        defer once.ui.release(actual);
+        try testing.expectEqualDeep(expected.commands(), actual.commands());
+    }
 }
 
 test "every screen audits clean in en-XA and ar-XB, in the default design, in light and dark, after Tab focuses a control, in pixels and in cells" {
     inline for (renderers) |Renderer| {
-        for (tour.messages.tags[1..]) |tag| try expectEveryScreenAuditsClean(Renderer, tag, 1);
+        for (tour.messages.tags[1..]) |tag| try expectEveryScreenAuditsClean(Renderer, tag, 1, .hidden);
     }
 }
 

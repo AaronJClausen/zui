@@ -931,7 +931,7 @@ pub fn Using(comptime kit: type) type {
                 ui.open(.{
                     .id = id,
                     .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .grow_equal }, .padding = .all(14), .child_gap = 8 },
-                    .decoration = .{ .background = shell.colors.get(.surface), .border = .{ .color = shell.colors.get(.outline_muted), .widths = .all(1) }, .corner_radius = .all(8), .corner_shape = kit.panel_corner_shape },
+                    .decoration = .{ .background = shell.cardSurface(), .border = .{ .color = shell.colors.get(.outline_muted), .widths = .all(1) }, .corner_radius = .all(8), .corner_shape = kit.panel_corner_shape },
                 });
                 shell.label(ui, .heading, title);
             }

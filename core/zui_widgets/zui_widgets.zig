@@ -1044,6 +1044,24 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
         const Skin = @This();
 
         tokens: *const zui.design.Tokens(Ui, ExtraRoles),
+        /// Draws one surface behind the whole window, for a root that paints
+        /// the design's translucent chrome over the system's material: a
+        /// toolbar and a status bar draw no surface or line of their own, and
+        /// a card and a group box let the window through.
+        ///
+        /// ```zig
+        /// const widgets: Widgets = .{ .skin = .{ .tokens = &app.tokens, .on_window_material = ui.environment().system_material } };
+        /// ui.open(.{ .layout = .{ .sizing = .grow_both }, .decoration = .{ .background = app.tokens.colors.get(.idle).get(.surface_chrome) } });
+        /// ```
+        on_window_material: bool = false,
+
+        /// What a card in `surface` is drawn in: the role's color, or on the
+        /// window's material a translucent one that stands as far from what is
+        /// beneath it as `surface` does from the page.
+        pub fn cardSurface(skin: *const Skin, surface: zui.design.ColorRole) Ui.Color {
+            const colors = skin.tokens.colors.getPtrConst(.idle);
+            return if (skin.on_window_material) translucentStep(colors.get(.background), colors.get(surface)) else colors.get(surface);
+        }
 
         pub fn zuiIcon(skin: *const Skin, name: zui.design.Icon) ?zui.design.IconGlyph {
             return skin.tokens.icon(name);
@@ -1390,14 +1408,14 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
                     var bar = sized(skin.styled(.toolbar, state), .{ 0, tokens.control_heights.get(.large) });
                     if (bar.border) |*border| border.widths = .{ .bottom = tokens.outline_width };
                     bar.backdrop_blur_radius = skin.chromeBlurRadius(environment);
-                    break :bar bar;
+                    break :bar if (skin.on_window_material) withoutSurface(bar) else bar;
                 },
                 .toolbar_separator => sized(skin.styled(.toolbar_separator, state), .{ tokens.outline_width, toolbar_separator_length }),
                 .status_bar => bar: {
                     var bar = sized(skin.styled(.status_bar, state), .{ 0, status_bar_height });
                     if (bar.border) |*border| border.widths = .{ .top = tokens.outline_width };
                     bar.backdrop_blur_radius = skin.chromeBlurRadius(environment);
-                    break :bar bar;
+                    break :bar if (skin.on_window_material) withoutSurface(bar) else bar;
                 },
                 .command_palette_scrim => scrim: {
                     var scrim = skin.styled(.command_palette_scrim, state);
@@ -1693,10 +1711,20 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
             const resting = tokens.elevations.get(.raised);
             const lift = tokens.elevations.get(elevation);
             var part = skin.styled(designed, state);
-            part.background = tokens.colors.get(.idle).get(resting.surface);
+            part.background = skin.cardSurface(resting.surface);
             part.border = if (resting.rim) |rim| .{ .color = rim, .widths = .all(tokens.outline_width) } else null;
-            part.shadow = lift.shadow;
+            // A shadow is drawn beneath its whole box, so it would darken a
+            // translucent card.
+            part.shadow = if (skin.on_window_material) null else lift.shadow;
             return part;
+        }
+
+        fn withoutSurface(style: Style(Ui)) Style(Ui) {
+            var bare = style;
+            bare.background = null;
+            bare.border = null;
+            bare.backdrop_blur_radius = 0;
+            return bare;
         }
 
         fn scrollThumb(skin: *const Skin, state: zui.WidgetState) Style(Ui) {
@@ -2001,6 +2029,32 @@ pub inline fn faded(color: anytype, share: f32) @TypeOf(color) {
     var clear = color;
     clear.a = 0;
     return clear.mix(color, share);
+}
+
+const least_card_alpha = 0.3;
+const most_card_alpha = 0.7;
+
+/// The clearest color that composites over `page` to `surface`, or its
+/// nearest where only an opaque one would.
+fn translucentStep(page: anytype, surface: @TypeOf(page)) @TypeOf(page) {
+    const extended = @TypeOf(page) == zui.ExtendedColor;
+    const from = if (extended) page.toColor() else page;
+    const to = if (extended) surface.toColor() else surface;
+    var alpha: f32 = least_card_alpha;
+    inline for (.{ "r", "g", "b" }) |channel| {
+        const start: f32 = @floatFromInt(@field(from, channel));
+        const step = @as(f32, @floatFromInt(@field(to, channel))) - start;
+        const room = if (step > 0) 255 - start else start;
+        if (step != 0) alpha = @max(alpha, @abs(step) / room);
+    }
+    alpha = @min(alpha, most_card_alpha);
+    var translucent: zui.Color = .{ .r = 0, .g = 0, .b = 0, .a = @intFromFloat(@round(alpha * 255)) };
+    inline for (.{ "r", "g", "b" }) |channel| {
+        const start: f32 = @floatFromInt(@field(from, channel));
+        const step = @as(f32, @floatFromInt(@field(to, channel))) - start;
+        @field(translucent, channel) = @intFromFloat(@round(std.math.clamp(start + step / alpha, 0, 255)));
+    }
+    return if (extended) .fromColor(translucent) else translucent;
 }
 
 /// `text_style` laid out on one line.
