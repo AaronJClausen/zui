@@ -138,7 +138,7 @@ test "an application makes an image and a material without naming a backend's ty
         .{ .bounds = .{ .width = 8, .height = 8 }, .id = 2, .payload = .{ .material = .{ .handle = material, .fallback = .rgb(0x10304a) } } },
     };
     try testing.expectEqual(portrait, commands[0].payload.image.handle);
-    try testing.expectEqual(@as(zui_gpu.Pipeline, @enumFromInt(drawing_pipelines.len)), gpu.materialPipeline(commands[1].payload.material.handle));
+    try testing.expectEqual(@as(zui_gpu.Pipeline, @enumFromInt(drawing_pipelines.len)), gpu.materialPipeline(commands[1].payload.material.handle, .rgba8_unorm));
 
     var updated: [4]u8 = .{ 1, 2, 3, 4 };
     try gpu.updateImage(portrait, .{ .x = 1, .y = 1, .width = 1, .height = 1 }, &updated);
@@ -152,9 +152,25 @@ test "a material whose pipeline the device did not make is drawn as its fallback
     try gpu.start(testing.allocator, .{ .pipelines = &drawing_pipelines, .materials = &.{ aurora, sheen } });
     defer gpu.stop();
     try testing.expectEqual(1, gpu.report().materials_unavailable);
-    try testing.expect(gpu.materialPipeline(.{ .description = 0 }) != null);
-    try testing.expectEqual(null, gpu.materialPipeline(.{ .description = 1 }));
+    try testing.expect(gpu.materialPipeline(.{ .description = 0 }, .rgba8_unorm) != null);
+    try testing.expectEqual(null, gpu.materialPipeline(.{ .description = 1 }, .rgba8_unorm));
     try testing.expectEqual(1, gpu.diagnostics.lowered_materials);
+}
+
+test "each material has a pipeline for each target format, and one refused is one material unavailable" {
+    const refusing_sheen = zui_gpu.Recording(.{ .reject_pipeline = "sheen" });
+    var gpu: zui_gpu.Gpu(.{refusing_sheen}) = .{};
+    try gpu.start(testing.allocator, .{
+        .pipelines = &drawing_pipelines,
+        .materials = &.{ aurora, sheen },
+        .material_target = .{ .formats = &.{ .rgba8_unorm, .rgba16_float } },
+    });
+    defer gpu.stop();
+    try testing.expectEqual(1, gpu.report().materials_unavailable);
+    try testing.expectEqual(@as(zui_gpu.Pipeline, @enumFromInt(drawing_pipelines.len)), gpu.materialPipeline(.{ .description = 0 }, .rgba8_unorm).?);
+    try testing.expectEqual(@as(zui_gpu.Pipeline, @enumFromInt(drawing_pipelines.len + 2)), gpu.materialPipeline(.{ .description = 0 }, .rgba16_float).?);
+    try testing.expectEqual(null, gpu.materialPipeline(.{ .description = 1 }, .rgba16_float));
+    try testing.expectEqual(null, gpu.materialPipeline(.{ .description = 0 }, .rg8_unorm));
 }
 
 test "a texture past its capacity is refused and counted with the peak it needed" {
@@ -390,7 +406,7 @@ test "a backend that prefers narrow programs makes them after the drawing pipeli
         try testing.expectEqual(prefers, gpu.capabilities().prefers_narrow_programs);
         try testing.expectEqual(prefers, gpu.narrow_pipelines_made);
         const sheen_pipeline: zui_gpu.Pipeline = @enumFromInt(if (prefers) 2 else 1);
-        try testing.expectEqual(sheen_pipeline, gpu.materialPipeline(.{ .description = 0 }).?);
+        try testing.expectEqual(sheen_pipeline, gpu.materialPipeline(.{ .description = 0 }, .rgba8_unorm).?);
     }
 }
 
@@ -1002,7 +1018,7 @@ test "the recording backend makes every drawing pipeline and the sheen material,
     try gpu.start(testing.allocator, .{
         .pipelines = &(every_primitive_pipeline ++ every_pass_pipeline),
         .materials = &.{sheen_materials[1]},
-        .material_target = .{ .format = .rgba16_float, .instance_stride = 72 },
+        .material_target = .{ .formats = &.{.rgba16_float}, .instance_stride = 72 },
     });
     defer gpu.stop();
     try testing.expectEqual(zui_gpu.Outcome.started, gpu.report().attempts[0].outcome);

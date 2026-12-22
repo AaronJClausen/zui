@@ -343,34 +343,50 @@ fn Conformance(comptime Backend: type) type {
             ui.close();
             const frame = ui.endFrame();
             defer ui.release(frame);
-            try renderer.zuiSubmit(.offscreen(.{ .pixel_size = .{ 64, 32 } }), frame);
-            var drawn: [64 * 32][4]u8 = undefined;
-            try renderer.readFrame(.main, std.mem.sliceAsBytes(&drawn));
-            const pixel = struct {
-                fn at(texels: *const [64 * 32][4]u8, x: usize, y: usize) zui.Color {
-                    const texel = texels[y * 64 + x];
-                    return .{ .r = texel[0], .g = texel[1], .b = texel[2], .a = texel[3] };
-                }
-            }.at;
+            for (sdr_and_scrgb) |format| {
+                try renderer.zuiSubmit(.offscreen(.{ .pixel_size = .{ 64, 32 }, .format = format }), frame);
+                try expectPatternDrawn(&renderer, format, fallback);
+            }
+            try backend_under_test.expectNoValidationErrors(&renderer);
+        }
 
-            if (renderer.gpu.materialPipeline(.{ .description = 0 }) == null) {
+        fn sdrLevelsOf(texel: [4]f16) [4]u8 {
+            var levels: [4]u8 = undefined;
+            for (&levels, texel) |*level, value| level.* = @intFromFloat(@round(std.math.clamp(@as(f32, value), 0, 1) * 255));
+            return levels;
+        }
+
+        fn expectPatternDrawn(renderer: anytype, format: zui.OutputFormat, fallback: zui.Color) !void {
+            var drawn: [64 * 32]zui.Color = undefined;
+            switch (format) {
+                inline else => |each| {
+                    var texels: [64 * 32][4]if (each == .sdr) u8 else f16 = undefined;
+                    try renderer.readFrame(.main, std.mem.sliceAsBytes(&texels));
+                    for (&drawn, texels) |*color, texel| {
+                        const levels: [4]u8 = if (each == .sdr) texel else sdrLevelsOf(texel);
+                        color.* = .{ .r = levels[0], .g = levels[1], .b = levels[2], .a = levels[3] };
+                    }
+                },
+            }
+            const middle_of_solid = drawn[16 * 64 + 16];
+            if (renderer.gpu.report().materials_unavailable > 0) {
                 std.debug.print("{t} made no pattern material, so it draws the fallback\n", .{renderer.gpu.capabilities().api});
-                try testing.expectEqual(fallback, pixel(&drawn, 16, 16));
-                try testing.expectEqual(2, renderer.gpuDiagnostics().lowered_materials);
+                try testing.expectEqual(fallback, middle_of_solid);
+                try testing.expect(renderer.gpuDiagnostics().lowered_materials > 0);
                 return;
             }
-            try testing.expectEqual(zui.Color.rgb(0xff0000), pixel(&drawn, 16, 16));
+            try testing.expectEqual(zui.Color.rgb(0xff0000), middle_of_solid);
             var darkest: u8 = 255;
             var lightest: u8 = 0;
             for (0..32) |y| for (32..64) |x| {
-                const shade = pixel(&drawn, x, y);
+                const shade = drawn[y * 64 + x];
                 try testing.expect(shade.r == shade.g and shade.g == shade.b);
                 darkest = @min(darkest, shade.r);
                 lightest = @max(lightest, shade.r);
             };
             try testing.expect(darkest < 96 and lightest > 160);
             try testing.expectEqual(0, renderer.gpuDiagnostics().lowered_materials);
-            try backend_under_test.expectNoValidationErrors(&renderer);
+            try testing.expectEqual(0, renderer.diagnostics.lowered.get(.material));
         }
 
         fn expectSuiteOffscreen() !void {

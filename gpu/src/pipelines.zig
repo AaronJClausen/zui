@@ -12,7 +12,7 @@
 //! try gpu.start(gpa, .{
 //!     .pipelines = &drawing_pipelines,
 //!     .materials = &.{zui_gpu.pipelines.sheenMaterial(.extended_color)},
-//!     .material_target = .{ .format = .rgba16_float, .instance_stride = 72 },
+//!     .material_target = .{ .formats = &.{.rgba16_float}, .instance_stride = 72 },
 //! });
 //! ```
 

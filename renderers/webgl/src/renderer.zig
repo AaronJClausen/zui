@@ -31,7 +31,13 @@ pub fn RendererWith(comptime options: zui_gpu_renderer.Options) type {
     return struct {
         const Self = @This();
 
-        pub const Drawing = zui_gpu_renderer.Renderer(options);
+        const canvas_options = canvas_options: {
+            var made = options;
+            made.material_target.outputs = zui_output_formats;
+            break :canvas_options made;
+        };
+
+        pub const Drawing = zui_gpu_renderer.Renderer(canvas_options);
 
         pub const zui_surfaces = Drawing.zui_surfaces;
         pub const zui_commands = Drawing.zui_commands;

@@ -14,12 +14,13 @@ const pipelines = zui_gpu.pipelines;
 const Colors = pipelines.Colors;
 const log = std.log.scoped(.zui_gpu_renderer);
 
-/// The color type and output the materials' pipelines are made for. Any other
+/// The color type and outputs the materials' pipelines are made for. Any other
 /// frame draws each material as its fallback, listed as lowered in
 /// `Diagnostics`.
 pub const MaterialTarget = struct {
     colors: Colors = .color,
-    output: zui.OutputFormat = .sdr,
+    /// Each output adds a pipeline a material.
+    outputs: zui.OutputFormats = .initFull(),
 };
 
 /// What a `Renderer` is built with.
@@ -112,6 +113,14 @@ pub fn Renderer(comptime options: Options) type {
             break :capacities capacities;
         };
 
+        const material_formats: []const zui_gpu.TextureFormat = formats: {
+            var formats: []const zui_gpu.TextureFormat = &.{};
+            for (std.enums.values(zui.OutputFormat)) |output| {
+                if (options.material_target.outputs.contains(output)) formats = formats ++ .{drawing_pipelines.textureFormatOf(output)};
+            }
+            break :formats formats;
+        };
+
         const uniform_alignment = zui_gpu.uniform_alignment;
         const blur_uniforms_stride = std.mem.alignForward(u32, @sizeOf(pipelines.BlurUniforms), uniform_alignment);
         const batch_uniforms_bytes = scene_capacities.batches * uniform_alignment;
@@ -131,7 +140,7 @@ pub fn Renderer(comptime options: Options) type {
         const gpu_capacities: zui_gpu.Capacities = .{
             .textures = 3 + 2 * max_surfaces + options.max_images + Streams.texture_count,
             .buffers = 2,
-            .pipelines = made_by_every_backend.len + narrow_pipelines.len + options.materials.len,
+            .pipelines = made_by_every_backend.len + narrow_pipelines.len + options.materials.len * material_formats.len,
             .swapchains = max_surfaces,
             .fences = Streams.fence_count,
             .passes = pass_capacity,
@@ -251,7 +260,7 @@ pub fn Renderer(comptime options: Options) type {
                 .narrow_pipelines = narrow_pipelines,
                 .materials = options.materials,
                 .material_target = .{
-                    .format = drawing_pipelines.textureFormatOf(options.material_target.output),
+                    .formats = material_formats,
                     .instance_stride = pipelines.instanceStride(options.material_target.colors),
                 },
                 .switched_off = backend_switch.switchedOff(),
@@ -567,7 +576,7 @@ pub fn Renderer(comptime options: Options) type {
 
         fn drawsMaterials(colors: Colors, output: zui.OutputFormat) bool {
             const target = options.material_target;
-            return options.materials.len > 0 and colors == target.colors and output == target.output;
+            return options.materials.len > 0 and colors == target.colors and target.outputs.contains(output);
         }
 
         fn swapchainFor(self: *Self, state: *SurfaceState, surface: zui.Surface) !?*WindowSwapchain {
@@ -739,7 +748,7 @@ pub fn Renderer(comptime options: Options) type {
                     recorder.add(along_columns);
                 }
                 if (batch.material_command) |command_index| if (materialOf(commands[command_index])) |material| {
-                    if (self.gpu.materialPipeline(material)) |material_pipeline| {
+                    if (self.gpu.materialPipeline(material, drawing_pipelines.textureFormatOf(target.format))) |material_pipeline| {
                         batch_draw.pipeline = material_pipeline;
                         batch_draw.uniforms[pipelines.uniform_ranges.pass] = uniforms.writePass(material.parameters);
                         recorder.add(batch_draw);

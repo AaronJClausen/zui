@@ -71,10 +71,13 @@ transforms, extended colors, backdrop blurs, materials and paths.
   `Options.max_backdrop_blurs` a frame, a blur is drawn as its tint and
   counted in `backdrop_blurs_lowered`.
 
-- A **material** is drawn by its pipeline when the frame's colors and
-  output are `Options.material_target`'s, the one target its pipeline
-  was made for, and the device made it; otherwise as its fallback,
-  counted in `gpuDiagnostics().lowered_materials`.
+- A **material** is drawn by its pipeline on every backend: Direct3D 12,
+  Vulkan, OpenGL, OpenGL ES and WebGL 2, in SDR and HDR windows alike. A
+  frame whose colors are not `Options.material_target.colors`, or whose
+  output is not among its `outputs`, draws the fallback, counted in
+  `diagnostics.lowered`; so does a material the device made no pipeline
+  for, counted in `gpuDiagnostics().lowered_materials`. Each output adds
+  a pipeline a material at `init`; WebGL 2 makes the SDR one alone.
 
 - On a backend whose capabilities say it **prefers narrow programs**,
   WebGL 2, each batch is drawn in runs of primitives that one variant of

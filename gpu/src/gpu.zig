@@ -95,9 +95,10 @@ pub const MaterialDescription = struct {
     shaders: contract.Shaders,
 };
 
-/// Where a material's pipeline draws.
+/// Where the materials' pipelines draw.
 pub const MaterialTarget = struct {
-    format: contract.TextureFormat = .rgba8_unorm,
+    /// Each material gets a pipeline for each.
+    formats: []const contract.TextureFormat = &.{.rgba8_unorm},
     /// A primitive's 64 bytes, or 72 with `zui.ExtendedColor`.
     instance_stride: u32 = 64,
 };
@@ -143,7 +144,7 @@ pub const StartReport = struct {
     attempts: []const Attempt,
     /// Its index in `attempts`.
     started: ?usize,
-    /// Materials whose pipelines this device did not make.
+    /// Materials this device did not make every pipeline of.
     materials_unavailable: u16,
 
     pub fn startedApi(report: StartReport) ?Api {
@@ -245,7 +246,9 @@ pub fn Gpu(comptime backends: anytype) type {
         staged_bytes: u64 = 0,
         drawing_pipeline_count: u16 = 0,
         narrow_pipelines_made: bool = false,
+        /// Every material's for the first of `material_formats`, then for the next.
         material_pipelines: []?Pipeline = &.{},
+        material_formats: []const contract.TextureFormat = &.{},
         device_lost: bool = false,
         diagnostics: Diagnostics = .{},
 
@@ -255,7 +258,7 @@ pub fn Gpu(comptime backends: anytype) type {
         pub fn start(self: *Self, gpa: Allocator, options: Options) StartFailure!void {
             std.debug.assert(self.active == .none);
             self.* = .{ .diagnostics = self.diagnostics };
-            const pipeline_count = options.pipelines.len + options.narrow_pipelines.len + options.materials.len;
+            const pipeline_count = options.pipelines.len + options.narrow_pipelines.len + options.materials.len * options.material_target.formats.len;
             const capacities = options.start.capacities;
             try self.diagnostics.need(.pipelines, @intCast(pipeline_count), capacities.pipelines);
             try self.reserve(gpa, options);
@@ -287,8 +290,9 @@ pub fn Gpu(comptime backends: anytype) type {
             try self.buffers.reserve(gpa, capacities.buffers);
             try self.swapchains.reserve(gpa, capacities.swapchains);
             try self.fences.reserve(gpa, capacities.fences);
-            self.material_pipelines = try gpa.alloc(?Pipeline, options.materials.len);
+            self.material_pipelines = try gpa.alloc(?Pipeline, options.materials.len * options.material_target.formats.len);
             @memset(self.material_pipelines, null);
+            self.material_formats = options.material_target.formats;
         }
 
         fn release(self: *Self) void {
@@ -299,6 +303,7 @@ pub fn Gpu(comptime backends: anytype) type {
             self.fences.release(gpa);
             gpa.free(self.material_pipelines);
             self.material_pipelines = &.{};
+            self.material_formats = &.{};
             self.gpa = null;
         }
 
@@ -309,20 +314,21 @@ pub fn Gpu(comptime backends: anytype) type {
             self.narrow_pipelines_made = options.narrow_pipelines.len > 0 and backend.zuiCapabilities().prefers_narrow_programs;
             const narrow_count = if (self.narrow_pipelines_made) options.narrow_pipelines.len else 0;
             for (options.narrow_pipelines[0..narrow_count], options.pipelines.len..) |*description, index| try backend.zuiCreatePipeline(@enumFromInt(index), description);
-            for (options.materials, self.material_pipelines, 0..) |material, *made, index| {
+            for (options.material_target.formats, 0..) |format, format_index| for (options.materials, 0..) |material, material_index| {
+                const index = format_index * options.materials.len + material_index;
                 const pipeline: Pipeline = @enumFromInt(options.pipelines.len + narrow_count + index);
                 const description: contract.PipelineDescription = .{
                     .name = material.name,
                     .shaders = material.shaders,
-                    .target_format = options.material_target.format,
+                    .target_format = format,
                     .instance_stride = options.material_target.instance_stride,
                 };
                 backend.zuiCreatePipeline(pipeline, &description) catch |err| switch (err) {
                     error.DeviceLost => return error.DeviceLost,
                     else => continue,
                 };
-                made.* = pipeline;
-            }
+                self.material_pipelines[index] = pipeline;
+            };
         }
 
         /// Stops the backend that started, freeing everything `start`
@@ -338,7 +344,12 @@ pub fn Gpu(comptime backends: anytype) type {
 
         pub fn report(self: *const Self) StartReport {
             var unavailable: u16 = 0;
-            for (self.material_pipelines) |pipeline| unavailable += @intFromBool(pipeline == null);
+            for (0..self.materialCount()) |material| {
+                const made_all = for (self.material_formats) |format| {
+                    if (self.madePipeline(material, format) == null) break false;
+                } else true;
+                unavailable += @intFromBool(!made_all);
+            }
             const started: ?usize = for (self.attempts, 0..) |attempt, index| {
                 if (attempt.outcome == .started) break index;
             } else null;
@@ -370,10 +381,21 @@ pub fn Gpu(comptime backends: anytype) type {
             };
         }
 
-        /// The pipeline that draws `material`, or null where this device did
-        /// not make it, counted in `Diagnostics.lowered_materials`.
-        pub fn materialPipeline(self: *Self, material: Material) ?Pipeline {
-            const made = if (material.description < self.material_pipelines.len) self.material_pipelines[material.description] else null;
+        fn materialCount(self: *const Self) usize {
+            return if (self.material_formats.len == 0) 0 else self.material_pipelines.len / self.material_formats.len;
+        }
+
+        fn madePipeline(self: *const Self, material: usize, format: contract.TextureFormat) ?Pipeline {
+            if (material >= self.materialCount()) return null;
+            const format_index = std.mem.indexOfScalar(contract.TextureFormat, self.material_formats, format) orelse return null;
+            return self.material_pipelines[format_index * self.materialCount() + material];
+        }
+
+        /// The pipeline that draws `material` into a target of `format`, or
+        /// null where this device did not make it, counted in
+        /// `Diagnostics.lowered_materials`.
+        pub fn materialPipeline(self: *Self, material: Material, format: contract.TextureFormat) ?Pipeline {
+            const made = self.madePipeline(material.description, format);
             if (made == null) self.diagnostics.lowered_materials += 1;
             return made;
         }

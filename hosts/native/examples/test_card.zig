@@ -207,7 +207,7 @@ const WindowCaptureApp = struct {
         const size = captures.references[@intFromEnum(scene)].?.size;
         const texels = try captures.gpa.alloc([4]u8, size[0] * size[1]);
         errdefer captures.gpa.free(texels);
-        try app.renderer.readFrame(.main, std.mem.sliceAsBytes(texels));
+        try app.renderer.readFrameInSdr(captures.gpa, app.host.zuiSurface(.main), texels);
         captures.drawn[@intFromEnum(scene)] = texels;
     }
 };

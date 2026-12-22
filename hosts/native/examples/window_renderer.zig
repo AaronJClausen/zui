@@ -72,9 +72,22 @@ const GpuRenderer = struct {
     }
 
     /// The last frame drawn for the surface of `window`, read back whole into
-    /// `into`, 4 bytes a pixel, rows from the top, premultiplied.
+    /// `into`, rows from the top, premultiplied: 4 bytes a pixel, or 4 half
+    /// floats from an `.scrgb_fp16` surface.
     pub fn readFrame(self: *GpuRenderer, window: zui.WindowId, into: []u8) !void {
         return self.gpu.readFrame(window, into);
+    }
+
+    /// The last frame drawn for `surface` as `readFrame` gives an SDR one,
+    /// whatever its format. Brighter than SDR white is white.
+    pub fn readFrameInSdr(self: *GpuRenderer, gpa: std.mem.Allocator, surface: zui.Surface, into: [][4]u8) !void {
+        if (surface.format == .sdr or self.gpu.drawing_through == .cpu_renderer) return self.readFrame(surface.window, std.mem.sliceAsBytes(into));
+        const half_floats = try gpa.alloc([4]f16, into.len);
+        defer gpa.free(half_floats);
+        try self.readFrame(surface.window, std.mem.sliceAsBytes(half_floats));
+        for (into, half_floats) |*levels, texel| {
+            for (levels, texel) |*level, value| level.* = @intFromFloat(@round(std.math.clamp(@as(f32, value), 0, 1) * 255));
+        }
     }
 
     pub fn glyphOverflows(self: *const GpuRenderer) u32 {

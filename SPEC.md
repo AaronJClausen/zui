@@ -5413,7 +5413,8 @@ blending as any rectangle, so its shader computes only a color:
 pixel's place in the rectangle and its size in pixels, the fallback as a
 working color and the parameters as `material_parameters[0]` and `[1]`,
 at uniform range 1, and returning a working color with straight alpha. A
-material whose pipeline this device could not make is not an error:
+material's pipeline is made for each format in `material_target.formats`,
+and one this device could not make is not an error:
 `gpu.materialPipeline` is null for it, and the renderer draws its
 batch's rectangle, the fallback, with the drawing pipeline, counting it
 in `zui_gpu.Diagnostics.lowered_materials`. An executor with no material

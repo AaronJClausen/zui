@@ -104,7 +104,7 @@ const WaylandSurface = struct {
     }
 };
 
-/// More displays than this are read as SDR.
+/// With more displays than this, no SDR white is read.
 const max_display_paths = 32;
 
 fn readScale(hwnd: *anyopaque) ?f32 {
