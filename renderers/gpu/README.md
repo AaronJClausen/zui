@@ -294,6 +294,9 @@ From this directory:
   are opened through `libwayland-client.so.0` and `libX11.so.6`, loaded
   at run time, so it links nothing for them, and each wait for the
   display server is bounded at 5 s.
+- `zig build bench-blur`: times one backdrop blur over 2560 × 1440
+  pixels at each radius, on each backend that starts, in ReleaseFast;
+  `-- --repeats <n>` takes the fastest of n.
 - `zig build check`, `zig build fmt`.
 
 The solid material's DXBC is `src/solid_material.frag.hlsl` compiled by

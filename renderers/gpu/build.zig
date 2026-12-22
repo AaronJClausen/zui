@@ -14,7 +14,7 @@ pub fn build(b: *std.Build) void {
 
     const renderer_module = b.addModule("zui_gpu_renderer", rendererModuleOptions(b, target, optimize, core_options));
 
-    const formatted_paths: []const []const u8 = &.{ "build.zig", "build.zig.zon", "src" };
+    const formatted_paths: []const []const u8 = &.{ "build.zig", "build.zig.zon", "src", "bench" };
     b.step("fmt", "Format all Zig sources").dependOn(&b.addFmt(.{ .paths = formatted_paths }).step);
     b.step("fmt-check", "Fail if any Zig source is not formatted").dependOn(&b.addFmt(.{ .paths = formatted_paths, .check = true }).step);
 
@@ -39,6 +39,28 @@ pub fn build(b: *std.Build) void {
     run_conformance.has_side_effects = true;
     conformance_step.dependOn(&run_conformance.step);
     check_step.dependOn(&conformance_tests.step);
+
+    const blur_bench = b.addExecutable(.{ .name = "zui-gpu-renderer-blur-bench", .root_module = blurBenchModule(b, target, core_options) });
+    linkThroughLlvmOnLinux(blur_bench);
+    const run_blur_bench = b.addRunArtifact(blur_bench);
+    run_blur_bench.has_side_effects = true;
+    if (b.args) |arguments| run_blur_bench.addArgs(arguments);
+    b.step("bench-blur", "Time one backdrop blur over 2560x1440 pixels at each radius, on each backend this machine starts, in ReleaseFast: -- [--repeats <count>]").dependOn(&run_blur_bench.step);
+    check_step.dependOn(&blur_bench.step);
+}
+
+fn blurBenchModule(b: *std.Build, target: std.Build.ResolvedTarget, core_options: CoreOptions) *std.Build.Module {
+    return b.createModule(.{
+        .root_source_file = b.path("bench/backdrop_blur.zig"),
+        .target = target,
+        .optimize = .ReleaseFast,
+        .imports = &.{
+            .{ .name = "zui", .module = coreModule(b, target, .ReleaseFast, core_options, "zui") },
+            .{ .name = "zui_app", .module = coreModule(b, target, .ReleaseFast, core_options, "zui_app") },
+            .{ .name = "zui_truetype", .module = b.dependency("zui_truetype", core_options.on(target, .ReleaseFast)).module("zui_truetype") },
+            .{ .name = "zui_gpu_renderer", .module = b.createModule(rendererModuleOptions(b, target, .ReleaseFast, core_options)) },
+        },
+    });
 }
 
 fn rendererModuleOptions(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, core_options: CoreOptions) std.Build.Module.CreateOptions {
