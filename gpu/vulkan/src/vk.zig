@@ -128,6 +128,12 @@ pub const StructureType = enum(i32) {
     rendering_attachment_info = 1000044001,
     pipeline_rendering_create_info = 1000044002,
     physical_device_features_2 = 1000059000,
+    physical_device_memory_properties_2 = 1000059006,
+    physical_device_dynamic_rendering_features = 1000044003,
+    device_queue_global_priority_create_info = 1000174000,
+    physical_device_timeline_semaphore_features = 1000207000,
+    physical_device_memory_budget_properties_ext = 1000237000,
+    physical_device_synchronization_2_features = 1000314007,
     debug_utils_messenger_create_info_ext = 1000128004,
     semaphore_type_create_info = 1000207002,
     semaphore_wait_info = 1000207004,
@@ -190,15 +196,18 @@ pub const AttachmentLoadOp = enum(i32) { load = 0, clear = 1, _ };
 pub const AttachmentStoreOp = enum(i32) { store = 0, _ };
 pub const SemaphoreType = enum(i32) { binary = 0, timeline = 1, _ };
 pub const ColorSpaceKHR = enum(i32) { srgb_nonlinear = 0, extended_srgb_linear_ext = 1000104002, _ };
+pub const QueueGlobalPriority = enum(i32) { low = 128, medium = 256, high = 512, realtime = 1024, _ };
 pub const PresentModeKHR = enum(i32) { immediate = 0, mailbox = 1, fifo = 2, fifo_relaxed = 3, _ };
 
 pub const queue_graphics_bit: Flags = 0x1;
+pub const queue_compute_bit: Flags = 0x2;
 pub const sample_count_1_bit: Flags = 0x1;
 pub const image_aspect_color_bit: Flags = 0x1;
 pub const cull_mode_none: Flags = 0;
 pub const color_component_rgba: Flags = 0xf;
 pub const command_pool_create_transient_bit: Flags = 0x1;
 pub const command_buffer_usage_one_time_submit_bit: Flags = 0x1;
+pub const command_buffer_usage_simultaneous_use_bit: Flags = 0x4;
 pub const resolve_mode_none: Flags = 0;
 pub const queue_family_ignored: u32 = ~@as(u32, 0);
 
@@ -218,6 +227,8 @@ pub const composite_alpha = struct {
     pub const post_multiplied: Flags = 0x4;
     pub const inherit: Flags = 0x8;
 };
+
+pub const memory_heap_device_local_bit: Flags = 0x1;
 
 pub const memory_property = struct {
     pub const device_local: Flags = 0x1;
@@ -535,6 +546,25 @@ pub const PhysicalDeviceVulkan13Features = extern struct {
     maintenance4: Bool32 = 0,
 };
 
+/// The head of every structure a `pNext` chain holds.
+pub const BaseInStructure = extern struct {
+    sType: StructureType,
+    pNext: ?*const BaseInStructure = null,
+};
+
+/// The layout of each structure that enables one feature alone.
+pub const SingleFeature = extern struct {
+    sType: StructureType,
+    pNext: ?*anyopaque = null,
+    enabled: Bool32 = 0,
+};
+
+pub const DeviceQueueGlobalPriorityCreateInfo = extern struct {
+    sType: StructureType = .device_queue_global_priority_create_info,
+    pNext: ?*const anyopaque = null,
+    globalPriority: QueueGlobalPriority,
+};
+
 pub const DeviceQueueCreateInfo = extern struct {
     sType: StructureType = .device_queue_create_info,
     pNext: ?*const anyopaque = null,
@@ -571,6 +601,19 @@ pub const PhysicalDeviceMemoryProperties = extern struct {
     memoryTypes: [max_memory_types]MemoryType,
     memoryHeapCount: u32,
     memoryHeaps: [max_memory_heaps]MemoryHeap,
+};
+
+pub const PhysicalDeviceMemoryProperties2 = extern struct {
+    sType: StructureType = .physical_device_memory_properties_2,
+    pNext: ?*anyopaque = null,
+    memoryProperties: PhysicalDeviceMemoryProperties = undefined,
+};
+
+pub const PhysicalDeviceMemoryBudgetPropertiesEXT = extern struct {
+    sType: StructureType = .physical_device_memory_budget_properties_ext,
+    pNext: ?*anyopaque = null,
+    heapBudget: [max_memory_heaps]DeviceSize = @splat(0),
+    heapUsage: [max_memory_heaps]DeviceSize = @splat(0),
 };
 
 pub const MemoryRequirements = extern struct {
@@ -1205,6 +1248,7 @@ pub const InstanceFunctions = struct {
     vkGetPhysicalDeviceFeatures2: *const fn (device: PhysicalDevice, features: *PhysicalDeviceFeatures2) callconv(call_convention) void,
     vkGetPhysicalDeviceFormatProperties: *const fn (device: PhysicalDevice, format: Format, properties: *FormatProperties) callconv(call_convention) void,
     vkGetPhysicalDeviceMemoryProperties: *const fn (device: PhysicalDevice, properties: *PhysicalDeviceMemoryProperties) callconv(call_convention) void,
+    vkGetPhysicalDeviceMemoryProperties2: *const fn (device: PhysicalDevice, properties: *PhysicalDeviceMemoryProperties2) callconv(call_convention) void,
     vkCreateDevice: *const fn (physical_device: PhysicalDevice, info: *const DeviceCreateInfo, allocator: Callbacks, device: *?Device) callconv(call_convention) Result,
     vkGetDeviceProcAddr: *const fn (device: Device, name: [*:0]const u8) callconv(call_convention) ?*const anyopaque,
     vkEnumerateDeviceExtensionProperties: *const fn (device: PhysicalDevice, layer: ?[*:0]const u8, count: *u32, properties: ?[*]ExtensionProperties) callconv(call_convention) Result,
@@ -1246,8 +1290,6 @@ pub const DebugUtilsFunctions = struct {
 pub const DeviceFunctions = struct {
     vkDestroyDevice: *const fn (device: Device, allocator: Callbacks) callconv(call_convention) void,
     vkGetDeviceQueue: *const fn (device: Device, family: u32, index: u32, queue: *?Queue) callconv(call_convention) void,
-    vkDeviceWaitIdle: *const fn (device: Device) callconv(call_convention) Result,
-    vkQueueWaitIdle: *const fn (queue: Queue) callconv(call_convention) Result,
     vkQueueSubmit2: *const fn (queue: Queue, count: u32, submits: [*]const SubmitInfo2, fence: Fence) callconv(call_convention) Result,
     vkCreateCommandPool: *const fn (device: Device, info: *const CommandPoolCreateInfo, allocator: Callbacks, pool: *CommandPool) callconv(call_convention) Result,
     vkDestroyCommandPool: *const fn (device: Device, pool: CommandPool, allocator: Callbacks) callconv(call_convention) void,

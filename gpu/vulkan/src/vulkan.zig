@@ -34,6 +34,8 @@ const xlib_surface_extension = "VK_KHR_xlib_surface";
 const win32_surface_extension = "VK_KHR_win32_surface";
 const swapchain_colorspace_extension = "VK_EXT_swapchain_colorspace";
 const swapchain_extension = "VK_KHR_swapchain";
+const global_priority_extension = "VK_EXT_global_priority";
+const memory_budget_extension = "VK_EXT_memory_budget";
 const max_swapchain_images = 8;
 const max_surface_formats = 64;
 const max_present_modes = 16;
@@ -46,14 +48,14 @@ const uniform_set = pipelines.vulkan_bindings.uniform_set;
 
 const is_windows = builtin.os.tag == .windows;
 
-const loader_library_name: ?[:0]const u8 = if (dynamic_loader.opensWithDlopen(builtin.os.tag))
+pub const loader_library_name: ?[:0]const u8 = if (dynamic_loader.opensWithDlopen(builtin.os.tag))
     "libvulkan.so.1"
 else if (is_windows)
     "vulkan-1.dll"
 else
     null;
 
-const Library = if (is_windows) System32Library else if (loader_library_name != null) std.DynLib else void;
+pub const Library = if (is_windows) System32Library else if (loader_library_name != null) std.DynLib else void;
 
 /// Loads only from System32, never a DLL planted beside the program or in
 /// its working directory.
@@ -62,15 +64,15 @@ const System32Library = struct {
 
     const search_system32 = 0x800;
 
-    fn openZ(name: [*:0]const u8) error{FileNotFound}!System32Library {
+    pub fn openZ(name: [*:0]const u8) error{FileNotFound}!System32Library {
         return .{ .module = kernel32.LoadLibraryExA(name, null, search_system32) orelse return error.FileNotFound };
     }
 
-    fn lookup(library: *System32Library, comptime T: type, name: [:0]const u8) ?T {
+    pub fn lookup(library: *System32Library, comptime T: type, name: [:0]const u8) ?T {
         return @ptrCast(@alignCast(kernel32.GetProcAddress(library.module, name) orelse return null));
     }
 
-    fn close(library: *System32Library) void {
+    pub fn close(library: *System32Library) void {
         _ = kernel32.FreeLibrary(library.module);
     }
 };
@@ -98,10 +100,15 @@ pub const Vulkan = struct {
     pub const zui_surfaces: zui.SurfaceKinds = if (is_windows) .initMany(&.{ .offscreen, .win32 }) else .initMany(&.{ .offscreen, .wayland, .x11 });
 
     pub const zui_sharing: zui_gpu.SharingKinds = .initOne(.within_device);
+    pub const zui_tenancy: zui_gpu.TenancyKinds = .initOne(.adopt);
 
     gpa: ?Allocator = null,
     device_state: enum { stopped, running, lost } = .stopped,
+    /// The program made the instance and the device, and destroys them.
+    is_adopted: bool = false,
     loader: ?Loader = null,
+    /// Undefined on an adopted device.
+    global_functions: vk.GlobalFunctions = undefined,
     instance: ?vk.Instance = null,
     instance_functions: vk.InstanceFunctions = undefined,
     debug_utils: ?vk.DebugUtilsFunctions = null,
@@ -119,9 +126,12 @@ pub const Vulkan = struct {
     functions: vk.DeviceFunctions = undefined,
     queue: ?vk.Queue = null,
     queue_family: u32 = 0,
-    /// The family's second queue, or else `queue` behind `queue_guard`; null
+    /// The family's second queue, or else `queue` behind `queue_lock`; null
     /// unless the start asked to share.
     producer_queue: ?vk.Queue = null,
+    /// Held around each submit and present where `queue` is shared.
+    queue_lock: ?zui.QueueLock = null,
+    queue_priority: zui_gpu.QueuePriority = .normal,
     /// On the heap, because producers hold its address through
     /// `NativeDevice.queue_lock`.
     queue_guard: ?*SpinLock = null,
@@ -131,6 +141,9 @@ pub const Vulkan = struct {
     fence_signals: []vk.SemaphoreSubmitInfo = &.{},
     fence_signal_count: usize = 0,
     memory_properties: vk.PhysicalDeviceMemoryProperties = undefined,
+    memory: zui_gpu.DeviceMemory = .{},
+    memory_bytes_at_start: u64 = 0,
+    reports_memory_budget: bool = false,
     timeline: vk.Semaphore = .null_handle,
     sampler: vk.Sampler = .null_handle,
     set_layouts: [2]vk.DescriptorSetLayout = @splat(.null_handle),
@@ -160,11 +173,13 @@ pub const Vulkan = struct {
     adapter_name: [vk.max_physical_device_name_size]u8 = undefined,
     adapter_name_len: usize = 0,
     message: Message = .{},
+    /// What an adopted device lacks, by Vulkan's name for it.
+    missing: ?[]const u8 = null,
 
     const Loader = struct {
-        library: Library,
+        /// Null for the program's.
+        library: ?Library,
         get_instance_proc_addr: vk.GetInstanceProcAddr,
-        global: vk.GlobalFunctions,
     };
 
     /// The validation layer calls back on whichever thread made the call it
@@ -213,7 +228,12 @@ pub const Vulkan = struct {
 
     const BufferMemory = struct {
         buffer: vk.Buffer,
-        memory: vk.DeviceMemory,
+        allocation: Allocation,
+    };
+
+    const Allocation = struct {
+        memory: vk.DeviceMemory = .null_handle,
+        size: u64 = 0,
     };
 
     const MappedBuffer = struct {
@@ -223,7 +243,8 @@ pub const Vulkan = struct {
 
     const ImageState = struct {
         image: vk.Image,
-        memory: vk.DeviceMemory,
+        /// None for a window's image.
+        allocation: Allocation = .{},
         view: vk.ImageView,
         recorded_layout: vk.ImageLayout = .undefined,
         last_use: u64 = 0,
@@ -270,6 +291,8 @@ pub const Vulkan = struct {
         next_acquire_semaphore: usize = 0,
         acquired: ?AcquiredImage = null,
         condition: enum { current, out_of_date, lost } = .current,
+        /// The last submit that used its images or followed its last present.
+        last_use: u64 = 0,
     };
 
     const AcquireSemaphore = struct {
@@ -342,29 +365,109 @@ pub const Vulkan = struct {
     };
 
     pub fn zuiStart(self: *Self, gpa: Allocator, options: *const zui_gpu.StartOptions) zui_gpu.StartError!void {
-        self.* = .{ .capacities = options.capacities };
-        if (comptime loader_library_name == null) {
+        self.* = .{ .capacities = options.capacities, .memory = .{ .limit_bytes = options.memory_budget_bytes } };
+        self.gpa = gpa;
+        errdefer self.release();
+        const shares = options.sharing.contains(.within_device);
+        if (options.adopt) |adopted| switch (adopted) {
+            .vulkan => |given| try self.adoptDevice(gpa, &given, options),
+            else => {
+                self.message.set("a {t} device is not one Vulkan draws on", .{adopted});
+                return error.CannotAdopt;
+            },
+        } else if (comptime loader_library_name == null) {
             self.message.set("zui opens no Vulkan loader on this system yet", .{});
             return error.DriverMissing;
         } else {
-            self.gpa = gpa;
-            errdefer self.release();
-            try self.startThroughLoader(gpa, options);
-            self.device_state = .running;
+            try self.openLoader();
+            try self.makeInstance(gpa, options.validation);
+            try self.pickPhysicalDevice(options.power);
+            try self.makeDevice(gpa, shares, options.queue_priority);
         }
-    }
-
-    fn startThroughLoader(self: *Self, gpa: Allocator, options: *const zui_gpu.StartOptions) zui_gpu.StartError!void {
-        try self.openLoader();
-        try self.makeInstance(gpa, options.validation);
-        try self.pickPhysicalDevice(options.power);
-        const shares = options.sharing.contains(.within_device);
-        try self.makeDevice(gpa, shares);
+        try startStep(self.check(self.functions.vkCreateSemaphore(self.device.?, &.{
+            .pNext = &vk.SemaphoreTypeCreateInfo{ .semaphoreType = .timeline },
+        }, null, &self.timeline), "making the timeline semaphore"));
         try self.reserveTables(gpa, shares);
         try startStep(self.makeFrames());
         try startStep(self.makeLayouts());
         try startStep(self.makeStagingBuffers());
         try startStep(self.makeUnboundResources());
+        self.memory_bytes_at_start = self.memory.held_bytes;
+        self.device_state = .running;
+    }
+
+    fn adoptDevice(self: *Self, gpa: Allocator, given: *const zui.AdoptedDevice.Vulkan, options: *const zui_gpu.StartOptions) zui_gpu.StartError!void {
+        self.is_adopted = true;
+        const get: vk.GetInstanceProcAddr = @ptrFromInt(@as(usize, @intCast(given.get_instance_proc_addr)));
+        self.loader = .{ .library = null, .get_instance_proc_addr = get };
+        self.instance = objectAt(vk.Instance, given.instance);
+        var missing: []const u8 = "";
+        self.instance_functions = loadFunctions(vk.InstanceFunctions, ?vk.Instance, get, self.instance, &missing) orelse return self.refuseAdopted(missing);
+        if (given.api_version < required_version) return self.refuseAdopted("VK_API_VERSION_1_3");
+        const physical_device = objectAt(vk.PhysicalDevice, given.physical_device);
+        var properties: vk.PhysicalDeviceProperties = undefined;
+        self.instance_functions.vkGetPhysicalDeviceProperties(physical_device, &properties);
+        if (properties.apiVersion < required_version) return self.refuseAdopted("VK_API_VERSION_1_3");
+        if (missingEnabledFeature(given.features)) |feature| return self.refuseAdopted(feature);
+        if (!hasGraphicsQueue(&self.instance_functions, physical_device, given.queue_family, given.queue_index)) return self.refuseAdopted("VK_QUEUE_GRAPHICS_BIT");
+        try self.describePhysicalDevice(physical_device);
+        if (options.validation) try self.listenToValidation(gpa);
+
+        const device = objectAt(vk.Device, given.device);
+        self.functions = loadFunctions(vk.DeviceFunctions, vk.Device, self.instance_functions.vkGetDeviceProcAddr, device, &missing) orelse return self.refuseAdopted(missing);
+        self.device = device;
+        self.queue_family = given.queue_family;
+        self.functions.vkGetDeviceQueue(device, given.queue_family, given.queue_index, &self.queue);
+        self.queue_lock = given.queue_lock;
+        if (options.sharing.contains(.within_device)) {
+            self.producer_queue = self.queue;
+            if (self.queue_lock == null) try self.makeQueueGuard(gpa);
+        }
+        self.reports_memory_budget = isEnabled(given.extensions, memory_budget_extension);
+        if (isEnabled(given.extensions, swapchain_extension)) {
+            self.swapchain_functions = loadFunctions(vk.SwapchainFunctions, vk.Device, self.instance_functions.vkGetDeviceProcAddr, device, &missing) orelse return self.refuseAdopted(missing);
+        }
+        self.loadWindowFunctions(.{ .surface = true, .wayland = true, .xlib = true, .win32 = true, .swapchain_colorspace = true });
+        if (options.surface) |surface| if (surface.nativeWindow()) |window| try self.expectPresents(surface.kind(), window);
+    }
+
+    fn refuseAdopted(self: *Self, missing: []const u8) error{FeatureMissing} {
+        self.missing = missing;
+        self.message.set("the program's Vulkan device has no {s}", .{missing});
+        return error.FeatureMissing;
+    }
+
+    fn expectPresents(self: *Self, kind: zui.SurfaceKind, window: zui.Surface.NativeWindow) zui_gpu.StartError!void {
+        if (!zui_surfaces.contains(kind)) {
+            self.message.set("a {t} surface is not one Vulkan presents to", .{kind});
+            return error.CannotPresent;
+        }
+        if (self.swapchain_functions == null) return self.refuseAdopted(swapchain_extension);
+        const surface_functions = self.surface_functions orelse return self.refuseAdopted(surface_extension);
+        switch (window) {
+            .wayland => if (self.wayland_surface_functions == null) return self.refuseAdopted(wayland_surface_extension),
+            .x11 => if (self.xlib_surface_functions == null) return self.refuseAdopted(xlib_surface_extension),
+            .win32 => if (self.win32_surface_functions == null) return self.refuseAdopted(win32_surface_extension),
+            .cocoa, .web => unreachable,
+        }
+        const surface = self.makeSurface(window) catch |err| return switch (err) {
+            error.OutOfMemory => error.OutOfMemory,
+            error.DeviceLost => error.DeviceLost,
+            error.SurfaceUnsupported, error.SurfaceLost => error.CannotPresent,
+        };
+        defer surface_functions.vkDestroySurfaceKHR(self.instance.?, surface, null);
+        var supported: vk.Bool32 = 0;
+        const asked = surface_functions.vkGetPhysicalDeviceSurfaceSupportKHR(self.physical_device.?, self.queue_family, surface, &supported);
+        if (asked.succeeded() and supported != 0) return;
+        self.message.set("{s}'s queue family {d} does not present to this {t} window", .{ self.adapter_name[0..self.adapter_name_len], self.queue_family, window });
+        return error.CannotPresent;
+    }
+
+    fn makeQueueGuard(self: *Self, gpa: Allocator) Allocator.Error!void {
+        const guard = try gpa.create(SpinLock);
+        guard.* = .{};
+        self.queue_guard = guard;
+        self.queue_lock = .{ .context = guard, .lock = SpinLock.lock, .unlock = SpinLock.unlock };
     }
 
     fn startStep(made: DeviceError!void) zui_gpu.StartError!void {
@@ -391,7 +494,8 @@ pub const Vulkan = struct {
             self.message.set("{s} has no {s}", .{ name, missing });
             return error.DriverMissing;
         };
-        self.loader = .{ .library = library, .get_instance_proc_addr = get, .global = global };
+        self.loader = .{ .library = library, .get_instance_proc_addr = get };
+        self.global_functions = global;
         var version: u32 = 0;
         if (!global.vkEnumerateInstanceVersion(&version).succeeded() or version < required_version) {
             self.message.set("the Vulkan loader is {d}.{d}, and zui needs Vulkan 1.3", .{ vk.apiVersionMajor(version), vk.apiVersionMinor(version) });
@@ -420,7 +524,7 @@ pub const Vulkan = struct {
         };
         const application: vk.ApplicationInfo = .{ .pEngineName = "zui", .apiVersion = required_version };
         var instance: ?vk.Instance = null;
-        const result = loader.global.vkCreateInstance(&.{
+        const result = self.global_functions.vkCreateInstance(&.{
             .pApplicationInfo = &application,
             .enabledLayerCount = if (validated) layers.len else 0,
             .ppEnabledLayerNames = &layers,
@@ -457,7 +561,7 @@ pub const Vulkan = struct {
     fn offeredWindowExtensions(self: *Self) WindowExtensions {
         var extensions: [max_extensions]vk.ExtensionProperties = undefined;
         var count: u32 = extensions.len;
-        if (!self.loader.?.global.vkEnumerateInstanceExtensionProperties(null, &count, &extensions).succeeded()) return .{};
+        if (!self.global_functions.vkEnumerateInstanceExtensionProperties(null, &count, &extensions).succeeded()) return .{};
         const listed = extensions[0..count];
         return .{
             .surface = hasExtension(listed, surface_extension),
@@ -479,7 +583,7 @@ pub const Vulkan = struct {
     }
 
     fn hasValidationLayer(self: *Self) bool {
-        const global = &self.loader.?.global;
+        const global = &self.global_functions;
         var layers: [max_layers]vk.LayerProperties = undefined;
         var layer_count: u32 = layers.len;
         if (!global.vkEnumerateInstanceLayerProperties(&layer_count, &layers).succeeded()) return false;
@@ -556,17 +660,22 @@ pub const Vulkan = struct {
         }
         const chosen = best orelse return error.FeatureMissing;
         self.message = .{};
-        self.physical_device = chosen.device;
+        try self.describePhysicalDevice(chosen.device);
+    }
+
+    fn describePhysicalDevice(self: *Self, device: vk.PhysicalDevice) error{FeatureMissing}!void {
+        const functions = &self.instance_functions;
+        self.physical_device = device;
         var properties: vk.PhysicalDeviceProperties = undefined;
-        functions.vkGetPhysicalDeviceProperties(chosen.device, &properties);
+        functions.vkGetPhysicalDeviceProperties(device, &properties);
         const name = vk.nameOf(&properties.deviceName);
         @memcpy(self.adapter_name[0..name.len], name);
         self.adapter_name_len = name.len;
         self.largest_side = @min(properties.limits.maxImageDimension2D, max_texture_side);
-        functions.vkGetPhysicalDeviceMemoryProperties(chosen.device, &self.memory_properties);
+        functions.vkGetPhysicalDeviceMemoryProperties(device, &self.memory_properties);
         for (std.enums.values(TextureFormat)) |format| {
             var format_properties: vk.FormatProperties = undefined;
-            functions.vkGetPhysicalDeviceFormatProperties(chosen.device, vulkanFormat(format), &format_properties);
+            functions.vkGetPhysicalDeviceFormatProperties(device, vulkanFormat(format), &format_properties);
             const features = format_properties.optimalTilingFeatures;
             const copied = vk.format_feature.transfer_src | vk.format_feature.transfer_dst;
             const sampled = vk.format_feature.sampled_image | copied;
@@ -601,6 +710,13 @@ pub const Vulkan = struct {
         return null;
     }
 
+    fn hasGraphicsQueue(functions: *const vk.InstanceFunctions, device: vk.PhysicalDevice, family: u32, index: u32) bool {
+        var families: [max_queue_families]vk.QueueFamilyProperties = undefined;
+        var count: u32 = families.len;
+        functions.vkGetPhysicalDeviceQueueFamilyProperties(device, &count, &families);
+        return family < count and families[family].queueFlags & vk.queue_graphics_bit != 0 and index < families[family].queueCount;
+    }
+
     fn queueCount(functions: *const vk.InstanceFunctions, device: vk.PhysicalDevice, family: u32) u32 {
         var families: [max_queue_families]vk.QueueFamilyProperties = undefined;
         var count: u32 = families.len;
@@ -629,24 +745,46 @@ pub const Vulkan = struct {
         };
     }
 
-    fn makeDevice(self: *Self, gpa: Allocator, shares: bool) zui_gpu.StartError!void {
+    fn makeDevice(self: *Self, gpa: Allocator, shares: bool, priority: zui_gpu.QueuePriority) zui_gpu.StartError!void {
         const physical_device = self.physical_device.?;
         const presents = self.surface_functions != null and try self.deviceOffers(gpa, physical_device, swapchain_extension);
-        const device_extensions = [_][*:0]const u8{swapchain_extension};
+        const takes_priority = priority == .high and try self.deviceOffers(gpa, physical_device, global_priority_extension);
+        self.reports_memory_budget = try self.deviceOffers(gpa, physical_device, memory_budget_extension);
+        const wanted = [_]struct { bool, [*:0]const u8 }{
+            .{ presents, swapchain_extension },
+            .{ takes_priority, global_priority_extension },
+            .{ self.reports_memory_budget, memory_budget_extension },
+        };
+        var extensions: [wanted.len][*:0]const u8 = undefined;
+        var extension_count: u32 = 0;
+        for (wanted) |extension| if (extension[0]) {
+            extensions[extension_count] = extension[1];
+            extension_count += 1;
+        };
         const family = graphicsQueueFamily(&self.instance_functions, physical_device).?;
         var vulkan13: vk.PhysicalDeviceVulkan13Features = .{ .synchronization2 = 1, .dynamicRendering = 1 };
         var vulkan12: vk.PhysicalDeviceVulkan12Features = .{ .pNext = &vulkan13, .timelineSemaphore = 1 };
         const has_producer_queue = shares and queueCount(&self.instance_functions, physical_device, family) > 1;
         const own_and_producer_priorities = [_]f32{ 1, 0.5 };
-        const queues = [_]vk.DeviceQueueCreateInfo{.{ .queueFamilyIndex = family, .queueCount = if (has_producer_queue) 2 else 1, .pQueuePriorities = &own_and_producer_priorities }};
+        const high_priority: vk.DeviceQueueGlobalPriorityCreateInfo = .{ .globalPriority = .high };
+        var queues = [_]vk.DeviceQueueCreateInfo{.{ .pNext = if (takes_priority) &high_priority else null, .queueFamilyIndex = family, .queueCount = if (has_producer_queue) 2 else 1, .pQueuePriorities = &own_and_producer_priorities }};
         var device: ?vk.Device = null;
-        const result = self.instance_functions.vkCreateDevice(physical_device, &.{
+        const device_info: vk.DeviceCreateInfo = .{
             .pNext = &vulkan12,
             .queueCreateInfoCount = queues.len,
             .pQueueCreateInfos = &queues,
-            .enabledExtensionCount = if (presents) device_extensions.len else 0,
-            .ppEnabledExtensionNames = &device_extensions,
-        }, null, &device);
+            .enabledExtensionCount = extension_count,
+            .ppEnabledExtensionNames = &extensions,
+        };
+        var result = self.instance_functions.vkCreateDevice(physical_device, &device_info, null, &device);
+        if (takes_priority) {
+            if (result.succeeded()) {
+                self.queue_priority = .high;
+            } else {
+                queues[0].pNext = null;
+                result = self.instance_functions.vkCreateDevice(physical_device, &device_info, null, &device);
+            }
+        }
         if (!result.succeeded()) {
             if (result.isOutOfMemory()) return error.OutOfMemory;
             self.message.set("{s} made no device ({f})", .{ self.adapter_name[0..self.adapter_name_len], result });
@@ -670,13 +808,9 @@ pub const Vulkan = struct {
         if (has_producer_queue) {
             self.functions.vkGetDeviceQueue(device.?, family, 1, &self.producer_queue);
         } else if (shares) {
-            self.queue_guard = try gpa.create(SpinLock);
-            self.queue_guard.?.* = .{};
+            try self.makeQueueGuard(gpa);
             self.producer_queue = queue;
         }
-        try startStep(self.check(self.functions.vkCreateSemaphore(device.?, &.{
-            .pNext = &vk.SemaphoreTypeCreateInfo{ .semaphoreType = .timeline },
-        }, null, &self.timeline), "making the timeline semaphore"));
     }
 
     /// On the heap: a device may offer more extensions than `max_extensions`.
@@ -750,9 +884,9 @@ pub const Vulkan = struct {
     }
 
     fn makeMappedBuffer(self: *Self, size: u64, usage: vk.Flags, required: vk.Flags, preferred: vk.Flags) DeviceError!MappedBuffer {
-        const allocation = try self.makeBuffer(size, usage, required, preferred);
+        const allocation = try self.makeBuffer(size, usage, required, preferred, .staging_bytes);
         var bytes: ?*anyopaque = null;
-        self.check(self.functions.vkMapMemory(self.device.?, allocation.memory, 0, size, 0, &bytes), "mapping a staging buffer") catch |err| {
+        self.check(self.functions.vkMapMemory(self.device.?, allocation.allocation.memory, 0, size, 0, &bytes), "mapping a staging buffer") catch |err| {
             self.destroyBuffer(allocation);
             return err;
         };
@@ -760,8 +894,8 @@ pub const Vulkan = struct {
     }
 
     fn makeUnboundResources(self: *Self) DeviceError!void {
-        self.unbound_texture = try self.makeImage(.{ 1, 1 }, .rgba8_unorm, vk.image_usage.sampled | vk.image_usage.transfer_dst);
-        self.unbound_uniforms = try self.makeBuffer(zui_gpu.max_uniform_range, vk.buffer_usage.uniform_buffer | vk.buffer_usage.transfer_dst, vk.memory_property.device_local, 0);
+        self.unbound_texture = try self.makeImage(.{ 1, 1 }, .rgba8_unorm, vk.image_usage.sampled | vk.image_usage.transfer_dst, .textures);
+        self.unbound_uniforms = try self.makeBuffer(zui_gpu.max_uniform_range, vk.buffer_usage.uniform_buffer | vk.buffer_usage.transfer_dst, vk.memory_property.device_local, 0, .buffers);
         const command_buffer = try self.record();
         const image = &self.unbound_texture.?;
         var barriers: Barriers = .{ .backend = self, .command_buffer = command_buffer };
@@ -780,12 +914,13 @@ pub const Vulkan = struct {
         self.release();
     }
 
-    /// Keeps `message`, so a failed start says why; a second release does
-    /// nothing.
+    /// Keeps why a failed start failed; a second release does nothing.
     fn release(self: *Self) void {
         defer {
             const message = self.message;
-            self.* = .{ .message = message };
+            const missing = self.missing;
+            const over_budget = self.memory.over_budget;
+            self.* = .{ .message = message, .missing = missing, .memory = .{ .over_budget = over_budget } };
         }
         const gpa = self.gpa orelse return;
         if (self.device) |device| {
@@ -819,16 +954,16 @@ pub const Vulkan = struct {
                 if (frame.command_pool != .null_handle) functions.vkDestroyCommandPool(device, frame.command_pool, null);
             }
             if (self.timeline != .null_handle) functions.vkDestroySemaphore(device, self.timeline, null);
-            functions.vkDestroyDevice(device, null);
+            if (!self.is_adopted) functions.vkDestroyDevice(device, null);
         }
         if (self.instance) |instance| {
             if (self.debug_utils) |debug_utils| {
                 if (self.messenger != .null_handle) debug_utils.vkDestroyDebugUtilsMessengerEXT(instance, self.messenger, null);
             }
-            self.instance_functions.vkDestroyInstance(instance, null);
+            if (!self.is_adopted) self.instance_functions.vkDestroyInstance(instance, null);
         }
         if (Library != void) {
-            if (self.loader) |*loader| loader.library.close();
+            if (self.loader) |*loader| if (loader.library) |*library| library.close();
         }
         if (self.validation_log) |log| gpa.destroy(log);
         self.textures.deinit(gpa);
@@ -882,7 +1017,24 @@ pub const Vulkan = struct {
             .output_formats = output_formats,
             .read_back = true,
             .sharing = if (self.producer_queue != null) .initOne(.within_device) else .initEmpty(),
+            .queue_priority = self.queue_priority,
+            .device_memory_bytes = self.memory_bytes_at_start,
         };
+    }
+
+    pub fn zuiDeviceReport(self: *Self) zui_gpu.DeviceReport {
+        if (self.reports_memory_budget and self.device_state == .running and self.memory.takeReading(zui_gpu.monotonicMilliseconds())) {
+            var budget: vk.PhysicalDeviceMemoryBudgetPropertiesEXT = .{};
+            var properties: vk.PhysicalDeviceMemoryProperties2 = .{ .pNext = &budget };
+            self.instance_functions.vkGetPhysicalDeviceMemoryProperties2(self.physical_device.?, &properties);
+            const heaps = properties.memoryProperties.memoryHeaps[0..properties.memoryProperties.memoryHeapCount];
+            var device_local_budget: u64 = 0;
+            for (heaps, budget.heapBudget[0..heaps.len]) |heap, heap_budget| {
+                if (heap.flags & vk.memory_heap_device_local_bit != 0) device_local_budget += heap_budget;
+            }
+            self.memory.system_budget_bytes = device_local_budget;
+        }
+        return .{ .missing = self.missing, .over_budget = self.memory.over_budget, .memory = self.memory.report() };
     }
 
     pub fn zuiCreateFence(self: *Self, fence: zui_gpu.Fence) zui_gpu.ResourceError!void {
@@ -919,7 +1071,7 @@ pub const Vulkan = struct {
             .device = @intFromPtr(self.device.?),
             .queue_family = self.queue_family,
             .queue = @intFromPtr(self.producer_queue.?),
-            .queue_lock = if (self.queue_guard) |guard| .{ .context = guard, .lock = SpinLock.lock, .unlock = SpinLock.unlock } else null,
+            .queue_lock = self.queue_lock,
         } };
     }
 
@@ -955,11 +1107,11 @@ pub const Vulkan = struct {
     }
 
     fn lockQueue(self: *Self) void {
-        if (self.queue_guard) |guard| SpinLock.lock(guard);
+        if (self.queue_lock) |queue_lock| queue_lock.lock(queue_lock.context);
     }
 
     fn unlockQueue(self: *Self) void {
-        if (self.queue_guard) |guard| SpinLock.unlock(guard);
+        if (self.queue_lock) |queue_lock| queue_lock.unlock(queue_lock.context);
     }
 
     pub fn zuiCreatePipeline(self: *Self, pipeline: Pipeline, description: *const zui_gpu.PipelineDescription) zui_gpu.PipelineError!void {
@@ -1044,7 +1196,7 @@ pub const Vulkan = struct {
         var usage: vk.Flags = vk.image_usage.transfer_src | vk.image_usage.transfer_dst;
         if (description.uses.contains(.sampled)) usage |= vk.image_usage.sampled;
         if (description.uses.contains(.render_target) or description.uses.contains(.drawn_into)) usage |= vk.image_usage.color_attachment;
-        const state = self.makeImage(description.size, description.format, usage) catch |err| return switch (err) {
+        const state = self.makeImage(description.size, description.format, usage, .textures) catch |err| return switch (err) {
             error.OutOfMemory => error.OutOfMemory,
             error.DeviceLost => error.DeviceLost,
             error.Refused => error.Unsupported,
@@ -1117,7 +1269,7 @@ pub const Vulkan = struct {
             .instances => .{ description.size, vk.buffer_usage.vertex_buffer },
             .uniforms => .{ std.mem.alignForward(u64, description.size, zui_gpu.uniform_alignment) + zui_gpu.max_uniform_range, vk.buffer_usage.uniform_buffer },
         };
-        const allocation = self.makeBuffer(size, usage | vk.buffer_usage.transfer_dst, vk.memory_property.device_local, 0) catch |err| return switch (err) {
+        const allocation = self.makeBuffer(size, usage | vk.buffer_usage.transfer_dst, vk.memory_property.device_local, 0, .buffers) catch |err| return switch (err) {
             error.OutOfMemory => error.OutOfMemory,
             error.DeviceLost => error.DeviceLost,
             error.Refused => error.Unsupported,
@@ -1182,7 +1334,7 @@ pub const Vulkan = struct {
             self.message.set("a swapchain of {d} × {d} in {t} is past what the device draws into", .{ description.size[0], description.size[1], format });
             return error.SurfaceUnsupported;
         }
-        return swapchainStep(self.makeImage(description.size, format, vk.image_usage.color_attachment | vk.image_usage.transfer_src | vk.image_usage.transfer_dst));
+        return swapchainStep(self.makeImage(description.size, format, vk.image_usage.color_attachment | vk.image_usage.transfer_src | vk.image_usage.transfer_dst, .swapchains));
     }
 
     fn swapchainStep(made: anytype) zui_gpu.SwapchainError!@typeInfo(@TypeOf(made)).error_union.payload {
@@ -1335,13 +1487,17 @@ pub const Vulkan = struct {
             return error.SurfaceUnsupported;
         }
         try self.surfaceCheck(listed, "listing a window's images");
-        for (images[0..listed_count], window.images[0..listed_count]) |image, *state| state.* = .{ .image = image, .memory = .null_handle, .view = .null_handle };
+        for (images[0..listed_count], window.images[0..listed_count]) |image, *state| state.* = .{ .image = image, .view = .null_handle };
     }
 
     fn choosePresentMode(self: *Self, surface: vk.SurfaceKHR) zui_gpu.SwapchainError!vk.PresentModeKHR {
         var modes: [max_present_modes]vk.PresentModeKHR = undefined;
         var count: u32 = modes.len;
         try self.surfaceCheck(self.surface_functions.?.vkGetPhysicalDeviceSurfacePresentModesKHR(self.physical_device.?, surface, &count, &modes), "listing a window's present modes");
+        // NVIDIA's Windows driver waits for every queue of the device, the
+        // program's too, at a mailbox swapchain's resize, or its present to
+        // a hidden window, and at neither with fifo.
+        if (is_windows and self.is_adopted) return .fifo;
         // The host's frame clock paces presents, so mailbox, which never
         // blocks, wins.
         return if (std.mem.indexOfScalar(vk.PresentModeKHR, modes[0..count], .mailbox) != null) .mailbox else .fifo;
@@ -1403,10 +1559,11 @@ pub const Vulkan = struct {
 
     fn recordCopyIntoWindow(self: *Self, held: *SwapchainObject, window: *WindowSwapchain) error{DeviceLost}!*ImageState {
         const acquired = &window.acquired.?;
-        try self.waitInNextSubmit(acquired);
+        try self.waitInNextSubmit(window);
         const command_buffer = try self.record();
         const destination = &window.images[acquired.index];
         const use = self.nextSignalValue();
+        window.last_use = use;
         var barriers: Barriers = .{ .backend = self, .command_buffer = command_buffer };
         barriers.transition(&held.drawn_image, .transfer_src_optimal, use);
         barriers.transition(destination, .transfer_dst_optimal, use);
@@ -1423,28 +1580,24 @@ pub const Vulkan = struct {
         return destination;
     }
 
-    fn waitInNextSubmit(self: *Self, acquired: *AcquiredImage) error{DeviceLost}!void {
+    fn waitInNextSubmit(self: *Self, window: *WindowSwapchain) error{DeviceLost}!void {
+        const acquired = &window.acquired.?;
         if (acquired.waited) return;
         if (self.pending_acquire_count == self.pending_acquires.len) try self.submit();
         _ = try self.record();
         self.pending_acquires[self.pending_acquire_count] = acquired.semaphore;
         self.pending_acquire_count += 1;
         acquired.waited = true;
+        window.last_use = self.nextSignalValue();
     }
 
     /// Leaves no image acquired and no execute or present using the
     /// window's images, so its swapchain may be made again or destroyed.
     fn settleWindow(self: *Self, window: *WindowSwapchain) error{DeviceLost}!void {
-        if (window.acquired) |*acquired| try self.waitInNextSubmit(acquired);
+        if (window.acquired != null) try self.waitInNextSubmit(window);
         window.acquired = null;
-        if (self.recording != null) try self.submit();
-        try self.waitFor(self.last_signaled);
-        // A present signals nothing the timeline sees, so only the queue's
-        // idling tells that its wait on `presentable` has finished.
-        self.lockQueue();
-        const idled = self.functions.vkQueueWaitIdle(self.queue.?);
-        self.unlockQueue();
-        try self.lostOnFailure(idled, "waiting for a window's presents");
+        if (window.last_use > self.last_signaled) try self.submit();
+        try self.waitFor(window.last_use);
     }
 
     fn destroyWindowSwapchain(self: *Self, window: *WindowSwapchain) void {
@@ -1512,7 +1665,9 @@ pub const Vulkan = struct {
             .pSwapchains = (&window.swapchain)[0..1],
             .pImageIndices = (&index)[0..1],
         });
+        const marked = if (result == .error_device_lost) result else self.signalAfterPresent(window);
         self.unlockQueue();
+        try self.lostOnFailure(marked, "signalling after a present");
         switch (result) {
             .success, .suboptimal_khr => {},
             .error_out_of_date_khr => {
@@ -1530,6 +1685,21 @@ pub const Vulkan = struct {
             },
             else => return self.lose("presenting a window's image", result),
         }
+    }
+
+    /// A present signals nothing itself, and waits for `presentable` even
+    /// when it is refused, so a submit after it on the same queue tells when
+    /// that wait is over.
+    fn signalAfterPresent(self: *Self, window: *WindowSwapchain) vk.Result {
+        const value = self.nextSignalValue();
+        const signals = [1]vk.SemaphoreSubmitInfo{.{ .semaphore = self.timeline, .value = value, .stageMask = vk.pipeline_stage_2.all_commands }};
+        const submits = [1]vk.SubmitInfo2{.{ .commandBufferInfoCount = 0, .pCommandBufferInfos = &.{}, .signalSemaphoreInfoCount = signals.len, .pSignalSemaphoreInfos = &signals }};
+        const result = self.functions.vkQueueSubmit2(self.queue.?, submits.len, &submits, .null_handle);
+        if (result.succeeded()) {
+            self.last_signaled = value;
+            window.last_use = value;
+        }
+        return result;
     }
 
     /// How many times the swapchain was presented.
@@ -1814,17 +1984,21 @@ pub const Vulkan = struct {
     fn retire(self: *Self, retired: Retired) void {
         const finished = self.device_state != .running or (self.completedValue() catch std.math.maxInt(u64)) >= retired.last_use;
         if (finished) return self.destroyRetired(retired);
-        if (self.retired_count == self.retired.len) self.drainRetired();
+        if (self.retired_count == self.retired.len) self.makeRoomInRetired();
         if (self.device_state != .running) return self.destroyRetired(retired);
         self.retired[self.retired_count] = retired;
         self.retired_count += 1;
     }
 
-    fn drainRetired(self: *Self) void {
-        if (self.recording != null) self.submit() catch {};
-        if (self.device_state == .running) self.waitFor(self.last_signaled) catch {};
-        for (self.retired[0..self.retired_count]) |retired| self.destroyRetired(retired);
-        self.retired_count = 0;
+    /// Waits for the oldest only where none has finished.
+    fn makeRoomInRetired(self: *Self) void {
+        self.destroyFinishedRetired();
+        if (self.retired_count < self.retired.len) return;
+        var oldest: u64 = std.math.maxInt(u64);
+        for (self.retired) |retired| oldest = @min(oldest, retired.last_use);
+        if (oldest > self.last_signaled) self.submit() catch return;
+        self.waitFor(oldest) catch return;
+        self.destroyFinishedRetired();
     }
 
     fn destroyFinishedRetired(self: *Self) void {
@@ -1847,7 +2021,7 @@ pub const Vulkan = struct {
         if (retired.semaphore != .null_handle) self.functions.vkDestroySemaphore(self.device.?, retired.semaphore, null);
     }
 
-    fn makeImage(self: *Self, size: [2]u32, format: TextureFormat, usage: vk.Flags) DeviceError!ImageState {
+    fn makeImage(self: *Self, size: [2]u32, format: TextureFormat, usage: vk.Flags, capacity: zui_gpu.Capacity) DeviceError!ImageState {
         const device = self.device.?;
         const functions = &self.functions;
         var image: vk.Image = .null_handle;
@@ -1859,22 +2033,22 @@ pub const Vulkan = struct {
         errdefer functions.vkDestroyImage(device, image, null);
         var requirements: vk.MemoryRequirements = undefined;
         functions.vkGetImageMemoryRequirements(device, image, &requirements);
-        const memory = try self.allocateMemory(requirements, vk.memory_property.device_local, 0);
-        errdefer functions.vkFreeMemory(device, memory, null);
-        try self.check(functions.vkBindImageMemory(device, image, memory, 0), "binding an image's memory");
+        const allocation = try self.allocateMemory(requirements, vk.memory_property.device_local, 0, capacity);
+        errdefer self.freeMemory(allocation);
+        try self.check(functions.vkBindImageMemory(device, image, allocation.memory, 0), "binding an image's memory");
         var view: vk.ImageView = .null_handle;
         try self.check(functions.vkCreateImageView(device, &.{ .image = image, .format = vulkanFormat(format) }, null, &view), "making an image's view");
-        return .{ .image = image, .memory = memory, .view = view };
+        return .{ .image = image, .allocation = allocation, .view = view };
     }
 
     fn destroyImage(self: *Self, state: ImageState) void {
         const device = self.device.?;
         self.functions.vkDestroyImageView(device, state.view, null);
         self.functions.vkDestroyImage(device, state.image, null);
-        self.functions.vkFreeMemory(device, state.memory, null);
+        self.freeMemory(state.allocation);
     }
 
-    fn makeBuffer(self: *Self, size: u64, usage: vk.Flags, required: vk.Flags, preferred: vk.Flags) DeviceError!BufferMemory {
+    fn makeBuffer(self: *Self, size: u64, usage: vk.Flags, required: vk.Flags, preferred: vk.Flags, capacity: zui_gpu.Capacity) DeviceError!BufferMemory {
         const device = self.device.?;
         const functions = &self.functions;
         var buffer: vk.Buffer = .null_handle;
@@ -1882,25 +2056,35 @@ pub const Vulkan = struct {
         errdefer functions.vkDestroyBuffer(device, buffer, null);
         var requirements: vk.MemoryRequirements = undefined;
         functions.vkGetBufferMemoryRequirements(device, buffer, &requirements);
-        const memory = try self.allocateMemory(requirements, required, preferred);
-        errdefer functions.vkFreeMemory(device, memory, null);
-        try self.check(functions.vkBindBufferMemory(device, buffer, memory, 0), "binding a buffer's memory");
-        return .{ .buffer = buffer, .memory = memory };
+        const allocation = try self.allocateMemory(requirements, required, preferred, capacity);
+        errdefer self.freeMemory(allocation);
+        try self.check(functions.vkBindBufferMemory(device, buffer, allocation.memory, 0), "binding a buffer's memory");
+        return .{ .buffer = buffer, .allocation = allocation };
     }
 
     fn destroyBuffer(self: *Self, allocation: BufferMemory) void {
         self.functions.vkDestroyBuffer(self.device.?, allocation.buffer, null);
-        self.functions.vkFreeMemory(self.device.?, allocation.memory, null);
+        self.freeMemory(allocation.allocation);
     }
 
-    fn allocateMemory(self: *Self, requirements: vk.MemoryRequirements, required: vk.Flags, preferred: vk.Flags) DeviceError!vk.DeviceMemory {
+    fn freeMemory(self: *Self, allocation: Allocation) void {
+        self.functions.vkFreeMemory(self.device.?, allocation.memory, null);
+        self.memory.give(allocation.size);
+    }
+
+    fn allocateMemory(self: *Self, requirements: vk.MemoryRequirements, required: vk.Flags, preferred: vk.Flags, capacity: zui_gpu.Capacity) DeviceError!Allocation {
         const type_index = self.memoryType(requirements.memoryTypeBits, required | preferred) orelse self.memoryType(requirements.memoryTypeBits, required) orelse {
             self.message.set("the device has no memory of the properties 0x{x} for a resource", .{required});
             return error.Refused;
         };
+        self.memory.take(requirements.size, capacity) catch |err| {
+            self.message.set("{d} bytes more for {t} would pass the budget of {d}", .{ requirements.size, capacity, self.memory.limit_bytes.? });
+            return err;
+        };
+        errdefer self.memory.give(requirements.size);
         var memory: vk.DeviceMemory = .null_handle;
         try self.check(self.functions.vkAllocateMemory(self.device.?, &.{ .allocationSize = requirements.size, .memoryTypeIndex = type_index }, null, &memory), "allocating memory");
-        return memory;
+        return .{ .memory = memory, .size = requirements.size };
     }
 
     fn memoryType(self: *const Self, allowed: u32, properties: vk.Flags) ?u32 {
@@ -2011,6 +2195,41 @@ pub fn loadFunctions(comptime Table: type, comptime Handle: type, get: anytype, 
         @field(table, field.name) = @ptrCast(@alignCast(found));
     }
     return table;
+}
+
+fn objectAt(comptime Object: type, address: u64) Object {
+    return @ptrFromInt(@as(usize, @intCast(address)));
+}
+
+/// `features` is the address of a `VkPhysicalDeviceFeatures2` chain, which
+/// enables a feature in its version's structure or in one of its own.
+fn missingEnabledFeature(features: u64) ?[]const u8 {
+    var has_timeline_semaphore = false;
+    var has_synchronization2 = false;
+    var has_dynamic_rendering = false;
+    var next: ?*const vk.BaseInStructure = @ptrFromInt(@as(usize, @intCast(features)));
+    while (next) |structure| : (next = structure.pNext) switch (structure.sType) {
+        .physical_device_vulkan_1_2_features => has_timeline_semaphore = @as(*const vk.PhysicalDeviceVulkan12Features, @ptrCast(structure)).timelineSemaphore != 0,
+        .physical_device_vulkan_1_3_features => {
+            const vulkan13: *const vk.PhysicalDeviceVulkan13Features = @ptrCast(structure);
+            has_synchronization2 = vulkan13.synchronization2 != 0;
+            has_dynamic_rendering = vulkan13.dynamicRendering != 0;
+        },
+        .physical_device_timeline_semaphore_features => has_timeline_semaphore = @as(*const vk.SingleFeature, @ptrCast(structure)).enabled != 0,
+        .physical_device_synchronization_2_features => has_synchronization2 = @as(*const vk.SingleFeature, @ptrCast(structure)).enabled != 0,
+        .physical_device_dynamic_rendering_features => has_dynamic_rendering = @as(*const vk.SingleFeature, @ptrCast(structure)).enabled != 0,
+        else => {},
+    };
+    if (!has_timeline_semaphore) return "timelineSemaphore";
+    if (!has_synchronization2) return "synchronization2";
+    if (!has_dynamic_rendering) return "dynamicRendering";
+    return null;
+}
+
+fn isEnabled(extensions: []const [*:0]const u8, name: []const u8) bool {
+    return for (extensions) |extension| {
+        if (std.mem.eql(u8, std.mem.span(extension), name)) break true;
+    } else false;
 }
 
 fn hasExtension(extensions: []const vk.ExtensionProperties, name: []const u8) bool {

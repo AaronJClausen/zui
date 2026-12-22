@@ -4,6 +4,7 @@ const zui_gpu = @import("zui_gpu");
 const zui_draw = @import("zui_draw");
 const test_support = @import("zui_gpu_test_support");
 const Vulkan = @import("vulkan.zig").Vulkan;
+const ProgramDevice = @import("program_device.zig").ProgramDevice;
 
 const testing = std.testing;
 const pipelines = zui_gpu.pipelines;
@@ -102,6 +103,114 @@ test "a swapchain for a window Vulkan does not present to is refused with a reas
     try backend.zuiPresent(swapchain);
     try testing.expectEqual(1, backend.presentedCount(swapchain));
     backend.zuiDestroySwapchain(swapchain);
+}
+
+test "a program's device is drawn on, reports its memory, and is left to the program" {
+    var program: ProgramDevice = .{};
+    try program.init(testing.io, .{});
+    defer program.deinit();
+    var backend: Vulkan = .{};
+    try backend.zuiStart(testing.allocator, &.{ .capacities = capacities, .adopt = program.adopted(), .sharing = .initOne(.within_device) });
+    const capabilities = backend.zuiCapabilities();
+    try testing.expect(capabilities.adapter.len != 0);
+    try testing.expectEqual(zui_gpu.QueuePriority.normal, capabilities.queue_priority);
+    try testing.expect(capabilities.device_memory_bytes > capacities.staging_bytes);
+    try testing.expect(backend.zuiNativeDevice().vulkan.queue_lock != null);
+    try backend.zuiCreateSwapchain(@enumFromInt(0), offscreen, .of(offscreen));
+    try testing.expect(backend.zuiDeviceReport().memory.held_bytes > capabilities.device_memory_bytes);
+    try testing.expectEqual(null, backend.zuiDeviceReport().memory.system_budget_bytes);
+    try backend.zuiExecute(&.{.{ .target = .{ .swapchain = @enumFromInt(0) }, .load = .{ .clear = .{ 1, 1, 1, 1 } } }});
+    var read: [4]u8 = undefined;
+    try backend.readSwapchain(@enumFromInt(0), .{ .width = 1, .height = 1 }, &read);
+    try testing.expectEqual([4]u8{ 255, 255, 255, 255 }, read);
+    backend.zuiStop();
+    const other_work = program.otherWork();
+    try other_work.start(other_work.context);
+    try testing.expect(other_work.isRunning(other_work.context));
+}
+
+test "the program's queue lock is held around each submission, and given to producers" {
+    var program: ProgramDevice = .{};
+    try program.init(testing.io, .{});
+    defer program.deinit();
+    const Counting = struct {
+        held: bool = false,
+        taken: u32 = 0,
+
+        fn lock(context: *anyopaque) void {
+            const self: *@This() = @ptrCast(@alignCast(context));
+            std.debug.assert(!self.held);
+            self.held = true;
+            self.taken += 1;
+        }
+
+        fn unlock(context: *anyopaque) void {
+            const self: *@This() = @ptrCast(@alignCast(context));
+            self.held = false;
+        }
+    };
+    var counting: Counting = .{};
+    var given = program.adopted();
+    given.vulkan.queue_lock = .{ .context = &counting, .lock = Counting.lock, .unlock = Counting.unlock };
+    var backend: Vulkan = .{};
+    try backend.zuiStart(testing.allocator, &.{ .capacities = capacities, .adopt = given, .sharing = .initOne(.within_device) });
+    defer backend.zuiStop();
+    try testing.expectEqual(@as(*anyopaque, &counting), backend.zuiNativeDevice().vulkan.queue_lock.?.context);
+    try backend.zuiCreateSwapchain(@enumFromInt(0), offscreen, .of(offscreen));
+    const before = counting.taken;
+    try backend.zuiExecute(&.{.{ .target = .{ .swapchain = @enumFromInt(0) }, .load = .{ .clear = @splat(1) } }});
+    try testing.expectEqual(before + 1, counting.taken);
+    try testing.expect(!counting.held);
+}
+
+test "a program's device made without a feature zui needs is refused, naming it" {
+    const cases = [_]struct { ProgramDevice.Options, []const u8 }{
+        .{ .{ .timeline_semaphore = false }, "timelineSemaphore" },
+        .{ .{ .synchronization2 = false }, "synchronization2" },
+        .{ .{ .dynamic_rendering = false }, "dynamicRendering" },
+    };
+    for (cases) |case| {
+        const options, const missing = case;
+        var program: ProgramDevice = .{};
+        try program.init(testing.io, options);
+        defer program.deinit();
+        var gpu: zui_gpu.Gpu(.{Vulkan}) = .{};
+        try testing.expectError(error.NoBackendStarted, gpu.start(testing.allocator, .{ .start = .{ .adopt = program.adopted() } }));
+        try testing.expectEqual(zui_gpu.Outcome{ .failed = error.FeatureMissing }, gpu.report().attempts[0].outcome);
+        try testing.expectEqualStrings(missing, gpu.diagnostics.missing.?);
+    }
+    var program: ProgramDevice = .{};
+    try program.init(testing.io, .{});
+    defer program.deinit();
+    var given = program.adopted();
+    given.vulkan.api_version = @import("vk.zig").makeApiVersion(1, 2, 0);
+    var backend: Vulkan = .{};
+    try testing.expectError(error.FeatureMissing, backend.zuiStart(testing.allocator, &.{ .adopt = given }));
+    try testing.expectEqualStrings("VK_API_VERSION_1_3", backend.zuiDeviceReport().missing.?);
+}
+
+test "a memory budget bounds the start and each texture, naming what did not fit" {
+    try skipWithoutAdapter();
+    var backend: Vulkan = .{};
+    try testing.expectError(error.OutOfMemory, backend.zuiStart(testing.allocator, &.{ .capacities = capacities, .memory_budget_bytes = capacities.staging_bytes }));
+    try testing.expectEqual(zui_gpu.Capacity.staging_bytes, backend.zuiDeviceReport().over_budget);
+    try backend.zuiStart(testing.allocator, &.{ .capacities = capacities });
+    const at_start = backend.zuiCapabilities().device_memory_bytes;
+    std.debug.print("Vulkan's own queue is of {t} priority, and the system's budget {?d} bytes\n", .{ backend.zuiCapabilities().queue_priority, backend.zuiDeviceReport().memory.system_budget_bytes });
+    backend.zuiStop();
+    const texture_bytes = 4 << 20;
+    try backend.zuiStart(testing.allocator, &.{ .capacities = capacities, .memory_budget_bytes = at_start + texture_bytes });
+    defer backend.zuiStop();
+    const description: zui_gpu.TextureDescription = .{ .size = .{ 512, 512 }, .format = .rgba8_unorm, .uses = .initOne(.sampled) };
+    var made: u32 = 0;
+    while (made < capacities.textures) : (made += 1) backend.zuiCreateTexture(@enumFromInt(made), description) catch |err| {
+        try testing.expectEqual(error.OutOfMemory, err);
+        break;
+    };
+    try testing.expect(made > 0 and made < capacities.textures);
+    try testing.expectEqual(zui_gpu.Capacity.textures, backend.zuiDeviceReport().over_budget);
+    backend.zuiDestroyTexture(@enumFromInt(0));
+    try backend.zuiCreateTexture(@enumFromInt(0), description);
 }
 
 test "a backend without validation starts" {

@@ -51,6 +51,39 @@ and devices that all fall short are `error.FeatureMissing`,
 BSDs and Windows the module compiles and `zuiStart` returns
 `error.DriverMissing`.
 
+## On a program's device
+
+```zig
+const device: zui.AdoptedDevice = .{ .vulkan = .{
+    .get_instance_proc_addr = @intFromPtr(getInstanceProcAddr),
+    .instance = @intFromPtr(instance),
+    .physical_device = @intFromPtr(physical_device),
+    .device = @intFromPtr(vulkan_device),
+    .api_version = vk.API_VERSION_1_3,
+    .queue_family = graphics_family,
+    .queue_index = 1, // the program keeps queue 0
+    .extensions = &.{"VK_KHR_swapchain"},
+    .features = @intFromPtr(&enabled_features), // the VkPhysicalDeviceFeatures2 the device was made with
+} };
+try gpu.start(gpa, .{ .start = .{ .adopt = device, .surface = surface }, .pipelines = &drawing_pipelines });
+```
+
+The backend opens no loader, and `zuiStop` destroys only what it made.
+`zuiStart` checks the version, the three features, in Vulkan 1.2's and
+1.3's structures or in each feature's own, and, for a window,
+`VK_KHR_swapchain` and the window's surface extension; what is missing
+is `error.FeatureMissing`, named in `zuiDeviceReport().missing`. A queue
+that does not present to the window is `error.CannotPresent`. zui
+submits and presents to the one queue, under `queue_lock` where it is
+given. The program enables `VK_EXT_memory_budget` itself for the
+system's budget to be reported.
+
+A device zui makes asks for `VK_EXT_global_priority`'s `HIGH`; where the
+driver refuses it, as NVIDIA's does on Windows, the device is made again
+without it, and `Capabilities.queue_priority` is `normal`. Each
+allocation counts against `StartOptions.memory_budget_bytes`, and the
+budget `VK_EXT_memory_budget` gives is read at most once a second.
+
 ## What it draws
 
 Everything is reserved at `zuiStart`: one graphics queue and one
@@ -66,8 +99,7 @@ the same size; and a texture of transparent black and a range of zeros,
 at every slot and range a draw leaves unbound. Every texture and buffer
 has memory of its own, held in a table reserved at start, and is
 destroyed once the last execute that uses it has finished, so nothing
-waits for the queue to empty outside `zuiStop` but a window's swapchain
-resized or destroyed.
+waits for the queue to empty outside `zuiStop`.
 
 A write is copied into the current frame's upload region and recorded as
 a copy, which runs before the next execute's passes; a write past the
@@ -128,8 +160,11 @@ does not offer it. A transparent swapchain's alpha is premultiplied, or
 inherited where that is what the window takes; a window that blends no
 alpha, such as an X11 window of a 24-bit visual, is presented opaque.
 Mailbox is chosen where the window offers it, and FIFO elsewhere, as the
-host's frame clock paces presents. The window's size sets the
-swapchain's where it has one (X11); on Wayland, the size given does.
+host's frame clock paces presents. On a program's device a Win32 window
+is presented to with FIFO, since NVIDIA's driver waits for every queue
+of the device, the program's among them, when it makes a mailbox
+swapchain again. The window's size sets the swapchain's where it has one
+(X11); on Wayland, the size given does.
 
 The first pass that targets a window's swapchain acquires its next
 image, which the submit that copies into it waits for, and the present
@@ -142,9 +177,10 @@ image out of date, or not given within 5 s, leaves the swapchain
 `error.SurfaceLost`; neither presents, and a suboptimal one presents.
 NVIDIA's driver reports a destroyed Win32 window as out of date, so an
 image out of date is taken as lost where the surface's capabilities say
-the surface is. `zuiResizeSwapchain` and `zuiDestroySwapchain` wait for
-every execute that uses the window's images, and resizing makes the
-swapchain again from the one before it.
+the surface is. A present signals nothing itself, so an empty submit
+after it signals the timeline semaphore; `zuiResizeSwapchain` and
+`zuiDestroySwapchain` wait for the window's last such value, and
+resizing makes the swapchain again from the one before it.
 
 ## Limits
 
@@ -158,8 +194,7 @@ swapchain again from the one before it.
   `failureMessage()`; recovering from it is
   `19-present:04-loss-and-resize`'s.
 - A content stream's producer in another process (SPEC.md §16.9) waits
-  for `28-embed:03-across-processes`, and adopting a program's device
-  (SPEC.md §16.10) for `31-compute:02-adopt-a-device`.
+  for `28-embed:03-across-processes`.
 - Every barrier covers every command before and after it, which is
   correct and not the narrowest.
 - The windows of `src/conformance.zig` repeat `gpu/gl/`'s; they should
@@ -171,8 +206,8 @@ Run from `gpu/vulkan/`:
 
 | Command | What it does |
 |---|---|
-| `zig build test` | with the validation layer where it is installed: the backend through `zui_gpu.expectGpuConforms` with the primitive pipeline of either color and an `offscreen` swapchain; `zui_gpu.Gpu` starting it, and skipping a backend before it that fails to start; a Cocoa window's swapchain refused with its reason, and an offscreen one drawn and read back; every pipeline of the drawing stage made, SPIR-V that is not SPIR-V refused; a write and a read wider than a frame's staging done in parts; the present pass copying an SDR scene exactly and decoding into scRGB, a backdrop blur of one color leaving it, the sheen material drawing; the layer reporting a producer's call on the producer's thread while the backend reads and clears its log; and every scene of the test card built by `zui_draw`, drawn, read back and compared with its approved image within SPEC.md §16.2's tolerance for each kind that drew a pixel. The tests that draw fail on any error the validation layer reports. Where no loader or device starts, they are skipped, saying why |
-| `zig build conformance` | the backend through `zui_gpu.expectGpuConforms` on a window's swapchain; every scene of the test card drawn into the window, read back before each present and compared with its approved image; a transparent window drawn and presented, and an scRGB one where the window offers it; a window's swapchain resized; and on Windows a window resized behind its swapchain's back, out of date until the swapchain is resized, then destroyed, lost. A Win32 window never shown on Windows; elsewhere Wayland, or X11 with `ZUI_HOST_BACKEND=x11`, in a window no one sees, through the client libraries opened at run time; skipped where there is no display server or no Vulkan device |
+| `zig build test` | with the validation layer where it is installed: the backend through `zui_gpu.expectGpuConforms` with the primitive pipeline of either color and an `offscreen` swapchain; `zui_gpu.Gpu` starting it, and skipping a backend before it that fails to start; a program's device drawn on under its queue lock and left to it, and one lacking the version or a feature refused by name; a memory budget kept; a Cocoa window's swapchain refused with its reason, and an offscreen one drawn and read back; every pipeline of the drawing stage made, SPIR-V that is not SPIR-V refused; a write and a read wider than a frame's staging done in parts; the present pass copying an SDR scene exactly and decoding into scRGB, a backdrop blur of one color leaving it, the sheen material drawing; the layer reporting a producer's call on the producer's thread while the backend reads and clears its log; and every scene of the test card built by `zui_draw`, drawn, read back and compared with its approved image within SPEC.md §16.2's tolerance for each kind that drew a pixel. The tests that draw fail on any error the validation layer reports. Where no loader or device starts, they are skipped, saying why |
+| `zig build conformance` | the backend through `zui_gpu.expectGpuConforms` on a window's swapchain, and again on a program's device while another of its queues copies for 1.5 s, which no call waits for; a program's device that cannot present refused; every scene of the test card drawn into the window, read back before each present and compared with its approved image; a transparent window drawn and presented, and an scRGB one where the window offers it; a window's swapchain resized; and on Windows a window resized behind its swapchain's back, out of date until the swapchain is resized, then destroyed, lost. A Win32 window never shown on Windows; elsewhere Wayland, or X11 with `ZUI_HOST_BACKEND=x11`, in a window no one sees, through the client libraries opened at run time; skipped where there is no display server or no Vulkan device |
 | `zig build check` | compiles the tests, the conformance among them on Linux and Windows; on macOS, where they would skip |
 | `zig build fmt` | formats the package |
 

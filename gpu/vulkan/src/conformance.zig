@@ -3,6 +3,7 @@ const builtin = @import("builtin");
 const zui = @import("zui");
 const zui_gpu = @import("zui_gpu");
 const Vulkan = @import("zui_gpu_vulkan").Vulkan;
+const ProgramDevice = @import("zui_gpu_vulkan").ProgramDevice;
 const test_card = @import("zui_gpu_test_card");
 const test_windows = @import("zui_gpu_test_windows");
 
@@ -17,6 +18,35 @@ test "Vulkan keeps the GPU contract on a window's swapchain" {
     const surface = window.surface(.sdr, false);
     try skipWithoutDevice(surface);
     try zui_gpu.expectGpuConforms(Vulkan, testing.allocator, .{ .pipeline = zui_gpu.pipelines.primitives(.{}), .surface = surface });
+}
+
+test "Vulkan keeps the GPU contract on a program's device, and waits for none of the work on its other queue" {
+    var window = try Window.open(test_card.card_size);
+    defer window.close();
+    var program: ProgramDevice = .{};
+    try program.init(testing.io, .{});
+    defer program.deinit();
+    try zui_gpu.expectGpuConforms(Vulkan, testing.allocator, .{ .pipeline = zui_gpu.pipelines.primitives(.{}), .surface = window.surface(.sdr, false), .adopt = program.adopted(), .other_work = program.otherWork() });
+}
+
+test "a program's device that cannot present is refused, naming the extension or saying its queue cannot" {
+    var window = try Window.open(test_card.card_size);
+    defer window.close();
+    const surface = window.surface(.sdr, false);
+    var program: ProgramDevice = .{};
+    try program.init(testing.io, .{ .swapchain = false });
+    defer program.deinit();
+    var backend: Vulkan = .{};
+    try testing.expectError(error.FeatureMissing, backend.zuiStart(testing.allocator, &.{ .surface = surface, .adopt = program.adopted() }));
+    try testing.expectEqualStrings("VK_KHR_swapchain", backend.zuiDeviceReport().missing.?);
+    try backend.zuiStart(testing.allocator, &.{ .adopt = program.adopted() });
+    backend.zuiStop();
+
+    var presenting: ProgramDevice = .{};
+    try presenting.init(testing.io, .{});
+    defer presenting.deinit();
+    try testing.expectError(error.CannotPresent, backend.zuiStart(testing.allocator, &.{ .surface = surface, .adopt = presenting.adoptedWithoutPresent() }));
+    try testing.expectEqual(null, backend.zuiDeviceReport().missing);
 }
 
 test "every scene of the test card, drawn into a window by Vulkan, is its approved image within the reference's tolerance for each kind" {
