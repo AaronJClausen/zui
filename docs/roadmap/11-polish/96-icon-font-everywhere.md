@@ -51,7 +51,8 @@ and gains the symbols the widgets improvise today.
 
 **Spec.** §18.6, §19.2.
 
-**Status.** In progress: part 1 built; the widgets' part is not.
+**Status.** In progress: built but for the icons' contrast; then the
+owner's look.
 
 Built: the subset was cut again from `@tabler/icons-webfont` 3.52.0 (its
 51 glyphs' outlines and metrics compared equal to the old subset's, and
@@ -78,9 +79,12 @@ The calendar's month buttons now draw `chevron_left` and `chevron_right`
 `sunrise`, `sun`, `sunset` and `moon`, through `Widgets.icon` (03a of
 the orchestrated run).
 
-Remains: the widgets' fallbacks (`zui_widgets`); the review's glance
-audit finds four text-contrast failures once icons draw (the text
-field's, and two toast previews'), in widgets this part does not own;
-the approved review and test-card images, the test card's fonts
-fingerprint in its README and the terminal snapshots, which change where
-icons or the fonts appear; the owner's look.
+The widgets keep their text fallbacks, by the owner's choice of
+2026-12-21: an application that loads no icon font still draws "›", "v"
+or ">" where a chevron goes, and every app of zui's loads the font.
+
+Remains: the review's glance audit finds four text-contrast failures
+once icons draw (the text field's, and two toast previews'), in widgets
+this part does not own; the approved review and test-card images, the
+test card's fonts fingerprint in its README and the terminal snapshots,
+which change where icons or the fonts appear; the owner's look.
