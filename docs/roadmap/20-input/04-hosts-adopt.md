@@ -56,15 +56,17 @@ written by its name, so removing `window_maximized` changes no other.
 - [ ] each host's conformance checks every event it can report
 - [ ] text composed in an IME is shown at the caret on Windows, Wayland,
   X11 and the web
-- [ ] `11-polish:06-text-editing` can resume
+- [x] `11-polish:06-text-editing` can resume
 
 **Waits for** `20-input:02-core-modules-adopt`.
 
 **Spec.** §7, §16.3, as `20-input:01-contract` writes them.
 
-**Status.** In progress: everything but the Windows IME (`WM_IME_*`),
-which is a slice of its own for a Windows session. The old names,
-`wheel_deltas_in` among them, are gone, and the wire is at version 4.
+**Status.** In progress: everything is built, the Windows IME last. What
+remains is to compose with a real IME on Windows by hand, and to check
+that each host's conformance covers every event it reports. The old
+names, `wheel_deltas_in` among them, are gone, and the wire is at
+version 4.
 
 On Wayland and X11, pointers carry the buttons held and the modifiers,
 the wheel its unit, and on Wayland a touchpad's phases, keys their
@@ -100,6 +102,18 @@ minimized and restored, and dropped files as `data_dropped`. It was
 written on Linux, and its tests pass on CI (run 48011212030).
 `drag_over`, text and links need an `IDropTarget`, left to
 `21-windowing:08-data-transfer`.
+
+On Windows the IME no longer draws the composition in a window of its
+own: through IMM32 (`WM_IME_*`), the preedit is `composition` with its
+caret and target clause, the committed text is `text`, once, and a key
+the IME takes is not reported, nor its release. The window thread keeps
+a copy of the session, renewed only when it changes, answers the IME's
+document feed and reconversion from it, and cancels the composition when
+the field changes or the window loses focus. A range converted again is
+the composition's `replace`, and a `text_edit` deletes it before the
+text that replaces it. A concealed field has the IME off. It was tested
+by sending the window the real messages with the composition scripted
+(`Host.ime_fake`), not with a real input method.
 
 Every host sends the keypad's Enter as `numpad_enter`, which the core
 and the widgets take wherever they take Enter. An edit that follows

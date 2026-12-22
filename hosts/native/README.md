@@ -36,8 +36,8 @@ thread (on Windows) and the compositor's listeners (on Linux) hold a
 pointer to it, as does the Linux host's signal handler. `forced_scale`,
 `system_material_unavailable`, on Windows `forced_display_color`,
 `forced_accent`, `forced_locale`, `forced_double_click_seconds`,
-`text_scale_registry_key` and `session_end_wait_ms`, and on Linux
-`forced_backend`, `forced_bus_addresses`, `forced_blur_offers` and
+`text_scale_registry_key`, `session_end_wait_ms` and `ime_fake`, and on
+Linux `forced_backend`, `forced_bus_addresses`, `forced_blur_offers` and
 `ignored_wayland_globals`, may be set before `init`, which keeps them;
 `zui_app` starts each field at its default, and a host made with
 `create` starts them with `host.setFieldsToDefaults()`. `service_fake`
@@ -169,9 +169,22 @@ while the user drags its edges or moves it. It:
 - reports files dropped onto the window (`WM_DROPFILES`) as
   `data_dropped`, with their paths and where; it takes no dragged text
   or links, and sends no `drag_over`;
-- sets the cursor a frame asks for, and places the IME's composition and
-  candidate windows at the caret of a frame's text-input request,
-  turning the IME off while no editable asks for one;
+- sets the cursor a frame asks for;
+- lets the IME compose while a frame's text-input request names a field,
+  through IMM32, and turns it off while none does or the field is
+  concealed. Composing text is a `composition` with its caret and the
+  clause being converted, drawn by the field and not in the IME's
+  window, an empty one ending it; what the IME commits is typed as
+  `text`, once. A key the IME takes is not reported, nor its release.
+  The candidate list stays the IME's, below the caret at any scale and
+  zoom. The IME is given the text around the caret with its selection,
+  and text it converts again is shown in place of the old, which a
+  `text_edit` deletes just before the new is typed. Focus moving to
+  another field, and the window losing it, cancel the composition. Up to
+  1 KiB of composing and committed text is kept between polls, cut at a
+  character, the rest counted in the record's dropped text bytes. An IME
+  that asks where a composed character is, is told where the caret is,
+  since the host does not lay the text out;
 - keeps a frame clock for each window from the desktop compositor's
   refresh, which `DwmGetCompositionTimingInfo` reports for the whole
   desktop: `refresh_ns` is its interval and `predicted` the first

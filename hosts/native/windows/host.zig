@@ -12,7 +12,9 @@ pub const menu = @import("menu.zig");
 pub const chrome = @import("chrome.zig");
 pub const regional = @import("regional.zig");
 pub const frame_clock = @import("frame_clock.zig");
+pub const ime = @import("ime.zig");
 const Inbox = @import("../shared/inbox.zig").Inbox;
+const TextSession = @import("../shared/text_session.zig").TextSession;
 const ApplicationVisibility = @import("../shared/application_visibility.zig").ApplicationVisibility;
 const chrome_regions = @import("../shared/chrome_regions.zig");
 const field_defaults = @import("../shared/field_defaults.zig");
@@ -173,6 +175,8 @@ pub const Host = struct {
     forced_double_click_seconds: ?f32 = null,
     /// Answers services as a test says, so nothing opens or shows.
     service_fake: ?*services.ServiceFake = null,
+    /// In place of what the IME composes.
+    ime_fake: ?*ime.ImeFake = null,
     /// In place of the user's locale. Windows still gives its reading direction.
     forced_locale: ?zui.Locale = null,
     /// In place of asking Windows whether each window shows its frames.
@@ -195,7 +199,8 @@ pub const Host = struct {
     next_window_id: u32,
     notification_tip: [128]u16,
 
-    /// Guards each window's `inbox`, `requests`, `in_use`, `close_requested`,
+    /// Guards each window's `inbox`, `requests`, `requested_session`,
+    /// `requested_pixels_per_unit`, `in_use`, `close_requested`,
     /// `client_size`, `dpi`, `output_format`, `pixels_per_unit`,
     /// `has_something_to_poll`, `terminate_delivered` and `frame_clock`.
     lock: win32.SRWLOCK,
@@ -262,7 +267,15 @@ pub const Host = struct {
         reported_interaction: InteractionSettings = .{},
         cursors: std.EnumArray(zui.Cursor, ?win32.HCURSOR) = .initFill(null),
         applied: zui.HostRequests = .{},
+        applied_pixels_per_unit: f32 = 1,
+        text_session: ?TextSession = null,
         ime_enabled: bool = true,
+        composing: bool = false,
+        canceling_composition: bool = false,
+        /// The field's range the IME converts again, which the text it commits replaces.
+        reconverting: ?[2]u32 = null,
+        /// By scan code.
+        keys_taken_by_ime: std.StaticBitSet(512) = .initEmpty(),
         init_error: ?anyerror = null,
         options: zui.WindowOptions = .{},
         backdrop_applied: bool = false,
@@ -289,7 +302,10 @@ pub const Host = struct {
         custom_title_bar: bool = false,
         chrome_snapshot: chrome.ChromeSnapshot = .{},
         inbox: Inbox = .{},
+        /// Without the slices, which the frame owns.
         requests: zui.HostRequests = .{},
+        requested_session: ?TextSession = null,
+        requested_pixels_per_unit: f32 = 1,
         frame_clock: frame_clock.WindowFrameClock = .{},
         thread_state: WindowThreadState = .{},
         accessibility: accessibility.Bridge = undefined,
@@ -310,7 +326,170 @@ pub const Host = struct {
             win32.AcquireSRWLockExclusive(&self.host.lock);
             defer win32.ReleaseSRWLockExclusive(&self.host.lock);
             self.inbox.pushText(utf8);
+            self.thread_state.composing = false;
             self.endWaitsUntilPolled();
+        }
+
+        const longest_ime_text = Inbox.text_capacity;
+
+        /// Reads the committed text first: a message can hold both it and the
+        /// start of the next composition.
+        fn receiveComposition(self: *Window, hwnd: win32.HWND, changes: win32.LPARAM) void {
+            if (self.thread_state.canceling_composition) return;
+            if (changes == 0) return self.endComposition();
+            const context = ime.Context.open(hwnd, self.host.ime_fake) orelse return;
+            defer context.close();
+            var units: [longest_ime_text]u16 = undefined;
+            if (changes & win32.GCS_RESULTSTR != 0) self.deliverCommitted(context.result(&units));
+            if (changes & (win32.GCS_COMPSTR | win32.GCS_COMPATTR | win32.GCS_CURSORPOS) == 0) return;
+            const composing = context.composing(&units);
+            var attributes: [longest_ime_text]u8 = undefined;
+            self.deliverPreedit(.{ .units = composing.kept, .attributes = context.attributes(&attributes), .caret = context.caret() }, composing.left_out);
+        }
+
+        fn deliverCommitted(self: *Window, committed: ime.Context.Units) void {
+            const state = &self.thread_state;
+            var buffer: [ime.utf8Capacity(longest_ime_text)]u8 = undefined;
+            const utf8 = ime.utf8FromUtf16(committed.kept, &buffer);
+            if (utf8.len == 0) return;
+            const at = self.host.now();
+            win32.AcquireSRWLockExclusive(&self.host.lock);
+            defer win32.ReleaseSRWLockExclusive(&self.host.lock);
+            if (state.reconverting) |range| if (state.text_session) |*session| session.deleteForReplacement(&self.inbox, range, at);
+            state.reconverting = null;
+            // A character at a time, so the inbox keeps the characters that fit.
+            var characters: std.unicode.Utf8Iterator = .{ .bytes = utf8, .i = 0 };
+            while (characters.nextCodepointSlice()) |character| self.inbox.pushText(character);
+            self.inbox.dropped_bytes +|= std.math.lossyCast(u32, committed.left_out);
+            state.composing = false;
+            self.endWaitsUntilPolled();
+        }
+
+        fn deliverPreedit(self: *Window, shown: ime.Composition, units_left_out: usize) void {
+            const state = &self.thread_state;
+            const session = if (state.text_session) |*session| session else return;
+            if (session.isConcealed()) return;
+            var buffer: [ime.utf8Capacity(longest_ime_text)]u8 = undefined;
+            const preedit = shown.preedit(&buffer);
+            if (preedit.text.len == 0) return self.endComposition();
+            var composition = session.composition(preedit, self.host.now());
+            composition.replace = state.reconverting;
+            win32.AcquireSRWLockExclusive(&self.host.lock);
+            defer win32.ReleaseSRWLockExclusive(&self.host.lock);
+            self.inbox.pushComposition(composition);
+            self.inbox.dropped_bytes +|= std.math.lossyCast(u32, units_left_out);
+            state.composing = true;
+            self.endWaitsUntilPolled();
+        }
+
+        fn endComposition(self: *Window) void {
+            const state = &self.thread_state;
+            state.reconverting = null;
+            if (!state.composing) return;
+            state.composing = false;
+            const field = if (state.text_session) |session| session.field else 0;
+            const at = self.host.now();
+            win32.AcquireSRWLockExclusive(&self.host.lock);
+            defer win32.ReleaseSRWLockExclusive(&self.host.lock);
+            self.inbox.pushComposition(.{ .field = field, .text = "", .caret = 0, .at = at });
+            self.endWaitsUntilPolled();
+        }
+
+        fn cancelComposition(self: *Window, hwnd: win32.HWND) void {
+            self.endComposition();
+            const context = ime.Context.open(hwnd, self.host.ime_fake) orelse return;
+            defer context.close();
+            // An IME may answer by committing its text, which would land in the next field.
+            self.thread_state.canceling_composition = true;
+            defer self.thread_state.canceling_composition = false;
+            context.cancel();
+        }
+
+        /// Null leaves the request to Windows.
+        fn answerImeRequest(self: *Window, hwnd: win32.HWND, request: win32.WPARAM, lparam: win32.LPARAM) ?win32.LRESULT {
+            const state = &self.thread_state;
+            switch (request) {
+                win32.IMR_DOCUMENTFEED, win32.IMR_RECONVERTSTRING, win32.IMR_CONFIRMRECONVERTSTRING, win32.IMR_QUERYCHARPOSITION => {},
+                else => return null,
+            }
+            const session = if (state.text_session) |*session| session else return 0;
+            if (session.isConcealed()) return 0;
+            const address: usize = @bitCast(lparam);
+            if (request == win32.IMR_QUERYCHARPOSITION) {
+                if (address == 0) return 0;
+                return @intFromBool(self.placeComposedCharacter(hwnd, @ptrFromInt(address)));
+            }
+            if (request == win32.IMR_CONFIRMRECONVERTSTRING) {
+                if (address == 0) return 0;
+                const asked: *const win32.RECONVERTSTRING = @ptrFromInt(address);
+                const range = ime.reconversionRange(asked, session.text()) orelse return 0;
+                const start: u32 = @intCast(range[0]);
+                const end: u32 = @intCast(range[1]);
+                state.reconverting = if (start == end) null else .{ session.text_start + start, session.text_start + end };
+                return 1;
+            }
+            if (address == 0) return @intCast(ime.reconversionSize(session.text()));
+            const destination: *win32.RECONVERTSTRING = @ptrFromInt(address);
+            return if (ime.fillReconversion(destination, session.text(), session.selectionInText())) lparam else 0;
+        }
+
+        /// Answers the caret for every character, since the host does not lay the text out.
+        fn placeComposedCharacter(self: *const Window, hwnd: win32.HWND, position: *win32.IMECHARPOSITION) bool {
+            if (position.dwSize < @sizeOf(win32.IMECHARPOSITION)) return false;
+            const requested = self.thread_state.applied.text_input orelse return false;
+            const caret = self.inClientPixels(requested.caret);
+            var field = self.inClientPixels(requested.bounds);
+            position.pt = .{ .x = caret.left, .y = caret.top };
+            position.cLineHeight = @intCast(@max(caret.bottom -| caret.top, 0));
+            _ = win32.ClientToScreen(hwnd, &position.pt);
+            var origin: win32.POINT = .{};
+            _ = win32.ClientToScreen(hwnd, &origin);
+            for ([_]*win32.LONG{ &field.left, &field.right }) |x| x.* +|= origin.x;
+            for ([_]*win32.LONG{ &field.top, &field.bottom }) |y| y.* +|= origin.y;
+            position.rcDocument = field;
+            return true;
+        }
+
+        fn inClientPixels(self: *const Window, rect: zui.Rect) win32.RECT {
+            const pixels_per_unit = self.thread_state.applied_pixels_per_unit;
+            return .{
+                .left = std.math.lossyCast(i32, rect.x * pixels_per_unit),
+                .top = std.math.lossyCast(i32, rect.y * pixels_per_unit),
+                .right = std.math.lossyCast(i32, (rect.x + rect.width) * pixels_per_unit),
+                .bottom = std.math.lossyCast(i32, (rect.y + rect.height) * pixels_per_unit),
+            };
+        }
+
+        /// Whether the IME took the key, so that the application must not see it.
+        /// The release of a key the application saw pressed is never taken.
+        fn imeTookKey(self: *Window, virtual_key: win32.WPARAM, scancode: u9, down: bool, repeat: bool) bool {
+            const taken = &self.thread_state.keys_taken_by_ime;
+            if (!down) {
+                defer taken.unset(scancode);
+                return taken.isSet(scancode);
+            }
+            const takes = virtual_key == win32.VK_PROCESSKEY;
+            if (!takes) taken.unset(scancode) else if (!repeat) taken.set(scancode);
+            return takes;
+        }
+
+        /// Call with the host's `lock` held. False when nothing the window thread
+        /// applies has changed.
+        fn keepRequests(self: *Window, requests: zui.HostRequests) bool {
+            var kept = requests;
+            kept.services = &.{};
+            if (kept.text_input) |*session| session.surrounding = "";
+            const surrounding = if (requests.text_input) |session| session.surrounding else "";
+            const kept_surrounding = if (self.requested_session) |*session| session.text() else "";
+            const same_requests = std.meta.eql(self.requests, kept) and self.requested_pixels_per_unit == self.pixels_per_unit;
+            if (same_requests and std.mem.eql(u8, surrounding, kept_surrounding)) return false;
+            const session: ?TextSession = if (requests.text_input) |requested| .of(requested) else null;
+            // Text the session leaves out differs from what was kept on every frame.
+            if (same_requests and std.mem.eql(u8, if (session) |*made| made.text() else "", kept_surrounding)) return false;
+            self.requests = kept;
+            self.requested_session = session;
+            self.requested_pixels_per_unit = self.pixels_per_unit;
+            return true;
         }
 
         /// Call with the host's `lock` held.
@@ -479,20 +658,43 @@ pub const Host = struct {
                 },
                 win32.WM_KEYDOWN, win32.WM_SYSKEYDOWN, win32.WM_KEYUP, win32.WM_SYSKEYUP => {
                     const scancode: u9 = @truncate(@as(usize, @bitCast(lparam)) >> 16);
+                    const down = message == win32.WM_KEYDOWN or message == win32.WM_SYSKEYDOWN;
+                    const repeat = down and lparam & (1 << 30) != 0;
+                    const system_key = message == win32.WM_SYSKEYDOWN or message == win32.WM_SYSKEYUP;
+                    if (self.imeTookKey(wparam, scancode, down, repeat)) return if (system_key) win32.DefWindowProcW(hwnd, message, wparam, lparam) else 0;
+                    if (down and !state.composing) state.reconverting = null;
+                    const virtual_key = if (wparam == win32.VK_PROCESSKEY) virtualKeyOf(scancode) else wparam;
                     const key_event: zui.KeyEvent = .{
-                        .key = keys.keyFromMessage(wparam, scancode),
+                        .key = keys.keyFromMessage(virtual_key, scancode),
                         .physical = keys.physicalKey(scancode),
                         .modifiers = heldModifiers(),
-                        .repeat = (message == win32.WM_KEYDOWN or message == win32.WM_SYSKEYDOWN) and lparam & (1 << 30) != 0,
+                        .repeat = repeat,
                         .scancode = scancode,
                         .at = at,
                     };
-                    const down = message == win32.WM_KEYDOWN or message == win32.WM_SYSKEYDOWN;
                     self.deliver(if (down) .{ .key_down = key_event } else .{ .key_up = key_event });
                     // `DefWindowProcW` handles Alt+F4 and the system menu.
-                    if (message == win32.WM_SYSKEYDOWN or message == win32.WM_SYSKEYUP) return win32.DefWindowProcW(hwnd, message, wparam, lparam);
+                    if (system_key) return win32.DefWindowProcW(hwnd, message, wparam, lparam);
                     return 0;
                 },
+                win32.WM_IME_SETCONTEXT => {
+                    const shown_by_ime = @as(usize, @bitCast(lparam)) & ~@as(usize, win32.ISC_SHOWUICOMPOSITIONWINDOW);
+                    return win32.DefWindowProcW(hwnd, message, wparam, @bitCast(shown_by_ime));
+                },
+                // Handled, these open no composition window and send no `WM_IME_CHAR`.
+                win32.WM_IME_STARTCOMPOSITION => {
+                    self.placeImeWindows(hwnd);
+                    return 0;
+                },
+                win32.WM_IME_COMPOSITION => {
+                    self.receiveComposition(hwnd, lparam);
+                    return 0;
+                },
+                win32.WM_IME_ENDCOMPOSITION => {
+                    self.endComposition();
+                    return 0;
+                },
+                win32.WM_IME_REQUEST => if (self.answerImeRequest(hwnd, wparam, lparam)) |answer| return answer,
                 win32.WM_CHAR => {
                     self.typeCharacter(@truncate(wparam));
                     return 0;
@@ -502,6 +704,7 @@ pub const Host = struct {
                 win32.WM_SYSCHAR => if (wparam != ' ' and win32.GetMenu(hwnd) == null) return 0,
                 win32.WM_SETFOCUS, win32.WM_KILLFOCUS => {
                     self.deliver(.{ .environment = .{ .window_focused = message == win32.WM_SETFOCUS } });
+                    if (message == win32.WM_KILLFOCUS and state.text_session != null) self.cancelComposition(hwnd);
                     return 0;
                 },
                 win32.WM_SETCURSOR => if (win32.loword(lparam) == win32.HTCLIENT) {
@@ -674,7 +877,8 @@ pub const Host = struct {
             const state = &self.thread_state;
             win32.AcquireSRWLockExclusive(&self.host.lock);
             const requests = self.requests;
-            const pixels_per_unit = self.pixels_per_unit;
+            const session = self.requested_session;
+            state.applied_pixels_per_unit = self.requested_pixels_per_unit;
             win32.ReleaseSRWLockExclusive(&self.host.lock);
 
             if (requests.cursor != state.applied.cursor and state.tracking_mouse) {
@@ -682,21 +886,28 @@ pub const Host = struct {
             }
             state.applied = requests;
 
-            const area = requests.text_input orelse return self.setImeEnabled(hwnd, false);
-            self.setImeEnabled(hwnd, true);
-            const context = win32.ImmGetContext(hwnd) orelse return;
-            defer _ = win32.ImmReleaseContext(hwnd, context);
-            const caret: win32.RECT = .{
-                .left = @intFromFloat(area.caret.x * pixels_per_unit),
-                .top = @intFromFloat(area.caret.y * pixels_per_unit),
-                .right = @intFromFloat((area.caret.x + area.caret.width) * pixels_per_unit),
-                .bottom = @intFromFloat((area.caret.y + area.caret.height) * pixels_per_unit),
-            };
-            _ = win32.ImmSetCompositionWindow(context, &.{ .dwStyle = win32.CFS_FORCE_POSITION, .ptCurrentPos = .{ .x = caret.left, .y = caret.top } });
-            _ = win32.ImmSetCandidateWindow(context, &.{ .dwStyle = win32.CFS_EXCLUDE, .ptCurrentPos = .{ .x = caret.left, .y = caret.bottom }, .rcArea = caret });
+            if (state.text_session) |*previous| {
+                const continued = if (session) |*next| next.continues(previous) else false;
+                if (!continued) {
+                    self.cancelComposition(hwnd);
+                } else if (session.?.revision != previous.revision or !session.?.showsSameTextAs(previous)) {
+                    state.reconverting = null;
+                }
+            }
+            state.text_session = session;
+            self.setImeEnabled(hwnd, if (session) |*asking| !asking.isConcealed() else false);
+            if (state.ime_enabled) self.placeImeWindows(hwnd);
         }
 
-        /// Without a focused editable, an IME would take keys meant for the application.
+        fn placeImeWindows(self: *Window, hwnd: win32.HWND) void {
+            const requested = self.thread_state.applied.text_input orelse return;
+            const context = ime.Context.open(hwnd, self.host.ime_fake) orelse return;
+            defer context.close();
+            context.placeWindowsAt(self.inClientPixels(requested.caret));
+        }
+
+        /// Without a focused editable, an IME would take keys meant for the
+        /// application, and in a concealed one it would learn what is typed.
         fn setImeEnabled(self: *Window, hwnd: win32.HWND, enabled: bool) void {
             if (self.thread_state.ime_enabled == enabled) return;
             self.thread_state.ime_enabled = enabled;
@@ -796,6 +1007,7 @@ pub const Host = struct {
         const forced_accent = self.forced_accent;
         const forced_double_click_seconds = self.forced_double_click_seconds;
         const service_fake = self.service_fake;
+        const ime_fake = self.ime_fake;
         const forced_locale = self.forced_locale;
         const text_scale_registry_key = self.text_scale_registry_key;
         const session_end_wait_ms = self.session_end_wait_ms;
@@ -808,6 +1020,7 @@ pub const Host = struct {
             .forced_accent = forced_accent,
             .forced_double_click_seconds = forced_double_click_seconds,
             .service_fake = service_fake,
+            .ime_fake = ime_fake,
             .forced_locale = forced_locale,
             .text_scale_registry_key = text_scale_registry_key,
             .session_end_wait_ms = session_end_wait_ms,
@@ -1136,8 +1349,7 @@ pub const Host = struct {
     pub fn zuiApply(self: *Host, id: zui.WindowId, requests: zui.HostRequests) void {
         const window = self.windowById(id) orelse return;
         win32.AcquireSRWLockExclusive(&self.lock);
-        const changed = !std.meta.eql(window.requests, requests);
-        window.requests = requests;
+        const changed = window.keepRequests(requests);
         win32.ReleaseSRWLockExclusive(&self.lock);
         if (changed) _ = win32.PostMessageW(window.hwnd, wm_apply_requests, 0, 0);
     }
@@ -1466,6 +1678,11 @@ pub const Host = struct {
         };
     }
 
+    fn virtualKeyOf(scancode: u9) win32.WPARAM {
+        const extended: win32.UINT = if (scancode & 0x100 != 0) 0xE000 else 0;
+        return win32.MapVirtualKeyW(extended | (scancode & 0xFF), win32.MAPVK_VSC_TO_VK_EX);
+    }
+
     fn isHeld(virtual_key: c_int) bool {
         return win32.GetKeyState(virtual_key) < 0;
     }
@@ -1650,6 +1867,7 @@ test {
     _ = frame_clock;
     _ = regional;
     _ = @import("registry_watch.zig");
+    _ = ime;
     _ = keys;
     _ = file_watch;
     _ = display;

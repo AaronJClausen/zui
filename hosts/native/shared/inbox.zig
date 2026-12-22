@@ -167,6 +167,9 @@ pub const Inbox = struct {
         self.text_len += kept;
         var queued = composition;
         queued.text = copy;
+        const kept_len: u32 = @intCast(kept);
+        queued.caret = @min(composition.caret, kept_len);
+        for (&queued.target) |*offset| offset.* = @min(offset.*, kept_len);
         self.push(.{ .composition = queued });
     }
 
@@ -285,7 +288,9 @@ test "consecutive compositions become the last, one after text is kept apart, an
 
     inbox = .{};
     const too_long = "a" ** (Inbox.text_capacity - 1) ++ "\u{e9}";
-    inbox.pushComposition(.{ .field = 1, .text = too_long, .caret = 0, .at = .zero });
+    inbox.pushComposition(.{ .field = 1, .text = too_long, .caret = too_long.len, .target = .{ 1, too_long.len }, .at = .zero });
+    try std.testing.expectEqual(@as(u32, Inbox.text_capacity - 1), inbox.events[0].composition.caret);
+    try std.testing.expectEqual([2]u32{ 1, Inbox.text_capacity - 1 }, inbox.events[0].composition.target);
     try std.testing.expectEqual(@as(usize, Inbox.text_capacity - 1), inbox.events[0].composition.text.len);
     try std.testing.expectEqual(@as(u32, 2), inbox.dropped_bytes);
 }

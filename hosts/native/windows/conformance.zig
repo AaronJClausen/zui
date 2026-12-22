@@ -9,6 +9,7 @@ const Host = zui_host.Host;
 const win32 = zui_host.windows.win32;
 const keys = zui_host.windows.keys;
 const uia = zui_host.windows.uia;
+const ime = zui_host.windows.ime;
 const uia_client = @import("uia_client.zig");
 
 const testing = std.testing;
@@ -16,6 +17,7 @@ const testing = std.testing;
 const HiddenWindow = struct {
     window_host: Host = undefined,
     service_fake: zui_host.windows.services.ServiceFake = .{},
+    ime_fake: ?*ime.ImeFake = null,
     forced_scale: ?f32 = null,
     forced_accent: ?zui.Color = null,
     forced_display_color: ?zui_host.windows.display.DisplayColor = null,
@@ -43,6 +45,7 @@ const HiddenWindow = struct {
         self.window_host.forced_scale = self.forced_scale;
         self.window_host.forced_accent = self.forced_accent;
         self.window_host.service_fake = &self.service_fake;
+        self.window_host.ime_fake = self.ime_fake;
         self.window_host.forced_display_color = self.forced_display_color;
         self.window_host.system_material_unavailable = self.system_material_unavailable;
         self.window_host.forced_window_shows_frames = self.forced_window_shows_frames;
@@ -242,6 +245,326 @@ test "typed text arrives as UTF-8, with surrogate pairs joined and control chara
         typed_len += event.text.len;
     };
     try testing.expectEqualStrings("hé😀", typed[0..typed_len]);
+}
+
+const L = std.unicode.utf8ToUtf16LeStringLiteral;
+
+/// A window with a text field focused, whose IME is the test's.
+const ComposingWindow = struct {
+    window: HiddenWindow = .{},
+    ime_fake: ime.ImeFake = .{},
+    polled: zui_testing.PolledRecord = .{},
+
+    const name_field: zui.TextInputSession = .{ .field = 9, .revision = 4, .caret = .{ .x = 10, .y = 20, .width = 2, .height = 16 }, .bounds = .{ .x = 5, .y = 18, .width = 100, .height = 20 } };
+    const composition_changed = win32.GCS_COMPSTR | win32.GCS_COMPATTR | win32.GCS_CURSORPOS;
+
+    fn open(self: *ComposingWindow, scale: f32, session: zui.TextInputSession) !void {
+        self.window.ime_fake = &self.ime_fake;
+        try self.window.open(scale);
+        errdefer self.window.close();
+        self.polled.init();
+        self.poll();
+        try self.request(session);
+    }
+
+    fn close(self: *ComposingWindow) void {
+        self.window.close();
+    }
+
+    fn poll(self: *ComposingWindow) void {
+        _ = self.polled.poll(&self.window.window_host);
+    }
+
+    /// Returns once the window thread has applied it, for a session unlike the last
+    /// in more than its text.
+    fn request(self: *ComposingWindow, session: ?zui.TextInputSession) !void {
+        self.window.window_host.zuiApply(.main, .{ .text_input = session });
+        var kept: zui.HostRequests = .{ .text_input = session };
+        if (kept.text_input) |*asked| asked.surrounding = "";
+        try expectAppliedWithin(&self.window.window_host, kept);
+        // The window thread takes a sent message only once it is done applying.
+        self.window.send(win32.WM_NULL, 0, 0);
+    }
+
+    fn compose(self: *ComposingWindow, units: []const u16, attributes: []const u8, caret: usize) void {
+        self.ime_fake.composing = units;
+        self.ime_fake.attributes = attributes;
+        self.ime_fake.caret = caret;
+        self.window.send(win32.WM_IME_COMPOSITION, 0, composition_changed);
+    }
+
+    fn expectEndedOnce(self: *ComposingWindow) !void {
+        var ends: usize = 0;
+        for (self.polled.builder.events()) |event| if (event == .composition) {
+            try testing.expectEqualStrings("", event.composition.text);
+            ends += 1;
+        };
+        try testing.expectEqual(@as(usize, 1), ends);
+    }
+
+    fn imeRequest(self: *ComposingWindow, kind: win32.WPARAM, block: ?*anyopaque) win32.LRESULT {
+        return win32.SendMessageW(self.window.window_host.main_hwnd, win32.WM_IME_REQUEST, kind, @bitCast(@intFromPtr(block)));
+    }
+};
+
+test "an IME's composition is reported with its caret and target clause in bytes" {
+    var composing: ComposingWindow = .{};
+    try composing.open(1, ComposingWindow.name_field);
+    defer composing.close();
+
+    composing.window.send(win32.WM_IME_STARTCOMPOSITION, 0, 0);
+    composing.compose(L("a\u{65e5}\u{1f600}b"), &.{ win32.ATTR_CONVERTED, win32.ATTR_TARGET_CONVERTED, win32.ATTR_TARGET_CONVERTED, win32.ATTR_TARGET_CONVERTED, win32.ATTR_CONVERTED }, 2);
+    composing.poll();
+    const shown = composing.polled.find(.composition).?;
+    try testing.expectEqual(@as(u64, 9), shown.field);
+    try testing.expectEqualStrings("a\u{65e5}\u{1f600}b", shown.text);
+    try testing.expectEqual(@as(u32, 4), shown.caret);
+    try testing.expectEqual([2]u32{ 1, 8 }, shown.target);
+    try testing.expectEqual(null, shown.replace);
+}
+
+test "an IME's committed text arrives once, before the composition that follows it" {
+    var composing: ComposingWindow = .{};
+    try composing.open(1, ComposingWindow.name_field);
+    defer composing.close();
+
+    composing.compose(L("ni"), &.{ 0, 0 }, 2);
+    composing.poll();
+    composing.ime_fake.result = &.{ 0x4F60, 0xD83D, 0xD83D, 0xDE00 };
+    composing.ime_fake.composing = L("h");
+    composing.window.send(win32.WM_IME_COMPOSITION, 0, win32.GCS_RESULTSTR | ComposingWindow.composition_changed);
+    composing.poll();
+    const events = composing.polled.builder.events();
+    try testing.expectEqual(@as(usize, 2), events.len);
+    try testing.expectEqualStrings("\u{4f60}\u{1f600}", events[0].text);
+    try testing.expectEqualStrings("h", events[1].composition.text);
+
+    composing.ime_fake.result = L("\u{597d}");
+    composing.ime_fake.composing = &.{};
+    composing.window.send(win32.WM_IME_COMPOSITION, 0, win32.GCS_RESULTSTR | ComposingWindow.composition_changed);
+    composing.window.send(win32.WM_IME_ENDCOMPOSITION, 0, 0);
+    composing.poll();
+    try testing.expectEqual(@as(usize, 1), composing.polled.builder.events().len);
+    try testing.expectEqualStrings("\u{597d}", composing.polled.find(.text).?);
+}
+
+test "an IME's composition ends once, by its end, its cancel, emptying, focus moving to another field and the window losing focus" {
+    var composing: ComposingWindow = .{};
+    try composing.open(1, ComposingWindow.name_field);
+    defer composing.close();
+
+    const Ending = enum { ended, canceled, emptied, unfocused, moved };
+    for (std.enums.values(Ending)) |ending| {
+        composing.compose(L("ni"), &.{ 0, 0 }, 2);
+        composing.poll();
+        try testing.expectEqualStrings("ni", composing.polled.find(.composition).?.text);
+        const cancels = composing.ime_fake.cancels;
+        switch (ending) {
+            .ended => {},
+            .canceled => composing.window.send(win32.WM_IME_COMPOSITION, 0, 0),
+            .emptied => composing.compose(&.{}, &.{}, 0),
+            .unfocused => composing.window.send(win32.WM_KILLFOCUS, 0, 0),
+            .moved => {
+                var other = ComposingWindow.name_field;
+                other.field = 10;
+                try composing.request(other);
+            },
+        }
+        composing.window.send(win32.WM_IME_ENDCOMPOSITION, 0, 0);
+        composing.poll();
+        try composing.expectEndedOnce();
+        try testing.expectEqual(cancels + @intFromBool(ending == .unfocused or ending == .moved), composing.ime_fake.cancels);
+    }
+}
+
+test "a key an IME took is not reported, nor its release, and one pressed before it is released" {
+    var window: HiddenWindow = .{};
+    try window.open(1);
+    defer window.close();
+    var polled: zui_testing.PolledRecord = .{};
+    polled.init();
+    _ = polled.poll(&window.window_host);
+
+    const a_down = 0x1E << 16 | 1;
+    const repeated = 1 << 30;
+    const a_up: win32.LPARAM = @bitCast(@as(usize, 0xC01E0001));
+    window.send(win32.WM_KEYDOWN, win32.VK_PROCESSKEY, a_down);
+    window.send(win32.WM_KEYDOWN, win32.VK_PROCESSKEY, a_down | repeated);
+    window.send(win32.WM_KEYUP, 'A', a_up);
+    _ = polled.poll(&window.window_host);
+    try testing.expectEqual(@as(usize, 0), polled.builder.events().len);
+
+    window.send(win32.WM_KEYDOWN, 'A', a_down);
+    window.send(win32.WM_KEYDOWN, win32.VK_PROCESSKEY, a_down | repeated);
+    window.send(win32.WM_KEYUP, win32.VK_PROCESSKEY, a_up);
+    _ = polled.poll(&window.window_host);
+    try testing.expectEqual(@as(usize, 2), polled.builder.events().len);
+    try testing.expectEqual(zui.Key.a, polled.find(.key_down).?.key);
+    try testing.expectEqual(zui.PhysicalKey.key_a, polled.find(.key_up).?.physical);
+    try testing.expect(polled.find(.key_up).?.key != .unidentified);
+}
+
+test "a password field has the IME off, gets no composition and gives an IME no text" {
+    var composing: ComposingWindow = .{};
+    try composing.open(1, ComposingWindow.name_field);
+    defer composing.close();
+    try testing.expect(composing.window.main().thread_state.ime_enabled);
+
+    try composing.request(.{ .field = 11, .caret = .{}, .surrounding = "secret", .selection = .{ 6, 6 }, .purpose = .password });
+    try testing.expect(!composing.window.main().thread_state.ime_enabled);
+    composing.compose(L("ni"), &.{ 0, 0 }, 2);
+    composing.poll();
+    try testing.expectEqual(null, composing.polled.find(.composition));
+    for ([_]win32.WPARAM{ win32.IMR_DOCUMENTFEED, win32.IMR_RECONVERTSTRING, win32.IMR_QUERYCHARPOSITION }) |kind| {
+        try testing.expectEqual(@as(win32.LRESULT, 0), composing.imeRequest(kind, null));
+    }
+}
+
+test "an IME's document feed is the text around the caret and its selection, its size asked first" {
+    var composing: ComposingWindow = .{};
+    var session = ComposingWindow.name_field;
+    session.surrounding = "\u{65e5}\u{1f600}ab";
+    session.surrounding_start = 50;
+    session.selection = .{ 57, 58 };
+    try composing.open(1, session);
+    defer composing.close();
+
+    const size = composing.imeRequest(win32.IMR_DOCUMENTFEED, null);
+    var block: [64]u8 align(@alignOf(win32.RECONVERTSTRING)) = undefined;
+    const feed: *win32.RECONVERTSTRING = @ptrCast(&block);
+    feed.dwSize = @intCast(size);
+    try testing.expectEqual(@as(win32.LRESULT, @bitCast(@intFromPtr(feed))), composing.imeRequest(win32.IMR_DOCUMENTFEED, feed));
+    try testing.expectEqual(@as(win32.DWORD, 5), feed.dwStrLen);
+    try testing.expectEqualSlices(u8, std.mem.sliceAsBytes(L("\u{65e5}\u{1f600}ab")[0..5]), block[feed.dwStrOffset..][0..10]);
+    try testing.expectEqual([2]win32.DWORD{ 1, 3 * 2 }, [2]win32.DWORD{ feed.dwCompStrLen, feed.dwCompStrOffset });
+
+    feed.dwSize = @intCast(size - 1);
+    try testing.expectEqual(@as(win32.LRESULT, 0), composing.imeRequest(win32.IMR_DOCUMENTFEED, feed));
+}
+
+test "text an IME converts again is shown over, then deleted before what it commits" {
+    var composing: ComposingWindow = .{};
+    var session = ComposingWindow.name_field;
+    session.surrounding = "a\u{65e5}\u{672c}b";
+    session.surrounding_start = 50;
+    session.selection = .{ 58, 58 };
+    try composing.open(1, session);
+    defer composing.close();
+
+    var block: [64]u8 align(@alignOf(win32.RECONVERTSTRING)) = undefined;
+    const reconversion: *win32.RECONVERTSTRING = @ptrCast(&block);
+    reconversion.dwSize = @intCast(composing.imeRequest(win32.IMR_RECONVERTSTRING, null));
+    try testing.expect(composing.imeRequest(win32.IMR_RECONVERTSTRING, reconversion) != 0);
+    reconversion.dwCompStrOffset = 2;
+    reconversion.dwCompStrLen = 2;
+    try testing.expectEqual(@as(win32.LRESULT, 1), composing.imeRequest(win32.IMR_CONFIRMRECONVERTSTRING, reconversion));
+
+    composing.compose(L("\u{306b}"), &.{win32.ATTR_TARGET_CONVERTED}, 1);
+    composing.poll();
+    try testing.expectEqual([2]u32{ 51, 57 }, composing.polled.find(.composition).?.replace.?);
+
+    composing.ime_fake.result = L("\u{4e8c}");
+    composing.window.send(win32.WM_IME_COMPOSITION, 0, win32.GCS_RESULTSTR);
+    composing.poll();
+    const events = composing.polled.builder.events();
+    try testing.expectEqual(@as(usize, 2), events.len);
+    try testing.expectEqual([2]u32{ 51, 57 }, events[0].text_edit.replace);
+    try testing.expectEqual(@as(u32, 4), events[0].text_edit.revision);
+    try testing.expectEqual([2]u32{ 51, 51 }, events[0].text_edit.selection.?);
+    try testing.expectEqualStrings("\u{4e8c}", events[1].text);
+
+    composing.compose(L("x"), &.{0}, 1);
+    composing.poll();
+    try testing.expectEqual(null, composing.polled.find(.composition).?.replace);
+}
+
+test "an IME's composition or committed text past the buffer is cut at a character, and the rest counted" {
+    var composing: ComposingWindow = .{};
+    try composing.open(1, ComposingWindow.name_field);
+    defer composing.close();
+
+    const too_long: []const u16 = &@as([1200]u16, @splat(0x65E5));
+    composing.compose(too_long, &.{}, 1200);
+    composing.poll();
+    const shown = composing.polled.find(.composition).?;
+    try testing.expectEqualStrings("\u{65e5}" ** 341, shown.text);
+    try testing.expectEqual(@as(u32, 1023), shown.caret);
+    try testing.expect(composing.polled.builder.dropped_text_bytes > 0);
+
+    composing.ime_fake.result = too_long;
+    composing.window.send(win32.WM_IME_COMPOSITION, 0, win32.GCS_RESULTSTR);
+    composing.poll();
+    try testing.expectEqualStrings("\u{65e5}" ** 341, composing.polled.find(.text).?);
+    try testing.expect(composing.polled.builder.dropped_text_bytes > 0);
+}
+
+test "an IME's candidate window keeps off the caret at the window's scale and zoom, and an unchanged frame places nothing" {
+    var composing: ComposingWindow = .{};
+    var session = ComposingWindow.name_field;
+    session.surrounding = "ab";
+    try composing.open(2, session);
+    defer composing.close();
+    try testing.expectEqual(win32.RECT{ .left = 20, .top = 40, .right = 24, .bottom = 72 }, composing.ime_fake.candidates.?.rcArea);
+
+    var position: win32.IMECHARPOSITION = .{ .dwCharPos = 0 };
+    try testing.expectEqual(@as(win32.LRESULT, 1), composing.imeRequest(win32.IMR_QUERYCHARPOSITION, &position));
+    var origin: win32.POINT = .{};
+    _ = win32.ClientToScreen(composing.window.window_host.main_hwnd, &origin);
+    try testing.expectEqual(win32.POINT{ .x = origin.x + 20, .y = origin.y + 40 }, position.pt);
+    try testing.expectEqual(@as(win32.UINT, 32), position.cLineHeight);
+
+    const placements = composing.ime_fake.placements;
+    var same_text = "ab".*;
+    session.surrounding = &same_text;
+    const calls = [_]zui.RecordedServiceCall{};
+    for (0..3) |_| composing.window.window_host.zuiApply(.main, .{ .text_input = session, .services = &calls });
+    composing.polled.builder.params.zoom = 1.5;
+    composing.poll();
+    session.caret.x = 11;
+    try composing.request(session);
+    try testing.expectEqual(placements + 1, composing.ime_fake.placements);
+    try testing.expectEqual(win32.RECT{ .left = 33, .top = 60, .right = 39, .bottom = 108 }, composing.ime_fake.candidates.?.rcArea);
+
+    composing.polled.builder.params.zoom = 1;
+    composing.poll();
+    composing.window.window_host.zuiApply(.main, .{ .text_input = session });
+    session.caret.x = 12;
+    try composing.request(session);
+    try testing.expectEqual(placements + 3, composing.ime_fake.placements);
+}
+
+test "text that changes beside the same caret reaches an IME" {
+    var composing: ComposingWindow = .{};
+    var session = ComposingWindow.name_field;
+    session.surrounding = "ab";
+    try composing.open(1, session);
+    defer composing.close();
+    const size = composing.imeRequest(win32.IMR_DOCUMENTFEED, null);
+    session.surrounding = "abc";
+    composing.window.window_host.zuiApply(.main, .{ .text_input = session });
+    const deadline = composing.window.window_host.now().addNanoseconds(2 * std.time.ns_per_s);
+    while (composing.imeRequest(win32.IMR_DOCUMENTFEED, null) != size + 2) {
+        try testing.expect(composing.window.window_host.now().isBefore(deadline));
+        try testing.io.sleep(.fromMilliseconds(5), .awake);
+    }
+}
+
+test "a window whose IME composes nothing reports nothing for an IME's messages" {
+    var window: HiddenWindow = .{};
+    try window.open(1);
+    defer window.close();
+    var polled: zui_testing.PolledRecord = .{};
+    polled.init();
+    _ = polled.poll(&window.window_host);
+    const requests: zui.HostRequests = .{ .text_input = ComposingWindow.name_field };
+    window.window_host.zuiApply(.main, requests);
+    try expectAppliedWithin(&window.window_host, requests);
+    window.send(win32.WM_IME_STARTCOMPOSITION, 0, 0);
+    window.send(win32.WM_IME_COMPOSITION, 0, win32.GCS_RESULTSTR | ComposingWindow.composition_changed);
+    window.send(win32.WM_IME_ENDCOMPOSITION, 0, 0);
+    _ = polled.poll(&window.window_host);
+    try testing.expectEqual(null, polled.find(.composition));
+    try testing.expectEqual(null, polled.find(.text));
 }
 
 test "the wheel scrolls toward the end when turned toward the user" {

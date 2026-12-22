@@ -125,6 +125,11 @@ pub const WM_CHAR = 0x0102;
 pub const WM_SYSKEYDOWN = 0x0104;
 pub const WM_SYSKEYUP = 0x0105;
 pub const WM_SYSCHAR = 0x0106;
+pub const WM_IME_STARTCOMPOSITION = 0x010D;
+pub const WM_IME_ENDCOMPOSITION = 0x010E;
+pub const WM_IME_COMPOSITION = 0x010F;
+pub const WM_IME_SETCONTEXT = 0x0281;
+pub const WM_IME_REQUEST = 0x0288;
 pub const WM_MOUSEMOVE = 0x0200;
 pub const WM_LBUTTONDOWN = 0x0201;
 pub const WM_LBUTTONUP = 0x0202;
@@ -257,6 +262,51 @@ comptime {
 pub const CFS_FORCE_POSITION = 0x0020;
 pub const CFS_EXCLUDE = 0x0080;
 pub const IACE_DEFAULT = 0x0010;
+/// The key an IME took. Its own virtual key is lost.
+pub const VK_PROCESSKEY = 0xE5;
+pub const MAPVK_VSC_TO_VK_EX = 3;
+pub const ISC_SHOWUICOMPOSITIONWINDOW = 0x80000000;
+pub const GCS_COMPSTR = 0x0008;
+pub const GCS_COMPATTR = 0x0010;
+pub const GCS_CURSORPOS = 0x0080;
+pub const GCS_RESULTSTR = 0x0800;
+pub const ATTR_INPUT = 0x00;
+pub const ATTR_TARGET_CONVERTED = 0x01;
+pub const ATTR_CONVERTED = 0x02;
+pub const ATTR_TARGET_NOTCONVERTED = 0x03;
+pub const NI_COMPOSITIONSTR = 0x0015;
+pub const CPS_CANCEL = 0x0004;
+pub const IMR_RECONVERTSTRING = 0x0004;
+pub const IMR_CONFIRMRECONVERTSTRING = 0x0005;
+pub const IMR_QUERYCHARPOSITION = 0x0006;
+pub const IMR_DOCUMENTFEED = 0x0007;
+
+/// Lengths are in UTF-16 units and offsets in bytes, those of the
+/// composition and its target from the string's start.
+pub const RECONVERTSTRING = extern struct {
+    dwSize: DWORD,
+    dwVersion: DWORD = 0,
+    dwStrLen: DWORD,
+    dwStrOffset: DWORD,
+    dwCompStrLen: DWORD,
+    dwCompStrOffset: DWORD,
+    dwTargetStrLen: DWORD,
+    dwTargetStrOffset: DWORD,
+};
+
+/// In screen pixels.
+pub const IMECHARPOSITION = extern struct {
+    dwSize: DWORD = @sizeOf(IMECHARPOSITION),
+    dwCharPos: DWORD,
+    pt: POINT = .{},
+    cLineHeight: UINT = 0,
+    rcDocument: RECT = .{},
+};
+
+comptime {
+    if (@sizeOf(RECONVERTSTRING) != 32) @compileError("RECONVERTSTRING does not match the SDK's layout");
+    if (@sizeOf(IMECHARPOSITION) != 36) @compileError("IMECHARPOSITION does not match the SDK's layout");
+}
 
 pub const SPI_GETKEYBOARDSPEED = 0x000A;
 pub const SPI_GETKEYBOARDDELAY = 0x0016;
@@ -549,6 +599,9 @@ pub extern "imm32" fn ImmReleaseContext(hwnd: HWND, context: HIMC) callconv(.win
 pub extern "imm32" fn ImmSetCompositionWindow(context: HIMC, form: *const COMPOSITIONFORM) callconv(.winapi) BOOL;
 pub extern "imm32" fn ImmSetCandidateWindow(context: HIMC, form: *const CANDIDATEFORM) callconv(.winapi) BOOL;
 pub extern "imm32" fn ImmAssociateContextEx(hwnd: HWND, context: ?HIMC, flags: DWORD) callconv(.winapi) BOOL;
+pub extern "imm32" fn ImmGetCompositionStringW(context: HIMC, kind: DWORD, buffer: ?*anyopaque, buffer_bytes: DWORD) callconv(.winapi) LONG;
+pub extern "imm32" fn ImmNotifyIME(context: HIMC, action: DWORD, index: DWORD, value: DWORD) callconv(.winapi) BOOL;
+pub extern "user32" fn MapVirtualKeyW(code: UINT, map_type: UINT) callconv(.winapi) UINT;
 
 pub extern "user32" fn MonitorFromWindow(hwnd: HWND, flags: DWORD) callconv(.winapi) ?HMONITOR;
 pub extern "user32" fn QueryDisplayConfig(flags: u32, path_count: *u32, paths: [*]DISPLAYCONFIG_PATH_INFO, mode_count: *u32, modes: [*]DISPLAYCONFIG_MODE_INFO, topology: ?*u32) callconv(.winapi) LONG;

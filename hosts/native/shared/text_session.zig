@@ -107,6 +107,13 @@ pub const TextSession = struct {
         self.delete(inbox, self.offsetByCharacters(active, start), self.offsetByCharacters(active, end), at);
     }
 
+    /// Deletes `range`, in the field's text, and leaves the caret there for
+    /// the text that takes its place.
+    pub fn deleteForReplacement(self: *TextSession, inbox: *Inbox, range: [2]u32, at: zui.Instant) void {
+        self.selection = .{ range[0], range[0] };
+        self.delete(inbox, range[0] -| self.text_start, range[1] -| self.text_start, at);
+    }
+
     fn delete(self: *TextSession, inbox: *Inbox, requested_start: usize, requested_end: usize, at: zui.Instant) void {
         const start = self.characterStartAtOrBefore(requested_start);
         const end = self.characterStartAtOrBefore(requested_end);
@@ -186,6 +193,14 @@ test "a deletion in characters may start before the caret, reach past it, or lea
     session.deleteCharacters(&inbox, -5, 5, .zero);
     try testing.expectEqual(@as(usize, 2), inbox.event_count);
     try testing.expectEqualStrings("y", session.text());
+}
+
+test "a range deleted for its replacement leaves the caret where it was, wherever the caret stood" {
+    var session = sessionAround("abcdef", .{ 106, 106 });
+    var inbox: Inbox = .{};
+    session.deleteForReplacement(&inbox, .{ 101, 103 }, .zero);
+    try expectEdit(.{ 101, 103 }, .{ 101, 101 }, inbox.events[0]);
+    try testing.expectEqualStrings("adef", session.text());
 }
 
 test "a deletion takes back text typed since the last frame before it reaches into the field" {
