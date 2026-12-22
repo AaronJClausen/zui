@@ -56,10 +56,18 @@ another machine.
   context. `zig build counts -- --json <file>` at the commit before this
   item's first, then `zig build counts -- --compare <file>`, in `core/`
   and `draw/`, on Linux with Valgrind.
+- Measured on Windows against the commit before it (`bench-compare`, 76
+  rounds): declaring 1000 texts takes 5% longer and their whole frame
+  the same time within the 2% band. Declaring 4096 interactive boxes,
+  which hold no text, takes 15% longer and their whole frame the same
+  time; 12 unused bytes added to the earlier `TextStyle` do the same, so
+  it is where the frame's arrays fall in memory. The drawing stage's
+  times are unchanged.
 - **Not run:** `zig build smoke` in `hosts/native/` (a Wayland
   compositor); `zig build conformance` in `gpu/gl/` and `gpu/vulkan/`,
   and again with `ZUI_HOST_BACKEND=x11` (a Wayland compositor and an X
-  server); `test-demo`, `test-input`, `test-draw`, `test-gpu`,
-  `test-host` and `test-site` in `hosts/web/` (Node and Chromium).
+  server); `test-host` in `hosts/web/`, whose check of the page's
+  settings fails under this machine's dark mode and reduced motion, with
+  this item or without. The other browser suites pass here in Chrome.
 - The web client's `Text` (`hosts/web/src/text.zig`) gives its fonts'
   own lines too.
