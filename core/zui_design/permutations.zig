@@ -463,7 +463,14 @@ fn hashValue(hasher: *std.hash.Wyhash, value: anytype) void {
             hashValue(hasher, present);
         } else hasher.update(&.{0}),
         .array => for (value) |element| hashValue(hasher, element),
-        .@"struct" => |structure| inline for (structure.fields) |field| hashValue(hasher, @field(value, field.name)),
+        .@"struct" => |structure| {
+            // An undecorated text keeps the hash it had before texts could be
+            // decorated, and with it the verdicts recorded by that hash.
+            if (T == zui.TextDecoration or T == zui.TextDecorationWith(zui.ExtendedColor)) {
+                if (value.line == .none) return;
+            }
+            inline for (structure.fields) |field| hashValue(hasher, @field(value, field.name));
+        },
         .@"union" => switch (value) {
             inline else => |payload, tag| {
                 hashName(hasher, @tagName(tag));

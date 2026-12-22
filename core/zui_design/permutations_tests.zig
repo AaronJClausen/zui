@@ -237,6 +237,22 @@ test "negative zero and every NaN hash as zero and one NaN, and a changed field 
     try testing.expectEqual(at_comptime, zui_design.hashCommands(&[_]Command{rectangle}));
 }
 
+test "a text's decoration is part of the hash, in either color type, and an undecorated text adds nothing to it" {
+    inline for (.{ Ui, zui.Context(.{ .limits = .{ .max_elements = 4 }, .Text = HalfEmText, .Color = zui.ExtendedColor }) }) |Context| {
+        const plain: Context.RenderCommand = .{ .bounds = .{ .x = 0, .y = 0, .width = 8, .height = 8 }, .id = 1, .payload = .{ .text = .{ .content = "Help", .style = .{}, .line = 0 } } };
+        var thick_without_a_line = plain;
+        thick_without_a_line.payload.text.style.decoration.thickness = 2;
+        var underlined = plain;
+        underlined.payload.text.style.decoration = .underline;
+        var struck = plain;
+        struck.payload.text.style.decoration = .strike;
+        const hash = zui_design.hashCommands(&[_]Context.RenderCommand{plain});
+        try testing.expectEqual(hash, zui_design.hashCommands(&[_]Context.RenderCommand{thick_without_a_line}));
+        try testing.expect(hash != zui_design.hashCommands(&[_]Context.RenderCommand{underlined}));
+        try testing.expect(zui_design.hashCommands(&[_]Context.RenderCommand{struck}) != zui_design.hashCommands(&[_]Context.RenderCommand{underlined}));
+    }
+}
+
 const Texture = enum(u32) { _ };
 
 const TextureImage = struct { texture: Texture, size: [2]u32 };
