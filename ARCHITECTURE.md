@@ -267,7 +267,7 @@ The stage is the one in SPEC.md §21 that builds it.
 | the GPU contract and its checks; one set of shaders in every language a backend needs | `zui_gpu` in `gpu/` | 18 |
 | zui's own backends: Direct3D (with the composition swapchain), OpenGL and OpenGL ES, WebGL 2, Vulkan, WebGPU | `gpu/direct3d/`, `gpu/gl/`, `gpu/webgl/`, `gpu/vulkan/`, `gpu/webgpu/`, under the GPU renderer in `renderers/gpu/` (`zui_gpu_renderer`) | 18 |
 | surfaces as ids, sizes, formats and present paths; a frame clock for each surface; resize, loss and damage | the present contract in the core; `zui_app`'s step; each host's clock and commit; damage found by `zui_draw` | 19 |
-| a scale for each axis, so a terminal snaps to cells | core emission and the record; the terminal's surface declares its cell | 19 |
+| a scale for each axis, so a terminal snaps to cells | core layout and emission, and the record; the terminal's surface declares its cell | 19 |
 | the larger input vocabulary: modifiers, every button, the wheel's unit and phase, composition, the text-input session, physical keys, gamepads, redraw, insets | the record and events in the core, encoded by `zui_wire`, made by `zui_testing`'s driver, reported by every host | 20 |
 | requests recorded in the frame, with ids made at run time | core, answered through sinks; carried out by the host after the frame | 20 |
 | window operations, popup surfaces, touch and pen on native hosts, input for games, data transfer beyond text | the host contract's requests; each host in `hosts/native/` | 21 |

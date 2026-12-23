@@ -251,9 +251,9 @@ const MisplacementsAtGlance = struct {
     /// At every scale together; lower a count when its component has fewer.
     const recorded = [_]struct { []const u8, zui_testing.MisplacementCounts }{
         .{ "zui_widgets_data.previews.Calendar", .{ .ink = 278 } },
-        .{ "zui_widgets_data.previews.Clock", .{ .ink = 37 } },
+        .{ "zui_widgets_data.previews.Clock", .{ .ink = 63 } },
         .{ "zui_widgets_data.previews.CommandPalette", .{ .ink = 6 } },
-        .{ "zui_widgets_data.previews.PlaceClocks", .{ .ink = 0 } },
+        .{ "zui_widgets_data.previews.PlaceClocks", .{ .ink = 53 } },
         .{ "zui_widgets.previews.AsyncImage", .{ .ink = 4 } },
         .{ "zui_widgets.previews.Avatar", .{ .ink = 17 } },
         .{ "zui_widgets.previews.AvatarStack", .{ .ink = 33 } },

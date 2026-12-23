@@ -529,8 +529,8 @@ pub const FrameParams = struct {
 - **The scale is a step on each axis.** A display's pixels are square,
   so its host gives both axes the same scale. A terminal's step is its
   cell: its host declares `.{ 1.0 / 8.0, 1.0 / 16.0 }`, a cell of 8 × 16
-  units, so emission snaps to cells as it snaps to pixels, and the cell
-  size has that one source.
+  units, so the layout rounds to cells as it rounds to pixels, and the
+  cell size has that one source.
 - **The record is borrowed.** zui copies what it keeps (at most
   `max_events_per_frame` events and `max_text_input_bytes` of text);
   overflow is dropped and reported (§17.2).
@@ -9132,12 +9132,14 @@ changed from its default.
   `Ui` of its own, and fails with the lowest failing index's error once
   all have run. A check of every screen in every design is split with
   it.
-- **`findMisplacements(gpa, frame, nodes, ink)`** lists where parts the
-  layouts make equal differ by a device pixel or more as drawn: the
-  insets of content that fills a box padded alike, centered and floating
-  content, the gaps of a row, siblings of one fixed size, and edges at
-  one coordinate. `ink`, such as `GlyphInk(zui_glyphs)`, adds each lone
-  text whose ink a whole pixel's move would center better in its box.
+- **`findMisplacements(gpa, frame, unrounded, nodes, ink)`** lists where
+  parts the layouts make equal differ by a device pixel or more as
+  drawn, `unrounded` being the same declaration at some thousand times
+  the scale, whose lengths the layout has not rounded: the insets of
+  content that fills a box padded alike, centered and floating content,
+  the gaps of a row, siblings of one fixed size, and edges at one
+  coordinate. `ink`, such as `GlyphInk(zui_glyphs)`, adds each lone text
+  whose ink a whole pixel's move would center better in its box.
 - **Conformance suites**, which every implementation runs in CI. Each
   takes a harness that does what only the implementation can: make a
   drawing target and read it back, make the OS report an event, or
