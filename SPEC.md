@@ -14099,6 +14099,9 @@ The order follows the dependencies of the design, not a calendar.
 | 32. Live frame statistics *(added after the plan; after stage 20)* | `zui_stats`: each frame's phases, counts, reasons and diagnostics written by `zui_app`, only in a build that declares them, into a ring of shared memory that never makes the application wait; the renderer's statistics through a contract; the ring announced by each host and found by `zui-stats`, a viewer in another process that draws it on its own clock, on Linux, Windows and the web; a key combination that opens the viewer; no performance readout drawn in any application | instruction counts identical with statistics off, and their cost per frame within the budget the spec states with them on; the viewer finds the tour unasked on each target and shows each frame within a display frame of its arrival, and how long the tour has been idle |
 | 33. Adaptive applications *(added after the plan; its spec within stage 20, the rest after stage 21's touch and game input)* | `zui_adaptive`: an application's destinations and panes declared once and arranged by idiom (`desktop`, `touch`, `controller`), strategy and space, where space never changes behaviour; what the user pressed held still while content changes around it; focus by direction whose opposite goes back; the state of hidden panes kept; components that adapt; short, small and ultrawide windows; folds; a device lab | every screen of the tour, with no size or device named in its code, passes every profile of the device lab; a desktop window 400 units wide still behaves as a desktop application; flipping through fifty items never moves the list |
 | 34. Agents that build applications *(added after the plan)* | an app made from tested parts by `zig build new` and `zig build add`; guides and skills for coding agents outside the repository, whose examples are compiled code; what measures them | an agent given only a brief and zui's address makes an app that passes its checks in every view, on two vendors' agents |
+| 35. The inspector *(added after the plan)* | `zui_debug` in a window of its own, built from zui's components: a tree that starts closed, the element under the pointer described in a place that does not move, marks over the application's window, an element found from the page, elements copied for a person or an agent | the inspector opens beside any application on `zui_app` in development; an agent given only what was copied finds the code that declared the element; a build without it is unchanged |
+| 36. Selection *(added after the plan)* | text selected and copied wherever an element opts in; several things selected by dragging around them, and by keyboard | both work with a pointer, a finger and the keyboard, over content not on screen; an application that declares neither pays nothing |
+| 37. Key bindings *(added after the plan)* | actions an application names, contexts tied to its tree in which they hold, labels that follow, and keys its user changes, for zui's widgets too | one press runs one action wherever the focus is; a changed key is shown everywhere; two actions on one key in one context do not compile |
 | Later | docking, a grid layout, layout islands, static subtrees, SIMD | only with a measured win or a demonstrated need |
 | Set aside | the macOS host, and macOS's counters, skin and IME; the contracts keep their macOS shapes (the `cocoa` surface, vibrancy), and the GPU contract is written with Metal's model in view | not built until macOS is taken up, but for stage 14's Metal backend, which CI compiles |
 
@@ -14199,3 +14202,30 @@ settled, and its outcome is recorded in `docs/roadmap/decisions.md`.
    nesting and fit. The rules this section states for nesting, a full
    radius and a chamfer's cut are the interim until it is settled by
    `11-polish:101-corner-system` (`docs/roadmap/decisions.md`, *Open*).
+
+9. **What the inspector knows beyond the frame.** Whether §19.7 gives
+   the source line that declared an element, and the application's log,
+   output and errors. Settled by `35-inspector:07-source-locations` and
+   `35-inspector:08-stream-capture` (`docs/roadmap/decisions.md`,
+   *Open*).
+
+10. **What a window shows before its first frame.** Whether §16.3's
+    window is shown with its first present, painted in the page's color,
+    or opened on a frame of its own. Settled by
+    `16-defects:113-blank-window-at-launch`
+    (`docs/roadmap/decisions.md`, *Open*).
+
+11. **What a color adjustment changes.** Whether §18.4's adjustment
+    moves every resolved color, a user's chosen ones among them, or the
+    status roles alone. Settled by `11-polish:110-adjust-every-color`
+    (`docs/roadmap/decisions.md`, *Open*).
+
+12. **Text selected outside a field.** What opts in, how far a selection
+    runs, what is copied, and what the frame must answer about its lines
+    (§9.4, §11.4). Settled by `36-selection:01-text-selection`
+    (`docs/roadmap/decisions.md`, *Open*).
+
+13. **Key bindings.** Actions, the contexts they hold in, which wins,
+    and whether the widgets' own keys (§11.3, §19.2) are bindings.
+    Settled by `37-key-bindings:01-design` (`docs/roadmap/decisions.md`,
+    *Open*).

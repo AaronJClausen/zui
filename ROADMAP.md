@@ -38,6 +38,9 @@ queue, and how items are labelled and judged. What remains is in
 | [`docs/roadmap/32-stats/`](docs/roadmap/32-stats/README.md) | stage 32, live frame statistics: `zui_stats`'s ring in shared memory, collected by `zui_app` only when declared, and the viewer `zui-stats` in another process; no readout in the application |
 | [`docs/roadmap/33-adaptive/`](docs/roadmap/33-adaptive/README.md) | stage 33, adaptive applications: `zui_adaptive`'s shell, which arranges an application declared once by idiom, strategy and space; the place of interaction held still; focus by direction; components that adapt; the device lab |
 | [`docs/roadmap/34-consumers/`](docs/roadmap/34-consumers/README.md) | stage 34, agents that build applications: the scaffold, guides and skills for coding agents outside this repository, their installs, their measured worth, and more parts |
+| [`docs/roadmap/35-inspector/`](docs/roadmap/35-inspector/README.md) | stage 35, the inspector: `zui_debug` in a window of its own, built from zui's components, with marks over the application, elements found and copied for a person or an agent, and research into source locations and streams |
+| [`docs/roadmap/36-selection/`](docs/roadmap/36-selection/README.md) | stage 36, selection: research into text selected wherever an element opts in, and into selecting several things by dragging around them |
+| [`docs/roadmap/37-key-bindings/`](docs/roadmap/37-key-bindings/README.md) | stage 37, key bindings: research into actions an application names, the parts of its tree they hold in, and keys its user changes |
 | [`docs/roadmap/decisions.md`](docs/roadmap/decisions.md) | the decisions made, and those still open |
 | [`docs/progress/PROGRESS.md`](docs/progress/PROGRESS.md) | every item done or retired, by group |
 | [`docs/progress/former-ids.md`](docs/progress/former-ids.md) | the letter IDs items had before, and labels since renamed, for commit messages and older reports |
@@ -66,7 +69,7 @@ An item is named `{group}:{item}`, each part a number and a name:
   to `11`, the stages built first; `12-font-system`, and `14-macos` to
   `25-audio`, the platform plan's stages, which §21 lists in the order
   of the plan's waves, so their numbers are not their order;
-  `26-profile` to `34-consumers`, stages added after the plan; and
+  `26-profile` to `37-key-bindings`, stages added after the plan; and
   `13-later`, which is no stage. `14-macos` also holds macOS's work set
   aside. Its items live in `docs/roadmap/<group>/` until they are
   finished, then in `docs/progress/<group>/`.
@@ -114,6 +117,7 @@ An item is named `{group}:{item}`, each part a number and a name:
 | [32, live frame statistics](docs/roadmap/32-stats/README.md) | added at the owner's request of 2026-12-05: an application's frame statistics written, only when its build declares them, into a ring of shared memory that a viewer in another process finds, reads and draws on its own clock, on Linux, Windows and the web; no application draws a performance readout of its own | not started |
 | [33, adaptive applications](docs/roadmap/33-adaptive/README.md) | added at the owner's request of 2026-12-07: an application declared once and arranged well on a phone, a tablet, a foldable, a desktop window of any shape, a handheld and a TV, behaving as each one's users expect and never moving what they are using | not started |
 | [34, agents that build applications](docs/roadmap/34-consumers/README.md) | added at the owner's request of 2026-12-07: apps made from tested parts, guides that match the zui they are built on, and skills for every vendor's agent | in progress: the scaffold, eight guides and six skills are built; next, the first installs |
+| [35, the inspector](docs/roadmap/35-inspector/README.md), [36, selection](docs/roadmap/36-selection/README.md), [37, key bindings](docs/roadmap/37-key-bindings/README.md) | added at the owner's request of 2026-12-23: the debug overlay as a window of its own; text and several things at once selected; every shortcut an action its user can rebind | not started |
 
 No release is tagged; everything is on `main`. From here, work is
 tracked by stage rather than by release number. Each stage may be tagged
@@ -174,6 +178,40 @@ last package has landed.
 | `12-font-system:07-underline` | `core/src/`, `text/`, `draw/`, `renderers/terminal/`, `core/zui_widgets/` | | waiting on CI: built; core's and draw's instruction counts within 2%, and the Linux display and browser suites |
 | `11-polish:104-tour-window-material` | `apps/tour/`, `core/zui_widgets/`, `core/zui_design/`, `hosts/native/` | | waiting on the owner: built; the owner's look at the tour on Mica, in `hosts/native/` |
 | `34-consumers:09-guides-gaps` | `plugins/zui/` | built; an agent asked for a shader backdrop finding materials from the guides alone | |
+| `16-defects:98-steady-corners` | `core/src/`, `core/zui_testing/`, `core/zui_design/` | | |
+| `16-defects:99-first-frame-placement` | `SPEC.md`, `core/src/`, `core/zui_widgets/`, `core/zui_widgets_data/`, `core/zui_appearance/` | | |
+| `16-defects:100-last-frame-sizes` | `core/zui_testing/`, `core/zui_widgets/`, `core/zui_widgets_data/`, `core/zui_widgets_views/`, `core/zui_appearance/`, `apps/tour/` | `16-defects:99-first-frame-placement`, `11-polish:95-shared-column-track` | |
+| `16-defects:101-scrollbar-look` | `core/zui_widgets/` | | |
+| `16-defects:102-scroll-areas` | `core/zui_widgets_views/`, `apps/tour/` | `16-defects:101-scrollbar-look` | |
+| `16-defects:103-uncheck-transition` | `core/zui_widgets/`, `apps/tour/` | | |
+| `16-defects:104-checkbox-check` | `core/zui_widgets/` | `16-defects:103-uncheck-transition` | |
+| `16-defects:105-manifests-table` | `apps/tour/`, `core/zui_widgets/` | | |
+| `16-defects:106-photo-tile-corners` | `apps/tour/` | | |
+| `11-polish:105-photos-fill-row` | `apps/tour/` | `16-defects:106-photo-tile-corners` | |
+| `16-defects:107-time-columns-look` | `core/zui_widgets/`, `core/zui_widgets_data/` | | |
+| `16-defects:108-date-beside-time` | `apps/tour/` | | |
+| `11-polish:106-banner-placement` | `core/zui_widgets/`, `apps/tour/` | | |
+| `16-defects:109-drag-cursor` | `SPEC.md`, `core/src/`, `core/zui_widgets_views/`, `hosts/native/`, `apps/tour/` | | |
+| `16-defects:110-steady-field-text` | `core/zui_widgets/` | | |
+| `16-defects:111-system-over-slider` | `SPEC.md`, `core/zui_design/`, `core/zui_appearance/` | | |
+| `16-defects:112-color-picker-clipping` | `core/zui_widgets_data/` | | |
+| `16-defects:113-blank-window-at-launch` | `core/zui_app/`, `hosts/` | | open decision 14: its first slice finds the cause and measures the options; then the owner's choice |
+| `11-polish:107-settings-groups` | `SPEC.md`, `core/zui_design/`, `core/zui_appearance/`, `apps/tour/` | | |
+| `11-polish:108-reduced-motion-words` | `core/zui_appearance/`, `apps/tour/` | `11-polish:107-settings-groups` | |
+| `11-polish:109-color-spaces` | `core/zui_color/`, `core/zui_widgets_data/` | `16-defects:112-color-picker-clipping` | |
+| `11-polish:110-adjust-every-color` | `SPEC.md`, `core/zui_design/`, `apps/tour/` | | open decision 15: its first slice compares the ways in images; then the owner's choice |
+| `11-polish:111-field-selection` | `core/src/`, `core/zui_widgets/`, `hosts/` | `16-defects:110-steady-field-text` | |
+| `35-inspector:01-inspector-in-spec` | `SPEC.md` | | |
+| `35-inspector:02-snapshot-and-picker` | `core/src/`, `core/zui_debug/` | `35-inspector:01-inspector-in-spec` | |
+| `35-inspector:03-inspector-view` | `core/zui_debug/`, `core/zui_widgets_data/` | `35-inspector:02-snapshot-and-picker` | |
+| `35-inspector:04-own-window` | `core/zui_app/`, `core/zui_debug/`, `apps/tour/`, `hosts/`, `examples/template/` | `35-inspector:03-inspector-view` | |
+| `35-inspector:05-marks-on-the-page` | `core/zui_debug/` | `35-inspector:04-own-window` | |
+| `35-inspector:06-copy-elements` | `core/zui_debug/` | `35-inspector:05-marks-on-the-page` | |
+| `35-inspector:07-source-locations` | `core/src/`, `core/zui_debug/` | `35-inspector:02-snapshot-and-picker` | |
+| `35-inspector:08-stream-capture` | `core/zui_debug/`, `core/zui_app/` | `35-inspector:04-own-window` | |
+| `36-selection:01-text-selection` | `SPEC.md`, `core/src/`, `core/zui_widgets/` | | |
+| `36-selection:02-marquee` | `SPEC.md`, `core/zui_widgets/`, `core/zui_widgets_data/` | | |
+| `37-key-bindings:01-design` | `SPEC.md`, `core/` | | |
 | `17-draw:19-layers-and-shading` | `SPEC.md`, `draw/`, `gpu/`, `renderers/gpu/`, `core/src/` | | open decision 7: its first slice lays out the options; then the owner's choice |
 | `28-embed:07-cpu-producers` | `SPEC.md`, `core/zui_async/`, `core/zui_app/`, `renderers/` | | open decision 8: its first slice lays out the options; then the owner's choice |
 | `12-font-system:08-sizes-and-families` | `SPEC.md`, `core/src/`, `text/`, `core/zui_design/` | | open decision 9: its first slice lays out the options; then the owner's choice |
@@ -256,7 +294,7 @@ last package has landed.
 | `12-font-system:05-bidirectional-and-complex` | `text/` | `12-font-system:04-shaping` | |
 | `12-font-system:06-system-font-fallback` | `text/`, `hosts/` | `12-font-system:03-runs-and-atlas` | |
 | `27-locale:05-every-script` | `apps/tour/`, `core/zui_locale/` | `27-locale:04-pseudo-locale`, `12-font-system:05-bidirectional-and-complex`, `12-font-system:06-system-font-fallback` | |
-| `11-polish:06-text-editing` | `core/src/`, `core/zui_widgets/`, `hosts/` | `20-input:04-hosts-adopt`, `12-font-system:03-runs-and-atlas` | waiting on `20-input:04-hosts-adopt`, `12-font-system:03-runs-and-atlas` |
+| `11-polish:06-text-editing` | `core/src/`, `core/zui_widgets/`, `hosts/` | `11-polish:111-field-selection`, `12-font-system:03-runs-and-atlas` | waiting on `12-font-system:03-runs-and-atlas` |
 | `11-polish:31-rich-text-reordering` | `core/zui_widgets/` | `11-polish:28-containers-and-navigation`, `11-polish:06-text-editing`, `12-font-system:03-runs-and-atlas` | waiting on `12-font-system:03-runs-and-atlas`, `11-polish:06-text-editing` |
 | `30-assist:02-grants` | `core/zui_assist/`, `core/src/` | `30-assist:01-assist-in-spec`, `29-agents:03-changes-and-problems`, `20-input:02-core-modules-adopt` | |
 | `30-assist:03-a-person-first` | `core/zui_assist/`, `core/src/` | `30-assist:02-grants` | |
@@ -378,6 +416,17 @@ audited" under *Made*:
   and `11-polish:92-interactive-maps`, follow
   `17-draw:14-views-on-paths`, whose paths they draw with, and waited on
   open decision 5, made on 2026-12-18.
+- **The tour, reviewed again,** added on 2026-12-23 at the owner's
+  request: `16-defects:98-steady-corners` to
+  `16-defects:113-blank-window-at-launch` and
+  `11-polish:105-photos-fill-row` to `11-polish:111-field-selection`,
+  behind `34-consumers:09-guides-gaps` and ahead of the rows that wait
+  on open decisions 7 to 10, since they wait for little but one another.
+  What changes many screens comes first: steady corners, first frames
+  and scrollbars, so that a look the owner approves after them holds.
+  Then, as one block, `35-inspector`, which helps with every item after
+  it, and the research of `36-selection` and `37-key-bindings`, whose
+  building items take their places when the owner has chosen.
 - **`29-agents`,** added on 2026-11-29 at the owner's request, after the
   second breaking change, which changes the record it drives, and ahead
   of what remains, since an agent that sees and drives an application

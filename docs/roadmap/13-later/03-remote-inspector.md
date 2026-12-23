@@ -9,4 +9,5 @@ inspector already opens in-process on every target, and D-13 (*One way
 to run in a browser*) leaves the wire a test and a path between two
 native processes, not the browser's way to run. If it is taken, the
 elements it needs are sent as a message of their own, so a frame that
-does not ask for them carries nothing more.
+does not ask for them carries nothing more;
+`35-inspector:02-snapshot-and-picker`'s snapshot is that message.

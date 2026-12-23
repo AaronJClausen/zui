@@ -13,7 +13,7 @@ and each is given its Grounding, Plan and Done when as it is taken.
 
 | Item | Status |
 |---|---|
-| `11-polish:06-text-editing` Text editing | not started; waits on `20-input:04-hosts-adopt` and `12-font-system:03-runs-and-atlas` |
+| `11-polish:06-text-editing` Text editing | not started; waits on `11-polish:111-field-selection` and `12-font-system:03-runs-and-atlas` |
 | `11-polish:12-developer-experience-audit` A developer-experience audit | not started |
 | `11-polish:31-rich-text-reordering` Rich text and the reorderable list | not started; waits on `12-font-system:03-runs-and-atlas` and `11-polish:06-text-editing` |
 | `11-polish:50-decorated-designs` Designs that need more than tokens | not started |
@@ -33,6 +33,13 @@ and each is given its Grounding, Plan and Done when as it is taken.
 | `11-polish:100-brand-over-design` An application's brand over a design | not started; open decision 10 |
 | `11-polish:101-corner-system` One corner system, any shape | not started; open decision 12, its discovery planned outside this repository |
 | `11-polish:104-tour-window-material` The system's material behind the whole tour | waiting on the owner's look |
+| `11-polish:105-photos-fill-row` Photos grow to fill their row | not started; waits on `16-defects:106-photo-tile-corners` |
+| `11-polish:106-banner-placement` A banner spans its window, or sits within it | not started |
+| `11-polish:107-settings-groups` Settings grouped by what they change | not started |
+| `11-polish:108-reduced-motion-words` A motion setting that says what it does | not started; waits on `11-polish:107-settings-groups` |
+| `11-polish:109-color-spaces` A color picker in the user's own color space | not started; waits on `16-defects:112-color-picker-clipping` |
+| `11-polish:110-adjust-every-color` A color adjustment reaches every color of the interface | not started; open decision 15 |
+| `11-polish:111-field-selection` Selecting and editing in a text field | not started; waits on `16-defects:110-steady-field-text` |
 
 ### The design system
 
@@ -167,6 +174,18 @@ it found, `16-defects:80-slider-track-and-ticks` to
 - **Maps,** static and then interactive (`11-polish:91-static-maps`,
   `11-polish:92-interactive-maps`), on paths, their data vector tiles
   from the application's source (decision 5, made on 2026-12-18).
+
+### The tour, reviewed again
+
+Items 105 to 111, the owner's request of 2026-12-23, recorded under
+*Made* in `docs/roadmap/decisions.md`, with the defects it found,
+`16-defects:98-steady-corners` to
+`16-defects:113-blank-window-at-launch`: photos that fill their row, a
+banner's two placements, the settings grouped by what they change with
+accessibility within each group, motion's options in plain words, a
+color picker for every color space, a color adjustment that reaches
+every color, and selection and shortcuts in text fields. Each item says
+whether its fault is the tour's or zui's.
 
 Items that try several looks (the dropdown's window, the range's band,
 today's mark) are finished only once the owner has chosen in the review.

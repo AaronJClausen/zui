@@ -223,6 +223,7 @@ item that raised it.
 | The widgets' text fallbacks for icons (`11-polish:96-icon-font-everywhere`) | chosen by the owner on 2026-12-21: the widgets keep drawing a text glyph ("›", "v", ">", "×") where an icon goes when an application loads no icon font, though every app of zui's now loads one. Not taken: dropping them, so that an application without the icon font draws nothing there |
 | A click inside a chosen range of dates (`11-polish:83-date-range-shapes`) | chosen by the owner on 2026-12-21: a click on a day between a range's ends moves the nearer end there, the later end when both are as near, and hovering such a day dims the end it would move; a click elsewhere starts a new range as before. Not taken: every click alternating between starting and ending a range |
 | Round parts in a continuous design (`16-defects:95-full-radius-circles`) | chosen by the owner on 2026-12-18, closing open decision 4: a part whose radius reaches half its shorter side is a circle, or a capsule, whatever the design's corner shape, as people expect of a thumb, an avatar or a round button. Not taken: keeping them squircles in a continuous design |
+| The owner's second review of the tour, and three new stages (`16-defects:98-steady-corners` to `16-defects:113-blank-window-at-launch`, `11-polish:105-photos-fill-row` to `11-polish:111-field-selection`, `35-inspector`, `36-selection`, `37-key-bindings`) | the owner's request of 2026-12-23, after using the tour. What it changes of earlier decisions: a scrollbar's track as wide as its thumb, one look for the track, and twice the time before it fades, in place of `11-polish:28-containers-and-navigation`'s values; the settings shown in five groups, presets, color and theme, size, spacing and shape, text and layout, and animation, motion and performance, each need within the group it concerns, in place of the look and the needs on two pages, while the rule of 2026-12-03 stays that no design sets a need and a need wins; System overriding what a slider reports and leaving the slider's own value, disabled, in place of the slider showing the system's; the time columns' look, accepted on 2026-12-18, opened again; and selection and shortcuts in a text field of one line taken ahead of the text contract, out of D-16's hold on `11-polish:06-text-editing`, which keeps multiple lines. The debug overlay opens in a window of its own, planned in the same process, where the statistics viewer is another's, since the inspector reads every element of the frame. Text selection is opted into by an element, never on by default; it, selecting by a dragged rectangle, and key bindings are researched before anything is built |
 
 ## Open
 
@@ -309,3 +310,51 @@ number is never reused. Each is planned with its first option. SPEC.md
   of `16-defects:91`, `92` and `95` stay as the interim. The item's
   first slice, planned outside this repository, lays out the options
   with their measurements; nothing is built until the owner chooses.
+
+- **13. What the inspector knows beyond the frame**
+  (`35-inspector:07-source-locations`, `35-inspector:08-stream-capture`,
+  SPEC.md §22). Raised by the owner on 2026-12-23. **Source lines.**
+  Planned: names and paths, with a short stack captured in Debug only
+  for the elements chosen, if the prototype shows its cost is nothing
+  elsewhere. The others: `@src()` passed at each call, or names alone.
+  **Streams.** Planned: the application's log alone, which it opts into
+  with one line. The others: output and error redirected too, which the
+  terminal renderer and `zui-agent` need for themselves, or none.
+  Nothing of either is built until the owner chooses.
+
+- **14. What a window shows before its first frame**
+  (`16-defects:113-blank-window-at-launch`, SPEC.md §22). Raised by the
+  owner on 2026-12-23. Planned: the window is shown with its first
+  present, on the web the page's color until then, and a limit after
+  which it is shown whatever happens. The others: the page's color
+  painted at once, a splash or skeleton frame first, and a faster start,
+  which goes with any of them. The item's first slice finds what the
+  owner sees on Wayland, where the first option already holds, and
+  measures each phase; nothing is built until the owner chooses.
+
+- **15. What a color adjustment changes**
+  (`11-polish:110-adjust-every-color`, `17-draw:09-color-filter`,
+  SPEC.md §22). Raised by the owner on 2026-12-23. Every color of the
+  interface shifts, as the owner asked; to choose is how. Planned: every
+  seed is transformed before contrast is solved, now, and the filter
+  over all pixels stays a separate switch, off by default. The other
+  waits for the filter and makes it the default. With it: whether an
+  accent or a page the user chose shifts too (planned: yes, as every
+  other color), and what a pinned color does (planned: it holds, and the
+  audit says so).
+
+- **16. Text selected outside a field**
+  (`36-selection:01-text-selection`, SPEC.md §22). Raised by the owner
+  on 2026-12-23, who chose that an element opts in. Planned: a text opts
+  in by itself or as part of an area a selection runs through, one
+  selection in a window, and only the rows declared copied from a long
+  list. The item's research brings the options; nothing is built until
+  the owner chooses.
+
+- **17. Key bindings** (`37-key-bindings:01-design`, SPEC.md §22).
+  Raised by the owner on 2026-12-23. Planned: named actions in contexts
+  tied to the tree, the innermost first; the widgets' own keys as
+  actions too; a conflicting key taken with a warning; sequences
+  designed now and built later; and one list of actions for keys, menus
+  and agents. The item's research brings the options and their cost;
+  nothing is built until the owner chooses.
