@@ -22,6 +22,11 @@ test "a semantic node fits in two cache lines" {
     try testing.expectEqual(120, @sizeOf(zui.SemanticNode));
 }
 
+test "two hit regions fit in a cache line" {
+    if (@sizeOf(usize) != 8) return error.SkipZigTest;
+    try testing.expectEqual(32, @sizeOf(zui.Context(.{ .Text = support.FixedMetricsText }).Results.Region));
+}
+
 test "init makes exactly one allocation, of required_bytes" {
     var text_contract: support.FixedMetricsText = .{};
 

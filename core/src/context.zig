@@ -443,7 +443,7 @@ pub fn Context(comptime config: Config) type {
         /// The most decorated texts a frame draws, its exit ghosts' included.
         pub const max_text_decorations = limits.max_elements + limits.exit_ghost_commands;
         /// The focused element's border, kept until its stacking context ends.
-        pub const KeptRing = emission.KeptRing(RenderCommand, draws_transforms);
+        pub const KeptRing = emission.KeptRing(RenderCommand, max_spaces);
         pub const has_streams = config.stream_paths.count() != 0;
         pub const has_image = config.ImageHandle != void;
         /// What `image` declares.
@@ -502,7 +502,7 @@ pub fn Context(comptime config: Config) type {
         /// Whether the renderer draws transforms.
         pub const draws_transforms = config.commands.contains(.transform) and limits.max_effects != 0;
         pub const max_spaces = if (draws_transforms) limits.max_effects else 0;
-        pub const Results = interaction.Results(limits.max_elements, id_table_slots, features.gestures, max_spaces, limits.max_path_points, if (has_paths) limits.max_paths else 0);
+        pub const Results = interaction.Results(limits.max_elements, id_table_slots, limits.max_render_commands, features.gestures, max_spaces, limits.max_path_points, if (has_paths) limits.max_paths else 0);
         const InputState = interaction.State(limits.max_input_contacts, limits.max_depth + 1, limits.max_events_per_frame, limits.max_text_input_bytes, limits.max_dropped_path_bytes, features.gestures, features.semantics);
         const takes_service_calls = limits.max_service_calls != 0;
         const keeps_text_bytes = has_text or features.semantics or takes_service_calls;
@@ -1475,7 +1475,7 @@ pub fn Context(comptime config: Config) type {
             frame.diagnostics.unchecked_input_queries = std.math.lossyCast(u8, asked.unrecorded);
             for (asked.ids[0..asked.count]) |hash| {
                 const entry = self.memory.results.find(hash) orelse continue;
-                if (entry.region != interaction.no_region) continue;
+                if (entry.region != Results.no_region) continue;
                 frame.diagnostics.silent_input_queries +|= 1;
                 if (named.count < named.ids.len) {
                     named.ids[named.count] = hash;
@@ -2943,7 +2943,7 @@ pub fn Context(comptime config: Config) type {
             const point = contact.pointer.position;
             var region_index = topmost orelse return null;
             var hot: ?u32 = null;
-            while (region_index != interaction.no_region) : (region_index = results.regions[region_index].parent) {
+            while (region_index != Results.no_region) : (region_index = results.regions[region_index].parent) {
                 const region = results.regions[region_index];
                 if (!region.flags.interactive or !results.hits(&region, point)) continue;
                 if (hot == null) hot = region_index;
@@ -2993,7 +2993,7 @@ pub fn Context(comptime config: Config) type {
         fn scrollByAction(self: *Self, target: u64, delta: [2]f32) void {
             const results = &self.memory.results;
             const entry = results.find(target) orelse return;
-            if (entry.region == interaction.no_region) return;
+            if (entry.region == Results.no_region) return;
             const region = &results.regions[entry.region];
             const motion: [2]f32 = .{ -delta[0], -delta[1] };
             const scrolls = region.flags.scroll_x or region.flags.scroll_y;
@@ -3005,7 +3005,7 @@ pub fn Context(comptime config: Config) type {
             const scroll = self.memory.states.get(target, interaction.ScrollState, self.stateGeneration(), .create) orelse return;
             for (0..2) |axis| {
                 if (!region.flags.scrolls(axis)) continue;
-                scroll.offset[axis] = std.math.clamp(scroll.offset[axis] + offsetChange(region.flags, axis, motion[axis]), 0, region.max_scroll[axis]);
+                scroll.offset[axis] = std.math.clamp(scroll.offset[axis] + offsetChange(region.flags, axis, motion[axis]), 0, results.max_scrolls[entry.region][axis]);
             }
         }
 
@@ -3018,7 +3018,7 @@ pub fn Context(comptime config: Config) type {
             for (0..2) |axis| {
                 if (wheel.delta[axis] == 0) continue;
                 var region_index = innermost;
-                while (region_index != interaction.no_region) : (region_index = results.regions[region_index].parent) {
+                while (region_index != Results.no_region) : (region_index = results.regions[region_index].parent) {
                     const region = results.regions[region_index];
                     if (!results.hits(&region, wheel.position)) continue;
                     if (features.gestures and !region.flags.scrolls(axis) and region.pans(axis, .mouse)) {
@@ -3029,7 +3029,7 @@ pub fn Context(comptime config: Config) type {
                     const offset = self.memory.states.get(region.hash, interaction.ScrollState, self.stateGeneration(), .create) orelse break;
                     const units = self.wheelDeltaInLayoutUnits(wheel, axis, region.bounds);
                     const delta = if (axis == 0 and region.flags.scroll_x_reversed) -units else units;
-                    const moved = std.math.clamp(offset.offset[axis] + delta, 0, region.max_scroll[axis]);
+                    const moved = std.math.clamp(offset.offset[axis] + delta, 0, results.max_scrolls[region_index][axis]);
                     if (moved != offset.offset[axis]) {
                         offset.offset[axis] = moved;
                         if (features.gestures) self.memory.input.manipulate(region.hash).translation[axis] -= units;
@@ -3163,7 +3163,7 @@ pub fn Context(comptime config: Config) type {
         fn coastOnce(self: *Self, hash: u64) bool {
             const results = &self.memory.results;
             const entry = results.find(hash) orelse return false;
-            if (entry.region == interaction.no_region) return false;
+            if (entry.region == Results.no_region) return false;
             const momentum = self.memory.states.get(hash, interaction.Momentum, self.stateGeneration(), .existing_only) orelse return false;
             if (!momentum.last_moved.isBefore(self.now_instant)) return true;
             const moved = momentum.advance(self.now_instant);
@@ -3184,7 +3184,7 @@ pub fn Context(comptime config: Config) type {
             var index: usize = 0;
             while (index < input_state.coasting_count) {
                 const entry = results.find(input_state.coasting[index]);
-                const under = if (entry) |found| found.region != interaction.no_region and results.hits(&results.regions[found.region], position) else false;
+                const under = if (entry) |found| found.region != Results.no_region and results.hits(&results.regions[found.region], position) else false;
                 if (under) {
                     input_state.coasting_count -= 1;
                     input_state.coasting[index] = input_state.coasting[input_state.coasting_count];
@@ -3195,7 +3195,7 @@ pub fn Context(comptime config: Config) type {
         fn recognizerAt(self: *Self, position: [2]f32, topmost: ?u32) u64 {
             const results = &self.memory.results;
             var region_index = topmost orelse return 0;
-            while (region_index != interaction.no_region) : (region_index = results.regions[region_index].parent) {
+            while (region_index != Results.no_region) : (region_index = results.regions[region_index].parent) {
                 const region = &results.regions[region_index];
                 if (region.gestures.custom and !region.flags.disabled and results.hits(region, position)) return region.hash;
             }
@@ -3247,7 +3247,7 @@ pub fn Context(comptime config: Config) type {
         fn longPressOwner(self: *Self, position: [2]f32, topmost: ?u32) u64 {
             const results = &self.memory.results;
             var region_index = topmost orelse return 0;
-            while (region_index != interaction.no_region) : (region_index = results.regions[region_index].parent) {
+            while (region_index != Results.no_region) : (region_index = results.regions[region_index].parent) {
                 const region = &results.regions[region_index];
                 if (region.gestures.long_press and !region.flags.disabled and results.hits(region, position)) return region.hash;
             }
@@ -3319,7 +3319,7 @@ pub fn Context(comptime config: Config) type {
         inline fn zoomOwner(self: *Self, topmost: ?u32, position: [2]f32, partner_position: [2]f32) ?*const Results.Region {
             const results = &self.memory.results;
             var region_index = topmost orelse return null;
-            while (region_index != interaction.no_region) : (region_index = results.regions[region_index].parent) {
+            while (region_index != Results.no_region) : (region_index = results.regions[region_index].parent) {
                 const region = &results.regions[region_index];
                 if (region.zooms() and results.hits(region, position) and results.hits(region, partner_position)) return region;
             }
@@ -3352,7 +3352,7 @@ pub fn Context(comptime config: Config) type {
             partner.gesture.panned_to = partner.pointer.position;
             const results = &self.memory.results;
             const entry = results.find(partner.gesture.pan_owner) orelse return;
-            partner.gesture.pan_axes = if (entry.region == interaction.no_region) .none else results.regions[entry.region].panAxes(partner.pointer.kind);
+            partner.gesture.pan_axes = if (entry.region == Results.no_region) .none else results.regions[entry.region].panAxes(partner.pointer.kind);
         }
 
         fn applyZoom(self: *Self, contact: *InputState.Slot, partner: *const InputState.Slot) void {
@@ -3385,10 +3385,10 @@ pub fn Context(comptime config: Config) type {
             const results = &self.memory.results;
             if (!results.has_frame) return null;
             var region_index = results.topmostAt(press_position) orelse return null;
-            while (region_index != interaction.no_region) : (region_index = results.regions[region_index].parent) {
+            while (region_index != Results.no_region) : (region_index = results.regions[region_index].parent) {
                 const region = &results.regions[region_index];
                 if (!results.hits(region, press_position)) continue;
-                if (region.pans(axis, kind) and self.canFollow(region, axis, motion)) return region;
+                if (region.pans(axis, kind) and self.canFollow(region_index, axis, motion)) return region;
                 if (region.drags() and !region.pans(axis, kind) and !self.enclosingRegionPans(region, axis, kind)) return region;
             }
             return null;
@@ -3397,7 +3397,7 @@ pub fn Context(comptime config: Config) type {
         fn enclosingRegionPans(self: *Self, region: *const Results.Region, axis: usize, kind: input.PointerKind) bool {
             const regions = &self.memory.results.regions;
             var enclosing = region.parent;
-            while (enclosing != interaction.no_region) : (enclosing = regions[enclosing].parent) {
+            while (enclosing != Results.no_region) : (enclosing = regions[enclosing].parent) {
                 if (regions[enclosing].pans(axis, kind)) return true;
             }
             return false;
@@ -3443,7 +3443,7 @@ pub fn Context(comptime config: Config) type {
             const results = &self.memory.results;
             if (!results.has_frame) return false;
             var region_index = results.topmostAt(position) orelse return false;
-            while (region_index != interaction.no_region) : (region_index = results.regions[region_index].parent) {
+            while (region_index != Results.no_region) : (region_index = results.regions[region_index].parent) {
                 const region = &results.regions[region_index];
                 if (region.hash == hash and results.hits(region, position)) return true;
             }
@@ -3464,10 +3464,12 @@ pub fn Context(comptime config: Config) type {
             return null;
         }
 
-        fn canFollow(self: *Self, region: *const Results.Region, axis: usize, motion: f32) bool {
+        fn canFollow(self: *Self, region_index: u32, axis: usize, motion: f32) bool {
+            const results = &self.memory.results;
+            const region = &results.regions[region_index];
             if (!region.flags.scrolls(axis)) return true;
             const offset = if (self.memory.states.get(region.hash, interaction.ScrollState, self.stateGeneration(), .existing_only)) |scroll| scroll.offset[axis] else 0;
-            return if (offsetChange(region.flags, axis, motion) < 0) offset > 0 else offset < region.max_scroll[axis];
+            return if (offsetChange(region.flags, axis, motion) < 0) offset > 0 else offset < results.max_scrolls[region_index][axis];
         }
 
         fn offsetChange(flags: interaction.RegionFlags, axis: usize, motion: f32) f32 {
@@ -3480,13 +3482,13 @@ pub fn Context(comptime config: Config) type {
             manipulation_so_far.translation[1] += delta[1];
             const results = &self.memory.results;
             const entry = results.find(hash) orelse return;
-            if (entry.region == interaction.no_region) return;
+            if (entry.region == Results.no_region) return;
             const region = &results.regions[entry.region];
             if (!region.flags.scroll_x and !region.flags.scroll_y) return;
             const scroll = self.memory.states.get(hash, interaction.ScrollState, self.stateGeneration(), .create) orelse return;
             for (0..2) |axis| {
                 if (delta[axis] == 0 or !region.flags.scrolls(axis)) continue;
-                scroll.offset[axis] = std.math.clamp(scroll.offset[axis] + offsetChange(region.flags, axis, delta[axis]), 0, region.max_scroll[axis]);
+                scroll.offset[axis] = std.math.clamp(scroll.offset[axis] + offsetChange(region.flags, axis, delta[axis]), 0, results.max_scrolls[entry.region][axis]);
             }
         }
 
@@ -3625,7 +3627,7 @@ pub fn Context(comptime config: Config) type {
         inline fn noteInputQuery(self: *const Self, element_id: Id) void {
             if (comptime options.debug) {
                 if (element_id.isNone()) return;
-                if (self.memory.results.find(element_id.hash)) |entry| if (entry.region != interaction.no_region) return;
+                if (self.memory.results.find(element_id.hash)) |entry| if (entry.region != Results.no_region) return;
                 const asked = &self.memory.input_queries;
                 if (std.mem.indexOfScalar(u64, asked.ids[0..asked.count], element_id.hash) != null) return;
                 if (asked.count == asked.ids.len) {
@@ -3761,7 +3763,7 @@ pub fn Context(comptime config: Config) type {
             if (element_id.isNone()) return .{};
             const results = &self.memory.results;
             const entry = results.find(element_id.hash) orelse return .{};
-            if (entry.region == interaction.no_region or !entry.region_flags.interactive or entry.region_flags.disabled) return .{};
+            if (entry.region == Results.no_region or !entry.region_flags.interactive or entry.region_flags.disabled) return .{};
             const kept = &self.memory.stream_input;
             const pixels_per_unit = self.pixelsPerUnit();
             var events: streams_module.StreamInput = .{
@@ -3772,7 +3774,7 @@ pub fn Context(comptime config: Config) type {
             };
             if (draws_transforms) {
                 const space_index = results.regions[entry.region].space;
-                if (space_index != interaction.no_space) {
+                if (space_index != Results.no_space) {
                     const space = &results.spaces[space_index];
                     events.from_window = space.from_window;
                     events.pixels_per_unit *= space.stretch();

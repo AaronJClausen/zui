@@ -29,13 +29,13 @@ pub fn EmitLevel(comptime Index: type, comptime draws_transforms: bool, comptime
 
 /// The focused element's border, its focus ring, drawn after its stacking
 /// context's own commands so no later sibling covers it.
-pub fn KeptRing(comptime RenderCommand: type, comptime draws_transforms: bool) type {
+pub fn KeptRing(comptime RenderCommand: type, comptime max_spaces: u32) type {
     return struct {
         focused_id: u64 = 0,
         command: ?RenderCommand = null,
         /// In effect where the border would have been drawn.
         clip: style.Rect = .{},
-        space: if (draws_transforms) u32 else void = if (draws_transforms) interaction.no_space else {},
+        space: if (max_spaces != 0) u32 else void = if (max_spaces != 0) max_spaces else {},
         /// Starts the stacking context it is drawn in.
         context: u32 = 0,
     };
@@ -76,11 +76,14 @@ pub const ExitTrack = struct {
     /// floating element, whose own commands hold its clip.
     outer_clip: ?style.Rect,
     /// The innermost space around the element whose transforms its ghost
-    /// begins again, or `interaction.no_space`.
+    /// begins again, or `Results.no_space`.
     outer_space: u32,
 
     pub const no_candidate = std.math.maxInt(u32);
-    pub const none: ExitTrack = .{ .candidate = no_candidate, .nearest_id = 0, .enclosing_id = 0, .first_command = 0, .attempted_before = 0, .outer_clip = null, .outer_space = interaction.no_space };
+
+    fn none(no_space: u32) ExitTrack {
+        return .{ .candidate = no_candidate, .nearest_id = 0, .enclosing_id = 0, .first_command = 0, .attempted_before = 0, .outer_clip = null, .outer_space = no_space };
+    }
 };
 
 /// The `transform_end`s a level pushes when its subtree ends.
@@ -138,13 +141,13 @@ fn emit(comptime Ui: type, ui: *Ui, frame: *Ui.Frame, comptime walk: Walk) void 
         .outer_clip = viewport,
         .ends_clip = false,
         .z = 0,
-        .region = interaction.no_region,
+        .region = Ui.Results.no_region,
         .focus_scope = 0,
-        .space = if (Ui.draws_transforms) interaction.no_space else {},
+        .space = if (Ui.draws_transforms) Ui.Results.no_space else {},
         .transform_ends = if (Ui.draws_transforms) .{} else {},
-        .exit = if (Ui.keeps_exit_ghosts) .none else {},
+        .exit = if (Ui.keeps_exit_ghosts) .none(Ui.Results.no_space) else {},
     };
-    results.insert(frame.element_id[Ui.root_index], emitter.rectOf(Ui.root_index), interaction.no_region);
+    results.insert(frame.element_id[Ui.root_index], emitter.rectOf(Ui.root_index), Ui.Results.no_region);
 
     var depth: usize = 0;
     var next_effect: u32 = 0;
@@ -182,7 +185,7 @@ fn emit(comptime Ui: type, ui: *Ui, frame: *Ui.Frame, comptime walk: Walk) void 
         emitter.leave(&levels[depth]);
         if (depth == 0) break;
     }
-    if (ui.emit_kept_ring.command != null) emitter.emitKeptRing(&ui.emit_kept_ring, viewport, if (Ui.draws_transforms) interaction.no_space else {});
+    if (ui.emit_kept_ring.command != null) emitter.emitKeptRing(&ui.emit_kept_ring, viewport, if (Ui.draws_transforms) Ui.Results.no_space else {});
     if (Ui.keeps_exit_ghosts) emitGhosts(Ui, ui, &emitter);
     if (emitter.attempted_commands != frame.command_count) @call(.never_inline, endOpenNestings, .{ Ui, &emitter });
     frame.diagnostics.needed.set(.max_render_commands, emitter.attempted_commands);
@@ -359,7 +362,7 @@ fn Emitter(comptime Ui: type) type {
     return struct {
         const Self = @This();
         const Level = EmitLevel(Ui.Index, Ui.draws_transforms, Ui.keeps_exit_ghosts);
-        const no_space = interaction.no_space;
+        const no_space = Ui.Results.no_space;
 
         frame: *Ui.Frame,
         results: *Ui.Results,
@@ -696,10 +699,10 @@ fn Emitter(comptime Ui: type) type {
                     depth += 1;
                 }
                 if (depth == 0) {
-                    region.paint = ownPosition(blocks, region.paint, scope, below_size);
+                    region.paint = @intCast(ownPosition(blocks, region.paint, scope, below_size));
                 } else {
                     const block = blocks[enclosing[depth - 1]];
-                    region.paint = region.paint - block.start + block.moved_to;
+                    region.paint = @intCast(region.paint - block.start + block.moved_to);
                 }
             }
         }
@@ -779,7 +782,7 @@ fn Emitter(comptime Ui: type) type {
             if (flags.interactive or flags.scroll_x or flags.scroll_y or flags.disabled or flags.captures_pointer) {
                 level.region = self.addRegion(element, visible, &level, parent.region);
             }
-            if (flags.explicit_id) self.results.insert(element_id, bounds, if (level.region != parent.region) level.region else interaction.no_region);
+            if (flags.explicit_id) self.results.insert(element_id, bounds, if (level.region != parent.region) level.region else Ui.Results.no_region);
             if (flags.focusable and !flags.disabled) {
                 self.results.focusables[self.results.focusable_count] = .{ .hash = element_id, .scope = parent.focus_scope };
                 self.results.focusable_count += 1;
@@ -1237,8 +1240,8 @@ fn Emitter(comptime Ui: type) type {
         fn keepStrokeHits(self: *Self, element: Ui.Index, first_path: u32, bounds: style.Rect, clip: style.Rect, region: u32, space: if (Ui.draws_transforms) u32 else void) void {
             const list = Ui.pathListOf(self.frame);
             const kept = &self.results.stroke_hits;
-            var first: u32 = interaction.no_stroke_hit;
-            var last: u32 = interaction.no_stroke_hit;
+            var first: u32 = Ui.Results.StrokeHits.no_stroke_hit;
+            var last: u32 = Ui.Results.StrokeHits.no_stroke_hit;
             var declares_stroke_hit = false;
             const origin = self.contentOrigin(element, bounds);
             const options = self.flatteningOptions(origin, self.pathTolerance(space));
@@ -1267,12 +1270,12 @@ fn Emitter(comptime Ui: type) type {
                     .verb_count = 0,
                     .first_weight = 0,
                     .weight_count = 0,
-                    .next = interaction.no_stroke_hit,
+                    .next = Ui.Results.StrokeHits.no_stroke_hit,
                 }) orelse continue;
-                if (last == interaction.no_stroke_hit) first = index else kept.paths[last].next = index;
+                if (last == Ui.Results.StrokeHits.no_stroke_hit) first = index else kept.paths[last].next = index;
                 last = index;
             }
-            if (declares_stroke_hit) self.results.regions[region].stroke_hits = first;
+            if (declares_stroke_hit) self.results.regions[region].stroke_hits = @intCast(first);
         }
 
         /// A path as rectangles, for a renderer that does not draw paths:
@@ -1696,10 +1699,10 @@ fn Emitter(comptime Ui: type) type {
             self.results.regions[index] = .{
                 .hash = frame.element_id[element],
                 .bounds = visible,
-                .space = level.space,
+                .space = if (Ui.draws_transforms) @intCast(level.space) else {},
                 .z = level.z,
-                .paint = frame.command_count,
-                .parent = parent_region,
+                .paint = @intCast(frame.command_count),
+                .parent = @intCast(parent_region),
                 .flags = .{
                     .interactive = flags.interactive or flags.disabled,
                     .focusable = flags.focusable,
@@ -1709,12 +1712,12 @@ fn Emitter(comptime Ui: type) type {
                     .scroll_x_reversed = flags.scroll_x and flags.reversed,
                 },
                 .gestures = if (!Ui.features.gestures) {} else if (flags.interactive or flags.scroll_x or flags.scroll_y) frame.gestures[element] else .{},
-                // `content_size` is only computed for elements with children.
-                .max_scroll = if (frame.child_counts[element].all == 0) .{ 0, 0 } else .{
-                    style.larger(0, frame.content_size[element][0] - frame.size[element][0]),
-                    style.larger(0, frame.content_size[element][1] - frame.size[element][1]),
-                },
-                .stroke_hits = if (Ui.has_paths) interaction.hit_across_bounds else {},
+                .stroke_hits = if (Ui.has_paths) Ui.Results.hit_across_bounds else {},
+            };
+            // `content_size` is only computed for elements with children.
+            if (flags.scroll_x or flags.scroll_y) self.results.max_scrolls[index] = if (frame.child_counts[element].all == 0) .{ 0, 0 } else .{
+                style.larger(0, frame.content_size[element][0] - frame.size[element][0]),
+                style.larger(0, frame.content_size[element][1] - frame.size[element][1]),
             };
             self.results.region_count += 1;
             if (flags.grows_hit) @call(.never_inline, growToHitSize, .{ self, index, element, level.outer_clip });

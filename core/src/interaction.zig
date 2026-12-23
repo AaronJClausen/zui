@@ -30,12 +30,10 @@ pub const RegionFlags = packed struct(u8) {
     }
 };
 
-pub const no_region = std.math.maxInt(u32);
-pub const no_space = std.math.maxInt(u32);
-pub const hit_across_bounds = std.math.maxInt(u32);
-/// Ends a region's list of stroke hits; as its first, none of its paths was
-/// kept.
-pub const no_stroke_hit = std.math.maxInt(u32) - 1;
+/// The smallest whole-byte integer that holds `largest`, at least 16 bits.
+pub fn IndexUpTo(comptime largest: comptime_int) type {
+    return std.meta.Int(.unsigned, std.math.ceilPowerOfTwoAssert(u16, @max(16, @bitSizeOf(std.math.IntFittingRange(0, largest)))));
+}
 
 /// The units a transformed element's subtree was laid out in.
 pub const Space = struct {
@@ -115,6 +113,9 @@ pub const Gestures = packed struct(u8) {
 pub fn StrokeHitsOf(comptime max_points: u32, comptime max_paths: u32) type {
     return struct {
         const Self = @This();
+        /// Ends a region's list of stroke hits; as its first, none of its
+        /// paths was kept.
+        pub const no_stroke_hit: u32 = max_paths;
 
         points: [max_points][2]f32,
         verbs: [max_points]paths.PathVerb,
@@ -192,27 +193,25 @@ pub fn StrokeHitsOf(comptime max_points: u32, comptime max_paths: u32) type {
 }
 
 /// A part of the last frame the pointer can hit, in paint order.
-pub fn RegionOf(comptime has_gestures: bool, comptime has_spaces: bool, comptime has_stroke_hits: bool) type {
+pub fn RegionOf(comptime max_regions: u32, comptime max_commands: u32, comptime has_gestures: bool, comptime max_spaces: u32, comptime max_stroke_hits: ?u32) type {
     return struct {
         hash: u64,
         /// The element's rectangle, grown to its hit size and clipped by its
         /// ancestors, in its space's units.
         bounds: style.Rect,
         /// The innermost transformed element's space around it, or `no_space`.
-        space: if (has_spaces) u32 else void,
+        space: if (max_spaces != 0) IndexUpTo(max_spaces) else void,
         /// With its place in the commands, the paint order: the `z` of the
         /// outermost stacking context around it except the root, or 0.
         z: i16,
-        paint: u32,
+        paint: IndexUpTo(max_commands),
         /// The nearest enclosing region in the tree, or `no_region`.
-        parent: u32,
+        parent: IndexUpTo(max_regions),
         flags: RegionFlags,
         gestures: if (has_gestures) Gestures else void,
-        /// For scroll containers.
-        max_scroll: [2]f32,
         /// In a context with paths: the first of the paths it is hit along,
         /// in `Results.stroke_hits`, or `hit_across_bounds`.
-        stroke_hits: if (has_stroke_hits) u32 else void,
+        stroke_hits: if (max_stroke_hits) |most| IndexUpTo(most + 1) else void,
 
         pub fn zooms(self: *const @This()) bool {
             return has_gestures and self.gestures.zoom and !self.flags.disabled;
@@ -245,12 +244,15 @@ pub const Focusable = struct {
 /// The previous frame's results for interaction queries. It lives in the
 /// Context: with `frames_in_flight = 1` the previous frame's memory is reused
 /// before the queries run.
-pub fn Results(comptime max_regions: u32, comptime table_slots: u32, comptime has_gestures: bool, comptime max_spaces: u32, comptime max_path_points: u32, comptime max_paths: u32) type {
+pub fn Results(comptime max_regions: u32, comptime table_slots: u32, comptime max_commands: u32, comptime has_gestures: bool, comptime max_spaces: u32, comptime max_path_points: u32, comptime max_paths: u32) type {
     return struct {
         const Self = @This();
         const has_stroke_hits = max_path_points != 0;
-        pub const Region = RegionOf(has_gestures, max_spaces != 0, has_stroke_hits);
+        pub const Region = RegionOf(max_regions, max_commands, has_gestures, max_spaces, if (has_stroke_hits) max_paths else null);
         pub const StrokeHits = StrokeHitsOf(max_path_points, max_paths);
+        pub const no_region: u32 = max_regions;
+        pub const no_space: u32 = max_spaces;
+        pub const hit_across_bounds: u32 = max_paths + 1;
 
         pub const Entry = struct {
             hash: u64,
@@ -277,6 +279,9 @@ pub fn Results(comptime max_regions: u32, comptime table_slots: u32, comptime ha
         /// Each `grown` region's box as laid out, unclipped, at its index;
         /// not written for any other.
         grown_boxes: [max_regions]style.Rect,
+        /// How far each region that scrolls can, at its index; not written
+        /// for any other.
+        max_scrolls: [max_regions][2]f32,
         focusables: [max_regions]Focusable,
         focusable_count: u32,
         spaces: [max_spaces]Space,
@@ -311,7 +316,7 @@ pub fn Results(comptime max_regions: u32, comptime table_slots: u32, comptime ha
             if (comptime max_spaces == 0) return self.hitsInSpace(region, point);
             if (region.space == no_space) return self.hitsInSpace(region, point);
             if (!self.hitsInSpace(region, self.spaces[region.space].from_window.apply(point))) return false;
-            var space = region.space;
+            var space: u32 = region.space;
             while (space != no_space) {
                 const entered = &self.spaces[space];
                 const in_parent = if (entered.parent == no_space) point else self.spaces[entered.parent].from_window.apply(point);
