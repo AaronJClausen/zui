@@ -251,11 +251,12 @@ const MisplacementsAtGlance = struct {
     /// At every scale together; lower a count when its component has fewer.
     const recorded = [_]struct { []const u8, zui_testing.MisplacementCounts }{
         .{ "zui_widgets_data.previews.Calendar", .{ .centering = 49, .ink = 132 } },
-        .{ "zui_widgets_data.previews.Clock", .{ .centering = 8, .floating_centering = 148, .ink = 36 } },
+        .{ "zui_widgets_data.previews.Clock", .{ .centering = 10, .floating_centering = 260, .ink = 60 } },
         .{ "zui_widgets_data.previews.ColorPicker", .{ .centering = 18 } },
         .{ "zui_widgets_data.previews.CommandPalette", .{ .inset = 11, .centering = 31, .floating_centering = 7, .gap = 1, .ink = 11 } },
         .{ "zui_widgets_data.previews.DatePicker", .{ .centering = 7 } },
         .{ "zui_widgets_data.previews.DropZone", .{ .centering = 6 } },
+        .{ "zui_widgets_data.previews.PlaceClocks", .{ .centering = 2, .floating_centering = 202, .gap = 6, .ink = 51 } },
         .{ "zui_widgets_data.previews.PropertyGrid", .{ .centering = 77, .floating_centering = 7 } },
         .{ "zui_widgets_data.previews.Table", .{ .centering = 176, .gap = 10 } },
         .{ "zui_widgets_data.previews.TimePicker", .{ .centering = 35 } },

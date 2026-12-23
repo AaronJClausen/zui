@@ -24,7 +24,7 @@ and each is given its Grounding, Plan and Done when as it is taken.
 | `11-polish:83-date-range-shapes` A chosen range of dates is one seamless shape | waiting on the owner: the defaults, the short fade and the hover in the review |
 | `11-polish:85-today-marker` Today is marked so it reads as today | waiting on the owner: the default mark (a fill inside a ring, tooltip on) and the one ring, in the review's `Calendar` previews named `today_*` |
 | `11-polish:87-clock-face` A clock shows the time chosen, by day or night | waiting on the owner: the twelve ticks, the band and the phase icons of `Clock`'s previews |
-| `11-polish:88-daylight-by-place` Day and night by the sun at a place and a date | not started; the host's time-zone database chosen |
+| `11-polish:88-daylight-by-place` Day and night by the sun at a place and a date | in progress: built on Linux and the web; Windows' time zones and the user's own place remain |
 | `11-polish:91-static-maps` A map drawn from geographic data | not started; vector tiles from the application's source chosen |
 | `11-polish:92-interactive-maps` A map that pans, zooms and is chosen from | not started; waits on `11-polish:91-static-maps` |
 | `11-polish:95-shared-column-track` Controls share a column's width in the frame they appear | built; `bench-compare` and the owner's look remain |
