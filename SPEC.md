@@ -8863,6 +8863,13 @@ reads names both times. Without `daylight` the clock draws the same
 commands as before it had the option. A time picker passes its
 `daylight` to its clock.
 
+`placeClocks(ui, id, here, there, options)` draws the clocks of two
+`ClockPlace`s side by side, each a name, a `LocalTime` and the day's
+light, under its name with its time beneath, and names the weekday
+before the second's time when it is another day there. A place is what
+the application gives, or the one the host names for a time zone,
+through `Place.fromCoordinates`.
+
 A drop zone takes the files dropped on it whose names match its
 `accept`, extensions such as `".pdf"` or families of media types such as
 `"image/*"`, and, unless its `Payload` is `void`, a dragged `Payload`
@@ -8883,6 +8890,7 @@ and so is a color picker given anything but a `*zui.Color` or a
 | `calendar` | `*Date`, the day chosen last, and the `*DateRange` | chosen |
 | `datePicker` | `*Date` | changed |
 | `timePicker` | `*Time` | changed |
+| `clock`, `placeClocks` | nothing | nothing |
 | `dropZone` | nothing | the `Drop(Payload)` taken: files, a payload or `.browse` |
 
 Each component declares its `zuiPreviews` in

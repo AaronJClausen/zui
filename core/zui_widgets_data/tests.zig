@@ -2993,6 +2993,43 @@ test "a clock beside a date picker shows the daylight of the date chosen" {
     try testing.expect(textCommand(try fixture.driver.frame(&sailing, Sailing.declare, &.{}), "Day") != null);
 }
 
+test "the clocks of two places show each its name, time and phase, and the day there only when it is another" {
+    const Call = struct {
+        const Call = @This();
+
+        instant: i64,
+        lisbon: zui_widgets_data.TimeZone = .utc,
+        tokyo: zui_widgets_data.TimeZone = .fixed(9 * 3600),
+
+        fn declare(call: *Call, ui: *Ui) void {
+            const there = call.tokyo.localAt(call.instant);
+            const tokyo: zui_widgets_data.Place = .fromCoordinates(.{ 35.65, 139.74 });
+            data.placeClocks(ui, .of("call"), .{ .name = "Lisbon", .local = call.lisbon.localAt(call.instant) }, .{ .name = "Tokyo", .local = there, .daylight = .at(tokyo, there.date, &call.tokyo) }, .{});
+        }
+    };
+    const monday_noon = (zui_widgets_data.Date{ .year = 2026, .month = 12, .day = 21 }).dayNumber() * std.time.s_per_day + 12 * 3600;
+    var fixture: Fixture = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    var call: Call = .{ .instant = monday_noon };
+    _ = try fixture.driver.frame(&call, Call.declare, &.{});
+    var frame = try fixture.driver.frame(&call, Call.declare, &.{});
+    for ([_][]const u8{ "Lisbon", "12:00", "Day", "Tokyo", "21:00", "Night" }) |shown| try testing.expect(textCommand(frame, shown) != null);
+    try testing.expect(textCommand(frame, "Monday") == null and textCommand(frame, "Tuesday") == null);
+
+    call.instant += 10 * 3600;
+    _ = try fixture.driver.frame(&call, Call.declare, &.{});
+    frame = try fixture.driver.frame(&call, Call.declare, &.{});
+    for ([_][]const u8{ "22:00", "Night", "Tuesday", "07:00", "Morning" }) |shown| try testing.expect(textCommand(frame, shown) != null);
+    try testing.expect(textCommand(frame, "Monday") == null);
+    const clocks = zui.Id.of("call");
+    const here = frame.rectOf(clocks.child("here")).?;
+    const there = frame.rectOf(clocks.child("there")).?;
+    try testing.expect(here.x + here.width < there.x);
+    try testing.expectEqual(here.y, there.y);
+    try testing.expectEqualStrings("Tokyo", (try nodeOf(frame, clocks.child("there"))).label);
+}
+
 const ClockedTimetable = struct {
     time: Time = .{ .hour = 21, .minute = 0 },
 

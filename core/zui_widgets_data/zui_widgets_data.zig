@@ -2621,6 +2621,47 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             } catch "";
         }
 
+        pub const PlaceClocksOptions = struct {
+            label: []const u8 = "Here and there",
+            names: *const DayPhaseNames = &english_day_phase_names,
+            /// Names the day at the second place when it is not the first's.
+            date_names: *const DateNames = &english_date_names,
+        };
+
+        /// The clocks of two places at one moment, side by side, each under its
+        /// name with its time beneath, and the weekday before the second's time
+        /// when it is another day there.
+        ///
+        /// ```zig
+        /// const now = app.unix_seconds;
+        /// data.placeClocks(
+        ///     ui,
+        ///     .of("voyage.clocks"),
+        ///     .{ .name = "Lisbon", .local = app.lisbon_zone.localAt(now) },
+        ///     .{ .name = "Tokyo", .local = app.tokyo_zone.localAt(now), .daylight = .at(tokyo, app.tokyo_zone.localAt(now).date, &app.tokyo_zone) },
+        ///     .{},
+        /// );
+        /// ```
+        pub fn placeClocks(self: Self, ui: *Ui, id: zui.Id, here: ClockPlace, there: ClockPlace, options: PlaceClocksOptions) void {
+            const gap = self.widgets.style(ui, .time_field, .idle).gap;
+            const name_style = self.widgets.style(ui, .label, .idle).text;
+            const time_style = self.widgets.style(ui, .muted_label, .idle).text;
+            const day_there: ?[]const u8 = if (std.meta.eql(here.local.date, there.local.date)) null else options.date_names.weekdays[@intFromEnum(there.local.date.weekday())];
+            ui.open(.{ .id = id, .semantics = .{ .role = .group, .label = options.label }, .layout = .{ .child_gap = gap * place_clocks_gap_share } });
+            for ([_]ClockPlace{ here, there }, [_]?[]const u8{ null, day_there }, [_]zui.Id{ id.child("here"), id.child("there") }) |place, day, place_id| {
+                ui.open(.{ .layout = .{ .direction = .top_to_bottom, .child_gap = gap } });
+                ui.text(place.name, singleLine(name_style));
+                self.clock(ui, place_id, place.local.time, .{ .label = place.name, .names = options.names, .daylight = place.daylight });
+                ui.open(.{ .layout = .{ .child_gap = gap } });
+                if (day) |weekday| ui.text(weekday, singleLine(time_style));
+                var time_buffer: [time_text_capacity]u8 = undefined;
+                ui.text(place.local.time.text(&time_buffer), singleLine(time_style));
+                ui.close();
+                ui.close();
+            }
+            ui.close();
+        }
+
         fn clockFace(self: Self, ui: *Ui, face_id: zui.Id, state: *ClockState, time: Time, sun: LightSpan, face: SkinStyle, scale: f32) void {
             const diameter = clock_diameter * scale;
             ui.open(.{
@@ -3139,6 +3180,14 @@ pub const DayPhase = enum {
     }
 };
 
+/// One of the places whose clocks stand together.
+pub const ClockPlace = struct {
+    name: []const u8,
+    local: LocalTime,
+    /// The light of `local.date`; null keeps the phases at fixed hours.
+    daylight: ?Daylight = null,
+};
+
 /// The twelve hours a clock's face shows, and the sun over them.
 const ShownHalfDay = struct {
     sun: LightSpan,
@@ -3605,6 +3654,33 @@ pub const previews = struct {
         }
     };
 
+    pub const PlaceClocks = struct {
+        pub const Content = struct { there: ClockPlace };
+
+        const here: ClockPlace = .{
+            .name = "Lisbon",
+            .local = .{ .date = preview_day, .time = .{ .hour = 17, .minute = 20 }, .offset_seconds = 0 },
+            .daylight = winter_daylight,
+        };
+
+        pub const zuiPreviews = .{
+            .same_day = Content{ .there = .{
+                .name = "New York",
+                .local = .{ .date = preview_day, .time = .{ .hour = 12, .minute = 20 }, .offset_seconds = -5 * 3600 },
+                .daylight = winter_daylight,
+            } },
+            .next_day = Content{ .there = .{
+                .name = "Auckland",
+                .local = .{ .date = preview_day.addDays(1), .time = .{ .hour = 6, .minute = 20 }, .offset_seconds = 13 * 3600 },
+                .daylight = summer_daylight,
+            } },
+        };
+
+        pub fn declare(widgets: anytype, ui: anytype, content: Content) void {
+            of(widgets).placeClocks(ui, .of("preview.place_clocks"), here, content.there, .{});
+        }
+    };
+
     pub const DropZone = struct {
         pub const Content = struct { refused_by_application: bool = false };
 
@@ -3624,7 +3700,7 @@ pub const previews = struct {
         }
     };
 
-    pub const all = .{ Table, Tree, SplitPane, Toolbar, StatusBar, CommandPalette, PropertyGrid, ColorPicker, Calendar, DatePicker, TimePicker, Clock, DropZone };
+    pub const all = .{ Table, Tree, SplitPane, Toolbar, StatusBar, CommandPalette, PropertyGrid, ColorPicker, Calendar, DatePicker, TimePicker, Clock, PlaceClocks, DropZone };
 
     const winter_daylight: Daylight = .{
         .sun = .{ .between = .{ .from = .{ .hour = 8, .minute = 4 }, .until = .{ .hour = 15, .minute = 53 } } },
@@ -3801,6 +3877,7 @@ const clock_band_share = 0.5;
 const clock_band_fade = 0.6;
 const clock_symbol_icon_share = 0.62;
 const clock_sun_mark_share = 2;
+const place_clocks_gap_share = 4;
 const clock_summary_capacity = 160;
 const drop_refused_seconds = 1.5;
 

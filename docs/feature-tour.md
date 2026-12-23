@@ -2839,8 +2839,11 @@ of the daylit hours and marks the sunrise and the sunset; without it the
 phases keep their fixed hours. A `TimeZone` holds a zone's rules, which
 `ui.call(.{ .read_time_zone = "Europe/Lisbon" }, .replies)` asks the
 host for, or for the system's own zone given `""`; Linux and the web
-answer, and Windows does not yet. A drop zone takes the files dropped on
-it, of the types it accepts, and a dragged value of the type you name.
+answer, and Windows does not yet. `data.placeClocks` draws the clocks of
+two places at one moment side by side, and names the weekday at the
+second when it is another day there. A drop zone takes the files dropped
+on it, of the types it accepts, and a dragged value of the type you
+name.
 
 `src/ui/voyage.zig`
 
@@ -2856,6 +2859,9 @@ fn voyage(app: *App, ui: *Ui) void {
     data.clock(ui, .of("voyage.arrives"), app.arrives_at, .{ .label = "Arrives at" });
     const lisbon: zui_widgets_data.Place = .{ .latitude = 38.7223, .longitude = -9.1393 };
     data.clock(ui, .of("voyage.sails_at"), app.departs_at, .{ .label = "Sails at", .daylight = .at(lisbon, app.sails_on, &app.lisbon_zone) });
+    const tokyo: zui_widgets_data.Place = .{ .latitude = 35.65, .longitude = 139.74 };
+    const there = app.tokyo_zone.localAt(app.unix_seconds);
+    data.placeClocks(ui, .of("voyage.offices"), .{ .name = "Lisbon", .local = app.lisbon_zone.localAt(app.unix_seconds) }, .{ .name = "Tokyo", .local = there, .daylight = .at(tokyo, there.date, &app.tokyo_zone) }, .{});
     _ = data.colorPicker(ui, .of("voyage.livery"), &app.hull_color, .{ .alpha = false, .swatches = &livery_colors });
     if (data.dropZone(ui, .of("voyage.papers"), ManifestCard, .{ .accept = &.{ "image/*", ".pdf" } })) |drop| switch (drop) {
         .files => |files| {

@@ -12,6 +12,15 @@ const TimeZone = zui_widgets_data.TimeZone;
 pub const Place = struct {
     latitude: f32,
     longitude: f32,
+
+    /// The place a host names for a time zone.
+    ///
+    /// ```zig
+    /// const place: ?zui_widgets_data.Place = if (answered.coordinates) |coordinates| .fromCoordinates(coordinates) else null;
+    /// ```
+    pub fn fromCoordinates(latitude_and_longitude: [2]f32) Place {
+        return .{ .latitude = latitude_and_longitude[0], .longitude = latitude_and_longitude[1] };
+    }
 };
 
 /// When the sun is above some height on one day.

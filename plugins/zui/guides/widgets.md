@@ -33,7 +33,8 @@ has an example.
 `toolbar`, `statusBar`, `commandPalette`, `propertyGrid`, `colorPicker`,
 `calendar`, `datePicker`, `timePicker` (typed, `.steps` or `.columns` by
 `mode`; its popover can show a `clock`), `clock` (its `daylight` follows
-the sun at a place on a date), `dropZone`.
+the sun at a place on a date), `placeClocks` for the time here and
+there, `dropZone`.
 
 ## `kit.views()`: `core/zui_widgets_views/zui_widgets_views.zig`
 
