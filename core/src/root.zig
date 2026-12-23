@@ -214,6 +214,7 @@ pub const TextHints = input.TextHints;
 pub const EnterKey = input.EnterKey;
 
 pub const SemanticNode = semantics.SemanticNode;
+pub const SemanticParent = semantics.SemanticParent;
 pub const Semantics = semantics.Semantics;
 pub const SemanticRole = semantics.Role;
 pub const SemanticValue = semantics.Value;

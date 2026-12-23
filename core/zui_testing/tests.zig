@@ -1380,7 +1380,7 @@ test "a misplacement names its element by the text inside it, and by its semanti
     defer placed.deinit();
     placed.draw(.of("inner"), .x, 11, 40);
     const inner: zui.Id = .of("inner");
-    const node: zui.SemanticNode = .{ .id = inner.hash, .parent = null, .role = .button, .label = "Greeting", .value = .none, .bounds = .{}, .state = .{}, .actions = .{} };
+    const node: zui.SemanticNode = .{ .id = inner.hash, .parent = .none, .role = .button, .label = "Greeting", .value = .none, .bounds = .{}, .state = .{}, .actions = .{} };
     for ([_][]const zui.SemanticNode{ &.{}, &.{node} }, [_][]const u8{ "Hi", "Greeting" }) |nodes, label| {
         const found = try zui_testing.findMisplacements(testing.allocator, placed.frame, placed.unrounded, nodes, {});
         defer testing.allocator.free(found);

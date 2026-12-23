@@ -2428,7 +2428,7 @@ pub fn Context(comptime config: Config) type {
             list.elements[list.count] = index;
             list.nodes[list.count] = .{
                 .id = hash,
-                .parent = null,
+                .parent = .none,
                 .role = declared.role,
                 .label = self.keepFrameText(frame, hash, declared.label),
                 .value = value,
@@ -2467,7 +2467,7 @@ pub fn Context(comptime config: Config) type {
             const list = &frame.mutableFrameSlot().semantic_list;
             for (list.nodes[0..list.count], list.elements[0..list.count], 0..) |*node, index, node_index| {
                 while (depth > 0 and index >= frame.subtree_end[list.elements[enclosing[depth - 1]]]) depth -= 1;
-                node.parent = if (depth == 0) null else enclosing[depth - 1];
+                node.parent = if (depth == 0) .none else .at(enclosing[depth - 1]);
                 node.bounds = frame.hitRectOf(index);
                 const flags = frame.flags[index];
                 if (flags.scroll_x or flags.scroll_y) node.scroll = .{

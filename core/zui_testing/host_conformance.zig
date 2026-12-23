@@ -588,7 +588,7 @@ fn expectPostBetweenPollsEndsWait(host: anytype, harness: anytype, first_builder
 /// Both halves of the id are non-zero, so a host that keeps only one fails.
 const invoked_button: zui.SemanticNode = .{
     .id = 0x8000_0001_0000_0002,
-    .parent = null,
+    .parent = .none,
     .role = .button,
     .label = "Save",
     .value = .none,

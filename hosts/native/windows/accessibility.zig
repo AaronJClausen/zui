@@ -76,7 +76,7 @@ pub const Bridge = struct {
         var structure: std.hash.Wyhash = .init(0);
         for (nodes[0..kept], 0..) |source, position| {
             const index: u32 = @intCast(position);
-            const parent: u32 = if (source.parent) |enclosing| if (enclosing < index) enclosing else no_node else no_node;
+            const parent: u32 = if (source.parent.index()) |enclosing| if (enclosing < index) enclosing else no_node else no_node;
             back.nodes[index] = .{
                 .id = source.id,
                 .parent = parent,
@@ -1419,10 +1419,10 @@ test "a snapshot links each node to its parent and siblings, and finds it by id"
     var bridge: Bridge = undefined;
     try bridge.init(.{ .nodes = 4, .text_bytes = 32 }, undefined, 40);
     defer bridge.deinit();
-    const group: zui.SemanticNode = .{ .id = 1, .parent = null, .role = .group, .label = "Tools", .value = .none, .bounds = .{}, .state = .{}, .actions = .initEmpty() };
+    const group: zui.SemanticNode = .{ .id = 1, .parent = .none, .role = .group, .label = "Tools", .value = .none, .bounds = .{}, .state = .{}, .actions = .initEmpty() };
     var save = group;
     save.id = 2;
-    save.parent = 0;
+    save.parent = .at(0);
     save.role = .button;
     save.label = "Save";
     var open = save;
@@ -1452,7 +1452,7 @@ test "a list longer than the room keeps its start, and text that does not fit is
     var bridge: Bridge = undefined;
     try bridge.init(.{ .nodes = 2, .text_bytes = 6 }, undefined, 40);
     defer bridge.deinit();
-    const node: zui.SemanticNode = .{ .id = 1, .parent = null, .role = .button, .label = "Save", .value = .none, .bounds = .{}, .state = .{}, .actions = .initEmpty() };
+    const node: zui.SemanticNode = .{ .id = 1, .parent = .none, .role = .button, .label = "Save", .value = .none, .bounds = .{}, .state = .{}, .actions = .initEmpty() };
     var accented = node;
     accented.id = 2;
     accented.label = "Éé";
@@ -1470,7 +1470,7 @@ test "a bridge without room keeps nothing and allocates nothing" {
     var bridge: Bridge = undefined;
     try bridge.init(.{}, undefined, 40);
     defer bridge.deinit();
-    const node: zui.SemanticNode = .{ .id = 1, .parent = null, .role = .button, .label = "Save", .value = .none, .bounds = .{}, .state = .{}, .actions = .initEmpty() };
+    const node: zui.SemanticNode = .{ .id = 1, .parent = .none, .role = .button, .label = "Save", .value = .none, .bounds = .{}, .state = .{}, .actions = .initEmpty() };
     try std.testing.expect(!bridge.hasRoom());
     try std.testing.expectEqual(zui.SemanticsDropped{ .nodes = 1, .text_bytes = 4 }, bridge.publish(&.{node}, 1));
 }

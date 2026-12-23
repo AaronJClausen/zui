@@ -61,11 +61,11 @@ test "each element that declares semantics is listed in tree order, with what it
     try testing.expectEqual(@as(usize, 10), nodes.len);
     try testing.expectEqual(zui.SemanticRole.dialog, nodes[0].role);
     try testing.expectEqualStrings("Settings", nodes[0].label);
-    try testing.expectEqual(@as(?u32, null), nodes[0].parent);
+    try testing.expectEqual(zui.SemanticParent.none, nodes[0].parent);
 
     const save = nodes[1];
     try testing.expectEqual(ids.save.hash, save.id);
-    try testing.expectEqual(@as(?u32, 0), save.parent);
+    try testing.expectEqual(@as(?u32, 0), save.parent.index());
     try testing.expectEqualStrings("Save", save.label);
     try testing.expectEqual(frame.rectOf(ids.save).?, save.bounds);
     try testing.expect(save.actions.eql(.initMany(&.{ .invoke, .focus })));
@@ -88,13 +88,13 @@ test "each element that declares semantics is listed in tree order, with what it
     try testing.expectEqual(@as(f32, 40), list_scroll.viewport[1]);
     try testing.expectEqual(@as(?zui.SemanticScroll, null), save.scroll);
     for (nodes[5..9], 0..) |row, index| {
-        try testing.expectEqual(@as(?u32, 4), row.parent);
+        try testing.expectEqual(@as(?u32, 4), row.parent.index());
         var expected: [16]u8 = undefined;
         try testing.expectEqualStrings(try std.fmt.bufPrint(&expected, "Row {d}", .{index}), row.label);
     }
 
     const name = nodes[9];
-    try testing.expectEqual(@as(?u32, 0), name.parent);
+    try testing.expectEqual(@as(?u32, 0), name.parent.index());
     try testing.expectEqualStrings("Ada", name.value.text);
 }
 

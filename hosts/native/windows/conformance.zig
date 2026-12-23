@@ -1599,9 +1599,9 @@ const open_id = 0x0000_0005_0000_0006;
 fn toolbar(open_state: zui.SemanticState, open_actions: zui.Actions) [3]zui.SemanticNode {
     const save_actions: zui.Actions = .initMany(&.{ .invoke, .focus });
     return .{
-        .{ .id = toolbar_id, .parent = null, .role = .group, .label = "Toolbar", .value = .none, .bounds = .{ .x = 10, .y = 20, .width = 200, .height = 40 }, .state = .{}, .actions = .initEmpty() },
-        .{ .id = save_id, .parent = 0, .role = .button, .label = "Save", .value = .none, .bounds = .{ .x = 12, .y = 24, .width = 60, .height = 30 }, .state = .{}, .actions = save_actions },
-        .{ .id = open_id, .parent = 0, .role = .button, .label = "Open", .value = .none, .bounds = .{ .x = 80, .y = 24, .width = 60, .height = 30 }, .state = open_state, .actions = open_actions },
+        .{ .id = toolbar_id, .parent = .none, .role = .group, .label = "Toolbar", .value = .none, .bounds = .{ .x = 10, .y = 20, .width = 200, .height = 40 }, .state = .{}, .actions = .initEmpty() },
+        .{ .id = save_id, .parent = .at(0), .role = .button, .label = "Save", .value = .none, .bounds = .{ .x = 12, .y = 24, .width = 60, .height = 30 }, .state = .{}, .actions = save_actions },
+        .{ .id = open_id, .parent = .at(0), .role = .button, .label = "Open", .value = .none, .bounds = .{ .x = 80, .y = 24, .width = 60, .height = 30 }, .state = open_state, .actions = open_actions },
     };
 }
 
@@ -1690,9 +1690,9 @@ test "a list may have nothing selected, and a selected option cannot be taken ou
     polled.init();
     _ = polled.poll(host);
     var nodes = [_]zui.SemanticNode{
-        .{ .id = toolbar_id, .parent = null, .role = .list_box, .label = "Seats", .value = .none, .bounds = .{ .x = 10, .y = 20, .width = 200, .height = 80 }, .state = .{}, .actions = .initEmpty() },
-        .{ .id = save_id, .parent = 0, .role = .option, .label = "Aisle", .value = .none, .bounds = .{ .x = 10, .y = 20, .width = 200, .height = 40 }, .state = .{}, .actions = .initOne(.invoke) },
-        .{ .id = open_id, .parent = 0, .role = .option, .label = "Window", .value = .none, .bounds = .{ .x = 10, .y = 60, .width = 200, .height = 40 }, .state = .{}, .actions = .initOne(.invoke) },
+        .{ .id = toolbar_id, .parent = .none, .role = .list_box, .label = "Seats", .value = .none, .bounds = .{ .x = 10, .y = 20, .width = 200, .height = 80 }, .state = .{}, .actions = .initEmpty() },
+        .{ .id = save_id, .parent = .at(0), .role = .option, .label = "Aisle", .value = .none, .bounds = .{ .x = 10, .y = 20, .width = 200, .height = 40 }, .state = .{}, .actions = .initOne(.invoke) },
+        .{ .id = open_id, .parent = .at(0), .role = .option, .label = "Window", .value = .none, .bounds = .{ .x = 10, .y = 60, .width = 200, .height = 40 }, .state = .{}, .actions = .initOne(.invoke) },
     };
     try testing.expectEqual(zui.SemanticsDropped{}, host.zuiSemantics(.main, &nodes));
 
@@ -2000,9 +2000,9 @@ test "through UI Automation a dialog closes, an element shows its menu, and a he
     const dialog_id = 0x0102_0304_0506_0708;
     const reset_id = 0x1112_1314_1516_1718;
     const nodes = [_]zui.SemanticNode{
-        .{ .id = dialog_id, .parent = null, .role = .dialog, .label = "Settings", .value = .none, .bounds = .{ .x = 0, .y = 0, .width = 300, .height = 200 }, .state = .{}, .actions = .initOne(.dismiss) },
-        .{ .id = 0x2122_2324_2526_2728, .parent = 0, .role = .heading, .label = "General", .value = .none, .bounds = .{ .x = 10, .y = 10, .width = 100, .height = 20 }, .state = .{}, .actions = .initEmpty(), .level = 2 },
-        .{ .id = reset_id, .parent = 0, .role = .button, .label = "Reset", .value = .none, .bounds = .{ .x = 10, .y = 40, .width = 60, .height = 30 }, .state = .{}, .actions = .initMany(&.{ .invoke, .show_menu }) },
+        .{ .id = dialog_id, .parent = .none, .role = .dialog, .label = "Settings", .value = .none, .bounds = .{ .x = 0, .y = 0, .width = 300, .height = 200 }, .state = .{}, .actions = .initOne(.dismiss) },
+        .{ .id = 0x2122_2324_2526_2728, .parent = .at(0), .role = .heading, .label = "General", .value = .none, .bounds = .{ .x = 10, .y = 10, .width = 100, .height = 20 }, .state = .{}, .actions = .initEmpty(), .level = 2 },
+        .{ .id = reset_id, .parent = .at(0), .role = .button, .label = "Reset", .value = .none, .bounds = .{ .x = 10, .y = 40, .width = 60, .height = 30 }, .state = .{}, .actions = .initMany(&.{ .invoke, .show_menu }) },
     };
     try testing.expectEqual(zui.SemanticsDropped{}, window.window_host.zuiSemantics(.main, &nodes));
 

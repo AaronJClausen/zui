@@ -16,6 +16,11 @@ test "what every text and command pays for stays the size its layout was measure
     try testing.expectEqual(80, @sizeOf(Ui.RenderCommand));
 }
 
+test "a semantic node fits in two cache lines" {
+    if (@sizeOf(usize) != 8) return error.SkipZigTest;
+    try testing.expectEqual(128, @sizeOf(zui.SemanticNode));
+}
+
 test "init makes exactly one allocation, of required_bytes" {
     var text_contract: support.FixedMetricsText = .{};
 

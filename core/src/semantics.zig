@@ -126,6 +126,27 @@ pub const Semantics = struct {
     level: u8 = 0,
 };
 
+/// The index in the list of the nearest enclosing element with semantics.
+/// Four bytes, where `?u32` takes eight and pushes `SemanticNode` past two
+/// cache lines.
+///
+/// ```zig
+/// const group = nodes[node.parent.index() orelse return];
+/// ```
+pub const SemanticParent = enum(u32) {
+    /// No element around it has semantics.
+    none = std.math.maxInt(u32),
+    _,
+
+    pub fn at(node_index: u32) SemanticParent {
+        return @enumFromInt(node_index);
+    }
+
+    pub fn index(self: SemanticParent) ?u32 {
+        return if (self == .none) null else @intFromEnum(self);
+    }
+};
+
 /// Where a scroll container's view lies over its content, in layout units,
 /// as its last layout placed it.
 pub const SemanticScroll = struct {
@@ -142,9 +163,7 @@ pub const SemanticScroll = struct {
 /// One accessible element, as `Frame.semantics()` lists it.
 pub const SemanticNode = struct {
     id: u64,
-    /// The index in the list of the nearest enclosing element with
-    /// semantics; null for one with none around it.
-    parent: ?u32,
+    parent: SemanticParent,
     role: Role,
     /// Valid until the frame is released, as `value`'s text is.
     label: []const u8,
