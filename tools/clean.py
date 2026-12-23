@@ -3,6 +3,7 @@
     python3 tools/clean.py              # every package's zig-out, .zig-cache and zig-pkg
     python3 tools/clean.py --ci         # and local CI's caches in .git/local-ci
     python3 tools/clean.py --trim       # only the caches past their limits; run by hand, no workflow runs it
+    python3 tools/clean.py --trim --limit 12    # and this checkout's least recently built caches until they fit 12 GiB
     python3 tools/clean.py --dry-run    # name what it would delete, and delete nothing
 """
 
@@ -15,6 +16,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent / "ci"))
 
 from exclusive_lock import try_lock
 from zig_caches import (
+    GIB,
     NOISE_BANDS_IN_ROOT_CACHE,
     PACKAGE_CACHE_IDLE_DAYS,
     PACKAGE_CACHE_LIMIT_BYTES,
@@ -27,6 +29,7 @@ from zig_caches import (
     last_build_time,
     local_ci_state,
     local_ci_worktree_caches,
+    oldest_until_within,
     package_directories,
     trim_local_ci_caches,
 )
@@ -43,8 +46,12 @@ def parse_arguments():
         help=f"delete only a package's .zig-cache unbuilt for {PACKAGE_CACHE_IDLE_DAYS} days or over {format_size(PACKAGE_CACHE_LIMIT_BYTES)}, "
         "and local CI's caches past their limit",
     )
+    parser.add_argument("--limit", type=float, metavar="GIB", help="with --trim, what this checkout's caches may hold together")
     parser.add_argument("--dry-run", action="store_true", help="name what would be deleted, and delete nothing")
-    return parser.parse_args()
+    arguments = parser.parse_args()
+    if arguments.limit is not None and not arguments.trim:
+        parser.error("--limit needs --trim")
+    return arguments
 
 
 def ancestor_pids():
@@ -78,6 +85,17 @@ def working_directories_of_other_zig_processes():
 
 def is_within(path, directory):
     return path == str(directory) or path.startswith(str(directory) + os.sep)
+
+
+def limit_packages(checkout, removal, limit_bytes):
+    zig_directories = working_directories_of_other_zig_processes()
+    caches = [package / ".zig-cache" for package in package_directories(checkout) if (package / ".zig-cache").is_dir()]
+    for cache in oldest_until_within(caches, limit_bytes):
+        if any(is_within(directory, cache.parent) for directory in zig_directories):
+            print(f"skipping {cache.parent}: a zig process is running in it", flush=True)
+            continue
+        kept_names = (NOISE_BANDS_IN_ROOT_CACHE,) if cache.parent == checkout else ()
+        removal.remove(cache, f"the least recently built while this checkout's caches are over {format_size(limit_bytes)}", keeping=kept_names)
 
 
 def clean_packages(checkout, removal, trim):
@@ -122,6 +140,8 @@ def main():
     checkout = pathlib.Path(git("rev-parse", "--show-toplevel", cwd=pathlib.Path(__file__).resolve().parent))
     removal = Removal(arguments.dry_run)
     clean_packages(checkout, removal, arguments.trim)
+    if arguments.limit is not None:
+        limit_packages(checkout, removal, arguments.limit * GIB)
     if arguments.ci or arguments.trim:
         clean_local_ci(checkout, removal, arguments.trim)
     print(f"{'would free' if arguments.dry_run else 'freed'} {removal.freed_bytes} bytes", flush=True)

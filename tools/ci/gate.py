@@ -9,7 +9,8 @@ It runs formatting, `check` (also freestanding and big-endian when core is
 reached), `check-all` for this machine, Windows and macOS, and `test-all`,
 in the packages the change reaches, and stops at the first failure. With
 `--head`, the commit is checked in place when the tree is clean at it, or else
-in a worktree of the gate's own.
+in a worktree of the gate's own. A command that passed on the same committed
+files, in any worktree, is not run again; `--again` runs it.
 """
 
 import argparse
@@ -21,7 +22,9 @@ import subprocess
 import sys
 import time
 
+from build_slot import run_in_build_slot
 from exclusive_lock import hold_exclusive_lock
+from passed_commands import PassedCommands
 
 AFFECTED_PACKAGES = pathlib.Path(".github/scripts/affected_packages.py")
 CORE = "core"
@@ -47,12 +50,13 @@ def parse_arguments():
     parser.add_argument("--base", help="what the change is compared with; the branch's upstream by default")
     parser.add_argument("--head", help="check this commit instead of the working tree")
     parser.add_argument("--all", action="store_true", help="check every package, whatever the change")
+    parser.add_argument("--again", action="store_true", help="also run the commands that passed on the same committed files")
     parser.add_argument("--list", action="store_true", help="print the commands that would run, and run none")
     return parser.parse_args()
 
 
-def tree_is_clean_at(commit):
-    return git("status", "--porcelain") == "" and commit_of("HEAD") == commit
+def tree_is_clean_at(commit, directory=None):
+    return git("status", "--porcelain", cwd=directory) == "" and git("rev-parse", "HEAD", cwd=directory) == commit
 
 
 def prepare_gate_worktree(state, commit):
@@ -135,15 +139,25 @@ def main():
         return 0
     print(f"gate: checking {'every package' if every_package_reached else ', '.join(reached) or 'the root build alone'} in {directory}", flush=True)
 
+    state.mkdir(exist_ok=True)
+    checked_commit = head or commit_of("HEAD")
+    zig_version = subprocess.run(["zig", "version"], check=True, capture_output=True, text=True, cwd=directory).stdout.strip()
+    passed_commands = PassedCommands(state / "gate-passed", git("rev-parse", f"{checked_commit}^{{tree}}"), zig_version)
     for command in gate_commands(reached, every_package_reached):
         print(f"gate: {shlex.join(command)}", flush=True)
         if arguments.list:
             continue
+        committed = tree_is_clean_at(checked_commit, directory)
+        if committed and not arguments.again and passed_commands.includes(command):
+            print("gate: passed before on the same files", flush=True)
+            continue
         started = time.monotonic()
-        exit_code = subprocess.run(command, cwd=directory, env=environment).returncode
+        exit_code = run_in_build_slot(command, state, cwd=directory, env=environment)
         print(f"gate: {'passed' if exit_code == 0 else 'failed'} in {time.monotonic() - started:.0f} s", flush=True)
         if exit_code != 0:
             return exit_code
+        if committed and tree_is_clean_at(checked_commit, directory):
+            passed_commands.add(command)
     return 0
 
 

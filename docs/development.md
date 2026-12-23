@@ -112,7 +112,7 @@ base cannot be fetched. Every job fits `timeout-minutes: 10` (see
 A push covers:
 
 - the root: `fmt-check`, `docs`, `check` and the tests of
-  `.github/scripts/`, on every run;
+  `.github/scripts/` and `tools/ci/`, on every run;
 - core: `test` on Linux, `test-unit` and `check-bench-tools` on Windows
   and macOS, `test-unit-tracy` with Tracy on all three, `test-unit`'s
   shards in ReleaseSafe on Linux, `test-unit` for 32-bit x86 Linux, and
@@ -174,11 +174,30 @@ the first failure:
    `x86_64-windows` and `aarch64-macos`;
 5. `test-all` in the packages reached.
 
+Each command waits for a build slot, and one that passed on the same
+committed files, in any worktree, is not run again: a gate stopped by
+its time limit continues where it was, and a push after a gate checks
+nothing twice. `-- --again` runs every command.
+
 `-- --help` lists its options. The gate runs no release mode and nothing
 that needs a display, a browser or a container. Run those by hand first,
 as `CLAUDE.md`'s
 [*What the gate cannot run*](../CLAUDE.md#what-the-gate-cannot-run)
 lists.
+
+### Builds in several worktrees
+
+One build of zui uses every core and several gigabytes, and two or three
+at once can swap. `python3 tools/ci/build_slot.py <command>` runs a
+command once one of the machine's build slots is free, one for each
+eight threads, shared by every worktree of the clone. The command has
+ten minutes, not counting the wait.
+
+Zig keys a cache by absolute path, so a worktree starts warm only at a
+path that has built before. Keep a few worktrees and move them to new
+commits, instead of making one for each task. Their caches grow with
+every build: `zig build clean -- --trim --limit 12`, run in a worktree,
+deletes its least recently built caches until they fit 12 GiB.
 
 ### Local CI
 

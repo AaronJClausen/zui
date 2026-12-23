@@ -80,7 +80,7 @@ Stop and ask the user instead of guessing when:
 | a git hook | `.githooks/<hook>`, a POSIX `sh` script, which `zig build hooks` turns on; what it checks is listed in `docs/development.md` |
 | a tool that measures the build, such as `tools/time_report.py` | `tools/<name>.py`, a Python script of the standard library alone, described in `docs/benchmarking.md` |
 | deleting build output and caches, and building them again | `tools/clean.py`, run by `zig build clean`, and `tools/warm.py`, run by `zig build warm`, which builds what the gate builds a package at a time; where local CI's caches are and their limits, which `tools/ci/local_ci.py` keeps too, in `tools/ci/zig_caches.py`. A new place a build writes to is deleted there |
-| the check before a push | `tools/ci/gate.py`, run by `zig build gate` and the `pre-push` hook: it asks `.github/scripts/affected_packages.py` which packages the change reaches and runs their `check` and `test` steps, natively and in Debug. A check it should run belongs in one of those steps in the package's `build.zig`, never in the gate |
+| the check before a push | `tools/ci/gate.py`, run by `zig build gate` and the `pre-push` hook: it asks `.github/scripts/affected_packages.py` which packages the change reaches and runs their `check` and `test` steps, natively and in Debug. A check it should run belongs in one of those steps in the package's `build.zig`, never in the gate. The slots every worktree's builds share are `tools/ci/build_slot.py`, the commands it need not run again `tools/ci/passed_commands.py`, and the tests of both `tools/ci/test_gate_parts.py` |
 | CI on this machine | `tools/ci/local_ci.py`, run by `zig build ci`, which reads `.github/workflows/ci.yml` and so changes only when the workflow uses something it does not know, and `tools/ci/Dockerfile`, the container its Linux legs run in; it reproduces one of CI's Linux jobs, `zig build ci -- --only <regex>`, and is not what a push runs. A step CI needs is added to the workflow, never here |
 | a Claude Code hook | `.claude/hooks/<hook>.sh`, a POSIX `sh` script, run from `.claude/settings.json` |
 | CI | `.github/workflows/ci.yml`, what a push runs: each kind of coverage once, every package in Debug on Linux, core in ReleaseSafe on Linux, Debug on Windows and macOS for what has code of its own there, the 32-bit tests, the cross-target checks, the instruction counts and the display and browser suites. Its jobs call steps; they name no screen, scene or count of frames. A package's jobs run only when `changes` (`.github/scripts/affected_packages.py`, which reads every `build.zig.zon`, with its tests beside it) finds a change under it or a package it names by `.path`; the pure packages run in four jobs from the root, by `test-all` and `check-all` with `-Dpackages`. Everything else of the matrix, the release modes on every OS, ThreadSanitizer, `zui-debug` and the idle CPU, is `.github/workflows/full.yml`, run each night `main` has moved, by hand and on a tag. A job that needs a display or a compositor is its own job, and runs its package's `smoke`; steps two jobs share go in `.github/actions/`. A job does its package's whole work on one machine, and every job fits `timeout-minutes: 10`. Publishing the web host's page, `.github/workflows/pages.yml`, after CI passes and runs `hosts/web: test-site` |
@@ -223,6 +223,16 @@ the cheapest stage that can catch what it exists to catch.
   `check` for this machine, Windows and macOS, and the Debug tests of
   every package the change reaches. The `pre-push` hook runs it on the
   commit pushed. A failure found then is fixed in a new commit.
+- **A worker of an orchestrator** runs the checks its handoff names, and
+  `zig build fmt`, in place of the stages below: no `gate`, `test-all`
+  or `check-all`. Its report names the rows of *What the gate cannot
+  run* that its change reaches. The gate runs once, on the branch that
+  holds every worker's commits.
+- **While another worktree builds,** start each build with
+  `python3 tools/ci/build_slot.py`, as in
+  `python3 tools/ci/build_slot.py zig build test`: it waits for one of
+  the few builds this machine has room for, then gives the command its
+  ten minutes. The gate does so itself.
 - **After a push,** CI runs each kind of coverage once
   (`.github/workflows/ci.yml`), and each night the full matrix runs the
   release modes, the sanitizer and the options
@@ -288,6 +298,11 @@ container, for a failure that shows only there.
   goes in a module.
 - **Pay only for what you declare.** A feature that is off, or a payload
   type that is `void`, generates no code.
+- **Sweeps run; they do not compile.** A test over every design, scheme,
+  density or size loops at run time, on every core with
+  `zui_testing.expectEach` when it is long, and keeps one comptime call
+  where what it guarantees is that the call works at comptime. The
+  compiler evaluates such a loop on one core, hundreds of times slower.
 - **Names over comments.** Comment only what is not obvious from the
   code, and do not reference other files or the spec in comments.
 - **Re-create a look, never its vendor's assets.** A design, theme,
