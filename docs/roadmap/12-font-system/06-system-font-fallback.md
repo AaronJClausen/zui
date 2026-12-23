@@ -21,7 +21,7 @@ what is installed.
   (`hosts/web/src/text.zig:31`). A collection's tables are read at
   offsets relative to the wrong start (`text/truetype/src/face.zig:81`,
   `:179`), and only its first face loads. A `Text` holds eight fonts
-  (`text/truetype/src/root.zig:33`). Rasterizing is unhinted coverage
+  (`text/truetype/src/root.zig:26`). Rasterizing is unhinted coverage
   with no subpixel offset (`text/truetype/src/face.zig:130`).
 - **A page's fonts cannot be named** (the capability test of 2026-12-16,
   `zui-effect-capability-test`, `notes/zui-friction.md`): a web page's

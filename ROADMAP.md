@@ -176,7 +176,7 @@ last package has landed.
 | `11-polish:104-tour-window-material` | `apps/tour/`, `core/zui_widgets/`, `core/zui_design/`, `hosts/native/` | | waiting on the owner: built; the owner's look at the tour on Mica, in `hosts/native/` |
 | `17-draw:19-layers-and-shading` | `SPEC.md`, `draw/`, `gpu/`, `renderers/gpu/`, `core/src/` | | waiting on the owner: the options are measured and written, with a recommendation for each; decision 7 |
 | `28-embed:07-cpu-producers` | `SPEC.md`, `core/zui_async/`, `core/zui_app/`, `renderers/` | | waiting on the owner: the options are measured and written, with a recommendation for each; decision 8 |
-| `12-font-system:08-sizes-and-families` | `SPEC.md`, `core/src/`, `text/`, `core/zui_design/` | | open decision 9: its first slice lays out the options; then the owner's choice |
+| `12-font-system:08-sizes-and-families` | `SPEC.md`, `core/src/`, `text/`, `core/zui_design/` | | waiting on the owner: the options are measured and written, with a recommendation for each; decision 9 |
 | `11-polish:100-brand-over-design` | `SPEC.md`, `core/zui_design/`, `core/zui_widgets/`, `core/src/` | | open decision 10: its first slice lays out the options; then the owner's choice |
 | `11-polish:82-sibling-input-sizes` | `core/src/`, `core/zui_widgets/`, `apps/tour/` | `11-polish:95-shared-column-track` | waiting on the owner: the controls end on one edge from the first frame; the look at the tour's Settings |
 | `11-polish:80-dropdown-window` | `core/zui_widgets/`, `apps/review/` | `11-polish:79-steady-dropdown-width` | waiting on the owner: the column's motion, the wheel a notch an option and `drum` the default, in the review's `SlidingColumn` previews and a `.window` dropdown |
