@@ -41,9 +41,9 @@ and gains the symbols the widgets improvise today.
 
 **Done when.**
 
-- [ ] `Diagnostics.missing_icons` is 0 on every tour screen and every
+- [x] `Diagnostics.missing_icons` is 0 on every tour screen and every
   review permutation, on the native and web targets
-- [ ] the clock's phases and the calendar's arrows are icons
+- [x] the clock's phases and the calendar's arrows are icons
 - [x] the site ships Tabler's licence, checked by `test-site`
 - [ ] the owner's look at the tour and the review with icons
 
@@ -51,8 +51,7 @@ and gains the symbols the widgets improvise today.
 
 **Spec.** §18.6, §19.2.
 
-**Status.** In progress: built but for the icons' contrast; then the
-owner's look.
+**Status.** Built; waiting on the owner's look.
 
 Built: the subset was cut again from `@tabler/icons-webfont` 3.52.0 (its
 51 glyphs' outlines and metrics compared equal to the old subset's, and
@@ -83,8 +82,9 @@ The widgets keep their text fallbacks, by the owner's choice of
 2026-12-21: an application that loads no icon font still draws "›", "v"
 or ">" where a chevron goes, and every app of zui's loads the font.
 
-Remains: the review's glance audit finds four text-contrast failures
-once icons draw (the text field's, and two toast previews'), in widgets
-this part does not own; the approved review and test-card images, the
-test card's fonts fingerprint in its README and the terminal snapshots,
-which change where icons or the fonts appear; the owner's look.
+The icons that failed the audit once they drew (the text field's error,
+the toasts' tones and the clock's phases) took ink roles of the surface
+they sit on, and the approved review and test-card images were drawn
+again.
+
+Remains: the owner's look at the tour and the review with icons.
