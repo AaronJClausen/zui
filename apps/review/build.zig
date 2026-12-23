@@ -109,6 +109,7 @@ fn testsModule(b: *std.Build, root_source_file: []const u8, target: std.Build.Re
             .{ .name = "zui_app", .module = coreModule(b, target, optimize, core_options, "zui_app") },
             .{ .name = "zui_design", .module = coreModule(b, target, optimize, core_options, "zui_design") },
             .{ .name = "zui_widgets", .module = coreModule(b, target, optimize, core_options, "zui_widgets") },
+            .{ .name = "zui_testing", .module = coreModule(b, target, optimize, core_options, "zui_testing") },
             .{ .name = "review_snapshots", .module = b.createModule(.{ .root_source_file = b.path("snapshots/approved.zig") }) },
             .{ .name = "zui_truetype", .module = truetype_dependency.module("zui_truetype") },
             .{ .name = "zui_themes", .module = b.dependency("zui_themes", core_options.on(target, optimize)).module("zui_themes") },

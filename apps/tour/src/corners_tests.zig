@@ -5,17 +5,18 @@ const tests = @import("tests.zig");
 
 const testing = std.testing;
 
-test "no child crosses its container's rounded corner on any screen, at every corner size and shape, spacing and text size" {
+const sizes = std.enums.values(zui.design.CornerSize);
+const shapes = std.enums.values(zui.CornerShape);
+
+fn expectNoChildCrossesACorner(_: void, corner_index: usize) !void {
+    const size = sizes[corner_index / shapes.len];
+    const shape = shapes[corner_index % shapes.len];
     const kit = tests.KitFor(tests.renderers[0]);
     var harness: tests.Harness(kit) = .{};
     try harness.init();
     defer harness.deinit();
-    const sizes = std.enums.values(zui.design.CornerSize);
-    const shapes = std.enums.values(zui.CornerShape);
-    const spacings = std.enums.values(zui.design.Spacing);
-    const text_sizes = std.enums.values(zui.design.TextSize);
     var crossings: usize = 0;
-    for (sizes) |size| for (shapes) |shape| for (spacings) |spacing| for (text_sizes) |text_size| {
+    for (std.enums.values(zui.design.Spacing)) |spacing| for (std.enums.values(zui.design.TextSize)) |text_size| {
         harness.tour.appearance.choices.factors = .{ .corner_radius = size, .corner_shape = shape, .spacing = spacing, .text_size = text_size };
         for (kit.offered_screens) |screen| {
             const settled = harness.settledFrame(screen, tests.default_window);
@@ -31,4 +32,8 @@ test "no child crosses its container's rounded corner on any screen, at every co
         }
     };
     try testing.expectEqual(0, crossings);
+}
+
+test "no child crosses its container's rounded corner on any screen, at every corner size and shape, spacing and text size" {
+    try zui_testing.expectEach(testing.io, sizes.len * shapes.len, {}, expectNoChildCrossesACorner);
 }

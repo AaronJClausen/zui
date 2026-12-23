@@ -1,6 +1,7 @@
 const std = @import("std");
 const zui = @import("zui");
 const zui_design = @import("zui_design");
+const zui_testing = @import("zui_testing");
 const tour = @import("zui_tour");
 const tests = @import("tests.zig");
 
@@ -192,22 +193,31 @@ fn Pages(comptime Renderer: type) type {
     };
 }
 
-test "the pages' other states fit and audit clean in en-XA and ar-XB, in pixels and in cells" {
-    inline for (tests.renderers) |Renderer| {
-        for (tour.messages.tags[1..]) |tag| {
-            var pages: Pages(Renderer) = .{};
-            try pages.init(tag, .hidden);
-            defer pages.deinit();
-            try pages.expectEveryStateFits();
-        }
+const pseudo_locales = tour.messages.tags[1..];
+const desktops_with_material = [_]tests.Desktop{ .blurred, .tinted };
+
+fn expectEveryStateFitsWith(comptime Renderer: type, tag: []const u8, desktop: tests.Desktop) !void {
+    var pages: Pages(Renderer) = .{};
+    try pages.init(tag, desktop);
+    defer pages.deinit();
+    try pages.expectEveryStateFits();
+}
+
+fn expectEveryStateFitsInAPseudoLocale(_: void, index: usize) !void {
+    const tag = pseudo_locales[index % pseudo_locales.len];
+    inline for (tests.renderers, 0..) |Renderer, renderer_index| {
+        if (index / pseudo_locales.len == renderer_index) try expectEveryStateFitsWith(Renderer, tag, .hidden);
     }
 }
 
+fn expectEveryStateFitsOnMaterial(_: void, index: usize) !void {
+    try expectEveryStateFitsWith(tests.renderers[0], "en", desktops_with_material[index]);
+}
+
+test "the pages' other states fit and audit clean in en-XA and ar-XB, in pixels and in cells" {
+    try zui_testing.expectEach(testing.io, tests.renderers.len * pseudo_locales.len, {}, expectEveryStateFitsInAPseudoLocale);
+}
+
 test "the pages' other states audit clean on the system's material, tinted to its theme or not, in light and dark" {
-    for ([_]tests.Desktop{ .blurred, .tinted }) |desktop| {
-        var pages: Pages(tests.renderers[0]) = .{};
-        try pages.init("en", desktop);
-        defer pages.deinit();
-        try pages.expectEveryStateFits();
-    }
+    try zui_testing.expectEach(testing.io, desktops_with_material.len, {}, expectEveryStateFitsOnMaterial);
 }

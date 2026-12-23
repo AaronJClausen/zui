@@ -1,8 +1,38 @@
 const std = @import("std");
 const zui = @import("zui");
 const zui_testing = @import("zui_testing.zig");
+const expectEachReporting = @import("expect_each.zig").expectEachReporting;
 
 const testing = std.testing;
+
+const Visits = struct {
+    seen: [40]std.atomic.Value(u32) = @splat(.init(0)),
+    failing: []const usize = &.{},
+
+    fn visit(visits: *Visits, index: usize) !void {
+        _ = visits.seen[index].fetchAdd(1, .monotonic);
+        if (std.mem.indexOfScalar(usize, visits.failing, index) == null) return;
+        return if (index == visits.failing[0]) error.LowestFailed else error.LaterFailed;
+    }
+
+    fn expectEachSeenOnce(visits: *const Visits) !void {
+        for (&visits.seen) |*times| try testing.expectEqual(1, times.load(.monotonic));
+    }
+};
+
+test "expectEach checks every index once, on threads and without them" {
+    for ([_]std.Io{ testing.io, .failing }) |io| {
+        var visits: Visits = .{};
+        try zui_testing.expectEach(io, visits.seen.len, &visits, Visits.visit);
+        try visits.expectEachSeenOnce();
+    }
+}
+
+test "expectEach checks every index though some fail, and returns the lowest one's error" {
+    var visits: Visits = .{ .failing = &.{ 7, 31 } };
+    try testing.expectError(error.LowestFailed, expectEachReporting(.nothing, testing.io, visits.seen.len, &visits, Visits.visit));
+    try visits.expectEachSeenOnce();
+}
 
 test "a frame read back bottom row first is read from the top left" {
     const ReadBack = zui_testing.ReadBack(.sdr);

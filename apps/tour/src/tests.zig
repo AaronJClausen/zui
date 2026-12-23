@@ -535,50 +535,61 @@ pub const Desktop = enum {
     }
 };
 
-fn expectEveryScreenAuditsClean(comptime Renderer: type, tag: []const u8, design_count: usize, desktop: Desktop) !void {
+const ScreenAudit = struct {
+    tag: []const u8,
+    desktop: Desktop,
+};
+
+fn expectEveryScreenAuditsClean(comptime Renderer: type, desktop: Desktop) !void {
+    try zui_testing.expectEach(testing.io, KitFor(Renderer).designs.all.len, ScreenAudit{ .tag = "en", .desktop = desktop }, AuditOn(Renderer).expectEveryScreenCleanIn);
+}
+
+fn AuditOn(comptime Renderer: type) type {
     const kit = KitFor(Renderer);
-    var harness: Harness(kit) = .{};
-    try harness.init();
-    defer harness.deinit();
-    harness.chooseLanguage(tag);
-    try testing.expectEqualStrings(tag, harness.tour.messages.selected());
-    const room = try testing.allocator.alloc(zui_design.Finding, 1024);
-    defer testing.allocator.free(room);
-    var finding_count: usize = 0;
-    for (kit.designs.all[0..design_count], 0..) |design, design_index| {
-        harness.tour.appearance.chooseDesign(design_index);
-        for ([_]zui.Environment.Theme{ .light, .dark }) |theme| {
-            harness.ui.release(harness.frameWith(default_window, &desktop.changesIn(theme)));
-            for (kit.offered_screens) |screen| {
-                const audited = harness.frameToAudit(screen, theme);
-                defer harness.ui.release(audited);
-                try testing.expectEqual(theme, harness.tour.appearance.preferences.?.theme);
-                try testing.expectEqual(design_index, harness.tour.appearance.chosen_design);
-                try testing.expectEqual(desktop != .hidden, harness.tour.showsSystemMaterial());
-                try testing.expect(audited.diagnostics.ok());
-                const findings = zui_design.audit(audited, desktop.auditOptions(theme, &harness.tour.appearance.tokens), room);
-                try testing.expectEqual(0, findings.dropped);
-                for (findings.slice()) |finding| {
-                    std.debug.print("{s}, {s}, {s}: ", .{ tag, design.name, @typeName(Renderer) });
-                    printFinding(theme, screen, finding);
+    return struct {
+        fn expectEveryScreenCleanIn(shown: ScreenAudit, design_index: usize) !void {
+            var harness: Harness(kit) = .{};
+            try harness.init();
+            defer harness.deinit();
+            harness.chooseLanguage(shown.tag);
+            try testing.expectEqualStrings(shown.tag, harness.tour.messages.selected());
+            const room = try testing.allocator.alloc(zui_design.Finding, 1024);
+            defer testing.allocator.free(room);
+            var finding_count: usize = 0;
+            harness.tour.appearance.chooseDesign(design_index);
+            for ([_]zui.Environment.Theme{ .light, .dark }) |theme| {
+                harness.ui.release(harness.frameWith(default_window, &shown.desktop.changesIn(theme)));
+                for (kit.offered_screens) |screen| {
+                    const audited = harness.frameToAudit(screen, theme);
+                    defer harness.ui.release(audited);
+                    try testing.expectEqual(theme, harness.tour.appearance.preferences.?.theme);
+                    try testing.expectEqual(design_index, harness.tour.appearance.chosen_design);
+                    try testing.expectEqual(shown.desktop != .hidden, harness.tour.showsSystemMaterial());
+                    try testing.expect(audited.diagnostics.ok());
+                    const findings = zui_design.audit(audited, shown.desktop.auditOptions(theme, &harness.tour.appearance.tokens), room);
+                    try testing.expectEqual(0, findings.dropped);
+                    for (findings.slice()) |finding| {
+                        std.debug.print("{s}, {s}, {s}: ", .{ shown.tag, kit.designs.all[design_index].name, @typeName(Renderer) });
+                        printFinding(theme, screen, finding);
+                    }
+                    finding_count += findings.slice().len;
                 }
-                finding_count += findings.slice().len;
             }
+            try testing.expectEqual(0, finding_count);
         }
-    }
-    try testing.expectEqual(0, finding_count);
+    };
 }
 
 test "every screen audits clean in every design, in light and dark, after Tab focuses a control, in pixels and in cells" {
-    inline for (renderers) |Renderer| try expectEveryScreenAuditsClean(Renderer, "en", KitFor(Renderer).designs.all.len, .hidden);
+    inline for (renderers) |Renderer| try expectEveryScreenAuditsClean(Renderer, .hidden);
 }
 
 test "every screen audits clean over a black and a white desktop shown by the system's material, in every design, in light and dark" {
-    try expectEveryScreenAuditsClean(renderers[0], "en", KitFor(renderers[0]).designs.all.len, .blurred);
+    try expectEveryScreenAuditsClean(renderers[0], .blurred);
 }
 
 test "every screen audits clean over all that a material tinted to the system's theme may come to, in every design, in light and dark" {
-    try expectEveryScreenAuditsClean(renderers[0], "en", KitFor(renderers[0]).designs.all.len, .tinted);
+    try expectEveryScreenAuditsClean(renderers[0], .tinted);
 }
 
 fn expectOpaque(color: ?zui.Color) !void {
@@ -683,10 +694,17 @@ test "once the system's material is gone every screen is drawn as if it had neve
     }
 }
 
-test "every screen audits clean in en-XA and ar-XB, in the default design, in light and dark, after Tab focuses a control, in pixels and in cells" {
-    inline for (renderers) |Renderer| {
-        for (tour.messages.tags[1..]) |tag| try expectEveryScreenAuditsClean(Renderer, tag, 1, .hidden);
+const pseudo_locales = tour.messages.tags[1..];
+
+fn expectEveryScreenCleanInAPseudoLocale(_: void, index: usize) !void {
+    const tag = pseudo_locales[index % pseudo_locales.len];
+    inline for (renderers, 0..) |Renderer, renderer_index| {
+        if (index / pseudo_locales.len == renderer_index) try AuditOn(Renderer).expectEveryScreenCleanIn(.{ .tag = tag, .desktop = .hidden }, 0);
     }
+}
+
+test "every screen audits clean in en-XA and ar-XB, in the default design, in light and dark, after Tab focuses a control, in pixels and in cells" {
+    try zui_testing.expectEach(testing.io, renderers.len * pseudo_locales.len, {}, expectEveryScreenCleanInAPseudoLocale);
 }
 
 const Shown = struct {
@@ -1249,6 +1267,10 @@ test "the Appearance section lists the look and light or dark, and Accessibility
 }
 
 test "the Settings page audits clean in every design, in light and dark, with each section open" {
+    try zui_testing.expectEach(testing.io, KitFor(FakeRenderer(true, .pixel_grid)).designs.all.len, {}, expectSettingsCleanIn);
+}
+
+fn expectSettingsCleanIn(_: void, design_index: usize) !void {
     const kit = KitFor(FakeRenderer(true, .pixel_grid));
     const Section = @FieldType(@FieldType(@FieldType(tour.Tour(kit), "screens"), "settings"), "section");
     var harness: Harness(kit) = .{};
@@ -1257,23 +1279,21 @@ test "the Settings page audits clean in every design, in light and dark, with ea
     const room = try testing.allocator.alloc(zui_design.Finding, 1024);
     defer testing.allocator.free(room);
     var finding_count: usize = 0;
-    for (kit.designs.all, 0..) |design, design_index| {
-        harness.tour.appearance.chooseDesign(design_index);
-        for ([_]zui.Environment.Theme{ .light, .dark }) |theme| {
-            for (std.enums.values(Section)) |section| {
-                harness.tour.screens.settings.section = section;
-                const audited = harness.frameToAudit(.settings, theme);
-                defer harness.ui.release(audited);
-                try testing.expect(audited.diagnostics.ok());
-                const tokens = &harness.tour.appearance.tokens;
-                const findings = zui_design.audit(audited, .{ .page_background = tokens.colors.get(.idle).get(.background), .focus_ring_color = tokens.colors.get(.focused).get(.focus) }, room);
-                try testing.expectEqual(0, findings.dropped);
-                for (findings.slice()) |finding| {
-                    std.debug.print("{s}, {t}: ", .{ design.name, section });
-                    printFinding(theme, .settings, finding);
-                }
-                finding_count += findings.slice().len;
+    harness.tour.appearance.chooseDesign(design_index);
+    for ([_]zui.Environment.Theme{ .light, .dark }) |theme| {
+        for (std.enums.values(Section)) |section| {
+            harness.tour.screens.settings.section = section;
+            const audited = harness.frameToAudit(.settings, theme);
+            defer harness.ui.release(audited);
+            try testing.expect(audited.diagnostics.ok());
+            const tokens = &harness.tour.appearance.tokens;
+            const findings = zui_design.audit(audited, .{ .page_background = tokens.colors.get(.idle).get(.background), .focus_ring_color = tokens.colors.get(.focused).get(.focus) }, room);
+            try testing.expectEqual(0, findings.dropped);
+            for (findings.slice()) |finding| {
+                std.debug.print("{s}, {t}: ", .{ kit.designs.all[design_index].name, section });
+                printFinding(theme, .settings, finding);
             }
+            finding_count += findings.slice().len;
         }
     }
     try testing.expectEqual(0, finding_count);

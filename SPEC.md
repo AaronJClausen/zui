@@ -8369,8 +8369,7 @@ clear button while it has text; Escape clears it, and a second Escape
 leaves it. An icon button's accessible label is required. A chip is
 selectable, toggling a `*bool`, or closable, by its close button,
 Delete, Backspace or a `dismiss` action. A toggle's thumb slides through
-`motion.toggle` and widens while
-pressed.
+`motion.toggle` and widens while pressed.
 
 A button takes a `ControlSize`, which sets its height and its label's
 type, and a leading icon; a text field shows its label above it, its
@@ -8956,6 +8955,11 @@ changed from its default.
   context's commands contiguous: once they give way to a context outside
   it, none of its own come again. Given only commands, it checks what
   does not need the element tree, everything but the contexts.
+- **`expectEach(io, count, context, check)`** runs a check for every
+  index below `count` beside each other on `io`'s threads, each with a
+  `Ui` of its own, and fails with the lowest failing index's error once
+  all have run. A check of every screen in every design is split with
+  it.
 - **Conformance suites**, which every implementation runs in CI. Each
   takes a harness that does what only the implementation can: make a
   drawing target and read it back, make the OS report an event, or

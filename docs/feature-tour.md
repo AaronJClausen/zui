@@ -4338,7 +4338,8 @@ assertions hold on any machine. `Driver` runs frames of your declare
 function and synthesizes input aimed at elements by id: `click`,
 `clickAt`, `tap`, `hover`, `drag`, multi-finger `dragFingers` and
 `pinch`, `pressKeys`, `typeText`, `focus`, and `frameDelivering` to
-inject source deliveries.
+inject source deliveries. `expectEach` splits a check of many screens or
+themes over threads, each check with a `Ui` of its own.
 
 `tests/rename.zig`
 

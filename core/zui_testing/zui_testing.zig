@@ -22,6 +22,8 @@ pub const frame_queries = @import("frame_queries.zig");
 
 pub const CountingAllocator = @import("counting_allocator.zig").CountingAllocator;
 
+pub const expectEach = @import("expect_each.zig").expectEach;
+
 const renderer_conformance = @import("renderer_conformance.zig");
 pub const RendererConformance = renderer_conformance.RendererConformance;
 pub const RendererError = renderer_conformance.RendererError;
