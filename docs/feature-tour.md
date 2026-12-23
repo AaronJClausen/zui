@@ -2831,9 +2831,16 @@ reduced motion, and beside it the phase of the day (morning, day,
 twilight or night, by fixed hours) as an icon, a sunrise, a sun, a
 sunset or a moon, with its name from `DayPhaseNames`; `data.clock` draws
 one alone, and a context that does not draw transforms shows the four
-ticks at the quarter hours and no hands. A drop zone takes the files
-dropped on it, of the types it accepts, and a dragged value of the type
-you name.
+ticks at the quarter hours and no hands. Given `daylight`, a clock's
+phases follow the sun: `Daylight.at` works out the sunrise, the sunset
+and the twilight of a place on a date, the one chosen in the date picker
+beside it, on the clocks of a `TimeZone`, and the face warms the ticks
+of the daylit hours and marks the sunrise and the sunset; without it the
+phases keep their fixed hours. A `TimeZone` holds a zone's rules, which
+`ui.call(.{ .read_time_zone = "Europe/Lisbon" }, .replies)` asks the
+host for, or for the system's own zone given `""`; Linux and the web
+answer, and Windows does not yet. A drop zone takes the files dropped on
+it, of the types it accepts, and a dragged value of the type you name.
 
 `src/ui/voyage.zig`
 
@@ -2847,6 +2854,8 @@ fn voyage(app: *App, ui: *Ui) void {
     _ = data.timePicker(ui, .of("voyage.departs"), &app.departs_at, .{ .step_minutes = 15, .label = "Departs at", .clock = true });
     _ = data.timePicker(ui, .of("voyage.boards"), &app.boards_at, .{ .mode = .columns, .hour_cycle = .h12, .step_minutes = 5, .label = "Boards at" });
     data.clock(ui, .of("voyage.arrives"), app.arrives_at, .{ .label = "Arrives at" });
+    const lisbon: zui_widgets_data.Place = .{ .latitude = 38.7223, .longitude = -9.1393 };
+    data.clock(ui, .of("voyage.sails_at"), app.departs_at, .{ .label = "Sails at", .daylight = .at(lisbon, app.sails_on, &app.lisbon_zone) });
     _ = data.colorPicker(ui, .of("voyage.livery"), &app.hull_color, .{ .alpha = false, .swatches = &livery_colors });
     if (data.dropZone(ui, .of("voyage.papers"), ManifestCard, .{ .accept = &.{ "image/*", ".pdf" } })) |drop| switch (drop) {
         .files => |files| {

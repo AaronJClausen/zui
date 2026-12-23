@@ -2251,6 +2251,8 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             /// A clock of the time chosen beside the list, or beside the
             /// columns.
             clock: bool = false,
+            /// The light of the day the time is on, which the clock follows.
+            daylight: ?Daylight = null,
             day_phase_names: *const DayPhaseNames = &english_day_phase_names,
         };
 
@@ -2326,7 +2328,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             if (self.widgets.popover(ui, id.child("popover"), button_id, &state.open, .{ .label = options.label })) |shown| {
                 if (options.clock) {
                     ui.open(.{ .layout = .{ .child_gap = field.gap, .child_alignment = .{ .y = .center } } });
-                    self.clock(ui, id.child("clock"), time.*, .{ .label = options.label, .names = options.day_phase_names });
+                    self.clock(ui, id.child("clock"), time.*, .{ .label = options.label, .names = options.day_phase_names, .daylight = options.daylight });
                 }
                 if (self.timeList(ui, id.child("times"), state, time, step)) state.open = false;
                 if (options.clock) ui.close();
@@ -2428,7 +2430,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                 time.hour = time.hour % 12 + @as(u8, @intCast(period_row)) * 12;
             }
             ui.close();
-            if (options.clock) self.clock(ui, id.child("clock"), time.*, .{ .label = options.label, .names = options.day_phase_names });
+            if (options.clock) self.clock(ui, id.child("clock"), time.*, .{ .label = options.label, .names = options.day_phase_names, .daylight = options.daylight });
             ui.close();
         }
 
@@ -2554,6 +2556,9 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
         pub const ClockOptions = struct {
             label: []const u8 = "Clock",
             names: *const DayPhaseNames = &english_day_phase_names,
+            /// The light of the day `time` is on, which the phases and the face
+            /// follow; null keeps the phases at fixed hours.
+            daylight: ?Daylight = null,
         };
 
         const ClockState = struct {
@@ -2573,23 +2578,30 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
         /// hands. Right to left, the phase moves to the
         /// face's other side, but the face itself never mirrors.
         ///
+        /// Given `daylight`, the phase follows the sun, and the ticks of the
+        /// hours in daylight are warm, in the half of the day `time` is in,
+        /// with a longer mark at that half's sunrise and sunset where
+        /// transforms are drawn.
+        ///
         /// ```zig
         /// data.clock(ui, .of("voyage.departs.clock"), app.departs_at, .{ .label = "Departs at" });
+        /// data.clock(ui, .of("voyage.sails.clock"), app.departs_at, .{ .daylight = .at(lisbon, app.sails_on, &app.lisbon_zone) });
         /// ```
         pub fn clock(self: Self, ui: *Ui, id: zui.Id, time: Time, options: ClockOptions) void {
             const state = ui.state(id, ClockState);
-            const phase = DayPhase.of(time);
+            const phase: DayPhase = if (options.daylight) |light| .inDaylight(time, light) else .of(time);
             const scale = ui.environment().text_scale;
             const face = self.widgets.style(ui, .time_field, .idle);
             var time_buffer: [time_text_capacity]u8 = undefined;
             var summary_buffer: [clock_summary_capacity]u8 = undefined;
-            const summary = std.fmt.bufPrint(&summary_buffer, "{s}, {s}", .{ time.text(&time_buffer), options.names.of(phase) }) catch "";
+            const sun: LightSpan = if (options.daylight) |light| light.sun else .never;
+            const summary = clockSummary(&summary_buffer, time.text(&time_buffer), phase, sun, options.names);
             ui.open(.{
                 .id = id,
                 .semantics = .{ .role = .image, .label = options.label, .value = .{ .text = summary } },
                 .layout = .{ .child_gap = face.gap, .child_alignment = .{ .y = .center } },
             });
-            self.clockFace(ui, id.child("face"), state, time, face, scale);
+            self.clockFace(ui, id.child("face"), state, time, sun, face, scale);
             ui.open(.{ .layout = .{ .direction = .top_to_bottom, .child_gap = face.gap, .child_alignment = .{ .x = .center } } });
             self.dayPhaseSymbol(ui, id.indexedChild("symbol", @intFromEnum(phase)), phase, face, scale);
             ui.text(options.names.of(phase), singleLine(self.widgets.style(ui, .muted_label, .idle).text));
@@ -2597,7 +2609,19 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             ui.close();
         }
 
-        fn clockFace(self: Self, ui: *Ui, face_id: zui.Id, state: *ClockState, time: Time, face: SkinStyle, scale: f32) void {
+        /// "09:45, Morning, Sunrise 05:12, Sunset 21:40"
+        fn clockSummary(buffer: *[clock_summary_capacity]u8, time_text: []const u8, phase: DayPhase, sun: LightSpan, names: *const DayPhaseNames) []const u8 {
+            return switch (sun) {
+                .always, .never => std.fmt.bufPrint(buffer, "{s}, {s}", .{ time_text, names.of(phase) }),
+                .between => |times| summary: {
+                    var sunrise_buffer: [time_text_capacity]u8 = undefined;
+                    var sunset_buffer: [time_text_capacity]u8 = undefined;
+                    break :summary std.fmt.bufPrint(buffer, "{s}, {s}, {s} {s}, {s} {s}", .{ time_text, names.of(phase), names.sunrise, times.from.text(&sunrise_buffer), names.sunset, times.until.text(&sunset_buffer) });
+                },
+            } catch "";
+        }
+
+        fn clockFace(self: Self, ui: *Ui, face_id: zui.Id, state: *ClockState, time: Time, sun: LightSpan, face: SkinStyle, scale: f32) void {
             const diameter = clock_diameter * scale;
             ui.open(.{
                 .id = face_id,
@@ -2605,6 +2629,8 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                 .layout = .{ .sizing = .{ .width = .fixed(diameter), .height = .fixed(diameter) }, .mirrored = .no },
             });
             const tick_color = self.widgets.style(ui, .time_separator, .idle).text.color;
+            const daylit_color = self.widgets.style(ui, .badge_warning, .idle).text.color;
+            const shown_half: ShownHalfDay = .{ .sun = sun, .after_noon = time.hour >= clock_hours };
             const tick = clock_tick_length * scale;
             const inset = clock_hand_thickness * scale;
             const width = clock_hand_thickness * scale / 2;
@@ -2620,13 +2646,19 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             if (Ui.draws_transforms) {
                 for (0..clock_hours) |hour| {
                     const turn = @as(f32, @floatFromInt(hour)) / clock_hours * std.math.tau;
-                    clockSpoke(ui, face_id.indexedChild("tick", hour), diameter / 2 - inset, tick, width, turn, tick_color);
+                    clockSpoke(ui, face_id.indexedChild("tick", hour), diameter / 2 - inset, tick, width, turn, if (shown_half.isDaylitAt(hour)) daylit_color else tick_color);
                 }
+                for ([_]zui.Id{ face_id.child("sunrise"), face_id.child("sunset") }, shown_half.sunriseAndSunset()) |mark_id, mark| if (mark) |at| {
+                    const turn = @as(f32, @floatFromInt(at.minutesOfDay())) / (Time.minutes_in_day / 2) * std.math.tau;
+                    clockSpoke(ui, mark_id, diameter / 2 - inset, tick * clock_sun_mark_share, width, turn, daylit_color);
+                };
             } else {
-                clockPiece(ui, .{ width, tick }, .top_center, .{ 0, inset }, tick_color, .all(0));
-                clockPiece(ui, .{ tick, width }, .center_right, .{ -inset, 0 }, tick_color, .all(0));
-                clockPiece(ui, .{ width, tick }, .bottom_center, .{ 0, -inset }, tick_color, .all(0));
-                clockPiece(ui, .{ tick, width }, .center_left, .{ inset, 0 }, tick_color, .all(0));
+                var quarter_colors: [4]Ui.Color = undefined;
+                for (&quarter_colors, 0..) |*color, quarter| color.* = if (shown_half.isDaylitAt(quarter * 3)) daylit_color else tick_color;
+                clockPiece(ui, .{ width, tick }, .top_center, .{ 0, inset }, quarter_colors[0], .all(0));
+                clockPiece(ui, .{ tick, width }, .center_right, .{ -inset, 0 }, quarter_colors[1], .all(0));
+                clockPiece(ui, .{ width, tick }, .bottom_center, .{ 0, -inset }, quarter_colors[2], .all(0));
+                clockPiece(ui, .{ tick, width }, .center_left, .{ inset, 0 }, quarter_colors[3], .all(0));
             }
             if (Ui.draws_transforms) {
                 const now: i32 = time.minutesOfDay();
@@ -3081,6 +3113,53 @@ pub const DayPhase = enum {
             else => .night,
         };
     }
+
+    /// Morning from the first light to the middle of the sun's day, day until
+    /// sunset, twilight until the last light, then night. A sun that never sets
+    /// is day, and one that never rises is twilight while there is light.
+    ///
+    /// ```zig
+    /// const light: zui_widgets_data.Daylight = .between(.{ .hour = 8, .minute = 4 }, .{ .hour = 15, .minute = 52 });
+    /// const phase: zui_widgets_data.DayPhase = .inDaylight(.{ .hour = 16, .minute = 30 }, light);
+    /// ```
+    pub fn inDaylight(time: Time, light: Daylight) DayPhase {
+        if (light.sun.contains(time)) {
+            const noon = light.sun.middle() orelse return .day;
+            const from = light.sun.between.from;
+            return if (daylight.minutesFrom(from, time) < daylight.minutesFrom(from, noon)) .morning else .day;
+        }
+        if (!light.twilight.contains(time)) return .night;
+        const times = switch (light.sun) {
+            .between => |times| times,
+            .always, .never => return .twilight,
+        };
+        const before_sunrise = daylight.minutesFrom(time, times.from);
+        const after_sunset = daylight.minutesFrom(times.until, time);
+        return if (before_sunrise < after_sunset) .morning else .twilight;
+    }
+};
+
+/// The twelve hours a clock's face shows, and the sun over them.
+const ShownHalfDay = struct {
+    sun: LightSpan,
+    after_noon: bool,
+
+    fn isDaylitAt(half: ShownHalfDay, hour_on_dial: usize) bool {
+        const hour = hour_on_dial + if (half.after_noon) @as(usize, clock_hours) else 0;
+        return half.sun.contains(.{ .hour = @intCast(hour), .minute = 0 });
+    }
+
+    fn sunriseAndSunset(half: ShownHalfDay) [2]?Time {
+        const times = switch (half.sun) {
+            .always, .never => return .{ null, null },
+            .between => |times| times,
+        };
+        return .{ half.ifShown(times.from), half.ifShown(times.until) };
+    }
+
+    fn ifShown(half: ShownHalfDay, time: Time) ?Time {
+        return if ((time.hour >= clock_hours) == half.after_noon) time else null;
+    }
 };
 
 /// The words a clock shows for each phase of the day, which an application
@@ -3094,6 +3173,9 @@ pub const DayPhaseNames = struct {
     day: []const u8 = "Day",
     twilight: []const u8 = "Twilight",
     night: []const u8 = "Night",
+    /// Before their times, for assistive technology.
+    sunrise: []const u8 = "Sunrise",
+    sunset: []const u8 = "Sunset",
 
     pub fn of(names: DayPhaseNames, phase: DayPhase) []const u8 {
         return switch (phase) {
@@ -3505,17 +3587,21 @@ pub const previews = struct {
     };
 
     pub const Clock = struct {
-        pub const Content = struct { hour: u8 = 9, minute: u8 = 45 };
+        pub const Content = struct { hour: u8 = 9, minute: u8 = 45, daylight: ?Daylight = null };
 
         pub const zuiPreviews = .{
             .morning = Content{},
             .day = Content{ .hour = 14, .minute = 10 },
             .twilight = Content{ .hour = 19, .minute = 30 },
             .night = Content{ .hour = 23, .minute = 5 },
+            .winter_dusk = Content{ .hour = 16, .minute = 10, .daylight = winter_daylight },
+            .summer_evening = Content{ .hour = 20, .minute = 15, .daylight = summer_daylight },
+            .midnight_sun = Content{ .hour = 23, .minute = 5, .daylight = .{ .sun = .always, .twilight = .always } },
+            .polar_noon = Content{ .hour = 12, .minute = 0, .daylight = .{ .sun = .never, .twilight = .{ .between = .{ .from = .{ .hour = 9, .minute = 40 }, .until = .{ .hour = 14, .minute = 20 } } } } },
         };
 
         pub fn declare(widgets: anytype, ui: anytype, content: Content) void {
-            of(widgets).clock(ui, .of("preview.clock"), .{ .hour = content.hour, .minute = content.minute }, .{ .label = "Departs at" });
+            of(widgets).clock(ui, .of("preview.clock"), .{ .hour = content.hour, .minute = content.minute }, .{ .label = "Departs at", .daylight = content.daylight });
         }
     };
 
@@ -3539,6 +3625,15 @@ pub const previews = struct {
     };
 
     pub const all = .{ Table, Tree, SplitPane, Toolbar, StatusBar, CommandPalette, PropertyGrid, ColorPicker, Calendar, DatePicker, TimePicker, Clock, DropZone };
+
+    const winter_daylight: Daylight = .{
+        .sun = .{ .between = .{ .from = .{ .hour = 8, .minute = 4 }, .until = .{ .hour = 15, .minute = 53 } } },
+        .twilight = .{ .between = .{ .from = .{ .hour = 7, .minute = 24 }, .until = .{ .hour = 16, .minute = 33 } } },
+    };
+    const summer_daylight: Daylight = .{
+        .sun = .{ .between = .{ .from = .{ .hour = 4, .minute = 43 }, .until = .{ .hour = 21, .minute = 21 } } },
+        .twilight = .{ .between = .{ .from = .{ .hour = 3, .minute = 55 }, .until = .{ .hour = 22, .minute = 9 } } },
+    };
 
     const preview_narrow_width = 240;
 
@@ -3705,7 +3800,8 @@ const clock_hours = 12;
 const clock_band_share = 0.5;
 const clock_band_fade = 0.6;
 const clock_symbol_icon_share = 0.62;
-const clock_summary_capacity = 64;
+const clock_sun_mark_share = 2;
+const clock_summary_capacity = 160;
 const drop_refused_seconds = 1.5;
 
 fn inGamut(color: zui_color.Oklch) zui.Color {

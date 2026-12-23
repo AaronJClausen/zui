@@ -2840,6 +2840,159 @@ test "a clock shows the phase of the day as an icon: sunrise in the morning, the
     }
 }
 
+const FixedHoursClocks = struct {
+    fn declareTurning(_: *FixedHoursClocks, ui: *TurningUi) void {
+        for ([_]u8{ 0, 3, 6, 9, 13, 16, 19, 22 }) |hour| turning_data.clock(ui, zui.Id.of("dial").indexedChild("at", hour), .{ .hour = hour, .minute = hour * 2 }, .{});
+    }
+
+    fn declareStill(_: *FixedHoursClocks, ui: *Ui) void {
+        for (0..24) |hour| iconed_data.clock(ui, zui.Id.of("dial").indexedChild("at", hour), .{ .hour = @intCast(hour), .minute = @intCast(hour * 7 % 60) }, .{});
+    }
+};
+
+/// Changes with the clock's own look or the default design's: a new value is
+/// right only when that was meant.
+fn snapshotFingerprint(frame: anytype) !u64 {
+    var written: std.Io.Writer.Allocating = .init(testing.allocator);
+    defer written.deinit();
+    try zui_testing.snapshot(&written.writer, frame.commands(), frame.textDecorations(), .{});
+    return std.hash.Wyhash.hash(0, written.written());
+}
+
+test "a clock given no daylight draws the commands it drew before daylight could be given" {
+    var clocks: FixedHoursClocks = .{};
+    var turning: FixtureOf(TurningUi) = .{};
+    try turning.init();
+    defer turning.deinit();
+    _ = try turning.driver.frame(&clocks, FixedHoursClocks.declareTurning, &.{});
+    try testing.expectEqual(16183202393849921248, try snapshotFingerprint(try turning.driver.frame(&clocks, FixedHoursClocks.declareTurning, &.{})));
+}
+
+test "a clock given no daylight draws the commands it drew before daylight could be given, without transforms" {
+    var clocks: FixedHoursClocks = .{};
+    var still: Fixture = .{};
+    try still.init();
+    defer still.deinit();
+    _ = try still.driver.frame(&clocks, FixedHoursClocks.declareStill, &.{});
+    try testing.expectEqual(16479676835473444424, try snapshotFingerprint(try still.driver.frame(&clocks, FixedHoursClocks.declareStill, &.{})));
+}
+
+const SunlitDial = struct {
+    time: Time,
+    daylight: zui_widgets_data.Daylight,
+
+    const id: zui.Id = .of("sunlit");
+
+    fn declareTurning(dial: *SunlitDial, ui: *TurningUi) void {
+        turning_data.clock(ui, id, dial.time, .{ .daylight = dial.daylight });
+    }
+
+    fn declareStill(dial: *SunlitDial, ui: *Ui) void {
+        iconed_data.clock(ui, id, dial.time, .{ .daylight = dial.daylight });
+    }
+};
+
+const london_midwinter: zui_widgets_data.Daylight = .{
+    .sun = .{ .between = .{ .from = .{ .hour = 8, .minute = 4 }, .until = .{ .hour = 15, .minute = 53 } } },
+    .twilight = .{ .between = .{ .from = .{ .hour = 7, .minute = 24 }, .until = .{ .hour = 16, .minute = 33 } } },
+};
+
+test "given daylight, the phases of the day follow the sun, past midnight too, and where it never sets or never rises" {
+    const DayPhase = zui_widgets_data.DayPhase;
+    const Expected = struct { u8, u8, DayPhase };
+    for ([_]Expected{
+        .{ 7, 23, .night }, .{ 7, 24, .morning },   .{ 8, 4, .morning },    .{ 11, 57, .morning }, .{ 11, 58, .day },
+        .{ 15, 52, .day },  .{ 15, 53, .twilight }, .{ 16, 32, .twilight }, .{ 16, 33, .night },   .{ 0, 0, .night },
+    }) |expected| try testing.expectEqual(expected[2], DayPhase.inDaylight(.{ .hour = expected[0], .minute = expected[1] }, london_midwinter));
+
+    const without_twilight: zui_widgets_data.Daylight = .between(.{ .hour = 10, .minute = 0 }, .{ .hour = 1, .minute = 0 });
+    try testing.expectEqual(.day, DayPhase.inDaylight(.{ .hour = 0, .minute = 59 }, without_twilight));
+    try testing.expectEqual(.night, DayPhase.inDaylight(.{ .hour = 1, .minute = 0 }, without_twilight));
+    try testing.expectEqual(.morning, DayPhase.inDaylight(.{ .hour = 10, .minute = 0 }, without_twilight));
+
+    const white_night: zui_widgets_data.Daylight = .{ .sun = .{ .between = .{ .from = .{ .hour = 3, .minute = 40 }, .until = .{ .hour = 22, .minute = 20 } } }, .twilight = .always };
+    try testing.expectEqual(.twilight, DayPhase.inDaylight(.{ .hour = 0, .minute = 30 }, white_night));
+    try testing.expectEqual(.morning, DayPhase.inDaylight(.{ .hour = 2, .minute = 0 }, white_night));
+
+    const midnight: Time = .{ .hour = 0, .minute = 0 };
+    try testing.expectEqual(.day, DayPhase.inDaylight(midnight, .{ .sun = .always, .twilight = .always }));
+    try testing.expectEqual(.night, DayPhase.inDaylight(midnight, .{ .sun = .never }));
+    try testing.expectEqual(.twilight, DayPhase.inDaylight(midnight, .{ .sun = .never, .twilight = .always }));
+}
+
+fn countOfWarmPieces(frame: anytype) !usize {
+    const face = frame.rectOf(SunlitDial.id.child("face")) orelse return error.NoFace;
+    const warm = turning_widgets.skin.tokens.colors.get(.idle).get(.on_warning_container);
+    var count: usize = 0;
+    for (frame.commands()) |command| {
+        const rectangle = switch (command.payload) {
+            .rectangle => |rectangle| rectangle,
+            else => continue,
+        };
+        const inside = command.bounds.x >= face.x and command.bounds.x + command.bounds.width <= face.x + face.width;
+        if (inside and rectangle.color.eql(warm)) count += 1;
+    }
+    return count;
+}
+
+test "given daylight, a clock warms the ticks of the daylit hours in its half of the day and marks its sunrise or sunset" {
+    const Case = struct { hour: u8, daylight: zui_widgets_data.Daylight, daylit_hours: usize, marks: usize, daylit_quarters: usize };
+    for ([_]Case{
+        .{ .hour = 9, .daylight = london_midwinter, .daylit_hours = 3, .marks = 1, .daylit_quarters = 1 },
+        .{ .hour = 14, .daylight = london_midwinter, .daylit_hours = 4, .marks = 1, .daylit_quarters = 2 },
+        .{ .hour = 0, .daylight = .{ .sun = .always, .twilight = .always }, .daylit_hours = 12, .marks = 0, .daylit_quarters = 4 },
+        .{ .hour = 12, .daylight = .{ .sun = .never, .twilight = .always }, .daylit_hours = 0, .marks = 0, .daylit_quarters = 0 },
+    }) |case| {
+        var dial: SunlitDial = .{ .time = .{ .hour = case.hour, .minute = 0 }, .daylight = case.daylight };
+        var turning: FixtureOf(TurningUi) = .{};
+        try turning.init();
+        defer turning.deinit();
+        _ = try turning.driver.frame(&dial, SunlitDial.declareTurning, &.{});
+        const turned = try turning.driver.frame(&dial, SunlitDial.declareTurning, &.{});
+        try testing.expectEqual(case.daylit_hours + case.marks, try countOfWarmPieces(turned));
+        var still: Fixture = .{};
+        try still.init();
+        defer still.deinit();
+        _ = try still.driver.frame(&dial, SunlitDial.declareStill, &.{});
+        try testing.expectEqual(case.daylit_quarters, try countOfWarmPieces(try still.driver.frame(&dial, SunlitDial.declareStill, &.{})));
+    }
+}
+
+test "given daylight, a clock tells assistive technology its phase, its sunrise and its sunset" {
+    var fixture: Fixture = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    var dial: SunlitDial = .{ .time = .{ .hour = 16, .minute = 10 }, .daylight = london_midwinter };
+    _ = try fixture.driver.frame(&dial, SunlitDial.declareStill, &.{});
+    const frame = try fixture.driver.frame(&dial, SunlitDial.declareStill, &.{});
+    try testing.expectEqualStrings("16:10, Twilight, Sunrise 08:04, Sunset 15:53", (try nodeOf(frame, SunlitDial.id)).value.text);
+}
+
+test "a clock beside a date picker shows the daylight of the date chosen" {
+    const Sailing = struct {
+        const Sailing = @This();
+
+        date: zui_widgets_data.Date,
+        zone: zui_widgets_data.TimeZone = zui_widgets_data.TimeZone.fromPosix("GMT0BST,M3.5.0/1,M10.5.0").?,
+
+        const london: zui_widgets_data.Place = .{ .latitude = 51.5074, .longitude = -0.1278 };
+
+        fn declare(sailing: *Sailing, ui: *Ui) void {
+            _ = data.datePicker(ui, date_picker_id, &sailing.date, .{ .label = "Sails on" });
+            data.clock(ui, SunlitDial.id, .{ .hour = 20, .minute = 0 }, .{ .daylight = .at(london, sailing.date, &sailing.zone) });
+        }
+    };
+    var fixture: Fixture = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    var sailing: Sailing = .{ .date = .{ .year = 2026, .month = 12, .day = 21 } };
+    _ = try fixture.driver.frame(&sailing, Sailing.declare, &.{});
+    try testing.expect(textCommand(try fixture.driver.frame(&sailing, Sailing.declare, &.{}), "Night") != null);
+    sailing.date = .{ .year = 2026, .month = 6, .day = 21 };
+    _ = try fixture.driver.frame(&sailing, Sailing.declare, &.{});
+    try testing.expect(textCommand(try fixture.driver.frame(&sailing, Sailing.declare, &.{}), "Day") != null);
+}
+
 const ClockedTimetable = struct {
     time: Time = .{ .hour = 21, .minute = 0 },
 

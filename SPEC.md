@@ -8851,6 +8851,18 @@ instant shown as 03:30. The rules come from the host (§16.3), which
 answers with a TZif file. `Daylight.at(place, date, zone)` puts the two
 together as `Time`s on that zone's clocks, to the nearest minute.
 
+`clock(ui, id, time, options)` draws an analog face and the phase of the
+day beside it, `DayPhase.of(time)` by fixed hours. Given
+`options.daylight`, the phase is `DayPhase.inDaylight`: morning from the
+first light to the middle of the sun's day, day until sunset, twilight
+until the last light, then night. The ticks of the hours in daylight, in
+the half of the day the time is in, take the color of the morning's and
+the day's symbol, a longer mark stands at that half's sunrise and at its
+sunset where transforms are drawn, and the value assistive technology
+reads names both times. Without `daylight` the clock draws the same
+commands as before it had the option. A time picker passes its
+`daylight` to its clock.
+
 A drop zone takes the files dropped on it whose names match its
 `accept`, extensions such as `".pdf"` or families of media types such as
 `"image/*"`, and, unless its `Payload` is `void`, a dragged `Payload`
