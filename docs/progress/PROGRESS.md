@@ -484,6 +484,7 @@ In progress: [the group](../roadmap/31-compute/README.md).
 | Item | Status |
 |---|---|
 | [`31-compute:01-in-spec`](31-compute/01-in-spec.md) Sharing the GPU, in the spec | done |
+| [`31-compute:02-adopt-a-device`](31-compute/02-adopt-a-device.md) A device the program made | done: Direct3D 12 and Vulkan start on a program's device and wait only on their own work; WARP, and NVIDIA's driver on X11, wait for the program's other queue themselves when a swapchain is resized |
 | [`31-compute:07-threads`](31-compute/07-threads.md) The threads zui runs on | done |
 
 ## 32-stats: Live frame statistics

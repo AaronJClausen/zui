@@ -29,9 +29,9 @@ conformance check of a second queue never waited on, on both backends.
 
 **Spec.** §16.8.
 
-**Status.** Built, and checked on Windows on an NVIDIA RTX 2060 SUPER,
-and on Linux on Wayland and X11. On X11, NVIDIA's driver itself waits
-for the program's other queue when a swapchain is resized or destroyed.
+**Status.** Done: checked on Windows on an NVIDIA RTX 2060 SUPER, and on
+Linux on Wayland and X11. On X11, NVIDIA's driver itself waits for the
+program's other queue when a swapchain is resized or destroyed.
 
 - **Adoption.** `zui.AdoptedDevice`, `RendererSetup.device` and
   `zui_gpu.StartOptions.adopt`; `zui_tenancy = .initOne(.adopt)` on
@@ -95,3 +95,8 @@ for the program's other queue when a swapchain is resized or destroyed.
   it. The present mode `FIFO_LATEST_READY` and an X server other than
   Xwayland were not tried. So the check of a second queue is left out
   for that driver on X11 alone, and still runs on Wayland.
+
+**Changes.** Two drivers wait for the program's other queue themselves,
+whatever zui does: WARP when a swapchain is resized, and NVIDIA's on X11
+when one is resized or destroyed. The check of a second queue is left
+out for both, and SPEC.md §16.10.2 names them.
