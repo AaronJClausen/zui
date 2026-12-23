@@ -32,8 +32,8 @@ sets the cell attribute. The link widget and rich text adopt it.
 
 **Spec.** §9.1, §9.4, §13.1.
 
-**Status.** Built, 2026-12-22; it waits for the checks below, which need
-another machine.
+**Status.** Built, 2026-12-22; core's instruction counts are over 2% in
+two places, and two suites are still to run, as below.
 
 - `TextStyle.decoration` reaches every line's command, which indexes it
   in `Frame.textDecorations()`, the wire (its version is now 6, which
@@ -58,10 +58,13 @@ another machine.
   `Ui.RenderCommand` 80 in the default context, which first grew to 76
   and 96. A frame's memory has room for a decoration a text, about 14
   bytes an element.
-- **Not measured:** the instruction counts.
-  `zig build counts -- --json <file>` at the commit before this item's
-  first, then `zig build counts -- --compare <file>`, in `core/` and
-  `draw/`, on Linux with Valgrind.
+- **Instruction counts,** `2f72184d` against `54ba4c68`, on 2026-12-23:
+  `draw/` is 1.4% and 2.3% lower. In `core/` two pass 2%: declaring 1000
+  warm single-line texts, 102,675 to 105,680 (+2.9%), and 1000 labels'
+  `endFrame`, 547,947 to 561,959 (+2.6%). Both came with `d0a5c96d`,
+  which took the decoration out of each text's record and command: 3 and
+  14 instructions a text, for 12 and 16 bytes less in each. Up to that
+  commit every count was within 2%.
 - Measured on Windows against the commit before it (`bench-compare`, 74
   rounds), no whole frame is slower, and declaring 1000 warm texts, 1000
   labels or 4096 interactive boxes takes the time it did. Three times
@@ -76,9 +79,7 @@ another machine.
   is now under a kilobyte. Declaring texts took 5% to 7% longer for the
   grown record. The drawing stage's times are unchanged.
 - **Not run:** `zig build smoke` in `hosts/native/` (a Wayland
-  compositor); `zig build conformance` in `gpu/gl/` and `gpu/vulkan/`,
-  and again with `ZUI_HOST_BACKEND=x11` (a Wayland compositor and an X
-  server); `test-host` in `hosts/web/`, whose check of the page's
+  compositor); `test-host` in `hosts/web/`, whose check of the page's
   settings fails under this machine's dark mode and reduced motion, with
   this item or without. The other browser suites pass here in Chrome.
 - The web client's `Text` (`hosts/web/src/text.zig`) gives its fonts'

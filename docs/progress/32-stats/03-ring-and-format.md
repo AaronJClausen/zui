@@ -36,7 +36,7 @@ application runs and the reader a viewer runs, over memory it is handed.
 
 **Done when.**
 
-- [ ] a reader on another thread reads every slot the writer finished,
+- [x] a reader on another thread reads every slot the writer finished,
   or counts it lost, and never returns a torn one, under
   `-Dzui-sanitize-thread=true`
 - [x] writing a sample costs no more than the spec's budget, measured by
@@ -47,10 +47,8 @@ application runs and the reader a viewer runs, over memory it is handed.
 
 **Spec.** The section on `zui_stats`; §3.3.
 
-**Status.** Built; waiting on CI for ThreadSanitizer alone, the first
-box, which the nightly full matrix runs on Linux, or by hand:
-`zig build test-unit-1 -Dzui-sanitize-thread=true -Dtest-filter=zui_stats`
-in `core/`, on Linux.
+**Status.** Done. Its 17 tests pass under ThreadSanitizer on Linux
+(2026-12-23, `-Dzui-sanitize-thread=true -Dtarget=x86_64-linux-gnu`).
 
 - `zui_clock` holds the clock and `zui_profile` imports it, its trace
   unchanged. It also exports `cpuid`, which `detect` needs and

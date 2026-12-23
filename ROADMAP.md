@@ -172,7 +172,7 @@ last package has landed.
 | `11-polish:105-first-frame-room` | `core/zui_widgets/`, `core/zui_appearance/`, `apps/tour/` | `11-polish:95-shared-column-track` | |
 | `11-polish:96-icon-font-everywhere` | `apps/`, `hosts/`, `text/fonts/`, `core/zui_icons/`, `core/src/design.zig`, `examples/template/` | | waiting on the owner: built; the look at the tour and the review with icons |
 | `11-polish:97-hit-area-apart` | `SPEC.md`, `core/src/`, `core/zui_design/`, `core/zui_widgets/` | | waiting on the owner: built, `counts` within 2%, `bench-compare` measured (`init` 1.2% slower, kept); a look at the tour with a coarse pointer |
-| `12-font-system:07-underline` | `core/src/`, `text/`, `draw/`, `renderers/terminal/`, `core/zui_widgets/` | | waiting on CI: built; core's and draw's instruction counts within 2%, and the Linux display and browser suites |
+| `12-font-system:07-underline` | `core/src/`, `text/`, `draw/`, `renderers/terminal/`, `core/zui_widgets/` | | in progress: built; two of core's counts are over 2% (declaring texts +2.9%, 1000 labels' `endFrame` +2.6%), to win back or to accept; then the native smoke and the browser's `test-host` |
 | `11-polish:104-tour-window-material` | `apps/tour/`, `core/zui_widgets/`, `core/zui_design/`, `hosts/native/` | | waiting on the owner: built; the owner's look at the tour on Mica, in `hosts/native/` |
 | `17-draw:19-layers-and-shading` | `SPEC.md`, `draw/`, `gpu/`, `renderers/gpu/`, `core/src/` | | waiting on the owner: the options are measured and written, with a recommendation for each; decision 7 |
 | `28-embed:07-cpu-producers` | `SPEC.md`, `core/zui_async/`, `core/zui_app/`, `renderers/` | | waiting on the owner: the options are measured and written, with a recommendation for each; decision 8 |
@@ -184,7 +184,6 @@ last package has landed.
 | `11-polish:85-today-marker` | `core/zui_widgets_data/`, `core/zui_widgets/` | `11-polish:83-date-range-shapes` | waiting on the owner: today's mark in the review's `Calendar` previews named `today_*`, the default (a fill inside a ring, with the tooltip on) and the one ring, the same alone, over a chosen day, in a range and on its ends |
 | `11-polish:87-clock-face` | `core/zui_widgets_data/`, `core/zui_icons/` | `11-polish:96-icon-font-everywhere` | waiting on the owner: the twelve ticks, the band behind them and the phase icons of `Clock`'s previews |
 | `11-polish:88-daylight-by-place` | `core/zui_widgets_data/`, `core/zui_locale/`, `hosts/` | `11-polish:87-clock-face` | |
-| `17-draw:06-effects` | `draw/`, `gpu/`, `renderers/gpu/` | `17-draw:05-renderers-on-draw`, `18-gpu:01-contract`, `18-gpu:03-direct3d`, `18-gpu:04-opengl` | waiting on Linux: built, and checked on Direct3D 12, Vulkan and WebGL 2; `zig build conformance` in `renderers/gpu/`, which no CI job runs on Linux, to compare its effects on OpenGL |
 | `11-polish:12-developer-experience-audit` | `examples/`, `README.md`, `docs/` | `11-polish:09-template-project`, `11-polish:10-samples`, `18-gpu:08-retire-sokol` | |
 | `17-draw:09-color-filter` | `core/src/`, `core/zui_design/`, `draw/`, `gpu/`, `renderers/`, `apps/tour/` | `11-polish:63-color-adjustments-and-high-contrast`, `17-draw:05-renderers-on-draw`, `19-present:01-contract`, `18-gpu:03-direct3d`, `18-gpu:04-opengl`, `18-gpu:05-webgl2` | |
 | `17-draw:18-path-builder-speed` | `core/src/`, `draw/` | | in progress: in benchmarking mode the chart, the node graph and the trail meet their budgets; the sparklines (194.7 µs of 150) and the shapes between elements (43.9 µs of 40) do not, though within their budgets in instructions; next, their time |
@@ -208,7 +207,6 @@ last package has landed.
 | `26-profile:09-scripted-runs` | `core/zui_profile/`, `profile/` | `26-profile:05-analyzer`, `20-input:02-core-modules-adopt` | |
 | `26-profile:10-guided-runs` | `core/zui_profile/` | `26-profile:07-viewer`, `20-input:04-hosts-adopt` | |
 | `32-stats:02-web-transport` | `hosts/web/`, `SPEC.md` | `32-stats:01-stats-in-spec` | |
-| `32-stats:03-ring-and-format` | `core/zui_stats/`, `core/zui_profile/`, `core/build.zig` | `32-stats:01-stats-in-spec` | waiting on CI: built; the nightly full matrix's ThreadSanitizer job to pass with `zui_stats`' tests |
 | `32-stats:04-shared-memory` | `hosts/` | `32-stats:02-web-transport`, `32-stats:03-ring-and-format` | |
 | `32-stats:05-collection` | `core/zui_app/`, `renderers/`, `build.zig` | `32-stats:03-ring-and-format`, `32-stats:04-shared-memory` | |
 | `32-stats:06-viewer` | `apps/stats/`, `hosts/native/` | `32-stats:05-collection` | |

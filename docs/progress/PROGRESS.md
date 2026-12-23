@@ -382,6 +382,7 @@ In progress: [the group](../roadmap/17-draw/README.md).
 | [`17-draw:03-cpu-reference`](17-draw/03-cpu-reference.md) The CPU reference renderer | done |
 | [`17-draw:04-conformance-on-the-reference`](17-draw/04-conformance-on-the-reference.md) Conformance against the reference | done |
 | [`17-draw:05-renderers-on-draw`](17-draw/05-renderers-on-draw.md) The renderers on the drawing stage | done: every renderer that draws pixels is on `zui_draw`, and the tour and the test card run in a window on Windows on Direct3D 12 |
+| [`17-draw:06-effects`](17-draw/06-effects.md) Effects on the new pipeline | done: every effect matches the reference on Direct3D 12, Vulkan, OpenGL, OpenGL ES and WebGL 2, and a wide blur costs what a narrow one does |
 | [`17-draw:08-stacking-contexts`](17-draw/08-stacking-contexts.md) Stacking contexts | done: counts within 2%; the box tree's declaration +2.6% and the documents view +3.0%, accepted by the owner |
 | [`17-draw:10-vector-research`](17-draw/10-vector-research.md) Research: lines, curves, shapes and trails | done: joined segments and fills in bands recommended; the chart's 31,984 segments drawn in 0.082 ms, 500 node-graph edges in 0.084 ms, on the RTX 2060 SUPER |
 | [`17-draw:11-paths-in-spec`](17-draw/11-paths-in-spec.md) Paths and their mathematics, in the spec | done: the budgets approved by the owner as provisional, for `17-draw:12-reference-paths` to confirm |
@@ -494,6 +495,7 @@ In progress: [the group](../roadmap/32-stats/README.md).
 | Item | Status |
 |---|---|
 | [`32-stats:01-stats-in-spec`](32-stats/01-stats-in-spec.md) Live frame statistics, in the spec | done |
+| [`32-stats:03-ring-and-format`](32-stats/03-ring-and-format.md) The ring and its format | done: a reader on another thread gets or counts every sample, clean under ThreadSanitizer; 19 ns a sample at `basic` |
 
 ## 33-adaptive: Adaptive applications
 

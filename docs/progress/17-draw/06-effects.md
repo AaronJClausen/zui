@@ -31,7 +31,7 @@ and coverage as any shape.
 
 **Done when.**
 
-- [ ] each effect matches the reference within
+- [x] each effect matches the reference within
   `17-draw:04-conformance-on-the-reference`'s tolerance on every backend
 - [x] a blur's cost no longer grows with the square of its radius, shown
   by measurement
@@ -47,10 +47,9 @@ on the sokol bridge.
 **Spec.** §13.1, §16.2; the material hook is to be written by
 `18-gpu:01-contract`.
 
-**Status.** Built, and checked here on Direct3D 12 and Vulkan (an NVIDIA
-RTX 2060 SUPER, Windows 11) and, by the renderer suite and `test-draw`,
-on WebGL 2. The first box stays open until OpenGL has run, as listed
-below.
+**Status.** Done: checked on Direct3D 12 and Vulkan (an NVIDIA RTX 2060
+SUPER, Windows 11), on Vulkan, OpenGL and OpenGL ES on Linux with the
+same card, and, by the renderer suite and `test-draw`, on WebGL 2.
 
 - **Each effect matches the reference.** `effects match the reference`
   in `renderers/gpu/src/effects_conformance.zig` draws, in `.sdr` and
@@ -93,8 +92,18 @@ below.
   reference. `effects_conformance.zig` itself runs only on the native
   backends.
 
-- **Not run here.** On Linux, `zig build conformance` in
-  `renderers/gpu/`, `gpu/gl/` and `gpu/vulkan/`, each again with
-  `ZUI_HOST_BACKEND=x11` (a Wayland compositor and an X server), which
-  is where OpenGL runs; and in `gpu/`, `zig build shaders-check-wgsl`
-  (naga) and `shaders-check-msl` (macOS), for the three new shaders.
+- **On Linux,** on 2026-12-23, `zig build conformance` passes in
+  `renderers/gpu/`, `gpu/gl/` and `gpu/vulkan/`, in Wayland and in X11
+  windows: OpenGL and OpenGL ES are within 2 levels of the reference in
+  `.sdr` and 1.4 in `.scrgb_fp16`, and one frame differs by at most 1.91
+  between the two. `shaders-check-wgsl` passes there, and CI's Mac
+  compiles the MSL. One blur over 2560 × 1440 pixels, the fastest of 30,
+  with other work running:
+
+  | Radius | Vulkan | OpenGL | OpenGL ES |
+  |---|---|---|---|
+  | 4 | 1.07 ms | 1.15 ms | 1.16 ms |
+  | 8 | 0.53 ms | 0.60 ms | 0.60 ms |
+  | 16 | 0.36 ms | 0.42 ms | 0.42 ms |
+  | 42 | 0.42 ms | 0.48 ms | 0.48 ms |
+  | 80 | 0.57 ms | 0.65 ms | 0.64 ms |
