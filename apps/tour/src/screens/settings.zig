@@ -4,8 +4,11 @@ const messages_module = @import("../messages.zig");
 const zui_design = @import("zui_design");
 const zui_appearance = @import("zui_appearance");
 const Setting = zui_design.Setting;
+const stage_id = @import("../tour.zig").stage_id;
 
 const section_list_width = 220;
+const section_gap = 16;
+const stage_padding = 16;
 const zoom_step_button_width = 28;
 const zoom_value_button_width = 56;
 const settings_slider_width = 200;
@@ -128,7 +131,7 @@ pub fn Using(comptime kit: type) type {
 
             pub fn declare(page: *SettingsPage, ui: *Ui, shell: *const Shell, tour: anytype) void {
                 const widgets = shell.widgets;
-                ui.open(.{ .layout = .{ .sizing = .grow_both, .child_gap = 16 } });
+                ui.open(.{ .layout = .{ .sizing = .grow_both, .child_gap = section_gap } });
                 defer ui.close();
                 {
                     ui.open(.{ .layout = .{ .sizing = .{ .width = .fixed(section_list_width), .height = .grow } } });
@@ -156,6 +159,17 @@ pub fn Using(comptime kit: type) type {
             }
         };
 
+        /// Its rows' width comes from the stage, which every screen shares, so a
+        /// page opened from another screen knows it in its first frame.
+        fn controlColumn(ui: *Ui, shell: *const Shell, id: zui.Id) kit.Widgets.ControlColumn {
+            const widgets = shell.widgets;
+            const stage = ui.rectOf(stage_id) orelse return widgets.controlColumn(ui, id);
+            const scrollbar_width = widgets.style(ui, .scroll_track, .idle).size[0];
+            const group_padding = widgets.style(ui, .group_box_body, .idle).padding.total(.x);
+            const page_width = stage.width - 2 * stage_padding - section_list_width - section_gap;
+            return widgets.controlColumnWith(ui, id, .{ .width = page_width - scrollbar_width - group_padding });
+        }
+
         fn appearance(ui: *Ui, shell: *const Shell, tour: anytype) bool {
             const widgets = shell.widgets;
             var words = appearanceWords(shell);
@@ -165,7 +179,7 @@ pub fn Using(comptime kit: type) type {
             var changed = zui_appearance.of(widgets).panel(ui, appearance_id, appearance_settings, shell.appearance);
 
             const group = widgets.groupBox(ui, .of("settings.display"), shell.message(.settings_display, .{}), .{ .description = shell.message(.settings_display_description, .{}) });
-            const column = widgets.controlColumn(ui, .of("settings.display.controls"));
+            const column = controlColumn(ui, shell, .of("settings.display.controls"));
             var direction = tour.layoutDirection();
             column.row(ui, shell.message(.settings_layout_direction, .{}), .{ .description = shell.message(.settings_layout_direction_description, .{}) });
             if (widgets.choice(ui, .of("settings.direction"), &direction, .{ .label = shell.message(.settings_layout_direction, .{}), .labels = shell.tagLabels(@TypeOf(direction), "settings_direction_", ""), .room = column.room })) {
@@ -246,7 +260,7 @@ pub fn Using(comptime kit: type) type {
                 changed = true;
             }
             const group = widgets.groupBox(ui, .of("settings.simulation"), shell.message(.settings_section_simulation, .{}), .{ .description = shell.message(.settings_simulation_description, .{}) });
-            const column = widgets.controlColumn(ui, .of("settings.simulation.controls"));
+            const column = controlColumn(ui, shell, .of("settings.simulation.controls"));
             column.row(ui, shell.message(.settings_scenario, .{}), .{ .description = shell.message(.settings_scenario_description, .{}) });
             var scenario: usize = snapshot.scenario_index;
             const scenario_names = messages_module.scenarioNames(shell.messages);
@@ -362,7 +376,7 @@ pub fn Using(comptime kit: type) type {
             const widgets = shell.widgets;
             var changed = false;
             const group = widgets.groupBox(ui, .of("settings.profile"), shell.message(.settings_section_profile, .{}), .{ .description = shell.message(.settings_profile_description, .{}) });
-            const column = widgets.controlColumn(ui, .of("settings.profile.controls"));
+            const column = controlColumn(ui, shell, .of("settings.profile.controls"));
             column.row(ui, shell.message(.settings_name, .{}), .{});
             changed = widgets.textField(ui, .of("settings.name"), &chosen.name, .{ .label = shell.message(.settings_name, .{}), .width = .fixed(profile_field_width) }).changed or changed;
             widgets.avatar(ui, .of("settings.avatar"), .{ .name = chosen.name.slice(), .size = .small });
@@ -382,7 +396,7 @@ pub fn Using(comptime kit: type) type {
             const data = kit.zui_widgets_data.of(widgets);
             var changed = false;
             const group = widgets.groupBox(ui, .of("settings.notifications"), shell.message(.settings_section_notifications, .{}), .{ .description = shell.message(.settings_notifications_description, .{}) });
-            const column = widgets.controlColumn(ui, .of("settings.notifications.controls"));
+            const column = controlColumn(ui, shell, .of("settings.notifications.controls"));
             const delivery_labels = [_][]const u8{ shell.message(.settings_delivery_in_app, .{}), shell.message(.settings_delivery_desktop, .{}), shell.message(.settings_delivery_both, .{}), shell.message(.settings_delivery_none, .{}) };
             for (std.enums.values(shared.NotificationCategory), 0..) |category, index| {
                 const category_name = categoryName(shell, category);
@@ -426,7 +440,7 @@ pub fn Using(comptime kit: type) type {
             const depth_labels = [_][]const u8{ shell.message(.settings_unit_metres, .{}), shell.message(.settings_unit_feet, .{}) };
             const clock_labels = [_][]const u8{ shell.message(.settings_unit_port_time, .{}), shell.message(.settings_unit_utc, .{}) };
             const hours_labels = [_][]const u8{ shell.message(.settings_unit_twenty_four_hour, .{}), shell.message(.settings_unit_twelve_hour, .{}) };
-            const column = widgets.controlColumn(ui, .of("settings.units.controls"));
+            const column = controlColumn(ui, shell, .of("settings.units.controls"));
             changed = unitRow(ui, column, "Speed", shell.message(.settings_speed, .{}), shell.message(.settings_units_speed_description, .{}), false, &chosen.speed, &speed_labels) or changed;
             changed = unitRow(ui, column, "Depth", shell.message(.settings_depth, .{}), shell.message(.settings_units_depth_description, .{}), true, &chosen.depth, &depth_labels) or changed;
             changed = unitRow(ui, column, "Clock", shell.message(.settings_clock, .{}), shell.message(.settings_units_clock_description, .{}), true, &chosen.clock, &clock_labels) or changed;
@@ -448,7 +462,7 @@ pub fn Using(comptime kit: type) type {
             const widgets = shell.widgets;
             var changed = false;
             const group = widgets.groupBox(ui, .of("settings.performance"), shell.message(.settings_section_performance, .{}), .{ .description = shell.message(.settings_performance_description, .{}) });
-            const column = widgets.controlColumn(ui, .of("settings.performance.controls"));
+            const column = controlColumn(ui, shell, .of("settings.performance.controls"));
             column.row(ui, shell.message(.settings_readout, .{}), .{ .description = shell.message(.settings_readout_description, .{}) });
             changed = widgets.choice(ui, .of("settings.readout"), &tour.settings.performance_readout, .{ .label = shell.message(.settings_readout, .{}), .labels = shell.tagLabels(@TypeOf(tour.settings.performance_readout), "settings_readout_", ""), .room = column.room }) or changed;
             column.endRow(ui);
@@ -497,7 +511,7 @@ pub fn Using(comptime kit: type) type {
 
             const stress = &tour.settings.stress;
             const group = widgets.groupBox(ui, .of("settings.stress"), shell.message(.settings_stress_title, .{}), .{ .description = shell.message(.settings_stress_description, .{}) });
-            const column = widgets.controlColumn(ui, .of("settings.stress.controls"));
+            const column = controlColumn(ui, shell, .of("settings.stress.controls"));
             column.row(ui, shell.message(.settings_extra_vessels, .{}), .{ .description = shell.message(.settings_extra_vessels_description, .{}) });
             changed = widgets.slider(ui, extra_vessels_id, &stress.extra_vessels, .{ .min = 0, .max = shared.Stress.most_extra_vessels, .step = extra_vessels_step, .width = .fitPreferring(settings_slider_width), .label = shell.message(.settings_extra_vessels, .{}) }) or changed;
             ui.open(.{ .layout = .{ .sizing = .{ .width = .fixed(stress_value_width) }, .child_alignment = .{ .x = .end } } });

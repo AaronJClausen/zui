@@ -100,6 +100,7 @@ const Generator = struct {
                 else => if (depth + 1 < Ui.max_depth) {
                     ui.open(self.container());
                     if (self.random.uintLessThan(u8, 6) == 0) ui.wrapChildren();
+                    if (self.random.uintLessThan(u8, 4) == 0) ui.shareWidth(.indexed("track", self.random.uintLessThan(u8, 3)), self.random.enumValue(zui.TrackWidth));
                     self.children(ui, depth + 1);
                     ui.close();
                 },

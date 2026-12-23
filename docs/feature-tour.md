@@ -168,6 +168,14 @@ they hold.
 | `.fitBetween(180, 320)` | fit, clamped | a sidebar that respects its content |
 | `.fitPreferring(240)` | CSS `flex-basis` | a control as wide as its widest state, narrowing when the room runs out |
 | `.aspectRatio(16.0 / 9.0)` | CSS `aspect-ratio`, on the height | a video frame at whatever width it gets |
+| `ui.shareWidth(.of("labels"), .shared)` | a CSS grid column | labels or controls in different rows, all as wide as the widest |
+
+`shareWidth` is a call after `open`, not a rule: it puts the element in
+a track named by an id, and every member takes the widest one's width,
+within its own `min` and `max`, in the frame it first appears. A member
+narrows alone when its own row lacks the room. One that is fixed, a
+percentage or growing keeps its width, as does any member given `.own`;
+`.own_uncounted` also keeps it out of the widest.
 
 `src/ui/library.zig`
 
@@ -184,6 +192,19 @@ fn albumSidebar(app: *App, ui: *Ui) void {
     });
     defer ui.close();
     for (app.albums.items, 0..) |album, index| albumRow(app, ui, album, index);
+}
+
+fn photoFacts(ui: *Ui, photo: *const Photo) void {
+    const facts = [_][2][]const u8{ .{ "Camera", photo.camera }, .{ "Exposure", photo.exposure } };
+    for (facts) |fact| {
+        ui.open(.{ .layout = .{ .child_gap = 8 } });
+        defer ui.close();
+        ui.open(.{});
+        ui.shareWidth(.of("photo.fact_names"), .shared);
+        ui.text(fact[0], .{ .size = 13 });
+        ui.close();
+        ui.text(fact[1], .{ .size = 13 });
+    }
 }
 
 fn photoInfoColumns(ui: *Ui, photo: *const Photo) void {
@@ -2479,9 +2500,11 @@ dropdowns label each tag from its identifier, or from `.labels`, a
 `zui_widgets.TagLabels(Enum)` with a field for every tag, so a catalog
 can translate each and a tag left without a label is a compile error. A
 `controlColumn` lines up the controls of labeled rows: each ends on one
-edge, in a slot as wide as the column's widest control, so a stepper and
-a switch line up and a change of value moves nothing. A dropdown given
-`.style = .window`, as in
+edge, in a slot as wide as the column's widest control from the first
+frame, so a stepper and a switch line up and a change of value moves
+nothing. `controlColumnWith` takes the rows' width when you know it, so
+a `choice` given the column's `room` also has its form from the first
+frame. A dropdown given `.style = .window`, as in
 `widgets.dropdownEnum(ui, .of("repeat"), &app.repeat, .{ .style = .window })`,
 opens as one column sliding behind its field, the selected option in the
 field and its neighbours fading above and below; the arrow keys and the

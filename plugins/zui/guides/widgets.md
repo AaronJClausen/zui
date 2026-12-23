@@ -19,7 +19,7 @@ has an example.
 | typed text | `textField`, `searchField`, on an `EditableText`; `.purpose = .password` or `.pin` draws one `.mask` ("•" by default) for each character and reports the masks, never the text; a focused empty field keeps its `.placeholder` until something is typed |
 | places | `navigationList`, `tabs`, `breadcrumbs` |
 | grouping | `card`, `groupBox`, `labeledRow`, `disclosure`, `divider`, `scrollArea` |
-| a list of settings | `controlColumn`, its rows' controls ending on one edge at the widest's width; give a slider or a text field a width of its own |
+| a list of settings | `controlColumn`, its rows' controls ending on one edge at the widest's width; give a slider or a text field a width of its own, and give `controlColumnWith` the rows' `.width` when you know it, so a `choice` has its form in the first frame |
 | a choice that interrupts | `dialog`, `popover`, `menu`, `contextMenu` |
 | news | `toasts` through `kit.notices`, every toast of the stack as wide as the widest shown (`toastsWith` with `.width = .fixed` makes each as wide as a toast may be), spread open on hover or focus; `banner` for what stays |
 | waiting | `skeleton` for content, `progressBar` for known length, `spinner` |

@@ -202,11 +202,13 @@ const ColumnOfSettings = struct {
     port: Port = .antwerp,
     wifi: bool = false,
     volume: f32 = 0.2,
+    width: f32 = 640,
+    tells_width: bool = false,
 
     fn declare(app: *ColumnOfSettings, ui: *Ui) void {
-        ui.open(.{ .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .fixed(640) } } });
+        ui.open(.{ .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .fixed(app.width) } } });
         defer ui.close();
-        const column = widgets.controlColumn(ui, ids.column);
+        const column = widgets.controlColumnWith(ui, ids.column, .{ .width = if (app.tells_width) app.width else null });
         column.row(ui, "Units", .{});
         _ = widgets.choice(ui, ids.units, &app.units, .{ .label = "Units", .room = column.room });
         column.endRow(ui);
@@ -263,6 +265,55 @@ test "a control column ends its rows' controls on one edge, and none changes wid
     try app.settle(driver);
     frame = try driver.frame(&app, ColumnOfSettings.declare, &.{});
     try ColumnOfSettings.expectEndingOn(frame, end, widths);
+}
+
+fn expectSameControls(first: [ColumnOfSettings.controls.len]zui.Rect, second: *const Ui.Frame) !void {
+    for (ColumnOfSettings.controls, first) |control, rect| try testing.expectEqual(rect, second.rectOf(control).?);
+}
+
+fn controlRects(frame: *const Ui.Frame) [ColumnOfSettings.controls.len]zui.Rect {
+    var rects: [ColumnOfSettings.controls.len]zui.Rect = undefined;
+    for (ColumnOfSettings.controls, &rects) |control, *rect| rect.* = frame.rectOf(control).?;
+    return rects;
+}
+
+test "a control column's controls end on one edge in the first frame, where the second leaves them" {
+    for ([_]bool{ false, true }) |tells_width| for ([_]zui.ReadingDirection{ .left_to_right, .right_to_left }) |direction| {
+        var fixture: Fixture(Ui) = .{};
+        try fixture.init();
+        defer fixture.deinit();
+        var app: ColumnOfSettings = .{ .tells_width = tells_width };
+        const first = controlRects(try fixture.driver.frame(&app, ColumnOfSettings.declare, &.{.{ .environment = .{ .direction = direction } }}));
+        for (first) |rect| switch (direction) {
+            .left_to_right => try testing.expectApproxEqAbs(first[0].x + first[0].width, rect.x + rect.width, 0.01),
+            .right_to_left => try testing.expectApproxEqAbs(first[0].x, rect.x, 0.01),
+        };
+        try expectSameControls(first, try fixture.driver.frame(&app, ColumnOfSettings.declare, &.{}));
+        app.units = .imperial;
+        app.port = .felixstowe;
+        app.wifi = true;
+        app.volume = 0.9;
+        try expectSameControls(first, try fixture.driver.frame(&app, ColumnOfSettings.declare, &.{}));
+    };
+}
+
+test "a choice in a control column told its width takes in the first frame the form it keeps" {
+    var fixture: Fixture(Ui) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const first_segment = ColumnOfSettings.ids.units.indexedChild("segment", 0);
+    var roomy: ColumnOfSettings = .{ .tells_width = true };
+    try testing.expect((try fixture.driver.frame(&roomy, ColumnOfSettings.declare, &.{})).rectOf(first_segment) != null);
+
+    const row_label = widgets.style(&fixture.ui, .row_label, .idle);
+    var tight: ColumnOfSettings = .{ .tells_width = true, .width = row_label.size[0] + row_label.gap + 60 };
+    var fresh: Fixture(Ui) = .{};
+    try fresh.init();
+    defer fresh.deinit();
+    const first_frame = try fresh.driver.frame(&tight, ColumnOfSettings.declare, &.{});
+    try testing.expectEqual(null, first_frame.rectOf(first_segment));
+    const first = controlRects(first_frame);
+    try expectSameControls(first, try fresh.driver.frame(&tight, ColumnOfSettings.declare, &.{}));
 }
 
 const ToggleOnItsLine = struct {

@@ -34,24 +34,27 @@ value moves nothing. Built on the core's layout where it can be, in
 
 **Spec.** §8, §19.2.
 
-**Status.** Waiting on `11-polish:95-shared-column-track`. On 2026-12-18
-the owner found the controls ending on one edge, but moving there a
-frame after the page appears, since the column learns its width from the
-frame before; the owner chose a shared track in the layout, with any
-control free to keep a width of its own. What was built and asked for
-review: in Profile, Appearance's Display, Notifications, Units and time,
-Simulation, Performance and Developer's stress tests, each group's
-controls ending on one edge, and no control moving as its value changes
-(the zoom's percentage, a segment chosen). Built in `zui_widgets`, not
-the core's layout: `controlColumn` returns a `ControlColumn` whose `row`
-opens a labeled row and a slot `fitPreferring` the widest control's
-width in the last frame, kept in `ui.state`, the control at its end, and
-`endRow` closes it; `room` is the width beside the labels, which the
-tour passes to each `choice`. A segment is now as wide as the wider of
-its selected and unselected looks. Containers that do not opt in lay out
-as before. The test is `core/zui_widgets`' "a control column ends its
-rows' controls on one edge, and none changes width as its value
-changes". Controls that grow (sliders, text fields) are given widths of
-their own in a column; the controls take their own width at the column's
-end rather than stretching to it, which the owner may want otherwise.
-The widgets guide names `controlColumn`.
+**Status.** Waiting on the owner's review of the tour's Settings.
+`11-polish:95-shared-column-track` is built: `controlColumn`'s slots
+share a width track, so they end on one edge from the first frame, and
+what follows says how it was before. On 2026-12-18 the owner found the
+controls ending on one edge, but moving there a frame after the page
+appears, since the column learns its width from the frame before; the
+owner chose a shared track in the layout, with any control free to keep
+a width of its own. What was built and asked for review: in Profile,
+Appearance's Display, Notifications, Units and time, Simulation,
+Performance and Developer's stress tests, each group's controls ending
+on one edge, and no control moving as its value changes (the zoom's
+percentage, a segment chosen). Built in `zui_widgets`, not the core's
+layout: `controlColumn` returns a `ControlColumn` whose `row` opens a
+labeled row and a slot `fitPreferring` the widest control's width in the
+last frame, kept in `ui.state`, the control at its end, and `endRow`
+closes it; `room` is the width beside the labels, which the tour passes
+to each `choice`. A segment is now as wide as the wider of its selected
+and unselected looks. Containers that do not opt in lay out as before.
+The test is `core/zui_widgets`' "a control column ends its rows'
+controls on one edge, and none changes width as its value changes".
+Controls that grow (sliders, text fields) are given widths of their own
+in a column; the controls take their own width at the column's end
+rather than stretching to it, which the owner may want otherwise. The
+widgets guide names `controlColumn`.

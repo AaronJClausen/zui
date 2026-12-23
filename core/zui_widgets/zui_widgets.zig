@@ -3570,45 +3570,50 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
         }
 
         const ControlColumnState = struct {
-            width: f32,
-            room: f32,
-            widest: f32,
-            narrowest_room: f32,
+            narrowest_row: u64,
             rows: u32,
+        };
+
+        pub const ControlColumnOptions = struct {
+            /// The rows' width, for an application that knows it: a `choice`
+            /// then takes the form it keeps in the first frame. Null is the
+            /// narrowest row's in the last frame.
+            width: ?f32 = null,
         };
 
         /// Labeled rows whose controls end on one edge, opened by
         /// `controlColumn`: each row's control sits at the end of a slot as
-        /// wide as the widest control was in the last frame, so a dropdown, a
-        /// stepper and a segmented control line up and a change of value moves
-        /// nothing.
+        /// wide as the widest control, so a dropdown, a stepper and a
+        /// segmented control line up and a change of value moves nothing.
         pub const ControlColumn = struct {
             widgets: Self,
             id: zui.Id,
-            /// The widest control's natural width in the last frame.
-            width: f32,
-            /// The width beside a label in the last frame, for
-            /// `ChoiceOptions.room`; null until the rows have been laid out.
+            /// The width beside a label, for `ChoiceOptions.room`; null in the
+            /// first frame unless `ControlColumnOptions.width` gives it.
             room: ?f32,
+            measures_rows: bool,
 
             /// Opens a labeled row in the column; declare its control, then
             /// call `endRow`.
             pub fn row(column: ControlColumn, ui: *Ui, content: []const u8, options: LabeledRowOptions) void {
-                const kept = ui.state(column.id, ControlColumnState);
-                const index = kept.rows;
-                kept.rows += 1;
-                const control_id = column.id.indexedChild("control", index);
                 var row_options = options;
-                if (row_options.id.eql(.none)) row_options.id = column.id.indexedChild("row", index);
-                const row_label = column.widgets.style(ui, .row_label, .idle);
-                if (!options.control_below) {
-                    if (ui.rectOf(control_id)) |rect| kept.widest = @max(kept.widest, rect.width) else ui.requestFrame();
-                    if (ui.rectOf(row_options.id)) |rect| kept.narrowest_room = @min(kept.narrowest_room, rect.width - row_label.size[0] - row_label.gap);
-                }
+                if (column.measures_rows) column.measureRow(ui, &row_options);
                 column.widgets.labeledRowWith(ui, content, row_options);
-                const slot_width: zui.Sizing = if (options.control_below) .grow else .fitPreferring(column.width);
-                ui.open(.{ .layout = .{ .sizing = .{ .width = slot_width }, .child_alignment = .{ .x = if (options.control_below) .start else .end, .y = .center } } });
-                ui.open(.{ .id = control_id, .layout = .{ .child_gap = row_label.gap, .child_alignment = .{ .y = .center } } });
+                ui.open(.{ .layout = .{ .sizing = .{ .width = if (options.control_below) .grow else .fit }, .child_alignment = .{ .x = if (options.control_below) .start else .end, .y = .center } } });
+                if (!options.control_below) ui.shareWidth(column.id, .shared);
+                ui.open(.{ .layout = .{ .child_gap = column.widgets.style(ui, .row_label, .idle).gap, .child_alignment = .{ .y = .center } } });
+            }
+
+            /// Finds the narrowest row for the next frame's `room`.
+            fn measureRow(column: ControlColumn, ui: *Ui, options: *LabeledRowOptions) void {
+                const kept = ui.state(column.id, ControlColumnState);
+                if (options.id.eql(.none)) options.id = column.id.indexedChild("row", kept.rows);
+                kept.rows += 1;
+                if (options.control_below) return;
+                const room = column.widgets.roomBesideLabel(ui, options.id.hash);
+                if (room == null or column.room == null or room.? < column.room.?) ui.requestFrame();
+                const narrowest = if (kept.narrowest_row != 0) column.widgets.roomBesideLabel(ui, kept.narrowest_row) else null;
+                if (narrowest == null or (room != null and room.? < narrowest.?)) kept.narrowest_row = options.id.hash;
             }
 
             pub fn endRow(_: ControlColumn, ui: *Ui) void {
@@ -3619,7 +3624,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
         };
 
         /// Starts a column of labeled rows whose controls share the widest's
-        /// width, within the room beside the labels:
+        /// width from the first frame, within the room beside the labels:
         ///
         /// ```zig
         /// const column = widgets.controlColumn(ui, .of("sync.controls"));
@@ -3634,17 +3639,31 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
         /// A control that grows takes only its content's width in a column;
         /// give a slider or a text field a width of its own.
         pub fn controlColumn(self: Self, ui: *Ui, id: zui.Id) ControlColumn {
+            return self.controlColumnWith(ui, id, .{});
+        }
+
+        /// `controlColumn` in rows of a width the application knows:
+        ///
+        /// ```zig
+        /// const column = widgets.controlColumnWith(ui, .of("sync.controls"), .{ .width = page_width - 2 * page_padding });
+        /// ```
+        pub fn controlColumnWith(self: Self, ui: *Ui, id: zui.Id, options: ControlColumnOptions) ControlColumn {
+            if (options.width) |width| return .{ .widgets = self, .id = id, .room = self.roomInRow(ui, width), .measures_rows = false };
             const kept = ui.state(id, ControlColumnState);
-            if (kept.rows != 0) {
-                const room = if (std.math.isInf(kept.narrowest_room)) kept.room else kept.narrowest_room;
-                if (kept.widest != kept.width or room != kept.room) ui.requestFrame();
-                kept.width = kept.widest;
-                kept.room = room;
-            }
-            kept.widest = 0;
-            kept.narrowest_room = std.math.inf(f32);
-            kept.rows = 0;
-            return .{ .widgets = self, .id = id, .width = kept.width, .room = if (kept.room > 0) kept.room else null };
+            const room = if (kept.narrowest_row != 0) self.roomBesideLabel(ui, kept.narrowest_row) else null;
+            kept.* = .{ .narrowest_row = 0, .rows = 0 };
+            return .{ .widgets = self, .id = id, .room = room, .measures_rows = true };
+        }
+
+        /// In the last frame's row whose id hashes to `row_hash`.
+        fn roomBesideLabel(self: Self, ui: *Ui, row_hash: u64) ?f32 {
+            const row = ui.rectOf(.{ .hash = row_hash }) orelse return null;
+            return self.roomInRow(ui, row.width);
+        }
+
+        fn roomInRow(self: Self, ui: *Ui, row_width: f32) f32 {
+            const row_label = self.style(ui, .row_label, .idle);
+            return @max(0, row_width - row_label.size[0] - row_label.gap);
         }
 
         /// A full-width header that toggles `expanded` when clicked; returns

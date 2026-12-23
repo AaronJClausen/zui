@@ -300,7 +300,9 @@ pub const FrameTraits = packed struct(u8) {
     /// parent; only then does layout resolve mirroring.
     may_mirror: bool = false,
     decorates_text: bool = false,
-    unused: u6 = 0,
+    /// An element called `shareWidth`.
+    shares_widths: bool = false,
+    unused: u5 = 0,
 };
 
 pub const ElementFlags = packed struct(u32) {
@@ -1049,6 +1051,8 @@ pub fn Context(comptime config: Config) type {
             count: u32,
         } else struct {};
 
+        pub const Tracks = layout.WidthTracks(Index, max_elements);
+
         const Memory = struct {
             frames: [config.frames_in_flight]FrameSlot,
             cache: Cache,
@@ -1067,6 +1071,8 @@ pub fn Context(comptime config: Config) type {
             exit_ghosts: ExitGhosts,
             stream_input: StreamInputMemory,
             input_queries: AskedInputQueries,
+            /// Written only in a frame that shares widths.
+            width_tracks: Tracks,
             // Scratch for the emission pass. In `Context`, its kilobytes put
             // the fields every declaration reads a page away from the stack
             // that declaration writes, and the loads waited on those writes.
@@ -1790,6 +1796,32 @@ pub fn Context(comptime config: Config) type {
             if (self.dropped_depth > 0) return;
             const flags = &frame.flags[self.open_stack[self.depth - 1]];
             flags.wraps = !flags.top_to_bottom;
+        }
+
+        /// Puts the element just opened in the width track `track`: every
+        /// member, wherever it is, is as wide as the widest, in this frame.
+        /// One still narrows when its own row lacks the room.
+        ///
+        /// ```zig
+        /// for (app.fields) |field| {
+        ///     ui.open(.{ .layout = .{ .child_gap = 8 } });
+        ///     defer ui.close();
+        ///     ui.open(.{});
+        ///     ui.shareWidth(.of("form.labels"), .shared);
+        ///     ui.text(field.name, .{});
+        ///     ui.close();
+        ///     fieldEditor(ui, field);
+        /// }
+        /// ```
+        pub fn shareWidth(self: *Self, track: Id, width: style.TrackWidth) void {
+            const frame = self.declaring();
+            if (self.dropped_depth > 0) return;
+            const tracks = &self.memory.width_tracks;
+            if (!frame.traits.shares_widths) {
+                frame.traits.shares_widths = true;
+                tracks.clear();
+            }
+            tracks.join(self.open_stack[self.depth - 1], track.hash, width);
         }
 
         /// A leaf element: `open` and `close` in one call.

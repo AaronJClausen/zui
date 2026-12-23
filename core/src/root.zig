@@ -348,6 +348,7 @@ pub const Static = style.Static;
 pub const static = style.static;
 pub const Sizing = style.Sizing;
 pub const Sizing2 = style.Sizing2;
+pub const TrackWidth = style.TrackWidth;
 pub const Direction = style.Direction;
 pub const Mirrored = style.Mirrored;
 pub const Alignment = style.Alignment;
@@ -398,6 +399,7 @@ test {
     _ = @import("tests/segmentation.zig");
     _ = @import("tests/mirroring.zig");
     _ = @import("tests/wrapping.zig");
+    _ = @import("tests/tracks.zig");
     _ = @import("tests/scrolling.zig");
     _ = @import("tests/gestures.zig");
     _ = @import("tests/drag_drop.zig");

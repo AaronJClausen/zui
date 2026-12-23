@@ -40,9 +40,9 @@ Settings on 2026-12-18).
 
 **Done when.**
 
-- [ ] a test finds a control column's controls on one edge in the first
+- [x] a test finds a control column's controls on one edge in the first
   frame it is declared, and none changing width as a value changes
-- [ ] a member with its own width keeps it
+- [x] a member with its own width keeps it
 - [ ] `counts` within 2% of the parent commit, frames without a track
   unchanged, and `bench-compare` calls no slowdown
 - [ ] the tour's Settings opens with no flash, judged by the owner
@@ -51,4 +51,40 @@ Settings on 2026-12-18).
 
 **Spec.** §3.3, §8, §19.2.
 
-**Status.** Not started.
+**Status.** Built; `bench-compare` in benchmarking mode and the owner's
+judgement of the tour's Settings remain. An element joins a track with
+`ui.shareWidth(track, width)` after its `open`; `TrackWidth` is
+`shared`, `own` or `own_uncounted`, so a member may keep its width and
+the track count it or not. A frame with a track fits its widths again,
+once for each level of tracks inside tracks, and a frame without one
+tests a bit. `Layout` and `Sizing` are unchanged.
+
+- **Limit.** There is none of its own: a member is an element, so the
+  arrays are sized by `max_elements` and that limit reports the
+  overflow. They take 88 KiB of the reservation at the default 4,096
+  elements, written only by a frame that shares widths.
+- **Measured** with `counts --compare` against `7e2ffc83`, no scenario
+  having a track: every declaration within one instruction, and every
+  `endFrame` one or two instructions more. The box tree's is 1,306,601
+  to 1,306,603, and the largest change is 737 to 739 (0.27%), in a frame
+  with nothing but the root.
+- **`controlColumn`** puts its slots in a track and keeps no width in
+  `ui.state`, only which row was narrowest and how many there were.
+- **The form of a `choice`.** `room` still comes from the last frame
+  unless `controlColumnWith` is given the rows' width. The tour's
+  Settings gives it, from the stage every screen shares and the paddings
+  between, less a scrollbar's width whether or not one shows. One case
+  is left: Settings as the very first frame of the application, when no
+  stage has been laid out, where a `choice` whose segments do not fit is
+  segments for that one frame.
+- **`zui_appearance`** gets no track: its controls start beside their
+  labels at their own widths and share no edge.
+- **Still moving a frame after Settings opens,** measured with the
+  tour's fake renderer from the dashboard, in five window sizes. No
+  control column moves. In a section taller than the window (Appearance;
+  Accessibility and Developer in a small one) the page narrows by the
+  scrollbar's 24 units, since `scrollArea` learns that it overflows from
+  the last frame, and the sliders of the appearance panel that grow
+  narrow with it. In a window 900 wide the appearance panel also moves
+  controls below their labels, since `rowWith` learns its room from the
+  last frame. Neither is a shared width, so neither is changed here.

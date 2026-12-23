@@ -567,6 +567,17 @@ pub const Sizing = struct {
     }
 };
 
+/// How an element's own width and a track's meet, for `ui.shareWidth`. A
+/// width that is fixed or a share stays the element's own.
+pub const TrackWidth = enum(u8) {
+    /// As wide as the track's widest member, within its own `min` and `max`.
+    shared,
+    /// Keeps its own width, and the others are at least as wide.
+    own,
+    /// Keeps its own width, and the others pay it no attention.
+    own_uncounted,
+};
+
 pub const Sizing2 = struct {
     width: Sizing = .fit,
     height: Sizing = .fit,

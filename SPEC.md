@@ -1620,6 +1620,27 @@ The meanings, which follow CSS where CSS has an answer:
   could not fail as a gated API does, and because `Layout` has no byte
   free: a field would make it 60 bytes, the size that made the box
   tree's `endFrame` 6.7% slower. The row keeps it in an element flag.
+- **A width track** gives elements with different parents one width: the
+  controls of a settings page, a form's labels, the cells of a column.
+  An element joins one with `ui.shareWidth(track, width)` after its
+  `open` (§10.1), naming the track by an `Id` of its own choosing. The
+  track is as wide as its widest member, each measured as it fits its
+  content within its own `min` and `max`, and every member takes that
+  width, again within its own `min` and `max`, in the frame it is
+  declared: nothing is learned from the frame before. A member's minimum
+  stays its content's, so it still shrinks when its own row lacks the
+  room, and the others do not follow it. A member that is `fixed`,
+  `percent` or growing keeps its width whatever it asks; a growing one
+  counts as its content's width and a `percent` one as nothing, since
+  its parent is not sized yet. `TrackWidth` says how the two widths
+  meet: `.shared` takes the track's, `.own` keeps the member's own and
+  counts it, and `.own_uncounted` keeps it and does not. A track inside
+  another's member is resolved first. A member inside another counted
+  member of its track keeps its own width, since widening it would widen
+  the one around it. Tracks inside each other's members are resolved
+  together, once, so the outer members may end wider than their track.
+  An element keeps the first track it joins. It is a call rather than a
+  `Layout` field because `Layout` has no byte free.
 
 ### 8.2 Passes
 
@@ -1638,6 +1659,12 @@ Widths settle before heights because wrapping needs the width and the
 height depends on the wrap. That is the one ordering constraint, and why
 the passes come in pairs. Each pass is its own tight loop: fusing passes
 was measured slower, so they stay separate.
+
+A frame in which an element shares its width runs pass 1 again before
+pass 2, once for each level of tracks inside tracks: each run holds the
+members of the tracks resolved so far at their track's width, so their
+ancestors fit them. A frame without a track tests one bit and does no
+other work for it.
 
 ### 8.3 Clipping and scrolling
 
@@ -2107,6 +2134,9 @@ pub fn image(self: *Self, image: Image, element: Element) void                  
 pub fn custom(self: *Self, data: config.CustomData, element: Element) void            // CustomData != void
 pub fn stream(self: *Self, stream: Stream, element: Element) void                     // stream_paths not empty (§16.9.2)
 pub fn wrapChildren(self: *Self) void                    // the open row wraps (§8.1); features.flex_wrap
+pub fn shareWidth(self: *Self, track: Id, width: TrackWidth) void   // the open element joins a width track (§8.1)
+
+pub const TrackWidth = enum { shared, own, own_uncounted };   // the track's width; its own, counted by the track or not
 
 pub const Image = struct {
     handle: config.ImageHandle,
@@ -6576,6 +6606,11 @@ source capacities all fail the same way:
 3. `frame.diagnostics.check()` returns `error.CapacityExceeded` for
    applications that want to stop; `zui_app` logs it once per limit.
 
+Width tracks (§8.1) have no limit of their own. Each member is an
+element and each track has a member, so their arrays, sized by
+`max_elements`, never run out before it: a member past it is dropped and
+reported as any element is, and those that fit share their width.
+
 The record of ids that input queries asked about (§11.3), kept with
 `-Dzui-debug`, holds 256 ids a frame. Past it, the queries are counted
 in `Diagnostics.unchecked_input_queries`, not checked, and nothing is
@@ -8305,7 +8340,7 @@ color adjustment the tokens were resolved for.
 | `slidingColumn` | `*usize`, the option in its middle | a `ColumnOutcome`: moved, chosen or cancelled |
 | `choiceIndex`, `choice` | `*usize`, any enum | changed |
 | `disclosure` | `*bool` | toggled |
-| `label`, `labelWith`, `labeledRow`, `labeledRowWith`, `controlColumn` | nothing | nothing |
+| `label`, `labelWith`, `labeledRow`, `labeledRowWith`, `controlColumn`, `controlColumnWith` | nothing | nothing |
 | `banner` | nothing | `.{ acted, dismissed }` |
 | `badge`, `badgeCount`, `readout`, `spinner`, `skeleton`, `progressBar` | nothing | nothing |
 | `emptyState` | nothing | its action chosen |
@@ -8386,30 +8421,33 @@ that parts the rows of a list on one card, an `id` for the row's
 rectangle, and `control_below`, which stacks the control under the label
 for a row without the room to hold it beside. `controlColumn` opens
 labeled rows whose controls end on one edge: each row's control sits at
-the end of a slot as wide as the widest control of the column was in the
-last frame (kept in `ui.state`, so nothing is allocated), within the
-room beside the labels, and the column's `room` is that room, for a
-`choice`. A control's width there is its own widest state's, so a change
-of value moves nothing: a segment is as wide as it is selected or not,
-whichever is wider, and a control that grows takes only its content's
-width, so a slider or a text field is given a width of its own. A
-dragged slider shows its value in a bubble above the thumb and may tick
-each step; the dropdown checks its selected option and, given
-`wraps_label` and a width other than `.fit`, wraps the label it shows
-onto lines. A dropdown's field prefers the width of its widest option
-(`.fit` becomes `fitPreferring` of it, with its padding and chevron), so
-it keeps one width whichever option is chosen; in less room, or at a
-`.fixed` width or a `max` below it, the field narrows to the room and
-its label is an `.ellipsis` text, cut with "…", unless it wraps. Its
-`style`, `.list` by default, may be `.window`: the open options are then
-one column behind the field, which is a window onto it, the selected
-option in the field and up to two rows above and below it, each fading
-with its distance from the field; the arrow keys, Page Up, Page Down,
-Home, End, the wheel and a drag slide the column, which comes to rest on
-an option, Enter, Space or a click on a row chooses, and Escape closes.
-Where the screen has no room for a row above and below the field, it
-opens as a list. That column is `slidingColumn`, on its own a window
-`2 * reach + 1` rows tall over `*usize` and the labels; its
+the end of a slot, and the slots share a width track (§8.1), so each is
+as wide as the column's widest control from the first frame, within the
+room beside the labels. The column's `room` is that room, for a
+`choice`: given the rows' `width` through `controlColumnWith` it is
+known in the first frame, and otherwise it is the narrowest row's in the
+last frame, so a `choice` whose segments do not fit may be segments for
+one frame before it is a dropdown. A control's width there is its own
+widest state's, so a change of value moves nothing: a segment is as wide
+as it is selected or not, whichever is wider, and a control that grows
+takes only its content's width, so a slider or a text field is given a
+width of its own. A dragged slider shows its value in a bubble above the
+thumb and may tick each step; the dropdown checks its selected option
+and, given `wraps_label` and a width other than `.fit`, wraps the label
+it shows onto lines. A dropdown's field prefers the width of its widest
+option (`.fit` becomes `fitPreferring` of it, with its padding and
+chevron), so it keeps one width whichever option is chosen; in less
+room, or at a `.fixed` width or a `max` below it, the field narrows to
+the room and its label is an `.ellipsis` text, cut with "…", unless it
+wraps. Its `style`, `.list` by default, may be `.window`: the open
+options are then one column behind the field, which is a window onto it,
+the selected option in the field and up to two rows above and below it,
+each fading with its distance from the field; the arrow keys, Page Up,
+Page Down, Home, End, the wheel and a drag slide the column, which comes
+to rest on an option, Enter, Space or a click on a row chooses, and
+Escape closes. Where the screen has no room for a row above and below
+the field, it opens as a list. That column is `slidingColumn`, on its
+own a window `2 * reach + 1` rows tall over `*usize` and the labels; its
 `ColumnTreatment` is `fade` (an ease-out, rows fading evenly), `drum` (a
 spring that swings past its rest, rows fading faster and shrinking where
 transforms are drawn) or `band` (an ease in and out, rows fading only at

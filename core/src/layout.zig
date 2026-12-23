@@ -15,10 +15,11 @@ const clampSize = style.clampSize;
 /// the 4,096-box benchmark, fused into four loops 17% slower.
 pub fn run(comptime Ui: type, ui: *Ui, frame: *Ui.Frame) void {
     runPass(Ui, .measure_text, measureTexts, .{ Ui, ui, frame });
-    runPass(Ui, .fit_widths, fit, .{ Ui, frame, .x });
+    runPass(Ui, .fit_widths, fit, .{ Ui, frame, .x, {} });
+    if (frame.traits.shares_widths) runPass(Ui, .fit_widths, fitTracks, .{ Ui, frame, &ui.memory.width_tracks });
     runPass(Ui, .distribute_widths, distribute, .{ Ui, frame, .x });
     runPass(Ui, .wrap_text, wrapTexts, .{ Ui, ui, frame });
-    runPass(Ui, .fit_heights, fit, .{ Ui, frame, .y });
+    runPass(Ui, .fit_heights, fit, .{ Ui, frame, .y, {} });
     runPass(Ui, .distribute_heights, distribute, .{ Ui, frame, .y });
     runPass(Ui, .position, position, .{ Ui, ui, frame });
 }
@@ -114,10 +115,146 @@ fn gapsFor(child_gap: f32, flow_count: u32) f32 {
 
 const ContentSize = struct { preferred: f32, min: f32, sizing: style.Sizing };
 
+/// The elements that share widths in the frame being declared.
+pub fn WidthTracks(comptime Index: type, comptime max_elements: u32) type {
+    return struct {
+        const Self = @This();
+
+        pub const Member = struct {
+            element: Index,
+            track: Index,
+            width: style.TrackWidth,
+        };
+
+        pub const Track = struct {
+            id_hash: u64,
+            width: f32 = 0,
+            progress: enum(u8) { pending, waiting, ready, resolved } = .pending,
+        };
+
+        /// In declaration order. An element is a member once, and a track has
+        /// a member, so neither array runs out before the elements do.
+        members: [max_elements]Member,
+        tracks: [max_elements]Track,
+        member_count: u32,
+        track_count: u32,
+
+        pub fn clear(self: *Self) void {
+            self.member_count = 0;
+            self.track_count = 0;
+        }
+
+        /// The first track an element joins is the one it keeps.
+        pub fn join(self: *Self, element: Index, id_hash: u64, width: style.TrackWidth) void {
+            var place = self.member_count;
+            while (place > 0 and self.members[place - 1].element >= element) : (place -= 1) {
+                if (self.members[place - 1].element == element) return;
+            }
+            const track = self.trackOf(id_hash);
+            std.mem.copyBackwards(Member, self.members[place + 1 .. self.member_count + 1], self.members[place..self.member_count]);
+            self.members[place] = .{ .element = element, .track = track, .width = width };
+            self.member_count += 1;
+        }
+
+        fn trackOf(self: *Self, id_hash: u64) Index {
+            var index = self.track_count;
+            while (index > 0) {
+                index -= 1;
+                if (self.tracks[index].id_hash == id_hash) return @intCast(index);
+            }
+            self.tracks[self.track_count] = .{ .id_hash = id_hash };
+            self.track_count += 1;
+            return @intCast(self.track_count - 1);
+        }
+    };
+}
+
+/// Fits the widths again for each level of tracks inside tracks, the innermost
+/// first, so an outer track counts members already widened by an inner one.
+fn fitTracks(comptime Ui: type, frame: *Ui.Frame, tracks: *Ui.Tracks) void {
+    keepWidthsInsideOwnTrack(Ui, frame, tracks);
+    while (resolveInnermostTracks(Ui, frame, tracks)) {
+        @memset(frame.size[0..frame.element_count], .{ 0, 0 });
+        @memset(frame.min_size[0..frame.element_count], .{ 0, 0 });
+        fit(Ui, frame, .x, tracks);
+    }
+}
+
+/// A member held as wide as the one around it would widen that one again, by
+/// its padding.
+fn keepWidthsInsideOwnTrack(comptime Ui: type, frame: *const Ui.Frame, tracks: *Ui.Tracks) void {
+    const members = tracks.members[0..tracks.member_count];
+    for (members, 1..) |outer, first_inside| {
+        if (outer.width == .own_uncounted) continue;
+        for (members[first_inside..]) |*inner| {
+            if (inner.element >= frame.subtree_end[outer.element]) break;
+            if (inner.track == outer.track and inner.width == .shared) inner.width = .own;
+        }
+    }
+}
+
+/// Returns whether any track was left to resolve. Tracks that each wait for
+/// another, their members inside one another's, are resolved together.
+fn resolveInnermostTracks(comptime Ui: type, frame: *const Ui.Frame, tracks: *Ui.Tracks) bool {
+    const members = tracks.members[0..tracks.member_count];
+    const every_track = tracks.tracks[0..tracks.track_count];
+    for (members, 1..) |outer, first_inside| {
+        const track = &every_track[outer.track];
+        if (track.progress != .pending or outer.width == .own_uncounted) continue;
+        for (members[first_inside..]) |inner| {
+            if (inner.element >= frame.subtree_end[outer.element]) break;
+            if (inner.track != outer.track and every_track[inner.track].progress != .resolved) {
+                track.progress = .waiting;
+                break;
+            }
+        }
+    }
+
+    var any_waiting = false;
+    var any_ready = false;
+    for (every_track) |*track| switch (track.progress) {
+        .pending => {
+            track.progress = .ready;
+            any_ready = true;
+        },
+        .waiting => any_waiting = true,
+        .ready, .resolved => {},
+    };
+    if (!any_ready and !any_waiting) return false;
+    for (every_track) |*track| {
+        if (track.progress == .waiting) track.progress = if (any_ready) .pending else .ready;
+    }
+
+    for (members) |member| {
+        const track = &every_track[member.track];
+        if (track.progress == .ready and member.width != .own_uncounted) track.width = larger(track.width, frame.size[member.element][0]);
+    }
+    for (every_track) |*track| {
+        if (track.progress == .ready) track.progress = .resolved;
+    }
+    return true;
+}
+
+fn widenToTrack(comptime Ui: type, frame: *Ui.Frame, tracks: *const Ui.Tracks, member: Ui.Tracks.Member) void {
+    const track = tracks.tracks[member.track];
+    if (track.progress != .resolved or member.width != .shared) return;
+    const sizing = frame.sizingOf(member.element, .x);
+    switch (sizing.rule) {
+        .fit, .aspect_ratio => {
+            const width = &frame.size[member.element][0];
+            width.* = larger(width.*, clampSize(track.width, sizing.min, sizing.max));
+        },
+        .grow, .grow_from_min, .fixed, .percent => {},
+    }
+}
+
 /// Runs backward, adding each element into its parent's `size` and `min_size`.
-/// Relies on both being zero and unwritten on this axis before.
-fn fit(comptime Ui: type, frame: *Ui.Frame, comptime axis: Axis) void {
+/// Relies on both being zero and unwritten on this axis before. `tracks` is
+/// `{}` for the pass that every frame runs.
+fn fit(comptime Ui: type, frame: *Ui.Frame, comptime axis: Axis, tracks: anytype) void {
     const a = @intFromEnum(axis);
+    const widens_members = @TypeOf(tracks) != void;
+    var members_left = if (widens_members) tracks.member_count else {};
     var index = frame.element_count;
     while (index > 0) {
         index -= 1;
@@ -146,6 +283,11 @@ fn fit(comptime Ui: type, frame: *Ui.Frame, comptime axis: Axis) void {
         }
         // A scrolled axis may be smaller than its content.
         if (frame.flags[element].scrolls(axis) and sizing.rule != .fixed) frame.min_size[element][a] = sizing.min;
+
+        if (widens_members and members_left > 0 and tracks.members[members_left - 1].element == element) {
+            members_left -= 1;
+            widenToTrack(Ui, frame, tracks, tracks.members[members_left]);
+        }
 
         if (element == Ui.root_index or frame.isFloating(element)) continue;
         const parent = frame.parent[element];
