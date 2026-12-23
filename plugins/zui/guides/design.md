@@ -60,6 +60,17 @@ surface of their own and cards let the material through. Give a panel
 you draw yourself `skin.cardSurface(.surface)`. Paint the root in
 `background` where the material does not show.
 
+Text must stay legible over any desktop, so the resolve raises an alpha
+too clear for black and white. Mica comes near neither:
+`ui.environment().system_material_range` is what it may come to, null
+for any color. Set `Preferences.beneath_chrome` to it, or
+`State.beneath_chrome` of `zui_appearance`, and an alpha of 0.05 is
+enough. Do it only when nothing but the material lies beneath the
+chrome, and keep the thicker alpha when the range is null or on the
+other theme's side, since Mica follows the system's theme, not the one
+your user chose. Audit with `.page_stands_for` set to the range, or to
+black and white where it is null.
+
 ## A backdrop only a shader draws
 
 A moving or procedural fill (an aurora, a sheen, a noise) is a

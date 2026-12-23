@@ -373,10 +373,28 @@ pub fn Tour(comptime kit: type) type {
 
         fn followSystemMaterial(tour: *Self) void {
             const theme = tour.appearance.shown(.theme) orelse tour.system_environment.theme;
-            const designs = if (tour.system_environment.system_material) kit.designs.all_designs_on_material.get(theme) else kit.designs.all_designs;
+            const shows = tour.system_environment.system_material;
+            const range = if (shows) tour.system_environment.system_material_range else null;
+            tour.appearance.beneath_chrome = range;
+            const designs = if (!shows)
+                kit.designs.all_designs
+            else if (range != null and isTintedTo(range.?, theme))
+                kit.designs.all_designs_on_tinted_material.get(theme)
+            else
+                kit.designs.all_designs_on_material.get(theme);
             if (tour.appearance.designs.ptr == designs.ptr) return;
             tour.appearance.designs = designs;
             tour.appearance.resolved_design = null;
+        }
+
+        /// False where the user chose the theme the system is not in, whose
+        /// material keeps the system's.
+        fn isTintedTo(range: zui.ColorRange, theme: zui.Environment.Theme) bool {
+            const middle = 128;
+            return switch (theme) {
+                .dark => @max(range.lightest.r, range.lightest.g, range.lightest.b) < middle,
+                .light => @min(range.darkest.r, range.darkest.g, range.darkest.b) > middle,
+            };
         }
 
         /// False once the user's transparency or contrast makes every surface

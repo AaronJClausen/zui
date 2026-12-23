@@ -195,6 +195,9 @@ pub const Options = struct {
     checks: std.EnumSet(Check) = every_check,
     /// What is beneath every command: the color the renderer clears to.
     page_background: zui.Color,
+    /// In place of `page_background`, what the system's material may come to
+    /// where the window lets it through, black to white for any desktop.
+    page_stands_for: ?zui.ColorRange = null,
     /// The contrast dial the targets are taken at, from 0, normal
     /// contrast's, to 1, high contrast's.
     contrast: f32 = 0,
@@ -281,7 +284,7 @@ fn checkContrasts(frame: anytype, commands: anytype, options: Options, findings:
                 if (options.checks.contains(.text_contrast) and transform_depth == 0 and last_text_reported != command.id and !disabled) {
                     const large = payload.style.size >= options.large_text_size;
                     const tier: contrast.Tier = if (large) .large_text else .text;
-                    if (measuredAgainstBeneath(frame, commands, index, middleOf(command.bounds), encodedColor(payload.style.color), tier.target(options.contrast), options.page_background)) |measured| {
+                    if (measuredAgainstBeneath(frame, commands, index, middleOf(command.bounds), encodedColor(payload.style.color), tier.target(options.contrast), pageOf(options))) |measured| {
                         if (!measured.measured.meets(measured.target)) {
                             findings.record(.{ .element = element, .id = command.id, .measured = .{ .text_contrast = measured } });
                             last_text_reported = command.id;
@@ -311,7 +314,7 @@ fn checkFocusRing(frame: anytype, commands: anytype, index: usize, element: ?u32
     var weakest: ?MeasuredContrast = null;
     var any_unmeasured = false;
     for ([_][2]f32{ just_outside, just_inside }) |point| {
-        const measured = measuredAgainstBeneath(frame, commands, index, point, ring_color, target, options.page_background) orelse {
+        const measured = measuredAgainstBeneath(frame, commands, index, point, ring_color, target, pageOf(options)) orelse {
             any_unmeasured = true;
             continue;
         };
@@ -322,11 +325,16 @@ fn checkFocusRing(frame: anytype, commands: anytype, index: usize, element: ?u32
     if (!found.measured.meets(found.target)) findings.record(.{ .element = element, .id = id, .measured = .{ .focus_ring_contrast = found } });
 }
 
+fn pageOf(options: Options) Beneath {
+    const range = options.page_stands_for orelse return .only(options.page_background);
+    return .{ .darkest = range.darkest, .lightest = range.lightest };
+}
+
 fn middleOf(bounds: Rect) [2]f32 {
     return .{ bounds.x + bounds.width / 2, bounds.y + bounds.height / 2 };
 }
 
-fn measuredAgainstBeneath(frame: anytype, commands: anytype, before: usize, point: [2]f32, foreground: zui.Color, target: contrast.Target, page: zui.Color) ?MeasuredContrast {
+fn measuredAgainstBeneath(frame: anytype, commands: anytype, before: usize, point: [2]f32, foreground: zui.Color, target: contrast.Target, page: Beneath) ?MeasuredContrast {
     const beneath = paintedBeneath(frame, commands, before, point, page) orelse return null;
     const against_darkest = measuredOver(foreground, beneath.darkest, target);
     const against_lightest = measuredOver(foreground, beneath.lightest, target);
@@ -365,14 +373,14 @@ const max_translucent_layers = 8;
 /// Clips deeper than this are taken to hide what they hold.
 const max_clip_depth = 64;
 
-fn paintedBeneath(frame: anytype, commands: anytype, before: usize, point: [2]f32, page: zui.Color) ?Beneath {
+fn paintedBeneath(frame: anytype, commands: anytype, before: usize, point: [2]f32, page: Beneath) ?Beneath {
     var layers: [max_translucent_layers]zui.Color = undefined;
     var layer_count: usize = 0;
     var clips: [max_clip_depth]Rect = undefined;
     var clip_depth: usize = 0;
     var clips_past_depth: usize = 0;
     var transforms_entered: u32 = 0;
-    var base: Beneath = .only(page);
+    var base: Beneath = page;
     var index = before;
     walk: while (index > 0) {
         index -= 1;

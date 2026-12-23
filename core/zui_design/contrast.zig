@@ -249,13 +249,13 @@ pub fn moveUntilMet(foreground: *Oklch, background: *Oklch, target: Target) Move
 /// `least_visible_layer_share`, the role moves away from its partner
 /// instead, when that passes. A `translucent` role is measured over its
 /// weakest backdrop.
-pub fn layerShares(idle: palette.Palette, scheme: palette.DialedScheme, translucent: materials.TranslucentRoles) palette.LayerShares {
+pub fn layerShares(idle: palette.Palette, scheme: palette.DialedScheme, translucent: materials.TranslucentRoles, beneath: materials.BeneathMaterials) palette.LayerShares {
     var idle_encoded: std.EnumArray(ColorRole, zui.Color) = undefined;
     for (std.enums.values(ColorRole)) |role| idle_encoded.set(role, encoded(idle.get(role).color));
     var shares: palette.LayerShares = .initFill(1);
     for (std.enums.values(ColorRole)) |role| {
         if (!palette.isLayered(role)) continue;
-        const layer: LayerCheck = .{ .idle = &idle, .idle_encoded = &idle_encoded, .role = role, .contrast_dial = scheme.contrast, .translucent = translucent.contains(role) };
+        const layer: LayerCheck = .{ .idle = &idle, .idle_encoded = &idle_encoded, .role = role, .contrast_dial = scheme.contrast, .beneath = if (translucent.contains(role)) beneath.get(role) else null };
         if (layer.passesAt(1)) continue;
         var failing: f32 = 1;
         var passing: f32 = 0;
@@ -305,18 +305,19 @@ const LayerCheck = struct {
     idle_encoded: *const std.EnumArray(ColorRole, zui.Color),
     role: ColorRole,
     contrast_dial: f32,
-    translucent: bool,
+    /// Null for an opaque role.
+    beneath: ?zui.ColorRange,
 
     fn passesAt(self: LayerCheck, share: f32) bool {
         const own = self.idle.get(self.role);
         const partner = self.idle.get(palette.partnerOf(self.role)).color;
         const toward = if (share < 0) palette.awayFrom(own.color, partner) else partner;
         const pressed = palette.layered(own, toward, palette.pressed_layer * @abs(share));
-        const pressed_encoded = if (self.translucent) pressed.encoded(zui.Color) else encoded(pressed.color);
+        const pressed_encoded = if (self.beneath != null) pressed.encoded(zui.Color) else encoded(pressed.color);
         for (checked_pairs) |pair| {
             if (pair.background != self.role) continue;
             const text = self.idle_encoded.get(pair.foreground);
-            const contrast: Contrast = if (self.translucent) weakestOverAnyBackdrop(text, pressed_encoded) else .of(text, pressed_encoded);
+            const contrast: Contrast = if (self.beneath) |beneath| weakestOver(text, pressed_encoded, beneath) else .of(text, pressed_encoded);
             if (!contrast.meets(pair.target(self.contrast_dial))) return false;
         }
         return true;
@@ -382,12 +383,15 @@ pub fn over(top: zui.Color, bottom: zui.Color) zui.Color {
 }
 
 pub fn weakestOverAnyBackdrop(text: zui.Color, tint: zui.Color) Contrast {
-    // Every other backdrop lies between black and white.
-    const over_black: Contrast = .of(text, over(tint, .black));
-    const over_white: Contrast = .of(text, over(tint, .white));
+    return weakestOver(text, tint, .{ .darkest = .black, .lightest = .white });
+}
+
+pub fn weakestOver(text: zui.Color, tint: zui.Color, beneath: zui.ColorRange) Contrast {
+    const over_darkest: Contrast = .of(text, over(tint, beneath.darkest));
+    const over_lightest: Contrast = .of(text, over(tint, beneath.lightest));
     return .{
-        .lightness_contrast = if (@abs(over_black.lightness_contrast) < @abs(over_white.lightness_contrast)) over_black.lightness_contrast else over_white.lightness_contrast,
-        .ratio = @min(over_black.ratio, over_white.ratio),
+        .lightness_contrast = if (@abs(over_darkest.lightness_contrast) < @abs(over_lightest.lightness_contrast)) over_darkest.lightness_contrast else over_lightest.lightness_contrast,
+        .ratio = @min(over_darkest.ratio, over_lightest.ratio),
     };
 }
 

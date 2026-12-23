@@ -3060,7 +3060,11 @@ have, gives its design a translucent chrome, paints its root in
 `DesignSkin` while `ui.environment().system_material`: toolbars and
 status bars draw no surface of their own, and cards let the material
 through. `skin.cardSurface(.surface)` is that color, for a panel the
-application draws itself.
+application draws itself. Mica never comes near black or white, and
+`ui.environment().system_material_range` says what it may come to: with
+`preferences.beneath_chrome` set to it, text is solved over that range
+alone, so a chrome of alpha 0.05 lets the desktop's colors show plainly.
+`AuditOptions.page_stands_for` audits over the same range.
 
 Core's motion and the widgets read reduced motion from the environment,
 so an application whose user chooses a degree, `none`, `some`, `most` or

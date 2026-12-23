@@ -449,6 +449,10 @@ test "follow resolves the tokens only when the choices, the environment or the d
     _ = try driver.frame(&app, Themed.declare, &.{});
     try testing.expectEqual(3, app.resolves);
     try testing.expectEqual(compact_design.spacing.get(.compact).control_heights.get(.medium), app.state.tokens.control_heights.get(.medium));
+    app.state.beneath_chrome = .{ .darkest = .rgb(0x121212), .lightest = .rgb(0x372c55) };
+    _ = try driver.frame(&app, Themed.declare, &.{});
+    _ = try driver.frame(&app, Themed.declare, &.{});
+    try testing.expectEqual(4, app.resolves);
 }
 
 test "a change of typefaces alone resolves the tokens again" {

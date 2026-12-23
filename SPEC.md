@@ -6930,6 +6930,7 @@ pub const Preferences = struct {
     theme: zui.Environment.Theme = .light,   // a chosen page's own, when there is one
     contrast: f32 = 0,
     transparency: f32 = 1,
+    beneath_chrome: ?zui.ColorRange = null,   // what may lie beneath surface_chrome; null for any color (§18.9)
     text_scale: f32 = 1,
     reduced_motion: zui.ReducedMotion = .none, // read by no resolve: core's motion reads the environment's
     pointer: zui.design.Pointer = .fine,     // `.coarse` raises every target floor to 44
@@ -7925,6 +7926,20 @@ pub const SurfaceKind = union(enum) {
   as given. Where the host shows the system's material
   (`Environment.system_material`), the chrome lets it through: a bar
   draws its tint alone, since the system blurs its own.
+
+- **A backdrop with bounds.** `Preferences.beneath_chrome` is the range
+  of colors that may lie beneath `surface_chrome`, in place of black and
+  white, for an application that lays its chrome on the system's
+  material and on nothing else; it passes
+  `Environment.system_material_range` (§16.3). Null, its default, is any
+  color, and an overlay keeps black and white whatever it says, since
+  content lies beneath one. With a range, the roles above and
+  `on_success_container` and `on_warning_container`, which a page draws
+  on it bare, are solved to an Lc 5 past their target, the room
+  translucent cards take, one within another. The audit measures the
+  same way: `AuditOptions.page_stands_for` is a range the page may come
+  to, in place of the one color `page_background`, and text and the
+  focus ring are measured over both its ends.
 
 - **One material behind a whole window.** An application whose root
   paints `surface_chrome` over the system's material, so that its bars

@@ -212,6 +212,8 @@ pub fn State(comptime Tokens: type) type {
         accent_swatches: []const zui.Color = &default_accent_swatches,
         page_swatches: []const zui.Color = &default_page_swatches,
         tokens: Tokens = .{},
+        /// `Preferences.beneath_chrome`, which no setting chooses.
+        beneath_chrome: ?zui.ColorRange = null,
         /// Null before the first `follow`.
         preferences: ?zui_design.Preferences = null,
         /// The designs past `most_designs_listed`.
@@ -231,7 +233,8 @@ pub fn State(comptime Tokens: type) type {
             }
             if (self.designs.len == 0) return followed;
             const system = self.systemEnvironment(environment);
-            const preferences: zui_design.Preferences = .from(&system, self.choices);
+            var preferences: zui_design.Preferences = .from(&system, self.choices);
+            preferences.beneath_chrome = self.beneath_chrome;
             const design_index = self.designIndex();
             const unchanged = self.preferences != null and std.meta.eql(self.preferences.?, preferences) and self.resolved_design == design_index and self.resolved_typefaces == self.typefaces;
             if (unchanged) return followed;

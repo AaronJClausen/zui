@@ -484,14 +484,33 @@ test "the status bar's readout and Ctrl+I open the performance panel inside the 
 
 pub const Desktop = enum {
     hidden,
-    through_the_material,
+    /// Through a material that may come to any color.
+    blurred,
+    /// Through a material tinted to the system's theme, as Mica.
+    tinted,
 
-    /// What lies beneath the window's own paint, which the material may show as
-    /// anything between black and white.
-    pub fn colorsBeneath(desktop: Desktop, page: zui.Color) [2]zui.Color {
-        return switch (desktop) {
-            .hidden => .{ page, page },
-            .through_the_material => .{ .black, .white },
+    fn range(desktop: Desktop, theme: zui.Environment.Theme) ?zui.ColorRange {
+        if (desktop != .tinted) return null;
+        return switch (theme) {
+            .light => .{ .darkest = .rgb(0xdde7ba), .lightest = .white },
+            .dark => .{ .darkest = .rgb(0x121212), .lightest = .rgb(0x372c55) },
+        };
+    }
+
+    pub fn changesIn(desktop: Desktop, theme: zui.Environment.Theme) [3]zui.Event {
+        return .{
+            .{ .environment = .{ .theme = theme } },
+            .{ .environment = .{ .system_material = desktop != .hidden } },
+            .{ .environment = .{ .system_material_range = desktop.range(theme) } },
+        };
+    }
+
+    pub fn auditOptions(desktop: Desktop, theme: zui.Environment.Theme, tokens: anytype) zui_design.AuditOptions {
+        const any_color: zui.ColorRange = .{ .darkest = .black, .lightest = .white };
+        return .{
+            .page_background = tokens.colors.get(.idle).get(.background),
+            .page_stands_for = if (desktop == .hidden) null else desktop.range(theme) orelse any_color,
+            .focus_ring_color = tokens.colors.get(.focused).get(.focus),
         };
     }
 };
@@ -502,7 +521,6 @@ fn expectEveryScreenAuditsClean(comptime Renderer: type, tag: []const u8, design
     try harness.init();
     defer harness.deinit();
     harness.chooseLanguage(tag);
-    if (desktop == .through_the_material) harness.reportSystemMaterial(true);
     try testing.expectEqualStrings(tag, harness.tour.messages.selected());
     const room = try testing.allocator.alloc(zui_design.Finding, 1024);
     defer testing.allocator.free(room);
@@ -510,24 +528,21 @@ fn expectEveryScreenAuditsClean(comptime Renderer: type, tag: []const u8, design
     for (kit.designs.all[0..design_count], 0..) |design, design_index| {
         harness.tour.appearance.chooseDesign(design_index);
         for ([_]zui.Environment.Theme{ .light, .dark }) |theme| {
+            harness.ui.release(harness.frameWith(default_window, &desktop.changesIn(theme)));
             for (kit.offered_screens) |screen| {
                 const audited = harness.frameToAudit(screen, theme);
                 defer harness.ui.release(audited);
                 try testing.expectEqual(theme, harness.tour.appearance.preferences.?.theme);
                 try testing.expectEqual(design_index, harness.tour.appearance.chosen_design);
-                try testing.expectEqual(desktop == .through_the_material, harness.tour.showsSystemMaterial());
+                try testing.expectEqual(desktop != .hidden, harness.tour.showsSystemMaterial());
                 try testing.expect(audited.diagnostics.ok());
-                const tokens = &harness.tour.appearance.tokens;
-                for (desktop.colorsBeneath(harness.tour.background())) |beneath| {
-                    const findings = zui_design.audit(audited, .{ .page_background = beneath, .focus_ring_color = tokens.colors.get(.focused).get(.focus) }, room);
-                    try testing.expectEqual(0, findings.dropped);
-                    for (findings.slice()) |finding| {
-                        std.debug.print("{s}, {s}, {s}: ", .{ tag, design.name, @typeName(Renderer) });
-                        printFinding(theme, screen, finding);
-                    }
-                    finding_count += findings.slice().len;
-                    if (desktop == .hidden) break;
+                const findings = zui_design.audit(audited, desktop.auditOptions(theme, &harness.tour.appearance.tokens), room);
+                try testing.expectEqual(0, findings.dropped);
+                for (findings.slice()) |finding| {
+                    std.debug.print("{s}, {s}, {s}: ", .{ tag, design.name, @typeName(Renderer) });
+                    printFinding(theme, screen, finding);
                 }
+                finding_count += findings.slice().len;
             }
         }
     }
@@ -539,7 +554,11 @@ test "every screen audits clean in every design, in light and dark, after Tab fo
 }
 
 test "every screen audits clean over a black and a white desktop shown by the system's material, in every design, in light and dark" {
-    try expectEveryScreenAuditsClean(renderers[0], "en", KitFor(renderers[0]).designs.all.len, .through_the_material);
+    try expectEveryScreenAuditsClean(renderers[0], "en", KitFor(renderers[0]).designs.all.len, .blurred);
+}
+
+test "every screen audits clean over all that a material tinted to the system's theme may come to, in every design, in light and dark" {
+    try expectEveryScreenAuditsClean(renderers[0], "en", KitFor(renderers[0]).designs.all.len, .tinted);
 }
 
 fn expectOpaque(color: ?zui.Color) !void {
@@ -577,6 +596,36 @@ test "the system's material shows behind the title bar, the rail, the page and t
             for (chrome) |element_id| try testing.expectEqual(null, backgroundOf(shown, element_id));
             try testing.expect(card.a < 255);
             try testing.expectEqual(zui.Color.transparent, harness.tour.clearColor());
+        }
+    }
+}
+
+test "the tour's tint is nearly clear only over a material tinted to the theme it shows, and cards stay a step lighter there" {
+    const kit = KitFor(renderers[0]);
+    var harness: Harness(kit) = .{};
+    try harness.init();
+    defer harness.deinit();
+    const least_step_of_three_channels = 6;
+    for ([_]zui.Environment.Theme{ .light, .dark }) |system_theme| {
+        for ([_]Desktop{ .blurred, .tinted }) |desktop| {
+            for ([_]?zui.Environment.Theme{ null, .light, .dark }) |chosen_theme| {
+                harness.tour.appearance.choices.theme = chosen_theme;
+                harness.ui.release(harness.frameWith(default_window, &desktop.changesIn(system_theme)));
+                harness.ui.release(harness.settledFrame(.settings, default_window));
+                const shown = chosen_theme orelse system_theme;
+                const nearly_clear = desktop == .tinted and shown == system_theme;
+                const designs = if (nearly_clear) &kit.designs.all_designs_on_tinted_material else &kit.designs.all_designs_on_material;
+                try testing.expectEqual(designs.get(shown).ptr, harness.tour.appearance.designs.ptr);
+                if (!nearly_clear) continue;
+                const range = desktop.range(system_theme).?;
+                const page = if (system_theme == .dark) range.lightest else range.darkest;
+                const card = harness.tour.shell(&harness.ui).cardSurface();
+                var solid = card;
+                solid.a = 255;
+                const drawn = page.mix(solid, @as(f32, @floatFromInt(card.a)) / 255);
+                const before = @as(u32, page.r) + page.g + page.b;
+                try testing.expect(@as(u32, drawn.r) + drawn.g + drawn.b >= before + least_step_of_three_channels);
+            }
         }
     }
 }

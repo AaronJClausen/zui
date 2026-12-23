@@ -58,6 +58,33 @@ test "text and the focus ring on a translucent surface meet their targets over b
     }
 }
 
+test "over the window's material text meets its target within the range beneath the chrome, whose tint stays as clear as asked, and overlays keep black and white" {
+    const thin = harborWith(.{ .chrome = .{ .translucent = .{ .alpha = 0.05 } }, .overlay = .{ .translucent = .{ .alpha = 0.05 } } });
+    const ranges: std.EnumArray(zui.Environment.Theme, zui.ColorRange) = .init(.{
+        .light = .{ .darkest = .rgb(0xdde7ba), .lightest = .white },
+        .dark = .{ .darkest = .rgb(0x121212), .lightest = .rgb(0x372c55) },
+    });
+    const drawn_on_the_page = roles_drawn_on_materials ++ [_]ColorRole{ .on_success_container, .on_warning_container };
+    for ([_]zui.Environment.Theme{ .light, .dark }) |theme| {
+        const range = ranges.get(theme);
+        var tokens: Tokens = .{};
+        _ = zui_design.resolve(thin, .{ .theme = theme, .beneath_chrome = range }, &tokens);
+        const colors = tokens.colors.getPtrConst(.idle);
+        try testing.expectEqual(13, colors.get(.surface_chrome).a);
+        for (drawn_on_the_page) |drawn| {
+            const measured = zui_design.weakestOver(colors.get(drawn), colors.get(.surface_chrome), range);
+            try testing.expect(measured.meets(zui_design.tierOf(drawn).?.target(0)));
+        }
+        for (roles_drawn_on_materials) |drawn| {
+            const measured = zui_design.weakestOverAnyBackdrop(colors.get(drawn), colors.get(.surface_overlay));
+            try testing.expect(measured.meets(zui_design.tierOf(drawn).?.target(0)));
+        }
+        var over_any_color: Tokens = .{};
+        _ = zui_design.resolve(thin, .{ .theme = theme }, &over_any_color);
+        try testing.expect(over_any_color.colors.get(.idle).get(.surface_chrome).a > 13);
+    }
+}
+
 test "a transparency of 0 or a contrast of 1 draws the opaque design" {
     for ([_]zui_design.Preferences{ .{ .transparency = 0 }, .{ .transparency = std.math.nan(f32) }, .{ .contrast = 1 } }) |preferences| {
         var translucent: Tokens = .{};

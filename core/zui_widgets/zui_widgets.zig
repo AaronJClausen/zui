@@ -1060,7 +1060,8 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
         /// beneath it as `surface` does from the page.
         pub fn cardSurface(skin: *const Skin, surface: zui.design.ColorRole) Ui.Color {
             const colors = skin.tokens.colors.getPtrConst(.idle);
-            return if (skin.on_window_material) translucentStep(colors.get(.background), colors.get(surface)) else colors.get(surface);
+            if (!skin.on_window_material) return colors.get(surface);
+            return translucentStep(colors.get(.background), colors.get(surface), leastCardAlphaOver(colors.get(.surface_chrome)));
         }
 
         pub fn zuiIcon(skin: *const Skin, name: zui.design.Icon) ?zui.design.IconGlyph {
@@ -2031,16 +2032,22 @@ pub inline fn faded(color: anytype, share: f32) @TypeOf(color) {
     return clear.mix(color, share);
 }
 
-const least_card_alpha = 0.3;
+/// A card's color is mixed for the page, which a thick tint lies near. Over a
+/// thin one a clearer, brighter card keeps its step from what shows instead.
+fn leastCardAlphaOver(window_tint: anytype) f32 {
+    const tint = if (@TypeOf(window_tint) == zui.ExtendedColor) window_tint.toColor() else window_tint;
+    return 0.1 + 0.3 * @as(f32, @floatFromInt(tint.a)) / 255;
+}
+
 const most_card_alpha = 0.7;
 
 /// The clearest color that composites over `page` to `surface`, or its
 /// nearest where only an opaque one would.
-fn translucentStep(page: anytype, surface: @TypeOf(page)) @TypeOf(page) {
+fn translucentStep(page: anytype, surface: @TypeOf(page), least_alpha: f32) @TypeOf(page) {
     const extended = @TypeOf(page) == zui.ExtendedColor;
     const from = if (extended) page.toColor() else page;
     const to = if (extended) surface.toColor() else surface;
-    var alpha: f32 = least_card_alpha;
+    var alpha = least_alpha;
     inline for (.{ "r", "g", "b" }) |channel| {
         const start: f32 = @floatFromInt(@field(from, channel));
         const step = @as(f32, @floatFromInt(@field(to, channel))) - start;

@@ -11,7 +11,24 @@ const Material = zui.design.Material;
 
 const roles_drawn_on_materials = [_]ColorRole{ .on_surface, .on_surface_muted, .on_surface_accent, .on_danger_container, .focus };
 
+/// Drawn on the page as well where the window's material is the page.
+const status_text_on_window_material = [_]ColorRole{ .on_success_container, .on_warning_container };
+
+/// How much less contrast text has on translucent cards, one within another at
+/// most, which each stand a step nearer to it than the material beneath.
+const card_steps_lightness_contrast = 5;
+
 pub const TranslucentRoles = std.EnumSet(ColorRole);
+
+/// What may lie beneath each translucent surface.
+pub const BeneathMaterials = struct {
+    chrome: ?zui.ColorRange = null,
+
+    pub fn get(self: BeneathMaterials, role: ColorRole) zui.ColorRange {
+        const known = if (role == .surface_chrome) self.chrome else null;
+        return known orelse .{ .darkest = .black, .lightest = .white };
+    }
+};
 
 fn materialOf(materials: Design.Materials, role: ColorRole) Material {
     return switch (role) {
@@ -52,10 +69,10 @@ pub fn alphaAt(material: Material, transparency: f32, contrast_dial: f32) f32 {
 }
 
 /// Gives `idle`'s chrome and overlays their material's alpha, and moves the
-/// text on them until it meets its target over black and white; where no
+/// text on them until it meets its target over all that `beneath` allows; where no
 /// lightness would, or a pinned text does not, it raises the alpha and
 /// records a repair. A surface pinned `.unchecked` is left as given.
-pub fn apply(idle: *palette.Palette, materials: Design.Materials, transparency: f32, scheme: palette.DialedScheme, pinned: *const pins.PinnedRoles, repairs: *repairs_file.Repairs) TranslucentRoles {
+pub fn apply(idle: *palette.Palette, materials: Design.Materials, beneath: BeneathMaterials, transparency: f32, scheme: palette.DialedScheme, pinned: *const pins.PinnedRoles, repairs: *repairs_file.Repairs) TranslucentRoles {
     var translucent: TranslucentRoles = .initEmpty();
     for (material_roles) |role| {
         if (pinned.get(role) == .unchecked) continue;
@@ -63,7 +80,7 @@ pub fn apply(idle: *palette.Palette, materials: Design.Materials, transparency: 
         const asked_byte = byteOfAlpha(asked);
         if (asked_byte == 255) continue;
         const surface = idle.getPtr(role);
-        const floor: AlphaFloor = .{ .idle = idle, .surface = surface.*, .pinned = pinned, .contrast_dial = scheme.contrast };
+        const floor: AlphaFloor = .{ .idle = idle, .surface = surface.*, .beneath = beneath.get(role), .pinned = pinned, .contrast_dial = scheme.contrast };
         var alpha = asked;
         if (floor.firstShortAt(asked_byte)) |short| {
             alpha = @as(f32, @floatFromInt(floor.leastPassingFrom(asked_byte))) / 255;
@@ -85,7 +102,14 @@ pub fn apply(idle: *palette.Palette, materials: Design.Materials, transparency: 
     }
     if (translucent.count() == 0) return translucent;
     for (roles_drawn_on_materials) |role| {
-        if (pinned.get(role) == .free) moveTextUntilMet(idle, role, translucent, targetOf(role, scheme.contrast));
+        if (pinned.get(role) == .free) moveTextUntilMet(idle, role, translucent, beneath, targetOf(role, scheme.contrast));
+    }
+    if (beneath.chrome != null and translucent.contains(.surface_chrome)) {
+        for (roles_drawn_on_materials ++ status_text_on_window_material) |role| {
+            var target = targetOf(role, scheme.contrast);
+            target.lightness_contrast += card_steps_lightness_contrast;
+            if (pinned.get(role) == .free) moveTextUntilMet(idle, role, .initOne(.surface_chrome), beneath, target);
+        }
     }
     return translucent;
 }
@@ -111,6 +135,7 @@ fn byteOfAlpha(alpha: f32) u8 {
 const AlphaFloor = struct {
     idle: *const palette.Palette,
     surface: palette.Shade,
+    beneath: zui.ColorRange,
     pinned: *const pins.PinnedRoles,
     contrast_dial: f32,
 
@@ -126,7 +151,7 @@ const AlphaFloor = struct {
                 .checked => text.encoded(zui.Color),
                 .free => contrast.encoded(palette.awayFrom(text.color, self.surface.color)),
             };
-            const measured = contrast.weakestOverAnyBackdrop(strongest, tint);
+            const measured = contrast.weakestOver(strongest, tint, self.beneath);
             if (!measured.meets(targetOf(role, self.contrast_dial))) return .{ .text = role, .measured = measured };
         }
         return null;
@@ -143,25 +168,26 @@ const AlphaFloor = struct {
     }
 };
 
-fn moveTextUntilMet(idle: *palette.Palette, role: ColorRole, translucent: TranslucentRoles, target: contrast.Target) void {
+fn moveTextUntilMet(idle: *palette.Palette, role: ColorRole, translucent: TranslucentRoles, beneath: BeneathMaterials, target: contrast.Target) void {
     const text = &idle.getPtr(role).color;
     var surfaces = translucent.iterator();
     while (surfaces.next()) |surface_role| {
         const surface = idle.get(surface_role);
         const tint = surface.encoded(zui.Color);
-        if (meetsAt(text.*, text.lightness, tint, target)) continue;
+        const range = beneath.get(surface_role);
+        if (meetsAt(text.*, text.lightness, tint, range, target)) continue;
         var failing = text.lightness;
         var passing = palette.awayFrom(text.*, surface.color).lightness;
         for (0..contrast.lightness_search_steps) |_| {
             const middle = (failing + passing) / 2;
-            if (meetsAt(text.*, middle, tint, target)) passing = middle else failing = middle;
+            if (meetsAt(text.*, middle, tint, range, target)) passing = middle else failing = middle;
         }
         text.lightness = passing;
     }
 }
 
-fn meetsAt(text: zui.design.Oklch, lightness: f32, tint: zui.Color, target: contrast.Target) bool {
+fn meetsAt(text: zui.design.Oklch, lightness: f32, tint: zui.Color, beneath: zui.ColorRange, target: contrast.Target) bool {
     var tried = text;
     tried.lightness = lightness;
-    return contrast.weakestOverAnyBackdrop(contrast.encoded(tried), tint).meets(target);
+    return contrast.weakestOver(contrast.encoded(tried), tint, beneath).meets(target);
 }

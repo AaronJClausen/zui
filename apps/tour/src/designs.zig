@@ -33,12 +33,21 @@ pub const all_designs: []const zui.design.Design = listed: {
     break :listed &frozen;
 };
 
-/// `all_designs` where the system's material shows through the window: each
-/// one's chrome, which then tints the whole window, is translucent. The
-/// resolve keeps text on it readable over any desktop.
-pub const all_designs_on_material: std.EnumArray(zui.Environment.Theme, []const zui.design.Design) = .init(.{
+const DesignsByTheme = std.EnumArray(zui.Environment.Theme, []const zui.design.Design);
+
+/// `all_designs` over a material that may come to any color: each one's
+/// chrome, which then tints the whole window, is thick enough for every
+/// screen's text over black and over white.
+pub const all_designs_on_material: DesignsByTheme = .init(.{
     .light = translucentAt(0.92),
     .dark = translucentAt(0.72),
+});
+
+/// `all_designs` over a material already tinted to the theme, which needs
+/// hardly any tint more.
+pub const all_designs_on_tinted_material: DesignsByTheme = .init(.{
+    .light = translucentAt(0.05),
+    .dark = translucentAt(0.05),
 });
 
 fn translucentAt(comptime alpha: f32) []const zui.design.Design {

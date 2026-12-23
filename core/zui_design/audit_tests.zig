@@ -211,6 +211,26 @@ test "text is measured against translucent fills blended over what is beneath, a
     try testing.expectEqual(1, findings.slice().len);
 }
 
+test "text on a page that stands for a range is measured against both its ends" {
+    var scene: Scene = .{};
+    try scene.init();
+    defer scene.deinit();
+    scene.ui.beginFrame(&.{ .params = .{ .now = .zero, .viewport = .{ 200, 200 } } });
+    scene.ui.open(.{ .id = .of("page"), .layout = .{ .padding = .all(8) } });
+    scene.ui.text("Harbor", .{ .color = black, .wrap = .none });
+    scene.ui.close();
+    const frame = scene.ui.endFrame();
+    defer scene.ui.release(frame);
+    var room: [4]zui_design.Finding = undefined;
+    var over_a_range = options;
+    over_a_range.page_stands_for = .{ .darkest = .rgb(0xdddddd), .lightest = white };
+    try testing.expectEqual(0, zui_design.audit(frame, over_a_range, &room).slice().len);
+    over_a_range.page_stands_for = .{ .darkest = .rgb(0x333333), .lightest = white };
+    const findings = zui_design.audit(frame, over_a_range, &room);
+    const short = try findingOf(&findings, .text_contrast);
+    try testing.expectEqual(zui.Color.rgb(0x333333), short.measured.text_contrast.background);
+}
+
 test "large text is held to the large text's target" {
     var scene: Scene = .{};
     try scene.init();

@@ -103,6 +103,14 @@ pub const Preferences = struct {
     /// How much of the design's materials is drawn, from 0 to 1, less as
     /// contrast rises and none at 1; clamped as `contrast` is.
     transparency: f32 = 1,
+    /// What may lie beneath `surface_chrome` where the application lays it on
+    /// the window's material and on nothing else; null for any color, as
+    /// beneath a bar that content scrolls under. Overlays lie over any color.
+    ///
+    /// ```zig
+    /// preferences.beneath_chrome = if (ui.environment().system_material) ui.environment().system_material_range else null;
+    /// ```
+    beneath_chrome: ?zui.ColorRange = null,
     /// What text is multiplied by, 1 at the user's normal size.
     text_scale: f32 = 1,
     /// Read by no resolve: core reads the environment's.
@@ -669,8 +677,9 @@ fn palettesOn(resolved_design: Design, preferences: Preferences, placed_page: Pl
     pinned.applyTo(&idle);
     contrast.solve(&idle, scheme, &pinned, repairs);
     color_adjustment.separateStatusRoles(&idle, scheme, color_adjustment.leastStatusDifferenceFor(preferences.color_adjustment), &pinned, repairs);
-    const translucent = materials_file.apply(&idle, resolved_design.materials, transparency, scheme, &pinned, repairs);
-    var layers = palette.stateLayers(idle, contrast.layerShares(idle, scheme, translucent));
+    const beneath: materials_file.BeneathMaterials = .{ .chrome = preferences.beneath_chrome };
+    const translucent = materials_file.apply(&idle, resolved_design.materials, beneath, transparency, scheme, &pinned, repairs);
+    var layers = palette.stateLayers(idle, contrast.layerShares(idle, scheme, translucent, beneath));
     pinned.holdUnchecked(&layers);
     return layers;
 }
@@ -930,6 +939,8 @@ pub const ContrastTarget = contrast.Target;
 /// A text's contrast on a translucent tint over black and over white, the
 /// weaker of each measure.
 pub const weakestOverAnyBackdrop = contrast.weakestOverAnyBackdrop;
+/// As `weakestOverAnyBackdrop`, over every color of a range.
+pub const weakestOver = contrast.weakestOver;
 /// The tier of a foreground role, which sets its `ContrastTarget`; null for
 /// a surface, a fill or a decorative role.
 pub const tierOf = contrast.tierOf;
