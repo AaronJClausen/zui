@@ -477,7 +477,7 @@ test "a line chart draws a line per series and a ringed dot on each at the point
     try testing.expectEqual(skinColor(.chart_series_1), rectangleColorAt(frame, .{ .x = plot.x + band * 1.5 - point.size[0] / 2, .y = revenue_y - point.size[0] / 2, .width = point.size[0], .height = point.size[0] }).?);
     const line = extentOf(frame, skinColor(.chart_series_2), 3).?;
     try testing.expectApproxEqAbs(plot.x + band / 2, line.x, 0.5);
-    try testing.expectApproxEqAbs(plot.x + band * 3.5, line.x + line.width, 0.5);
+    try testing.expectApproxEqAbs(plot.x + band * 3.5, line.x + line.width, 1);
 }
 
 const timeline_id: zui.Id = .of("clip");

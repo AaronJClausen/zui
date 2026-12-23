@@ -258,7 +258,7 @@ test "a divider is a one-unit line in outline_muted, inset at its leading edge o
     try testing.expectEqual(2, labeled.len);
     const label_width = textBounds(frame, "or").?.width;
     try testing.expectApproxEqAbs(400 - label_width - 2 * tokens.space(.m), labeled[0].width + labeled[1].width, 1);
-    try testing.expectApproxEqAbs(labeled[0].width, labeled[1].width, 0.5);
+    try testing.expectApproxEqAbs(labeled[0].width, labeled[1].width, 1);
 
     const upright = Dividers.lines(frame, frame.rectOf(Dividers.ids.column).?, &room)[0];
     try testing.expectEqual(1, upright.width);

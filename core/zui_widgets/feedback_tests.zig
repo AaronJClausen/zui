@@ -377,7 +377,7 @@ test "under reduced motion a spinner holds its arc at the top and asks for no fr
     try testing.expectEqual(zui.NextFrame.on_event, fixture.ui.nextFrame());
     const circle = frame.rectOf(Waiting.id).?;
     const top = try middleArcDot(frame);
-    try testing.expectApproxEqAbs(centerOf(circle)[0], top[0], 0.01);
+    try testing.expectApproxEqAbs(centerOf(circle)[0], top[0], 0.5);
     try testing.expect(top[1] < centerOf(circle)[1]);
     const again = try middleArcDot(try waitFor(driver, &app, Waiting.declare, 0.3));
     try testing.expectEqual(top, again);

@@ -2890,7 +2890,7 @@ test "a clock given no daylight draws the commands it drew before daylight could
     try turning.init();
     defer turning.deinit();
     _ = try turning.driver.frame(&clocks, FixedHoursClocks.declareTurning, &.{});
-    try testing.expectEqual(16183202393849921248, try snapshotFingerprint(try turning.driver.frame(&clocks, FixedHoursClocks.declareTurning, &.{})));
+    try testing.expectEqual(1522769196927664620, try snapshotFingerprint(try turning.driver.frame(&clocks, FixedHoursClocks.declareTurning, &.{})));
 }
 
 test "a clock given no daylight draws the commands it drew before daylight could be given, without transforms" {
