@@ -188,6 +188,23 @@ pub const Vulkan = struct {
         guard: SpinLock = .{},
         error_count: u64 = 0,
         message: Message = .{},
+
+        const Mark = struct { error_count: u64, message_len: usize };
+
+        fn mark(log: *ValidationLog) Mark {
+            SpinLock.lock(&log.guard);
+            defer SpinLock.unlock(&log.guard);
+            return .{ .error_count = log.error_count, .message_len = log.message.len };
+        }
+
+        /// Forgets what was reported since `marked`, for a call whose failure
+        /// was expected and handled.
+        fn rewindTo(log: *ValidationLog, marked: Mark) void {
+            SpinLock.lock(&log.guard);
+            defer SpinLock.unlock(&log.guard);
+            log.error_count = marked.error_count;
+            log.message.len = marked.message_len;
+        }
     };
 
     const FenceObject = struct {
@@ -776,11 +793,15 @@ pub const Vulkan = struct {
             .enabledExtensionCount = extension_count,
             .ppEnabledExtensionNames = &extensions,
         };
+        const before_priority = if (self.validation_log) |log| log.mark() else null;
         var result = self.instance_functions.vkCreateDevice(physical_device, &device_info, null, &device);
         if (takes_priority) {
             if (result.succeeded()) {
                 self.queue_priority = .high;
             } else {
+                // NVIDIA's Linux driver refuses a high priority to a process
+                // without the privilege, and the loader reports the refusal.
+                if (self.validation_log) |log| log.rewindTo(before_priority.?);
                 queues[0].pNext = null;
                 result = self.instance_functions.vkCreateDevice(physical_device, &device_info, null, &device);
             }

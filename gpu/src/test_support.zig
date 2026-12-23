@@ -89,6 +89,8 @@ pub const Uniforms = struct {
 pub fn expectNoValidationErrors(backend: anytype) !void {
     const errors = backend.validationErrorCount();
     if (errors == 0) return;
-    std.debug.print("{t}'s validation layer reported {d} errors: {s}\n", .{ @TypeOf(backend.*).zui_api, errors, backend.failureMessage() });
+    var log_buffer: [4096]u8 = undefined;
+    const reported = if (@hasDecl(@TypeOf(backend.*), "copyValidationLog")) backend.copyValidationLog(&log_buffer) else backend.failureMessage();
+    std.debug.print("{t}'s validation layer reported {d} errors: {s}\n", .{ @TypeOf(backend.*).zui_api, errors, reported });
     return error.TestUnexpectedResult;
 }
