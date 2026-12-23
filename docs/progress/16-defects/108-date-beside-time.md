@@ -23,11 +23,16 @@ a time input five rows tall. The two are centered on one line.
 
 **Done when.**
 
-- [ ] a test finds the two controls' middles within half a pixel while
+- [x] a test finds the two controls' middles within half a pixel while
   they share a line, and neither overlapping the other once they wrap
 
 **Waits for** nothing.
 
 **Spec.** §8.1.
 
-**Status.** Not started.
+**Status.** Done with `11-polish:77-alignment-pass`: the delay report's
+row is centered. `apps/tour/src/captain_portal_tests.zig` finds the two
+controls' middles within half a pixel, and a test of `zui_widgets_data`
+finds them apart once they wrap. No other picker in `apps/` or
+`examples/` shared a row that did not center it, and the pass's check
+finds such a row.

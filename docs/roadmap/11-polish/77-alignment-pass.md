@@ -141,6 +141,25 @@ two sweeps take about 40 s together, with their compiles. A part cut off
 by scrolling is passed over, and so is text whose font system does not
 say where its ink is.
 
+**What it costs.** Instructions of a whole settled frame of the tour,
+declared, laid out and emitted in ReleaseFast with the bundled font,
+before the pass, as first built, and now:
+
+| Screen | Before | First built | Now | Elements |
+|---|---|---|---|---|
+| dashboard | 981,528 | 1,145,373 | 1,072,235, +9% | 1,161 to 1,262 |
+| cargo flow | 1,602,905 | 1,892,418 | 1,737,032, +8% | 1,364 to 1,498 |
+| berth request | 855,814 | 1,069,037 | 962,943, +13% | 963 to 1,066 |
+| vessels | 534,337 | 885,005 | 702,356, +31% | 460 to 663 |
+| handbook | 274,984 | 457,153 | 365,441, +33% | 200 to 281 |
+
+- As first built, each text measured a capital's outline and decoded its
+  own letters several times over. The capital's height is now the font's
+  own, and the last glyph's place comes from the line's cached width.
+- What is left is mostly the element each padded text is wrapped in,
+  which `11-polish:112-padded-text` would do without. `counts` does not
+  show any of it, since its font system does not say where ink is.
+
 **Status.** In progress. The check is in the audit and finds nothing in
 any component or tour screen at any setting above. 249 of the review's
 559 images change and wait for the owner, whose look at the review's

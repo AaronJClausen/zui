@@ -267,6 +267,17 @@ the rule. Both are mended in the layout; no invariant is looser.
 fractional lengths at whole, fractional and terminal scales, and both
 shapes above by hand.
 
+**Two leads from `11-polish:77-alignment-pass`,** worked around there
+and not reproduced in the layout:
+
+- In a list of millions of rows, the fixed height that stands for the
+  rows above the first one shown is off by some pixels, its sum past
+  what an `f32` holds, and the rows after it, taken for an overflow of a
+  few rounded lengths, are moved up by half of that.
+  `VisibleRows.spacer` is no longer of a fixed height.
+- Two equal fixed lengths of about 17.498 pixels, where the rule's half
+  lies, were noted as rounding two ways.
+
 **Plan.**
 
 - **Find where it goes wrong, systemically.** A `zui_testing` sweep over

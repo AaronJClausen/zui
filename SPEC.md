@@ -9175,8 +9175,10 @@ changed from its default.
   the scale, whose lengths the layout has not rounded: the insets of
   content that fills a box padded alike, centered and floating content,
   the gaps of a row, siblings of one fixed size, and edges at one
-  coordinate. `ink`, such as `GlyphInk(zui_glyphs)`, adds each lone text
-  whose ink a whole pixel's move would center better in its box.
+  coordinate, and the controls of a row on two middles. `ink`, such as
+  `GlyphInk(zui_glyphs)`, adds each lone text whose ink a whole pixel's
+  move would center better in its box, the labels of a row on two
+  baselines, and those of a column that start less than an indent apart.
 - **Conformance suites**, which every implementation runs in CI. Each
   takes a harness that does what only the implementation can: make a
   drawing target and read it back, make the OS report an event, or

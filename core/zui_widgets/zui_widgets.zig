@@ -19,7 +19,7 @@ pub const centeredText = text_ink.centeredText;
 pub const textOnBaseline = text_ink.textOnBaseline;
 pub const linePadding = text_ink.linePadding;
 pub const heightOnBaseline = text_ink.heightOnBaseline;
-const inkPadding = text_ink.inkPadding;
+const centeredWidth = text_ink.centeredWidth;
 
 /// Text a `textField` edits in place, in a caller-owned buffer.
 ///
@@ -2132,7 +2132,7 @@ pub inline fn actionSteps(ui: anytype, element_id: zui.Id) ?i32 {
 /// ```
 pub fn wholeSteps(ui: anytype, units: f32, axis: zui.Axis) f32 {
     const steps_per_unit = ui.pixelsPerUnit()[@intFromEnum(axis)];
-    return @round(units * steps_per_unit) / steps_per_unit;
+    return text_ink.roundHalfUp(units * steps_per_unit) / steps_per_unit;
 }
 
 /// The rows of a list of rows of one height that a view scrolled to
@@ -3759,11 +3759,6 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             if (self.iconGlyph(name)) |glyph| return centeredWidth(ui, glyph.utf8(), glyphStyle(glyph, look));
             if (look.glyph.len != 0) return centeredWidth(ui, look.glyph, singleLine(look.text));
             return null;
-        }
-
-        fn centeredWidth(ui: *Ui, content: []const u8, text_style: TextStyle) f32 {
-            const padding = inkPadding(ui, content, text_style, .both) orelse zui.Edges{};
-            return ui.measureText(content, text_style)[0] + padding.total(.x);
         }
 
         fn glyphStyle(glyph: zui.design.IconGlyph, look: SkinStyle) TextStyle {

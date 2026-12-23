@@ -170,8 +170,9 @@ last package has landed.
 | `26-profile:05-analyzer` | `profile/` | `26-profile:03-io-and-waits`, `26-profile:04-counters-and-sampling` | waiting on `26-profile:08-startup-and-close`: built, but for the slow close |
 | `11-polish:101-corner-system` | `SPEC.md`, `core/src/`, `core/zui_design/`, `draw/`, `themes/` | | open decision 12: its first slice, discovery planned outside this repository, lays out the options; then the owner's choice |
 | `16-defects:89-menu-check-marks` | `core/zui_widgets/` | waiting on the owner: built; `Menu`'s `checkable` permutations | waiting on the owner: built; the look at the check icon, now that every app loads the icon font |
-| `16-defects:93-systemic-snapping` | `core/src/`, `core/zui_testing/`, `text/glyphs/`, `draw/` | | in progress: the rule is in the layout and the sweeps find only ink; what remains is `bench-compare`, the test card's changed images and the look, the owner's |
-| `11-polish:77-alignment-pass` | `core/zui_design/`, `core/zui_widgets/`, `core/zui_widgets_data/`, `apps/tour/` | `16-defects:81-stepper-glyph-centering`, `16-defects:84-mirrored-tour`, `16-defects:85-steady-snapping`, `16-defects:93-systemic-snapping` | |
+| `16-defects:93-systemic-snapping` | `core/src/`, `core/zui_testing/`, `text/glyphs/`, `draw/` | | in progress: the rule is in the layout and the sweeps find nothing; what remains is `bench-compare`, the test card's changed images and the look, the owner's |
+| `11-polish:77-alignment-pass` | `core/zui_design/`, `core/zui_widgets/`, `core/zui_widgets_data/`, `apps/tour/` | `16-defects:81-stepper-glyph-centering`, `16-defects:84-mirrored-tour`, `16-defects:85-steady-snapping`, `16-defects:93-systemic-snapping` | waiting on the owner: built, and the check finds nothing in any component or tour screen; the look at 249 changed review images |
+| `11-polish:112-padded-text` | `core/src/`, `core/zui_widgets/`, `core/zui_testing/` | | |
 | `11-polish:95-shared-column-track` | `SPEC.md`, `core/src/`, `core/zui_widgets/`, `core/zui_appearance/`, `apps/tour/` | | in progress: built, `counts` within 0.3%; `bench-compare`, then the owner's look at the tour's Settings |
 | `16-defects:114-unchecked-in-audit` | `core/zui_design/`, `SPEC.md` | | |
 | `11-polish:96-icon-font-everywhere` | `apps/`, `hosts/`, `text/fonts/`, `core/zui_icons/`, `core/src/design.zig`, `examples/template/` | | waiting on the owner: built; the look at the tour and the review with icons |
@@ -189,7 +190,6 @@ last package has landed.
 | `16-defects:106-photo-tile-corners` | `apps/tour/` | | |
 | `11-polish:105-photos-fill-row` | `apps/tour/` | `16-defects:106-photo-tile-corners` | |
 | `16-defects:107-time-columns-look` | `core/zui_widgets/`, `core/zui_widgets_data/` | | |
-| `16-defects:108-date-beside-time` | `apps/tour/` | | |
 | `11-polish:106-banner-placement` | `core/zui_widgets/`, `apps/tour/` | | |
 | `16-defects:109-drag-cursor` | `SPEC.md`, `core/src/`, `core/zui_widgets_views/`, `hosts/native/`, `apps/tour/` | | |
 | `16-defects:110-steady-field-text` | `core/zui_widgets/` | | |

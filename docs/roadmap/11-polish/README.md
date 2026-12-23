@@ -18,7 +18,7 @@ and each is given its Grounding, Plan and Done when as it is taken.
 | `11-polish:31-rich-text-reordering` Rich text and the reorderable list | not started; waits on `12-font-system:03-runs-and-atlas` and `11-polish:06-text-editing` |
 | `11-polish:50-decorated-designs` Designs that need more than tokens | not started |
 | `11-polish:76-card-surface-roles` The test card shows the surface kinds' roles | not started; waits on `17-draw:18-path-builder-speed` |
-| `11-polish:77-alignment-pass` Every part aligned at every setting | not started; waits on `16-defects:81-stepper-glyph-centering`, `16-defects:84-mirrored-tour` and `16-defects:85-steady-snapping` |
+| `11-polish:77-alignment-pass` Every part aligned at every setting | waiting on the owner: built, and the check finds nothing in any component or tour screen; the look at 249 changed review images |
 | `11-polish:80-dropdown-window` A dropdown whose field is a window onto its options | waiting on the owner: the column's motion, the wheel a notch an option and `drum` the default |
 | `11-polish:82-sibling-input-sizes` Controls side by side share a width, and keep it | waiting on the owner: the controls end on one edge from the first frame |
 | `11-polish:83-date-range-shapes` A chosen range of dates is one seamless shape | waiting on the owner: the defaults, the short fade and the hover in the review |
@@ -40,6 +40,7 @@ and each is given its Grounding, Plan and Done when as it is taken.
 | `11-polish:109-color-spaces` A color picker in the user's own color space | not started; waits on `16-defects:112-color-picker-clipping` |
 | `11-polish:110-adjust-every-color` A color adjustment reaches every color of the interface | not started; open decision 15 |
 | `11-polish:111-field-selection` Selecting and editing in a text field | not started; waits on `16-defects:110-steady-field-text` |
+| `11-polish:112-padded-text` A label centered by its ink costs no element of its own | not started |
 
 ### The design system
 

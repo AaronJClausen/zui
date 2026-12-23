@@ -370,6 +370,7 @@ In progress: [the group](../roadmap/16-defects/README.md).
 | [`16-defects:95-full-radius-circles`](16-defects/95-full-radius-circles.md) A fully round part is a circle in every corner shape | retired into `11-polish:101-corner-system`; its interim rule stays in the code until then; the test card's images approved |
 | [`16-defects:97-window-sized-streams`](16-defects/97-window-sized-streams.md) A window-sized stream works with the defaults | done: a 1920×1080 stream made and shown with default options by both renderers, each refusal naming its option |
 | [`16-defects:96-concealed-text`](16-defects/96-concealed-text.md) A concealed field does not show what is typed | done: a password or pin field draws a mask per character, its caret, clicks and selection on the masked run, its semantic value the masks alone; `state.concealed` waits on `20-input` |
+| [`16-defects:108-date-beside-time`](16-defects/108-date-beside-time.md) A date and a time side by side share a middle | done: the delay report's row is centered; tests find the middles within half a pixel and the controls apart once they wrap, and the alignment check finds such a row |
 
 ## 17-draw: Drawing
 
