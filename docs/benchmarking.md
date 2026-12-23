@@ -266,7 +266,8 @@ For zui itself, `zig build bench-compare -- <base>` and
 warm-up frames, ten counted, a fixed cache geometry, and a `--compare`
 that fails when instructions grow more than 2%. The simulated misses are
 printed but never fail it. Each package gives only its scenarios, their
-phases and how one is run.
+phases and how one is run. Four of core's scenes are counted at a scale
+of 1.25 too, where the layout rounds every length.
 
 The drawing stage is measured from its own package, since the core never
 names it: from `draw/`, `zig build bench` times only the scene builder's

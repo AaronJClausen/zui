@@ -54,6 +54,22 @@ pub const BoxTree = struct {
     }
 };
 
+/// A scene on a display whose pixels are 1.25 to a unit, where the layout
+/// rounds every length.
+pub fn AtFractionalScale(comptime Scene: type) type {
+    return struct {
+        pub const name = Scene.name ++ ", at 1.25";
+        pub const scale: f32 = 1.25;
+        pub const limits = Scene.limits;
+
+        scene: Scene = .{},
+
+        pub fn declare(self: *@This(), ui: anytype, frame_index: usize) void {
+            self.scene.declare(ui, frame_index);
+        }
+    };
+}
+
 /// The scene's `events` for the frame, or none.
 pub fn eventsOf(scene: anytype, frame_index: usize) []const zui.Event {
     if (!@hasDecl(@TypeOf(scene.*), "events")) return &.{};
