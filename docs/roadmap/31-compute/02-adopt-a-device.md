@@ -30,8 +30,8 @@ conformance check of a second queue never waited on, on both backends.
 **Spec.** §16.8.
 
 **Status.** Built, and checked on Windows on an NVIDIA RTX 2060 SUPER,
-and on Linux on Wayland; on X11 a resize waits for the program's other
-queue.
+and on Linux on Wayland and X11. On X11, NVIDIA's driver itself waits
+for the program's other queue when a swapchain is resized or destroyed.
 
 - **Adoption.** `zui.AdoptedDevice`, `RendererSetup.device` and
   `zui_gpu.StartOptions.adopt`; `zui_tenancy = .initOne(.adopt)` on
@@ -72,8 +72,26 @@ queue.
   `VK_LAYER_KHRONOS_validation` installed, once the loader's report of
   the high priority the driver refuses an unprivileged process is
   forgotten with the refused attempt, and `conformance` passes on
-  Wayland. On X11, through Xwayland, a resize of the swapchain on a
-  program's device waits for its other queue, 1.2 to 1.3 s, with mailbox
-  and with fifo alike, which remains:
-  `ZUI_HOST_BACKEND=x11 timeout 600 zig build conformance -Dtest-filter="program's"`
-  in `gpu/vulkan/`.
+  Wayland and on X11.
+- **Not on NVIDIA's driver on X11.** Through Xwayland, the driver waits
+  for every queue whenever a swapchain is retired. In zui's resize,
+  `vkCreateSwapchainKHR` given the old swapchain took 1.1 s beside the
+  1.5 s job and 2.6 ms without it; every other call of the resize took
+  under 3 ms. A bare C program, without zui, shows the same: that call
+  took 1.2 to 1.5 s beside the job and 1.3 ms at its quickest without
+  it. Destroying the old swapchain first moves the 1.4 to 1.5 s into
+  `vkDestroySwapchainKHR`. Nothing tried avoids it: FIFO or immediate
+  (the driver offers no mailbox or relaxed FIFO there), destroying the
+  old swapchain later, an `xcb` surface, a window shown, a swapchain
+  never presented, and `VK_EXT_swapchain_maintenance1` with present
+  fences and deferred memory, whose surface offers no scaling. A new
+  swapchain without the old one, on the same surface or a new one, is
+  refused with `VK_ERROR_NATIVE_WINDOW_IN_USE_KHR`. The job may be on a
+  compute, transfer or graphics queue, or on another device of the
+  process; one in another process is not waited for. A swapchain in a
+  new child window, the old one kept, was made in 50 ms beside the job
+  once two had been made before it, but retiring the old one still
+  waits, and a closing window cannot put that off, so zui does not do
+  it. The present mode `FIFO_LATEST_READY` and an X server other than
+  Xwayland were not tried. So the check of a second queue is left out
+  for that driver on X11 alone, and still runs on Wayland.

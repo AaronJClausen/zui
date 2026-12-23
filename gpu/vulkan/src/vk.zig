@@ -128,9 +128,11 @@ pub const StructureType = enum(i32) {
     rendering_attachment_info = 1000044001,
     pipeline_rendering_create_info = 1000044002,
     physical_device_features_2 = 1000059000,
+    physical_device_properties_2 = 1000059001,
     physical_device_memory_properties_2 = 1000059006,
     physical_device_dynamic_rendering_features = 1000044003,
     device_queue_global_priority_create_info = 1000174000,
+    physical_device_driver_properties = 1000196000,
     physical_device_timeline_semaphore_features = 1000207000,
     physical_device_memory_budget_properties_ext = 1000237000,
     physical_device_synchronization_2_features = 1000314007,
@@ -455,6 +457,28 @@ pub const PhysicalDeviceProperties = extern struct {
     limits: PhysicalDeviceLimits,
     sparseProperties: PhysicalDeviceSparseProperties,
 };
+
+pub const DriverId = enum(u32) {
+    nvidia_proprietary = 4,
+    _,
+};
+
+pub const PhysicalDeviceDriverProperties = extern struct {
+    sType: StructureType = .physical_device_driver_properties,
+    pNext: ?*anyopaque = null,
+    driverID: DriverId = @enumFromInt(0),
+    driverName: [256]u8 = undefined,
+    driverInfo: [256]u8 = undefined,
+    conformanceVersion: [4]u8 = undefined,
+};
+
+pub const PhysicalDeviceProperties2 = extern struct {
+    sType: StructureType = .physical_device_properties_2,
+    pNext: ?*anyopaque = null,
+    properties: PhysicalDeviceProperties = undefined,
+};
+
+pub const GetPhysicalDeviceProperties2 = *const fn (device: PhysicalDevice, properties: *PhysicalDeviceProperties2) callconv(call_convention) void;
 
 pub const QueueFamilyProperties = extern struct {
     queueFlags: Flags,
@@ -1355,6 +1379,8 @@ test "the structs the driver fills are the size the header gives them on 64-bit 
     if (@sizeOf(usize) != 8) return error.SkipZigTest;
     try std.testing.expectEqual(504, @sizeOf(PhysicalDeviceLimits));
     try std.testing.expectEqual(824, @sizeOf(PhysicalDeviceProperties));
+    try std.testing.expectEqual(840, @sizeOf(PhysicalDeviceProperties2));
+    try std.testing.expectEqual(536, @sizeOf(PhysicalDeviceDriverProperties));
     try std.testing.expectEqual(520, @sizeOf(PhysicalDeviceMemoryProperties));
     try std.testing.expectEqual(240, @sizeOf(PhysicalDeviceFeatures2));
     try std.testing.expectEqual(208, @sizeOf(PhysicalDeviceVulkan12Features));

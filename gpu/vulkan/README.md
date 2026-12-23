@@ -163,8 +163,11 @@ Mailbox is chosen where the window offers it, and FIFO elsewhere, as the
 host's frame clock paces presents. On a program's device a Win32 window
 is presented to with FIFO, since NVIDIA's driver waits for every queue
 of the device, the program's among them, when it makes a mailbox
-swapchain again. The window's size sets the swapchain's where it has one
-(X11); on Wayland, the size given does.
+swapchain again. On X11 that driver waits for them with FIFO too,
+whenever a swapchain is made again or destroyed, so a resize there may
+take as long as the work the program has submitted. The window's size
+sets the swapchain's where it has one (X11); on Wayland, the size given
+does.
 
 The first pass that targets a window's swapchain acquires its next
 image, which the submit that copies into it waits for, and the present
@@ -207,7 +210,7 @@ Run from `gpu/vulkan/`:
 | Command | What it does |
 |---|---|
 | `zig build test` | with the validation layer where it is installed: the backend through `zui_gpu.expectGpuConforms` with the primitive pipeline of either color and an `offscreen` swapchain; `zui_gpu.Gpu` starting it, and skipping a backend before it that fails to start; a program's device drawn on under its queue lock and left to it, and one lacking the version or a feature refused by name; a memory budget kept; a Cocoa window's swapchain refused with its reason, and an offscreen one drawn and read back; every pipeline of the drawing stage made, SPIR-V that is not SPIR-V refused; a write and a read wider than a frame's staging done in parts; the present pass copying an SDR scene exactly and decoding into scRGB, a backdrop blur of one color leaving it, the sheen material drawing; the layer reporting a producer's call on the producer's thread while the backend reads and clears its log; and every scene of the test card built by `zui_draw`, drawn, read back and compared with its approved image within SPEC.md §16.2's tolerance for each kind that drew a pixel. The tests that draw fail on any error the validation layer reports. Where no loader or device starts, they are skipped, saying why |
-| `zig build conformance` | the backend through `zui_gpu.expectGpuConforms` on a window's swapchain, and again on a program's device while another of its queues copies for 1.5 s, which no call waits for; a program's device that cannot present refused; every scene of the test card drawn into the window, read back before each present and compared with its approved image; a transparent window drawn and presented, and an scRGB one where the window offers it; a window's swapchain resized; and on Windows a window resized behind its swapchain's back, out of date until the swapchain is resized, then destroyed, lost. A Win32 window never shown on Windows; elsewhere Wayland, or X11 with `ZUI_HOST_BACKEND=x11`, in a window no one sees, through the client libraries opened at run time; skipped where there is no display server or no Vulkan device |
+| `zig build conformance` | the backend through `zui_gpu.expectGpuConforms` on a window's swapchain, and again on a program's device while another of its queues copies for 1.5 s, which no call waits for (left out for NVIDIA's driver on X11, which waits for it itself); a program's device that cannot present refused; every scene of the test card drawn into the window, read back before each present and compared with its approved image; a transparent window drawn and presented, and an scRGB one where the window offers it; a window's swapchain resized; and on Windows a window resized behind its swapchain's back, out of date until the swapchain is resized, then destroyed, lost. A Win32 window never shown on Windows; elsewhere Wayland, or X11 with `ZUI_HOST_BACKEND=x11`, in a window no one sees, through the client libraries opened at run time; skipped where there is no display server or no Vulkan device |
 | `zig build check` | compiles the tests, the conformance among them on Linux and Windows; on macOS, where they would skip |
 | `zig build fmt` | formats the package |
 

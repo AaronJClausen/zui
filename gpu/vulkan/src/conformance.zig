@@ -26,7 +26,10 @@ test "Vulkan keeps the GPU contract on a program's device, and waits for none of
     var program: ProgramDevice = .{};
     try program.init(testing.io, .{});
     defer program.deinit();
-    try zui_gpu.expectGpuConforms(Vulkan, testing.allocator, .{ .pipeline = zui_gpu.pipelines.primitives(.{}), .surface = window.surface(.sdr, false), .adopt = program.adopted(), .other_work = program.otherWork() });
+    const driver_empties_every_queue = test_windows.chosenBackend() == .x11 and program.hasNvidiasDriver();
+    if (driver_empties_every_queue) std.debug.print("the check beside another queue's work is left out, as NVIDIA's driver waits for every queue when it makes an X11 window's swapchain again or destroys it\n", .{});
+    const other_work = if (driver_empties_every_queue) null else program.otherWork();
+    try zui_gpu.expectGpuConforms(Vulkan, testing.allocator, .{ .pipeline = zui_gpu.pipelines.primitives(.{}), .surface = window.surface(.sdr, false), .adopt = program.adopted(), .other_work = other_work });
 }
 
 test "a program's device that cannot present is refused, naming the extension or saying its queue cannot" {

@@ -118,6 +118,14 @@ pub const ProgramDevice = struct {
         return given;
     }
 
+    pub fn hasNvidiasDriver(self: *const ProgramDevice) bool {
+        const getProperties: vk.GetPhysicalDeviceProperties2 = @ptrCast(self.get_instance_proc_addr(self.instance, "vkGetPhysicalDeviceProperties2") orelse return false);
+        var driver: vk.PhysicalDeviceDriverProperties = .{};
+        var properties: vk.PhysicalDeviceProperties2 = .{ .pNext = &driver };
+        getProperties(self.physical_device.?, &properties);
+        return driver.driverID == .nvidia_proprietary;
+    }
+
     pub fn otherWork(self: *ProgramDevice) zui_gpu.OtherWork {
         return .{ .io = self.io, .context = self, .start = startCopying, .isRunning = isCopying, .waitUntilDone = waitUntilDone };
     }
