@@ -3715,30 +3715,42 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                     .child_alignment = .{ .y = .center },
                 },
             });
-            if (Ui.draws_transforms) {
-                const collapsed = self.style(ui, .disclosure_collapsed, state);
-                const quarter_turns = animate(ui, id.child("chevron"), f32, if (expanded.*) 1 else 0, collapsed.motion);
-                const effects: Ui.Effects = .{ .transform = .{ .rotation = quarter_turns * std.math.pi / 2.0 } };
-                ui.open(.{ .effects = if (quarter_turns != 0) &effects else null, .layout = .{ .child_alignment = .{ .x = .center, .y = .center } } });
-                self.icon(ui, .chevron_right, collapsed);
-                ui.close();
-            } else {
-                const indicator = self.style(ui, if (expanded.*) .disclosure_expanded else .disclosure_collapsed, state);
-                self.icon(ui, if (expanded.*) .chevron_down else .chevron_right, indicator);
-            }
+            self.turningChevron(ui, id.child("chevron"), expanded.*, self.style(ui, .disclosure_collapsed, state), self.style(ui, .disclosure_expanded, state));
             centeredText(ui, content, singleLine(header.text), .vertical);
             ui.close();
             return toggled;
+        }
+
+        /// A chevron that points along the text while `expanded` is false and
+        /// down while it is true, turning between them by `collapsed`'s motion
+        /// where the context draws transforms.
+        pub fn turningChevron(self: Self, ui: *Ui, id: zui.Id, expanded: bool, collapsed: SkinStyle, expanded_look: SkinStyle) void {
+            if (Ui.draws_transforms) {
+                const quarter_turns = animate(ui, id, f32, if (expanded) 1 else 0, collapsed.motion);
+                if (quarter_turns != 0 and quarter_turns != 1) {
+                    const effects: Ui.Effects = .{ .transform = .{ .rotation = quarter_turns * std.math.pi / 2.0 } };
+                    ui.open(.{ .effects = &effects, .layout = .{ .child_alignment = .{ .x = .center, .y = .center } } });
+                    self.icon(ui, .chevron_right, collapsed);
+                    ui.close();
+                    return;
+                }
+            }
+            // A turned icon is resampled, so at rest one is drawn that needs no turn.
+            self.icon(ui, if (expanded) .chevron_down else .chevron_right, if (expanded) expanded_look else collapsed);
         }
 
         /// Draws the skin's icon `name`, its shape in the middle of what holds
         /// it, falling back to `look.glyph`, else counting it in
         /// `Diagnostics.missing_icons`.
         pub fn icon(self: Self, ui: *Ui, name: zui.design.Icon, look: SkinStyle) void {
+            self.iconCentered(ui, name, look, .both);
+        }
+
+        fn iconCentered(self: Self, ui: *Ui, name: zui.design.Icon, look: SkinStyle, axes: InkAxes) void {
             if (self.iconGlyph(name)) |glyph| {
-                centeredText(ui, glyph.utf8(), glyphStyle(glyph, look), .both);
+                centeredText(ui, glyph.utf8(), glyphStyle(glyph, look), axes);
             } else if (look.glyph.len != 0) {
-                centeredText(ui, look.glyph, singleLine(look.text), .both);
+                centeredText(ui, look.glyph, singleLine(look.text), axes);
             } else ui.countMissingIcon();
         }
 
@@ -4130,7 +4142,11 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 if (errored) {
                     const message = self.style(ui, .text_field_error_message, .idle);
                     ui.open(.{ .layout = .{ .sizing = .{ .width = .grow }, .child_gap = message.gap } });
-                    self.icon(ui, .alert, self.style(ui, .text_field_error_icon, .idle));
+                    const error_icon = self.style(ui, .text_field_error_icon, .idle);
+                    const first_line_height = @max(ui.measureText("0", singleLine(message.text))[1], error_icon.size[0]);
+                    ui.open(.{ .layout = .{ .sizing = .{ .height = .fixed(first_line_height) }, .child_alignment = .{ .y = .center } } });
+                    self.icon(ui, .alert, error_icon);
+                    ui.close();
                     ui.text(options.error_message, message.text);
                     ui.close();
                 } else if (options.help.len != 0) {
@@ -5485,7 +5501,8 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 if (folded and index > 0 and index < last - 1) {
                     if (index == 1) {
                         const more_id = id.child("more");
-                        self.crumbLink(ui, more_id, collapsed_crumbs_glyph, "Show the hidden levels");
+                        // Centered by their own shape, the dots would leave the crumbs' baseline.
+                        self.crumbLink(ui, more_id, collapsed_crumbs_glyph, "Show the hidden levels", .vertical);
                         const trail = ui.state(id, Trail);
                         if (self.menu(ui, id.child("folded"), more_id, &trail.folded_open, .{ .label = "Hidden levels" })) |hidden| {
                             for (crumbs[1 .. last - 1], 1..) |hidden_crumb, hidden_index| {
@@ -5506,7 +5523,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                     centeredText(ui, crumb, singleLine(current.text), .vertical);
                     ui.close();
                 } else {
-                    self.crumbLink(ui, id.indexedChild("crumb", index), crumb, crumb);
+                    self.crumbLink(ui, id.indexedChild("crumb", index), crumb, crumb, .both);
                     self.icon(ui, .chevron_right, separator);
                 }
             }
@@ -5514,7 +5531,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             return chosen;
         }
 
-        fn crumbLink(self: Self, ui: *Ui, crumb_id: zui.Id, content: []const u8, accessible_name: []const u8) void {
+        fn crumbLink(self: Self, ui: *Ui, crumb_id: zui.Id, content: []const u8, accessible_name: []const u8, axes: InkAxes) void {
             const look = self.style(ui, .crumb, ui.widgetState(crumb_id));
             ui.open(.{
                 .id = crumb_id,
@@ -5528,7 +5545,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                     .child_alignment = .{ .x = .center, .y = .center },
                 },
             });
-            centeredText(ui, content, singleLine(look.text), .both);
+            centeredText(ui, content, singleLine(look.text), axes);
             ui.close();
         }
 
@@ -6146,7 +6163,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 const grown = animate(ui, id.child("check"), f32, if (is_selected) 1 else 0, if (is_selected) check.motion else .{ .tween = .{ .duration = 0 } });
                 if (is_selected) {
                     ui.open(.{ .layout = .{ .sizing = .{ .width = .fixed(check.size[0] * grown) }, .child_alignment = .{ .x = .center } }, .clip = .both });
-                    self.icon(ui, .check, check);
+                    self.iconCentered(ui, .check, check, .vertical);
                     ui.close();
                 }
             }

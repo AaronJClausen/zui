@@ -289,7 +289,7 @@ shapes above by hand.
 
 **Done when.**
 
-- [ ] the sweep finds no difference of a device pixel or more between
+- [x] the sweep finds no difference of a device pixel or more between
   parts designed equal, at every scale listed, over the tour and every
   component's `glance` permutations
 - [x] a part's insets, gaps and centering need no snapping of their own
@@ -305,13 +305,14 @@ shapes above by hand.
 **Spec.** §8, §13.
 
 **Status.** In progress. The sweep is done, and so is the rule in the
-layout: the sweep finds nothing left but ink, and `counts` is within 2%
+layout: the sweep found nothing left but ink, and `counts` is within 2%
 of the commit before it in `core/` and `draw/`, both measured above. At
 a scale of 1.25 the box tree costs 15.7% more than at 1, down from 69%.
 A million random trees at ten scales break no invariant.
 `core/src/tests/snapping.zig` holds insets, gaps, touching neighbors,
 centering, tracks and scrolled rows to it at every scale. The test
 card's scenes change at the scales of 1, 1.25 and 1.5 and wait for the
-owner; until they are approved, the tests that compare them fail. What
-remains is `bench-compare` in benchmarking mode, those images, the ink,
-and the owner's look at the tour.
+owner; until they are approved, the tests that compare them fail. The
+ink is mended by `11-polish:77-alignment-pass`, and the sweep now finds
+nothing. What remains is `bench-compare` in benchmarking mode, those
+images, and the owner's look at the tour.

@@ -7977,12 +7977,20 @@ parser reads a former name.
   element is, so each `zuiDistinguish` pair is checked under every
   simulation in the resolved tokens, by `zui_design.auditDistinguished`,
   and each part's padding within 2:1 by `zui_design.auditPaddingBalance`
-  (§18.5); nor does it say what is focused, so a focus ring is a border
-  in the focus color. Each finding names its element, its check and the
-  value, into room the caller gives, the rest counted as dropped. An
-  image, a content stream or a material (§16.9) holds pixels the
-  commands do not, so each may declare `stands_for`, a `ColorRange` of
-  the darkest and the lightest color it shows (a material's is
+  (§18.5). Nor does it say which parts were meant to line up, so
+  `zui_design.auditAlignment` takes what `zui_testing.findMisplacements`
+  lists, which needs the frame declared a second time at a finer scale
+  and the font system, and records each as a `misalignment`: a lone
+  label or icon off the middle of its box by its ink, neighbors in a row
+  on two baselines or two middles, a column's labels that start apart, a
+  part's insets that differ where its style gives them equal, and parts
+  whose gaps, sizes or edges should agree, each allowed half a device
+  pixel to either side. Nor does it say what is focused, so a focus ring
+  is a border in the focus color. Each finding names its element, its
+  check and the value, into room the caller gives, the rest counted as
+  dropped. An image, a content stream or a material (§16.9) holds pixels
+  the commands do not, so each may declare `stands_for`, a `ColorRange`
+  of the darkest and the lightest color it shows (a material's is
   `material_stands_for` in its decoration): text over it is measured
   against each, and fails where either fails. Text and focus rings over
   one that declares none, or over a custom command, are not measured and
@@ -8544,13 +8552,14 @@ the window's ends), each timed and paced by `dropdown_popup`'s motion,
 motion drops its pace. A row fades under a veil of the popup's surface
 rather than in its own color, so the contrast audit reads its label as
 designed; the disclosure's chevron turns through
-`Tokens.motion.disclosure`, a pressed button shrinks through
-`motion.press` and a checkbox's mark grows in through `motion.check`,
-each landing at once under reduced motion. A skin draws icons through an
-optional `zuiIcon(name) ?zui.design.IconGlyph`, which `DesignSkin`
-answers from `Tokens.icon`. A component's own indicator without one
-falls back to the skin's glyph; an icon with no glyph to fall back to,
-such as one the application asked for, is not drawn and is counted in
+`Tokens.motion.disclosure` and is drawn unturned once at rest, a pressed
+button shrinks through `motion.press` and a checkbox's mark grows in
+through `motion.check`, each landing at once under reduced motion. A
+skin draws icons through an optional
+`zuiIcon(name) ?zui.design.IconGlyph`, which `DesignSkin` answers from
+`Tokens.icon`. A component's own indicator without one falls back to the
+skin's glyph; an icon with no glyph to fall back to, such as one the
+application asked for, is not drawn and is counted in
 `Diagnostics.missing_icons`, which is not a failure.
 
 What floats over the page is declared after what it floats beside. A
@@ -8628,6 +8637,26 @@ starts there; both land at once under reduced motion. A tooltip or a
 toast waiting on its time asks only for a frame at its deadline. Each
 overlay declares its `zuiPreviews` in `zui_widgets.previews.overlays`.
 
+Every label and icon is centered by its ink, never by its line box,
+through one helper an application's own components use too.
+`zui_widgets.centeredText` pads a line until its ink is in the middle:
+letters and digits from the top of a capital to the baseline, a sign by
+its own shape, an icon by the square its font draws it on. Beside other
+text the baseline wins: `textOnBaseline` stands a line on that of the
+row's first text, so a table's numbers, a shortcut, a unit and a status
+bar's texts sit where their neighbor's letters do. `heightOnBaseline` is
+the height such a line needs, which a table's rows are never lower than,
+and `wholeSteps` rounds a length that repeats, such as a row's height,
+to whole device pixels. Where the font system does not say where its ink
+is, a line is centered by its line box.
+
+```zig
+ui.open(.{ .layout = .{ .child_gap = 8, .child_alignment = .{ .y = .center } } });
+zui_widgets.centeredText(ui, "Copy", label_style, .vertical);
+zui_widgets.textOnBaseline(ui, "Ctrl+C", shortcut_style, label_style);
+ui.close();
+```
+
 A banner spans its container in its tone's container role, with the
 tone's icon, a title, one action and a close button; it reports the
 `status` role, and its close button, Escape on one of its buttons and a
@@ -8636,29 +8665,32 @@ count in numerals that shows "99+" past 99, or, without text, a dot
 ringed in the surface beneath it. A readout is a live value that never
 moves what is beside it: the value, formatted from a format and its
 arguments, in the `numeric` type role, aligned to the end of a slot as
-wide as the `widest` text its options name, then a static unit. A value
-wider than the slot, or longer than `readout_value_capacity` bytes,
-shows the `overflow` text, `widest` by default. Its text changes at most
-every `hold_seconds`, a quarter of a second by default; while a newer
-value waits it asks for a frame at the instant it may show, and
-otherwise for none. It reports the `label` role, its label and its value
-with the unit. A spinner turns its arc once every 0.9 s; a skeleton
-stands in as lines of text, the last at 60% of the width, a block at an
-aspect or a circle, a highlight sweeping across it every 1.6 s; an
-indeterminate progress bar slides a fill of 30% of its track, and a
-determinate one eases to each value. Each asks for every frame while it
-moves; under reduced motion the spinner holds its arc at the top, the
-skeleton holds still and the indeterminate bar pulses at the middle, and
-only the bar asks for frames. Each reports the `progress_bar` role, with
-its value when it has one. An empty state centers an icon in a circle, a
-title, a message at most 40 characters wide and an action. An avatar
-shows its image, or the initials of its name on the container of
-`Category.of(name)` in `Tokens.categories` (§18.4), with a presence dot
-at its trailing bottom corner; a stack overlaps its avatars by a quarter
-of their side, ringed in the surface, and counts those past its `most`
-in a last circle. `asyncImage` takes its source as `anytype`: a tagged
-union with a `ready` field holding `Config.ImageHandle`, as `zui.Status`
-is, or a value whose `status()` returns one; it shimmers while `idle` or
+wide as the `widest` text its options name, then a static unit on the
+value's baseline. Its `beside` option names the part whose text it
+stands beside, on whose baseline both then stand. A value wider than the
+slot, or longer than `readout_value_capacity` bytes, shows the
+`overflow` text, `widest` by default. Its text changes at most every
+`hold_seconds`, a quarter of a second by default; while a newer value
+waits it asks for a frame at the instant it may show, and otherwise for
+none. It reports the `label` role, its label and its value with the
+unit. A spinner turns its arc once every 0.9 s; a skeleton stands in as
+lines of text, the last at 60% of the width, a block at an aspect or a
+circle, a highlight sweeping across it every 1.6 s; an indeterminate
+progress bar slides a fill of 30% of its track, and a determinate one
+eases to each value. Each asks for every frame while it moves; under
+reduced motion the spinner holds its arc at the top, the skeleton holds
+still and the indeterminate bar pulses at the middle, and only the bar
+asks for frames. Each reports the `progress_bar` role, with its value
+when it has one. An empty state centers an icon in a circle, a title, a
+message at most 40 characters wide and an action. An avatar shows its
+image, or the initials of its name on the container of
+`Category.of(name)` in `Tokens.categories` (§18.4), shrunk where they
+would span more than 80% of its circle, with a presence dot at its
+trailing bottom corner; a stack overlaps its avatars by a quarter of
+their side, ringed in the surface, and counts those past its `most` in a
+last circle. `asyncImage` takes its source as `anytype`: a tagged union
+with a `ready` field holding `Config.ImageHandle`, as `zui.Status` is,
+or a value whose `status()` returns one; it shimmers while `idle` or
 `running`, fades its image in once `ready`, and shows the broken image
 icon once `failed` or `canceled`. A source of another shape is a compile
 error, as

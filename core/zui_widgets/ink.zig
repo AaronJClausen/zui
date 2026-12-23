@@ -6,8 +6,10 @@ pub const InkAxes = enum { both, vertical };
 
 /// A line of text for a box or a row that centers it, padded so that its ink
 /// is centered rather than its line box: a line with a letter or a digit from
-/// its capitals' top to its baseline, a sign or an icon by its own shape.
-/// `.vertical` leaves its start where it is, for a label beside others. Drawn
+/// its capitals' top to its baseline, a sign by its own shape, an icon by the
+/// square it is drawn on.
+/// `.vertical` leaves its start where it is, for a label beside others, and
+/// stands a sign on their baseline. Drawn
 /// as `ui.text` draws it where `Config.Text` has no `glyphFonts`, and on a
 /// grid of cells.
 ///
@@ -54,9 +56,12 @@ pub fn linePadding(ui: anytype, text_style: @TypeOf(ui.*).TextStyle) zui.Edges {
 /// Null where `centeredText` draws the line as `ui.text` does.
 pub fn inkPadding(ui: anytype, content: []const u8, text_style: @TypeOf(ui.*).TextStyle, axes: InkAxes) ?zui.Edges {
     const line = Line.of(ui, text_style) orelse return null;
-    const ends = line.endsOf(ui, content) orelse return null;
-    var padding = verticalPadding(line.stepsToCenter(if (hasLetterOrDigit(content)) line.capitals(ui) else ends.vertical), line.steps_per_unit);
+    const inked = line.endsOf(ui, content);
+    const stands_on_a_baseline = hasLetterOrDigit(content) or (axes == .vertical and !startsWithIcon(content));
+    const down = if (stands_on_a_baseline) line.capitals(ui) else (inked orelse return null).vertical;
+    var padding = verticalPadding(line.stepsToCenter(down), line.steps_per_unit);
     if (axes == .vertical) return padding;
+    const ends = inked orelse return padding;
     const width = roundHalfUp(ui.measureText(content, text_style)[0] * line.steps_per_unit);
     const mirrored = ui.mirrored();
     const further_after = ends.horizontal[0] - (width - ends.horizontal[1]);
@@ -167,6 +172,7 @@ const Line = struct {
     fn inkOf(line: Line, ui: anytype, codepoint: u21, pen: f32) ?GlyphInk {
         if (comptime !hasGlyphFonts(@TypeOf(ui.*))) return null;
         const fonts = ui.text_contract.glyphFonts();
+        if (isIcon(codepoint)) return line.squareOf(ui, codepoint, pen);
         const box = fonts.glyphBox(line.font, fonts.glyphIndex(line.font, codepoint), outline_size);
         if (box.width == 0 or box.height == 0) return null;
         const steps_per_box_pixel = line.size / outline_size;
@@ -175,6 +181,18 @@ const Line = struct {
         return .{
             .horizontal = .{ left, left + @as(f32, @floatFromInt(box.width)) * steps_per_box_pixel },
             .vertical = .{ top, top + @as(f32, @floatFromInt(box.height)) * steps_per_box_pixel },
+        };
+    }
+
+    /// An icon is balanced by eye in the square its font draws it on, which
+    /// a play mark, say, does not fill evenly.
+    fn squareOf(line: Line, ui: anytype, codepoint: u21, pen: f32) ?GlyphInk {
+        const fonts = ui.text_contract.glyphFonts();
+        const metrics = fonts.fontMetrics(line.font) orelse return null;
+        const top = line.baseline - metrics.ascent * metrics.scaleFor(line.size);
+        return .{
+            .horizontal = .{ pen, pen + fonts.advance(line.font, codepoint) * metrics.scaleFor(line.size) },
+            .vertical = .{ top, top + line.size },
         };
     }
 
@@ -225,3 +243,13 @@ fn hasLetterOrDigit(content: []const u8) bool {
 
 /// Where icon fonts put their icons.
 const first_private_use = 0xe000;
+const last_private_use = 0xf8ff;
+
+fn startsWithIcon(content: []const u8) bool {
+    var codepoints = (std.unicode.Utf8View.init(content) catch return false).iterator();
+    return isIcon(codepoints.nextCodepoint() orelse return false);
+}
+
+fn isIcon(codepoint: u21) bool {
+    return codepoint >= first_private_use and codepoint <= last_private_use;
+}

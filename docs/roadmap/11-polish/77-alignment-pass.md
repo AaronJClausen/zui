@@ -47,9 +47,9 @@ that has one clean answer falls short of it, and fixes it.
 
 **Done when.**
 
-- [ ] the audit reports misalignment, with a test of a deliberately
+- [x] the audit reports misalignment, with a test of a deliberately
   misaligned component
-- [ ] every component's `glance` permutations and the tour's screens
+- [x] every component's `glance` permutations and the tour's screens
   pass it at every setting listed
 - [ ] the owner has gone over the review's sheets and found none left
 
@@ -60,4 +60,88 @@ measure around.
 
 **Spec.** §18.5, §18.8, §19.2.
 
-**Status.** Not started.
+**What the check found,** listed before anything was mended. A component
+is counted once for each permutation, spacing, text size, direction and
+scale it failed at; a tour screen likewise.
+
+- **A label centered by its line box, not its ink, across:** the
+  calendar's days and headings 247, the clock 76, the place clocks 56,
+  the avatar stack 29, the button 22, the dialog 21, the popover 16, the
+  avatar 15, the icon button 14, the tooltip 13, the badge 12, the code
+  view's level tags 12, the chip 11, the async image and the empty state
+  8 each, the search field 6, the command palette 3, and 2 to 7 on each
+  tour screen.
+- **The same, down:** the calendar's day numbers 31, the button, the
+  dialog and the icon button 8 each, the popover 7, the menu and the
+  tooltip 5 each, the command palette, the empty state and the text
+  field 3 each, the chip 2, the avatar, the code view and the navigation
+  list 1 each; the harbour map 6, the berth request 4, the dashboard 3,
+  the clicker and telemetry 2 each, incidents, settings and the voyage
+  plan 1 each.
+- **Neighbors in a row on two baselines,** each centered by its own line
+  box: the table's numbers beside its text 104, the navigation list's
+  shortcuts 46, the menu's 40, the property grid's names and values 20,
+  the number stepper's number and unit 11, and 30 to 97 on each tour
+  screen, most of them a readout beside its label.
+- **Start edges of a column's labels:** the group box 16, the labeled
+  row and the property grid 12 each, the text field 8. Most were not
+  faults: the check had read a card, or a label's own ink, as a control.
+- **A row's middles:** the voyage plan 4, the date beside the taller
+  time, 72 pixels apart (`16-defects:108-date-beside-time`).
+
+Mending these showed more, each a height or a width the part had not
+made room for:
+
+- the table's rows were too low for a number on its text's baseline at
+  compact spacing and larger text;
+- the code view's gutter, the node graph's rows and the cargo flow's
+  labels and curves had sizes that fall between device pixels;
+- the title bar was fixed at 48 units and the schedule's front box at
+  its text's height, so larger text ran over;
+- an avatar's initials at large text filled its circle;
+- the space before the first row shown of a list of millions of rows
+  lost its precision, and the rows moved by 5 pixels;
+- the text field's error icon and its message shared a row by their
+  tops, on two middles;
+- a turned chevron came to rest between two pixels and was blurred.
+
+**The mends.**
+
+- **One helper centers every label and icon.**
+  `zui_widgets.centeredText` pads a line so that its ink is in the
+  middle: letters and digits from the top of a capital to the baseline,
+  a sign by its own shape, and an icon by the square its font draws it
+  on, since its designer has balanced it there. Measuring an icon by its
+  outline raised the minus sign and the chevrons off their neighbors'
+  middle.
+- **The baseline wins** wherever a label has a neighbor on its row, and
+  a smaller text is then not in the middle by its own ink:
+  `zui_widgets.textOnBaseline` stands it on the first one's line. These
+  are the unit of a readout and of a number stepper, and a readout's
+  value where `ReadoutOptions.beside` names the text beside it; a
+  table's numbers; the shortcuts of menus, tooltips and the navigation
+  list, and its counts; a text field's trailing text; the status bar's
+  texts; the property grid's text values; the matched letters of a
+  command; the colon between a time's segments; the code view's line
+  numbers; the dots of a folded breadcrumb trail; and the tour's
+  captions beside a readout, a heading or a row's label.
+- **A height that holds text is worked out from it,**
+  `heightOnBaseline`, and rounded to whole device pixels, `wholeSteps`,
+  where rows repeat.
+- **A chevron at rest is an icon of its own,** and is turned only while
+  it moves.
+- **The date and the time of the delay report** are centered on their
+  row. No other picker of `apps/` or `examples/` shares a row that does
+  not center it.
+
+**What it looks at.** The components at compact, comfortable and roomy,
+at text scales 1, 1.5 and 2; the tour at its five spacings and every
+text size; both in both directions and at scales 1, 1.25, 1.5 and 2. The
+two sweeps take about 40 s together, with their compiles. A part cut off
+by scrolling is passed over, and so is text whose font system does not
+say where its ink is.
+
+**Status.** In progress. The check is in the audit and finds nothing in
+any component or tour screen at any setting above. 249 of the review's
+559 images change and wait for the owner, whose look at the review's
+sheets is what remains.

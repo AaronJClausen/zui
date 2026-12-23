@@ -623,17 +623,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                 expanded_look.text.color = color;
             }
             ui.open(.{ .id = chevron_id, .layout = .{ .sizing = .{ .width = .fixed(collapsed_look.size[0]), .height = .fixed(collapsed_look.size[0]) }, .child_alignment = .{ .x = .center, .y = .center } } });
-            if (has_children) {
-                if (Ui.draws_transforms) {
-                    const quarter_turns = Widgets.animate(ui, chevron_id.child("turn"), f32, if (expanded) 1 else 0, collapsed_look.motion);
-                    const effects: Ui.Effects = .{ .transform = .{ .rotation = quarter_turns * std.math.pi / 2.0 } };
-                    ui.open(.{ .effects = if (quarter_turns != 0) &effects else null, .layout = .{ .child_alignment = .{ .x = .center, .y = .center } } });
-                    self.widgets.icon(ui, .chevron_right, collapsed_look);
-                    ui.close();
-                } else {
-                    self.widgets.icon(ui, if (expanded) .chevron_down else .chevron_right, if (expanded) expanded_look else collapsed_look);
-                }
-            }
+            if (has_children) self.widgets.turningChevron(ui, chevron_id.child("turn"), expanded, collapsed_look, expanded_look);
             ui.close();
         }
 

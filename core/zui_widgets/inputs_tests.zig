@@ -416,7 +416,7 @@ const Section = struct {
     }
 };
 
-test "a disclosure's chevron turns a quarter through the disclosure motion, and at once under reduced motion" {
+test "a disclosure's chevron turns a quarter through the disclosure motion, at once under reduced motion, and rests unturned" {
     var fixture: Fixture(DrawingUi) = .{};
     try fixture.init();
     defer fixture.deinit();
@@ -432,8 +432,8 @@ test "a disclosure's chevron turns a quarter through the disclosure motion, and 
     const partway = (transformOf(frame) orelse return error.NotTurned).rotation;
     try testing.expect(partway > 0 and partway < std.math.pi / 2.0);
     for (0..30) |_| frame = try driver.frame(&app, Section.declare, &.{});
-    try testing.expectApproxEqAbs(@as(f32, std.math.pi / 2.0), transformOf(frame).?.rotation, 1e-4);
-    try testing.expect(textCommand(frame, ">") != null);
+    try testing.expectEqual(@as(?zui.Transform, null), transformOf(frame));
+    try testing.expect(textCommand(frame, "v") != null);
 
     _ = try driver.frame(&app, Section.declare, &.{.{ .environment = .{ .reduced_motion = true } }});
     _ = try driver.click(&app, Section.declare, Section.id);

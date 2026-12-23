@@ -78,8 +78,8 @@ pub const Ink = struct {
 /// Finds where a glyph renderer that places runs as `glyphs`, the
 /// `zui_glyphs` module, puts a line's ink on the pixel grid. A run with a
 /// letter or a digit reaches from a capital's top to the baseline, so a
-/// descender does not count as a misplacement; any other, such as an icon,
-/// is measured by its own ink.
+/// descender does not count as a misplacement; a sign is
+/// measured by its own ink, and an icon by the square it is drawn on.
 ///
 /// ```zig
 /// const ink: zui_testing.GlyphInk(zui_glyphs) = .{ .fonts = text.glyphFonts() };
@@ -99,7 +99,7 @@ pub fn GlyphInk(comptime glyphs: type) type {
             var ink: ?[2][2]f32 = null;
             var has_letters = false;
             while (layout.next()) |placed| {
-                const covered = self.edgesOf(placed.font, placed.glyph, run, bounds.x + placed.pen_x, baseline, scale) orelse continue;
+                const covered = (if (isIcon(placed.codepoint)) self.squareOf(placed.font, placed.codepoint, line.style.size, bounds.x + placed.pen_x, baseline, scale) else self.edgesOf(placed.font, placed.glyph, run, bounds.x + placed.pen_x, baseline, scale)) orelse continue;
                 has_letters = has_letters or isLetterOrDigit(placed.codepoint);
                 const before = ink orelse covered;
                 ink = .{
@@ -128,10 +128,28 @@ pub fn GlyphInk(comptime glyphs: type) type {
             };
         }
 
+        /// The square an icon font draws the icon on, in which its designer
+        /// balanced it by eye.
+        fn squareOf(self: Self, font: anytype, codepoint: u21, size: f32, pen_x: f32, baseline: f32, scale: f32) ?[2][2]f32 {
+            const metrics = self.fonts.fontMetrics(font) orelse return null;
+            const pixels_per_font_unit = metrics.scaleFor(size) * scale;
+            const left = glyphs.snapToPixel(pen_x, scale) * scale;
+            const top = baseline * scale - metrics.ascent * pixels_per_font_unit;
+            return .{
+                .{ left, left + self.fonts.advance(font, codepoint) * pixels_per_font_unit },
+                .{ top, top + size * scale },
+            };
+        }
+
         const outline_steps_per_size = 2048;
+        const first_private_use = 0xe000;
+        const last_private_use = 0xf8ff;
+
+        fn isIcon(codepoint: u21) bool {
+            return codepoint >= first_private_use and codepoint <= last_private_use;
+        }
 
         fn isLetterOrDigit(codepoint: u21) bool {
-            const first_private_use = 0xe000;
             return (codepoint < 0x80 and std.ascii.isAlphanumeric(@intCast(codepoint))) or (codepoint >= 0xc0 and codepoint < 0x2000) or (codepoint >= 0x3040 and codepoint < first_private_use);
         }
     };
@@ -140,7 +158,8 @@ pub fn GlyphInk(comptime glyphs: type) type {
 /// The places where parts that `frame`'s layouts make equal differ by a
 /// device pixel or more once drawn, judged by the snapped bounds of its
 /// commands, and where neighbors that read as one line or one column are not
-/// aligned: labels on two baselines or two starts, controls with two middles. An odd pixel left over beside centered content, or content that
+/// aligned: labels on two baselines or two starts, controls with two
+/// middles. An odd pixel left over beside centered content, or content that
 /// cannot stretch, belongs after it: to its right or below, or in a mirrored
 /// row to its left. `unrounded` declares what `frame` does at a scale some
 /// thousand times as fine, so that it holds the lengths as they are before
@@ -292,6 +311,7 @@ fn Survey(comptime FramePointer: type, comptime InkFinder: type) type {
                 return part;
             }
             if (self.centersInk(element, axis)) {
+                if (axis == .y) return part;
                 const edges = self.pixelsOf(self.frame.inspect(element).rect)[a];
                 part.drawn = .{ edges[0], edges[1] };
                 return part;
@@ -318,19 +338,24 @@ fn Survey(comptime FramePointer: type, comptime InkFinder: type) type {
         }
 
         /// An undrawn element that pads a lone text by less on one side, so
-        /// that its ink is centered; it stands for the text among its
-        /// neighbors.
+        /// that its ink is centered. It stands for the text among its
+        /// neighbors across; down, where the padding ends is not seen.
         fn centersInk(self: *const Self, element: Index, axis: zui.Axis) bool {
-            const padding = self.frame.layoutOf(element).padding;
-            const across: [2]f32 = switch (axis) {
-                .x => .{ padding.left, padding.right },
-                .y => .{ padding.top, padding.bottom },
-            };
+            const across = self.settledPaddingOf(element, axis);
             if (across[0] == across[1]) return false;
             var children = self.flowChildren(element);
             const only = children.next() orelse return false;
             if (children.next() != null or self.frame.kindOf(only) != .text) return false;
-            return @abs(across[0] - across[1]) * self.steps[@intFromEnum(axis)] <= self.mostInkCorrection(only, axis);
+            return @abs(across[0] - across[1]) <= self.mostInkCorrection(only, axis);
+        }
+
+        /// Ink is centered by whole device pixels, which the unrounded frame
+        /// may not need.
+        fn settledPaddingOf(self: *const Self, element: Index, axis: zui.Axis) [2]f32 {
+            const padding = self.frame.layoutOf(element).padding;
+            const across: [2]f32 = if (axis == .x) .{ padding.left, padding.right } else .{ padding.top, padding.bottom };
+            const steps = self.steps[@intFromEnum(axis)];
+            return .{ across[0] * steps, across[1] * steps };
         }
 
         /// A text is drawn as wide as its lines, not as its element.
@@ -456,9 +481,11 @@ fn Survey(comptime FramePointer: type, comptime InkFinder: type) type {
                 return .{ .box = self.targetOf(element), .kind = .floating_centering };
             };
             const padding = self.paddingOf(parent, axis);
-            const is_uneven = padding[0] != padding[1];
+            const settled_padding = self.settledPaddingOf(parent, axis);
+            const uneven_by = @max(@abs(padding[0] - padding[1]), @abs(settled_padding[0] - settled_padding[1]));
+            const is_uneven = uneven_by != 0;
             const centers = self.frame.layoutOf(parent).child_alignment.axis(axis) == .center;
-            if (is_uneven and (@abs(padding[0] - padding[1]) > most_uneven_padding or !(centers or self.sizingOf(parent, axis).rule == .fit))) return null;
+            if (is_uneven and (uneven_by > most_uneven_padding or !(centers or self.sizingOf(parent, axis).rule == .fit))) return null;
             const box = self.placedEdges(parent, axis);
             const before = content[0] - box[0] - padding[0];
             const after = box[1] - content[1] - padding[1];
@@ -641,7 +668,6 @@ fn Survey(comptime FramePointer: type, comptime InkFinder: type) type {
                 var reference: ?Reference = if (padding[side] == 0 and self.isBox(parent)) .{ .edge = self.drawn[parent].edges.?[a][side], .by = parent } else null;
                 var children = self.flowChildren(parent);
                 while (children.next()) |child| {
-                    if (axis == .y and self.centersInk(child, axis)) continue;
                     const part = self.partOf(child, axis);
                     const edge = part.drawn[side] orelse continue;
                     if (!isSame(part.placed[side], shared)) continue;

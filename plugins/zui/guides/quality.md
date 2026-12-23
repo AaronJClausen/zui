@@ -50,6 +50,10 @@ control is too small or overlaps another, a limit is exceeded, or the
 app never goes idle. Do not remove a view or loosen a check to pass: the
 finding names the element's place and what was measured.
 
+`zui_design.auditAlignment` records parts out of line as a
+`misalignment`: draw a lone label with `zui_widgets.centeredText`, and
+text beside other text with `textOnBaseline`, never with a nudge.
+
 Text over a photo, a content stream or a material is measured only
 against the colors it declares it stands for: give the picture or stream
 `.stands_for`, a `zui.ColorRange` of its darkest and lightest color
