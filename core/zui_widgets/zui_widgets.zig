@@ -2123,8 +2123,9 @@ pub inline fn actionSteps(ui: anytype, element_id: zui.Id) ?i32 {
     return if (steps == 0) null else steps;
 }
 
-/// `units` as the layout rounds them, for a widget that works out a
-/// position from a length it also declares, or many of one length.
+/// `units` in whole device steps, which the layout keeps as they are, for a
+/// widget that works out a position from a length it also declares, or many
+/// of one length.
 ///
 /// ```zig
 /// const row_height = zui_widgets.wholeSteps(ui, look.size[1], .y);
@@ -2132,7 +2133,7 @@ pub inline fn actionSteps(ui: anytype, element_id: zui.Id) ?i32 {
 /// ```
 pub fn wholeSteps(ui: anytype, units: f32, axis: zui.Axis) f32 {
     const steps_per_unit = ui.pixelsPerUnit()[@intFromEnum(axis)];
-    return text_ink.roundHalfUp(units * steps_per_unit) / steps_per_unit;
+    return @round(units * steps_per_unit) / steps_per_unit;
 }
 
 /// The rows of a list of rows of one height that a view scrolled to

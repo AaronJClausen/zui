@@ -85,7 +85,7 @@ fn padded(ui: anytype, content: []const u8, text_style: @TypeOf(ui.*).TextStyle,
 const rounding_noise = 1.0 / 128.0;
 
 /// As the layout rounds a length.
-pub fn roundHalfUp(steps: f32) f32 {
+fn roundHalfUp(steps: f32) f32 {
     return @floor(steps + 0.5 + 1.0 / 512.0);
 }
 

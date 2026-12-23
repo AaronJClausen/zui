@@ -275,8 +275,10 @@ and not reproduced in the layout:
   what an `f32` holds, and the rows after it, taken for an overflow of a
   few rounded lengths, are moved up by half of that.
   `VisibleRows.spacer` is no longer of a fixed height.
-- Two equal fixed lengths of about 17.498 pixels, where the rule's half
-  lies, were noted as rounding two ways.
+- The rule rounds up from 1/512 of a pixel below the half, so two
+  lengths of 17.498 that differ in their last bit come out as 17 and 18:
+  the cargo flow's labels, at a scale of 1.5. `wholeSteps` rounds such a
+  length at the half itself before it is declared.
 
 **Plan.**
 
