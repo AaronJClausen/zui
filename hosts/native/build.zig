@@ -51,7 +51,10 @@ pub fn build(b: *std.Build) void {
     }) });
     linkThroughLlvmOnLinux(conformance_tests);
     const conformance_step = b.step("conformance", "Run zui's host suite and the host's own tests against a window the user never sees (Linux: Wayland, or X11 with ZUI_HOST_BACKEND=x11; skipped without the display server)");
-    conformance_step.dependOn(&b.addRunArtifact(conformance_tests).step);
+    const conformance_run = b.addRunArtifact(conformance_tests);
+    // Its outcome is the display server's, which ZUI_HOST_BACKEND names and the cache does not see.
+    conformance_run.has_side_effects = true;
+    conformance_step.dependOn(&conformance_run.step);
     if (has_host) test_step.dependOn(conformance_step);
 
     const check_step = b.step("check", "Compile the host and its tests without producing output");

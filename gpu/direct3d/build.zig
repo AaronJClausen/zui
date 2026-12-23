@@ -39,7 +39,10 @@ pub fn build(b: *std.Build) void {
     const conformance_tests = b.addTest(.{ .filters = test_filters, .name = "zui-gpu-direct3d-conformance", .root_module = conformance_module });
     linkThroughLlvmOnLinux(conformance_tests);
     const conformance_step = b.step("conformance", "On Direct3D 12, run the GPU contract's conformance suite on a Win32 window's swapchain, draw every scene of the test card into the window, read back before each present and compared with its approved image, and check a transparent and an scRGB swapchain, a window resized behind its swapchain's back and one destroyed; skipped on any system but Windows and where no adapter starts");
-    conformance_step.dependOn(&b.addRunArtifact(conformance_tests).step);
+    const conformance_run = b.addRunArtifact(conformance_tests);
+    // Its outcome is the adapter's, which ZUI_DIRECT3D12_ADAPTER names and the cache does not see.
+    conformance_run.has_side_effects = true;
+    conformance_step.dependOn(&conformance_run.step);
     check_step.dependOn(&conformance_tests.step);
 }
 

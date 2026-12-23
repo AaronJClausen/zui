@@ -29,7 +29,9 @@ conformance check of a second queue never waited on, on both backends.
 
 **Spec.** §16.8.
 
-**Status.** Built, and checked on Windows on an NVIDIA RTX 2060 SUPER.
+**Status.** Built, and checked on Windows on an NVIDIA RTX 2060 SUPER,
+and on Linux on Wayland; on X11 a resize waits for the program's other
+queue.
 
 - **Adoption.** `zui.AdoptedDevice`, `RendererSetup.device` and
   `zui_gpu.StartOptions.adopt`; `zui_tenancy = .initOne(.adopt)` on
@@ -65,11 +67,13 @@ conformance check of a second queue never waited on, on both backends.
 - **Left to others.** `timing` comes with `31-compute:03-gpu-timing`;
   `zui_app`'s `zuiDevice` and its notice of the system's budget with
   `31-compute:08-adopted-loss`.
-- **Not checked here.** Vulkan on Linux, where a driver may wait for
-  other queues with mailbox as well: in `gpu/vulkan/`,
-  `timeout 600 zig build test conformance -Dtest-filter="program's"`,
-  and `conformance` again with `ZUI_HOST_BACKEND=x11`, on a machine with
-  a Vulkan 1.3 device, a Wayland compositor and Xwayland. The Vulkan
-  validation layer is not installed here, so its silence is unchecked
-  too: `timeout 600 zig build test` in `gpu/vulkan/`, with
-  `VK_LAYER_KHRONOS_validation` installed.
+- **On Linux,** on the same card with NVIDIA's 620.73 driver under
+  Hyprland: `timeout 600 zig build test` in `gpu/vulkan/` passes with
+  `VK_LAYER_KHRONOS_validation` installed, once the loader's report of
+  the high priority the driver refuses an unprivileged process is
+  forgotten with the refused attempt, and `conformance` passes on
+  Wayland. On X11, through Xwayland, a resize of the swapchain on a
+  program's device waits for its other queue, 1.2 to 1.3 s, with mailbox
+  and with fifo alike, which remains:
+  `ZUI_HOST_BACKEND=x11 timeout 600 zig build conformance -Dtest-filter="program's"`
+  in `gpu/vulkan/`.

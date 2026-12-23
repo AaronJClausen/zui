@@ -41,7 +41,10 @@ pub fn build(b: *std.Build) void {
     const conformance_tests = b.addTest(.{ .filters = test_filters, .name = "zui-gpu-vulkan-conformance", .root_module = conformance_module });
     linkThroughLlvmOnLinux(conformance_tests);
     const conformance_step = b.step("conformance", "On Vulkan 1.3, run the GPU contract's conformance suite on a window's swapchain, and draw every scene of the test card into the window, read back before each present and compared with its approved image (Win32 on Windows, where a window resized and one destroyed are checked too; elsewhere Wayland, or X11 with ZUI_HOST_BACKEND=x11; skipped without the display server or a Vulkan device)");
-    conformance_step.dependOn(&b.addRunArtifact(conformance_tests).step);
+    const conformance_run = b.addRunArtifact(conformance_tests);
+    // Its outcome is the display server's, which ZUI_HOST_BACKEND names and the cache does not see.
+    conformance_run.has_side_effects = true;
+    conformance_step.dependOn(&conformance_run.step);
     if (target.result.os.tag == .linux or target.result.os.tag == .windows) check_step.dependOn(&conformance_tests.step);
 }
 
