@@ -28,7 +28,7 @@ const BlurringUi = zui.Context(.{ .limits = limits, .Text = Text, .features = .{
 const DrawingUi = zui.Context(.{ .limits = limits, .Text = Text, .commands = .initMany(&.{ .transform, .shadow }) });
 const GhostUi = zui.Context(.{ .limits = ghost_limits, .Text = Text, .commands = .initOne(.shadow) });
 
-fn TokensIn(comptime ContextType: type, comptime preferences: zui_design.Preferences) zui.design.Tokens(ContextType, void) {
+fn TokensIn(comptime ContextType: type, preferences: zui_design.Preferences) zui.design.Tokens(ContextType, void) {
     @setEvalBranchQuota(10_000_000);
     var resolved: zui.design.Tokens(ContextType, void) = .{};
     _ = zui_design.resolve(zui_design.default, preferences, &resolved);
@@ -264,43 +264,40 @@ const FileMenu = struct {
     }
 };
 
-fn CheckableMenuAt(comptime text_scale: f32) type {
-    return struct {
-        const scaled_tokens = TokensIn(Ui, .{ .theme = .dark, .text_scale = text_scale });
-        const scaled_widgets: Widgets = .{ .skin = .{ .tokens = &scaled_tokens } };
-        const anchor: zui.Id = .of("view");
-        const id: zui.Id = .of("view.menu");
+const CheckableMenu = struct {
+    const anchor: zui.Id = .of("view");
+    const id: zui.Id = .of("view.menu");
 
-        open: bool = false,
+    widgets: Widgets,
+    open: bool = false,
 
-        fn declare(app: *@This(), ui: *Ui) void {
-            ui.open(.{ .layout = .{ .sizing = .grow_both, .padding = .all(40), .child_gap = 20 } });
-            _ = scaled_widgets.button(ui, anchor, "View", .{});
-            if (scaled_widgets.menu(ui, id, anchor, &app.open, .{ .label = "View" })) |view| {
-                _ = view.item(ui, "Ruler", .{ .checked = true });
-                _ = view.item(ui, "Grid", .{ .checked = false });
-                view.end(ui);
-            }
-            ui.close();
+    fn declare(app: *CheckableMenu, ui: *Ui) void {
+        ui.open(.{ .layout = .{ .sizing = .grow_both, .padding = .all(40), .child_gap = 20 } });
+        _ = app.widgets.button(ui, anchor, "View", .{});
+        if (app.widgets.menu(ui, id, anchor, &app.open, .{ .label = "View" })) |view| {
+            _ = view.item(ui, "Ruler", .{ .checked = true });
+            _ = view.item(ui, "Grid", .{ .checked = false });
+            view.end(ui);
         }
-    };
-}
+        ui.close();
+    }
+};
 
 test "a checked menu item draws its check at least as tall as its text's x-height at every text scale, and an unchecked one draws none" {
-    inline for ([_]f32{ 0.75, 1, 1.5, 2 }) |text_scale| {
-        const Menu = CheckableMenuAt(text_scale);
+    for ([_]f32{ 0.75, 1, 1.5, 2 }) |text_scale| {
+        const scaled_tokens = TokensIn(Ui, .{ .theme = .dark, .text_scale = text_scale });
         var fixture: Fixture(Ui) = .{};
         try fixture.init();
         defer fixture.deinit();
         const driver = &fixture.driver;
-        var app: Menu = .{};
-        _ = try driver.frame(&app, Menu.declare, &.{});
-        _ = try driver.click(&app, Menu.declare, Menu.anchor);
-        const frame = try waitFor(driver, &app, Menu.declare, Menu.scaled_tokens.motion.popover_enter.duration);
+        var app: CheckableMenu = .{ .widgets = .{ .skin = .{ .tokens = &scaled_tokens } } };
+        _ = try driver.frame(&app, CheckableMenu.declare, &.{});
+        _ = try driver.click(&app, CheckableMenu.declare, CheckableMenu.anchor);
+        const frame = try waitFor(driver, &app, CheckableMenu.declare, scaled_tokens.motion.popover_enter.duration);
 
         const label = zui_testing.frame_queries.textCommand(frame, "Ruler").?;
         const x_height = label.payload.text.style.size * @as(f32, 6) / 15;
-        const check_content = if (Menu.scaled_tokens.icon(.check)) |glyph| glyph.utf8() else "•";
+        const check_content = if (scaled_tokens.icon(.check)) |glyph| glyph.utf8() else "•";
         var marks: usize = 0;
         for (frame.commands()) |command| {
             if (command.payload != .text or !std.mem.eql(u8, command.payload.text.content, check_content)) continue;
@@ -311,8 +308,8 @@ test "a checked menu item draws its check at least as tall as its text's x-heigh
         }
         try testing.expectEqual(@as(usize, 1), marks);
 
-        const ruler = frame.rectOf(Menu.id.indexedChild("item", 0)).?;
-        const grid = frame.rectOf(Menu.id.indexedChild("item", 1)).?;
+        const ruler = frame.rectOf(CheckableMenu.id.indexedChild("item", 0)).?;
+        const grid = frame.rectOf(CheckableMenu.id.indexedChild("item", 1)).?;
         const ruler_label = zui_testing.frame_queries.textCommand(frame, "Ruler").?;
         const grid_label = zui_testing.frame_queries.textCommand(frame, "Grid").?;
         try testing.expectEqual(ruler_label.bounds.x - ruler.x, grid_label.bounds.x - grid.x);
@@ -2044,98 +2041,95 @@ fn expectOnSide(side: Side, anchor: zui.Rect, panel: zui.Rect, gap: f32) !void {
     }
 }
 
-fn PlacedAt(comptime text_scale: f32) type {
-    return struct {
-        const scaled_tokens = TokensIn(Ui, .{ .theme = .dark, .text_scale = text_scale });
-        const scaled_widgets: Widgets = .{ .skin = .{ .tokens = &scaled_tokens } };
-        const opener: zui.Id = .of("placed.opener");
-        const id: zui.Id = .of("placed");
-        const Kind = enum { menu, popover, tooltip, dropdown };
+const Placed = struct {
+    const opener: zui.Id = .of("placed.opener");
+    const id: zui.Id = .of("placed");
+    const Kind = enum { menu, popover, tooltip, dropdown };
 
-        kind: Kind,
-        /// From the start side, so right to left it is from the right.
-        position: [2]f32 = .{ 0, 0 },
-        placement: zui_widgets.Placement = .below,
-        open: bool = true,
-        choice: usize = 0,
+    widgets: Widgets,
+    kind: Kind,
+    /// From the start side, so right to left it is from the right.
+    position: [2]f32 = .{ 0, 0 },
+    placement: zui_widgets.Placement = .below,
+    open: bool = true,
+    choice: usize = 0,
 
-        fn declare(app: *@This(), ui: *Ui) void {
-            ui.open(.{ .layout = .{ .sizing = .grow_both } });
-            switch (app.kind) {
-                .menu => {
-                    declareOpener(app, ui);
-                    if (scaled_widgets.menu(ui, id, opener, &app.open, .{ .label = "File", .placement = app.placement })) |file| {
-                        _ = file.item(ui, "Open", .{ .shortcut = "Ctrl+O" });
-                        _ = file.item(ui, "Publish to the workspace", .{});
-                        _ = file.item(ui, "Archive", .{});
-                        file.end(ui);
-                    }
-                },
-                .popover => {
-                    declareOpener(app, ui);
-                    if (scaled_widgets.popover(ui, id, opener, &app.open, .{ .placement = app.placement, .label = "About this cabin" })) |about| {
-                        scaled_widgets.labelWith(ui, "Sleeps four, with a wood stove and a view of the bay.", .{ .wrap = .words });
-                        about.end(ui);
-                    }
-                },
-                .tooltip => {
-                    declareOpener(app, ui);
-                    scaled_widgets.tooltip(ui, opener, "Shares the board with everyone in the workspace", .{ .placement = app.placement });
-                },
-                .dropdown => {
-                    ui.open(.{ .floating = .{ .attach_to = .root, .offset = app.position } });
-                    _ = scaled_widgets.dropdown(ui, opener, &app.choice, &.{ "Short", "A much longer option than the field" }, .{ .label = "Density", .width = .fixed(80) });
-                    ui.close();
-                },
-            }
-            ui.close();
+    fn declare(app: *Placed, ui: *Ui) void {
+        ui.open(.{ .layout = .{ .sizing = .grow_both } });
+        switch (app.kind) {
+            .menu => {
+                declareOpener(app, ui);
+                if (app.widgets.menu(ui, id, opener, &app.open, .{ .label = "File", .placement = app.placement })) |file| {
+                    _ = file.item(ui, "Open", .{ .shortcut = "Ctrl+O" });
+                    _ = file.item(ui, "Publish to the workspace", .{});
+                    _ = file.item(ui, "Archive", .{});
+                    file.end(ui);
+                }
+            },
+            .popover => {
+                declareOpener(app, ui);
+                if (app.widgets.popover(ui, id, opener, &app.open, .{ .placement = app.placement, .label = "About this cabin" })) |about| {
+                    app.widgets.labelWith(ui, "Sleeps four, with a wood stove and a view of the bay.", .{ .wrap = .words });
+                    about.end(ui);
+                }
+            },
+            .tooltip => {
+                declareOpener(app, ui);
+                app.widgets.tooltip(ui, opener, "Shares the board with everyone in the workspace", .{ .placement = app.placement });
+            },
+            .dropdown => {
+                ui.open(.{ .floating = .{ .attach_to = .root, .offset = app.position } });
+                _ = app.widgets.dropdown(ui, opener, &app.choice, &.{ "Short", "A much longer option than the field" }, .{ .label = "Density", .width = .fixed(80) });
+                ui.close();
+            },
         }
+        ui.close();
+    }
 
-        fn declareOpener(app: *@This(), ui: *Ui) void {
-            ui.open(.{ .id = opener, .focusable = true, .floating = .{ .attach_to = .root, .offset = app.position }, .layout = .{ .sizing = .{ .width = .fixed(80), .height = .fixed(30) } } });
-            ui.close();
-        }
+    fn declareOpener(app: *Placed, ui: *Ui) void {
+        ui.open(.{ .id = opener, .focusable = true, .floating = .{ .attach_to = .root, .offset = app.position }, .layout = .{ .sizing = .{ .width = .fixed(80), .height = .fixed(30) } } });
+        ui.close();
+    }
 
-        fn panel(kind: Kind) zui.Id {
-            return switch (kind) {
-                .menu, .popover => id.child("panel"),
-                .tooltip => opener.child("tooltip"),
-                .dropdown => opener.child("popup"),
-            };
-        }
+    fn panel(kind: Kind) zui.Id {
+        return switch (kind) {
+            .menu, .popover => id.child("panel"),
+            .tooltip => opener.child("tooltip"),
+            .dropdown => opener.child("popup"),
+        };
+    }
 
-        fn gap(kind: Kind, ui: *const Ui) f32 {
-            const part: zui_widgets.Part = switch (kind) {
-                .menu => .menu,
-                .popover => .popover,
-                .tooltip => .tooltip,
-                .dropdown => .dropdown_popup,
-            };
-            return scaled_widgets.style(ui, part, .idle).gap;
-        }
-    };
-}
+    fn gap(app: *const Placed, ui: *const Ui) f32 {
+        const part: zui_widgets.Part = switch (app.kind) {
+            .menu => .menu,
+            .popover => .popover,
+            .tooltip => .tooltip,
+            .dropdown => .dropdown_popup,
+        };
+        return app.widgets.style(ui, part, .idle).gap;
+    }
+};
 
 const stages = [_][2]f32{ .{ 560, 400 }, .{ 320, 200 } };
 
 test "an overlay beside its opener takes the first side of its order where it fits, inside the stage, at every placement, alignment, direction and text scale" {
     var none_fit: usize = 0;
-    inline for ([_]f32{ 1, 2 }) |text_scale| {
-        const Placed = PlacedAt(text_scale);
+    for ([_]f32{ 1, 2 }) |text_scale| {
+        const scaled_tokens = TokensIn(Ui, .{ .theme = .dark, .text_scale = text_scale });
         for (std.enums.values(Placed.Kind)) |kind| for ([_]zui.ReadingDirection{ .left_to_right, .right_to_left }) |direction| for (stages) |stage| {
             var fixture: Fixture(Ui) = .{};
             try fixture.init();
             defer fixture.deinit();
             const driver = &fixture.driver;
             driver.viewport = stage;
-            var app: Placed = .{ .kind = kind, .position = .{ stage[0] / 2 - 40, stage[1] / 2 - 15 } };
+            var app: Placed = .{ .widgets = .{ .skin = .{ .tokens = &scaled_tokens } }, .kind = kind, .position = .{ stage[0] / 2 - 40, stage[1] / 2 - 15 } };
             _ = try driver.frame(&app, Placed.declare, &.{ .{ .environment = .{ .reduced_motion = true } }, .{ .environment = .{ .direction = direction } } });
             switch (kind) {
                 .menu, .popover => {},
                 .tooltip => _ = try driver.pressKeys(&app, Placed.declare, &.{.tab}),
                 .dropdown => _ = try driver.click(&app, Placed.declare, Placed.opener),
             }
-            const gap = Placed.gap(kind, &fixture.ui);
+            const gap = app.gap(&fixture.ui);
             const placements: []const zui_widgets.Placement = if (kind == .dropdown) &.{.below} else std.enums.values(zui_widgets.Placement);
             for (placements) |placement| for ([_]f32{ 8, 0.5, 1 }) |across| for ([_]f32{ 8, 0.5, 1 }) |down| {
                 const free: [2]f32 = .{ stage[0] - 80, stage[1] - 30 };
@@ -2169,14 +2163,13 @@ test "an overlay beside its opener takes the first side of its order where it fi
 }
 
 test "an overlay lined up with its opener's start edge lines up with its end edge where only that keeps it whole, in both directions" {
-    const Placed = PlacedAt(1);
     for ([_]zui.ReadingDirection{ .left_to_right, .right_to_left }) |direction| for ([_]Placed.Kind{ .menu, .popover, .dropdown }) |kind| {
         errdefer std.debug.print("{t} {t}\n", .{ kind, direction });
         var fixture: Fixture(Ui) = .{};
         try fixture.init();
         defer fixture.deinit();
         const driver = &fixture.driver;
-        var app: Placed = .{ .kind = kind, .position = .{ 600, 200 } };
+        var app: Placed = .{ .widgets = widgets, .kind = kind, .position = .{ 600, 200 } };
         _ = try driver.frame(&app, Placed.declare, &.{ .{ .environment = .{ .reduced_motion = true } }, .{ .environment = .{ .direction = direction } } });
         if (kind == .dropdown) _ = try driver.click(&app, Placed.declare, Placed.opener);
         var frame: *const Ui.Frame = undefined;
@@ -2192,16 +2185,14 @@ test "an overlay lined up with its opener's start edge lines up with its end edg
     };
 }
 
-fn ReviewStageAt(comptime text_scale: f32, comptime Component: type) type {
+fn ReviewStage(comptime Component: type) type {
     return struct {
-        const scaled_tokens = TokensIn(Ui, .{ .theme = .dark, .text_scale = text_scale });
-        const scaled_widgets: Widgets = .{ .skin = .{ .tokens = &scaled_tokens } };
-
+        widgets: Widgets,
         content: Component.Content,
 
         fn declare(stage: *@This(), ui: *Ui) void {
             ui.open(.{ .layout = .{ .direction = .top_to_bottom, .sizing = .grow_both, .padding = .all(16) } });
-            Component.declare(scaled_widgets, ui, stage.content);
+            Component.declare(stage.widgets, ui, stage.content);
             ui.close();
         }
     };
@@ -2209,8 +2200,9 @@ fn ReviewStageAt(comptime text_scale: f32, comptime Component: type) type {
 
 test "the review's menus and popovers stay on its stage in both directions at every text scale, its popover beside its opener right to left at 200% text too" {
     const review_stage: [2]f32 = .{ 560, 400 };
-    inline for ([_]f32{ 1, 1.5, 2 }) |text_scale| inline for (.{ zui_widgets.previews.Menu, zui_widgets.previews.Popover }) |Component| {
-        const Stage = ReviewStageAt(text_scale, Component);
+    for ([_]f32{ 1, 1.5, 2 }) |text_scale| inline for (.{ zui_widgets.previews.Menu, zui_widgets.previews.Popover }) |Component| {
+        const scaled_tokens = TokensIn(Ui, .{ .theme = .dark, .text_scale = text_scale });
+        const Stage = ReviewStage(Component);
         const panel_id: zui.Id = if (Component == zui_widgets.previews.Menu) zui.Id.of("preview.menu").child("panel") else zui.Id.of("preview.popover").child("panel");
         inline for (std.meta.fields(@TypeOf(Component.zuiPreviews))) |field| for ([_]zui.ReadingDirection{ .left_to_right, .right_to_left }) |direction| {
             errdefer std.debug.print("{d} {s} {t}\n", .{ text_scale, field.name, direction });
@@ -2219,7 +2211,7 @@ test "the review's menus and popovers stay on its stage in both directions at ev
             defer fixture.deinit();
             const driver = &fixture.driver;
             driver.viewport = review_stage;
-            var stage: Stage = .{ .content = @field(Component.zuiPreviews, field.name) };
+            var stage: Stage = .{ .widgets = .{ .skin = .{ .tokens = &scaled_tokens } }, .content = @field(Component.zuiPreviews, field.name) };
             _ = try driver.frame(&stage, Stage.declare, &.{ .{ .environment = .{ .reduced_motion = true } }, .{ .environment = .{ .direction = direction } } });
             var frame: *const Ui.Frame = undefined;
             for (0..3) |_| frame = try driver.frame(&stage, Stage.declare, &.{});
@@ -2230,18 +2222,19 @@ test "the review's menus and popovers stay on its stage in both directions at ev
 
 test "a context menu that fits on neither side of the pointer moves along the stage onto it, at every point, direction and text scale" {
     var moved_along: usize = 0;
-    inline for ([_]f32{ 1, 2 }) |text_scale| {
+    for ([_]f32{ 1, 2 }) |text_scale| {
+        const scaled_tokens = TokensIn(Ui, .{ .theme = .dark, .text_scale = text_scale });
         const Region = struct {
-            const scaled_tokens = TokensIn(Ui, .{ .theme = .dark, .text_scale = text_scale });
-            const scaled_widgets: Widgets = .{ .skin = .{ .tokens = &scaled_tokens } };
             const region: zui.Id = .of("region");
             const id: zui.Id = .of("region.menu");
+
+            widgets: Widgets,
             open: bool = false,
 
             fn declare(app: *@This(), ui: *Ui) void {
                 ui.open(.{ .id = region, .focusable = true, .layout = .{ .sizing = .grow_both } });
                 ui.close();
-                if (scaled_widgets.contextMenu(ui, id, region, &app.open, .{ .label = "Board" })) |board| {
+                if (app.widgets.contextMenu(ui, id, region, &app.open, .{ .label = "Board" })) |board| {
                     _ = board.item(ui, "Rename", .{ .shortcut = "F2" });
                     _ = board.item(ui, "Duplicate to another board", .{});
                     _ = board.item(ui, "Archive", .{});
@@ -2256,7 +2249,7 @@ test "a context menu that fits on neither side of the pointer moves along the st
             defer fixture.deinit();
             const driver = &fixture.driver;
             driver.viewport = stage;
-            var app: Region = .{};
+            var app: Region = .{ .widgets = .{ .skin = .{ .tokens = &scaled_tokens } } };
             _ = try driver.frame(&app, Region.declare, &.{ .{ .environment = .{ .reduced_motion = true } }, .{ .environment = .{ .direction = direction } } });
             for ([_]f32{ 0.05, 0.5, 0.95 }) |across| for ([_]f32{ 0.05, 0.5, 0.95 }) |down| {
                 const point: [2]f32 = .{ across * stage[0], down * stage[1] };

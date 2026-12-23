@@ -61,26 +61,46 @@ pub fn preferencesFor(language: design.Design, scheme: zui_design.Scheme, densit
     };
 }
 
-/// Fails the build, with the resolver's message naming the role, when a
-/// scheme or density repairs a seed; otherwise counts the repairs kept.
-pub fn repairsAtComptime(comptime language: design.Design) u32 {
-    return comptime count: {
-        @setEvalBranchQuota(20_000_000);
-        var count: u32 = 0;
-        const draws_materials = language.materials.chrome != .@"opaque" or language.materials.overlay != .@"opaque";
-        for (std.enums.values(zui_design.Scheme)) |scheme| {
-            for (std.enums.values(design.Density)) |density| {
-                var tokens: Tokens = .{};
-                count += zui_design.resolve(language, preferencesOf(language, scheme, density), &tokens).kept_count;
-            }
-            if (!draws_materials) continue;
-            var opaque_preferences = preferencesOf(language, scheme, .comfortable);
-            opaque_preferences.transparency = 0;
-            var opaque_tokens: Tokens = .{};
-            count += zui_design.resolve(language, opaque_preferences, &opaque_tokens).kept_count;
+/// Every scheme at every density, and with its materials made opaque where
+/// the design draws any.
+pub fn expectNothingRepaired(language: design.Design) !void {
+    const draws_materials = language.materials.chrome != .@"opaque" or language.materials.overlay != .@"opaque";
+    for (std.enums.values(zui_design.Scheme)) |scheme| {
+        for (std.enums.values(design.Density)) |density| {
+            try expectNoRepairsWith(language, preferencesOf(language, scheme, density));
         }
-        break :count count;
+        if (!draws_materials) continue;
+        var opaque_preferences = preferencesOf(language, scheme, .comfortable);
+        opaque_preferences.transparency = 0;
+        try expectNoRepairsWith(language, opaque_preferences);
+    }
+}
+
+fn expectNoRepairsWith(language: design.Design, preferences: zui_design.Preferences) !void {
+    var tokens: Tokens = .{};
+    const repairs = zui_design.resolve(language, preferences, &tokens);
+    if (repairs.isEmpty()) return;
+    for (repairs.slice()) |repair| {
+        std.debug.print("{s}: {t} {t} on {t}, {t} at contrast {d} and transparency {d}\n", .{ language.name, repair.kind, repair.foreground, repair.background, preferences.theme, preferences.contrast, preferences.transparency });
+    }
+    for (repairs.passed_over_pins.slice()) |role| std.debug.print("{s}: the pin of {s} is passed over\n", .{ language.name, role });
+    return error.TestUnexpectedResult;
+}
+
+/// One comptime resolve, since each costs the build about half a second:
+/// it runs the same code as `expectNothingRepaired`, whose every repair
+/// would fail the build at comptime.
+pub fn expectTheSameAtComptime(comptime language: design.Design) !void {
+    const preferences = comptime preferencesOf(language, .light, .comfortable);
+    const at_comptime = comptime resolved: {
+        @setEvalBranchQuota(20_000_000);
+        var tokens: Tokens = .{};
+        _ = zui_design.resolve(language, preferences, &tokens);
+        break :resolved tokens;
     };
+    var at_run_time: Tokens = .{};
+    _ = zui_design.resolve(language, preferences, &at_run_time);
+    try testing.expectEqual(at_comptime.colors, at_run_time.colors);
 }
 
 pub fn expectEveryPairMeetsItsTarget(language: design.Design) !void {

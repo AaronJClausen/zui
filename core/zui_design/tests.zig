@@ -720,20 +720,20 @@ test "every type role's italic is set in its font's italic, sized by the italic'
     }
 }
 
-test "resolve runs at comptime in every theme and contrast" {
-    const resolved = comptime resolved: {
-        var all: [2][2]Tokens = undefined;
-        for (every_theme, &all) |theme, *by_contrast| {
-            for (every_contrast, by_contrast) |contrast, *tokens| {
-                tokens.* = poisonedTokens();
-                _ = zui_design.resolve(harbor, .{ .theme = theme, .contrast = contrast }, tokens);
-            }
+test "resolve writes every field in every theme and contrast, and at comptime" {
+    for (every_theme) |theme| {
+        for (every_contrast) |contrast| {
+            var tokens = poisonedTokens();
+            _ = zui_design.resolve(harbor, .{ .theme = theme, .contrast = contrast }, &tokens);
+            try expectEveryFieldWritten(&tokens);
         }
-        break :resolved all;
-    };
-    for (resolved) |by_contrast| {
-        for (by_contrast) |tokens| try expectEveryFieldWritten(&tokens);
     }
+    const resolved_at_comptime = comptime resolved: {
+        var tokens = poisonedTokens();
+        _ = zui_design.resolve(harbor, .{ .theme = .dark, .contrast = 1 }, &tokens);
+        break :resolved tokens;
+    };
+    try expectEveryFieldWritten(&resolved_at_comptime);
 }
 
 test "OKLab round-trips sRGB and keeps a mapped color in gamut" {
@@ -1067,25 +1067,22 @@ fn expectSurfacesInTheOrderOfTheirDepth(colors: std.EnumArray(design.ColorRole, 
     }
 }
 
-test "a design's own page, dim or warm paper, resolves at comptime with every pair meeting its target and its surfaces by depth" {
-    const resolved = comptime resolved: {
-        var all: [2][2][2]Tokens = undefined;
-        for ([_]design.Design{ dim, warm_paper }, &all) |own_page, *by_theme| {
-            for (every_theme, by_theme) |theme, *by_contrast| {
-                for (every_contrast, by_contrast) |contrast, *tokens| {
-                    tokens.* = .{};
-                    _ = zui_design.resolve(own_page, .{ .theme = theme, .contrast = contrast }, tokens);
-                }
-            }
-        }
-        break :resolved all;
-    };
-    for (resolved) |by_theme| {
-        for (every_theme, by_theme) |theme, by_contrast| {
-            for (every_contrast, by_contrast) |contrast, tokens| {
+test "a design's own page, dim or warm paper, resolves with nothing repaired, every pair meeting its target and its surfaces by depth, and at comptime" {
+    for ([_]design.Design{ dim, warm_paper }) |own_page| {
+        for (every_theme) |theme| {
+            for (every_contrast) |contrast| {
+                var tokens: Tokens = .{};
+                const repairs = zui_design.resolve(own_page, .{ .theme = theme, .contrast = contrast }, &tokens);
+                try testing.expect(repairs.isEmpty());
                 try expectEveryPairMeetsItsTarget(&tokens, contrast);
                 try expectSurfacesInTheOrderOfTheirDepth(tokens.colors.get(.idle), theme);
             }
+        }
+    }
+    comptime {
+        for ([_]design.Design{ dim, warm_paper }, every_theme) |own_page, theme| {
+            var tokens: Tokens = .{};
+            _ = zui_design.resolve(own_page, .{ .theme = theme, .contrast = 1 }, &tokens);
         }
     }
 }
@@ -1411,20 +1408,18 @@ test "a chosen color adjustment moves the status hues off its confused axis, or 
 }
 
 test "a chosen color adjustment is adapted for, never fatally, at comptime" {
-    const repaired = comptime repaired: {
-        var count: u32 = 0;
-        for (every_theme) |theme| {
-            for (every_contrast) |contrast_setting| {
-                var tokens: Tokens = .{};
-                count += zui_design.resolve(harbor, .{ .theme = theme, .contrast = contrast_setting, .color_adjustment = .monochrome }, &tokens).kept_count;
-            }
-        }
-        break :repaired count;
+    const repaired_at_comptime = comptime repaired: {
+        var tokens: Tokens = .{};
+        break :repaired zui_design.resolve(harbor, .{ .contrast = 1, .color_adjustment = .monochrome }, &tokens).kept_count;
     };
-    try testing.expect(repaired > 0);
-    var tokens: Tokens = .{};
-    const repairs = zui_design.resolve(harbor, .{ .contrast = 1, .color_adjustment = .monochrome }, &tokens);
-    for (repairs.slice()) |repair| try testing.expectEqual(.color_adjustment, repair.kind);
+    try testing.expect(repaired_at_comptime > 0);
+    for (every_theme) |theme| {
+        for (every_contrast) |contrast_setting| {
+            var tokens: Tokens = .{};
+            const repairs = zui_design.resolve(harbor, .{ .theme = theme, .contrast = contrast_setting, .color_adjustment = .monochrome }, &tokens);
+            for (repairs.slice()) |repair| try testing.expectEqual(.color_adjustment, repair.kind);
+        }
+    }
 }
 
 const StatusBanner = struct {

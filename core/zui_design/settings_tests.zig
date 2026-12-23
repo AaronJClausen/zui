@@ -192,19 +192,22 @@ test "a need that follows the system reads it through its description" {
     try testing.expectEqual(@as(f32, 1), preferences.contrast);
 }
 
+fn resolvedAtDensity(density: design.Density) Tokens {
+    var factors = pier.factors;
+    factors.spacing = zui_design.density_factors.get(density).spacing;
+    var tokens: Tokens = .{};
+    _ = zui_design.resolve(pier, .{ .factors = factors }, &tokens);
+    return tokens;
+}
+
 test "resolve allocates nothing and runs at comptime for a design at every named density" {
-    const resolved = comptime resolved: {
-        var tokens: [3]Tokens = undefined;
-        for (std.enums.values(design.Density), &tokens) |density, *at| {
-            at.* = .{};
-            var factors = pier.factors;
-            factors.spacing = zui_design.density_factors.get(density).spacing;
-            _ = zui_design.resolve(pier, .{ .factors = factors }, at);
-        }
-        break :resolved tokens;
-    };
-    try testing.expectEqual(design.Design.default_spacing.get(.roomy).space, resolved[2].spacing);
-    try testing.expectEqual(zui.CornerShape.chamfer, resolved[0].corner_shapes.get(.control));
+    for (std.enums.values(design.Density)) |density| {
+        const tokens = resolvedAtDensity(density);
+        try testing.expectEqual(design.Design.default_spacing.get(zui_design.density_factors.get(density).spacing).space, tokens.spacing);
+        try testing.expectEqual(zui.CornerShape.chamfer, tokens.corner_shapes.get(.control));
+    }
+    const roomy_at_comptime = comptime resolvedAtDensity(.roomy);
+    try testing.expectEqual(design.Design.default_spacing.get(.roomy).space, roomy_at_comptime.spacing);
 }
 
 const compact_at_comptime: zui_design.Choices = choices: {

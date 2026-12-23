@@ -17,7 +17,7 @@ const limits: zui.Limits = .{
 const Ui = zui.Context(.{ .limits = limits, .Text = Text, .ImageHandle = u32, .features = .{ .semantics = true } });
 const ImagelessUi = zui.Context(.{ .limits = limits, .Text = Text });
 
-fn TokensIn(comptime ContextType: type, comptime preferences: zui_design.Preferences) zui.design.Tokens(ContextType, void) {
+fn TokensIn(comptime ContextType: type, preferences: zui_design.Preferences) zui.design.Tokens(ContextType, void) {
     @setEvalBranchQuota(10_000_000);
     var resolved: zui.design.Tokens(ContextType, void) = .{};
     _ = zui_design.resolve(zui_design.default, preferences, &resolved);
@@ -992,9 +992,9 @@ test "an avatar of every category meets its text's contrast in every scheme" {
             ui.close();
         }
     };
-    inline for (comptime std.enums.values(zui_design.Scheme)) |scheme| {
+    for (std.enums.values(zui_design.Scheme)) |scheme| {
         const theme: zui.Environment.Theme = if (scheme == .light or scheme == .light_high_contrast) .light else .dark;
-        const resolved = comptime TokensIn(Ui, .{ .theme = theme, .contrast = zui_design.contrastDialOf(scheme.environmentContrast()) });
+        const resolved = TokensIn(Ui, .{ .theme = theme, .contrast = zui_design.contrastDialOf(scheme.environmentContrast()) });
         var shown: Everyone = .{ .widgets = .{ .skin = .{ .tokens = &resolved } } };
         var fixture: Fixture(Ui) = .{};
         try fixture.init();

@@ -52,25 +52,17 @@ test "a design of an accent alone, at twelve hues and three chromas, resolves wi
     }
 }
 
-fn expectResolvesAtComptime(comptime hue: f32) void {
+// A comptime resolve costs the build about half a second, so every other hue
+// and chroma of a scheme is left to the run-time test above, which fails on
+// every repair a comptime resolve would fail on.
+test "a design of an accent alone resolves at comptime in every scheme" {
     comptime {
         @setEvalBranchQuota(100_000_000);
-        for (three_chromas) |chroma| {
-            for (every_theme) |theme| {
-                for ([_]f32{ 0, 1 }) |contrast_dial| {
-                    var tokens: Tokens = .{};
-                    _ = zui_design.resolve(accentAlone(hue, chroma), .{ .theme = theme, .contrast = contrast_dial }, &tokens);
-                }
-            }
+        for (std.enums.values(zui_design.Scheme), [_]f32{ 30, 150, 270, 90 }, [_]f32{ 0.05, 0.13, 0.22, 0.13 }) |scheme, hue, chroma| {
+            var tokens: Tokens = .{};
+            _ = zui_design.resolve(accentAlone(hue, chroma), .{ .theme = scheme.side(), .contrast = scheme.dialed().contrast }, &tokens);
         }
     }
-}
-
-// A comptime resolve costs the build about a third of a second, so the
-// other hues are left to the run-time test above, which fails on every
-// repair a comptime resolve would fail on.
-test "a design of an accent alone, at three hues and three chromas, resolves at comptime in every scheme" {
-    inline for ([_]f32{ 30, 150, 270 }) |hue| expectResolvesAtComptime(hue);
 }
 
 test "a neutral left out is the accent's hue at a twentieth of its chroma, and the pages and their neutral roles take it" {

@@ -4,8 +4,9 @@ const checks = @import("design_checks.zig");
 
 const language = zui_themes.breeze;
 
-test "Breeze resolves at comptime in every scheme and density with nothing repaired" {
-    try std.testing.expectEqual(0, checks.repairsAtComptime(language));
+test "Breeze resolves in every scheme and density with nothing repaired, and at comptime as at run time" {
+    try checks.expectNothingRepaired(language);
+    try checks.expectTheSameAtComptime(language);
 }
 
 test "Breeze meets every contrast target, keeps the default's rules, and follows the system's accent" {

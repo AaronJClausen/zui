@@ -8,8 +8,9 @@ const testing = std.testing;
 const design = zui.design;
 const language = zui_themes.futuristic;
 
-test "Futuristic resolves at comptime in every scheme and density with nothing repaired" {
-    try testing.expectEqual(0, checks.repairsAtComptime(language));
+test "Futuristic resolves in every scheme and density with nothing repaired, and at comptime as at run time" {
+    try checks.expectNothingRepaired(language);
+    try checks.expectTheSameAtComptime(language);
 }
 const zui_color = @import("zui_color");
 

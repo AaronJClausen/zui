@@ -24,7 +24,7 @@ const Ui = zui.Context(.{
 const Widgets = zui_widgets.Widgets(Ui, zui_widgets.DesignSkin(Ui));
 const Driver = zui_testing.Driver(Ui);
 
-fn TokensIn(comptime ContextType: type, comptime preferences: zui_design.Preferences) zui.design.Tokens(ContextType, void) {
+fn TokensIn(comptime ContextType: type, preferences: zui_design.Preferences) zui.design.Tokens(ContextType, void) {
     @setEvalBranchQuota(10_000_000);
     var tokens: zui.design.Tokens(ContextType, void) = .{};
     _ = zui_design.resolve(zui_design.default, preferences, &tokens);
@@ -1116,10 +1116,10 @@ test "every widget in the design skin meets its contrast and target floor in eve
             ui.close();
         }
     };
-    inline for (comptime std.enums.values(zui_design.Scheme)) |scheme| {
-        inline for (comptime std.enums.values(zui.design.Density)) |density| {
+    for (std.enums.values(zui_design.Scheme)) |scheme| {
+        for (std.enums.values(zui.design.Density)) |density| {
             const theme: zui.Environment.Theme = if (scheme == .light or scheme == .light_high_contrast) .light else .dark;
-            const tokens = comptime TokensIn(Ui, (zui_design.Axes{ .theme = theme, .contrast = scheme.environmentContrast(), .spacing = density }).preferences(zui_design.default.factors, .{}));
+            const tokens = TokensIn(Ui, (zui_design.Axes{ .theme = theme, .contrast = scheme.environmentContrast(), .spacing = density }).preferences(zui_design.default.factors, .{}));
             var fixture: Fixture = .{};
             try fixture.init();
             defer fixture.deinit();
@@ -1295,9 +1295,9 @@ test "the design skin's focus ring stands apart from every focused control, fill
     };
     const focused_controls = [_]zui.Id{ SkinnedForm.ids.expanded, SkinnedForm.ids.button } ++ SkinnedForm.ids.variants ++
         [_]zui.Id{ SkinnedForm.ids.checked, SkinnedForm.ids.unchecked, SkinnedForm.ids.slider, SkinnedForm.ids.dropdown };
-    inline for (comptime std.enums.values(zui_design.Scheme)) |scheme| {
+    for (std.enums.values(zui_design.Scheme)) |scheme| {
         const theme: zui.Environment.Theme = if (scheme == .light or scheme == .light_high_contrast) .light else .dark;
-        const tokens = comptime TokensIn(Ui, .{ .theme = theme, .contrast = zui_design.contrastDialOf(scheme.environmentContrast()) });
+        const tokens = TokensIn(Ui, .{ .theme = theme, .contrast = zui_design.contrastDialOf(scheme.environmentContrast()) });
         const ring_color = tokens.colors.get(.focused).get(.focus);
         var fixture: Fixture = .{};
         try fixture.init();

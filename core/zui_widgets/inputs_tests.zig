@@ -2357,8 +2357,7 @@ test "a slider's ticks scroll out of sight with the slider, never over what is a
 const ShapedUi = zui.Context(.{ .limits = limits, .Text = Text, .corner_shapes = .initFull() });
 const ShapedWidgets = zui_widgets.Widgets(ShapedUi, zui_widgets.DesignSkin(ShapedUi));
 
-fn shapedTokens(comptime corner_shape: zui.CornerShape) zui.design.Tokens(ShapedUi, void) {
-    @setEvalBranchQuota(10_000_000);
+fn shapedTokens(corner_shape: zui.CornerShape) zui.design.Tokens(ShapedUi, void) {
     var design = zui_design.default;
     design.factors.corner_shape = corner_shape;
     var resolved: zui.design.Tokens(ShapedUi, void) = .{};
@@ -2378,8 +2377,8 @@ const ShapedSteps = struct {
 };
 
 test "a slider's ticks take the indicator's full corners, drawn round whether the shape is continuous or round" {
-    inline for (.{ zui.CornerShape.continuous, zui.CornerShape.round }) |corner_shape| {
-        const shaped_tokens = comptime shapedTokens(corner_shape);
+    for ([_]zui.CornerShape{ .continuous, .round }) |corner_shape| {
+        const shaped_tokens = shapedTokens(corner_shape);
         var fixture: Fixture(ShapedUi) = .{};
         try fixture.init();
         defer fixture.deinit();

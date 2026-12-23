@@ -8,8 +8,9 @@ const testing = std.testing;
 const design = zui.design;
 const language = zui_themes.fun;
 
-test "Fun resolves at comptime in every scheme and density with nothing repaired" {
-    try testing.expectEqual(0, checks.repairsAtComptime(language));
+test "Fun resolves in every scheme and density with nothing repaired, and at comptime as at run time" {
+    try checks.expectNothingRepaired(language);
+    try checks.expectTheSameAtComptime(language);
 }
 
 test "Fun meets every contrast target in every scheme, density and color adjustment, keeps the default's rules, and follows the system's accent" {

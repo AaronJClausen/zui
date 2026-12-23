@@ -102,12 +102,15 @@ const clashing_pins = pins: {
 
 test "a design with every surface and fill pinned unchecked to clashing colors resolves to exactly those colors, in every state" {
     const clashing = comptime pinned(&clashing_pins);
-    inline for (.{ zui.Environment.Theme.light, .dark }) |theme| {
-        const tokens = comptime resolved: {
-            var resolved: Tokens = .{};
-            _ = zui_design.resolve(clashing, .{ .theme = theme }, &resolved);
-            break :resolved resolved;
-        };
+    const dark_at_comptime = comptime resolved: {
+        var resolved: Tokens = .{};
+        _ = zui_design.resolve(clashing, .{ .theme = .dark }, &resolved);
+        break :resolved resolved;
+    };
+    for ([_]zui.Environment.Theme{ .light, .dark }) |theme| {
+        var tokens: Tokens = .{};
+        _ = zui_design.resolve(clashing, .{ .theme = theme }, &tokens);
+        if (theme == .dark) try testing.expectEqual(dark_at_comptime.colors, tokens.colors);
         for (clashing_pins) |pin| {
             const role = std.meta.stringToEnum(design.ColorRole, pin.role).?;
             for (every_state) |state| try testing.expectEqual(pin.light.?.color(), tokens.colors.get(state).get(role));
@@ -154,11 +157,8 @@ test "an extra role that is pinned draws its own color, and the extra role it pa
     try testing.expect(!std.meta.eql(brand, tokens.extra_colors.get(.hovered).get(.brand)));
     for (repairs.slice()) |repair| try testing.expect(repair.kind == .contrast);
 
-    const unpinned = comptime resolved: {
-        var resolved: design.Tokens(Ui, Roles) = .{};
-        _ = zui_design.resolve(zui_design.default, .{}, &resolved);
-        break :resolved resolved;
-    };
+    var unpinned: design.Tokens(Ui, Roles) = .{};
+    _ = zui_design.resolve(zui_design.default, .{}, &unpinned);
     try testing.expectEqual(unpinned.colors, tokens.colors);
     try testing.expectEqual(unpinned.extra_colors.get(.idle).get(.chart_line), idle.get(.chart_line));
     try testing.expectEqual(unpinned.extra_colors.get(.hovered).get(.panel), tokens.extra_colors.get(.hovered).get(.panel));

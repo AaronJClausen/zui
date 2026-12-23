@@ -17,7 +17,7 @@ const limits: zui.Limits = .{
 const Ui = zui.Context(.{ .limits = limits, .Text = Text, .features = .{ .semantics = true }, .commands = .initOne(.shadow) });
 const DrawingUi = zui.Context(.{ .limits = limits, .Text = Text, .commands = .initMany(&.{ .gradient, .transform, .shadow }) });
 
-fn TokensIn(comptime ContextType: type, comptime preferences: zui_design.Preferences) zui.design.Tokens(ContextType, void) {
+fn TokensIn(comptime ContextType: type, preferences: zui_design.Preferences) zui.design.Tokens(ContextType, void) {
     @setEvalBranchQuota(10_000_000);
     var resolved: zui.design.Tokens(ContextType, void) = .{};
     _ = zui_design.resolve(zui_design.default, preferences, &resolved);
@@ -1052,7 +1052,7 @@ const nearest_translucent_white: f32 = 3;
 test "on the window's material a card composites over the page to its own surface, or its nearest" {
     inline for (.{ Ui, ExtendedUi }) |Context| {
         inline for (.{ zui.Environment.Theme.light, zui.Environment.Theme.dark }) |theme| {
-            const themed = comptime TokensIn(Context, .{ .theme = theme });
+            const themed = TokensIn(Context, .{ .theme = theme });
             const opaque_skin: zui_widgets.DesignSkin(Context) = .{ .tokens = &themed };
             const material_skin: zui_widgets.DesignSkin(Context) = .{ .tokens = &themed, .on_window_material = true };
             const colors = themed.colors.getPtrConst(.idle);
