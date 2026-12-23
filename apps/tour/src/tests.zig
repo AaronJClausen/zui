@@ -28,6 +28,7 @@ test {
     _ = @import("about_tests.zig");
     _ = @import("pseudo_states_tests.zig");
     _ = @import("corners_tests.zig");
+    _ = @import("misplacement_tests.zig");
 }
 
 const testing = std.testing;
@@ -81,6 +82,7 @@ pub fn Harness(comptime kit: type) type {
         ui: Ui = undefined,
         tour: *tour.Tour(kit) = undefined,
         frame_number: u64 = 0,
+        scale: f32 = 1,
 
         pub fn init(harness: *Self) !void {
             try harness.text.init();
@@ -110,7 +112,7 @@ pub fn Harness(comptime kit: type) type {
                 events[event_count] = .{ .environment = change };
                 event_count += 1;
             }
-            const params: zui.FrameParams = .{ .now = .fromNanoseconds(harness.frame_number * std.time.ns_per_s / 60), .viewport = viewport };
+            const params: zui.FrameParams = .{ .now = .fromNanoseconds(harness.frame_number * std.time.ns_per_s / 60), .viewport = viewport, .scale = @splat(harness.scale) };
             harness.ui.beginFrame(&.{ .params = params, .events = events[0..event_count] }, &harness.tour.sources);
             harness.tour.declare(&harness.ui);
             const result = harness.ui.endFrame();

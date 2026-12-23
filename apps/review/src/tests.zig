@@ -2,6 +2,7 @@ const std = @import("std");
 const builtin = @import("builtin");
 const zui = @import("zui");
 const zui_design = @import("zui_design");
+const zui_glyphs = @import("zui_glyphs");
 const zui_review = @import("zui_review");
 const zui_testing = @import("zui_testing");
 const zui_themes = @import("zui_themes");
@@ -241,6 +242,110 @@ fn GlanceAudit(comptime Catalogued: type) type {
             try testing.expectEqual(0, examination.missingIcons());
         }
     };
+}
+
+const MisplacementsAtGlance = struct {
+    const Catalogued = zui_review.Catalog(zui_review.widget_components, .glance);
+    const Kinds = std.EnumSet(zui_testing.MisplacementKind);
+
+    /// At every scale together; lower a count when its component has fewer.
+    const recorded = [_]struct { []const u8, zui_testing.MisplacementCounts }{
+        .{ "zui_widgets_data.previews.Calendar", .{ .centering = 49, .ink = 132 } },
+        .{ "zui_widgets_data.previews.Clock", .{ .centering = 8, .floating_centering = 148, .ink = 36 } },
+        .{ "zui_widgets_data.previews.ColorPicker", .{ .centering = 18 } },
+        .{ "zui_widgets_data.previews.CommandPalette", .{ .inset = 11, .centering = 31, .floating_centering = 7, .gap = 1, .ink = 11 } },
+        .{ "zui_widgets_data.previews.DatePicker", .{ .centering = 7 } },
+        .{ "zui_widgets_data.previews.DropZone", .{ .centering = 6 } },
+        .{ "zui_widgets_data.previews.PropertyGrid", .{ .centering = 77, .floating_centering = 7 } },
+        .{ "zui_widgets_data.previews.Table", .{ .centering = 176, .gap = 10 } },
+        .{ "zui_widgets_data.previews.TimePicker", .{ .centering = 35 } },
+        .{ "zui_widgets_data.previews.Toolbar", .{ .centering = 34 } },
+        .{ "zui_widgets_data.previews.Tree", .{ .centering = 5 } },
+        .{ "zui_widgets.previews.AsyncImage", .{ .centering = 2, .ink = 4 } },
+        .{ "zui_widgets.previews.Avatar", .{ .centering = 6, .ink = 14 } },
+        .{ "zui_widgets.previews.AvatarStack", .{ .centering = 13, .ink = 23 } },
+        .{ "zui_widgets.previews.Badge", .{ .inset = 1, .ink = 14 } },
+        .{ "zui_widgets.previews.Banner", .{ .inset = 2, .centering = 11 } },
+        .{ "zui_widgets.previews.Button", .{ .centering = 17, .ink = 30 } },
+        .{ "zui_widgets.previews.Checkbox", .{ .centering = 5 } },
+        .{ "zui_widgets.previews.Chip", .{ .centering = 8, .ink = 6 } },
+        .{ "zui_widgets.previews.Dialog", .{ .inset = 4, .floating_centering = 7, .ink = 33 } },
+        .{ "zui_widgets.previews.Divider", .{ .gap = 10 } },
+        .{ "zui_widgets.previews.Dropdown", .{ .centering = 14 } },
+        .{ "zui_widgets.previews.EmptyState", .{ .centering = 2, .ink = 11 } },
+        .{ "zui_widgets.previews.IconButton", .{ .centering = 5, .ink = 15 } },
+        .{ "zui_widgets.previews.LabeledRow", .{ .floating_centering = 13 } },
+        .{ "zui_widgets.previews.Menu", .{ .inset = 1, .centering = 9, .ink = 8 } },
+        .{ "zui_widgets.previews.NavigationList", .{ .centering = 15, .ink = 1 } },
+        .{ "zui_widgets.previews.NumberStepper", .{ .centering = 26 } },
+        .{ "zui_widgets.previews.Popover", .{ .centering = 7, .ink = 18 } },
+        .{ "zui_widgets.previews.SearchField", .{ .centering = 18, .ink = 8 } },
+        .{ "zui_widgets.previews.Segmented", .{ .centering = 12 } },
+        .{ "zui_widgets.previews.Slider", .{ .floating_centering = 3 } },
+        .{ "zui_widgets.previews.Tabs", .{ .centering = 9 } },
+        .{ "zui_widgets.previews.TextField", .{ .centering = 19, .gap = 2, .ink = 4 } },
+        .{ "zui_widgets.previews.Toasts", .{ .inset = 15, .centering = 22 } },
+        .{ "zui_widgets.previews.Toggle", .{ .floating_centering = 7 } },
+        .{ "zui_widgets.previews.Tooltip", .{ .centering = 9, .ink = 16 } },
+        .{ "zui_widgets_views.previews.CodeView", .{ .centering = 1, .ink = 10 } },
+        .{ "zui_widgets_views.previews.Sparkline", .{ .gap = 70 } },
+    };
+
+    fn recordedFor(component: []const u8) zui_testing.MisplacementCounts {
+        for (recorded) |entry| if (std.mem.eql(u8, entry[0], component)) return entry[1];
+        return .{};
+    }
+
+    const Finder = struct {
+        ink: zui_testing.GlyphInk(zui_glyphs),
+        scale: f32,
+        printed: Kinds,
+        counts: zui_testing.MisplacementCounts = .{},
+        failure: ?std.mem.Allocator.Error = null,
+
+        pub fn paint(finder: *Finder, index: usize, frame: anytype) void {
+            const found = zui_testing.findMisplacements(testing.allocator, frame, &.{}, finder.ink) catch |failure| {
+                finder.failure = failure;
+                return;
+            };
+            defer testing.allocator.free(found);
+            zui_testing.countMisplacements(&finder.counts, found);
+            const permutation = Catalogued.permutation(index);
+            for (found) |misplacement| {
+                if (finder.printed.contains(misplacement.kind)) std.debug.print("{s} preview {d}, permutation {d}, at {d}: {f}\n", .{ Catalogued.componentName(Catalogued.componentOf(index)), permutation.preview, index, finder.scale, misplacement });
+            }
+        }
+    };
+
+    fn countOf(component: usize, printed: Kinds) !zui_testing.MisplacementCounts {
+        const examination = try testing.allocator.create(zui_review.Examination(Catalogued, zui_truetype.Text));
+        defer testing.allocator.destroy(examination);
+        var finding_room: [16]zui_review.StoredFinding = undefined;
+        try examination.init(testing.allocator, io, &finding_room);
+        defer examination.deinit(testing.allocator);
+        var finder: Finder = .{ .ink = .{ .fonts = examination.text.glyphFonts() }, .scale = 1, .printed = printed };
+        for (zui_testing.reference_scales) |scale| {
+            examination.scale = scale;
+            finder.scale = scale;
+            examination.examineRange(zui_design.default, Catalogued.starts[component], Catalogued.starts[component + 1], &finder);
+        }
+        if (finder.failure) |failure| return failure;
+        return finder.counts;
+    }
+
+    fn expectNoMoreThanRecorded(_: void, component: usize) !void {
+        const name = Catalogued.componentName(component);
+        const counts = try countOf(component, .initEmpty());
+        const risen = zui_testing.risenMisplacements(counts, recordedFor(name));
+        if (risen.count() == 0) return;
+        _ = try countOf(component, risen);
+        std.debug.print("{s} counts {any}, recorded {any}\n", .{ name, counts, recordedFor(name) });
+        return error.MoreMisplaced;
+    }
+};
+
+test "no component's glance permutations draw more parts designed equal a device pixel apart than recorded, at scales 1 to 2" {
+    try zui_testing.expectEach(io, MisplacementsAtGlance.Catalogued.component_count, {}, MisplacementsAtGlance.expectNoMoreThanRecorded);
 }
 
 test "verdicts past the room are left out and counted, and a long remark is cut at a character" {

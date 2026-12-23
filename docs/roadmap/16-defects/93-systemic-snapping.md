@@ -26,6 +26,126 @@ once, for every part.
   label is centered by its line box, not its ink
   (`11-polish:77-alignment-pass`).
 
+**What the sweep found.** `zui_testing.findMisplacements`, run over the
+tour's 14 screens at 1440×900 (`apps/tour/src/misplacement_tests.zig`)
+and every component's `glance` permutations
+(`apps/review/src/tests.zig`) in the default design. It measures what is
+drawn: the bounds of the frame's commands. `frame.inspect` gives the
+layout's unrounded rectangles, which say what was meant to be equal.
+
+| App | Kind | 1 | 1.25 | 1.5 | 2 | All |
+|---|---|---|---|---|---|---|
+| tour | inset | 0 | 180 | 13 | 5 | 198 |
+| tour | centering | 41 | 118 | 18 | 16 | 193 |
+| tour | floating centering | 14 | 14 | 0 | 0 | 28 |
+| tour | gap | 0 | 43 | 24 | 0 | 67 |
+| tour | size | 0 | 0 | 0 | 0 | 0 |
+| tour | edge | 0 | 2 | 0 | 0 | 2 |
+| tour | ink | 4 | 27 | 21 | 11 | 63 |
+| review | inset | 2 | 20 | 12 | 0 | 34 |
+| review | centering | 32 | 401 | 242 | 1 | 676 |
+| review | floating centering | 66 | 33 | 16 | 77 | 192 |
+| review | gap | 0 | 46 | 47 | 0 | 93 |
+| review | size | 0 | 0 | 0 | 0 | 0 |
+| review | edge | 0 | 0 | 0 | 0 | 0 |
+| review | ink | 60 | 97 | 110 | 127 | 394 |
+
+A part on every screen counts on each: the tour's 551 are 276 once each,
+and the navigation rail alone is 11 insets a screen at 1.25. The causes
+were told apart by rounding each finding's edges again, alone, and
+comparing that with what was drawn. Of the 1483 findings that are not
+ink:
+
+- **The odd pixel falls on either side: 975** (tour 187, review 788). A
+  centered part leaves an odd number of pixels, its origin lands on half
+  a pixel, and `@round` takes it up or down by where its parent happens
+  to be. The title bar's 36-unit controls in its 48 units, at 1.25:
+  placed 7.5 and 7.5, drawn 8 and 7. From `snap` and `snapElement`. Of
+  all the centered parts that leave an odd pixel, some 1700 have it
+  before them and 1200 after, so neither side is today's rule; the query
+  asks for it after, as `placedAlong` puts it for a floating part, and
+  allows either side in a mirrored row.
+- **Equal insets on half a pixel: 188** (172, 16). Both edges round the
+  same way, right or down, so one inset grows and the other shrinks,
+  though the content could stretch to hold them equal. The rail's rows,
+  at 1.25: 22 units declared, placed 27.5 and 27.5, drawn 28 and 27.
+  From `snap` and `snapElement`.
+- **A fixed length keeps its size and its neighbours do not know: 165**
+  (76, 89). Its start is rounded and its rounded size added, so its far
+  edge is not where that edge rounds alone, which is where its child,
+  sibling or parent draws. The tick box of 17 in a row of 36, at 1.25:
+  placed 11.875 and 11.875, drawn 11 and 13. The 46-unit controls, 57.5
+  pixels, are most of the review's. The same cause makes neighbours
+  without a gap overlap by a pixel (the table's rows, the map's vessel
+  markers) and both `edge` findings. From `snapElement`'s
+  `@select(f32, sized, …)`.
+- **Equal gaps on a fraction of a pixel: 125** (53, 72). Each gap is
+  what its two rounded edges leave. The dashboard's tide windows, gap 1
+  at 1.25: placed 1.25, drawn 1 and 2. From `snap` and `snapElement`.
+- **A floating part is placed in a box its parent is not drawn at: 30**
+  (0, 30), the farthest off. `placedAlong` works the parent's own place
+  out from *its* fixed parent and floors, while `snapElement` draws that
+  parent, which does not float, by rounding its origin. The toggle's
+  thumb of 20 in a track of 24 in a control of 28, at 1.25: placed 2.5
+  and 2.5, drawn 1 above and 4 below. Also the slider's thumb, and both
+  in the property grid. From `snapInFixedParent`.
+
+Of the 457 ink findings, measured again at 16 times the size, where
+rounding hardly shows:
+
+- **The glyphs' own shape: 244** (9, 235). The ink is over a pixel
+  lopsided before any rounding: side bearings ("12" in a calendar's day,
+  "Book" in a button), and icons and signs drawn off the middle of their
+  em. The empty state's icon, at 1: placed 24 and 24, ink 25 and 28; at
+  2, 49 and 56.
+- **Rounding: 166** (46, 120), where the shape is within half a pixel of
+  even. "Submit request" at 1.25: line box placed 7.5 and 7.5, its
+  capitals 16.2 below the button's top and 18 above its bottom. From the
+  line box's rounding in `emitText`, the baseline's in
+  `RunMetrics.baselineIn`, each pen's in `glyphPositionOf` and the whole
+  pixel size of `rasterPixelSize`; how the 166 divide among these four
+  is not measured.
+- **Both together: 47** (8, 39).
+
+*What the query does not count, or counts with care.* A faintly covered
+edge pixel once counted as a whole pixel of ink; ink edges now follow
+their coverage. A label is measured down from its capitals' top to its
+baseline, so a descender is no finding. An odd pixel beside a part that
+cannot stretch, a fixed length or a text in a box that fits it, is
+allowed after it, since no placing removes it. Two thirds of the
+findings that are not ink (976 of 1483) have a text's line box as the
+part: the layout does place it a pixel off, but the eye sees only its
+ink. The 244 of the glyphs' own shape are true of what is drawn and not
+the layout's to mend. Undrawn edges, paths, charts and wrapped rows'
+insets are not judged.
+
+**For the rule in the layout.** Placing children in device pixels from
+the parent's snapped box, in `placeChildren`, `placeLines` and
+`placeFloating`, would mend all five layout causes, provided that it
+rounds an inset or a gap once and uses it on both sides, gives a
+stretching child what is left between two rounded insets, puts the odd
+pixel after centered content, starts a sibling from its neighbour's
+drawn end, and gives emission the same box a floating child was placed
+in. It must also reach a box fitted to its content: a fitted size
+rounded apart from its content's and padding's pixels leaves an odd
+pixel, which the query allows after the content but not before it. It
+would not mend ink. A line box on whole pixels steadies the baseline,
+but `baselineIn` still rounds the line box's half leftover, each pen
+still rounds, and a glyph's own shape stays; those are
+`11-polish:77-alignment-pass`'s, and the counts for `ink` should fall
+without reaching zero. Nor would it change what rounds itself:
+
+- `Ui.pixelsPerUnit()` has one caller in a widget, `wholeSteps`
+  (`core/zui_widgets/zui_widgets.zig:7921`), used by the scrollbar for
+  its thumb's insets (`:5054`, `:5055`) and thickness (`:5094`). It
+  repeats what the rule would do, and can go once the rule is in.
+- Three widgets round a share to whole units, not pixels: the checkbox's
+  mark (`:1112`), a separator in a groove (`:5616`) and a skeleton's
+  line (`:7254`). They are lengths, which the rule rounds again.
+- Emission's own `wholeSteps` and `lineWidthInWholeSteps` (rings,
+  dividers, shadows) and `contentOrigin` (paths) round lengths and
+  origins apart from an element's box, and none of them is judged here.
+
 **Plan.**
 
 - **Find where it goes wrong, systemically.** A `zui_testing` sweep over
@@ -63,4 +183,9 @@ once, for every part.
 
 **Spec.** §8, §13.
 
-**Status.** Not started.
+**Status.** In progress. The sweep is done, and nothing it found is
+changed: 1483 misplacements by layout and 457 of ink, at the four scales
+over both apps. Each screen's and component's counts are recorded in the
+two tests, which fail when one rises and name what is misplaced; they
+take 0.5 s and 1 s in Debug. Next is the rule in the layout, which
+lowers every recorded count but `ink`'s to zero.

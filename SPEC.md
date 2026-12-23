@@ -9004,6 +9004,12 @@ changed from its default.
   `Ui` of its own, and fails with the lowest failing index's error once
   all have run. A check of every screen in every design is split with
   it.
+- **`findMisplacements(gpa, frame, nodes, ink)`** lists where parts the
+  layouts make equal differ by a device pixel or more as drawn: the
+  insets of content that fills a box padded alike, centered and floating
+  content, the gaps of a row, siblings of one fixed size, and edges at
+  one coordinate. `ink`, such as `GlyphInk(zui_glyphs)`, adds each lone
+  text whose ink a whole pixel's move would center better in its box.
 - **Conformance suites**, which every implementation runs in CI. Each
   takes a harness that does what only the implementation can: make a
   drawing target and read it back, make the OS report an event, or

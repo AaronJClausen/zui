@@ -112,10 +112,12 @@ pub fn Examination(comptime Reviewed: type, comptime FontSystem: type) type {
         finding_room: []StoredFinding,
         findings_kept: u32,
         findings_dropped: u32,
+        /// Device pixels per layout unit.
+        scale: f32,
 
         /// `finding_room` outlives the examination.
         pub fn init(examination: *Self, gpa: std.mem.Allocator, io: std.Io, finding_room: []StoredFinding) !void {
-            examination.* = .{ .text = .{}, .ui = undefined, .tokens = .{}, .results = @splat(.{}), .finding_room = finding_room, .findings_kept = 0, .findings_dropped = 0 };
+            examination.* = .{ .text = .{}, .ui = undefined, .tokens = .{}, .results = @splat(.{}), .finding_room = finding_room, .findings_kept = 0, .findings_dropped = 0, .scale = 1 };
             try examination.text.init();
             errdefer examination.text.deinit();
             examination.ui = try .init(gpa, io, &examination.text);
@@ -200,7 +202,7 @@ pub fn Examination(comptime Reviewed: type, comptime FontSystem: type) type {
 
         /// The caller releases the frame.
         fn settledFrame(examination: *Self, index: usize) *const Ui.Frame {
-            const params: zui.FrameParams = .{ .now = .zero, .viewport = catalog_file.stage_size };
+            const params: zui.FrameParams = .{ .now = .zero, .viewport = catalog_file.stage_size, .scale = @splat(examination.scale) };
             for (0..clearing_frames) |_| {
                 examination.ui.beginFrame(&.{ .params = params });
                 examination.ui.release(examination.ui.endFrame());

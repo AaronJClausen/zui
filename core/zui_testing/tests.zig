@@ -1018,3 +1018,264 @@ test "a counting allocator counts each allocation, resize and remap, and the byt
     gpa.free(bytes);
     try testing.expectEqual(3, counting.allocations);
 }
+
+/// Draws its parts where a test puts them, so what the query finds does not
+/// depend on how the engine rounds.
+const Placed = struct {
+    const Ui = zui.Context(.{ .Text = zui_testing.FixedMetricsText(u16), .limits = .{ .max_elements = 32, .max_render_commands = 64 } });
+    const scale = 1.25;
+
+    text: zui_testing.FixedMetricsText(u16) = .{},
+    ui: Ui = undefined,
+    frame: *const Ui.Frame = undefined,
+
+    fn init(placed: *Placed, comptime declare: fn (*Ui) void) !void {
+        placed.* = .{};
+        placed.ui = try .init(testing.allocator, testing.io, &placed.text);
+        placed.ui.beginFrame(&.{ .params = .{ .now = .zero, .viewport = .{ 400, 400 }, .scale = @splat(scale) } });
+        declare(&placed.ui);
+        placed.frame = placed.ui.endFrame();
+    }
+
+    fn deinit(placed: *Placed) void {
+        placed.ui.release(placed.frame);
+        placed.ui.deinit(testing.allocator);
+    }
+
+    fn draw(placed: *Placed, id: zui.Id, axis: zui.Axis, start: f32, end: f32) void {
+        for (@constCast(placed.frame).render_commands[0..placed.frame.command_count]) |*command| {
+            if (command.id != id.hash) continue;
+            const bounds = &command.bounds;
+            const origin, const length = if (axis == .x) .{ &bounds.x, &bounds.width } else .{ &bounds.y, &bounds.height };
+            origin.* = start / scale;
+            length.* = (end - start) / scale;
+        }
+    }
+
+    fn expectFound(placed: *Placed, ink: anytype, expected: zui_testing.MisplacementCounts) !void {
+        const found = try zui_testing.findMisplacements(testing.allocator, placed.frame, &.{}, ink);
+        defer testing.allocator.free(found);
+        var counts: zui_testing.MisplacementCounts = .{};
+        zui_testing.countMisplacements(&counts, found);
+        try testing.expectEqual(expected, counts);
+    }
+
+    fn box(ui: *Ui, id: zui.Id, layout: zui.Layout) void {
+        ui.box(.{ .id = id, .layout = layout, .decoration = .{ .background = .black } });
+    }
+
+    fn openBox(ui: *Ui, id: zui.Id, layout: zui.Layout) void {
+        ui.open(.{ .id = id, .layout = layout, .decoration = .{ .background = .white } });
+    }
+
+    fn fixed(width: f32, height: f32) zui.Sizing2 {
+        return .{ .width = .fixed(width), .height = .fixed(height) };
+    }
+};
+
+test "content filling a box padded alike is misplaced when its insets differ by a pixel, through an undrawn part too" {
+    const Scene = struct {
+        fn declare(ui: *Placed.Ui) void {
+            Placed.openBox(ui, .of("outer"), .{ .sizing = Placed.fixed(40, 40), .padding = .all(4) });
+            ui.open(.{ .layout = .{ .sizing = .{ .width = .grow, .height = .grow }, .padding = .all(4) } });
+            Placed.box(ui, .of("inner"), .{ .sizing = .{ .width = .grow, .height = .grow } });
+            ui.close();
+            ui.close();
+        }
+    };
+    var placed: Placed = undefined;
+    try placed.init(Scene.declare);
+    defer placed.deinit();
+    placed.draw(.of("inner"), .x, 10, 40);
+    try placed.expectFound({}, .{});
+    placed.draw(.of("inner"), .x, 10, 39);
+    try placed.expectFound({}, .{ .inset = 1 });
+    placed.draw(.of("inner"), .x, 11, 40);
+    placed.draw(.of("inner"), .y, 11, 41);
+    try placed.expectFound({}, .{ .inset = 2 });
+}
+
+test "a centered child is misplaced past the odd pixel it leaves after it" {
+    const Scene = struct {
+        fn declare(ui: *Placed.Ui) void {
+            Placed.openBox(ui, .of("outer"), .{ .sizing = Placed.fixed(40, 40), .child_alignment = .{ .x = .center, .y = .center } });
+            Placed.box(ui, .of("inner"), .{ .sizing = Placed.fixed(28, 24) });
+            ui.close();
+        }
+    };
+    var placed: Placed = undefined;
+    try placed.init(Scene.declare);
+    defer placed.deinit();
+    placed.draw(.of("inner"), .x, 7, 42);
+    placed.draw(.of("inner"), .y, 10, 40);
+    try placed.expectFound({}, .{});
+    placed.draw(.of("inner"), .x, 8, 43);
+    try placed.expectFound({}, .{ .centering = 1 });
+    placed.draw(.of("inner"), .y, 11, 41);
+    try placed.expectFound({}, .{ .centering = 2 });
+}
+
+test "a mirrored row may leave the odd pixel on either side" {
+    const Scene = struct {
+        fn declare(ui: *Placed.Ui) void {
+            Placed.openBox(ui, .of("outer"), .{ .sizing = Placed.fixed(40, 40), .child_alignment = .{ .x = .center }, .mirrored = .yes });
+            Placed.box(ui, .of("inner"), .{ .sizing = Placed.fixed(28, 24) });
+            ui.close();
+        }
+    };
+    var placed: Placed = undefined;
+    try placed.init(Scene.declare);
+    defer placed.deinit();
+    placed.draw(.of("inner"), .x, 7, 42);
+    try placed.expectFound({}, .{});
+    placed.draw(.of("inner"), .x, 8, 43);
+    try placed.expectFound({}, .{});
+    placed.draw(.of("inner"), .x, 9, 44);
+    try placed.expectFound({}, .{ .centering = 1 });
+}
+
+test "a floating child centered by its anchor is misplaced off the middle, and one that is offset is not judged" {
+    const Scene = struct {
+        fn declare(ui: *Placed.Ui) void {
+            Placed.openBox(ui, .of("outer"), .{ .sizing = Placed.fixed(40, 40) });
+            ui.box(.{
+                .id = .of("thumb"),
+                .floating = .{ .anchor = .center_left, .attach_point = .center_left, .offset = .{ 4, 0 } },
+                .layout = .{ .sizing = Placed.fixed(24, 24) },
+                .decoration = .{ .background = .black },
+            });
+            ui.close();
+        }
+    };
+    var placed: Placed = undefined;
+    try placed.init(Scene.declare);
+    defer placed.deinit();
+    placed.draw(.of("thumb"), .x, 5, 35);
+    placed.draw(.of("thumb"), .y, 10, 40);
+    try placed.expectFound({}, .{});
+    placed.draw(.of("thumb"), .x, 7, 37);
+    placed.draw(.of("thumb"), .y, 9, 39);
+    try placed.expectFound({}, .{ .floating_centering = 1 });
+}
+
+test "gaps of one row are misplaced when they differ, and neighbours without a gap when they do not meet" {
+    const Scene = struct {
+        fn declare(ui: *Placed.Ui) void {
+            ui.open(.{ .layout = .{ .direction = .top_to_bottom } });
+            for ([_][3][]const u8{ .{ "a", "b", "c" }, .{ "d", "e", "f" } }, [_]f32{ 4, 0 }) |names, gap| {
+                ui.open(.{ .layout = .{ .sizing = .{ .width = .fixed(200) }, .child_gap = gap } });
+                for (names) |name| Placed.box(ui, .dynamic(name), .{ .sizing = Placed.fixed(20, 20) });
+                ui.close();
+            }
+            ui.close();
+        }
+    };
+    var placed: Placed = undefined;
+    try placed.init(Scene.declare);
+    defer placed.deinit();
+    for ([_][]const u8{ "a", "b", "c" }, [_]f32{ 0, 30, 60 }) |name, start| placed.draw(.dynamic(name), .x, start, start + 25);
+    for ([_][]const u8{ "d", "e", "f" }, [_]f32{ 0, 25, 50 }) |name, start| placed.draw(.dynamic(name), .x, start, start + 25);
+    try placed.expectFound({}, .{});
+    placed.draw(.of("c"), .x, 61, 86);
+    try placed.expectFound({}, .{ .gap = 1 });
+    placed.draw(.of("f"), .x, 49, 74);
+    try placed.expectFound({}, .{ .gap = 2 });
+}
+
+test "siblings of one fixed size are misplaced when drawn at different sizes" {
+    const Scene = struct {
+        fn declare(ui: *Placed.Ui) void {
+            ui.open(.{ .layout = .{ .sizing = .{ .width = .fixed(200) }, .child_gap = 4 } });
+            Placed.box(ui, .of("first"), .{ .sizing = Placed.fixed(20, 20) });
+            Placed.box(ui, .of("wider"), .{ .sizing = Placed.fixed(24, 20) });
+            Placed.box(ui, .of("last"), .{ .sizing = Placed.fixed(20, 20) });
+            ui.close();
+        }
+    };
+    var placed: Placed = undefined;
+    try placed.init(Scene.declare);
+    defer placed.deinit();
+    placed.draw(.of("last"), .x, 65, 90);
+    try placed.expectFound({}, .{});
+    placed.draw(.of("last"), .x, 65, 91);
+    try placed.expectFound({}, .{ .size = 1 });
+}
+
+test "a column's children are misplaced when their shared edge is drawn apart, or apart from the box they fill" {
+    const Scene = struct {
+        fn declare(ui: *Placed.Ui) void {
+            Placed.openBox(ui, .of("column"), .{ .direction = .top_to_bottom, .sizing = Placed.fixed(80, 80), .padding = .{ .right = 8 } });
+            Placed.box(ui, .of("short"), .{ .sizing = Placed.fixed(20, 20) });
+            Placed.box(ui, .of("long"), .{ .sizing = Placed.fixed(40, 20) });
+            ui.close();
+        }
+    };
+    var placed: Placed = undefined;
+    try placed.init(Scene.declare);
+    defer placed.deinit();
+    placed.draw(.of("short"), .x, 0, 25);
+    placed.draw(.of("long"), .x, 0, 50);
+    try placed.expectFound({}, .{});
+    placed.draw(.of("long"), .x, 1, 51);
+    try placed.expectFound({}, .{ .edge = 1 });
+}
+
+test "a lone text's ink is misplaced when moving it a whole pixel would center it better" {
+    const Scene = struct {
+        fn declare(ui: *Placed.Ui) void {
+            Placed.openBox(ui, .of("button"), .{ .sizing = Placed.fixed(80, 40), .child_alignment = .{ .x = .center, .y = .center } });
+            ui.text("Save", .{ .size = 16 });
+            ui.close();
+        }
+    };
+    const FakeInk = struct {
+        left: f32,
+
+        pub fn inkOf(ink: @This(), _: zui.Rect, _: anytype, _: [2]f32) ?zui_testing.Ink {
+            return .{ .edges = .{ .{ ink.left, ink.left + 40 }, .{ 20, 30 } } };
+        }
+    };
+    var placed: Placed = undefined;
+    try placed.init(Scene.declare);
+    defer placed.deinit();
+    try placed.expectFound(FakeInk{ .left = 30 }, .{});
+    try placed.expectFound(FakeInk{ .left = 30.5 }, .{});
+    try placed.expectFound(FakeInk{ .left = 31 }, .{ .ink = 1 });
+}
+
+test "a misplacement names its element by the text inside it, and by its semantic label before that" {
+    const Scene = struct {
+        fn declare(ui: *Placed.Ui) void {
+            Placed.openBox(ui, .of("outer"), .{ .sizing = Placed.fixed(40, 40), .padding = .all(8) });
+            Placed.openBox(ui, .of("inner"), .{ .sizing = .{ .width = .grow, .height = .grow } });
+            ui.text("Hi", .{ .size = 8 });
+            ui.close();
+            ui.close();
+        }
+    };
+    var placed: Placed = undefined;
+    try placed.init(Scene.declare);
+    defer placed.deinit();
+    placed.draw(.of("inner"), .x, 11, 40);
+    const inner: zui.Id = .of("inner");
+    const node: zui.SemanticNode = .{ .id = inner.hash, .parent = null, .role = .button, .label = "Greeting", .value = .none, .bounds = .{}, .state = .{}, .actions = .{} };
+    for ([_][]const zui.SemanticNode{ &.{}, &.{node} }, [_][]const u8{ "Hi", "Greeting" }) |nodes, label| {
+        const found = try zui_testing.findMisplacements(testing.allocator, placed.frame, nodes, {});
+        defer testing.allocator.free(found);
+        const inset = for (found) |misplacement| {
+            if (misplacement.kind == .inset) break misplacement;
+        } else return error.NotFound;
+        try testing.expectEqual(inner.hash, inset.id);
+        try testing.expectEqual(zui.Id.of("outer").hash, inset.against_id);
+        try testing.expectEqual(zui.Axis.x, inset.axis);
+        try testing.expectEqualStrings(label, inset.label);
+        try testing.expectApproxEqAbs(11, inset.drawn[0], 1e-3);
+        try testing.expectApproxEqAbs(10, inset.drawn[1], 1e-3);
+    }
+}
+
+test "only the kinds counted more often than recorded have risen" {
+    const risen = zui_testing.risenMisplacements(.{ .gap = 3, .ink = 1, .edge = 2 }, .{ .gap = 2, .ink = 1, .edge = 4 });
+    try testing.expectEqual(1, risen.count());
+    try testing.expect(risen.contains(.gap));
+}
