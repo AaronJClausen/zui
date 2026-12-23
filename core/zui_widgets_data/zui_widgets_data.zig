@@ -22,6 +22,19 @@ const rowsBefore = zui_widgets.VisibleRows.rowsBefore;
 const heightOf = zui_widgets.VisibleRows.heightOf;
 const zui_color = @import("zui_color");
 
+const daylight = @import("daylight.zig");
+const time_zone = @import("time_zone.zig");
+pub const Place = daylight.Place;
+pub const SunSpan = daylight.SunSpan;
+pub const SunOnDay = daylight.SunOnDay;
+pub const sunOn = daylight.sunOn;
+pub const Daylight = daylight.Daylight;
+pub const LightSpan = daylight.LightSpan;
+pub const minutesFrom = daylight.minutesFrom;
+pub const TimeZone = time_zone.TimeZone;
+pub const YearlyRule = time_zone.YearlyRule;
+pub const LocalTime = time_zone.LocalTime;
+
 /// Keys in storage the application owns, kept in order, such as a table's
 /// selected rows or a tree's expanded nodes. A full set refuses a key and
 /// counts it in `refused`.
@@ -3921,4 +3934,6 @@ fn checkRows(comptime Row: type, comptime Rows: type) void {
 
 test {
     _ = @import("tests.zig");
+    _ = @import("daylight_tests.zig");
+    _ = @import("time_zone_tests.zig");
 }

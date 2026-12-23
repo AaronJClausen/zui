@@ -8805,6 +8805,31 @@ vertical drag move a segment a step for each of its heights they travel,
 and a column a row for each row, a later time upward. `.typed` and
 `.steps` keep a 24-hour clock.
 
+The light of a day and the rules of a time zone are plain data and pure
+functions, so a frame may work them out as it declares.
+`sunOn(place, date, utc_offset_seconds)` gives when the sun is above the
+horizon, its center 0.833 degrees below it, and above civil twilight's 6
+degrees, for a `Place` in degrees, as instants in UTC, or `always` or
+`never` where it does not cross them that day. It solves Meeus's
+low-precision equations, which NOAA's calculator uses, at each crossing,
+and is within a minute of the US Naval Observatory's tables but on the
+few days when the sun only grazes the horizon. The day is the one whose
+solar noon is nearest the clock's, since a zone's clocks may be a day
+ahead of its longitude.
+
+A `TimeZone` holds one zone's changes of offset, the newest 256 with the
+older counted in `left_out_changes`, and the `YearlyRule` that holds
+after them. `fromTzif` reads a TZif file (RFC 9636), refusing one cut
+short, out of order or counting leap seconds, and `fromPosix` a rule in
+the form of POSIX's `TZ`. `offsetAt` and `localAt` give the offset, and
+the `Date` and `Time`, at an instant in seconds since 1970; `instantOf`
+gives the instant of a local date and time. A time that clocks show
+twice, as they go back, is its first instant; one they skip, as they go
+forward, is read as though they had not yet moved, so 02:30 is the
+instant shown as 03:30. The rules come from the host (§16.3), which
+answers with a TZif file. `Daylight.at(place, date, zone)` puts the two
+together as `Time`s on that zone's clocks, to the nearest minute.
+
 A drop zone takes the files dropped on it whose names match its
 `accept`, extensions such as `".pdf"` or families of media types such as
 `"image/*"`, and, unless its `Payload` is `void`, a dragged `Payload`
