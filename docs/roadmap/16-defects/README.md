@@ -84,7 +84,7 @@ slices it then.
 | `16-defects:30-windows-runner-exit` core's test runner exits on Windows in ReleaseFast | in progress: a hang of `zui_app` reproduced on Windows, its stacks taken and fixed; three full-matrix runs to pass |
 | `16-defects:43-small-packages-time` The small packages' CI job fits its ten minutes cold | waiting on CI: the first run of a UTC day, whose cold cache must leave `themes: tests and checks` and the small packages' job under 10 minutes |
 | `16-defects:89-menu-check-marks` A checkable menu item shows a check the size of its text | built; the owner's look waits on `11-polish:96-icon-font-everywhere` |
-| `16-defects:93-systemic-snapping` One snapping rule, so designed alignment survives to the pixel | in progress: the rule is in the layout and the sweeps find only ink; what remains is the cost at a fractional scale, `bench-compare`, the test card's changed images and the look, the owner's |
+| `16-defects:93-systemic-snapping` One snapping rule, so designed alignment survives to the pixel | in progress: the rule is in the layout and the sweeps find only ink; what remains is `bench-compare`, the test card's changed images and the look, the owner's |
 | `16-defects:98-steady-corners` A part's corners hold still while its children change | not started |
 | `16-defects:99-first-frame-placement` An overlay opens where it will stay | not started |
 | `16-defects:100-last-frame-sizes` Nothing on a fresh screen moves a frame late | not started; waits on `16-defects:99-first-frame-placement` and `11-polish:95-shared-column-track` |
