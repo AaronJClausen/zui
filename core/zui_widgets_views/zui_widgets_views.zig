@@ -13,6 +13,8 @@ const zui_widgets = @import("zui_widgets");
 const decorationOf = zui_widgets.decorationOf;
 const focusShown = zui_widgets.focusShown;
 const singleLine = zui_widgets.singleLine;
+const centeredText = zui_widgets.centeredText;
+const textOnBaseline = zui_widgets.textOnBaseline;
 const actionSteps = zui_widgets.actionSteps;
 const rowsBefore = zui_widgets.VisibleRows.rowsBefore;
 const heightOf = zui_widgets.VisibleRows.heightOf;
@@ -171,7 +173,7 @@ pub fn Views(comptime UiType: type, comptime Skin: type) type {
             const latest_id = id.child("latest");
             const container = self.widgets.style(ui, .code_view, .idle);
             const line_look = self.widgets.style(ui, .code_view_line, .idle);
-            const line_height = @max(line_look.size[1], line_look.text.line_height, ui.measureText(line_sample, line_look.text)[1], 1);
+            const line_height = zui_widgets.wholeSteps(ui, @max(line_look.size[1], line_look.text.line_height, ui.measureText(line_sample, line_look.text)[1], 1), .y);
             const view_height = if (ui.rectOf(body_id)) |rect| rect.height else ui.viewport()[1];
             const end_offset = @max(heightOf(count, line_height) - view_height, 0);
 
@@ -260,9 +262,10 @@ pub fn Views(comptime UiType: type, comptime Skin: type) type {
         fn codeGutter(self: Self, ui: *Ui, visible: zui_widgets.VisibleRows) void {
             const gutter = self.widgets.style(ui, .code_view_gutter, .idle);
             const number_style = singleLine(gutter.text);
+            const line_style = self.widgets.style(ui, .code_view_line, .idle).text;
             var widest_buffer: [number_capacity]u8 = undefined;
             const widest = std.fmt.bufPrint(&widest_buffer, "{d}", .{@max(visible.count, 1)}) catch "";
-            const width = ui.measureText(widest, number_style)[0] + gutter.padding.total(.x);
+            const width = zui_widgets.wholeSteps(ui, ui.measureText(widest, number_style)[0], .x) + zui_widgets.wholeSteps(ui, gutter.padding.left, .x) + zui_widgets.wholeSteps(ui, gutter.padding.right, .x);
             ui.open(.{
                 .decoration = .{ .border = gutter.border },
                 .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .fixed(width) }, .padding = .{ .left = gutter.padding.left, .right = gutter.padding.right } },
@@ -271,7 +274,7 @@ pub fn Views(comptime UiType: type, comptime Skin: type) type {
             for (visible.first..visible.last) |index| {
                 var number_buffer: [number_capacity]u8 = undefined;
                 ui.open(.{ .layout = .{ .sizing = .{ .width = .grow, .height = .fixed(visible.row_height) }, .child_alignment = .{ .x = .end, .y = .center } } });
-                ui.text(std.fmt.bufPrint(&number_buffer, "{d}", .{index + 1}) catch "", number_style);
+                textOnBaseline(ui, std.fmt.bufPrint(&number_buffer, "{d}", .{index + 1}) catch "", number_style, line_style);
                 ui.close();
             }
             visible.spaceAfter(ui);
@@ -299,10 +302,10 @@ pub fn Views(comptime UiType: type, comptime Skin: type) type {
                     .decoration = .{ .background = tag.background, .corner_radius = tag.corner_radius, .corner_shape = tag.corner_shape },
                     .layout = .{ .padding = .{ .left = tag.padding.left, .right = tag.padding.right } },
                 });
-                ui.text(levelTag(level), singleLine(tag.text));
+                centeredText(ui, levelTag(level), singleLine(tag.text), .both);
                 ui.close();
             };
-            ui.text(content, singleLine(look.text));
+            centeredText(ui, content, singleLine(look.text), .vertical);
             ui.close();
         }
 
@@ -611,7 +614,7 @@ pub fn Views(comptime UiType: type, comptime Skin: type) type {
                 var row_buffer: [description_capacity]u8 = undefined;
                 ui.open(.{ .layout = .{ .child_gap = tip.gap, .child_alignment = .{ .y = .center } } });
                 self.swatchBox(ui, swatch, series_index);
-                ui.text(std.fmt.bufPrint(&row_buffer, "{s}: {s}", .{ one.name, numberText(&value_buffer, one.values[point], decimals) }) catch one.name, singleLine(tip.text));
+                centeredText(ui, std.fmt.bufPrint(&row_buffer, "{s}: {s}", .{ one.name, numberText(&value_buffer, one.values[point], decimals) }) catch one.name, singleLine(tip.text), .vertical);
                 ui.close();
             }
             ui.close();
@@ -656,7 +659,7 @@ pub fn Views(comptime UiType: type, comptime Skin: type) type {
             for (all, 0..) |one, series_index| {
                 ui.open(.{ .layout = .{ .child_gap = legend.gap / 2, .child_alignment = .{ .y = .center } } });
                 self.swatchBox(ui, swatch, series_index);
-                ui.text(one.name, singleLine(legend.text));
+                centeredText(ui, one.name, singleLine(legend.text), .vertical);
                 ui.close();
             }
             ui.close();
@@ -1006,6 +1009,7 @@ pub fn Views(comptime UiType: type, comptime Skin: type) type {
             const port = self.widgets.style(ui, .node_graph_port, .idle);
             const effects: Ui.Effects = .{ .shadow = look.shadow };
             const width = node.width * zoom;
+            const zoomed_row_height = zui_widgets.wholeSteps(ui, row_height * zoom, .y);
             ui.open(.{
                 .id = node_id,
                 .focusable = true,
@@ -1021,14 +1025,14 @@ pub fn Views(comptime UiType: type, comptime Skin: type) type {
                     .padding = .{ .left = look.padding.left * zoom, .right = look.padding.right * zoom, .top = look.padding.top * zoom, .bottom = look.padding.bottom * zoom },
                 },
             });
-            ui.open(.{ .layout = .{ .sizing = .{ .width = .grow, .height = .fixed(row_height * zoom) }, .child_alignment = .{ .y = .center } } });
-            ui.text(node.title, zoomed(title.text, zoom));
+            ui.open(.{ .layout = .{ .sizing = .{ .width = .grow, .height = .fixed(zoomed_row_height) }, .child_alignment = .{ .y = .center } } });
+            centeredText(ui, node.title, zoomed(title.text, zoom), .vertical);
             ui.close();
             for (0..portRows(node)) |row| {
-                ui.open(.{ .layout = .{ .sizing = .{ .width = .grow, .height = .fixed(row_height * zoom) }, .child_alignment = .{ .y = .center } } });
-                if (row < node.inputs.len) ui.text(node.inputs[row], zoomed(port_label.text, zoom));
+                ui.open(.{ .layout = .{ .sizing = .{ .width = .grow, .height = .fixed(zoomed_row_height) }, .child_alignment = .{ .y = .center } } });
+                if (row < node.inputs.len) centeredText(ui, node.inputs[row], zoomed(port_label.text, zoom), .vertical);
                 ui.box(.{ .layout = .{ .sizing = .{ .width = .grow } } });
-                if (row < node.outputs.len) ui.text(node.outputs[row], zoomed(port_label.text, zoom));
+                if (row < node.outputs.len) centeredText(ui, node.outputs[row], zoomed(port_label.text, zoom), .vertical);
                 ui.close();
             }
             const scaled_port = zoomedDot(port, zoom);

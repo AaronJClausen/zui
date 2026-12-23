@@ -574,11 +574,12 @@ pub fn Tour(comptime kit: type) type {
             ui.open(.{
                 .id = ids.title_bar,
                 .chrome = if (custom) .title_bar else null,
-                .layout = .{ .sizing = .{ .width = .grow, .height = .fixed(title_bar_height) }, .padding = .{ .left = 16, .right = if (custom) 0 else 16 }, .child_gap = 12, .child_alignment = .{ .y = .center } },
+                .layout = .{ .sizing = .{ .width = .grow, .height = .fitBetween(title_bar_height, std.math.inf(f32)) }, .padding = .{ .left = 16, .right = if (custom) 0 else 16 }, .child_gap = 12, .child_alignment = .{ .y = .center } },
                 .decoration = frame_shell.barDecoration(.{ .bottom = frame_shell.tokens.outline_width }),
             });
             defer ui.close();
-            ui.text("Berthline", .{ .size = 18 * frame_shell.text_scale, .font = frame_shell.fonts.bold, .color = colors.get(.on_surface) });
+            const name_style: Ui.TextStyle = .{ .size = 18 * frame_shell.text_scale, .font = frame_shell.fonts.bold, .color = colors.get(.on_surface) };
+            kit.zui_widgets.textOnBaseline(ui, "Berthline", name_style, widgets.style(ui, .readout, .idle).text);
             var port_names: [port_name_keys.len][]const u8 = undefined;
             for (port_name_keys, &port_names) |key, *name| name.* = messages_module.plainText(frame_shell.messages, key);
             if (widgets.dropdown(ui, ids.port, &tour.shown_port_index, &port_names, .{ .label = frame_shell.message(.title_port_label, .{}) })) tour.restartPort(port_scenario_indices[tour.shown_port_index]);
@@ -748,8 +749,9 @@ pub fn Tour(comptime kit: type) type {
             const widgets = frame_shell.widgets;
             ui.open(.{ .id = ids.page_header, .layout = .{ .sizing = .{ .width = .grow }, .child_gap = 12, .child_alignment = .{ .y = .center } } });
             defer ui.close();
-            frame_shell.label(ui, .heading, messages_module.titleOf(frame_shell.messages, tour.current));
-            frame_shell.label(ui, .caption, messages_module.taglineOf(frame_shell.messages, tour.current));
+            const row = frame_shell.besideTone(.heading);
+            row.label(ui, .heading, messages_module.titleOf(frame_shell.messages, tour.current));
+            row.label(ui, .caption, messages_module.taglineOf(frame_shell.messages, tour.current));
             frame_shell.spacer(ui);
             if (!screenHasMenuToggles(tour.current)) return;
             const view_options_label = frame_shell.message(.view_options_label, .{});
@@ -859,7 +861,7 @@ pub fn Tour(comptime kit: type) type {
         fn stripStat(ui: *Ui, frame_shell: *const Shell, comptime id_name: []const u8, name: []const u8, options: kit.Widgets.ReadoutOptions, comptime format: []const u8, arguments: anytype) void {
             ui.open(.{ .layout = .{ .child_gap = 6, .child_alignment = .{ .y = .center } } });
             defer ui.close();
-            frame_shell.label(ui, .caption, name);
+            frame_shell.beside(ui, .readout).label(ui, .caption, name);
             frame_shell.widgets.readout(ui, .of("strip." ++ id_name), options, format, arguments);
         }
 
@@ -1063,7 +1065,7 @@ pub fn Tour(comptime kit: type) type {
         fn watchRow(ui: *Ui, frame_shell: *const Shell, name: []const u8) void {
             ui.open(.{ .layout = .{ .sizing = .{ .width = .grow }, .child_gap = 16, .child_alignment = .{ .y = .center } } });
             ui.open(.{ .layout = .{ .sizing = .{ .width = .grow } } });
-            frame_shell.label(ui, .caption, name);
+            frame_shell.beside(ui, .readout).label(ui, .caption, name);
             ui.close();
         }
 
@@ -1394,7 +1396,7 @@ pub fn Tour(comptime kit: type) type {
             ui.open(.{ .layout = .{ .sizing = .{ .width = .grow }, .child_gap = 8, .child_alignment = .{ .y = .center } } });
             defer ui.close();
             ui.open(.{ .layout = .{ .sizing = .{ .width = .grow } } });
-            frame_shell.label(ui, .caption, name);
+            frame_shell.beside(ui, .readout).label(ui, .caption, name);
             ui.close();
             frame_shell.widgets.readout(ui, .of("performance.stat." ++ id_name), options, format, arguments);
         }

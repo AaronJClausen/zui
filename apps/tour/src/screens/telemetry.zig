@@ -683,7 +683,7 @@ pub fn Using(comptime kit: type) type {
                     {
                         ui.open(.{ .layout = .{ .sizing = .{ .width = .grow }, .child_gap = 4, .child_alignment = .{ .y = .center } } });
                         defer ui.close();
-                        shell.label(ui, .caption, feed_name);
+                        shell.beside(ui, .readout).label(ui, .caption, feed_name);
                         shell.spacer(ui);
                         shell.widgets.readout(ui, rateReadoutId(feed), .{ .widest = "999", .unit = "/s", .overflow = "999+", .label = feed_name }, "{d:.0}", .{history[rate_history_length - 1]});
                     }
@@ -695,7 +695,8 @@ pub fn Using(comptime kit: type) type {
                 const colors = shell.colors;
                 ui.open(.{ .layout = .{ .sizing = .{ .width = .grow }, .child_gap = 8, .child_alignment = .{ .y = .center } } });
                 defer ui.close();
-                shell.label(ui, .heading, shell.message(.telemetry_lines_a_second, .{}));
+                const counts_row = shell.besideTone(.heading);
+                counts_row.label(ui, .heading, shell.message(.telemetry_lines_a_second, .{}));
                 shell.spacer(ui);
                 var published: u32 = 0;
                 var dropped: u32 = 0;
@@ -703,8 +704,8 @@ pub fn Using(comptime kit: type) type {
                     published += counts.published.load(.monotonic);
                     dropped += counts.dropped.load(.monotonic);
                 }
-                shell.label(ui, .caption, shell.message(.telemetry_stream_kept, .{ .kept = @as(u32, @intCast(self.kept_count)), .published = published }));
-                shell.labelColored(ui, .caption, if (dropped == 0) colors.get(.on_success_container) else colors.get(.on_danger_container), shell.message(.telemetry_stream_dropped, .{ .dropped = dropped }));
+                counts_row.label(ui, .caption, shell.message(.telemetry_stream_kept, .{ .kept = @as(u32, @intCast(self.kept_count)), .published = published }));
+                counts_row.labelColored(ui, .caption, if (dropped == 0) colors.get(.on_success_container) else colors.get(.on_danger_container), shell.message(.telemetry_stream_dropped, .{ .dropped = dropped }));
             }
 
             pub fn afterFrame(self: *Telemetry, ui: *const Ui, shell: *const Shell) void {

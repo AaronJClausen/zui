@@ -17,6 +17,9 @@ const decorationOf = zui_widgets.decorationOf;
 const faded = zui_widgets.faded;
 const focusShown = zui_widgets.focusShown;
 const singleLine = zui_widgets.singleLine;
+const centeredText = zui_widgets.centeredText;
+const textOnBaseline = zui_widgets.textOnBaseline;
+const wholeSteps = zui_widgets.wholeSteps;
 const actionSteps = zui_widgets.actionSteps;
 const rowsBefore = zui_widgets.VisibleRows.rowsBefore;
 const heightOf = zui_widgets.VisibleRows.heightOf;
@@ -215,7 +218,9 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             const body_id = id.child("body");
             const rows_id = id.child("rows");
             const row_look = self.widgets.style(ui, .table_row, .idle);
-            const row_height = @max(row_look.size[1], ui.measureText(line_sample, row_look.text)[1], 1);
+            const numeric = self.widgets.style(ui, .table_cell_numeric, .idle).text;
+            const line_height = @max(zui_widgets.heightOnBaseline(ui, row_look.text, row_look.text), zui_widgets.heightOnBaseline(ui, numeric, row_look.text));
+            const row_height = wholeSteps(ui, @max(row_look.size[1], line_height, 1), .y);
             const view_height = if (ui.rectOf(body_id)) |rect| rect.height else ui.viewport()[1];
             if (state.keyboard_row_plus_one > count) state.keyboard_row_plus_one = count;
             if (ui.focused(body_id) and count != 0) tableKeys(ui, body_id, Row, rows, count, options, state, row_height, view_height, &result);
@@ -338,7 +343,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                         .child_alignment = .{ .x = if (column.numeric) .end else .start, .y = .center },
                     },
                 });
-                ui.text(column.title, singleLine(look.text));
+                centeredText(ui, column.title, singleLine(look.text), .vertical);
                 if (sorted) self.widgets.icon(ui, if (descending) .arrow_down else .arrow_up, self.widgets.style(ui, if (descending) .table_sort_descending else .table_sort_ascending, .idle));
                 if (options.widths) |widths| self.resizeHandle(ui, id, column, column_index, widths, state, row_look.gap, result);
                 ui.close();
@@ -425,7 +430,8 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                     .clip = .horizontal,
                     .layout = .{ .sizing = .{ .width = columnSizing(ui, Row, options, column_index), .height = .grow }, .child_alignment = .{ .x = if (column.numeric) .end else .start, .y = .center } },
                 });
-                ui.text(column.text(row, &buffer), singleLine(if (column.numeric) numeric else look.text));
+                const content = column.text(row, &buffer);
+                if (column.numeric) textOnBaseline(ui, content, singleLine(numeric), look.text) else centeredText(ui, content, singleLine(look.text), .vertical);
                 ui.close();
             }
             ui.close();
@@ -603,7 +609,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                 });
                 if (guide_depth) |level| self.treeGuide(ui, look, level);
                 self.treeChevron(ui, chevron_id, children.len != 0, expanded, row_state, if (selected) look.text.color else null);
-                ui.text(options.label(node), singleLine(look.text));
+                centeredText(ui, options.label(node), singleLine(look.text), .vertical);
                 ui.close();
                 if (expanded) self.treeRows(ui, id, Node, children, options, state, depth + 1, branch, if (guide_depth == null and branch != null and branch.? == key) depth else guide_depth, keyboard_on_rows, result);
             }
@@ -937,9 +943,10 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             });
         }
 
-        /// Text in a status bar, in its color and type.
+        /// Text in a status bar, in its color and type, on the baseline of
+        /// the bar's readouts.
         pub fn statusText(self: Self, ui: *Ui, content: []const u8) void {
-            ui.text(content, singleLine(self.widgets.style(ui, .status_bar, .idle).text));
+            textOnBaseline(ui, content, singleLine(self.widgets.style(ui, .status_bar, .idle).text), self.widgets.style(ui, .readout, .idle).text);
         }
 
         /// What `commandPalette` edits as the user types.
@@ -1034,7 +1041,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                 if (command.group.len != 0 and !std.mem.eql(u8, command.group, heading)) {
                     const title = self.widgets.style(ui, .command_palette_heading, .idle);
                     ui.open(.{ .layout = .{ .padding = title.padding } });
-                    ui.text(command.group, singleLine(title.text));
+                    centeredText(ui, command.group, singleLine(title.text), .vertical);
                     ui.close();
                 }
                 heading = command.group;
@@ -1043,7 +1050,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             if (match_count == 0) {
                 const title = self.widgets.style(ui, .command_palette_heading, .idle);
                 ui.open(.{ .layout = .{ .padding = title.padding } });
-                ui.text("No command matches", singleLine(title.text));
+                centeredText(ui, "No command matches", singleLine(title.text), .vertical);
                 ui.close();
             }
             ui.close();
@@ -1067,9 +1074,9 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             });
             ui.open(.{ .layout = .{ .sizing = .{ .width = .grow }, .child_alignment = .{ .y = .center } } });
             const plain = singleLine(look.text);
-            if (span[0] != 0) ui.text(command.label[0..span[0]], plain);
-            if (span[1] != span[0]) ui.text(command.label[span[0]..span[1]], singleLine(match));
-            if (span[1] != command.label.len) ui.text(command.label[span[1]..], plain);
+            if (span[0] != 0) centeredText(ui, command.label[0..span[0]], plain, .vertical);
+            if (span[1] != span[0]) textOnBaseline(ui, command.label[span[0]..span[1]], singleLine(match), plain);
+            if (span[1] != command.label.len) centeredText(ui, command.label[span[1]..], plain, .vertical);
             ui.close();
             if (command.shortcut.len != 0) {
                 const keycap = self.widgets.style(ui, .command_palette_shortcut, .idle);
@@ -1077,7 +1084,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                     .decoration = .{ .background = keycap.background, .corner_radius = keycap.corner_radius, .corner_shape = keycap.corner_shape },
                     .layout = .{ .padding = .{ .left = keycap.padding.left, .right = keycap.padding.right } },
                 });
-                ui.text(command.shortcut, singleLine(keycap.text));
+                centeredText(ui, command.shortcut, singleLine(keycap.text), .both);
                 ui.close();
             }
             ui.close();
@@ -1144,7 +1151,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                 },
                 .@"enum" => return widgets.dropdownEnum(ui, id, field, .{ .label = label }),
                 .pointer => {
-                    widgets.label(ui, field.*);
+                    textOnBaseline(ui, field.*, singleLine(widgets.style(ui, .label, .idle).text), widgets.style(ui, .property_label, .idle).text);
                     return false;
                 },
                 else => comptime unreachable,
@@ -1864,7 +1871,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             for (0..7) |column| {
                 const weekday = (@intFromEnum(names.first_weekday) + column) % 7;
                 ui.open(.{ .layout = .{ .sizing = .{ .width = .fixed(side), .height = .fixed(weekday_look.size[1]) }, .child_alignment = .{ .x = .center, .y = .center } } });
-                ui.text(names.weekdays_short[weekday], singleLine(weekday_look.text));
+                centeredText(ui, names.weekdays_short[weekday], singleLine(weekday_look.text), .both);
                 ui.close();
             }
             ui.close();
@@ -1912,7 +1919,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                         .decoration = decorationOf(Ui, look, focusShown(ui, button_id)),
                         .layout = .{ .sizing = .{ .height = .fixed(row_height) }, .padding = .{ .left = header.gap, .right = header.gap }, .child_alignment = .{ .x = .center, .y = .center } },
                     });
-                    ui.text(word, singleLine(look.text));
+                    centeredText(ui, word, singleLine(look.text), .both);
                     ui.close();
                 }
             }
@@ -1930,7 +1937,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                 .decoration = decorationOf(Ui, look, focusShown(ui, button_id)),
                 .layout = .{ .sizing = .{ .height = .fixed(look.size[1]) }, .padding = .{ .left = header.gap, .right = header.gap }, .child_alignment = .{ .x = .center, .y = .center } },
             });
-            ui.text(text, singleLine(header.text));
+            centeredText(ui, text, singleLine(header.text), .both);
             ui.close();
         }
 
@@ -1970,7 +1977,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                         .decoration = decorationOf(Ui, look, keyboard_on_cells and value == state.picker_cursor),
                         .layout = .{ .sizing = .{ .width = .fixed(side * 7 / @as(f32, @floatFromInt(columns))), .height = .fixed(height / @as(f32, @floatFromInt(rows))) }, .child_alignment = .{ .x = .center, .y = .center } },
                     });
-                    ui.text(text, singleLine(look.text));
+                    centeredText(ui, text, singleLine(look.text), .both);
                     ui.close();
                 }
                 ui.close();
@@ -2035,7 +2042,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             const number = std.fmt.bufPrint(&number_buffer, "{d}", .{shown.day}) catch "";
             if (is_today) {
                 self.calendarTodayMark(ui, number, look, day_state, range_ends or in_range, options.today_mark, side);
-            } else ui.text(number, singleLine(look.text));
+            } else centeredText(ui, number, singleLine(look.text), .both);
             ui.close();
             if (is_today and options.today_mark.tooltip) self.widgets.tooltip(ui, day_id, names.today, .{});
         }
@@ -2061,7 +2068,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                 },
                 .layout = .{ .sizing = .{ .width = .fixed(inner_side), .height = .fixed(inner_side) }, .child_alignment = .{ .x = .center, .y = .center } },
             });
-            ui.text(number, singleLine(if (filled or !over_chosen_or_range) fill_look.text else day_look.text));
+            centeredText(ui, number, singleLine(if (filled or !over_chosen_or_range) fill_look.text else day_look.text), .both);
             ui.close();
         }
 
@@ -2318,7 +2325,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             if (steppers) self.stepperButton(ui, hour_id.child("earlier"), .minus, "Earlier hour");
             self.timeSegment(ui, hour_id, "Hours", time.hour, 23, 1);
             if (steppers) self.stepperButton(ui, hour_id.child("later"), .plus, "Later hour");
-            ui.text(":", singleLine(self.widgets.style(ui, .time_separator, .idle).text));
+            textOnBaseline(ui, ":", singleLine(self.widgets.style(ui, .time_separator, .idle).text), self.widgets.style(ui, .time_segment, .idle).text);
             if (steppers) self.stepperButton(ui, minute_id.child("earlier"), .minus, "Earlier minutes");
             self.timeSegment(ui, minute_id, "Minutes", time.minute, 59, step);
             if (steppers) self.stepperButton(ui, minute_id.child("later"), .plus, "Later minutes");
@@ -2415,7 +2422,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             hour_options.label = "Hours";
             _ = self.widgets.slidingColumn(ui, ids[0], &hour_row, if (twelve_hour) &twelve_hour_labels else two_digit_labels[0..24], hour_options);
             time.hour = @intCast(hour_row + if (twelve_hour and time.hour >= 12) @as(usize, 12) else 0);
-            ui.text(":", singleLine(self.widgets.style(ui, .time_separator, .idle).text));
+            textOnBaseline(ui, ":", singleLine(self.widgets.style(ui, .time_separator, .idle).text), self.widgets.style(ui, .time_segment, .idle).text);
             const minute_row_before: usize = time.minute / step;
             var minute_row = minute_row_before;
             var minute_options = column_options;
@@ -2482,7 +2489,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                 .decoration = decorationOf(Ui, look, focusShown(ui, segment_id)),
                 .layout = .{ .sizing = .{ .width = .fitBetween(look.size[0], std.math.inf(f32)), .height = .fitBetween(look.size[1], std.math.inf(f32)) }, .padding = .{ .left = look.padding.left, .right = look.padding.right }, .child_alignment = .{ .x = .center, .y = .center } },
             });
-            ui.text(std.fmt.bufPrint(&digits, "{d:0>2}", .{value}) catch "", singleLine(look.text));
+            centeredText(ui, std.fmt.bufPrint(&digits, "{d:0>2}", .{value}) catch "", singleLine(look.text), .both);
             ui.close();
         }
 
@@ -2490,7 +2497,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
         fn timeList(self: Self, ui: *Ui, list_id: zui.Id, state: *TimePickerState, time: *Time, step: u16) bool {
             const count: usize = (Time.minutes_in_day + step - 1) / step;
             const row_look = self.widgets.style(ui, .dropdown_option, .idle);
-            const row_height = @max(row_look.size[1], ui.measureText(line_sample, row_look.text)[1], 1);
+            const row_height = wholeSteps(ui, @max(row_look.size[1], ui.measureText(line_sample, row_look.text)[1], 1), .y);
             const view_height = row_height * time_list_rows;
             const nearest: u16 = @intCast(@min((time.minutesOfDay() + step / 2) / step, count - 1));
             const opening = !state.was_open;
@@ -2545,7 +2552,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                     .decoration = decorationOf(Ui, look, keyboard_on_rows and state.keyboard_row == index),
                     .layout = .{ .sizing = .{ .width = .grow, .height = .fixed(row_height) }, .padding = .{ .left = look.padding.left, .right = look.padding.right }, .child_alignment = .{ .y = .center } },
                 });
-                ui.text(label, singleLine(look.text));
+                centeredText(ui, label, singleLine(look.text), .vertical);
                 ui.close();
             }
             visible.spaceAfter(ui);
@@ -2843,7 +2850,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             });
             self.widgets.icon(ui, .arrow_down, self.widgets.style(ui, .drop_zone_icon, .idle));
             ui.open(.{ .layout = .{ .child_gap = look.gap, .child_alignment = .{ .y = .center } } });
-            ui.text(options.message, singleLine(look.text));
+            centeredText(ui, options.message, singleLine(look.text), .vertical);
             if (options.browse_link.len != 0) self.browseLink(ui, browse_id, options.browse_link);
             ui.close();
             ui.close();
@@ -3975,7 +3982,7 @@ fn propertyRow(widgets: anytype, ui: anytype, label: []const u8, changed: bool) 
         .child_alignment = .{ .y = .center },
     } });
     ui.open(.{ .layout = .{ .sizing = .{ .width = .{ .rule = .percent, .amount = property_label_share, .min = row.size[0] } }, .child_gap = row.gap / 2, .child_alignment = .{ .y = .center } } });
-    ui.text(label, name);
+    centeredText(ui, label, name, .vertical);
     if (changed) {
         const dot = widgets.style(ui, .property_changed, .idle);
         ui.box(.{ .decoration = .{ .background = dot.background, .corner_radius = dot.corner_radius, .corner_shape = dot.corner_shape }, .layout = .{ .sizing = .{ .width = .fixed(dot.size[0]), .height = .fixed(dot.size[0]) } } });

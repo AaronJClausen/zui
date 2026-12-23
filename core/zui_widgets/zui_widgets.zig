@@ -12,6 +12,14 @@
 
 const std = @import("std");
 const zui = @import("zui");
+const text_ink = @import("ink.zig");
+
+pub const InkAxes = text_ink.InkAxes;
+pub const centeredText = text_ink.centeredText;
+pub const textOnBaseline = text_ink.textOnBaseline;
+pub const linePadding = text_ink.linePadding;
+pub const heightOnBaseline = text_ink.heightOnBaseline;
+const inkPadding = text_ink.inkPadding;
 
 /// Text a `textField` edits in place, in a caller-owned buffer.
 ///
@@ -1927,6 +1935,7 @@ const empty_state_measure_characters = 40;
 const average_character_share = 0.5;
 const avatar_sides: std.EnumArray(AvatarSize, f32) = .init(.{ .small = 24, .medium = 32, .large = 48, .xlarge = 72 });
 const avatar_presence_least_side = 8;
+const avatar_text_most_share = 0.8;
 const progress_track_thickness = 4;
 const progress_motion: zui.motion.TweenOptions = .{ .duration = 0.3, .easing = .ease_out };
 const progress_period_seconds = 1.4;
@@ -2114,6 +2123,18 @@ pub inline fn actionSteps(ui: anytype, element_id: zui.Id) ?i32 {
     return if (steps == 0) null else steps;
 }
 
+/// `units` as the layout rounds them, for a widget that works out a
+/// position from a length it also declares, or many of one length.
+///
+/// ```zig
+/// const row_height = zui_widgets.wholeSteps(ui, look.size[1], .y);
+/// const visible = zui_widgets.visibleRows(count, offset, view_height, row_height);
+/// ```
+pub fn wholeSteps(ui: anytype, units: f32, axis: zui.Axis) f32 {
+    const steps_per_unit = ui.pixelsPerUnit()[@intFromEnum(axis)];
+    return @round(units * steps_per_unit) / steps_per_unit;
+}
+
 /// The rows of a list of rows of one height that a view scrolled to
 /// `offset` lays out, with a row beyond each edge, and the space the rest
 /// hold.
@@ -2150,8 +2171,11 @@ pub const VisibleRows = struct {
         if (rows.last != rows.count) spacer(ui, heightOf(rows.count - rows.last, rows.row_height));
     }
 
+    /// Not of a fixed height: the sum of millions of pixels is off by some,
+    /// and rows of fixed heights that overflow by little are moved up by half
+    /// of it, as the rounding of a few would need.
     fn spacer(ui: anytype, height: f32) void {
-        ui.box(.{ .layout = .{ .sizing = .{ .width = .grow, .height = .fixed(height) } } });
+        ui.box(.{ .layout = .{ .sizing = .{ .width = .grow, .height = .fitBetween(height, std.math.inf(f32)) } } });
     }
 };
 
@@ -3564,7 +3588,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 ui.open(.{ .id = options.id, .layout = .{ .sizing = .{ .width = .grow }, .child_gap = row_label.gap, .child_alignment = .{ .y = .center } } });
                 ui.open(.{ .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .fixed(row_label.size[0]) } } });
             }
-            ui.text(content, singleLine(row_label.text));
+            if (options.description.len == 0) centeredText(ui, content, singleLine(row_label.text), .vertical) else ui.text(content, singleLine(row_label.text));
             if (options.description.len != 0) ui.text(options.description, self.style(ui, .row_description, .idle).text);
             ui.close();
         }
@@ -3702,26 +3726,32 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 const indicator = self.style(ui, if (expanded.*) .disclosure_expanded else .disclosure_collapsed, state);
                 self.icon(ui, if (expanded.*) .chevron_down else .chevron_right, indicator);
             }
-            ui.text(content, singleLine(header.text));
+            centeredText(ui, content, singleLine(header.text), .vertical);
             ui.close();
             return toggled;
         }
 
-        /// Draws the skin's icon `name`, falling back to `look.glyph`, else
-        /// counting it in `Diagnostics.missing_icons`.
+        /// Draws the skin's icon `name`, its shape in the middle of what holds
+        /// it, falling back to `look.glyph`, else counting it in
+        /// `Diagnostics.missing_icons`.
         pub fn icon(self: Self, ui: *Ui, name: zui.design.Icon, look: SkinStyle) void {
             if (self.iconGlyph(name)) |glyph| {
-                ui.text(glyph.utf8(), glyphStyle(glyph, look));
+                centeredText(ui, glyph.utf8(), glyphStyle(glyph, look), .both);
             } else if (look.glyph.len != 0) {
-                ui.text(look.glyph, singleLine(look.text));
+                centeredText(ui, look.glyph, singleLine(look.text), .both);
             } else ui.countMissingIcon();
         }
 
         /// How wide `icon` draws, or null where it draws nothing.
         fn iconWidth(self: Self, ui: *Ui, name: zui.design.Icon, look: SkinStyle) ?f32 {
-            if (self.iconGlyph(name)) |glyph| return ui.measureText(glyph.utf8(), glyphStyle(glyph, look))[0];
-            if (look.glyph.len != 0) return ui.measureText(look.glyph, singleLine(look.text))[0];
+            if (self.iconGlyph(name)) |glyph| return centeredWidth(ui, glyph.utf8(), glyphStyle(glyph, look));
+            if (look.glyph.len != 0) return centeredWidth(ui, look.glyph, singleLine(look.text));
             return null;
+        }
+
+        fn centeredWidth(ui: *Ui, content: []const u8, text_style: TextStyle) f32 {
+            const padding = inkPadding(ui, content, text_style, .both) orelse zui.Edges{};
+            return ui.measureText(content, text_style)[0] + padding.total(.x);
         }
 
         fn glyphStyle(glyph: zui.design.IconGlyph, look: SkinStyle) TextStyle {
@@ -3765,6 +3795,11 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             label_style.color = look.text.color;
             var width = options.width;
             if (width.rule == .fit) width.min = @max(width.min, control.size[1] * 2);
+            var padding = look.padding;
+            if (width.rule == .fixed) {
+                padding.left = 0;
+                padding.right = 0;
+            }
             const scale = pressScale(ui, id, look);
             const effects: Ui.Effects = .{ .transform = .{ .scale = @splat(scale) } };
             ui.open(.{
@@ -3777,7 +3812,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 .effects = if (scale != 1) &effects else null,
                 .layout = .{
                     .sizing = .{ .width = width, .height = .fixed(control.size[1]) },
-                    .padding = look.padding,
+                    .padding = padding,
                     .child_gap = look.gap,
                     .child_alignment = .{ .x = .center, .y = .center },
                 },
@@ -3788,7 +3823,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 icon_look.glyph = "";
                 self.icon(ui, name, icon_look);
             }
-            ui.text(content, label_style);
+            centeredText(ui, content, label_style, if (options.leading_icon == null) .both else .vertical);
             ui.close();
             return ui.clicked(id);
         }
@@ -3838,7 +3873,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 });
             } else _ = animate(ui, id.child("mark"), f32, 0, .{ .tween = .{ .duration = 0 } });
             ui.close();
-            if (content.len != 0) ui.text(content, singleLine(row.text));
+            if (content.len != 0) centeredText(ui, content, singleLine(row.text), .vertical);
             ui.close();
             return toggled;
         }
@@ -4009,7 +4044,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 .decoration = decorationOf(Ui, bubble, false),
                 .layout = .{ .padding = bubble.padding, .child_alignment = .{ .x = .center, .y = .center } },
             });
-            ui.text(shown, singleLine(bubble.text));
+            centeredText(ui, shown, singleLine(bubble.text), .both);
             ui.close();
         }
 
@@ -4234,7 +4269,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             ui.open(.{
                 .id = scroll_id,
                 .scroll = .{ .horizontal = true, .vertical = false },
-                .layout = .{ .sizing = .{ .width = .grow }, .child_alignment = .{ .y = .center } },
+                .layout = .{ .sizing = .grow_both, .padding = linePadding(ui, text_style), .child_alignment = .{ .y = .center } },
             });
             const placeholder_visible = text.len == 0 and composing == null and options.placeholder.len != 0;
             if (text.len == 0 and !focused) {
@@ -4255,11 +4290,11 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 if (placeholder_visible) ui.text(options.placeholder, singleLine(self.style(ui, .text_field_placeholder, state).text));
             }
             ui.close();
-            if (options.trailing.len != 0) ui.text(options.trailing, singleLine(self.style(ui, .text_field_trailing, state).text));
+            if (options.trailing.len != 0) textOnBaseline(ui, options.trailing, singleLine(self.style(ui, .text_field_trailing, state).text), text_style);
             if (options.shortcut.len != 0 and text.len == 0 and !focused) {
                 const hint = self.style(ui, .search_field_shortcut, state);
                 ui.open(.{ .decoration = decorationOf(Ui, hint, false), .layout = .{ .padding = hint.padding, .child_alignment = .{ .y = .center } } });
-                ui.text(options.shortcut, singleLine(hint.text));
+                centeredText(ui, options.shortcut, singleLine(hint.text), .both);
                 ui.close();
             }
             if (options.clearable and text.len != 0 and !options.disabled) {
@@ -4500,7 +4535,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                     .child_alignment = .{ .y = .center },
                 },
             });
-            ui.text(selected_label, text_style);
+            centeredText(ui, selected_label, text_style, .vertical);
             ui.box(.{ .layout = .{ .sizing = .{ .width = .grow } } });
             self.icon(ui, .chevron_down, indicator);
             ui.close();
@@ -4713,7 +4748,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                         .child_alignment = .{ .y = .center },
                     },
                 });
-                ui.text(labels[index], singleLine(look.text));
+                centeredText(ui, labels[index], singleLine(look.text), .vertical);
                 // Laid over the text rather than fading its color, so the
                 // contrast audit reads the label as the design draws it.
                 if (strength < 1) if (list.background) |surface| ui.box(.{
@@ -4771,7 +4806,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                         .child_alignment = .{ .y = .center },
                     },
                 });
-                ui.text(option_label, singleLine(option.text));
+                centeredText(ui, option_label, singleLine(option.text), .vertical);
                 if (index == selected) {
                     ui.box(.{ .layout = .{ .sizing = .{ .width = .grow } } });
                     self.icon(ui, .check, self.style(ui, .dropdown_check, ui.widgetState(option_id)));
@@ -4897,7 +4932,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             } });
             dividerLine(ui, line, horizontal);
             if (options.label) |content| {
-                ui.text(content, singleLine(label_look.text));
+                centeredText(ui, content, singleLine(label_look.text), .both);
                 dividerLine(ui, line, horizontal);
             }
             ui.close();
@@ -5070,7 +5105,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             const over_track = ui.hovered(track_id);
             const thumb = self.style(ui, .scroll_thumb, if (dragging) .pressed else if (over_track) .hovered else .idle);
             const track = self.style(ui, .scroll_track, if (dragging or over_track) .hovered else .idle);
-            const inset = wholeSteps(ui, thumb.padding.top, along);
+            const inset = wholeSteps(ui, thumb.padding.top, axis);
             const track_length = @max(view_length - 2 * inset, 0);
             const thumb_length = std.math.clamp(track_length * view_length / content_length, @min(thumb.size[1], track_length), track_length);
             const travel = track_length - thumb_length;
@@ -5283,7 +5318,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                     .decoration = decorationOf(Ui, look, focusShown(ui, tab_id)),
                     .layout = .{ .sizing = .{ .height = .fixed(look.size[1]) }, .padding = look.padding, .child_alignment = .{ .x = .center, .y = .center } },
                 });
-                ui.text(tab_label, singleLine(look.text));
+                centeredText(ui, tab_label, singleLine(look.text), .both);
                 ui.close();
             }
             ui.close();
@@ -5368,7 +5403,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                     var padding = heading.padding;
                     if (index != 0) padding.top += heading.gap;
                     ui.open(.{ .layout = .{ .sizing = .{ .width = .grow }, .padding = padding } });
-                    ui.text(item.label, singleLine(heading.text));
+                    centeredText(ui, item.label, singleLine(heading.text), .vertical);
                     ui.close();
                     continue;
                 }
@@ -5390,12 +5425,12 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                         .child_alignment = .{ .y = .center },
                     },
                 });
-                ui.text(item.label, singleLine(look.text));
+                centeredText(ui, item.label, singleLine(look.text), .vertical);
                 if (item.count.len != 0 or item.shortcut.len != 0) {
                     ui.box(.{ .layout = .{ .sizing = .{ .width = .grow } } });
                     const trailing = singleLine(self.style(ui, if (is_selected) .navigation_count_selected else .navigation_count, state).text);
-                    if (item.count.len != 0) ui.text(item.count, trailing);
-                    if (item.shortcut.len != 0) ui.text(item.shortcut, trailing);
+                    if (item.count.len != 0) textOnBaseline(ui, item.count, trailing, look.text);
+                    if (item.shortcut.len != 0) textOnBaseline(ui, item.shortcut, trailing, look.text);
                 }
                 ui.close();
             }
@@ -5468,7 +5503,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                         .semantics = .{ .role = .label, .label = crumb, .state = .{ .selected = true } },
                         .layout = .{ .sizing = .{ .height = .fixed(current.size[1]) }, .padding = current.padding, .child_alignment = .{ .y = .center } },
                     });
-                    ui.text(crumb, singleLine(current.text));
+                    centeredText(ui, crumb, singleLine(current.text), .vertical);
                     ui.close();
                 } else {
                     self.crumbLink(ui, id.indexedChild("crumb", index), crumb, crumb);
@@ -5493,7 +5528,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                     .child_alignment = .{ .x = .center, .y = .center },
                 },
             });
-            ui.text(content, singleLine(look.text));
+            centeredText(ui, content, singleLine(look.text), .both);
             ui.close();
         }
 
@@ -5554,7 +5589,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                     .decoration = decorationOf(Ui, circle, false),
                     .layout = .{ .sizing = .{ .width = .fixed(circle.size[0]), .height = .fixed(circle.size[1]) } },
                 });
-                ui.text(option_label, singleLine(row.text));
+                centeredText(ui, option_label, singleLine(row.text), .vertical);
                 ui.close();
             }
             ui.close();
@@ -5647,7 +5682,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                     .decoration = decorationOf(Ui, look, focusShown(ui, segment_id)),
                     .layout = .{ .sizing = .{ .width = .fitPreferring(steady_width), .height = .fixed(look.size[1]) }, .padding = look.padding, .child_alignment = .{ .x = .center, .y = .center } },
                 });
-                ui.text(segment_label, singleLine(look.text));
+                centeredText(ui, segment_label, singleLine(look.text), .both);
                 ui.close();
             }
             ui.close();
@@ -5911,8 +5946,8 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                     .mirrored = .no,
                 },
             });
-            ui.text(text, value_style);
-            if (options.unit.len != 0) ui.text(options.unit, singleLine(self.style(ui, .number_stepper_unit, state).text));
+            centeredText(ui, text, value_style, if (options.unit.len == 0) .both else .vertical);
+            if (options.unit.len != 0) textOnBaseline(ui, options.unit, singleLine(self.style(ui, .number_stepper_unit, state).text), value_style);
             ui.close();
             self.stepperButton(ui, increment_id, .number_stepper_increment, .plus, options.disabled or current >= options.max, "Increase");
             ui.close();
@@ -6116,7 +6151,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 }
             }
             if (options.leading_icon) |name| self.icon(ui, name, self.style(ui, .chip_icon, state));
-            ui.text(content, singleLine(look.text));
+            centeredText(ui, content, singleLine(look.text), if (is_selected or options.leading_icon != null or options.closable) .vertical else .both);
             if (options.closable) {
                 const close = self.style(ui, .chip_close, if (options.disabled) .disabled else nestedState(ui, close_id, state));
                 ui.open(.{
@@ -6175,7 +6210,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 .hit_size = track.hit_size,
                 .layout = .{ .sizing = .{ .height = .fixed(row.size[1]) }, .child_gap = row.gap, .child_alignment = .{ .y = .center } },
             });
-            if (content.len != 0) ui.text(content, singleLine(row.text));
+            if (content.len != 0) centeredText(ui, content, singleLine(row.text), .vertical);
             ui.open(.{
                 .decoration = decorationOf(Ui, track, focusShown(ui, id)),
                 .layout = .{ .sizing = .{ .width = .fixed(track.size[0]), .height = .fixed(track.size[1]) } },
@@ -6265,8 +6300,10 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                     .child_alignment = .{ .y = .center },
                 },
             });
-            ui.text(content, look.text);
-            if (options.shortcut.len != 0) ui.text(options.shortcut, singleLine(shortcut.text));
+            const fits_one_line = ui.measureText(content, singleLine(look.text))[0] + look.padding.total(.x) <= look.size[0];
+            const label_style = if (fits_one_line) singleLine(look.text) else look.text;
+            centeredText(ui, content, label_style, if (options.shortcut.len == 0) .both else .vertical);
+            if (options.shortcut.len != 0) textOnBaseline(ui, options.shortcut, singleLine(shortcut.text), label_style);
             ui.close();
         }
 
@@ -6331,7 +6368,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             pub fn section(opened: Menu, ui: *Ui, content: []const u8) void {
                 const heading = opened.widgets.style(ui, .menu_section, .idle);
                 ui.open(.{ .layout = .{ .sizing = .{ .width = .grow }, .padding = heading.padding } });
-                ui.text(content, singleLine(heading.text));
+                centeredText(ui, content, singleLine(heading.text), .vertical);
                 ui.close();
             }
 
@@ -6545,7 +6582,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 }
                 ui.close();
             }
-            ui.text(content, singleLine(look.text));
+            centeredText(ui, content, singleLine(look.text), .vertical);
             if (options.shortcut.len != 0) {
                 const shortcut = self.style(ui, .menu_shortcut, item_state);
                 var room: zui.Sizing = .grow;
@@ -6553,7 +6590,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 ui.box(.{ .layout = .{ .sizing = .{ .width = room } } });
                 var shortcut_style = singleLine(shortcut.text);
                 if (options.danger) shortcut_style.color = look.text.color;
-                ui.text(options.shortcut, shortcut_style);
+                textOnBaseline(ui, options.shortcut, shortcut_style, look.text);
             }
             ui.close();
             return chosen;
@@ -6936,7 +6973,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             const tone_icon, const tone_part = toastToneIcon(entry.tone);
             self.icon(ui, tone_icon, self.style(ui, tone_part, .idle));
             ui.open(.{ .layout = .{ .sizing = .{ .width = .grow } } });
-            ui.text(entry.message(), look.text);
+            centeredText(ui, entry.message(), look.text, .vertical);
             ui.close();
             if (entry.action_len != 0) self.toastAction(ui, toast_id.child("action"), entry.action());
             ui.close();
@@ -7015,7 +7052,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             if (options.message.len != 0) {
                 var message_style = look.text;
                 message_style.wrap = .words;
-                ui.text(options.message, message_style);
+                if (options.title.len == 0) centeredText(ui, options.message, message_style, .vertical) else ui.text(options.message, message_style);
             }
             ui.close();
             if (options.action.len != 0) self.bannerAction(ui, action_id, options.action, ink);
@@ -7120,7 +7157,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                     .child_alignment = .{ .x = .center, .y = .center },
                 },
             });
-            ui.text(content, text_style);
+            centeredText(ui, content, text_style, .both);
             ui.close();
         }
 
@@ -7147,6 +7184,9 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             overflow: ?[]const u8 = null,
             /// Read before the value; the application draws its own label.
             label: []const u8 = "",
+            /// The part whose line the value stands on, for a readout beside
+            /// text; null centers the value.
+            beside: ?Part = null,
         };
 
         const ReadoutState = struct {
@@ -7196,9 +7236,10 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 .layout = .{ .child_gap = unit_look.gap, .child_alignment = .{ .y = .center } },
             });
             ui.open(.{ .layout = .{ .sizing = .{ .width = .fixed(slot_width) }, .child_alignment = .{ .x = .end } } });
-            ui.text(shown, value_style);
+            const lead_style = if (options.beside) |part| self.style(ui, part, .idle).text else value_style;
+            textOnBaseline(ui, shown, value_style, lead_style);
             ui.close();
-            if (options.unit.len != 0) ui.text(options.unit, singleLine(unit_look.text));
+            if (options.unit.len != 0) textOnBaseline(ui, options.unit, singleLine(unit_look.text), lead_style);
             ui.close();
         }
 
@@ -7431,6 +7472,17 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             self.declareAvatar(ui, id, options, null);
         }
 
+        /// Large text is drawn smaller to stay clear of the circle's edge.
+        fn centeredInCircle(ui: *Ui, content: []const u8, text_style: Ui.TextStyle, diameter: f32) void {
+            const room = diameter * avatar_text_most_share;
+            const share = @min(1, room / @max(ui.measureText(content, text_style)[0], 1));
+            var fitted = text_style;
+            fitted.size *= share;
+            fitted.line_height *= share;
+            fitted.letter_spacing *= share;
+            centeredText(ui, content, fitted, .both);
+        }
+
         fn declareAvatar(self: Self, ui: *Ui, id: zui.Id, options: AvatarOptions, ring: ?Ui.Border) void {
             const sized_look = self.style(ui, options.size.part(), .idle);
             const side = sized_look.size[0];
@@ -7451,7 +7503,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 var initials_style = singleLine(sized_look.text);
                 initials_style.color = colors.text.color;
                 var initials: [8]u8 = undefined;
-                ui.text(initialsOf(options.name, &initials), initials_style);
+                centeredInCircle(ui, initialsOf(options.name, &initials), initials_style, side);
             }
             if (options.presence) |presence| {
                 const dot = self.style(ui, presence.part(), .idle);
@@ -7502,7 +7554,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                     .decoration = .{ .background = overflow.background, .border = ring, .corner_radius = overflow.corner_radius, .corner_shape = overflow.corner_shape },
                     .layout = .{ .sizing = .{ .width = .fixed(side), .height = .fixed(side) }, .child_alignment = .{ .x = .center, .y = .center } },
                 });
-                ui.text(std.fmt.bufPrint(&count_bytes, "+{d}", .{counted}) catch "+", singleLine(overflow.text));
+                centeredInCircle(ui, std.fmt.bufPrint(&count_bytes, "+{d}", .{counted}) catch "+", singleLine(overflow.text), side);
                 ui.close();
             }
             ui.close();
@@ -7933,13 +7985,6 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
         fn nestedState(ui: *const Ui, id: zui.Id, outer: zui.WidgetState) zui.WidgetState {
             const own = ui.widgetState(id);
             return if (own == .idle and outer == .focused) outer else own;
-        }
-
-        /// `units` as the layout rounds them, for a widget that works out a
-        /// position from a length it also declares.
-        fn wholeSteps(ui: *const Ui, units: f32, axis: usize) f32 {
-            const steps_per_unit = ui.pixelsPerUnit()[axis];
-            return @round(units * steps_per_unit) / steps_per_unit;
         }
 
         fn textEntryStateOf(ui: *const Ui, id: zui.Id, disabled: bool) zui.WidgetState {

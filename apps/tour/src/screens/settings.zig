@@ -296,7 +296,7 @@ pub fn Using(comptime kit: type) type {
 
         fn percentValue(ui: *Ui, shell: *const Shell, percent: u16) void {
             ui.open(.{ .layout = .{ .sizing = .{ .width = .fixed(conditions_value_width) }, .child_alignment = .{ .x = .end } } });
-            shell.print(ui, .caption, "{d}%", .{percent});
+            shell.beside(ui, .row_label).print(ui, .caption, "{d}%", .{percent});
             ui.close();
         }
 
@@ -515,13 +515,13 @@ pub fn Using(comptime kit: type) type {
             column.row(ui, shell.message(.settings_extra_vessels, .{}), .{ .description = shell.message(.settings_extra_vessels_description, .{}) });
             changed = widgets.slider(ui, extra_vessels_id, &stress.extra_vessels, .{ .min = 0, .max = shared.Stress.most_extra_vessels, .step = extra_vessels_step, .width = .fitPreferring(settings_slider_width), .label = shell.message(.settings_extra_vessels, .{}) }) or changed;
             ui.open(.{ .layout = .{ .sizing = .{ .width = .fixed(stress_value_width) }, .child_alignment = .{ .x = .end } } });
-            shell.print(ui, .caption, "{d}", .{stress.extra_vessels});
+            shell.beside(ui, .row_label).print(ui, .caption, "{d}", .{stress.extra_vessels});
             ui.close();
             column.endRow(ui);
             column.row(ui, shell.message(.settings_range_rings, .{}), .{ .description = shell.message(.settings_range_rings_description, .{}), .divider_above = true });
             changed = widgets.slider(ui, stress_rings_id, &stress.range_rings, .{ .min = 0, .max = shared.Stress.most_range_rings, .step = stress_rings_step, .width = .fitPreferring(settings_slider_width), .label = shell.message(.settings_range_rings, .{}) }) or changed;
             ui.open(.{ .layout = .{ .sizing = .{ .width = .fixed(stress_value_width) }, .child_alignment = .{ .x = .end } } });
-            shell.print(ui, .caption, "{d}", .{stress.range_rings});
+            shell.beside(ui, .row_label).print(ui, .caption, "{d}", .{stress.range_rings});
             ui.close();
             column.endRow(ui);
             column.row(ui, "", .{ .divider_above = true });

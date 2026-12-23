@@ -531,12 +531,12 @@ pub fn Using(comptime kit: type) type {
                 ui.wrapChildren();
                 var chosen = vessels.indexOf(vessel.serial) orelse 0;
                 if (widgets.choiceIndex(ui, vessel_id, &chosen, vessels.labels(), .{ .label = shell.message(.captain_vessel, .{}) })) form.serial = vessels.vessels[chosen].serial;
-                shell.label(ui, .caption, shell.message(.captain_loa, .{}));
-                widgets.readout(ui, ids.@"captain.length", .{ .widest = "888", .unit = "m", .label = shell.message(.captain_length_overall, .{}) }, "{d}", .{vessel.length_metres});
-                shell.label(ui, .caption, shell.message(.captain_draft_caption, .{}));
+                shell.beside(ui, .row_label).label(ui, .caption, shell.message(.captain_loa, .{}));
+                widgets.readout(ui, ids.@"captain.length", .{ .beside = .row_label, .widest = "888", .unit = "m", .label = shell.message(.captain_length_overall, .{}) }, "{d}", .{vessel.length_metres});
+                shell.beside(ui, .row_label).label(ui, .caption, shell.message(.captain_draft_caption, .{}));
                 const draft: Depth = .ofMillimetres(@as(i64, vessel.draft_decimetres) * 100, shell.units);
-                widgets.readout(ui, ids.@"captain.draft", .{ .widest = "88.8", .unit = draft.unit, .overflow = shell.message(.captain_draft_overflow, .{}), .label = shell.message(.captain_draft_label, .{}) }, "{d:.1}", .{draft.value});
-                shell.label(ui, .caption, shell.message(.captain_from_register, .{}));
+                widgets.readout(ui, ids.@"captain.draft", .{ .beside = .row_label, .widest = "88.8", .unit = draft.unit, .overflow = shell.message(.captain_draft_overflow, .{}), .label = shell.message(.captain_draft_label, .{}) }, "{d:.1}", .{draft.value});
+                shell.beside(ui, .row_label).label(ui, .caption, shell.message(.captain_from_register, .{}));
                 ui.close();
 
                 const today = dateOf(snapshot.now);
@@ -560,7 +560,7 @@ pub fn Using(comptime kit: type) type {
                 widgets.labeledRow(ui, shell.message(.captain_services, .{}));
                 ui.wrapChildren();
                 _ = widgets.checkbox(ui, ids.@"captain.pilot", shell.message(.captain_pilot, .{}), &form.pilot, .{});
-                shell.label(ui, .body, shell.message(.captain_tugs, .{}));
+                shell.beside(ui, .row_label).label(ui, .body, shell.message(.captain_tugs, .{}));
                 _ = widgets.numberStepper(ui, tugs_id, &form.tugs, .{ .min = 0, .max = port.tug_count, .unit = shell.message(.captain_tugs_unit, .{}), .label = shell.message(.captain_tugs, .{}) });
                 _ = widgets.checkbox(ui, ids.@"captain.fresh_water", shell.message(.captain_fresh_water, .{}), &form.fresh_water, .{});
                 _ = widgets.checkbox(ui, ids.@"captain.shore_power", shell.message(.captain_shore_power, .{}), &form.shore_power, .{});
@@ -608,11 +608,12 @@ pub fn Using(comptime kit: type) type {
                     shell.labelColored(ui, .caption, shell.colors.get(.on_warning_container), shell.message(.captain_no_tide, .{}));
                     return;
                 };
-                shell.label(ui, .caption, shell.message(.captain_earliest, .{}));
+                const row = shell.beside(ui, .row_label);
+                row.label(ui, .caption, shell.message(.captain_earliest, .{}));
                 clockReadout(ui, shell, ids.@"captain.window_opens", window.opens, shell.message(.captain_window_opens, .{}));
-                shell.label(ui, .caption, shell.message(.captain_window_to, .{}));
+                row.label(ui, .caption, shell.message(.captain_window_to, .{}));
                 clockReadout(ui, shell, ids.@"captain.window_closes", window.closes, shell.message(.captain_window_closes, .{}));
-                if (window.opens > arrival) shell.label(ui, .caption, shell.message(.captain_waits_at_anchor, .{}));
+                if (window.opens > arrival) row.label(ui, .caption, shell.message(.captain_waits_at_anchor, .{}));
             }
 
             fn dangerousGoods(portal: *CaptainPortal, ui: *Ui, shell: *const Shell, data: anytype) void {
@@ -731,7 +732,7 @@ pub fn Using(comptime kit: type) type {
                 const days = portal.passage.end.dayNumber() - portal.passage.start.dayNumber();
                 shell.label(ui, .caption, shell.message(.captain_passage_days, .{ .start = portal.passage.start.isoText(&start_bytes), .end = portal.passage.end.isoText(&end_bytes), .days = days }));
                 widgets.labeledRow(ui, shell.message(.captain_planned_speed, .{}));
-                widgets.readout(ui, ids.@"captain.planned_speed", .{ .widest = "88.8", .unit = "kn", .label = shell.message(.captain_planned_speed, .{}) }, "{d:.1}", .{knotsOf(vessel.planned_speed_centimetres_per_second)});
+                widgets.readout(ui, ids.@"captain.planned_speed", .{ .beside = .row_label, .widest = "88.8", .unit = "kn", .label = shell.message(.captain_planned_speed, .{}) }, "{d:.1}", .{knotsOf(vessel.planned_speed_centimetres_per_second)});
                 ui.close();
             }
 
@@ -743,29 +744,29 @@ pub fn Using(comptime kit: type) type {
                 widgets.labelWith(ui, shell.message(.captain_progress, .{}), .{ .role = .title });
 
                 widgets.labeledRow(ui, shell.message(.captain_to_pilot_station, .{}));
-                widgets.readout(ui, ids.@"captain.to_go", .{ .widest = "8888", .unit = "nm", .overflow = shell.message(.captain_distance_overflow, .{}), .label = shell.message(.captain_distance_label, .{}) }, "{d}", .{distanceToGo(vessel) / decimetres_per_nautical_mile});
+                widgets.readout(ui, ids.@"captain.to_go", .{ .beside = .row_label, .widest = "8888", .unit = "nm", .overflow = shell.message(.captain_distance_overflow, .{}), .label = shell.message(.captain_distance_label, .{}) }, "{d}", .{distanceToGo(vessel) / decimetres_per_nautical_mile});
                 ui.close();
                 widgets.labeledRow(ui, shell.message(.captain_speed, .{}));
-                widgets.readout(ui, ids.@"captain.speed", .{ .widest = "88.8", .unit = "kn", .label = shell.message(.captain_speed, .{}) }, "{d:.1}", .{knotsOf(vessel.speed_centimetres_per_second)});
+                widgets.readout(ui, ids.@"captain.speed", .{ .beside = .row_label, .widest = "88.8", .unit = "kn", .label = shell.message(.captain_speed, .{}) }, "{d:.1}", .{knotsOf(vessel.speed_centimetres_per_second)});
                 ui.close();
                 const weather = snapshot.weather;
                 widgets.labeledRow(ui, shell.message(.captain_weather, .{}));
-                widgets.readout(ui, ids.@"captain.wind", .{ .widest = "NW 88", .unit = "kn", .overflow = shell.message(.captain_wind_overflow, .{}), .label = shell.message(.captain_wind, .{}) }, "{s} {d}", .{ compass_points[(@as(u32, weather.direction_degrees) + 22) / 45 % compass_points.len], weather.wind_deciknots / 10 });
-                shell.label(ui, .caption, shell.message(.captain_sea, .{}));
+                widgets.readout(ui, ids.@"captain.wind", .{ .beside = .row_label, .widest = "NW 88", .unit = "kn", .overflow = shell.message(.captain_wind_overflow, .{}), .label = shell.message(.captain_wind, .{}) }, "{s} {d}", .{ compass_points[(@as(u32, weather.direction_degrees) + 22) / 45 % compass_points.len], weather.wind_deciknots / 10 });
+                shell.beside(ui, .row_label).label(ui, .caption, shell.message(.captain_sea, .{}));
                 const sea: Depth = .ofMillimetres(@as(i64, weather.waves_centimetres) * 10, shell.units);
-                widgets.readout(ui, ids.@"captain.sea", .{ .widest = "88.8", .unit = sea.unit, .label = shell.message(.captain_waves, .{}) }, "{d:.1}", .{sea.value});
+                widgets.readout(ui, ids.@"captain.sea", .{ .beside = .row_label, .widest = "88.8", .unit = sea.unit, .label = shell.message(.captain_waves, .{}) }, "{d:.1}", .{sea.value});
                 ui.close();
                 widgets.labeledRow(ui, shell.message(.captain_eta, .{}));
                 clockReadout(ui, shell, ids.@"captain.eta", vessel.estimated_eta, shell.message(.captain_eta_label, .{}));
-                shell.label(ui, .caption, dayWord(shell, vessel.estimated_eta, snapshot.now));
+                shell.beside(ui, .row_label).label(ui, .caption, dayWord(shell, vessel.estimated_eta, snapshot.now));
                 const late = vessel.minutesLate();
                 var behind_bytes: [Messages.capacity(.captain_minutes_behind)]u8 = undefined;
                 var ahead_bytes: [Messages.capacity(.captain_minutes_ahead)]u8 = undefined;
                 const running_widest = runningWidest(shell.messages, &behind_bytes, &ahead_bytes);
                 if (@abs(late) < on_schedule_minutes) {
-                    widgets.readout(ui, ids.@"captain.running", .{ .widest = running_widest, .label = shell.message(.captain_against_booking, .{}) }, "{s}", .{shell.message(.captain_on_schedule, .{})});
+                    widgets.readout(ui, ids.@"captain.running", .{ .beside = .row_label, .widest = running_widest, .label = shell.message(.captain_against_booking, .{}) }, "{s}", .{shell.message(.captain_on_schedule, .{})});
                 } else {
-                    widgets.readout(ui, ids.@"captain.running", .{ .widest = running_widest, .overflow = shell.message(.captain_running_overflow, .{}), .label = shell.message(.captain_against_booking, .{}) }, "{s}", .{if (late > 0) shell.message(.captain_minutes_behind, .{ .minutes = @abs(late) }) else shell.message(.captain_minutes_ahead, .{ .minutes = @abs(late) })});
+                    widgets.readout(ui, ids.@"captain.running", .{ .beside = .row_label, .widest = running_widest, .overflow = shell.message(.captain_running_overflow, .{}), .label = shell.message(.captain_against_booking, .{}) }, "{s}", .{if (late > 0) shell.message(.captain_minutes_behind, .{ .minutes = @abs(late) }) else shell.message(.captain_minutes_ahead, .{ .minutes = @abs(late) })});
                 }
                 ui.close();
                 widgets.progressBar(ui, ids.@"captain.passage_done", portal.passageDone(snapshot, vessel), .{ .label = shell.message(.captain_passage_sailed, .{}) });
@@ -795,7 +796,7 @@ pub fn Using(comptime kit: type) type {
                 ui.close();
                 const today = dateOf(snapshot.now);
                 widgets.labeledRowWith(ui, shell.message(.captain_new_eta, .{}), .{ .control_below = true });
-                ui.open(.{ .layout = .{ .sizing = .{ .width = .grow }, .child_gap = 8 } });
+                ui.open(.{ .layout = .{ .sizing = .{ .width = .grow }, .child_gap = 8, .child_alignment = .{ .y = .center } } });
                 ui.wrapChildren();
                 _ = data.datePicker(ui, delay_date_id, &portal.delay_date, .{ .today = today, .earliest = today, .label = shell.message(.captain_new_eta_date, .{}) });
                 _ = data.timePicker(ui, delay_time_id, &portal.delay_time, .{ .step_minutes = arrival_step_minutes, .mode = .columns, .label = shell.message(.captain_new_eta_time, .{}) });
@@ -912,7 +913,7 @@ pub fn Using(comptime kit: type) type {
 
         fn clockReadout(ui: *Ui, shell: *const Shell, id: zui.Id, seconds: u32, label: []const u8) void {
             const clock = Clock.of(seconds, shell.units);
-            shell.widgets.readout(ui, id, .{ .widest = Clock.widest(shell.units), .label = label }, "{d:0>2}:{d:0>2}{s}", .{ clock.hour, clock.minute, clock.suffix });
+            shell.widgets.readout(ui, id, .{ .beside = .row_label, .widest = Clock.widest(shell.units), .label = label }, "{d:0>2}:{d:0>2}{s}", .{ clock.hour, clock.minute, clock.suffix });
         }
 
         fn tideChart(ui: *Ui, shell: *const Shell, vessel: *const port.Vessel, around: u32) void {

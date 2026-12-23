@@ -158,14 +158,18 @@ pub fn Catalog(comptime reviewed: []const type, comptime reviewed_level: zui_des
 
         /// The caller declares the permutation and closes the stage.
         pub fn openStage(ui: anytype, tokens: anytype, index: usize) void {
-            const shown = permutation(index);
+            openStageReading(permutation(index).axes.direction, ui, tokens);
+        }
+
+        /// The stage of a permutation shown in `direction` instead of its own.
+        pub fn openStageReading(direction: zui.ReadingDirection, ui: anytype, tokens: anytype) void {
             ui.open(.{
                 .id = stage_id,
                 .layout = .{
                     .direction = .top_to_bottom,
                     .sizing = .{ .width = .fixed(stage_size[0]), .height = .fixed(stage_size[1]) },
                     .padding = .all(stage_padding),
-                    .mirrored = if (shown.axes.direction == .right_to_left) .yes else .no,
+                    .mirrored = if (direction == .right_to_left) .yes else .no,
                 },
                 .decoration = .{ .background = tokens.colors.get(.idle).get(.background) },
                 .clip = .both,

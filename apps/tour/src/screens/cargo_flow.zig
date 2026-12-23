@@ -1,5 +1,6 @@
 const std = @import("std");
 const zui = @import("zui");
+const zui_widgets = @import("zui_widgets");
 const zui_widgets_views = @import("zui_widgets_views");
 const port_feed = @import("../port_feed.zig");
 const messages_module = @import("../messages.zig");
@@ -425,7 +426,7 @@ pub fn Using(comptime kit: type) type {
                     const shown = withinCanvas(view.canvas_size, .{ @min(previous[0], next[0]) - thickness / 2, @min(previous[1], next[1]) - thickness / 2 }, .{ @abs(next[0] - previous[0]) + thickness, @abs(next[1] - previous[1]) + thickness }) orelse continue;
                     ui.box(.{
                         .floating = .{ .attach_to = .parent, .offset = shown.offset, .z = 0, .capture = false },
-                        .layout = .{ .sizing = .{ .width = .fixed(shown.size[0]), .height = .fixed(shown.size[1]) } },
+                        .layout = .{ .sizing = .{ .width = .fixed(zui_widgets.wholeSteps(ui, shown.size[0], .x)), .height = .fixed(zui_widgets.wholeSteps(ui, shown.size[1], .y)) } },
                         .decoration = .{ .background = color },
                     });
                 }
@@ -440,7 +441,7 @@ pub fn Using(comptime kit: type) type {
                     .layout = .{ .padding = .symmetric(6, 1) },
                     .decoration = .{ .background = shell.colors.get(.surface_raised), .border = .{ .color = color, .widths = .all(1) }, .corner_radius = .all(8) },
                 });
-                shell.printColored(ui, .caption, shell.colors.get(.on_surface), "{d}/h", .{flow.rate});
+                shell.printCentered(ui, .caption, shell.colors.get(.on_surface), "{d}/h", .{flow.rate});
                 ui.close();
             }
 
@@ -475,7 +476,10 @@ pub fn Using(comptime kit: type) type {
             fn selectedNode(page: *CargoFlow, ui: *Ui, shell: *const Shell, snapshot: *const port_feed.Snapshot, flows: *const Flows) void {
                 const widgets = shell.widgets;
                 const selected = page.view.selected orelse {
-                    widgets.labelWith(ui, shell.message(.cargo_flow_select_a_node, .{}), .{ .role = .caption, .tone = .muted, .wrap = .words });
+                    var hint = widgets.style(ui, .label_caption, .idle).text;
+                    hint.color = shell.colors.get(.on_surface_muted);
+                    hint.wrap = .words;
+                    zui_widgets.centeredText(ui, shell.message(.cargo_flow_select_a_node, .{}), hint, .vertical);
                     return;
                 };
                 shell.label(ui, .heading, page.nodes[selected].title);
@@ -484,7 +488,7 @@ pub fn Using(comptime kit: type) type {
                     const berth = snapshot.crane_berths[crane];
                     ui.open(.{ .layout = .{ .sizing = .{ .width = .grow }, .child_gap = 6, .child_alignment = .{ .y = .center } } });
                     widgets.readout(ui, ids.@"cargo_flow.rate", .{ .widest = "888", .unit = "/h", .label = shell.message(.cargo_flow_moves_an_hour_label, .{}) }, "{d}", .{flows.crane_rates[crane]});
-                    shell.label(ui, .caption, shell.message(.cargo_flow_moves_an_hour, .{}));
+                    shell.beside(ui, .readout).label(ui, .caption, shell.message(.cargo_flow_moves_an_hour, .{}));
                     ui.close();
                     widgets.labeledRow(ui, shell.message(.cargo_flow_berth, .{}));
                     page.assign_choice = berth;
@@ -514,7 +518,7 @@ pub fn Using(comptime kit: type) type {
             fn flowRow(ui: *Ui, shell: *const Shell, id: zui.Id, name: []const u8, rate: u32) void {
                 ui.open(.{ .layout = .{ .sizing = .{ .width = .grow }, .child_gap = 6, .child_alignment = .{ .y = .center } } });
                 defer ui.close();
-                shell.label(ui, .caption, name);
+                shell.beside(ui, .readout).label(ui, .caption, name);
                 shell.spacer(ui);
                 shell.widgets.readout(ui, id, .{ .widest = "8888", .unit = "/h", .overflow = "9999+", .label = name }, "{d}", .{rate});
             }

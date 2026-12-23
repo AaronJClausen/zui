@@ -244,105 +244,209 @@ fn GlanceAudit(comptime Catalogued: type) type {
     };
 }
 
-const MisplacementsAtGlance = struct {
-    const Catalogued = zui_review.Catalog(zui_review.widget_components, .glance);
-    const Kinds = std.EnumSet(zui_testing.MisplacementKind);
+/// The examined frame again, with its lengths as they are before rounding.
+fn unroundedFrame(comptime Catalogued: type, examination: anytype, index: usize) *const @TypeOf(examination.*).Ui.Frame {
+    examination.ui.beginFrame(&.{ .params = .{ .now = .zero, .viewport = zui_review.stage_size, .scale = @splat(examination.scale * 1024) } });
+    Catalogued.openStage(&examination.ui, &examination.tokens, index);
+    Catalogued.declare(&examination.ui, &examination.tokens, index);
+    examination.ui.close();
+    return examination.ui.endFrame();
+}
 
-    /// At every scale together; lower a count when its component has fewer.
-    const recorded = [_]struct { []const u8, zui_testing.MisplacementCounts }{
-        .{ "zui_widgets_data.previews.Calendar", .{ .ink = 278 } },
-        .{ "zui_widgets_data.previews.Clock", .{ .ink = 63 } },
-        .{ "zui_widgets_data.previews.CommandPalette", .{ .ink = 6 } },
-        .{ "zui_widgets_data.previews.PlaceClocks", .{ .ink = 53 } },
-        .{ "zui_widgets.previews.AsyncImage", .{ .ink = 4 } },
-        .{ "zui_widgets.previews.Avatar", .{ .ink = 17 } },
-        .{ "zui_widgets.previews.AvatarStack", .{ .ink = 33 } },
-        .{ "zui_widgets.previews.Badge", .{ .ink = 12 } },
-        .{ "zui_widgets.previews.Button", .{ .ink = 30 } },
-        .{ "zui_widgets.previews.Chip", .{ .ink = 8 } },
-        .{ "zui_widgets.previews.Dialog", .{ .ink = 29 } },
-        .{ "zui_widgets.previews.EmptyState", .{ .ink = 9 } },
-        .{ "zui_widgets.previews.IconButton", .{ .ink = 16 } },
-        .{ "zui_widgets.previews.Menu", .{ .ink = 5 } },
-        .{ "zui_widgets.previews.NavigationList", .{ .ink = 1 } },
-        .{ "zui_widgets.previews.Popover", .{ .ink = 25 } },
-        .{ "zui_widgets.previews.SearchField", .{ .ink = 6 } },
-        .{ "zui_widgets.previews.TextField", .{ .ink = 3 } },
-        .{ "zui_widgets.previews.Tooltip", .{ .ink = 18 } },
-        .{ "zui_widgets_views.previews.CodeView", .{ .ink = 10 } },
+const MisplacementsAtEverySetting = struct {
+    const Catalogued = zui_review.Catalog(zui_review.widget_components, .glance);
+
+    const Setting = struct { spacing: zui.design.Density, text_scale: zui_design.TextScale, direction: zui.ReadingDirection };
+
+    const every_setting = settings: {
+        const spacings = std.enums.values(zui.design.Density);
+        const text_scales = std.enums.values(zui_design.TextScale);
+        const directions = std.enums.values(zui.ReadingDirection);
+        var settings: [spacings.len * text_scales.len * directions.len]Setting = undefined;
+        for (&settings, 0..) |*setting, index| setting.* = .{
+            .spacing = spacings[index % spacings.len],
+            .text_scale = text_scales[index / spacings.len % text_scales.len],
+            .direction = directions[index / spacings.len / text_scales.len],
+        };
+        break :settings settings;
     };
 
-    fn recordedFor(component: []const u8) zui_testing.MisplacementCounts {
-        for (recorded) |entry| if (std.mem.eql(u8, entry[0], component)) return entry[1];
-        return .{};
-    }
+    /// The catalog's permutations, each at every setting in turn.
+    const AtEverySetting = struct {
+        pub const count = Catalogued.count * every_setting.len;
 
-    const Examination = zui_review.Examination(Catalogued, zui_truetype.Text);
+        pub fn permutation(index: usize) zui_design.Permutation {
+            const setting = every_setting[index % every_setting.len];
+            var shown = Catalogued.permutation(index / every_setting.len);
+            shown.axes.spacing = setting.spacing;
+            shown.axes.text_scale = setting.text_scale;
+            shown.axes.direction = setting.direction;
+            return shown;
+        }
+
+        pub fn openStage(ui: anytype, tokens: anytype, index: usize) void {
+            Catalogued.openStageReading(every_setting[index % every_setting.len].direction, ui, tokens);
+        }
+
+        pub fn declare(ui: anytype, tokens: anytype, index: usize) void {
+            Catalogued.declare(ui, tokens, index / every_setting.len);
+        }
+    };
+
+    const most_printed = 24;
+
+    const Examination = zui_review.Examination(AtEverySetting, zui_truetype.Text);
 
     const Finder = struct {
         examination: *Examination,
         ink: zui_testing.GlyphInk(zui_glyphs),
         scale: f32,
-        printed: Kinds,
-        counts: zui_testing.MisplacementCounts = .{},
+        found: usize = 0,
         failure: ?std.mem.Allocator.Error = null,
 
         pub fn paint(finder: *Finder, index: usize, frame: anytype) void {
-            const unrounded = finder.unroundedFrame(index);
+            const unrounded = unroundedFrame(AtEverySetting, finder.examination, index);
             defer finder.examination.ui.release(unrounded);
             const found = zui_testing.findMisplacements(testing.allocator, frame, unrounded, &.{}, finder.ink) catch |failure| {
                 finder.failure = failure;
                 return;
             };
             defer testing.allocator.free(found);
-            zui_testing.countMisplacements(&finder.counts, found);
-            const permutation = Catalogued.permutation(index);
-            for (found) |misplacement| {
-                if (finder.printed.contains(misplacement.kind)) std.debug.print("{s} preview {d}, permutation {d}, at {d}: {f}\n", .{ Catalogued.componentName(Catalogued.componentOf(index)), permutation.preview, index, finder.scale, misplacement });
+            defer finder.found += found.len;
+            const component = Catalogued.componentName(Catalogued.componentOf(index / every_setting.len));
+            for (found, finder.found..) |misplacement, position| {
+                if (position < most_printed) std.debug.print("{s} preview {d}, {any}, at {d}: {f}\n", .{ component, AtEverySetting.permutation(index).preview, every_setting[index % every_setting.len], finder.scale, misplacement });
             }
-        }
-
-        /// The examined frame again, with its lengths as they are before
-        /// rounding.
-        fn unroundedFrame(finder: *Finder, index: usize) *const Examination.Ui.Frame {
-            const examination = finder.examination;
-            examination.ui.beginFrame(&.{ .params = .{ .now = .zero, .viewport = zui_review.stage_size, .scale = @splat(finder.scale * 1024) } });
-            Catalogued.openStage(&examination.ui, &examination.tokens, index);
-            Catalogued.declare(&examination.ui, &examination.tokens, index);
-            examination.ui.close();
-            return examination.ui.endFrame();
         }
     };
 
-    fn countOf(component: usize, printed: Kinds) !zui_testing.MisplacementCounts {
+    const checks = Catalogued.component_count * zui_testing.reference_scales.len;
+
+    fn expectNone(_: void, index: usize) !void {
+        const component = index / zui_testing.reference_scales.len;
+        const scale = zui_testing.reference_scales[index % zui_testing.reference_scales.len];
         const examination = try testing.allocator.create(Examination);
         defer testing.allocator.destroy(examination);
         var finding_room: [16]zui_review.StoredFinding = undefined;
         try examination.init(testing.allocator, io, &finding_room);
         defer examination.deinit(testing.allocator);
-        var finder: Finder = .{ .examination = examination, .ink = .{ .fonts = examination.text.glyphFonts() }, .scale = 1, .printed = printed };
-        for (zui_testing.reference_scales) |scale| {
-            examination.scale = scale;
-            finder.scale = scale;
-            examination.examineRange(zui_design.default, Catalogued.starts[component], Catalogued.starts[component + 1], &finder);
-        }
+        examination.scale = scale;
+        var finder: Finder = .{ .examination = examination, .ink = .{ .fonts = examination.text.glyphFonts() }, .scale = scale };
+        examination.examineRange(zui_design.default, Catalogued.starts[component] * every_setting.len, Catalogued.starts[component + 1] * every_setting.len, &finder);
         if (finder.failure) |failure| return failure;
-        return finder.counts;
-    }
-
-    fn expectNoMoreThanRecorded(_: void, component: usize) !void {
-        const name = Catalogued.componentName(component);
-        const counts = try countOf(component, .initEmpty());
-        const risen = zui_testing.risenMisplacements(counts, recordedFor(name));
-        if (risen.count() == 0) return;
-        _ = try countOf(component, risen);
-        std.debug.print("{s} counts {any}, recorded {any}\n", .{ name, counts, recordedFor(name) });
-        return error.MoreMisplaced;
+        try testing.expectEqual(0, finder.found);
     }
 };
 
-test "no component's glance permutations draw more parts designed equal a device pixel apart than recorded, at scales 1 to 2" {
-    try zui_testing.expectEach(io, MisplacementsAtGlance.Catalogued.component_count, {}, MisplacementsAtGlance.expectNoMoreThanRecorded);
+test "no component's parts designed equal or aligned are drawn a device pixel apart, at every spacing, text scale and direction and at scales 1 to 2" {
+    try zui_testing.expectEach(io, MisplacementsAtEverySetting.checks, {}, MisplacementsAtEverySetting.expectNone);
+}
+
+const Misaligned = struct {
+    const kinds = [_]zui_testing.MisplacementKind{ .ink, .baseline, .label_edge, .inset, .row_middle };
+
+    const Parts = struct {
+        pub const count = kinds.len;
+
+        pub fn permutation(_: usize) zui_design.Permutation {
+            return .{};
+        }
+
+        pub fn openStage(ui: anytype, _: anytype, _: usize) void {
+            ui.open(.{ .layout = .{ .direction = .top_to_bottom, .padding = .all(16), .sizing = .grow_both } });
+        }
+
+        pub fn declare(ui: anytype, _: anytype, index: usize) void {
+            const box: @TypeOf(ui.*).Decoration = .{ .background = .rgb(0xdddddd) };
+            switch (kinds[index]) {
+                .ink => {
+                    ui.open(.{ .decoration = box, .layout = .{ .sizing = .{ .width = .fixed(40), .height = .fixed(40) }, .child_alignment = .{ .x = .center, .y = .center } } });
+                    textPaddedBy(ui, "12", 16, .{ .top = 6 });
+                },
+                .baseline => {
+                    ui.open(.{ .layout = .{ .child_gap = 8 } });
+                    ui.text("240", .{ .size = 24 });
+                    ui.text("boxes", .{ .size = 12 });
+                },
+                .label_edge => {
+                    ui.open(.{ .layout = .{ .direction = .top_to_bottom } });
+                    ui.text("Berth", .{ .size = 16 });
+                    textPaddedBy(ui, "Bow", 16, .{ .left = 3 });
+                },
+                .inset => {
+                    ui.open(.{ .decoration = box, .layout = .{ .sizing = .{ .width = .fixed(80), .height = .fixed(40) }, .padding = .all(8) } });
+                    ui.box(.{ .id = inset_id, .decoration = .{ .background = .rgb(0x333333) }, .layout = .{ .sizing = .grow_both } });
+                },
+                .row_middle => {
+                    ui.open(.{ .layout = .{ .child_gap = 8 } });
+                    for ([_]zui.Id{ .of("date"), .of("time") }, [_]f32{ 32, 96 }) |id, height| {
+                        ui.box(.{ .id = id, .focusable = true, .layout = .{ .sizing = .{ .width = .fixed(80), .height = .fixed(height) } } });
+                    }
+                },
+                else => unreachable,
+            }
+            ui.close();
+        }
+
+        fn textPaddedBy(ui: anytype, content: []const u8, size: f32, padding: zui.Edges) void {
+            ui.open(.{ .layout = .{ .padding = padding } });
+            ui.text(content, .{ .size = size });
+            ui.close();
+        }
+    };
+
+    const inset_id: zui.Id = .of("inset");
+
+    const Examination = zui_review.Examination(Parts, zui_truetype.Text);
+
+    const Auditor = struct {
+        examination: *Examination,
+        ink: zui_testing.GlyphInk(zui_glyphs),
+        written: [kinds.len][160]u8 = undefined,
+        lines: [kinds.len][]const u8 = @splat(""),
+
+        pub fn paint(auditor: *Auditor, index: usize, frame: anytype) void {
+            if (kinds[index] == .inset) shiftAPixel(frame);
+            const unrounded = unroundedFrame(Parts, auditor.examination, index);
+            defer auditor.examination.ui.release(unrounded);
+            const misplaced = zui_testing.findMisplacements(testing.allocator, frame, unrounded, &.{}, auditor.ink) catch return;
+            defer testing.allocator.free(misplaced);
+            var room: [4]zui_design.Finding = undefined;
+            var findings: zui_design.Findings = .init(&room);
+            zui_design.auditAlignment(misplaced, &findings);
+            if (findings.slice().len != 1) return;
+            var line: std.Io.Writer = .fixed(&auditor.written[index]);
+            zui_review.writeFinding(&line, .{ .finding = findings.slice()[0] }) catch return;
+            auditor.lines[index] = line.buffered();
+        }
+
+        fn shiftAPixel(frame: anytype) void {
+            for (@constCast(frame).render_commands[0..frame.command_count]) |*command| {
+                if (command.id == inset_id.hash) command.bounds.x += 1;
+            }
+        }
+    };
+};
+
+test "a component misaligned in each way is found by the alignment audit and described" {
+    const examination = try testing.allocator.create(Misaligned.Examination);
+    defer testing.allocator.destroy(examination);
+    var finding_room: [16]zui_review.StoredFinding = undefined;
+    try examination.init(testing.allocator, io, &finding_room);
+    defer examination.deinit(testing.allocator);
+    var auditor: Misaligned.Auditor = .{ .examination = examination, .ink = .{ .fonts = examination.text.glyphFonts() } };
+    examination.examineRange(zui_design.default, 0, Misaligned.Parts.count, &auditor);
+    for (auditor.lines, [_][]const u8{
+        "ink off the middle of its box, ",
+        "neighbors on two baselines, ",
+        "labels that start apart, ",
+        "insets that differ, 9.0 and 7.0 device pixels across",
+        "controls with two middles, 32.0 and 64.0 device pixels down",
+    }) |line, start| {
+        errdefer std.debug.print("\"{s}\"\n", .{line});
+        try testing.expect(std.mem.startsWith(u8, line, start));
+        try testing.expect(std.mem.indexOf(u8, line, "; the part at element ") != null);
+    }
 }
 
 test "verdicts past the room are left out and counted, and a long remark is cut at a character" {

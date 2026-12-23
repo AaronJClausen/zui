@@ -419,14 +419,14 @@ pub fn Using(comptime kit: type) type {
                 const tone: kit.Emphasis = .warning;
                 ui.open(.{
                     .id = ids.@"schedule.front",
-                    .layout = .{ .padding = .symmetric(8, 3), .child_gap = 6, .child_alignment = .{ .y = .center } },
+                    .layout = .{ .sizing = .{ .height = .fixed(shell.widgets.style(ui, .tab, .idle).size[1]) }, .padding = .symmetric(8, 0), .child_gap = 6, .child_alignment = .{ .y = .center } },
                     .decoration = .{ .background = tone.container(shell.colors), .corner_radius = .all(6) },
                 });
                 defer ui.close();
                 const ink = tone.onContainer(shell.colors);
-                shell.labelColored(ui, .caption, ink, shell.message(.schedule_front_from, .{}));
+                shell.beside(ui, .readout).labelColored(ui, .caption, ink, shell.message(.schedule_front_from, .{}));
                 clockReadout(ui, shell, ids.@"schedule.front.at", front.starts_at, shell.message(.schedule_front_arrives, .{}));
-                shell.labelColored(ui, .caption, ink, shell.message(.schedule_front_wind_to, .{}));
+                shell.beside(ui, .readout).labelColored(ui, .caption, ink, shell.message(.schedule_front_wind_to, .{}));
                 const peak = snapshot.forecastWindAt(front.starts_at + front.rises_seconds);
                 shell.widgets.readout(ui, ids.@"schedule.front.wind", .{ .widest = "888", .unit = "kn", .label = shell.message(.schedule_forecast_wind, .{}) }, "{d}", .{peak / 10});
             }
@@ -890,9 +890,9 @@ pub fn Using(comptime kit: type) type {
                 const berth = approach.fitting_berths[page.clearing.berth_choice];
 
                 widgets.labeledRow(ui, shell.message(.schedule_tide_window, .{}));
-                clockReadout(ui, shell, ids.@"schedule.clear.window", approach.window.opens, shell.message(.schedule_window_opens, .{}));
-                shell.label(ui, .caption, shell.message(.schedule_window_to, .{}));
-                clockReadout(ui, shell, ids.@"schedule.clear.window_closes", approach.window.closes, shell.message(.schedule_window_closes, .{}));
+                clockReadoutBeside(ui, shell, ids.@"schedule.clear.window", approach.window.opens, shell.message(.schedule_window_opens, .{}), .row_label);
+                shell.beside(ui, .row_label).label(ui, .caption, shell.message(.schedule_window_to, .{}));
+                clockReadoutBeside(ui, shell, ids.@"schedule.clear.window_closes", approach.window.closes, shell.message(.schedule_window_closes, .{}), .row_label);
                 ui.close();
 
                 widgets.labeledRow(ui, shell.message(.schedule_tugs, .{}));
@@ -901,7 +901,7 @@ pub fn Using(comptime kit: type) type {
                 ui.close();
 
                 widgets.labeledRow(ui, shell.message(.schedule_pilot, .{}));
-                widgets.readout(ui, ids.@"schedule.clear.pilots", .{ .widest = "8", .unit = shell.message(.schedule_pilots_of_free, .{ .count = port.pilot_count }), .label = shell.message(.schedule_pilots_free, .{}) }, "{d}", .{port.pilot_count -| snapshot.pilots_in_use});
+                widgets.readout(ui, ids.@"schedule.clear.pilots", .{ .beside = .row_label, .widest = "8", .unit = shell.message(.schedule_pilots_of_free, .{ .count = port.pilot_count }), .label = shell.message(.schedule_pilots_free, .{}) }, "{d}", .{port.pilot_count -| snapshot.pilots_in_use});
                 ui.close();
 
                 const occupant = snapshot.berths[berth].occupant;
@@ -1010,13 +1010,16 @@ pub fn Using(comptime kit: type) type {
 
         fn cardName(ui: *Ui, shell: *const Shell, column: Column, vessel: *const port.Vessel) void {
             const name_style = shell.style(.body, shell.colors.get(.on_surface));
-            const two_lines = ui.measureText("Ag", name_style)[1] * 2;
+            const place_style = shell.widgets.style(ui, .readout, .idle).text;
+            const name_height = ui.measureText("Ag", name_style)[1];
+            const two_lines = name_height + if (column == .approach_queue) @max(name_height, ui.measureText("8", place_style)[1]) else name_height;
             ui.open(.{ .layout = .{ .sizing = .{ .width = .grow, .height = .fitBetween(0, two_lines) }, .child_gap = detail_gap }, .clip = .vertical });
             defer ui.close();
             if (column == .approach_queue) shell.widgets.readout(ui, cardId(vessel.serial).child("place"), .{ .widest = "88", .label = shell.message(.schedule_place_in_queue, .{}) }, "{d}", .{vessel.queue_position + 1});
             ui.open(.{ .layout = .{ .sizing = .{ .width = .grow } } });
             var name_bytes: [48]u8 = undefined;
-            ui.text(std.fmt.bufPrint(&name_bytes, "{f}", .{vessel.name}) catch "", name_style);
+            const name = std.fmt.bufPrint(&name_bytes, "{f}", .{vessel.name}) catch "";
+            if (column == .approach_queue) kit.zui_widgets.textOnBaseline(ui, name, name_style, place_style) else ui.text(name, name_style);
             ui.close();
         }
 
@@ -1029,7 +1032,7 @@ pub fn Using(comptime kit: type) type {
         const detail_alignment: zui.Alignment = if (draws_cells) .start else .center;
 
         fn caption(ui: *Ui, shell: *const Shell, content: []const u8) void {
-            shell.labelColored(ui, .caption, shell.colors.get(.on_surface_muted), content);
+            shell.beside(ui, .readout).labelColored(ui, .caption, shell.colors.get(.on_surface_muted), content);
         }
 
         fn plannedDetails(ui: *Ui, shell: *const Shell, vessel: *const port.Vessel) void {
@@ -1127,7 +1130,7 @@ pub fn Using(comptime kit: type) type {
             if (vessel.customs_holds != 0) {
                 detailRow(ui);
                 shell.widgets.readout(ui, id.child("holds"), .{ .widest = "888", .overflow = "999+", .label = shell.message(.schedule_on_customs_hold_label, .{}) }, "{d}", .{vessel.customs_holds});
-                shell.labelColored(ui, .caption, shell.colors.get(.on_warning_container), shell.message(.schedule_on_customs_hold, .{}));
+                shell.beside(ui, .readout).labelColored(ui, .caption, shell.colors.get(.on_warning_container), shell.message(.schedule_on_customs_hold, .{}));
                 ui.close();
             }
         }
@@ -1139,9 +1142,13 @@ pub fn Using(comptime kit: type) type {
         }
 
         fn clockReadout(ui: *Ui, shell: *const Shell, id: zui.Id, seconds: u32, label: []const u8) void {
+            clockReadoutBeside(ui, shell, id, seconds, label, null);
+        }
+
+        fn clockReadoutBeside(ui: *Ui, shell: *const Shell, id: zui.Id, seconds: u32, label: []const u8, beside: ?kit.zui_widgets.Part) void {
             const clock = Clock.of(seconds, shell.units);
             const widest = if (shell.units.hours == .twelve) "88:88 PM" else if (shell.units.clock == .utc) "88:88 UTC" else "88:88";
-            shell.widgets.readout(ui, id, .{ .widest = widest, .label = label }, "{f}", .{clock});
+            shell.widgets.readout(ui, id, .{ .widest = widest, .label = label, .beside = beside }, "{f}", .{clock});
         }
 
         fn dropIndicator(ui: *Ui, shell: *const Shell) void {

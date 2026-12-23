@@ -907,7 +907,7 @@ pub fn Using(comptime kit: type) type {
                 };
                 const shown_vessel = vessel orelse return;
                 const lines = scope.lines(containerCount(shown_vessel));
-                ui.open(.{ .layout = .{ .sizing = .{ .width = .grow, .height = .fixed(caption_row_height) }, .child_alignment = .{ .y = .center } } });
+                ui.open(.{ .layout = .{ .sizing = .{ .width = .grow, .height = .fitBetween(caption_row_height, std.math.inf(f32)) }, .child_alignment = .{ .y = .center } } });
                 var vessel_bytes: [messages_module.vessel_name_bytes]u8 = undefined;
                 shell.label(ui, .caption, shell.message(.manifests_containers_caption, .{ .vessel = messages_module.textOf(shown_vessel.name, &vessel_bytes), .rows = lines.count }));
                 ui.close();

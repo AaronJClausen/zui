@@ -1022,7 +1022,7 @@ test "a counting allocator counts each allocation, resize and remap, and the byt
 /// Draws its parts where a test puts them, so what the query finds does not
 /// depend on how the engine rounds.
 const Placed = struct {
-    const Ui = zui.Context(.{ .Text = zui_testing.FixedMetricsText(u16), .limits = .{ .max_elements = 32, .max_render_commands = 64 } });
+    const Ui = zui.Context(.{ .Text = zui_testing.FixedMetricsText(u16), .limits = .{ .max_elements = 32, .max_render_commands = 64 }, .features = .{ .flex_wrap = true } });
     const scale = 1.25;
 
     text: zui_testing.FixedMetricsText(u16) = .{},
@@ -1247,6 +1247,91 @@ test "a lone text's ink is misplaced when moving it a whole pixel would center i
     try placed.expectFound(FakeInk{ .left = 31 }, .{ .ink = 1 });
 }
 
+const LineBoxInk = struct {
+    pub fn inkOf(_: LineBoxInk, bounds: zui.Rect, _: anytype, pixels_per_unit: [2]f32) ?zui_testing.Ink {
+        const bottom = (bounds.y + bounds.height) * pixels_per_unit[1];
+        return .{
+            .edges = .{ .{ bounds.x * pixels_per_unit[0], (bounds.x + bounds.width) * pixels_per_unit[0] }, .{ bounds.y * pixels_per_unit[1], bottom } },
+            .baseline = bottom,
+        };
+    }
+};
+
+test "neighboring labels are misplaced on different baselines, and one in a box of its own is not judged" {
+    const Scene = struct {
+        fn declare(ui: *Placed.Ui) void {
+            ui.open(.{ .layout = .{ .child_gap = 8 } });
+            ui.text("Wind", .{ .size = 16 });
+            ui.open(.{ .layout = .{ .padding = .{ .top = 4 } } });
+            ui.text("knots", .{ .size = 12 });
+            ui.close();
+            Placed.openBox(ui, .of("badge"), .{ .sizing = Placed.fixed(30, 24) });
+            ui.text("7", .{ .size = 8 });
+            ui.close();
+            ui.close();
+        }
+
+        fn declareApart(ui: *Placed.Ui) void {
+            ui.open(.{ .layout = .{ .child_gap = 8 } });
+            ui.text("Wind", .{ .size = 16 });
+            ui.text("knots", .{ .size = 12 });
+            ui.close();
+        }
+    };
+    inline for (.{ Scene.declare, Scene.declareApart }, .{ 0, 1 }) |declare, count| {
+        var placed: Placed = undefined;
+        try placed.init(declare);
+        defer placed.deinit();
+        try placed.expectFound(LineBoxInk{}, .{ .baseline = count });
+    }
+}
+
+test "labels of one column are misplaced when they start apart by less than an indent" {
+    const Scene = struct {
+        fn declare(comptime indent: f32) fn (*Placed.Ui) void {
+            return struct {
+                fn column(ui: *Placed.Ui) void {
+                    ui.open(.{ .layout = .{ .direction = .top_to_bottom, .child_gap = 4 } });
+                    ui.text("Name", .{ .size = 16 });
+                    ui.open(.{ .layout = .{ .padding = .{ .left = indent } } });
+                    ui.text("Berth", .{ .size = 16 });
+                    ui.close();
+                    ui.close();
+                }
+            }.column;
+        }
+    };
+    inline for (.{ 0, 2, 16 }, .{ 0, 1, 0 }) |indent, count| {
+        var placed: Placed = undefined;
+        try placed.init(Scene.declare(indent));
+        defer placed.deinit();
+        try placed.expectFound(LineBoxInk{}, .{ .label_edge = count });
+    }
+}
+
+test "a control is misplaced off the middle of its neighbor, and not once it wraps to a line of its own" {
+    const Scene = struct {
+        fn declare(comptime width: f32, comptime alignment: zui.Alignment) fn (*Placed.Ui) void {
+            return struct {
+                fn row(ui: *Placed.Ui) void {
+                    ui.open(.{ .layout = .{ .sizing = .{ .width = .fixed(width) }, .child_gap = 8, .child_alignment = .{ .y = alignment } } });
+                    ui.wrapChildren();
+                    for ([_][]const u8{ "date", "time" }, [_]f32{ 32, 96 }) |name, height| {
+                        ui.box(.{ .id = .dynamic(name), .focusable = true, .layout = .{ .sizing = Placed.fixed(80, height) } });
+                    }
+                    ui.close();
+                }
+            }.row;
+        }
+    };
+    inline for (.{ 200, 200, 100 }, .{ .center, .start, .start }, .{ 0, 1, 0 }) |width, alignment, count| {
+        var placed: Placed = undefined;
+        try placed.init(Scene.declare(width, alignment));
+        defer placed.deinit();
+        try placed.expectFound({}, .{ .row_middle = count });
+    }
+}
+
 test "a misplacement names its element by the text inside it, and by its semantic label before that" {
     const Scene = struct {
         fn declare(ui: *Placed.Ui) void {
@@ -1276,10 +1361,4 @@ test "a misplacement names its element by the text inside it, and by its semanti
         try testing.expectApproxEqAbs(11, inset.drawn[0], 1e-3);
         try testing.expectApproxEqAbs(10, inset.drawn[1], 1e-3);
     }
-}
-
-test "only the kinds counted more often than recorded have risen" {
-    const risen = zui_testing.risenMisplacements(.{ .gap = 3, .ink = 1, .edge = 2 }, .{ .gap = 2, .ink = 1, .edge = 4 });
-    try testing.expectEqual(1, risen.count());
-    try testing.expect(risen.contains(.gap));
 }

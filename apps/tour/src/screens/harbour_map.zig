@@ -569,18 +569,19 @@ pub fn Using(comptime kit: type) type {
                 ui.open(.{ .layout = .{ .sizing = .{ .width = .grow }, .child_gap = 8, .child_alignment = .{ .y = .center } } });
                 defer ui.close();
                 ui.wrapChildren();
+                const row = shell.beside(ui, .readout);
                 for (std.enums.values(Layer)) |layer| {
                     _ = widgets.chip(ui, layerId(layer), layer.title(shell.messages), .{ .selected = self.layers.getPtr(layer) });
                 }
                 if (kit.draws_material_patterns and self.rendering != .flat) {
-                    shell.label(ui, .caption, shell.message(.harbour_map_map, .{}));
+                    row.label(ui, .caption, shell.message(.harbour_map_map, .{}));
                     _ = widgets.choice(ui, map_style_id, &self.map_style, .{ .label = shell.message(.harbour_map_map, .{}), .labels = shell.tagLabels(MapStyle, "harbour_map_style_", "") });
                 }
                 _ = widgets.chip(ui, lasso_tool_id, shell.message(.harbour_map_lasso, .{}), .{ .selected = &self.lasso_by_mouse, .label = shell.message(.harbour_map_lasso_label, .{}) });
                 _ = widgets.button(ui, fit_id, shell.message(.harbour_map_fit, .{}), .{ .variant = .secondary, .size = .small });
                 shell.spacer(ui);
                 const clock = clockOf(shell.port.snapshot.timeOfDay(), shell.units);
-                shell.label(ui, .caption, shell.message(.harbour_map_lit_for, .{}));
+                row.label(ui, .caption, shell.message(.harbour_map_lit_for, .{}));
                 const light_words = wordsOf(Light.words.len, shell.messages, &Light.words);
                 widgets.readout(ui, .of("harbour_map.light"), .{ .widest = widestOf(ui, widgets, &light_words), .label = shell.message(.harbour_map_lit_label, .{}) }, "{s}", .{messages_module.plainText(shell.messages, light.word)});
                 switch (shell.units.hours) {
@@ -1225,7 +1226,7 @@ pub fn Using(comptime kit: type) type {
                 .layout = .{ .padding = .symmetric(padding[0], padding[1]) },
                 .decoration = .{ .background = shell.colors.get(.surface), .corner_radius = .all(if (in_cells) 0 else 3), .corner_shape = corners },
             });
-            ui.text(content, style);
+            kit.zui_widgets.centeredText(ui, content, style, .both);
             ui.close();
             return true;
         }
@@ -1233,7 +1234,7 @@ pub fn Using(comptime kit: type) type {
         fn panelRow(ui: *Ui, shell: *const Shell, name: []const u8) void {
             ui.open(.{ .layout = .{ .sizing = .{ .width = .grow }, .child_gap = 6, .child_alignment = .{ .y = .center } } });
             ui.open(.{ .layout = .{ .sizing = .{ .width = .grow } } });
-            shell.label(ui, .caption, name);
+            shell.beside(ui, .readout).label(ui, .caption, name);
             ui.close();
         }
 
@@ -1243,7 +1244,7 @@ pub fn Using(comptime kit: type) type {
         }
 
         fn legendLabel(ui: *Ui, shell: *const Shell, content: []const u8) void {
-            shell.labelColored(ui, .caption, shell.colors.get(.on_surface), content);
+            shell.beside(ui, .readout).labelColored(ui, .caption, shell.colors.get(.on_surface), content);
         }
 
         fn pointerOn(ui: *const Ui, map_rect: zui.Rect) ?[2]f32 {

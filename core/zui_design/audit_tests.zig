@@ -458,6 +458,22 @@ test "a part whose larger padding is over twice its smaller is found, and one on
     try testing.expectEqualStrings("tall", findings.slice()[1].measured.padding_balance.part);
 }
 
+test "a query's misplacements become findings, each with its kind, its element and the part it should match" {
+    const Kind = enum { ink, baseline };
+    const Misplacement = struct { kind: Kind, axis: zui.Axis, element: u16, id: u64, against: ?u16, against_id: u64, drawn: [2]f32 };
+    var room: [4]zui_design.Finding = undefined;
+    var findings: zui_design.Findings = .init(&room);
+    zui_design.auditAlignment(&[_]Misplacement{
+        .{ .kind = .ink, .axis = .x, .element = 3, .id = 30, .against = null, .against_id = 0, .drawn = .{ 5, 8 } },
+        .{ .kind = .baseline, .axis = .y, .element = 5, .id = 50, .against = 4, .against_id = 40, .drawn = .{ 20, 21 } },
+    }, &findings);
+    try testing.expectEqual(2, findings.countOf(.misalignment));
+    try testing.expectEqualDeep(&[_]zui_design.Finding{
+        .{ .element = 3, .id = 30, .measured = .{ .misalignment = .{ .kind = .ink, .axis = .x, .other_element = null, .other_id = 0, .drawn = .{ 5, 8 } } } },
+        .{ .element = 5, .id = 50, .measured = .{ .misalignment = .{ .kind = .baseline, .axis = .y, .other_element = 4, .other_id = 40, .drawn = .{ 20, 21 } } } },
+    }, findings.slice());
+}
+
 test "paddings are balanced up to twice, whichever axis is larger" {
     try testing.expect(zui_design.paddingIsBalanced(16, 8));
     try testing.expect(zui_design.paddingIsBalanced(8, 16));

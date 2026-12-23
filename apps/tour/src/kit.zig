@@ -367,6 +367,58 @@ pub fn Kit(comptime spec: Spec) type {
                 ui.text(printFitting(&buffer, format, arguments), self.style(tone, color));
             }
 
+            /// A line whose ink lies in the middle of the box that centers it.
+            pub fn labelCentered(self: *const Shell, ui: *Ui, tone: Tone, color: zui.Color, content: []const u8) void {
+                zui_widgets.centeredText(ui, content, self.style(tone, color), .both);
+            }
+
+            pub fn printCentered(self: *const Shell, ui: *Ui, tone: Tone, color: zui.Color, comptime format: []const u8, arguments: anytype) void {
+                var buffer: [printed_text_capacity]u8 = undefined;
+                self.labelCentered(ui, tone, color, printFitting(&buffer, format, arguments));
+            }
+
+            /// Text for a row of mixed sizes that centers its children: each
+            /// line stands on the baseline of the row's largest text, one in
+            /// the style of the widgets' `lead`.
+            ///
+            /// ```zig
+            /// const row = shell.beside(ui, .readout);
+            /// row.label(ui, .caption, "wind to");
+            /// widgets.readout(ui, wind_id, .{ .widest = "888", .unit = "kn" }, "{d}", .{knots});
+            /// ```
+            pub fn beside(self: *const Shell, ui: *const Ui, lead: zui_widgets.Part) RowText {
+                return .{ .shell = self, .lead = self.widgets.style(ui, lead, .idle).text };
+            }
+
+            /// As `beside`, for a row whose largest text is the tour's own.
+            ///
+            /// ```zig
+            /// const row = shell.besideTone(.heading);
+            /// row.label(ui, .heading, title);
+            /// row.label(ui, .caption, tagline);
+            /// ```
+            pub fn besideTone(self: *const Shell, lead: Tone) RowText {
+                return .{ .shell = self, .lead = self.style(lead, self.defaultColor(lead)) };
+            }
+
+            pub const RowText = struct {
+                shell: *const Shell,
+                lead: TextStyle,
+
+                pub fn label(row: RowText, ui: *Ui, tone: Tone, content: []const u8) void {
+                    row.labelColored(ui, tone, row.shell.defaultColor(tone), content);
+                }
+
+                pub fn labelColored(row: RowText, ui: *Ui, tone: Tone, color: zui.Color, content: []const u8) void {
+                    zui_widgets.textOnBaseline(ui, content, row.shell.style(tone, color), row.lead);
+                }
+
+                pub fn print(row: RowText, ui: *Ui, tone: Tone, comptime format: []const u8, arguments: anytype) void {
+                    var buffer: [printed_text_capacity]u8 = undefined;
+                    row.label(ui, tone, printFitting(&buffer, format, arguments));
+                }
+            };
+
             pub const printed_text_capacity = 512;
 
             /// Formatted texts cut to fit `printed_text_capacity` since the tour started.
@@ -420,7 +472,7 @@ pub fn Kit(comptime spec: Spec) type {
                     .layout = .{ .padding = .symmetric(8, 3) },
                     .decoration = .{ .background = emphasis.container(self.colors), .border = .{ .color = emphasis.fill(self.colors), .widths = .all(1) }, .corner_radius = .all(10) },
                 });
-                self.labelColored(ui, .caption, emphasis.onContainer(self.colors), content);
+                self.labelCentered(ui, .caption, emphasis.onContainer(self.colors), content);
                 ui.close();
             }
 
@@ -429,7 +481,7 @@ pub fn Kit(comptime spec: Spec) type {
                 defer ui.close();
                 _ = self.widgets.slider(ui, id, value, .{ .min = minimum, .max = maximum, .step = step });
                 ui.open(.{ .layout = .{ .sizing = .{ .width = .fixed(40) }, .child_alignment = .{ .x = .end } } });
-                self.print(ui, .caption, format, .{value.*});
+                self.beside(ui, .row_label).print(ui, .caption, format, .{value.*});
                 ui.close();
             }
 

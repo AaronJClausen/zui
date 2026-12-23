@@ -470,11 +470,12 @@ pub fn Using(comptime kit: type) type {
                     .afternoon => if (first_name.len == 0) shell.message(.dashboard_good_afternoon, .{}) else shell.message(.dashboard_good_afternoon_named, .{ .name = first_name }),
                     .evening => if (first_name.len == 0) shell.message(.dashboard_good_evening, .{}) else shell.message(.dashboard_good_evening_named, .{ .name = first_name }),
                 };
-                shell.label(ui, .heading, greeted);
-                shell.label(ui, .body, shiftMessage(shell.messages, clock.hour));
+                const row = shell.besideTone(.heading);
+                row.label(ui, .heading, greeted);
+                row.label(ui, .body, shiftMessage(shell.messages, clock.hour));
                 if (count == 0) {
-                    shell.label(ui, .body, shell.message(.dashboard_nothing_needs_you, .{}));
-                } else shell.label(ui, .body, shell.message(.dashboard_things_need_you, .{ .count = count }));
+                    row.label(ui, .body, shell.message(.dashboard_nothing_needs_you, .{}));
+                } else row.label(ui, .body, shell.message(.dashboard_things_need_you, .{ .count = count }));
             }
 
             fn kpiRow(page: *const Dashboard, ui: *Ui, shell: *const Shell) void {
@@ -652,8 +653,9 @@ pub fn Using(comptime kit: type) type {
                     },
                 });
                 defer ui.close();
+                const row = shell.beside(ui, .readout);
                 openSlot(ui, berth_name_width);
-                shell.label(ui, .body, port.berth_plans[index].name);
+                row.label(ui, .body, port.berth_plans[index].name);
                 ui.close();
                 const vessel = occupant orelse {
                     const next = for (snapshot.vesselList()) |*candidate| {
@@ -661,23 +663,23 @@ pub fn Using(comptime kit: type) type {
                     } else null;
                     if (next) |queued| {
                         var queued_bytes: [messages_module.vessel_name_bytes]u8 = undefined;
-                        shell.label(ui, .caption, shell.message(.dashboard_berth_free_next, .{ .vessel = messages_module.textOf(queued.name, &queued_bytes) }));
+                        row.label(ui, .caption, shell.message(.dashboard_berth_free_next, .{ .vessel = messages_module.textOf(queued.name, &queued_bytes) }));
                     } else if (snapshot.berths[index].closed_until > snapshot.now) {
                         var time_bytes: [16]u8 = undefined;
-                        shell.label(ui, .caption, shell.message(.dashboard_berth_closed_until, .{ .time = messages_module.textOf(Clock.of(snapshot.berths[index].closed_until % seconds_per_day, shell.units), &time_bytes) }));
-                    } else shell.labelColored(ui, .caption, colors.get(.on_surface_muted), shell.message(.dashboard_berth_free, .{}));
+                        row.label(ui, .caption, shell.message(.dashboard_berth_closed_until, .{ .time = messages_module.textOf(Clock.of(snapshot.berths[index].closed_until % seconds_per_day, shell.units), &time_bytes) }));
+                    } else row.labelColored(ui, .caption, colors.get(.on_surface_muted), shell.message(.dashboard_berth_free, .{}));
                     return;
                 };
                 openSlot(ui, vessel_name_width);
                 var name_style = shell.style(.body, colors.get(.on_surface));
                 name_style.wrap = .none;
                 var name_bytes: [32]u8 = undefined;
-                ui.text(std.fmt.bufPrint(&name_bytes, "{f}", .{vessel.name}) catch "", name_style);
+                kit.zui_widgets.textOnBaseline(ui, std.fmt.bufPrint(&name_bytes, "{f}", .{vessel.name}) catch "", name_style, row.lead);
                 ui.close();
                 const discharged: f32 = if (vessel.moves == 0) 0 else @as(f32, @floatFromInt(vessel.discharged)) / @as(f32, @floatFromInt(vessel.moves));
                 shell.meter(ui, discharged, colors.get(.accent), 8);
                 openSlot(ui, phase_width);
-                shell.label(ui, .caption, phaseWord(shell.messages, vessel));
+                row.label(ui, .caption, phaseWord(shell.messages, vessel));
                 ui.close();
                 shell.widgets.readout(ui, berthRowId(index).child("discharged"), .{ .widest = "100", .unit = "%", .label = shell.message(.dashboard_discharged, .{}) }, "{d:.0}", .{discharged * 100});
             }

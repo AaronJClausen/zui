@@ -478,12 +478,13 @@ pub fn Using(comptime kit: type) type {
                 const matches = self.replayMatches();
                 ui.open(.{ .id = proof_id, .layout = .{ .sizing = .{ .width = .grow }, .child_gap = 8, .child_alignment = .{ .y = .center } } });
                 defer ui.close();
-                shell.labelColored(ui, .body, if (matches) colors.get(.on_success_container) else colors.get(.on_danger_container), if (matches) shell.message(.incidents_replay_matches, .{}) else shell.message(.incidents_replay_differs, .{}));
+                const row = shell.besideTone(.body);
+                row.labelColored(ui, .body, if (matches) colors.get(.on_success_container) else colors.get(.on_danger_container), if (matches) shell.message(.incidents_replay_matches, .{}) else shell.message(.incidents_replay_differs, .{}));
                 var checksum_bytes: [16]u8 = undefined;
                 var now_bytes: [moment_bytes]u8 = undefined;
                 var start_bytes: [moment_bytes]u8 = undefined;
                 const checksum = std.fmt.bufPrint(&checksum_bytes, "{x:0>16}", .{self.replay.checksum()}) catch &checksum_bytes;
-                shell.label(ui, .caption, shell.message(.incidents_checksum, .{ .checksum = checksum, .now = momentText(self.replay.now, &now_bytes), .start = momentText(recorded_scenario.starts_at, &start_bytes) }));
+                row.label(ui, .caption, shell.message(.incidents_checksum, .{ .checksum = checksum, .now = momentText(self.replay.now, &now_bytes), .start = momentText(recorded_scenario.starts_at, &start_bytes) }));
             }
 
             fn whatIf(self: *Incidents, ui: *Ui, shell: *const Shell) void {

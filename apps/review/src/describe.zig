@@ -33,6 +33,11 @@ pub fn writeFinding(writer: *Writer, stored: StoredFinding) Writer.Error!void {
             try writePart(writer, stored.finding);
         },
         .padding_balance => |measured| try writer.print("{s} pads {d:.0} across and {d:.0} down, over {d:.0}:1", .{ measured.part, measured.horizontal, measured.vertical, zui_design.widest_padding_ratio }),
+        .misalignment => |measured| {
+            try writer.print("{s}, {d:.1} and {d:.1} device pixels {s}", .{ misalignmentWords(measured.kind), measured.drawn[0], measured.drawn[1], if (measured.axis == .x) "across" else "down" });
+            if (measured.other_element) |other| try writer.print(", with element {d}", .{other});
+            try writePart(writer, stored.finding);
+        },
         .distinguish => |measured| try writer.print("{s} {s} and {s} {s} apart by {d:.3} under {t}, under {d:.3}", .{
             measured.first_part,
             @tagName(measured.first_state),
@@ -43,6 +48,20 @@ pub fn writeFinding(writer: *Writer, stored: StoredFinding) Writer.Error!void {
             measured.least,
         }),
     }
+}
+
+fn misalignmentWords(kind: zui_design.Misalignment) []const u8 {
+    return switch (kind) {
+        .inset => "insets that differ",
+        .centering, .floating_centering => "a part off the middle",
+        .gap => "a gap unlike its row's",
+        .size => "equal parts drawn at two sizes",
+        .edge => "edges drawn apart",
+        .ink => "ink off the middle of its box",
+        .baseline => "neighbors on two baselines",
+        .label_edge => "labels that start apart",
+        .row_middle => "controls with two middles",
+    };
 }
 
 fn writeContrast(writer: *Writer, measured: anytype) Writer.Error!void {

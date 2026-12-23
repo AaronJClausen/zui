@@ -400,16 +400,17 @@ pub fn Using(comptime kit: type) type {
                 ui.open(.{ .layout = .{ .sizing = .{ .width = .grow }, .child_gap = 8, .child_alignment = .{ .y = .center } } });
                 defer ui.close();
                 ui.wrapChildren();
+                const row = shell.beside(ui, .readout);
                 widgets.readout(ui, ids.@"inspections.captures", .{ .widest = "8,888", .label = shell.message(.inspections_captures_label, .{}) }, "{f}", .{manifests.Thousands{ .value = @as(u64, gate_capture_count) + page.ledger.count }});
-                shell.label(ui, .body, shell.message(.inspections_captures, .{}));
+                row.label(ui, .body, shell.message(.inspections_captures, .{}));
                 widgets.readout(ui, ids.@"inspections.flagged", .{ .widest = "888", .label = shell.message(.inspections_flagged_label, .{}) }, "{d}", .{flagged_gate_captures.len + page.ledger.count});
-                shell.label(ui, .body, shell.message(.inspections_flagged, .{}));
+                row.label(ui, .body, shell.message(.inspections_flagged, .{}));
                 var held: u32 = 0;
                 for (page.ledger.slice()) |entry| held += @intFromBool(entry.inspection.holds());
                 widgets.readout(ui, ids.@"inspections.held", .{ .widest = "88", .label = shell.message(.inspections_held_label, .{}) }, "{d}", .{held});
-                shell.label(ui, .body, shell.message(.inspections_held, .{}));
+                row.label(ui, .body, shell.message(.inspections_held, .{}));
                 shell.spacer(ui);
-                shell.label(ui, .caption, shell.message(.inspections_keys, .{}));
+                row.label(ui, .caption, shell.message(.inspections_keys, .{}));
                 if (widgets.choice(ui, filter_id, &page.filter, .{ .label = shell.message(.inspections_show, .{}), .labels = shell.tagLabels(Filter, "inspections_filter_", "") })) {
                     page.selected = 0;
                     ui.setScrollOffset(grid_id, .{ 0, 0 });
@@ -743,8 +744,8 @@ pub fn Using(comptime kit: type) type {
                     },
                 });
                 defer ui.close();
-                shell.printColored(ui, .title, if (hovering) emphasis.onContainer(colors) else emphasis.text(colors), "{d}", .{page.binCount(verdict)});
-                shell.labelColored(ui, .caption, if (hovering) emphasis.onContainer(colors) else colors.get(.on_surface_muted), if (hovering) shell.message(.inspections_drop_to_file, .{}) else name);
+                shell.printCentered(ui, .title, if (hovering) emphasis.onContainer(colors) else emphasis.text(colors), "{d}", .{page.binCount(verdict)});
+                shell.labelCentered(ui, .caption, if (hovering) emphasis.onContainer(colors) else colors.get(.on_surface_muted), if (hovering) shell.message(.inspections_drop_to_file, .{}) else name);
             }
 
             fn decoderLine(ui: *Ui, shell: *const Shell, on_screen: anytype) void {
@@ -752,13 +753,14 @@ pub fn Using(comptime kit: type) type {
                 const outcomes = ui.source(.gate_photo_outcomes).get() orelse PhotoOutcomes{};
                 ui.open(.{ .semantics = .{ .role = .group, .label = shell.message(.inspections_decoder, .{}) }, .layout = .{ .sizing = .{ .width = .grow }, .child_gap = 6, .child_alignment = .{ .y = .center } } });
                 defer ui.close();
-                shell.label(ui, .caption, shell.message(.inspections_decoded, .{}));
+                const row = shell.beside(ui, .readout);
+                row.label(ui, .caption, shell.message(.inspections_decoded, .{}));
                 widgets.readout(ui, decoder_readout_ids[0], .{ .widest = "88888", .overflow = "99999+", .label = shell.message(.inspections_decoded_label, .{}) }, "{d}", .{outcomes.loaded});
-                shell.label(ui, .caption, shell.message(.inspections_in_flight, .{}));
+                row.label(ui, .caption, shell.message(.inspections_in_flight, .{}));
                 widgets.readout(ui, decoder_readout_ids[1], .{ .widest = "888", .label = shell.message(.inspections_in_flight_label, .{}) }, "{d}", .{on_screen.get(.running)});
-                shell.label(ui, .caption, shell.message(.inspections_abandoned, .{}));
+                row.label(ui, .caption, shell.message(.inspections_abandoned, .{}));
                 widgets.readout(ui, decoder_readout_ids[2], .{ .widest = "88888", .overflow = "99999+", .label = shell.message(.inspections_abandoned_label, .{}) }, "{d}", .{outcomes.abandoned});
-                shell.label(ui, .caption, shell.message(.inspections_waiting, .{}));
+                row.label(ui, .caption, shell.message(.inspections_waiting, .{}));
                 widgets.readout(ui, decoder_readout_ids[3], .{ .widest = "888", .label = shell.message(.inspections_waiting_label, .{}) }, "{d}", .{on_screen.get(.idle)});
             }
 

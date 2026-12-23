@@ -819,6 +819,20 @@ pub const auditDistinguished = audit_file.auditDistinguished;
 /// zui_design.auditPaddingBalance(&tokens, .{ Card, Toolbar }, &findings);
 /// ```
 pub const auditPaddingBalance = audit_file.auditPaddingBalance;
+/// Adds a finding for each misplacement `zui_testing.findMisplacements`
+/// lists in a drawn frame: ink off the middle of its box, neighbours on
+/// different baselines, labels of a column that start apart, insets that
+/// differ, and the rest of its kinds. It is told what the query found
+/// because the query needs the frame a second time and the font system.
+///
+/// ```zig
+/// const misplaced = try zui_testing.findMisplacements(gpa, frame, unrounded, frame.semantics(), ink);
+/// defer gpa.free(misplaced);
+/// zui_design.auditAlignment(misplaced, &findings);
+/// ```
+pub const auditAlignment = audit_file.auditAlignment;
+/// What a `misalignment` finding's parts should share.
+pub const Misalignment = audit_file.Misalignment;
 /// How many times the larger of a part's two paddings may exceed the smaller.
 pub const widest_padding_ratio = audit_file.widest_padding_ratio;
 /// The tier pairs of `zui_widgets`' containers that a spacing table must keep within the ratio.

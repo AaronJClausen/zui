@@ -30,7 +30,14 @@ pub const Check = enum {
     /// A part that pads both axes whose larger padding is more than
     /// `widest_padding_ratio` times its smaller.
     padding_balance,
+    /// Parts designed equal or aligned that are drawn a device pixel or more
+    /// apart, which `auditAlignment` takes from a query of the drawn frame.
+    misalignment,
 };
+
+/// What two parts, or the two sides of one, are designed to share and do
+/// not, each as `zui_testing.MisplacementKind` has it.
+pub const Misalignment = enum { inset, centering, floating_centering, gap, size, edge, ink, baseline, label_edge, row_middle };
 
 /// How many times the larger of a part's horizontal and vertical padding
 /// may exceed the smaller.
@@ -93,6 +100,15 @@ pub const Measured = union(Check) {
         part: []const u8,
         horizontal: f32,
         vertical: f32,
+    },
+    misalignment: struct {
+        kind: Misalignment,
+        axis: zui.Axis,
+        /// The part it should agree with; null for the viewport.
+        other_element: ?u32,
+        other_id: u64,
+        /// The two lengths or places that should be equal, in device pixels.
+        drawn: [2]f32,
     },
 };
 
@@ -678,6 +694,22 @@ pub fn auditPaddingBalance(tokens: anytype, comptime components: anytype, findin
             } } });
         }
     }
+}
+
+pub fn auditAlignment(misplacements: anytype, findings: *Findings) void {
+    for (misplacements) |misplacement| findings.record(.{
+        .element = misplacement.element,
+        .id = misplacement.id,
+        .measured = .{ .misalignment = .{
+            .kind = switch (misplacement.kind) {
+                inline else => |kind| @field(Misalignment, @tagName(kind)),
+            },
+            .axis = misplacement.axis,
+            .other_element = if (misplacement.against) |other| other else null,
+            .other_id = misplacement.against_id,
+            .drawn = misplacement.drawn,
+        } },
+    });
 }
 
 fn hasCue(comptime part: anytype) bool {

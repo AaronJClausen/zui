@@ -18,6 +18,12 @@ pub const MisplacementKind = enum {
     edge,
     /// A lone text's ink lies off the middle of the box that centers it.
     ink,
+    /// Neighboring labels of one row stand on different baselines.
+    baseline,
+    /// Labels of one column start less than an indent apart.
+    label_edge,
+    /// A control lies off the middle of its taller neighbor in a row.
+    row_middle,
 };
 
 /// How many of each kind, written `.{ .gap = 2 }`.
@@ -27,15 +33,6 @@ pub fn countMisplacements(counts: *MisplacementCounts, found: anytype) void {
     for (found) |misplacement| switch (misplacement.kind) {
         inline else => |kind| @field(counts, @tagName(kind)) += 1,
     };
-}
-
-/// The kinds of which `counted` has more than `recorded`.
-pub fn risenMisplacements(counted: MisplacementCounts, recorded: MisplacementCounts) std.EnumSet(MisplacementKind) {
-    var risen: std.EnumSet(MisplacementKind) = .initEmpty();
-    inline for (comptime std.enums.values(MisplacementKind)) |kind| {
-        if (@field(counted, @tagName(kind)) > @field(recorded, @tagName(kind))) risen.insert(kind);
-    }
-    return risen;
 }
 
 /// Parts that are equal as declared and a device pixel or more apart as drawn.
@@ -53,7 +50,7 @@ pub fn Misplacement(comptime Index: type) type {
         against_id: u64,
         /// The two drawn lengths in device pixels: the distances to the box's
         /// start and end; the usual gap and this one; the other's size and
-        /// this one's; or the other's edge and this one's.
+        /// this one's; or the other's edge, baseline or middle and this one's.
         drawn: [2]f32,
         /// The same two lengths as the layout placed them, unrounded; for
         /// `ink`, those of the text's line box.
@@ -74,6 +71,8 @@ pub fn Misplacement(comptime Index: type) type {
 pub const Ink = struct {
     /// Left and right, then top and bottom, in device pixels.
     edges: [2][2]f32,
+    /// What the letters stand on; null for a sign or an icon.
+    baseline: ?f32 = null,
 };
 
 /// Finds where a glyph renderer that places runs as `glyphs`, the
@@ -109,48 +108,27 @@ pub fn GlyphInk(comptime glyphs: type) type {
                 };
             }
             var found = ink orelse return null;
-            if (has_letters) {
-                const capital = self.edgesOf(line.style.font, self.fonts.glyphIndex(line.style.font, 'H'), run, bounds.x, baseline, scale) orelse return null;
-                found[1] = capital[1];
-            }
-            return .{ .edges = found };
+            if (!has_letters) return .{ .edges = found };
+            const capital = self.edgesOf(line.style.font, self.fonts.glyphIndex(line.style.font, 'H'), run, bounds.x, baseline, scale) orelse return null;
+            found[1] = capital[1];
+            return .{ .edges = found, .baseline = baseline * scale };
         }
 
+        /// By the glyph's outline: a pixel its edge only grazes is not a whole
+        /// pixel of ink.
         fn edgesOf(self: Self, font: anytype, glyph: anytype, run: glyphs.RunMetrics, pen_x: f32, baseline: f32, scale: f32) ?[2][2]f32 {
-            const box = self.fonts.glyphBox(font, glyph, @floatFromInt(run.pixel_size));
+            const box = self.fonts.glyphBox(font, glyph, outline_steps_per_size);
             if (box.width == 0 or box.height == 0) return null;
-            const pixels_per_raster_pixel = run.units_per_raster_pixel * scale;
-            const left = glyphs.snapToPixel(pen_x, scale) * scale + @as(f32, @floatFromInt(box.offset_from_pen[0])) * pixels_per_raster_pixel;
-            const top = baseline * scale + @as(f32, @floatFromInt(box.offset_from_pen[1])) * pixels_per_raster_pixel;
-            const blank = self.blankMarginsOf(font, glyph, run.pixel_size, box);
+            const pixels_per_step = @as(f32, @floatFromInt(run.pixel_size)) * run.units_per_raster_pixel * scale / outline_steps_per_size;
+            const left = glyphs.snapToPixel(pen_x, scale) * scale + @as(f32, @floatFromInt(box.offset_from_pen[0])) * pixels_per_step;
+            const top = baseline * scale + @as(f32, @floatFromInt(box.offset_from_pen[1])) * pixels_per_step;
             return .{
-                .{ left + blank[0][0] * pixels_per_raster_pixel, left + (@as(f32, @floatFromInt(box.width)) - blank[0][1]) * pixels_per_raster_pixel },
-                .{ top + blank[1][0] * pixels_per_raster_pixel, top + (@as(f32, @floatFromInt(box.height)) - blank[1][1]) * pixels_per_raster_pixel },
+                .{ left, left + @as(f32, @floatFromInt(box.width)) * pixels_per_step },
+                .{ top, top + @as(f32, @floatFromInt(box.height)) * pixels_per_step },
             };
         }
 
-        /// How much of the box's outermost columns and rows the glyph leaves
-        /// uncovered, so a faintly covered pixel does not count as a whole one.
-        fn blankMarginsOf(self: Self, font: anytype, glyph: anytype, pixel_size: u16, box: glyphs.GlyphBox) [2][2]f32 {
-            const none: [2][2]f32 = @splat(@splat(0));
-            var coverage: [256 * 256]u8 = undefined;
-            var scratch: [256 * 1024]u8 align(16) = undefined;
-            if (box.width * box.height > coverage.len) return none;
-            if (!self.fonts.rasterize(font, glyph, @floatFromInt(pixel_size), box, &coverage, box.width, &scratch)) return none;
-            var most: [2][2]u8 = @splat(@splat(0));
-            for (0..box.height) |row| for (0..box.width) |column| {
-                const covered = coverage[row * box.width + column];
-                if (column == 0) most[0][0] = @max(most[0][0], covered);
-                if (column + 1 == box.width) most[0][1] = @max(most[0][1], covered);
-                if (row == 0) most[1][0] = @max(most[1][0], covered);
-                if (row + 1 == box.height) most[1][1] = @max(most[1][1], covered);
-            };
-            var blank = none;
-            for (&blank, most) |*sides, covered| for (sides, covered) |*side, side_covered| {
-                side.* = 1 - @as(f32, @floatFromInt(side_covered)) / 255;
-            };
-            return blank;
-        }
+        const outline_steps_per_size = 2048;
 
         fn isLetterOrDigit(codepoint: u21) bool {
             const first_private_use = 0xe000;
@@ -161,13 +139,14 @@ pub fn GlyphInk(comptime glyphs: type) type {
 
 /// The places where parts that `frame`'s layouts make equal differ by a
 /// device pixel or more once drawn, judged by the snapped bounds of its
-/// commands. An odd pixel left over beside centered content, or content that
+/// commands, and where neighbors that read as one line or one column are not
+/// aligned: labels on two baselines or two starts, controls with two middles. An odd pixel left over beside centered content, or content that
 /// cannot stretch, belongs after it: to its right or below, or in a mirrored
 /// row to its left. `unrounded` declares what `frame` does at a scale some
 /// thousand times as fine, so that it holds the lengths as they are before
 /// the layout rounds them to `frame`'s pixels. `nodes` name the findings,
-/// and may be empty. `ink` is `{}`, or finds a text's ink as `GlyphInk`
-/// does. The caller frees what is returned.
+/// and may be empty. `ink` is `{}`, which leaves text unjudged, or finds a
+/// text's ink as `GlyphInk` does. The caller frees what is returned.
 ///
 /// ```zig
 /// const frame = declaredAt(1.25);
@@ -312,6 +291,12 @@ fn Survey(comptime FramePointer: type, comptime InkFinder: type) type {
                 if (axis == .x and self.drawn[element].lines != 0) self.narrowToLines(element, &part);
                 return part;
             }
+            if (self.centersInk(element, axis)) {
+                const edges = self.pixelsOf(self.frame.inspect(element).rect)[a];
+                part.drawn = .{ edges[0], edges[1] };
+                return part;
+            }
+            if (self.isScrolled(element, a)) return part;
             var children = self.flowChildren(element);
             while (children.next()) |child| {
                 const inner = self.partOf(child, axis);
@@ -322,6 +307,30 @@ fn Survey(comptime FramePointer: type, comptime InkFinder: type) type {
                 }
             }
             return part;
+        }
+
+        fn isScrolled(self: *const Self, element: Index, a: usize) bool {
+            const flags = self.frame.flags[element];
+            if (!(if (a == 0) flags.scroll_x else flags.scroll_y)) return false;
+            var children = self.flowChildren(element);
+            const first = children.next() orelse return false;
+            return self.frame.position[first][a] < self.frame.position[element][a];
+        }
+
+        /// An undrawn element that pads a lone text by less on one side, so
+        /// that its ink is centered; it stands for the text among its
+        /// neighbors.
+        fn centersInk(self: *const Self, element: Index, axis: zui.Axis) bool {
+            const padding = self.frame.layoutOf(element).padding;
+            const across: [2]f32 = switch (axis) {
+                .x => .{ padding.left, padding.right },
+                .y => .{ padding.top, padding.bottom },
+            };
+            if (across[0] == across[1]) return false;
+            var children = self.flowChildren(element);
+            const only = children.next() orelse return false;
+            if (children.next() != null or self.frame.kindOf(only) != .text) return false;
+            return @abs(across[0] - across[1]) * self.steps[@intFromEnum(axis)] <= self.mostInkCorrection(only, axis);
         }
 
         /// A text is drawn as wide as its lines, not as its element.
@@ -382,6 +391,13 @@ fn Survey(comptime FramePointer: type, comptime InkFinder: type) type {
             if (count == 0) return;
             try self.judgeSizes(element, axis);
             const along = self.flowsAlong(element, axis);
+            if (!along and count > 1) switch (axis) {
+                .x => try self.judgeLabelEdges(element),
+                .y => {
+                    try self.judgeBaselines(element);
+                    try self.judgeRowMiddles(element);
+                },
+            };
             if (along) try self.judgeGaps(element, axis);
             if (self.frame.flags[element].wraps) return;
             if (!self.frame.flags[element].scrolls(axis)) try self.judgeEdges(element, axis);
@@ -425,12 +441,12 @@ fn Survey(comptime FramePointer: type, comptime InkFinder: type) type {
             };
         }
 
-        const Around = struct { box: ?Index, kind: MisplacementKind };
+        const Around = struct { box: ?Index, kind: MisplacementKind, is_uneven: bool = false };
 
         /// What `content` lies in the middle of, and by what declaration, or
         /// null; `single` is null for a group of several children, whose
         /// parent is `parent`.
-        fn around(self: *const Self, single: ?Index, parent: Index, content: [2]f32, axis: zui.Axis) ?Around {
+        fn around(self: *const Self, single: ?Index, parent: Index, content: [2]f32, axis: zui.Axis, most_uneven_padding: f32) ?Around {
             const a = @intFromEnum(axis);
             if (single) |element| if (self.frame.flags[element].floating) {
                 const floating = self.unrounded.floatingOf(element);
@@ -440,15 +456,27 @@ fn Survey(comptime FramePointer: type, comptime InkFinder: type) type {
                 return .{ .box = self.targetOf(element), .kind = .floating_centering };
             };
             const padding = self.paddingOf(parent, axis);
-            if (padding[0] != padding[1]) return null;
+            const is_uneven = padding[0] != padding[1];
+            const centers = self.frame.layoutOf(parent).child_alignment.axis(axis) == .center;
+            if (is_uneven and (@abs(padding[0] - padding[1]) > most_uneven_padding or !(centers or self.sizingOf(parent, axis).rule == .fit))) return null;
             const box = self.placedEdges(parent, axis);
-            const before = content[0] - box[0];
-            const after = box[1] - content[1];
+            const before = content[0] - box[0] - padding[0];
+            const after = box[1] - content[1] - padding[1];
             if (!isSame(before, after)) return null;
-            if (isSame(before, padding[0])) return .{ .box = parent, .kind = .inset };
-            const is_centered = self.frame.layoutOf(parent).child_alignment.axis(axis) == .center or
-                (single != null and self.frame.kindOf(single.?) == .text);
-            return if (is_centered and before > padding[0]) .{ .box = parent, .kind = .centering } else null;
+            if (isSame(before, 0)) return .{ .box = parent, .kind = .inset, .is_uneven = is_uneven };
+            const is_centered = centers or (single != null and self.frame.kindOf(single.?) == .text);
+            return if (is_centered and before > 0) .{ .box = parent, .kind = .centering, .is_uneven = is_uneven } else null;
+        }
+
+        /// How far a lone text's padding may differ on opposite sides and
+        /// still be read as centering its ink, in device pixels.
+        fn mostInkCorrection(self: *const Self, element: Index, axis: zui.Axis) f32 {
+            if (self.inkOf(element) == null) return 0;
+            return self.textSizeOf(element, axis) / 2;
+        }
+
+        fn textSizeOf(self: *const Self, element: Index, axis: zui.Axis) f32 {
+            return self.frame.texts[self.frame.content_index[element]].style.size * self.steps[@intFromEnum(axis)];
         }
 
         /// Null for the viewport.
@@ -471,8 +499,11 @@ fn Survey(comptime FramePointer: type, comptime InkFinder: type) type {
             var parent = first_parent;
             var placed = content.placed;
             var mirrored = false;
+            var is_uneven = false;
+            const most_uneven_padding = if (is_lone) self.mostInkCorrection(named, axis) else 0;
             const box: ?Index = while (true) {
-                const outer = self.around(inner, parent, placed, axis) orelse return;
+                const outer = self.around(inner, parent, placed, axis, most_uneven_padding) orelse return;
+                is_uneven = is_uneven or outer.is_uneven;
                 kind = @enumFromInt(@max(@intFromEnum(kind), @intFromEnum(outer.kind)));
                 mirrored = mirrored or (axis == .x and self.frame.flags[parent].reversed);
                 if (outer.kind != .floating_centering) is_lone = is_lone and self.flowCount(parent) == 1;
@@ -487,12 +518,13 @@ fn Survey(comptime FramePointer: type, comptime InkFinder: type) type {
             const outer_placed: [2]f32 = if (box) |found| self.placedEdges(found, axis) else .{ 0, self.frame.params.viewport[a] * self.steps[a] };
             const outer_drawn = if (box) |found| self.drawn[found].edges.?[a] else outer_placed;
             const insets_placed: [2]f32 = .{ content.placed[0] - outer_placed[0], outer_placed[1] - content.placed[1] };
-            if (isSame(insets_placed[0], 0)) return;
+            if (isSame(insets_placed[0], 0) and !is_uneven) return;
 
             if (is_lone) if (self.inkOf(named)) |ink| {
                 const insets: [2]f32 = .{ ink.edges[a][0] - outer_drawn[0], outer_drawn[1] - ink.edges[a][1] };
                 if (@abs(insets[1] - insets[0]) > most_a_whole_pixel_cannot_mend) try self.report(.ink, axis, named, box, insets, insets_placed);
             };
+            if (is_uneven) return;
             const start = content.drawn[0] orelse return;
             const end = content.drawn[1] orelse return;
             const insets: [2]f32 = .{ start - outer_drawn[0], outer_drawn[1] - end };
@@ -609,6 +641,7 @@ fn Survey(comptime FramePointer: type, comptime InkFinder: type) type {
                 var reference: ?Reference = if (padding[side] == 0 and self.isBox(parent)) .{ .edge = self.drawn[parent].edges.?[a][side], .by = parent } else null;
                 var children = self.flowChildren(parent);
                 while (children.next()) |child| {
+                    if (axis == .y and self.centersInk(child, axis)) continue;
                     const part = self.partOf(child, axis);
                     const edge = part.drawn[side] orelse continue;
                     if (!isSame(part.placed[side], shared)) continue;
@@ -618,6 +651,113 @@ fn Survey(comptime FramePointer: type, comptime InkFinder: type) type {
                     };
                     if (isDrawnApart(edge, matched.edge)) try self.report(.edge, axis, part.drawn_by[side], matched.by, .{ matched.edge, edge }, .{ shared, part.placed[side] });
                 }
+            }
+        }
+
+        const Label = struct { element: Index, ink: Ink };
+
+        /// The line of letters `element` shows, or the first of a row of them,
+        /// through undrawn elements; null where it shows anything more, and
+        /// for a control, whose label is centered in its own box.
+        fn lineIn(self: *const Self, element: Index) ?Label {
+            if (self.frame.kindOf(element) == .text) {
+                const ink = self.inkOf(element) orelse return null;
+                return if (ink.baseline != null) .{ .element = element, .ink = ink } else null;
+            }
+            if (self.isBox(element) or self.takesInput(element)) return null;
+            var children = self.flowChildren(element);
+            const first = self.lineIn(children.next() orelse return null) orelse return null;
+            while (children.next()) |child| if (self.frame.flags[element].top_to_bottom or self.lineIn(child) == null) return null;
+            return first;
+        }
+
+        fn shareALine(self: *const Self, first: Index, second: Index) bool {
+            const above = self.placedEdges(first, .y);
+            const below = self.placedEdges(second, .y);
+            return above[0] < below[1] and below[0] < above[1];
+        }
+
+        fn judgeBaselines(self: *Self, row: Index) !void {
+            var neighbour: ?Label = null;
+            var children = self.flowChildren(row);
+            while (children.next()) |child| {
+                const label = self.lineIn(child) orelse continue;
+                defer neighbour = label;
+                const other = neighbour orelse continue;
+                if (!self.shareALine(other.element, label.element)) continue;
+                const baselines: [2]f32 = .{ other.ink.baseline.?, label.ink.baseline.? };
+                if (isDrawnApart(baselines[0], baselines[1])) try self.report(.baseline, .y, label.element, other.element, baselines, .{ self.placedEdges(other.element, .y)[0], self.placedEdges(label.element, .y)[0] });
+            }
+        }
+
+        const FirstLine = struct { element: Index, boxes_around: u32 };
+
+        /// The line of letters `element` begins with, through the rows and
+        /// boxes that start with it.
+        fn firstLineIn(self: *const Self, element: Index) ?FirstLine {
+            if (self.frame.kindOf(element) == .text) {
+                const ink = self.inkOf(element) orelse return null;
+                return if (ink.baseline != null) .{ .element = element, .boxes_around = 0 } else null;
+            }
+            if (self.frame.layoutOf(element).child_alignment.axis(.x) != .start) return null;
+            if (self.frame.flags[element].top_to_bottom and self.flowCount(element) > 1) return null;
+            var children = self.flowChildren(element);
+            const inner = self.firstLineIn(children.next() orelse return null) orelse return null;
+            return .{ .element = inner.element, .boxes_around = inner.boxes_around + @intFromBool(self.isBox(element) or self.takesInput(element)) };
+        }
+
+        fn judgeLabelEdges(self: *Self, column: Index) !void {
+            if (self.frame.layoutOf(column).child_alignment.axis(.x) != .start) return;
+            const side = @intFromBool(self.frame.flags[column].reversed);
+            var neighbour: ?FirstLine = null;
+            var children = self.flowChildren(column);
+            while (children.next()) |child| {
+                const line = self.firstLineIn(child) orelse continue;
+                defer neighbour = line;
+                const above = neighbour orelse continue;
+                if (above.boxes_around != line.boxes_around) continue;
+                const other = above.element;
+                const label = line.element;
+                const edges: [2]f32 = .{ self.drawn[other].edges.?[0][side], self.drawn[label].edges.?[0][side] };
+                const least_indent = @min(self.textSizeOf(other, .x), self.textSizeOf(label, .x)) / 2;
+                if (isDrawnApart(edges[0], edges[1]) and @abs(edges[0] - edges[1]) < least_indent) try self.report(.label_edge, .x, label, other, edges, .{ self.placedEdges(other, .x)[side], self.placedEdges(label, .x)[side] });
+            }
+        }
+
+        /// A leaf or a row that takes the keyboard or the pointer, rather than
+        /// a column that stacks such controls.
+        fn isControl(self: *const Self, element: Index) bool {
+            if (self.frame.flags[element].top_to_bottom and self.flowCount(element) > 1) return false;
+            for (element..self.frame.subtree_end[element]) |inside| if (self.takesInput(@intCast(inside))) return true;
+            return false;
+        }
+
+        fn takesInput(self: *const Self, element: Index) bool {
+            const flags = self.frame.flags[element];
+            return flags.interactive or flags.focusable;
+        }
+
+        fn judgeRowMiddles(self: *Self, row: Index) !void {
+            var neighbour: ?Index = null;
+            var children = self.flowChildren(row);
+            while (children.next()) |child| {
+                if (self.stretches(child, .y) or !self.isControl(child)) {
+                    neighbour = null;
+                    continue;
+                }
+                defer neighbour = child;
+                const other = neighbour orelse continue;
+                if (!self.shareALine(other, child)) continue;
+                const steps = self.steps[1];
+                var middles: [2]f32 = undefined;
+                var placed: [2]f32 = undefined;
+                for ([_]Index{ other, child }, &middles, &placed) |control, *middle, *placed_middle| {
+                    const rect = self.frame.inspect(control).rect;
+                    middle.* = (rect.y + rect.height / 2) * steps;
+                    const edges = self.placedEdges(control, .y);
+                    placed_middle.* = (edges[0] + edges[1]) / 2;
+                }
+                if (@abs(middles[0] - middles[1]) > most_a_whole_pixel_cannot_mend / 2.0) try self.report(.row_middle, .y, child, other, middles, placed);
             }
         }
 

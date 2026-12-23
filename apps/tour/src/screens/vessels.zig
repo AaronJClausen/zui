@@ -812,26 +812,28 @@ pub fn Using(comptime kit: type) type {
                 {
                     ui.open(.{ .layout = .{ .sizing = .{ .width = .grow }, .child_gap = 10, .child_alignment = .{ .y = .center } } });
                     defer ui.close();
-                    shell.label(ui, .body, origins[entry.origin]);
+                    const row = shell.beside(ui, .readout);
+                    row.label(ui, .body, origins[entry.origin]);
                     shell.meter(ui, progress, shell.colors.get(.accent), 6);
-                    shell.label(ui, .body, "Saltmere");
+                    row.label(ui, .body, "Saltmere");
                     const late = shown.minutesLate();
                     widgets.readout(ui, late_id, .{ .widest = "-9999", .unit = "min", .overflow = "9999+", .label = shell.message(.vessels_minutes_behind, .{}) }, "{d}", .{late});
                     ui.open(.{ .layout = .{ .sizing = .{ .width = .fixed(late_label_width) } } });
-                    shell.label(ui, .body, if (late > 0) shell.message(.vessels_behind, .{}) else if (late < 0) shell.message(.vessels_ahead, .{}) else shell.message(.vessels_on_schedule, .{}));
+                    row.label(ui, .body, if (late > 0) shell.message(.vessels_behind, .{}) else if (late < 0) shell.message(.vessels_ahead, .{}) else shell.message(.vessels_on_schedule, .{}));
                     ui.close();
                 }
                 {
                     ui.open(.{ .layout = .{ .sizing = .{ .width = .grow }, .child_gap = 10, .child_alignment = .{ .y = .center } } });
                     defer ui.close();
-                    shell.label(ui, .caption, shell.message(.vessels_speed, .{}));
+                    const row = shell.beside(ui, .readout);
+                    row.label(ui, .caption, shell.message(.vessels_speed, .{}));
                     ui.open(.{ .layout = .{ .sizing = .{ .width = .fixed(220) } } });
                     views_of(widgets).sparkline(ui, ids.@"vessels.voyage.speed_trend", if (page.speed.count < 2) &.{} else page.speed.slice(), .{ .label = shell.message(.vessels_speed_trend, .{}), .height = 28 });
                     ui.close();
                     widgets.readout(ui, ids.@"vessels.voyage.speed", .{ .widest = "88.8", .unit = "kn", .overflow = "99+", .label = shell.message(.vessels_speed, .{}) }, "{d:.1}", .{@as(f32, @floatFromInt(shown.speed_centimetres_per_second)) / centimetres_per_second_per_knot});
                     const weather = snapshot.weather;
-                    shell.label(ui, .caption, shell.message(.vessels_weather, .{ .direction = compass_points[(@as(u32, weather.direction_degrees) + 22) / 45 % compass_points.len], .wind = weather.wind_deciknots / 10, .waves = @as(f32, @floatFromInt(weather.waves_centimetres)) / 100 }));
-                    shell.label(ui, .caption, shell.message(.vessels_new_eta, .{}));
+                    row.label(ui, .caption, shell.message(.vessels_weather, .{ .direction = compass_points[(@as(u32, weather.direction_degrees) + 22) / 45 % compass_points.len], .wind = weather.wind_deciknots / 10, .waves = @as(f32, @floatFromInt(weather.waves_centimetres)) / 100 }));
+                    row.label(ui, .caption, shell.message(.vessels_new_eta, .{}));
                     const widest = if (shell.units.hours == .twelve) "88:88 PM" else if (shell.units.clock == .utc) "88:88 UTC" else "88:88";
                     widgets.readout(ui, eta_id, .{ .widest = widest, .label = shell.message(.vessels_new_eta_label, .{}) }, "{f}", .{Clock.of(shown.estimated_eta % seconds_per_day, shell.units)});
                 }

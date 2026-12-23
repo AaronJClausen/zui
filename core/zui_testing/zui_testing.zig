@@ -26,7 +26,6 @@ pub const MisplacementCounts = misplacement.MisplacementCounts;
 pub const Misplacement = misplacement.Misplacement;
 pub const findMisplacements = misplacement.findMisplacements;
 pub const countMisplacements = misplacement.countMisplacements;
-pub const risenMisplacements = misplacement.risenMisplacements;
 pub const Ink = misplacement.Ink;
 pub const GlyphInk = misplacement.GlyphInk;
 

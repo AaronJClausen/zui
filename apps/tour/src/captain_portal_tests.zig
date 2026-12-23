@@ -395,3 +395,22 @@ test "both pages of the portal audit clean in light and dark" {
     }
     try testing.expectEqual(0, finding_count);
 }
+
+test "the delay report's date and time share a middle, and neither covers the other" {
+    const kit = tests.KitFor(tests.renderers[0]);
+    const parts = PortalOf(kit).parts;
+    var harness: tests.Harness(kit) = .{};
+    try harness.init();
+    defer harness.deinit();
+    for ([_]f32{ 1, 1.5, 2 }) |text_scale| for ([_]f32{ 1, 1.25, 1.5, 2 }) |scale| {
+        harness.scale = scale;
+        harness.tour.appearance.choices.text_scale = text_scale;
+        const frame = harness.settledFrame(.voyage_plan, window);
+        defer harness.ui.release(frame);
+        const date = frame.rectOf(parts.delay_date_id).?;
+        const time = frame.rectOf(parts.delay_time_id).?;
+        try testing.expect(date.x + date.width <= time.x);
+        const middles_apart = (date.y + date.height / 2) - (time.y + time.height / 2);
+        try testing.expect(@abs(middles_apart) * scale <= 0.5 + 1e-3);
+    };
+}

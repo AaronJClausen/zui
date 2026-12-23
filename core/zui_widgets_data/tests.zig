@@ -243,6 +243,31 @@ test "a table declares only the rows in view, and the last at the end of a milli
     try testing.expectEqualSlices(u64, &.{999_999}, harbor.selection.keys());
 }
 
+test "a table's rows and the space for the rest lie on whole device pixels at a fractional scale" {
+    var fixture: Fixture = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    var harbor: Harbor = undefined;
+    harbor.init(1_000);
+    for ([_]f32{ 1.1, 1.25, 1.3 }) |scale| {
+        driver.scale = @splat(scale);
+        _ = try driver.frame(&harbor, Harbor.declare, &.{});
+        fixture.ui.setScrollOffset(table_id.child("body"), .{ 0, 10_000 });
+        _ = try driver.frame(&harbor, Harbor.declare, &.{});
+        const frame = try driver.frame(&harbor, Harbor.declare, &.{});
+        const rows = frame.rectOf(table_id.child("rows")).?;
+        const first = for (0..1_000) |index| {
+            if (frame.rectOf(rowId(index)) != null) break index;
+        } else return error.NoRowInView;
+        const row = frame.rectOf(rowId(first)).?;
+        const height_in_pixels = row.height * scale;
+        try testing.expectApproxEqAbs(@round(height_in_pixels), height_in_pixels, 0.01);
+        try testing.expectApproxEqAbs(1_000 * row.height, rows.height, 0.1);
+        try testing.expectApproxEqAbs(rows.y + @as(f32, @floatFromInt(first)) * row.height, row.y, 0.1);
+    }
+}
+
 test "a click on a sortable column's title sorts by it, and a second reverses the order" {
     var fixture: Fixture = .{};
     try fixture.init();
@@ -3758,4 +3783,41 @@ test "a command palette's scrim fades in alike a dialog's, each quarter of dialo
             }
         } else return error.ScrimNotDrawn;
     }
+}
+
+const WrappingUi = zui.Context(.{ .limits = limits, .Text = Text, .features = .{ .semantics = true, .flex_wrap = true } });
+const wrapping_tokens = IconedTokensOf(WrappingUi);
+
+const DelayRow = struct {
+    width: f32,
+    date: Date = november_12,
+    time: Time = .{ .hour = 9, .minute = 30 },
+
+    fn declare(row: *DelayRow, ui: *WrappingUi) void {
+        const of_wrapping = zui_widgets_data.of(zui_widgets.Widgets(WrappingUi, zui_widgets.DesignSkin(WrappingUi)){ .skin = .{ .tokens = &wrapping_tokens } });
+        ui.open(.{ .layout = .{ .sizing = .{ .width = .fixed(row.width) }, .child_gap = 8, .child_alignment = .{ .y = .center } } });
+        ui.wrapChildren();
+        _ = of_wrapping.datePicker(ui, date_picker_id, &row.date, .{ .label = "New date" });
+        _ = of_wrapping.timePicker(ui, time_picker_id, &row.time, .{ .label = "New time", .mode = .columns });
+        ui.close();
+    }
+};
+
+test "a date and a time picker in a row that centers share a middle on one line, and lie apart once they wrap" {
+    for ([_]f32{ 1, 1.25, 1.5, 2 }) |scale| for ([_]f32{ 600, 200 }, [_]bool{ true, false }) |width, on_one_line| {
+        var fixture: FixtureOf(WrappingUi) = .{};
+        try fixture.init();
+        defer fixture.deinit();
+        fixture.driver.scale = @splat(scale);
+        var row: DelayRow = .{ .width = width };
+        _ = try fixture.driver.frame(&row, DelayRow.declare, &.{});
+        const frame = try fixture.driver.frame(&row, DelayRow.declare, &.{});
+        const date = frame.rectOf(date_picker_id).?;
+        const time = frame.rectOf(time_picker_id).?;
+        if (on_one_line) {
+            try testing.expect(date.x + date.width <= time.x);
+            const middles_apart = (date.y + date.height / 2) - (time.y + time.height / 2);
+            try testing.expect(@abs(middles_apart) * scale <= 0.5 + 1e-3);
+        } else try testing.expect(date.y + date.height <= time.y);
+    };
 }

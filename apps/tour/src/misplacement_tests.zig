@@ -9,24 +9,6 @@ const testing = std.testing;
 
 const kit = tests.KitFor(tests.renderers[0]);
 
-/// At every scale together; lower a count when its screen has fewer.
-const recorded: std.EnumArray(tour.Screen, zui_testing.MisplacementCounts) = .initDefault(.{}, .{
-    .cargo_flow = .{ .ink = 3 },
-    .clickable_chaos = .{ .ink = 5 },
-    .dashboard = .{ .ink = 8 },
-    .handbook = .{ .ink = 2 },
-    .harbour_map = .{ .ink = 8 },
-    .incidents = .{ .ink = 5 },
-    .inspections = .{ .ink = 3 },
-    .manifests = .{ .ink = 2 },
-    .request_berth = .{ .ink = 8 },
-    .schedule = .{ .ink = 2 },
-    .settings = .{ .ink = 5 },
-    .telemetry = .{ .ink = 4 },
-    .vessels = .{ .ink = 2 },
-    .voyage_plan = .{ .ink = 6 },
-});
-
 test "a label's ink reaches from its capitals' top to its baseline, and a sign's or an icon's is its own" {
     var text: kit.Text = .{};
     try text.init();
@@ -51,46 +33,103 @@ test "a label's ink reaches from its capitals' top to its baseline, and a sign's
     try testing.expectEqual(null, inkOf(ink, " ", text.fonts.body));
 }
 
-/// The last frame again, with its lengths as they are before rounding.
-fn unroundedFrame(harness: *tests.Harness(kit)) *const kit.Ui.Frame {
-    harness.scale *= 1024;
-    harness.frame_number -= 1;
-    return harness.frame(tests.default_window);
+/// A settled frame, and the same frame with its lengths as they are before
+/// rounding. A list may declare a row more in one of them, or a line wrap in
+/// one of them, where it only just fits; a window some units larger is tried
+/// then, and the last is judged though a line wraps in one alone.
+fn settledFrames(harness: *tests.Harness(kit), screen: tour.Screen) ![2]*const kit.Ui.Frame {
+    const scale = harness.scale;
+    const tried_larger = [_]f32{ 0, 5, 11, 17 };
+    for (tried_larger, 1..) |larger, attempt| {
+        const window: [2]f32 = .{ tests.default_window[0] + larger, tests.default_window[1] + larger };
+        harness.scale = scale;
+        harness.ui.release(harness.settledFrame(screen, window));
+        const settled = harness.settledFrame(screen, window);
+        harness.scale = scale * 1024;
+        harness.frame_number -= 1;
+        const unrounded = harness.frame(window);
+        const is_last = attempt == tried_larger.len;
+        const has_same_elements = settled.elementCount() == unrounded.elementCount();
+        if (has_same_elements and (is_last or areLaidOutAlike(settled, unrounded, scale))) return .{ settled, unrounded };
+        harness.ui.release(settled);
+        harness.ui.release(unrounded);
+    }
+    return error.FramesDiffer;
 }
 
-fn countOn(screen: tour.Screen, printed: std.EnumSet(zui_testing.MisplacementKind)) !zui_testing.MisplacementCounts {
+/// Whether rounding alone tells the frames apart, each element between a
+/// parent and its child moving the child by up to half a device pixel, and
+/// those that share its line by some more.
+fn areLaidOutAlike(settled: *const kit.Ui.Frame, unrounded: *const kit.Ui.Frame, scale: f32) bool {
+    for (1..settled.elementCount()) |element| {
+        const parent = settled.parent[element];
+        const rounded_between: f32 = @floatFromInt(element - parent);
+        for (settled.position[element], settled.position[parent], unrounded.position[element], unrounded.position[parent]) |drawn, drawn_parent, placed, placed_parent| {
+            if (@abs((drawn - drawn_parent) - (placed - placed_parent)) * scale > 12 + rounded_between / 2) return false;
+        }
+    }
+    return true;
+}
+
+const Setting = struct {
+    spacing: zui.design.Spacing = .comfortable,
+    text_size: zui.design.TextSize = .regular,
+    text_scale: f32 = 1,
+    direction: zui.ReadingDirection = .left_to_right,
+};
+
+/// Every spacing with every text size, the system's text scales among them,
+/// in both directions.
+const every_setting = settings: {
+    const spacings = std.enums.values(zui.design.Spacing);
+    const directions = std.enums.values(zui.ReadingDirection);
+    const text_sizes = std.enums.values(zui.design.TextSize);
+    const text_scales = [_]f32{ 1.5, 2 };
+    const sizes_of_text = text_sizes.len + text_scales.len;
+    var settings: [spacings.len * sizes_of_text * directions.len]Setting = undefined;
+    for (&settings, 0..) |*setting, index| {
+        const size = index / spacings.len % sizes_of_text;
+        setting.* = .{ .spacing = spacings[index % spacings.len], .direction = directions[index / spacings.len / sizes_of_text] };
+        if (size < text_sizes.len) setting.text_size = text_sizes[size] else setting.text_scale = text_scales[size - text_sizes.len];
+    }
+    break :settings settings;
+};
+
+const most_printed = 24;
+
+/// Zooming the tour draws it at more device pixels a unit, as a finer
+/// display does.
+fn expectNoneOn(_: void, index: usize) !void {
+    const screen = kit.offered_screens[index / zui_testing.reference_scales.len];
     var harness: tests.Harness(kit) = .{};
     try harness.init();
     defer harness.deinit();
+    harness.scale = zui_testing.reference_scales[index % zui_testing.reference_scales.len];
+    harness.tour.appearance.choices.reduced_motion = .some;
     const ink: zui_testing.GlyphInk(zui_glyphs) = .{ .fonts = harness.text.glyphFonts() };
-    var counts: zui_testing.MisplacementCounts = .{};
-    for (zui_testing.reference_scales) |scale| {
+    const scale = harness.scale;
+    var misplaced: usize = 0;
+    for (every_setting) |setting| {
         harness.scale = scale;
-        const settled = harness.settledFrame(screen, tests.default_window);
-        defer harness.ui.release(settled);
-        try testing.expect(settled.diagnostics.ok());
-        const unrounded = unroundedFrame(&harness);
-        defer harness.ui.release(unrounded);
-        const found = try zui_testing.findMisplacements(testing.allocator, settled, unrounded, settled.semantics(), ink);
+        harness.tour.appearance.write(.spacing, setting.spacing);
+        harness.tour.appearance.write(.text_size, setting.text_size);
+        harness.tour.appearance.choices.text_scale = setting.text_scale;
+        harness.tour.settings.layout_direction = setting.direction;
+        const frames = settledFrames(&harness, screen) catch |failure| {
+            std.debug.print("{t}, {any}, at {d}: no two frames laid out alike\n", .{ screen, setting, scale });
+            return failure;
+        };
+        defer for (frames) |frame| harness.ui.release(frame);
+        const found = try zui_testing.findMisplacements(testing.allocator, frames[0], frames[1], frames[0].semantics(), ink);
         defer testing.allocator.free(found);
-        zui_testing.countMisplacements(&counts, found);
         for (found) |misplacement| {
-            if (printed.contains(misplacement.kind)) std.debug.print("{t} at {d}: {f}\n", .{ screen, scale, misplacement });
+            misplaced += 1;
+            if (misplaced <= most_printed) std.debug.print("{t}, {any}, at {d}: {f}\n", .{ screen, setting, scale, misplacement });
         }
     }
-    return counts;
+    try testing.expectEqual(0, misplaced);
 }
 
-fn expectNoMoreMisplacedThanRecorded(_: void, index: usize) !void {
-    const screen = kit.offered_screens[index];
-    const counts = try countOn(screen, .initEmpty());
-    const risen = zui_testing.risenMisplacements(counts, recorded.get(screen));
-    if (risen.count() == 0) return;
-    _ = try countOn(screen, risen);
-    std.debug.print("{t} counts {any}, recorded {any}\n", .{ screen, counts, recorded.get(screen) });
-    return error.MoreMisplaced;
-}
-
-test "no screen draws more parts designed equal a device pixel apart than recorded, at scales 1 to 2" {
-    try zui_testing.expectEach(testing.io, kit.offered_screens.len, {}, expectNoMoreMisplacedThanRecorded);
+test "no screen's parts designed equal or aligned are drawn a device pixel apart, at every spacing, text size and direction and at scales 1 to 2" {
+    try zui_testing.expectEach(testing.io, kit.offered_screens.len * zui_testing.reference_scales.len, {}, expectNoneOn);
 }
