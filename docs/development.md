@@ -168,8 +168,8 @@ the first failure:
 
 1. `zig build fmt-check`;
 2. `zig build check`;
-3. when core is reached, `check` for `wasm32-freestanding` and
-   `powerpc-linux`;
+3. beside it, when core is reached, `check` for `wasm32-freestanding`
+   and `powerpc-linux`;
 4. `check-all` in the packages reached, for this machine,
    `x86_64-windows` and `aarch64-macos`;
 5. `test-all` in the packages reached.

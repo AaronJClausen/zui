@@ -106,11 +106,12 @@ def package_commands(reached, every_package_reached):
     return commands
 
 
-def gate_commands(reached, every_package_reached):
-    commands = [["zig", "build", "fmt-check"], *root_build_commands(CORE in reached)]
+def gate_command_groups(reached, every_package_reached):
+    """The commands in order, those of a group together: a check of the root is one compiler, which leaves most cores idle."""
+    groups = [[["zig", "build", "fmt-check"]], root_build_commands(CORE in reached)]
     if reached:
-        commands += package_commands(reached, every_package_reached)
-    return commands
+        groups += [[command] for command in package_commands(reached, every_package_reached)]
+    return groups
 
 
 def main():
@@ -143,21 +144,32 @@ def main():
     checked_commit = head or commit_of("HEAD")
     zig_version = subprocess.run(["zig", "version"], check=True, capture_output=True, text=True, cwd=directory).stdout.strip()
     passed_commands = PassedCommands(state / "gate-passed", git("rev-parse", f"{checked_commit}^{{tree}}"), zig_version)
-    for command in gate_commands(reached, every_package_reached):
-        print(f"gate: {shlex.join(command)}", flush=True)
+    for group in gate_command_groups(reached, every_package_reached):
         if arguments.list:
+            for command in group:
+                print(f"gate: {shlex.join(command)}", flush=True)
             continue
         committed = tree_is_clean_at(checked_commit, directory)
-        if committed and not arguments.again and passed_commands.includes(command):
-            print("gate: passed before on the same files", flush=True)
+        waiting = []
+        for command in group:
+            passed_before = committed and not arguments.again and passed_commands.includes(command)
+            print(f"gate: {shlex.join(command)}{' passed before on the same files' if passed_before else ''}", flush=True)
+            if not passed_before:
+                waiting.append(command)
+        if not waiting:
             continue
         started = time.monotonic()
-        exit_code = run_in_build_slot(command, state, cwd=directory, env=environment)
-        print(f"gate: {'passed' if exit_code == 0 else 'failed'} in {time.monotonic() - started:.0f} s", flush=True)
-        if exit_code != 0:
-            return exit_code
+        exit_codes = run_in_build_slot(waiting, state, environment, cwd=directory)
+        failed = [command for command, exit_code in zip(waiting, exit_codes) if exit_code != 0]
+        for command in failed:
+            print(f"gate: failed: {shlex.join(command)}", flush=True)
+        print(f"gate: {'failed' if failed else 'passed'} in {time.monotonic() - started:.0f} s", flush=True)
         if committed and tree_is_clean_at(checked_commit, directory):
-            passed_commands.add(command)
+            for command in waiting:
+                if command not in failed:
+                    passed_commands.add(command)
+        if failed:
+            return 1
     return 0
 
 

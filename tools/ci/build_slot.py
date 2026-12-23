@@ -43,13 +43,17 @@ def hold_build_slot(directory, slots, waiting_message):
         time.sleep(RETRY_SECONDS)
 
 
-def run_in_build_slot(command, state, **options):
-    """The command's exit code. A command started by one that holds a slot runs in that slot."""
-    if HELD_BY_AN_OUTER_COMMAND in os.environ:
-        return subprocess.run(command, **options).returncode
-    environment = {**options.pop("env", os.environ), HELD_BY_AN_OUTER_COMMAND: "1"}
+def run_together(commands, **options):
+    running = [subprocess.Popen(command, **options) for command in commands]
+    return [process.wait() for process in running]
+
+
+def run_in_build_slot(commands, state, env, **options):
+    """Runs the commands together in one slot, or in the slot of the command that started this one, and returns their exit codes."""
+    if HELD_BY_AN_OUTER_COMMAND in env:
+        return run_together(commands, env=env, **options)
     with hold_build_slot(state / "build-slots", slot_count(), "build slot: waiting for a build in another worktree"):
-        return subprocess.run(command, env=environment, **options).returncode
+        return run_together(commands, env={**env, HELD_BY_AN_OUTER_COMMAND: "1"}, **options)
 
 
 def run_within_limit(command):
