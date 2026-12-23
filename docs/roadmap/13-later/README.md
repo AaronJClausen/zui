@@ -11,6 +11,7 @@ queue.
 | `13-later:02-dedicated-benchmark-machine` A dedicated benchmark machine | not planned |
 | `13-later:03-remote-inspector` The inspector over the wire | not planned |
 | `13-later:04-bounded-strings` Limits proved from the strings an application can make | not planned |
+| `13-later:05-repeated-configs` Layouts and decorations copied once a frame | not planned |
 
 Ideas without an item yet:
 
