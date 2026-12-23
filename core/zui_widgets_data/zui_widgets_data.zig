@@ -2649,7 +2649,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                 ui.open(.{ .layout = .{ .direction = .top_to_bottom, .child_gap = gap } });
                 ui.text(place.name, singleLine(name_style));
                 self.clock(ui, place_id, place.local.time, .{ .label = place.name, .names = options.names, .daylight = place.daylight });
-                ui.open(.{ .layout = .{ .child_gap = gap } });
+                ui.open(.{ .layout = .{ .child_gap = @max(gap, ui.measureText(" ", time_style)[0]) } });
                 if (day) |weekday| ui.text(weekday, singleLine(time_style));
                 var time_buffer: [time_text_capacity]u8 = undefined;
                 ui.text(place.local.time.text(&time_buffer), singleLine(time_style));
