@@ -29,25 +29,30 @@ there: materials in `design.md`, with their limits; `focusShown` beside
 
 - [ ] each topic above is in its guide, with an example from the
   template's code
-- [ ] an agent asked to draw a shader backdrop finds materials from the
+- [x] an agent asked to draw a shader backdrop finds materials from the
   guides alone
 
 **Waits for** nothing.
 
 **Spec.** None.
 
-**Status.** Built, untested by an agent. `design.md` has materials with
-their limits, `components.md` `focusShown`, `live-data.md` the streams'
-capacities, `TooLarge` and `lastStreamRefusal`, and `quality.md`
-`.unchecked`; each claim was checked against its source, and
-`03-evals.md`'s plan names the four topics. The template has no
-material, stream or unchecked color, so those snippets are not from its
-code: materials quote `zui_gpu.Material.PatternMaterial` and
-`zui_gpu.pipelines.material`'s doc comments, the stream and `.unchecked`
-ones are written against the renderer options and `Design.pins`, and
-`focusShown`'s is a one-line use. The template's agent-docs check
-requires every `zig` block to be the template's code, so the material,
-stream and `.unchecked` examples are prose naming the same options; the
-`window.zig` changes they describe were not compiled. Remains: an agent
-asked to draw a shader backdrop finding materials from the guides alone,
-which the orchestrator judges.
+**Status.** Done. `design.md` has materials with their limits,
+`components.md` `focusShown`, `live-data.md` the streams' capacities,
+`TooLarge` and `lastStreamRefusal`, and `quality.md` `.unchecked`; each
+claim was checked against its source, and `03-evals.md`'s plan names the
+four topics.
+
+On 2026-12-23 an agent that had not seen zui was asked for a window
+whose backdrop is computed for each pixel on the GPU and moves, a card
+and a button over it, and given only the guides. It found materials in
+`design.md`, drew the backdrop with `PatternMaterial`'s aurora, and its
+app passed `check` and `test` and ran 120 frames in a window on Vulkan.
+It read zui's source for what the guides left out, which they now say:
+the colors' type and the phase's unit, where an animation's time comes
+from, that a moving drawing asks for each frame, that the field is
+optional, that `look` shows the fallback, and how to drop the template's
+settings screen.
+
+**Changes.** The template has no material, stream or unchecked color, so
+those topics are prose naming the options, not examples from its code,
+which the template's check requires of every `zig` block.

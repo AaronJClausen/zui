@@ -510,3 +510,4 @@ In progress: [the group](../roadmap/34-consumers/README.md).
 |---|---|
 | [`34-consumers:01-scaffold-and-skills`](34-consumers/01-scaffold-and-skills.md) A scaffold, guides and skills for agents outside | done |
 | [`34-consumers:08-reference-images`](34-consumers/08-reference-images.md) Comparing with a reference image | done: `png.read` reads every color type, interlaced and 16-bit, from ImageMagick and Chromium; the template compares a view with a reference PNG by named areas |
+| [`34-consumers:09-guides-gaps`](34-consumers/09-guides-gaps.md) What the guides leave out | done: materials, `focusShown`, streams' capacities and `.unchecked` are in the guides, and an agent given only the guides drew a moving shader backdrop with a material |

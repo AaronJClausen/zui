@@ -15,7 +15,9 @@ zig build test
 
 `new` writes a window, navigation, a home and a settings screen, tests
 and a program that draws every screen into images. To develop against
-the clone instead of fetching, add `--zui .` after the directory.
+the clone instead of fetching, add `--zui .` after the directory. To
+drop the settings screen, delete its file, its line in `src/screens.zig`
+and the test in `src/tests.zig` that names it.
 
 Windows open on Windows and Linux; `test`, `look` and `check` run on
 macOS too. On Debian or Ubuntu the window needs

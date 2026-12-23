@@ -44,7 +44,7 @@ itself. Give a row that can move an id from its key, not its index.
 |---|---|
 | reading a file or sleeping in `declare` | note that you want it, and start it in `src/work/` ([live data](live-data.md)) |
 | a flag or work of your own to copy text, open a link or show a dialog | `ui.call` in `declare` ([live data](live-data.md)) |
-| calling `ui.requestFrame()` every frame | let input, sources and animations wake the app; at rest it draws nothing |
+| calling `ui.requestFrame()` every frame | let input, sources and animations wake the app; at rest it draws nothing. Only a drawing of your own that moves asks, and only while it moves |
 | allocating while declaring | a buffer on the stack: `ui.text` copies what it is given |
 | a color, size or space written in a screen | a role or tier: `kit.tokens.space(.m)`, `.role = .title` ([design](design.md)) |
 | a switch on the device or the operating system to choose a layout | `kit.fits(width)` ([layout](layout.md)) |

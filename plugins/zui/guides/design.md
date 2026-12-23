@@ -81,7 +81,11 @@ two colors, `solid`, `sheen` or `aurora`, moved by a phase you turn each
 frame. Make a `zui_gpu.Material.PatternMaterial` with its `.pattern`,
 `.first` and `.second` colors and `.phase`, and give its `.material()`
 to an element's `.decoration` as `.material`, beside a `.background`
-close to its colors.
+close to its colors. The colors are `zui.Color`s, such as
+`.rgb(0x10304a)`, and the phase is in turns, one whole cycle from 0 to
+1: `ui.expectedOnScreen().secondsSince(.zero)` over the seconds a cycle
+takes, less its whole part. Call `ui.requestFrame()` in each frame that
+moves it, and hold it still while `ui.environment().dropsMotion(.slow)`.
 
 For a shader of your own, give
 `zui_gpu_renderer.Renderer(.{ .materials = … })` a
@@ -116,7 +120,10 @@ left, its `size` in pixels, and the parameters as
 - With no renderer that draws materials, `Ui.Decoration.material` is
   `void`, as in the template's tests and `look`, and assigning it does
   not compile. Set it only where
-  `@FieldType(Ui.Decoration, "material") != void`.
+  `@FieldType(Ui.Decoration, "material") != void`. There it is an
+  optional `zui_gpu.Material`.
+- `zig build look` therefore shows only the fallback: open the window to
+  see the material.
 - The audit does not measure text over a material. Keep the fallback and
   the material both legible under its text.
 
