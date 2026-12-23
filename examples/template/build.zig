@@ -12,7 +12,7 @@ pub fn build(b: *std.Build) void {
     const smoke_step = b.step("smoke", "Draw 120 frames of the app in a window, then close it (needs a display)");
     const look_step = b.step("look", "Draw every screen in every view into zig-out/look, without a window (`-- browse dark` draws those whose names contain either word)");
     const test_step = b.step("test", "Run the app's tests, and check every screen in every view, without a window");
-    const check_step = b.step("check", "Compile the app and its tests without running them");
+    const check_step = b.step("check", "Type-check the app and compile its tests, without running them");
     const formatted_paths: []const []const u8 = &.{ "build.zig", "build.zig.zon", "src" };
     b.step("fmt", "Format all Zig sources").dependOn(&b.addFmt(.{ .paths = formatted_paths }).step);
     b.step("fmt-check", "Fail if any Zig source is not formatted").dependOn(&b.addFmt(.{ .paths = formatted_paths, .check = true }).step);
@@ -45,7 +45,7 @@ pub fn build(b: *std.Build) void {
     if (b.args) |arguments| run_look.addArgs(arguments);
     run_look.has_side_effects = true;
     look_step.dependOn(&run_look.step);
-    check_step.dependOn(&look.step);
+    check_step.dependOn(typeChecked(look));
 
     switch (target.result.os.tag) {
         .windows, .linux => {},
@@ -69,7 +69,7 @@ pub fn build(b: *std.Build) void {
     smoke_app.addArgs(&.{ "--frames", "120" });
     smoke_app.has_side_effects = true;
     smoke_step.dependOn(&smoke_app.step);
-    check_step.dependOn(&app.step);
+    check_step.dependOn(typeChecked(app));
 }
 
 fn addScaffoldSteps(b: *std.Build, zui: *std.Build.Dependency) void {
@@ -117,6 +117,13 @@ fn appModule(b: *std.Build, zui: *std.Build.Dependency, root: []const u8, render
     module.addImport("renderer", renderer);
     module.addOptions("look_output", look_output);
     return module;
+}
+
+/// The same program analyzed in full, with no code generated and nothing
+/// linked, which is all a check needs.
+fn typeChecked(compile: *std.Build.Step.Compile) *std.Build.Step {
+    const analysis = std.Build.Step.Compile.create(compile.step.owner, .{ .name = compile.name, .root_module = compile.root_module, .kind = compile.kind });
+    return &analysis.step;
 }
 
 /// Zig 0.16's own ELF linker rejects the R_X86_64_PC64 relocations in the

@@ -1,7 +1,8 @@
 const std = @import("std");
 const core_build = @import("zui_core");
 const CoreOptions = core_build.CoreOptions;
-const linkThroughLlvmOnLinux = core_build.linkThroughLlvmOnLinux;
+const checkedAsTested = core_build.checkedAsTested;
+const typeChecked = core_build.typeChecked;
 
 const compile_error_cases = [_]struct { name: []const u8, expected_error: []const u8 }{
     .{ .name = "platform_without_run", .expected_error = "zui_web: platform_without_run.PlatformWithoutRun is not a web host's platform: missing `run`, which must be fn (*platform_without_run.PlatformWithoutRun, zui_web.Turns) !void, or noreturn" },
@@ -11,7 +12,7 @@ const compile_error_cases = [_]struct { name: []const u8, expected_error: []cons
 pub fn build(b: *std.Build) void {
     // Zig caches a test run under its seed, so a random seed would rerun every test.
     if (b.graph.environ_map.get("GITHUB_ACTIONS") == null) b.graph.random_seed = 0;
-    const target = b.standardTargetOptions(.{});
+    const target = core_build.targetLinkingNoSystemLibrary(b);
     const optimize = b.standardOptimizeOption(.{});
     const test_filters = b.option([]const []const u8, "test-filter", "Compile and run only the tests whose names contain this text; given more than once, those that contain any") orelse &.{};
     const core_options: CoreOptions = .declare(b);
@@ -25,7 +26,6 @@ pub fn build(b: *std.Build) void {
     web_module.addImport("zui_draw", b.dependency("zui_draw", core_options.on(target, optimize)).module("zui_draw"));
     web_module.sanitize_thread = core_options.sanitize_thread;
     const unit_tests = b.addTest(.{ .filters = test_filters, .root_module = web_module });
-    linkThroughLlvmOnLinux(unit_tests);
     const test_step = b.step("test", "Run the unit tests, the web host's conformance on a scripted page, its frame clock's pacing checks on a scripted display, and the compile errors");
     test_step.dependOn(&b.addRunArtifact(unit_tests).step);
     for (compile_error_cases) |case| {
@@ -48,8 +48,8 @@ pub fn build(b: *std.Build) void {
     const client = browserModule(b, "zui-web", "src/browser.zig", browser_target, optimize, core_options);
     b.getInstallStep().dependOn(&b.addInstallArtifact(client, .{ .dest_dir = .{ .override = .{ .custom = "web" } } }).step);
     const check_step = b.step("check", "Compile the unit tests, the client, the tour and the appearance review on the web host and the tour's and the test card's workers for the browser, and the native tools that run or draw the tour, without running them");
-    check_step.dependOn(&unit_tests.step);
-    check_step.dependOn(&client.step);
+    check_step.dependOn(checkedAsTested(unit_tests));
+    check_step.dependOn(typeChecked(client));
 
     const test_demo = b.step("test-demo", "Stream the tour, headless, to the browser's client under Node, and check every frame decodes to what was drawn; run the tour, then the test card's scenes, in a worker under Node, and check every frame is the one drawn natively");
     const test_draw = b.step("test-draw", "Draw frames of the tour in headless Chromium through the client's renderer on WebGL 2, with text and without, a frame of images and the test card's scenes, and check each against the CPU reference, backdrop blurs blurred, within the renderer suite's tolerance for each kind of primitive; needs no display");
@@ -69,13 +69,13 @@ pub fn build(b: *std.Build) void {
     const worker_truetype_dependency = b.dependency("zui_truetype", core_options.on(worker_target, optimize));
     const tour_worker = workerModule(b, "zui-web-tour", "src/tour_worker.zig", sessionImports(b, "zui_tour", worker_truetype_dependency, worker_target, optimize, core_options), worker_target, optimize);
     b.getInstallStep().dependOn(&b.addInstallArtifact(tour_worker, .{ .dest_dir = .{ .override = .{ .custom = "web" } } }).step);
-    check_step.dependOn(&tour_worker.step);
+    check_step.dependOn(typeChecked(tour_worker));
     const test_card_worker = workerModule(b, "zui-web-test-card", "src/test_card_worker.zig", sessionImports(b, "zui_test_card", worker_truetype_dependency, worker_target, optimize, core_options), worker_target, optimize);
-    check_step.dependOn(&test_card_worker.step);
+    check_step.dependOn(typeChecked(test_card_worker));
 
     const webgl2 = b.dependency("zui_gpu_webgl", core_options.on(target, optimize));
     const tour_on_host = tourOnHost(b, worker_truetype_dependency, worker_target, optimize, core_options);
-    check_step.dependOn(&tour_on_host.step);
+    check_step.dependOn(typeChecked(tour_on_host));
     const tour_page = sitePageFiles(b, tour_on_host, webgl2);
     tour_step.dependOn(&b.addInstallDirectory(.{ .source_dir = tour_page.getDirectory(), .install_dir = .prefix, .install_subdir = "tour" }).step);
     site_step.dependOn(&b.addInstallDirectory(.{ .source_dir = tour_page.getDirectory(), .install_dir = .prefix, .install_subdir = "site" }).step);
@@ -95,7 +95,7 @@ pub fn build(b: *std.Build) void {
     test_host.dependOn(&open_tour.step);
 
     const review_on_host = reviewOnHost(b, worker_truetype_dependency, worker_target, optimize, core_options);
-    check_step.dependOn(&review_on_host.step);
+    check_step.dependOn(typeChecked(review_on_host));
     const review_page = reviewPageFiles(b, review_on_host, webgl2);
     review_step.dependOn(&b.addInstallDirectory(.{ .source_dir = review_page.getDirectory(), .install_dir = .prefix, .install_subdir = "review" }).step);
     const open_review = b.addSystemCommand(&.{"node"});
@@ -111,16 +111,15 @@ pub fn build(b: *std.Build) void {
     const tour_session = b.createModule(.{ .root_source_file = b.path("src/tour_session.zig"), .target = target, .optimize = optimize, .imports = sessionImports(b, "zui_tour", truetype_dependency, target, optimize, core_options) });
     const test_card_session = b.createModule(.{ .root_source_file = b.path("src/test_card_session.zig"), .target = target, .optimize = optimize, .imports = sessionImports(b, "zui_test_card", truetype_dependency, target, optimize, core_options) });
     const tour_session_tests = b.addTest(.{ .name = "zui-web-tour-session", .filters = test_filters, .root_module = tour_session });
-    linkThroughLlvmOnLinux(tour_session_tests);
     test_step.dependOn(&b.addRunArtifact(tour_session_tests).step);
-    check_step.dependOn(&tour_session_tests.step);
+    check_step.dependOn(checkedAsTested(tour_session_tests));
     const tour_imports: []const std.Build.Module.Import = &.{
         .{ .name = "zui", .module = core_dependency.module("zui") },
         .{ .name = "zui_wire", .module = core_dependency.module("zui_wire") },
         .{ .name = "tour_session", .module = tour_session },
     };
     const demo_stream = tourTool(b, "demo-stream", "tools/demo_stream.zig", tour_imports, target, optimize);
-    check_step.dependOn(&demo_stream.step);
+    check_step.dependOn(typeChecked(demo_stream));
     const write_stream = b.addRunArtifact(demo_stream);
     const stream = write_stream.addOutputFileArg("tour.zuiw");
     const expected = write_stream.addOutputFileArg("tour.expected");
@@ -137,14 +136,14 @@ pub fn build(b: *std.Build) void {
     test_demo.dependOn(&decode_in_client.step);
 
     const tour_frames = tourTool(b, "tour-frames", "tools/tour_frames.zig", &.{.{ .name = "tour_session", .module = tour_session }}, target, optimize);
-    check_step.dependOn(&tour_frames.step);
+    check_step.dependOn(typeChecked(tour_frames));
     const test_card_frames = tourTool(b, "test-card-frames", "tools/test_card_frames.zig", &.{.{ .name = "test_card_session", .module = test_card_session }}, target, optimize);
-    check_step.dependOn(&test_card_frames.step);
+    check_step.dependOn(typeChecked(test_card_frames));
     test_demo.dependOn(runInWorker(b, "the tour", client, tour_worker, tour_frames));
     test_demo.dependOn(runInWorker(b, "the test card", client, test_card_worker, test_card_frames));
 
     const replay_input = tourTool(b, "replay-input", "tools/replay_input.zig", tour_imports, target, optimize);
-    check_step.dependOn(&replay_input.step);
+    check_step.dependOn(typeChecked(replay_input));
     const input_in_browser = b.addSystemCommand(&.{"node"});
     input_in_browser.addFileArg(b.path("web/check_input.mjs"));
     input_in_browser.addArg(browser);
@@ -175,7 +174,7 @@ pub fn build(b: *std.Build) void {
         .{ .name = "zui_test_card", .module = testCardDependency(b, target, optimize, core_options).module("zui_test_card") },
         .{ .name = "test_card_headless", .module = b.dependency("zui_draw", core_options.on(target, optimize)).module("test_card_headless") },
     }, target, optimize);
-    check_step.dependOn(&draw_reference.step);
+    check_step.dependOn(typeChecked(draw_reference));
     const reference_with_text = drawReference(b, draw_reference, stream, "with-text");
     const reference_without_text = drawReference(b, draw_reference, stream, "without-text");
     const reference_of_image_frame = drawReference(b, draw_reference, stream, "image-frame");
@@ -184,7 +183,7 @@ pub fn build(b: *std.Build) void {
     const draw_check = browserModule(b, "zui-web-draw-check", "src/browser_draw_check.zig", browser_target, optimize, core_options);
     draw_check.root_module.addImport("zui_test_card", testCardDependency(b, browser_target, optimize, core_options).module("zui_test_card"));
     draw_check.root_module.addImport("test_card_headless", b.dependency("zui_draw", core_options.on(browser_target, optimize)).module("test_card_headless"));
-    check_step.dependOn(&draw_check.step);
+    check_step.dependOn(typeChecked(draw_check));
     const draw_in_browser = b.addSystemCommand(&.{"node"});
     draw_in_browser.addFileArg(b.path("web/check_draw.mjs"));
     draw_in_browser.addArg(browser);
@@ -396,7 +395,6 @@ fn tourTool(b: *std.Build, name: []const u8, root_source_file: []const u8, impor
         .name = name,
         .root_module = b.createModule(.{ .root_source_file = b.path(root_source_file), .target = target, .optimize = optimize, .imports = imports }),
     });
-    linkThroughLlvmOnLinux(tool);
     return tool;
 }
 

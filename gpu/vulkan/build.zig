@@ -1,15 +1,16 @@
 const std = @import("std");
 const core_build = @import("zui_core");
 const CoreOptions = core_build.CoreOptions;
+const checkedAsTested = core_build.checkedAsTested;
+const typeChecked = core_build.typeChecked;
 const coreModule = core_build.coreModule;
-const linkThroughLlvmOnLinux = core_build.linkThroughLlvmOnLinux;
 const testCardModule = @import("zui_gpu").testCardModule;
 const dynamic_loader = @import("src/dynamic_loader.zig");
 
 pub fn build(b: *std.Build) void {
     // A test's run is cached under its seed, so a seed new to every build would rerun every test.
     if (b.graph.environ_map.get("GITHUB_ACTIONS") == null) b.graph.random_seed = 0;
-    const target = b.standardTargetOptions(.{});
+    const target = core_build.targetLinkingNoSystemLibrary(b);
     const optimize = b.standardOptimizeOption(.{});
     const test_filters = b.option([]const []const u8, "test-filter", "Compile and run only the tests whose names contain this text; given more than once, those that contain any") orelse &.{};
     const core_options: CoreOptions = .declare(b);
@@ -27,25 +28,22 @@ pub fn build(b: *std.Build) void {
     unit_tests_module.addImport("zui_draw", drawModule(b, target, optimize, core_options));
     unit_tests_module.addImport("zui_gpu_test_support", gpuModule(b, target, optimize, core_options, "zui_gpu_test_support"));
     const unit_tests = b.addTest(.{ .filters = test_filters, .root_module = unit_tests_module });
-    linkThroughLlvmOnLinux(unit_tests);
     test_step.dependOn(&b.addRunArtifact(unit_tests).step);
-    check_step.dependOn(&unit_tests.step);
+    check_step.dependOn(checkedAsTested(unit_tests));
 
     const card_tests = b.addTest(.{ .filters = test_filters, .name = "zui-gpu-vulkan-test-card", .root_module = testCardModule(b, target, optimize, core_options, "zui_gpu_vulkan", backend_module, "src/test_card_tests.zig") });
-    linkThroughLlvmOnLinux(card_tests);
     test_step.dependOn(&b.addRunArtifact(card_tests).step);
-    check_step.dependOn(&card_tests.step);
+    check_step.dependOn(checkedAsTested(card_tests));
 
     const conformance_module = testCardModule(b, target, optimize, core_options, "zui_gpu_vulkan", backend_module, "src/conformance.zig");
     conformance_module.addImport("zui_gpu_test_windows", gpuModule(b, target, optimize, core_options, "zui_gpu_test_windows"));
     const conformance_tests = b.addTest(.{ .filters = test_filters, .name = "zui-gpu-vulkan-conformance", .root_module = conformance_module });
-    linkThroughLlvmOnLinux(conformance_tests);
     const conformance_step = b.step("conformance", "On Vulkan 1.3, run the GPU contract's conformance suite on a window's swapchain, and draw every scene of the test card into the window, read back before each present and compared with its approved image (Win32 on Windows, where a window resized and one destroyed are checked too; elsewhere Wayland, or X11 with ZUI_HOST_BACKEND=x11; skipped without the display server or a Vulkan device)");
     const conformance_run = b.addRunArtifact(conformance_tests);
     // Its outcome is the display server's, which ZUI_HOST_BACKEND names and the cache does not see.
     conformance_run.has_side_effects = true;
     conformance_step.dependOn(&conformance_run.step);
-    if (target.result.os.tag == .linux or target.result.os.tag == .windows) check_step.dependOn(&conformance_tests.step);
+    if (target.result.os.tag == .linux or target.result.os.tag == .windows) check_step.dependOn(typeChecked(conformance_tests));
 }
 
 fn backendModuleOptions(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, core_options: CoreOptions) std.Build.Module.CreateOptions {

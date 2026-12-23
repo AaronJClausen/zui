@@ -1,13 +1,14 @@
 const std = @import("std");
 const core_build = @import("zui_core");
 const CoreOptions = core_build.CoreOptions;
+const checkedAsTested = core_build.checkedAsTested;
+const typeChecked = core_build.typeChecked;
 const coreModule = core_build.coreModule;
-const linkThroughLlvmOnLinux = core_build.linkThroughLlvmOnLinux;
 
 pub fn build(b: *std.Build) void {
     // A test's run is cached under its seed, so a seed new to every build would rerun every test.
     if (b.graph.environ_map.get("GITHUB_ACTIONS") == null) b.graph.random_seed = 0;
-    const target = b.standardTargetOptions(.{});
+    const target = core_build.targetLinkingNoSystemLibrary(b);
     const optimize = b.standardOptimizeOption(.{});
     const test_filters = b.option([]const []const u8, "test-filter", "Compile and run only the tests whose names contain this text; given more than once, those that contain any") orelse &.{};
     const core_options: CoreOptions = .declare(b);
@@ -24,18 +25,16 @@ pub fn build(b: *std.Build) void {
     const unit_tests_module = b.createModule(rendererModuleOptions(b, target, optimize, core_options));
     unit_tests_module.addImport("zui_testing", coreModule(b, target, optimize, core_options, "zui_testing"));
     const unit_tests = b.addTest(.{ .filters = test_filters, .root_module = unit_tests_module });
-    linkThroughLlvmOnLinux(unit_tests);
     test_step.dependOn(&b.addRunArtifact(unit_tests).step);
-    check_step.dependOn(&unit_tests.step);
+    check_step.dependOn(checkedAsTested(unit_tests));
 
     const conformance_tests = b.addTest(.{ .filters = test_filters, .name = "zui-cpu-renderer-conformance", .root_module = conformanceModule(b, target, optimize, core_options, renderer_module) });
-    linkThroughLlvmOnLinux(conformance_tests);
     const conformance_step = b.step("conformance", "Present every scene of the test card into a window never shown, through GDI on Windows, wl_shm on Wayland, or MIT-SHM and PutImage on X11 with ZUI_HOST_BACKEND=x11, each read back identical to its approved image; draw every scene offscreen at every scale, compared with the CPU reference; run zui's renderer suite through the window against the CPU reference; resize, add and destroy windows, with an allocator that fails after init; skipped without a display server");
     const conformance_run = b.addRunArtifact(conformance_tests);
     // Its outcome is the display server's, which ZUI_HOST_BACKEND names and the cache does not see.
     conformance_run.has_side_effects = true;
     conformance_step.dependOn(&conformance_run.step);
-    check_step.dependOn(&conformance_tests.step);
+    check_step.dependOn(typeChecked(conformance_tests));
 }
 
 /// The Wayland and X11 client libraries are opened at run time, through

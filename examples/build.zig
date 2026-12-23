@@ -1,6 +1,8 @@
 const std = @import("std");
 const core_build = @import("zui_core");
 const CoreOptions = core_build.CoreOptions;
+const checkedAsTested = core_build.checkedAsTested;
+const typeChecked = core_build.typeChecked;
 const linkThroughLlvmOnLinux = core_build.linkThroughLlvmOnLinux;
 
 pub fn build(b: *std.Build) void {
@@ -33,13 +35,13 @@ pub fn build(b: *std.Build) void {
 
     const sample_tests = b.addTest(.{ .filters = test_filters, .root_module = sampleModule(b, core, support, "samples/root.zig", offscreen_renderer, target, optimize, zui_arguments) });
     test_step.dependOn(&b.addRunArtifact(sample_tests).step);
-    check_step.dependOn(&sample_tests.step);
+    check_step.dependOn(checkedAsTested(sample_tests));
 
     // The stream carries the window renderer's commands; only its image handles can cross a connection.
     const remote_tests = b.addTest(.{ .filters = test_filters, .root_module = sampleModule(b, core, support, "samples/remote/tests.zig", window_renderer, target, optimize, zui_arguments) });
     linkThroughLlvmOnLinux(remote_tests);
     test_step.dependOn(&b.addRunArtifact(remote_tests).step);
-    check_step.dependOn(&remote_tests.step);
+    check_step.dependOn(checkedAsTested(remote_tests));
 
     const look = b.addExecutable(.{ .name = "look", .root_module = sampleModule(b, core, support, "samples/look.zig", offscreen_renderer, target, optimize, zui_arguments) });
     const run_look = b.addRunArtifact(look);
@@ -47,7 +49,7 @@ pub fn build(b: *std.Build) void {
     if (b.args) |arguments| run_look.addArgs(arguments);
     run_look.has_side_effects = true;
     look_step.dependOn(&run_look.step);
-    check_step.dependOn(&look.step);
+    check_step.dependOn(typeChecked(look));
 
     if (!has_host) return;
     const host = b.dependency("zui_host", zui_arguments).module("zui_host");
@@ -67,7 +69,7 @@ pub fn build(b: *std.Build) void {
         smoke.addArgs(&.{ "--frames", "120" });
         smoke.has_side_effects = true;
         smoke_step.dependOn(&smoke.step);
-        check_step.dependOn(&executable.step);
+        check_step.dependOn(typeChecked(executable));
     }
 }
 

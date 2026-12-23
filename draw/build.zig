@@ -1,6 +1,8 @@
 const std = @import("std");
 const core_build = @import("zui_core");
 const CoreOptions = core_build.CoreOptions;
+const checkedAsTested = core_build.checkedAsTested;
+const typeChecked = core_build.typeChecked;
 const coreModule = core_build.coreModule;
 
 /// The build system matches the *end* of an error line, so each
@@ -31,12 +33,12 @@ pub fn build(b: *std.Build) void {
 
     const unit_tests = b.addTest(.{ .filters = test_filters, .root_module = unitTestsModule(b, target, optimize, core_options) });
     test_step.dependOn(&b.addRunArtifact(unit_tests).step);
-    check_step.dependOn(&unit_tests.step);
+    check_step.dependOn(checkedAsTested(unit_tests));
 
     const conformance_tests = b.addTest(.{ .filters = test_filters, .name = "zui-draw-conformance", .root_module = conformanceModule(b, target, optimize, core_options, draw_module) });
     const run_conformance = b.addRunArtifact(conformance_tests);
     test_step.dependOn(&run_conformance.step);
-    check_step.dependOn(&conformance_tests.step);
+    check_step.dependOn(checkedAsTested(conformance_tests));
     b.step("conformance", "Run zui's renderer suite on the CPU reference's renderer, read back from its own target").dependOn(&run_conformance.step);
 
     const browser_target = b.resolveTargetQuery(.{ .cpu_arch = .wasm32, .os_tag = .freestanding });
@@ -54,7 +56,7 @@ pub fn build(b: *std.Build) void {
     const run_bench = b.addRunArtifact(bench_executable);
     if (b.args) |arguments| run_bench.addArgs(arguments);
     b.step("bench", "Time building SPEC.md §20.2's frames into primitives, in ReleaseFast: -- [--check-targets] [--json <path>] [--core <n>]").dependOn(&run_bench.step);
-    check_step.dependOn(&bench_executable.step);
+    check_step.dependOn(typeChecked(bench_executable));
 
     // A fixed CPU model and no libc, so every runner executes the same
     // instructions; Valgrind supports every extension of x86-64-v3.
@@ -70,7 +72,7 @@ pub fn build(b: *std.Build) void {
     const run_counts = b.addRunArtifact(counts_executable);
     if (b.args) |arguments| run_counts.addArgs(arguments);
     b.step("counts", "Count each scenario's instructions per frame for building its primitives, under Callgrind (x86_64 Linux with Valgrind): -- [--json <path>] [--compare <path>]").dependOn(&run_counts.step);
-    check_step.dependOn(&counts_executable.step);
+    check_step.dependOn(typeChecked(counts_executable));
 
     for (compile_error_cases) |case| {
         const failing_object = b.addObject(.{
@@ -104,31 +106,31 @@ pub fn build(b: *std.Build) void {
     _ = b.addModule("zui_card_check", cardCheckModuleOptions(b, card, draw_module, core_options, card_images_module, approved_images_module));
     const card_check_tests = b.addTest(.{ .filters = test_filters, .name = "zui-draw-card-check", .root_module = b.createModule(cardCheckModuleOptions(b, card, draw_module, core_options, card_images_module, approved_images_module)) });
     test_step.dependOn(&b.addRunArtifact(card_check_tests).step);
-    check_step.dependOn(&card_check_tests.step);
+    check_step.dependOn(checkedAsTested(card_check_tests));
     const card_images_tests = b.addTest(.{ .filters = test_filters, .name = "zui-draw-card-images", .root_module = b.createModule(cardImagesModuleOptions(b, card, draw_module)) });
     test_step.dependOn(&b.addRunArtifact(card_images_tests).step);
-    check_step.dependOn(&card_images_tests.step);
+    check_step.dependOn(checkedAsTested(card_images_tests));
     const frame_tests = b.addTest(.{ .filters = test_filters, .name = "zui-draw-frames", .root_module = frameTestsModule(b, target, optimize, core_options, draw_module, card) });
     test_step.dependOn(&b.addRunArtifact(frame_tests).step);
-    check_step.dependOn(&frame_tests.step);
+    check_step.dependOn(checkedAsTested(frame_tests));
 
     const approved_images_tests = b.addTest(.{ .filters = test_filters, .name = "zui-draw-approved-images", .root_module = approvedImagesTestModule(b, card, draw_module) });
     const run_approved_images = b.addRunArtifact(approved_images_tests);
     test_step.dependOn(&run_approved_images.step);
     exactness_step.dependOn(&run_approved_images.step);
-    check_step.dependOn(&approved_images_tests.step);
+    check_step.dependOn(checkedAsTested(approved_images_tests));
 
     const approve_images = b.addExecutable(.{ .name = "approve-images", .root_module = approveImagesProgramModule(b, card, draw_module) });
     const write_images = b.addRunArtifact(approve_images);
     write_images.addDirectoryArg(card.snapshots);
     b.step("approve", "Write each scene of the test card, drawn by the reference, into apps/test_card/snapshots/ as <scene>.reference.png, where its pixels changed").dependOn(&write_images.step);
-    check_step.dependOn(&approve_images.step);
+    check_step.dependOn(typeChecked(approve_images));
 
     const vector_bench = b.addExecutable(.{ .name = "zui-draw-vector-bench", .root_module = benchModule(b, "bench/vector.zig", target, core_options) });
     const run_vector_bench = b.addRunArtifact(vector_bench);
     if (b.args) |arguments| run_vector_bench.addArgs(arguments);
     b.step("bench-vector", "Time building the six scenes of lines, curves, shapes and trails in today's boxes, and the CPU reference drawing them, at scales of 1 to 2, in ReleaseFast: -- [--frames <count>] [--scene <kind>] [--builds-only]").dependOn(&run_vector_bench.step);
-    check_step.dependOn(&vector_bench.step);
+    check_step.dependOn(typeChecked(vector_bench));
 
     const release_truetype = b.dependency("zui_truetype", core_options.on(target, .ReleaseFast));
     const reference_bench = b.addExecutable(.{ .name = "zui-draw-reference-bench", .root_module = referenceBenchModule(b, target, core_options, release_truetype) });

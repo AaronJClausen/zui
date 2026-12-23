@@ -59,6 +59,6 @@ replace its sample content and whatever your design does differently.
 | `zig build test` | runs the tests, and checks every screen in every view |
 | `zig build look` | draws every screen in every view into `zig-out/look`; `-- browse dark` draws those whose names contain either word |
 | `zig build run` | opens the window |
-| `zig build check` | compiles everything; add `-Dtarget=x86_64-windows` for another system |
+| `zig build check` | type-checks everything, linking nothing; add `-Dtarget=x86_64-windows` for another system |
 | `zig build add` | lists the parts, or adds one |
 | `zig build guides` | lists these guides, for the zui the app is built on |

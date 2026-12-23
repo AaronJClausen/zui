@@ -251,9 +251,16 @@ fn runInPackageWith(b: *std.Build, package: []const u8, package_step: []const u8
     if (packages_run == .side_by_side) {
         run.has_side_effects = true;
         run.expectExitCode(0);
+        run.step.max_rss = memory_kept_for_a_package;
     }
     return run;
 }
+
+/// The build runner starts a step only while the memory the running ones keep
+/// leaves room for it. A package's build is a build runner of its own, with as
+/// many compilers as the machine has cores, so without this every package's
+/// compilers run at once and swap.
+const memory_kept_for_a_package = 5 << 30;
 
 fn isPackage(name: []const u8) bool {
     return for (packages) |package| {

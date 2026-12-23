@@ -1,12 +1,13 @@
 const std = @import("std");
 const core_build = @import("zui_core");
 const CoreOptions = core_build.CoreOptions;
-const linkThroughLlvmOnLinux = core_build.linkThroughLlvmOnLinux;
+const checkedAsTested = core_build.checkedAsTested;
+const typeChecked = core_build.typeChecked;
 
 pub fn build(b: *std.Build) void {
     // A test's run is cached under its seed, so a seed new to every build would rerun every test.
     if (b.graph.environ_map.get("GITHUB_ACTIONS") == null) b.graph.random_seed = 0;
-    const target = b.standardTargetOptions(.{});
+    const target = core_build.targetLinkingNoSystemLibrary(b);
     const optimize = b.standardOptimizeOption(.{});
     const test_filters = b.option([]const []const u8, "test-filter", "Compile and run only the tests whose names contain this text; given more than once, those that contain any") orelse &.{};
     const core_options: CoreOptions = .declare(b);
@@ -17,7 +18,6 @@ pub fn build(b: *std.Build) void {
 
     const webgl_module = b.addModule("zui_webgl", webglModuleOptions(b, target, optimize, core_options));
     const unit_tests = b.addTest(.{ .filters = test_filters, .root_module = webgl_module });
-    linkThroughLlvmOnLinux(unit_tests);
     const test_step = b.step("test", "Run the unit tests: the renderer's contract, WebGL 2 not starting off WebAssembly, and a lost device dropping frames and starting again on a recording backend");
     test_step.dependOn(&b.addRunArtifact(unit_tests).step);
 
@@ -31,11 +31,11 @@ pub fn build(b: *std.Build) void {
     browser_tests.entry = .disabled;
     browser_tests.rdynamic = true;
     const check_step = b.step("check", "Compile the unit tests, natively and for wasm32-freestanding, and the conformance suite hosts/web's test-gpu runs in a browser, without running them");
-    check_step.dependOn(&unit_tests.step);
+    check_step.dependOn(checkedAsTested(unit_tests));
     check_step.dependOn(&browser_tests.step);
 
     const browser_conformance = browserConformance(b, browser_target, optimize, core_options, test_filters);
-    check_step.dependOn(&browser_conformance.step);
+    check_step.dependOn(typeChecked(browser_conformance));
     b.addNamedLazyPath("browser_conformance", browser_conformance.getEmittedBin());
 }
 

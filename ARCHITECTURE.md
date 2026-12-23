@@ -598,11 +598,12 @@ its own (`linux/dbus.zig`). Its `test` step runs the unit tests and
 `windows/conformance.zig` or `linux/conformance.zig`, which run zui's
 host suite and the host's own tests against windows the user never sees,
 reading the Windows host's through a UI Automation client
-(`windows/uia_client.zig`); `check` compiles them and every example. The
-examples in `examples/`, the `tour` and `test-card` targets among them,
-are drawn by the GPU renderer through `examples/window_renderer.zig`,
-and the build fetches nothing. On Linux its build links through LLVM and
-LLD, as every package that links libc does.
+(`windows/uia_client.zig`); `check` compiles them and type-checks every
+example. The examples in `examples/`, the `tour` and `test-card` targets
+among them, are drawn by the GPU renderer through
+`examples/window_renderer.zig`, and the build fetches nothing. On Linux
+its build links through LLVM and LLD, since it links the system's
+libraries.
 
 The page's renderer, `zui_webgl`, is the drawing half of the browser's
 client and of the web host: `src/renderer.zig`'s `Renderer` is
@@ -656,5 +657,4 @@ stream (`demo_stream.zig`), its frames in a worker's ticks
 (`tour_frames.zig`), the CPU reference's drawing of them and what drew
 each pixel (`draw_reference.zig`), and its replay of the page's records
 (`replay_input.zig`). `test-draw` lives here, since it draws through the
-client and its page. On Linux the tools link through LLVM and LLD, as
-the other packages' do.
+client and its page.

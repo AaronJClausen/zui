@@ -55,14 +55,11 @@ worker and page (`web/host_*.mjs`, `web/page_*.mjs`, `web/index.html`,
 `web/input_recorder.mjs`, `web/task_thread.mjs`,
 `web/shared_module.mjs`), `examples/`, `renderers/webgl/`, core and
 `apps/tour/`. Run each under `timeout`; a run must leave no Chromium
-behind (`pgrep -af -- --headless` finds none). The tools that run the
-tour natively print `warning(link): unexpected LLD stderr` on Linux and
-still succeed.
-
-When `test-draw` fails, it prints each failing frame's numbers and
-writes each frame that differs, drawn and its reference, as PPM images
-to a new temporary directory, or to the one `ZUI_WEB_DRAW_FAILURES`
-names; CI uploads them as the `draw-failures` artifact.
+behind (`pgrep -af -- --headless` finds none). When `test-draw` fails,
+it prints each failing frame's numbers and writes each frame that
+differs, drawn and its reference, as PPM images to a new temporary
+directory, or to the one `ZUI_WEB_DRAW_FAILURES` names; CI uploads them
+as the `draw-failures` artifact.
 
 ## How it works
 

@@ -1,6 +1,7 @@
 const std = @import("std");
 const core_build = @import("zui_core");
 const CoreOptions = core_build.CoreOptions;
+const checkedAsTested = core_build.checkedAsTested;
 
 pub fn build(b: *std.Build) void {
     // A test's run is cached under its seed, so a seed new to every build would rerun every test.
@@ -20,7 +21,7 @@ pub fn build(b: *std.Build) void {
     const truetype_module = b.addModule("zui_truetype", truetypeModuleOptions(b, target, optimize, core_options));
     const unit_tests = b.addTest(.{ .filters = test_filters, .root_module = truetype_module });
     test_step.dependOn(&b.addRunArtifact(unit_tests).step);
-    check_step.dependOn(&unit_tests.step);
+    check_step.dependOn(checkedAsTested(unit_tests));
 
     const browser_target = b.resolveTargetQuery(.{ .cpu_arch = .wasm32, .os_tag = .freestanding });
     const browser_tests = b.addTest(.{

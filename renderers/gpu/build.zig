@@ -1,13 +1,14 @@
 const std = @import("std");
 const core_build = @import("zui_core");
 const CoreOptions = core_build.CoreOptions;
+const checkedAsTested = core_build.checkedAsTested;
+const typeChecked = core_build.typeChecked;
 const coreModule = core_build.coreModule;
-const linkThroughLlvmOnLinux = core_build.linkThroughLlvmOnLinux;
 
 pub fn build(b: *std.Build) void {
     // A test's run is cached under its seed, so a seed new to every build would rerun every test.
     if (b.graph.environ_map.get("GITHUB_ACTIONS") == null) b.graph.random_seed = 0;
-    const target = b.standardTargetOptions(.{});
+    const target = core_build.targetLinkingNoSystemLibrary(b);
     const optimize = b.standardOptimizeOption(.{});
     const test_filters = b.option([]const []const u8, "test-filter", "Compile and run only the tests whose names contain this text; given more than once, those that contain any") orelse &.{};
     const core_options: CoreOptions = .declare(b);
@@ -22,31 +23,27 @@ pub fn build(b: *std.Build) void {
     const check_step = b.step("check", "Compile the tests without running them");
 
     const unit_tests = b.addTest(.{ .filters = test_filters, .root_module = b.createModule(rendererModuleOptions(b, target, optimize, core_options)) });
-    linkThroughLlvmOnLinux(unit_tests);
     test_step.dependOn(&b.addRunArtifact(unit_tests).step);
-    check_step.dependOn(&unit_tests.step);
+    check_step.dependOn(checkedAsTested(unit_tests));
 
     const card_tests = b.addTest(.{ .filters = test_filters, .name = "zui-gpu-renderer-test-card", .root_module = testCardModule(b, target, optimize, core_options, renderer_module, "src/test_card_tests.zig") });
-    linkThroughLlvmOnLinux(card_tests);
     test_step.dependOn(&b.addRunArtifact(card_tests).step);
-    check_step.dependOn(&card_tests.step);
+    check_step.dependOn(checkedAsTested(card_tests));
 
     const conformance_tests = b.addTest(.{ .filters = test_filters, .name = "zui-gpu-renderer-conformance", .root_module = testCardModule(b, target, optimize, core_options, renderer_module, "src/conformance.zig") });
-    linkThroughLlvmOnLinux(conformance_tests);
     const conformance_step = b.step("conformance", "On each backend this target tries (Direct3D 12 and Vulkan on Windows; Vulkan, OpenGL and OpenGL ES on Linux), run zui's renderer suite through the renderer into offscreen surfaces, with backdrop blurs and materials, and compared with the CPU reference at every scale of the suite, offscreen in either format and presented to a window never shown in each format the backend presents (Win32; Wayland, or X11 with ZUI_HOST_BACKEND=x11); attach, resize and detach windows, with an allocator that fails after init; lose a Win32 window on Direct3D 12 and Vulkan; with ZUI_GPU_BACKENDS=none, present every scene of the test card into a window through the CPU renderer, identical to its approved image; skipped where no backend or no display server is reachable");
     const run_conformance = b.addRunArtifact(conformance_tests);
     // What it checks depends on the display server and driver the environment names, which the cache does not see.
     run_conformance.has_side_effects = true;
     conformance_step.dependOn(&run_conformance.step);
-    check_step.dependOn(&conformance_tests.step);
+    check_step.dependOn(typeChecked(conformance_tests));
 
     const blur_bench = b.addExecutable(.{ .name = "zui-gpu-renderer-blur-bench", .root_module = blurBenchModule(b, target, core_options) });
-    linkThroughLlvmOnLinux(blur_bench);
     const run_blur_bench = b.addRunArtifact(blur_bench);
     run_blur_bench.has_side_effects = true;
     if (b.args) |arguments| run_blur_bench.addArgs(arguments);
     b.step("bench-blur", "Time one backdrop blur over 2560x1440 pixels at each radius, on each backend this machine starts, in ReleaseFast: -- [--repeats <count>]").dependOn(&run_blur_bench.step);
-    check_step.dependOn(&blur_bench.step);
+    check_step.dependOn(typeChecked(blur_bench));
 }
 
 fn blurBenchModule(b: *std.Build, target: std.Build.ResolvedTarget, core_options: CoreOptions) *std.Build.Module {

@@ -1,6 +1,7 @@
 const std = @import("std");
 const core_build = @import("zui_core");
 const CoreOptions = core_build.CoreOptions;
+const checkedAsTested = core_build.checkedAsTested;
 const coreModule = core_build.coreModule;
 
 pub fn build(b: *std.Build) void {
@@ -22,7 +23,7 @@ pub fn build(b: *std.Build) void {
     const check_step = b.step("check", "Compile the tests natively, and the tour for wasm32-freestanding, without running them");
     const port_tests = b.addTest(.{ .filters = test_filters, .root_module = b.createModule(.{ .root_source_file = b.path("src/port/tests.zig"), .target = target, .optimize = optimize }) });
     test_step.dependOn(&b.addRunArtifact(port_tests).step);
-    check_step.dependOn(&port_tests.step);
+    check_step.dependOn(checkedAsTested(port_tests));
     const freestanding_port = b.addExecutable(.{
         .name = "zui-tour-port-freestanding",
         .root_module = b.createModule(.{
@@ -38,7 +39,7 @@ pub fn build(b: *std.Build) void {
 
     const tests = addTourTests(b, target, optimize, core_options, tour_module, test_filters);
     test_step.dependOn(&b.addRunArtifact(tests).step);
-    check_step.dependOn(&tests.step);
+    check_step.dependOn(checkedAsTested(tests));
 
     var profiled_options = core_options;
     profiled_options.profile = true;

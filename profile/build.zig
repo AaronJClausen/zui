@@ -1,6 +1,8 @@
 const std = @import("std");
 const core_build = @import("zui_core");
 const CoreOptions = core_build.CoreOptions;
+const checkedAsTested = core_build.checkedAsTested;
+const typeChecked = core_build.typeChecked;
 
 pub fn build(b: *std.Build) void {
     // A test's run is cached under its seed, so a seed new to every build would rerun every test.
@@ -55,9 +57,9 @@ pub fn build(b: *std.Build) void {
     b.step("test", "Run the unit tests, which run the injected fixture under the profiler and analyze its traces").dependOn(&b.addRunArtifact(unit_tests).step);
 
     const check_step = b.step("check", "Compile zui-profile, the injected fixture and the tests for the selected target without running them");
-    check_step.dependOn(&tool.step);
+    check_step.dependOn(typeChecked(tool));
     check_step.dependOn(&injected.step);
-    check_step.dependOn(&unit_tests.step);
+    check_step.dependOn(checkedAsTested(unit_tests));
 
     const formatted_paths: []const []const u8 = &.{ "build.zig", "build.zig.zon", "src", "tests" };
     b.step("fmt", "Format all Zig sources").dependOn(&b.addFmt(.{ .paths = formatted_paths }).step);

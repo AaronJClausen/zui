@@ -36,7 +36,7 @@ Zig 0.16.0. On Linux the host needs
 | `zig build smoke` | draw 120 frames of the app in a window, then close it, every time it runs (needs a display) |
 | `zig build look` | draw every screen in every view into `zig-out/look`, without a window; `-- browse dark` draws those whose names contain either word |
 | `zig build test` | run the headless tests and check every screen in every view; here, also make an app with every part and test it, and check the guides and skills for agents |
-| `zig build check` | compile the app and its tests without running them; add `-Dtarget=x86_64-windows` to cross-compile |
+| `zig build check` | type-check the app and compile its tests without running them; add `-Dtarget=x86_64-windows` to check another system, and run `zig build` with it to build the app there |
 | `zig build add` | list the parts an app can be given, or add one (meant for an app made from this) |
 | `zig build guides` | list zui's guides |
 | `zig build fmt` | format the Zig sources; `fmt-check` fails if one is not formatted |

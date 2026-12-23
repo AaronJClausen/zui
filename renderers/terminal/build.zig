@@ -1,6 +1,8 @@
 const std = @import("std");
 const core_build = @import("zui_core");
 const CoreOptions = core_build.CoreOptions;
+const checkedAsTested = core_build.checkedAsTested;
+const typeChecked = core_build.typeChecked;
 
 pub fn build(b: *std.Build) void {
     // A test's run is cached under its seed, so a seed new to every build would rerun every test.
@@ -60,7 +62,7 @@ pub fn build(b: *std.Build) void {
     test_step.dependOn(&run_conformance.step);
 
     const check_step = b.step("check", "Compile the backend and the targets without producing output");
-    check_step.dependOn(&unit_tests.step);
+    check_step.dependOn(checkedAsTested(unit_tests));
     const tour_step = b.step("tour", "Run zui's tour in this terminal (Ctrl+C or Ctrl+Q quits); --dump --screen <name> prints a screen's glyphs");
     const test_card_step = b.step("test-card", "Run zui's test card in this terminal (Ctrl+C or Ctrl+Q quits); --dump --frames 7 prints every scene's glyphs, --dump --check compares their cells with snapshots/");
     const truetype_dependency = b.dependency("zui_truetype", core_options.on(target, optimize));
@@ -80,7 +82,7 @@ pub fn build(b: *std.Build) void {
         }),
     });
     b.installArtifact(tour);
-    check_step.dependOn(&tour.step);
+    check_step.dependOn(typeChecked(tour));
     const run_tour = b.addRunArtifact(tour);
     run_tour.stdio = .inherit;
     if (b.args) |arguments| run_tour.addArgs(arguments);
@@ -103,7 +105,7 @@ pub fn build(b: *std.Build) void {
         }),
     });
     b.installArtifact(test_card);
-    check_step.dependOn(&test_card.step);
+    check_step.dependOn(typeChecked(test_card));
     const run_test_card = b.addRunArtifact(test_card);
     run_test_card.stdio = .inherit;
     if (b.args) |arguments| {

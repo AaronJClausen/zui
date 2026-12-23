@@ -1,6 +1,7 @@
 const std = @import("std");
 const core_build = @import("zui_core");
 const CoreOptions = core_build.CoreOptions;
+const checkedAsTested = core_build.checkedAsTested;
 
 pub fn build(b: *std.Build) void {
     // A test's run is cached under its seed, so a seed new to every build would rerun every test.
@@ -21,7 +22,7 @@ pub fn build(b: *std.Build) void {
 
     const unit_tests = b.addTest(.{ .filters = test_filters, .root_module = b.createModule(backendModuleOptions(b, target, optimize, core_options)) });
     test_step.dependOn(&b.addRunArtifact(unit_tests).step);
-    check_step.dependOn(&unit_tests.step);
+    check_step.dependOn(checkedAsTested(unit_tests));
 
     const browser_tests = browserTests(b, optimize, core_options, test_filters);
     check_step.dependOn(&browser_tests.step);

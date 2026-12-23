@@ -1,6 +1,8 @@
 const std = @import("std");
 const core_build = @import("zui_core");
 const CoreOptions = core_build.CoreOptions;
+const checkedAsTested = core_build.checkedAsTested;
+const typeChecked = core_build.typeChecked;
 const linkThroughLlvmOnLinux = core_build.linkThroughLlvmOnLinux;
 
 pub fn build(b: *std.Build) void {
@@ -58,8 +60,8 @@ pub fn build(b: *std.Build) void {
     if (has_host) test_step.dependOn(conformance_step);
 
     const check_step = b.step("check", "Compile the host and its tests without producing output");
-    check_step.dependOn(&unit_tests.step);
-    if (has_host) check_step.dependOn(&conformance_tests.step);
+    check_step.dependOn(checkedAsTested(unit_tests));
+    if (has_host) check_step.dependOn(checkedAsTested(conformance_tests));
 
     const examples: Examples = .{ .b = b, .target = target, .optimize = optimize, .host_module = host_module, .core = core, .check_step = check_step, .core_options = core_options };
     const tour = if (has_host) examples.add("zui-host-tour", "examples/tour.zig", &.{.{ .name = "zui_tour", .module = b.dependency("zui_tour", core_options.on(target, optimize)).module("zui_tour") }}, .{}, "tour", "Run zui's tour on this host (`-- --visit-every-screen 30` visits every screen and quits; `-- --measure-idle` reports its idle CPU time)") else null;
@@ -166,7 +168,7 @@ const Examples = struct {
             }
         };
         b.step(step_name, description).dependOn(&run.step);
-        examples.check_step.dependOn(&executable.step);
+        examples.check_step.dependOn(typeChecked(executable));
         return executable;
     }
 };
@@ -239,7 +241,7 @@ fn addTerminateCheck(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
     const terminate_check_step = b.step("terminate-check", "End an application whose window is never shown by SIGTERM and by SIGINT, each within a second (skipped without a display server)");
     terminate_check_step.dependOn(&run_terminate_check.step);
     test_step.dependOn(terminate_check_step);
-    check_step.dependOn(&terminate_check.step);
+    check_step.dependOn(checkedAsTested(terminate_check));
 }
 
 fn gpuRendererImport(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, core_options: CoreOptions) std.Build.Module.Import {

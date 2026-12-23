@@ -1,6 +1,8 @@
 const std = @import("std");
 const core_build = @import("zui_core");
 const CoreOptions = core_build.CoreOptions;
+const checkedAsTested = core_build.checkedAsTested;
+const typeChecked = core_build.typeChecked;
 const coreModule = core_build.coreModule;
 
 pub fn build(b: *std.Build) void {
@@ -25,7 +27,7 @@ pub fn build(b: *std.Build) void {
 
     const tests = b.addTest(.{ .filters = test_filters, .root_module = testsModule(b, "src/tests.zig", target, optimize, core_options, test_card_module, truetype_dependency) });
     test_step.dependOn(&b.addRunArtifact(tests).step);
-    check_step.dependOn(&tests.step);
+    check_step.dependOn(checkedAsTested(tests));
 
     const approve_snapshots = b.addExecutable(.{
         .name = "approve-snapshots",
@@ -34,7 +36,7 @@ pub fn build(b: *std.Build) void {
     const write_snapshots = b.addRunArtifact(approve_snapshots);
     write_snapshots.addArg(b.pathFromRoot("snapshots"));
     approve_step.dependOn(&write_snapshots.step);
-    check_step.dependOn(&approve_snapshots.step);
+    check_step.dependOn(typeChecked(approve_snapshots));
 
     const browser_target = b.resolveTargetQuery(.{ .cpu_arch = .wasm32, .os_tag = .freestanding });
     const browser_truetype_dependency = b.dependency("zui_truetype", core_options.on(browser_target, optimize));

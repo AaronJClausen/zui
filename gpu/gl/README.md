@@ -140,5 +140,6 @@ ZUI_HOST_BACKEND=x11 zig build conformance    # under Xwayland, too
 
 Mesa warns that it may not force software rendering on each hardware
 device it is asked for, and then makes the context on its software
-device. On Linux the tests link through LLVM and LLD, since Zig's own
-linker rejects the `.sframe` section of GCC 16's `crt1.o`.
+device. On Linux the tests are built against the glibc Zig carries,
+since Zig's own linker rejects the `.sframe` section of GCC 16's
+`crt1.o`.

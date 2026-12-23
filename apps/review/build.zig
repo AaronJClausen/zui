@@ -1,6 +1,8 @@
 const std = @import("std");
 const core_build = @import("zui_core");
 const CoreOptions = core_build.CoreOptions;
+const checkedAsTested = core_build.checkedAsTested;
+const typeChecked = core_build.typeChecked;
 const coreModule = core_build.coreModule;
 
 /// Misuse that must fail to compile with the review's own message; the
@@ -33,7 +35,7 @@ pub fn build(b: *std.Build) void {
 
     const tests = b.addTest(.{ .filters = test_filters, .root_module = testsModule(b, "src/tests.zig", target, optimize, core_options, review_module, truetype_dependency) });
     test_step.dependOn(&b.addRunArtifact(tests).step);
-    check_step.dependOn(&tests.step);
+    check_step.dependOn(checkedAsTested(tests));
 
     const approve_snapshots = b.addExecutable(.{
         .name = "approve-snapshots",
@@ -42,7 +44,7 @@ pub fn build(b: *std.Build) void {
     const write_snapshots = b.addRunArtifact(approve_snapshots);
     write_snapshots.addArg(b.pathFromRoot("snapshots"));
     approve_step.dependOn(&write_snapshots.step);
-    check_step.dependOn(&approve_snapshots.step);
+    check_step.dependOn(typeChecked(approve_snapshots));
 
     const check_verdicts = b.addExecutable(.{
         .name = "check-verdicts",
@@ -57,7 +59,7 @@ pub fn build(b: *std.Build) void {
             },
         }),
     });
-    check_step.dependOn(&check_verdicts.step);
+    check_step.dependOn(checkedAsTested(check_verdicts));
     const run_check_verdicts = b.addRunArtifact(check_verdicts);
     if (b.args) |arguments| run_check_verdicts.addArgs(arguments);
     check_verdicts_step.dependOn(&run_check_verdicts.step);

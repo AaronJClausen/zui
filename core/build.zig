@@ -426,11 +426,11 @@ pub fn build(b: *std.Build) void {
     const stats_level = b.option(StatsLevel, "zui-stats", "How much zui_stats has an application publish of each frame, for a viewer in another process to read") orelse .off;
     modules.get("zui_stats").addImport("zui_stats_options", statsOptions(b, stats_level));
 
-    const test_step = b.step("test", "Run the unit tests and the compile-error tests, and compile the benchmark tools");
+    const test_step = b.step("test", "Run the unit tests and the compile-error tests, and type-check the benchmark tools");
     const unit_test_step = b.step("test-unit", "Run the unit tests, in the selected optimize mode");
     const compile_error_test_step = b.step("test-compile-errors", "Check every compile error's message, which no optimize mode changes");
     const tracy_unit_test_step = b.step("test-unit-tracy", "Run zui_tracy's unit tests alone, which is all that -Dzui-tracy changes among the unit tests");
-    const bench_tools_step = b.step("check-bench-tools", "Compile counts, bench-compare and bench-report, each in its own fixed optimize mode");
+    const bench_tools_step = b.step("check-bench-tools", "Type-check counts, bench-compare and bench-report, each in its own fixed optimize mode");
     for ([_]*std.Build.Step{ unit_test_step, compile_error_test_step, bench_tools_step }) |part| test_step.dependOn(part);
     const module_graph_tests_module = b.createModule(.{
         .root_source_file = b.path("module_graph.zig"),
@@ -582,7 +582,7 @@ pub fn build(b: *std.Build) void {
     const run_counts = b.addRunArtifact(counts_executable);
     if (b.args) |arguments| run_counts.addArgs(arguments);
     b.step("counts", "Count each scenario's instructions per frame under Callgrind (x86_64 Linux with Valgrind)").dependOn(&run_counts.step);
-    bench_tools_step.dependOn(&counts_executable.step);
+    bench_tools_step.dependOn(typeChecked(counts_executable));
 
     const bench_compare_executable = b.addExecutable(.{
         .name = "zui-bench-compare",
@@ -599,7 +599,7 @@ pub fn build(b: *std.Build) void {
     run_bench_compare.addArgs(&.{ "--zig", b.graph.zig_exe, "--repository", b.pathFromRoot(".") });
     if (b.args) |arguments| run_bench_compare.addArgs(arguments);
     b.step("bench-compare", "Alternate the benchmarks of two commits, pinned to one core: -- <base> [<head>], or -- --calibrate").dependOn(&run_bench_compare.step);
-    bench_tools_step.dependOn(&bench_compare_executable.step);
+    bench_tools_step.dependOn(typeChecked(bench_compare_executable));
 
     const bench_report_executable = b.addExecutable(.{
         .name = "zui-bench-report",
@@ -614,7 +614,7 @@ pub fn build(b: *std.Build) void {
     const run_bench_report = b.addRunArtifact(bench_report_executable);
     if (b.args) |arguments| run_bench_report.addArgs(arguments);
     b.step("bench-report", "Set side by side each machine's results for one commit: -- <results dir> [<commit>]").dependOn(&run_bench_report.step);
-    bench_tools_step.dependOn(&bench_report_executable.step);
+    bench_tools_step.dependOn(typeChecked(bench_report_executable));
 
     const zone_cost_executable = b.addExecutable(.{
         .name = "zui-profile-zone-cost",
@@ -803,8 +803,43 @@ pub fn coreModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std
     return b.dependency("zui_core", core_options.on(target, optimize)).module(name);
 }
 
-/// Links through LLVM and LLD on Linux: Zig's ELF linker rejects GCC 16 crt1.o's
-/// `.sframe` relocations, and LLD crashes the compiler unless LLVM produced the objects.
+/// What a `check` step depends on for a program it does not run: the same
+/// program analyzed in full, with no code generated and nothing linked.
+pub fn typeChecked(compile: *std.Build.Step.Compile) *std.Build.Step {
+    const analysis = std.Build.Step.Compile.create(compile.step.owner, .{
+        .name = compile.name,
+        .root_module = compile.root_module,
+        .kind = compile.kind,
+        .filters = compile.filters,
+        .test_runner = compile.test_runner,
+        .use_llvm = compile.use_llvm,
+        .use_lld = compile.use_lld,
+    });
+    return &analysis.step;
+}
+
+/// What a `check` step depends on for tests its package's `test` runs: the
+/// tests as `test` builds them where this machine runs them, so a `test` after
+/// a `check` compiles nothing again, and elsewhere only `typeChecked`.
+pub fn checkedAsTested(tests: *std.Build.Step.Compile) *std.Build.Step {
+    const host = tests.step.owner.graph.host.result;
+    const target = tests.rootModuleTarget();
+    const runs_here = target.os.tag == host.os.tag and target.cpu.arch == host.cpu.arch;
+    return if (runs_here) &tests.step else typeChecked(tests);
+}
+
+/// The target of a package that opens the system's libraries at run time and
+/// links none: on Linux, this machine with the glibc Zig carries, unless
+/// `-Dtarget` says otherwise. The system's crt1.o has a `.sframe` section from
+/// GCC 16 on, which Zig's ELF linker rejects. glibc 2.34 is the first whose
+/// libc has dlopen, and older than any system's that builds zui.
+pub fn targetLinkingNoSystemLibrary(b: *std.Build) std.Build.ResolvedTarget {
+    return b.standardTargetOptions(.{ .default_target = if (b.graph.host.result.isGnuLibC()) .{ .abi = .gnu, .glibc_version = .{ .major = 2, .minor = 34, .patch = 0 } } else .{} });
+}
+
+/// Links through LLVM and LLD on Linux, for a program that links the system's
+/// libraries: Zig's ELF linker rejects GCC 16 crt1.o's `.sframe` relocations,
+/// and LLD crashes the compiler unless LLVM produced the objects.
 pub fn linkThroughLlvmOnLinux(compile: *std.Build.Step.Compile) void {
     if (compile.rootModuleTarget().os.tag == .linux) {
         compile.use_llvm = true;

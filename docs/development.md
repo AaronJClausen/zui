@@ -19,7 +19,7 @@ at, `off` by default; no application collects at it yet.
 | `test-unit-1`, `test-unit-2` | the two shards of `test-unit`: zui's own tests with the small modules, then `zui_testing`, `zui_app`, `zui_debug`, `zui_async`, the widgets, `zui_appearance` and `zui_wire` |
 | `test-unit-tracy` | `zui_tracy`'s tests alone, the only unit tests `-Dzui-tracy` changes |
 | `test-compile-errors` | check every compile error's message |
-| `check-bench-tools` | compile `counts`, `bench-compare` and `bench-report` |
+| `check-bench-tools` | type-check `counts`, `bench-compare` and `bench-report` |
 | `check` | type-check zui for the selected target |
 | `profile-zone-cost` | print what one zone of `zui_profile` costs (see [benchmarking.md](benchmarking.md#what-a-zone-of-zui_profile-costs)) |
 | `cldr` | fetch the CLDR release pinned in `core/build.zig.zon` and generate `core/zui_locale/cldr/`; commit its output |
@@ -30,7 +30,7 @@ at, `off` by default; no application collects at it yet.
 | `bench-report` | `-- <dir> [<commit>]`: set side by side each machine's results for one commit (see [Comparing machines](benchmarking.md#comparing-machines)) |
 | `counts` | count each scenario's instructions per frame under Callgrind (x86_64 Linux with Valgrind); `-- --json <file>` saves them, `-- --compare <file>` fails on more than 2% growth |
 | `new` | `-- <directory>`: make an app from [the template](../examples/template/README.md) |
-| `test-all`, `check-all` | run `test` or `check` in every package, side by side, or in the `-Dpackages` given |
+| `test-all`, `check-all` | run `test` or `check` in every package, or in the `-Dpackages` given, as many side by side as the memory holds |
 | `fmt`, `fmt-check` | format the Zig sources, or fail if one is not formatted |
 | `fmt-md`, `fmt-md-check` | format the Markdown files, or fail if one is not formatted (see *Markdown*) |
 | `gate` | check what the working tree changes (see *The gate*) |
@@ -42,6 +42,21 @@ at, `off` by default; no application collects at it yet.
 
 ThreadSanitizer (`-Dzui-sanitize-thread=true`) needs ASLR entropy of at
 most 28 bits: `sudo sysctl vm.mmap_rnd_bits=28`.
+
+## What `check` compiles
+
+A package's `check` type-checks: it analyzes a program in full and
+generates no code. Only the tests that `test` runs on this machine are
+built whole, so a `test` after a `check` compiles nothing again. What
+`check` cannot find is a program that does not link; `zig build install`
+links a package's programs, and CI runs it for the native host, the
+template and the samples.
+
+On Linux, the packages that open the system's libraries at run time are
+built against the glibc Zig carries, version 2.34, which lets Zig's own
+backend and linker build them. The programs that link the system's
+libraries, `hosts/native/` and what is built on it, go through LLVM and
+LLD.
 
 ## Test seeds
 
@@ -115,10 +130,11 @@ A push covers:
   tests, `conformance` and checks;
 - the test card's and the review's snapshots on Windows and macOS, and
   `renderers/terminal/`'s tests, `check` and `smoke` on all three OSes;
-- `hosts/native/`: tests and `check` on Windows; on Linux under Weston,
-  tests on Wayland and again on X11, `check`, and `smoke`;
-- `examples/template/` and `examples/`: tests, checks and `smoke` under
-  Weston;
+- `hosts/native/`: tests, `install` and `check` on Windows; on Linux
+  under Weston, tests on Wayland and again on X11, `check`, `install`
+  for ARM64 Windows, and `smoke`;
+- `examples/template/` and `examples/`: tests, checks, `install` for
+  Windows, and `smoke` under Weston;
 - `hosts/web/`: tests and checks, then `test-demo`, `test-input`,
   `test-gpu`, `test-draw`, `test-host` and `test-site` in Node and
   headless Chrome.

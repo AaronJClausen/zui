@@ -1,6 +1,7 @@
 const std = @import("std");
 const core_build = @import("zui_core");
 const CoreOptions = core_build.CoreOptions;
+const checkedAsTested = core_build.checkedAsTested;
 const coreModule = core_build.coreModule;
 
 pub fn build(b: *std.Build) void {
@@ -23,7 +24,7 @@ pub fn build(b: *std.Build) void {
 
     const tests = b.addTest(.{ .filters = test_filters, .root_module = testsModule(b, target, optimize, core_options, viewer_module) });
     test_step.dependOn(&b.addRunArtifact(tests).step);
-    check_step.dependOn(&tests.step);
+    check_step.dependOn(checkedAsTested(tests));
 
     const browser_target = b.resolveTargetQuery(.{ .cpu_arch = .wasm32, .os_tag = .freestanding });
     const browser_viewer_module = b.createModule(viewerModuleOptions(b, browser_target, optimize, core_options));

@@ -1,6 +1,7 @@
 const std = @import("std");
 const core_build = @import("zui_core");
 const CoreOptions = core_build.CoreOptions;
+const checkedAsTested = core_build.checkedAsTested;
 const builtin = @import("builtin");
 const shader_sources = @import("src/shader_sources.zig");
 
@@ -40,7 +41,7 @@ pub fn build(b: *std.Build) void {
 
     const unit_tests = b.addTest(.{ .filters = test_filters, .root_module = b.createModule(gpuModuleOptions(b, target, optimize, core_options)) });
     test_step.dependOn(&b.addRunArtifact(unit_tests).step);
-    check_step.dependOn(&unit_tests.step);
+    check_step.dependOn(checkedAsTested(unit_tests));
 
     const browser_target = b.resolveTargetQuery(.{ .cpu_arch = .wasm32, .os_tag = .freestanding });
     const browser_tests = b.addTest(.{

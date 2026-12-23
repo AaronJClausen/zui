@@ -579,7 +579,8 @@ jobs:
       - uses: ./.github/actions/setup-zig
       - name: Run the unit tests and zui's host suite against a window the user never sees
         run: zig build test --summary all
-      - run: zig build check
+      - name: Link the examples, which check only type-checks
+        run: zig build install check
 
   # The headless Weston draws in software, so Mesa's EGL hands it
   # shared-memory buffers. It has no input devices, so it offers no seat and
@@ -604,7 +605,7 @@ jobs:
       - name: Run them again with an X server, so the X11 host's own run too, and zui_host.Host is forced to X11
         run: xvfb-run --auto-servernum env ZUI_HOST_BACKEND=x11 zig build test --summary all
       - run: zig build check
-      - run: zig build check -Dtarget=aarch64-windows
+      - run: zig build install check -Dtarget=aarch64-windows
       - name: Restyle a window from its theme file, visit every screen of the tour, run the test card and the review, on Wayland
         env:
           LIBGL_ALWAYS_SOFTWARE: "1"
@@ -642,10 +643,10 @@ jobs:
       - uses: ./.github/actions/wayland-session
       - run: zig build test
       - run: zig build check
-      - run: zig build check -Dtarget=x86_64-windows
+      - run: zig build install check -Dtarget=x86_64-windows
       - run: zig build check -Dtarget=aarch64-macos
       - name: Check with Tracy's client linked
-        run: zig build check -Dzui-tracy=true
+        run: zig build install check -Dzui-tracy=true
       - name: Draw the app's window, then close it
         run: timeout -k 10 120 zig build smoke
 
@@ -669,7 +670,7 @@ jobs:
       - uses: ./.github/actions/wayland-session
       - run: zig build test
       - run: zig build check
-      - run: zig build check -Dtarget=x86_64-windows
+      - run: zig build install check -Dtarget=x86_64-windows
       - run: zig build check -Dtarget=aarch64-macos
       - name: Draw each sample's window, then close it
         run: timeout -k 10 120 zig build smoke
