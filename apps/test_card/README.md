@@ -65,7 +65,7 @@ A **scene** is the card in one state, `zui_test_card.Scene`:
 | `focused` | Tab pressed from nothing focused: the `layers` region's anchor focused, with its ring and its tooltip above it |
 | `dialog` | the modal dialog open over the page, behind its scrim |
 | `scrolled` | the scroll box scrolled further |
-| `decorated` | the `text` region's lines underlined and struck: at the display and body sizes, in a color and a thickness of its own, and one that wraps, underlined on both its lines |
+| `decorated` | the `text` region's lines underlined and struck: at the display and body sizes, in a color and a thickness of its own, and one that wraps, underlined on both its lines, each underline broken around the letters that cross it |
 
 Each scene is a pure function of its state: drawn after any other scene,
 or held, its frame is the same. Only a context's very first frame

@@ -633,10 +633,11 @@ keeps one line and, given less room than the text, cuts it at a
 character boundary and ends it in "…". A decoration underlines or
 strikes each wrapped line where its font says, in the text's color and
 the font's thickness unless it names its own, and never changes how the
-text measures; a terminal draws it as a cell attribute. Measurements go
-through two caches, one per segment and one per whole string. With a
-thread-safe text contract, a cold frame with many misses measures them
-in parallel.
+text measures; a terminal draws it as a cell attribute. An underline
+leaves a gap around each letter that crosses it, such as a g or a j,
+unless its `skips_ink` is false. Measurements go through two caches, one
+per segment and one per whole string. With a thread-safe text contract,
+a cold frame with many misses measures them in parallel.
 
 - `ui.text`
 - `Ui.TextStyle`
@@ -668,7 +669,7 @@ fn photoDetails(ui: *Ui, photo: *const Photo) void {
     const dimensions = std.fmt.bufPrint(&buffer, "{d} × {d}", .{ photo.width, photo.height }) catch "";
     ui.text(dimensions, .{ .size = 12, .alignment = .end });
     if (photo.is_rejected) ui.text("Rejected", .{ .size = 12, .decoration = .strike });
-    if (photo.is_favorite) ui.text("Favorite", .{ .size = 12, .decoration = .{ .line = .underline, .color = .rgb(0xf5b942), .thickness = 2 } });
+    if (photo.is_favorite) ui.text("Favorite", .{ .size = 12, .decoration = .{ .line = .underline, .color = .rgb(0xf5b942), .thickness = 2, .skips_ink = false } });
 }
 
 fn truncatedWidth(ui: *Ui, name: []const u8) f32 {

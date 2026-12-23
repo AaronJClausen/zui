@@ -72,6 +72,9 @@ pub const GlyphBox = struct {
 ///
 /// // Optional; without it, or where it gives null, they are estimated from `fontMetrics`.
 /// pub fn decorationMetrics(self: *const Self, font: FontId) ?DecorationMetrics;
+/// // Optional; true where `rasterize` writes the glyphs' own shapes, which an
+/// // underline then breaks around. Without it, underlines are solid.
+/// pub fn coverageIsInk(self: *const Self, font: FontId) bool;
 ///
 /// // A renderer keeps them as:
 /// renderer.fonts = zui_glyphs.Fonts.of(&text);
@@ -87,6 +90,7 @@ pub const Fonts = struct {
         glyphBox: *const fn (?*const anyopaque, FontId, GlyphId, f32) GlyphBox,
         rasterize: *const fn (?*const anyopaque, FontId, GlyphId, f32, GlyphBox, []u8, usize, []align(16) u8) bool,
         decorationMetrics: *const fn (?*const anyopaque, FontId) ?DecorationMetrics = noDecorationMetrics,
+        coverageIsInk: *const fn (?*const anyopaque, FontId) bool = coverageIsNotInk,
     };
 
     /// No fonts at all: a renderer given these draws text only in fonts of
@@ -127,6 +131,9 @@ pub const Fonts = struct {
             fn decorationMetricsOf(context: ?*const anyopaque, font: FontId) ?DecorationMetrics {
                 return cast(context).decorationMetrics(font);
             }
+            fn coverageIsInkOf(context: ?*const anyopaque, font: FontId) bool {
+                return cast(context).coverageIsInk(font);
+            }
             const functions: Functions = .{
                 .fontMetrics = fontMetricsOf,
                 .advance = advanceOf,
@@ -134,6 +141,7 @@ pub const Fonts = struct {
                 .glyphBox = glyphBoxOf,
                 .rasterize = rasterizeOf,
                 .decorationMetrics = if (@hasDecl(Provider, "decorationMetrics")) decorationMetricsOf else noDecorationMetrics,
+                .coverageIsInk = if (@hasDecl(Provider, "coverageIsInk")) coverageIsInkOf else coverageIsNotInk,
             };
         };
         return .{ .context = provider, .functions = &erased.functions };
@@ -148,6 +156,12 @@ pub const Fonts = struct {
     pub fn decorationMetrics(self: *const Fonts, font: FontId) ?DecorationMetrics {
         if (self.functions.decorationMetrics(self.context, font)) |given| return given;
         return .estimatedFrom(self.fontMetrics(font) orelse return null);
+    }
+
+    /// Whether the font's coverage shows where its glyphs' ink is; false for a
+    /// font system that does not say.
+    pub fn coverageIsInk(self: *const Fonts, font: FontId) bool {
+        return self.functions.coverageIsInk(self.context, font);
     }
 
     pub fn advance(self: *const Fonts, font: FontId, codepoint: u21) f32 {
@@ -173,6 +187,10 @@ fn noFontMetrics(_: ?*const anyopaque, _: FontId) ?FontMetrics {
 
 fn noDecorationMetrics(_: ?*const anyopaque, _: FontId) ?DecorationMetrics {
     return null;
+}
+
+fn coverageIsNotInk(_: ?*const anyopaque, _: FontId) bool {
+    return false;
 }
 
 fn noAdvance(_: ?*const anyopaque, _: FontId, _: u21) f32 {
@@ -217,6 +235,14 @@ test "decoration metrics are the font system's where it gives them, and estimate
     try std.testing.expectEqual(estimated, Fonts.of(&decorated).decorationMetrics(1));
 }
 
+test "coverage is ink only where the font system says so" {
+    const decorated: DecoratedBoxFonts = .{};
+    try std.testing.expect(Fonts.of(&decorated).coverageIsInk(0));
+    try std.testing.expect(!Fonts.of(&decorated).coverageIsInk(1));
+    try std.testing.expect(!Fonts.of(&BoxFonts{}).coverageIsInk(0));
+    try std.testing.expect(!Fonts.none.coverageIsInk(0));
+}
+
 const DecoratedBoxFonts = struct {
     boxes: BoxFonts = .{},
 
@@ -244,5 +270,9 @@ const DecoratedBoxFonts = struct {
 
     pub fn decorationMetrics(_: *const DecoratedBoxFonts, font: FontId) ?DecorationMetrics {
         return if (font == 0) decoration else null;
+    }
+
+    pub fn coverageIsInk(_: *const DecoratedBoxFonts, font: FontId) bool {
+        return font == 0;
     }
 };

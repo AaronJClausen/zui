@@ -180,17 +180,17 @@ test "a snapshot rounds to 1/64 unit, and never writes negative zero" {
     );
 }
 
-test "a snapshot names a text's decoration, with its color and thickness when they are its own" {
+test "a snapshot names a text's decoration, with what is not the default" {
     const Command = zui.Context(.{ .limits = .{ .max_elements = 8 } }).RenderCommand;
     const bounds: zui.Rect = .{ .x = 0, .y = 0, .width = 16, .height = 16 };
     const commands = [_]Command{
         .{ .bounds = bounds, .id = 1, .payload = .{ .text = .{ .content = "ab", .style = .{}, .line = 0, .decoration = 0 } } },
         .{ .bounds = bounds, .id = 1, .payload = .{ .text = .{ .content = "cd", .style = .{}, .line = 0, .decoration = 1 } } },
     };
-    const decorations = [_]zui.TextDecoration{ .strike, .{ .line = .underline, .color = .white, .thickness = 1.5 } };
+    const decorations = [_]zui.TextDecoration{ .strike, .{ .line = .underline, .color = .white, .thickness = 1.5, .skips_ink = false } };
     try zui_testing.expectSnapshot(&commands, &decorations, .{},
         \\text x=0 y=0 w=16 h=16 size=16 color=#000000 decoration=strike "ab"
-        \\text x=0 y=0 w=16 h=16 size=16 color=#000000 decoration=underline decoration_color=#ffffff thickness=1.5 "cd"
+        \\text x=0 y=0 w=16 h=16 size=16 color=#000000 decoration=underline decoration_color=#ffffff thickness=1.5 over_ink "cd"
         \\
     );
 }

@@ -59,8 +59,17 @@ thickness of each line in font units above the baseline; one that does
 not has them estimated from its `FontMetrics`. `zui_truetype` reads them
 from the `post` and `OS/2` tables, estimating a line whose table is
 missing or gives it no thickness. `zui_glyphs.decorationPixels` turns
-them into the whole pixels a line of text is decorated over, and is what
-the drawing stage fills.
+them into the whole pixels a line of text is decorated over.
+
+An underline breaks around the letters that cross it. A font system
+whose coverage is its glyphs' own shapes declares
+`coverageIsInk(font) bool`, as `zui_truetype` does; one that does not
+keeps its underlines solid. `zui_glyphs.underlinePieces` then gives the
+pieces of the line that `decorationPixels` found, from the coverage in
+the atlas, so no outline is read again, and those are what the drawing
+stage fills. It takes the glyphs as they are laid out, left to right:
+where a negative letter spacing sets a letter before an earlier gap, the
+line already given may cross it.
 
 ## Development
 

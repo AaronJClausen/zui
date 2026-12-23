@@ -109,6 +109,7 @@ fn writeDecoration(writer: *std.Io.Writer, decoration: zui.TextDecoration) !void
     try writer.print(" decoration={t}", .{decoration.line});
     if (decoration.color) |color| try writeNamedColor(writer, "decoration_color", color);
     if (decoration.thickness != 0) try writer.print(" thickness={d}", .{roundedToSixtyFourth(decoration.thickness)});
+    if (!decoration.skips_ink) try writer.writeAll(" over_ink");
 }
 
 fn writeCorners(writer: *std.Io.Writer, payload: anytype) !void {

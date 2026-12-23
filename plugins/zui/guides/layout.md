@@ -16,7 +16,8 @@ Text wraps only when asked: `.wrap = .words`. A label that must stay one
 line but may narrow is `.wrap = .ellipsis`: cut with "…" when the room
 runs out. Underline or strike text with `.decoration = .underline` or
 `.strike`, never with a box under it: each wrapped line gets its own, at
-the font's position. A `link` is underlined already, and wraps.
+the font's position, and an underline breaks around descenders unless
+its `skips_ink` is false. A `link` is underlined already, and wraps.
 
 ## Choose by room, in one place
 

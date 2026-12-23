@@ -81,6 +81,11 @@ pub const Text = struct {
         return if (self.face(font)) |found| found.decorationMetrics() else null;
     }
 
+    /// True for each of its fonts: their coverage is made from the glyphs' outlines.
+    pub fn coverageIsInk(self: *const Text, font: FontId) bool {
+        return self.face(font) != null;
+    }
+
     pub fn advance(self: *const Text, font: FontId, codepoint: u21) f32 {
         return self.face(font).?.advance(codepoint);
     }

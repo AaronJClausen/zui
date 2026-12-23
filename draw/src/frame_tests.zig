@@ -114,6 +114,288 @@ fn isInk(target: anytype, column: usize, row: usize) bool {
     return std.mem.eql(u8, &target.texels[row * target.width + column], &.{ 255, 0, 0, 255 });
 }
 
+/// `zui_truetype`'s fonts, whose underline may lie elsewhere, and which may
+/// not say that their coverage is ink.
+fn VariedText(comptime declares_ink: bool) type {
+    return struct {
+        const Self = @This();
+
+        text: zui_truetype.Text = .{},
+        underline_top: f32 = -78,
+
+        pub fn zuiMeasure(self: *Self, run: []const u8, key: zui.MeasureKey(zui_glyphs.FontId)) [2]f32 {
+            return self.text.zuiMeasure(run, key);
+        }
+
+        pub fn glyphFonts(self: *const Self) zui_glyphs.Fonts {
+            return .{ .context = self, .functions = &functions };
+        }
+
+        const functions: zui_glyphs.Fonts.Functions = functions: {
+            const Erased = struct {
+                fn fontsOf(context: ?*const anyopaque) *const zui_truetype.Text {
+                    return &selfOf(context).text;
+                }
+                fn selfOf(context: ?*const anyopaque) *const Self {
+                    return @ptrCast(@alignCast(context.?));
+                }
+                fn fontMetrics(context: ?*const anyopaque, font: zui_glyphs.FontId) ?zui_glyphs.FontMetrics {
+                    return fontsOf(context).fontMetrics(font);
+                }
+                fn advance(context: ?*const anyopaque, font: zui_glyphs.FontId, codepoint: u21) f32 {
+                    return fontsOf(context).advance(font, codepoint);
+                }
+                fn glyphIndex(context: ?*const anyopaque, font: zui_glyphs.FontId, codepoint: u21) zui_glyphs.GlyphId {
+                    return fontsOf(context).glyphIndex(font, codepoint);
+                }
+                fn glyphBox(context: ?*const anyopaque, font: zui_glyphs.FontId, glyph: zui_glyphs.GlyphId, pixel_size: f32) zui_glyphs.GlyphBox {
+                    return fontsOf(context).glyphBox(font, glyph, pixel_size);
+                }
+                fn rasterize(context: ?*const anyopaque, font: zui_glyphs.FontId, glyph: zui_glyphs.GlyphId, pixel_size: f32, box: zui_glyphs.GlyphBox, coverage: []u8, stride: usize, scratch: []align(16) u8) bool {
+                    return fontsOf(context).rasterize(font, glyph, pixel_size, box, coverage, stride, scratch);
+                }
+                fn decorationMetrics(context: ?*const anyopaque, font: zui_glyphs.FontId) ?zui_glyphs.DecorationMetrics {
+                    var metrics = fontsOf(context).decorationMetrics(font) orelse return null;
+                    metrics.underline.top = selfOf(context).underline_top;
+                    return metrics;
+                }
+                fn coverageIsInk(context: ?*const anyopaque, font: zui_glyphs.FontId) bool {
+                    return fontsOf(context).coverageIsInk(font);
+                }
+            };
+            var made: zui_glyphs.Fonts.Functions = .{
+                .fontMetrics = Erased.fontMetrics,
+                .advance = Erased.advance,
+                .glyphIndex = Erased.glyphIndex,
+                .glyphBox = Erased.glyphBox,
+                .rasterize = Erased.rasterize,
+                .decorationMetrics = Erased.decorationMetrics,
+            };
+            if (declares_ink) made.coverageIsInk = Erased.coverageIsInk;
+            break :functions made;
+        };
+    };
+}
+
+/// One line of text at (10, 10), built into primitives with its glyphs.
+fn LineScene(comptime Color: type) type {
+    return struct {
+        const Self = @This();
+        const Command = zui.Context(.{ .Color = Color, .extended_color = Color == zui.ExtendedColor }).RenderCommand;
+        const Builder = zui_draw.SceneBuilder(Command);
+
+        builder: Builder,
+
+        fn init(capacities: zui_draw.Capacities) !Self {
+            return .{ .builder = try .init(testing.allocator, capacities) };
+        }
+
+        fn deinit(self: *Self) void {
+            self.builder.deinit(testing.allocator);
+        }
+
+        const Line = struct {
+            content: []const u8,
+            decoration: Builder.TextDecoration = .underline,
+            scale: f32 = 1,
+            letter_spacing: f32 = 0,
+        };
+
+        fn build(self: *Self, text: anytype, line: Line) Builder.Scene {
+            const commands = [_]Command{.{ .bounds = .{ .x = 10, .y = 10, .width = 200, .height = 17 }, .id = 7, .payload = .{ .text = .{
+                .content = line.content,
+                .style = .{ .size = 17, .letter_spacing = line.letter_spacing, .color = .white },
+                .line = 0,
+                .decoration = 0,
+            } } }};
+            self.builder.build(&commands, &.{line.decoration}, .{ .now = .zero, .viewport = .{ 240, 40 }, .scale = @splat(line.scale) }, text, .{});
+            return self.builder.scene();
+        }
+
+        /// Each solid rectangle's left and right edge.
+        fn piecesOf(scene: Builder.Scene, storage: *[32][2]f32) []const [2]f32 {
+            var count: usize = 0;
+            for (scene.primitives) |*primitive| if (primitive.header.kind == .rectangle) {
+                storage[count] = .{ primitive.rectangle.bounds[0], primitive.rectangle.bounds[2] };
+                count += 1;
+            };
+            return storage[0..count];
+        }
+
+        /// Whether a glyph's coverage is at least `least` in column `x` of
+        /// the rows from `top` to `bottom`.
+        fn hasInk(scene: Builder.Scene, x: f32, top: f32, bottom: f32, least: u8) bool {
+            for (scene.primitives) |*primitive| if (primitive.header.kind == .glyph) {
+                const glyph = primitive.glyph;
+                const pixels_per_texel = (glyph.bounds[2] - glyph.bounds[0]) / @as(f32, @floatFromInt(glyph.atlas[2]));
+                const column = @floor((x + 0.5 - glyph.bounds[0]) / pixels_per_texel);
+                if (column < 0 or column >= @as(f32, @floatFromInt(glyph.atlas[2]))) continue;
+                var y = top;
+                while (y < bottom) : (y += 1) {
+                    const row = @floor((y + 0.5 - glyph.bounds[1]) / pixels_per_texel);
+                    if (row < 0 or row >= @as(f32, @floatFromInt(glyph.atlas[3]))) continue;
+                    const texel = (@as(usize, glyph.atlas[1]) + @as(usize, @intFromFloat(row))) * @TypeOf(scene.glyph_atlas.*).side + glyph.atlas[0] + @as(usize, @intFromFloat(column));
+                    if (scene.glyph_atlas.texels[texel][1] >= least) return true;
+                }
+            };
+            return false;
+        }
+    };
+}
+
+fn expectWholeLine(scene: anytype, pieces: []const [2]f32) !void {
+    try scene.diagnostics.check();
+    try testing.expectEqual(1, pieces.len);
+}
+
+test "an underline leaves its gaps at the ink of the letters that cross it, at every scale, in both color types" {
+    var text: zui_truetype.Text = .{};
+    inline for (.{ zui.Color, zui.ExtendedColor }) |Color| {
+        const Lines = LineScene(Color);
+        var lines: Lines = try .init(.{});
+        defer lines.deinit();
+        var storage: [32][2]f32 = undefined;
+        for ([_]f32{ 1, 1.25, 1.5, 2 }, [_][4][2]f32{
+            .{ .{ 10, 15 }, .{ 20, 27 }, .{ 32, 45 }, .{ 52, 67 } },
+            .{ .{ 13, 20 }, .{ 26, 35 }, .{ 40, 56 }, .{ 65, 84 } },
+            .{ .{ 15, 24 }, .{ 30, 42 }, .{ 48, 68 }, .{ 78, 101 } },
+            .{ .{ 20, 30 }, .{ 41, 55 }, .{ 64, 90 }, .{ 105, 135 } },
+        }) |scale, unspaced_pieces| {
+            const whole = lines.build(&text, .{ .content = "abc", .scale = scale });
+            try expectWholeLine(whole, Lines.piecesOf(whole, &storage));
+
+            for ([_]f32{ 0, 1.3 }) |letter_spacing| {
+                const solid = lines.build(&text, .{ .content = "ajaya gab", .scale = scale, .letter_spacing = letter_spacing, .decoration = .{ .line = .underline, .skips_ink = false } });
+                const line = solid.primitives[0].rectangle.bounds;
+                try expectWholeLine(solid, Lines.piecesOf(solid, &storage));
+
+                const scene = lines.build(&text, .{ .content = "ajaya gab", .scale = scale, .letter_spacing = letter_spacing });
+                try scene.diagnostics.check();
+                try zui_draw.testing.expectGuarantees(scene);
+                const pieces = Lines.piecesOf(scene, &storage);
+                try testing.expectEqual(4, pieces.len);
+                if (letter_spacing == 0) try testing.expectEqualSlices([2]f32, &unspaced_pieces, pieces);
+                try testing.expectEqual(line[0], pieces[0][0]);
+                try testing.expectEqual(line[2], pieces[pieces.len - 1][1]);
+                const clearance = line[3] - line[1];
+                for (pieces) |piece| {
+                    try testing.expect(piece[1] - piece[0] > clearance);
+                    var x = piece[0] - clearance;
+                    while (x < piece[1] + clearance) : (x += 1) {
+                        const beside_gap = x >= line[0] and x < line[2];
+                        if (beside_gap) try testing.expect(!Lines.hasInk(scene, x, line[1], line[3], 128));
+                    }
+                }
+                for (pieces[0 .. pieces.len - 1], pieces[1..]) |before, after| {
+                    try testing.expect(Lines.hasInk(scene, before[1] + clearance, line[1], line[3], 1));
+                    try testing.expect(Lines.hasInk(scene, after[0] - clearance - 1, line[1], line[3], 1));
+                }
+            }
+        }
+    }
+}
+
+test "an underline below every descender, one over ink and a strike are whole, and so is one of a font whose ink is unknown" {
+    const Lines = LineScene(zui.Color);
+    var lines: Lines = try .init(.{});
+    defer lines.deinit();
+    var storage: [32][2]f32 = undefined;
+
+    var deep: VariedText(true) = .{};
+    try testing.expect(Lines.piecesOf(lines.build(&deep, .{ .content = "ajyga", .scale = 2 }), &storage).len > 1);
+    deep.underline_top = -400;
+    const below = lines.build(&deep, .{ .content = "ajyga", .scale = 2 });
+    try expectWholeLine(below, Lines.piecesOf(below, &storage));
+
+    const unknown: VariedText(false) = .{};
+    const solid = lines.build(&unknown, .{ .content = "ajyga", .scale = 2 });
+    try expectWholeLine(solid, Lines.piecesOf(solid, &storage));
+
+    const struck = lines.build(&deep, .{ .content = "ajyga", .scale = 2, .decoration = .strike });
+    try expectWholeLine(struck, Lines.piecesOf(struck, &storage));
+}
+
+test "a thicker underline leaves wider gaps" {
+    const Lines = LineScene(zui.Color);
+    var lines: Lines = try .init(.{});
+    defer lines.deinit();
+    var text: zui_truetype.Text = .{};
+    var storage: [32][2]f32 = undefined;
+    var last_gap: f32 = 0;
+    for ([_]f32{ 1, 2, 3 }) |thickness| {
+        const pieces = Lines.piecesOf(lines.build(&text, .{ .content = "aaapaaa", .decoration = .{ .line = .underline, .thickness = thickness } }), &storage);
+        try testing.expectEqual(2, pieces.len);
+        const gap = pieces[1][0] - pieces[0][1];
+        try testing.expect(gap >= last_gap + 2);
+        last_gap = gap;
+    }
+}
+
+test "a text drawn with no room to be kept has the gaps of a kept one" {
+    const Lines = LineScene(zui.Color);
+    var keeping: Lines = try .init(.{});
+    defer keeping.deinit();
+    var laying_out: Lines = try .init(.{ .text_store = .{ .runs = 0 } });
+    defer laying_out.deinit();
+    var text: zui_truetype.Text = .{};
+    var storage: [2][32][2]f32 = undefined;
+    for (0..2) |_| {
+        const kept = keeping.build(&text, .{ .content = "ajyga", .scale = 1.25 });
+        const laid_out = laying_out.build(&text, .{ .content = "ajyga", .scale = 1.25 });
+        try testing.expectEqual(1, laid_out.diagnostics.texts_not_stored);
+        try testing.expectEqualSlices([2]f32, Lines.piecesOf(kept, &storage[0]), Lines.piecesOf(laid_out, &storage[1]));
+    }
+}
+
+test "without room for every piece of a broken underline its text is drawn alone, and all it needs is reported" {
+    const Lines = LineScene(zui.Color);
+    var text: zui_truetype.Text = .{};
+    var roomy: Lines = try .init(.{});
+    defer roomy.deinit();
+    const whole = roomy.build(&text, .{ .content = "ajaya" });
+    const needed = whole.primitives.len;
+    try testing.expect(needed > 5 + 1);
+    for (5..needed) |room| {
+        var tight: Lines = try .init(.{ .primitives = @intCast(room) });
+        defer tight.deinit();
+        const scene = tight.build(&text, .{ .content = "ajaya" });
+        try testing.expectEqualSlices(u8, std.mem.sliceAsBytes(whole.primitives[needed - 5 ..]), std.mem.sliceAsBytes(scene.primitives));
+        try testing.expectEqual(1, scene.diagnostics.left_out.get(.primitives));
+        try testing.expectEqual(7, scene.diagnostics.first_left_out_id.get(.primitives));
+        try testing.expectEqual(needed, scene.diagnostics.needed.get(.primitives));
+    }
+    var exact: Lines = try .init(.{ .primitives = @intCast(needed) });
+    defer exact.deinit();
+    try exact.build(&text, .{ .content = "ajaya" }).diagnostics.check();
+}
+
+test "an underline's gaps turn with its text" {
+    const Ui = zui.Context(.{ .commands = .initMany(&.{.transform}), .Text = zui_truetype.Text, .limits = .{ .max_elements = 8 } });
+    const Builder = zui_draw.SceneBuilder(Ui.RenderCommand);
+    var builder: Builder = try .init(testing.allocator, .{});
+    defer builder.deinit(testing.allocator);
+    var text: zui_truetype.Text = .{};
+    const bounds: zui.Rect = .{ .x = 10, .y = 10, .width = 200, .height = 17 };
+    const line: Ui.RenderCommand = .{ .bounds = bounds, .id = 7, .payload = .{ .text = .{ .content = "ajyga", .style = .{ .size = 17, .color = .white }, .line = 0, .decoration = 0 } } };
+    const turned = [_]Ui.RenderCommand{
+        .{ .bounds = bounds, .id = 1, .payload = .{ .transform_begin = .{ .rotation = 0.1 } } },
+        line,
+        .{ .bounds = .{}, .id = 0, .payload = .transform_end },
+    };
+    const params: zui.FrameParams = .{ .now = .zero, .viewport = .{ 240, 60 } };
+    var upright: [16][4]f32 = undefined;
+    builder.build(&.{line}, &.{.underline}, params, &text, .{});
+    const count = builder.scene().primitives.len;
+    try testing.expect(count > 5 + 1);
+    for (builder.scene().primitives, upright[0..count]) |*primitive, *kept| kept.* = primitive.rectangle.bounds;
+    builder.build(&turned, &.{.underline}, params, &text, .{});
+    try testing.expectEqual(count, builder.scene().primitives.len);
+    for (builder.scene().primitives, upright[0..count]) |*primitive, expected| {
+        try testing.expectEqual(expected, primitive.rectangle.bounds);
+        try testing.expect(primitive.header.transform != 0);
+    }
+}
+
 fn TourHarness(comptime Renderer: type) type {
     return struct {
         const Self = @This();

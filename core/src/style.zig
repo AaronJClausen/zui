@@ -1083,6 +1083,9 @@ pub fn TextDecorationWith(comptime ColorType: type) type {
         /// Layout units. 0 means the font's own, and what is drawn is at
         /// least a device pixel.
         thickness: f32 = 0,
+        /// An underline leaves gaps around the letters that cross it, where
+        /// the font system tells their ink. A strike has none.
+        skips_ink: bool = true,
 
         pub const none: Self = .{};
         pub const underline: Self = .{ .line = .underline };

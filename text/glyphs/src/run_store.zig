@@ -102,10 +102,15 @@ pub fn RunStore(comptime AtlasType: type) type {
             pixels_per_unit: f32,
 
             pub fn next(self: *RunQuads) ?GlyphQuad {
+                const placed = self.nextGlyph() orelse return null;
+                return pixel_grid.glyphQuadAt(AtlasType.side, placed.glyph, placed.pen_x, self.origin_x, self.baseline, self.units_per_raster_pixel, self.pixels_per_unit);
+            }
+
+            pub fn nextGlyph(self: *RunQuads) ?pixel_grid.PlacedGlyph(AtlasType.Glyph) {
                 if (self.next_index == self.glyphs.len) return null;
-                const stored = self.glyphs[self.next_index];
-                self.next_index += 1;
-                return pixel_grid.glyphQuadAt(AtlasType.side, stored.glyph, stored.pen_x, self.origin_x, self.baseline, self.units_per_raster_pixel, self.pixels_per_unit);
+                defer self.next_index += 1;
+                const stored = &self.glyphs[self.next_index];
+                return .{ .pen_x = stored.pen_x, .glyph = stored.glyph };
             }
         };
 

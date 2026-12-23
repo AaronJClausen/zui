@@ -112,6 +112,8 @@ of it:
   reserved at `init`, packs it in rows, and lays it out in the
   `TexelLayout` the renderer asks for (sokol's and raylib's RGBA, the
   browser's RG8);
+- `decorationPixels` and `underlinePieces`, where a decorated line lies
+  and where an underline breaks around the letters that cross it;
 - `expectFontsConform`, the font systems' conformance suite, which holds
   a font system's measuring and drawing to one run: `zuiShape`'s, or the
   pen's for a font system that declares none, the size of which is what
@@ -139,3 +141,4 @@ slices it then.
 | `12-font-system:06-system-font-fallback` Fallback and the system's fonts | not started |
 | `12-font-system:07-underline` Underlined and struck text | waiting on CI: built |
 | `12-font-system:08-sizes-and-families` What a text size means, and families | not started; open decision 9 |
+| `12-font-system:09-underline-gaps` Underlines that break around descenders | waiting on the owner: built; the image of the test card's `decorated` scene |

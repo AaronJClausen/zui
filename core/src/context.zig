@@ -795,6 +795,7 @@ pub fn Context(comptime config: Config) type {
                     .line = kept.line,
                     .color = if (kept.color) |color| (if (clamps_colors) .fromColor(color) else color) else null,
                     .thickness = kept.thickness,
+                    .skips_ink = kept.skips_ink,
                 };
             }
 
@@ -1801,6 +1802,7 @@ pub fn Context(comptime config: Config) type {
                 .line = decoration.line,
                 .color = if (decoration.color) |color| commandColorOf(frame, color) else null,
                 .thickness = decoration.thickness,
+                .skips_ink = decoration.skips_ink,
             });
         }
 

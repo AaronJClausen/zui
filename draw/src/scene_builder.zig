@@ -1617,37 +1617,74 @@ pub fn SceneBuilder(comptime RenderCommand: type) type {
             }
 
             /// An underline lies beneath the glyphs and a strike over them.
-            /// Without room for both, the glyphs are drawn alone.
+            /// Without room for every piece of the line and the glyphs, the
+            /// glyphs are drawn alone: part of a line would look like gaps.
             noinline fn drawDecoratedText(pass: *Pass, rect: zui.Rect, line: anytype, id: u64) Full!void {
                 const decoration = line.decorationIn(pass.text_decorations);
                 const pixels = zui_glyphs.decorationPixels(pass.fonts, line.content, rect, line.style, decoration, pass.pixels_per_unit) orelse return pass.drawText(rect, line);
+                const pieces = pass.decorationPieces(decoration, pixels, rect, line);
                 const diagnostics = &pass.builder.diagnostics;
                 const before = pass.builder.mark();
                 const needed_before = diagnostics.needed;
                 const culled_before = diagnostics.culled;
-                pass.drawDecorationAndText(decoration, pixels, rect, line) catch {
+                pass.drawDecorationAndText(decoration, pieces, rect, line) catch {
                     const capacity = pass.full_capacity;
                     pass.takeBack(before);
                     diagnostics.needed = needed_before;
                     diagnostics.culled = culled_before;
                     try pass.drawText(rect, line);
-                    diagnostics.needed.getPtr(.primitives).* += 1;
+                    var needed_pieces = pieces;
+                    while (needed_pieces.next()) |piece| {
+                        if (pass.touchesAnyPixel(piece)) diagnostics.needed.getPtr(.primitives).* += 1;
+                    }
                     diagnostics.leaveOut(capacity, id);
                 };
             }
 
-            fn drawDecorationAndText(pass: *Pass, decoration: TextDecoration, pixels: zui_glyphs.Edges, rect: zui.Rect, line: anytype) Full!void {
-                const color = decoration.color orelse line.style.color;
-                if (decoration.line == .underline) try pass.fillDecoration(pixels, color);
-                try pass.drawText(rect, line);
-                if (decoration.line == .strike) try pass.fillDecoration(pixels, color);
+            const DecorationPieces = union(enum) {
+                solid: ?zui_glyphs.Edges,
+                around_kept_glyphs: zui_glyphs.UnderlinePieces(GlyphAtlas, scene_.TextStore.RunQuads),
+                around_laid_out_glyphs: zui_glyphs.UnderlinePieces(GlyphAtlas, zui_glyphs.GlyphQuads(zui_glyphs.Fonts, GlyphAtlas)),
+
+                fn next(pieces: *DecorationPieces) ?[4]f32 {
+                    const piece = switch (pieces.*) {
+                        .solid => |*whole| whole: {
+                            defer whole.* = null;
+                            break :whole whole.*;
+                        },
+                        inline else => |*broken| broken.next(),
+                    } orelse return null;
+                    return .{ piece.left, piece.top, piece.right, piece.bottom };
+                }
+            };
+
+            fn decorationPieces(pass: *const Pass, decoration: TextDecoration, pixels: zui_glyphs.Edges, rect: zui.Rect, line: anytype) DecorationPieces {
+                const may_break = decoration.line == .underline and decoration.skips_ink and pass.fonts.coverageIsInk(line.style.font);
+                if (!may_break or !pass.touchesAnyPixel(.{ pixels.left, pixels.top, pixels.right, pixels.bottom })) return .{ .solid = pixels };
+                const atlas = pass.builder.glyph_atlas;
+                if (pass.builder.text_store.frameRun(pass.text_ordinal)) |run| {
+                    return .{ .around_kept_glyphs = zui_glyphs.underlinePieces(atlas, run.quads(rect, pass.pixels_per_unit), pixels) };
+                }
+                const quads = zui_glyphs.glyphQuads(pass.fonts, atlas, line.content, rect, line.style, pass.pixels_per_unit) orelse return .{ .solid = pixels };
+                return .{ .around_laid_out_glyphs = zui_glyphs.underlinePieces(atlas, quads, pixels) };
             }
 
-            fn fillDecoration(pass: *Pass, pixels: zui_glyphs.Edges, color: Color) Full!void {
+            fn drawDecorationAndText(pass: *Pass, decoration: TextDecoration, pieces: DecorationPieces, rect: zui.Rect, line: anytype) Full!void {
+                const color = decoration.color orelse line.style.color;
+                if (decoration.line == .underline) try pass.fillDecoration(pieces, color);
+                try pass.drawText(rect, line);
+                if (decoration.line == .strike) try pass.fillDecoration(pieces, color);
+            }
+
+            fn fillDecoration(pass: *Pass, pieces: DecorationPieces, color: Color) Full!void {
                 if (isTransparent(color)) return pass.cull();
                 var clamped = false;
-                try pass.addSolidRectangle(.{ pixels.left, pixels.top, pixels.right, pixels.bottom }, @splat(0), pass.deviceColor(color, &clamped));
-                pass.countClamped(clamped);
+                const device_color = pass.deviceColor(color, &clamped);
+                var remaining = pieces;
+                while (remaining.next()) |piece| {
+                    try pass.addSolidRectangle(piece, @splat(0), device_color);
+                    pass.countClamped(clamped);
+                }
             }
 
             fn drawText(pass: *Pass, rect: zui.Rect, line: anytype) Full!void {

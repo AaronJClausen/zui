@@ -399,7 +399,7 @@ fn CommandsFor(comptime Ui: type) type {
     return struct {
         const RenderCommand = Ui.RenderCommand;
         const text_style: @FieldType(RenderCommand.Text, "style") = .{ .size = 14, .color = .white, .letter_spacing = 0.5 };
-        const decorations = [_]RenderCommand.TextDecoration{ .strike, .{ .line = .underline, .color = .black, .thickness = 1.5 } };
+        const decorations = [_]RenderCommand.TextDecoration{ .strike, .{ .line = .underline, .color = .black, .thickness = 1.5, .skips_ink = false } };
         const brightest: Ui.CommandColor = if (Ui.CommandColor == zui.ExtendedColor) .linear(4, 2, -0.25, 1) else .white;
 
         const every = [_]RenderCommand{
@@ -893,7 +893,7 @@ test "a stream carries the fingerprint of its fonts, and a reader with other fon
 
     var bytes: [32]u8 = undefined;
     @memcpy(bytes[0..stream.out.written().len], stream.out.written());
-    for ([_]u8{ 1, 2, 3, 4, zui_wire.version + 1 }) |other_version| {
+    for ([_]u8{ 1, 2, 3, 4, 5, 6, zui_wire.version + 1 }) |other_version| {
         bytes[4] = other_version;
         var unsupported: std.Io.Reader = .fixed(bytes[0..stream.out.written().len]);
         try testing.expectError(error.UnsupportedVersion, zui_wire.readHeader(&unsupported, null));

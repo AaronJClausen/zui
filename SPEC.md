@@ -1806,6 +1806,7 @@ pub const TextDecoration = struct {
     line: enum(u8) { none, underline, strike } = .none,
     color: ?config.Color = null,          // null: the text's own
     thickness: f32 = 0,                   // layout units; 0: the font's own
+    skips_ink: bool = true,               // an underline breaks around the letters that cross it (§13.1)
 
     pub const underline: TextDecoration = .{ .line = .underline };   // `.decoration = .underline`
     pub const strike: TextDecoration = .{ .line = .strike };
@@ -1993,6 +1994,19 @@ of zero or less, and both lines of a font system without the
 declaration, are estimated from the face's `FontMetrics`: a twentieth of
 the ascent and descent together thick, the underline one and a half
 thicknesses under the baseline, the strike centred on half the x-height.
+
+**Where a glyph's ink is** says where an underline breaks (§13.1). A
+font system whose `rasterize` writes its glyphs' own shapes says so for
+each such font, and the ink is then read from the coverage the glyph
+atlas already holds:
+
+```zig
+/// Optional. False, as without it, keeps the font's underlines solid.
+pub fn coverageIsInk(self: *const Fonts, font: u16) bool { ... }
+```
+
+`zui_truetype` says it of every font it has. The conformance suite
+refuses it of a font whose `o` fills its whole box.
 
 zui splits a text at newlines itself, so `zuiSegment` sees one paragraph
 at a time and never a newline. It is called on the thread that runs
@@ -2930,16 +2944,29 @@ the command: `Frame.textDecorations()` returns one for each decorated
 text of the frame, valid as long as its commands, which each of the
 text's lines indexes. Whatever takes a frame's commands and draws,
 hashes, prints or sends text takes these decorations beside them. A
-renderer that draws pixels draws it as one solid rectangle over the
-line's decorated run: an underline beneath the line's glyphs, which is
-not broken around their descenders, and a strike over them. It lies
-where the line's font says, measured from the line's baseline on the
-pixel grid, in whole device pixels: its thickness is the style's, or the
-font's, rounded and at least one pixel; its ends are rounded each on its
-own; an underline keeps its top, so a thicker one grows downward, and a
-strike its middle. Inside a transform it is rounded in the text's own
-space and then turned with the glyphs. A renderer that draws cells sets
-the cells' underline or strike attribute, thickness aside.
+renderer that draws pixels draws it as solid rectangles over the line's
+decorated run: an underline beneath the line's glyphs, in the pieces
+left between the letters that cross it, and a strike over them, always
+in one. It lies where the line's font says, measured from the line's
+baseline on the pixel grid, in whole device pixels: its thickness is the
+style's, or the font's, rounded and at least one pixel; its ends are
+rounded each on its own; an underline keeps its top, so a thicker one
+grows downward, and a strike its middle. Inside a transform it is
+rounded in the text's own space and then turned with the glyphs. A
+renderer that draws cells sets the cells' underline or strike attribute,
+whole, thickness aside.
+
+**An underline's gaps.** With `skips_ink`, in a font whose
+`coverageIsInk` (§9.4), an underline is left out where a glyph's
+coverage reaches a quarter in the line's own rows of pixels, and for a
+clearance of the line's thickness, so at least a pixel, on each side of
+it. What crosses the line decides and nothing else does: not the glyph's
+box, nor which letter it is, so a comma or the tail of a `Q` breaks a
+line it reaches, and a line below every descender is whole. Gaps that
+meet are one, and a piece no wider than the clearance with a gap at
+either end is left out. A line whose pieces do not all fit beside its
+glyphs is left out whole, its text drawn and the line reported (§17.2),
+since part of it would look like more gaps.
 
 A `path` (§10.4) carries no points itself. Its payload says where its
 data starts in the frame's columns, which `Frame.paths()` returns, and
@@ -3405,7 +3432,7 @@ reads as the run from `first_edge`, `edge_count` long.
 | `rectangle` | a solid rectangle, its color first, its border widths zero |
 | `border` | a solid rectangle, transparent first, its color second, its widths |
 | `gradient` | a `linear_gradient` rectangle: with d = (cos angle, sin angle), the bounds' width w and height h in pixels and their centre (x, y), length = abs(w·d.x) + abs(h·d.y); step = d / length and start = 0.5 − (step_x·x + step_y·y), or step 0 and start 0.5 when length is 0 |
-| `text` | a glyph for each glyph of the command's run (§9.4, §13.1) that covers a pixel, in the style's color; bounds are its coverage's rectangle and `atlas` its texels; for a decorated line (§13.1) also a solid `rectangle`, before the glyphs of an underline and after those of a strike |
+| `text` | a glyph for each glyph of the command's run (§9.4, §13.1) that covers a pixel, in the style's color; bounds are its coverage's rectangle and `atlas` its texels; for a decorated line (§13.1) also a solid `rectangle` for each piece of an underline, before the glyphs, or one for a strike, after them |
 | `image` | an image, its tint and corners, source 0, 0, 1, 1 |
 | `shadow` | a shadow: the bounds moved by the offset and grown by the spread on every side, the spread first raised to at least minus half the shorter side; each radius grown by the spread times m (§13.6.4), then clamped to half the shorter side |
 | `clip_begin`, `clip_end` | none: the clip stack; an entry is the device bounding box of the clip through its transforms, intersected with the enclosing entry |
@@ -9249,9 +9276,10 @@ const App = struct {
 
 A versioned, little-endian encoding of both sides of the frame boundary:
 records in, frames out, as deltas from the previous frame. Its version
-is 5: 2 gave the scale an axis each, 3 and 4 are the second breaking
-change's (§7), and 5 gave text its decoration (§9.1). A stream of any
-other version is refused with `error.UnsupportedVersion`.
+is 7: 2 gave the scale an axis each, 3 and 4 are the second breaking
+change's (§7), 5 gave text its decoration (§9.1), 6 sends the
+decorations beside the commands, and 7 gave them `skips_ink`. A stream
+of any other version is refused with `error.UnsupportedVersion`.
 
 ```zig
 pub fn writeHeader(writer: *std.Io.Writer, fingerprint: ?u64) !void   // fingerprintOf(&fonts)

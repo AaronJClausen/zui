@@ -16,6 +16,8 @@ pub const FontsViolation = error{
     HeightsOutOfOrder,
     /// A stroke of `decorationMetrics` has no thickness, or is not a number.
     DecorationNotAStroke,
+    /// `coverageIsInk` of a font whose `o` fills its box, or of a font it lacks.
+    CoverageNotInk,
     LineHeightNotTheFonts,
     CellsNotOneCellWide,
     /// A run's width is not the sum of its parts' widths, split around its spaces.
@@ -70,6 +72,17 @@ pub fn expectFontsConform(text: anytype, gpa: std.mem.Allocator) !void {
     if (!covered) return error.GlyphNotRasterized;
 
     if (text.fontMetrics(std.math.maxInt(u16)) != null) return error.UnknownFontAnswered;
+    try expectInkIsShaped(fonts.Fonts.of(text), atlas);
+}
+
+fn expectInkIsShaped(erased: fonts.Fonts, atlas: *Atlas(.rg8)) FontsViolation!void {
+    if (erased.coverageIsInk(std.math.maxInt(u16))) return error.CoverageNotInk;
+    if (!erased.coverageIsInk(0)) return;
+    const glyph = atlas.findOrAdd(erased, .{ .font = 0, .pixel_size = 32, .codepoint = 'o' }) catch return error.GlyphNotRasterized;
+    for (0..glyph.height) |row| {
+        for (atlas.texels[(@as(usize, glyph.y) + row) * Atlas(.rg8).side + glyph.x ..][0..glyph.width]) |texel| if (texel[1] == 0) return;
+    }
+    return error.CoverageNotInk;
 }
 
 const Key = struct { font: FontId = 0, size: f32, letter_spacing: f32 };
@@ -301,6 +314,39 @@ const PenDrawnKerningFonts = struct {
 
 test "the box fonts conform" {
     try expectFontsConform(&BoxFonts{}, std.testing.allocator);
+}
+
+const InkClaimingBoxFonts = struct {
+    boxes: BoxFonts = .{},
+
+    pub fn fontMetrics(self: *const InkClaimingBoxFonts, font: FontId) ?FontMetrics {
+        return self.boxes.fontMetrics(font);
+    }
+
+    pub fn advance(self: *const InkClaimingBoxFonts, font: FontId, codepoint: u21) f32 {
+        return self.boxes.advance(font, codepoint);
+    }
+
+    pub fn glyphIndex(self: *const InkClaimingBoxFonts, font: FontId, codepoint: u21) GlyphId {
+        return self.boxes.glyphIndex(font, codepoint);
+    }
+
+    pub fn glyphBox(self: *const InkClaimingBoxFonts, font: FontId, glyph: GlyphId, pixel_size: f32) GlyphBox {
+        return self.boxes.glyphBox(font, glyph, pixel_size);
+    }
+
+    pub fn rasterize(self: *const InkClaimingBoxFonts, font: FontId, glyph: GlyphId, pixel_size: f32, box: GlyphBox, coverage: []u8, stride: usize, scratch: []align(16) u8) bool {
+        return self.boxes.rasterize(font, glyph, pixel_size, box, coverage, stride, scratch);
+    }
+
+    pub fn coverageIsInk(_: *const InkClaimingBoxFonts, font: FontId) bool {
+        return font < BoxFonts.font_count;
+    }
+};
+
+test "fonts whose coverage fills each glyph's box do not conform if they call it ink" {
+    const claiming: InkClaimingBoxFonts = .{};
+    try std.testing.expectError(error.CoverageNotInk, expectFontsConform(&claiming, std.testing.allocator));
 }
 
 test "fonts that kern within a word conform, measured and drawn as one run" {

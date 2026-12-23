@@ -52,6 +52,11 @@ pub const Text = struct {
         return if (self.face(font)) |found| found.decorationMetrics() else null;
     }
 
+    /// True for each of its fonts: their coverage is made from the glyphs' outlines.
+    pub fn coverageIsInk(self: *const Text, font: FontId) bool {
+        return self.face(font) != null;
+    }
+
     pub fn advance(self: *const Text, font: FontId, codepoint: u21) f32 {
         return self.face(font).?.advance(codepoint);
     }
@@ -93,5 +98,6 @@ test "fonts the page hands over are numbered from 0, fingerprint as zui_truetype
     try std.testing.expectEqual(measured_with.zuiFingerprint(), text.zuiFingerprint());
     try std.testing.expectEqual(measured_with.decorationMetrics(0), text.decorationMetrics(0));
     try std.testing.expectEqual(null, text.decorationMetrics(1));
+    try std.testing.expect(text.coverageIsInk(0) and !text.coverageIsInk(1));
     try zui_glyphs.expectFontsConform(&text.truetype, std.testing.allocator);
 }

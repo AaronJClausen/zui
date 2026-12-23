@@ -208,7 +208,7 @@ test "a ghost's text keeps its decoration, whose own color fades with it, beside
     var ui = fixture.begin();
     ui.open(.{ .id = ids.toast, .layout = fixedLayout(100, 40), .exit = .{ .seconds = 0.064 } });
     ui.text("plain", .{});
-    ui.text("bye", .{ .decoration = .{ .line = .underline, .color = red, .thickness = 2 } });
+    ui.text("bye", .{ .decoration = .{ .line = .underline, .color = red, .thickness = 2, .skips_ink = false } });
     ui.close();
     _ = fixture.end();
 
@@ -226,6 +226,7 @@ test "a ghost's text keeps its decoration, whose own color fades with it, beside
             if (!std.mem.eql(u8, text.content, "bye")) continue;
             try testing.expectEqual(zui.TextDecorationLine.underline, decoration.line);
             try testing.expectEqual(2, decoration.thickness);
+            try testing.expect(!decoration.skips_ink);
             try testing.expect(text.style.color.a < 255);
             try testing.expectEqual(text.style.color.a, decoration.color.?.a);
         };

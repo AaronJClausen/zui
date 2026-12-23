@@ -32,7 +32,7 @@ pub const Renderer = remote.Renderer;
 pub const Client = remote.Client;
 
 /// Written in every header; a reader rejects a stream of any other version.
-pub const version: u16 = 6;
+pub const version: u16 = 7;
 const magic = "zuiw";
 
 pub const WriteError = std.Io.Writer.Error;

@@ -1,6 +1,7 @@
 const fonts = @import("fonts.zig");
 const layout = @import("layout.zig");
 const pixel_grid = @import("pixel_grid.zig");
+const underline = @import("underline.zig");
 const atlas = @import("atlas.zig");
 const run_store = @import("run_store.zig");
 
@@ -33,6 +34,8 @@ pub const GlyphExtent = pixel_grid.GlyphExtent;
 pub const PlacedGlyph = pixel_grid.PlacedGlyph;
 pub const RunMetrics = pixel_grid.RunMetrics;
 pub const decorationPixels = pixel_grid.decorationPixels;
+pub const UnderlinePieces = underline.UnderlinePieces;
+pub const underlinePieces = underline.underlinePieces;
 
 pub const TexelLayout = atlas.TexelLayout;
 pub const Atlas = atlas.Atlas;
@@ -58,6 +61,7 @@ test {
     _ = fonts;
     _ = layout;
     _ = pixel_grid;
+    _ = underline;
     _ = atlas;
     _ = run_store;
     _ = @import("codepoints.zig");
