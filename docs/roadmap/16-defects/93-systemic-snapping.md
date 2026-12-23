@@ -203,11 +203,39 @@ of `endFrame` against `e956871e`:
 | 1,000 message lookups | +1.89%, 14 instructions |
 | `draw`: boxes; texts | 0.00%; -1.32% |
 
-- **A frame at a fractional scale costs more, and `counts` does not
-  measure one.** With its scale set to 1.25 for a trial: 4,096 boxes
-  +71%, some 225 instructions a box, 4,000 children +53%, cells +20%,
-  interactive boxes +44%, the documents view +27%, labels +7%, warm
-  texts +9%.
+At a scale of 1.25, where every length is rounded, as first built and
+after a second pass over its cost, which left the scale of 1 as it was
+to the instruction:
+
+| Scenario | At 1 | At 1.25, first | At 1.25, now | Over the scale of 1 |
+|---|---|---|---|---|
+| 4,096 boxes | 1,319,835 | 2,229,693 | 1,517,076 | +69% first, +14.9% now |
+| 4,000 children of one parent | 930,081 | 1,399,500 | 1,121,182 | +50% first, +20.5% now |
+| documents view | 57,690 | 72,290 | 61,023 | +25% first, +5.8% now |
+| 3,000 cells, tooltip first | 796,691 | 1,080,094 | 900,911 | +36% first, +13.1% now |
+
+- **Where the first 222 instructions a box went,** in the box tree:
+  placing children 118, of which most was set-up for each parent;
+  rounding the declared lengths 90; dropping the errors of sums 14.
+- **What cut them.** Children are placed by the pass every other frame
+  uses, and the one that makes up half steps runs only for a parent that
+  is itself half a step early or is overflowed by no more than rounding
+  could cause: 118 to 17. The layouts an element owns are rounded in one
+  sweep over their array, eight lengths at a time and the gap in the
+  lanes the rules leave free, and a run of elements that share a static
+  style shares its rounded copy: 90 to 27. Four boxes at a time drop
+  their sums' errors: 14 to 3.
+- **What is left,** 48 instructions a box in the box tree: 27 to round
+  its lengths, 17 to place it, 3 for the errors of sums. The children of
+  one parent add 12.5 each to share out a space that 1.25 no longer
+  divides evenly. To save much of the 27, a layout would have to be
+  rounded as it is declared, which is a cost at every scale.
+- **No box moved.** A million random trees at ten scales, 31.5 million
+  boxes, are the first version's to the last bit.
+- **Tried and dropped:** the reciprocal in place of the division when a
+  length is rounded, which is no faster to a clock and moved one box in
+  those 31.5 million by a step; and choosing between a length and a
+  weight without a branch, field by field, 13 instructions a box dearer.
 - **A frame at a whole scale is laid out as declared** and checked as it
   is placed; one that turns out to have a fraction is laid out again,
   once, and the frames after it look for fractions first.
@@ -253,7 +281,8 @@ of `endFrame` against `e956871e`:
 
 **Status.** In progress. The sweep is done, and so is the rule in the
 layout: the sweep finds nothing left but ink, and `counts` is within 2%
-of the commit before it in `core/` and `draw/`, both measured above.
+of the commit before it in `core/` and `draw/`, both measured above. At
+a scale of 1.25 the box tree costs 14.9% more than at 1, down from 69%.
 `core/src/tests/snapping.zig` holds insets, gaps, touching neighbors,
 centering, tracks and scrolled rows to it at every scale. The test
 card's scenes change at the scales of 1, 1.25 and 1.5 and wait for the

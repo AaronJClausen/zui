@@ -396,3 +396,52 @@ test "whole lengths at a whole scale stay where they were declared" {
         try support.expectRect(frame, .of("rest"), 22, 14, 20, 20);
     }
 }
+
+test "a child a pixel wider than its column starts where the column does, and its content is centered in it" {
+    var harness: support.Harness = .{};
+    try harness.init();
+    defer harness.deinit();
+    const ui = &harness.ui;
+    for ([_]f32{ 1.25, 1.5 }) |scale| {
+        const pixel = 1 / scale;
+        beginAt(ui, @splat(scale), .{ 0, 0 });
+        ui.open(.{ .id = .of("column"), .layout = .{ .direction = .top_to_bottom, .sizing = support.fixedSizing(10 * pixel, 30 * pixel), .padding = .{ .left = pixel }, .child_alignment = .{ .x = .center } } });
+        ui.open(.{ .layout = .{ .sizing = support.fixedSizing(10 * pixel, 10 * pixel), .child_alignment = .{ .x = .center } } });
+        ui.box(.{ .id = .of("content"), .layout = support.fixedLayout(7 * pixel, 7 * pixel) });
+        ui.close();
+        ui.close();
+        const frame = try endAt(ui);
+        const column = try pixelsOf(frame, .of("column"), scale);
+        const content = try pixelsOf(frame, .of("content"), scale);
+        try expectPixels(1 + @floor((10.0 - 7.0) / 2.0), content.left - column.left);
+    }
+}
+
+test "elements that share a static style are placed as ones with that layout of their own" {
+    const shared_style = zui.static(zui.Style{ .layout = .{
+        .sizing = .{ .width = .fixed(13.3), .height = .growWeighted(1.3) },
+        .padding = .{ .left = 1.7, .right = 2.2, .top = 0.7, .bottom = 1.2 },
+        .child_gap = 1.3,
+    } });
+    const ids = [_]zui.Id{ .of("first"), .of("second"), .of("own"), .of("third") };
+    var harness: support.Harness = .{};
+    try harness.init();
+    defer harness.deinit();
+    const ui = &harness.ui;
+    for (scales) |scale| {
+        var placed: [2][ids.len]PixelRect = undefined;
+        for (&placed, [_]bool{ true, false }) |*rects, shares| {
+            beginAt(ui, @splat(scale), .{ 0.3, 0.6 });
+            ui.open(.{ .layout = .{ .direction = .top_to_bottom, .sizing = support.fixedSizing(90.7, 80.3), .child_gap = 0.9 } });
+            for (ids) |id| {
+                if (shares and !std.meta.eql(id, ids[2])) ui.open(.{ .id = id, .style = shared_style }) else ui.open(.{ .id = id, .layout = shared_style.value.layout });
+                ui.text("ab", .{});
+                ui.close();
+            }
+            ui.close();
+            const frame = try endAt(ui);
+            for (rects, ids) |*rect, id| rect.* = try pixelsOf(frame, id, scale);
+        }
+        try testing.expectEqualDeep(placed[1], placed[0]);
+    }
+}

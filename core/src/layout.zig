@@ -96,10 +96,24 @@ inline fn sizeEverything(comptime Ui: type, ui: *Ui, frame: *Ui.Frame) void {
 }
 
 fn dropSumErrors(comptime Ui: type, frame: *Ui.Frame) void {
-    const per_unit: Pair = frame.pixels_per_unit;
-    const units: Pair = @as(Pair, @splat(1)) / per_unit;
-    for (frame.position[0..frame.element_count]) |*placed| placed.* = roundHalfUp(@as(Pair, placed.*) * per_unit) * units;
-    for (frame.size[0..frame.element_count]) |*size| size.* = roundHalfUp(@as(Pair, size.*) * per_unit) * units;
+    const boxes_at_once = 4;
+    const Lengths = @Vector(2 * boxes_at_once, f32);
+    const steps_per_unit = std.simd.repeat(2 * boxes_at_once, @as(Pair, frame.pixels_per_unit));
+    const units_per_step = @as(Lengths, @splat(1)) / steps_per_unit;
+    const in_groups = frame.element_count - frame.element_count % boxes_at_once;
+    const position_groups: [][boxes_at_once][2]f32 = @ptrCast(frame.position[0..in_groups]);
+    const size_groups: [][boxes_at_once][2]f32 = @ptrCast(frame.size[0..in_groups]);
+    for (position_groups, size_groups) |*positions, *sizes| {
+        inline for (.{ positions, sizes }) |boxes| {
+            const lengths: *align(@alignOf(f32)) Lengths = @ptrCast(boxes);
+            lengths.* = roundHalfUp(lengths.* * steps_per_unit) * units_per_step;
+        }
+    }
+    for (frame.position[in_groups..frame.element_count], frame.size[in_groups..frame.element_count]) |*position_left, *size_left| {
+        inline for (.{ position_left, size_left }) |box| {
+            box.* = roundHalfUp(@as(Pair, box.*) * @as(Pair, frame.pixels_per_unit)) * (@as(Pair, @splat(1)) / @as(Pair, frame.pixels_per_unit));
+        }
+    }
 }
 
 /// Whole device steps along one axis, given and returned in layout units.
@@ -121,7 +135,7 @@ const Steps = struct {
 
     inline fn roundPair(self: Steps, lengths: Pair) Pair {
         const per_unit: Pair = @splat(self.per_unit);
-        return roundHalfUp(lengths * per_unit) / per_unit;
+        return roundToSteps(lengths, per_unit);
     }
 
     inline fn count(self: Steps, length: f32) f32 {
@@ -132,10 +146,20 @@ const Steps = struct {
         return @floor(length * self.per_unit + rounding_noise) / self.per_unit;
     }
 
+    inline fn isOdd(self: Steps, length: f32) bool {
+        const half = self.count(length) * 0.5;
+        return half != @floor(half);
+    }
+
     /// Where content sits in `free` space: centered content leaves the odd
     /// step after it.
     inline fn before(self: Steps, free: f32, alignment: style.Alignment) f32 {
         return larger(0, self.floor(free * alignment.fraction()));
+    }
+
+    /// As `before`, of the whole steps nearest to `free`.
+    inline fn beforeRounded(self: Steps, free: f32, alignment: style.Alignment) f32 {
+        return larger(0, @floor(self.count(free) * alignment.fraction())) / self.per_unit;
     }
 };
 
@@ -166,71 +190,74 @@ const Shares = struct {
 };
 
 /// Replaces each element's lengths by whole device steps, so every sum of
-/// them is whole. Backward, so a floating element is rounded while its
-/// parent's lengths are still as declared.
+/// them is whole.
 fn roundLengths(comptime Ui: type, frame: *Ui.Frame) void {
-    const steps: [2]Steps = .{ .of(frame, .x), .of(frame, .y) };
-    var index = frame.element_count;
-    while (index > 0) {
-        index -= 1;
+    if (frame.floating_count > 0) @call(.never_inline, roundFloatingOffsets, .{ Ui, frame });
+    const own_layouts = frame.layouts[0 .. frame.next_layout - &frame.layouts];
+    const steps_per_unit = frame.pixels_per_unit;
+    for (own_layouts) |*own| roundLayout(own, steps_per_unit);
+    const text_count = if (Ui.has_text) frame.text_count else 0;
+    if (own_layouts.len + text_count < frame.element_count) @call(.never_inline, roundSharedLayouts, .{ Ui, frame });
+}
+
+/// Gives each element whose layout is not its own a rounded copy, one to a run
+/// of elements that share it.
+fn roundSharedLayouts(comptime Ui: type, frame: *Ui.Frame) void {
+    const first_copy = frame.next_layout;
+    var last_shared: ?*const style.Layout = null;
+    for (0..frame.element_count) |index| {
         const element: Ui.Index = @intCast(index);
-        if (frame.isFloating(element)) @call(.never_inline, roundFloatingOffset, .{ Ui, frame, element, steps });
         if (Ui.has_text and frame.kindOf(element) == .text) continue;
         const declared = frame.layout[element];
-        const rounded = lengthsInSteps(declared, frame.pixels_per_unit) orelse continue;
-        const own_layout = (@intFromPtr(declared) -% @intFromPtr(&frame.layouts)) / @sizeOf(style.Layout);
-        if (own_layout < frame.layouts.len) {
-            frame.layouts[own_layout] = rounded;
-        } else {
-            frame.next_layout[0] = rounded;
-            frame.layout[element] = &frame.next_layout[0];
+        if (@intFromPtr(declared) -% @intFromPtr(&frame.layouts) < @intFromPtr(first_copy) - @intFromPtr(&frame.layouts)) continue;
+        if (declared != last_shared) {
+            last_shared = declared;
+            frame.next_layout[0] = declared.*;
+            roundLayout(&frame.next_layout[0], frame.pixels_per_unit);
             frame.next_layout += 1;
         }
+        frame.layout[element] = &(frame.next_layout - 1)[0];
     }
 }
 
-/// `declared` with every length rounded, or null when all are whole steps
-/// already.
-inline fn lengthsInSteps(declared: *const style.Layout, steps_per_unit: [2]f32) ?style.Layout {
-    const per_x: Lengths = @splat(steps_per_unit[0]);
-    const per_y: Lengths = @splat(steps_per_unit[1]);
-    const per_side = @shuffle(f32, per_x, per_y, [4]i32{ 0, 1, -1, -2 });
-    const width = lengthsOf(declared.sizing.width);
-    const height = lengthsOf(declared.sizing.height);
-    const sides: Lengths = .{ declared.padding.left, declared.padding.right, declared.padding.top, declared.padding.bottom };
-    const gap = declared.child_gap;
+inline fn roundLayout(layout: *style.Layout, steps_per_unit: Pair) void {
+    comptime {
+        for ([_][]const u8{ "rule", "amount", "min", "max" }, 0..) |field, lane| std.debug.assert(@offsetOf(style.Sizing, field) == lane * @sizeOf(f32));
+        for ([_][]const u8{ "left", "right", "top", "bottom" }, 0..) |side, lane| std.debug.assert(@offsetOf(style.Edges, side) == lane * @sizeOf(f32));
+        std.debug.assert(@offsetOf(style.Sizing2, "width") == 0 and @offsetOf(style.Sizing2, "height") == 4 * @sizeOf(f32));
+    }
+    const sizing: *align(@alignOf(f32)) @Vector(8, f32) = @ptrCast(&layout.sizing);
+    const padding: *align(@alignOf(f32)) @Vector(4, f32) = @ptrCast(&layout.padding);
+    const declared = sizing.*;
+    const is_rule: @Vector(8, bool) = .{ true, false, false, false, true, false, false, false };
+    const is_amount: @Vector(8, bool) = .{ false, true, false, false, false, true, false, false };
+    const rules = @shuffle(u32, @as(@Vector(8, u32), @bitCast(declared)), undefined, [8]i32{ 0, 0, 0, 0, 4, 4, 4, 4 });
+    const is_weight_share_or_ratio = is_amount & (rules != ruleInEveryLane(.fit)) & (rules != ruleInEveryLane(.fixed));
 
-    const rounded_width = roundHalfUp(width * per_x) / per_x;
-    const rounded_height = roundHalfUp(height * per_y) / per_y;
-    const rounded_sides = roundHalfUp(sides * per_side) / per_side;
-    const per_gap = steps_per_unit[@intFromEnum(declared.direction.axis())];
-    const rounded_gap = roundHalfUp(gap * per_gap) / per_gap;
-    const differs = (rounded_width != width) | (rounded_height != height) | (rounded_sides != sides) | @as(@Vector(4, bool), @splat(rounded_gap != gap));
-    if (!@reduce(.Or, differs)) return null;
-
-    var rounded = declared.*;
-    setLengths(&rounded.sizing.width, rounded_width);
-    setLengths(&rounded.sizing.height, rounded_height);
-    rounded.padding = .{ .left = rounded_sides[0], .right = rounded_sides[1], .top = rounded_sides[2], .bottom = rounded_sides[3] };
-    rounded.child_gap = rounded_gap;
-    return rounded;
+    const gap_in_rule_lanes = @select(f32, is_rule, @as(@Vector(8, f32), @splat(layout.child_gap)), declared);
+    const rounded = roundToSteps(gap_in_rule_lanes, @shuffle(f32, steps_per_unit, undefined, [8]i32{ 0, 0, 0, 0, 1, 1, 1, 1 }));
+    sizing.* = @select(f32, is_rule | is_weight_share_or_ratio, declared, rounded);
+    layout.child_gap = if (layout.direction.axis() == .x) rounded[0] else rounded[4];
+    padding.* = roundToSteps(padding.*, @shuffle(f32, steps_per_unit, undefined, [4]i32{ 0, 0, 1, 1 }));
 }
 
-const Lengths = @Vector(4, f32);
-
-/// A weight, a share or a ratio is no length, and stands as 0.
-inline fn lengthsOf(sizing: style.Sizing) Lengths {
-    return .{ 0, if (isLength(sizing.rule)) sizing.amount else 0, sizing.min, sizing.max };
+inline fn ruleInEveryLane(rule: style.Sizing.Rule) @Vector(8, u32) {
+    return @splat(@intFromEnum(rule));
 }
 
-inline fn setLengths(sizing: *style.Sizing, lengths: Lengths) void {
-    if (isLength(sizing.rule)) sizing.amount = lengths[1];
-    sizing.min = lengths[2];
-    sizing.max = lengths[3];
+inline fn roundToSteps(lengths: anytype, steps_per_unit: @TypeOf(lengths)) @TypeOf(lengths) {
+    return roundHalfUp(lengths * steps_per_unit) / steps_per_unit;
 }
 
-inline fn isLength(rule: style.Sizing.Rule) bool {
-    return rule == .fixed or rule == .fit;
+/// Reads the parents' lengths as declared, so it runs before they are rounded.
+fn roundFloatingOffsets(comptime Ui: type, frame: *Ui.Frame) void {
+    var floatings_left = frame.floating_count;
+    var element: Ui.Index = 0;
+    while (floatings_left > 0) : (element += 1) {
+        if (!frame.isFloating(element)) continue;
+        roundFloatingOffset(Ui, frame, element, .{ .of(frame, .x), .of(frame, .y) });
+        floatings_left -= 1;
+    }
 }
 
 /// Inside a parent of a fixed length, the nearer of the two insets is rounded,
@@ -1165,6 +1192,8 @@ fn positionMirrored(comptime Ui: type, ui: *Ui, frame: *Ui.Frame, comptime placi
 
 const Placing = struct {
     grid: Grid,
+    /// An earlier placing may have marked elements half a step early.
+    is_placed_again: bool = false,
     may_mirror: bool = false,
 };
 
@@ -1217,7 +1246,7 @@ inline fn positionUnlessMirrored(comptime Ui: type, ui: *Ui, frame: *Ui.Frame, c
         if (!placing.may_mirror and mirrorsChildren(frame.layoutOf(element))) return null;
         fraction.join(placeChildrenOf(Ui, ui, frame, element, placing));
     }
-    if (first_with_later_target) |first| fraction.join(@call(.never_inline, placeAfterLaterTargets, .{ Ui, ui, frame, first, placing }));
+    if (first_with_later_target) |first| fraction.join(@call(.never_inline, placeAfterLaterTargets, .{ Ui, ui, frame, first, @as(Placing, .{ .grid = placing.grid, .may_mirror = placing.may_mirror, .is_placed_again = true }) }));
     return fraction;
 }
 
@@ -1257,9 +1286,11 @@ inline fn placeChildrenOf(comptime Ui: type, ui: *Ui, frame: *Ui.Frame, parent: 
     switch (frame.flags[parent].top_to_bottom) {
         inline else => |top_to_bottom| {
             const flow_axis: Axis = if (top_to_bottom) .y else .x;
-            if (placing.grid != .rounded) return placeChildren(Ui, ui, frame, parent, flow_axis, placing);
-            @call(.never_inline, placeChildrenInSteps, .{ Ui, ui, frame, parent, flow_axis, placing.may_mirror });
-            return .{};
+            if (placing.grid == .rounded and (placing.is_placed_again or makesUpForRounding(Ui, frame, parent, flow_axis))) {
+                @call(.never_inline, placeChildrenMakingUp, .{ Ui, ui, frame, parent, flow_axis, placing.may_mirror });
+                return .{};
+            }
+            return placeChildren(Ui, ui, frame, parent, flow_axis, placing);
         },
     }
 }
@@ -1340,7 +1371,10 @@ inline fn placeChildren(comptime Ui: type, ui: *Ui, frame: *Ui.Frame, parent: Ui
     const offset = scrollOffset(Ui, ui, frame, parent);
     const free_along = parent_size[along] - frame.content_size[parent][along];
     var start: Pair = @as(Pair, parent_position) + Pair{ parent_layout.padding.left, parent_layout.padding.top } - @as(Pair, offset);
-    start[along] += steps[along].before(free_along, parent_layout.child_alignment.axis(flow_axis));
+    const along_alignment = parent_layout.child_alignment.axis(flow_axis);
+    if (placing.grid != .rounded) {
+        start[along] += steps[along].before(free_along, along_alignment);
+    } else if (along_alignment != .start) start[along] += steps[along].beforeRounded(free_along, along_alignment);
 
     const reversed = placing.may_mirror and frame.flags[parent].reversed;
     const reflected_sum = 2 * parent_position[0] + parent_size[0];
@@ -1351,20 +1385,69 @@ inline fn placeChildren(comptime Ui: type, ui: *Ui, frame: *Ui.Frame, parent: Ui
     const none: Pair = @splat(0);
     const gap = @select(f32, is_along, @as(Pair, @splat(parent_layout.child_gap)), none);
 
+    if (placing.grid == .rounded and along_alignment == .center) noteCenteringAlong(Ui, frame, parent, flow_axis, free_along);
+
     var fraction: Fraction = .{};
     var children = FlowChildren(Ui).init(frame, parent);
     switch (across_alignment == .start) {
         inline else => |starts_across| while (children.next()) |child| {
             const size: Pair = frame.size[child];
+            const free_across = across_space - size[across];
             var placed = start;
-            if (!starts_across) placed[across] += steps[across].before(across_space - size[across], across_alignment);
+            if (!starts_across) placed[across] += if (placing.grid == .rounded) steps[across].beforeRounded(free_across, across_alignment) else steps[across].before(free_across, across_alignment);
+            if (placing.grid == .rounded) {
+                if (free_across * steps[across].per_unit < -0.5) {
+                    @branchHint(.unlikely);
+                    placed[across] -= @call(.never_inline, splitRoundedOverflow, .{ Ui, frame, parent, child, across_axis, free_across });
+                } else if (!starts_across and across_alignment == .center and steps[across].isOdd(free_across)) {
+                    setHalfAStepEarlyAlong(Ui, frame, child, across_axis);
+                }
+            }
             if (reversed) placed[0] = reflected_sum - placed[0] - size[0];
             frame.position[child] = placed;
-            fraction.include(placed, size, steps_per_unit);
+            if (placing.grid != .rounded) fraction.include(placed, size, steps_per_unit);
             start += @select(f32, is_along, size, none) + gap;
         },
     }
     return fraction;
+}
+
+/// Whether placing the children takes more than `placeChildren` does: the parent
+/// is itself half a step early, or they overflow it by no more than rounding
+/// could have made them.
+inline fn makesUpForRounding(comptime Ui: type, frame: *const Ui.Frame, parent: Ui.Index, comptime flow_axis: Axis) bool {
+    const along = @intFromEnum(flow_axis);
+    const flags = frame.flags[parent];
+    if (flags.half_a_step_early_x or flags.half_a_step_early_y) return true;
+    const free = (frame.size[parent][along] - frame.content_size[parent][along]) * frame.pixels_per_unit[along];
+    return free < -0.5 and -free < mostRoundedOverflow(frame.child_counts[parent].in_flow) + 0.5;
+}
+
+fn mostRoundedOverflow(flow_count: u32) f32 {
+    return @floatFromInt((flow_count + 2) / 2);
+}
+
+inline fn noteCenteringAlong(comptime Ui: type, frame: *Ui.Frame, parent: Ui.Index, comptime axis: Axis, free: f32) void {
+    if (frame.child_counts[parent].in_flow != 1 or !(free > 0) or !Steps.of(frame, axis).isOdd(free)) return;
+    var only_child = FlowChildren(Ui).init(frame, parent);
+    setHalfAStepEarlyAlong(Ui, frame, only_child.next().?, axis);
+}
+
+inline fn setHalfAStepEarlyAlong(comptime Ui: type, frame: *Ui.Frame, element: Ui.Index, comptime axis: Axis) void {
+    if (axis == .x) frame.flags[element].half_a_step_early_x = true else frame.flags[element].half_a_step_early_y = true;
+}
+
+/// How far before the start of its space a child begins. A fixed length and
+/// equal padding, rounded apart, can be a step longer than the fixed length
+/// they fill as declared.
+fn splitRoundedOverflow(comptime Ui: type, frame: *Ui.Frame, parent: Ui.Index, child: Ui.Index, comptime axis: Axis, free: f32) f32 {
+    const steps: Steps = .of(frame, axis);
+    const padding = frame.layoutOf(parent).padding;
+    const is_padded_alike = if (axis == .x) padding.left == padding.right else padding.top == padding.bottom;
+    const is_rounded_overflow = steps.count(free) == -1 and is_padded_alike and !frame.flags[parent].scrolls(axis) and frame.sizingOf(child, axis).rule == .fixed;
+    if (!is_rounded_overflow) return 0;
+    setHalfAStepEarlyAlong(Ui, frame, child, axis);
+    return 1 / steps.per_unit;
 }
 
 /// Where content sits in the space its parent has for it, in steps.
@@ -1405,7 +1488,7 @@ fn everyChildIsFixed(comptime Ui: type, frame: *const Ui.Frame, parent: Ui.Index
 
 /// As `placeChildren`, and content centered inside undrawn elements that are
 /// centered themselves leaves one odd step in all.
-fn placeChildrenInSteps(comptime Ui: type, ui: *Ui, frame: *Ui.Frame, parent: Ui.Index, comptime flow_axis: Axis, comptime may_mirror: bool) void {
+fn placeChildrenMakingUp(comptime Ui: type, ui: *Ui, frame: *Ui.Frame, parent: Ui.Index, comptime flow_axis: Axis, comptime may_mirror: bool) void {
     const along = @intFromEnum(flow_axis);
     const across_axis = comptime flow_axis.other();
     const across = 1 - along;
@@ -1421,7 +1504,7 @@ fn placeChildrenInSteps(comptime Ui: type, ui: *Ui, frame: *Ui.Frame, parent: Ui
     const splits_overflow: [2]bool = .{ is_padded_alike[0] and !flags.scroll_x, is_padded_alike[1] and !flags.scroll_y };
 
     const free_along = steps[along].count(parent_size[along] - frame.content_size[parent][along]);
-    const most_rounded_along: f32 = if (free_along < 0 and splits_overflow[along] and everyChildIsFixed(Ui, frame, parent, flow_axis)) @floatFromInt(@divFloor(flow_count + 2, 2)) else 0;
+    const most_rounded_along: f32 = if (free_along < 0 and splits_overflow[along] and everyChildIsFixed(Ui, frame, parent, flow_axis)) mostRoundedOverflow(flow_count) else 0;
     const centering_along: Centering = .of(free_along, parent_layout.child_alignment.axis(flow_axis), parent_is_early[along] and is_padded_alike[along], most_rounded_along);
     const is_early_along = flow_count == 1 and centering_along.is_half_a_step_early;
 
