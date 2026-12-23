@@ -27,17 +27,16 @@ stay whole. `TextDecoration.skips_ink`, on by default, turns it off.
 - [x] a strike, a line below every descender and a font whose ink is
   unknown are drawn whole
 - [x] a text that is not decorated costs what it did
-- [ ] the owner approves the test card's `decorated` scene
+- [x] the owner approves the test card's `decorated` scene
 
 **Waits for** nothing.
 
 **Spec.** §9.1, §9.4, §13.1, §13.6.2, §19.6.
 
-**Status.** Built, 2026-12-22; it waits for the owner's approval of
-`apps/test_card/snapshots/decorated.reference.png`, a candidate written
-by `zig build approve` so that the comparisons run. It differs from the
-approved image in 23 pixels, all in the `text` region. The other six
-scenes are unchanged.
+**Status.** Done, 2026-12-22: the owner approved
+`apps/test_card/snapshots/decorated.reference.png`, which differs from
+the image approved before in 23 pixels, all in the `text` region. The
+other six scenes are unchanged.
 
 - A column of pixels is ink where a glyph's coverage reaches a quarter
   in the line's rows. The clearance on each side is the line's

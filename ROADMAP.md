@@ -173,7 +173,6 @@ last package has landed.
 | `11-polish:97-hit-area-apart` | `SPEC.md`, `core/src/`, `core/zui_design/`, `core/zui_widgets/` | | |
 | `12-font-system:07-underline` | `core/src/`, `text/`, `draw/`, `renderers/terminal/`, `core/zui_widgets/` | | waiting on CI: built; core's and draw's instruction counts within 2%, and the Linux display and browser suites |
 | `11-polish:104-tour-window-material` | `apps/tour/`, `core/zui_widgets/`, `core/zui_design/`, `hosts/native/` | | waiting on the owner: built; the owner's look at the tour on Mica, in `hosts/native/` |
-| `12-font-system:09-underline-gaps` | `core/src/`, `text/`, `draw/`, `hosts/web/` | | waiting on the owner: built; the new image of the test card's `decorated` scene, whose underlines break around descenders |
 | `34-consumers:09-guides-gaps` | `plugins/zui/` | built; an agent asked for a shader backdrop finding materials from the guides alone | |
 | `17-draw:19-layers-and-shading` | `SPEC.md`, `draw/`, `gpu/`, `renderers/gpu/`, `core/src/` | | open decision 7: its first slice lays out the options; then the owner's choice |
 | `28-embed:07-cpu-producers` | `SPEC.md`, `core/zui_async/`, `core/zui_app/`, `renderers/` | | open decision 8: its first slice lays out the options; then the owner's choice |
