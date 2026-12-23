@@ -87,4 +87,5 @@ tests a bit. `Layout` and `Sizing` are unchanged.
   the last frame, and the sliders of the appearance panel that grow
   narrow with it. In a window 900 wide the appearance panel also moves
   controls below their labels, since `rowWith` learns its room from the
-  last frame. Neither is a shared width, so neither is changed here.
+  last frame. Neither is a shared width:
+  `11-polish:105-first-frame-room` is for both.

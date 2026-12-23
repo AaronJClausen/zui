@@ -5,10 +5,10 @@ const zui_design = @import("zui_design");
 const zui_appearance = @import("zui_appearance");
 const Setting = zui_design.Setting;
 const stage_id = @import("../tour.zig").stage_id;
+const stage_padding = @import("../tour.zig").stage_padding;
 
 const section_list_width = 220;
 const section_gap = 16;
-const stage_padding = 16;
 const zoom_step_button_width = 28;
 const zoom_value_button_width = 56;
 const settings_slider_width = 200;

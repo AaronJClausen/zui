@@ -344,8 +344,9 @@ What exists today, by stage:
   checks; the floating options, targets declared later,
   `Floating.capture` and `Floating.clip`; right-to-left layout,
   `Layout.mirrored` inherited from the environment's direction and
-  `Direction.right_to_left`; and wrapping rows, `ui.wrapChildren()`
-  behind `features.flex_wrap`.
+  `Direction.right_to_left`; wrapping rows, `ui.wrapChildren()` behind
+  `features.flex_wrap`; and width tracks, `ui.shareWidth()`, by which
+  elements with different parents share one width.
 - **Stage 7:** pans, by `Element.gestures`, a pointer past the drag
   threshold going to the innermost element that pans on its axis with
   room to move; zoom of the innermost element that accepts `zoom`, by

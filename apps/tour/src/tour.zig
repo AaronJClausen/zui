@@ -94,6 +94,7 @@ const ids = zui.ids(.{
 });
 
 pub const stage_id = ids.stage;
+pub const stage_padding = 16;
 pub const rail_screens_id = ids.@"rail.screens";
 pub const root_id = ids.root;
 pub const rail_id = ids.rail;
@@ -439,7 +440,7 @@ pub fn Tour(comptime kit: type) type {
                 // axis, so screens' own scrolls would overflow.
                 ui.open(.{
                     .id = ids.stage,
-                    .layout = .{ .direction = .top_to_bottom, .sizing = .grow_both, .padding = .all(16), .child_gap = 12 },
+                    .layout = .{ .direction = .top_to_bottom, .sizing = .grow_both, .padding = .all(stage_padding), .child_gap = 12 },
                     .scroll = .{ .horizontal = true, .vertical = false },
                 });
                 tour.pageHeader(ui, &frame_shell);
