@@ -1699,7 +1699,9 @@ declared equal are drawn equal wherever they land:
   and their gaps at every offset. The offset the state holds keeps its
   fraction.
 - **A wrapping row** breaks its lines by the rounded widths and places
-  each as a row. **Members of a track** are one rounded width.
+  each as a row. Its gap is rounded on each axis: to whole columns
+  between its children, to whole rows between its lines. **Members of a
+  track** are one rounded width.
 - **A transform** (§13) is applied to the steps, after layout: what it
   turns or scales is on whole steps in its own space only.
 
@@ -1709,10 +1711,13 @@ is drawn. A run of many short lengths can come out longer or shorter
 than declared: eight lines 1.5 pixels wide are 2 pixels each.
 
 At a whole scale, whole lengths are laid out as declared, and pass 6
-only checks that each box is on a step. A frame that finds one off is
-laid out again, rounded; the next frame looks for one among its declared
-lengths first, and is laid out once. What the frame before held never
-changes a box. At any other scale every frame is rounded.
+checks that each box is on a step. Rounding a share or a place could put
+a box on one though the length it is part of is not, so wherever a pass
+rounds either, it checks that length. A frame that finds a box or a
+length off is laid out again, rounded; the next frame looks for one
+among its declared lengths first, and most often is laid out once. What
+the frame before held never changes a box. At any other scale every
+frame is rounded.
 
 ### 8.3 Clipping and scrolling
 

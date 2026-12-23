@@ -192,27 +192,26 @@ of `endFrame` against `e956871e`:
 
 | Scenario | Change |
 |---|---|
-| 4,096 boxes | +1.01% |
-| 4,000 children of one parent | +1.37% |
-| 1,000 texts, warm; cold | +1.02%; +0.25% |
-| documents view | +1.48% |
-| 3,000 cells, tooltip first; last | -11.62%; -11.89% |
-| 1,000 cells, nested overlays | -7.65% |
-| 4,096 interactive boxes | +0.88% |
-| 1,000 labels | +0.78% |
-| 1,000 message lookups | +1.89%, 14 instructions |
+| 4,096 boxes | +0.64% |
+| 4,000 children of one parent | +0.88% |
+| 1,000 texts, warm; cold | +0.77%; +0.18% |
+| documents view | +1.98% |
+| 3,000 cells, tooltip first; last | -12.30%; -12.58% |
+| 1,000 cells, nested overlays | -8.10% |
+| 4,096 interactive boxes | +0.65% |
+| 1,000 labels | +0.59% |
+| 1,000 message lookups | +1.62%, 12 instructions |
 | `draw`: boxes; texts | 0.00%; -1.32% |
 
 At a scale of 1.25, where every length is rounded, as first built and
-after a second pass over its cost, which left the scale of 1 as it was
-to the instruction:
+after a second pass over its cost:
 
 | Scenario | At 1 | At 1.25, first | At 1.25, now | Over the scale of 1 |
 |---|---|---|---|---|
-| 4,096 boxes | 1,319,835 | 2,229,693 | 1,517,076 | +69% first, +14.9% now |
-| 4,000 children of one parent | 930,081 | 1,399,500 | 1,121,182 | +50% first, +20.5% now |
-| documents view | 57,690 | 72,290 | 61,023 | +25% first, +5.8% now |
-| 3,000 cells, tooltip first | 796,691 | 1,080,094 | 900,911 | +36% first, +13.1% now |
+| 4,096 boxes | 1,314,978 | 2,229,693 | 1,521,917 | +69% first, +15.7% now |
+| 4,000 children of one parent | 925,545 | 1,399,500 | 1,116,524 | +50% first, +20.6% now |
+| documents view | 57,962 | 72,290 | 61,040 | +25% first, +5.3% now |
+| 3,000 cells, tooltip first | 790,578 | 1,080,094 | 894,855 | +36% first, +13.2% now |
 
 - **Where the first 222 instructions a box went,** in the box tree:
   placing children 118, of which most was set-up for each parent;
@@ -230,8 +229,8 @@ to the instruction:
   one parent add 12.5 each to share out a space that 1.25 no longer
   divides evenly. To save much of the 27, a layout would have to be
   rounded as it is declared, which is a cost at every scale.
-- **No box moved.** A million random trees at ten scales, 31.5 million
-  boxes, are the first version's to the last bit.
+- **No box moved** for it: a million random trees at ten scales, 31.5
+  million boxes, are the first version's to the last bit.
 - **Tried and dropped:** the reciprocal in place of the division when a
   length is rounded, which is no faster to a clock and moved one box in
   those 31.5 million by a step; and choosing between a length and a
@@ -241,6 +240,32 @@ to the instruction:
   once, and the frames after it look for fractions first.
 - **Tried and dropped:** rounding every frame, which cost the box tree
   16%; and checking each padding against its box in pass 1, 3.6%.
+
+**Two faults the rule had,** which 11 of those million trees showed by
+breaking the invariant `overflow_while_shrinkable`, as none did before
+the rule. Both are mended in the layout; no invariant is looser.
+
+- **A wrapping row had one rounded gap for both axes,** whole columns,
+  so in a terminal its lines were a fraction of a row apart, its height
+  was no whole step, and the shares beside it did not add up: 10 trees.
+  Its `line_gaps` are now rounded on the vertical axis. This moves boxes
+  in 2,901 of the trees, all with a wrapping row and two different
+  scales.
+- **At a whole scale, rounding hid a fraction.** Shares are rounded
+  there too, so a child held at a minimum of 3.757 came out 4, every box
+  was on a step, and the frame passed for whole: 1 tree. A pass that
+  rounds a share or a place now checks the length it is part of, and the
+  frame is laid out again if that is not whole. This moves boxes in 2 of
+  the trees. At scales of 1 and 2, 800,000 trees of fractional lengths
+  are now what rounding every length first makes of them.
+- **What still passes for whole:** fractions that add up to a whole
+  length before anything is rounded, such as paddings of 0.5 on both
+  sides of a box without children. Finding them takes a check of every
+  padding, which cost 3.6%. No invariant breaks on one.
+
+`core/src/tests/invariants.zig` lays out 21,000 random trees of
+fractional lengths at whole, fractional and terminal scales, and both
+shapes above by hand.
 
 **Plan.**
 
@@ -282,7 +307,8 @@ to the instruction:
 **Status.** In progress. The sweep is done, and so is the rule in the
 layout: the sweep finds nothing left but ink, and `counts` is within 2%
 of the commit before it in `core/` and `draw/`, both measured above. At
-a scale of 1.25 the box tree costs 14.9% more than at 1, down from 69%.
+a scale of 1.25 the box tree costs 15.7% more than at 1, down from 69%.
+A million random trees at ten scales break no invariant.
 `core/src/tests/snapping.zig` holds insets, gaps, touching neighbors,
 centering, tracks and scrolled rows to it at every scale. The test
 card's scenes change at the scales of 1, 1.25 and 1.5 and wait for the

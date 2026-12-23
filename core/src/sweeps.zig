@@ -207,7 +207,7 @@ fn wrappingRowFailure(comptime Ui: type, frame: *const Ui.Frame, row: Ui.Index) 
         }
         const first = line.all_children.next_child;
         if (line_count > 1 and !scrolls and line_width > content_width + slack(content_width)) return .atElement(.line_too_wide, first);
-        if (!scrolls and line_top < previous_line_bottom + gap - slack(line_top)) return .atElement(.overlapping_lines, first);
+        if (!scrolls and line_top < previous_line_bottom + frame.line_gaps[row] - slack(line_top)) return .atElement(.overlapping_lines, first);
         children = line;
         while (children.next()) |child| {
             const sizing = frame.sizingOf(child, .x);

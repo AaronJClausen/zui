@@ -83,7 +83,7 @@ inline fn placeWithoutRounding(comptime Ui: type, ui: *Ui, frame: *Ui.Frame, com
     sizeEverything(Ui, ui, frame);
     const positioning = Ui.Tracing.begin(.position);
     defer positioning.end();
-    return @call(.never_inline, position, .{ Ui, ui, frame, grid });
+    return @call(.never_inline, position, .{ Ui, ui, frame, grid }) and !frame.traits.hid_a_fraction;
 }
 
 inline fn sizeEverything(comptime Ui: type, ui: *Ui, frame: *Ui.Frame) void {
@@ -127,6 +127,12 @@ const Steps = struct {
     fn areWhole(self: Steps, length: f32) bool {
         const steps = length * self.per_unit;
         return steps == @trunc(steps);
+    }
+
+    /// Beyond what sums of whole steps are off by.
+    inline fn hasFraction(self: Steps, length: f32) bool {
+        const steps = length * self.per_unit;
+        return steps - @floor(steps + rounding_noise) > rounding_noise;
     }
 
     inline fn round(self: Steps, length: f32) f32 {
@@ -174,6 +180,12 @@ pub inline fn roundHalfUp(steps: anytype) @TypeOf(steps) {
     return @floor(steps + half);
 }
 
+/// For a length whose parts are rounded: they can all be whole though it is
+/// not.
+inline fn noteHiddenFraction(frame: anytype, steps: Steps, length: f32) void {
+    if (steps.hasFraction(length)) frame.traits.hid_a_fraction = true;
+}
+
 /// Rounds the shares of one length so that they add up to it: each takes up
 /// what the shares before it left over.
 const Shares = struct {
@@ -193,11 +205,19 @@ const Shares = struct {
 /// them is whole.
 fn roundLengths(comptime Ui: type, frame: *Ui.Frame) void {
     if (frame.floating_count > 0) @call(.never_inline, roundFloatingOffsets, .{ Ui, frame });
+    if (Ui.features.flex_wrap and frame.traits.wraps_children) @call(.never_inline, roundLineGaps, .{ Ui, frame });
     const own_layouts = frame.layouts[0 .. frame.next_layout - &frame.layouts];
     const steps_per_unit = frame.pixels_per_unit;
     for (own_layouts) |*own| roundLayout(own, steps_per_unit);
     const text_count = if (Ui.has_text) frame.text_count else 0;
     if (own_layouts.len + text_count < frame.element_count) @call(.never_inline, roundSharedLayouts, .{ Ui, frame });
+}
+
+fn roundLineGaps(comptime Ui: type, frame: *Ui.Frame) void {
+    const steps: Steps = .of(frame, .y);
+    for (frame.flags[0..frame.element_count], frame.line_gaps[0..frame.element_count]) |flags, *line_gap| {
+        if (flags.wraps) line_gap.* = steps.round(line_gap.*);
+    }
 }
 
 /// Gives each element whose layout is not its own a rounded copy, one to a run
@@ -622,7 +642,7 @@ fn wrappedContentSize(comptime Ui: type, frame: *const Ui.Frame, row: Ui.Index, 
             min += line_min;
             line_count += 1;
         }
-        const line_gaps = gapsFor(row_layout.child_gap, line_count);
+        const line_gaps = gapsFor(frame.line_gaps[row], line_count);
         preferred += line_gaps;
         min += line_gaps;
     }
@@ -688,7 +708,10 @@ fn distribute(comptime Ui: type, frame: *Ui.Frame, comptime axis: Axis) void {
                 frame.size[child][a] = switch (sizing.rule) {
                     .fixed, .aspect_ratio => frame.size[child][a],
                     .grow, .grow_from_min => larger(frame.min_size[child][a], clampSize(content_box, sizing.min, sizing.max)),
-                    .percent => clampSize(Steps.of(frame, axis).round(content_box * sizing.amount), sizing.min, sizing.max),
+                    .percent => share: {
+                        noteHiddenFraction(frame, .of(frame, axis), content_box);
+                        break :share clampSize(Steps.of(frame, axis).round(content_box * sizing.amount), sizing.min, sizing.max);
+                    },
                     .fit => if (!scrolls and frame.size[child][a] > content_box) larger(frame.min_size[child][a], content_box) else frame.size[child][a],
                 };
                 widest = larger(widest, frame.size[child][a]);
@@ -707,9 +730,10 @@ fn distribute(comptime Ui: type, frame: *Ui.Frame, comptime axis: Axis) void {
             switch (sizing.rule) {
                 .percent => {
                     const share = content_box * sizing.amount;
-                    if (frame.child_counts[parent].in_flow == 1)
-                        frame.size[child][a] = clampSize(Steps.of(frame, axis).round(share), sizing.min, sizing.max)
-                    else if (share > 0 and frame.size[child][a] == 0)
+                    if (frame.child_counts[parent].in_flow == 1) {
+                        noteHiddenFraction(frame, .of(frame, axis), content_box);
+                        frame.size[child][a] = clampSize(Steps.of(frame, axis).round(share), sizing.min, sizing.max);
+                    } else if (share > 0 and frame.size[child][a] == 0)
                         @call(.never_inline, sizePercents, .{ Ui, frame, FlowChildren(Ui).init(frame, parent), axis, content_box });
                 },
                 .grow => if (sizing.amount > 0) {
@@ -749,6 +773,7 @@ fn distribute(comptime Ui: type, frame: *Ui.Frame, comptime axis: Axis) void {
 }
 
 fn sizePercents(comptime Ui: type, frame: *Ui.Frame, flow: FlowChildren(Ui), comptime axis: Axis, content_box: f32) void {
+    noteHiddenFraction(frame, .of(frame, axis), content_box);
     var shares: Shares = .{ .steps = .of(frame, axis) };
     var children = flow;
     while (children.next()) |child| {
@@ -758,6 +783,7 @@ fn sizePercents(comptime Ui: type, frame: *Ui.Frame, flow: FlowChildren(Ui), com
 }
 
 fn shareByWeight(comptime Ui: type, frame: *Ui.Frame, flow: FlowChildren(Ui), comptime axis: Axis, space: f32, total_weight: f32) void {
+    noteHiddenFraction(frame, .of(frame, axis), space);
     var shares: Shares = .{ .steps = .of(frame, axis) };
     var children = flow;
     while (children.next()) |child| {
@@ -804,7 +830,10 @@ inline fn resolveFlowChild(comptime Ui: type, frame: *Ui.Frame, child: Ui.Index,
     const a = @intFromEnum(axis);
     const sizing = frame.sizingOf(child, axis);
     switch (sizing.rule) {
-        .percent => frame.size[child][a] = clampSize(percents.round(content_box * sizing.amount), sizing.min, sizing.max),
+        .percent => {
+            noteHiddenFraction(frame, .of(frame, axis), content_box);
+            frame.size[child][a] = clampSize(percents.round(content_box * sizing.amount), sizing.min, sizing.max);
+        },
         .grow => if (sizing.amount > 0) {
             totals.grow_weight += sizing.amount;
             totals.any_grow_max = totals.any_grow_max or sizing.max != std.math.inf(f32);
@@ -891,7 +920,10 @@ fn stretchLines(comptime Ui: type, frame: *Ui.Frame, row: Ui.Index) void {
         var children = line;
         while (children.next()) |child| {
             const sizing = frame.sizingOf(child, .y);
-            if (sizing.rule == .percent) frame.size[child][1] = clampSize(steps.round(content_box * sizing.amount), sizing.min, sizing.max);
+            if (sizing.rule == .percent) {
+                noteHiddenFraction(frame, steps, content_box);
+                frame.size[child][1] = clampSize(steps.round(content_box * sizing.amount), sizing.min, sizing.max);
+            }
             line_height = larger(line_height, frame.size[child][1]);
         }
         var stretched_height = line_height;
@@ -905,7 +937,7 @@ fn stretchLines(comptime Ui: type, frame: *Ui.Frame, row: Ui.Index) void {
         lines_height += stretched_height;
         line_count += 1;
     }
-    frame.content_size[row][1] = lines_height + gapsFor(row_layout.child_gap, line_count) + padding;
+    frame.content_size[row][1] = lines_height + gapsFor(frame.line_gaps[row], line_count) + padding;
 }
 
 /// An `.element` target may not be sized yet, so it resolves against the
@@ -956,6 +988,7 @@ fn grow(comptime Ui: type, frame: *Ui.Frame, flow: FlowChildren(Ui), comptime ax
         }
         if (clamped_any) continue;
 
+        noteHiddenFraction(frame, .of(frame, axis), remaining);
         var shares: Shares = .{ .steps = .of(frame, axis) };
         children = flow;
         while (children.next()) |child| {
@@ -1010,6 +1043,7 @@ fn growFromMin(comptime Ui: type, frame: *Ui.Frame, flow: FlowChildren(Ui), flow
         share = next_bend;
     }
 
+    noteHiddenFraction(frame, .of(frame, axis), free_space);
     var shares: Shares = .{ .steps = .of(frame, axis) };
     var handed_out: f32 = 0;
     var children = flow;
@@ -1017,7 +1051,11 @@ fn growFromMin(comptime Ui: type, frame: *Ui.Frame, flow: FlowChildren(Ui), flow
         const sizing = frame.sizingOf(child, axis);
         if (!sizing.rule.grows() or sizing.amount <= 0) continue;
         const floor = frame.size[child][a];
-        const grown = shares.round(clampSize(growStart(sizing, floor) + share * sizing.amount, floor, sizing.max));
+        const exact = clampSize(growStart(sizing, floor) + share * sizing.amount, floor, sizing.max);
+        noteHiddenFraction(frame, .of(frame, axis), growStart(sizing, floor));
+        noteHiddenFraction(frame, .of(frame, axis), floor);
+        if (exact == sizing.max) noteHiddenFraction(frame, .of(frame, axis), exact);
+        const grown = shares.round(exact);
         handed_out += grown - floor;
         frame.size[child][a] = grown;
     }
@@ -1032,6 +1070,14 @@ inline fn growStart(sizing: style.Sizing, floor: f32) f32 {
 /// a minimum. Returns the size taken.
 fn shrink(comptime Ui: type, frame: *Ui.Frame, flow: FlowChildren(Ui), flow_count: usize, comptime axis: Axis, overflow: f32) f32 {
     const a = @intFromEnum(axis);
+    if (flow_count > 1) {
+        noteHiddenFraction(frame, .of(frame, axis), overflow);
+        var children = flow;
+        while (children.next()) |child| {
+            noteHiddenFraction(frame, .of(frame, axis), frame.size[child][a]);
+            noteHiddenFraction(frame, .of(frame, axis), frame.min_size[child][a]);
+        }
+    }
     var deficit = overflow;
     var rounds: usize = 0;
     const max_rounds = 2 * flow_count + 2;
@@ -1307,6 +1353,8 @@ fn placeLines(comptime Ui: type, ui: *Ui, frame: *Ui.Frame, row: Ui.Index, compt
     const line_start = frame.position[row][0] + padding.left - offset[0];
     const free_height = frame.size[row][1] - frame.content_size[row][1];
     var line_top = frame.position[row][1] + padding.top - offset[1] + steps[1].before(free_height, alignment.y);
+    if (alignment.x != .start) noteHiddenFraction(frame, steps[0], content_width);
+    if (alignment.y != .start) noteHiddenFraction(frame, steps[1], free_height);
     const reversed = placing.may_mirror and frame.flags[row].reversed;
     const reflected_sum = 2 * frame.position[row][0] + frame.size[row][0];
 
@@ -1331,7 +1379,7 @@ fn placeLines(comptime Ui: type, ui: *Ui, frame: *Ui.Frame, row: Ui.Index, compt
             fraction.include(placed, size, placing.grid.stepsPerUnit(frame));
             next_x += size[0] + gap;
         }
-        line_top += line_height + gap;
+        line_top += line_height + frame.line_gaps[row];
     }
     return fraction;
 }
@@ -1372,9 +1420,10 @@ inline fn placeChildren(comptime Ui: type, ui: *Ui, frame: *Ui.Frame, parent: Ui
     const free_along = parent_size[along] - frame.content_size[parent][along];
     var start: Pair = @as(Pair, parent_position) + Pair{ parent_layout.padding.left, parent_layout.padding.top } - @as(Pair, offset);
     const along_alignment = parent_layout.child_alignment.axis(flow_axis);
-    if (placing.grid != .rounded) {
-        start[along] += steps[along].before(free_along, along_alignment);
-    } else if (along_alignment != .start) start[along] += steps[along].beforeRounded(free_along, along_alignment);
+    if (along_alignment != .start) {
+        if (placing.grid != .rounded) noteHiddenFraction(frame, steps[along], free_along);
+        start[along] += if (placing.grid == .rounded) steps[along].beforeRounded(free_along, along_alignment) else steps[along].before(free_along, along_alignment);
+    }
 
     const reversed = placing.may_mirror and frame.flags[parent].reversed;
     const reflected_sum = 2 * parent_position[0] + parent_size[0];
@@ -1386,6 +1435,8 @@ inline fn placeChildren(comptime Ui: type, ui: *Ui, frame: *Ui.Frame, parent: Ui
     const gap = @select(f32, is_along, @as(Pair, @splat(parent_layout.child_gap)), none);
 
     if (placing.grid == .rounded and along_alignment == .center) noteCenteringAlong(Ui, frame, parent, flow_axis, free_along);
+
+    if (placing.grid != .rounded and across_alignment != .start) noteHiddenFraction(frame, steps[across], across_space);
 
     var fraction: Fraction = .{};
     var children = FlowChildren(Ui).init(frame, parent);

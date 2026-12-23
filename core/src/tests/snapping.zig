@@ -324,6 +324,54 @@ test "content centered in a centered group leaves one odd pixel in all" {
     };
 }
 
+test "a wrapping row's gap is whole columns between its children and whole rows between its lines" {
+    var harness: support.Harness = .{};
+    try harness.init();
+    defer harness.deinit();
+    const ui = &harness.ui;
+    const cell: [2]f32 = .{ 8, 16 };
+    const Case = struct { gap: f32, columns: f32, rows: f32 };
+    for ([_]Case{ .{ .gap = 5, .columns = 1, .rows = 0 }, .{ .gap = 8, .columns = 1, .rows = 1 }, .{ .gap = 21, .columns = 3, .rows = 1 } }) |case| {
+        beginAt(ui, .{ 1 / cell[0], 1 / cell[1] }, .{ 0, 0 });
+        ui.open(.{ .id = .of("row"), .layout = .{ .sizing = .{ .width = .fixed(7 * cell[0]) }, .child_gap = case.gap } });
+        ui.wrapChildren();
+        for ([_]zui.Id{ .of("first"), .of("beside"), .of("below") }) |id| ui.box(.{ .id = id, .layout = support.fixedLayout(2 * cell[0], cell[1]) });
+        ui.close();
+        const frame = try endAt(ui);
+        try support.expectRect(frame, .of("beside"), (2 + case.columns) * cell[0], 0, 2 * cell[0], cell[1]);
+        try support.expectRect(frame, .of("below"), 0, (1 + case.rows) * cell[1], 2 * cell[0], cell[1]);
+        try support.expectRect(frame, .of("row"), 0, 0, 7 * cell[0], (2 + case.rows) * cell[1]);
+    }
+}
+
+test "a fraction that rounding a share or a place would hide is rounded as any other, at a whole scale" {
+    var harness: support.Harness = .{};
+    try harness.init();
+    defer harness.deinit();
+    const ui = &harness.ui;
+    const Case = struct { row_width: f32, padding_right: f32, child: zui.Sizing, child_count: u32 = 1, alignment: zui.Alignment = .start, last_child: [2]f32 };
+    for ([_]Case{
+        .{ .row_width = 100, .padding_right = 1.5, .child = .percent(0.9), .last_child = .{ 0, 88 } },
+        .{ .row_width = 100, .padding_right = 1.5, .child = .grow_equal, .child_count = 2, .last_child = .{ 49, 98 } },
+        .{ .row_width = 100, .padding_right = 1.5, .child = .grow, .child_count = 2, .last_child = .{ 49, 98 } },
+        .{ .row_width = 101, .padding_right = 1.25, .child = .fixed(10), .alignment = .end, .last_child = .{ 90, 100 } },
+    }) |case| for ([_]f32{ 1, 2 }) |scale| {
+        beginAt(ui, @splat(scale), .{ 0, 0 });
+        ui.open(.{ .layout = .{
+            .sizing = support.fixedSizing(case.row_width / scale, 20),
+            .padding = .{ .right = case.padding_right / scale },
+            .child_alignment = .{ .x = case.alignment },
+        } });
+        var child = case.child;
+        if (child.rule == .fixed) child = .fixed(child.amount / scale);
+        for (0..case.child_count) |index| ui.box(.{ .id = .indexed("child", index), .layout = .{ .sizing = .{ .width = child, .height = .grow } } });
+        ui.close();
+        const last_child = try pixelsOf(try endAt(ui), .indexed("child", case.child_count - 1), scale);
+        try expectPixels(case.last_child[0], last_child.left);
+        try expectPixels(case.last_child[1], last_child.right);
+    };
+}
+
 test "each axis rounds to its own cells at a terminal's scale" {
     var harness: support.Harness = .{};
     try harness.init();

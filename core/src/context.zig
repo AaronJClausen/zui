@@ -305,7 +305,12 @@ pub const FrameTraits = packed struct(u8) {
     /// The scale is not 1, the viewport is not whole, or the last frame had
     /// fractions.
     expects_fractions: bool = false,
-    unused: u4 = 0,
+    /// An element called `wrapChildren`.
+    wraps_children: bool = false,
+    /// The layout rounded the parts of a length that is not whole device
+    /// steps itself, so boxes on them do not show that it is not.
+    hid_a_fraction: bool = false,
+    unused: u2 = 0,
 };
 
 pub const ElementFlags = packed struct(u32) {
@@ -631,6 +636,10 @@ pub fn Context(comptime config: Config) type {
             /// the layout. Written only for a wrapping row's children in the
             /// flow.
             starts_line: [if (features.flex_wrap) max_elements else 0]bool,
+            /// Between the lines of a wrapping row: its `child_gap`, which
+            /// the layout rounds on the vertical axis here. Written only for
+            /// an element whose flags say `wraps`.
+            line_gaps: [if (features.flex_wrap) max_elements else 0]f32,
             /// Written only for an element whose flags say `grows_hit`.
             hit_sizes: [max_elements][2]f32,
             /// What the element accepts from pointers. Written only for an
@@ -1818,8 +1827,11 @@ pub fn Context(comptime config: Config) type {
             comptime requireFeature(.flex_wrap, "wrapChildren()");
             const frame = self.declaring();
             if (self.dropped_depth > 0) return;
-            const flags = &frame.flags[self.open_stack[self.depth - 1]];
-            flags.wraps = !flags.top_to_bottom;
+            const row = self.open_stack[self.depth - 1];
+            if (frame.flags[row].top_to_bottom) return;
+            frame.flags[row].wraps = true;
+            frame.traits.wraps_children = true;
+            frame.line_gaps[row] = frame.layoutOf(row).child_gap;
         }
 
         /// Puts the element just opened in the width track `track`: every

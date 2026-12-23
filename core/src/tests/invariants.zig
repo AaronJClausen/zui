@@ -8,25 +8,37 @@ const tolerance = 0.01;
 
 const words = [_][]const u8{ "a", "zui", "layout", "immediate", "mode", "x", "frame", "comptime" };
 
+const Variation = struct {
+    direction: zui.ReadingDirection = .left_to_right,
+    overrides_mirroring: bool = true,
+    has_fractions: bool = false,
+    scale: [2]f32 = .{ 1, 1 },
+};
+
 const Generator = struct {
     random: std.Random,
     remaining: u32,
-    overrides_mirroring: bool = true,
+    variation: Variation,
     next_scroll_id: u32 = 0,
     text_buffer: [64]u8 = undefined,
+
+    fn length(self: *Generator, whole: anytype) f32 {
+        const sixteenths: f32 = if (self.variation.has_fractions) @floatFromInt(self.random.uintLessThan(u8, 16)) else 0;
+        return @as(f32, @floatFromInt(whole)) + sixteenths / 16;
+    }
 
     fn sizing(self: *Generator) zui.Sizing {
         return switch (self.random.uintLessThan(u8, 8)) {
             0, 1 => .fit,
             2 => .growWeighted(@floatFromInt(self.random.intRangeAtMost(u8, 1, 3))),
-            3 => .{ .rule = .grow, .amount = 1, .max = @floatFromInt(self.random.intRangeAtMost(u16, 10, 300)) },
-            4 => .fixed(@floatFromInt(self.random.intRangeAtMost(u16, 0, 250))),
+            3 => .{ .rule = .grow, .amount = 1, .max = self.length(self.random.intRangeAtMost(u16, 10, 300)) },
+            4 => .fixed(self.length(self.random.intRangeAtMost(u16, 0, 250))),
             5 => .grow_equal,
             6 => .{
                 .rule = .grow_from_min,
                 .amount = @floatFromInt(self.random.uintAtMost(u8, 3)),
-                .min = @floatFromInt(self.random.uintAtMost(u8, 40)),
-                .max = if (self.random.boolean()) std.math.inf(f32) else @floatFromInt(self.random.intRangeAtMost(u16, 40, 300)),
+                .min = self.length(self.random.uintAtMost(u8, 40)),
+                .max = if (self.random.boolean()) std.math.inf(f32) else self.length(self.random.intRangeAtMost(u16, 41, 300)),
             },
             else => .percent(@as(f32, @floatFromInt(self.random.intRangeAtMost(u8, 0, 100))) / 100),
         };
@@ -36,13 +48,13 @@ const Generator = struct {
         return .{
             .direction = self.random.enumValue(zui.Direction),
             .sizing = .{ .width = self.sizing(), .height = self.sizing() },
-            .padding = .all(@floatFromInt(self.random.uintLessThan(u8, 12))),
-            .child_gap = @floatFromInt(self.random.uintLessThan(u8, 9)),
+            .padding = .all(self.length(self.random.uintLessThan(u8, 12))),
+            .child_gap = self.length(self.random.uintLessThan(u8, 9)),
             .child_alignment = .{
                 .x = self.random.enumValue(zui.Alignment),
                 .y = self.random.enumValue(zui.Alignment),
             },
-            .mirrored = if (self.overrides_mirroring and self.random.uintLessThan(u8, 8) == 0) self.random.enumValue(zui.Mirrored) else .inherit,
+            .mirrored = if (self.variation.overrides_mirroring and self.random.uintLessThan(u8, 8) == 0) self.random.enumValue(zui.Mirrored) else .inherit,
         };
     }
 
@@ -110,15 +122,15 @@ const Generator = struct {
 };
 
 fn buildRandomFrame(ui: *Ui, seed: u64, element_budget: u32) void {
-    buildRandomFrameIn(ui, seed, element_budget, .left_to_right, true);
+    buildRandomFrameIn(ui, seed, element_budget, .{});
 }
 
-fn buildRandomFrameIn(ui: *Ui, seed: u64, element_budget: u32, direction: zui.ReadingDirection, overrides_mirroring: bool) void {
+fn buildRandomFrameIn(ui: *Ui, seed: u64, element_budget: u32, variation: Variation) void {
     var prng: std.Random.DefaultPrng = .init(seed);
-    var generator: Generator = .{ .random = prng.random(), .remaining = element_budget, .overrides_mirroring = overrides_mirroring };
-    const environment = [_]zui.Event{.{ .environment = .{ .direction = direction } }};
+    var generator: Generator = .{ .random = prng.random(), .remaining = element_budget, .variation = variation };
+    const environment = [_]zui.Event{.{ .environment = .{ .direction = variation.direction } }};
     ui.beginFrame(&.{
-        .params = .{ .now = .zero, .viewport = .{ @floatFromInt(generator.random.intRangeAtMost(u16, 1, 1200)), @floatFromInt(generator.random.intRangeAtMost(u16, 1, 900)) } },
+        .params = .{ .now = .zero, .viewport = .{ @floatFromInt(generator.random.intRangeAtMost(u16, 1, 1200)), @floatFromInt(generator.random.intRangeAtMost(u16, 1, 900)) }, .scale = variation.scale },
         .events = &environment,
     });
     generator.children(ui, 1);
@@ -135,6 +147,47 @@ test "random trees satisfy the layout invariants" {
         buildRandomFrame(&harness.ui, seed, @intCast(seed % 200 + 1));
         harness.ui.release(harness.ui.endFrame());
     }
+}
+
+test "random trees of fractional lengths satisfy the layout invariants at every scale" {
+    var harness: support.Harness = .{};
+    try harness.init();
+    defer harness.deinit();
+
+    const cell: [2]f32 = .{ 1.0 / 8.0, 1.0 / 16.0 };
+    for ([_][2]f32{ .{ 1, 1 }, .{ 2, 2 }, .{ 3, 3 }, .{ 1.25, 1.25 }, .{ 1.5, 1.5 }, .{ 1.25, 2 }, cell }) |scale| {
+        for (0..3000) |seed| {
+            buildRandomFrameIn(&harness.ui, seed, @intCast(seed % 40 + 1), .{ .has_fractions = true, .scale = scale });
+            harness.ui.release(harness.ui.endFrame());
+        }
+    }
+}
+
+test "a child that cannot shrink below a fraction and a row wrapped at a terminal's scale fit their parents" {
+    var harness: support.Harness = .{};
+    try harness.init();
+    defer harness.deinit();
+    const ui = &harness.ui;
+
+    for ([_][2]f32{ .{ 1, 1 }, .{ 2, 2 } }) |scale| {
+        ui.beginFrame(&.{ .params = .{ .now = .zero, .viewport = .{ 800, 600 }, .scale = scale } });
+        ui.open(.{ .layout = .{ .sizing = .{ .width = .fixed(46), .height = .fixed(20) } } });
+        ui.box(.{ .layout = .{ .sizing = .{ .width = .fixed(44), .height = .fixed(20) } } });
+        ui.box(.{ .layout = .{ .sizing = .{ .width = .fitPreferring(32.5) }, .padding = .all(1.875) } });
+        ui.close();
+        ui.release(ui.endFrame());
+    }
+
+    const cell: [2]f32 = .{ 8, 16 };
+    ui.beginFrame(&.{ .params = .{ .now = .zero, .viewport = .{ 800, 600 }, .scale = .{ 1 / cell[0], 1 / cell[1] } } });
+    ui.open(.{ .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .fixed(80), .height = .fixed(13 * cell[1]) } } });
+    ui.box(.{ .layout = .{ .sizing = .{ .width = .grow, .height = .fixed(cell[1]) } } });
+    ui.open(.{ .id = .of("lines"), .scroll = .{ .vertical = true }, .layout = .{ .sizing = .grow_both, .child_gap = cell[1] / 2 } });
+    ui.wrapChildren();
+    for (0..2) |_| ui.box(.{ .layout = .{ .sizing = .{ .width = .fixed(64), .height = .fixed(cell[1]) } } });
+    ui.close();
+    ui.close();
+    ui.release(ui.endFrame());
 }
 
 const UnsweptUi = zui.Context(.{
@@ -173,13 +226,13 @@ test "a random tree in a right-to-left environment is the left-to-right one refl
 
     var unmirrored: [Ui.max_elements]zui.Rect = undefined;
     for (0..500) |seed| {
-        buildRandomFrameIn(&harness.ui, seed, @intCast(seed % 200 + 1), .left_to_right, false);
+        buildRandomFrameIn(&harness.ui, seed, @intCast(seed % 200 + 1), .{ .overrides_mirroring = false });
         const plain = harness.ui.endFrame();
         for (unmirrored[0..plain.element_count], 0..) |*rect, index| rect.* = rectAt(plain, index);
         const element_count = plain.element_count;
         harness.ui.release(plain);
 
-        buildRandomFrameIn(&harness.ui, seed, @intCast(seed % 200 + 1), .right_to_left, false);
+        buildRandomFrameIn(&harness.ui, seed, @intCast(seed % 200 + 1), .{ .direction = .right_to_left, .overrides_mirroring = false });
         const mirrored = harness.ui.endFrame();
         defer harness.ui.release(mirrored);
         try std.testing.expectEqual(element_count, mirrored.element_count);
