@@ -39,37 +39,51 @@ marks as a scene, as well as or instead of to the theme's colors.
   frame can carry it and `zui_design` re-exporting it. The application
   sets it each frame, and the frame carries it, so the wire, the web
   host and an agent's picture see what the user sees.
+
 - **What a scene declares.** An element declaring
   `.color_filter = .exempt`, such as a game's 3D view, a video or a
   photograph being edited, is left as drawn under `all_but_exempt`. Its
   shape and clip are emitted as an exempt region, and the pass blends
   filtered and unfiltered by that region's coverage, so its edge is as
   smooth as any shape's.
+
 - **One pass, at the end.** `zui_draw` adds the pass after the frame is
   composited: decode, the matrix, encode, per pixel, in the reference
   and in each backend, the SDR target gaining a pass only while a filter
   is on. The terminal applies the matrix to each cell's colors; the page
   draws the same pass in WebGL 2.
+
 - **Strength.** The matrices are interpolated by severity, 0 to 1, since
   most color vision differences are partial.
+
 - **What it cannot reach is reported,** once, in `Diagnostics`: a
   system-composited layer, which `28-embed` marks as such.
+
 - **Pictures for checks.** Read-back, `zui_testing`'s comparisons and
   the approved images take the frame before the filter, so a test does
   not depend on a user's choice.
+
 - **The switches are needs** (SPEC.md §18.3, §18.10, written by
   `11-polish:64-appearance-in-spec`): `Choices` and `Preferences` gain
   `adjust_theme_colors`, `color_filter` (`zui.ColorFilter.Scope`) and
   `color_filter_strength`, the user's alone, and `zui_design.settings`
   describes each, an on-off, a choice among few and a range, so
   `zui_appearance` draws them and no application writes their rows.
+
 - **The tour.** Settings gains, under "Color adjustments", "Theme
   colors" (a switch), "Whole display" (Off, Everything, Everything but
   scenes) and "Strength", from `zui_appearance`'s panel of the needs
   (`11-polish:68-tour-on-settings`), not rows the tour writes; one of
   its pages marks an element exempt, so the third choice shows.
+
 - **Measured.** The pass's GPU time at 4K on this machine; `counts` and
   `bench-compare` with the filter off, which must show no change.
+
+- **Beside `11-polish:110-adjust-every-color`,** which makes the theme's
+  adaptation reach every resolved color and not the statuses alone: with
+  `adjust_theme_colors` on, the filter must not correct again what the
+  theme already moved, and open decision 15 says which of the two is the
+  default.
 
 **To settle.** The daltonization: planned, the error between a color and
 its simulation at the chosen severity moved onto the channels left

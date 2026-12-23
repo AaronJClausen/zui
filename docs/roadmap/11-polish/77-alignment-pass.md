@@ -28,6 +28,9 @@ that has one clean answer falls short of it, and fixes it.
   already walks a component's axes, `spacing`, `text_scale` and
   `direction` among them, for the review; the audit (`11-polish`'s
   design system) checks contrast and targets, not alignment.
+- The captain's delay report puts a date at the top of its row beside a
+  taller time input (`16-defects:108-date-beside-time`); the check would
+  have found it, and finds others like it.
 
 **Plan.**
 

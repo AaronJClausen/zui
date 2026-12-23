@@ -29,6 +29,10 @@ the same either way.
   terminal
 - [ ] focus, dismissal and semantics behave the same in both
 
+**Beside it.** `16-defects:99-first-frame-placement` builds the part of
+`adjust` that needs no window system, choosing a side and sliding inside
+the viewport in the layout; this item's popups fall back to it.
+
 **Waits for** `21-windowing:01-window-operations`,
 `19-present:03-hosts-keep-time`.
 

@@ -52,7 +52,10 @@ the design module, the scene builder and the themes:
   circle; a chamfer's cut in proportion and held on small parts; a
   padded container clear of its children without nesting; shapes that
   differ between a part and its parent; and, from the owner's look, a
-  corner's size changing with the text it holds, which it should not.
+  corner's size changing with the text it holds, which it should not;
+  and a parent's corner changing as its child is hovered, which
+  `16-defects:98-steady-corners` mends in the interim rules and this
+  item's rules keep mended.
 - The interim rules of 91, 92 and 95 stay in the code until this item
   replaces them; SPEC.md §18.7 says so.
 
