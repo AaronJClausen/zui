@@ -83,3 +83,4 @@ slices it then.
 | `16-defects:43-small-packages-time` The small packages' CI job fits its ten minutes cold | waiting on CI: the first run of a UTC day, whose cold cache must leave `themes: tests and checks` and the small packages' job under 10 minutes |
 | `16-defects:89-menu-check-marks` A checkable menu item shows a check the size of its text | built; the owner's look waits on `11-polish:96-icon-font-everywhere` |
 | `16-defects:93-systemic-snapping` One snapping rule, so designed alignment survives to the pixel | in progress: a sweep finds and counts what is drawn a pixel off, by cause; the rule in the layout is next |
+| `16-defects:98-unchecked-in-audit` A color marked unchecked is listed, not failed | not started |
