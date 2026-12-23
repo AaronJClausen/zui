@@ -484,6 +484,16 @@ loop to escape. So far it:
   early does not raise SIGPIPE. The compositor names the selection only
   to the window with keyboard focus; until it names another, a read
   answers the last text written;
+- reads a time zone through
+  `Host.zuiTimeZones.read(host, request, name, sink)`, by its IANA name
+  or, given `""`, the system's: the zone's TZif file from
+  `/usr/share/zoneinfo` or `TZDIR`, up to 8 KiB, and its place from
+  `zone1970.tab` or `zone.tab` (none for an old name that is a link).
+  The system's zone is `TZ` where it names one, else `/etc/localtime`,
+  its name from the link's target and empty for a copied file. Up to
+  four zones are read at once, off the UI thread. A name that could
+  leave the directory is `error.InvalidTimeZone`, and one the database
+  lacks is answered `.failed = .unavailable`;
 - watches up to four directories, each with its subdirectories, through
   `Host.zuiFileWatch.watch(host, directory, sink)`: one inotify
   descriptor, read in the host's wait, with a watch for each directory,

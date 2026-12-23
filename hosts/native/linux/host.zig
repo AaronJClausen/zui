@@ -69,6 +69,7 @@ pub const Host = struct {
     pub const zuiOpenUrl = session_services.OpenUrl(Host);
     pub const zuiNotifications = session_services.Notifications(Host);
     pub const zuiFileDialogs = session_services.FileDialogs(Host);
+    pub const zuiTimeZones = session_services.TimeZones(Host);
 
     /// Wins over `ZUI_HOST_BACKEND`. `init` reads each field above `backend`.
     forced_backend: ?Backend = null,
@@ -286,6 +287,7 @@ test {
     _ = text_input;
     _ = ibus;
     _ = file_watch;
+    _ = @import("time_zones.zig");
     _ = services;
     _ = chrome;
     _ = x11_chrome;

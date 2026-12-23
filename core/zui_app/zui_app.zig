@@ -320,7 +320,7 @@ pub const Submission = union(enum) {
     };
 };
 
-pub const Service = enum { clipboard, notifications, file_dialogs, open_url, menus, file_watch };
+pub const Service = enum { clipboard, notifications, file_dialogs, open_url, menus, file_watch, time_zones };
 pub const Services = std.EnumSet(Service);
 
 /// The host's services, each behind a comptime guard; call them between frames, never from `zuiDeclare`.
@@ -345,6 +345,7 @@ pub fn ServicesOf(comptime Host: type) type {
         pub const has_menus = @hasDecl(Host, "zuiMenus");
         pub const has_menu_bar = if (has_menus) @hasDecl(Host.zuiMenus, "setBar") else false;
         pub const has_file_watch = @hasDecl(Host, "zuiFileWatch");
+        pub const has_time_zones = @hasDecl(Host, "zuiTimeZones");
 
         pub const clipboard = serviceOrGuardError(Host, .clipboard);
         pub const notifications = serviceOrGuardError(Host, .notifications);
@@ -352,6 +353,7 @@ pub fn ServicesOf(comptime Host: type) type {
         pub const open_url = serviceOrGuardError(Host, .open_url);
         pub const menus = serviceOrGuardError(Host, .menus);
         pub const file_watch = serviceOrGuardError(Host, .file_watch);
+        pub const time_zones = serviceOrGuardError(Host, .time_zones);
     };
 }
 
@@ -370,6 +372,7 @@ fn serviceDeclaration(service: Service) []const u8 {
         .open_url => "zuiOpenUrl",
         .menus => "zuiMenus",
         .file_watch => "zuiFileWatch",
+        .time_zones => "zuiTimeZones",
     };
 }
 
@@ -1321,6 +1324,7 @@ pub fn Session(comptime App: type) type {
                 .open_url => |url| if (services.has_open_url) try services.open_url.open(host, url) else return .no_service,
                 .show_popup_menu => |menu| if (services.has_menus) try services.menus.popup(host, window, request, menu.items, menu.position, sink) else return .no_service,
                 .set_menu_bar => |items| if (services.has_menu_bar) try services.menus.setBar(host, window, request, items, sink) else return .no_service,
+                .read_time_zone => |name| if (services.has_time_zones) try services.time_zones.read(host, request, name, sink) else return .no_service,
             }
             return .called;
         }

@@ -110,6 +110,27 @@ test "a service call that does not fit the text bytes is left out whole, and a l
     try testing.expectError(error.CapacityExceeded, frame.diagnostics.check());
 }
 
+test "a reply keeps a time zone whole, with its place where the host has one, or leaves it out and counts it" {
+    const Reply = zui.ServiceReply(32);
+    const zone: zui.TimeZoneAnswer = .{ .name = "Asia/Tokyo", .coordinates = .{ 35.65, 139.74 }, .tzif = "TZif\x002\x00" };
+    const kept: Reply = .of(&.{ .request = .of("zone"), .outcome = .{ .time_zone = zone } });
+    try testing.expectEqualDeep(zone, kept.timeZone().?);
+    try testing.expectEqual(0, kept.left_out_bytes);
+
+    const placeless: zui.TimeZoneAnswer = .{ .name = "", .tzif = "TZif" };
+    try testing.expectEqualDeep(placeless, Reply.of(&.{ .request = .of("zone"), .outcome = .{ .time_zone = placeless } }).timeZone().?);
+
+    const left_out: Reply = .of(&.{ .request = .of("zone"), .outcome = .{ .time_zone = .{ .name = "Asia/Tokyo", .tzif = "TZif" ** 4 } } });
+    try testing.expectEqual(null, left_out.timeZone());
+    try testing.expectEqual(8 + 10 + 1 + 16, left_out.left_out_bytes);
+    try testing.expectEqual(null, Reply.of(&.{ .request = .of("zone"), .outcome = .canceled }).timeZone());
+}
+
+test "a time zone's name is parts of letters, digits, _, - and + between slashes, and never leaves its directory" {
+    for ([_][]const u8{ "UTC", "Europe/Paris", "America/Argentina/Buenos_Aires", "Etc/GMT+5", "America/Port-au-Prince" }) |name| try testing.expect(zui.isTimeZoneName(name));
+    for ([_][]const u8{ "", "/etc/passwd", "../passwd", "Europe/../../passwd", "Europe//Paris", "Europe/", ".", "Europe/Par is", "Europe\\Paris", "Europe/Paris\x00", "a" ** 65 }) |name| try testing.expect(!zui.isTimeZoneName(name));
+}
+
 test "service calls past max_service_calls are left out and counted" {
     var ui: TightUi = try .init(testing.allocator, testing.io);
     defer ui.deinit(testing.allocator);

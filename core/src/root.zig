@@ -149,6 +149,9 @@ pub const FileFilter = services.FileFilter;
 pub const MenuItemId = services.MenuItemId;
 pub const MenuItem = services.MenuItem;
 pub const isOpenableUrl = services.isOpenableUrl;
+pub const TimeZoneAnswer = services.TimeZoneAnswer;
+pub const isTimeZoneName = services.isTimeZoneName;
+pub const longest_time_zone_name = services.longest_time_zone_name;
 
 /// Fails to compile, naming the declaration, unless `Host` implements the
 /// host contract.

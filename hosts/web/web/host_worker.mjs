@@ -131,6 +131,7 @@ function hostImports() {
     },
     zuiWebHostWriteClipboard: (text, length) => parent.post({ type: "clipboardWrite", text: stringAt(text, length) }),
     zuiWebHostReadClipboard: (id) => parent.post({ type: "clipboardRead", id }),
+    zuiWebHostReadTimeZone: (id, name, length) => parent.post({ type: "timeZoneRead", id, name: stringAt(name, length) }),
     zuiWebHostOpenUrl: (url, length) => parent.post({ type: "openUrl", url: stringAt(url, length) }),
     zuiWebHostWatchAnimationFrame: watchAnimationFrame,
   };

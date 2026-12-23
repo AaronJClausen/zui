@@ -413,7 +413,13 @@ is not UTF-8, and reads through `readText`, one read at a time (another
 is `Busy`): the page answers with a sink call, the text or the failure
 (`denied` when the browser refuses, `unavailable` otherwise), and the
 host publishes it into the read's sink, with what did not fit its 64 KiB
-counted as left out. `zuiOpenUrl` refuses what `zui.isOpenableUrl`
+counted as left out. `zuiTimeZones.read` answers with a TZif file the
+page builds from `Intl.DateTimeFormat`, which gives a zone's offset at
+an instant and no rules: the changes from ten years before now to twenty
+after, each to the second. The offset after the last of them holds from
+then on, an offset held for less than two weeks can be missed, and there
+are no coordinates. A zone takes about 5 ms of the page's thread, and up
+to four are read at once. `zuiOpenUrl` refuses what `zui.isOpenableUrl`
 refuses and hands the rest to the page, which opens it in a new tab
 (`window.open(url, "_blank", "noopener")`). `test-input` gives the field
 sessions and checks what it holds, that a key typed into it and an IME's

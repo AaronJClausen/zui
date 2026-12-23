@@ -494,6 +494,16 @@ await waitUntil(async () => (await pasted()) !== "", "the host did not answer th
 const pastedText = await pasted();
 if (pastedText !== copiedByThePage) await fail(`the clipboard read answered ${JSON.stringify(pastedText)}, not what the page copied, ${JSON.stringify(copiedByThePage)}`);
 
+const parisChanges = await evaluate(`import(new URL("./host_page.mjs", location.href)).then(({ timeZoneFile }) => {
+  const view = new DataView(timeZoneFile("Europe/Paris", Date.UTC(2026, 0, 1)).file.buffer);
+  const secondHeader = 44 + 7;
+  const count = view.getUint32(secondHeader + 32);
+  return Array.from({ length: count }, (_, index) => new Date(Number(view.getBigInt64(secondHeader + 44 + index * 8)) * 1000).toISOString());
+})`);
+for (const change of ["2026-03-29T01:00:00.000Z", "2026-10-25T01:00:00.000Z"]) {
+  if (!parisChanges.includes(change)) await fail(`the page's file for Europe/Paris lacks the change of ${change}: ${parisChanges.join(", ")}`);
+}
+
 const failed = await failures();
 if (failed.length > 0) await fail(`the page failed: ${failed.join("\n")}`);
 

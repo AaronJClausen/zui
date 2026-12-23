@@ -1816,6 +1816,13 @@ const ServicesHost = struct {
         pub fn setBar(_: *ServicesHost, _: zui.WindowId, _: zui.ServiceRequest, _: []const zui.MenuItem, _: zui.ServiceSink) zui.ServiceError!void {}
     };
 
+    pub const zuiTimeZones = struct {
+        pub fn read(host: *ServicesHost, request: zui.ServiceRequest, name: []const u8, sink: zui.ServiceSink) zui.ServiceError!void {
+            if (name.len > 0 and !zui.isTimeZoneName(name)) return error.InvalidTimeZone;
+            host.answer(sink, .{ .request = request, .outcome = .{ .time_zone = .{ .name = name, .coordinates = .{ 48.8, 2.3 }, .tzif = "" } } });
+        }
+    };
+
     fn answer(self: *ServicesHost, sink: zui.ServiceSink, answered: zui.ServiceAnswer) void {
         self.zuiWaker().wakeIf(sink.publish(&answered));
     }
@@ -1835,10 +1842,11 @@ export fn zuiCheckServices(text_len: usize) usize {
     ServicesHost.zuiOpenUrl.open(&host, "https://ziglang.org/") catch return 0;
     const items = [_]zui.MenuItem{ .{ .id = @enumFromInt(1), .label = "Cut", .shortcut = .{ .key = .x, .modifiers = .{ .control = true } } }, .separator, .{ .label = "More", .submenu = &.{.{ .id = @enumFromInt(2), .label = "Wrap", .checked = true }} } };
     ServicesHost.zuiMenus.popup(&host, .main, .of("edit"), &items, .{ 10, 20 }, sink) catch return 0;
+    ServicesHost.zuiTimeZones.read(&host, .of("zone"), "UTC", sink) catch return 0;
     service_replies.zuiSwap();
     var replies = service_replies.zuiView().items();
     var total: usize = host.opened;
-    while (replies.next()) |reply| total += reply.len + @intFromEnum(reply.kind) + @intFromEnum(reply.menu_item) + reply.left_out_bytes;
+    while (replies.next()) |reply| total += if (reply.timeZone()) |zone| zone.name.len + zone.tzif.len else reply.len + @intFromEnum(reply.kind) + @intFromEnum(reply.menu_item) + reply.left_out_bytes;
     return total;
 }
 
@@ -1861,6 +1869,7 @@ const ServiceCallsApp = struct {
             .{ .open_url = "https://ziglang.org/" },
             .{ .show_popup_menu = .{ .items = &items, .position = .{ 10, 20 } } },
             .{ .set_menu_bar = &items },
+            .{ .read_time_zone = "" },
         };
         for (calls) |service_call| app.last_request = ui.call(service_call, .replies);
     }

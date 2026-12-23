@@ -58,6 +58,7 @@ pub const WaylandHost = struct {
     pub const zuiOpenUrl = session_services.OpenUrl(Host);
     pub const zuiNotifications = session_services.Notifications(Host);
     pub const zuiFileDialogs = session_services.FileDialogs(Host);
+    pub const zuiTimeZones = session_services.TimeZones(Host);
 
     io: std.Io,
     forced_scale: ?f32 = null,

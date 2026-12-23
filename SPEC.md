@@ -1211,6 +1211,7 @@ pub const ServiceCall = union(enum) {
     open_url: []const u8,
     show_popup_menu: PopupMenu,           // .{ .items, .position }
     set_menu_bar: []const MenuItem,       // empty removes it
+    read_time_zone: []const u8,           // an IANA name; empty for the system's own zone
 };
 /// A call as its frame holds it.
 pub const RecordedServiceCall = struct {
@@ -4728,6 +4729,7 @@ const Win32Host = struct {
     pub const zuiOpenUrl = struct { ... };         // open(host, url)
     pub const zuiMenus = struct { ... };           // popup(host, window, request, items, position, sink); setBar, optional
     pub const zuiFileWatch = struct { ... };       // watch(host, directory, sink): file changes into a source
+    pub const zuiTimeZones = struct { ... };       // read(host, request, name, sink): a zone's rules from the system's database
     pub const zuiStorage = struct { ... };         // read, write, remove: named bytes kept between runs (planned: stage 30)
     pub const zuiActivity = struct { ... };        // show(host, window, request, text, items, sink); clear: an agent at work (planned: stage 30)
     pub const zuiStatsRings = struct { ... };      // publish, withdraw, find, attach, isPublished, detach: statistics' shared memory (planned: stage 32)
@@ -4742,24 +4744,27 @@ pub const ServiceAnswer = struct {
     request: ServiceRequest,
     window: WindowId = .main,
     outcome: union(enum) { clipboard_text: []const u8, files_chosen: []const u8, menu_item_chosen: MenuItemId,
-                           notification_activated, notification_dismissed, canceled, failed: ServiceFailure },
+                           notification_activated, notification_dismissed, time_zone: TimeZoneAnswer, canceled, failed: ServiceFailure },
     left_out_bytes: u32 = 0,        // what the host itself could not hold
 };
+/// A TZif file (RFC 9636), and the latitude and longitude of the zone's representative place where the host has one.
+pub const TimeZoneAnswer = struct { name: []const u8, coordinates: ?[2]f32 = null, tzif: []const u8 };
 /// Where a host publishes answers, as `FileChangeSink` is a pointer and a function.
 pub const ServiceSink = struct {
     context: *anyopaque,
     publishFn: *const fn (*anyopaque, *const ServiceAnswer) Wake,
     pub fn of(source: anytype) ServiceSink   // any source whose publish takes a ServiceReply(n)
 };
-/// The answer as plain data, `n` bytes of text or paths inline: text cut at a character, paths whole, the rest counted.
-pub fn ServiceReply(comptime n: u32) type   // .request, .window, .kind, .menu_item, .failure, .left_out_bytes; text(), paths()
-pub const ServiceError = error{ Busy, TooLarge, InvalidUtf8, InvalidUrl, Unavailable };
+/// The answer as plain data, `n` bytes of text, paths or a time zone inline: text cut at a character, paths and a zone whole, the rest counted.
+pub fn ServiceReply(comptime n: u32) type   // .request, .window, .kind, .menu_item, .failure, .left_out_bytes; text(), paths(), timeZone()
+pub const ServiceError = error{ Busy, TooLarge, InvalidUtf8, InvalidUrl, InvalidTimeZone, Unavailable };
 pub const ServiceFailure = enum(u8) { unavailable, denied };
 pub const Notification = struct { title: []const u8, body: []const u8 = "" };
 pub const FileDialog = struct { kind: Kind = .open_file, title, directory, file_name: []const u8 = "", filters: []const FileFilter = &.{} };   // open_file, open_files, save_file, choose_folder
 pub const FileFilter = struct { name: []const u8, extensions: []const []const u8 };   // .{ .name = "Themes", .extensions = &.{"zon"} }
 pub const MenuItem = struct { id: MenuItemId, label: []const u8 = "", submenu: []const MenuItem = &.{}, enabled: bool = true, checked: ?bool = null, shortcut: ?Chord = null };   // MenuItem.separator
 pub fn isOpenableUrl(url: []const u8) bool   // a scheme of two letters or more, and not `file:`
+pub fn isTimeZoneName(name: []const u8) bool   // "Europe/Paris": letters, digits, _, - and + between slashes, 64 bytes at most
 ```
 
 `checkHost` checks each function's type exactly:
@@ -4774,6 +4779,7 @@ pub fn isOpenableUrl(url: []const u8) bool   // a scheme of two letters or more,
 | `zuiMenus` | `popup` | `fn (*Host, zui.WindowId, zui.ServiceRequest, []const zui.MenuItem, [2]f32, zui.ServiceSink) zui.ServiceError!void` |
 | | `setBar`, optional | `fn (*Host, zui.WindowId, zui.ServiceRequest, []const zui.MenuItem, zui.ServiceSink) zui.ServiceError!void` |
 | `zuiFileWatch` | `watch` | `fn (*Host, []const u8, zui.FileChangeSink) zui.FileWatchError!void` |
+| `zuiTimeZones` | `read` | `fn (*Host, zui.ServiceRequest, []const u8, zui.ServiceSink) zui.ServiceError!void` |
 | `zuiStorage` *(planned: `30-assist:06-retention`)* | `read` | `fn (*Host, zui.ServiceRequest, []const u8, []u8, zui.ServiceSink) zui.ServiceError!void` |
 | | `write` | `fn (*Host, zui.ServiceRequest, []const u8, []const u8, zui.ServiceSink) zui.ServiceError!void` |
 | | `remove` | `fn (*Host, zui.ServiceRequest, []const u8, zui.ServiceSink) zui.ServiceError!void` |
@@ -5110,6 +5116,21 @@ pub fn checkHostAndRenderer(comptime Host: type, comptime Renderer: type) void  
 - **Text the system cannot show whole,** such as a notification's title
   past its length, is cut at a character, as a label is.
 
+- **Time zones** come from the system's own database; zui bundles none.
+  `zuiTimeZones.read` takes an IANA name, or `""` for the system's zone,
+  and answers with the zone's TZif file, which
+  `zui_widgets_data.TimeZone.fromTzif` reads (§19.2.1), and with the
+  coordinates of the zone's representative place where the database has
+  them. A `ServiceReply` keeps the zone whole or leaves it out; 4 KiB
+  hold any zone of the IANA database. A name `zui.isTimeZoneName`
+  refuses is `error.InvalidTimeZone`, so none leaves the database's
+  directory, and a zone the system lacks is answered `failed` with
+  `unavailable`. Linux reads `/usr/share/zoneinfo`, or `TZDIR`, off the
+  UI thread. A browser gives offsets and no rules, so the web host's
+  file has the changes from ten years before now to twenty after, and
+  the last offset holds from then on. Windows does not have the service
+  yet.
+
 - **Watching files** is the service that is a source:
   `zuiFileWatch.watch(host, directory, sink)` watches a directory and
   its subdirectories until the host's `deinit`, and publishes each
@@ -5280,10 +5301,10 @@ inspector lists them, so none is silent to a developer who looks.
 
 The guards are `zui_app.ServicesOf(Host)`'s `has_clipboard`,
 `has_notifications`, `has_file_dialogs`, `has_open_url`, `has_menus`,
-`has_menu_bar`, `has_file_watch` and *(planned: stage 32)*
-`has_stats_rings`, each known at compile time, so a call inside one is
-not compiled for a host without the service; a call outside its guard on
-such a host fails naming the guard:
+`has_menu_bar`, `has_file_watch`, `has_time_zones` and *(planned: stage
+32)* `has_stats_rings`, each known at compile time, so a call inside one
+is not compiled for a host without the service; a call outside its guard
+on such a host fails naming the guard:
 `` "zui_app: zui_terminal.Host has no `zuiNotifications`; guard the call with `if (zui_app.ServicesOf(zui_terminal.Host).has_notifications)`" ``.
 `zui_app.Windows(App).has_many_windows` guards opening a window:
 `"zui_app: zui_terminal.Host opens one window (its zui_capabilities.windows is .one), so demo.App cannot open another"`.

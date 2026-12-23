@@ -908,7 +908,7 @@ test "the start reports the host's capabilities, where frames are drawn, and eve
 
     const described = try std.fmt.allocPrint(testing.allocator, "{f}", .{Notices.first(.started)});
     defer testing.allocator.free(described);
-    try testing.expect(std.mem.endsWith(u8, described, "; one window; no system material, so the root draws its own background; submitting on the UI thread, since the renderer does not declare zui_render_thread; output: sdr; lowered: gradient, backdrop_blur, transform, material; no host notifications, file_dialogs, open_url, menus, file_watch"));
+    try testing.expect(std.mem.endsWith(u8, described, "; one window; no system material, so the root draws its own background; submitting on the UI thread, since the renderer does not declare zui_render_thread; output: sdr; lowered: gradient, backdrop_blur, transform, material; no host notifications, file_dialogs, open_url, menus, file_watch, time_zones"));
 }
 
 const HdrRenderer = struct {
@@ -1534,7 +1534,7 @@ const LastReply = struct {
 test "ServicesOf guards each service the host has, and reaches it" {
     const Services = zui_app.ServicesOf(TestHost);
     try testing.expect(Services.has_clipboard and !Services.has_notifications and !Services.has_file_dialogs);
-    try testing.expect(!Services.has_open_url and !Services.has_menus and !Services.has_menu_bar and !Services.has_file_watch);
+    try testing.expect(!Services.has_open_url and !Services.has_menus and !Services.has_menu_bar and !Services.has_file_watch and !Services.has_time_zones);
 
     var host: TestHost = undefined;
     try host.init(testing.io, .{});
@@ -1580,6 +1580,14 @@ const ServiceCallsHost = struct {
             if (host.shown_count == host.shown.len) return error.Busy;
             host.shown[host.shown_count] = .{ .request = request, .sink = sink };
             host.shown_count += 1;
+        }
+    };
+
+    pub const zuiTimeZones = struct {
+        pub fn read(host: *Self, request: zui.ServiceRequest, name: []const u8, sink: zui.ServiceSink) zui.ServiceError!void {
+            host.log(.read_time_zone);
+            if (name.len > 0 and !zui.isTimeZoneName(name)) return error.InvalidTimeZone;
+            host.zuiWaker().wakeIf(sink.publish(&.{ .request = request, .outcome = .{ .time_zone = .{ .name = name, .tzif = "TZif" } } }));
         }
     };
 
@@ -1802,6 +1810,21 @@ test "two calls of one kind in flight get their own answers, and a replay gets t
         try testing.expectEqual(.notification_activated, replayed_answer.kind);
     }
     try testing.expectEqual(2, session.host.call_count);
+}
+
+test "a time zone read from declaration is answered into its source, and a name that is no zone's is refused" {
+    Notices.clear();
+    const calls = [_]zui.ServiceCall{ .{ .read_time_zone = "Asia/Tokyo" }, .{ .read_time_zone = "../etc/passwd" } };
+    var session: zui_app.Session(AskingApp(&calls, 4)) = undefined;
+    try session.start(.{ .gpa = testing.allocator, .io = testing.io }, .{ .notify = Notices.record });
+    defer session.stop();
+    try testing.expectEqual(3, try runToClose(&session));
+
+    try testing.expectEqual(2, session.app.answer_count);
+    for (session.app.requests, session.app.answers) |request, answer| try testing.expectEqual(request, answer.request);
+    try testing.expectEqualStrings("Asia/Tokyo", session.app.answers[0].timeZone().?.name);
+    try testing.expectEqual(.failed, session.app.answers[1].kind);
+    try testing.expectEqual(error.InvalidTimeZone, Notices.first(.service_call_refused).service_call_refused.refusal.?);
 }
 
 test "an answer a full source refuses is reported, naming the source" {

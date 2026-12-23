@@ -19,6 +19,7 @@ pub const BrowserPlatform = struct {
     extern "zui_web_host" fn zuiWebHostShowTextInput(json: [*]const u8, length: usize) void;
     extern "zui_web_host" fn zuiWebHostWriteClipboard(text: [*]const u8, length: usize) void;
     extern "zui_web_host" fn zuiWebHostReadClipboard(id: u32) void;
+    extern "zui_web_host" fn zuiWebHostReadTimeZone(id: u32, name: [*]const u8, length: usize) void;
     extern "zui_web_host" fn zuiWebHostOpenUrl(url: [*]const u8, length: usize) void;
     extern "zui_web_host" fn zuiWebHostWatchAnimationFrame() void;
 
@@ -59,6 +60,10 @@ pub const BrowserPlatform = struct {
         zuiWebHostReadClipboard(id);
     }
 
+    pub fn readTimeZone(_: *BrowserPlatform, id: u32, name: []const u8) void {
+        zuiWebHostReadTimeZone(id, name.ptr, name.len);
+    }
+
     pub fn openUrl(_: *BrowserPlatform, url: []const u8) void {
         zuiWebHostOpenUrl(url.ptr, url.len);
     }
@@ -82,6 +87,7 @@ var key_names: [2 * key_name_bytes_most]u8 = undefined;
 var typed_text: [Host.inbox_text_capacity]u8 = undefined;
 var dropped_data: [Host.dropped_data_capacity - browser_input.DroppedData.item_framing_bytes]u8 = undefined;
 var clipboard_text: [Host.clipboard_text_capacity]u8 = undefined;
+var time_zone: [zui.longest_time_zone_name + Host.time_zone_capacity]u8 = undefined;
 const setting_word_bytes_most = 64;
 var setting_words: [2 * setting_word_bytes_most]u8 = undefined;
 
@@ -246,6 +252,31 @@ const exports = struct {
     export fn zuiWebClipboardFailed(id: u32, failure: u32) void {
         const why = std.enums.fromInt(zui.ServiceFailure, failure) orelse .unavailable;
         if (running()) |web_host| web_host.failClipboardRead(id, why);
+    }
+
+    /// The name, then the file at `zuiWebTimeZoneNameBytesMost`.
+    export fn zuiWebTimeZoneBuffer() usize {
+        return @intFromPtr(&time_zone);
+    }
+
+    export fn zuiWebTimeZoneNameBytesMost() usize {
+        return zui.longest_time_zone_name;
+    }
+
+    export fn zuiWebTimeZoneFileBytesMost() usize {
+        return Host.time_zone_capacity;
+    }
+
+    export fn zuiWebTimeZone(id: u32, name_bytes: usize, file_bytes: usize) void {
+        const name = time_zone[0..@min(name_bytes, zui.longest_time_zone_name)];
+        const tzif = time_zone[zui.longest_time_zone_name..][0..@min(file_bytes, Host.time_zone_capacity)];
+        if (running()) |web_host| web_host.answerTimeZone(id, name, tzif);
+    }
+
+    /// The page hard-codes the numbers of `zui.ServiceFailure`.
+    export fn zuiWebTimeZoneFailed(id: u32, failure: u32) void {
+        const why = std.enums.fromInt(zui.ServiceFailure, failure) orelse .unavailable;
+        if (running()) |web_host| web_host.failTimeZone(id, why);
     }
 
     export fn zuiWebPageShown(shown: bool) void {

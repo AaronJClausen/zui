@@ -121,6 +121,9 @@ pub const PageEnvironment = struct {
     }
 };
 
+/// Zones read at once; another is `Busy`.
+const time_zone_read_capacity = 4;
+
 /// A host whose loop is the page's event loop, which `Platform` runs.
 ///
 /// `Platform` declares:
@@ -135,6 +138,8 @@ pub const PageEnvironment = struct {
 /// - `writeClipboard`: valid UTF-8 to copy.
 /// - `readClipboard`: call `answerClipboardRead` or `failClipboardRead` with
 ///   the same id later.
+/// - `readTimeZone`: a zone's name, or "" for the system's own zone: call
+///   `answerTimeZone` or `failTimeZone` with the same id later.
 /// - `openUrl`: a URL that `zui.isOpenableUrl` accepts.
 /// - `watchAnimationFrame`: call `animationFrame` on the next animation frame,
 ///   without taking a turn.
@@ -161,6 +166,7 @@ pub fn HostOn(comptime Platform: type) type {
         pub const dropped_data_capacity = DroppedData.bytes_most;
         pub const clipboard_text_capacity = 64 * 1024;
         pub const url_capacity = 8 * 1024;
+        pub const time_zone_capacity = 4 * 1024;
 
         platform: Platform = .{},
         canvas: ?u32 = null,
@@ -171,8 +177,10 @@ pub fn HostOn(comptime Platform: type) type {
         text_input_json: [2][PageTextInput.json_bytes_most]u8 = undefined,
         shown_text_input: ?[]const u8 = null,
         css_pixels_per_unit: f32 = 1,
-        pending_clipboard_read: ?PendingClipboardRead = null,
+        pending_clipboard_read: ?PendingRead = null,
         clipboard_reads: u32 = 0,
+        pending_time_zone_reads: [time_zone_read_capacity]?PendingRead = @splat(null),
+        time_zone_reads: u32 = 0,
         context_lost: bool = false,
         page_shown: bool = true,
         frame_clock: AnimationFrameClock = .{},
@@ -188,7 +196,7 @@ pub fn HostOn(comptime Platform: type) type {
 
         const Phase = enum { not_running, awaiting_start, running, ended };
 
-        const PendingClipboardRead = struct { id: u32, request: zui.ServiceRequest, sink: zui.ServiceSink };
+        const PendingRead = struct { id: u32, request: zui.ServiceRequest, sink: zui.ServiceSink };
 
         /// One read at a time: another while one waits is `Busy`.
         pub const zuiClipboard = struct {
@@ -215,6 +223,38 @@ pub fn HostOn(comptime Platform: type) type {
             }
         };
 
+        /// The page reads the offsets of `Intl.DateTimeFormat`, so the zone's file has
+        /// the changes of the years around now, no yearly rule and no coordinates.
+        pub const zuiTimeZones = struct {
+            pub fn read(host: *Self, request: zui.ServiceRequest, name: []const u8, sink: zui.ServiceSink) zui.ServiceError!void {
+                if (name.len > 0 and !zui.isTimeZoneName(name)) return error.InvalidTimeZone;
+                const free = for (&host.pending_time_zone_reads) |*pending| {
+                    if (pending.* == null) break pending;
+                } else return error.Busy;
+                host.time_zone_reads +%= 1;
+                free.* = .{ .id = host.time_zone_reads, .request = request, .sink = sink };
+                host.platform.readTimeZone(host.time_zone_reads, name);
+            }
+        };
+
+        pub fn answerTimeZone(self: *Self, id: u32, name: []const u8, tzif: []const u8) void {
+            const pending = self.takeTimeZoneRead(id) orelse return;
+            self.publish(pending, .{ .time_zone = .{ .name = name, .tzif = tzif } }, 0);
+        }
+
+        pub fn failTimeZone(self: *Self, id: u32, failure: zui.ServiceFailure) void {
+            const pending = self.takeTimeZoneRead(id) orelse return;
+            self.publish(pending, .{ .failed = failure }, 0);
+        }
+
+        fn takeTimeZoneRead(self: *Self, id: u32) ?PendingRead {
+            for (&self.pending_time_zone_reads) |*slot| if (slot.*) |pending| if (pending.id == id) {
+                slot.* = null;
+                return pending;
+            };
+            return null;
+        }
+
         /// `text` is what was kept of the clipboard's `whole_bytes`.
         pub fn answerClipboardRead(self: *Self, id: u32, text: []const u8, whole_bytes: usize) void {
             const pending = self.takeClipboardRead(id) orelse return;
@@ -226,14 +266,14 @@ pub fn HostOn(comptime Platform: type) type {
             self.publish(pending, .{ .failed = failure }, 0);
         }
 
-        fn takeClipboardRead(self: *Self, id: u32) ?PendingClipboardRead {
+        fn takeClipboardRead(self: *Self, id: u32) ?PendingRead {
             const pending = self.pending_clipboard_read orelse return null;
             if (pending.id != id) return null;
             self.pending_clipboard_read = null;
             return pending;
         }
 
-        fn publish(self: *Self, pending: PendingClipboardRead, outcome: zui.ServiceAnswer.Outcome, left_out_bytes: u32) void {
+        fn publish(self: *Self, pending: PendingRead, outcome: zui.ServiceAnswer.Outcome, left_out_bytes: u32) void {
             const answer: zui.ServiceAnswer = .{ .request = pending.request, .outcome = outcome, .left_out_bytes = left_out_bytes };
             self.zuiWaker().wakeIf(pending.sink.publish(&answer));
         }
@@ -692,6 +732,7 @@ fn checkPlatform(comptime Platform: type) void {
         .{ .name = "showTextInput", .Expected = fn (*Platform, ?[]const u8) void, .expected_name = "fn (*" ++ name ++ ", ?[]const u8) void" },
         .{ .name = "writeClipboard", .Expected = fn (*Platform, []const u8) void, .expected_name = "fn (*" ++ name ++ ", []const u8) void" },
         .{ .name = "readClipboard", .Expected = fn (*Platform, u32) void, .expected_name = "fn (*" ++ name ++ ", u32) void" },
+        .{ .name = "readTimeZone", .Expected = fn (*Platform, u32, []const u8) void, .expected_name = "fn (*" ++ name ++ ", u32, []const u8) void" },
         .{ .name = "openUrl", .Expected = fn (*Platform, []const u8) void, .expected_name = "fn (*" ++ name ++ ", []const u8) void" },
         .{ .name = "watchAnimationFrame", .Expected = fn (*Platform) void, .expected_name = "fn (*" ++ name ++ ") void" },
     };
@@ -717,6 +758,8 @@ const ScriptedPlatform = struct {
     clipboard_len: usize = 0,
     clipboard_denied: bool = false,
     clipboard_read: ?u32 = null,
+    time_zone_reads: [time_zone_read_capacity]ScriptedZoneRead = undefined,
+    time_zone_read_count: usize = 0,
     opened_url: [64]u8 = undefined,
     opened_url_len: usize = 0,
     woken: std.Io.Event = .unset,
@@ -727,6 +770,8 @@ const ScriptedPlatform = struct {
     animation_frames_watched: u32 = 0,
 
     const SurfaceChange = enum { context_lost, context_restored, page_hidden, page_shown };
+
+    const ScriptedZoneRead = struct { id: u32, name_buffer: [zui.longest_time_zone_name]u8 = undefined, name_len: usize };
 
     const longest_wait_ns = 10 * std.time.ns_per_s;
 
@@ -762,6 +807,13 @@ const ScriptedPlatform = struct {
         self.clipboard_read = id;
     }
 
+    pub fn readTimeZone(self: *ScriptedPlatform, id: u32, name: []const u8) void {
+        const zone_read = &self.time_zone_reads[self.time_zone_read_count];
+        zone_read.* = .{ .id = id, .name_len = name.len };
+        @memcpy(zone_read.name_buffer[0..name.len], name);
+        self.time_zone_read_count += 1;
+    }
+
     pub fn openUrl(self: *ScriptedPlatform, url: []const u8) void {
         @memcpy(self.opened_url[0..url.len], url);
         self.opened_url_len = url.len;
@@ -776,6 +828,12 @@ const ScriptedPlatform = struct {
         self.clipboard_read = null;
         if (self.clipboard_denied) return host.failClipboardRead(id, .denied);
         host.answerClipboardRead(id, self.clipboard[0..self.clipboard_len], self.clipboard_len);
+    }
+
+    fn answerTimeZoneReads(self: *ScriptedPlatform, host: *ScriptedHost) void {
+        const reads = self.time_zone_reads[0..self.time_zone_read_count];
+        self.time_zone_read_count = 0;
+        for (reads) |*zone_read| host.answerTimeZone(zone_read.id, zone_read.name_buffer[0..zone_read.name_len], "TZif");
     }
 
     fn quit(self: *ScriptedPlatform) void {
@@ -799,6 +857,7 @@ const ScriptedPlatform = struct {
             self.awaitSchedule(host, self.scheduled);
             if (self.quitting.load(.acquire)) return;
             self.answerClipboardRead(host);
+            self.answerTimeZoneReads(host);
             self.woken.reset();
             try host_turns.take();
         }
@@ -1468,6 +1527,28 @@ test "clipboard text that does not fit the read's buffer is counted as left out"
     try ScriptedHost.zuiClipboard.read(&host, .of("paste"), .of(&replies));
     host.answerClipboardRead(host.clipboard_reads, "kept", 4 + 10);
     try testing.expectEqual(10, replies.replies[0].left_out_bytes);
+}
+
+test "zones are answered each to its own request, up to those read at once, and a name that is no zone's is refused" {
+    var host = scriptedHost();
+    var replies: Replies = .{};
+    for ([_][]const u8{ "../etc/passwd", "/etc/localtime" }) |name| try testing.expectError(error.InvalidTimeZone, ScriptedHost.zuiTimeZones.read(&host, .of("zone"), name, .of(&replies)));
+    try ScriptedHost.zuiTimeZones.read(&host, .of("here"), "", .of(&replies));
+    try ScriptedHost.zuiTimeZones.read(&host, .of("there"), "Asia/Tokyo", .of(&replies));
+    for (2..time_zone_read_capacity) |_| try ScriptedHost.zuiTimeZones.read(&host, .of("more"), "UTC", .of(&replies));
+    try testing.expectError(error.Busy, ScriptedHost.zuiTimeZones.read(&host, .of("more"), "UTC", .of(&replies)));
+
+    host.answerTimeZone(host.time_zone_reads +% 1, "stale", "TZif");
+    try testing.expectEqual(0, replies.count);
+    const reads = host.platform.time_zone_reads;
+    host.platform.time_zone_read_count = 0;
+    host.answerTimeZone(reads[1].id, reads[1].name_buffer[0..reads[1].name_len], "TZif tokyo");
+    host.failTimeZone(reads[0].id, .unavailable);
+    try testing.expectEqual(zui.ServiceRequest.of("there"), replies.replies[0].request);
+    try testing.expectEqualDeep(zui.TimeZoneAnswer{ .name = "Asia/Tokyo", .tzif = "TZif tokyo" }, replies.replies[0].timeZone().?);
+    try testing.expectEqual(zui.ServiceRequest.of("here"), replies.replies[1].request);
+    try testing.expectEqual(zui.ServiceFailure.unavailable, replies.replies[1].failure);
+    try ScriptedHost.zuiTimeZones.read(&host, .of("more"), "UTC", .of(&replies));
 }
 
 test "copying text past the clipboard's room, or not UTF-8, is refused" {

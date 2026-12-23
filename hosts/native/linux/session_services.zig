@@ -9,6 +9,17 @@ pub fn FileWatch(comptime Host: type) type {
     };
 }
 
+/// Reads up to `time_zones.TimeZones.read_capacity` zones at once from the
+/// files of `/usr/share/zoneinfo`, or of `TZDIR`, off the polling thread.
+/// `deinit` leaves an open read unanswered.
+pub fn TimeZones(comptime Host: type) type {
+    return struct {
+        pub fn read(host: *Host, request: zui.ServiceRequest, name: []const u8, sink: zui.ServiceSink) zui.ServiceError!void {
+            return host.desktopSession().time_zones.start(host.desktopSession().io, request, name, sink, host.zuiWaker());
+        }
+    };
+}
+
 /// Refuses paths, `file:` URLs and URLs over `services.Services.url_capacity` bytes.
 pub fn OpenUrl(comptime Host: type) type {
     return struct {

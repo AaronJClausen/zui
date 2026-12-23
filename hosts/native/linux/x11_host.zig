@@ -63,6 +63,7 @@ pub const X11Host = struct {
     pub const zuiOpenUrl = session_services.OpenUrl(Host);
     pub const zuiNotifications = session_services.Notifications(Host);
     pub const zuiFileDialogs = session_services.FileDialogs(Host);
+    pub const zuiTimeZones = session_services.TimeZones(Host);
 
     pub const clipboard_text_capacity = x11_selections.Clipboard.text_capacity;
     pub const unscaled_dpi = 96;

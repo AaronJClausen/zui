@@ -5,6 +5,7 @@ const desktop_bus = @import("desktop_bus.zig");
 const locale = @import("locale.zig");
 const services = @import("services.zig");
 const file_watch = @import("file_watch.zig");
+const time_zones = @import("time_zones.zig");
 const Inbox = @import("../shared/inbox.zig").Inbox;
 const environment_changes = @import("../shared/environment_changes.zig");
 const InteractionSettings = @import("../shared/interaction_settings.zig").InteractionSettings;
@@ -104,6 +105,7 @@ pub const Session = struct {
     settings: DesktopSettings = .{},
     services: services.Services,
     file_watches: file_watch.Watches = .{},
+    time_zones: time_zones.TimeZones,
 
     termination_signalled: std.atomic.Value(bool) = .init(false),
     handled_signals: [termination_signals.len]bool = @splat(false),
@@ -124,6 +126,7 @@ pub const Session = struct {
                 .interaction = .{ .first_weekday = locale.firstWeekday(locale_variables) },
             },
             .services = .{ .fake = service_fake },
+            .time_zones = .{ .database = .ofProcess() },
         };
         const wake_fd = linux.eventfd(0, linux.EFD.CLOEXEC | linux.EFD.NONBLOCK);
         if (linux.errno(wake_fd) != .SUCCESS) return error.NoWakeEvent;
@@ -135,6 +138,7 @@ pub const Session = struct {
         self.services.close(self.io);
         self.desktop.close();
         self.file_watches.stopAll();
+        self.time_zones.close(self.io);
         _ = linux.close(self.wake_fd);
     }
 
@@ -211,6 +215,7 @@ pub const Session = struct {
 
     pub fn publishPending(self: *Session) void {
         self.services.publishPending(self.io, self.waker());
+        self.time_zones.publishPending(self.io, self.waker());
     }
 
     /// In the order `receive` reads them. `ppoll` skips a negative fd.

@@ -31,7 +31,7 @@ const host_loop_calls = [_][]const u8{ "zuiWait", "zuiRun" };
 const host_window_calls = [_][]const u8{ "zuiOpenWindow", "zuiCloseWindow" };
 const host_frame_calls = [_][]const u8{ "zuiSemantics", "zuiChromeRegions" };
 const host_clock_calls = [_][]const u8{ "zuiFrameClock", "zuiPresenting" };
-const host_services = [_][]const u8{ "zuiClipboard", "zuiNotifications", "zuiFileDialogs", "zuiOpenUrl", "zuiMenus", "zuiFileWatch" };
+const host_services = [_][]const u8{ "zuiClipboard", "zuiNotifications", "zuiFileDialogs", "zuiOpenUrl", "zuiMenus", "zuiFileWatch", "zuiTimeZones" };
 const tracer_declarations = [_][]const u8{ "zuiBegin", "zuiEnd" };
 const skin_declarations = [_][]const u8{"zuiStyle"};
 const wire_declarations = [_][]const u8{ "zuiSerialize", "zuiDeserialize" };
@@ -281,6 +281,12 @@ fn serviceFunctions(comptime Host: type) []const ServiceFunction {
             .name = "watch",
             .Expected = fn (*Host, []const u8, host.FileChangeSink) host.FileWatchError!void,
             .expected_name = "fn (" ++ host_pointer ++ ", []const u8, zui.FileChangeSink) zui.FileWatchError!void",
+        },
+        .{
+            .service = "zuiTimeZones",
+            .name = "read",
+            .Expected = fn (*Host, services.ServiceRequest, []const u8, services.ServiceSink) ServiceError!void,
+            .expected_name = "fn (" ++ host_pointer ++ ", zui.ServiceRequest, []const u8, zui.ServiceSink) zui.ServiceError!void",
         },
     };
 }

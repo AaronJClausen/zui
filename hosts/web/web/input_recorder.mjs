@@ -12,7 +12,7 @@ const textDecoder = new TextDecoder();
 
 export const serviceFailures = { unavailable: 0, denied: 1 };
 
-export const sinkCalls = ["pointerDown", "pointerUp", "pointerMove", "pointerCancel", "pointerLeave", "wheel", "key", "typed", "compose", "editText", "dragOver", "dropData", "setting", "pageShown", "clipboardText", "clipboardFailed"];
+export const sinkCalls = ["pointerDown", "pointerUp", "pointerMove", "pointerCancel", "pointerLeave", "wheel", "key", "typed", "compose", "editText", "dragOver", "dropData", "setting", "pageShown", "clipboardText", "clipboardFailed", "timeZone", "timeZoneFailed"];
 export const sinkCallsEndingInATimeStamp = ["pointerDown", "pointerUp", "pointerMove", "wheel", "key", "compose", "editText", "dragOver", "dropData"];
 
 export function exportsSink(wasm, memoryOf = () => wasm.memory) {
@@ -61,6 +61,14 @@ export function exportsSink(wasm, memoryOf = () => wasm.memory) {
       wasm.zuiWebClipboardText(id, encodeInto(text, wasm.zuiWebClipboardTextBuffer() >>> 0, Math.min(most, wholeBytes)), wholeBytes);
     },
     clipboardFailed: (id, failure) => wasm.zuiWebClipboardFailed(id, failure),
+    timeZone(id, name, file) {
+      const at = wasm.zuiWebTimeZoneBuffer() >>> 0;
+      const nameMost = wasm.zuiWebTimeZoneNameBytesMost() >>> 0;
+      if (textEncoder.encode(name).length > nameMost || file.length > wasm.zuiWebTimeZoneFileBytesMost() >>> 0) return wasm.zuiWebTimeZoneFailed(id, serviceFailures.unavailable);
+      new Uint8Array(memoryOf().buffer, at + nameMost, file.length).set(file);
+      wasm.zuiWebTimeZone(id, encodeInto(name, at, nameMost), file.length);
+    },
+    timeZoneFailed: (id, failure) => wasm.zuiWebTimeZoneFailed(id, failure),
   };
 }
 

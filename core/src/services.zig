@@ -27,6 +27,8 @@ pub const ServiceError = error{
     /// Not a URL with a scheme of two letters or more, or a `file:` URL,
     /// which would open, and so run, whatever it names.
     InvalidUrl,
+    /// Not a name `isTimeZoneName` takes.
+    InvalidTimeZone,
     /// The system cannot do it now, or on this machine.
     Unavailable,
 };
@@ -56,9 +58,21 @@ pub const ServiceAnswer = struct {
         notification_activated,
         /// Closed, timed out, or replaced by the next notification.
         notification_dismissed,
+        time_zone: TimeZoneAnswer,
         canceled,
         failed: ServiceFailure,
     };
+};
+
+/// One time zone from the host's own database.
+pub const TimeZoneAnswer = struct {
+    /// "Europe/Paris"; empty when the system's zone has no name.
+    name: []const u8,
+    /// The latitude and longitude of the zone's representative place, in
+    /// degrees north and east, where the host has one.
+    coordinates: ?[2]f32 = null,
+    /// A TZif file (RFC 9636).
+    tzif: []const u8,
 };
 
 /// A service answer as plain data, its bytes inline; the application
@@ -76,8 +90,8 @@ pub fn ServiceReply(comptime byte_capacity: u32) type {
         kind: Kind,
         menu_item: MenuItemId = @enumFromInt(0),
         failure: ServiceFailure = .unavailable,
-        /// Text past `capacity`, cut at a character, or paths that did not
-        /// fit whole and were left out, here or by the host.
+        /// Text past `capacity`, cut at a character, or paths or a time zone
+        /// that did not fit whole and were left out, here or by the host.
         left_out_bytes: u32 = 0,
         len: u32 = 0,
         bytes: [byte_capacity]u8 = @splat(0),
@@ -92,6 +106,7 @@ pub fn ServiceReply(comptime byte_capacity: u32) type {
                 .clipboard_text => |text_bytes| reply.keepText(text_bytes),
                 .files_chosen => |path_list| reply.keepPaths(path_list),
                 .menu_item_chosen => |item| reply.menu_item = item,
+                .time_zone => |zone| reply.keepTimeZone(zone),
                 .failed => |failure| reply.failure = failure,
                 .notification_activated, .notification_dismissed, .canceled => {},
             }
@@ -118,6 +133,35 @@ pub fn ServiceReply(comptime byte_capacity: u32) type {
                 self.bytes[self.len + path.len] = 0;
                 self.len += @intCast(path.len + 1);
             }
+        }
+
+        const coordinates_length = 2 * @sizeOf(f32);
+
+        fn keepTimeZone(self: *Self, zone: TimeZoneAnswer) void {
+            const needed = coordinates_length + zone.name.len + 1 + zone.tzif.len;
+            if (needed > capacity) {
+                self.left_out_bytes = std.math.lossyCast(u32, needed);
+                return;
+            }
+            var writer: std.Io.Writer = .fixed(&self.bytes);
+            for (zone.coordinates orelse @as([2]f32, @splat(std.math.nan(f32)))) |degrees| writer.writeInt(u32, @bitCast(degrees), .little) catch unreachable;
+            writer.print("{s}\x00{s}", .{ zone.name, zone.tzif }) catch unreachable;
+            self.len = @intCast(writer.end);
+        }
+
+        /// `.time_zone`'s zone, or null for another answer or one left out.
+        /// A capacity of 4 KiB holds any zone of the IANA database.
+        pub fn timeZone(self: *const Self) ?TimeZoneAnswer {
+            const kept = self.bytes[0..self.len];
+            if (self.kind != .time_zone or kept.len < coordinates_length) return null;
+            const name_end = std.mem.indexOfScalarPos(u8, kept, coordinates_length, 0) orelse return null;
+            const latitude: f32 = @bitCast(std.mem.readInt(u32, kept[0..4], .little));
+            const longitude: f32 = @bitCast(std.mem.readInt(u32, kept[4..8], .little));
+            return .{
+                .name = kept[coordinates_length..name_end],
+                .coordinates = if (std.math.isNan(latitude)) null else .{ latitude, longitude },
+                .tzif = kept[name_end + 1 ..],
+            };
         }
 
         /// `.clipboard_text`'s text.
@@ -198,6 +242,9 @@ pub const ServiceCall = union(enum) {
     /// The window's menu bar; empty removes it. Answered once for each
     /// choice.
     set_menu_bar: []const MenuItem,
+    /// A name `isTimeZoneName` takes, such as "Europe/Paris", or empty for
+    /// the system's own zone.
+    read_time_zone: []const u8,
 
     pub const Kind = std.meta.Tag(ServiceCall);
 };
@@ -328,3 +375,18 @@ pub fn isOpenableUrl(url: []const u8) bool {
     }
     return !std.ascii.eqlIgnoreCase(scheme, "file");
 }
+
+/// Whether `name` has the form of the IANA database's names: parts of
+/// letters, digits, `_`, `-` and `+` between slashes, so as a path it never
+/// leaves the database's directory.
+pub fn isTimeZoneName(name: []const u8) bool {
+    if (name.len > longest_time_zone_name) return false;
+    var parts = std.mem.splitScalar(u8, name, '/');
+    while (parts.next()) |part| {
+        if (part.len == 0) return false;
+        for (part) |byte| if (!std.ascii.isAlphanumeric(byte) and std.mem.indexOfScalar(u8, "_-+", byte) == null) return false;
+    }
+    return true;
+}
+
+pub const longest_time_zone_name = 64;

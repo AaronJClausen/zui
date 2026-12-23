@@ -672,6 +672,7 @@ fn expectServicesAnswer(comptime Host: type, host: *Host, harness: anytype, conf
             }
         }
     }
+    if (@hasDecl(Host, "zuiTimeZones")) if (timeZoneViolation(Host, host, conformance)) |violation| return violation;
     if (!@hasDecl(Harness, "scriptServices")) return null;
     if (@hasDecl(Host, "zuiFileDialogs")) {
         const dialog: zui.FileDialog = .{ .kind = .open_files, .title = "Open themes", .filters = &.{.{ .name = "Themes", .extensions = &.{"zon"} }} };
@@ -709,6 +710,27 @@ fn expectServicesAnswer(comptime Host: type, host: *Host, harness: anytype, conf
         const reply = awaitReply(host, &replies, conformance) orelse return notAnswered("the notification", conformance);
         if (wrongRequest(reply, saved, .main, "the notification")) |violation| return violation;
         if (reply.kind != .notification_activated) return .init(error.ServiceAnsweredWrongly, "answered a notification the user clicked with .{t}", .{reply.kind});
+    }
+    return null;
+}
+
+/// A machine may lack the database, so `failed` is an answer too.
+fn timeZoneViolation(comptime Host: type, host: *Host, conformance: HostConformance) ?HostViolation {
+    for ([_][]const u8{ "/etc/passwd", "../passwd", "Europe/../../passwd" }) |not_a_zone| {
+        var replies: SuiteReplies = .{};
+        if (Host.zuiTimeZones.read(host, .of("suite zone"), not_a_zone, .of(&replies))) |_| {
+            return .init(error.ServiceAnsweredWrongly, "took \"{s}\" as a time zone's name rather than refusing it", .{not_a_zone});
+        } else |err| if (err != error.InvalidTimeZone) {
+            return .init(error.ServiceAnsweredWrongly, "refused the time zone \"{s}\" with error.{t}, not error.InvalidTimeZone", .{ not_a_zone, err });
+        }
+    }
+    for ([_][]const u8{ "", "Etc/UTC" }) |name| {
+        var replies: SuiteReplies = .{};
+        const zone: zui.ServiceRequest = .of("suite zone");
+        Host.zuiTimeZones.read(host, zone, name, .of(&replies)) catch |err| return .init(error.ServiceAnsweredWrongly, "refused to read the time zone \"{s}\": {t}", .{ name, err });
+        const reply = awaitReply(host, &replies, conformance) orelse return notAnswered("the time zone", conformance);
+        if (wrongRequest(reply, zone, .main, "the time zone")) |violation| return violation;
+        if (reply.kind != .time_zone and reply.kind != .failed) return .init(error.ServiceAnsweredWrongly, "answered a time zone with .{t}", .{reply.kind});
     }
     return null;
 }
@@ -823,6 +845,7 @@ const QueueHostFlaw = enum {
     /// Its URL opener hands anything to the system.
     opens_paths,
     copies_without_clipboard,
+    takes_any_time_zone_name,
     /// Its queue keeps every move, and drops the newest event once full.
     drops_newest_when_full,
     keeps_double_click_interval,
@@ -924,6 +947,13 @@ fn QueueHost(comptime flaw: QueueHostFlaw) type {
                     .activated => .notification_activated,
                     .dismissed => .notification_dismissed,
                 } });
+            }
+        };
+
+        pub const zuiTimeZones = struct {
+            pub fn read(self: *Self, request: zui.ServiceRequest, name: []const u8, sink: zui.ServiceSink) zui.ServiceError!void {
+                if (flaw != .takes_any_time_zone_name and name.len > 0 and !zui.isTimeZoneName(name)) return error.InvalidTimeZone;
+                self.answer(sink, .{ .request = request, .outcome = .{ .time_zone = .{ .name = name, .tzif = "TZif" } } });
             }
         };
 
@@ -1262,4 +1292,12 @@ test "a host whose URL opener hands a path to the system fails the suite" {
     const violation = (try findHostViolation(Host, &harness, .{ .io = std.testing.io })).?;
     try std.testing.expectEqual(error.UrlNotRefused, violation.kind);
     try std.testing.expect(std.mem.endsWith(u8, violation.description(), "notepad.exe\" to the system rather than refusing it"));
+}
+
+test "a host that takes a path as a time zone's name fails the suite" {
+    const Host = QueueHost(.takes_any_time_zone_name);
+    var harness: QueueHostHarness(Host) = .{ .queue_host = .{ .io = std.testing.io } };
+    const violation = (try findHostViolation(Host, &harness, .{ .io = std.testing.io })).?;
+    try std.testing.expectEqual(error.ServiceAnsweredWrongly, violation.kind);
+    try std.testing.expectEqualStrings("took \"/etc/passwd\" as a time zone's name rather than refusing it", violation.description());
 }

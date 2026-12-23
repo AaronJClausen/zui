@@ -29,6 +29,7 @@ const Action = enum {
     copy,
     paste,
     open_url,
+    read_time_zone,
 
     fn title(action: Action) []const u8 {
         return switch (action) {
@@ -40,6 +41,7 @@ const Action = enum {
             .copy => "Copy",
             .paste => "Paste",
             .open_url => "Open ziglang.org",
+            .read_time_zone => "Read the time zone",
         };
     }
 
@@ -67,6 +69,7 @@ const Action = enum {
             .toggle_menu_bar => services.has_menu_bar and builtin.os.tag == .windows,
             .copy, .paste => services.has_clipboard,
             .open_url => services.has_open_url,
+            .read_time_zone => false,
         };
     }
 
@@ -228,6 +231,10 @@ const ServicesApp = struct {
                 },
                 .notification_activated => line.set("clicked", .{}),
                 .notification_dismissed => line.set("dismissed", .{}),
+                .time_zone => if (reply.timeZone()) |zone| {
+                    const place = zone.coordinates orelse [2]f32{ std.math.nan(f32), std.math.nan(f32) };
+                    line.set("{s} at {d:.2}, {d:.2}: {d} bytes of rules", .{ zone.name, place[0], place[1], zone.tzif.len });
+                } else line.set("a zone of {d} bytes, too long to keep", .{reply.left_out_bytes}),
                 .canceled => line.set("canceled", .{}),
                 .failed => line.set("failed: {t}", .{reply.failure}),
                 .menu_item_chosen => {},
@@ -313,6 +320,11 @@ const ServicesApp = struct {
                 if (!services.has_open_url) return line.set("this host cannot open URLs", .{});
                 try services.open_url.open(app.host, url);
                 line.set("handed {s} to the system", .{url});
+            },
+            .read_time_zone => {
+                if (!services.has_time_zones) return line.set("this host has no time zones", .{});
+                try services.time_zones.read(app.host, action.request(), "", sink);
+                line.set("reading the system's time zone", .{});
             },
         }
     }
