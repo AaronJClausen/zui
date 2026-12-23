@@ -5071,7 +5071,6 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             const thumb = self.style(ui, .scroll_thumb, if (dragging) .pressed else if (over_track) .hovered else .idle);
             const track = self.style(ui, .scroll_track, if (dragging or over_track) .hovered else .idle);
             const inset = wholeSteps(ui, thumb.padding.top, along);
-            const inset_across = wholeSteps(ui, thumb.padding.top, 1 - along);
             const track_length = @max(view_length - 2 * inset, 0);
             const thumb_length = std.math.clamp(track_length * view_length / content_length, @min(thumb.size[1], track_length), track_length);
             const travel = track_length - thumb_length;
@@ -5110,7 +5109,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 break :shown recently_scrolled or over_track or dragging or ui.focused(scroll_id);
             };
             const opacity = animate(ui, thumb_id.child("opacity"), f32, if (shown) 1 else 0, thumb.motion);
-            const thickness = wholeSteps(ui, animate(ui, thumb_id.child("thickness"), f32, thumb.size[0], thumb.motion), 1 - along);
+            const thickness = animate(ui, thumb_id.child("thickness"), f32, thumb.size[0], thumb.motion);
             const thumb_start = inset + travel * offset[along] / overflow;
 
             const corner: zui.AnchorPoint = if (vertical) .top_right else .bottom_left;
@@ -5134,7 +5133,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 .gestures = .{ .pan = if (vertical) .vertical else .horizontal },
                 .layout = .{
                     .sizing = if (vertical) .{ .width = .grow, .height = .fixed(thumb_length) } else .{ .width = .fixed(thumb_length), .height = .grow },
-                    .padding = if (vertical) .{ .right = inset_across } else .{ .bottom = inset_across },
+                    .padding = if (vertical) .{ .right = thumb.padding.top } else .{ .bottom = thumb.padding.top },
                     .child_alignment = if (vertical) .{ .x = .end } else .{ .y = .end },
                 },
             });
@@ -7936,7 +7935,8 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             return if (own == .idle and outer == .focused) outer else own;
         }
 
-        /// Keeps an inset equal on both sides wherever the boxes land.
+        /// `units` as the layout rounds them, for a widget that works out a
+        /// position from a length it also declares.
         fn wholeSteps(ui: *const Ui, units: f32, axis: usize) f32 {
             const steps_per_unit = ui.pixelsPerUnit()[axis];
             return @round(units * steps_per_unit) / steps_per_unit;
