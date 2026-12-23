@@ -33,7 +33,7 @@ and each is given its Grounding, Plan and Done when as it is taken.
 | `11-polish:100-brand-over-design` An application's brand over a design | waiting on the owner: open decision 10, its options measured |
 | `11-polish:101-corner-system` One corner system, any shape | not started; open decision 12, its discovery planned outside this repository |
 | `11-polish:104-tour-window-material` The system's material behind the whole tour | waiting on the owner's look |
-| `11-polish:105-first-frame-room` A page opens in the arrangement it keeps | not started |
+| `11-polish:112-first-frame-room` A page opens in the arrangement it keeps | not started |
 
 ### The design system
 

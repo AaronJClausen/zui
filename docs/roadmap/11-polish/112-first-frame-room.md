@@ -1,4 +1,4 @@
-## 11-polish:105-first-frame-room — A page opens in the arrangement it keeps
+## 11-polish:112-first-frame-room — A page opens in the arrangement it keeps
 
 A page taller than its view, and the appearance panel in a narrow
 window, are laid out right in the first frame they appear, not one frame

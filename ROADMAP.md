@@ -169,8 +169,8 @@ last package has landed.
 | `16-defects:93-systemic-snapping` | `core/src/`, `core/zui_testing/`, `text/glyphs/`, `draw/` | | in progress: the rule is in the layout and the sweeps find only ink; what remains is the cost at a fractional scale, `bench-compare`, the test card's changed images and the look, the owner's |
 | `11-polish:77-alignment-pass` | `core/zui_design/`, `core/zui_widgets/`, `core/zui_widgets_data/`, `apps/tour/` | `16-defects:81-stepper-glyph-centering`, `16-defects:84-mirrored-tour`, `16-defects:85-steady-snapping`, `16-defects:93-systemic-snapping` | |
 | `11-polish:95-shared-column-track` | `SPEC.md`, `core/src/`, `core/zui_widgets/`, `core/zui_appearance/`, `apps/tour/` | | in progress: built, `counts` within 0.3%; `bench-compare`, then the owner's look at the tour's Settings |
-| `11-polish:105-first-frame-room` | `core/zui_widgets/`, `core/zui_appearance/`, `apps/tour/` | `11-polish:95-shared-column-track` | |
-| `16-defects:98-unchecked-in-audit` | `core/zui_design/`, `SPEC.md` | | |
+| `11-polish:112-first-frame-room` | `core/zui_widgets/`, `core/zui_appearance/`, `apps/tour/` | `11-polish:95-shared-column-track` | |
+| `16-defects:114-unchecked-in-audit` | `core/zui_design/`, `SPEC.md` | | |
 | `11-polish:96-icon-font-everywhere` | `apps/`, `hosts/`, `text/fonts/`, `core/zui_icons/`, `core/src/design.zig`, `examples/template/` | | waiting on the owner: built; the look at the tour and the review with icons |
 | `11-polish:97-hit-area-apart` | `SPEC.md`, `core/src/`, `core/zui_design/`, `core/zui_widgets/` | | waiting on the owner: built, `counts` within 2%, `bench-compare` measured (`init` 1.2% slower, kept); a look at the tour with a coarse pointer |
 | `12-font-system:07-underline` | `core/src/`, `text/`, `draw/`, `renderers/terminal/`, `core/zui_widgets/` | | in progress: built; two of core's counts are over 2% (declaring texts +2.9%, 1000 labels' `endFrame` +2.6%), to win back or to accept; then the native smoke and the browser's `test-host` |
