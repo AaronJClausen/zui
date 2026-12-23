@@ -149,7 +149,7 @@ test "commands snap to physical pixels at scale times zoom" {
 
 const terminal_cell_scale: [2]f32 = .{ 1.0 / 8.0, 1.0 / 16.0 };
 
-test "at a terminal's scale, edges snap to whole cells on each axis" {
+test "at a terminal's scale, lengths round to whole cells on each axis" {
     var harness: support.Harness = .{};
     try harness.init();
     defer harness.deinit();
@@ -160,7 +160,7 @@ test "at a terminal's scale, edges snap to whole cells on each axis" {
     harness.ui.close();
     const frame = try harness.end();
 
-    try testing.expectEqual(zui.Rect{ .x = 0, .y = 0, .width = 24, .height = 32 }, frame.commands()[0].bounds);
+    try testing.expectEqual(zui.Rect{ .x = 0, .y = 0, .width = 16, .height = 16 }, frame.commands()[0].bounds);
 }
 
 /// The one-unit divider between two children of a box laid out in
@@ -183,7 +183,7 @@ test "a one-unit divider is one whole cell thick at a terminal's scale, on each 
     try harness.init();
     defer harness.deinit();
 
-    try testing.expectEqual(zui.Rect{ .x = 80, .y = 16, .width = 8, .height = 64 }, try oneUnitDividerAt(&harness, terminal_cell_scale, .left_to_right));
+    try testing.expectEqual(zui.Rect{ .x = 72, .y = 16, .width = 8, .height = 64 }, try oneUnitDividerAt(&harness, terminal_cell_scale, .left_to_right));
     try testing.expectEqual(zui.Rect{ .x = 8, .y = 48, .width = 144, .height = 16 }, try oneUnitDividerAt(&harness, terminal_cell_scale, .top_to_bottom));
 }
 
@@ -192,7 +192,7 @@ test "a one-unit divider stays one unit thick at a pixel scale" {
     try harness.init();
     defer harness.deinit();
 
-    try testing.expectEqual(zui.Rect{ .x = 80, .y = 1, .width = 1, .height = 94 }, try oneUnitDividerAt(&harness, .{ 1, 1 }, .left_to_right));
+    try testing.expectEqual(zui.Rect{ .x = 79, .y = 1, .width = 1, .height = 94 }, try oneUnitDividerAt(&harness, .{ 1, 1 }, .left_to_right));
     try testing.expectEqual(zui.Rect{ .x = 1, .y = 47.5, .width = 158, .height = 1 }, try oneUnitDividerAt(&harness, .{ 2, 2 }, .top_to_bottom));
 }
 

@@ -146,6 +146,74 @@ without reaching zero. Nor would it change what rounds itself:
   dividers, shadows) and `contentOrigin` (paths) round lengths and
   origins apart from an element's box, and none of them is judged here.
 
+**The rule, in the layout.** SPEC.md §8.2 states it: lengths are rounded
+to whole device steps before they are laid out, shares carry what they
+round away, and centered content leaves its odd step after it.
+`Frame.position` and `Frame.size` hold the boxes that are drawn, so
+`snapElement`, `snapInFixedParent` and `placedAlong` are gone from
+emission, and hit testing, `rectOf` and semantics read the same boxes.
+Run over both apps again, the sweep finds nothing the layout decides:
+
+| Kind | tour before | tour now | review before | review now |
+|---|---|---|---|---|
+| inset | 198 | 0 | 34 | 0 |
+| centering | 193 | 0 | 676 | 0 |
+| floating centering | 28 | 0 | 192 | 0 |
+| gap | 67 | 0 | 93 | 0 |
+| edge | 2 | 0 | 0 | 0 |
+| ink | 63 | 63 | 394 | 547 |
+
+- **The query changed twice.** A mirrored row now asks for the odd pixel
+  on the left, where it used to allow either side. And since a frame now
+  holds rounded lengths, the query takes the same declaration at 1024
+  times the scale to know what was meant to be equal. On the old layout
+  the changed query still finds what it did in the tour, kind for kind.
+- **Ink is what is left,** for `11-polish:77-alignment-pass`. By scale,
+  the tour has 2, 16, 23 and 22, and the review 101, 166, 118 and 162.
+  By screen: the dashboard, the harbour map and the berth request 8
+  each, the voyage plan 6, clickable chaos, the incidents and the
+  settings 5 each, telemetry 4, the cargo flow and the inspections 3
+  each, the rest 2 each. By component: the calendar 278, the clock 37,
+  the avatar stack 33, the button 30, the dialog 29, the popover 25, the
+  tooltip 18, the avatar 17, the icon button 16, the badge 12, the code
+  view 10, the empty state 9, the chip 8, the search field and the
+  command palette 6 each, the menu 5, the async image 4, the text field
+  3, the navigation list 1.
+- **The review's ink rose by 153,** 146 of them the calendar's. A line
+  box used to fall to either side of the middle; it is now always the
+  odd pixel early, which adds to a digit's own lopsided bearings. No
+  recorded count but `ink`'s rose.
+- **The scrollbar keeps one rounding of its own,** of the inset its
+  thumb's travel is worked out from; its thumb's thickness and its inset
+  across are the layout's now.
+
+What it costs, as `counts` measures it at a scale of 1, in instructions
+of `endFrame` against `e956871e`:
+
+| Scenario | Change |
+|---|---|
+| 4,096 boxes | +1.01% |
+| 4,000 children of one parent | +1.37% |
+| 1,000 texts, warm; cold | +1.02%; +0.25% |
+| documents view | +1.48% |
+| 3,000 cells, tooltip first; last | -11.62%; -11.89% |
+| 1,000 cells, nested overlays | -7.65% |
+| 4,096 interactive boxes | +0.88% |
+| 1,000 labels | +0.78% |
+| 1,000 message lookups | +1.89%, 14 instructions |
+| `draw`: boxes; texts | 0.00%; -1.32% |
+
+- **A frame at a fractional scale costs more, and `counts` does not
+  measure one.** With its scale set to 1.25 for a trial: 4,096 boxes
+  +71%, some 225 instructions a box, 4,000 children +53%, cells +20%,
+  interactive boxes +44%, the documents view +27%, labels +7%, warm
+  texts +9%.
+- **A frame at a whole scale is laid out as declared** and checked as it
+  is placed; one that turns out to have a fraction is laid out again,
+  once, and the frames after it look for fractions first.
+- **Tried and dropped:** rounding every frame, which cost the box tree
+  16%; and checking each padding against its box in pass 1, 3.6%.
+
 **Plan.**
 
 - **Find where it goes wrong, systemically.** A `zui_testing` sweep over
@@ -171,7 +239,7 @@ without reaching zero. Nor would it change what rounds itself:
 - [ ] the sweep finds no difference of a device pixel or more between
   parts designed equal, at every scale listed, over the tour and every
   component's `glance` permutations
-- [ ] a part's insets, gaps and centering need no snapping of their own
+- [x] a part's insets, gaps and centering need no snapping of their own
   in any widget
 - [ ] `counts` within 2% of the parent commit, and `bench-compare` in
   benchmarking mode calls no slowdown for the box tree and the cells
@@ -183,9 +251,12 @@ without reaching zero. Nor would it change what rounds itself:
 
 **Spec.** §8, §13.
 
-**Status.** In progress. The sweep is done, and nothing it found is
-changed: 1483 misplacements by layout and 457 of ink, at the four scales
-over both apps. Each screen's and component's counts are recorded in the
-two tests, which fail when one rises and name what is misplaced; they
-take 0.5 s and 1 s in Debug. Next is the rule in the layout, which
-lowers every recorded count but `ink`'s to zero.
+**Status.** In progress. The sweep is done, and so is the rule in the
+layout: the sweep finds nothing left but ink, and `counts` is within 2%
+of the commit before it in `core/` and `draw/`, both measured above.
+`core/src/tests/snapping.zig` holds insets, gaps, touching neighbors,
+centering, tracks and scrolled rows to it at every scale. The test
+card's scenes change at the scales of 1, 1.25 and 1.5 and wait for the
+owner; until they are approved, the tests that compare them fail. What
+remains is `bench-compare` in benchmarking mode, those images, the ink,
+and the owner's look at the tour.

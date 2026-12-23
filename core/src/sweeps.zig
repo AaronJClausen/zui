@@ -101,22 +101,26 @@ fn isReversed(comptime Ui: type, frame: *const Ui.Frame, parent: Ui.Index) bool 
 }
 
 /// Scrolled axes are skipped: their offset is state the frame does not keep.
+/// An overflow of a few device steps, from rounding each length, is split on
+/// both sides, so a child may start that much before the box.
 fn startsInContentBox(comptime Ui: type, frame: *const Ui.Frame, parent: Ui.Index, child: Ui.Index) bool {
     const parent_layout = frame.layoutOf(parent);
     const flags = frame.flags[parent];
     const position = frame.position[parent];
+    const most_split_overflow = @as(f32, @floatFromInt(frame.child_counts[parent].in_flow / 4 + 1));
+    const room: [2]f32 = .{ most_split_overflow / frame.pixels_per_unit[0], most_split_overflow / frame.pixels_per_unit[1] };
     if (!flags.scroll_x) {
         if (isReversed(Ui, frame, parent)) {
             const content_right = position[0] + frame.size[parent][0] - parent_layout.padding.left;
-            if (frame.position[child][0] + frame.size[child][0] > content_right + slack(content_right)) return false;
+            if (frame.position[child][0] + frame.size[child][0] > content_right + slack(content_right) + room[0]) return false;
         } else {
             const content_left = position[0] + parent_layout.padding.left;
-            if (frame.position[child][0] < content_left - slack(content_left)) return false;
+            if (frame.position[child][0] < content_left - slack(content_left) - room[0]) return false;
         }
     }
     if (!flags.scroll_y) {
         const content_top = position[1] + parent_layout.padding.top;
-        if (frame.position[child][1] < content_top - slack(content_top)) return false;
+        if (frame.position[child][1] < content_top - slack(content_top) - room[1]) return false;
     }
     return true;
 }
@@ -158,9 +162,12 @@ fn flowFailure(comptime Ui: type, frame: *const Ui.Frame, parent: Ui.Index) ?Swe
     return null;
 }
 
+/// Each child is rounded to whole device steps, so may be one off its share.
 fn growsByEqualShares(comptime Ui: type, frame: *const Ui.Frame, parent: Ui.Index, along: Axis) bool {
     const a = @intFromEnum(along);
-    var share: ?f32 = null;
+    const step = 1 / frame.pixels_per_unit[a];
+    const Share = struct { per_weight: f32, rounding: f32 };
+    var share: ?Share = null;
     var children = frame.children(parent);
     while (children.next()) |child| {
         if (frame.isFloating(child)) continue;
@@ -170,9 +177,9 @@ fn growsByEqualShares(comptime Ui: type, frame: *const Ui.Frame, parent: Ui.Inde
         const floor = frame.min_size[child][a];
         if (size < floor - slack(floor)) return false;
         if (size <= floor + slack(floor) or size >= sizing.max - slack(sizing.max)) continue;
-        const child_share = (size - sizing.min) / sizing.amount;
+        const child_share: Share = .{ .per_weight = (size - sizing.min) / sizing.amount, .rounding = step / sizing.amount };
         if (share) |expected| {
-            if (@abs(expected - child_share) > slack(size)) return false;
+            if (@abs(expected.per_weight - child_share.per_weight) > slack(size) + expected.rounding + child_share.rounding) return false;
         } else share = child_share;
     }
     return true;

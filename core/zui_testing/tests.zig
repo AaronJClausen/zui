@@ -1028,16 +1028,20 @@ const Placed = struct {
     text: zui_testing.FixedMetricsText(u16) = .{},
     ui: Ui = undefined,
     frame: *const Ui.Frame = undefined,
+    unrounded: *const Ui.Frame = undefined,
 
     fn init(placed: *Placed, comptime declare: fn (*Ui) void) !void {
         placed.* = .{};
         placed.ui = try .init(testing.allocator, testing.io, &placed.text);
-        placed.ui.beginFrame(&.{ .params = .{ .now = .zero, .viewport = .{ 400, 400 }, .scale = @splat(scale) } });
-        declare(&placed.ui);
-        placed.frame = placed.ui.endFrame();
+        for ([_]**const Ui.Frame{ &placed.frame, &placed.unrounded }, [_]f32{ scale, scale * 1024 }) |frame, frame_scale| {
+            placed.ui.beginFrame(&.{ .params = .{ .now = .zero, .viewport = .{ 400, 400 }, .scale = @splat(frame_scale) } });
+            declare(&placed.ui);
+            frame.* = placed.ui.endFrame();
+        }
     }
 
     fn deinit(placed: *Placed) void {
+        placed.ui.release(placed.unrounded);
         placed.ui.release(placed.frame);
         placed.ui.deinit(testing.allocator);
     }
@@ -1053,7 +1057,7 @@ const Placed = struct {
     }
 
     fn expectFound(placed: *Placed, ink: anytype, expected: zui_testing.MisplacementCounts) !void {
-        const found = try zui_testing.findMisplacements(testing.allocator, placed.frame, &.{}, ink);
+        const found = try zui_testing.findMisplacements(testing.allocator, placed.frame, placed.unrounded, &.{}, ink);
         defer testing.allocator.free(found);
         var counts: zui_testing.MisplacementCounts = .{};
         zui_testing.countMisplacements(&counts, found);
@@ -1115,7 +1119,7 @@ test "a centered child is misplaced past the odd pixel it leaves after it" {
     try placed.expectFound({}, .{ .centering = 2 });
 }
 
-test "a mirrored row may leave the odd pixel on either side" {
+test "a mirrored row leaves the odd pixel to the left of its centered child" {
     const Scene = struct {
         fn declare(ui: *Placed.Ui) void {
             Placed.openBox(ui, .of("outer"), .{ .sizing = Placed.fixed(40, 40), .child_alignment = .{ .x = .center }, .mirrored = .yes });
@@ -1126,10 +1130,10 @@ test "a mirrored row may leave the odd pixel on either side" {
     var placed: Placed = undefined;
     try placed.init(Scene.declare);
     defer placed.deinit();
-    placed.draw(.of("inner"), .x, 7, 42);
-    try placed.expectFound({}, .{});
     placed.draw(.of("inner"), .x, 8, 43);
     try placed.expectFound({}, .{});
+    placed.draw(.of("inner"), .x, 7, 42);
+    try placed.expectFound({}, .{ .centering = 1 });
     placed.draw(.of("inner"), .x, 9, 44);
     try placed.expectFound({}, .{ .centering = 1 });
 }
@@ -1260,7 +1264,7 @@ test "a misplacement names its element by the text inside it, and by its semanti
     const inner: zui.Id = .of("inner");
     const node: zui.SemanticNode = .{ .id = inner.hash, .parent = null, .role = .button, .label = "Greeting", .value = .none, .bounds = .{}, .state = .{}, .actions = .{} };
     for ([_][]const zui.SemanticNode{ &.{}, &.{node} }, [_][]const u8{ "Hi", "Greeting" }) |nodes, label| {
-        const found = try zui_testing.findMisplacements(testing.allocator, placed.frame, nodes, {});
+        const found = try zui_testing.findMisplacements(testing.allocator, placed.frame, placed.unrounded, nodes, {});
         defer testing.allocator.free(found);
         const inset = for (found) |misplacement| {
             if (misplacement.kind == .inset) break misplacement;

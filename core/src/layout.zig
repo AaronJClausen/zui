@@ -6,6 +6,8 @@ const parallel_measure = @import("parallel_measure.zig");
 const TraceZone = @import("trace.zig").TraceZone;
 
 const Axis = style.Axis;
+/// A length along each axis.
+const Pair = @Vector(2, f32);
 const tolerance = text.tolerance;
 const larger = style.larger;
 const smaller = style.smaller;
@@ -15,13 +17,248 @@ const clampSize = style.clampSize;
 /// the 4,096-box benchmark, fused into four loops 17% slower.
 pub fn run(comptime Ui: type, ui: *Ui, frame: *Ui.Frame) void {
     runPass(Ui, .measure_text, measureTexts, .{ Ui, ui, frame });
+    if (frame.traits.expects_fractions) return @call(.never_inline, placeExpectingFractions, .{ Ui, ui, frame });
+    if (!placeWithoutRounding(Ui, ui, frame, .unit_scale)) @call(.never_inline, placeAgainInSteps, .{ Ui, ui, frame });
+}
+
+/// Whether the viewport is whole device pixels, one to a layout unit.
+pub inline fn hasUnitScaleAndWholeViewport(frame: anytype) bool {
+    const lengths = std.simd.join(@as(Pair, frame.pixels_per_unit), @as(Pair, frame.params.viewport));
+    return @reduce(.And, @select(f32, [4]bool{ true, true, false, false }, @as(@Vector(4, f32), @splat(1)), @floor(lengths)) == lengths);
+}
+
+fn placeExpectingFractions(comptime Ui: type, ui: *Ui, frame: *Ui.Frame) void {
+    const per_unit: Pair = frame.pixels_per_unit;
+    if (@reduce(.Or, @floor(per_unit) != per_unit) or lengthsPutABoxOffWholeSteps(Ui, frame)) {
+        placeInSteps(Ui, ui, frame);
+    } else if (placeWithoutRounding(Ui, ui, frame, .whole_scale)) {
+        ui.memory.rounding.last_frame_had_fractions = false;
+    } else placeAgainInSteps(Ui, ui, frame);
+}
+
+fn placeAgainInSteps(comptime Ui: type, ui: *Ui, frame: *Ui.Frame) void {
+    frame.line_count = 0;
+    frame.text_bytes_used -= ui.memory.rounding.cut_text_bytes;
+    const needed = &frame.diagnostics.needed;
+    needed.set(.max_text_bytes, needed.get(.max_text_bytes) - ui.memory.rounding.cut_text_bytes_needed);
+    ui.memory.rounding.cut_text_bytes = 0;
+    ui.memory.rounding.cut_text_bytes_needed = 0;
+    @memset(frame.size[0..frame.element_count], .{ 0, 0 });
+    @memset(frame.min_size[0..frame.element_count], .{ 0, 0 });
+    placeInSteps(Ui, ui, frame);
+}
+
+fn placeInSteps(comptime Ui: type, ui: *Ui, frame: *Ui.Frame) void {
+    ui.memory.rounding.last_frame_had_fractions = true;
+    roundLengths(Ui, frame);
+    sizeEverything(Ui, ui, frame);
+    runPass(Ui, .position, positionInSteps, .{ Ui, ui, frame });
+    runPass(Ui, .position, dropSumErrors, .{ Ui, frame });
+}
+
+/// Says yes only where `placeWithoutRounding` would find a box off them, so
+/// what the last frame was changes no frame's layout.
+fn lengthsPutABoxOffWholeSteps(comptime Ui: type, frame: *const Ui.Frame) bool {
+    const x: Steps = .of(frame, .x);
+    const y: Steps = .of(frame, .y);
+    for (0..frame.element_count) |index| {
+        const element: Ui.Index = @intCast(index);
+        if (Ui.has_text and frame.kindOf(element) == .text) continue;
+        const declared = frame.layoutOf(element);
+        const width = declared.sizing.width;
+        const height = declared.sizing.height;
+        if ((width.rule == .fixed and !x.areWhole(width.amount)) or (height.rule == .fixed and !y.areWhole(height.amount))) return true;
+        if (wraps(Ui, frame, element)) continue;
+        const flow_count = frame.child_counts[element].in_flow;
+        if (flow_count > 1 and !(if (declared.direction.axis() == .x) x else y).areWhole(declared.child_gap)) return true;
+        const padding = declared.padding;
+        if (flow_count > 0 and ((!x.areWhole(padding.left) and !x.areWhole(padding.right)) or (!y.areWhole(padding.top) and !y.areWhole(padding.bottom)))) return true;
+    }
+    return false;
+}
+
+/// Lays out lengths as declared. Returns whether every element landed on
+/// whole device steps.
+inline fn placeWithoutRounding(comptime Ui: type, ui: *Ui, frame: *Ui.Frame, comptime grid: Grid) bool {
+    sizeEverything(Ui, ui, frame);
+    const positioning = Ui.Tracing.begin(.position);
+    defer positioning.end();
+    return @call(.never_inline, position, .{ Ui, ui, frame, grid });
+}
+
+inline fn sizeEverything(comptime Ui: type, ui: *Ui, frame: *Ui.Frame) void {
     runPass(Ui, .fit_widths, fit, .{ Ui, frame, .x, {} });
     if (frame.traits.shares_widths) runPass(Ui, .fit_widths, fitTracks, .{ Ui, frame, &ui.memory.width_tracks });
     runPass(Ui, .distribute_widths, distribute, .{ Ui, frame, .x });
     runPass(Ui, .wrap_text, wrapTexts, .{ Ui, ui, frame });
     runPass(Ui, .fit_heights, fit, .{ Ui, frame, .y, {} });
     runPass(Ui, .distribute_heights, distribute, .{ Ui, frame, .y });
-    runPass(Ui, .position, position, .{ Ui, ui, frame });
+}
+
+fn dropSumErrors(comptime Ui: type, frame: *Ui.Frame) void {
+    const per_unit: Pair = frame.pixels_per_unit;
+    const units: Pair = @as(Pair, @splat(1)) / per_unit;
+    for (frame.position[0..frame.element_count]) |*placed| placed.* = roundHalfUp(@as(Pair, placed.*) * per_unit) * units;
+    for (frame.size[0..frame.element_count]) |*size| size.* = roundHalfUp(@as(Pair, size.*) * per_unit) * units;
+}
+
+/// Whole device steps along one axis, given and returned in layout units.
+const Steps = struct {
+    per_unit: f32,
+
+    inline fn of(frame: anytype, axis: Axis) Steps {
+        return .{ .per_unit = frame.pixels_per_unit[@intFromEnum(axis)] };
+    }
+
+    fn areWhole(self: Steps, length: f32) bool {
+        const steps = length * self.per_unit;
+        return steps == @trunc(steps);
+    }
+
+    inline fn round(self: Steps, length: f32) f32 {
+        return roundHalfUp(length * self.per_unit) / self.per_unit;
+    }
+
+    inline fn roundPair(self: Steps, lengths: Pair) Pair {
+        const per_unit: Pair = @splat(self.per_unit);
+        return roundHalfUp(lengths * per_unit) / per_unit;
+    }
+
+    inline fn count(self: Steps, length: f32) f32 {
+        return roundHalfUp(length * self.per_unit);
+    }
+
+    inline fn floor(self: Steps, length: f32) f32 {
+        return @floor(length * self.per_unit + rounding_noise) / self.per_unit;
+    }
+
+    /// Where content sits in `free` space: centered content leaves the odd
+    /// step after it.
+    inline fn before(self: Steps, free: f32, alignment: style.Alignment) f32 {
+        return larger(0, self.floor(free * alignment.fraction()));
+    }
+};
+
+/// In device steps. Sums of whole steps in layout units are off by their last
+/// bits.
+pub const rounding_noise = 1.0 / 512.0;
+
+/// Two instructions on x86-64, where `@round`, which rounds halves away from
+/// zero, takes four.
+pub inline fn roundHalfUp(steps: anytype) @TypeOf(steps) {
+    const half: @TypeOf(steps) = if (@typeInfo(@TypeOf(steps)) == .vector) @splat(0.5 + rounding_noise) else 0.5 + rounding_noise;
+    return @floor(steps + half);
+}
+
+/// Rounds the shares of one length so that they add up to it: each takes up
+/// what the shares before it left over.
+const Shares = struct {
+    steps: Steps,
+    left_over: f32 = 0,
+
+    /// Rounding halves up keeps `left_over` from moving a share that is whole.
+    inline fn round(self: *Shares, share: f32) f32 {
+        const exact = share * self.steps.per_unit + self.left_over;
+        const whole = roundHalfUp(exact);
+        self.left_over = exact - whole;
+        return whole / self.steps.per_unit;
+    }
+};
+
+/// Replaces each element's lengths by whole device steps, so every sum of
+/// them is whole. Backward, so a floating element is rounded while its
+/// parent's lengths are still as declared.
+fn roundLengths(comptime Ui: type, frame: *Ui.Frame) void {
+    const steps: [2]Steps = .{ .of(frame, .x), .of(frame, .y) };
+    var index = frame.element_count;
+    while (index > 0) {
+        index -= 1;
+        const element: Ui.Index = @intCast(index);
+        if (frame.isFloating(element)) @call(.never_inline, roundFloatingOffset, .{ Ui, frame, element, steps });
+        if (Ui.has_text and frame.kindOf(element) == .text) continue;
+        const declared = frame.layout[element];
+        const rounded = lengthsInSteps(declared, frame.pixels_per_unit) orelse continue;
+        const own_layout = (@intFromPtr(declared) -% @intFromPtr(&frame.layouts)) / @sizeOf(style.Layout);
+        if (own_layout < frame.layouts.len) {
+            frame.layouts[own_layout] = rounded;
+        } else {
+            frame.next_layout[0] = rounded;
+            frame.layout[element] = &frame.next_layout[0];
+            frame.next_layout += 1;
+        }
+    }
+}
+
+/// `declared` with every length rounded, or null when all are whole steps
+/// already.
+inline fn lengthsInSteps(declared: *const style.Layout, steps_per_unit: [2]f32) ?style.Layout {
+    const per_x: Lengths = @splat(steps_per_unit[0]);
+    const per_y: Lengths = @splat(steps_per_unit[1]);
+    const per_side = @shuffle(f32, per_x, per_y, [4]i32{ 0, 1, -1, -2 });
+    const width = lengthsOf(declared.sizing.width);
+    const height = lengthsOf(declared.sizing.height);
+    const sides: Lengths = .{ declared.padding.left, declared.padding.right, declared.padding.top, declared.padding.bottom };
+    const gap = declared.child_gap;
+
+    const rounded_width = roundHalfUp(width * per_x) / per_x;
+    const rounded_height = roundHalfUp(height * per_y) / per_y;
+    const rounded_sides = roundHalfUp(sides * per_side) / per_side;
+    const per_gap = steps_per_unit[@intFromEnum(declared.direction.axis())];
+    const rounded_gap = roundHalfUp(gap * per_gap) / per_gap;
+    const differs = (rounded_width != width) | (rounded_height != height) | (rounded_sides != sides) | @as(@Vector(4, bool), @splat(rounded_gap != gap));
+    if (!@reduce(.Or, differs)) return null;
+
+    var rounded = declared.*;
+    setLengths(&rounded.sizing.width, rounded_width);
+    setLengths(&rounded.sizing.height, rounded_height);
+    rounded.padding = .{ .left = rounded_sides[0], .right = rounded_sides[1], .top = rounded_sides[2], .bottom = rounded_sides[3] };
+    rounded.child_gap = rounded_gap;
+    return rounded;
+}
+
+const Lengths = @Vector(4, f32);
+
+/// A weight, a share or a ratio is no length, and stands as 0.
+inline fn lengthsOf(sizing: style.Sizing) Lengths {
+    return .{ 0, if (isLength(sizing.rule)) sizing.amount else 0, sizing.min, sizing.max };
+}
+
+inline fn setLengths(sizing: *style.Sizing, lengths: Lengths) void {
+    if (isLength(sizing.rule)) sizing.amount = lengths[1];
+    sizing.min = lengths[2];
+    sizing.max = lengths[3];
+}
+
+inline fn isLength(rule: style.Sizing.Rule) bool {
+    return rule == .fixed or rule == .fit;
+}
+
+/// Inside a parent of a fixed length, the nearer of the two insets is rounded,
+/// so equal insets on opposite sides round alike.
+fn roundFloatingOffset(comptime Ui: type, frame: *Ui.Frame, floating: Ui.Index, steps: [2]Steps) void {
+    const config = &frame.floatings[frame.floating_index[floating]];
+    const attach = config.attach_point.fractions();
+    const anchor = config.anchor.fractions();
+    inline for (.{ Axis.x, Axis.y }) |axis| {
+        const a = @intFromEnum(axis);
+        const own = frame.sizingOf(floating, axis);
+        const around = frame.sizingOf(frame.parent[floating], axis);
+        const offset = config.offset[a];
+        config.offset[a] = if (config.attach_to == .parent and own.rule == .fixed and around.rule == .fixed) placed: {
+            const declared_before = around.amount * attach[a] - own.amount * anchor[a] + offset;
+            const declared_after = around.amount - own.amount - declared_before;
+            const box = steps[a].round(around.amount);
+            const length = steps[a].round(own.amount);
+            const free = box - length;
+            const before = if (@abs(declared_before - declared_after) * steps[a].per_unit < rounding_noise)
+                steps[a].floor(free * 0.5)
+            else if (declared_before < declared_after)
+                steps[a].round(declared_before)
+            else
+                free - steps[a].round(declared_after);
+            break :placed before - steps[a].floor(box * attach[a] - length * anchor[a]);
+        } else steps[a].round(offset);
+    }
 }
 
 inline fn runPass(comptime Ui: type, comptime zone: TraceZone, comptime pass: anytype, arguments: anytype) void {
@@ -172,6 +409,7 @@ pub fn WidthTracks(comptime Index: type, comptime max_elements: u32) type {
 /// Fits the widths again for each level of tracks inside tracks, the innermost
 /// first, so an outer track counts members already widened by an inner one.
 fn fitTracks(comptime Ui: type, frame: *Ui.Frame, tracks: *Ui.Tracks) void {
+    for (tracks.tracks[0..tracks.track_count]) |*track| track.* = .{ .id_hash = track.id_hash };
     keepWidthsInsideOwnTrack(Ui, frame, tracks);
     while (resolveInnermostTracks(Ui, frame, tracks)) {
         @memset(frame.size[0..frame.element_count], .{ 0, 0 });
@@ -259,34 +497,36 @@ fn fit(comptime Ui: type, frame: *Ui.Frame, comptime axis: Axis, tracks: anytype
     while (index > 0) {
         index -= 1;
         const element: Ui.Index = @intCast(index);
-        const content = if (wraps(Ui, frame, element)) wrappedContentSize(Ui, frame, element, axis) else contentSize(Ui, frame, element, axis);
-        const sizing = content.sizing;
-        switch (sizing.rule) {
-            // `aspect_ratio` shares this arm, after `grow_from_min`, to keep
-            // the rules one range. An arm of its own made a jump table: 5.5%
-            // slower `endFrame`.
-            .fit, .grow, .grow_from_min, .aspect_ratio => if (axis == .y and sizing.rule == .aspect_ratio and sizing.amount > 0) {
-                const height = clampSize(frame.size[element][0] / sizing.amount, sizing.min, sizing.max);
-                frame.size[element][a] = height;
-                frame.min_size[element][a] = height;
-            } else fitContent(Ui, frame, element, axis, content),
-            .fixed => {
-                frame.size[element][a] = sizing.amount;
-                frame.min_size[element][a] = sizing.amount;
-            },
-            // Resolved in `distribute`. Adding it to a `fit` parent would be
-            // circular.
-            .percent => {
-                frame.size[element][a] = 0;
-                frame.min_size[element][a] = sizing.min;
-            },
-        }
-        // A scrolled axis may be smaller than its content.
-        if (frame.flags[element].scrolls(axis) and sizing.rule != .fixed) frame.min_size[element][a] = sizing.min;
+        if (Ui.has_text and frame.kindOf(element) == .text) fitText(Ui, frame, element, axis) else {
+            const content = if (wraps(Ui, frame, element)) wrappedContentSize(Ui, frame, element, axis) else contentSize(Ui, frame, element, axis);
+            const sizing = content.sizing;
+            switch (sizing.rule) {
+                // `aspect_ratio` shares this arm, after `grow_from_min`, to keep
+                // the rules one range. An arm of its own made a jump table: 5.5%
+                // slower `endFrame`.
+                .fit, .grow, .grow_from_min, .aspect_ratio => if (axis == .y and sizing.rule == .aspect_ratio and sizing.amount > 0) {
+                    const height = clampSize(Steps.of(frame, axis).round(frame.size[element][0] / sizing.amount), sizing.min, sizing.max);
+                    frame.size[element][a] = height;
+                    frame.min_size[element][a] = height;
+                } else fitContent(Ui, frame, element, axis, content),
+                .fixed => {
+                    frame.size[element][a] = sizing.amount;
+                    frame.min_size[element][a] = sizing.amount;
+                },
+                // Resolved in `distribute`. Adding it to a `fit` parent would be
+                // circular.
+                .percent => {
+                    frame.size[element][a] = 0;
+                    frame.min_size[element][a] = sizing.min;
+                },
+            }
+            // A scrolled axis may be smaller than its content.
+            if (frame.flags[element].scrolls(axis) and sizing.rule != .fixed) frame.min_size[element][a] = sizing.min;
 
-        if (widens_members and members_left > 0 and tracks.members[members_left - 1].element == element) {
-            members_left -= 1;
-            widenToTrack(Ui, frame, tracks, tracks.members[members_left]);
+            if (widens_members and members_left > 0 and tracks.members[members_left - 1].element == element) {
+                members_left -= 1;
+                widenToTrack(Ui, frame, tracks, tracks.members[members_left]);
+            }
         }
 
         if (element == Ui.root_index or frame.isFloating(element)) continue;
@@ -302,17 +542,24 @@ fn fit(comptime Ui: type, frame: *Ui.Frame, comptime axis: Axis, tracks: anytype
     }
 }
 
-/// A text element has no layout, so it takes the default sizing.
+/// A text element has no layout, so its content's size is its own.
+inline fn fitText(comptime Ui: type, frame: *Ui.Frame, element: Ui.Index, comptime axis: Axis) void {
+    const steps: Steps = .of(frame, axis);
+    const metrics = &frame.texts[frame.content_index[element]].metrics;
+    if (axis == .x) {
+        const widths = steps.roundPair(.{ metrics.preferred_width, metrics.min_width });
+        frame.size[element][0] = widths[0];
+        frame.min_size[element][0] = widths[1];
+    } else {
+        const line_count: f32 = @floatFromInt(frame.texts[frame.content_index[element]].line_count);
+        const height = steps.round(line_count * metrics.line_height);
+        frame.size[element][1] = height;
+        frame.min_size[element][1] = height;
+    }
+}
+
 fn contentSize(comptime Ui: type, frame: *const Ui.Frame, element: Ui.Index, comptime axis: Axis) ContentSize {
     const a = @intFromEnum(axis);
-    if (Ui.has_text and frame.kindOf(element) == .text) {
-        const text_sizing = comptime (style.Layout{}).sizing.axis(axis);
-        const record = frame.texts[frame.content_index[element]];
-        if (axis == .x) return .{ .preferred = record.metrics.preferred_width, .min = record.metrics.min_width, .sizing = text_sizing };
-        const height = @as(f32, @floatFromInt(record.line_count)) * record.metrics.line_height;
-        return .{ .preferred = height, .min = height, .sizing = text_sizing };
-    }
-
     const element_layout = frame.layoutOf(element);
     const padding = element_layout.padding.total(axis);
     const gaps = if (element_layout.direction.axis() == axis) gapsFor(element_layout.child_gap, frame.child_counts[element].in_flow) else 0;
@@ -380,11 +627,12 @@ fn naturalContentSize(comptime Ui: type, frame: *const Ui.Frame, element: Ui.Ind
     const element_layout = frame.layoutOf(element);
     const sizing = element_layout.sizing.axis(axis);
     const padding = element_layout.padding.total(axis);
-    if (axis == .x) return .{ .preferred = natural[0] + padding, .min = padding, .sizing = sizing };
-    const height = if (natural[0] > 0)
+    const steps: Steps = .of(frame, axis);
+    if (axis == .x) return .{ .preferred = steps.round(natural[0]) + padding, .min = padding, .sizing = sizing };
+    const height = steps.round(if (natural[0] > 0)
         larger(0, frame.size[element][0] - element_layout.padding.total(.x)) * natural[1] / natural[0]
     else
-        natural[1];
+        natural[1]);
     return .{ .preferred = height + padding, .min = height + padding, .sizing = sizing };
 }
 
@@ -413,7 +661,7 @@ fn distribute(comptime Ui: type, frame: *Ui.Frame, comptime axis: Axis) void {
                 frame.size[child][a] = switch (sizing.rule) {
                     .fixed, .aspect_ratio => frame.size[child][a],
                     .grow, .grow_from_min => larger(frame.min_size[child][a], clampSize(content_box, sizing.min, sizing.max)),
-                    .percent => clampSize(content_box * sizing.amount, sizing.min, sizing.max),
+                    .percent => clampSize(Steps.of(frame, axis).round(content_box * sizing.amount), sizing.min, sizing.max),
                     .fit => if (!scrolls and frame.size[child][a] > content_box) larger(frame.min_size[child][a], content_box) else frame.size[child][a],
                 };
                 widest = larger(widest, frame.size[child][a]);
@@ -430,7 +678,13 @@ fn distribute(comptime Ui: type, frame: *Ui.Frame, comptime axis: Axis) void {
         while (children.next()) |child| {
             const sizing = frame.sizingOf(child, axis);
             switch (sizing.rule) {
-                .percent => frame.size[child][a] = clampSize(content_box * sizing.amount, sizing.min, sizing.max),
+                .percent => {
+                    const share = content_box * sizing.amount;
+                    if (frame.child_counts[parent].in_flow == 1)
+                        frame.size[child][a] = clampSize(Steps.of(frame, axis).round(share), sizing.min, sizing.max)
+                    else if (share > 0 and frame.size[child][a] == 0)
+                        @call(.never_inline, sizePercents, .{ Ui, frame, FlowChildren(Ui).init(frame, parent), axis, content_box });
+                },
                 .grow => if (sizing.amount > 0) {
                     grow_weight += sizing.amount;
                     any_grow_max = any_grow_max or sizing.max != std.math.inf(f32);
@@ -453,11 +707,10 @@ fn distribute(comptime Ui: type, frame: *Ui.Frame, comptime axis: Axis) void {
                 used += grow(Ui, frame, .init(frame, parent), axis, remaining);
             } else {
                 // No child can reach a max, so the space divides in one go.
-                children = FlowChildren(Ui).init(frame, parent);
-                while (children.next()) |child| {
-                    const sizing = frame.sizingOf(child, axis);
-                    if (sizing.rule == .grow) frame.size[child][a] += remaining * sizing.amount / grow_weight;
-                }
+                if (frame.child_counts[parent].in_flow == 1) {
+                    var only_child = FlowChildren(Ui).init(frame, parent);
+                    frame.size[only_child.next().?][a] += remaining;
+                } else @call(.never_inline, shareByWeight, .{ Ui, frame, FlowChildren(Ui).init(frame, parent), axis, remaining, grow_weight });
                 used = content_box;
             }
         } else if (remaining < -tolerance and !scrolls) {
@@ -465,6 +718,24 @@ fn distribute(comptime Ui: type, frame: *Ui.Frame, comptime axis: Axis) void {
             used -= shrink(Ui, frame, .init(frame, parent), frame.child_counts[parent].all, axis, used - content_box);
         }
         frame.content_size[parent][a] = used + padding;
+    }
+}
+
+fn sizePercents(comptime Ui: type, frame: *Ui.Frame, flow: FlowChildren(Ui), comptime axis: Axis, content_box: f32) void {
+    var shares: Shares = .{ .steps = .of(frame, axis) };
+    var children = flow;
+    while (children.next()) |child| {
+        const sizing = frame.sizingOf(child, axis);
+        if (sizing.rule == .percent) frame.size[child][@intFromEnum(axis)] = clampSize(shares.round(content_box * sizing.amount), sizing.min, sizing.max);
+    }
+}
+
+fn shareByWeight(comptime Ui: type, frame: *Ui.Frame, flow: FlowChildren(Ui), comptime axis: Axis, space: f32, total_weight: f32) void {
+    var shares: Shares = .{ .steps = .of(frame, axis) };
+    var children = flow;
+    while (children.next()) |child| {
+        const sizing = frame.sizingOf(child, axis);
+        if (sizing.rule == .grow) frame.size[child][@intFromEnum(axis)] += shares.round(space * sizing.amount / total_weight);
     }
 }
 
@@ -502,11 +773,11 @@ const FlowTotals = struct {
     }
 };
 
-inline fn resolveFlowChild(comptime Ui: type, frame: *Ui.Frame, child: Ui.Index, comptime axis: Axis, content_box: f32, totals: *FlowTotals) void {
+inline fn resolveFlowChild(comptime Ui: type, frame: *Ui.Frame, child: Ui.Index, comptime axis: Axis, content_box: f32, totals: *FlowTotals, percents: *Shares) void {
     const a = @intFromEnum(axis);
     const sizing = frame.sizingOf(child, axis);
     switch (sizing.rule) {
-        .percent => frame.size[child][a] = clampSize(content_box * sizing.amount, sizing.min, sizing.max),
+        .percent => frame.size[child][a] = clampSize(percents.round(content_box * sizing.amount), sizing.min, sizing.max),
         .grow => if (sizing.amount > 0) {
             totals.grow_weight += sizing.amount;
             totals.any_grow_max = totals.any_grow_max or sizing.max != std.math.inf(f32);
@@ -523,7 +794,6 @@ inline fn resolveFlowChild(comptime Ui: type, frame: *Ui.Frame, child: Ui.Index,
 
 /// Returns the size the flow uses.
 inline fn settleFlow(comptime Ui: type, frame: *Ui.Frame, children: FlowChildren(Ui), flow_count: usize, comptime axis: Axis, content_box: f32, totals: FlowTotals, scrolls: bool) f32 {
-    const a = @intFromEnum(axis);
     var used = totals.used;
     const remaining = content_box - used;
     if (remaining > tolerance and totals.grow_weight > 0) {
@@ -533,11 +803,7 @@ inline fn settleFlow(comptime Ui: type, frame: *Ui.Frame, children: FlowChildren
             used += grow(Ui, frame, children, axis, remaining);
         } else {
             // No child can reach a max, so the space divides in one go.
-            var growing = children;
-            while (growing.next()) |child| {
-                const sizing = frame.sizingOf(child, axis);
-                if (sizing.rule == .grow) frame.size[child][a] += remaining * sizing.amount / totals.grow_weight;
-            }
+            shareByWeight(Ui, frame, children, axis, remaining, totals.grow_weight);
             used = content_box;
         }
     } else if (remaining < -tolerance and !scrolls) {
@@ -555,15 +821,21 @@ fn breakLines(comptime Ui: type, frame: *Ui.Frame, row: Ui.Index) void {
     const gap = row_layout.child_gap;
     const scrolls = frame.flags[row].scroll_x;
     var widest_line: f32 = 0;
+    var percents: Shares = .{ .steps = .of(frame, .x) };
     var line: FlowTotals = .{};
     var line_first: Ui.Index = undefined;
     var line_count: u32 = 0;
     var children = FlowChildren(Ui).init(frame, row);
     while (children.next()) |child| {
         var child_totals: FlowTotals = .{};
-        resolveFlowChild(Ui, frame, child, .x, content_box, &child_totals);
+        resolveFlowChild(Ui, frame, child, .x, content_box, &child_totals, &percents);
         const starts_line = line_count == 0 or line.used + gap + child_totals.used > content_box + tolerance;
         frame.starts_line[child] = starts_line;
+        if (starts_line and line_count > 0) {
+            percents.left_over = 0;
+            child_totals = .{};
+            resolveFlowChild(Ui, frame, child, .x, content_box, &child_totals, &percents);
+        }
         if (!starts_line) {
             line.join(child_totals, gap);
             line_count += 1;
@@ -583,6 +855,7 @@ fn stretchLines(comptime Ui: type, frame: *Ui.Frame, row: Ui.Index) void {
     const row_layout = frame.layoutOf(row);
     const padding = row_layout.padding.total(.y);
     const content_box = larger(0, frame.size[row][1] - padding);
+    const steps: Steps = .of(frame, .y);
     var lines_height: f32 = 0;
     var line_count: u32 = 0;
     var lines = Lines(Ui).init(frame, row);
@@ -591,7 +864,7 @@ fn stretchLines(comptime Ui: type, frame: *Ui.Frame, row: Ui.Index) void {
         var children = line;
         while (children.next()) |child| {
             const sizing = frame.sizingOf(child, .y);
-            if (sizing.rule == .percent) frame.size[child][1] = clampSize(content_box * sizing.amount, sizing.min, sizing.max);
+            if (sizing.rule == .percent) frame.size[child][1] = clampSize(steps.round(content_box * sizing.amount), sizing.min, sizing.max);
             line_height = larger(line_height, frame.size[child][1]);
         }
         var stretched_height = line_height;
@@ -612,6 +885,7 @@ fn stretchLines(comptime Ui: type, frame: *Ui.Frame, row: Ui.Index) void {
 /// parent.
 fn sizeFloatingChildren(comptime Ui: type, frame: *Ui.Frame, parent: Ui.Index, comptime axis: Axis) void {
     const a = @intFromEnum(axis);
+    const steps: Steps = .of(frame, axis);
     var children = frame.children(parent);
     while (children.next()) |child| {
         if (!frame.isFloating(child)) continue;
@@ -621,8 +895,8 @@ fn sizeFloatingChildren(comptime Ui: type, frame: *Ui.Frame, parent: Ui.Index, c
         };
         const sizing = frame.sizingOf(child, axis);
         switch (sizing.rule) {
-            .grow, .grow_from_min => frame.size[child][a] = larger(frame.min_size[child][a], clampSize(reference, sizing.min, sizing.max)),
-            .percent => frame.size[child][a] = clampSize(reference * sizing.amount, sizing.min, sizing.max),
+            .grow, .grow_from_min => frame.size[child][a] = larger(frame.min_size[child][a], clampSize(steps.round(reference), sizing.min, sizing.max)),
+            .percent => frame.size[child][a] = clampSize(steps.round(reference * sizing.amount), sizing.min, sizing.max),
             .fit, .fixed, .aspect_ratio => {},
         }
     }
@@ -655,10 +929,11 @@ fn grow(comptime Ui: type, frame: *Ui.Frame, flow: FlowChildren(Ui), comptime ax
         }
         if (clamped_any) continue;
 
+        var shares: Shares = .{ .steps = .of(frame, axis) };
         children = flow;
         while (children.next()) |child| {
             if (!canGrow(Ui, frame, child, axis)) continue;
-            frame.size[child][a] += remaining * frame.sizingOf(child, axis).amount / total_weight;
+            frame.size[child][a] += shares.round(remaining * frame.sizingOf(child, axis).amount / total_weight);
         }
         return free_space;
     }
@@ -708,13 +983,14 @@ fn growFromMin(comptime Ui: type, frame: *Ui.Frame, flow: FlowChildren(Ui), flow
         share = next_bend;
     }
 
+    var shares: Shares = .{ .steps = .of(frame, axis) };
     var handed_out: f32 = 0;
     var children = flow;
     while (children.next()) |child| {
         const sizing = frame.sizingOf(child, axis);
         if (!sizing.rule.grows() or sizing.amount <= 0) continue;
         const floor = frame.size[child][a];
-        const grown = clampSize(growStart(sizing, floor) + share * sizing.amount, floor, sizing.max);
+        const grown = shares.round(clampSize(growStart(sizing, floor) + share * sizing.amount, floor, sizing.max));
         handed_out += grown - floor;
         frame.size[child][a] = grown;
     }
@@ -770,7 +1046,17 @@ fn shrink(comptime Ui: type, frame: *Ui.Frame, flow: FlowChildren(Ui), flow_coun
         if (removed <= 0) break;
         deficit -= removed;
     }
+    if (flow_count > 1) @call(.never_inline, shareShrunkSizes, .{ Ui, frame, flow, axis });
     return overflow - deficit;
+}
+
+fn shareShrunkSizes(comptime Ui: type, frame: *Ui.Frame, flow: FlowChildren(Ui), comptime axis: Axis) void {
+    const a = @intFromEnum(axis);
+    var shares: Shares = .{ .steps = .of(frame, axis) };
+    var children = flow;
+    while (children.next()) |child| {
+        if (frame.sizingOf(child, axis).rule != .fixed) frame.size[child][a] = shares.round(frame.size[child][a]);
+    }
 }
 
 fn canShrink(comptime Ui: type, frame: *const Ui.Frame, child: Ui.Index, comptime axis: Axis) bool {
@@ -780,9 +1066,10 @@ fn canShrink(comptime Ui: type, frame: *const Ui.Frame, child: Ui.Index, comptim
 
 fn wrapTexts(comptime Ui: type, ui: *Ui, frame: *Ui.Frame) void {
     if (!Ui.has_text) return;
+    const half_a_step = 0.5 / frame.pixels_per_unit[0];
     for (frame.texts[0..frame.text_count]) |*record| {
         const element = record.element;
-        const width = frame.size[element][0];
+        const width = frame.size[element][0] + half_a_step;
         record.first_line = frame.line_count;
         const fitted = if (record.bytes_len == 0)
             true
@@ -821,10 +1108,13 @@ fn appendCutLine(comptime Ui: type, ui: *Ui, frame: *Ui.Frame, record: *const Ui
     }
     const cut = text.cutWithEllipsis(ui.measurer(record.style, frame.params.zoom), content, width, free[0..@min(free.len, most_needed)]);
     const needed = &frame.diagnostics.needed;
-    needed.set(.max_text_bytes, needed.get(.max_text_bytes) + if (short_of_room or cut == null) @as(u32, @intCast(most_needed)) else cut.?.len);
+    const bytes_needed: u32 = @intCast(if (short_of_room or cut == null) most_needed else cut.?.len);
+    needed.set(.max_text_bytes, needed.get(.max_text_bytes) + bytes_needed);
+    ui.memory.rounding.cut_text_bytes_needed += bytes_needed;
     const kept = cut orelse return appendLine(frame, record.bytes_start, record.bytes_start + record.bytes_len, record.metrics.preferred_width);
     if (!appendLine(frame, start, start + kept.len, kept.width)) return false;
     frame.text_bytes_used += kept.len;
+    ui.memory.rounding.cut_text_bytes += kept.len;
     return true;
 }
 
@@ -857,31 +1147,78 @@ fn wrapOrReuseLines(comptime Ui: type, ui: *Ui, frame: *Ui.Frame, record: *const
 /// children. A floating element whose target comes later is placed against its
 /// parent, then again after the target. Runs without mirroring until a parent
 /// mirrors, then starts again.
-fn position(comptime Ui: type, ui: *Ui, frame: *Ui.Frame) void {
-    if (!frame.traits.may_mirror and positionUnlessMirrored(Ui, ui, frame, false)) return;
+fn position(comptime Ui: type, ui: *Ui, frame: *Ui.Frame, comptime grid: Grid) bool {
+    if (!frame.traits.may_mirror) if (positionUnlessMirrored(Ui, ui, frame, .{ .grid = grid })) |fraction| return fraction.isNone();
     frame.traits.may_mirror = true;
-    @call(.never_inline, positionMirrored, .{ Ui, ui, frame });
+    return @call(.never_inline, positionMirrored, .{ Ui, ui, frame, @as(Placing, .{ .grid = grid, .may_mirror = true }) });
 }
 
-fn positionMirrored(comptime Ui: type, ui: *Ui, frame: *Ui.Frame) void {
-    _ = positionUnlessMirrored(Ui, ui, frame, true);
+fn positionInSteps(comptime Ui: type, ui: *Ui, frame: *Ui.Frame) void {
+    if (!frame.traits.may_mirror and positionUnlessMirrored(Ui, ui, frame, .{ .grid = .rounded }) != null) return;
+    frame.traits.may_mirror = true;
+    _ = @call(.never_inline, positionMirrored, .{ Ui, ui, frame, @as(Placing, .{ .grid = .rounded, .may_mirror = true }) });
 }
 
-/// Returns false, having placed only some elements, when `may_mirror` is
+fn positionMirrored(comptime Ui: type, ui: *Ui, frame: *Ui.Frame, comptime placing: Placing) bool {
+    return positionUnlessMirrored(Ui, ui, frame, placing).?.isNone();
+}
+
+const Placing = struct {
+    grid: Grid,
+    may_mirror: bool = false,
+};
+
+/// What the lengths to place are to the device steps.
+const Grid = enum {
+    /// As declared, a step to a layout unit, so finding a step takes no scale.
+    unit_scale,
+    /// As declared, whole steps to a layout unit.
+    whole_scale,
+    /// Rounded to whole steps.
+    rounded,
+
+    inline fn stepsPerUnit(comptime grid: Grid, frame: anytype) Pair {
+        return if (grid == .unit_scale) .{ 1, 1 } else frame.pixels_per_unit;
+    }
+};
+
+/// Whether any box placed so far is off the device steps.
+const Fraction = struct {
+    bits: @Vector(4, u32) = @splat(0),
+
+    inline fn include(self: *Fraction, placed: Pair, size: Pair, steps_per_unit: Pair) void {
+        const box = std.simd.join(placed, size) * std.simd.join(steps_per_unit, steps_per_unit);
+        self.bits |= @as(@Vector(4, u32), @bitCast(box)) ^ @as(@Vector(4, u32), @bitCast(@trunc(box)));
+    }
+
+    inline fn join(self: *Fraction, other: Fraction) void {
+        self.bits |= other.bits;
+    }
+
+    fn isNone(self: Fraction) bool {
+        return @reduce(.Or, self.bits) == 0;
+    }
+};
+
+/// Returns false, having placed only some elements, when `placing.may_mirror` is
 /// false and a parent mirrors its children.
-inline fn positionUnlessMirrored(comptime Ui: type, ui: *Ui, frame: *Ui.Frame, comptime may_mirror: bool) bool {
+inline fn positionUnlessMirrored(comptime Ui: type, ui: *Ui, frame: *Ui.Frame, comptime placing: Placing) ?Fraction {
+    var fraction: Fraction = .{};
     frame.position[Ui.root_index] = .{ 0, 0 };
     var first_with_later_target: ?Ui.Index = null;
     for (0..frame.element_count) |index| {
         const element: Ui.Index = @intCast(index);
-        if (may_mirror) resolveMirroring(Ui, ui, frame, element);
-        if (frame.isFloating(element)) @call(.never_inline, placeFloatingInPass, .{ Ui, frame, element, &first_with_later_target, may_mirror });
+        if (placing.may_mirror) resolveMirroring(Ui, ui, frame, element);
+        if (frame.isFloating(element)) {
+            @call(.never_inline, placeFloatingInPass, .{ Ui, frame, element, &first_with_later_target, placing });
+            fraction.include(frame.position[element], frame.size[element], placing.grid.stepsPerUnit(frame));
+        }
         if (frame.child_counts[element].all == 0) continue;
-        if (!may_mirror and mirrorsChildren(frame.layoutOf(element))) return false;
-        placeChildrenOf(Ui, ui, frame, element, may_mirror);
+        if (!placing.may_mirror and mirrorsChildren(frame.layoutOf(element))) return null;
+        fraction.join(placeChildrenOf(Ui, ui, frame, element, placing));
     }
-    if (first_with_later_target) |first| @call(.never_inline, placeAfterLaterTargets, .{ Ui, ui, frame, first, may_mirror });
-    return true;
+    if (first_with_later_target) |first| fraction.join(@call(.never_inline, placeAfterLaterTargets, .{ Ui, ui, frame, first, placing }));
+    return fraction;
 }
 
 inline fn mirrorsChildren(element_layout: *const style.Layout) bool {
@@ -911,29 +1248,35 @@ fn resolveMirroring(comptime Ui: type, ui: *const Ui, frame: *Ui.Frame, element:
     }
 }
 
-fn placeFloatingInPass(comptime Ui: type, frame: *Ui.Frame, floating: Ui.Index, first_with_later_target: *?Ui.Index, comptime may_mirror: bool) void {
-    if (!placeFloating(Ui, frame, floating, .earlier_targets, may_mirror) and first_with_later_target.* == null) first_with_later_target.* = floating;
+fn placeFloatingInPass(comptime Ui: type, frame: *Ui.Frame, floating: Ui.Index, first_with_later_target: *?Ui.Index, comptime placing: Placing) void {
+    if (!placeFloating(Ui, frame, floating, .earlier_targets, placing) and first_with_later_target.* == null) first_with_later_target.* = floating;
 }
 
-inline fn placeChildrenOf(comptime Ui: type, ui: *Ui, frame: *Ui.Frame, parent: Ui.Index, comptime may_mirror: bool) void {
-    if (wraps(Ui, frame, parent)) return @call(.never_inline, placeLines, .{ Ui, ui, frame, parent, may_mirror });
+inline fn placeChildrenOf(comptime Ui: type, ui: *Ui, frame: *Ui.Frame, parent: Ui.Index, comptime placing: Placing) Fraction {
+    if (wraps(Ui, frame, parent)) return @call(.never_inline, placeLines, .{ Ui, ui, frame, parent, placing });
     switch (frame.flags[parent].top_to_bottom) {
-        inline else => |top_to_bottom| placeChildren(Ui, ui, frame, parent, if (top_to_bottom) .y else .x, may_mirror),
+        inline else => |top_to_bottom| {
+            const flow_axis: Axis = if (top_to_bottom) .y else .x;
+            if (placing.grid != .rounded) return placeChildren(Ui, ui, frame, parent, flow_axis, placing);
+            @call(.never_inline, placeChildrenInSteps, .{ Ui, ui, frame, parent, flow_axis, placing.may_mirror });
+            return .{};
+        },
     }
 }
 
-fn placeLines(comptime Ui: type, ui: *Ui, frame: *Ui.Frame, row: Ui.Index, comptime may_mirror: bool) void {
+fn placeLines(comptime Ui: type, ui: *Ui, frame: *Ui.Frame, row: Ui.Index, comptime placing: Placing) Fraction {
+    var fraction: Fraction = .{};
     const row_layout = frame.layoutOf(row);
     const padding = row_layout.padding;
     const gap = row_layout.child_gap;
-    const along_fraction = row_layout.child_alignment.x.fraction();
-    const across_fraction = row_layout.child_alignment.y.fraction();
+    const alignment = row_layout.child_alignment;
+    const steps: [2]Steps = .{ .of(frame, .x), .of(frame, .y) };
     const offset = scrollOffset(Ui, ui, frame, row);
     const content_width = frame.size[row][0] - padding.total(.x);
     const line_start = frame.position[row][0] + padding.left - offset[0];
     const free_height = frame.size[row][1] - frame.content_size[row][1];
-    var line_top = frame.position[row][1] + padding.top - offset[1] + if (free_height > 0) free_height * across_fraction else 0;
-    const reversed = may_mirror and frame.flags[row].reversed;
+    var line_top = frame.position[row][1] + padding.top - offset[1] + steps[1].before(free_height, alignment.y);
+    const reversed = placing.may_mirror and frame.flags[row].reversed;
     const reflected_sum = 2 * frame.position[row][0] + frame.size[row][0];
 
     var lines = Lines(Ui).init(frame, row);
@@ -946,69 +1289,181 @@ fn placeLines(comptime Ui: type, ui: *Ui, frame: *Ui.Frame, row: Ui.Index, compt
             line_height = larger(line_height, frame.size[child][1]);
         }
         const free_width = content_width - line_width;
-        var next_x = line_start + if (free_width > 0) free_width * along_fraction else 0;
+        var next_x = line_start + steps[0].before(free_width, alignment.x);
         children = line;
         while (children.next()) |child| {
             const size = frame.size[child];
             const free_across = line_height - size[1];
-            var placed: [2]f32 = .{ next_x, line_top + if (free_across > 0) free_across * across_fraction else 0 };
+            var placed: [2]f32 = .{ next_x, line_top + steps[1].before(free_across, alignment.y) };
             if (reversed) placed[0] = reflected_sum - placed[0] - size[0];
             frame.position[child] = placed;
+            fraction.include(placed, size, placing.grid.stepsPerUnit(frame));
             next_x += size[0] + gap;
         }
         line_top += line_height + gap;
     }
+    return fraction;
 }
 
 /// Places each floating subtree whose target was declared after it, in
 /// declaration order, so a subtree nested in another is placed after the
 /// one it moves with. A target inside a floating subtree that is itself
 /// placed here later is taken where that subtree was first placed.
-fn placeAfterLaterTargets(comptime Ui: type, ui: *Ui, frame: *Ui.Frame, first: Ui.Index, comptime may_mirror: bool) void {
+fn placeAfterLaterTargets(comptime Ui: type, ui: *Ui, frame: *Ui.Frame, first: Ui.Index, comptime placing: Placing) Fraction {
+    var fraction: Fraction = .{};
     for (first..frame.element_count) |index| {
         const floating: Ui.Index = @intCast(index);
         if (!frame.isFloating(floating)) continue;
         const target = targetOf(Ui, frame, floating) orelse continue;
         if (target < floating) continue;
-        _ = placeFloating(Ui, frame, floating, .all_targets, may_mirror);
+        _ = placeFloating(Ui, frame, floating, .all_targets, placing);
+        fraction.include(frame.position[floating], frame.size[floating], placing.grid.stepsPerUnit(frame));
         for (floating..frame.subtree_end[floating]) |subtree_index| {
             const element: Ui.Index = @intCast(subtree_index);
-            if (element != floating and frame.isFloating(element)) _ = placeFloating(Ui, frame, element, .all_targets, may_mirror);
-            if (frame.child_counts[element].all != 0) placeChildrenOf(Ui, ui, frame, element, may_mirror);
+            if (element != floating and frame.isFloating(element)) _ = placeFloating(Ui, frame, element, .all_targets, placing);
+            if (frame.child_counts[element].all != 0) fraction.join(placeChildrenOf(Ui, ui, frame, element, placing));
         }
     }
+    return fraction;
 }
 
 /// Reflecting after placing carries padding, alignment and scroll offset over.
-inline fn placeChildren(comptime Ui: type, ui: *Ui, frame: *Ui.Frame, parent: Ui.Index, comptime flow_axis: Axis, comptime may_mirror: bool) void {
+inline fn placeChildren(comptime Ui: type, ui: *Ui, frame: *Ui.Frame, parent: Ui.Index, comptime flow_axis: Axis, comptime placing: Placing) Fraction {
     const along = @intFromEnum(flow_axis);
+    const steps_per_unit = placing.grid.stepsPerUnit(frame);
+    const steps: [2]Steps = .{ .{ .per_unit = steps_per_unit[0] }, .{ .per_unit = steps_per_unit[1] } };
+    const across_axis = comptime flow_axis.other();
     const across = 1 - along;
     const parent_layout = frame.layoutOf(parent);
-    const padding_start = [2]f32{ parent_layout.padding.left, parent_layout.padding.top };
-    const across_axis: Axis = if (flow_axis == .x) .y else .x;
-    const along_fraction = parent_layout.child_alignment.axis(flow_axis).fraction();
-    const across_fraction = parent_layout.child_alignment.axis(across_axis).fraction();
-    const gap = parent_layout.child_gap;
-
+    const parent_position = frame.position[parent];
+    const parent_size = frame.size[parent];
     const offset = scrollOffset(Ui, ui, frame, parent);
-    const free_along = frame.size[parent][along] - frame.content_size[parent][along];
-    var next_along = frame.position[parent][along] + padding_start[along] - offset[along] + if (free_along > 0) free_along * along_fraction else 0;
-    const across_start = frame.position[parent][across] + padding_start[across] - offset[across];
-    const across_space = frame.size[parent][across] - parent_layout.padding.total(across_axis);
-    const reversed = may_mirror and frame.flags[parent].reversed;
-    const reflected_sum = 2 * frame.position[parent][0] + frame.size[parent][0];
+    const free_along = parent_size[along] - frame.content_size[parent][along];
+    var start: Pair = @as(Pair, parent_position) + Pair{ parent_layout.padding.left, parent_layout.padding.top } - @as(Pair, offset);
+    start[along] += steps[along].before(free_along, parent_layout.child_alignment.axis(flow_axis));
+
+    const reversed = placing.may_mirror and frame.flags[parent].reversed;
+    const reflected_sum = 2 * parent_position[0] + parent_size[0];
+    const across_alignment = parent_layout.child_alignment.axis(across_axis);
+    const across_space = parent_size[across] - parent_layout.padding.total(across_axis);
+
+    const is_along: @Vector(2, bool) = if (flow_axis == .x) .{ true, false } else .{ false, true };
+    const none: Pair = @splat(0);
+    const gap = @select(f32, is_along, @as(Pair, @splat(parent_layout.child_gap)), none);
+
+    var fraction: Fraction = .{};
+    var children = FlowChildren(Ui).init(frame, parent);
+    switch (across_alignment == .start) {
+        inline else => |starts_across| while (children.next()) |child| {
+            const size: Pair = frame.size[child];
+            var placed = start;
+            if (!starts_across) placed[across] += steps[across].before(across_space - size[across], across_alignment);
+            if (reversed) placed[0] = reflected_sum - placed[0] - size[0];
+            frame.position[child] = placed;
+            fraction.include(placed, size, steps_per_unit);
+            start += @select(f32, is_along, size, none) + gap;
+        },
+    }
+    return fraction;
+}
+
+/// Where content sits in the space its parent has for it, in steps.
+const Centering = struct {
+    before: f32,
+    /// The odd step after the content leaves its middle half a step early.
+    is_half_a_step_early: bool,
+
+    fn middle(free: f32, parent_is_half_a_step_early: bool) Centering {
+        const twice_before = free + @as(f32, if (parent_is_half_a_step_early) 1 else 0);
+        const before = @floor(twice_before / 2);
+        return .{ .before = before, .is_half_a_step_early = 2 * before != twice_before };
+    }
+
+    /// Fixed lengths rounded apart can overflow a space they fill as
+    /// declared; the overflow is then split like free space.
+    fn of(free: f32, alignment: style.Alignment, parent_is_half_a_step_early: bool, most_rounded_overflow: f32) Centering {
+        const is_rounded_overflow = free < 0 and free >= -most_rounded_overflow;
+        if (is_rounded_overflow or (alignment == .center and free >= 0)) return .middle(free, parent_is_half_a_step_early);
+        return .{ .before = if (alignment == .end) larger(0, free) else 0, .is_half_a_step_early = parent_is_half_a_step_early and free == 0 };
+    }
+};
+
+/// Whether the element is centered half a step early on each axis, as far as
+/// its children can make up for it: one that draws a box is what they are
+/// centered in.
+fn isHalfAStepEarly(comptime Ui: type, frame: *const Ui.Frame, element: Ui.Index) [2]bool {
+    if (frame.decorationOf(element) != null or frame.kindOf(element) != .none) return .{ false, false };
+    const flags = frame.flags[element];
+    return .{ flags.half_a_step_early_x, flags.half_a_step_early_y };
+}
+
+fn everyChildIsFixed(comptime Ui: type, frame: *const Ui.Frame, parent: Ui.Index, comptime axis: Axis) bool {
+    var children = FlowChildren(Ui).init(frame, parent);
+    while (children.next()) |child| if (frame.sizingOf(child, axis).rule != .fixed) return false;
+    return true;
+}
+
+/// As `placeChildren`, and content centered inside undrawn elements that are
+/// centered themselves leaves one odd step in all.
+fn placeChildrenInSteps(comptime Ui: type, ui: *Ui, frame: *Ui.Frame, parent: Ui.Index, comptime flow_axis: Axis, comptime may_mirror: bool) void {
+    const along = @intFromEnum(flow_axis);
+    const across_axis = comptime flow_axis.other();
+    const across = 1 - along;
+    const parent_layout = frame.layoutOf(parent);
+    const padding: [2][2]f32 = .{ .{ parent_layout.padding.left, parent_layout.padding.right }, .{ parent_layout.padding.top, parent_layout.padding.bottom } };
+    const parent_size = frame.size[parent];
+    const offset = scrollOffset(Ui, ui, frame, parent);
+    const steps: [2]Steps = .{ .of(frame, .x), .of(frame, .y) };
+    const parent_is_early = isHalfAStepEarly(Ui, frame, parent);
+    const is_padded_alike: [2]bool = .{ padding[0][0] == padding[0][1], padding[1][0] == padding[1][1] };
+    const flags = frame.flags[parent];
+    const flow_count = frame.child_counts[parent].in_flow;
+    const splits_overflow: [2]bool = .{ is_padded_alike[0] and !flags.scroll_x, is_padded_alike[1] and !flags.scroll_y };
+
+    const free_along = steps[along].count(parent_size[along] - frame.content_size[parent][along]);
+    const most_rounded_along: f32 = if (free_along < 0 and splits_overflow[along] and everyChildIsFixed(Ui, frame, parent, flow_axis)) @floatFromInt(@divFloor(flow_count + 2, 2)) else 0;
+    const centering_along: Centering = .of(free_along, parent_layout.child_alignment.axis(flow_axis), parent_is_early[along] and is_padded_alike[along], most_rounded_along);
+    const is_early_along = flow_count == 1 and centering_along.is_half_a_step_early;
+
+    var start: Pair = @as(Pair, frame.position[parent]) + Pair{ parent_layout.padding.left, parent_layout.padding.top } - @as(Pair, offset);
+    start[along] += centering_along.before / steps[along].per_unit;
+    const space_across = parent_size[across] - parent_layout.padding.total(across_axis);
+    const across_alignment = parent_layout.child_alignment.axis(across_axis);
+    const is_parent_early_across = parent_is_early[across] and is_padded_alike[across];
+    const reversed = may_mirror and flags.reversed;
+    const reflected_sum = 2 * frame.position[parent][0] + parent_size[0];
+
+    const is_along: @Vector(2, bool) = if (flow_axis == .x) .{ true, false } else .{ false, true };
+    const none: Pair = @splat(0);
+    const gap = @select(f32, is_along, @as(Pair, @splat(parent_layout.child_gap)), none);
 
     var children = FlowChildren(Ui).init(frame, parent);
-    while (children.next()) |child| {
-        const size = frame.size[child];
-        const free_across = across_space - size[across];
-        var placed: [2]f32 = undefined;
-        placed[along] = next_along;
-        placed[across] = across_start + if (free_across > 0) free_across * across_fraction else 0;
-        if (reversed) placed[0] = reflected_sum - placed[0] - size[0];
-        frame.position[child] = placed;
-        next_along += size[along] + gap;
+    switch (across_alignment == .start and !is_parent_early_across) {
+        inline else => |starts_across| while (children.next()) |child| {
+            const size: Pair = frame.size[child];
+            const free_across = space_across - size[across];
+            var placed = start;
+            var is_early_across = false;
+            if (!starts_across or free_across < 0) {
+                @branchHint(if (starts_across) .unlikely else .none);
+                const most_rounded_across: f32 = if (splits_overflow[across] and frame.sizingOf(child, across_axis).rule == .fixed) 1 else 0;
+                const centering_across: Centering = .of(steps[across].count(free_across), across_alignment, is_parent_early_across, most_rounded_across);
+                placed[across] += centering_across.before / steps[across].per_unit;
+                is_early_across = centering_across.is_half_a_step_early;
+            }
+            if (reversed) placed[0] = reflected_sum - placed[0] - size[0];
+            frame.position[child] = placed;
+            start += @select(f32, is_along, size, none) + gap;
+            setHalfAStepEarly(Ui, frame, child, if (flow_axis == .x) .{ is_early_along, is_early_across } else .{ is_early_across, is_early_along });
+        },
     }
+}
+
+inline fn setHalfAStepEarly(comptime Ui: type, frame: *Ui.Frame, element: Ui.Index, is_early: [2]bool) void {
+    const flags = &frame.flags[element];
+    if (!(is_early[0] or is_early[1] or flags.half_a_step_early_x or flags.half_a_step_early_y)) return;
+    flags.half_a_step_early_x = is_early[0];
+    flags.half_a_step_early_y = is_early[1];
 }
 
 /// Null for the viewport. A missing target, or one inside its own subtree,
@@ -1029,12 +1484,13 @@ const PlacedTargets = enum { earlier_targets, all_targets };
 
 /// Returns false when the target comes later; it is then placed against its
 /// parent.
-fn placeFloating(comptime Ui: type, frame: *Ui.Frame, floating: Ui.Index, comptime placed: PlacedTargets, comptime may_mirror: bool) bool {
+fn placeFloating(comptime Ui: type, frame: *Ui.Frame, floating: Ui.Index, comptime placed: PlacedTargets, comptime placing: Placing) bool {
     const config = frame.floatingOf(floating);
     const parent = frame.parent[floating];
     var placed_against_target = true;
     var target_position: [2]f32 = .{ 0, 0 };
     var target_size = frame.params.viewport;
+    var target_is_early: [2]bool = .{ false, false };
     if (targetOf(Ui, frame, floating)) |found| {
         var target = found;
         if (placed == .earlier_targets and target > floating) {
@@ -1043,13 +1499,27 @@ fn placeFloating(comptime Ui: type, frame: *Ui.Frame, floating: Ui.Index, compti
         }
         target_position = frame.position[target];
         target_size = frame.size[target];
+        if (placing.grid == .rounded) target_is_early = isHalfAStepEarly(Ui, frame, target);
     }
     const attach = config.attach_point.fractions();
     const anchor = config.anchor.fractions();
-    for (0..2) |a| {
-        frame.position[floating][a] = target_position[a] + target_size[a] * attach[a] - frame.size[floating][a] * anchor[a] + config.offset[a];
+    var is_early: [2]bool = .{ false, false };
+    inline for (.{ Axis.x, Axis.y }) |axis| {
+        const a = @intFromEnum(axis);
+        const steps: Steps = .of(frame, axis);
+        const exact = target_size[a] * attach[a] - frame.size[floating][a] * anchor[a];
+        const is_centered = attach[a] == 0.5 and anchor[a] == 0.5 and config.offset[a] == 0;
+        if (placing.grid == .rounded and is_centered) {
+            const centering: Centering = .middle(steps.count(2 * exact), target_is_early[a]);
+            is_early[a] = centering.is_half_a_step_early;
+            frame.position[floating][a] = target_position[a] + centering.before / steps.per_unit;
+        } else frame.position[floating][a] = target_position[a] + steps.floor(exact) + config.offset[a];
     }
-    if (may_mirror and frame.flags[parent].reversed) {
+    if (placing.grid == .rounded) {
+        frame.flags[floating].half_a_step_early_x = is_early[0];
+        frame.flags[floating].half_a_step_early_y = is_early[1];
+    }
+    if (placing.may_mirror and frame.flags[parent].reversed) {
         frame.position[floating][0] = 2 * target_position[0] + target_size[0] - frame.position[floating][0] - frame.size[floating][0];
     }
     return placed_against_target;
@@ -1059,8 +1529,11 @@ fn placeFloating(comptime Ui: type, frame: *Ui.Frame, floating: Ui.Index, compti
 /// content is measured, and written back so the state stays in range.
 inline fn scrollOffset(comptime Ui: type, ui: *Ui, frame: *const Ui.Frame, parent: Ui.Index) [2]f32 {
     const flags = frame.flags[parent];
-    if (!flags.scroll_x and !flags.scroll_y) return .{ 0, 0 };
-    return @call(.never_inline, clampedScrollOffset, .{ Ui, ui, frame, parent });
+    if (flags.scroll_x or flags.scroll_y) {
+        @branchHint(.unlikely);
+        return @call(.never_inline, clampedScrollOffset, .{ Ui, ui, frame, parent });
+    }
+    return .{ 0, 0 };
 }
 
 /// Out of line: few elements scroll, and inlined, the state lookup costs
@@ -1073,5 +1546,5 @@ fn clampedScrollOffset(comptime Ui: type, ui: *Ui, frame: *const Ui.Frame, paren
         const limit = larger(0, frame.content_size[parent][a] - frame.size[parent][a]);
         scroll.offset[a] = if (scrolls) clampSize(scroll.offset[a], 0, limit) else 0;
     }
-    return scroll.offset;
+    return .{ Steps.of(frame, .x).round(scroll.offset[0]), Steps.of(frame, .y).round(scroll.offset[1]) };
 }

@@ -122,7 +122,6 @@ fn emit(comptime Ui: type, ui: *Ui, frame: *Ui.Frame, comptime walk: Walk) void 
         .space_effects = &ui.emit_space_effects,
         .steps_per_unit = frame.pixels_per_unit,
         .units_per_step = .{ 1 / frame.pixels_per_unit[0], 1 / frame.pixels_per_unit[1] },
-        .axes_finer_than_a_unit = .{ frame.pixels_per_unit[0] >= 1, frame.pixels_per_unit[1] >= 1 },
         .ghosts = if (Ui.keeps_exit_ghosts) &ui.memory.exit_ghosts else {},
         .on_screen = if (Ui.keeps_exit_ghosts) ui.expectedOnScreen() else {},
         .drawn_corner_radii = if (Ui.nests_corners) &frame.drawn_corner_radii else {},
@@ -370,9 +369,6 @@ fn Emitter(comptime Ui: type) type {
         /// The reciprocal, so snapping, which runs for every command,
         /// multiplies instead of dividing.
         units_per_step: [2]f32,
-        /// The axes on which a step is no wider than a unit; on the others,
-        /// such as a terminal's cells, a fixed length keeps its snapped edges.
-        axes_finer_than_a_unit: @Vector(2, bool),
         attempted_commands: u32 = 0,
         /// Floating elements each open context moves when it ends: those with a
         /// `z` other than 0, and those escaping with `.stack = .frame`. In
@@ -427,88 +423,17 @@ fn Emitter(comptime Ui: type) type {
 
         /// To whole device steps on each axis.
         fn snap(self: *const Self, rect: style.Rect) style.Rect {
-            const steps = self.steps_per_unit;
-            const units = self.units_per_step;
-            const left = @round(rect.x * steps[x]) * units[x];
-            const top = @round(rect.y * steps[y]) * units[y];
-            const right = @round((rect.x + rect.width) * steps[x]) * units[x];
-            const bottom = @round((rect.y + rect.height) * steps[y]) * units[y];
-            return .{ .x = left, .y = top, .width = right - left, .height = bottom - top };
+            const origin: @Vector(2, f32) = .{ rect.x, rect.y };
+            const start_and_end = std.simd.join(origin, origin + @Vector(2, f32){ rect.width, rect.height });
+            const snapped = self.toWholeSteps(start_and_end);
+            const start_and_size = snapped - @shuffle(f32, snapped, @as(@Vector(2, f32), @splat(0)), [4]i32{ -1, -2, 0, 1 });
+            return .{ .x = start_and_size[0], .y = start_and_size[1], .width = start_and_size[2], .height = start_and_size[3] };
         }
 
-        /// To whole device steps. A length declared fixed keeps its rounded
-        /// size, so a line, a thumb or an icon is as wide wherever it lands; a
-        /// floating element inside a parent fixed on the same axis, such as a
-        /// thumb on its track, sits by its nearer inset in the parent's
-        /// snapped box, so equal insets on opposite sides round alike. Any
-        /// other length keeps its snapped edges, so neighbours still meet.
-        inline fn snapElement(self: *const Self, element: Ui.Index, bounds: style.Rect) style.Rect {
-            const frame = self.frame;
-            const sized = self.fixedAxes(frame.layoutOf(element));
-            if (frame.flags[element].floating and @reduce(.Or, sized) and @reduce(.Or, sized & self.fixedAxes(frame.layoutOf(frame.parent[element])))) return @call(.never_inline, snapInFixedParent, .{ self, element });
-            const steps: Pair = self.steps_per_unit;
-            const units: Pair = self.units_per_step;
-            const origin: Pair = .{ bounds.x, bounds.y };
-            const size: Pair = .{ bounds.width, bounds.height };
-            const start = @round(origin * steps) * units;
-            const end_or_size = @round(@select(f32, sized, size, origin + size) * steps) * units;
-            const length = @select(f32, sized, end_or_size, end_or_size - start);
-            return .{ .x = start[x], .y = start[y], .width = length[x], .height = length[y] };
+        /// Lengths along x, y, x and y.
+        inline fn toWholeSteps(self: *const Self, lengths: @Vector(4, f32)) @Vector(4, f32) {
+            return layout.roundHalfUp(lengths * std.simd.repeat(4, self.steps_per_unit)) * std.simd.repeat(4, self.units_per_step);
         }
-
-        inline fn fixedAxes(self: *const Self, layout_of_element: *const style.Layout) @Vector(2, bool) {
-            const declared: @Vector(2, bool) = .{ layout_of_element.sizing.width.rule == .fixed, layout_of_element.sizing.height.rule == .fixed };
-            return declared & self.axes_finer_than_a_unit;
-        }
-
-        const Pair = @Vector(2, f32);
-
-        fn snapInFixedParent(self: *const Self, element: Ui.Index) style.Rect {
-            const across_x = self.placedAlong(element, x);
-            const across_y = self.placedAlong(element, y);
-            const units = self.units_per_step;
-            return .{ .x = across_x[0] * units[x], .y = across_y[0] * units[y], .width = across_x[1] * units[x], .height = across_y[1] * units[y] };
-        }
-
-        inline fn isFixedAlong(self: *const Self, element: Ui.Index, comptime axis: usize) bool {
-            return self.fixedAxes(self.frame.layoutOf(element))[axis];
-        }
-
-        /// The start and length in whole steps, as `snapElement` draws the
-        /// element. A centred element puts the odd step of its parent's
-        /// leftover after it.
-        fn placedAlong(self: *const Self, element: Ui.Index, comptime axis: usize) [2]f32 {
-            const frame = self.frame;
-            const steps = self.steps_per_unit[axis];
-            const start = frame.position[element][axis];
-            const length = frame.size[element][axis];
-            const first = @round(start * steps);
-            if (!self.isFixedAlong(element, axis)) return .{ first, @round((start + length) * steps) - first };
-            const size = @round(length * steps);
-            if (element == Ui.root_index) return .{ first, size };
-            const parent = frame.parent[element];
-            if (!self.isFixedAlong(parent, axis)) return .{ first, size };
-            const parent_span = self.placedAlong(parent, axis);
-            const parent_start = frame.position[parent][axis];
-            const before = (start - parent_start) * steps;
-            const after = (parent_start + frame.size[parent][axis] - start - length) * steps;
-            if (@abs(before - after) < rounding_noise) {
-                const exactly_half_a_step = @abs(length * steps - (size - 0.5)) < rounding_noise;
-                const odd_leftover = @mod(parent_span[1] - size, 2) != 0;
-                const centred_size = if (exactly_half_a_step and odd_leftover) size - 1 else size;
-                return .{ parent_span[0] + @floor((parent_span[1] - centred_size) / 2), centred_size };
-            }
-            const leftover = parent_span[1] - size;
-            const gap = if (before < after)
-                @round(before + rounding_noise)
-            else
-                leftover - @round(after + rounding_noise);
-            return .{ parent_span[0] + gap, size };
-        }
-
-        /// Equal insets reached from different positions can differ in their
-        /// last bits, and would round half a step apart.
-        const rounding_noise = 1.0 / 512.0;
 
         /// A length along `axis` that grows or shrinks a snapped rectangle,
         /// rounded to whole steps, so both sides on that axis move alike.
@@ -836,16 +761,15 @@ fn Emitter(comptime Ui: type) type {
                 .none => {},
                 .image => if (Ui.RenderCommand.has_image and drawn) {
                     const image = frame.imageOf(element);
-                    const snapped = self.snapElement(element, bounds);
-                    const corners = self.cornersIn(snapped, image.corner_radius, image.corner_shape);
-                    self.push(.{ .bounds = snapped, .id = element_id, .z = level.z, .payload = .{ .image = .{
+                    const corners = self.cornersIn(bounds, image.corner_radius, image.corner_shape);
+                    self.push(.{ .bounds = bounds, .id = element_id, .z = level.z, .payload = .{ .image = .{
                         .handle = image.handle,
                         .tint = self.commandColor(image.tint),
                         .corner_radius = corners.radius,
                         .corner_shape = corners.shape,
                     } } });
                 },
-                .custom => if (Ui.RenderCommand.has_custom and drawn) self.push(.{ .bounds = self.snapElement(element, bounds), .id = element_id, .z = level.z, .payload = .{ .custom = frame.customs[frame.content_index[element]] } }),
+                .custom => if (Ui.RenderCommand.has_custom and drawn) self.push(.{ .bounds = bounds, .id = element_id, .z = level.z, .payload = .{ .custom = frame.customs[frame.content_index[element]] } }),
                 .text => if (Ui.has_text) self.emitText(element, element_id, level),
                 .stream => if (Ui.has_streams and drawn) @call(.never_inline, emitStream, .{ self, element, element_id, bounds, visible, level.z, space }),
             }
@@ -892,9 +816,8 @@ fn Emitter(comptime Ui: type) type {
                 list.shown[list.shown_count] = stream.handle.id;
                 list.shown_count += 1;
             }
-            const snapped = self.snapElement(element, bounds);
-            const corners = self.cornersIn(snapped, stream.corner_radius, stream.corner_shape);
-            self.push(.{ .bounds = snapped, .id = element_id, .z = z, .payload = .{ .stream = .{
+            const corners = self.cornersIn(bounds, stream.corner_radius, stream.corner_shape);
+            self.push(.{ .bounds = bounds, .id = element_id, .z = z, .payload = .{ .stream = .{
                 .id = stream.handle.id,
                 .corner_radius = corners.radius,
                 .corner_shape = corners.shape,
@@ -933,7 +856,7 @@ fn Emitter(comptime Ui: type) type {
             if (track.outer_clip) |clip| store.append(.{ .bounds = self.snap(clip), .id = element_id, .z = level.z, .payload = .{ .clip_begin = self.snap(clip) } }, &.{});
             for (frame.render_commands[track.first_command..frame.command_count]) |command| store.append(command, frame.textDecorations());
             if (track.outer_clip) |clip| store.append(.{ .bounds = self.snap(clip), .id = element_id, .z = level.z, .payload = .clip_end }, &.{});
-            if (Ui.draws_transforms) for (0..transforms) |_| store.append(.{ .bounds = self.snap(self.rectOf(level.element)), .id = element_id, .z = level.z, .payload = .transform_end }, &.{});
+            if (Ui.draws_transforms) for (0..transforms) |_| store.append(.{ .bounds = self.rectOf(level.element), .id = element_id, .z = level.z, .payload = .transform_end }, &.{});
             self.ghost_commands_needed += pushed + 2 * (transforms + @as(u32, @intFromBool(track.outer_clip != null)));
             const kept = store.finish(.{
                 .id = element_id,
@@ -960,7 +883,7 @@ fn Emitter(comptime Ui: type) type {
                 for (1..still_to_begin) |_| outermost_left = spaces[outermost_left].parent;
                 const effect_index = self.space_effects[outermost_left];
                 const element = self.frame.effect_elements[effect_index];
-                store.append(.{ .bounds = self.snap(self.rectOf(element)), .id = self.frame.element_id[element], .z = z, .payload = .{ .transform_begin = self.frame.effects[effect_index].transform.? } }, &.{});
+                store.append(.{ .bounds = self.rectOf(element), .id = self.frame.element_id[element], .z = z, .payload = .{ .transform_begin = self.frame.effects[effect_index].transform.? } }, &.{});
             }
             return count;
         }
@@ -1012,7 +935,7 @@ fn Emitter(comptime Ui: type) type {
         /// Begins the element's transform and enters its space, whose clip,
         /// for culling, is the box around `clip` in the space's own units.
         fn beginTransform(self: *Self, element: Ui.Index, bounds: style.Rect, transform: *const style.Transform, effect_index: u32, parent_space: u32, z: i16, clip: style.Rect) TransformBegun {
-            self.push(.{ .bounds = self.snap(bounds), .id = self.frame.element_id[element], .z = z, .payload = .{ .transform_begin = transform.* } });
+            self.push(.{ .bounds = bounds, .id = self.frame.element_id[element], .z = z, .payload = .{ .transform_begin = transform.* } });
             const results = self.results;
             const space = results.space_count;
             results.space_count += 1;
@@ -1039,7 +962,7 @@ fn Emitter(comptime Ui: type) type {
                 for (1..still_to_begin) |_| outermost_left = spaces[outermost_left].parent;
                 const effect_index = self.space_effects[outermost_left];
                 const element = self.frame.effect_elements[effect_index];
-                self.push(.{ .bounds = self.snap(self.rectOf(element)), .id = self.frame.element_id[element], .z = z, .payload = .{ .transform_begin = self.frame.effects[effect_index].transform.? } });
+                self.push(.{ .bounds = self.rectOf(element), .id = self.frame.element_id[element], .z = z, .payload = .{ .transform_begin = self.frame.effects[effect_index].transform.? } });
             }
             return count;
         }
@@ -1070,7 +993,7 @@ fn Emitter(comptime Ui: type) type {
                 .parent => self.nestedCornerRadius(element, bounds, nested, decoration.corner_shape),
                 .children => self.enclosingCornerRadius(element, bounds, decoration),
             } else decoration.corner_radius;
-            self.drawn_corner_radii[element] = decoration.corner_shape.radiusIn(declared, self.snapElement(element, bounds));
+            self.drawn_corner_radii[element] = decoration.corner_shape.radiusIn(declared, bounds);
         }
 
         const ShapedCorners = struct { radius: style.CornerRadius, shape: style.CornerShape };
@@ -1084,9 +1007,8 @@ fn Emitter(comptime Ui: type) type {
                 .parent => style.CornerRadius.all(nested.minimum),
                 .children => self.enclosingCornerRadius(child, bounds, decoration),
             } else decoration.corner_radius;
-            const snapped = self.snapElement(child, bounds);
-            const fitted = decoration.corner_shape.radiusIn(declared, snapped);
-            return .{ .radius = fitted, .shape = decoration.corner_shape.drawnAt(fitted, snapped) };
+            const fitted = decoration.corner_shape.radiusIn(declared, bounds);
+            return .{ .radius = fitted, .shape = decoration.corner_shape.drawnAt(fitted, bounds) };
         }
 
         const Lead = struct { radius: f32, shape: style.CornerShape, gap: f32, through: Ui.Index };
@@ -1186,7 +1108,7 @@ fn Emitter(comptime Ui: type) type {
             if (ancestor == Ui.root_index) return .all(nested.minimum);
             const outer = self.rectOf(ancestor);
             const outer_radius = self.drawn_corner_radii[ancestor];
-            const outer_shape = frame.decorationOf(ancestor).?.corner_shape.drawnAt(outer_radius, self.snapElement(ancestor, outer));
+            const outer_shape = frame.decorationOf(ancestor).?.corner_shape.drawnAt(outer_radius, outer);
             const left = bounds.x - outer.x;
             const top = bounds.y - outer.y;
             const right = (outer.x + outer.width) - (bounds.x + bounds.width);
@@ -1246,9 +1168,8 @@ fn Emitter(comptime Ui: type) type {
                 return;
             }
             if (shadow.paintedBounds(bounds).intersect(clip).isEmpty()) return;
-            const snapped = self.snapElement(element, bounds);
-            const corners = self.decorationCornersIn(snapped, element);
-            self.push(.{ .bounds = snapped, .id = self.frame.element_id[element], .z = z, .payload = .{ .shadow = .{
+            const corners = self.decorationCornersIn(bounds, element);
+            self.push(.{ .bounds = bounds, .id = self.frame.element_id[element], .z = z, .payload = .{ .shadow = .{
                 .color = self.commandColor(shadow.color),
                 .offset = .{ self.wholeSteps(shadow.offset[0], x), self.wholeSteps(shadow.offset[1], y) },
                 .blur = shadow.blur,
@@ -1662,18 +1583,17 @@ fn Emitter(comptime Ui: type) type {
 
         fn emitGradient(self: *Self, element: Ui.Index, bounds: style.Rect, z: i16, gradient: *const Ui.Gradient) void {
             const element_id = self.frame.element_id[element];
-            const snapped = self.snapElement(element, bounds);
-            const corners = self.decorationCornersIn(snapped, element);
+            const corners = self.decorationCornersIn(bounds, element);
             if (comptime !Ui.RenderCommand.commands.contains(.gradient)) {
                 self.frame.diagnostics.lowered.insert(.gradient);
-                self.push(.{ .bounds = snapped, .id = element_id, .z = z, .payload = .{ .rectangle = .{
+                self.push(.{ .bounds = bounds, .id = element_id, .z = z, .payload = .{ .rectangle = .{
                     .color = self.commandColor(gradient.meanColor()),
                     .corner_radius = corners.radius,
                     .corner_shape = corners.shape,
                 } } });
                 return;
             }
-            self.push(.{ .bounds = snapped, .id = element_id, .z = z, .payload = .{ .gradient = .{
+            self.push(.{ .bounds = bounds, .id = element_id, .z = z, .payload = .{ .gradient = .{
                 .from = self.commandColor(gradient.from),
                 .to = self.commandColor(gradient.to),
                 .angle = gradient.angle,
@@ -1685,9 +1605,8 @@ fn Emitter(comptime Ui: type) type {
         inline fn emitBackground(self: *Self, element: Ui.Index, element_id: u64, bounds: style.Rect, z: i16, decoration: *const Ui.Decoration) void {
             if (decoration.materialOf()) |material| {
                 if (comptime Ui.RenderCommand.commands.contains(.material)) {
-                    const snapped = self.snapElement(element, bounds);
-                    const corners = self.cornersIn(snapped, self.cornerRadiusOf(element, decoration), decoration.corner_shape);
-                    self.push(.{ .bounds = snapped, .id = element_id, .z = z, .payload = .{ .material = .{
+                    const corners = self.cornersIn(bounds, self.cornerRadiusOf(element, decoration), decoration.corner_shape);
+                    self.push(.{ .bounds = bounds, .id = element_id, .z = z, .payload = .{ .material = .{
                         .handle = material,
                         .fallback = self.commandColor(decoration.background orelse .transparent),
                         .corner_radius = corners.radius,
@@ -1698,9 +1617,8 @@ fn Emitter(comptime Ui: type) type {
                 self.frame.diagnostics.lowered.insert(.material);
             }
             if (decoration.background) |color| {
-                const snapped = self.snapElement(element, bounds);
-                const corners = self.cornersIn(snapped, self.cornerRadiusOf(element, decoration), decoration.corner_shape);
-                self.push(.{ .bounds = snapped, .id = element_id, .z = z, .payload = .{ .rectangle = .{
+                const corners = self.cornersIn(bounds, self.cornerRadiusOf(element, decoration), decoration.corner_shape);
+                self.push(.{ .bounds = bounds, .id = element_id, .z = z, .payload = .{ .rectangle = .{
                     .color = self.commandColor(color),
                     .corner_radius = corners.radius,
                     .corner_shape = corners.shape,
@@ -1710,18 +1628,17 @@ fn Emitter(comptime Ui: type) type {
 
         fn emitBackdropBlur(self: *Self, element: Ui.Index, bounds: style.Rect, z: i16, blur: *const Ui.BackdropBlur) void {
             const element_id = self.frame.element_id[element];
-            const snapped = self.snapElement(element, bounds);
-            const corners = self.decorationCornersIn(snapped, element);
+            const corners = self.decorationCornersIn(bounds, element);
             if (comptime !Ui.RenderCommand.commands.contains(.backdrop_blur)) {
                 self.frame.diagnostics.lowered.insert(.backdrop_blur);
-                self.push(.{ .bounds = snapped, .id = element_id, .z = z, .payload = .{ .rectangle = .{
+                self.push(.{ .bounds = bounds, .id = element_id, .z = z, .payload = .{ .rectangle = .{
                     .color = self.commandColor(blur.tint),
                     .corner_radius = corners.radius,
                     .corner_shape = corners.shape,
                 } } });
                 return;
             }
-            self.push(.{ .bounds = snapped, .id = element_id, .z = z, .payload = .{ .backdrop_blur = .{
+            self.push(.{ .bounds = bounds, .id = element_id, .z = z, .payload = .{ .backdrop_blur = .{
                 .radius = blur.radius,
                 .tint = self.commandColor(blur.tint),
                 .corner_radius = corners.radius,
@@ -1816,24 +1733,40 @@ fn Emitter(comptime Ui: type) type {
             const frame = self.frame;
             const record = frame.texts[frame.content_index[element]];
             const line_height = record.metrics.line_height;
-            const alignment = record.style.alignment.fraction();
+            const alignment = record.style.alignment;
             const decoration = if (frame.flags[element].decorated_text) Ui.textDecorationIndexOf(frame, element) else Ui.RenderCommand.undecorated;
             for (frame.lines[record.first_line..][0..record.line_count], 0..) |line, line_number| {
                 const free = frame.size[element][0] - line.width;
-                const line_bounds: style.Rect = .{
-                    .x = frame.position[element][0] + if (free > 0) free * alignment else 0,
+                var line_bounds: style.Rect = .{
+                    .x = frame.position[element][0] + if (free > 0) free * alignment.fraction() else 0,
                     .y = frame.position[element][1] + @as(f32, @floatFromInt(line_number)) * line_height,
                     .width = line.width,
                     .height = line_height,
                 };
                 if (line_bounds.intersect(level.clip).isEmpty()) continue;
-                self.push(.{ .bounds = self.snap(line_bounds), .id = element_id, .z = level.z, .payload = .{ .text = .{
+                const width, const top, _, const bottom = self.toWholeSteps(.{ line.width, line_bounds.y, 0, line_bounds.y + line_height });
+                line_bounds = .{
+                    .x = frame.position[element][0] + self.beforeLine(frame.size[element][0] - width, alignment, frame.flags[element].reversed),
+                    .y = top,
+                    .width = width,
+                    .height = bottom - top,
+                };
+                self.push(.{ .bounds = line_bounds, .id = element_id, .z = level.z, .payload = .{ .text = .{
                     .content = frame.text_bytes[line.start..line.end],
                     .style = self.commandTextStyle(record.style),
                     .line = std.math.lossyCast(u16, line_number),
                     .decoration = decoration,
                 } } });
             }
+        }
+
+        /// The odd step beside a centered line goes after it, on the side its
+        /// text ends.
+        inline fn beforeLine(self: *const Self, free: f32, alignment: style.Alignment, reversed: bool) f32 {
+            if (alignment == .start or !(free > 0)) return 0;
+            if (alignment == .end) return free;
+            const free_steps = layout.roundHalfUp(free * self.steps_per_unit[x]);
+            return (if (reversed) @ceil(free_steps / 2) else @floor(free_steps / 2)) * self.units_per_step[x];
         }
 
         fn leave(self: *Self, level: *const Level) void {
@@ -1856,7 +1789,7 @@ fn Emitter(comptime Ui: type) type {
         }
 
         fn pushTransformEnd(self: *Self, level: *const Level) void {
-            self.push(.{ .bounds = self.snap(self.rectOf(level.element)), .id = self.frame.element_id[level.element], .z = level.z, .payload = .transform_end });
+            self.push(.{ .bounds = self.rectOf(level.element), .id = self.frame.element_id[level.element], .z = level.z, .payload = .transform_end });
         }
 
         inline fn closeSubtree(self: *Self, level: *const Level) void {
@@ -1877,7 +1810,7 @@ fn Emitter(comptime Ui: type) type {
             const offset: [2]f32 = .{ self.wholeSteps(border.offset, x), self.wholeSteps(border.offset, y) };
             const offsets_border = offset[x] != 0 or offset[y] != 0;
             const widths = if (offsets_border) self.lineWidthsInWholeSteps(border.widths) else border.widths;
-            const element_bounds = self.snapElement(element, self.rectOf(element));
+            const element_bounds = self.rectOf(element);
             const growth = ringGrowth(widths, offset);
             const snapped = if (offsets_border) grownBy(element_bounds, growth) else element_bounds;
             if (snapped.intersect(level.outer_clip).isEmpty()) return;
@@ -1985,7 +1918,7 @@ fn Emitter(comptime Ui: type) type {
             const frame = self.frame;
             const along: usize = @intFromEnum(frame.layoutOf(element).direction.axis());
             const across = 1 - along;
-            const bounds = self.snapElement(element, self.rectOf(element));
+            const bounds = self.rectOf(element);
             const widths = self.lineWidthsInWholeSteps(border.widths);
             const thickness = self.lineWidthInWholeSteps(border.between_children, along);
             const across_start = if (across == 0) bounds.x + widths.left else bounds.y + widths.top;
@@ -1999,7 +1932,7 @@ fn Emitter(comptime Ui: type) type {
                 if (previous) |previous_extent| {
                     var origin: [2]f32 = undefined;
                     var size: [2]f32 = undefined;
-                    origin[along] = self.wholeSteps(dividerStart(previous_extent, extent, thickness), along);
+                    origin[along] = self.dividerStart(previous_extent, extent, thickness, along);
                     size[along] = thickness;
                     origin[across] = across_start;
                     size[across] = across_length;
@@ -2013,7 +1946,7 @@ fn Emitter(comptime Ui: type) type {
         /// as tall as the line, and one between two lines spans the row.
         fn emitLineDividers(self: *Self, element: Ui.Index, border: *const Ui.Border, level: *const Level) void {
             const frame = self.frame;
-            const bounds = self.snapElement(element, self.rectOf(element));
+            const bounds = self.rectOf(element);
             const widths = self.lineWidthsInWholeSteps(border.widths);
             const thickness_between_lines = self.lineWidthInWholeSteps(border.between_children, y);
             const thickness_within_a_line = self.lineWidthInWholeSteps(border.between_children, x);
@@ -2028,7 +1961,7 @@ fn Emitter(comptime Ui: type) type {
                 }
                 if (previous_line) |previous_extent| self.pushDivider(element, border, level, .{
                     .x = bounds.x + widths.left,
-                    .y = self.wholeSteps(dividerStart(previous_extent, line_extent, thickness_between_lines), y),
+                    .y = self.dividerStart(previous_extent, line_extent, thickness_between_lines, y),
                     .width = bounds.width - widths.left - widths.right,
                     .height = thickness_between_lines,
                 });
@@ -2037,7 +1970,7 @@ fn Emitter(comptime Ui: type) type {
                 while (children.next()) |child| {
                     const extent: [2]f32 = .{ frame.position[child][0], frame.position[child][0] + frame.size[child][0] };
                     if (previous_child) |previous_extent| self.pushDivider(element, border, level, .{
-                        .x = self.wholeSteps(dividerStart(previous_extent, extent, thickness_within_a_line), x),
+                        .x = self.dividerStart(previous_extent, extent, thickness_within_a_line, x),
                         .y = line_extent[0],
                         .width = thickness_within_a_line,
                         .height = line_extent[1] - line_extent[0],
@@ -2048,12 +1981,14 @@ fn Emitter(comptime Ui: type) type {
             }
         }
 
-        /// Centered in the gap from the earlier end to the later start, so a
-        /// reversed row works too.
-        fn dividerStart(previous: [2]f32, next: [2]f32, thickness: f32) f32 {
+        /// Centered in the gap between the two, with its odd step after it in
+        /// the direction the row runs.
+        fn dividerStart(self: *const Self, previous: [2]f32, next: [2]f32, thickness: f32, axis: usize) f32 {
             const gap_start = style.smaller(previous[1], next[1]);
             const gap_end = style.larger(previous[0], next[0]);
-            return (gap_start + gap_end - thickness) / 2;
+            const middle = (gap_start + gap_end - thickness) / 2 * self.steps_per_unit[axis];
+            const is_reversed = next[0] < previous[0];
+            return (if (is_reversed) @ceil(middle - layout.rounding_noise) else @floor(middle + layout.rounding_noise)) * self.units_per_step[axis];
         }
 
         fn pushDivider(self: *Self, element: Ui.Index, border: *const Ui.Border, level: *const Level, divider: style.Rect) void {

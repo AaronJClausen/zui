@@ -250,46 +250,26 @@ const MisplacementsAtGlance = struct {
 
     /// At every scale together; lower a count when its component has fewer.
     const recorded = [_]struct { []const u8, zui_testing.MisplacementCounts }{
-        .{ "zui_widgets_data.previews.Calendar", .{ .centering = 49, .ink = 132 } },
-        .{ "zui_widgets_data.previews.Clock", .{ .centering = 10, .floating_centering = 260, .ink = 60 } },
-        .{ "zui_widgets_data.previews.ColorPicker", .{ .centering = 18 } },
-        .{ "zui_widgets_data.previews.CommandPalette", .{ .inset = 11, .centering = 31, .floating_centering = 7, .gap = 1, .ink = 11 } },
-        .{ "zui_widgets_data.previews.DatePicker", .{ .centering = 7 } },
-        .{ "zui_widgets_data.previews.DropZone", .{ .centering = 6 } },
-        .{ "zui_widgets_data.previews.PlaceClocks", .{ .centering = 2, .floating_centering = 202, .gap = 6, .ink = 51 } },
-        .{ "zui_widgets_data.previews.PropertyGrid", .{ .centering = 77, .floating_centering = 7 } },
-        .{ "zui_widgets_data.previews.Table", .{ .centering = 176, .gap = 10 } },
-        .{ "zui_widgets_data.previews.TimePicker", .{ .centering = 35 } },
-        .{ "zui_widgets_data.previews.Toolbar", .{ .centering = 34 } },
-        .{ "zui_widgets_data.previews.Tree", .{ .centering = 5 } },
-        .{ "zui_widgets.previews.AsyncImage", .{ .centering = 2, .ink = 4 } },
-        .{ "zui_widgets.previews.Avatar", .{ .centering = 6, .ink = 14 } },
-        .{ "zui_widgets.previews.AvatarStack", .{ .centering = 13, .ink = 23 } },
-        .{ "zui_widgets.previews.Badge", .{ .inset = 1, .ink = 14 } },
-        .{ "zui_widgets.previews.Banner", .{ .inset = 2, .centering = 11 } },
-        .{ "zui_widgets.previews.Button", .{ .centering = 17, .ink = 30 } },
-        .{ "zui_widgets.previews.Checkbox", .{ .centering = 5 } },
-        .{ "zui_widgets.previews.Chip", .{ .centering = 8, .ink = 6 } },
-        .{ "zui_widgets.previews.Dialog", .{ .inset = 4, .floating_centering = 7, .ink = 33 } },
-        .{ "zui_widgets.previews.Divider", .{ .gap = 10 } },
-        .{ "zui_widgets.previews.Dropdown", .{ .centering = 14 } },
-        .{ "zui_widgets.previews.EmptyState", .{ .centering = 2, .ink = 11 } },
-        .{ "zui_widgets.previews.IconButton", .{ .centering = 5, .ink = 15 } },
-        .{ "zui_widgets.previews.LabeledRow", .{ .floating_centering = 13 } },
-        .{ "zui_widgets.previews.Menu", .{ .inset = 1, .centering = 9, .ink = 8 } },
-        .{ "zui_widgets.previews.NavigationList", .{ .centering = 15, .ink = 1 } },
-        .{ "zui_widgets.previews.NumberStepper", .{ .centering = 26 } },
-        .{ "zui_widgets.previews.Popover", .{ .centering = 7, .ink = 18 } },
-        .{ "zui_widgets.previews.SearchField", .{ .centering = 18, .ink = 8 } },
-        .{ "zui_widgets.previews.Segmented", .{ .centering = 12 } },
-        .{ "zui_widgets.previews.Slider", .{ .floating_centering = 3 } },
-        .{ "zui_widgets.previews.Tabs", .{ .centering = 9 } },
-        .{ "zui_widgets.previews.TextField", .{ .centering = 19, .gap = 2, .ink = 4 } },
-        .{ "zui_widgets.previews.Toasts", .{ .inset = 15, .centering = 22 } },
-        .{ "zui_widgets.previews.Toggle", .{ .floating_centering = 7 } },
-        .{ "zui_widgets.previews.Tooltip", .{ .centering = 9, .ink = 16 } },
-        .{ "zui_widgets_views.previews.CodeView", .{ .centering = 1, .ink = 10 } },
-        .{ "zui_widgets_views.previews.Sparkline", .{ .gap = 70 } },
+        .{ "zui_widgets_data.previews.Calendar", .{ .ink = 278 } },
+        .{ "zui_widgets_data.previews.Clock", .{ .ink = 37 } },
+        .{ "zui_widgets_data.previews.CommandPalette", .{ .ink = 6 } },
+        .{ "zui_widgets_data.previews.PlaceClocks", .{ .ink = 0 } },
+        .{ "zui_widgets.previews.AsyncImage", .{ .ink = 4 } },
+        .{ "zui_widgets.previews.Avatar", .{ .ink = 17 } },
+        .{ "zui_widgets.previews.AvatarStack", .{ .ink = 33 } },
+        .{ "zui_widgets.previews.Badge", .{ .ink = 12 } },
+        .{ "zui_widgets.previews.Button", .{ .ink = 30 } },
+        .{ "zui_widgets.previews.Chip", .{ .ink = 8 } },
+        .{ "zui_widgets.previews.Dialog", .{ .ink = 29 } },
+        .{ "zui_widgets.previews.EmptyState", .{ .ink = 9 } },
+        .{ "zui_widgets.previews.IconButton", .{ .ink = 16 } },
+        .{ "zui_widgets.previews.Menu", .{ .ink = 5 } },
+        .{ "zui_widgets.previews.NavigationList", .{ .ink = 1 } },
+        .{ "zui_widgets.previews.Popover", .{ .ink = 25 } },
+        .{ "zui_widgets.previews.SearchField", .{ .ink = 6 } },
+        .{ "zui_widgets.previews.TextField", .{ .ink = 3 } },
+        .{ "zui_widgets.previews.Tooltip", .{ .ink = 18 } },
+        .{ "zui_widgets_views.previews.CodeView", .{ .ink = 10 } },
     };
 
     fn recordedFor(component: []const u8) zui_testing.MisplacementCounts {
@@ -297,7 +277,10 @@ const MisplacementsAtGlance = struct {
         return .{};
     }
 
+    const Examination = zui_review.Examination(Catalogued, zui_truetype.Text);
+
     const Finder = struct {
+        examination: *Examination,
         ink: zui_testing.GlyphInk(zui_glyphs),
         scale: f32,
         printed: Kinds,
@@ -305,7 +288,9 @@ const MisplacementsAtGlance = struct {
         failure: ?std.mem.Allocator.Error = null,
 
         pub fn paint(finder: *Finder, index: usize, frame: anytype) void {
-            const found = zui_testing.findMisplacements(testing.allocator, frame, &.{}, finder.ink) catch |failure| {
+            const unrounded = finder.unroundedFrame(index);
+            defer finder.examination.ui.release(unrounded);
+            const found = zui_testing.findMisplacements(testing.allocator, frame, unrounded, &.{}, finder.ink) catch |failure| {
                 finder.failure = failure;
                 return;
             };
@@ -316,15 +301,26 @@ const MisplacementsAtGlance = struct {
                 if (finder.printed.contains(misplacement.kind)) std.debug.print("{s} preview {d}, permutation {d}, at {d}: {f}\n", .{ Catalogued.componentName(Catalogued.componentOf(index)), permutation.preview, index, finder.scale, misplacement });
             }
         }
+
+        /// The examined frame again, with its lengths as they are before
+        /// rounding.
+        fn unroundedFrame(finder: *Finder, index: usize) *const Examination.Ui.Frame {
+            const examination = finder.examination;
+            examination.ui.beginFrame(&.{ .params = .{ .now = .zero, .viewport = zui_review.stage_size, .scale = @splat(finder.scale * 1024) } });
+            Catalogued.openStage(&examination.ui, &examination.tokens, index);
+            Catalogued.declare(&examination.ui, &examination.tokens, index);
+            examination.ui.close();
+            return examination.ui.endFrame();
+        }
     };
 
     fn countOf(component: usize, printed: Kinds) !zui_testing.MisplacementCounts {
-        const examination = try testing.allocator.create(zui_review.Examination(Catalogued, zui_truetype.Text));
+        const examination = try testing.allocator.create(Examination);
         defer testing.allocator.destroy(examination);
         var finding_room: [16]zui_review.StoredFinding = undefined;
         try examination.init(testing.allocator, io, &finding_room);
         defer examination.deinit(testing.allocator);
-        var finder: Finder = .{ .ink = .{ .fonts = examination.text.glyphFonts() }, .scale = 1, .printed = printed };
+        var finder: Finder = .{ .examination = examination, .ink = .{ .fonts = examination.text.glyphFonts() }, .scale = 1, .printed = printed };
         for (zui_testing.reference_scales) |scale| {
             examination.scale = scale;
             finder.scale = scale;

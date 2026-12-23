@@ -1667,6 +1667,53 @@ members of the tracks resolved so far at their track's width, so their
 ancestors fit them. A frame without a track tests one bit and does no
 other work for it.
 
+**Every box lies on whole device steps.** A step is one pixel of the
+frame's `scale × zoom`, or one cell in a terminal, whose two axes
+differ. The passes round lengths, never edges, so parts that are
+declared equal are drawn equal wherever they land:
+
+- **Declared lengths** are rounded before pass 1, each on its axis, to
+  the nearest step, a half up: a fixed length, a preferred one, a `min`,
+  a `max`, a padding, a gap and a floating offset. One under half a step
+  is nothing. A text's width and height, an image's natural size and an
+  `aspect_ratio` height are rounded when they are known.
+- **Shares** of a space, `percent`, `grow` and what shrinking takes, are
+  rounded in order, each taking up what the ones before it left over.
+  They fill the space exactly, and two equal shares differ by a step at
+  most.
+- **Positions are sums** of those lengths, so siblings that touch meet,
+  equal gaps and equal insets are equal, and a box fitted to its content
+  holds its content's and its padding's steps. A child that stretches
+  has the same inset on every side with the same padding.
+- **The odd step goes after centered content:** to its right, to its
+  left in a mirrored row, below it on the vertical axis. Text in its box
+  follows the same rule. Content centered in an element that draws
+  nothing and is itself centered takes up the half step that element
+  lost, so nesting leaves one odd step in all. This is worked out only
+  in a frame that has a length off the steps.
+- **Rounding can fill a box past its end:** fixed children and padding
+  that add up to a fixed box as declared may come out a step longer. An
+  overflow that small is split before and after them, as free space is.
+- **Scrolled content** moves by whole steps: the offset is rounded where
+  the content is placed, once for all of it, so rows keep their height
+  and their gaps at every offset. The offset the state holds keeps its
+  fraction.
+- **A wrapping row** breaks its lines by the rounded widths and places
+  each as a row. **Members of a track** are one rounded width.
+- **A transform** (§13) is applied to the steps, after layout: what it
+  turns or scales is on whole steps in its own space only.
+
+`Frame.position` and `Frame.size` hold these boxes, and hit testing,
+`rectOf`, semantics and scrolling read them, so what is pressed is what
+is drawn. A run of many short lengths can come out longer or shorter
+than declared: eight lines 1.5 pixels wide are 2 pixels each.
+
+At a whole scale, whole lengths are laid out as declared, and pass 6
+only checks that each box is on a step. A frame that finds one off is
+laid out again, rounded; the next frame looks for one among its declared
+lengths first, and is laid out once. What the frame before held never
+changes a box. At any other scale every frame is rounded.
+
 ### 8.3 Clipping and scrolling
 
 - **`clip`** on either axis clips descendants. `clip_begin` carries a
@@ -1753,6 +1800,10 @@ pub fn releasePlace(self: *Self) void                // what this frame changes 
 ```
 
 - **They take no space** in their parent's flow.
+- **They lie on whole device steps** (§8.2), and one centered on its
+  target leaves the odd step after it. In a fixed parent, a fixed one
+  keeps the nearer of its two insets, rounded, so a thumb at either end
+  of its track is as far from that end.
 - **`grow` and `percent`** resolve against the viewport for `.root`, and
   against the parent otherwise.
 - **An element target may be declared later.** A floating subtree whose
@@ -3074,20 +3125,31 @@ element's border, its focus ring when shown, is kept aside and drawn
 after the rest of its stacking context's own commands, with the clip and
 transforms it was declared in begun again around it, so a later
 sibling's hover never covers it and a context the ring's encloses at a
-higher `z` still does: one kept command a frame. Bounds snap to whole
-device steps using the frame's `scale × zoom` on each axis, each edge
-rounded on its own: physical pixels on a display, cells in a terminal. A
-length that grows or shrinks a snapped rectangle is rounded instead, so
-it moves both sides on its axis alike: a ring's offset and widths, a
-divider's thickness and the border widths it spans inside, and a
-shadow's offset and spread. A line's width is at least one step across
-its axis, so a hairline at a fractional scale still shows, and a
-one-unit divider in a terminal is one cell. `Ui.pixelsPerUnit()` lets a
-widget do the same, as the scrollbar rounds its thumb's thickness and
-inset. A path is not snapped: its points, its widths and its bounds stay
-as declared, and a stroke is as wide as it says, however thin, so one a
-quarter of a pixel wide covers a quarter of each pixel it crosses
-(§13.6.4).
+higher `z` still does: one kept command a frame.
+
+An element's rectangle is drawn where the layout placed it, on whole
+device steps (§8.2): physical pixels on a display, cells in a terminal.
+Emission rounds only what the layout does not place:
+
+- **A line of text:** its width, and its top and its bottom, so lines of
+  a fractional height still meet. A centered line leaves the odd step
+  after it, on the left when its text is mirrored.
+- **A length that grows or shrinks a rectangle,** so it moves both sides
+  on its axis alike: a ring's offset and widths, a divider's thickness
+  and the border widths it spans inside, and a shadow's offset and
+  spread. A line's width is at least one step across its axis, so a
+  hairline at a fractional scale still shows, and a one-unit divider in
+  a terminal is one cell.
+- **A divider's place** in its gap, with the odd step after it.
+- **A clip,** and the origin of an element's paths, each edge on its
+  own.
+
+`Ui.pixelsPerUnit()` gives a widget the steps of a unit, for one that
+works out a position from a length it also declares, as the scrollbar
+does its thumb's from its inset. A path is not snapped: its points, its
+widths and its bounds stay as declared, and a stroke is as wide as it
+says, however thin, so one a quarter of a pixel wide covers a quarter of
+each pixel it crosses (§13.6.4).
 
 ### 13.3 Lowering
 

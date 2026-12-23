@@ -162,20 +162,26 @@ pub fn GlyphInk(comptime glyphs: type) type {
 /// The places where parts that `frame`'s layouts make equal differ by a
 /// device pixel or more once drawn, judged by the snapped bounds of its
 /// commands. An odd pixel left over beside centered content, or content that
-/// cannot stretch, belongs after it: to its right or below, or to either
-/// side of a mirrored row. `nodes` name the findings, and may be empty.
-/// `ink` is `{}`, or finds a text's ink as `GlyphInk` does. The caller
-/// frees what is returned.
+/// cannot stretch, belongs after it: to its right or below, or in a mirrored
+/// row to its left. `unrounded` declares what `frame` does at a scale some
+/// thousand times as fine, so that it holds the lengths as they are before
+/// the layout rounds them to `frame`'s pixels. `nodes` name the findings,
+/// and may be empty. `ink` is `{}`, or finds a text's ink as `GlyphInk`
+/// does. The caller frees what is returned.
 ///
 /// ```zig
-/// const found = try zui_testing.findMisplacements(gpa, frame, frame.semantics(), {});
+/// const frame = declaredAt(1.25);
+/// const unrounded = declaredAt(1.25 * 1024);
+/// const found = try zui_testing.findMisplacements(gpa, frame, unrounded, frame.semantics(), {});
 /// defer gpa.free(found);
 /// try std.testing.expectEqual(0, found.len);
 /// ```
-pub fn findMisplacements(gpa: std.mem.Allocator, frame: anytype, nodes: []const zui.SemanticNode, ink: anytype) std.mem.Allocator.Error![]Misplacement(@TypeOf(frame.elementCount())) {
+pub fn findMisplacements(gpa: std.mem.Allocator, frame: anytype, unrounded: @TypeOf(frame), nodes: []const zui.SemanticNode, ink: anytype) std.mem.Allocator.Error![]Misplacement(@TypeOf(frame.elementCount())) {
+    std.debug.assert(std.mem.eql(u64, frame.element_id[0..frame.elementCount()], unrounded.element_id[0..unrounded.elementCount()]));
     var survey: Survey(@TypeOf(frame), @TypeOf(ink)) = .{
         .gpa = gpa,
         .frame = frame,
+        .unrounded = unrounded,
         .nodes = nodes,
         .ink = ink,
         .steps = frame.pixels_per_unit,
@@ -219,6 +225,7 @@ fn Survey(comptime FramePointer: type, comptime InkFinder: type) type {
 
         gpa: std.mem.Allocator,
         frame: FramePointer,
+        unrounded: FramePointer,
         nodes: []const zui.SemanticNode,
         ink: InkFinder,
         steps: [2]f32,
@@ -294,7 +301,7 @@ fn Survey(comptime FramePointer: type, comptime InkFinder: type) type {
         }
 
         fn placedEdges(self: *const Self, element: Index, axis: zui.Axis) [2]f32 {
-            return self.pixelsOf(self.frame.inspect(element).rect)[@intFromEnum(axis)];
+            return self.pixelsOf(self.unrounded.inspect(element).rect)[@intFromEnum(axis)];
         }
 
         fn partOf(self: *const Self, element: Index, axis: zui.Axis) Part {
@@ -354,7 +361,7 @@ fn Survey(comptime FramePointer: type, comptime InkFinder: type) type {
         }
 
         fn paddingOf(self: *const Self, element: Index, axis: zui.Axis) [2]f32 {
-            const padding = self.frame.layoutOf(element).padding;
+            const padding = self.unrounded.layoutOf(element).padding;
             const steps = self.steps[@intFromEnum(axis)];
             const across: [2]f32 = switch (axis) {
                 .x => if (self.frame.flags[element].mirrored) .{ padding.right, padding.left } else .{ padding.left, padding.right },
@@ -414,7 +421,7 @@ fn Survey(comptime FramePointer: type, comptime InkFinder: type) type {
 
         fn sizingOf(self: *const Self, element: Index, axis: zui.Axis) zui.Sizing {
             return switch (axis) {
-                inline else => |known| self.frame.sizingOf(element, known),
+                inline else => |known| self.unrounded.sizingOf(element, known),
             };
         }
 
@@ -426,7 +433,7 @@ fn Survey(comptime FramePointer: type, comptime InkFinder: type) type {
         fn around(self: *const Self, single: ?Index, parent: Index, content: [2]f32, axis: zui.Axis) ?Around {
             const a = @intFromEnum(axis);
             if (single) |element| if (self.frame.flags[element].floating) {
-                const floating = self.frame.floatingOf(element);
+                const floating = self.unrounded.floatingOf(element);
                 const attached = floating.attach_point.fractions();
                 const anchor = floating.anchor.fractions();
                 if (attached[a] != 0.5 or anchor[a] != 0.5 or floating.offset[a] != 0) return null;
@@ -492,7 +499,7 @@ fn Survey(comptime FramePointer: type, comptime InkFinder: type) type {
             const further_after = insets[1] - insets[0];
             if (!isDrawnApart(further_after, 0)) return;
             const takes_the_odd_pixel = kind == .inset and stretching;
-            if (!takes_the_odd_pixel and (!isDrawnApart(further_after, 1) or (mirrored and !isDrawnApart(further_after, -1)))) return;
+            if (!takes_the_odd_pixel and !isDrawnApart(further_after, if (mirrored) -1 else 1)) return;
             try self.report(kind, axis, named, box, insets, insets_placed);
         }
 
@@ -521,7 +528,7 @@ fn Survey(comptime FramePointer: type, comptime InkFinder: type) type {
         fn boxSizeOf(self: *const Self, element: Index, a: usize) ?struct { placed: f32, drawn: f32 } {
             if (!self.isBox(element)) return null;
             const edges = self.drawn[element].edges.?[a];
-            return .{ .placed = self.frame.size[element][a] * self.steps[a], .drawn = edges[1] - edges[0] };
+            return .{ .placed = self.unrounded.size[element][a] * self.steps[a], .drawn = edges[1] - edges[0] };
         }
 
         const Gap = struct { after: Index, placed: f32, drawn: f32 };
@@ -553,7 +560,7 @@ fn Survey(comptime FramePointer: type, comptime InkFinder: type) type {
         };
 
         fn gapsOf(self: *const Self, parent: Index, axis: zui.Axis) Gaps {
-            return .{ .survey = self, .axis = axis, .declared = self.frame.layoutOf(parent).child_gap * self.steps[@intFromEnum(axis)], .children = self.flowChildren(parent) };
+            return .{ .survey = self, .axis = axis, .declared = self.unrounded.layoutOf(parent).child_gap * self.steps[@intFromEnum(axis)], .children = self.flowChildren(parent) };
         }
 
         fn judgeGaps(self: *Self, parent: Index, axis: zui.Axis) !void {

@@ -302,7 +302,10 @@ pub const FrameTraits = packed struct(u8) {
     decorates_text: bool = false,
     /// An element called `shareWidth`.
     shares_widths: bool = false,
-    unused: u5 = 0,
+    /// The scale is not 1, the viewport is not whole, or the last frame had
+    /// fractions.
+    expects_fractions: bool = false,
+    unused: u4 = 0,
 };
 
 pub const ElementFlags = packed struct(u32) {
@@ -335,7 +338,11 @@ pub const ElementFlags = packed struct(u32) {
     decorated_text: bool = false,
     /// Declares a hit size, kept in `Frame.hit_sizes`.
     grows_hit: bool = false,
-    unused: u13 = 0,
+    /// Centered with an odd device step after it, so half a step before the
+    /// middle; set by the layout.
+    half_a_step_early_x: bool = false,
+    half_a_step_early_y: bool = false,
+    unused: u11 = 0,
 
     pub fn clips(self: ElementFlags) bool {
         return self.clip_x or self.clip_y;
@@ -354,6 +361,8 @@ pub const ElementFlags = packed struct(u32) {
         without_flow.mirrored = false;
         without_flow.reversed = false;
         without_flow.wraps = false;
+        without_flow.half_a_step_early_x = false;
+        without_flow.half_a_step_early_y = false;
         return @as(u32, @bitCast(without_flow)) != 0;
     }
 
@@ -1073,11 +1082,22 @@ pub fn Context(comptime config: Config) type {
             input_queries: AskedInputQueries,
             /// Written only in a frame that shares widths.
             width_tracks: Tracks,
+            rounding: RoundingMemory,
             // Scratch for the emission pass. In `Context`, its kilobytes put
             // the fields every declaration reads a page away from the stack
             // that declaration writes, and the loads waited on those writes.
             emit_levels: [max_depth + 1]emission.EmitLevel(Index, draws_transforms, keeps_exit_ghosts),
             emit_contexts: [max_depth + 1]emission.OpenContext(draws_transforms),
+        };
+
+        const RoundingMemory = struct {
+            /// Such a frame is seldom alone, so the next looks for fractions
+            /// before it lays out rather than after.
+            last_frame_had_fractions: bool = false,
+            /// What texts cut with an ellipsis added this frame, to take back
+            /// when it is laid out again.
+            cut_text_bytes: u32 = 0,
+            cut_text_bytes_needed: u32 = 0,
         };
 
         /// The distinct ids an input query asked about this frame, bar those
@@ -1199,6 +1219,7 @@ pub fn Context(comptime config: Config) type {
             self.memory.states.reset();
             self.memory.results.reset();
             self.memory.input.reset();
+            self.memory.rounding = .{};
             if (keeps_exit_ghosts) self.memory.exit_ghosts.reset();
             if (has_streams) {
                 self.memory.stream_input.event_count = 0;
@@ -1297,6 +1318,9 @@ pub fn Context(comptime config: Config) type {
             self.dropped_depth = 0;
             self.depth = 0;
             frame.traits.may_mirror = self.current_environment.direction == .right_to_left;
+            frame.traits.expects_fractions = self.memory.rounding.last_frame_had_fractions or !layout.hasUnitScaleAndWholeViewport(frame);
+            self.memory.rounding.cut_text_bytes = 0;
+            self.memory.rounding.cut_text_bytes_needed = 0;
 
             const root_layout: style.Layout = .{
                 .direction = .top_to_bottom,

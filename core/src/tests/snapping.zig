@@ -1,5 +1,6 @@
 const std = @import("std");
 const zui = @import("../root.zig");
+const support = @import("support.zig");
 
 const testing = std.testing;
 
@@ -123,4 +124,275 @@ test "a separator is the same whole number of pixels thick wherever it lands" {
             try testing.expectApproxEqAbs(@round(width * scale), thickness, 1e-3);
         }
     };
+}
+
+/// Declares a frame at `scale` whose content begins at `origin`.
+fn beginAt(ui: *support.Ui, scale: [2]f32, origin: [2]f32) void {
+    ui.beginFrame(&.{ .params = .{ .now = .zero, .viewport = .{ 800, 600 }, .scale = scale } });
+    ui.open(.{ .layout = .{ .direction = .top_to_bottom, .padding = .{ .left = origin[0], .top = origin[1] } } });
+}
+
+fn endAt(ui: *support.Ui) !*const support.Ui.Frame {
+    ui.close();
+    const frame = ui.endFrame();
+    ui.release(frame);
+    try frame.diagnostics.check();
+    return frame;
+}
+
+fn pixelsOf(frame: *const support.Ui.Frame, id: zui.Id, scale: f32) !PixelRect {
+    const pixels: PixelRect = .of(frame.rectOf(id) orelse return error.ElementNotFound, scale);
+    inline for (@typeInfo(PixelRect).@"struct".fields) |side| try expectWholePixels(@field(pixels, side.name));
+    return pixels;
+}
+
+fn expectPixels(expected: f32, actual: f32) !void {
+    try testing.expectApproxEqAbs(expected, actual, 1e-3);
+}
+
+test "content centered in a box leaves the odd pixel after it, on the left in a mirrored row, wherever it lands" {
+    var harness: support.Harness = .{};
+    try harness.init();
+    defer harness.deinit();
+    const ui = &harness.ui;
+    for (scales) |scale| for ([_]zui.Direction{ .left_to_right, .right_to_left, .top_to_bottom }) |direction| for ([_]f32{ 9, 10, 10.4 }) |side| {
+        for (0..offsets_per_step + 1) |offset| {
+            beginAt(ui, @splat(scale), originAt(scale, offset));
+            ui.open(.{ .id = .of("box"), .layout = .{ .direction = direction, .sizing = support.fixedSizing(41, 24), .child_alignment = .{ .x = .center, .y = .center } } });
+            ui.box(.{ .id = .of("content"), .layout = support.fixedLayout(side, side) });
+            ui.close();
+            const frame = try endAt(ui);
+            const box = try pixelsOf(frame, .of("box"), scale);
+            const content = try pixelsOf(frame, .of("content"), scale);
+            const across_free = @round(41 * scale) - @round(side * scale);
+            const down_free = @round(24 * scale) - @round(side * scale);
+            const left = if (direction == .right_to_left) @ceil(across_free / 2) else @floor(across_free / 2);
+            try expectPixels(left, content.left - box.left);
+            try expectPixels(across_free - left, box.right - content.right);
+            try expectPixels(@floor(down_free / 2), content.top - box.top);
+            try expectPixels(@ceil(down_free / 2), box.bottom - content.bottom);
+        }
+    };
+}
+
+test "content that fills its box has equal insets, and children that share a row equal gaps, wherever they land" {
+    var harness: support.Harness = .{};
+    try harness.init();
+    defer harness.deinit();
+    const ui = &harness.ui;
+    const inset = 5.3;
+    const gap = 2.7;
+    for (scales) |scale| for (0..offsets_per_step + 1) |offset| {
+        beginAt(ui, @splat(scale), originAt(scale, offset));
+        ui.open(.{ .id = .of("box"), .layout = .{ .sizing = support.fixedSizing(101.7, 30.4), .padding = .all(inset), .child_gap = gap } });
+        for (0..5) |index| ui.box(.{ .id = .indexed("part", index), .layout = .{ .sizing = .grow_both } });
+        ui.close();
+        const frame = try endAt(ui);
+        const box = try pixelsOf(frame, .of("box"), scale);
+        const inset_pixels = @round(inset * scale);
+        var end = box.left + inset_pixels - @round(gap * scale);
+        for (0..5) |index| {
+            const part = try pixelsOf(frame, .indexed("part", index), scale);
+            try expectPixels(@round(gap * scale), part.left - end);
+            try expectPixels(inset_pixels, part.top - box.top);
+            try expectPixels(inset_pixels, box.bottom - part.bottom);
+            end = part.right;
+        }
+        try expectPixels(inset_pixels, box.right - end);
+    };
+}
+
+test "neighbors that touch meet exactly and fill their row, however its space is shared" {
+    var harness: support.Harness = .{};
+    try harness.init();
+    defer harness.deinit();
+    const ui = &harness.ui;
+    const rows = [_][4]zui.Sizing{
+        .{ .grow, .grow, .grow, .grow },
+        .{ .growWeighted(1), .growWeighted(2), .growWeighted(0.7), .fixed(13.3) },
+        .{ .percent(0.21), .percent(0.33), .percent(0.17), .percent(0.29) },
+        .{ .percent(0.21), .grow, .fixed(7.9), .growWeighted(3) },
+    };
+    for (scales) |scale| for (0..offsets_per_step + 1) |offset| {
+        beginAt(ui, @splat(scale), originAt(scale, offset));
+        for (rows, 0..) |widths, row| {
+            ui.open(.{ .id = .indexed("row", row), .layout = .{ .sizing = support.fixedSizing(151.3, 9.7) } });
+            for (widths, 0..) |width, column| ui.box(.{ .id = .indexed("cell", row * 4 + column), .layout = .{ .sizing = .{ .width = width, .height = .grow } } });
+            ui.close();
+        }
+        const frame = try endAt(ui);
+        var bottom = (try pixelsOf(frame, .indexed("row", 0), scale)).top;
+        for (0..rows.len) |row| {
+            const bounds = try pixelsOf(frame, .indexed("row", row), scale);
+            try expectPixels(bottom, bounds.top);
+            bottom = bounds.bottom;
+            var end = bounds.left;
+            for (0..4) |column| {
+                const cell = try pixelsOf(frame, .indexed("cell", row * 4 + column), scale);
+                try expectPixels(end, cell.left);
+                end = cell.right;
+            }
+            try expectPixels(bounds.right, end);
+        }
+    };
+}
+
+test "rows scrolled by any part of a pixel keep their height and the gaps between them" {
+    var harness: support.Harness = .{};
+    try harness.init();
+    defer harness.deinit();
+    const ui = &harness.ui;
+    const row_height = 21.4;
+    const gap = 2.6;
+    const list: zui.Id = .of("list");
+    for (scales) |scale| {
+        var previous_top: f32 = std.math.inf(f32);
+        var first_top: f32 = undefined;
+        for (0..200) |step| {
+            beginAt(ui, @splat(scale), originAt(scale, 3));
+            ui.setScrollOffset(list, .{ 0, @as(f32, @floatFromInt(step)) * 0.13 });
+            ui.open(.{ .id = list, .scroll = .{ .vertical = true }, .layout = .{ .direction = .top_to_bottom, .sizing = support.fixedSizing(90, 80), .child_gap = gap } });
+            for (0..12) |row| ui.box(.{ .id = .indexed("row", row), .layout = support.fixedLayout(90, row_height) });
+            ui.close();
+            const frame = try endAt(ui);
+            var bottom: ?f32 = null;
+            for (0..12) |row| {
+                const pixels = try pixelsOf(frame, .indexed("row", row), scale);
+                try expectPixels(@round(row_height * scale), pixels.bottom - pixels.top);
+                if (bottom) |end| try expectPixels(@round(gap * scale), pixels.top - end);
+                bottom = pixels.bottom;
+            }
+            const top = (try pixelsOf(frame, .indexed("row", 0), scale)).top;
+            try testing.expect(top <= previous_top + 1e-3);
+            if (step == 0) first_top = top;
+            previous_top = top;
+        }
+        try expectPixels(@round(199 * 0.13 * scale), first_top - previous_top);
+    }
+}
+
+test "boxes that share a width in different rows are drawn at one width and end on one edge" {
+    var harness: support.Harness = .{};
+    try harness.init();
+    defer harness.deinit();
+    const ui = &harness.ui;
+    const content_widths = [_]f32{ 30.3, 41.7, 12.2 };
+    for (scales) |scale| for (0..offsets_per_step + 1) |offset| {
+        beginAt(ui, @splat(scale), originAt(scale, offset));
+        for (content_widths, 0..) |width, row| {
+            ui.open(.{ .layout = .{ .padding = .{ .left = 3.3, .top = 1.3 }, .child_gap = 4.6 } });
+            ui.open(.{ .id = .indexed("label", row) });
+            ui.shareWidth(.of("label column"), .shared);
+            ui.box(.{ .layout = support.fixedLayout(width, 10.7) });
+            ui.close();
+            ui.box(.{ .id = .indexed("field", row), .layout = support.fixedLayout(20.4, 10.7) });
+            ui.close();
+        }
+        const frame = try endAt(ui);
+        const first_label = try pixelsOf(frame, .indexed("label", 0), scale);
+        const first_field = try pixelsOf(frame, .indexed("field", 0), scale);
+        try expectPixels(@round(41.7 * scale), first_label.right - first_label.left);
+        for (1..content_widths.len) |row| {
+            const label = try pixelsOf(frame, .indexed("label", row), scale);
+            const field = try pixelsOf(frame, .indexed("field", row), scale);
+            try testing.expectEqual(first_label.left, label.left);
+            try testing.expectEqual(first_label.right, label.right);
+            try testing.expectEqual(first_field.left, field.left);
+            try testing.expectEqual(first_field.right, field.right);
+        }
+    };
+}
+
+test "content centered in a centered group leaves one odd pixel in all" {
+    var harness: support.Harness = .{};
+    try harness.init();
+    defer harness.deinit();
+    const ui = &harness.ui;
+    for ([_]f32{ 1.25, 1.5 }) |scale| for ([_]f32{ 9, 10, 11 }) |content_side| for ([_]f32{ 17, 18, 19 }) |group_side| {
+        beginAt(ui, @splat(scale), .{ 0, 0 });
+        ui.open(.{ .id = .of("box"), .layout = .{ .sizing = support.fixedSizing(41, 41), .child_alignment = .{ .x = .center, .y = .center } } });
+        ui.open(.{ .layout = .{ .sizing = support.fixedSizing(group_side, group_side), .child_alignment = .{ .x = .center, .y = .center } } });
+        ui.box(.{ .id = .of("content"), .layout = support.fixedLayout(content_side, content_side) });
+        ui.close();
+        ui.close();
+        const frame = try endAt(ui);
+        const box = try pixelsOf(frame, .of("box"), scale);
+        const content = try pixelsOf(frame, .of("content"), scale);
+        const free = @round(41 * scale) - @round(content_side * scale);
+        try expectPixels(@floor(free / 2), content.left - box.left);
+        try expectPixels(@floor(free / 2), content.top - box.top);
+    };
+}
+
+test "each axis rounds to its own cells at a terminal's scale" {
+    var harness: support.Harness = .{};
+    try harness.init();
+    defer harness.deinit();
+    const ui = &harness.ui;
+    beginAt(ui, .{ 1.0 / 8.0, 1.0 / 16.0 }, .{ 9, 9 });
+    ui.open(.{ .id = .of("row"), .layout = .{ .sizing = support.fixedSizing(100, 50), .padding = .all(8), .child_gap = 8, .child_alignment = .{ .y = .center } } });
+    ui.box(.{ .id = .of("first"), .layout = .{ .sizing = .{ .width = .grow, .height = .fixed(16) } } });
+    ui.box(.{ .id = .of("second"), .layout = .{ .sizing = .{ .width = .grow, .height = .fixed(16) } } });
+    ui.close();
+    const frame = try endAt(ui);
+    try support.expectRect(frame, .of("row"), 8, 16, 104, 48);
+    try support.expectRect(frame, .of("first"), 16, 32, 40, 16);
+    try support.expectRect(frame, .of("second"), 64, 32, 40, 16);
+}
+
+/// Lengths that are whole on their own, and sum to boxes off the pixels.
+fn declareHalvesFoundOnlyInPlacing(ui: *support.Ui) void {
+    ui.open(.{ .layout = .{ .sizing = support.fixedSizing(101, 60), .padding = .all(4), .child_gap = 2 } });
+    for (0..2) |index| {
+        ui.open(.{ .id = .indexed("half", index), .layout = .{ .sizing = .grow_both, .direction = .top_to_bottom } });
+        ui.text("a text too long for its half", .{ .wrap = .ellipsis });
+        ui.text("a text of two or three lines", .{ .wrap = .words });
+        ui.close();
+    }
+    ui.close();
+}
+
+test "a frame is laid out alike whether or not the frame before it had a length off the pixels" {
+    var harness: support.Harness = .{};
+    try harness.init();
+    defer harness.deinit();
+    const ui = &harness.ui;
+    var after_whole: [4096]u8 = undefined;
+    var after_fractions: [4096]u8 = undefined;
+    var snapshots: [2][]const u8 = undefined;
+    var text_bytes_used: [2]u32 = undefined;
+    for ([_]f32{ 20, 20.5 }, [_][]u8{ &after_whole, &after_fractions }, 0..) |side, buffer, index| {
+        beginAt(ui, .{ 1, 1 }, .{ 0, 0 });
+        ui.box(.{ .layout = support.fixedLayout(side, side) });
+        _ = try endAt(ui);
+        beginAt(ui, .{ 1, 1 }, .{ 0, 0 });
+        declareHalvesFoundOnlyInPlacing(ui);
+        const frame = try endAt(ui);
+        snapshots[index] = try support.snapshot(frame, buffer);
+        text_bytes_used[index] = frame.text_bytes_used;
+        const first = frame.rectOf(.indexed("half", 0)).?;
+        const second = frame.rectOf(.indexed("half", 1)).?;
+        try expectPixels(91, first.width + second.width);
+        try expectPixels(@round(first.width), first.width);
+    }
+    try testing.expectEqualStrings(snapshots[0], snapshots[1]);
+    try testing.expectEqual(text_bytes_used[0], text_bytes_used[1]);
+}
+
+test "whole lengths at a whole scale stay where they were declared" {
+    var harness: support.Harness = .{};
+    try harness.init();
+    defer harness.deinit();
+    const ui = &harness.ui;
+    for ([_]f32{ 1, 2, 3 }) |scale| {
+        beginAt(ui, @splat(scale), .{ 7, 9 });
+        ui.open(.{ .id = .of("box"), .layout = .{ .sizing = support.fixedSizing(40, 30), .padding = .all(5), .child_gap = 4, .child_alignment = .{ .y = .center } } });
+        ui.box(.{ .id = .of("fixed"), .layout = support.fixedLayout(6, 8) });
+        ui.box(.{ .id = .of("rest"), .layout = .{ .sizing = .grow_both } });
+        ui.close();
+        const frame = try endAt(ui);
+        try support.expectRect(frame, .of("box"), 7, 9, 40, 30);
+        try support.expectRect(frame, .of("fixed"), 12, 20, 6, 8);
+        try support.expectRect(frame, .of("rest"), 22, 14, 20, 20);
+    }
 }
