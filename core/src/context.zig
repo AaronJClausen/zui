@@ -553,6 +553,8 @@ pub fn Context(comptime config: Config) type {
             paths: u32 = 0,
         };
 
+        const LineIndex = if (limits.max_render_commands <= std.math.maxInt(u16)) u16 else u32;
+
         pub const TextRecord = struct {
             element: Index,
             bytes_start: u32,
@@ -560,8 +562,8 @@ pub fn Context(comptime config: Config) type {
             style: UndecoratedTextStyle,
             metrics: text_layout.Metrics,
             string_index: if (has_text) Cache.StringIndex else void,
-            first_line: u32,
-            line_count: u32,
+            first_line: LineIndex,
+            line_count: LineIndex,
         };
 
         /// One element as `Frame.inspect` reports it, valid until the

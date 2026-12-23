@@ -1201,7 +1201,8 @@ fn wrapTexts(comptime Ui: type, ui: *Ui, frame: *Ui.Frame) void {
     for (frame.texts[0..frame.text_count]) |*record| {
         const element = record.element;
         const width = frame.size[element][0] + half_a_step;
-        record.first_line = frame.line_count;
+        const first_line = frame.line_count;
+        record.first_line = @intCast(first_line);
         const fitted = if (record.bytes_len == 0)
             true
         else if (text.fitsOneLine(record.style.wrap, record.metrics, width))
@@ -1210,7 +1211,7 @@ fn wrapTexts(comptime Ui: type, ui: *Ui, frame: *Ui.Frame) void {
             appendCutLine(Ui, ui, frame, record, width)
         else
             wrapOrReuseLines(Ui, ui, frame, record, width);
-        record.line_count = frame.line_count - record.first_line;
+        record.line_count = @intCast(frame.line_count - first_line);
         if (!fitted) {
             frame.diagnostics.exceeded.insert(.max_render_commands);
             if (frame.diagnostics.first_dropped_id == 0) frame.diagnostics.first_dropped_id = frame.element_id[element];

@@ -33,7 +33,8 @@ silently.
 *What each way of naming a family costs,* measured on 2026-12-23 at
 `bccd9643` by an experiment that added `weight: u16 = 400` and
 `italic: bool` to `TextStyle` and took `@sizeOf` in a Debug test build,
-then reverted:
+then reverted. `TextRecord` has since given up 4 bytes, by indexing its
+lines in 16 bits, so its 64 is now 60 and its 68 would be 64:
 
 | | Today | A family in the style | A face for each weight | A registry resolving to a face |
 |---|---|---|---|---|

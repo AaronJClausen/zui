@@ -12,7 +12,7 @@ test "a context stays small beside the page its declarations' stack slots alias"
 test "what every text and command pays for stays the size its layout was measured at" {
     if (@sizeOf(usize) != 8) return error.SkipZigTest;
     const Ui = zui.Context(.{ .Text = support.FixedMetricsText });
-    try testing.expectEqual(64, @sizeOf(Ui.TextRecord));
+    try testing.expectEqual(60, @sizeOf(Ui.TextRecord));
     try testing.expectEqual(80, @sizeOf(Ui.RenderCommand));
 }
 
