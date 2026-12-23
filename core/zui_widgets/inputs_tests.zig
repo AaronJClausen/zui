@@ -451,7 +451,7 @@ test "where the context draws no transforms, a disclosure's chevron points down 
     frame = try fixture.driver.click(&app, Section.declareFlat, Section.id);
     frame = try fixture.driver.frame(&app, Section.declareFlat, &.{});
     try testing.expect(textCommand(frame, "v") != null);
-    try testing.expectEqual(true, (try nodeOf(frame, Section.id)).state.expanded);
+    try testing.expectEqual(zui.SemanticExpanded.expanded, (try nodeOf(frame, Section.id)).state.expanded);
     _ = try fixture.driver.focus(&app, Section.declareFlat, Section.id);
     _ = try fixture.driver.pressKeys(&app, Section.declareFlat, &.{.space});
     try testing.expect(!app.expanded);
@@ -1174,7 +1174,7 @@ test "only the chosen option is in the Tab order, and each says whether it is ch
     for (0..3) |index| {
         const node = try nodeOf(frame, Rooms.option(index));
         try testing.expectEqual(zui.SemanticRole.radio, node.role);
-        try testing.expectEqual(index == 1, node.state.checked.?);
+        try testing.expectEqual(zui.SemanticChecked.of(index == 1), node.state.checked);
     }
     try testing.expectEqualStrings("Room", (try nodeOf(frame, Rooms.id)).label);
     const ring = borderOf(frame, Rooms.option(1)) orelse return error.NoRing;
@@ -2049,7 +2049,7 @@ test "a pressed toggle's thumb widens toward its travel, and the switch reports 
     const resting = Breakfast.thumb(frame, .outline, .idle).?;
     const node = try nodeOf(frame, Breakfast.id);
     try testing.expectEqual(zui.SemanticRole.toggle, node.role);
-    try testing.expectEqual(false, node.state.checked.?);
+    try testing.expectEqual(zui.SemanticChecked.unchecked, node.state.checked);
     const pointer = mouse(driver, try driver.pointOn(Breakfast.id, .{ 0.9, 0.5 }));
     frame = try driver.frame(&app, Breakfast.declareFlat, &.{ .{ .pointer_move = .{ .pointer = pointer } }, .{ .pointer_down = .{ .pointer = pointer } } });
     for (0..30) |_| frame = try driver.frame(&app, Breakfast.declareFlat, &.{});

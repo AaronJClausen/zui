@@ -654,7 +654,7 @@ pub fn Tour(comptime kit: type) type {
                 .interactive = true,
                 .focusable = true,
                 .cursor = .pointer,
-                .semantics = .{ .role = .button, .label = frame_shell.message(.account_label, .{}), .state = .{ .expanded = tour.account_menu_open } },
+                .semantics = .{ .role = .button, .label = frame_shell.message(.account_label, .{}), .state = .{ .expanded = .of(tour.account_menu_open) } },
                 .layout = .{ .padding = .all(2) },
                 .decoration = .{ .corner_radius = .all(title_bar_height / 2), .border = if (focus_shown) .{ .color = frame_shell.tokens.colors.get(.focused).get(.focus), .widths = .all(frame_shell.tokens.focus_ring_width) } else null },
             });
@@ -1166,7 +1166,7 @@ pub fn Tour(comptime kit: type) type {
                 .interactive = true,
                 .focusable = true,
                 .cursor = .pointer,
-                .semantics = .{ .role = .button, .label = frame_shell.message(.performance_label, .{}), .state = .{ .expanded = tour.performance_open } },
+                .semantics = .{ .role = .button, .label = frame_shell.message(.performance_label, .{}), .state = .{ .expanded = .of(tour.performance_open) } },
                 .layout = .{ .sizing = .{ .height = .grow }, .padding = .symmetric(8, 0), .child_gap = 12, .child_alignment = .{ .y = .center } },
                 .decoration = .{
                     .background = if (ui.hovered(ids.performance)) colors.get(.secondary_container) else null,

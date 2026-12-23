@@ -598,7 +598,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                 ui.open(.{
                     .id = row_id,
                     .interactive = true,
-                    .semantics = .{ .role = .option, .label = options.label(node), .state = .{ .selected = selected, .expanded = if (children.len != 0) expanded else null } },
+                    .semantics = .{ .role = .option, .label = options.label(node), .state = .{ .selected = selected, .expanded = .of(if (children.len != 0) expanded else null) } },
                     .decoration = decorationOf(Ui, look, keyboard_on_rows and state.keyboard_key == key),
                     .layout = .{
                         .sizing = .{ .width = .grow, .height = .fixed(look.size[1]) },
@@ -1923,7 +1923,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                 .id = button_id,
                 .focusable = true,
                 .cursor = .pointer,
-                .semantics = .{ .role = .button, .label = label, .value = .{ .text = text }, .state = .{ .expanded = expanded } },
+                .semantics = .{ .role = .button, .label = label, .value = .{ .text = text }, .state = .{ .expanded = .of(expanded) } },
                 .decoration = decorationOf(Ui, look, focusShown(ui, button_id)),
                 .layout = .{ .sizing = .{ .height = .fixed(look.size[1]) }, .padding = .{ .left = header.gap, .right = header.gap }, .child_alignment = .{ .x = .center, .y = .center } },
             });

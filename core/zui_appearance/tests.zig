@@ -176,7 +176,7 @@ test "after a change of spacing the density and the design read Custom, and choo
     try testing.expectEqual(@as(?zui.design.Density, null), app.state.shown(.density));
     try testing.expectEqual(@as(?usize, null), app.state.shown(.design));
     try testing.expectEqualStrings("Custom", (try nodeOf(frame, settingId(.design))).value.text);
-    try testing.expect((try nodeOf(frame, settingId(.density).indexedChild("segment", 3))).state.checked == true);
+    try testing.expect((try nodeOf(frame, settingId(.density).indexedChild("segment", 3))).state.checked == .checked);
     try testing.expectEqualStrings("Custom", (try nodeOf(frame, settingId(.density).indexedChild("segment", 3))).label);
 
     _ = try driver.click(&app, Look.declare, settingId(.density).indexedChild("segment", 0));
@@ -203,14 +203,14 @@ test "a setting that follows the system shows what the system says, takes a fixe
     var frame = try driver.frame(&app, Themed.declare, &.{.{ .environment = .{ .theme = .dark } }});
     frame = try driver.frame(&app, Themed.declare, &.{});
     try testing.expectEqualStrings("System (Dark)", (try nodeOf(frame, settingId(.theme).indexedChild("segment", 0))).label);
-    try testing.expect((try nodeOf(frame, settingId(.theme).indexedChild("segment", 0))).state.checked == true);
+    try testing.expect((try nodeOf(frame, settingId(.theme).indexedChild("segment", 0))).state.checked == .checked);
     try testing.expectEqual(zui.Environment.Theme.dark, app.state.preferences.?.theme);
 
     _ = try driver.click(&app, Themed.declare, settingId(.theme).indexedChild("segment", 1));
     frame = try driver.frame(&app, Themed.declare, &.{});
     try testing.expectEqual(@as(?zui.Environment.Theme, .light), app.state.choices.theme);
     try testing.expectEqual(zui.Environment.Theme.light, app.state.preferences.?.theme);
-    try testing.expect((try nodeOf(frame, settingId(.theme).indexedChild("segment", 1))).state.checked == true);
+    try testing.expect((try nodeOf(frame, settingId(.theme).indexedChild("segment", 1))).state.checked == .checked);
 
     _ = try driver.click(&app, Themed.declare, settingId(.theme).indexedChild("segment", 0));
     try testing.expectEqual(@as(?zui.Environment.Theme, null), app.state.choices.theme);
@@ -273,7 +273,7 @@ test "a range that follows the system shows its value, and moving it fixes one" 
     _ = try driver.pressKeys(&app, Scaled.declare, &.{.right});
     try testing.expectApproxEqAbs(@as(f32, 1.55), app.state.choices.text_scale.?, 0.001);
     frame = try driver.frame(&app, Scaled.declare, &.{});
-    try testing.expect((try nodeOf(frame, settingId(.text_scale).child("system"))).state.checked != true);
+    try testing.expect((try nodeOf(frame, settingId(.text_scale).child("system"))).state.checked != .checked);
 }
 
 test "contrast is a dial at the system's end until the user turns it, and follows the system again when set back" {
@@ -350,7 +350,7 @@ test "a page takes a swatch, the theme shows the side it makes, and the design's
     try testing.expectEqual(dark_page, app.state.tokens.colors.get(.idle).get(.background));
     try testing.expectEqual(zui.Environment.Theme.dark, app.state.preferences.?.theme);
     try testing.expectEqual(@as(?zui.Environment.Theme, .dark), app.state.shown(.theme));
-    try testing.expect((try nodeOf(frame, settingId(.theme).indexedChild("segment", 2))).state.checked == true);
+    try testing.expect((try nodeOf(frame, settingId(.theme).indexedChild("segment", 2))).state.checked == .checked);
 
     _ = try driver.click(&app, Paged.declare, settingId(.page).child("own"));
     frame = try driver.frame(&app, Paged.declare, &.{});
@@ -382,7 +382,7 @@ test "the face offers only the faces given a typeface, and the one shown" {
     app.state.write(.face, .comic_neue);
     frame = try driver.frame(&app, Faced.declare, &.{});
     try testing.expectEqualStrings("Comic Neue", (try nodeOf(frame, settingId(.face).indexedChild("segment", 2))).label);
-    try testing.expect((try nodeOf(frame, settingId(.face).indexedChild("segment", 2))).state.checked == true);
+    try testing.expect((try nodeOf(frame, settingId(.face).indexedChild("segment", 2))).state.checked == .checked);
     app.state.typefaces = null;
     app.state.write(.face, .application);
     frame = try driver.frame(&app, Faced.declare, &.{});

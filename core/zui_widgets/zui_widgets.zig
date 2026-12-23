@@ -3707,7 +3707,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 .id = id,
                 .focusable = true,
                 .cursor = .pointer,
-                .semantics = .{ .role = .button, .label = content, .state = .{ .expanded = expanded.* } },
+                .semantics = .{ .role = .button, .label = content, .state = .{ .expanded = .of(expanded.*) } },
                 .decoration = decorationOf(Ui, header, focusShown(ui, id)),
                 .layout = .{
                     .sizing = .{ .width = .grow, .height = .fixed(header.size[1]) },
@@ -3861,7 +3861,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 .focusable = true,
                 .disabled = options.disabled,
                 .cursor = if (options.disabled) null else .pointer,
-                .semantics = .{ .role = .checkbox, .label = if (options.label.len != 0) options.label else content, .state = .{ .checked = checked.* } },
+                .semantics = .{ .role = .checkbox, .label = if (options.label.len != 0) options.label else content, .state = .{ .checked = .of(checked.*) } },
                 .hit_size = box.hit_size,
                 .layout = .{ .sizing = .{ .width = .fitBetween(row.size[0], std.math.inf(f32)), .height = .fixed(row.size[1]) }, .child_gap = row.gap, .child_alignment = .{ .y = .center } },
             });
@@ -4538,7 +4538,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 .focusable = true,
                 .disabled = options.disabled,
                 .cursor = if (options.disabled) null else .pointer,
-                .semantics = .{ .role = .combo_box, .label = options.label, .value = .{ .text = selected_label }, .state = .{ .expanded = popup.open } },
+                .semantics = .{ .role = .combo_box, .label = options.label, .value = .{ .text = selected_label }, .state = .{ .expanded = .of(popup.open) } },
                 .decoration = decorationOf(Ui, look, focusShown(ui, id)),
                 .layout = .{
                     .sizing = .{ .width = width, .height = if (wraps_label) .fitBetween(look.size[1], std.math.inf(f32)) else .fixed(look.size[1]) },
@@ -5326,7 +5326,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                     .interactive = true,
                     .focusable = is_selected,
                     .cursor = .pointer,
-                    .semantics = .{ .role = .radio, .label = tab_label, .state = .{ .checked = is_selected, .selected = is_selected } },
+                    .semantics = .{ .role = .radio, .label = tab_label, .state = .{ .checked = .of(is_selected), .selected = is_selected } },
                     .decoration = decorationOf(Ui, look, focusShown(ui, tab_id)),
                     .layout = .{ .sizing = .{ .height = .fixed(look.size[1]) }, .padding = look.padding, .child_alignment = .{ .x = .center, .y = .center } },
                 });
@@ -5589,7 +5589,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                     .focusable = is_selected,
                     .disabled = options.disabled,
                     .cursor = if (options.disabled) null else .pointer,
-                    .semantics = .{ .role = .radio, .label = option_label, .state = .{ .checked = is_selected } },
+                    .semantics = .{ .role = .radio, .label = option_label, .state = .{ .checked = .of(is_selected) } },
                     .hit_size = row.hit_size,
                     .decoration = .{ .border = if (focusShown(ui, option_id)) row.focus_ring else null, .corner_radius = row.corner_radius, .corner_shape = row.corner_shape },
                     .layout = .{
@@ -5691,7 +5691,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                     .interactive = true,
                     .focusable = is_selected,
                     .cursor = .pointer,
-                    .semantics = .{ .role = .radio, .label = segment_label, .state = .{ .checked = is_selected, .selected = is_selected } },
+                    .semantics = .{ .role = .radio, .label = segment_label, .state = .{ .checked = .of(is_selected), .selected = is_selected } },
                     .decoration = decorationOf(Ui, look, focusShown(ui, segment_id)),
                     .layout = .{ .sizing = .{ .width = .fitPreferring(steady_width), .height = .fixed(look.size[1]) }, .padding = look.padding, .child_alignment = .{ .x = .center, .y = .center } },
                 });
@@ -6143,7 +6143,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 .semantics = .{
                     .role = if (options.selected != null) .checkbox else .button,
                     .label = accessible_name,
-                    .state = .{ .checked = if (options.selected != null) is_selected else null },
+                    .state = .{ .checked = .of(if (options.selected != null) is_selected else null) },
                     .actions = if (options.closable) .initOne(.dismiss) else .initEmpty(),
                 },
                 .decoration = decorationOf(Ui, look, focusShown(ui, id)),
@@ -6219,7 +6219,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 .focusable = true,
                 .disabled = options.disabled,
                 .cursor = if (options.disabled) null else .pointer,
-                .semantics = .{ .role = .toggle, .label = if (options.label.len != 0) options.label else content, .state = .{ .checked = on.* } },
+                .semantics = .{ .role = .toggle, .label = if (options.label.len != 0) options.label else content, .state = .{ .checked = .of(on.*) } },
                 .hit_size = track.hit_size,
                 .layout = .{ .sizing = .{ .height = .fixed(row.size[1]) }, .child_gap = row.gap, .child_alignment = .{ .y = .center } },
             });
@@ -6574,7 +6574,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 .focusable = true,
                 .disabled = options.disabled,
                 .cursor = if (options.disabled) null else .pointer,
-                .semantics = .{ .role = .menu_item, .label = content, .state = .{ .checked = options.checked } },
+                .semantics = .{ .role = .menu_item, .label = content, .state = .{ .checked = .of(options.checked) } },
                 .decoration = decorationOf(Ui, look, focusShown(ui, item_id)),
                 .layout = .{
                     .sizing = .{ .width = .grow, .height = .fixed(look.size[1]) },

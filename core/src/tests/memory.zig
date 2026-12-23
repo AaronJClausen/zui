@@ -18,7 +18,8 @@ test "what every text and command pays for stays the size its layout was measure
 
 test "a semantic node fits in two cache lines" {
     if (@sizeOf(usize) != 8) return error.SkipZigTest;
-    try testing.expectEqual(128, @sizeOf(zui.SemanticNode));
+    try testing.expectEqual(1, @sizeOf(zui.SemanticState));
+    try testing.expectEqual(120, @sizeOf(zui.SemanticNode));
 }
 
 test "init makes exactly one allocation, of required_bytes" {

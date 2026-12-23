@@ -669,11 +669,11 @@ test "each control lists what it is, and answers the actions it lists" {
     const autosave = try node(frame, ids.autosave);
     try testing.expectEqual(zui.SemanticRole.checkbox, autosave.role);
     try testing.expectEqualStrings("Autosave", autosave.label);
-    try testing.expectEqual(@as(?bool, true), autosave.state.checked);
+    try testing.expectEqual(zui.SemanticChecked.checked, autosave.state.checked);
 
     const advanced = try node(frame, ids.advanced);
     try testing.expectEqual(zui.SemanticRole.button, advanced.role);
-    try testing.expectEqual(@as(?bool, false), advanced.state.expanded);
+    try testing.expectEqual(zui.SemanticExpanded.collapsed, advanced.state.expanded);
 
     const volume = try node(frame, ids.volume);
     try testing.expectEqual(zui.SemanticRole.slider, volume.role);
@@ -690,15 +690,15 @@ test "each control lists what it is, and answers the actions it lists" {
     try testing.expectEqual(zui.SemanticRole.combo_box, quality.role);
     try testing.expectEqualStrings("Quality", quality.label);
     try testing.expectEqualStrings("Medium", quality.value.text);
-    try testing.expectEqual(@as(?bool, false), quality.state.expanded);
+    try testing.expectEqual(zui.SemanticExpanded.collapsed, quality.state.expanded);
 
     _ = try driver.action(&form, AccessibleForm.declare, ids.save, .invoke);
     try testing.expectEqual(@as(u32, 1), form.clicks);
     frame = try driver.action(&form, AccessibleForm.declare, ids.autosave, .invoke);
     try testing.expect(!form.autosave);
-    try testing.expectEqual(@as(?bool, false), (try node(frame, ids.autosave)).state.checked);
+    try testing.expectEqual(zui.SemanticChecked.unchecked, (try node(frame, ids.autosave)).state.checked);
     frame = try driver.action(&form, AccessibleForm.declare, ids.advanced, .invoke);
-    try testing.expectEqual(@as(?bool, true), (try node(frame, ids.advanced)).state.expanded);
+    try testing.expectEqual(zui.SemanticExpanded.expanded, (try node(frame, ids.advanced)).state.expanded);
     frame = try driver.action(&form, AccessibleForm.declare, ids.volume, .{ .adjust = 3 });
     try testing.expectEqual(@as(u8, 7), form.volume);
     try testing.expectEqual(@as(f64, 7), (try node(frame, ids.volume)).value.range.value);
@@ -706,7 +706,7 @@ test "each control lists what it is, and answers the actions it lists" {
     try testing.expect((try node(frame, ids.name)).state.focused);
 
     frame = try driver.action(&form, AccessibleForm.declare, ids.quality, .invoke);
-    try testing.expectEqual(@as(?bool, true), (try node(frame, ids.quality)).state.expanded);
+    try testing.expectEqual(zui.SemanticExpanded.expanded, (try node(frame, ids.quality)).state.expanded);
     const popup = try node(frame, ids.quality.child("popup"));
     try testing.expectEqual(zui.SemanticRole.list_box, popup.role);
     try testing.expect(popup.actions.contains(.dismiss));

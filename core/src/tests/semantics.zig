@@ -10,7 +10,7 @@ const Ui = zui.Context(.{
     .features = .{ .semantics = true },
 });
 
-const ids = zui.ids(.{ "dialog", "save", "locked", "volume", "list", "name" });
+const ids = zui.ids(.{ "dialog", "save", "locked", "volume", "list", "name", "fleet" });
 
 const Dialog = struct {
     text_contract: support.FixedMetricsText = .{},
@@ -38,6 +38,7 @@ const Dialog = struct {
         for (0..4) |row| ui.box(.{ .layout = .{ .sizing = .{ .width = .fixed(60), .height = .fixed(20) } }, .semantics = .{ .role = .option, .label = std.fmt.bufPrint(&dialog.label_buffer, "Row {d}", .{row}) catch unreachable } });
         ui.close();
         ui.box(.{ .id = ids.name, .focusable = true, .semantics = .{ .role = .text_field, .label = "Name", .value = .{ .text = "Ada" } } });
+        ui.box(.{ .id = ids.fleet, .semantics = .{ .role = .checkbox, .label = "Fleet", .state = .{ .checked = .mixed } } });
         ui.close();
         const ended = ui.endFrame();
         ui.release(ended);
@@ -49,6 +50,14 @@ const Dialog = struct {
     }
 };
 
+test "a state tells what cannot be checked or expanded from what is not" {
+    try testing.expectEqual(zui.SemanticState{}, zui.SemanticState{ .checked = .of(null), .expanded = .of(null) });
+    try testing.expectEqual(zui.SemanticChecked.unchecked, zui.SemanticChecked.of(false));
+    try testing.expectEqual(zui.SemanticChecked.checked, zui.SemanticChecked.of(true));
+    try testing.expectEqual(zui.SemanticExpanded.collapsed, zui.SemanticExpanded.of(false));
+    try testing.expectEqual(zui.SemanticExpanded.expanded, zui.SemanticExpanded.of(true));
+}
+
 test "each element that declares semantics is listed in tree order, with what it is and can do" {
     var dialog: Dialog = .{};
     try dialog.init();
@@ -58,7 +67,7 @@ test "each element that declares semantics is listed in tree order, with what it
     try frame.diagnostics.check();
 
     const nodes = frame.semantics();
-    try testing.expectEqual(@as(usize, 10), nodes.len);
+    try testing.expectEqual(@as(usize, 11), nodes.len);
     try testing.expectEqual(zui.SemanticRole.dialog, nodes[0].role);
     try testing.expectEqualStrings("Settings", nodes[0].label);
     try testing.expectEqual(zui.SemanticParent.none, nodes[0].parent);
@@ -96,6 +105,8 @@ test "each element that declares semantics is listed in tree order, with what it
     const name = nodes[9];
     try testing.expectEqual(@as(?u32, 0), name.parent.index());
     try testing.expectEqualStrings("Ada", name.value.text);
+    try testing.expectEqual(zui.SemanticChecked.none, name.state.checked);
+    try testing.expectEqual(zui.SemanticChecked.mixed, nodes[10].state.checked);
 }
 
 test "actions are answered by the queries of the input they stand in for" {

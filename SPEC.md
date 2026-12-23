@@ -3304,10 +3304,9 @@ pub const Semantics = struct {
     agent: AgentExposure = .inherit,  // with features.assist: hidden, read, act, irreversible (§19.15.2)
     area: AgentArea = .none,          // with features.assist: the area an agent is granted (§19.15.2)
 };
-pub const SemanticState = struct {
-    checked: ?bool = null,         // null when it cannot be checked
-    mixed: bool = false,           // a checkbox neither checked nor unchecked
-    expanded: ?bool = null,        // null when it neither expands nor collapses
+pub const SemanticState = packed struct {
+    checked: SemanticChecked = .none,    // none (cannot be checked), unchecked, checked or mixed; .of(?bool)
+    expanded: SemanticExpanded = .none,  // none (neither expands nor collapses), collapsed or expanded; .of(?bool)
     selected: bool = false, pressed: bool = false,   // pressed: a toggle button that is on
     disabled: bool = false, focused: bool = false,
     concealed: bool = false,       // a text field whose text is not shown, as a password's

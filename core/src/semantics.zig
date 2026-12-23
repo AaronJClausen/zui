@@ -51,11 +51,39 @@ pub const Value = union(enum) {
     range: Range,
 };
 
-pub const State = struct {
-    /// Null when it cannot be checked.
-    checked: ?bool = null,
-    /// Null when it neither expands nor collapses.
-    expanded: ?bool = null,
+/// ```zig
+/// .state = .{ .checked = .of(autosave) }
+/// .state = .{ .checked = if (chosen == 0) .unchecked else if (chosen == files.len) .checked else .mixed }
+/// ```
+pub const Checked = enum(u2) {
+    /// It cannot be checked.
+    none,
+    unchecked,
+    checked,
+    /// Some of what it stands for is checked, and some is not.
+    mixed,
+
+    /// Null for what cannot be checked.
+    pub fn of(is_checked: ?bool) Checked {
+        return if (is_checked) |known| (if (known) .checked else .unchecked) else .none;
+    }
+};
+
+pub const Expanded = enum(u2) {
+    /// It neither expands nor collapses.
+    none,
+    collapsed,
+    expanded,
+
+    /// Null for what neither expands nor collapses.
+    pub fn of(is_expanded: ?bool) Expanded {
+        return if (is_expanded) |known| (if (known) .expanded else .collapsed) else .none;
+    }
+};
+
+pub const State = packed struct {
+    checked: Checked = .none,
+    expanded: Expanded = .none,
     selected: bool = false,
     /// Also set by the element's own `disabled`.
     disabled: bool = false,
@@ -127,8 +155,7 @@ pub const Semantics = struct {
 };
 
 /// The index in the list of the nearest enclosing element with semantics.
-/// Four bytes, where `?u32` takes eight and pushes `SemanticNode` past two
-/// cache lines.
+/// Four bytes, where `?u32` takes eight.
 ///
 /// ```zig
 /// const group = nodes[node.parent.index() orelse return];

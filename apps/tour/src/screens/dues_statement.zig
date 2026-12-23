@@ -277,7 +277,7 @@ pub fn Using(comptime kit: type) type {
                     .id = id,
                     .focusable = true,
                     .cursor = .pointer,
-                    .semantics = .{ .role = .toggle, .label = content, .state = .{ .checked = on.* } },
+                    .semantics = .{ .role = .toggle, .label = content, .state = .{ .checked = .of(on.*) } },
                     .layout = .{ .sizing = .{ .width = .grow, .height = .fitBetween(look.toggleRowHeight(), std.math.inf(f32)) }, .child_gap = look.gap, .child_alignment = .{ .y = .center } },
                     .decoration = .{ .border = if (ui.focused(id)) .{ .color = colors.get(.focus), .widths = .all(1) } else null, .corner_radius = .all(4) },
                 });

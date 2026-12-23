@@ -392,7 +392,7 @@ pub fn Harness(comptime kit: type) type {
                 while (settled.lookup(bar.indexedChild("segment", segment_index).hash)) |segment| : (segment_index += 1) {
                     if (settled.inspect(segment).rect.contains(middle)) under = segment_index;
                     const node = try zui_testing.frame_queries.nodeOf(settled, bar.indexedChild("segment", segment_index));
-                    if (node.state.checked == true) checked = segment_index;
+                    if (node.state.checked == .checked) checked = segment_index;
                 }
                 try testing.expect(checked != null);
                 try testing.expectEqual(checked, under);
@@ -1229,7 +1229,7 @@ test "choosing Professional shows its factors in their rows; a corner radius the
         const position = std.mem.indexOfScalar(Value, std.enums.values(Value), @field(presets, name)).?;
         switch (comptime zui_design.descriptionOf(which).kind) {
             .steps => try testing.expectEqual(@as(f64, @floatFromInt(position)), semanticNode(frame, settingControl(which)).?.value.range.value),
-            .few => try testing.expect(semanticNode(frame, settingControl(which).indexedChild("segment", position)).?.state.checked == true),
+            .few => try testing.expect(semanticNode(frame, settingControl(which).indexedChild("segment", position)).?.state.checked == .checked),
             else => {},
         }
     }
@@ -1255,7 +1255,7 @@ test "choosing Professional shows its factors in their rows; a corner radius the
     try testing.expectEqual(@as(?zui.design.Density, null), app.appearance.shown(.density));
     const custom_density = settingControl(.density).indexedChild("segment", std.enums.values(zui.design.Density).len);
     try testing.expectEqualStrings("Custom", semanticNode(frame, custom_density).?.label);
-    try testing.expect(semanticNode(frame, custom_density).?.state.checked == true);
+    try testing.expect(semanticNode(frame, custom_density).?.state.checked == .checked);
 }
 
 test "the Appearance section lists the look and light or dark, and Accessibility every other need, each setting once" {

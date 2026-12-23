@@ -37,7 +37,7 @@ pub fn declare(ui: *Ui, kit: Kit, id: zui.Id, options: Options) bool {
         .id = id,
         .focusable = true,
         .cursor = .pointer,
-        .semantics = .{ .role = .radio, .label = options.title, .state = .{ .checked = options.selected } },
+        .semantics = .{ .role = .radio, .label = options.title, .state = .{ .checked = .of(options.selected) } },
         .decoration = look.decoration,
         .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .grow }, .padding = look.padding, .child_gap = look.gap },
     });

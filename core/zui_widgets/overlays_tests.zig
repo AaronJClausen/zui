@@ -439,8 +439,8 @@ test "a menu's items list what they are, a checked one its check, and a danger o
     try testing.expect(panel.actions.contains(.dismiss));
     const autosave = try nodeOf(frame, FileMenu.item(1));
     try testing.expectEqual(zui.SemanticRole.menu_item, autosave.role);
-    try testing.expectEqual(@as(?bool, true), autosave.state.checked);
-    try testing.expectEqual(@as(?bool, null), (try nodeOf(frame, FileMenu.item(0))).state.checked);
+    try testing.expectEqual(zui.SemanticChecked.checked, autosave.state.checked);
+    try testing.expectEqual(zui.SemanticChecked.none, (try nodeOf(frame, FileMenu.item(0))).state.checked);
     try testing.expect((try nodeOf(frame, FileMenu.item(2))).state.disabled);
     try testing.expect(textCommand(frame, "•") != null);
     try testing.expectEqual(color(.on_danger_container), textCommand(frame, "Delete").?.payload.text.style.color);

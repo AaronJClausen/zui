@@ -679,8 +679,8 @@ test "a tree shows its roots, and Right expands a row and then moves into it" {
     var frame = try driver.frame(&browser, Browser.declare, &.{});
     try testing.expect(frame.rectOf(treeRow(1)) != null);
     try testing.expect(frame.rectOf(treeRow(2)) == null);
-    try testing.expectEqual(@as(?bool, false), (try nodeOf(frame, treeRow(1))).state.expanded);
-    try testing.expectEqual(@as(?bool, null), (try nodeOf(frame, treeRow(7))).state.expanded);
+    try testing.expectEqual(zui.SemanticExpanded.collapsed, (try nodeOf(frame, treeRow(1))).state.expanded);
+    try testing.expectEqual(zui.SemanticExpanded.none, (try nodeOf(frame, treeRow(7))).state.expanded);
 
     _ = try driver.tabTo(&browser, Browser.declare, tree_id);
     _ = try driver.pressKeys(&browser, Browser.declare, &.{.right});
@@ -688,7 +688,7 @@ test "a tree shows its roots, and Right expands a row and then moves into it" {
     try testing.expect(browser.shown.expansion_changed);
     frame = try driver.frame(&browser, Browser.declare, &.{});
     try testing.expect(frame.rectOf(treeRow(2)) != null);
-    try testing.expectEqual(@as(?bool, true), (try nodeOf(frame, treeRow(1))).state.expanded);
+    try testing.expectEqual(zui.SemanticExpanded.expanded, (try nodeOf(frame, treeRow(1))).state.expanded);
     const indent = frame.rectOf(treeRow(2)).?;
     try testing.expect(textCommand(frame, "Harbor").?.bounds.x > textCommand(frame, "Projects").?.bounds.x);
     _ = indent;
@@ -2427,8 +2427,8 @@ test "the months' grid has the twelve months as options, and a click or Enter ch
     const picker = try nodeOf(frame, calendar_id.child("month_picker"));
     try testing.expectEqual(zui.SemanticRole.list_box, picker.role);
     try testing.expectEqualStrings("Choose a month", picker.label);
-    try testing.expectEqual(true, (try nodeOf(frame, month_button_id)).state.expanded.?);
-    try testing.expectEqual(false, (try nodeOf(frame, year_button_id)).state.expanded.?);
+    try testing.expectEqual(zui.SemanticExpanded.expanded, (try nodeOf(frame, month_button_id)).state.expanded);
+    try testing.expectEqual(zui.SemanticExpanded.collapsed, (try nodeOf(frame, year_button_id)).state.expanded);
     for (zui_widgets_data.english_date_names.months, 0..) |name, index| {
         const cell = try nodeOf(frame, calendar_id.indexedChild("month", index));
         try testing.expectEqual(zui.SemanticRole.option, cell.role);
@@ -2479,8 +2479,8 @@ test "the years' grid pages by twelve, has its years as options, and earliest an
 
     _ = try driver.click(&almanac, Almanac.declare, year_button_id);
     frame = try driver.frame(&almanac, Almanac.declare, &.{});
-    try testing.expectEqual(false, (try nodeOf(frame, month_button_id)).state.expanded.?);
-    try testing.expectEqual(true, (try nodeOf(frame, year_button_id)).state.expanded.?);
+    try testing.expectEqual(zui.SemanticExpanded.collapsed, (try nodeOf(frame, month_button_id)).state.expanded);
+    try testing.expectEqual(zui.SemanticExpanded.expanded, (try nodeOf(frame, year_button_id)).state.expanded);
     const picker = try nodeOf(frame, calendar_id.child("year_picker"));
     try testing.expectEqual(zui.SemanticRole.list_box, picker.role);
     try testing.expectEqualStrings("Choose a year", picker.label);

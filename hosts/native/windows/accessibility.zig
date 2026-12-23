@@ -161,12 +161,12 @@ pub const Bridge = struct {
         if (before.range_value_bits != now.range_value_bits) {
             raiseChange(element, uia.UIA_RangeValueValuePropertyId, .{ .vt = win32.VT_R8, .value = .{ .double = @bitCast(now.range_value_bits) } });
         }
-        if (before.checked != now.checked) if (now.checked) |checked| {
-            raiseChange(element, uia.UIA_ToggleToggleStatePropertyId, integer(@intFromEnum(toggleState(checked))));
-        };
-        if (before.expanded != now.expanded) if (now.expanded) |expanded| {
-            raiseChange(element, uia.UIA_ExpandCollapseExpandCollapseStatePropertyId, integer(@intFromEnum(expandCollapseState(expanded))));
-        };
+        if (before.checked != now.checked and now.checked != .none) {
+            raiseChange(element, uia.UIA_ToggleToggleStatePropertyId, integer(@intFromEnum(toggleState(now.checked))));
+        }
+        if (before.expanded != now.expanded and now.expanded != .none) {
+            raiseChange(element, uia.UIA_ExpandCollapseExpandCollapseStatePropertyId, integer(@intFromEnum(expandCollapseState(now.expanded))));
+        }
         if (before.selected != now.selected) {
             raiseChange(element, uia.UIA_SelectionItemIsSelectedPropertyId, boolean(now.selected));
             if (now.selected) _ = uia.UiaRaiseAutomationEvent(&element.simple, uia.UIA_SelectionItem_ElementSelectedEventId);
@@ -293,7 +293,7 @@ const Node = struct {
     }
 
     fn offersToggle(self: *const Node) bool {
-        return self.state.checked != null and !self.offersSelectionItem();
+        return self.state.checked != .none and !self.offersSelectionItem();
     }
 
     fn offersSelectionItem(self: *const Node) bool {
@@ -310,7 +310,7 @@ const Node = struct {
     }
 
     fn offersExpandCollapse(self: *const Node) bool {
-        return self.state.expanded != null;
+        return self.state.expanded != .none;
     }
 
     fn offersRangeValue(self: *const Node) bool {
@@ -351,11 +351,11 @@ const Node = struct {
     }
 
     fn isExpanded(self: *const Node) bool {
-        return self.state.expanded == true;
+        return self.state.expanded == .expanded;
     }
 
     fn isCollapsed(self: *const Node) bool {
-        return self.state.expanded == false;
+        return self.state.expanded == .collapsed;
     }
 
     fn isSelected(self: *const Node) bool {
@@ -509,8 +509,8 @@ const Summary = struct {
     label: u64,
     value_text: u64,
     range_value_bits: u64,
-    checked: ?bool,
-    expanded: ?bool,
+    checked: zui.SemanticChecked,
+    expanded: zui.SemanticExpanded,
     selected: bool,
     disabled: bool,
     scroll_offset_bits: [2]u32,
@@ -601,14 +601,20 @@ fn winBool(value: bool) win32.BOOL {
     return @intFromBool(value);
 }
 
-fn toggleState(checked: ?bool) uia.ToggleState {
-    const known = checked orelse return .indeterminate;
-    return if (known) .on else .off;
+fn toggleState(checked: zui.SemanticChecked) uia.ToggleState {
+    return switch (checked) {
+        .unchecked => .off,
+        .checked => .on,
+        .mixed, .none => .indeterminate,
+    };
 }
 
-fn expandCollapseState(expanded: ?bool) uia.ExpandCollapseState {
-    const known = expanded orelse return .leaf_node;
-    return if (known) .expanded else .collapsed;
+fn expandCollapseState(expanded: zui.SemanticExpanded) uia.ExpandCollapseState {
+    return switch (expanded) {
+        .none => .leaf_node,
+        .collapsed => .collapsed,
+        .expanded => .expanded,
+    };
 }
 
 fn controlType(role: zui.SemanticRole) uia.CONTROLTYPEID {
@@ -1480,18 +1486,21 @@ test "each role offers the patterns that stand for what it does" {
     try std.testing.expect(node.offersInvoke() and !node.offersToggle());
     var checkbox = node;
     checkbox.role = .checkbox;
-    checkbox.state.checked = false;
-    try std.testing.expect(checkbox.offersToggle() and !checkbox.offersInvoke());
+    for ([_]zui.SemanticChecked{ .unchecked, .checked, .mixed }, [_]uia.ToggleState{ .off, .on, .indeterminate }) |checked, toggled| {
+        checkbox.state.checked = checked;
+        try std.testing.expect(checkbox.offersToggle() and !checkbox.offersInvoke());
+        try std.testing.expectEqual(toggled, toggleState(checked));
+    }
     var option = node;
     option.role = .option;
-    option.state.checked = true;
+    option.state.checked = .checked;
     try std.testing.expect(option.offersSelectionItem() and !option.offersToggle() and !option.offersInvoke());
     var combo_box = node;
     combo_box.role = .combo_box;
-    combo_box.state.expanded = false;
+    combo_box.state.expanded = .collapsed;
     try std.testing.expect(combo_box.offersExpandCollapse() and !combo_box.offersInvoke());
     var disclosure = node;
-    disclosure.state.expanded = true;
+    disclosure.state.expanded = .expanded;
     try std.testing.expect(disclosure.offersExpandCollapse() and disclosure.offersInvoke());
     var slider = node;
     slider.role = .slider;
