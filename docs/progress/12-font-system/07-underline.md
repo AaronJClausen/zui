@@ -32,8 +32,8 @@ sets the cell attribute. The link widget and rich text adopt it.
 
 **Spec.** §9.1, §9.4, §13.1.
 
-**Status.** Built, 2026-12-22; core's instruction counts are over 2% in
-two places, and two suites are still to run, as below.
+**Status.** Done, 2026-12-23. Two of core's instruction counts are over
+2%, which the owner accepted that day, as below.
 
 - `TextStyle.decoration` reaches every line's command, which indexes it
   in `Frame.textDecorations()`, the wire (its version is now 6, which
@@ -64,7 +64,9 @@ two places, and two suites are still to run, as below.
   `endFrame`, 547,947 to 561,959 (+2.6%). Both came with `d0a5c96d`,
   which took the decoration out of each text's record and command: 3 and
   14 instructions a text, for 12 and 16 bytes less in each. Up to that
-  commit every count was within 2%.
+  commit every count was within 2%. Four other layouts of the record and
+  the command were tried and none was worth keeping, so the owner
+  accepted the cost.
 - Measured on Windows against the commit before it (`bench-compare`, 74
   rounds), no whole frame is slower, and declaring 1000 warm texts, 1000
   labels or 4096 interactive boxes takes the time it did. Three times
@@ -78,9 +80,7 @@ two places, and two suites are still to run, as below.
   fields, which put loads 4096 bytes from the stack's stores; a context
   is now under a kilobyte. Declaring texts took 5% to 7% longer for the
   grown record. The drawing stage's times are unchanged.
-- **Not run:** `zig build smoke` in `hosts/native/` (a Wayland
-  compositor); `test-host` in `hosts/web/`, whose check of the page's
-  settings fails under this machine's dark mode and reduced motion, with
-  this item or without. The other browser suites pass here in Chrome.
+- `zig build smoke` in `hosts/native/` and the browser's suites,
+  `test-host` among them, pass on 2026-12-23.
 - The web client's `Text` (`hosts/web/src/text.zig`) gives its fonts'
   own lines too.

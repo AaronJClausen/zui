@@ -139,5 +139,4 @@ slices it then.
 | `12-font-system:04-shaping` Shaping | not started |
 | `12-font-system:05-bidirectional-and-complex` Bidirectional and complex scripts | not started |
 | `12-font-system:06-system-font-fallback` Fallback and the system's fonts | not started |
-| `12-font-system:07-underline` Underlined and struck text | built; two of core's instruction counts over 2% |
 | `12-font-system:08-sizes-and-families` What a text size means, and families | waiting on the owner: open decision 9, its options measured |
