@@ -117,7 +117,7 @@ pub fn build(b: *std.Build) void {
     }
     test_card_step.dependOn(&run_test_card.step);
 
-    const smoke_step = b.step("smoke", "Print every screen of the tour a terminal is offered, failing on text cut short, compare the test card's cells with its snapshots, and run its script");
+    const smoke_step = b.step("smoke", "Print every screen of the tour a terminal is offered, failing on text cut short or drawn over a border or a divider, compare the test card's cells with its snapshots, and run its script");
     const smoke_tour = b.addRunArtifact(tour);
     smoke_tour.addArgs(&.{ "--dump", "--every-screen" });
     _ = smoke_tour.captureStdOut(.{});

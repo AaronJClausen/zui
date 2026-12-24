@@ -267,6 +267,61 @@ the rule. Both are mended in the layout; no invariant is looser.
 fractional lengths at whole, fractional and terminal scales, and both
 shapes above by hand.
 
+**A terminal's rows,** which the rule broke and no test saw. In the
+title bar, "Berthline" stood a row below the controls beside it, and the
+status bar's text was drawn over its top border. In the tour's 247
+dumps, every screen in every design, 5,403 words stood in a border's
+line, against 1,166 before the rule and 118 now, 102 of them the harbour
+map's waves and 16 in a box of two rows with a line in each.
+
+- **The cause is that a row is all a line can fill.** A line of text of
+  1.5 rows takes two and is drawn in the first, and a border of one unit
+  takes a row, and the layout knew of neither. In a bar of three rows, a
+  text of one row is centered on the second and one of two rows starts
+  on the first. In a bar of two rows under a line, the odd row goes
+  after the text, which leaves the text on the line.
+- **Putting the odd row before centered content,** the first idea, mends
+  both bars and breaks others: a table's header moves onto the line
+  below it (592 words, with the row of a text following the same rule),
+  and without that second part a text of one row would leave the row of
+  a text of two rows beside it.
+- **What was done** (SPEC.md §8.2). The odd row stays after content. A
+  text moves to the row its glyphs fill, which makes up the half row its
+  box is early by, also through a box that is drawn; and content under a
+  line above it alone is centered in the rows that line leaves. A
+  column's padding beside a line keeps a row, and a line of text shorter
+  than a row takes one. None of it runs on a grid of pixels, whose rows
+  are as tall as they are wide.
+- **What holds it.** `smoke` in `renderers/terminal/` fails when a line
+  of text shares a row with a border or a divider around it, on every
+  screen in every design. On the layout before this it fails on all 247;
+  now on none, in each of the tour's three languages.
+- **What it costs.** Nothing at a scale of 1, and at most 12
+  instructions a frame at 1.25. A million random trees keep every box on
+  a grid of pixels, to the last bit, and the test card's 28 images are
+  the same bytes.
+
+Most screens are taller than before the rule, since a text of one line
+of 24 units takes two rows, not one and a half, and a gap of half a row
+takes one. Rows down to the last text of each screen, on 180 by 56
+cells:
+
+| Screen | Before the rule | Now |
+|---|---|---|
+| dashboard | 52 | 57, so it scrolls |
+| schedule | 34 | 40 |
+| harbour map | 51 | 52 |
+| cargo flow | 47 | 46 |
+| telemetry | 53 | 52 |
+| incidents | 38 | 43 |
+| settings | 33 | 30 |
+| handbook | 36 | 39 |
+| request a berth | 43 | 45 |
+| voyage plan | 42 | 50 |
+
+The lists' rows are taller by 9% (vessels, manifests) and 20%
+(inspections, which also show five photographs across, not six).
+
 **Two leads from `11-polish:77-alignment-pass`,** worked around there
 and not reproduced in the layout:
 
@@ -323,9 +378,10 @@ of the commit before it in `core/` and `draw/`, both measured above. At
 a scale of 1.25 the box tree costs 15.7% more than at 1, down from 69%.
 A million random trees at ten scales break no invariant.
 `core/src/tests/snapping.zig` holds insets, gaps, touching neighbors,
-centering, tracks and scrolled rows to it at every scale. The test
-card's scenes change at the scales of 1, 1.25 and 1.5 and wait for the
-owner; until they are approved, the tests that compare them fail. The
-ink is mended by `11-polish:77-alignment-pass`, and the sweep now finds
-nothing. What remains is `bench-compare` in benchmarking mode, those
-images, and the owner's look at the tour.
+centering, tracks and scrolled rows to it at every scale, and a
+terminal's texts to the rows its lines leave. The test card's scenes
+change at the scales of 1, 1.25 and 1.5 and wait for the owner; until
+they are approved, the tests that compare them fail. The ink is mended
+by `11-polish:77-alignment-pass`, and the sweep now finds nothing. What
+remains is `bench-compare` in benchmarking mode, those images, and the
+owner's look at the tour.

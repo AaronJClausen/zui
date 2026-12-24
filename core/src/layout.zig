@@ -50,9 +50,11 @@ fn placeAgainInSteps(comptime Ui: type, ui: *Ui, frame: *Ui.Frame) void {
 
 fn placeInSteps(comptime Ui: type, ui: *Ui, frame: *Ui.Frame) void {
     ui.memory.rounding.last_frame_had_fractions = true;
+    if (stepsAreCells(frame.pixels_per_unit)) @call(.never_inline, makeRoomForRows, .{ Ui, frame });
     roundLengths(Ui, frame);
     sizeEverything(Ui, ui, frame);
     runPass(Ui, .position, positionInSteps, .{ Ui, ui, frame });
+    if (Ui.has_text and stepsAreCells(frame.pixels_per_unit)) @call(.never_inline, standTextsInTheirRows, .{ Ui, frame });
     runPass(Ui, .position, dropSumErrors, .{ Ui, frame });
 }
 
@@ -200,6 +202,62 @@ const Shares = struct {
         return whole / self.steps.per_unit;
     }
 };
+
+/// A terminal's cells are taller than wide, unlike a pixel.
+pub inline fn stepsAreCells(steps_per_unit: [2]f32) bool {
+    return steps_per_unit[1] < steps_per_unit[0];
+}
+
+/// A line of text and a border's line each take a whole row of cells, however
+/// thin they are declared. A column that pads its content from its border by
+/// less than half a row would lose the padding, and draw the border over its
+/// first or last child.
+fn makeRoomForRows(comptime Ui: type, frame: *Ui.Frame) void {
+    const steps: Steps = .of(frame, .y);
+    const row = 1 / steps.per_unit;
+    if (Ui.has_text) for (frame.texts[0..frame.text_count]) |*record| {
+        record.metrics.line_height = larger(record.metrics.line_height, row);
+    };
+    for (0..frame.element_count) |index| {
+        const element: Ui.Index = @intCast(index);
+        const decoration = frame.decorationOf(element) orelse continue;
+        const border = decoration.border orelse continue;
+        const declared = frame.layoutOf(element);
+        const loses_top = border.widths.top > 0 and steps.count(declared.padding.top) == 0;
+        const loses_bottom = border.widths.bottom > 0 and steps.count(declared.padding.bottom) == 0;
+        if (declared.direction == .top_to_bottom and ((loses_top and declared.padding.top > 0) or (loses_bottom and declared.padding.bottom > 0))) {
+            const padding = &ownLayoutOf(Ui, frame, element).padding;
+            if (loses_top and padding.top > 0) padding.top = row;
+            if (loses_bottom and padding.bottom > 0) padding.bottom = row;
+        } else if (loses_top and border.widths.bottom == 0) {
+            frame.flags[element].has_line_above = true;
+        }
+    }
+}
+
+/// Moves each text down to the row its first line's glyphs fill: the middle one
+/// of the line's. A line of an even number of rows has two, and takes the second
+/// where it was itself centered half a row early.
+fn standTextsInTheirRows(comptime Ui: type, frame: *Ui.Frame) void {
+    const steps: Steps = .of(frame, .y);
+    for (frame.texts[0..frame.text_count]) |*record| {
+        const rows = steps.count(record.metrics.line_height);
+        const is_early = rows > 1 and frame.flags[record.element].half_a_step_early_y;
+        const rows_above = @floor((rows - @as(f32, if (is_early) 0 else 1)) / 2);
+        frame.position[record.element][1] += rows_above / steps.per_unit;
+    }
+}
+
+/// The element's layout to change, copied if it is not the element's alone.
+fn ownLayoutOf(comptime Ui: type, frame: *Ui.Frame, element: Ui.Index) *style.Layout {
+    const declared = frame.layout[element];
+    if (@intFromPtr(declared) -% @intFromPtr(&frame.layouts) < @intFromPtr(frame.next_layout) - @intFromPtr(&frame.layouts)) return @constCast(declared);
+    const own = &frame.next_layout[0];
+    own.* = declared.*;
+    frame.layout[element] = own;
+    frame.next_layout += 1;
+    return own;
+}
 
 /// Replaces each element's lengths by whole device steps, so every sum of
 /// them is whole.
@@ -1469,7 +1527,7 @@ inline fn placeChildren(comptime Ui: type, ui: *Ui, frame: *Ui.Frame, parent: Ui
 inline fn makesUpForRounding(comptime Ui: type, frame: *const Ui.Frame, parent: Ui.Index, comptime flow_axis: Axis) bool {
     const along = @intFromEnum(flow_axis);
     const flags = frame.flags[parent];
-    if (flags.half_a_step_early_x or flags.half_a_step_early_y) return true;
+    if (flags.half_a_step_early_x or flags.half_a_step_early_y or flags.has_line_above) return true;
     const free = (frame.size[parent][along] - frame.content_size[parent][along]) * frame.pixels_per_unit[along];
     return free < -0.5 and -free < mostRoundedOverflow(frame.child_counts[parent].in_flow) + 0.5;
 }
@@ -1524,11 +1582,12 @@ const Centering = struct {
 
 /// Whether the element is centered half a step early on each axis, as far as
 /// its children can make up for it: one that draws a box is what they are
-/// centered in.
+/// centered in. Among cells its texts share the row of those beside it all the
+/// same, and what is under a line is centered in the rows the line leaves.
 fn isHalfAStepEarly(comptime Ui: type, frame: *const Ui.Frame, element: Ui.Index) [2]bool {
-    if (frame.decorationOf(element) != null or frame.kindOf(element) != .none) return .{ false, false };
     const flags = frame.flags[element];
-    return .{ flags.half_a_step_early_x, flags.half_a_step_early_y };
+    if (frame.decorationOf(element) == null and frame.kindOf(element) == .none) return .{ flags.half_a_step_early_x, flags.half_a_step_early_y };
+    return .{ false, flags.has_line_above or (flags.half_a_step_early_y and stepsAreCells(frame.pixels_per_unit)) };
 }
 
 fn everyChildIsFixed(comptime Ui: type, frame: *const Ui.Frame, parent: Ui.Index, comptime axis: Axis) bool {

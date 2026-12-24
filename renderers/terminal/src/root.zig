@@ -10,6 +10,7 @@ pub const CellBuffer = cells.CellBuffer;
 pub const CellRect = cells.CellRect;
 pub const render = cells.render;
 pub const countTextLinesCutShort = cells.countTextLinesCutShort;
+pub const countTextLinesOnRules = cells.countTextLinesOnRules;
 
 const snapshot = @import("snapshot.zig");
 pub const SnapshotRegion = snapshot.SnapshotRegion;

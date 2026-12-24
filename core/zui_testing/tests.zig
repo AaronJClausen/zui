@@ -1023,18 +1023,22 @@ test "a counting allocator counts each allocation, resize and remap, and the byt
 /// depend on how the engine rounds.
 const Placed = struct {
     const Ui = zui.Context(.{ .Text = zui_testing.FixedMetricsText(u16), .limits = .{ .max_elements = 32, .max_render_commands = 64 }, .features = .{ .flex_wrap = true } });
-    const scale = 1.25;
 
     text: zui_testing.FixedMetricsText(u16) = .{},
+    scale: [2]f32 = undefined,
     ui: Ui = undefined,
     frame: *const Ui.Frame = undefined,
     unrounded: *const Ui.Frame = undefined,
 
     fn init(placed: *Placed, comptime declare: fn (*Ui) void) !void {
-        placed.* = .{};
+        return placed.initAt(.{ 1.25, 1.25 }, declare);
+    }
+
+    fn initAt(placed: *Placed, scale: [2]f32, comptime declare: fn (*Ui) void) !void {
+        placed.* = .{ .scale = scale };
         placed.ui = try .init(testing.allocator, testing.io, &placed.text);
-        for ([_]**const Ui.Frame{ &placed.frame, &placed.unrounded }, [_]f32{ scale, scale * 1024 }) |frame, frame_scale| {
-            placed.ui.beginFrame(&.{ .params = .{ .now = .zero, .viewport = .{ 400, 400 }, .scale = @splat(frame_scale) } });
+        for ([_]**const Ui.Frame{ &placed.frame, &placed.unrounded }, [_]f32{ 1, 1024 }) |frame, fineness| {
+            placed.ui.beginFrame(&.{ .params = .{ .now = .zero, .viewport = .{ 400, 400 }, .scale = .{ scale[0] * fineness, scale[1] * fineness } } });
             declare(&placed.ui);
             frame.* = placed.ui.endFrame();
         }
@@ -1051,8 +1055,9 @@ const Placed = struct {
             if (command.id != id.hash) continue;
             const bounds = &command.bounds;
             const origin, const length = if (axis == .x) .{ &bounds.x, &bounds.width } else .{ &bounds.y, &bounds.height };
-            origin.* = start / scale;
-            length.* = (end - start) / scale;
+            const steps_per_unit = placed.scale[@intFromEnum(axis)];
+            origin.* = start / steps_per_unit;
+            length.* = (end - start) / steps_per_unit;
         }
     }
 
@@ -1117,6 +1122,34 @@ test "a centered child is misplaced past the odd pixel it leaves after it" {
     try placed.expectFound({}, .{ .centering = 1 });
     placed.draw(.of("inner"), .y, 11, 41);
     try placed.expectFound({}, .{ .centering = 2 });
+}
+
+test "an odd row of cells lies on either side of a centered child, but above one under a line" {
+    const scene = struct {
+        fn of(comptime line: zui.Edges) type {
+            return struct {
+                fn declare(ui: *Placed.Ui) void {
+                    ui.open(.{ .id = .of("outer"), .layout = .{ .sizing = Placed.fixed(80, 64), .child_alignment = .{ .y = .center } }, .decoration = .{ .background = .white, .border = .{ .color = .black, .widths = line } } });
+                    Placed.box(ui, .of("inner"), .{ .sizing = Placed.fixed(16, 16) });
+                    ui.close();
+                }
+            };
+        }
+    }.of;
+    const Case = struct { declare: *const fn (*Placed.Ui) void, first_row: f32, misplaced: u32 };
+    inline for ([_]Case{
+        .{ .declare = scene(.{ .bottom = 1 }).declare, .first_row = 1, .misplaced = 0 },
+        .{ .declare = scene(.{ .bottom = 1 }).declare, .first_row = 2, .misplaced = 0 },
+        .{ .declare = scene(.{ .bottom = 1 }).declare, .first_row = 3, .misplaced = 1 },
+        .{ .declare = scene(.{ .top = 1 }).declare, .first_row = 1, .misplaced = 1 },
+        .{ .declare = scene(.{ .top = 1 }).declare, .first_row = 2, .misplaced = 0 },
+    }) |case| {
+        var placed: Placed = undefined;
+        try placed.initAt(.{ 1.0 / 8.0, 1.0 / 16.0 }, case.declare.*);
+        defer placed.deinit();
+        placed.draw(.of("inner"), .y, case.first_row, case.first_row + 1);
+        try placed.expectFound({}, .{ .centering = case.misplaced });
+    }
 }
 
 test "a mirrored row leaves the odd pixel to the left of its centered child" {

@@ -161,10 +161,11 @@ pub fn GlyphInk(comptime glyphs: type) type {
 /// aligned: labels on two baselines or two starts, controls with two
 /// middles. An odd pixel left over beside centered content, or content that
 /// cannot stretch, belongs after it: to its right or below, or in a mirrored
-/// row to its left. `unrounded` declares what `frame` does at a scale some
-/// thousand times as fine, so that it holds the lengths as they are before
-/// the layout rounds them to `frame`'s pixels. `nodes` name the findings,
-/// and may be empty. `ink` is `{}`, which leaves text unjudged, or finds a
+/// row to its left. An odd row of a terminal's cells may lie on either side,
+/// but belongs above content under a border with a line above and none below.
+/// `unrounded` declares what `frame` does at a scale some thousand times as
+/// fine, so that it holds the lengths as they are before the layout rounds
+/// them to `frame`'s pixels. `nodes` name the findings, and may be empty. `ink` is `{}`, which leaves text unjudged, or finds a
 /// text's ink as `GlyphInk` does. The caller frees what is returned.
 ///
 /// ```zig
@@ -260,8 +261,9 @@ fn Survey(comptime FramePointer: type, comptime InkFinder: type) type {
         fn keepDrawn(self: *Self, element: Index, command_index: u32, bounds: zui.Rect, payload: anytype, comptime command: []const u8) void {
             if (bounds.width <= 0 or bounds.height <= 0) return;
             const drawn = &self.drawn[element];
-            const edges = self.pixelsOf(bounds);
+            var edges = self.pixelsOf(bounds);
             if (comptime std.mem.eql(u8, command, "text")) {
+                if (self.stepsAreCells()) edges[1][1] = edges[1][0] + 1;
                 const before = if (drawn.lines == 0) edges else drawn.edges.?;
                 drawn.edges = .{ .{ @min(before[0][0], edges[0][0]), @max(before[0][1], edges[0][1]) }, .{ @min(before[1][0], edges[1][0]), @max(before[1][1], edges[1][1]) } };
                 drawn.lines += 1;
@@ -275,6 +277,12 @@ fn Survey(comptime FramePointer: type, comptime InkFinder: type) type {
             if (comptime std.mem.eql(u8, command, "rectangle") or std.mem.eql(u8, command, "border")) if (payload.color.a == 0) return;
             if (comptime std.mem.eql(u8, command, "border")) if (self.frame.decorationOf(element).?.border.?.offset != 0) return;
             drawn.edges = edges;
+        }
+
+        /// A cell is taller than wide. A line of text fills only the first row of
+        /// cells it covers.
+        fn stepsAreCells(self: *const Self) bool {
+            return self.steps[1] < self.steps[0];
         }
 
         fn pixelsOf(self: *const Self, rect: zui.Rect) [2][2]f32 {
@@ -558,8 +566,17 @@ fn Survey(comptime FramePointer: type, comptime InkFinder: type) type {
             const further_after = insets[1] - insets[0];
             if (!isDrawnApart(further_after, 0)) return;
             const takes_the_odd_pixel = kind == .inset and stretching;
-            if (!takes_the_odd_pixel and !isDrawnApart(further_after, if (mirrored) -1 else 1)) return;
+            const is_among_rows = axis == .y and self.stepsAreCells();
+            const belongs_before = mirrored or (is_among_rows and box != null and self.hasOnlyALineAbove(box.?));
+            const odd_step = if (is_among_rows and !belongs_before) @abs(further_after) else further_after;
+            if (!takes_the_odd_pixel and !isDrawnApart(odd_step, if (belongs_before) -1 else 1)) return;
             try self.report(kind, axis, named, box, insets, insets_placed);
+        }
+
+        fn hasOnlyALineAbove(self: *const Self, box: Index) bool {
+            const decoration = self.frame.decorationOf(box) orelse return false;
+            const border = decoration.border orelse return false;
+            return border.widths.top > 0 and border.widths.bottom == 0 and self.frame.layoutOf(box).padding.top == 0;
         }
 
         fn judgeSizes(self: *Self, parent: Index, axis: zui.Axis) !void {

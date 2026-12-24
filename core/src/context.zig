@@ -347,7 +347,10 @@ pub const ElementFlags = packed struct(u32) {
     /// middle; set by the layout.
     half_a_step_early_x: bool = false,
     half_a_step_early_y: bool = false,
-    unused: u11 = 0,
+    /// Draws a line over the first row of cells its children could take, and
+    /// none over the last; set by the layout.
+    has_line_above: bool = false,
+    unused: u10 = 0,
 
     pub fn clips(self: ElementFlags) bool {
         return self.clip_x or self.clip_y;
@@ -368,6 +371,7 @@ pub const ElementFlags = packed struct(u32) {
         without_flow.wraps = false;
         without_flow.half_a_step_early_x = false;
         without_flow.half_a_step_early_y = false;
+        without_flow.has_line_above = false;
         return @as(u32, @bitCast(without_flow)) != 0;
     }
 

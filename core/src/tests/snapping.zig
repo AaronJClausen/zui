@@ -15,6 +15,9 @@ const track_size: [2]f32 = .{ 44, 24 };
 const thumb_side = 20;
 const thumb_inset = (track_size[1] - thumb_side) / 2;
 
+const terminal_cell: [2]f32 = .{ 8, 16 };
+const terminal_scale: [2]f32 = .{ 1 / terminal_cell[0], 1 / terminal_cell[1] };
+
 fn recordAt(scale: f32) zui.FrameRecord {
     return .{ .params = .{ .now = .zero, .viewport = .{ 800, 600 }, .scale = @splat(scale) } };
 }
@@ -329,18 +332,17 @@ test "a wrapping row's gap is whole columns between its children and whole rows 
     try harness.init();
     defer harness.deinit();
     const ui = &harness.ui;
-    const cell: [2]f32 = .{ 8, 16 };
     const Case = struct { gap: f32, columns: f32, rows: f32 };
     for ([_]Case{ .{ .gap = 5, .columns = 1, .rows = 0 }, .{ .gap = 8, .columns = 1, .rows = 1 }, .{ .gap = 21, .columns = 3, .rows = 1 } }) |case| {
-        beginAt(ui, .{ 1 / cell[0], 1 / cell[1] }, .{ 0, 0 });
-        ui.open(.{ .id = .of("row"), .layout = .{ .sizing = .{ .width = .fixed(7 * cell[0]) }, .child_gap = case.gap } });
+        beginAt(ui, terminal_scale, .{ 0, 0 });
+        ui.open(.{ .id = .of("row"), .layout = .{ .sizing = .{ .width = .fixed(7 * terminal_cell[0]) }, .child_gap = case.gap } });
         ui.wrapChildren();
-        for ([_]zui.Id{ .of("first"), .of("beside"), .of("below") }) |id| ui.box(.{ .id = id, .layout = support.fixedLayout(2 * cell[0], cell[1]) });
+        for ([_]zui.Id{ .of("first"), .of("beside"), .of("below") }) |id| ui.box(.{ .id = id, .layout = support.fixedLayout(2 * terminal_cell[0], terminal_cell[1]) });
         ui.close();
         const frame = try endAt(ui);
-        try support.expectRect(frame, .of("beside"), (2 + case.columns) * cell[0], 0, 2 * cell[0], cell[1]);
-        try support.expectRect(frame, .of("below"), 0, (1 + case.rows) * cell[1], 2 * cell[0], cell[1]);
-        try support.expectRect(frame, .of("row"), 0, 0, 7 * cell[0], (2 + case.rows) * cell[1]);
+        try support.expectRect(frame, .of("beside"), (2 + case.columns) * terminal_cell[0], 0, 2 * terminal_cell[0], terminal_cell[1]);
+        try support.expectRect(frame, .of("below"), 0, (1 + case.rows) * terminal_cell[1], 2 * terminal_cell[0], terminal_cell[1]);
+        try support.expectRect(frame, .of("row"), 0, 0, 7 * terminal_cell[0], (2 + case.rows) * terminal_cell[1]);
     }
 }
 
@@ -377,7 +379,7 @@ test "each axis rounds to its own cells at a terminal's scale" {
     try harness.init();
     defer harness.deinit();
     const ui = &harness.ui;
-    beginAt(ui, .{ 1.0 / 8.0, 1.0 / 16.0 }, .{ 9, 9 });
+    beginAt(ui, terminal_scale, .{ 9, 9 });
     ui.open(.{ .id = .of("row"), .layout = .{ .sizing = support.fixedSizing(100, 50), .padding = .all(8), .child_gap = 8, .child_alignment = .{ .y = .center } } });
     ui.box(.{ .id = .of("first"), .layout = .{ .sizing = .{ .width = .grow, .height = .fixed(16) } } });
     ui.box(.{ .id = .of("second"), .layout = .{ .sizing = .{ .width = .grow, .height = .fixed(16) } } });
@@ -386,6 +388,67 @@ test "each axis rounds to its own cells at a terminal's scale" {
     try support.expectRect(frame, .of("row"), 8, 16, 104, 48);
     try support.expectRect(frame, .of("first"), 16, 32, 40, 16);
     try support.expectRect(frame, .of("second"), 64, 32, 40, 16);
+}
+
+fn expectTextInRow(frame: anytype, content: []const u8, row: f32) !void {
+    for (frame.commands()) |command| switch (command.payload) {
+        .text => |text| if (std.mem.eql(u8, text.content, content)) {
+            try testing.expectEqual(row, command.bounds.y / terminal_cell[1]);
+            return;
+        },
+        else => {},
+    };
+    return error.TextNotDrawn;
+}
+
+test "texts one row and two rows tall share the row a line above or below them leaves free" {
+    var harness: support.Harness = .{};
+    try harness.init();
+    defer harness.deinit();
+    const ui = &harness.ui;
+    const Case = struct { rows: f32, line: zui.Edges, row: f32 };
+    for ([_]Case{
+        .{ .rows = 2, .line = .{ .top = 1 }, .row = 1 },
+        .{ .rows = 2, .line = .{ .bottom = 1 }, .row = 0 },
+        .{ .rows = 2, .line = .zero, .row = 0 },
+        .{ .rows = 3, .line = .{ .top = 1 }, .row = 1 },
+        .{ .rows = 3, .line = .{ .bottom = 1 }, .row = 1 },
+        .{ .rows = 3, .line = .all(1), .row = 1 },
+    }) |case| for ([_]bool{ false, true }) |is_button_drawn| {
+        beginAt(ui, terminal_scale, .{ 0, 0 });
+        ui.open(.{
+            .decoration = .{ .border = .{ .color = .white, .widths = case.line } },
+            .layout = .{ .sizing = support.fixedSizing(400, case.rows * terminal_cell[1]), .child_alignment = .{ .y = .center } },
+        });
+        ui.text("one row", .{ .line_height = 16 });
+        ui.open(.{ .decoration = if (is_button_drawn) .{ .background = .black } else null, .layout = .{ .child_alignment = .{ .y = .center } } });
+        ui.text("two rows", .{ .line_height = 24 });
+        ui.text("beside", .{ .line_height = 16 });
+        ui.close();
+        ui.close();
+        const frame = try endAt(ui);
+        for ([_][]const u8{ "one row", "two rows", "beside" }) |content| try expectTextInRow(frame, content, case.row);
+    };
+}
+
+test "a column among cells keeps a row of its padding for each border line, and a text a row for each of its lines" {
+    var harness: support.Harness = .{};
+    try harness.init();
+    defer harness.deinit();
+    const ui = &harness.ui;
+    for ([_]zui.Edges{ .all(6), .all(16) }) |padding| {
+        const shared_layout: zui.Layout = .{ .direction = .top_to_bottom, .padding = padding };
+        beginAt(ui, terminal_scale, .{ 0, 0 });
+        for ([_]zui.Id{ .of("first"), .of("second") }) |id| {
+            ui.open(.{ .id = id, .decoration = .{ .border = .{ .color = .white, .widths = .all(1) } }, .layout = shared_layout });
+            ui.text("above\nbelow", .{ .line_height = 10 });
+            ui.close();
+        }
+        const frame = try endAt(ui);
+        try expectTextInRow(frame, "above", 1);
+        try expectTextInRow(frame, "below", 2);
+        for ([_]zui.Id{ .of("first"), .of("second") }) |id| try testing.expectEqual(4 * terminal_cell[1], frame.rectOf(id).?.height);
+    }
 }
 
 /// Lengths that are whole on their own, and sum to boxes off the pixels.

@@ -6,7 +6,7 @@
 //! zig build tour -- --dump --screen schedule      # print a screen's glyphs, with no terminal
 //! zig build tour -- --dump --screen schedule --design breeze  # in one of zui_themes' designs
 //! zig build tour -- --dump --screen schedule --locale en-XA   # in one of the tour's languages: en, en-XA or ar-XB
-//! zig build tour -- --dump --every-screen        # print every offered screen's in every design, failing on text cut short
+//! zig build tour -- --dump --every-screen        # print every offered screen's in every design, failing on text cut short or over a border
 //! zig build tour -- --dump --every-screen --locale ar-XB      # the same in one language
 //! ```
 
@@ -49,12 +49,7 @@ pub fn main(init: std.process.Init) !void {
             return error.ScreenNotOffered;
         }
         const design = options.design orelse 0;
-        const lines_cut_short = try printScreenAndCountLinesCutShort(init, screen, design, locale);
-        if (lines_cut_short > 0) {
-            logCutShort(screen, design, locale, lines_cut_short);
-            return error.TextCutShort;
-        }
-        return;
+        return (try printScreenAndCountFaults(init, screen, design, locale)).report(screen, design, locale);
     }
     try zui_tour.run(App, init, .{ .title = "zui tour (terminal)", .notify = dump.noticeAfterStarting });
 }
@@ -62,25 +57,34 @@ pub fn main(init: std.process.Init) !void {
 const settling_frames = 10;
 
 fn dumpEveryScreen(init: std.process.Init, locale: []const u8) !void {
-    var any_cut_short = false;
+    var first_fault: ?anyerror = null;
     for (0..zui_tour.designs.all.len) |design| {
         for (App.kit.offered_screens) |screen| {
             std.log.info("{t} in {s}, {s}:", .{ screen, zui_tour.designs.all[design].name, locale });
-            const lines_cut_short = try printScreenAndCountLinesCutShort(init, screen, design, locale);
-            if (lines_cut_short > 0) {
-                logCutShort(screen, design, locale, lines_cut_short);
-                any_cut_short = true;
-            }
+            const faults = try printScreenAndCountFaults(init, screen, design, locale);
+            faults.report(screen, design, locale) catch |fault| {
+                if (first_fault == null) first_fault = fault;
+            };
         }
     }
-    if (any_cut_short) return error.TextCutShort;
+    if (first_fault) |fault| return fault;
 }
 
-fn logCutShort(screen: zui_tour.Screen, design: usize, locale: []const u8, lines_cut_short: usize) void {
-    std.log.err("{t} in {s}, {s}, cuts {d} line(s) of text short at the side of its clip", .{ screen, zui_tour.designs.all[design].name, locale, lines_cut_short });
-}
+/// In lines of text.
+const Faults = struct {
+    cut_short: usize = 0,
+    on_rules: usize = 0,
 
-fn printScreenAndCountLinesCutShort(init: std.process.Init, screen: zui_tour.Screen, design: usize, locale: []const u8) !usize {
+    fn report(self: Faults, screen: zui_tour.Screen, design: usize, locale: []const u8) error{ TextCutShort, TextOnRule }!void {
+        const design_name = zui_tour.designs.all[design].name;
+        if (self.cut_short > 0) std.log.err("{t} in {s}, {s}, cuts {d} line(s) of text short at the side of its clip", .{ screen, design_name, locale, self.cut_short });
+        if (self.on_rules > 0) std.log.err("{t} in {s}, {s}, draws {d} line(s) of text over a border or a divider", .{ screen, design_name, locale, self.on_rules });
+        if (self.cut_short > 0) return error.TextCutShort;
+        if (self.on_rules > 0) return error.TextOnRule;
+    }
+};
+
+fn printScreenAndCountFaults(init: std.process.Init, screen: zui_tour.Screen, design: usize, locale: []const u8) !Faults {
     const gpa = init.gpa;
     const text = try gpa.create(App.Text);
     defer gpa.destroy(text);
@@ -98,7 +102,7 @@ fn printScreenAndCountLinesCutShort(init: std.process.Init, screen: zui_tour.Scr
     var cells: dump.Cells = try .init(gpa, .{ 180, 56 });
     defer cells.deinit(gpa);
 
-    var lines_cut_short: usize = 0;
+    var faults: Faults = .{};
     for (0..settling_frames) |frame_index| {
         var events: [tour.environment_changes.changes.len]zui.Event = undefined;
         const changes = tour.environment_changes.drain();
@@ -113,8 +117,8 @@ fn printScreenAndCountLinesCutShort(init: std.process.Init, screen: zui_tour.Scr
         tour.observe(&ui, frame);
         tour.afterFrame(&ui);
         cells.draw(tour.background(), frame);
-        lines_cut_short = cells.countTextLinesCutShort(frame);
+        faults = .{ .cut_short = cells.countTextLinesCutShort(frame), .on_rules = zui_terminal.countTextLinesOnRules(frame) };
     }
     try cells.print(init.io);
-    return lines_cut_short;
+    return faults;
 }

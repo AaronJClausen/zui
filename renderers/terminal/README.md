@@ -152,6 +152,9 @@ What a terminal cannot do:
   square, ▪, in the icon's color.
 - **Borders never overwrite glyphs.** zui draws borders after their
   children, so a border cell that already holds text keeps it.
+  `zui_terminal.countTextLinesOnRules(frame)` counts the lines of text
+  that share a row with a border or a divider around them. A box two
+  rows tall with a line in each has no other row, and is not counted.
 - **No cursor shapes.** The frame's cursor request is not applied.
 - **No composition, text edits or physical keys.** An input method
   composes inside the terminal and hands over its text when it commits;
@@ -275,11 +278,11 @@ out one glyph per cell:
 | `zig build check` | compile the renderer and the targets without producing output |
 | `zig build tour` | run the tour in this terminal, every screen whose commands a terminal draws; Ctrl+C or Ctrl+Q quits, and `-- --frames <count>` quits after that many frames |
 | `zig build tour -- --dump --screen harbor` | render a screen offscreen at 180×56 and print its glyphs; `--design <name>` shows it in one of `zui_themes`' designs, and `--locale <tag>` in one of the tour's languages, `en`, `en-XA` or `ar-XB` |
-| `zig build tour -- --dump --every-screen` | print every screen a terminal is offered, in every design, the same way, failing when one cuts a line of text short at the side of its clip (a line in an element that scrolls sideways is scrolled, not cut short); `--locale <tag>` does so in that language |
+| `zig build tour -- --dump --every-screen` | print every screen a terminal is offered, in every design, the same way, failing when one cuts a line of text short at the side of its clip (a line in an element that scrolls sideways is scrolled, not cut short) or draws one over a border or a divider around it; `--locale <tag>` does so in that language |
 | `zig build test-card` | run the test card in this terminal, at rest; `-- --scene <name>` holds one scene |
 | `zig build test-card -- --dump --frames 7` | print every scene of the test card once, in turn, at 80×24, and whether every frame's diagnostics were clean (`diagnostics ok: true`) |
 | `zig build test-card -- --dump --check` | compare every scene's cells, each drawn from a card of its own once it settles, with `apps/test_card/snapshots/<scene>.terminal.txt`, failing with the cells that differ and their region; `--scene <name>` checks one |
-| `zig build smoke` | print every screen of the tour a terminal is offered, failing on text cut short, compare the test card's cells with its snapshots, and run its script; it fails by its exit code, and keeps each run's standard output, so a failing snapshot shows its summary and how to reproduce it but not the cells that differ, which `zig build test-card -- --dump --check` prints |
+| `zig build smoke` | print every screen of the tour a terminal is offered, failing on text cut short or drawn over a border or a divider, compare the test card's cells with its snapshots, and run its script; it fails by its exit code, and keeps each run's standard output, so a failing snapshot shows its summary and how to reproduce it but not the cells that differ, which `zig build test-card -- --dump --check` prints |
 | `zig build test-card -- --dump --approve` | write every scene's cells into `apps/test_card/snapshots/<scene>.terminal.txt` |
 | `zig build test-card -- --dump --script` | run the test card's [script](../../apps/test_card/README.md#the-script) with no terminal, each input the bytes a terminal sends (SGR mouse reports, Tab, Enter, Escape, typed text) fed through an `InputDecoder`, checking each step's values, focus and scene, then print the last frame's glyphs; it exits with an error naming the first step that fails |
 | `zig build test-card -- --script` | the same in this terminal, the bytes fed to the host's own decoder before each poll; the outcome is printed once the terminal is given back |

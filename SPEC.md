@@ -1691,6 +1691,16 @@ declared equal are drawn equal wherever they land:
   nothing and is itself centered takes up the half step that element
   lost, so nesting leaves one odd step in all. This is worked out only
   in a frame that has a length off the steps.
+- **A terminal's rows are tall,** so a line of text and a border's line
+  each fill one, however thin they are declared, and texts beside each
+  other share theirs. A text line shorter than a row takes a row. A text
+  whose lines are several rows tall moves down to the middle one, and of
+  two stays in the first, or takes the second where it is centered half
+  a row early, also through a box that is drawn. Content under a border
+  with a line above and none below, and no row of padding between, is
+  centered in the rows that line leaves, so its odd row goes before it.
+  A column's padding beside a border's line is at least a row, unless it
+  is none.
 - **Rounding can fill a box past its end:** fixed children and padding
   that add up to a fixed box as declared may come out a step longer. An
   overflow that small is split before and after them, as free space is.
@@ -9172,7 +9182,8 @@ changed from its default.
 - **`findMisplacements(gpa, frame, unrounded, nodes, ink)`** lists where
   parts the layouts make equal differ by a device pixel or more as
   drawn, `unrounded` being the same declaration at some thousand times
-  the scale, whose lengths the layout has not rounded: the insets of
+  the scale, whose lengths the layout has not rounded, and an odd step
+  beside centered content being where §8.2 puts it: the insets of
   content that fills a box padded alike, centered and floating content,
   the gaps of a row, siblings of one fixed size, and edges at one
   coordinate, and the controls of a row on two middles. `ink`, such as

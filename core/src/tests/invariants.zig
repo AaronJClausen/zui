@@ -27,6 +27,10 @@ const Generator = struct {
         return @as(f32, @floatFromInt(whole)) + sixteenths / 16;
     }
 
+    fn lineWidth(self: *Generator) f32 {
+        return if (self.random.boolean()) 1 else 0;
+    }
+
     fn sizing(self: *Generator) zui.Sizing {
         return switch (self.random.uintLessThan(u8, 8)) {
             0, 1 => .fit,
@@ -63,6 +67,7 @@ const Generator = struct {
             .layout = self.layout(),
             .decoration = .{
                 .background = if (self.random.boolean()) .rgb(0x202020) else null,
+                .border = if (self.random.boolean()) .{ .color = .white, .widths = .{ .top = self.lineWidth(), .bottom = self.lineWidth() } } else null,
             },
             .interactive = self.random.uintLessThan(u8, 4) == 0,
         };

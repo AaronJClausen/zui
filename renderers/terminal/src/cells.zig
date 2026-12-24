@@ -325,6 +325,49 @@ pub fn countTextLinesCutShort(whole_buffer: CellRect, frame: anytype) usize {
     return lines_cut_short;
 }
 
+/// How many of `frame`'s text lines share a row with a border or a divider that
+/// an element around them draws across it. A box of two rows with a line in
+/// each leaves its text no other row, and is not counted.
+pub fn countTextLinesOnRules(frame: anytype) usize {
+    const cells_per_unit: [2]f32 = .{ frame.params.scale[0] * frame.params.zoom, frame.params.scale[1] * frame.params.zoom };
+    var lines_on_rules: usize = 0;
+    for (frame.commands()) |command| {
+        if (command.payload != .text) continue;
+        const line = CellRect.fromLayout(command.bounds, cells_per_unit);
+        var element = for (0..frame.elementCount()) |index| {
+            if (frame.element_id[index] == command.id) break frame.inspect(@intCast(index));
+        } else continue;
+        while (true) {
+            if (drawsRuleAcross(frame, element, line, cells_per_unit)) {
+                lines_on_rules += 1;
+                break;
+            }
+            if (element.flags.floating) break;
+            element = frame.inspect(element.parent orelse break);
+        }
+    }
+    return lines_on_rules;
+}
+
+fn drawsRuleAcross(frame: anytype, element: anytype, line: CellRect, cells_per_unit: [2]f32) bool {
+    const decoration = element.decoration orelse return false;
+    const border = decoration.border orelse return false;
+    const box = CellRect.fromLayout(element.rect, cells_per_unit);
+    const rows = box.bottom - box.top;
+    const leaves_a_row_free = rows > @as(i32, @intFromBool(border.widths.top > 0)) + @intFromBool(border.widths.bottom > 0);
+    if (rows > 1 and leaves_a_row_free) {
+        if (border.widths.top > 0 and line.top == box.top) return true;
+        if (border.widths.bottom > 0 and line.top == box.bottom - 1) return true;
+    }
+    if (border.between_children == 0) return false;
+    for (frame.commands()) |command| {
+        if (command.id != element.id or command.payload != .rectangle) continue;
+        const divider = CellRect.fromLayout(command.bounds, cells_per_unit);
+        if (divider.bottom - divider.top == 1 and rows > 1 and divider.top == line.top and !divider.intersect(line).isEmpty()) return true;
+    }
+    return false;
+}
+
 fn scrollsSideways(frame: anytype, element_id: u64) bool {
     const index = frame.lookup(element_id) orelse return false;
     return frame.inspect(index).flags.scrolls(.x);
@@ -438,6 +481,33 @@ test "a line past its clip's side is cut short, and one scrolled out of view is 
     const frame = ui.endFrame();
     defer ui.release(frame);
     try testing.expectEqual(@as(usize, 1), countTextLinesCutShort(.{ .right = 10, .bottom = 3 }, frame));
+}
+
+test "a text is on a rule when a border or a divider around it is drawn across its row, unless its box has no other" {
+    const Case = struct { rows: f32, padding: f32 = 0, border: zui.Border, on_rules: usize };
+    for ([_]Case{
+        .{ .rows = 4, .border = .{ .color = .white, .widths = .all(1) }, .on_rules = 1 },
+        .{ .rows = 4, .padding = 16, .border = .{ .color = .white, .widths = .all(1) }, .on_rules = 0 },
+        .{ .rows = 2, .border = .{ .color = .white, .widths = .{ .bottom = 1 } }, .on_rules = 1 },
+        .{ .rows = 2, .border = .{ .color = .white, .widths = .all(1) }, .on_rules = 0 },
+        .{ .rows = 2, .border = .{ .color = .white, .between_children = 1 }, .on_rules = 1 },
+        .{ .rows = 1, .border = .{ .color = .white, .widths = .all(1) }, .on_rules = 0 },
+    }) |case| {
+        var text: @import("zui_testing").FixedMetricsText(u16) = .{};
+        var ui: TestUi = try .init(testing.allocator, testing.io, &text);
+        defer ui.deinit(testing.allocator);
+        ui.beginFrame(&.{ .params = .{ .now = .zero, .viewport = .{ 80, 64 }, .scale = scale } });
+        ui.open(.{
+            .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .fixed(80), .height = .fixed(case.rows * 16) }, .padding = .{ .top = case.padding } },
+            .decoration = .{ .border = case.border },
+        });
+        ui.text("above", .{ .wrap = .none });
+        if (case.rows == 2) ui.text("below", .{ .wrap = .none });
+        ui.close();
+        const frame = ui.endFrame();
+        defer ui.release(frame);
+        try testing.expectEqual(case.on_rules, countTextLinesOnRules(frame));
+    }
 }
 
 test "a one-row border becomes brackets" {
