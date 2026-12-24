@@ -51,7 +51,7 @@ that has one clean answer falls short of it, and fixes it.
   misaligned component
 - [x] every component's `glance` permutations and the tour's screens
   pass it at every setting listed
-- [ ] the owner has gone over the review's sheets and found none left
+- [x] the owner has gone over the review's sheets and found none left
 
 **Waits for** `16-defects:81-stepper-glyph-centering`,
 `16-defects:84-mirrored-tour`, `16-defects:85-steady-snapping` and
@@ -160,8 +160,7 @@ before the pass, as first built, and now:
   which `11-polish:112-padded-text` would do without. `counts` does not
   show any of it, since its font system does not say where ink is.
 
-**Status.** In progress. The check is in the audit and finds nothing in
-any component or tour screen at any setting above. 302 of the review's
-559 images differ from those before it and
-`16-defects:93-systemic-snapping`, 15 of them new, and wait for the
-owner, whose look at the review's sheets is what remains.
+**Status.** Done; the owner accepted the review's sheets on 2026-12-24.
+The check is in the audit and finds nothing in any component or tour
+screen at any setting above. 302 of the review's 559 images differ from
+those before it and `16-defects:93-systemic-snapping`, 15 of them new.

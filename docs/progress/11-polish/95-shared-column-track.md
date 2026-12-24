@@ -45,21 +45,21 @@ Settings on 2026-12-18).
 - [x] a member with its own width keeps it
 - [x] `counts` within 2% of the parent commit, frames without a track
   unchanged, and `bench-compare` calls no slowdown
-- [ ] the tour's Settings opens with no flash, judged by the owner
+- [x] the tour's Settings opens with no flash, judged by the owner
 
 **Waits for** nothing.
 
 **Spec.** §3.3, §8, §19.2.
 
-**Status.** Built; the owner's judgement of the tour's Settings remains.
-`bench-compare` in benchmarking mode calls no frame without a track
-slower than `7e2ffc83` (2026-12-23, `16-defects:93-systemic-snapping`
-has the table). An element joins a track with
-`ui.shareWidth(track, width)` after its `open`; `TrackWidth` is
-`shared`, `own` or `own_uncounted`, so a member may keep its width and
-the track count it or not. A frame with a track fits its widths again,
-once for each level of tracks inside tracks, and a frame without one
-tests a bit. `Layout` and `Sizing` are unchanged.
+**Status.** Done; the owner found the tour's Settings steady on
+2026-12-24. `bench-compare` in benchmarking mode calls no frame without
+a track slower than `7e2ffc83` (2026-12-23,
+`16-defects:93-systemic-snapping` has the table). An element joins a
+track with `ui.shareWidth(track, width)` after its `open`; `TrackWidth`
+is `shared`, `own` or `own_uncounted`, so a member may keep its width
+and the track count it or not. A frame with a track fits its widths
+again, once for each level of tracks inside tracks, and a frame without
+one tests a bit. `Layout` and `Sizing` are unchanged.
 
 - **Limit.** There is none of its own: a member is an element, so the
   arrays are sized by `max_elements` and that limit reports the

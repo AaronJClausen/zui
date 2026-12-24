@@ -388,20 +388,20 @@ and not reproduced in the layout:
   benchmarking mode calls no slowdown for the box tree and the cells
 - [x] the test card's scenes are their approved images, or the owner
   approves the new ones
-- [ ] the owner's look at the tour finds none left
+- [x] the owner's look at the tour finds none left
 
 **Waits for** nothing.
 
 **Spec.** §8, §13.
 
-**Status.** In progress. The sweep is done, and so is the rule in the
-layout: the sweep found nothing left but ink, and `counts` is within 2%
-of the commit before it in `core/` and `draw/`, both measured above. At
-a scale of 1.25 the box tree costs 15.7% more than at 1, down from 69%.
-A million random trees at ten scales break no invariant.
-`core/src/tests/snapping.zig` holds insets, gaps, touching neighbors,
-centering, tracks and scrolled rows to it at every scale, and a
-terminal's texts to the rows its lines leave. The owner approved the
-test card's new images and its terminal snapshots on 2026-12-23. The ink
-is mended by `11-polish:77-alignment-pass`, and the sweep now finds
-nothing. What remains is the owner's look at the tour.
+**Status.** Done; the owner accepted the tour on 2026-12-24. The sweep
+is done, and so is the rule in the layout: the sweep found nothing left
+but ink, and `counts` is within 2% of the commit before it in `core/`
+and `draw/`, both measured above. At a scale of 1.25 the box tree costs
+15.7% more than at 1, down from 69%. A million random trees at ten
+scales break no invariant. `core/src/tests/snapping.zig` holds insets,
+gaps, touching neighbors, centering, tracks and scrolled rows to it at
+every scale, and a terminal's texts to the rows its lines leave. The
+owner approved the test card's new images and its terminal snapshots on
+2026-12-23. The ink is mended by `11-polish:77-alignment-pass`, and the
+sweep now finds nothing.

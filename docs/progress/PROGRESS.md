@@ -251,6 +251,9 @@ In progress: [the group](../roadmap/11-polish/README.md).
 | [`11-polish:99-audit-over-streams`](11-polish/99-audit-over-streams.md) The audit measures text over a stream or an image | done: `stands_for` on streams, images and materials; the audit measures text over them against both colors and lists what it could not measure |
 | [`11-polish:102-overlay-motion-origin`](11-polish/102-overlay-motion-origin.md) An overlay grows from the corner it is anchored to | done |
 | [`11-polish:103-overlay-fallback-placement`](11-polish/103-overlay-fallback-placement.md) An overlay that does not fit moves until it does | done |
+| [`11-polish:77-alignment-pass`](11-polish/77-alignment-pass.md) Every part aligned at every setting | done: the audit finds nothing in any component or tour screen; a tour frame takes 8% to 33% more instructions, which `11-polish:112-padded-text` would cut; accepted by the owner |
+| [`11-polish:82-sibling-input-sizes`](11-polish/82-sibling-input-sizes.md) Controls side by side share a width, and keep it | done: accepted by the owner in the tour |
+| [`11-polish:95-shared-column-track`](11-polish/95-shared-column-track.md) Controls share a column's width in the frame they appear | done: `ui.shareWidth`; no slowdown without a track; accepted by the owner |
 
 ## 12-font-system: The font system
 
@@ -372,6 +375,7 @@ In progress: [the group](../roadmap/16-defects/README.md).
 | [`16-defects:97-window-sized-streams`](16-defects/97-window-sized-streams.md) A window-sized stream works with the defaults | done: a 1920×1080 stream made and shown with default options by both renderers, each refusal naming its option |
 | [`16-defects:96-concealed-text`](16-defects/96-concealed-text.md) A concealed field does not show what is typed | done: a password or pin field draws a mask per character, its caret, clicks and selection on the masked run, its semantic value the masks alone; `state.concealed` waits on `20-input` |
 | [`16-defects:108-date-beside-time`](16-defects/108-date-beside-time.md) A date and a time side by side share a middle | done: the delay report's row is centered; tests find the middles within half a pixel and the controls apart once they wrap, and the alignment check finds such a row |
+| [`16-defects:93-systemic-snapping`](16-defects/93-systemic-snapping.md) One snapping rule, so designed alignment survives to the pixel | done: the layout rounds lengths to whole device steps; the sweep finds nothing at any scale, and the owner accepted the tour |
 
 ## 17-draw: Drawing
 

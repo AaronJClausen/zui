@@ -27,14 +27,14 @@ value moves nothing. Built on the core's layout where it can be, in
 
 - [x] a test finds the controls of a settings list ending on one edge,
   and none of them changing width as each value changes
-- [ ] the tour's Settings shows it, accepted by the owner
+- [x] the tour's Settings shows it, accepted by the owner
 
 **Waits for** `11-polish:79-steady-dropdown-width`,
 `11-polish:81-choice-by-count`, `11-polish:95-shared-column-track`.
 
 **Spec.** §8, §19.2.
 
-**Status.** Waiting on the owner's review of the tour's Settings.
+**Status.** Done; the owner accepted the tour's Settings on 2026-12-24.
 `11-polish:95-shared-column-track` is built: `controlColumn`'s slots
 share a width track, so they end on one edge from the first frame, and
 what follows says how it was before. On 2026-12-18 the owner found the

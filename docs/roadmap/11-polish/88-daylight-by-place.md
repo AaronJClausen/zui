@@ -69,6 +69,5 @@ Remains:
   the IANA database's. The host does not declare the service until then.
 - **The user's own place,** from a host service asked for only with
   consent.
-- **The look,** for the owner's review: in the high-contrast dark scheme
-  the warm ticks are close to the others, and the marks at sunrise and
-  sunset tell them apart.
+
+The owner accepted the look of the new clocks on 2026-12-24.
