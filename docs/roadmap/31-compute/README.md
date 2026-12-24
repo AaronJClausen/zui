@@ -2,12 +2,11 @@
 
 Stage 31 of SPEC.md §21, added at the owner's request of 2026-12-01: zui
 as a good tenant on a GPU it shares with a program's own work, such as a
-game whose simulations a compute library (the owner's `loom`) places
-across every device of the machine. zui draws on a device the program
-made, never waits on work that is not its own, says how long its own
-work took and how much memory it holds, gives the program each frame's
-budget, can draw into the program's frame rather than present its own,
-and shows what the program's compute wrote without a copy.
+game's simulations. zui draws on a device the program made, never waits
+on work that is not its own, says how long its own work took and how
+much memory it holds, gives the program each frame's budget, can draw
+into the program's frame rather than present its own, and shows what the
+program's compute wrote without a copy.
 
 **Done when:** a sample runs a simulation on the program's queues of a
 device zui adopted, with zui's UI drawn into the program's frame and a
