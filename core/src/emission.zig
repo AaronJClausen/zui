@@ -1740,7 +1740,7 @@ fn Emitter(comptime Ui: type) type {
             for (frame.lines[record.first_line..][0..record.line_count], 0..) |line, line_number| {
                 const free = frame.size[element][0] - line.width;
                 var line_bounds: style.Rect = .{
-                    .x = frame.position[element][0] + @max(0, free) * alignment.fraction(),
+                    .x = frame.position[element][0] + if (alignment == .start) 0 else style.larger(0, free) * alignment.fraction(),
                     .y = frame.position[element][1] + @as(f32, @floatFromInt(line_number)) * line_height,
                     .width = line.width,
                     .height = line_height,
