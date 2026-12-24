@@ -393,6 +393,7 @@ In progress: [the group](../roadmap/17-draw/README.md).
 | [`17-draw:10-vector-research`](17-draw/10-vector-research.md) Research: lines, curves, shapes and trails | done: joined segments and fills in bands recommended; the chart's 31,984 segments drawn in 0.082 ms, 500 node-graph edges in 0.084 ms, on the RTX 2060 SUPER |
 | [`17-draw:11-paths-in-spec`](17-draw/11-paths-in-spec.md) Paths and their mathematics, in the spec | done: the budgets approved by the owner as provisional, for `17-draw:12-reference-paths` to confirm |
 | [`17-draw:17-cpu-renderer`](17-draw/17-cpu-renderer.md) The CPU renderer | done: every scene of the test card identical to its approved image through GDI, `wl_shm`, MIT-SHM and `PutImage`; the GPU renderer's fallback, the tour and the test card run through it on Windows, Wayland and X11 with every GPU backend switched off |
+| [`17-draw:19-layers-and-shading`](17-draw/19-layers-and-shading.md) Offscreen layers and application shading | done: open decision 7 settled by the owner; built by eight items of `17-draw` and `18-gpu` |
 
 ## 18-gpu: The GPU
 

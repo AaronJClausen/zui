@@ -224,6 +224,7 @@ item that raised it.
 | A click inside a chosen range of dates (`11-polish:83-date-range-shapes`) | chosen by the owner on 2026-12-21: a click on a day between a range's ends moves the nearer end there, the later end when both are as near, and hovering such a day dims the end it would move; a click elsewhere starts a new range as before. Not taken: every click alternating between starting and ending a range |
 | Round parts in a continuous design (`16-defects:95-full-radius-circles`) | chosen by the owner on 2026-12-18, closing open decision 4: a part whose radius reaches half its shorter side is a circle, or a capsule, whatever the design's corner shape, as people expect of a thumb, an avatar or a round button. Not taken: keeping them squircles in a continuous design |
 | The owner's second review of the tour, and three new stages (`16-defects:98-steady-corners` to `16-defects:113-blank-window-at-launch`, `11-polish:105-photos-fill-row` to `11-polish:111-field-selection`, `35-inspector`, `36-selection`, `37-key-bindings`) | the owner's request of 2026-12-23, after using the tour. What it changes of earlier decisions: a scrollbar's track as wide as its thumb, one look for the track, and twice the time before it fades, in place of `11-polish:28-containers-and-navigation`'s values; the settings shown in five groups, presets, color and theme, size, spacing and shape, text and layout, and animation, motion and performance, each need within the group it concerns, in place of the look and the needs on two pages, while the rule of 2026-12-03 stays that no design sets a need and a need wins; System overriding what a slider reports and leaving the slider's own value, disabled, in place of the slider showing the system's; the time columns' look, accepted on 2026-12-18, opened again; and selection and shortcuts in a text field of one line taken ahead of the text contract, out of D-16's hold on `11-polish:06-text-editing`, which keeps multiple lines. The debug overlay opens in a window of its own, planned in the same process, where the statistics viewer is another's, since the inspector reads every element of the frame. Text selection is opted into by an element, never on by default; it, selecting by a dragged rectangle, and key bindings are researched before anything is built |
+| Layers and application shading (`17-draw:19-layers-and-shading`) | settled by the owner on 2026-12-24, closing open decision 7, on the item's measurements and a trial of Slang the same day. **The language** is Slang, for zui's own shaders and an application's, with naga turning its SPIR-V into GLSL ES 3.00 and GLSL 3.30, which Slang does not write; whoever changes a shader installs both, and compiled output may be committed, so a build needs neither. Direct3D 12 takes DXIL from dxc once it passes on Windows. The primitive pipeline is proved on every backend first. This replaces *How each shader language is produced*, above, as its items land. **The CPU reference** stays written by hand in Zig for zui's own shapes, so it shares no mistake with the shaders and depends on no GPU's driver; an application's shader must have a CPU version, generated from its Slang, or written in Zig if that proves unfit. **The tolerance** for a material is 2 levels a channel, so zui keeps no mathematics of its own; noise is marked with its strength and checked in two pictures, one without it held to the tolerance and one with it compared by strength, mean and spread, which keeps the common `sin` trick allowed. **The rest** as the item recommends: one layer mechanism whose scale zui picks; materials that sample what lies beneath and draw above children; `plus_lighter` on every primitive, screen and multiply on layers, overlay as a material; instanced quads of a material; and `Shadow.blur` made CSS's Gaussian, clipped to outside its element. Not taken: an expression language in Zig, whose SPIR-V writer was its risk; naga alone from WGSL; a source for each language; Slang on Linux as the reference; general meshes; and WebGL 1 as a last fallback behind WebGL 2, which has about 97% of page views |
 
 ## Open
 
@@ -249,25 +250,12 @@ number is never reused. Each is planned with its first option. SPEC.md
   node. `23-accessibility:01-semantics` takes the planned option unless
   a screen reader's checks need the other.
 
-- **7. Offscreen layers and application shading**
-  (`17-draw:19-layers-and-shading`, SPEC.md §22). Planned: one
-  mechanism, an element drawn into a texture at a scale, filtered and
-  composited with an opacity and a blend mode, on which backdrop blur,
-  group opacity and frosted glass are built; materials that may sample a
-  layer and draw above their element's children; blend modes on layers
-  only; no meshes; `Shadow.blur` made CSS's Gaussian, clipped outside
-  its element. To choose with it: the shading language (one portable
-  source compiled at build time, a source per backend, or an expression
-  language in Zig) and whether the CPU reference evaluates a material.
-  The item's first slice lays out the options with their measurements;
-  nothing is built until the owner chooses.
-
 - **8. A producer's kit for CPU streams** (`28-embed:07-cpu-producers`,
-  SPEC.md §22). Planned: after decision 7, scoped to what a CPU producer
-  still needs then: a `zui_async` cell from the frame to a worker, an
-  `std.Io` and a parked pool's `parallelRows` given by `zui_app`,
-  half-float `.cpu` pixels dithered once by the renderer, and the
-  frame's instant in the placement. The other options: now, and each
+  SPEC.md §22). Planned: after decision 7, now made, scoped to what a
+  CPU producer still needs then: a `zui_async` cell from the frame to a
+  worker, an `std.Io` and a parked pool's `parallelRows` given by
+  `zui_app`, half-float `.cpu` pixels dithered once by the renderer, and
+  the frame's instant in the placement. The other options: now, and each
   part left to the application. Nothing is built until the owner
   chooses.
 

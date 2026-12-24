@@ -406,10 +406,10 @@ measurement; `34-consumers:09-guides-gaps` told what the guides say.
 
 **Done when.**
 
-- [ ] open decision 7 is settled by the owner and recorded under *Made*
-- [ ] SPEC.md says what was chosen, and its §22 entry is gone
-- [ ] the items that build it are in the queue, and this file names them
-- [ ] those items' *Done when* includes the capability test's two
+- [x] open decision 7 is settled by the owner and recorded under *Made*
+- [x] SPEC.md says what was chosen, and its §22 entry is gone
+- [x] the items that build it are in the queue, and this file names them
+- [x] those items' *Done when* includes the capability test's two
   backdrops, the glass card and the grain drawn by zui on the GPU, with
   no `.cpu` stream, at under 2 ms of GPU time at 2560×1600 here
 
@@ -418,6 +418,14 @@ measurement; `34-consumers:09-guides-gaps` told what the guides say.
 
 **Spec.** §9.1, §13.6, §16.8, §22.
 
-**Status.** Slice 1 is done: the options are measured and written above,
-with a recommendation for each. Next, the owner's choice; nothing else
-starts before it.
+**Status.** Done: the owner settled open decision 7 on 2026-12-24
+(`docs/roadmap/decisions.md`, *Made*). It is built by
+`18-gpu:12-slang-proof`, `18-gpu:13-slang-shaders`,
+`17-draw:20-css-shadows`, `17-draw:21-layers`,
+`17-draw:22-additive-blending`, `18-gpu:14-application-shaders`,
+`17-draw:23-sampling-materials` and `17-draw:24-material-quads`, in that
+order.
+
+**Changes.** The shading language is Slang, with naga for WebGL 2 and
+OpenGL, in place of the expression language in Zig recommended above,
+and zui's own shaders move to it too. Everything else is as recommended.

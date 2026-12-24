@@ -16,18 +16,16 @@ The commands can express what the components' approved designs draw.
   (`renderers/webgl/src/draw_list.zig:261`).
 
 **Plan.** Each addition is an optional command or field with its
-lowering, so no renderer breaks: opacity and blending for a group; clips
-with rounded corners and under rotation; gradients with more stops and
-radial ones; a source rectangle and a fit for images; and an icon drawn
-from an outline by `17-draw:15-outline-icons`, so an icon need not be a
-font glyph.
+lowering, so no renderer breaks (a group's opacity and blending are
+`17-draw:21-layers`'): clips with rounded corners and under rotation;
+gradients with more stops and radial ones; a source rectangle and a fit
+for images; and an icon drawn from an outline by
+`17-draw:15-outline-icons`, so an icon need not be a font glyph.
 
 **Done when.**
 
 - [ ] each addition is in SPEC.md §13 with its lowering, and drawn by
   the reference and every backend
-- [ ] an overlay fades in, and the rows of ARCHITECTURE.md §7 that wait
-  on opacity are closed
 - [ ] an icon is drawn from a path with no icon font loaded
 
 **Waits for** `17-draw:06-effects`, `18-gpu:08-retire-sokol`,

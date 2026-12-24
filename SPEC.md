@@ -1831,10 +1831,10 @@ pub fn releasePlace(self: *Self) void                // what this frame changes 
   has, falls back to the parent, since the subtree's position would
   depend on itself.
 - **Each starts a stacking context,** as the root does, and an element
-  declaring `.isolate = true` (§10.1). Group opacity, when it comes
-  (`17-draw:07-vocabulary`), will start one too. A context paints its
-  own content at 0, in declaration order, and the contexts it encloses
-  by their `z`, sorted stably: those with a negative `z` beneath its
+  declaring `.isolate = true` (§10.1). A layer, when it comes
+  (`17-draw:21-layers`), will start one too. A context paints its own
+  content at 0, in declaration order, and the contexts it encloses by
+  their `z`, sorted stably: those with a negative `z` beneath its
   content, those at 0 where they are declared, and those with a positive
   `z` above it. A context's commands are contiguous in
   `Frame.commands()`, enclosed contexts with them, so a part floating at
@@ -3899,7 +3899,9 @@ a chamfer's cut, which meets them at 135°, by the mean of the two.
   − 2 × x): solid within the shape, falling to nothing at the reach,
   with no step at either end. It is `zui.Shadow`'s blur as declared,
   "how far the edge fades, outward from where it would end unblurred",
-  in closed form; it is not a Gaussian.
+  in closed form; it is not a Gaussian. *(Planned:
+  `17-draw:20-css-shadows`)* The blur becomes CSS's: a Gaussian of
+  standard deviation blur / 2, clipped to outside the element.
 
 ```zig
 /// The distance from the shape, from its nearest corner: exact outside a
@@ -4358,11 +4360,12 @@ does not, it is its tint alone (§13.6.2). A blur of 8 pixels or more is
 drawn on a reduced copy of what lies beneath (§16.8). A material is a
 batch of its own, whose one rectangle its pipeline draws (§16.8). Each
 covers its shape with the same `shapeCoverage` and clip as any
-rectangle. `17-draw:07-vocabulary` adds group opacity, rounded and
-rotated clips, more gradient stops, radial gradients and image source
-rectangles, which `Image.source` already carries, each as a field, a
-fill or a kind with its own coverage written here first. Paths are
-§13.6.2's segments and bands.
+rectangle. `17-draw:21-layers` adds a group's opacity, blur and
+blending, and `17-draw:07-vocabulary` rounded and rotated clips, more
+gradient stops, radial gradients and image source rectangles, which
+`Image.source` already carries, each as a field, a fill or a kind with
+its own coverage written here first. Paths are §13.6.2's segments and
+bands.
 
 ---
 
@@ -5691,6 +5694,20 @@ in `zui_gpu.Diagnostics.lowered_materials`. An executor with no material
 pipelines at all, as the CPU reference, builds with
 `zui_draw.Device.materials` false, and the scene builder lowers every
 material as before.
+
+**Layers and shading** *(planned: `18-gpu:12-slang-proof` to
+`18-gpu:14-application-shaders`, `17-draw:20-css-shadows` to
+`17-draw:24-material-quads`)*. zui's shaders and an application's are
+written in Slang and compiled offline to what each backend takes, naga
+making the GLSL. An application's material then has a CPU version from
+the same source, which the CPU reference draws; a backend is within 2
+levels a channel of it, and noise a material marks is judged by its
+strength, mean and spread instead of pixel by pixel. An element may be a
+layer: its subtree drawn into a texture at a scale zui picks, blurred,
+and composited with an opacity and a blend mode. A material may sample
+what lies beneath it and draw above its element's children, and many
+quads of one material are one instanced draw. Any primitive may add its
+light, `plus_lighter`, without ending a batch.
 
 **Content drawn elsewhere** (§16.9). OpenGL, OpenGL ES, Vulkan, Direct3D
 12 and the recording backend share `.within_device`, and only where
@@ -14390,35 +14407,25 @@ settled, and its outcome is recorded in `docs/roadmap/decisions.md`.
    feature on, and is taken by `23-accessibility:01-semantics` if a
    screen reader's checks need it (`docs/roadmap/decisions.md`, *Open*).
 
-3. **Offscreen layers and application shading.** A layer (an element
-   drawn into a texture at a scale, filtered and composited with an
-   opacity and a blend mode) as the one mechanism under backdrop blur,
-   group opacity and frosted glass; materials that sample a layer and
-   draw above their children; the language an application's shader is
-   written in; whether the CPU reference evaluates a material; and
-   whether `Shadow.blur` (§9.1) becomes CSS's Gaussian, clipped outside
-   its element. Settled by `17-draw:19-layers-and-shading`
-   (`docs/roadmap/decisions.md`, *Open*).
-
-4. **A producer's kit for CPU streams.** Whether §16.9 gives a `.cpu`
+3. **A producer's kit for CPU streams.** Whether §16.9 gives a `.cpu`
    producer the UI's state, an `std.Io` and a pool, half-float pixels
    and the frame's instant. Settled by `28-embed:07-cpu-producers`
    (`docs/roadmap/decisions.md`, *Open*).
 
-5. **What a text size means, and families.** Whether `TextStyle.size`
+4. **What a text size means, and families.** Whether `TextStyle.size`
    (§9.1) is the em rather than ascent − descent, and whether a font id
    names a family of weights and styles with fallbacks (§9.4, §18.6).
    Settled by `12-font-system:08-sizes-and-families`
    (`docs/roadmap/decisions.md`, *Open*).
 
-6. **An application's brand over a design.** How an application restyles
+5. **An application's brand over a design.** How an application restyles
    components, moves a color at run time, sizes raw text and keeps text
    a designer approved below the audit's target, by one route the audit
    sees (§18.2 to §18.4, §18.8). Settled by
    `11-polish:100-brand-over-design` (`docs/roadmap/decisions.md`,
    *Open*).
 
-7. **Memory reserved when it is first needed.** Whether §2's single
+6. **Memory reserved when it is first needed.** Whether §2's single
    reservation fixed at compile time, and §16.9's streams reserved when
    the renderer starts, become pools declared at comptime with nothing
    by default, or reserved once at first use and never grown, so an
@@ -14426,36 +14433,36 @@ settled, and its outcome is recorded in `docs/roadmap/decisions.md`.
    allocates nothing either way. Settled by
    `28-embed:08-memory-on-demand` (`docs/roadmap/decisions.md`, *Open*).
 
-8. **One corner system.** Whether §18.7's shapes and rules become one
+7. **One corner system.** Whether §18.7's shapes and rules become one
    system in one place: any corner shape, zui's beside an application's
    own; no corner shapes paying nothing; and one rule set for size,
    nesting and fit. The rules this section states for nesting, a full
    radius and a chamfer's cut are the interim until it is settled by
    `11-polish:101-corner-system` (`docs/roadmap/decisions.md`, *Open*).
 
-9. **What the inspector knows beyond the frame.** Whether §19.7 gives
+8. **What the inspector knows beyond the frame.** Whether §19.7 gives
    the source line that declared an element, and the application's log,
    output and errors. Settled by `35-inspector:07-source-locations` and
    `35-inspector:08-stream-capture` (`docs/roadmap/decisions.md`,
    *Open*).
 
-10. **What a window shows before its first frame.** Whether §16.3's
-    window is shown with its first present, painted in the page's color,
-    or opened on a frame of its own. Settled by
-    `16-defects:113-blank-window-at-launch`
-    (`docs/roadmap/decisions.md`, *Open*).
+9. **What a window shows before its first frame.** Whether §16.3's
+   window is shown with its first present, painted in the page's color,
+   or opened on a frame of its own. Settled by
+   `16-defects:113-blank-window-at-launch` (`docs/roadmap/decisions.md`,
+   *Open*).
 
-11. **What a color adjustment changes.** Whether §18.4's adjustment
+10. **What a color adjustment changes.** Whether §18.4's adjustment
     moves every resolved color, a user's chosen ones among them, or the
     status roles alone. Settled by `11-polish:110-adjust-every-color`
     (`docs/roadmap/decisions.md`, *Open*).
 
-12. **Text selected outside a field.** What opts in, how far a selection
+11. **Text selected outside a field.** What opts in, how far a selection
     runs, what is copied, and what the frame must answer about its lines
     (§9.4, §11.4). Settled by `36-selection:01-text-selection`
     (`docs/roadmap/decisions.md`, *Open*).
 
-13. **Key bindings.** Actions, the contexts they hold in, which wins,
+12. **Key bindings.** Actions, the contexts they hold in, which wins,
     and whether the widgets' own keys (§11.3, §19.2) are bindings.
     Settled by `37-key-bindings:01-design` (`docs/roadmap/decisions.md`,
     *Open*).

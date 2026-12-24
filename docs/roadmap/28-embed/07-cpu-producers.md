@@ -323,8 +323,8 @@ clock or a recorded frame.
 - SPEC.md: §16.9.3 (`StreamPlacement` gains `instant`, and a block if 2
   is B), §16.9.4 (a paragraph on the producer's kit: `Io`, the cell, the
   fan-out), §16.9.1 if 4 is A, §19.1 (`Latest` used in reverse; a
-  `parallelRows` row if 3 is B), §14.1 (1) and §15.1 if 3 is A, §22
-  entry 4 removed.
+  `parallelRows` row if 3 is B), §14.1 (1) and §15.1 if 3 is A, its §22
+  entry removed.
 - `decisions.md`: a *Made* row for 8 and its *Open* entry removed; it
   touches *Open* 7 (what remains a stream), *Open* 11 (a pool's threads,
   the doubled texels and staging) and *Made*'s "How the tour's tasks run
@@ -351,7 +351,8 @@ names.
   the template's stream part using it
 
 **Waits for** nothing for slice 1; its building, by the planned option,
-waits for open decision 7 (`17-draw:19-layers-and-shading`).
+waited for open decision 7, made on 2026-12-24
+(`17-draw:19-layers-and-shading`).
 
 **Spec.** §16.9, §19.1, §22.
 

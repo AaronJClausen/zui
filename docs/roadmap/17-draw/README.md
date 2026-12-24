@@ -34,8 +34,12 @@ slices it then.
 | `17-draw:09-color-filter` A color filter over everything zui draws | not started |
 | `17-draw:12-reference-paths` Paths in the scene builder and the CPU reference | waiting on `17-draw:18-path-builder-speed`: slices 1 to 4, the core's `path` command, `ui.path`, `ui.beginPath`, the frame's columns, its flattening, `zui.paths`, the lowering to rectangles and the hit test along a stroke, the scene builder's segments, bands and edge table, drawn by the reference, `zui_curves`, and the path rows of `bench-vector`, built in 7 to 107 times their provisional budgets in benchmarking mode; the test card's scene with or after `17-draw:13-gpu-paths` |
 | `17-draw:18-path-builder-speed` Paths built within their budgets | in progress: in benchmarking mode the chart, the node graph and the trail meet their budgets; the sparklines (194.7 µs of 150) and the shapes between elements (43.9 µs of 40) do not; next, their time |
-| `17-draw:19-layers-and-shading` Offscreen layers and application shading | waiting on the owner: open decision 7, its options measured |
 | `17-draw:13-gpu-paths` Paths in every backend | not started |
 | `17-draw:14-views-on-paths` The views drawn with paths | not started |
 | `17-draw:15-outline-icons` Icons from outlines | not started |
 | `17-draw:16-anchored-shapes` Shapes between elements | not started |
+| `17-draw:20-css-shadows` A shadow is CSS's | not started |
+| `17-draw:21-layers` Layers: a subtree drawn aside, filtered and composited | not started |
+| `17-draw:22-additive-blending` Light that adds, on any primitive | not started |
+| `17-draw:23-sampling-materials` Materials that read what lies beneath | not started |
+| `17-draw:24-material-quads` Thousands of quads of one material | not started |

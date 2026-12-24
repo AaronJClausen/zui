@@ -329,7 +329,7 @@ but the icon font carry `GSUB` and `GPOS`.
 - *SPEC.md:* §9.1 (`size`'s comment), §9.4 (`FontMetrics` and
   `fontMetrics` gain `units_per_em`; the registry, or the style's weight
   under 2A), §18.6 (*Set by the face*, the line-height and tracking
-  constants), §7.2's `ui_font` line, and §22's entry 5, removed.
+  constants), §7.2's `ui_font` line, and its §22 entry, removed.
 - *`decisions.md`:* decision 9 leaves *Open* for a *Made* entry; 3C
   would amend *The default design's open questions*; *Appearance from
   factors and bases* keeps "fonts of each face given once as

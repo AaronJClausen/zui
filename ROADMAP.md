@@ -209,7 +209,14 @@ last package has landed.
 | `36-selection:01-text-selection` | `SPEC.md`, `core/src/`, `core/zui_widgets/` | | |
 | `36-selection:02-marquee` | `SPEC.md`, `core/zui_widgets/`, `core/zui_widgets_data/` | | |
 | `37-key-bindings:01-design` | `SPEC.md`, `core/` | | |
-| `17-draw:19-layers-and-shading` | `SPEC.md`, `draw/`, `gpu/`, `renderers/gpu/`, `core/src/` | | waiting on the owner: the options are measured and written, with a recommendation for each; decision 7 |
+| `18-gpu:12-slang-proof` | `gpu/`, `renderers/gpu/` | | |
+| `18-gpu:13-slang-shaders` | `gpu/`, `.github/`, `docs/` | `18-gpu:12-slang-proof` | |
+| `17-draw:20-css-shadows` | `SPEC.md`, `draw/`, `gpu/`, `core/zui_design/`, `themes/` | `18-gpu:12-slang-proof` | |
+| `17-draw:21-layers` | `SPEC.md`, `core/src/`, `draw/`, `gpu/`, `renderers/` | `18-gpu:12-slang-proof` | |
+| `17-draw:22-additive-blending` | `SPEC.md`, `core/src/`, `draw/` | | |
+| `18-gpu:14-application-shaders` | `SPEC.md`, `gpu/`, `draw/`, `core/zui_testing/`, `plugins/zui/` | `18-gpu:13-slang-shaders` | |
+| `17-draw:23-sampling-materials` | `SPEC.md`, `core/src/`, `draw/`, `gpu/` | `17-draw:21-layers`, `18-gpu:14-application-shaders` | |
+| `17-draw:24-material-quads` | `SPEC.md`, `core/src/`, `draw/`, `gpu/` | `17-draw:22-additive-blending`, `17-draw:23-sampling-materials` | |
 | `28-embed:07-cpu-producers` | `SPEC.md`, `core/zui_async/`, `core/zui_app/`, `renderers/` | | waiting on the owner: the options are measured and written, with a recommendation for each; decision 8 |
 | `12-font-system:08-sizes-and-families` | `SPEC.md`, `core/src/`, `text/`, `core/zui_design/` | | waiting on the owner: the options are measured and written, with a recommendation for each; decision 9 |
 | `11-polish:100-brand-over-design` | `SPEC.md`, `core/zui_design/`, `core/zui_widgets/`, `core/src/` | | waiting on the owner: the options are measured and written, with a recommendation for each; decision 10 |
