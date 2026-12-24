@@ -369,7 +369,6 @@ fn Emitter(comptime Ui: type) type {
         /// The reciprocal, so snapping, which runs for every command,
         /// multiplies instead of dividing.
         units_per_step: [2]f32,
-        attempted_commands: u32 = 0,
         /// Floating elements each open context moves when it ends: those with a
         /// `z` other than 0, and those escaping with `.stack = .frame`. In
         /// declaration order, a context's own block before its children's.
@@ -381,6 +380,9 @@ fn Emitter(comptime Ui: type) type {
         /// The element starting the innermost open context, or `no_element` at
         /// the root.
         context_element: u32 = no_element,
+        /// Written for every command, so kept from beside the steps: a read of
+        /// both at once would wait for the write.
+        attempted_commands: u32 = 0,
         /// Sorts the whole frame by `z` instead of by context: set when the
         /// root's blocks overflow or commands were dropped.
         sorts_whole_frame: bool = false,
@@ -1738,7 +1740,7 @@ fn Emitter(comptime Ui: type) type {
             for (frame.lines[record.first_line..][0..record.line_count], 0..) |line, line_number| {
                 const free = frame.size[element][0] - line.width;
                 var line_bounds: style.Rect = .{
-                    .x = frame.position[element][0] + if (free > 0) free * alignment.fraction() else 0,
+                    .x = frame.position[element][0] + @max(0, free) * alignment.fraction(),
                     .y = frame.position[element][1] + @as(f32, @floatFromInt(line_number)) * line_height,
                     .width = line.width,
                     .height = line_height,
