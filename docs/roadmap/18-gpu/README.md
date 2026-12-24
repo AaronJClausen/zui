@@ -31,3 +31,4 @@ slices it then.
 |---|---|
 | `18-gpu:06-vulkan` Vulkan | in progress: slices 1 to 4, offscreen and in Wayland, X11 and Win32 windows, passing the contract and the test card on Linux and Windows, first in the GPU renderer's backends on Linux and after Direct3D 12 on Windows; waiting on `19-present:04-loss-and-resize` for a lost device recovered |
 | `18-gpu:07-webgpu` WebGPU | not started |
+| `18-gpu:11-webgl1` WebGL 1, the page's last resort | not started |

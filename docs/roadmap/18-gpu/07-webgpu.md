@@ -20,10 +20,10 @@ The page uses WebGPU where the browser has it.
   file dialog or fullscreen, and text entry on a phone is unproven.
 
 **Plan.** A second executor on the page, chosen at run time, with WebGL
-2 as its fallback. Like WebGL 2 it shares nothing: a content stream
-takes `pixels_copied`, by `writeTexture` or
-`copyExternalImageToTexture`, or a layer over the canvas (SPEC.md
-§16.9.6).
+2 as its fallback, and WebGL 1 after it once `18-gpu:11-webgl1` is
+built. Like WebGL 2 it shares nothing: a content stream takes
+`pixels_copied`, by `writeTexture` or `copyExternalImageToTexture`, or a
+layer over the canvas (SPEC.md §16.9.6).
 
 **Done when.**
 

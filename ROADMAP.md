@@ -252,6 +252,7 @@ last package has landed.
 | `32-stats:08-web-viewer` | `hosts/web/` | `32-stats:02-web-transport`, `32-stats:04-shared-memory`, `32-stats:06-viewer` | |
 | `32-stats:09-tour-without-readout` | `apps/tour/`, `core/zui_debug/`, `docs/` | `32-stats:06-viewer`, `32-stats:08-web-viewer` | |
 | `18-gpu:07-webgpu` | `gpu/webgpu/`, `hosts/web/` | `18-gpu:05-webgl2` | |
+| `18-gpu:11-webgl1` | `gpu/webgl/`, `gpu/src/`, `hosts/web/` | `18-gpu:07-webgpu` | |
 | `19-present:05-damage` | `draw/`, `gpu/` | `19-present:03-hosts-keep-time` | |
 | `31-compute:04-frame-budget` | `core/src/`, `core/zui_app/`, `hosts/` | `31-compute:03-gpu-timing`, `19-present:03-hosts-keep-time` | |
 | `31-compute:06-compute-streams` | `gpu/`, `renderers/` | `31-compute:02-adopt-a-device`, `28-embed:02-shared-textures` | |
