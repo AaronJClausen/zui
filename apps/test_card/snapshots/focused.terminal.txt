@@ -6,23 +6,23 @@ glyphs
 |   oac    acc    oacc   sec    osec   dg     odg    dgc    odgc   wn     own    |
 |   wnc    ownc   ok     ook    okc    ookc   sel    osel   ol     olm    fo     |
 |   scr    sh     rim  grey                                                      |
-| display            code                                                        |
-|                                          row 2                                 |
-|                    numeric                                                     |
-| headline           label                 row 3                                 |
-|                    label_strong          row 4                                 |
-| title                                                                          |
-| body               caption                                                     |
-|                                  A tooltip over the page er the page           |
-| body_strong                                                                    |
-| Hxgjpqy WMW 0123456789                  [ Anchor]                              |
+|                    code                                                        |
+| display                                                                        |
+|                    numeric               row 2                                 |
+| headline                                                                       |
+|                    label                 row 3                                 |
+| title              label_strong                                                |
+|                    caption                                                     |
+| body                                    Tab: a tooltip over the page           |
+|                                  A tooltip over the page                       |
+| body_strong                             ╭─Anchor─╮                             |
+|                                         ╰────────╯                             |
+| Hxgjpqy WMW 0123456789                                                         |
 |                                                                                |
-| This line is longer than                                                       |
-|                                                                                |
-|                                           Button  clicks 0    Checkbox on      |
+|                                           Button   clicks 0    Checkbox on     |
 | ┌──┐ ┌──┐ ┌──┐                                                                 |
-| └──┘ └──┘ └──┘                                       0.50  zui           zui   |
-|                                              []                                |
+| └──┘ └──┘ └──┘                                                                 |
+|                                             [ ]      0.50  zui           zui   |
 |                                                                                |
 backgrounds
 00 0-79 #24272a
@@ -32,23 +32,23 @@ backgrounds
 04 0-0 #ffffff 1-2 #ffefdb 3-7 #ffffff 8-9 #624000 10-14 #ffffff 15-16 #00823a 17-28 #ffffff 29-30 #def8e2 31-35 #ffffff 36-37 #005423 38-42 #ffffff 43-44 #c5ddff 45-49 #ffffff 50-51 #14161a 52-56 #ffffff 57-58 #83868b 59-63 #ffffff 64-65 #dce0e5 66-70 #ffffff 71-72 #2a71d6 73-79 #ffffff
 05 0-0 #ffffff 1-2 #99999b 3-7 #ffffff 8-9 #0b0d11 10-14 #ffffff 15-16 #eeeeee 17-26 #ffffff 27-28 #000000 29-30 #111111 31-32 #222222 33-34 #333333 35-36 #444444 37-38 #555555 39-40 #666666 41-42 #777777 43-44 #888888 45-46 #999999 47-48 #aaaaaa 49-50 #bbbbbb 51-52 #cccccc 53-54 #dddddd 55-56 #eeeeee 57-79 #ffffff
 06 0-39 #eef1f7 40-79 #f5f8fe
-07 0-39 #eef1f7 40-40 #f5f8fe 41-77 #eef1f7 78-78 #b2b5bb 79-79 #f5f8fe
+07 0-39 #eef1f7 40-40 #f5f8fe 41-77 #ffffff 78-78 #bfc0c0 79-79 #f5f8fe
 08 0-39 #eef1f7 40-40 #f5f8fe 41-77 #eef1f7 78-78 #b2b5bb 79-79 #f5f8fe
-09 0-39 #eef1f7 40-40 #f5f8fe 41-47 #ffffff 48-78 #2269cd 79-79 #f5f8fe
-10 0-39 #eef1f7 40-40 #f5f8fe 41-78 #eef1f7 79-79 #f5f8fe
+09 0-39 #eef1f7 40-40 #f5f8fe 41-78 #eef1f7 79-79 #f5f8fe
+10 0-39 #eef1f7 40-40 #f5f8fe 41-47 #ffffff 48-78 #2269cd 79-79 #f5f8fe
 11 0-39 #eef1f7 40-79 #f5f8fe
 12 0-39 #eef1f7 40-79 #ffffff
-13 0-32 #eef1f7 33-57 #24272a 58-79 #ffffff
-14 0-39 #eef1f7 40-79 #ffffff
-15 0-39 #eef1f7 40-40 #ffffff 41-49 #d7dfec 50-79 #ffffff
-16 0-39 #eef1f7 40-79 #ffffff
+13 0-39 #eef1f7 40-79 #ffffff
+14 0-32 #eef1f7 33-57 #24272a 58-79 #ffffff
+15 0-39 #eef1f7 40-40 #ffffff 41-50 #d7dfec 51-79 #ffffff
+16 0-39 #eef1f7 40-40 #ffffff 41-50 #d7dfec 51-79 #ffffff
 17 0-39 #eef1f7 40-79 #ffffff
 18 0-39 #eef1f7 40-79 #f5f8fe
-19 0-40 #f5f8fe 41-49 #2269cd 50-59 #f5f8fe 60-61 #2269cd 62-79 #f5f8fe
-20 0-15 #f5f8fe 16-19 #2269cd 20-20 #f5f8fe 21-24 #2269cd 25-25 #f5f8fe 26-29 #2269cd 30-30 #f5f8fe 31-34 #53555a 35-40 #f5f8fe 41-49 #2269cd 50-79 #f5f8fe
-21 0-15 #f5f8fe 16-19 #2269cd 20-20 #f5f8fe 21-24 #2269cd 25-25 #f5f8fe 26-29 #2269cd 30-30 #f5f8fe 31-34 #53555a 35-58 #f5f8fe 59-72 #eef1f7 73-79 #f5f8fe
-22 0-45 #f5f8fe 46-47 #ffffff 48-58 #f5f8fe 59-72 #eef1f7 73-79 #f5f8fe
-23 0-0 #f5f8fe 1-19 #181b1e 20-79 #f5f8fe
+19 0-40 #f5f8fe 41-50 #2269cd 51-60 #f5f8fe 61-62 #2269cd 63-79 #f5f8fe
+20 0-15 #f5f8fe 16-19 #2269cd 20-20 #f5f8fe 21-24 #2269cd 25-25 #f5f8fe 26-29 #2269cd 30-30 #f5f8fe 31-34 #53555a 35-40 #f5f8fe 41-50 #2269cd 51-79 #f5f8fe
+21 0-15 #f5f8fe 16-19 #2269cd 20-20 #f5f8fe 21-24 #2269cd 25-25 #f5f8fe 26-29 #2269cd 30-30 #f5f8fe 31-34 #53555a 35-79 #f5f8fe
+22 0-44 #f5f8fe 45-47 #ffffff 48-58 #f5f8fe 59-72 #eef1f7 73-79 #f5f8fe
+23 0-0 #f5f8fe 1-15 #181b1e 16-58 #f5f8fe 59-72 #eef1f7 73-79 #f5f8fe
 foregrounds
 00 1-73 #f2f5fb
 01 1-67 #f2f5fb
@@ -56,21 +56,21 @@ foregrounds
 03 3-75 #181b1e
 04 3-74 #181b1e
 05 3-25 #181b1e
-06 1-23 #181b1e
-07 42-46 #181b1e
-08 20-26 #181b1e
-09 1-46 #181b1e
+06 20-23 #181b1e
+07 1-7 #181b1e
+08 20-46 #181b1e
+09 1-8 #181b1e
 10 20-46 #181b1e
-11 1-5 #181b1e
-12 1-26 #181b1e
-13 34-56 #f2f5fb 58-68 #181b1e
-14 1-11 #181b1e
-15 1-22 #181b1e 41-41 #2a71d6 43-48 #233146 49-49 #2a71d6
-16
-17 1-24 #181b1e
+11 1-31 #181b1e
+12 20-26 #181b1e
+13 1-68 #181b1e
+14 34-56 #f2f5fb
+15 1-11 #181b1e 41-42 #2a71d6 43-48 #233146 49-50 #2a71d6
+16 41-50 #2a71d6
+17 1-22 #181b1e
 18
-19 43-48 #ffffff 51-73 #181b1e
+19 43-48 #ffffff 52-74 #181b1e
 20 1-14 #181b1e
-21 1-76 #181b1e
-22 46-47 #83868b
+21 1-14 #181b1e
+22 45-47 #83868b 54-76 #181b1e
 23

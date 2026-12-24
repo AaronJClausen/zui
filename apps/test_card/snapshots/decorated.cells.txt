@@ -151,8 +151,8 @@ clip_end id=clip_and_scroll
 rectangle id=layers x=320 y=192 w=320 h=96 color=#ffffff
 clip_begin id=layers x=320 y=192 w=320 h=96
 text x=328 y=208 w=224 h=16 size=11.109375 color=#181b1e "Tab: a tooltip over the page"
-rectangle id=tooltip_anchor x=328 y=232 w=72 h=28 color=#e8effa shape=continuous radius=8
-text x=340 y=234 w=48 h=24 font=1 size=16 color=#233146 "Anchor"
+rectangle id=tooltip_anchor x=328 y=232 w=73 h=28 color=#e8effa shape=continuous radius=8
+text x=341 y=234 w=48 h=24 font=1 size=16 color=#233146 "Anchor"
 clip_end id=layers
 rectangle id=controls x=320 y=288 w=320 h=96 color=#f5f8fe
 clip_begin id=controls x=320 y=288 w=320 h=96
@@ -160,8 +160,8 @@ rectangle id=button x=328 y=304 w=72 h=28 color=#2269cd shape=continuous radius=
 text x=340 y=306 w=48 h=24 font=1 size=16 color=#ffffff "Button"
 text x=408 y=306 w=64 h=24 size=16 color=#181b1e "clicks 0"
 rectangle x=480 y=310 w=16 h=16 color=#2269cd radius=4
-rectangle x=485 y=315 w=7 h=7 color=#ffffff radius=2
-text x=500 y=306 w=64 h=24 size=16 color=#181b1e "Checkbox"
+rectangle x=484 y=314 w=7 h=7 color=#ffffff radius=2
+text x=500 y=307 w=64 h=24 size=16 color=#181b1e "Checkbox"
 text x=572 y=306 w=16 h=24 size=16 color=#181b1e "on"
 rectangle x=328 y=352 w=48 h=4 color=#2269cd radius=2
 rectangle x=376 y=352 w=48 h=4 color=#dce0e5 radius=2
