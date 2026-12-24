@@ -161,6 +161,7 @@ before the pass, as first built, and now:
   show any of it, since its font system does not say where ink is.
 
 **Status.** In progress. The check is in the audit and finds nothing in
-any component or tour screen at any setting above. 249 of the review's
-559 images change and wait for the owner, whose look at the review's
-sheets is what remains.
+any component or tour screen at any setting above. 302 of the review's
+559 images differ from those before it and
+`16-defects:93-systemic-snapping`, 15 of them new, and wait for the
+owner, whose look at the review's sheets is what remains.

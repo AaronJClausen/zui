@@ -18,7 +18,7 @@ and each is given its Grounding, Plan and Done when as it is taken.
 | `11-polish:31-rich-text-reordering` Rich text and the reorderable list | not started; waits on `12-font-system:03-runs-and-atlas` and `11-polish:06-text-editing` |
 | `11-polish:50-decorated-designs` Designs that need more than tokens | not started |
 | `11-polish:76-card-surface-roles` The test card shows the surface kinds' roles | not started; waits on `17-draw:18-path-builder-speed` |
-| `11-polish:77-alignment-pass` Every part aligned at every setting | waiting on the owner: built, and the check finds nothing in any component or tour screen; the look at 249 changed review images |
+| `11-polish:77-alignment-pass` Every part aligned at every setting | waiting on the owner: built, and the check finds nothing in any component or tour screen; the look at 302 changed review images |
 | `11-polish:80-dropdown-window` A dropdown whose field is a window onto its options | waiting on the owner: the column's motion, the wheel a notch an option and `drum` the default |
 | `11-polish:82-sibling-input-sizes` Controls side by side share a width, and keep it | waiting on the owner: the controls end on one edge from the first frame |
 | `11-polish:83-date-range-shapes` A chosen range of dates is one seamless shape | waiting on the owner: the defaults, the short fade and the hover in the review |
@@ -27,7 +27,7 @@ and each is given its Grounding, Plan and Done when as it is taken.
 | `11-polish:88-daylight-by-place` Day and night by the sun at a place and a date | in progress: built on Linux and the web; Windows' time zones and the user's own place remain |
 | `11-polish:91-static-maps` A map drawn from geographic data | not started; vector tiles from the application's source chosen |
 | `11-polish:92-interactive-maps` A map that pans, zooms and is chosen from | not started; waits on `11-polish:91-static-maps` |
-| `11-polish:95-shared-column-track` Controls share a column's width in the frame they appear | built; `bench-compare` and the owner's look remain |
+| `11-polish:95-shared-column-track` Controls share a column's width in the frame they appear | waiting on the owner: built and measured; the look at the tour's Settings |
 | `11-polish:96-icon-font-everywhere` Every app draws its icons | built; waiting on the owner's look |
 | `11-polish:97-hit-area-apart` A control's hit area grows without its look | waiting on the owner: built, `counts` within 2%, `bench-compare` measured (`init` 1.2% slower, kept); a look at the tour with a coarse pointer |
 | `11-polish:100-brand-over-design` An application's brand over a design | waiting on the owner: open decision 10, its options measured |
@@ -41,6 +41,7 @@ and each is given its Grounding, Plan and Done when as it is taken.
 | `11-polish:110-adjust-every-color` A color adjustment reaches every color of the interface | not started; open decision 15 |
 | `11-polish:111-field-selection` Selecting and editing in a text field | not started; waits on `16-defects:110-steady-field-text` |
 | `11-polish:112-padded-text` A label centered by its ink costs no element of its own | not started |
+| `11-polish:113-compact-terminal-text` Body text takes one row in a terminal | not started |
 
 ### The design system
 

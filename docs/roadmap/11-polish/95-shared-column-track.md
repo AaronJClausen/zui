@@ -43,7 +43,7 @@ Settings on 2026-12-18).
 - [x] a test finds a control column's controls on one edge in the first
   frame it is declared, and none changing width as a value changes
 - [x] a member with its own width keeps it
-- [ ] `counts` within 2% of the parent commit, frames without a track
+- [x] `counts` within 2% of the parent commit, frames without a track
   unchanged, and `bench-compare` calls no slowdown
 - [ ] the tour's Settings opens with no flash, judged by the owner
 
@@ -51,8 +51,10 @@ Settings on 2026-12-18).
 
 **Spec.** §3.3, §8, §19.2.
 
-**Status.** Built; `bench-compare` in benchmarking mode and the owner's
-judgement of the tour's Settings remain. An element joins a track with
+**Status.** Built; the owner's judgement of the tour's Settings remains.
+`bench-compare` in benchmarking mode calls no frame without a track
+slower than `7e2ffc83` (2026-12-23, `16-defects:93-systemic-snapping`
+has the table). An element joins a track with
 `ui.shareWidth(track, width)` after its `open`; `TrackWidth` is
 `shared`, `own` or `own_uncounted`, so a member may keep its width and
 the track count it or not. A frame with a track fits its widths again,

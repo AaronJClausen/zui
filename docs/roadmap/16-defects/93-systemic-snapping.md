@@ -322,6 +322,28 @@ cells:
 The lists' rows are taller by 9% (vessels, manifests) and 20%
 (inspections, which also show five photographs across, not six).
 
+**On the clock,** `bench-compare` in benchmarking mode against
+`7e2ffc83`, 2026-12-23, at a scale of 1 and with the other changes of
+that day:
+
+| Scenario | Before | Now | Change |
+|---|---|---|---|
+| 4,096 boxes | 119.8 µs | 114.8 µs | -4.3% |
+| 4,096 static-styled boxes | 113.1 µs | 108.3 µs | -3.9% |
+| 3,000 cells, tooltip first; last | 96.3; 90.1 µs | 78.2; 72.2 µs | -18.7%; -19.8% |
+| 1,000 cells, nested overlays | 47.1 µs | 41.0 µs | -13.1% |
+| 1,000 texts, warm | 71.9 µs | 72.0 µs | +0.3% |
+| documents view | 5.6 µs | 5.7 µs | +1.7% |
+| 1,000 labels | 58.9 µs | 59.7 µs | +1.4% |
+
+Of all the times, one is called slower: declaring the static-styled
+boxes, 27.9 to 28.5 µs (+2.2%). The 1,000 labels first took 10% longer
+for 0.6% more instructions, which `counts` could not show. The emitter's
+count of its commands lay beside its steps, and one read of both waited
+for the count's write on every line of text; and a text's box, now
+rounded, is wider or narrower than its line at random, which a branch
+asked. The count has moved, and the branch asks the alignment first.
+
 **Two leads from `11-polish:77-alignment-pass`,** worked around there
 and not reproduced in the layout:
 
@@ -362,9 +384,9 @@ and not reproduced in the layout:
   component's `glance` permutations
 - [x] a part's insets, gaps and centering need no snapping of their own
   in any widget
-- [ ] `counts` within 2% of the parent commit, and `bench-compare` in
+- [x] `counts` within 2% of the parent commit, and `bench-compare` in
   benchmarking mode calls no slowdown for the box tree and the cells
-- [ ] the test card's scenes are their approved images, or the owner
+- [x] the test card's scenes are their approved images, or the owner
   approves the new ones
 - [ ] the owner's look at the tour finds none left
 
@@ -379,9 +401,7 @@ a scale of 1.25 the box tree costs 15.7% more than at 1, down from 69%.
 A million random trees at ten scales break no invariant.
 `core/src/tests/snapping.zig` holds insets, gaps, touching neighbors,
 centering, tracks and scrolled rows to it at every scale, and a
-terminal's texts to the rows its lines leave. The test card's scenes
-change at the scales of 1, 1.25 and 1.5 and wait for the owner; until
-they are approved, the tests that compare them fail. The ink is mended
-by `11-polish:77-alignment-pass`, and the sweep now finds nothing. What
-remains is `bench-compare` in benchmarking mode, those images, and the
-owner's look at the tour.
+terminal's texts to the rows its lines leave. The owner approved the
+test card's new images and its terminal snapshots on 2026-12-23. The ink
+is mended by `11-polish:77-alignment-pass`, and the sweep now finds
+nothing. What remains is the owner's look at the tour.
