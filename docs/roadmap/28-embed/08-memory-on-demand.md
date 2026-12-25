@@ -4,6 +4,11 @@ An application holds memory only for what it declares or uses, still
 reserved once and never during a frame, so a framework that is safe by
 default also lets an application slim itself down.
 
+**Streams are settled** and are no part of this item: decision 8, made
+on 2026-12-25, gives each stream memory of its own, taken when it is
+made and freed after it ends (`28-embed:07-cpu-producers`). What is left
+is every other pool.
+
 **How to take it.** This item settles open decision 11, *Memory reserved
 when it is first needed* in `docs/roadmap/decisions.md` with the owner,
 then builds what was chosen. It is late work: taken after the stages
@@ -17,26 +22,22 @@ entry removed, and the plan below rewritten to what was chosen.
 
 **Grounding** (at `331aef04`).
 
-- **The rule today.** SPEC.md §2's fourth principle: all of zui's memory
+- **The rule today.** SPEC.md §1's fourth principle: all of zui's memory
   is one reservation whose size is a comptime constant, and a frame
-  allocates nothing. §4 has `init` make exactly one allocation, of
-  `required_bytes`. §16.9 has the renderer reserve its streams' memory
-  when it starts, so making a stream allocates nothing.
+  allocates nothing. §5 has `init` make exactly one allocation, of
+  `required_bytes`.
 - **What prompted it.** `16-defects:97-window-sized-streams` raised the
   GPU renderer's `copied_texels` and the CPU renderer's `texels` to
   `1 << 23`: 32 MiB held from `init` by every application, whether or
   not it ever shows a stream, so one 1920×1080 stream with its ring of 4
-  works without configuration. The owner kept that default on 2026-12-19
-  until this item settles it.
-- **What a stream the size of the screen costs,** 4 bytes a pixel and a
-  ring of 4: 1920×1080, 8.3 MB a frame and 33 MB; 2560×1440, 14.7 MB and
-  59 MB; 3840×2160, 33 MB and 133 MB; 5120×2880, 59 MB and 236 MB. A
-  display is not fixed for an application's life: its window moves
+  works without configuration. `28-embed:07-cpu-producers` removes both.
+- **A display is not fixed for an application's life:** its window moves
   between monitors, a monitor is plugged in, the scale changes.
-- **Not only streams.** The renderers' `staging_bytes` (16 MiB), their
-  glyph atlases and image tables, and the hosts' and modules' buffers
-  are each reserved at `init` by a default an application may never
-  need. The first slice lists every one, with its default and who pays.
+- **What is left.** The renderers' `staging_bytes` (16 MiB, and 8 after
+  `28-embed:07-cpu-producers`), their glyph atlases and image tables,
+  and the hosts' and modules' buffers are each reserved at `init` by a
+  default an application may never need. The first slice lists every
+  one, with its default and who pays.
 
 **The options to settle.**
 
@@ -44,12 +45,12 @@ entry removed, and the plan below rewritten to what was chosen.
    failure only at startup, but every application pays for the largest
    case the defaults cover, and one past them is refused.
 2. **Declared at comptime, nothing by default:** an application declares
-   how many streams (or other pools) it may hold and their largest size;
-   one that declares none holds nothing, and one that asks past its
-   declaration is refused with the option to raise. The rule stays as it
-   is; the defaults move to zero.
+   which pools it may use and their largest size; one that declares none
+   holds nothing, and one that asks past its declaration is refused with
+   the option to raise. The rule stays as it is; the defaults move to
+   zero.
 3. **Reserved once, at first use:** a pool is reserved when it is first
-   needed (the first stream made), at the size declared or the display's
+   needed (the first image drawn), at the size declared or the display's
    then, and never grown, moved or freed until `deinit`; a frame still
    allocates nothing, and each pool is carved by the same comptime plan
    as `init`'s. The rule becomes one reservation per pool, at its first
@@ -68,26 +69,26 @@ memory against host memory; many windows; and what a first-use
 reservation costs the frame it lands in.
 
 Measure: the memory, host and GPU, the template and the tour hold at
-`init` with today's defaults, pool by pool; and the time of a 32 MiB and
-a 133 MiB first-use reservation on the GPU renderer's backends and the
-CPU renderer, against a frame's budget.
+`init` with today's defaults, pool by pool; and the time of each pool's
+first-use reservation on the GPU renderer's backends and the CPU
+renderer, against a frame's budget.
 
 **Plan.** Slice 1, the options with the measurements in, then the
-owner's choice; after it, the slices the chosen option needs, starting
-with streams and moving pool by pool.
+owner's choice; after it, the slices the chosen option needs, moving
+pool by pool.
 
 **Done when.**
 
 - [ ] the options are written here with their measurements, and the
   owner has chosen
 - [ ] the choice is recorded under *Made*, its SPEC.md §22 entry
-  removed, and SPEC.md §2, §4 and §16.9 say the rule as chosen
-- [ ] an application that declares or uses no stream holds no stream
-  memory, if the chosen option says so, pinned by a test
+  removed, and SPEC.md §1 and §5 say the rule as chosen
+- [ ] an application holds no memory for a pool it does not declare or
+  use, if the chosen option says so, pinned by a test
 
 **Waits for** nothing for slice 1; it is taken late, after the stages
 ahead of it in the queue.
 
-**Spec.** §2, §4, §16.9, §17.2, §22.
+**Spec.** §1, §5, §17.2, §22.
 
 **Status.** Not started; next, slice 1.

@@ -22,9 +22,10 @@ one's and gives the region that changed; a backend redraws and presents
 that region where its swapchain allows. A content stream whose newest
 finished frame changed damages its element's clip, and one that is a
 layer damages nothing of zui's, so a minimap over an idle UI redraws
-only its element (SPEC.md §16.9). A `.cpu` producer may report the
-region of its frame it changed, so only that is copied and redrawn: the
-capability test of 2026-12-16 (`zui-effect-capability-test`,
+only its element (SPEC.md §16.9). A `.cpu` producer names the regions of
+its picture it changed in `write`'s `changed`
+(`28-embed:07-cpu-producers`), so only those are redrawn: the capability
+test of 2026-12-16 (`zui-effect-capability-test`,
 `notes/zui-friction.md`) repainted a whole window each frame where only
 a band moved.
 
@@ -37,7 +38,8 @@ a band moved.
   region's bytes, shown by `bytes_uploaded`
 - [ ] the cost of finding the damage is within a budget set here
 
-**Waits for** `19-present:03-hosts-keep-time`.
+**Waits for** `19-present:03-hosts-keep-time`, and for a stream's
+regions `28-embed:07-cpu-producers`.
 
 **Spec.** §13.2; damage is to be written by this item.
 

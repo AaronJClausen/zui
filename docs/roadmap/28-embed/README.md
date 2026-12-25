@@ -16,7 +16,9 @@ time is unchanged while the producer stalls or runs at another rate; and
 which path each element took is reported in `Diagnostics`.
 
 **Status.** In progress: the spec is written
-(`28-embed:01-embedding-in-spec`, SPEC.md §16.9); no path is built.
+(`28-embed:01-embedding-in-spec`, SPEC.md §16.9), and streams of a
+producer in this process are shown, by a texture on zui's device or by
+copied pixels (`28-embed:02-shared-textures`).
 
 ## Items
 
@@ -25,8 +27,8 @@ which path each element took is reported in `Diagnostics`.
 | `28-embed:03-across-processes` GPU memory shared between processes | not started |
 | `28-embed:04-compositor-layers` Layers the system composites | not started |
 | `28-embed:05-minimap-sample` The minimap sample | not started |
-| `28-embed:07-cpu-producers` A producer's kit for CPU streams | waiting on the owner: open decision 8, its options measured |
-| `28-embed:08-memory-on-demand` Memory reserved when it is first needed | not started; open decision 11, taken late |
+| `28-embed:07-cpu-producers` Pictures a program computes itself | not started: decision 8 made on 2026-12-25; next, slice 1 |
+| `28-embed:08-memory-on-demand` Memory reserved when it is first needed | not started; open decision 11, streams no longer part of it; taken late |
 
 The three paths, and what each costs:
 

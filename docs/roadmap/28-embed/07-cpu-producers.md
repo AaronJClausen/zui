@@ -1,362 +1,278 @@
-## 28-embed:07-cpu-producers — A producer's kit for CPU streams
+## 28-embed:07-cpu-producers — Pictures a program computes itself
 
-A `.cpu` stream's producer gets what every producer wrote for itself:
-the UI's newest state, a clock, a pool of threads, and pixels wider than
-8 bits, so a stream costs the application only its drawing.
+A program hands zui a picture it computed with its own threads, in the
+layout it has it in, at its own pace. Neither side waits, every byte has
+one owner at every moment, and a program that shows no such picture pays
+nothing for it.
 
-**How to take it.** This item settles open decision 8 in
-`docs/roadmap/decisions.md` with the owner, then builds what was chosen.
-Its first slice needs no decision: read what is cited here, measure what
-the options below ask to be measured, and write the options into this
-file, each with its cost, what it replaces and what it rules out. Then
-stop and put them to the owner. Nothing below the first slice starts
-until the owner chooses; the choice is then recorded under *Made*, the
-open decision and its SPEC.md §22 entry removed, and the plan below
-rewritten to what was chosen.
+**How to take it.** The owner chose on 2026-12-25, closing open decision
+8, and open decision 11 as far as streams go; the choice is under *Made*
+in `docs/roadmap/decisions.md` and marked planned in SPEC.md. Build it
+by the plan below, a slice at a time.
 
-**Grounding** (at `7223f470`, the capability test of 2026-12-16, an
-agent's rebuild in zui of a web page's animated sign-in with two WebGL
-backdrops, frosted-glass pills and a glass card
-(`zui-effect-capability-test`, a sibling of this repository; its
-`notes/zui-friction.md` has each finding's detail and
-`notes/zui-proposals.md` the agent's proposals)).
+**The question.** This item first asked which parts of a kit a `.cpu`
+producer should be given: the UI's state, a clock, a pool of threads,
+half-float pixels. Those have little to do with each other, and the list
+left out memory, which was filed apart as decision 11. The question
+under both is: when two loops run at different rates and one hands the
+other a block of memory, who owns it, from when until when? Every answer
+is three facts: where the block is, when it may be read, and when it may
+be written again.
 
-- **The producer's side** is `StreamProducer`'s `placement`, `acquire`,
-  `finish` and `close` (SPEC.md §16.9.4, from `SPEC.md:5853`); a `.cpu`
-  frame is rows of sRGB, straight alpha, 8 bits a channel.
-  `StreamOptions.format` exists (`SPEC.md:5709`) and `OutputFormat` has
-  a half-float case, `scrgb_fp16` (`core/src/surface.zig:96`), but both
-  CPU paths refuse any format but `.sdr`
-  (`draw/src/pixel_streams.zig:68`,
-  `renderers/gpu/src/streams.zig:192`), so the producer dithers itself.
-- **From the UI to the producer** nothing goes: `zui_async.Latest`
-  (`core/zui_async/zui_async.zig:50`) carries one producer's newest
-  value to the frame, which swaps it in. The agent hand-rolled a
-  spin-locked struct (`src/work/backdrop.zig:11` of the test). Nothing
-  ties `Latest` to that direction: `draw/src/producer_link.zig:23`
-  publishes each stream's placement through one, from the submitting
-  thread to the producer's.
-- **No clock:** `StreamPlacement` (`SPEC.md:5807`) carries bounds, clip,
-  scale and pixel size, no time, so a scene paced by the wall clock, as
-  the page's was, integrates its own; frozen reference images needed a
-  frozen instant. A test's `StreamDrawing.drawFn` does get the driver's
-  instant (`core/zui_testing/zui_testing.zig:114`), a live producer
-  none. `29-agents:04-time` plans time an agent controls.
-- **No threads of zui's:** in Zig 0.16 `Mutex`, `Condition` and the pool
-  moved behind `std.Io`. The producer already can have an `Io`:
-  `Start(App).io` (`core/zui_app/zui_app.zig:407`) is the program's, and
-  the example at `zui_app.zig:431` hands it to the producer's task.
-  Spawning 19 to 20 threads a stage cost about 2.2 ms a stage, so the
-  app's scenes share one futex-parked pool on `std.os.linux.futex_*`
-  (`parallelRows`, `src/backdrop/compositor.zig:837`), which reaches
-  `std.Io.Threaded.global_single_threaded.io()` for its futex; a
-  preempted worker stalls each stage.
-- **Already filed:** the defaults and stretching
-  (`16-defects:97-window-sized-streams`, done) and streams in tests
-  (`28-embed:06-streams-in-checks`, done); a changed region
-  (`19-present:05-damage`).
-- **Why it is behind the shading:** with `17-draw:19-layers-and-shading`
-  the effects that drove this need no stream; what remains are producers
-  whose work is truly the CPU's (a simulation, a decoder, a plot).
+**Grounding** (at `97af8985`).
 
-**The options to settle** (open decision 8).
+- **The only way in is zui's memory.** A producer paints into the frame
+  `acquire` lends (`core/src/streams.zig:128`). A program that already
+  has its pixels, from a decoder, an emulator or a simulation, copies
+  them there first.
+- **zui then copies them again, on the thread that submits:**
+  `copyNewestPixels` into staging memory
+  (`renderers/gpu/src/streams.zig:318`,
+  `gpu/vulkan/src/vulkan.zig:1264`), and the GPU copies them into a
+  texture. That thread is the UI's own on every graphics API today: of
+  the backends only the recording one declares `zui_render_thread`
+  (`gpu/src/recording.zig:68`).
+- **One pool, made with the renderer,** holds every stream's pixels
+  (`streams.zig:22`, `:134`). Its default is exactly one 1920×1080
+  stream with its ring of 4. A second is refused, and so is a 3840×2160
+  one, by the pool and again by `staging_bytes` (`:177`). A program that
+  shows one raises both for its whole life: 133 MB of pixels and about
+  110 MB of staging and read-back memory.
+- **Making a stream already takes memory on the GPU:** its texture
+  (`:184`), or its ring's for a `.gpu` producer (`:199`).
+- **The end of a stream is the program's to get right.** `destroy` may
+  be called only after the producer's last call
+  (`draw/src/pixel_streams.zig:90`), and a producer's handle points at
+  its slot (`:98`), so one kept too long reaches the next stream made
+  there.
+- **Nothing wakes a producer.** `acquire` and `placement` return null
+  and the producer "waits on its own side" (SPEC.md §16.9.4); the
+  example at `core/src/streams.zig:131` spins while its stream is
+  hidden.
+- **zui writes into the producer's frame** to repeat its last column and
+  row (`pixel_streams.zig:151`).
+- **One layout,** 8-bit red, green, blue and alpha
+  (`pixel_streams.zig:68`), and no time in `StreamPlacement`
+  (`core/src/streams.zig:71`).
 
-1. **When:** after `17-draw:19-layers-and-shading` is settled, scoped to
-   what a CPU producer still needs then (planned); or now.
-2. **The UI's state:** a `zui_async` cell the frame writes and a worker
-   reads without waiting, the reverse of `Latest` (planned); or a
-   parameter block declared beside `ui.stream` and carried with the
-   placement.
-3. **Threads:** `zui_app` gives a producer an `std.Io` and a
-   `parallelRows(rows, context, function)` over one parked pool it owns
-   (planned); or only an `std.Io`, with `Io.Group` fan-out documented.
-   Measure: a fan-out of 20 over 1,000 rows each way, against the app's
-   futex pool.
-4. **Pixels:** `format = .scrgb_fp16` for `.cpu` streams, half floats in
-   linear light, dithered once by the renderer (planned); or 8-bit only.
-5. **Time:** the frame's instant in the placement, from the clock the
-   driver or the agent controls (planned); or the producer's own.
+**The options there were.**
 
-**The options, measured.** Taken on 2026-12-23: Omarchy Linux, i9-10900K
-(10 cores, 20 threads), Zig 0.16.0, `-OReleaseFast`, not in benchmarking
-mode, other builds running throughout (load average 5 to 8), so every
-figure is an indication. The programs were throwaway and are not
-committed.
+1. **Whose memory a picture is computed in:** zui's, copied when it is
+   drawn (today); zui's, which the GPU reads itself; the program's,
+   copied during a call; the program's, borrowed until a signal.
+2. **How long a stream's memory lives:** as long as the renderer
+   (today); or as long as the stream.
+3. **What else a producer gets:** the kit (planned before); or the
+   frame's time and a waker, and the rest left to the program.
+4. **Which layouts:** 8-bit RGBA (today); also planes and the video
+   layouts; also half floats.
 
-**1. When.**
+**The options, measured.** Taken on 2026-12-24: Omarchy Linux, i9-10900K
+in benchmarking mode, RTX 2060 SUPER (driver 620.73.04), UHD 630 (Mesa
+26.3.1), Zig 0.16.0, `-OReleaseFast`, two unrelated processes holding a
+core each. The first table is a throwaway patch of `gpu/vulkan`, `draw`
+and `renderers/gpu`, about 150 lines, offscreen, a producer thread at 60
+Hz, 300 frames, run twice. The rest is from throwaway C programs. None
+is committed.
 
-- *After decision 7 (planned).* Until then a producer hand-rolls what
-  the capability test did (a 25-line spin-locked struct, a 90-line
-  pool).
-- *Now.* The parts are built as items of `28-embed`.
+**1. Whose memory.** Median ms a frame on the thread that submits:
 
-What each part is worth once effects need no stream:
-
-| Part | Still worth having | Why |
-|---|---|---|
-| UI state (2) | yes | any producer reads the UI's state: a plot its range, a simulation its pointer |
-| threads (3) | yes | a simulation or a decoder fans out whatever draws the rest |
-| half floats (4) | least | a decoder or a plot is 8 bits; only an HDR producer gains, and only on a scRGB surface |
-| time (5) | yes | a simulation needs a clock; tests and the agent's time need it to be the frame's |
-
-Waiting costs only time. Building now risks part 4 for no producer
-anyone has, if decision 7 lets the backdrops the kit was drawn from need
-no stream.
-
-**2. The UI's state.**
-
-*A, a cell (planned).* `zui_async.Latest` run the other way. It needs no
-new code: `draw/src/producer_link.zig:23` already carries each placement
-to a producer this way, the app writing, the producer calling `zuiSwap`
-and `get`. What is new is a name for it, the rule about where to write,
-and a paragraph in §19.1 and the live-data guide. It replaces the test's
-26-line spin-locked struct.
-
-```zig
-const Card = struct { rect: [4]f32, focused: bool, hue: f32 };
-// the application: app.card: zui_async.Latest(Card) = .{}
-_ = app.card.publish(.{ .rect = rect, .focused = focused, .hue = hue });
-// the producer's thread, once a frame
-app.card.zuiSwap();
-const card = app.card.zuiView().get() orelse Card.initial;
-```
-
-Cost: a publish is a copy and an atomic exchange, a swap with nothing
-new one atomic load (§19.1, not measured here), against the test's spin
-lock, which a preempted holder stalls. It lives in the application, so
-it relays, replays and crosses a process only if the application sends
-it. The write belongs between frames (`zuiLoader`), not in `zuiDeclare`,
-which replay would repeat; a layout result such as the card's rectangle
-is then the last frame's.
-
-*B, a parameter block beside `ui.stream`.* The element declares plain
-data the placement carries.
-
-```zig
-ui.stream(.{ .handle = backdrop, .parameters = Card{ .rect = rect, .focused = focused, .hue = hue } });
-const card = producer.placement().?.parametersAs(Card);   // the producer
-```
-
-Cost: `StreamPlacement` grows by the block, about 64 bytes today, in the
-three buffers of its `Latest`; the block is copied into each frame (8 ×
-64 = 512 bytes in each arena at `max_streams`); and a limit (a block's
-largest size) with its compile error. A `void` block costs nothing. It
-is a field of the frame, so a replay, the wire and an agent see what the
-producer was told, a test's `StreamDrawing.drawFn` gets it with the
-placement it already gets, and a producer in another process reads it
-from the shared region §16.9.4 already gives it, which a cell cannot
-reach.
-
-Rules out (A): nothing. Rules out (B): pointers and large data (a height
-map needs a cell anyway). Makes harder (A): a producer in another
-process needs a channel the application writes; (B): the placement is in
-the renderer contract and every renderer's stream tests.
-
-**3. Threads.** A fan-out of 20 tasks over 1,000 rows, 1,000 runs after
-20 of warm-up, on a program's own `std.Io.Threaded` (19 workers).
-"Nothing" rows write one float; "10 µs" rows are a calibrated loop (9.99
-ms serial for 1,000; ideal on 20 threads 0.5 ms). Runs 5 ms apart, so
-the workers are parked, as at a producer's own rate; µs.
-
-| Fan-out | Nothing | | 10 µs rows | |
+| | RTX, 1920×1080 | RTX, 3840×2160 | UHD, 1920×1080 | UHD, 3840×2160 |
 |---|---|---|---|---|
-| | median | p95 | median | p95 |
-| serial | 1.5 | 1.9 | 9,995 | 11,995 |
-| `Io.Group.async`, 20 chunks of 50 rows | 24.8 | 41.1 | 1,483 | 6,498 |
-| `Io.Group.concurrent`, 20 chunks | 41.2 | 55.7 | 1,074 | 3,031 |
-| `Io.Group.async`, 20 tasks claiming 4-row bands | 25.8 | 36.6 | 719 | 792 |
-| the app's pool, 20 chunks | 13.0 | 251.7 | 1,042 | 1,102 |
-| the app's pool, 4-row bands | 17.7 | 26.4 | 684 | 745 |
-| 19 threads spawned each time | 2,301 | 2,580 | 2,788 | 5,716 |
+| `copyNewestPixels` today | 0.75 | 3.7 | 1.17 | 5.2 |
+| the same, the frame painted in upload memory | 0.011 | 0.012 | 0.031 | 0.05 |
+| all of `zuiSubmit` today | 0.8 | 3.75 | 1.29 | 5.3 |
+| all of `zuiSubmit`, painted in upload memory | 0.04 | 0.04 | 0.15 | 0.2 |
 
-Back to back, so the workers are hot: `Group.async` 15 to 36 µs, the
-pool 5 to 16, spawning 2.2 to 3.3 ms; at 10 µs rows `Group` 913 to 1,061
-µs and the pool 872 to 1,033. A first run agreed within 2×.
+- *A, zui's memory, copied when drawn (today).* Right on every backend.
+  Costs what the first row says, on the thread that can least spare it.
+- *B, zui's memory, which the GPU reads itself.* A slot is host-visible,
+  coherent and **cached** memory. It must be cached: a painter that
+  blends reads its own pixels, and took 26.6 ms a 1920×1080 frame in
+  write-combined memory against 0.66. The painter was no slower than in
+  ordinary memory, except on the UHD at 3840×2160, by 11%. A slot is
+  free when the GPU's fence has passed its frame: released once the copy
+  was only recorded, up to 147 of 300 frames tore; by the fence, none of
+  1,800. OpenGL 3.3 and WebGL 2 have no such memory, so there zui goes
+  on copying.
+- *C, the program's memory, copied during a call.* The program's array
+  is its own again when the call returns, so nothing can be freed too
+  early. The copy runs on the program's thread. It takes the program's
+  strides, and only the rectangles it says changed.
+- *D, the program's memory, borrowed until a signal.* Through
+  `VK_EXT_external_memory_host` it costs the submitting thread the same
+  0.014 ms as B. Importing 8 MiB costs 0.47 ms on NVIDIA, wants whole
+  pages, and refuses read-only memory there. Direct3D 12's equal makes
+  "a special-purpose diagnostic heap". A program that frees its array
+  early makes the GPU read freed memory.
 
-What it shows: spawning each time costs 2.2 to 3.3 ms, which is the
-note's 2.2 ms. A fan-out on `Io.Group` costs 15 to 40 µs, 10 to 20 more
-than the pool's 5 to 17; five stages add 0.1 ms at most to a 15 ms
-frame. How rows are shared matters more than what runs them: 20 fixed
-chunks load hyperthread pairs unevenly and a preempted worker stalls the
-stage (p95 1.1 to 6.5 ms), where claiming bands brings the p95 to 0.75
-ms on either. `Group.async` allocates a task from the `Io`'s allocator
-on each call (read from `Io/Threaded.zig`, not measured), 20 a fan-out;
-the pool allocates nothing after it starts.
+Rules out (B): a producer that expects its frame's old contents where a
+backend copies, unless a frame says how old it is. Rules out (C):
+nothing. Rules out (D): safety.
 
-*A, `parallelRows` over a parked pool `zui_app` owns (planned).*
+**2. How long it lives.** Making a ring of 4 in one piece, ms:
 
-```zig
-start.parallelRows(rows, &job, Job.renderRows);   // the producer's thread
-```
+| | RTX, 1920×1080 | RTX, 3840×2160 | UHD, 1920×1080 | UHD, 3840×2160 |
+|---|---|---|---|---|
+| reserving and mapping it, and 4 textures | 2.7 | 9.6 | 2.8 | 11 |
+| the first write to every page | 1.7 | 7.4 | 6.7 | 28 |
 
-Cost: the fastest fan-out, allocation-free; but zui becomes the owner of
-threads that run the application's code, which §14.1 (1) and §15.1's "no
-thread of zui's own" forbid today, so both change. It is a second pool
-beside the program's `Io`: the test's two pools of 20 repeat at program
-scale (up to 38 threads). Its threads and stacks are reserved at the
-first stream or call, never in a frame, which is decision 11's question.
-On the web, where the tour's tasks run on `SteppedIo` (`Made`, *How the
-tour's tasks run in the browser's worker*), a parked pool needs a path
-of its own.
+Another thread's `vkQueueSubmit` is held up meanwhile: its slowest 1%
+took 13 ms while 133 MB were reserved at once, and 0.3 to 0.6 ms with
+pieces of 8 MB. So a ring is reserved a slot at a time, before its
+picture is needed.
 
-*B, `Start.io` and documented `Io.Group` fan-out.* The producer already
-can have the `Io` (grounding); what is written is the paragraph and,
-optionally, a helper over it:
+At rest, the pool of 32 MiB is untouched pages in release builds and
+resident in safe ones (69 MB against 36). What every program pays for is
+staging: three times `staging_bytes`, resident on NVIDIA. Halving the 16
+MiB default freed 24 MiB; the largest frame of a default scene needs 6.8
+MB of it.
 
-```zig
-zui_async.parallelRows(io, rows, &job, Job.renderRows);  // claims 4-row bands on 20 Group tasks
-```
+*The rule.* A stream's memory is taken when it is made, all of it, or
+the call fails. It is freed by the submitting thread at the start of a
+frame, once the stream has ended, no slot is lent, and the GPU has
+passed the last frame that read it. One word for each ring holds how
+many slots are lent and whether it has ended, so `acquire` and the end
+cannot miss each other. Ending a stream, and returning the last slot of
+one that has ended, ask for frames until its memory is gone, so an idle
+UI frees it too. A handle carries its stream's id and gets null once
+that has ended. Modelled on `zui.StreamRing` and stressed: 60,000
+frames, 2,791 streams made and ended at random and 1,778 lost devices,
+the memory unmapped each time: no tear, no leak, no use after free, and
+nothing from ThreadSanitizer. Four wrong versions of it were caught. The
+model's UI never idles, so that part is untried.
 
-Cost: a 25-line helper; 10 to 20 µs a stage over the pool; 20 small
-allocations a stage from the program's allocator, outside zui's memory
-and frames. It holds nothing in zui for decision 11: the program's
-`Io.Threaded` grows its workers when first asked and keeps them. It runs
-on any `Io` (an inline one runs the tasks in turn), and §15.3 already
-fans out the same way.
+**3. What else a producer gets.** From the measurements of 2026-12-23,
+which this file held:
 
-Both replace the test's 90-line pool and its spawning. Rules out (A):
-the web without a path of its own; (B): a guarantee of no allocation.
-Makes harder (A): a program that tunes its own `Io.Threaded`; (B):
-stages under 50 µs. If B is taken, a `fan-out` scenario in `core/bench`
-of the `Group` rows is proposed, so a change of Zig's `Io` shows.
+- *The UI's state* goes through `zui_async.Latest` in the other
+  direction, which works today: a placement reaches its producer through
+  one (`draw/src/producer_link.zig:23`).
+- *Threads* are the program's. A fan-out of 20 tasks on `Io.Group` costs
+  25 to 41 µs, a parked pool 13 to 18, spawning 20 threads 2.3 ms.
+  Claiming bands of rows matters more than either: it brought the
+  slowest 5% of 10 ms of work from 1.1 to 6.5 ms down to 0.8. A pool of
+  zui's would run the application's code on zui's threads, which §14.1
+  and §15.1 forbid, and helpers borrowed from the program's `Io` count
+  against its limit, so the program's own tasks run in line.
+- *Time* is one field, the instant the frame is expected on screen.
+- *A waker,* the one thing missing from the list: called when a hidden
+  stream is shown, its size changes, or a refused `acquire` would
+  succeed.
 
-**4. Pixels.**
+**4. Layouts.** The shader converts planes to color at the price of a
+texture: 3840×2160 in 4:2:0 took 0.17 ms on the RTX either way, and is
+12.4 MB a frame against 33. Half floats double the memory and move 5 ms
+of encoding a frame to zui, and no producer needs them yet.
 
-*A, `format = .scrgb_fp16` for `.cpu` streams (planned; the item first
-wrote `.extended`, but the enum's case is `scrgb_fp16`).* A frame is
-rows of 8 bytes; the renderer encodes and dithers once.
+**What was chosen.**
 
-```zig
-const made = try start.streams.make(.{ .producer = .cpu, .format = .scrgb_fp16, .max_pixel_size = .{ 1920, 1080 } });
-// the producer writes [4]f16 linear texels, alpha straight
-```
-
-Measured on 1920×1080, 200 runs, ms; one thread, then 20 tasks on
-`Io.Group` claiming 8-row bands:
-
-| What | One thread | 20 tasks |
-|---|---|---|
-| a producer's dither today: f32, `std.math.pow` encode, 8×8 ordered | 141.6 | 12.8 |
-| the renderer's: f16, `pow` encode | 213.6 | 15.7 |
-| the renderer's: f16, 64K-entry table, float dither | 7.28 | 0.81 |
-| the renderer's: f16, 64K-entry 8.8 table, integer dither | 5.04 | 0.64 |
-| the producer's new work, f32 to f16 | 1.79 | 1.85 |
-| copying 8.3 MB (rgba8), then 16.6 MB (rgba16f) | 0.36 | 1.21 |
-
-The cost is the transfer function, not the dither: `pow` is about 20 ns
-a channel and a table removes it. A table built from integers or at
-comptime keeps the CPU reference the same on every machine. Moving the
-producer's dither to the renderer puts 5 ms (one thread) or 0.6 ms (20
-tasks) on whichever thread copies each finished frame: a third of a 60
-Hz frame on a render thread. The GPU's dither would be a shader's, not
-timed: no half-float stream texture exists to draw with
-(`renderers/gpu/src/streams.zig:234` makes `rgba8_unorm` only) and
-nothing in zui dithers an output today (`gpu/gl` disables `GL_DITHER`).
-What the GPU path adds on the processor is the copy, 0.85 ms more a
-1080p frame, and 16.6 MB against the 16 MiB `staging_bytes` default,
-which leaves the scene 0.2 MB.
-
-Memory (decision 11): a texel is 8 bytes, so the CPU renderer's pool
-(`texels: [][4]u8`) holds half as many and `copied_texels` in bytes
-doubles: a 1080p ring of 4 is 66 MB for 33. Replaces: the producer's
-encode and dither. Rules out: a renderer without the path (it refuses
-with `Unsupported`, as both do today). Makes harder: a second texture
-format in every stream path and conformance suite.
-
-*B, 8-bit only.* The producer keeps its dither. Cost: nothing new; with
-a table it is 0.64 ms on 20 tasks, 5 ms on one, on the producer's own
-threads. Rules out: nothing today, but one case: on a scRGB surface
-(`OutputFormat.scrgb_fp16`, an HDR window) a half-float stream could
-pass through with no encode and no dither, which 8 bits cannot do.
-
-**5. Time.**
-
-*A, the frame's instant in the placement (planned).* One `Instant`
-field, set in `streamPlacementOf` (`core/src/streams.zig:96`) from
-`params.expectedOnScreen()`, which it already receives.
+1. C and B together, over one ring: `write` for a program that has its
+   pixels, `acquire` and `finish` for one that paints. Not D. B ships
+   only if `bench-compare` confirms its gain.
+2. The stream's memory lives as long as the stream, by the rule above.
+   `copied_texels`, and the CPU renderer's `texels`, go, and
+   `staging_bytes` falls to 8 MiB for the scene's uploads alone: where
+   zui copies a stream's pixels, the staging that takes is the stream's
+   too.
+3. The frame's time and a waker. No kit, and no threads.
+4. Planes and the common video layouts, 8 bits a channel. No half
+   floats.
+5. Only the newest picture is shown, as today. A producer that needs
+   every picture shown in order is no picture stream.
+6. No public type for "a block of memory handed over" yet. A material
+   that reads an application's data would be its second reader, and can
+   share the ring and its rule then.
 
 ```zig
-const placement = producer.placement() orelse continue;
-scene.advanceTo(placement.instant);
+// StreamOptions
+pixels: PixelLayout = .rgba8, // or .bgra8, .planar_rgb8, .nv12, .i420
+producer_waker: ?sources.Waker = null,
+
+// StreamPlacement
+shown_at: Instant,
+
+// StreamFrame.pixels
+/// How many pictures ago the slot was painted, 0 for unknown contents.
+age: u8,
+
+// StreamProducer
+/// False when every slot is held; nothing was taken.
+pub fn write(self: StreamProducer, picture: Picture) bool
+pub fn ended(self: StreamProducer) bool
+
+pub const Picture = struct {
+    size: [2]u32,
+    planes: []const Plane,
+    /// None named: all of it.
+    changed: []const PixelRect = &.{},
+};
+pub const Plane = struct { bytes: []const u8, stride: u32 };
 ```
 
-Cost: 8 bytes in the placement and its `Latest`; no new clock, no new
-host call. The test driver's `drawFn` already takes `now`, so test and
-live producers read the same value, and an agent's `advance`
-(`29-agents:04-time`) moves a producer that reads it. What it is: the
-host's monotonic instant, not the page's `Date.now()`, and the one of
-the frame last shown, a frame behind the producer's own draw; a scene
-that resumes where it was across a run keeps its own wall clock. An idle
-UI draws no frame, so the instant stops with it; a producer's finished
-frame wakes the host, which draws one.
+```zig
+fn simulate(field: *Field, io: std.Io, picture: zui.StreamProducer) void {
+    defer picture.close();
+    while (!picture.ended()) {
+        field.step(io);
+        _ = picture.write(.{ .size = field.size, .planes = &.{
+            .{ .bytes = field.red, .stride = field.size[0] },
+            .{ .bytes = field.green, .stride = field.size[0] },
+            .{ .bytes = field.blue, .stride = field.size[0] },
+        } });
+    }
+}
+```
 
-It replaces each producer's own integration of a clock. Rules out:
-nothing. Makes harder: nothing found; `ProducerLink` already publishes a
-placement every frame.
+**The case against it.** Few programs show pictures from the processor,
+and few of those at 3840×2160. Lending upload memory gives each backend
+a new call and a rule for lost devices, and makes backends differ in
+speed. So the memory's lifetime and `write` stand alone as the first
+slices, with no new demand on a backend, and lending ships only if
+`bench-compare` shows its gain on Vulkan and on Direct3D 12.
 
-*B, the producer's own.* `Io.Clock.Timestamp.now(io, .awake)`, as the
-test does. Cost: none. Rules out: freezing a producer under the agent's
-clock or a recorded frame.
+**What it changes elsewhere,** each with the slice that builds it: the
+planned marks in SPEC.md §1, §16.8 and §16.9; the example in
+`core/src/streams.zig`; `renderers/gpu/README.md` and the live-data
+guide in `plugins/zui/guides/`, which name `copied_texels`.
+`19-present:05-damage` takes `changed` as it is here,
+`19-present:04-loss-and-resize` ends a ring and makes it again under its
+id by the rule above, and `28-embed:03-across-processes` keeps the rule.
 
-**Recommendations.**
+**Plan.** A slice each:
 
-1. *When:* take time (5) and the documented directions of 2 and 3 now,
-   and leave half floats (4) behind decision 7, the one part whose worth
-   depends on it; part from the planned "all after".
-2. *State:* `Latest` in reverse, written between frames and documented,
-   the parameter block left until a producer in another process needs
-   it, because the cell is built and the block changes the renderer
-   contract; as planned, but with no new code.
-3. *Threads:* `Start.io` and a `zui_async.parallelRows` over `Io.Group`
-   claiming bands, because it costs 10 to 20 µs a stage more than a pool
-   of zui's own and keeps §14.1, §15.1 and the web as they are; part
-   from the planned pool.
-4. *Pixels:* 8-bit only for now, because half floats move 5 ms a frame
-   to the renderer, double stream memory and add a texture format, for
-   the part decision 7 makes least needed; reopen with the first HDR
-   producer, as a pass-through on a scRGB surface; part from the plan.
-5. *Time:* the planned instant in the placement, since it costs a field
-   and is what tests, replays and the agent's clock need.
-
-**What the choice changes elsewhere.**
-
-- SPEC.md: §16.9.3 (`StreamPlacement` gains `instant`, and a block if 2
-  is B), §16.9.4 (a paragraph on the producer's kit: `Io`, the cell, the
-  fan-out), §16.9.1 if 4 is A, §19.1 (`Latest` used in reverse; a
-  `parallelRows` row if 3 is B), §14.1 (1) and §15.1 if 3 is A, its §22
-  entry removed.
-- `decisions.md`: a *Made* row for 8 and its *Open* entry removed; it
-  touches *Open* 7 (what remains a stream), *Open* 11 (a pool's threads,
-  the doubled texels and staging) and *Made*'s "How the tour's tasks run
-  in the browser's worker".
-- Roadmap: `17-draw:19-layers-and-shading` (its Grounding names the two
-  pools of the test), `28-embed:08-memory-on-demand` (half-float texels,
-  a pool), `28-embed:03-across-processes` (a block in the shared
-  region), `29-agents:04-time` (a producer reading the clock the agent
-  controls), `28-embed:05-minimap-sample` (a producer to take the kit),
-  and this item's last box: the template has no stream part, so "the
-  template's stream part using it" needs a part filed first.
-- The live-data guide in `plugins/zui/guides/` when the kit is built.
-
-**Plan.** Slice 1, the options with the measurement in (3), then the
-owner's choice. After it: SPEC.md §16.9 and §19.1 written, and the work
-in `28-embed` and `core/zui_async/` as this item's slices or items it
-names.
+1. `shown_at`, `producer_waker` and `ended`; the example no longer
+   spins.
+2. A stream's memory lives as long as the stream, its staging with it;
+   `copied_texels` goes and `staging_bytes` is lowered. An idle UI frees
+   an ended stream's memory too, which the model left untried.
+3. `write`, with strides, `changed` and `age`.
+4. Lent upload memory on Vulkan and Direct3D 12, the edges clamped in
+   the shader; dropped if `bench-compare` does not show the gain.
+5. `.planar_rgb8`, `.nv12` and `.i420`, in every renderer.
+6. Uploads on a queue for copies, where a device has one: a 3840×2160
+   upload beside a frame then costs it 0.2 ms on the RTX instead of 2.7.
+   It needs two textures a stream.
 
 **Done when.**
 
-- [ ] open decision 8 is settled by the owner and recorded under *Made*
-- [ ] SPEC.md says what was chosen, and its §22 entry is gone
-- [ ] what was chosen is built, or filed as items this file names, with
-  the template's stream part using it
+- [x] open decision 8 is settled by the owner and recorded under *Made*
+- [ ] SPEC.md says what was built, with no mark of planned left
+- [ ] a program that makes no stream reserves nothing for one, pinned by
+  a test
+- [ ] two 1920×1080 streams and one 3840×2160 stream are shown at once
+  with no option raised
+- [ ] a stream ended while its producer paints, a handle kept past its
+  stream and a device lost with a slot lent each pass a test under
+  ThreadSanitizer, and memory is back to where it began
+- [ ] `write` draws the same pixels as `acquire` and `finish` in every
+  renderer's conformance suite, whole and by changed rectangles
+- [ ] `bench-compare` shows the submitting thread's gain on Vulkan and
+  on Direct3D 12, or slice 4 is not shipped
+- [ ] a hidden stream's producer uses no processor time
 
-**Waits for** nothing for slice 1; its building, by the planned option,
-waited for open decision 7, made on 2026-12-24
-(`17-draw:19-layers-and-shading`).
+**Waits for** nothing. Slice 4 on Direct3D 12 needs a Windows machine.
 
-**Spec.** §16.9, §19.1, §22.
+**Spec.** §1, §16.8, §16.9, §19.1.
 
-**Status.** Slice 1 is done: the options are written above, measured (a
-fan-out of 20 over 1,000 rows three ways; dithering 1920×1080 half
-floats), with a recommendation for each. Next is the owner's choice,
-then the plan below rewritten to it.
+**Status.** Not started; the choice is made. Next is slice 1.

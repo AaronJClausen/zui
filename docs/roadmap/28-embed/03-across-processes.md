@@ -17,7 +17,8 @@ A small library the producer links opens the handles of
 its own, and the stream reports a producer that went away.
 `Capabilities.adapter` is compared before anything is imported. Where
 the adapters differ, the stream falls back to pixels in shared memory,
-reported.
+reported. A ring's memory is taken and freed by the rule of
+`28-embed:07-cpu-producers`.
 
 **Done when.**
 

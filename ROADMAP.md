@@ -217,7 +217,7 @@ last package has landed.
 | `18-gpu:14-application-shaders` | `SPEC.md`, `gpu/`, `draw/`, `core/zui_testing/`, `plugins/zui/` | `18-gpu:13-slang-shaders` | |
 | `17-draw:23-sampling-materials` | `SPEC.md`, `core/src/`, `draw/`, `gpu/` | `17-draw:21-layers`, `18-gpu:14-application-shaders` | |
 | `17-draw:24-material-quads` | `SPEC.md`, `core/src/`, `draw/`, `gpu/` | `17-draw:22-additive-blending`, `17-draw:23-sampling-materials` | |
-| `28-embed:07-cpu-producers` | `SPEC.md`, `core/zui_async/`, `core/zui_app/`, `renderers/` | | waiting on the owner: the options are measured and written, with a recommendation for each; decision 8 |
+| `28-embed:07-cpu-producers` | `SPEC.md`, `core/src/`, `core/zui_app/`, `draw/`, `gpu/`, `renderers/`, `plugins/zui/` | | |
 | `12-font-system:08-sizes-and-families` | `SPEC.md`, `core/src/`, `text/`, `core/zui_design/` | | waiting on the owner: the options are measured and written, with a recommendation for each; decision 9 |
 | `11-polish:100-brand-over-design` | `SPEC.md`, `core/zui_design/`, `core/zui_widgets/`, `core/src/` | | waiting on the owner: the options are measured and written, with a recommendation for each; decision 10 |
 | `11-polish:80-dropdown-window` | `core/zui_widgets/`, `apps/review/` | `11-polish:79-steady-dropdown-width` | waiting on the owner: the column's motion, the wheel a notch an option and `drum` the default, in the review's `SlidingColumn` previews and a `.window` dropdown |

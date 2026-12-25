@@ -225,6 +225,7 @@ item that raised it.
 | Round parts in a continuous design (`16-defects:95-full-radius-circles`) | chosen by the owner on 2026-12-18, closing open decision 4: a part whose radius reaches half its shorter side is a circle, or a capsule, whatever the design's corner shape, as people expect of a thumb, an avatar or a round button. Not taken: keeping them squircles in a continuous design |
 | The owner's second review of the tour, and three new stages (`16-defects:98-steady-corners` to `16-defects:113-blank-window-at-launch`, `11-polish:105-photos-fill-row` to `11-polish:111-field-selection`, `35-inspector`, `36-selection`, `37-key-bindings`) | the owner's request of 2026-12-23, after using the tour. What it changes of earlier decisions: a scrollbar's track as wide as its thumb, one look for the track, and twice the time before it fades, in place of `11-polish:28-containers-and-navigation`'s values; the settings shown in five groups, presets, color and theme, size, spacing and shape, text and layout, and animation, motion and performance, each need within the group it concerns, in place of the look and the needs on two pages, while the rule of 2026-12-03 stays that no design sets a need and a need wins; System overriding what a slider reports and leaving the slider's own value, disabled, in place of the slider showing the system's; the time columns' look, accepted on 2026-12-18, opened again; and selection and shortcuts in a text field of one line taken ahead of the text contract, out of D-16's hold on `11-polish:06-text-editing`, which keeps multiple lines. The debug overlay opens in a window of its own, planned in the same process, where the statistics viewer is another's, since the inspector reads every element of the frame. Text selection is opted into by an element, never on by default; it, selecting by a dragged rectangle, and key bindings are researched before anything is built |
 | Layers and application shading (`17-draw:19-layers-and-shading`) | settled by the owner on 2026-12-24, closing open decision 7, on the item's measurements and a trial of Slang the same day. **The language** is Slang, for zui's own shaders and an application's, with naga turning its SPIR-V into GLSL ES 3.00 and GLSL 3.30, which Slang does not write; whoever changes a shader installs both, and compiled output may be committed, so a build needs neither. Direct3D 12 takes DXIL from dxc once it passes on Windows. The primitive pipeline is proved on every backend first. This replaces *How each shader language is produced*, above, as its items land. **The CPU reference** stays written by hand in Zig for zui's own shapes, so it shares no mistake with the shaders and depends on no GPU's driver; an application's shader must have a CPU version, generated from its Slang, or written in Zig if that proves unfit. **The tolerance** for a material is 2 levels a channel, so zui keeps no mathematics of its own; noise is marked with its strength and checked in two pictures, one without it held to the tolerance and one with it compared by strength, mean and spread, which keeps the common `sin` trick allowed. **The rest** as the item recommends: one layer mechanism whose scale zui picks; materials that sample what lies beneath and draw above children; `plus_lighter` on every primitive, screen and multiply on layers, overlay as a material; instanced quads of a material; and `Shadow.blur` made CSS's Gaussian, clipped to outside its element. Not taken: an expression language in Zig, whose SPIR-V writer was its risk; naga alone from WGSL; a source for each language; Slang on Linux as the reference; general meshes; and WebGL 1 as a last fallback behind WebGL 2, which has about 97% of page views |
+| Pictures a program computes itself (`28-embed:07-cpu-producers`) | settled by the owner on 2026-12-25, closing open decision 8, and open decision 11 as far as streams go, on the item's measurements. The question had been which parts of a kit a producer is given; it became who owns a block of memory, and for how long, when two loops run at different rates. **Handing over:** `write` copies the program's own arrays, planes among them, during the call and on the program's thread; `acquire` and `finish` paint straight into cached upload memory the GPU reads, on Vulkan and Direct3D 12, and ship so only if `bench-compare` confirms the gain, zui copying as today elsewhere. **Memory:** each stream owns its own, taken at once when it is made or the call fails, and freed by the thread that submits, at the start of a frame, once the stream has ended, no slot is lent and the GPU has passed the last frame that read it; `copied_texels` goes, and `staging_bytes` falls from 16 to 8 MiB for the scene alone. **What else:** the frame's time and a waker for the producer; 8 bits a channel, with planar and video layouts; only the newest picture shown. Not taken: borrowing the program's memory until a signal, which is no faster and makes the GPU read freed memory when a program frees early; threads, a pool or an `Io` from zui; and half floats |
 
 ## Open
 
@@ -250,15 +251,6 @@ number is never reused. Each is planned with its first option. SPEC.md
   node. `23-accessibility:01-semantics` takes the planned option unless
   a screen reader's checks need the other.
 
-- **8. A producer's kit for CPU streams** (`28-embed:07-cpu-producers`,
-  SPEC.md §22). Planned: after decision 7, now made, scoped to what a
-  CPU producer still needs then: a `zui_async` cell from the frame to a
-  worker, an `std.Io` and a parked pool's `parallelRows` given by
-  `zui_app`, half-float `.cpu` pixels dithered once by the renderer, and
-  the frame's instant in the placement. The other options: now, and each
-  part left to the application. Nothing is built until the owner
-  chooses.
-
 - **9. What a text size means, and families**
   (`12-font-system:08-sizes-and-families`, SPEC.md §22). Planned: a size
   is the em, as in CSS and every platform, the type scale re-derived so
@@ -279,15 +271,16 @@ number is never reused. Each is planned with its first option. SPEC.md
 
 - **11. Memory reserved when it is first needed**
   (`28-embed:08-memory-on-demand`, SPEC.md §22). Raised by the owner on
-  2026-12-19 over `16-defects:97-window-sized-streams`'s 32 MiB held
-  from `init` by every application: whether pools an application may
-  never use (streams, staging, atlases) stay fixed at `init` by
-  defaults, are declared at comptime with nothing by default, are
-  reserved once at first use and never grown, are sized from the
-  display, or come from memory the application hands over. A frame
-  allocates nothing under every option. Today's defaults stay until the
-  owner chooses; the item's first slice lays out the options with their
-  measurements.
+  2026-12-19 over the memory every application held for streams it might
+  never show. Streams were settled with decision 8 on 2026-12-25: each
+  owns its memory. What is left is every other pool an application may
+  never use (the scene's staging, atlases, image tables, the hosts' and
+  modules' buffers): whether they stay fixed at `init` by defaults, are
+  declared at comptime with nothing by default, are reserved once at
+  first use and never grown, are sized from the display, or come from
+  memory the application hands over. A frame allocates nothing under
+  every option. Today's defaults stay until the owner chooses; the
+  item's first slice lays out the options with their measurements.
 
 - **12. One corner system** (`11-polish:101-corner-system`, SPEC.md
   §22). Raised by the owner on 2026-12-21, on reviewing the chamfer's

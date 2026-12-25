@@ -54,7 +54,9 @@ packages.
 4. **Memory fixed at compile time.** All of zui's memory is one
    reservation whose size is a comptime constant. A frame allocates
    nothing, and exceeding a limit is defined, reported behavior, never
-   corruption.
+   corruption. *(Planned: `28-embed:07-cpu-producers`)* The pixels of a
+   content stream are apart: taken at once when an application makes the
+   stream, and freed after it ends (§16.9.4).
 5. **Linear time, data-oriented.** Every pass is O(n) in elements and
    text wrapping O(n) in bytes. Elements live in structure-of-arrays in
    declaration order, and no pass recurses.
@@ -5709,6 +5711,14 @@ what lies beneath it and draw above its element's children, and many
 quads of one material are one instanced draw. Any primitive may add its
 light, `plus_lighter`, without ending a batch.
 
+**Lent upload memory** *(planned: `28-embed:07-cpu-producers`)*. A
+backend that has it, Vulkan and Direct3D 12, makes a buffer the CPU
+writes and the GPU reads, host-visible, coherent and cached, which stays
+mapped until it is destroyed, and copies a texture from it in a pass; a
+fence says when the GPU has read it. OpenGL and WebGL 2 have none, and
+take pixels through `zuiWriteTexture`. It ships only if it is measured
+faster on both.
+
 **Content drawn elsewhere** (§16.9). OpenGL, OpenGL ES, Vulkan, Direct3D
 12 and the recording backend share `.within_device`, and only where
 `StartOptions.sharing` asks: a start that does not makes no queue,
@@ -5876,6 +5886,9 @@ const minimap = try renderer.zuiMakeStream(.{ .producer = .gpu, .max_pixel_size 
   `error.TooManyStreams`; a `max_pixel_size` past what its device makes,
   `error.TooLarge`; a ring under 2 or over 16, `error.RingOutOfRange`; a
   producer this renderer has no path for, `error.Unsupported`.
+  *(Planned: `28-embed:07-cpu-producers`)* A stream of pixels takes its
+  own memory when it is made, all of it or `error.OutOfMemory`, and a
+  program that makes none holds none (§16.9.4).
 - **The handle says what the element may be.** `StreamHandle.layer` is
   the layer asked for, or `.none` when this stream cannot be one here:
   the renderer has no `.layer` path, a layer below was asked of a stream
@@ -6063,6 +6076,53 @@ pub const OsHandle = union(enum) { fd: i32, windows: usize };   // a file descri
 - **A producer on the CPU** writes pixels, which the renderer copies
   into a texture when it next draws, once for each finished frame.
 
+- **Pictures a program computes itself** *(planned:
+  `28-embed:07-cpu-producers`)*. A program that already has its pixels
+  hands them over with `write`, and one that paints uses `acquire` and
+  `finish`, both over the stream's one ring:
+
+  ```zig
+  // StreamOptions
+  pixels: PixelLayout = .rgba8,           // or .bgra8, .planar_rgb8, .nv12, .i420: 8 bits a channel
+  producer_waker: ?Waker = null,          // wakes the producer: shown again, a new size, or a refused frame now free
+  // StreamPlacement
+  shown_at: Instant,                      // when the frame is expected on screen
+  // StreamFrame.pixels
+  age: u8,                                // how many pictures ago the slot was painted, 0 for unknown contents
+  // StreamProducer
+  pub fn write(self: StreamProducer, picture: Picture) bool   // false when every slot is held: nothing was taken
+  pub fn ended(self: StreamProducer) bool
+
+  pub const Picture = struct {
+      size: [2]u32,
+      planes: []const Plane,
+      changed: []const PixelRect = &.{},  // none named: all of it
+  };
+  pub const Plane = struct { bytes: []const u8, stride: u32 };
+  ```
+
+  - **`write` copies during the call,** on the program's thread, so the
+    program's arrays are its own again when it returns. zui never keeps
+    a pointer to a program's memory.
+  - **`acquire` lends memory the GPU reads itself** where the backend
+    has it, cached, on Vulkan and Direct3D 12, so the thread that
+    submits copies nothing; a slot is free again when the GPU's fence
+    has passed the last frame that read it. Elsewhere zui copies the
+    pixels as it does today.
+  - **A stream's memory lives as long as the stream.** It is taken when
+    the stream is made, with the staging its copies need, or the call
+    fails. It is freed by the thread that submits, at the start of a
+    frame, once the stream has ended, no slot is lent and the GPU has
+    passed the last frame that read it. Ending a stream asks for frames
+    until then, so an idle UI frees it too. A handle kept past its
+    stream gets null and `ended`.
+  - **The threads are the program's.** zui gives a producer the frame's
+    time and a waker, and neither threads nor an `Io`. State reaches it
+    from the UI through a `zui_async.Latest` in the other direction
+    (§19.1).
+  - **Only the newest picture is shown.** Pictures that must each be
+    shown, in order, are no picture stream.
+
 - **A producer in another process** is handed the stream by the
   application: `zuiExportStream` gives the handles of its ring, its
   fence and a shared region holding the ring's state and the newest
@@ -6213,7 +6273,10 @@ the frame that shows it is submitted.
   finished frame of each stream that copies; a stream whose frame could
   never fit beside a scene's own uploads is `error.TooLarge` when made;
   a copy that does not fit leaves the element on its last frame and is
-  counted, never drawn in part.
+  counted, never drawn in part. *(Planned: `28-embed:07-cpu-producers`)*
+  `staging_bytes` bounds the scene's uploads alone, a stream bringing
+  its own memory, and a backend with upload memory the CPU reads fast
+  lends it to the stream (§16.8).
 - `layer`: a swapchain for a surface whose `child` is set (§16.4): a
   swapchain for composition on Direct3D, bound to the visual the host
   made; a Wayland subsurface's `wl_surface` on Vulkan and EGL; a
@@ -8350,7 +8413,9 @@ rides on, so an application that replaces it knows what to implement.
   a fresh bit). A publish exchanges the producer's back buffer with the
   middle one; a swap exchanges front and middle if fresh. The view reads
   the front buffer in place. Two publishes between swaps lose the first,
-  so `Latest` holds plain data or handles the producer keeps alive.
+  so `Latest` holds plain data or handles the producer keeps alive. It
+  works in the other direction too: the UI publishes what a worker
+  swaps, as a stream's placement reaches its producer (§16.9.4).
 - **`Stream`** is a bounded ring with a sequence per slot, its capacity
   a power of two. Many producers claim with a compare-and-swap on the
   head; one producer compiles to a plain store. A swap first releases
@@ -14407,62 +14472,57 @@ settled, and its outcome is recorded in `docs/roadmap/decisions.md`.
    feature on, and is taken by `23-accessibility:01-semantics` if a
    screen reader's checks need it (`docs/roadmap/decisions.md`, *Open*).
 
-3. **A producer's kit for CPU streams.** Whether §16.9 gives a `.cpu`
-   producer the UI's state, an `std.Io` and a pool, half-float pixels
-   and the frame's instant. Settled by `28-embed:07-cpu-producers`
-   (`docs/roadmap/decisions.md`, *Open*).
-
-4. **What a text size means, and families.** Whether `TextStyle.size`
+3. **What a text size means, and families.** Whether `TextStyle.size`
    (§9.1) is the em rather than ascent − descent, and whether a font id
    names a family of weights and styles with fallbacks (§9.4, §18.6).
    Settled by `12-font-system:08-sizes-and-families`
    (`docs/roadmap/decisions.md`, *Open*).
 
-5. **An application's brand over a design.** How an application restyles
+4. **An application's brand over a design.** How an application restyles
    components, moves a color at run time, sizes raw text and keeps text
    a designer approved below the audit's target, by one route the audit
    sees (§18.2 to §18.4, §18.8). Settled by
    `11-polish:100-brand-over-design` (`docs/roadmap/decisions.md`,
    *Open*).
 
-6. **Memory reserved when it is first needed.** Whether §2's single
-   reservation fixed at compile time, and §16.9's streams reserved when
-   the renderer starts, become pools declared at comptime with nothing
-   by default, or reserved once at first use and never grown, so an
-   application that shows no stream holds no stream memory; a frame
+5. **Memory reserved when it is first needed.** Whether §1's single
+   reservation fixed at compile time, and the renderers' and hosts'
+   atlases, tables, staging and buffers, become pools declared at
+   comptime with nothing by default, or reserved once at first use and
+   never grown. A content stream's memory is settled (§16.9.4); a frame
    allocates nothing either way. Settled by
    `28-embed:08-memory-on-demand` (`docs/roadmap/decisions.md`, *Open*).
 
-7. **One corner system.** Whether §18.7's shapes and rules become one
+6. **One corner system.** Whether §18.7's shapes and rules become one
    system in one place: any corner shape, zui's beside an application's
    own; no corner shapes paying nothing; and one rule set for size,
    nesting and fit. The rules this section states for nesting, a full
    radius and a chamfer's cut are the interim until it is settled by
    `11-polish:101-corner-system` (`docs/roadmap/decisions.md`, *Open*).
 
-8. **What the inspector knows beyond the frame.** Whether §19.7 gives
+7. **What the inspector knows beyond the frame.** Whether §19.7 gives
    the source line that declared an element, and the application's log,
    output and errors. Settled by `35-inspector:07-source-locations` and
    `35-inspector:08-stream-capture` (`docs/roadmap/decisions.md`,
    *Open*).
 
-9. **What a window shows before its first frame.** Whether §16.3's
+8. **What a window shows before its first frame.** Whether §16.3's
    window is shown with its first present, painted in the page's color,
    or opened on a frame of its own. Settled by
    `16-defects:113-blank-window-at-launch` (`docs/roadmap/decisions.md`,
    *Open*).
 
-10. **What a color adjustment changes.** Whether §18.4's adjustment
-    moves every resolved color, a user's chosen ones among them, or the
-    status roles alone. Settled by `11-polish:110-adjust-every-color`
-    (`docs/roadmap/decisions.md`, *Open*).
+9. **What a color adjustment changes.** Whether §18.4's adjustment moves
+   every resolved color, a user's chosen ones among them, or the status
+   roles alone. Settled by `11-polish:110-adjust-every-color`
+   (`docs/roadmap/decisions.md`, *Open*).
 
-11. **Text selected outside a field.** What opts in, how far a selection
+10. **Text selected outside a field.** What opts in, how far a selection
     runs, what is copied, and what the frame must answer about its lines
     (§9.4, §11.4). Settled by `36-selection:01-text-selection`
     (`docs/roadmap/decisions.md`, *Open*).
 
-12. **Key bindings.** Actions, the contexts they hold in, which wins,
+11. **Key bindings.** Actions, the contexts they hold in, which wins,
     and whether the widgets' own keys (§11.3, §19.2) are bindings.
     Settled by `37-key-bindings:01-design` (`docs/roadmap/decisions.md`,
     *Open*).

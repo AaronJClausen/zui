@@ -29,15 +29,17 @@ A lost device, a lost surface and a resize are ordinary events.
 on every host and not only a pushed one. A resize shows no frame of the
 wrong size: the host and the swapchain agree on the size a frame was
 drawn for. A lost device loses every content stream's ring: the renderer
-makes each again under its id once the device is back, its producer's
-`acquire` returning null meanwhile, and a producer in another process is
-sent its stream's handles again; a child surface the host loses leaves
-its stream on its textures until the host places one again (SPEC.md
-§16.9). A lost device the program made is never made again by zui:
-`zui_app` stops the backend and asks the program for another through
-`zuiDevice` (SPEC.md §16.10.9), so the path that restores zui's own
-device restores from a device it is handed as well; that path is built
-here, and the adopted case is `31-compute:08-adopted-loss`'s.
+ends each by the rule of `28-embed:07-cpu-producers`, a slot still lent
+keeping its memory, and makes it again under its id once the device is
+back, its producer's `acquire` returning null meanwhile, and a producer
+in another process is sent its stream's handles again; a child surface
+the host loses leaves its stream on its textures until the host places
+one again (SPEC.md §16.9). A lost device the program made is never made
+again by zui: `zui_app` stops the backend and asks the program for
+another through `zuiDevice` (SPEC.md §16.10.9), so the path that
+restores zui's own device restores from a device it is handed as well;
+that path is built here, and the adopted case is
+`31-compute:08-adopted-loss`'s.
 
 **Done when.**
 
