@@ -7774,7 +7774,9 @@ pub const SpacingTable = struct {
   a role's size in a family at a weight and slant, never a font or a raw
   size, so changing a family's files changes every text of that purpose,
   and a call the new files cannot serve does not compile. Where the user
-  chose another typeface, a weight it lacks takes the nearest it has.
+  chose another typeface, a weight it lacks takes the nearest it has. A
+  size outside the scale is a text style the design names, such as a
+  badge's, scaled with the user's text as a role is.
 
 - **Italics for emphasis.** `Tokens.italic_text_styles` gives each role
   its style in the italic of its font: `italic` for a role in the
@@ -14505,11 +14507,9 @@ settled, and its outcome is recorded in `docs/roadmap/decisions.md`.
    screen reader's checks need it (`docs/roadmap/decisions.md`, *Open*).
 
 3. **An application's brand over a design.** How an application restyles
-   components, moves a color at run time, sizes raw text and keeps text
-   a designer approved below the audit's target, by one route the audit
-   sees (§18.2 to §18.4, §18.8). Settled by
-   `11-polish:100-brand-over-design` (`docs/roadmap/decisions.md`,
-   *Open*).
+   components and moves a color at run time, by one route the audit sees
+   (§18.2 to §18.4, §18.8). Settled by `11-polish:100-brand-over-design`
+   (`docs/roadmap/decisions.md`, *Open*).
 
 4. **Memory reserved when it is first needed.** Whether §1's single
    reservation fixed at compile time, and the renderers' and hosts'
@@ -14552,3 +14552,10 @@ settled, and its outcome is recorded in `docs/roadmap/decisions.md`.
     and whether the widgets' own keys (§11.3, §19.2) are bindings.
     Settled by `37-key-bindings:01-design` (`docs/roadmap/decisions.md`,
     *Open*).
+
+11. **How contrast is kept.** Which of §18.4's targets hold for zui's
+    own designs, for an application's colors and for the user's setting;
+    what is refused, reported or repaired, and when; and whether a
+    user's setting reaches every color drawn, `.unchecked` and raw ones
+    among them. Settled by `11-polish:114-contrast-balance`
+    (`docs/roadmap/decisions.md`, *Open*).

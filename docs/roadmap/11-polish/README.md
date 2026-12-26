@@ -27,7 +27,7 @@ and each is given its Grounding, Plan and Done when as it is taken.
 | `11-polish:92-interactive-maps` A map that pans, zooms and is chosen from | not started; waits on `11-polish:91-static-maps` |
 | `11-polish:96-icon-font-everywhere` Every app draws its icons | built; waiting on the owner's look |
 | `11-polish:97-hit-area-apart` A control's hit area grows without its look | waiting on the owner: built, `counts` within 2%, `bench-compare` measured (`init` 1.2% slower, kept); a look at the tour with a coarse pointer |
-| `11-polish:100-brand-over-design` An application's brand over a design | waiting on the owner: open decision 10, its options measured |
+| `11-polish:100-brand-over-design` An application's brand over a design | waiting on the owner: open decision 10, its options measured; raw sizes settled, contrast moved to `11-polish:114-contrast-balance` |
 | `11-polish:101-corner-system` One corner system, any shape | not started; open decision 12, its discovery planned outside this repository |
 | `11-polish:104-tour-window-material` The system's material behind the whole tour | waiting on the owner's look |
 | `11-polish:105-photos-fill-row` Photos grow to fill their row | not started; waits on `16-defects:106-photo-tile-corners` |
@@ -39,6 +39,7 @@ and each is given its Grounding, Plan and Done when as it is taken.
 | `11-polish:111-field-selection` Selecting and editing in a text field | not started; waits on `16-defects:110-steady-field-text` |
 | `11-polish:112-padded-text` A label centered by its ink costs no element of its own | not started |
 | `11-polish:113-compact-terminal-text` Body text takes one row in a terminal | not started |
+| `11-polish:114-contrast-balance` Contrast that serves the user and frees the designer | not started; open decision 18, its research first |
 
 ### The design system
 

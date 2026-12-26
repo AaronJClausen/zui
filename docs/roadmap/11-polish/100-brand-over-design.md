@@ -4,6 +4,12 @@ An application that has a brand of its own (a page's exact fields, an
 accent the user moves, muted text a designer approved) gets it from the
 design system, by one route, and the audit still sees it.
 
+**What is settled,** by the owner on 2026-12-26: question 3, raw sizes,
+by a way the options below do not have (*The choice on raw sizes*,
+below); and question 4, brand text below the target, leaves this item
+for `11-polish:114-contrast-balance` (open decision 18), which rethinks
+how contrast is enforced at all. Questions 1 and 2 remain.
+
 **How to take it.** This item settles open decision 10 in
 `docs/roadmap/decisions.md` with the owner, then builds what was chosen.
 Its first slice needs no decision: read what is cited here, measure what
@@ -259,7 +265,17 @@ returns none. Either way the label fails the audit, so it is question
 - *Only the guides change.* It costs nothing, and leaves the next agent
   to multiply by hand.
 
-**4. Brand text below Lc 75.** The sign-in, rebuilt at this commit and
+*The choice on raw sizes.* A size outside the scale is named once in the
+design file, as a text style of the application's own beside the roles,
+with its size, family, weight and slant, and a screen asks for it as it
+asks for a role: `kit.text(.badge)`. It is scaled by §18.6's curve, so
+it follows the user's text size. Neither `textAt` in a screen nor
+scaling in the core is taken: open decision 9 had by then ruled raw
+sizes out of screens (`12-font-system:11-fonts-by-purpose`, which builds
+this and its check). It was not prototyped.
+
+**4. Brand text below Lc 75.** *(Now `11-polish:114-contrast-balance`'s;
+the measurements stay here.)* The sign-in, rebuilt at this commit and
 audited by `zui_design.audit` in its ten views, and focused and with a
 message in the first: 228 `text_contrast` findings and no others. Every
 normal-contrast view fails; the two high-contrast ones have one each.
@@ -308,12 +324,10 @@ the page is Lc 49.6 to 56.9. On `#090a0d`, Lc 75 needs `#cacbd4`, Lc 60
 2. **Resolve the whole,** parting from the plan: it fits 144 Hz some 24
    times over, works today, and the family path buys 0.2 ms for a second
    path to keep equal. Pin the accent where the fill must be exact.
-3. **Raw stays raw, with `textAt` and the check,** parting from the
-   plan: scaling in the core doubles role text unless marked, misses the
-   scale chosen in the application, and costs every text.
-4. **`.unchecked`, as planned, made true first,** and yielding to the
-   solved color as contrast rises, since no tier clears the page's
-   colors.
+3. Settled: named in the design file (*The choice on raw sizes*).
+4. Moved to `11-polish:114-contrast-balance`. Until it is settled,
+   `.unchecked` is the way, once `16-defects:114-unchecked-in-audit`
+   makes it true.
 
 **What the choice changes elsewhere,** if as recommended:
 
@@ -354,4 +368,6 @@ changes.
 **Spec.** §9.1, §18.2, §18.3, §18.4, §18.6, §18.8, §22.
 
 **Status.** Slice 1 is done: the options are measured and written above.
-Next, the owner chooses (open decision 10).
+Raw sizes were settled on 2026-12-26 and contrast moved to
+`11-polish:114-contrast-balance`. Next, the owner chooses the route and
+how a color moves (open decision 10).

@@ -15,6 +15,11 @@ from the template does it the same way.
 - **The size is a role too.** Faces look larger or smaller at one
   number, and zui sizes each to the design's x-height (SPEC.md §18.6),
   so a screen that asks for a family never gives a size.
+- **A size outside the scale is named in the design file,** as a text
+  style of the application's own, such as `badge`, with its size,
+  family, weight and slant, and asked for as a role is. It follows the
+  user's text size as a role does (settled the same day, from open
+  decision 10).
 - **A typeface the user chose takes the nearest weight.** The compiler
   checks the application's own families alone: checking every typeface
   offered would let Comic Neue, which has 400 and 700, forbid 500 and
@@ -42,6 +47,9 @@ ui.text("Overdue", kit.text(.body));
 
 // The size of body text, in the mono family, at 500, slanted.
 ui.text("0x3FA2", kit.textIn(.body, .mono, 500, .italic));
+
+// A style the design file names, at a size outside the scale.
+ui.text("ENERGIZED", kit.text(.badge));
 ```
 
 A swap was tried on 2026-12-26 on a prototype outside the repository:
@@ -60,16 +68,20 @@ stopped at each call that asked for one.
 2. The template: the declaration in `src/design.zig` with the three
    families, and `text` and `textIn` in its kit. Every new application
    gets both.
-3. A check in the application's own `zig build test`, which fails a
+3. An application's own text styles, declared in the design file: how
+   they are named beside `TypeRole` is settled with SPEC.md, a name
+   already a role's being a compile error, and each is scaled by §18.6's
+   curve at the power of the role nearest its size.
+4. A check in the application's own `zig build test`, which fails a
    screen that sets a font or a raw size itself and says to use
    `kit.text` or `kit.textIn`. What it reads, the source or the frame's
    commands, is settled by trying both; a component that draws itself
    through roles passes.
-4. One rule in `scaffold/app/agents.md` and the guides: `kit.text`;
+5. One rule in `scaffold/app/agents.md` and the guides: `kit.text`;
    `kit.textIn` only when a text needs it; a font changed only in
    `src/design.zig`. `plugins/zui/guides/design.md` shows a swap from
    beginning to end.
-5. The tour, the samples and `docs/feature-tour.md` do the same.
+6. The tour, the samples and `docs/feature-tour.md` do the same.
 
 **Done when.**
 
@@ -78,6 +90,8 @@ stopped at each call that asked for one.
 - [ ] an application from `zig build new` has the three families, and
   its tests fail on a font or a raw size set in a screen, saying what to
   use instead
+- [ ] a text style of an application's own doubles with body text at a
+  text scale of 2, in a test
 - [ ] no screen of the tour, the samples or the template names a font or
   a raw size
 - [ ] the guides show the declaration, a call and a swap, from the
