@@ -139,4 +139,7 @@ slices it then.
 | `12-font-system:04-shaping` Shaping | not started |
 | `12-font-system:05-bidirectional-and-complex` Bidirectional and complex scripts | not started |
 | `12-font-system:06-system-font-fallback` Fallback and the system's fonts | not started |
-| `12-font-system:08-sizes-and-families` What a text size means, and families | waiting on the owner: open decision 9, its options measured |
+| `12-font-system:08-sizes-and-families` A text size is the em | not started: decision 9 made on 2026-12-26 |
+| `12-font-system:10-font-families` Families, checked by the compiler | not started; waits on `12-font-system:08-sizes-and-families` |
+| `12-font-system:11-fonts-by-purpose` Fonts named by what they are for | not started; waits on `12-font-system:10-font-families` |
+| `12-font-system:12-missing-glyph-check` Characters no font has, found by the compiler | not started: a question, its cost to be measured; waits on `12-font-system:10-font-families` |

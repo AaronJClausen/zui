@@ -218,7 +218,10 @@ last package has landed.
 | `17-draw:23-sampling-materials` | `SPEC.md`, `core/src/`, `draw/`, `gpu/` | `17-draw:21-layers`, `18-gpu:14-application-shaders` | |
 | `17-draw:24-material-quads` | `SPEC.md`, `core/src/`, `draw/`, `gpu/` | `17-draw:22-additive-blending`, `17-draw:23-sampling-materials` | |
 | `28-embed:07-cpu-producers` | `SPEC.md`, `core/src/`, `core/zui_app/`, `draw/`, `gpu/`, `renderers/`, `plugins/zui/` | | |
-| `12-font-system:08-sizes-and-families` | `SPEC.md`, `core/src/`, `text/`, `core/zui_design/` | | waiting on the owner: the options are measured and written, with a recommendation for each; decision 9 |
+| `12-font-system:08-sizes-and-families` | `core/src/`, `text/`, `core/zui_design/`, `themes/`, `hosts/native/`, `apps/`, `docs/` | | |
+| `12-font-system:10-font-families` | `SPEC.md`, `text/`, `core/zui_app/`, `core/tests/` | `12-font-system:08-sizes-and-families` | |
+| `12-font-system:11-fonts-by-purpose` | `SPEC.md`, `core/src/`, `core/zui_design/`, `examples/`, `scaffold/`, `plugins/zui/`, `apps/tour/` | `12-font-system:10-font-families` | |
+| `12-font-system:12-missing-glyph-check` | `text/`, `examples/template/` | `12-font-system:10-font-families` | |
 | `11-polish:100-brand-over-design` | `SPEC.md`, `core/zui_design/`, `core/zui_widgets/`, `core/src/` | | waiting on the owner: the options are measured and written, with a recommendation for each; decision 10 |
 | `11-polish:80-dropdown-window` | `core/zui_widgets/`, `apps/review/` | `11-polish:79-steady-dropdown-width` | waiting on the owner: the column's motion, the wheel a notch an option and `drum` the default, in the review's `SlidingColumn` previews and a `.window` dropdown |
 | `11-polish:83-date-range-shapes` | `core/zui_widgets_data/`, `core/zui_widgets/` | `16-defects:85-steady-snapping` | waiting on the owner: the defaults (a band of 0.8 of a day, a short fade across rows, plain ends, no border), the short fade and the hover (any day's hover inside the range, dimming the end a click moves) in the review |
@@ -292,7 +295,7 @@ last package has landed.
 | `12-font-system:03-runs-and-atlas` | `core/src/`, `text/`, `draw/` | `12-font-system:01-contract`, `12-font-system:02-own-face`, `17-draw:05-renderers-on-draw` | |
 | `12-font-system:04-shaping` | `text/` | `12-font-system:03-runs-and-atlas` | |
 | `12-font-system:05-bidirectional-and-complex` | `text/` | `12-font-system:04-shaping` | |
-| `12-font-system:06-system-font-fallback` | `text/`, `hosts/` | `12-font-system:03-runs-and-atlas` | |
+| `12-font-system:06-system-font-fallback` | `text/`, `hosts/` | `12-font-system:03-runs-and-atlas`, `12-font-system:10-font-families` | |
 | `27-locale:05-every-script` | `apps/tour/`, `core/zui_locale/` | `27-locale:04-pseudo-locale`, `12-font-system:05-bidirectional-and-complex`, `12-font-system:06-system-font-fallback` | |
 | `11-polish:06-text-editing` | `core/src/`, `core/zui_widgets/`, `hosts/` | `11-polish:111-field-selection`, `12-font-system:03-runs-and-atlas` | waiting on `12-font-system:03-runs-and-atlas` |
 | `11-polish:31-rich-text-reordering` | `core/zui_widgets/` | `11-polish:28-containers-and-navigation`, `11-polish:06-text-editing`, `12-font-system:03-runs-and-atlas` | waiting on `12-font-system:03-runs-and-atlas`, `11-polish:06-text-editing` |

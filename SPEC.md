@@ -1889,7 +1889,7 @@ roughly 10k elements shows a win (§20).
 ```zig
 pub const TextStyle = struct {
     font: config.FontId = 0,
-    size: f32 = 16,                       // layout units, not points
+    size: f32 = 16,                       // layout units, not points; planned, the em (§9.4)
     letter_spacing: f32 = 0,              // layout units added after each glyph
     line_height: f32 = 0,                 // 0: the font's own
     color: config.Color = .black,
@@ -2064,6 +2064,28 @@ neighbours, so `AV` may measure less than `A` and `V`. A contract with
 letter spacing counts the spacing after every glyph, including the last.
 Kerning across a break opportunity is the one effect this cannot
 express, and is usually negligible there.
+
+**A size is the em** *(planned: `12-font-system:08-sizes-and-families`;
+until then a font is scaled so that its ascent − descent is the size)*.
+`size` is what CSS's `font-size` is: the em of the face, in layout
+units, so a size taken from a page, a design file or a system's setting
+is drawn as it was there, and a glyph from another face has the em of
+its neighbours. `FontMetrics` carries `units_per_em`. A line with no
+`line_height` is the face's own ascent and descent tall, which is
+usually more than `size`.
+
+**Families** *(planned: `12-font-system:10-font-families`)*. An
+application declares each family once, by its files, and asks for a face
+by a weight, a number from 100 to 900, and a slant. The answer is a
+`FontId`, so the text contract, a style and a command know nothing of
+families. Each file's weight and slant are read from the file at
+comptime, and a face the family lacks is a compile error that says what
+it has and which file declares it. A family whose files arrive at run
+time declares its weights, which the compiler checks calls against, and
+fails as it is loaded if a file for one is missing. A system's font, or
+a typeface the user chose (§18.6), takes the nearest weight by CSS's
+rule, reported in `Diagnostics`; zui does this itself, and an
+application has no call for it.
 
 **Where a font underlines and strikes** is a fact of the face, which the
 renderer asks of its fonts as it asks for their coverage, and not of the
@@ -7743,6 +7765,16 @@ pub const SpacingTable = struct {
   0, `title` 1, `headline` 2, `display` 4. `label_strong`, `body_strong`
   and the headings from `title` up are in the strong font; `code` and
   `numeric` are body in monospace and tabular figures.
+
+- **Families by purpose** *(planned:
+  `12-font-system:11-fonts-by-purpose`)*. A design names its families by
+  what they are for: `body`, `heading` and `mono`, in place of the
+  regular, strong and monospace fonts, each with the weight of its
+  strong text, beside any an application adds. A screen names a role, or
+  a role's size in a family at a weight and slant, never a font or a raw
+  size, so changing a family's files changes every text of that purpose,
+  and a call the new files cannot serve does not compile. Where the user
+  chose another typeface, a weight it lacks takes the nearest it has.
 
 - **Italics for emphasis.** `Tokens.italic_text_styles` gives each role
   its style in the italic of its font: `italic` for a role in the
@@ -14472,20 +14504,14 @@ settled, and its outcome is recorded in `docs/roadmap/decisions.md`.
    feature on, and is taken by `23-accessibility:01-semantics` if a
    screen reader's checks need it (`docs/roadmap/decisions.md`, *Open*).
 
-3. **What a text size means, and families.** Whether `TextStyle.size`
-   (§9.1) is the em rather than ascent − descent, and whether a font id
-   names a family of weights and styles with fallbacks (§9.4, §18.6).
-   Settled by `12-font-system:08-sizes-and-families`
-   (`docs/roadmap/decisions.md`, *Open*).
-
-4. **An application's brand over a design.** How an application restyles
+3. **An application's brand over a design.** How an application restyles
    components, moves a color at run time, sizes raw text and keeps text
    a designer approved below the audit's target, by one route the audit
    sees (§18.2 to §18.4, §18.8). Settled by
    `11-polish:100-brand-over-design` (`docs/roadmap/decisions.md`,
    *Open*).
 
-5. **Memory reserved when it is first needed.** Whether §1's single
+4. **Memory reserved when it is first needed.** Whether §1's single
    reservation fixed at compile time, and the renderers' and hosts'
    atlases, tables, staging and buffers, become pools declared at
    comptime with nothing by default, or reserved once at first use and
@@ -14493,36 +14519,36 @@ settled, and its outcome is recorded in `docs/roadmap/decisions.md`.
    allocates nothing either way. Settled by
    `28-embed:08-memory-on-demand` (`docs/roadmap/decisions.md`, *Open*).
 
-6. **One corner system.** Whether §18.7's shapes and rules become one
+5. **One corner system.** Whether §18.7's shapes and rules become one
    system in one place: any corner shape, zui's beside an application's
    own; no corner shapes paying nothing; and one rule set for size,
    nesting and fit. The rules this section states for nesting, a full
    radius and a chamfer's cut are the interim until it is settled by
    `11-polish:101-corner-system` (`docs/roadmap/decisions.md`, *Open*).
 
-7. **What the inspector knows beyond the frame.** Whether §19.7 gives
+6. **What the inspector knows beyond the frame.** Whether §19.7 gives
    the source line that declared an element, and the application's log,
    output and errors. Settled by `35-inspector:07-source-locations` and
    `35-inspector:08-stream-capture` (`docs/roadmap/decisions.md`,
    *Open*).
 
-8. **What a window shows before its first frame.** Whether §16.3's
+7. **What a window shows before its first frame.** Whether §16.3's
    window is shown with its first present, painted in the page's color,
    or opened on a frame of its own. Settled by
    `16-defects:113-blank-window-at-launch` (`docs/roadmap/decisions.md`,
    *Open*).
 
-9. **What a color adjustment changes.** Whether §18.4's adjustment moves
+8. **What a color adjustment changes.** Whether §18.4's adjustment moves
    every resolved color, a user's chosen ones among them, or the status
    roles alone. Settled by `11-polish:110-adjust-every-color`
    (`docs/roadmap/decisions.md`, *Open*).
 
-10. **Text selected outside a field.** What opts in, how far a selection
-    runs, what is copied, and what the frame must answer about its lines
-    (§9.4, §11.4). Settled by `36-selection:01-text-selection`
-    (`docs/roadmap/decisions.md`, *Open*).
+9. **Text selected outside a field.** What opts in, how far a selection
+   runs, what is copied, and what the frame must answer about its lines
+   (§9.4, §11.4). Settled by `36-selection:01-text-selection`
+   (`docs/roadmap/decisions.md`, *Open*).
 
-11. **Key bindings.** Actions, the contexts they hold in, which wins,
+10. **Key bindings.** Actions, the contexts they hold in, which wins,
     and whether the widgets' own keys (§11.3, §19.2) are bindings.
     Settled by `37-key-bindings:01-design` (`docs/roadmap/decisions.md`,
     *Open*).

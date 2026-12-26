@@ -1,25 +1,18 @@
-## 12-font-system:08-sizes-and-families — What a text size means, and families
+## 12-font-system:08-sizes-and-families — A text size is the em
 
 A size from CSS, Figma or a platform's font settings means the same in
-zui, and an application names a typeface by family and weight, with
-fallbacks, rather than a font file for each.
+zui: `TextStyle.size` is the font's em.
 
-**How to take it.** This item settles open decision 9 in
-`docs/roadmap/decisions.md` with the owner, then builds what was chosen.
-Its first slice needs no decision: read what is cited here, measure what
-the options below ask to be measured, and write the options into this
-file, each with its cost, what it replaces and what it rules out. Then
-stop and put them to the owner. Nothing below the first slice starts
-until the owner chooses; the choice is then recorded under *Made*, the
-open decision and its SPEC.md §22 entry removed, and the plan below
-rewritten to what was chosen.
+**The choice.** The owner settled open decision 9 on 2026-12-26
+(`docs/roadmap/decisions.md`, *Made*): sizes are the em, everywhere and
+in one change. The rest of the decision, families and weights, is
+`12-font-system:10-font-families` and
+`12-font-system:11-fonts-by-purpose`, and this item no longer holds it.
 
 **Grounding** (at `7223f470`, the capability test of 2026-12-16, an
-agent's rebuild in zui of a web page's animated sign-in with two WebGL
-backdrops, frosted-glass pills and a glass card
+agent's rebuild in zui of a web page's animated sign-in
 (`zui-effect-capability-test`, a sibling of this repository; its
-`notes/zui-friction.md` has each finding's detail and
-`notes/zui-proposals.md` the agent's proposals)).
+`notes/zui-friction.md` has each finding's detail)).
 
 - **A size is not the em.** `TextStyle.size` is in layout units
   (`core/src/style.zig:1130`) and a font is scaled so that its
@@ -33,45 +26,12 @@ backdrops, frosted-glass pills and a glass card
   across faces; only raw sizes, and a size an application or a host
   gives (`ui_font`'s size "in layout units", SPEC.md:988), carry the
   basis.
-- **A font is one file.** A `FontId` is one face, `zui_truetype` holds
-  `max_fonts = 8` (`text/truetype/src/root.zig:26`), and a design's
-  `Typefaces` gives regular, strong and monospace (and italics), SPEC.md
-  §18.6. The page's Inter 500 and 600 became Regular and Bold; JetBrains
-  Mono 500 became Regular. *Made* keeps `label_strong` a type role
-  "rather than a weight any role takes".
-- **Fallback is planned** as a chain of faces for each style, with the
-  system's fonts as a host service
-  (`12-font-system:06-system-font-fallback`), on shaped runs
-  (`12-font-system:03-runs-and-atlas`, `12-font-system:04-shaping`).
 
-**The options to settle** (open decision 9).
-
-1. **The basis of a size:** the em, everywhere (planned): `size` means
-   what CSS's `font-size` means, the design's body size and roles
-   re-derived so they look as before, every raw size in zui's code and
-   samples converted, the approved images unchanged where roles drew
-   them; or ascent − descent kept, with `Text.emSize(font, size)` or a
-   `size_basis` field; or only documenting the basis beside `size`.
-   Measure: how many raw sizes in the repository change, and whether the
-   test card's images move.
-2. **Families:** a `FontId` names a family, faces by weight and style
-   with an ordered fallback list, in the text contract, and the font
-   system's limit on faces set at comptime (planned); or faces stay
-   files and `Typefaces` gains a face for each weight.
-3. **Weights:** any of 100 to 900 a family has, the nearest drawn, as
-   CSS does (planned), and whether a role may take a weight, which
-   reopens the *Made* entry on `label_strong`; variable fonts' weight
-   axis now or never.
-
-**The options, measured.** Slice 1, taken on 2026-12-23 at `bccd9643` on
-the owner's Omarchy machine (i9-10900K, normal mode, not benchmarking;
-Zig 0.16.0; Debug builds; other builds running). Every number is a
-count, a size in bytes or a pixel count, so none depends on timing. The
-throwaway edits were reverted; none is committed. The Grounding's line
-references were checked at this commit and corrected above
-(`style.zig:922` was `:1130`, SPEC.md:985 was `:988`, `max_fonts` is at
-`:26`); `12-font-system:06-system-font-fallback` still cites
-`root.zig:33` for that limit.
+**Measured,** on 2026-12-23 at `bccd9643` on the owner's Omarchy machine
+(i9-10900K, normal mode, not benchmarking; Zig 0.16.0; Debug builds;
+other builds running). Every number is a count, a size in bytes or a
+pixel count, so none depends on timing. The throwaway edits were
+reverted; none is committed.
 
 *What 14 means.* From each bundled face's `head`, `hhea` and `OS/2`
 tables, read by a standard-library script (zui reads `hhea`; every line
@@ -168,200 +128,38 @@ it is under the em, and under the box would need `size × box` in each
 host. The Windows host should convert a positive height with the face's
 internal leading.
 
-*What a font id, a key and the limit would become.* From an experiment
-that added `weight: u16 = 400` and `italic: bool` to `TextStyle` and
-took `@sizeOf` in a Debug test build, then reverted:
+**Plan.** In one change, so that two meanings of a size never coexist on
+`main`:
 
-| | Today | A family in the style | A face for each weight | A registry resolving to a face |
-|---|---|---|---|---|
-| `UndecoratedTextStyle` | 20 bytes, full | 24 | 20 | 20 |
-| `RenderCommand`, `TextRecord` | 80, 64 | 88, 68 | 80, 64 | 80, 64 |
-| `MeasureKey` | 12 | 16 | 12 | 12 |
-| Atlas key | font u16, size u16, codepoint | the same, `font` a face | the same | the same |
-| `ShapedGlyph.font` | the style's font or a fallback | a face type of its own | as today | as today |
-| `zui_truetype.Text` | 9,872 bytes, 8 faces of 1,232 | a comptime count, +1,232 a face | the same | the same |
-
-Any field added to the style costs 4 bytes in it and 8 in every command,
-since its fields are 20 bytes of 4-byte alignment; packing `weight` into
-4 bits does not avoid it. That is the 80 bytes
-`12-font-system:03-runs-and-atlas` wants kept, and its run range would
-add to them again. `03` already keys the atlas by face and its runs
-carry the face a glyph is drawn from, so a family needs nothing there
-beyond a type for that face. `06` plans "a chain of faces for each
-style" and "no fixed count of fonts": the chain lives in a family under
-every option but the second, so the two should be filed as one design.
-None of the eight bundled faces is variable (no `fvar` or `gvar`); all
-but the icon font carry `GSUB` and `GPOS`.
-
-**1. The basis of a size.**
-
-- **1A. The em everywhere** (planned). `size` is CSS's `font-size`.
-  `FontMetrics` gains `units_per_em`; `scaleFor`, `FaceMetrics` and
-  `xHeightPerSize` divide by it; the constants and 21 pairs above are
-  re-derived once.
-
-  ```zig
-  // Atkinson draws an em of 11.29 today; after, 14, as a page's 14px
-  ui.text("Sign in", .{ .font = fonts.regular, .size = 14 });
-  ```
-
-  Cost: the counts above, about 6% of a card scene's pixels re-approved,
-  and the host's positive Windows height. It replaces ascent − descent
-  and the shortcut that `size` is a line's height. It rules out nothing
-  and makes fallback and shaping simpler: a glyph from another face is
-  the em of its neighbours, where under the box each face scales by its
-  own and a fallback glyph comes out about 9% larger or smaller.
-
-- **1B. Keep the box and convert,** with `Text.emSize(font, size)`,
-  which needs the same `units_per_em`.
-
-  ```zig
-  ui.text("Sign in", .{ .font = fonts.regular, .size = text.emSize(fonts.regular, 14) });
-  ```
-
-  Cost: one function and one field; no raw size and no image changes.
-  Every application written from a design file calls it, roles and hosts
-  stay in the box and fallback glyphs keep the mismatch. It makes the
-  later items harder: two meanings of 14 in the guides, and `03`, `04`
-  and `06` planned with sizes of two kinds.
-
-- **1C. A basis the font system declares,**
-  `zui_truetype.Text{ .size_basis = .em }`, defaulting to `.em`, with
-  `.box` for code not yet converted. No byte in the style or the command
-  (a per-style field would cost the 8 above). Two meanings stay alive
-  until the last `.box` user is converted, and each design's numbers are
-  right in one basis only: 1A with a delay.
-
-- **1D. Only document** the basis beside `size`. No cost; the 27%
-  remains, and the three designs that state a system's em stay drawn
-  smaller.
-
-**2. Families.**
-
-- **2A. A family in the style** (planned). `FontId` names a family;
-  `TextStyle` has `weight` and `italic`; `MeasureKey` carries them; a
-  glyph names its face.
-
-  ```zig
-  const inter = try text.addFamily(.{ .name = "Inter", .faces = &.{ .{ .bytes = regular, .weight = 400 }, .{ .bytes = semibold, .weight = 600 } }, .fallback = &.{noto} });
-  ui.text("Sign in", .{ .font = inter, .weight = 600, .size = 14 });
-  ```
-
-  Cost: 8 bytes on every command (10%), 4 on a record and a key, a face
-  id type through `ShapedGlyph` and the conformance suite, and `03`'s 80
-  bytes given up. It replaces `Design.Fonts`' strong and italic slots
-  with a weight and a flag. It rules out nothing and allows a weight per
-  text span, an animated weight and, later, a variable axis.
-
-- **2B. A face for each weight.** Faces stay files and `FontId` a face;
-  `Design.Fonts` gains `medium` and `semibold`.
-
-  ```zig
-  app_design.type.typefaces = &.init(.{ .application = .{ .fonts = .{ .regular = inter_400, .medium = inter_500, .strong = inter_600, .monospace = mono } } });
-  ```
-
-  Cost: no byte anywhere. It gives an application no family and no
-  fallback to name, so the page's "Inter, sans-serif" is still found by
-  hand, the weights stop at a design's slots, and the capability test's
-  second finding is not solved.
-
-- **2C. A registry in the font system that resolves to a face.** An
-  application adds a family (name, faces by weight and style, an ordered
-  fallback list) and asks it for a face; the answer is the plain
-  `FontId` the style already carries.
-
-  ```zig
-  const inter = try text.addFamily(.{ .name = "Inter", .faces = &.{ .{ .bytes = regular, .weight = 400 }, .{ .bytes = semibold, .weight = 600 } }, .fallback = &.{noto} });
-  ui.text("Sign in", .{ .font = inter.face(600, .normal), .size = 14 });
-  ```
-
-  Cost: no byte in the style, the command, either key or the atlas; a
-  type in `zui_glyphs` and `addFamily` in `zui_truetype`, whose
-  `max_fonts` becomes a comptime `max_faces` (+1,232 bytes a face). A
-  face is found once, by the application or a design as it resolves, not
-  by every text. It replaces the 8-font limit and the search by hand,
-  and `06`'s chain attaches to the family. It rules out a weight that
-  varies per span or per frame without a face for each value (an
-  instance of a variable font is one more face); rich text resolves its
-  bold at declaration, as the widgets already do.
-
-**3. Weights.**
-
-- **3A. Any of 100 to 900, the nearest drawn, as CSS** (planned), in the
-  family. CSS Fonts 4 §5.2: an exact weight; for 400, then 500; for 500,
-  then 400; below 400 the lighter ones nearest first, then the heavier;
-  above 500 the heavier nearest first, then the lighter. About 30 lines
-  and a table test. `Design` gains one number, the weight its strong
-  text takes (700, 600 for Inter). `label_strong` and `body_strong` stay
-  roles: 72 uses in 11 files stay, and the *Made* entry stands.
-- **3B. Named steps** (regular, medium, semibold, bold) as a design's
-  slots: no matching code, and a step a family lacks falls back to
-  regular. It is 2B's weights and nothing more.
-- **3C. A role takes a weight.** `label_strong` and `body_strong` become
-  `label` and `body` at 600 or 700. It reopens the *Made* entry in *The
-  default design's open questions* and touches 72 uses to save two
-  roles; 3A does not need it.
-- **3D. A variable font's weight axis,** now or never. Now needs `fvar`,
-  `avar`, `gvar` and `HVAR` and a rasterizer that moves outline points,
-  and none of the eight bundled faces is variable to test it with. Never
-  leaves it to instances registered as faces (2C).
-
-**Recommendations.**
-
-1. **The em (1A),** as planned, in one change with the constants, the 21
-   pairs, the raw sizes and the documents, so two meanings never coexist
-   (1C only moves the cliff). I part from "images unchanged": re-approve
-   the card's seven images, since the atlas's rounding moves 6% of their
-   pixels, and convert raw sizes to the nearest whole em, within 6% of
-   the old drawn size, instead of dividing by the box.
-2. **A registry that resolves to a face (2C),** parting from the family
-   in the text contract: the family costs 8 bytes in every command and 4
-   in every key for a choice made once per role, and `FontId` stays the
-   face that `03` and `06` plan around. Take 2A only if weight must vary
-   per span or frame.
-3. **The nearest of 100 to 900, in the family (3A),** the strong weight
-   a design's own number and no variable axis: it names the 500 and 600
-   the capability test could not, without reopening the *Made* entry on
-   roles.
-
-**What the choice changes elsewhere.**
-
-- *SPEC.md:* §9.1 (`size`'s comment), §9.4 (`FontMetrics` and
-  `fontMetrics` gain `units_per_em`; the registry, or the style's weight
-  under 2A), §18.6 (*Set by the face*, the line-height and tracking
-  constants), §7.2's `ui_font` line, and its §22 entry, removed.
-- *`decisions.md`:* decision 9 leaves *Open* for a *Made* entry; 3C
-  would amend *The default design's open questions*; *Appearance from
-  factors and bases* keeps "fonts of each face given once as
-  `Typefaces`", which 2C makes one family each.
-- *Roadmap items:* `12-font-system:03-runs-and-atlas` (80 bytes kept
-  under 2B and 2C; the atlas rounds the em), `04-shaping` and
-  `06-system-font-fallback` (a chain on a family; fallback glyphs share
-  an em), `11-polish:100-brand-over-design` (decision 10's raw sizes
-  that follow the text scale remove the tour's 7 `* text_scale` sites,
-  best in the same pass), `17-draw`'s approved images and the 18 themes.
-- *Documents:* `ARCHITECTURE.md` §6 and §7, `docs/feature-tour.md` and
-  its HTML, `text/README.md`, `plugins/zui/`'s text and font guides.
-
-**Plan.** Slice 1, the options with the count in (1), then the owner's
-choice. After it: SPEC.md §9.1, §9.4 and §18.6 written; the change of
-basis as this item's slices, since it touches every size; families filed
-in `12-font-system` beside `12-font-system:06-system-font-fallback`, in
-dependency order.
+1. `FontMetrics` gains `units_per_em`, read from `head`; `scaleFor`,
+   `FaceMetrics` and `xHeightPerSize` divide by it. A text with no
+   `line_height` is then its box times its size tall, as CSS's `normal`.
+2. The designs' 21 pairs of `body_size` and `x_height`, the 20 pinned
+   role sizes and the constants in the box's units (`lineHeightFor`,
+   `trackingFor`, `average_character_width`) are derived again, so roles
+   look as before.
+3. The raw sizes in code and documents become the nearest whole em,
+   within 6% of the size drawn before.
+4. The Windows host converts a positive `lfHeight`, a cell's height,
+   with the face's internal leading.
+5. The test card's seven images are shown to the owner and approved
+   again: the atlas rounds the em to whole pixels where it rounded the
+   box, which moves about 6% of their pixels.
 
 **Done when.**
 
-- [ ] open decision 9 is settled by the owner and recorded under *Made*
-- [ ] SPEC.md says what was chosen, and its §22 entry is gone
-- [ ] a size of 14 from CSS draws Liberation Sans at the size Chromium
-  does, within a pixel, in a test (by the planned option)
-- [ ] families are filed as items this file names
+- [x] open decision 9 is settled by the owner and recorded under *Made*
+- [x] SPEC.md says what was chosen, and its §22 entry is gone
+- [ ] a size of 14 draws Liberation Sans at the size Chromium does for
+  `14px`, within a pixel, in a test
+- [ ] a glyph from a second face at the same size has the first's em, in
+  a test
+- [ ] no raw size in code, samples or guides is in the box's units
+- [ ] the owner has approved the test card's seven images
 
-**Waits for** nothing for slice 1.
+**Waits for** nothing.
 
-**Spec.** §9.1, §9.4, §18.6, §22.
+**Spec.** §7.2, §9.1, §9.4, §18.6.
 
-**Status.** Slice 1 is done: the options are written and measured above
-(2026-12-23, at `bccd9643`), with a recommendation for each question.
-Next is the owner's choice on open decision 9; nothing past it has
-started.
+**Status.** Not started: decision 9 made on 2026-12-26, on the
+measurements above. Next, the plan's one change.

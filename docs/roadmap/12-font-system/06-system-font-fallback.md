@@ -29,8 +29,10 @@ what is installed.
   the app, and `✕`, `·` and `→` were drawn only because the mono font
   loaded for other text happened to carry them.
 
-**Plan.** A chain of faces for each style, tried for each cluster. The
-system's fonts found by the host, as a service. Color glyphs. No fixed
+**Plan.** A chain of faces for each family
+(`12-font-system:10-font-families`), tried for each cluster. The
+system's fonts found by the host, as a service, each taking the weight
+nearest to the one asked for and reporting it. Color glyphs. No fixed
 count of fonts.
 
 **Done when.**
@@ -42,7 +44,8 @@ count of fonts.
   browser would choose there
 - [ ] color emoji are drawn by every backend and the reference
 
-**Waits for** `12-font-system:03-runs-and-atlas`.
+**Waits for** `12-font-system:03-runs-and-atlas`,
+`12-font-system:10-font-families`.
 
 **Spec.** §9.4, §16.3.
 
