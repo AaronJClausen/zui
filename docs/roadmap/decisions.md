@@ -230,21 +230,13 @@ item that raised it.
 | Text sizes outside the scale (`11-polish:100-brand-over-design`, built by `12-font-system:11-fonts-by-purpose`) | settled by the owner on 2026-12-26, a part of open decision 10: an application names such a size once in its design file, as a text style of its own with its size, family, weight and slant, and a screen asks for it as for a role, `kit.text(.badge)`; it follows the user's text size as a role does. Not taken: a role's font at a size given in the screen, which open decision 9 had ruled out of screens; the text scale applied by the core to every `ui.text`, which adds 9.2% to declaring 1,000 labels and doubles text already scaled unless it is marked; and the guides alone |
 | An application's brand over a design (`11-polish:100-brand-over-design`) | settled by the owner on 2026-12-26, closing open decision 10, on the item's measurements. **The route:** a brand is a partial design in the design file, colors as pins on the application's own roles and the parts that differ naming those roles, its list of parts fixed at comptime, so an application without one pays nothing. It is one place, covers an application's own components, and leaves an agent one way to do it; one widget that should look unlike its kind is a component of the application's own. **A color that moves** at run time resolves the whole design again, 242 to 290 µs at the median on an i9-10900K, about 4% of a frame at 144 Hz, only when it moved. Sizes outside the scale are the row above; text below the contrast target, and whether zui may move a brand's color, are open decision 18. Not taken: a style on each call, +7.9% to declare a frame of fields and sliders that uses none, contrast and themes left to the application; skins that compose, which cover no component of the application's own; and resolving one family alone, which saves about 0.2 ms for a second path to keep equal |
 | A catalog over the base language (`27-locale:06-regional-catalogs`) | settled by the owner on 2026-12-26, closing open decision 2: a catalog may leave out a message that another of its own language in its chain has, the base among them, so `en-GB` lists only what differs from `en`, while `fr` must still be complete. It takes a message only from a catalog in its own script: a `zh-Hant` without a message had compiled and shown `zh`'s Simplified one beside its Traditional ones. Not taken: every key in `en-GB`, hundreds of copies that drift, whose error is cleared by pasting the American text. The cost taken: a new message with an American spelling is shown in Britain until someone overrides it |
+| The bounds of a character, for accessibility (`23-accessibility:01-semantics`) | settled by the owner on 2026-12-26, closing open decision 3, and parting from its planned option: a text field's semantics carry each line in view and where each character stands in it, so a tool boxes, magnifies or finds by touch the word it reads. They are made only while assistive technology listens and sent only when they change; other text waits for `36-selection:01-text-selection`; a concealed field never has them. The planned option was the node's bounds alone, chosen for a cost in every frame which §13.5's updates no longer have; it also left a wrapped line's end unsaid, which reading by line needs. Not taken either: a box for each line, which leaves the word a guess. The cost is not yet measured |
 
 ## Open
 
 Each keeps its number for good, which items and *Made* cite, and a
 number is never reused. Each is planned with its first option. SPEC.md
 §22 has those that change the spec.
-
-- **3. The bounds of a character, for accessibility** (SPEC.md §22). A
-  platform's text pattern asks for the rectangle of any range of a
-  field's text, which the frame does not carry (found by
-  `20-input:01-contract`). Planned: a host answers a range with its
-  node's bounds, and the caret's rectangle for an empty range at the
-  caret. The other option adds each line's box and byte range to a text
-  node. `23-accessibility:01-semantics` takes the planned option unless
-  a screen reader's checks need the other.
 
 - **11. Memory reserved when it is first needed**
   (`28-embed:08-memory-on-demand`, SPEC.md §22). Raised by the owner on

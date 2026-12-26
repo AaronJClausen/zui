@@ -16,12 +16,16 @@ The Windows bridge covers text, tables, trees and announcements.
   and the web page is one canvas (`hosts/web/web/index.html:12`).
 
 **Plan.** The text, grid, table and tree patterns, live regions, setting
-a value, and a lookup that does not scan.
+a value, and a lookup that does not scan. The text pattern answers a
+range's rectangles, and the character at a point, from the positions
+`23-accessibility:01-semantics` sends.
 
 **Done when.**
 
 - [ ] Narrator reads a text field by character, word and line, and
   announces a toast
+- [ ] Magnifier's reading and Narrator's highlight land on the word
+  read, in a field of several lines
 - [ ] a table and a tree are navigated as such
 - [ ] the bridge's cost for a frame is measured, with and without a
   client

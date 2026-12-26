@@ -3342,6 +3342,14 @@ The roles:
   copies none of its text into the frame: its value is as many bullets
   as it has characters. Its agent exposure, left to `.inherit`, is
   `hidden` (§19.15.2).
+- **Where a field's characters are** *(planned:
+  `23-accessibility:01-semantics`)*. While assistive technology listens,
+  a field that is not concealed also reports each of its lines in view,
+  with its box and bytes, and where each character stands in it, as its
+  caret would (§9.4). A host answers the rectangles of a range and the
+  character at a point from them, on any thread. A concealed field
+  answers with its bounds and its caret, since its characters' widths
+  would hint at what it holds, and any other text with its bounds.
 - **Live regions.** A node whose `live` is not `off` has a change to its
   label, value or text read out, politely after what is being read or at
   once, as a toast's or an error's. `ui.announce` reads a message no
@@ -14500,21 +14508,7 @@ Three rules hold throughout:
 A question that would change this document is listed here until it is
 settled, and its outcome is recorded in `docs/roadmap/decisions.md`.
 
-1. **The bounds of a character, for accessibility.** A platform's text
-   pattern asks for the rectangle of any range of a field's text (UI
-   Automation's `GetBoundingRectangles`, AT-SPI's `GetCharacterExtents`,
-   Android's character locations, iOS's `firstRect(for:)`), on its own
-   thread and at any time, while the frame carries a text node's bounds,
-   its text and its selection, and the session (§7.4) the caret's
-   rectangle (§13.5). Planned: a host answers a range with the node's
-   bounds, and the caret's own rectangle for an empty range at the
-   caret, which is what a magnifier follows; no record or node changes.
-   The other option adds each line's box and byte range to a text node,
-   which a host divides further, at a cost in every frame with the
-   feature on, and is taken by `23-accessibility:01-semantics` if a
-   screen reader's checks need it (`docs/roadmap/decisions.md`, *Open*).
-
-2. **Memory reserved when it is first needed.** Whether §1's single
+1. **Memory reserved when it is first needed.** Whether §1's single
    reservation fixed at compile time, and the renderers' and hosts'
    atlases, tables, staging and buffers, become pools declared at
    comptime with nothing by default, or reserved once at first use and
@@ -14522,48 +14516,48 @@ settled, and its outcome is recorded in `docs/roadmap/decisions.md`.
    allocates nothing either way. Settled by
    `28-embed:08-memory-on-demand` (`docs/roadmap/decisions.md`, *Open*).
 
-3. **One corner system.** Whether §18.7's shapes and rules become one
+2. **One corner system.** Whether §18.7's shapes and rules become one
    system in one place: any corner shape, zui's beside an application's
    own; no corner shapes paying nothing; and one rule set for size,
    nesting and fit. The rules this section states for nesting, a full
    radius and a chamfer's cut are the interim until it is settled by
    `11-polish:101-corner-system` (`docs/roadmap/decisions.md`, *Open*).
 
-4. **What the inspector knows beyond the frame.** Whether §19.7 gives
+3. **What the inspector knows beyond the frame.** Whether §19.7 gives
    the source line that declared an element, and the application's log,
    output and errors. Settled by `35-inspector:07-source-locations` and
    `35-inspector:08-stream-capture` (`docs/roadmap/decisions.md`,
    *Open*).
 
-5. **What a window shows before its first frame.** Whether §16.3's
+4. **What a window shows before its first frame.** Whether §16.3's
    window is shown with its first present, painted in the page's color,
    or opened on a frame of its own. Settled by
    `16-defects:113-blank-window-at-launch` (`docs/roadmap/decisions.md`,
    *Open*).
 
-6. **What a color adjustment changes.** Whether §18.4's adjustment moves
+5. **What a color adjustment changes.** Whether §18.4's adjustment moves
    every resolved color, a user's chosen ones among them, or the status
    roles alone. Settled by `11-polish:110-adjust-every-color`
    (`docs/roadmap/decisions.md`, *Open*).
 
-7. **Text selected outside a field.** What opts in, how far a selection
+6. **Text selected outside a field.** What opts in, how far a selection
    runs, what is copied, and what the frame must answer about its lines
    (§9.4, §11.4). Settled by `36-selection:01-text-selection`
    (`docs/roadmap/decisions.md`, *Open*).
 
-8. **Key bindings.** Actions, the contexts they hold in, which wins, and
+7. **Key bindings.** Actions, the contexts they hold in, which wins, and
    whether the widgets' own keys (§11.3, §19.2) are bindings. Settled by
    `37-key-bindings:01-design` (`docs/roadmap/decisions.md`, *Open*).
 
-9. **How contrast is kept.** Which of §18.4's targets hold for zui's own
+8. **How contrast is kept.** Which of §18.4's targets hold for zui's own
    designs, for an application's colors and for the user's setting; what
    is refused, reported or repaired, and when; and whether a user's
    setting reaches every color drawn, `.unchecked` and raw ones among
    them. Settled by `11-polish:114-contrast-balance`
    (`docs/roadmap/decisions.md`, *Open*).
 
-10. **The controls every application gives its users.** Whether an
-    application shows zui's settings unless it says otherwise, in what
-    form and where, and what it must write to leave them out (§18.10,
-    §19.17). Settled by `11-polish:115-user-settings-button`
-    (`docs/roadmap/decisions.md`, *Open*).
+9. **The controls every application gives its users.** Whether an
+   application shows zui's settings unless it says otherwise, in what
+   form and where, and what it must write to leave them out (§18.10,
+   §19.17). Settled by `11-polish:115-user-settings-button`
+   (`docs/roadmap/decisions.md`, *Open*).
