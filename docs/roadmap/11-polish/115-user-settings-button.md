@@ -37,7 +37,15 @@ there always, and an application leaves them out in one of two ways.
 | offers its users nothing | the line that shames | shows none |
 
 The third line stays witty and shameful, at the owner's choice, who
-accepts that some will dislike it. Its exact words are question 8's.
+accepts that some will dislike it. The owner approved its words:
+
+```
+im_a_very_lazy_developer_who_could_not_be_bothered_to_keep_the_free_accessibility_controls_and_should_be_ashamed_of_myself
+```
+
+It names a lapse and not a motive, so it does not have an application's
+maker declare an intent to exclude anyone, and it speaks for every user
+the controls serve.
 
 **Grounding** (at `540ea337`).
 
@@ -100,15 +108,10 @@ accepts that some will dislike it. Its exact words are question 8's.
    pass. What belongs on the least list, and what of a kiosk, a tool
    panel, a test or an app inside another, which may rightly have no
    place for it?
-8. **What the shameful line says.** It should make a developer, or
-   whoever reviews their code, put the controls back. It names a lapse
-   and not a motive: "prefers to remove … from visually impaired users"
-   would have an application's maker declare an intent to exclude, where
-   "could not be bothered" shames as well and declares none. It speaks
-   for every user the controls serve, not only those with impaired
-   sight. Most code is written by agents, who feel no shame: try the
-   line on agents told that the controls are unwanted, count what they
-   do, and whether the guides should have them ask a person first.
+8. **What the shameful line does to an agent.** Most code is written by
+   agents, who feel no shame: try the line on agents told that the
+   controls are unwanted, count what they do, and find whether the
+   guides should have them ask a person first.
 9. Does the build also say it once, or a person's own report of the
    application, so that a user can know the controls were removed?
 

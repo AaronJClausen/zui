@@ -341,6 +341,6 @@ number is never reused. Each is planned with its first option. SPEC.md
   until an application offers every setting of a least list itself and
   says so, which zui checks, or leaves them out by a line worded to
   shame. To choose, after research and a prototype: their form and
-  place; the least list; how "offered" is proved beyond what the
-  compiler can see; and the shameful line's words. Nothing is built
-  until the owner chooses.
+  place; the least list; and how "offered" is proved beyond what the
+  compiler can see. The line's words are chosen, and are in the item.
+  Nothing is built until the owner chooses.
