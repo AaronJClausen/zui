@@ -299,6 +299,7 @@ last package has landed.
 | `12-font-system:05-bidirectional-and-complex` | `text/` | `12-font-system:04-shaping` | |
 | `12-font-system:06-system-font-fallback` | `text/`, `hosts/` | `12-font-system:03-runs-and-atlas`, `12-font-system:10-font-families` | |
 | `27-locale:05-every-script` | `apps/tour/`, `core/zui_locale/` | `27-locale:04-pseudo-locale`, `12-font-system:05-bidirectional-and-complex`, `12-font-system:06-system-font-fallback` | |
+| `27-locale:06-regional-catalogs` | `core/zui_locale/`, `SPEC.md` | | |
 | `11-polish:06-text-editing` | `core/src/`, `core/zui_widgets/`, `hosts/` | `11-polish:111-field-selection`, `12-font-system:03-runs-and-atlas` | waiting on `12-font-system:03-runs-and-atlas` |
 | `11-polish:31-rich-text-reordering` | `core/zui_widgets/` | `11-polish:28-containers-and-navigation`, `11-polish:06-text-editing`, `12-font-system:03-runs-and-atlas` | waiting on `12-font-system:03-runs-and-atlas`, `11-polish:06-text-editing` |
 | `30-assist:02-grants` | `core/zui_assist/`, `core/src/` | `30-assist:01-assist-in-spec`, `29-agents:03-changes-and-problems`, `20-input:02-core-modules-adopt` | |

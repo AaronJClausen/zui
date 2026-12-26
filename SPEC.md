@@ -10689,12 +10689,15 @@ const Messages = zui_locale.Catalog(.{
 The base language's fields, in their order, become `Messages.Key`, an
 enum made at comptime, so a key is checked where it is used and a
 misspelled one is Zig's own error. Every other catalog has the same
-keys, with two exceptions: a catalog may leave a message out when a
-catalog between it and the base in its chain (§19.13.4) has it, as
-`fr-CA` does above, and a catalog loaded at run time may leave any out.
-Every other difference is a compile error (§19.13.11). A tag is CLDR's,
-and CLDR must have data for it, since its plurals, numbers and dates
-come from there.
+keys, with two exceptions: a catalog may leave a message out when
+another of its own language and script in its chain (§19.13.4) has it,
+as `fr-CA` does above and an `en-GB` over the base `en` may, and a
+catalog loaded at run time may leave any out. A `zh-Hant` takes none
+from `zh`, which is written in another script. *(Planned:
+`27-locale:06-regional-catalogs`; today the base does not count, and the
+script is not looked at.)* Every other difference is a compile error
+(§19.13.11). A tag is CLDR's, and CLDR must have data for it, since its
+plurals, numbers and dates come from there.
 
 #### 19.13.2 Placeholders
 
@@ -10779,6 +10782,10 @@ dropping its last subtag, then the base: `fr-CA`, `fr`, `en`;
 declared has the base alone; `fr-BE` with `fr` declared has `fr`, `en`.
 Tags match without regard to case, and `_` reads as `-`, so a host's
 `fr_CA` finds `fr-CA`.
+
+A message missing from the catalog shown is taken from the next in the
+chain written in the same script, and else from the base *(planned:
+`27-locale:06-regional-catalogs`; today from the next in the chain)*.
 
 The chain is resolved once per change of locale, not per message:
 selecting a locale writes, for each key, the message of the most
@@ -14493,16 +14500,7 @@ Three rules hold throughout:
 A question that would change this document is listed here until it is
 settled, and its outcome is recorded in `docs/roadmap/decisions.md`.
 
-1. **A catalog over the base language.** §19.13.1 lets a catalog leave a
-   message out when a catalog *between it and the base* has it, so
-   `fr-CA` may leave out what `fr` has, but `en-GB`, whose only parent
-   is the base `en`, must carry every key. Planned: a catalog may leave
-   out a message that an earlier catalog of its own language in its
-   chain has, which frees `en-GB` and still makes `fr` complete, so
-   French never falls back to English unnoticed. The other option keeps
-   the rule as written (`docs/roadmap/decisions.md`, *Open*).
-
-2. **The bounds of a character, for accessibility.** A platform's text
+1. **The bounds of a character, for accessibility.** A platform's text
    pattern asks for the rectangle of any range of a field's text (UI
    Automation's `GetBoundingRectangles`, AT-SPI's `GetCharacterExtents`,
    Android's character locations, iOS's `firstRect(for:)`), on its own
@@ -14516,7 +14514,7 @@ settled, and its outcome is recorded in `docs/roadmap/decisions.md`.
    feature on, and is taken by `23-accessibility:01-semantics` if a
    screen reader's checks need it (`docs/roadmap/decisions.md`, *Open*).
 
-3. **Memory reserved when it is first needed.** Whether §1's single
+2. **Memory reserved when it is first needed.** Whether §1's single
    reservation fixed at compile time, and the renderers' and hosts'
    atlases, tables, staging and buffers, become pools declared at
    comptime with nothing by default, or reserved once at first use and
@@ -14524,47 +14522,47 @@ settled, and its outcome is recorded in `docs/roadmap/decisions.md`.
    allocates nothing either way. Settled by
    `28-embed:08-memory-on-demand` (`docs/roadmap/decisions.md`, *Open*).
 
-4. **One corner system.** Whether §18.7's shapes and rules become one
+3. **One corner system.** Whether §18.7's shapes and rules become one
    system in one place: any corner shape, zui's beside an application's
    own; no corner shapes paying nothing; and one rule set for size,
    nesting and fit. The rules this section states for nesting, a full
    radius and a chamfer's cut are the interim until it is settled by
    `11-polish:101-corner-system` (`docs/roadmap/decisions.md`, *Open*).
 
-5. **What the inspector knows beyond the frame.** Whether §19.7 gives
+4. **What the inspector knows beyond the frame.** Whether §19.7 gives
    the source line that declared an element, and the application's log,
    output and errors. Settled by `35-inspector:07-source-locations` and
    `35-inspector:08-stream-capture` (`docs/roadmap/decisions.md`,
    *Open*).
 
-6. **What a window shows before its first frame.** Whether §16.3's
+5. **What a window shows before its first frame.** Whether §16.3's
    window is shown with its first present, painted in the page's color,
    or opened on a frame of its own. Settled by
    `16-defects:113-blank-window-at-launch` (`docs/roadmap/decisions.md`,
    *Open*).
 
-7. **What a color adjustment changes.** Whether §18.4's adjustment moves
+6. **What a color adjustment changes.** Whether §18.4's adjustment moves
    every resolved color, a user's chosen ones among them, or the status
    roles alone. Settled by `11-polish:110-adjust-every-color`
    (`docs/roadmap/decisions.md`, *Open*).
 
-8. **Text selected outside a field.** What opts in, how far a selection
+7. **Text selected outside a field.** What opts in, how far a selection
    runs, what is copied, and what the frame must answer about its lines
    (§9.4, §11.4). Settled by `36-selection:01-text-selection`
    (`docs/roadmap/decisions.md`, *Open*).
 
-9. **Key bindings.** Actions, the contexts they hold in, which wins, and
+8. **Key bindings.** Actions, the contexts they hold in, which wins, and
    whether the widgets' own keys (§11.3, §19.2) are bindings. Settled by
    `37-key-bindings:01-design` (`docs/roadmap/decisions.md`, *Open*).
 
-10. **How contrast is kept.** Which of §18.4's targets hold for zui's
-    own designs, for an application's colors and for the user's setting;
-    what is refused, reported or repaired, and when; and whether a
-    user's setting reaches every color drawn, `.unchecked` and raw ones
-    among them. Settled by `11-polish:114-contrast-balance`
-    (`docs/roadmap/decisions.md`, *Open*).
+9. **How contrast is kept.** Which of §18.4's targets hold for zui's own
+   designs, for an application's colors and for the user's setting; what
+   is refused, reported or repaired, and when; and whether a user's
+   setting reaches every color drawn, `.unchecked` and raw ones among
+   them. Settled by `11-polish:114-contrast-balance`
+   (`docs/roadmap/decisions.md`, *Open*).
 
-11. **The controls every application gives its users.** Whether an
+10. **The controls every application gives its users.** Whether an
     application shows zui's settings unless it says otherwise, in what
     form and where, and what it must write to leave them out (§18.10,
     §19.17). Settled by `11-polish:115-user-settings-button`

@@ -19,3 +19,4 @@ after `init`.
 | Item | Status |
 |---|---|
 | `27-locale:05-every-script` The tour in every script | not started |
+| `27-locale:06-regional-catalogs` A regional catalog lists only what differs | not started: decision 2 made on 2026-12-26 |
