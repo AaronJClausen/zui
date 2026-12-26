@@ -228,6 +228,7 @@ item that raised it.
 | Pictures a program computes itself (`28-embed:07-cpu-producers`) | settled by the owner on 2026-12-25, closing open decision 8, and open decision 11 as far as streams go, on the item's measurements. The question had been which parts of a kit a producer is given; it became who owns a block of memory, and for how long, when two loops run at different rates. **Handing over:** `write` copies the program's own arrays, planes among them, during the call and on the program's thread; `acquire` and `finish` paint straight into cached upload memory the GPU reads, on Vulkan and Direct3D 12, and ship so only if `bench-compare` confirms the gain, zui copying as today elsewhere. **Memory:** each stream owns its own, taken at once when it is made or the call fails, and freed by the thread that submits, at the start of a frame, once the stream has ended, no slot is lent and the GPU has passed the last frame that read it; `copied_texels` goes, and `staging_bytes` falls from 16 to 8 MiB for the scene alone. **What else:** the frame's time and a waker for the producer; 8 bits a channel, with planar and video layouts; only the newest picture shown. Not taken: borrowing the program's memory until a signal, which is no faster and makes the GPU read freed memory when a program frees early; threads, a pool or an `Io` from zui; and half floats |
 | What a text size means, and an application's fonts (`12-font-system:08-sizes-and-families`, `12-font-system:10-font-families`, `12-font-system:11-fonts-by-purpose`) | settled by the owner on 2026-12-26, closing open decision 9, on the item's measurements and a trial of comptime families. **The size** is the em, as in CSS, Figma and every system, changed everywhere at once; roles look as before to within the atlas's rounding, so the test card's images are approved again. **Families:** an application declares each family's files once and looks a face up by weight and slant, getting the plain `FontId` a style already carries, so no command grows. **Weights** are numbers from 100 to 900 and nothing else, with no names, since most code is written by agents and two ways to say one thing make a codebase drift. **A face that is not there** is a compile error for a font the application supplies, whose message gives the remedy at the call first and then the file to change, and a failure at loading for one that arrives at run time without a weight declared for it; a system's font, or a typeface the user chose, takes the nearest weight by CSS's rule and reports it, and an application has no call that does so. **At the call,** a family is named by purpose, `body`, `heading` and `mono` in every application beside its own, never `sans` or `serif`, and the size by a role, so a design's fonts are changed in one place; the template, the guides, the tour and a check in each application's tests keep it so. Whether the compiler also refuses characters a font lacks is a question of cost, `12-font-system:12-missing-glyph-check`. Not taken: ascent − descent kept with a converter, or only documented; a family and weight in every style, 8 bytes on each command, which only a weight that animates or varies within a text needs; more font slots in a design; names for weights, alone or beside numbers; a warning at run time in place of the error; and variable fonts for now |
 | Text sizes outside the scale (`11-polish:100-brand-over-design`, built by `12-font-system:11-fonts-by-purpose`) | settled by the owner on 2026-12-26, a part of open decision 10: an application names such a size once in its design file, as a text style of its own with its size, family, weight and slant, and a screen asks for it as for a role, `kit.text(.badge)`; it follows the user's text size as a role does. Not taken: a role's font at a size given in the screen, which open decision 9 had ruled out of screens; the text scale applied by the core to every `ui.text`, which adds 9.2% to declaring 1,000 labels and doubles text already scaled unless it is marked; and the guides alone |
+| An application's brand over a design (`11-polish:100-brand-over-design`) | settled by the owner on 2026-12-26, closing open decision 10, on the item's measurements. **The route:** a brand is a partial design in the design file, colors as pins on the application's own roles and the parts that differ naming those roles, its list of parts fixed at comptime, so an application without one pays nothing. It is one place, covers an application's own components, and leaves an agent one way to do it; one widget that should look unlike its kind is a component of the application's own. **A color that moves** at run time resolves the whole design again, 242 to 290 µs at the median on an i9-10900K, about 4% of a frame at 144 Hz, only when it moved. Sizes outside the scale are the row above; text below the contrast target, and whether zui may move a brand's color, are open decision 18. Not taken: a style on each call, +7.9% to declare a frame of fields and sliders that uses none, contrast and themes left to the application; skins that compose, which cover no component of the application's own; and resolving one family alone, which saves about 0.2 ms for a second path to keep equal |
 
 ## Open
 
@@ -252,15 +253,6 @@ number is never reused. Each is planned with its first option. SPEC.md
   caret. The other option adds each line's box and byte range to a text
   node. `23-accessibility:01-semantics` takes the planned option unless
   a screen reader's checks need the other.
-
-- **10. An application's brand over a design**
-  (`11-polish:100-brand-over-design`, SPEC.md §22). Raw text sizes were
-  settled on 2026-12-26, and brand text below the target moved to
-  decision 18. Left to choose: **the route,** a partial design with its
-  parts fixed at comptime (recommended), a per-call style or composed
-  skins; and **a color that moves,** the whole design resolved again
-  (recommended) or its family alone. Nothing is built until the owner
-  chooses.
 
 - **11. Memory reserved when it is first needed**
   (`28-embed:08-memory-on-demand`, SPEC.md §22). Raised by the owner on
@@ -342,3 +334,13 @@ number is never reused. Each is planned with its first option. SPEC.md
   evidence; and what a user's setting promises over a developer's
   colors. The item's research and prototypes bring the options, today's
   rules among them, which stay until the owner chooses.
+
+- **19. The controls every application gives its users**
+  (`11-polish:115-user-settings-button`, SPEC.md §22). Raised by the
+  owner on 2026-12-26. Proposed: a settings icon in a corner, one line
+  to add, without which an application does not compile unless a line in
+  its configuration, worded to shame, lets it. To choose, after research
+  and a prototype: its form and place; whether it is on unless removed
+  or an error until added; how an application that offers the settings
+  its own way says so; and what the opt-out is called. Nothing is built
+  until the owner chooses.

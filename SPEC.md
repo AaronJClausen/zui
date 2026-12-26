@@ -7123,6 +7123,16 @@ const look = tokens.look(Chip, .container, ui.widgetState(id));
   on a part with no surface; an outline with no `.on` is drawn on its
   own part's surface. A part draws text or an icon, not both.
 
+- **A brand** *(planned: `11-polish:100-brand-over-design`)* is a
+  partial design over the one it starts from. Its colors are pins on
+  roles of the application's own (§18.4); the parts of zui's widgets
+  that differ name those roles, and may give a height, a side or a
+  radius as a value, the one exception to the rule above. The list of
+  parts is fixed at comptime, so an application without a brand pays
+  nothing, while its colors may move at run time. It is resolved,
+  checked and reviewed as any design is. No widget takes a style at its
+  call: a look of its own is a component of its own.
+
 - **States** come from the resolver's state layers: hovered, pressed,
   focused and disabled are derived from the part's roles, and the focus
   ring is the `focus` role, drawn in place of the outline of a part with
@@ -14506,12 +14516,7 @@ settled, and its outcome is recorded in `docs/roadmap/decisions.md`.
    feature on, and is taken by `23-accessibility:01-semantics` if a
    screen reader's checks need it (`docs/roadmap/decisions.md`, *Open*).
 
-3. **An application's brand over a design.** How an application restyles
-   components and moves a color at run time, by one route the audit sees
-   (§18.2 to §18.4, §18.8). Settled by `11-polish:100-brand-over-design`
-   (`docs/roadmap/decisions.md`, *Open*).
-
-4. **Memory reserved when it is first needed.** Whether §1's single
+3. **Memory reserved when it is first needed.** Whether §1's single
    reservation fixed at compile time, and the renderers' and hosts'
    atlases, tables, staging and buffers, become pools declared at
    comptime with nothing by default, or reserved once at first use and
@@ -14519,43 +14524,48 @@ settled, and its outcome is recorded in `docs/roadmap/decisions.md`.
    allocates nothing either way. Settled by
    `28-embed:08-memory-on-demand` (`docs/roadmap/decisions.md`, *Open*).
 
-5. **One corner system.** Whether §18.7's shapes and rules become one
+4. **One corner system.** Whether §18.7's shapes and rules become one
    system in one place: any corner shape, zui's beside an application's
    own; no corner shapes paying nothing; and one rule set for size,
    nesting and fit. The rules this section states for nesting, a full
    radius and a chamfer's cut are the interim until it is settled by
    `11-polish:101-corner-system` (`docs/roadmap/decisions.md`, *Open*).
 
-6. **What the inspector knows beyond the frame.** Whether §19.7 gives
+5. **What the inspector knows beyond the frame.** Whether §19.7 gives
    the source line that declared an element, and the application's log,
    output and errors. Settled by `35-inspector:07-source-locations` and
    `35-inspector:08-stream-capture` (`docs/roadmap/decisions.md`,
    *Open*).
 
-7. **What a window shows before its first frame.** Whether §16.3's
+6. **What a window shows before its first frame.** Whether §16.3's
    window is shown with its first present, painted in the page's color,
    or opened on a frame of its own. Settled by
    `16-defects:113-blank-window-at-launch` (`docs/roadmap/decisions.md`,
    *Open*).
 
-8. **What a color adjustment changes.** Whether §18.4's adjustment moves
+7. **What a color adjustment changes.** Whether §18.4's adjustment moves
    every resolved color, a user's chosen ones among them, or the status
    roles alone. Settled by `11-polish:110-adjust-every-color`
    (`docs/roadmap/decisions.md`, *Open*).
 
-9. **Text selected outside a field.** What opts in, how far a selection
+8. **Text selected outside a field.** What opts in, how far a selection
    runs, what is copied, and what the frame must answer about its lines
    (§9.4, §11.4). Settled by `36-selection:01-text-selection`
    (`docs/roadmap/decisions.md`, *Open*).
 
-10. **Key bindings.** Actions, the contexts they hold in, which wins,
-    and whether the widgets' own keys (§11.3, §19.2) are bindings.
-    Settled by `37-key-bindings:01-design` (`docs/roadmap/decisions.md`,
-    *Open*).
+9. **Key bindings.** Actions, the contexts they hold in, which wins, and
+   whether the widgets' own keys (§11.3, §19.2) are bindings. Settled by
+   `37-key-bindings:01-design` (`docs/roadmap/decisions.md`, *Open*).
 
-11. **How contrast is kept.** Which of §18.4's targets hold for zui's
+10. **How contrast is kept.** Which of §18.4's targets hold for zui's
     own designs, for an application's colors and for the user's setting;
     what is refused, reported or repaired, and when; and whether a
     user's setting reaches every color drawn, `.unchecked` and raw ones
     among them. Settled by `11-polish:114-contrast-balance`
+    (`docs/roadmap/decisions.md`, *Open*).
+
+11. **The controls every application gives its users.** Whether an
+    application shows zui's settings unless it says otherwise, in what
+    form and where, and what it must write to leave them out (§18.10,
+    §19.17). Settled by `11-polish:115-user-settings-button`
     (`docs/roadmap/decisions.md`, *Open*).

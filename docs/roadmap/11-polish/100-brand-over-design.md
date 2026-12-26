@@ -4,21 +4,24 @@ An application that has a brand of its own (a page's exact fields, an
 accent the user moves, muted text a designer approved) gets it from the
 design system, by one route, and the audit still sees it.
 
-**What is settled,** by the owner on 2026-12-26: question 3, raw sizes,
-by a way the options below do not have (*The choice on raw sizes*,
-below); and question 4, brand text below the target, leaves this item
-for `11-polish:114-contrast-balance` (open decision 18), which rethinks
-how contrast is enforced at all. Questions 1 and 2 remain.
+**The choice.** The owner settled open decision 10 on 2026-12-26
+(`docs/roadmap/decisions.md`, *Made*), in the numbers of the options
+below:
 
-**How to take it.** This item settles open decision 10 in
-`docs/roadmap/decisions.md` with the owner, then builds what was chosen.
-Its first slice needs no decision: read what is cited here, measure what
-the options below ask to be measured, and write the options into this
-file, each with its cost, what it replaces and what it rules out. Then
-stop and put them to the owner. Nothing below the first slice starts
-until the owner chooses; the choice is then recorded under *Made*, the
-open decision and its SPEC.md §22 entry removed, and the plan below
-rewritten to what was chosen.
+1. **The route is A:** a brand is a partial design in the design file,
+   its list of parts fixed at comptime. One widget of a kind cannot look
+   unlike the next; a one-off look is a component of the application's
+   own.
+2. **A color that moves resolves the whole design,** as `zui_appearance`
+   does already.
+3. **A size outside the scale is named in the design file** (*The choice
+   on raw sizes*, below), which `12-font-system:11-fonts-by-purpose`
+   builds.
+4. **Text below the contrast target,** and whether zui may move a color
+   a brand gives, is `11-polish:114-contrast-balance`'s (open decision
+   18). Until that is settled a brand is solved as every design is, and
+   `.unchecked` is the way out, once `16-defects:114-unchecked-in-audit`
+   makes it true.
 
 **Grounding** (line numbers at `330ec054`; the capability test of
 2026-12-16, an agent's rebuild in zui of a web page's animated sign-in
@@ -53,25 +56,6 @@ with two WebGL backdrops, frosted-glass pills and a glass card
   `.unchecked(color, reason)` (SPEC.md:6730, 6947) is meant to list a
   color with its reason rather than failing it; the agent did not find
   it, and the audit fails it all the same (below).
-
-**The options to settle** (open decision 10).
-
-1. **The route:** a brand is a partial design applied over the base
-   (parts' styles, roles' colors, type), resolved as the base is, so one
-   `Widgets` type serves both and the audit sees every color (planned);
-   or a per-call style on each widget; or skins that compose
-   (`DesignSkin.with(overrides)`) into the same type.
-2. **A color that moves:** re-solving only the family a pin changes, in
-   a budget a slider can call every frame (planned); or a run-time pin
-   resolved with the rest. Measure first: `resolve`'s cost for the
-   default design, and for the accent family alone.
-3. **Raw sizes:** the environment's text scale applied to every
-   `ui.text` size, so a raw size follows the user (planned); or raw
-   sizes stay raw and the guides send hand-sized text to roles, with a
-   role found for a size.
-4. **Brand text below Lc 75:** `.unchecked` with its reason, the
-   decision kept (planned); or a tier the application declares, WCAG
-   alone or a lower Lc, which reopens the *Made* entry.
 
 **The options, measured.** Taken on 2026-12-23 at `330ec054` on an
 i9-10900K under Linux, Zig 0.16.0, ReleaseFast for `x86_64_v3` unless a
@@ -315,59 +299,40 @@ the page is Lc 49.6 to 56.9. On `#090a0d`, Lc 75 needs `#cacbd4`, Lc 60
   in a Nutshell"). So it needs `.unchecked` beside it, reopens the
   *Made* entry, and makes every later design's muted text an argument.
 
-**Recommended.**
+**Plan.**
 
-1. **A, with its list of parts fixed at compile time,** since it alone
-   covers the pill, is solved and reviewed, and costs nothing unused. It
-   parts from the plan there: parts resolved at run time cost the unused
-   frame up to a fifth more in fields and sliders.
-2. **Resolve the whole,** parting from the plan: it fits 144 Hz some 24
-   times over, works today, and the family path buys 0.2 ms for a second
-   path to keep equal. Pin the accent where the fill must be exact.
-3. Settled: named in the design file (*The choice on raw sizes*).
-4. Moved to `11-polish:114-contrast-balance`. Until it is settled,
-   `.unchecked` is the way, once `16-defects:114-unchecked-in-audit`
-   makes it true.
+1. SPEC.md §18.2, §16.7 and §19.2 written out: what a brand's part may
+   give, the values among them that "roles, never values" now excepts,
+   and the skin that takes it. An extra role says when it is an outline
+   or an icon, so it is held to that target and not to text's, and the
+   widgets' parts may name an application's roles.
+2. `brandOf` and `DesignSkinWith`, or what §18.2 names them, with
+   `counts` for a brand unused and one whose parts are roles, which was
+   not measured.
+3. The review takes a brand and an application's roles, and shows its
+   permutations.
+4. An accent that moves, in the guides, with a pin where the exact fill
+   must be kept, and `resolve`'s time in a browser, which was not
+   measured.
+5. The template's design file has a place for a brand, empty, and
+   `plugins/zui/guides/design.md` shows one.
 
-**What the choice changes elsewhere,** if as recommended:
-
-- **Roadmap.** A defect to file ahead of the rest: `.unchecked` fails
-  the audit, whatever is chosen. `11-polish:101-corner-system` takes the
-  brand's radius. `34-consumers:03-evals` tests an agent on `.unchecked`
-  and waits for the defect; `34-consumers:06-more-parts`'s branded page
-  is built on this. `12-font-system:08-sizes-and-families` settles what
-  the size given to `textAt` means. `17-draw:15-outline-icons` takes the
-  17 icons out of the text audit. The review takes a brand and an
-  application's roles.
-- **SPEC.md.** §18.2 (a brand's parts, the values they may give, and
-  `.unchecked`), §18.4 (a chosen accent the solver moves; `.unchecked`
-  pins and contrast), §18.6 (`textAt`), §18.8 (what the audit lists, the
-  text-scale check), §16.7 and §19.2 (the skin's brand), §22. §9.1 and
-  §18.3 stand; the planned (3) would change §7.2 and §9.1.
-- ***Made*.** *The default design's open questions* stands; a declared
-  tier would reopen it. *Appearance from factors and bases* stands, and
-  its "a need wins over the look" decides `.unchecked` at high contrast.
-- **Guides.** `quality.md` says `.unchecked` is "not failed by the
-  checks", which is false until the defect is fixed.
-
-**Plan.** Slice 1, the options with the measurement in (2), then the
-owner's choice. After it: SPEC.md §18.2 to §18.4 and §18.8 written, and
-the work filed in `11-polish` with the review's permutations of what it
-changes.
+The brand's raw corner radius is one field, which
+`11-polish:101-corner-system` retypes.
 
 **Done when.**
 
-- [ ] open decision 10 is settled by the owner and recorded under *Made*
-- [ ] SPEC.md says what was chosen, and its §22 entry is gone
-- [ ] the capability test's sign-in, rebuilt on what was chosen, needs
-  no second `Widgets` type and no color the audit cannot see, or the
-  items that will make it so are filed and named here
+- [x] open decision 10 is settled by the owner and recorded under *Made*
+- [x] its SPEC.md §22 entry is gone, and §18.2 says what was chosen
+- [ ] the capability test's sign-in, rebuilt on this, needs no second
+  `Widgets` type and no color the audit cannot see
+- [ ] a frame of an application with no brand declares in the
+  instructions it did, by `counts`
+- [ ] the review shows a brand's parts in every permutation of `glance`
 
-**Waits for** nothing for slice 1.
+**Waits for** nothing.
 
-**Spec.** §9.1, §18.2, §18.3, §18.4, §18.6, §18.8, §22.
+**Spec.** §16.7, §18.2, §18.4, §18.8, §19.2.
 
-**Status.** Slice 1 is done: the options are measured and written above.
-Raw sizes were settled on 2026-12-26 and contrast moved to
-`11-polish:114-contrast-balance`. Next, the owner chooses the route and
-how a color moves (open decision 10).
+**Status.** Not started: decision 10 made on 2026-12-26, on the
+measurements above. Next, slice 1.
