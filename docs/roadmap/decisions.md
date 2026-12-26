@@ -337,10 +337,10 @@ number is never reused. Each is planned with its first option. SPEC.md
 
 - **19. The controls every application gives its users**
   (`11-polish:115-user-settings-button`, SPEC.md §22). Raised by the
-  owner on 2026-12-26. Proposed: a settings icon in a corner, one line
-  to add, without which an application does not compile unless a line in
-  its configuration, worded to shame, lets it. To choose, after research
-  and a prototype: its form and place; whether it is on unless removed
-  or an error until added; how an application that offers the settings
-  its own way says so; and what the opt-out is called. Nothing is built
+  owner on 2026-12-26, who chose that zui's controls are there always,
+  until an application offers every setting of a least list itself and
+  says so, which zui checks, or leaves them out by a line worded to
+  shame. To choose, after research and a prototype: their form and
+  place; the least list; how "offered" is proved beyond what the
+  compiler can see; and the shameful line's words. Nothing is built
   until the owner chooses.

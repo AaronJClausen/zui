@@ -27,6 +27,18 @@ and zui should say so.
   `im_a_very_lazy_developer_who_prefers_to_remove_accessibility_controls_from_visually_impaired_users_despite_it_being_an_easy_fix_and_should_be_ashamed_of_myself`,
   which is fair only while adding it is truly easy.
 
+**What the owner has since settled,** the same day: zui's controls are
+there always, and an application leaves them out in one of two ways.
+
+| The application | Writes | zui |
+|---|---|---|
+| does nothing | nothing | shows its own controls |
+| offers every setting of a least list itself | a line such as `basic_user_accessibility_controls_are_self_implemented`, naming what offers them | checks that they do, then shows none of its own |
+| offers its users nothing | the line that shames | shows none |
+
+The third line stays witty and shameful, at the owner's choice, who
+accepts that some will dislike it. Its exact words are question 8's.
+
 **Grounding** (at `540ea337`).
 
 - **The panel exists.** `zui_appearance.of(widgets).panel(…)` draws any
@@ -39,6 +51,12 @@ and zui should say so.
 - **Nothing keeps a choice.** The template saves none, so a user would
   set their needs again at every start. The host's storage service,
   `zuiStorage`, is planned and not built (SPEC.md §16.3).
+- **The compiler can check the list, not the screen.** Tried on
+  2026-12-26, outside the repository, on Zig 0.16.0: an application
+  names the screen that offers the settings, and one missing from the
+  screen's list is a compile error that names it. A screen that lists
+  them all and draws none compiles, since nothing at comptime knows what
+  a frame will declare or whether a user can get there.
 - **It reaches the design's roles alone.** Colors written by hand and
   `.unchecked` ones stay as they are at any contrast
   (`11-polish:114-contrast-balance`), so today the panel would promise
@@ -72,18 +90,25 @@ and zui should say so.
    in every application, a new one has it with no line at all, nothing
    fails to compile, and only taking it out needs a word. What of an
    application that uses the core without `zui_app`?
-7. **Who rightly has none of its own?** One with a settings screen that
-   already offers them, a kiosk, a game, a tool panel, a test, an app
-   inside another. Each needs a plain way to say so, which zui can check
-   where it can: that a panel of the required settings is declared.
-8. **What the opt-out says.** The owner's line, or one that states what
-   users lose, such as
-   `users_cannot_change_contrast_text_size_or_motion`. Which makes a
-   developer, or whoever reviews their code, put the button back? Shame
-   needs someone to feel it, and most code is written by agents: try
-   both lines, and the plain error, on agents told that the button is
-   unwanted, and count what they do. Does either keep a company from
-   choosing zui, or land on a developer who is disabled themselves?
+7. **How "self-implemented" is proved.** The compiler checks that each
+   setting of the least list is offered. That each is drawn, reached by
+   keyboard, and changes the application needs it to run: a check in the
+   application's own tests that starts at its first screen, a debug
+   build that shows zui's controls again until it has seen them all, or
+   both. A control of the application's own must say which setting it
+   moves, so an application that does not use `zui_appearance`'s can
+   pass. What belongs on the least list, and what of a kiosk, a tool
+   panel, a test or an app inside another, which may rightly have no
+   place for it?
+8. **What the shameful line says.** It should make a developer, or
+   whoever reviews their code, put the controls back. It names a lapse
+   and not a motive: "prefers to remove … from visually impaired users"
+   would have an application's maker declare an intent to exclude, where
+   "could not be bothered" shames as well and declares none. It speaks
+   for every user the controls serve, not only those with impaired
+   sight. Most code is written by agents, who feel no shame: try the
+   line on agents told that the controls are unwanted, count what they
+   do, and whether the guides should have them ask a person first.
 9. Does the build also say it once, or a person's own report of the
    application, so that a user can know the controls were removed?
 
@@ -109,7 +134,11 @@ and zui should say so.
   and is still set after a restart
 - [ ] they are reached and used by keyboard alone and by a screen
   reader, and cover nothing that cannot be reached
-- [ ] each way of leaving them out is pinned by a test
+- [ ] each way of leaving them out is pinned by a test, and an
+  application that says it offers them itself and does not fails its
+  build or its tests, naming the setting
+- [ ] zui's documents say what the controls do, and nowhere that they
+  make an application accessible or meet a standard or a law
 
 **Waits for** nothing for slices 1 and 2. Slice 4 waits for
 `11-polish:114-contrast-balance`, which decides what a user's setting
