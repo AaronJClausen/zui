@@ -16,8 +16,8 @@ null, and restarts on the device it returns, as
   Vulkan device in a test layer) is replaced and the UI redrawn with its
   state, on both backends
 
-**Waits for** `31-compute:02-adopt-a-device`,
-`19-present:04-loss-and-resize`.
+**Waits for** `31-compute:10-program-device`, which builds `zuiDevice`
+for the start, `19-present:04-loss-and-resize`.
 
 **Spec.** §16.8, §19.5.
 

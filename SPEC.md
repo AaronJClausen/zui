@@ -6362,16 +6362,19 @@ Each is pinned by a compile-error test:
 
 ### 16.10 Sharing the GPU *(planned: stage 31)*
 
+*The Direct3D 12 and Vulkan backends draw on a program's device today;
+ARCHITECTURE.md §7 lists what of this section is not built.*
+
 A program may do heavy work of its own on the GPU zui draws with: a
-game's renderer, its simulations, a compute library that places work
-across every device of the machine. zui is then one tenant of the device
-among several. It may draw on a device the program made, it submits only
-to its own queue and waits only on its own work, it says how much memory
-it holds and how long its work took, it gives the program each frame's
-budget, it can record its passes into the program's frame instead of
-presenting one of its own, and it shows what a compute kernel wrote with
-no copy. Each of these is declared by the backend that does it and asked
-for by the program, so a program that asks for none pays for none.
+game's renderer, its simulations, or an image or video tool's filters.
+zui is then one tenant of the device among several. It may draw on a
+device the program made, it submits only to its own queue and waits only
+on its own work, it says how much memory it holds and how long its work
+took, it gives the program each frame's budget, it can record its passes
+into the program's frame instead of presenting one of its own, and it
+shows what a compute kernel wrote with no copy. Each of these is
+declared by the backend that does it and asked for by the program, so a
+program that asks for none pays for none.
 
 A backend declares what it does as a tenant:
 

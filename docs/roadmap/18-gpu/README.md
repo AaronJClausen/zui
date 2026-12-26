@@ -21,6 +21,13 @@ page's canvas, drawing the page (`18-gpu:05-webgl2`, done), and Vulkan
 renderer's backends on Linux and after Direct3D 12 on Windows
 (`18-gpu:06-vulkan`, slice 4); the other backends are next.
 
+**The direction for shaders** is Slang, settled on 2026-12-24
+(`docs/roadmap/decisions.md`, *Layers and application shading*): one
+source, compiled by slangc, with naga for GLSL and GLSL ES and dxc for
+Direct3D 12's DXIL. The hand-written sources in each language stay until
+`18-gpu:12-slang-proof` and `18-gpu:13-slang-shaders` replace them; no
+new stage is to be planned in them alone.
+
 Each item's Grounding is the audit's, at `dbdf313`; the session that
 takes an item confirms it, as CLAUDE.md says, and researches, plans and
 slices it then.

@@ -15,13 +15,11 @@ simulation's queue is never waited on by zui before `zuiStop`; and each
 frame's budget reports zui's own CPU and GPU time.
 
 **Status.** In progress: sharing the GPU is in the spec, SPEC.md §16.10
-(`31-compute:01-in-spec`); no code is built.
-
-The Direct3D 12 and Vulkan backends (`18-gpu:03-direct3d`,
-`18-gpu:06-vulkan`) are not yet written. `31-compute:01-in-spec` goes
-ahead of them in the queue, at the owner's request, so they are built to
-adopt a device and to wait only on their own fences from the start,
-rather than changed to afterwards.
+(`31-compute:01-in-spec`), the Direct3D 12 and Vulkan backends draw on a
+device the program made and wait on their own work alone
+(`31-compute:02-adopt-a-device`), and `31-compute:07-threads` is done.
+`zui_app` does not yet pass a program's device on
+(`31-compute:10-program-device`).
 
 ## Items
 
@@ -33,3 +31,4 @@ rather than changed to afterwards.
 | `31-compute:06-compute-streams` Streams a compute kernel writes | not started |
 | `31-compute:08-adopted-loss` Losing a device zui adopted | not started |
 | `31-compute:09-sample` The compute sample | not started |
+| `31-compute:10-program-device` An application hands zui its device | not started; next in this group |
