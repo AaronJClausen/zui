@@ -46,9 +46,9 @@ frame pair of each of its four attempts. A list that declares a row more
 in one frame, which the four sizes are for, is a different difference,
 and was printed on other screens in passing runs.
 
-**Status.** Done, but for the owner's look. `Harness.awaitDecodes`
-(`apps/tour/src/tests.zig`) runs frames, sleeping 10 ms between, until
-no slot of `gate_photos` is wanted, loading or abandoned, and fails with
+**Status.** Done. `Harness.awaitDecodes` (`apps/tour/src/tests.zig`)
+runs frames, sleeping 10 ms between, until no slot of `gate_photos` is
+wanted, loading or abandoned, and fails with
 `error.DecodesNeverFinished` after 2000 waits; `settledFrames` calls it
 after its first settling, so the frame pair that is compared sees every
 photo landed. `settledFrame` itself is unchanged, so the tests that look
@@ -56,6 +56,4 @@ at loading states keep what they see. No retry was added and
 `areLaidOutAlike` is as it was. Measured: before, 12 of 70 runs failed
 under 24 busy loops; after, 57 of 57 passed in three batches of under 5
 minutes each (18, 19 and 20 runs); an unloaded run takes about 10 s
-against 7 s. `zig build check` in `apps/tour/` and the root passes. The
-orchestrator still moves the item to `docs/progress/` and edits the
-queue.
+against 7 s. `zig build check` in `apps/tour/` and the root passes.

@@ -384,6 +384,7 @@ In progress: [the group](../roadmap/16-defects/README.md).
 | [`16-defects:93-systemic-snapping`](16-defects/93-systemic-snapping.md) One snapping rule, so designed alignment survives to the pixel | done: the layout rounds lengths to whole device steps; the sweep finds nothing at any scale, and the owner accepted the tour |
 | [`16-defects:89-menu-check-marks`](16-defects/89-menu-check-marks.md) A checkable menu item shows a check the size of its text | done: a check at the text's size at every text scale; accepted by the owner |
 | [`16-defects:114-unchecked-in-audit`](16-defects/114-unchecked-in-audit.md) A color marked unchecked is listed, not failed | done: `zui_design.auditListing` lists text and focus rings in or over a marked color with its reason and contrast, in the element the caller names, and fails none; the same color elsewhere still fails |
+| [`16-defects:117-inspections-sweep-flake`](16-defects/117-inspections-sweep-flake.md) The tour's placement sweep passes every time | done: photos landed between the two frames compared; the harness waits for every decode; 57 of 57 runs passed with every core busy, where 12 of 70 had failed |
 
 ## 17-draw: Drawing
 
