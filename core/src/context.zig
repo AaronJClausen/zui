@@ -350,7 +350,9 @@ pub const ElementFlags = packed struct(u32) {
     /// Draws a line over the first row of cells its children could take, and
     /// none over the last; set by the layout.
     has_line_above: bool = false,
-    unused: u10 = 0,
+    /// A text whose own layout pads its lines.
+    padded_text: bool = false,
+    unused: u9 = 0,
 
     pub fn clips(self: ElementFlags) bool {
         return self.clip_x or self.clip_y;
@@ -667,6 +669,7 @@ pub fn Context(comptime config: Config) type {
             effect_count: u32,
             texts: [if (has_text) max_elements else 0]TextRecord,
             text_count: u32,
+            padded_text_count: u32,
             images: [if (has_image) max_elements else 0]Image,
             image_count: u32,
             customs: [max_elements]config.CustomData,
@@ -930,6 +933,7 @@ pub fn Context(comptime config: Config) type {
                 self.next_decoration = &self.decorations;
                 self.effect_count = 0;
                 self.text_count = 0;
+                self.padded_text_count = 0;
                 self.image_count = 0;
                 self.custom_count = 0;
                 self.floating_count = 0;
@@ -1894,6 +1898,25 @@ pub fn Context(comptime config: Config) type {
                 .thickness = decoration.thickness,
                 .skips_ink = decoration.skips_ink,
             });
+        }
+
+        /// As `text`, with `padding` between the lines and the edges of the
+        /// element, and no element around it to hold them apart.
+        ///
+        /// ```zig
+        /// ui.paddedText(photo.file_name, caption_style, .{ .left = 8, .right = 8, .bottom = 2 });
+        /// ```
+        pub noinline fn paddedText(self: *Self, content: []const u8, text_style: TextStyle, padding: style.Edges) void {
+            const frame = self.declaring();
+            const text_count = frame.text_count;
+            self.text(content, text_style);
+            if (frame.text_count == text_count or std.meta.eql(padding, .zero)) return;
+            const element = frame.texts[text_count].element;
+            frame.next_layout[0] = .{ .padding = padding };
+            frame.layout[element] = &frame.next_layout[0];
+            frame.next_layout += 1;
+            frame.padded_text_count += 1;
+            frame.flags[element].padded_text = true;
         }
 
         fn undecoratedText(self: *Self, content: []const u8, text_style: UndecoratedTextStyle) void {

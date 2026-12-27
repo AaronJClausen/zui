@@ -1740,18 +1740,19 @@ fn Emitter(comptime Ui: type) type {
             const line_height = record.metrics.line_height;
             const alignment = record.style.alignment;
             const decoration = if (frame.flags[element].decorated_text) Ui.textDecorationIndexOf(frame, element) else Ui.RenderCommand.undecorated;
+            const left, const top_line, const box_width = if (frame.flags[element].padded_text) self.insidePaddingOf(element) else .{ frame.position[element][0], frame.position[element][1], frame.size[element][0] };
             for (frame.lines[record.first_line..][0..record.line_count], 0..) |line, line_number| {
-                const free = frame.size[element][0] - line.width;
+                const free = box_width - line.width;
                 var line_bounds: style.Rect = .{
-                    .x = frame.position[element][0] + if (alignment == .start) 0 else style.larger(0, free) * alignment.fraction(),
-                    .y = frame.position[element][1] + @as(f32, @floatFromInt(line_number)) * line_height,
+                    .x = left + if (alignment == .start) 0 else style.larger(0, free) * alignment.fraction(),
+                    .y = top_line + @as(f32, @floatFromInt(line_number)) * line_height,
                     .width = line.width,
                     .height = line_height,
                 };
                 if (line_bounds.intersect(level.clip).isEmpty()) continue;
                 const width, const top, _, const bottom = self.toWholeSteps(.{ line.width, line_bounds.y, 0, line_bounds.y + line_height });
                 line_bounds = .{
-                    .x = frame.position[element][0] + self.beforeLine(frame.size[element][0] - width, alignment, frame.flags[element].reversed),
+                    .x = left + self.beforeLine(box_width - width, alignment, frame.flags[element].reversed),
                     .y = top,
                     .width = width,
                     .height = bottom - top,
@@ -1763,6 +1764,21 @@ fn Emitter(comptime Ui: type) type {
                     .decoration = decoration,
                 } } });
             }
+        }
+
+        /// The left, the top and the width of the box a padded text's lines
+        /// lie in.
+        fn insidePaddingOf(self: *const Self, element: Ui.Index) struct { f32, f32, f32 } {
+            const frame = self.frame;
+            const padding = &frame.layoutOf(element).padding;
+            const position = frame.position[element];
+            const inside = self.toWholeSteps(.{
+                position[0] + if (frame.flags[element].reversed) padding.right else padding.left,
+                position[1] + padding.top,
+                frame.size[element][0] - padding.total(.x),
+                0,
+            });
+            return .{ inside[0], inside[1], inside[2] };
         }
 
         /// The odd step beside a centered line goes after it, on the side its

@@ -1280,6 +1280,30 @@ test "a lone text's ink is misplaced when moving it a whole pixel would center i
     try placed.expectFound(FakeInk{ .left = 31 }, .{ .ink = 1 });
 }
 
+test "a lone text's own padding, uneven to center its ink, is judged by the ink" {
+    const Scene = struct {
+        fn declare(ui: *Placed.Ui) void {
+            Placed.openBox(ui, .of("button"), .{ .sizing = Placed.fixed(80, 40), .child_alignment = .{ .x = .center, .y = .center } });
+            ui.paddedText("Save", .{ .size = 16 }, .{ .left = 1.6, .bottom = 2.4 });
+            ui.close();
+        }
+    };
+    const FakeInk = struct {
+        left: f32,
+        top: f32 = 20,
+
+        pub fn inkOf(ink: @This(), _: zui.Rect, _: anytype, _: [2]f32) ?zui_testing.Ink {
+            return .{ .edges = .{ .{ ink.left, ink.left + 40 }, .{ ink.top, ink.top + 10 } } };
+        }
+    };
+    var placed: Placed = undefined;
+    try placed.init(Scene.declare);
+    defer placed.deinit();
+    try placed.expectFound(FakeInk{ .left = 30 }, .{});
+    try placed.expectFound(FakeInk{ .left = 31 }, .{ .ink = 1 });
+    try placed.expectFound(FakeInk{ .left = 31, .top = 22 }, .{ .ink = 2 });
+}
+
 test "a label larger than the box that centers it is misplaced, in a box drawn or not, and one that narrows, scrolls or clips is not" {
     const centered: @FieldType(zui.Layout, "child_alignment") = .{ .x = .center, .y = .center };
     const Scene = struct {
@@ -1309,6 +1333,22 @@ test "a label larger than the box that centers it is misplaced, in a box drawn o
             ui.open(.{ .layout = .{ .padding = .{ .top = 4, .bottom = 4 } } });
             ui.text("27", .{ .size = 20 });
             ui.close();
+            ui.close();
+            ui.close();
+        }
+
+        fn labelWithItsOwnPadding(ui: *Placed.Ui) void {
+            day(ui);
+            Placed.openBox(ui, .of("ring"), .{ .sizing = Placed.fixed(40, 16), .child_alignment = centered });
+            ui.paddedText("27", .{ .size = 20 }, .{ .top = 4, .bottom = 2 });
+            ui.close();
+            ui.close();
+        }
+
+        fn roomyForItsPadding(ui: *Placed.Ui) void {
+            day(ui);
+            Placed.openBox(ui, .of("ring"), .{ .sizing = Placed.fixed(40, 24), .child_alignment = centered });
+            ui.paddedText("27", .{ .size = 20 }, .{ .top = 0.8 });
             ui.close();
             ui.close();
         }
@@ -1349,6 +1389,8 @@ test "a label larger than the box that centers it is misplaced, in a box drawn o
         .{ Scene.drawnRing, zui_testing.MisplacementCounts{ .overflow = 1 } },
         .{ Scene.undrawnRing, zui_testing.MisplacementCounts{ .overflow = 1 } },
         .{ Scene.paddedLabel, zui_testing.MisplacementCounts{ .overflow = 1 } },
+        .{ Scene.labelWithItsOwnPadding, zui_testing.MisplacementCounts{ .overflow = 1 } },
+        .{ Scene.roomyForItsPadding, zui_testing.MisplacementCounts{} },
         .{ Scene.roomy, zui_testing.MisplacementCounts{} },
         .{ Scene.narrowing, zui_testing.MisplacementCounts{} },
         .{ Scene.clipped, zui_testing.MisplacementCounts{} },

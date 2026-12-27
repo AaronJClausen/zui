@@ -315,18 +315,9 @@ fn Survey(comptime FramePointer: type, comptime InkFinder: type) type {
 
         fn partOf(self: *const Self, element: Index, axis: zui.Axis) Part {
             const a = @intFromEnum(axis);
+            if (self.isPaddedText(element)) return self.paddedTextOf(element, axis);
+            if (self.drawn[element].edges != null) return self.drawnPartOf(element, axis);
             var part: Part = .{ .placed = self.placedEdges(element, axis), .drawn = .{ null, null }, .drawn_by = .{ element, element } };
-            if (self.drawn[element].edges) |edges| {
-                part.drawn = .{ edges[a][0], edges[a][1] };
-                if (axis == .x and self.drawn[element].lines != 0) self.narrowToLines(element, &part);
-                return part;
-            }
-            if (self.centersInk(element, axis)) {
-                if (axis == .y) return part;
-                const edges = self.pixelsOf(self.frame.inspect(element).rect)[a];
-                part.drawn = .{ edges[0], edges[1] };
-                return part;
-            }
             if (self.isScrolled(element, a)) return part;
             var children = self.flowChildren(element);
             while (children.next()) |child| {
@@ -340,6 +331,41 @@ fn Survey(comptime FramePointer: type, comptime InkFinder: type) type {
             return part;
         }
 
+        /// What the element itself draws: of a text its lines, without its
+        /// padding.
+        fn drawnPartOf(self: *const Self, element: Index, axis: zui.Axis) Part {
+            const edges = self.drawn[element].edges.?[@intFromEnum(axis)];
+            var part: Part = .{ .placed = self.placedEdges(element, axis), .drawn = .{ edges[0], edges[1] }, .drawn_by = .{ element, element } };
+            if (self.drawn[element].lines == 0) return part;
+            const padding = self.paddingOf(element, axis);
+            part.placed = .{ part.placed[0] + padding[0], part.placed[1] - padding[1] };
+            if (axis == .x) self.narrowToLines(element, &part);
+            return part;
+        }
+
+        fn isPaddedText(self: *const Self, element: Index) bool {
+            return self.frame.flags[element].padded_text;
+        }
+
+        /// A padded text as its neighbors see it: to the edges its lines
+        /// reach, or where its padding centers its ink, to its own across;
+        /// down, where the padding ends is not seen.
+        fn paddedTextOf(self: *const Self, element: Index, axis: zui.Axis) Part {
+            var part: Part = .{ .placed = self.placedEdges(element, axis), .drawn = .{ null, null }, .drawn_by = .{ element, element } };
+            if (self.drawn[element].edges == null) return part;
+            if (self.centersInk(element, axis)) {
+                if (axis == .y) return part;
+                const across = self.pixelsOf(self.frame.inspect(element).rect)[0];
+                part.drawn = .{ across[0], across[1] };
+                return part;
+            }
+            const lines = self.drawnPartOf(element, axis);
+            for (0..2) |side| if (isSame(lines.placed[side], part.placed[side])) {
+                part.drawn[side] = lines.drawn[side];
+            };
+            return part;
+        }
+
         fn isScrolled(self: *const Self, element: Index, a: usize) bool {
             const flags = self.frame.flags[element];
             if (!(if (a == 0) flags.scroll_x else flags.scroll_y)) return false;
@@ -348,16 +374,11 @@ fn Survey(comptime FramePointer: type, comptime InkFinder: type) type {
             return self.frame.position[first][a] < self.frame.position[element][a];
         }
 
-        /// An undrawn element that pads a lone text by less on one side, so
-        /// that its ink is centered. It stands for the text among its
-        /// neighbors across; down, where the padding ends is not seen.
-        fn centersInk(self: *const Self, element: Index, axis: zui.Axis) bool {
-            const across = self.settledPaddingOf(element, axis);
-            if (across[0] == across[1]) return false;
-            var children = self.flowChildren(element);
-            const only = children.next() orelse return false;
-            if (children.next() != null or self.frame.kindOf(only) != .text) return false;
-            return @abs(across[0] - across[1]) <= self.mostInkCorrection(only, axis);
+        /// Whether a text is padded by less on one side, so that its ink is
+        /// centered.
+        fn centersInk(self: *const Self, text: Index, axis: zui.Axis) bool {
+            const padding = self.settledPaddingOf(text, axis);
+            return padding[0] != padding[1] and @abs(padding[0] - padding[1]) <= self.mostInkCorrection(text, axis);
         }
 
         /// Ink is centered by whole device pixels, which the unrounded frame
@@ -441,7 +462,7 @@ fn Survey(comptime FramePointer: type, comptime InkFinder: type) type {
             var children = self.flowChildren(element);
             while (children.next()) |child| {
                 if (self.drawn[child].edges == null) continue;
-                try self.judgeMiddle(child, child, element, self.partOf(child, axis), axis, self.stretches(child, axis));
+                try self.judgeMiddle(child, child, element, self.drawnPartOf(child, axis), axis, self.stretches(child, axis));
             }
         }
 
@@ -481,7 +502,8 @@ fn Survey(comptime FramePointer: type, comptime InkFinder: type) type {
 
         /// What `content` lies in the middle of, and by what declaration, or
         /// null; `single` is null for a group of several children, whose
-        /// parent is `parent`.
+        /// parent is `parent`, and `parent` itself for a text's lines in
+        /// its padding.
         fn around(self: *const Self, single: ?Index, parent: Index, content: [2]f32, axis: zui.Axis, most_uneven_padding: f32) ?Around {
             const a = @intFromEnum(axis);
             if (single) |element| if (self.frame.flags[element].floating) {
@@ -505,7 +527,8 @@ fn Survey(comptime FramePointer: type, comptime InkFinder: type) type {
                 return if (is_label_overflowing) .{ .box = parent, .kind = .overflow } else null;
             }
             if (isSame(before, 0)) return .{ .box = parent, .kind = .inset, .is_uneven = is_uneven };
-            const is_centered = centers or (single != null and self.frame.kindOf(single.?) == .text);
+            const is_text_alone = if (single) |element| self.frame.kindOf(element) == .text and (element == parent or !self.isPaddedText(element)) else false;
+            const is_centered = centers or is_text_alone;
             return if (is_centered and before > 0) .{ .box = parent, .kind = .centering, .is_uneven = is_uneven } else null;
         }
 
@@ -519,8 +542,7 @@ fn Survey(comptime FramePointer: type, comptime InkFinder: type) type {
             return !flags.scrolls(axis) and !(if (axis == .x) flags.clip_x else flags.clip_y) and content[1] > content[0];
         }
 
-        /// A text, or undrawn boxes that each hold only a label, as padding
-        /// around a text makes.
+        /// A text, padded or not, or undrawn boxes that each hold only a label.
         fn isLabel(self: *const Self, element: Index) bool {
             var inner = element;
             while (self.frame.kindOf(inner) != .text) {
@@ -560,7 +582,7 @@ fn Survey(comptime FramePointer: type, comptime InkFinder: type) type {
             var kind: MisplacementKind = .inset;
             var is_lone = single != null;
             var inner = single;
-            var parent = first_parent;
+            var parent = if (is_lone and self.isPaddedText(named)) named else first_parent;
             var placed = content.placed;
             var mirrored = false;
             var is_uneven = false;
@@ -570,7 +592,7 @@ fn Survey(comptime FramePointer: type, comptime InkFinder: type) type {
                 is_uneven = is_uneven or outer.is_uneven;
                 kind = @enumFromInt(@max(@intFromEnum(kind), @intFromEnum(outer.kind)));
                 mirrored = mirrored or (axis == .x and self.frame.flags[parent].reversed);
-                if (outer.kind != .floating_centering) is_lone = is_lone and self.flowCount(parent) == 1;
+                if (outer.kind != .floating_centering) is_lone = is_lone and (parent == named or self.flowCount(parent) == 1);
                 const reached = outer.box orelse break null;
                 if (self.isBox(reached)) break reached;
                 if (reached == root) return;

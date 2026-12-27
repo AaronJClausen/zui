@@ -1322,3 +1322,103 @@ test "the design skin's focus ring stands apart from every focused control, fill
         }
     }
 }
+
+const InkText = struct {
+    const Fonts = struct {
+        const Metrics = struct {
+            ascent: f32 = 0.93,
+            cap_height: f32 = 0.71,
+
+            pub fn scaleFor(_: Metrics, size: f32) f32 {
+                return size;
+            }
+
+            pub fn lineHeight(_: Metrics, size: f32) f32 {
+                return size * 1.2;
+            }
+        };
+        const Box = struct { width: u32, height: u32, offset_from_pen: [2]i32 };
+
+        pub fn fontMetrics(_: Fonts, _: u16) ?Metrics {
+            return .{};
+        }
+
+        pub fn advance(_: Fonts, _: u16, _: u21) f32 {
+            return 0.5;
+        }
+
+        pub fn glyphIndex(_: Fonts, _: u16, codepoint: u21) u32 {
+            return codepoint;
+        }
+
+        pub fn glyphBox(_: Fonts, _: u16, glyph: u32, size: u32) Box {
+            const is_sign = glyph == '+';
+            return .{
+                .width = size * 3 / 10,
+                .height = size * @as(u32, if (is_sign) 3 else 7) / 10,
+                .offset_from_pen = .{ @intCast(size * (1 + glyph % 3) / 20), -@as(i32, @intCast(size * @as(u32, if (is_sign) 5 else 7) / 10)) },
+            };
+        }
+    };
+
+    pub fn zuiMeasure(_: *InkText, content: []const u8, key: zui.MeasureKey(u16)) [2]f32 {
+        const glyph_count = std.unicode.utf8CountCodepoints(content) catch unreachable;
+        return .{ @as(f32, @floatFromInt(glyph_count)) * (key.size / 2 + key.letter_spacing), key.size * 1.2 };
+    }
+
+    pub fn glyphFonts(_: *InkText) Fonts {
+        return .{};
+    }
+};
+
+test "a label centered by its ink is one element, drawn where an element padding it would draw it" {
+    const InkUi = zui.Context(.{ .limits = .{ .max_elements = 64, .max_render_commands = 128 }, .Text = InkText });
+    const Label = struct {
+        content: []const u8,
+        kind: enum { centered, beside, on_baseline },
+
+        const lead: InkUi.TextStyle = .{ .size = 17 };
+        const own: InkUi.TextStyle = .{ .size = 12.5 };
+
+        fn declare(label: @This(), ui: *InkUi) void {
+            switch (label.kind) {
+                .centered => zui_widgets.centeredText(ui, label.content, own, .both),
+                .beside => zui_widgets.centeredText(ui, label.content, own, .vertical),
+                .on_baseline => zui_widgets.textOnBaseline(ui, label.content, own, lead),
+            }
+        }
+
+        fn begin(ui: *InkUi, scale: f32) void {
+            ui.beginFrame(&.{ .params = .{ .now = .zero, .viewport = .{ 200, 100 }, .scale = @splat(scale) } });
+            ui.open(.{ .layout = .{ .sizing = .{ .width = .fixed(71.3), .height = .fixed(37.4) }, .padding = .{ .left = 3.1 }, .child_alignment = .{ .x = .center, .y = .center } } });
+        }
+    };
+    var text: InkText = .{};
+    var ui: InkUi = try .init(testing.allocator, testing.io, &text);
+    defer ui.deinit(testing.allocator);
+    var padded_count: u32 = 0;
+    for (zui_testing.reference_scales) |scale| for ([_][]const u8{ "Save", "12", "+", "\u{e001}" }) |content| for (std.enums.values(@FieldType(Label, "kind"))) |kind| {
+        errdefer std.debug.print("{s}, {t}, at {d}\n", .{ content, kind, scale });
+        const label: Label = .{ .content = content, .kind = kind };
+        Label.begin(&ui, scale);
+        label.declare(&ui);
+        ui.close();
+        const drawn = ui.endFrame();
+        defer ui.release(drawn);
+        const text_index = 2;
+        try testing.expectEqual(text_index + 1, drawn.elementCount());
+        const element = drawn.inspect(text_index);
+        if (!std.meta.eql(element.layout.padding, .zero)) padded_count += 1;
+
+        Label.begin(&ui, scale);
+        ui.open(.{ .layout = .{ .padding = element.layout.padding } });
+        ui.text(content, element.content.text.style);
+        ui.close();
+        ui.close();
+        const in_an_element = ui.endFrame();
+        defer ui.release(in_an_element);
+        try testing.expectEqual(1, drawn.commands().len);
+        try testing.expectEqual(in_an_element.commands()[0].bounds, drawn.commands()[0].bounds);
+    };
+    try testing.expect(padded_count > zui_testing.reference_scales.len);
+}

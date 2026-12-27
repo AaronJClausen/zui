@@ -577,3 +577,99 @@ test "elements that share a static style are placed as ones with that layout of 
         try testing.expectEqualDeep(placed[1], placed[0]);
     }
 }
+
+const PaddedTextCase = struct {
+    const contents = [_][]const u8{ "Pilot boards at the outer buoy", "7 kn", "Tug", "Berth 4" };
+    const TextPadding = enum { inside, around };
+    const shared_style = zui.static(zui.Style{ .layout = .{ .padding = .{ .top = 1.3 } }, .decoration = .{ .background = .black } });
+
+    style: support.Ui.TextStyle,
+    padding: zui.Edges,
+    column_width: f32,
+    direction: zui.Direction,
+    alignment: zui.Alignment2,
+    mirrored: zui.Mirrored,
+
+    fn declare(case: PaddedTextCase, ui: *support.Ui, padded: TextPadding) void {
+        ui.open(.{ .layout = .{
+            .direction = case.direction,
+            .mirrored = case.mirrored,
+            .sizing = support.fixedSizing(case.column_width, 90.6),
+            .padding = .all(2.3),
+            .child_gap = 3.4,
+            .child_alignment = case.alignment,
+        } });
+        defer ui.close();
+        for (contents) |content| switch (padded) {
+            .inside => ui.paddedText(content, case.style, case.padding),
+            .around => {
+                ui.open(.{ .layout = .{ .padding = case.padding } });
+                ui.text(content, case.style);
+                ui.close();
+            },
+        };
+        ui.box(.{ .style = shared_style });
+    }
+
+    fn expectDrawnAlike(case: PaddedTextCase, ui: *support.Ui, scale: [2]f32) !void {
+        errdefer std.debug.print("{any} at {any}\n", .{ case, scale });
+        var frames: [2]*const support.Ui.Frame = undefined;
+        for (&frames, [_]TextPadding{ .around, .inside }) |*frame, padded| {
+            beginAt(ui, scale, .{ 10.3, 7.6 });
+            case.declare(ui, padded);
+            ui.close();
+            frame.* = ui.endFrame();
+        }
+        defer for (frames) |frame| ui.release(frame);
+        const around, const inside = frames;
+        try testing.expectEqual(around.elementCount() - PaddedTextCase.contents.len, inside.elementCount());
+        try testing.expectEqual(null, inside.sweep());
+        try testing.expectEqual(around.commands().len, inside.commands().len);
+        for (around.commands(), inside.commands()) |expected, drawn| {
+            try testing.expectEqual(expected.bounds, drawn.bounds);
+            if (expected.payload == .text) try testing.expectEqualStrings(expected.payload.text.content, drawn.payload.text.content);
+        }
+    }
+};
+
+test "a padded text draws its lines where a text in an element with that padding draws them" {
+    var text_contract: support.FixedMetricsText = .{};
+    var ui: support.Ui = try .init(testing.allocator, testing.io, &text_contract);
+    defer ui.deinit(testing.allocator);
+    const paddings = [_]zui.Edges{ .{ .left = 1.6, .bottom = 0.8 }, .{ .right = 0.5, .top = 0.5 }, .{ .left = 0.5, .right = 0.5, .top = 1.5, .bottom = 1.5 }, .{ .left = 3, .right = 7, .top = 2, .bottom = 1 } };
+    for ([_][2]f32{ .{ 1, 1 }, .{ 1.25, 1.25 }, .{ 1.5, 1.5 }, .{ 2, 2 }, terminal_scale }) |scale| for (paddings) |padding| {
+        for ([_]f32{ 420.5, 131 }) |column_width| for ([_]zui.TextWrap{ .words, .ellipsis }) |wrap| {
+            for (std.enums.values(zui.Alignment)) |alignment| for (std.enums.values(zui.Mirrored)) |mirrored| for ([_]zui.Direction{ .left_to_right, .top_to_bottom }) |direction| {
+                const case: PaddedTextCase = .{
+                    .style = .{ .size = 13, .line_height = 17.4, .wrap = wrap, .alignment = alignment },
+                    .padding = padding,
+                    .column_width = column_width,
+                    .direction = direction,
+                    .alignment = .{ .x = alignment, .y = alignment },
+                    .mirrored = mirrored,
+                };
+                try case.expectDrawnAlike(&ui, scale);
+            };
+        };
+    };
+}
+
+test "a text padded by nothing is a text, and the padding of one is in what the frame says of it" {
+    var harness: support.Harness = .{};
+    try harness.init();
+    defer harness.deinit();
+    const ui = harness.begin();
+    ui.paddedText("Berth", .{ .size = 10 }, .{});
+    ui.paddedText("Berth", .{ .size = 10, .decoration = .underline }, .{ .left = 3, .right = 4, .top = 2, .bottom = 1 });
+    const frame = try harness.end();
+    try testing.expectEqual(3, frame.elementCount());
+    const plain = frame.inspect(1);
+    const padded = frame.inspect(2);
+    try testing.expectEqual(zui.Edges.zero, plain.layout.padding);
+    try testing.expectEqual(zui.Edges{ .left = 3, .right = 4, .top = 2, .bottom = 1 }, padded.layout.padding);
+    try testing.expectEqual(plain.rect.width + 7, padded.rect.width);
+    try testing.expectEqual(plain.rect.height + 3, padded.rect.height);
+    try testing.expectEqual(plain.min_size[0] + 7, padded.min_size[0]);
+    try testing.expectEqualStrings("Berth", padded.content.text.bytes);
+    try testing.expectEqual(.underline, padded.content.text.style.decoration.line);
+}

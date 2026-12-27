@@ -1600,6 +1600,15 @@ The meanings, which follow CSS where CSS has an answer:
   rather than a `?bool`, which is two bytes and would make every
   `Layout` four bytes larger, as the aspect ratio's field did.
   Bidirectional text inside a run is the text contract's (§9.4).
+- **A text's own padding.** `ui.paddedText(content, style, padding)`
+  (§9.1) declares a text whose element is larger than its lines by
+  `padding`, on the sides a `Layout`'s padding takes, so its lines lie
+  where those of a text alone in an element with that padding would, and
+  no such element is declared. The padding counts toward its minimum
+  width, and its lines wrap, are cut and are aligned in what it leaves.
+  It is held as the padding of the element's own layout: in the text's
+  record it made a text without any up to 11% more instructions to lay
+  out.
 - **Wrap** moves each child that would overflow a row onto a new line,
   for a row that opts in with `ui.wrapChildren()` after its `open`
   (§10.1), with `features.flex_wrap` on; without it the call is a
@@ -1919,6 +1928,17 @@ type, so a text contract names it with that type: `zui.MeasureKey(u16)`.
 
 Text is UTF-8 and is copied into the frame arena, so the caller's buffer
 may be reused at once.
+
+`ui.text(content, style)` declares a text that is as large as its lines.
+`ui.paddedText(content, style, padding)` holds them off its edges
+(§8.1), such as to center a label by its ink (§19.2), as one element. It
+is a call of its own, so `ui.text` neither takes nor tests a padding:
+
+```zig
+ui.paddedText(photo.file_name, caption_style, .{ .left = 8, .right = 8, .bottom = 2 });
+```
+
+`Frame.inspect` reports the padding in the element's `layout`.
 
 **Among a terminal's cells a line is one row,** whatever `line_height`
 declares, so a taller line is not drawn there. A terminal draws text of

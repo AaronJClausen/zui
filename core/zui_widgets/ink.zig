@@ -77,9 +77,7 @@ fn baselinePadding(ui: anytype, text_style: @TypeOf(ui.*).TextStyle, lead: @Type
 
 fn padded(ui: anytype, content: []const u8, text_style: @TypeOf(ui.*).TextStyle, padding: ?zui.Edges) void {
     const around = padding orelse return ui.text(content, text_style);
-    ui.open(.{ .layout = .{ .padding = around } });
-    ui.text(content, text_style);
-    ui.close();
+    ui.paddedText(content, text_style, around);
 }
 
 const rounding_noise = 1.0 / 128.0;

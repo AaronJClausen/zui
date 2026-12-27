@@ -268,7 +268,7 @@ fn roundLengths(comptime Ui: type, frame: *Ui.Frame) void {
     const steps_per_unit = frame.pixels_per_unit;
     for (own_layouts) |*own| roundLayout(own, steps_per_unit);
     const text_count = if (Ui.has_text) frame.text_count else 0;
-    if (own_layouts.len + text_count < frame.element_count) @call(.never_inline, roundSharedLayouts, .{ Ui, frame });
+    if (own_layouts.len + text_count < frame.element_count + frame.padded_text_count) @call(.never_inline, roundSharedLayouts, .{ Ui, frame });
 }
 
 fn roundLineGaps(comptime Ui: type, frame: *Ui.Frame) void {
@@ -647,7 +647,6 @@ fn fit(comptime Ui: type, frame: *Ui.Frame, comptime axis: Axis, tracks: anytype
     }
 }
 
-/// A text element has no layout, so its content's size is its own.
 inline fn fitText(comptime Ui: type, frame: *Ui.Frame, element: Ui.Index, comptime axis: Axis) void {
     const steps: Steps = .of(frame, axis);
     const metrics = &frame.texts[frame.content_index[element]].metrics;
@@ -661,6 +660,16 @@ inline fn fitText(comptime Ui: type, frame: *Ui.Frame, element: Ui.Index, compti
         frame.size[element][1] = height;
         frame.min_size[element][1] = height;
     }
+    if (frame.flags[element].padded_text) padText(Ui, frame, element, axis);
+}
+
+fn padText(comptime Ui: type, frame: *Ui.Frame, element: Ui.Index, comptime axis: Axis) void {
+    const a = @intFromEnum(axis);
+    const padding = &frame.layoutOf(element).padding;
+    const sides: [2]f32 = if (axis == .x) .{ padding.left, padding.right } else .{ padding.top, padding.bottom };
+    for (sides) |side| noteHiddenFraction(frame, .of(frame, axis), side);
+    frame.size[element][a] += padding.total(axis);
+    frame.min_size[element][a] += padding.total(axis);
 }
 
 fn contentSize(comptime Ui: type, frame: *const Ui.Frame, element: Ui.Index, comptime axis: Axis) ContentSize {
@@ -1197,10 +1206,17 @@ fn canShrink(comptime Ui: type, frame: *const Ui.Frame, child: Ui.Index, comptim
 
 fn wrapTexts(comptime Ui: type, ui: *Ui, frame: *Ui.Frame) void {
     if (!Ui.has_text) return;
+    switch (frame.padded_text_count > 0) {
+        inline else => |has_padded_texts| wrapEachText(Ui, ui, frame, has_padded_texts),
+    }
+}
+
+fn wrapEachText(comptime Ui: type, ui: *Ui, frame: *Ui.Frame, comptime has_padded_texts: bool) void {
     const half_a_step = 0.5 / frame.pixels_per_unit[0];
     for (frame.texts[0..frame.text_count]) |*record| {
         const element = record.element;
-        const width = frame.size[element][0] + half_a_step;
+        const padding = if (has_padded_texts and frame.flags[element].padded_text) frame.layoutOf(element).padding.total(.x) else 0;
+        const width = frame.size[element][0] - padding + half_a_step;
         const first_line = frame.line_count;
         record.first_line = @intCast(first_line);
         const fitted = if (record.bytes_len == 0)

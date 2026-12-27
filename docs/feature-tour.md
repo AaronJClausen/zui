@@ -660,7 +660,12 @@ unless its `skips_ink` is false. Measurements go through two caches, one
 per segment and one per whole string. With a thread-safe text contract,
 a cold frame with many misses measures them in parallel.
 
+`ui.paddedText` also takes padding, which holds the lines off the edges
+of the text's own element, so an indented or nudged label needs no
+element around it.
+
 - `ui.text`
+- `ui.paddedText`
 - `Ui.TextStyle`
 - `TextWrap`
 - `zui.TextDecoration`
@@ -691,6 +696,7 @@ fn photoDetails(ui: *Ui, photo: *const Photo) void {
     ui.text(dimensions, .{ .size = 12, .alignment = .end });
     if (photo.is_rejected) ui.text("Rejected", .{ .size = 12, .decoration = .strike });
     if (photo.is_favorite) ui.text("Favorite", .{ .size = 12, .decoration = .{ .line = .underline, .color = .rgb(0xf5b942), .thickness = 2, .skips_ink = false } });
+    ui.paddedText("Shot in RAW", .{ .size = 12 }, .{ .left = 12, .top = 4 });
 }
 
 fn truncatedWidth(ui: *Ui, name: []const u8) f32 {
