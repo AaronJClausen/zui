@@ -1684,6 +1684,7 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
             const side = skin.checkboxSide();
             var circle = sized(skin.styled(designed, state), @splat(side));
             if (circle.border) |*border| border.widths = .all(ring_width);
+            circle.motion = .{ .tween = skin.tokens.motion.check };
             return circle;
         }
 
@@ -2109,6 +2110,49 @@ pub inline fn decorationOf(comptime Ui: type, look: Style(Ui), focused: bool) Ui
         .corner_shape = look.corner_shape,
         .nested_corners = look.nested_corners,
     };
+}
+
+/// `off` at 0 and `on` at 1, and between them their fill, border, focus ring
+/// and text color mixed.
+inline fn blendedStyle(comptime Ui: type, off: Style(Ui), on: Style(Ui), amount: f32) Style(Ui) {
+    if (!(amount > 0)) return off;
+    if (amount >= 1) return on;
+    var blended = on;
+    blended.background = blendedColor(Ui.Color, off.background, on.background, amount);
+    blended.border = blendedBorder(Ui, off.border, off.background, on.border, on.background, amount);
+    blended.focus_ring = blendedBorder(Ui, off.focus_ring, null, on.focus_ring, null, amount);
+    blended.text.color = off.text.color.mixOklab(on.text.color, amount);
+    return blended;
+}
+
+/// A missing color is the other one, transparent.
+fn blendedColor(comptime Color: type, off: ?Color, on: ?Color, amount: f32) ?Color {
+    if (off == null and on == null) return null;
+    return (off orelse clearOf(on.?)).mixOklab(on orelse clearOf(off.?), amount);
+}
+
+fn clearOf(color: anytype) @TypeOf(color) {
+    var clear = color;
+    clear.a = 0;
+    return clear;
+}
+
+/// A missing border is the other one in its own fill's color, so a border that
+/// appears or disappears grows out of, or into, the fill.
+fn blendedBorder(comptime Ui: type, off: ?Ui.Border, off_fill: ?Ui.Color, on: ?Ui.Border, on_fill: ?Ui.Color, amount: f32) ?Ui.Border {
+    if (off == null and on == null) return null;
+    const present = off orelse on.?;
+    const from: Ui.Border = off orelse .{ .color = off_fill orelse clearOf(present.color), .widths = on.?.widths };
+    const to: Ui.Border = on orelse .{ .color = on_fill orelse clearOf(present.color), .widths = off.?.widths };
+    var blended = to;
+    blended.color = from.color.mixOklab(to.color, amount);
+    blended.widths = .{
+        .left = from.widths.left + (to.widths.left - from.widths.left) * amount,
+        .right = from.widths.right + (to.widths.right - from.widths.right) * amount,
+        .top = from.widths.top + (to.widths.top - from.widths.top) * amount,
+        .bottom = from.widths.bottom + (to.widths.bottom - from.widths.bottom) * amount,
+    };
+    return blended;
 }
 
 /// The steps `adjust` actions asked of `element_id` this frame, less the
@@ -3855,7 +3899,9 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
 
             const state = stateOf(ui, id, options.disabled);
             const row = self.style(ui, .checkbox, state);
-            const box = self.style(ui, if (checked.*) .checkbox_box_checked else .checkbox_box, state);
+            const mark = self.style(ui, .checkbox_mark, state);
+            const grown = animate(ui, id.child("mark"), f32, if (checked.*) 1 else 0, mark.motion);
+            const box = blendedStyle(Ui, self.style(ui, .checkbox_box, state), self.style(ui, .checkbox_box_checked, state), grown);
             ui.open(.{
                 .id = id,
                 .focusable = true,
@@ -3872,14 +3918,10 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                     .child_alignment = .{ .x = .center, .y = .center },
                 },
             });
-            if (checked.*) {
-                const mark = self.style(ui, .checkbox_mark, state);
-                const grown = animate(ui, id.child("mark"), f32, 1, mark.motion);
-                ui.box(.{
-                    .decoration = decorationOf(Ui, mark, false),
-                    .layout = .{ .sizing = .{ .width = .fixed(mark.size[0] * grown), .height = .fixed(mark.size[1] * grown) } },
-                });
-            } else _ = animate(ui, id.child("mark"), f32, 0, .{ .tween = .{ .duration = 0 } });
+            if (grown > 0) ui.box(.{
+                .decoration = decorationOf(Ui, mark, false),
+                .layout = .{ .sizing = .{ .width = .fixed(mark.size[0] * grown), .height = .fixed(mark.size[1] * grown) } },
+            });
             ui.close();
             if (content.len != 0) centeredText(ui, content, singleLine(row.text), .vertical);
             ui.close();
@@ -5582,7 +5624,9 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 const is_selected = index == chosen;
                 const state = stateOf(ui, option_id, options.disabled);
                 const row = self.style(ui, .radio, state);
-                const circle = self.style(ui, if (is_selected) .radio_circle_selected else .radio_circle, state);
+                const circle_off = self.style(ui, .radio_circle, state);
+                const dotted = animate(ui, option_id.child("dot"), f32, if (is_selected) 1 else 0, circle_off.motion);
+                const circle = blendedStyle(Ui, circle_off, self.style(ui, .radio_circle_selected, state), dotted);
                 ui.open(.{
                     .id = option_id,
                     .interactive = true,
@@ -6133,7 +6177,9 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             }
             const is_selected = if (options.selected) |selected| selected.* else false;
             const state = stateOf(ui, id, options.disabled);
-            const look = self.style(ui, if (is_selected) .chip_selected else .chip, state);
+            const check = self.style(ui, .chip_check, state);
+            const grown = if (options.selected != null) animate(ui, id.child("check"), f32, if (is_selected) 1 else 0, check.motion) else 0;
+            const look = blendedStyle(Ui, self.style(ui, .chip, state), self.style(ui, .chip_selected, state), grown);
             const accessible_name = if (options.label.len != 0) options.label else content;
             ui.open(.{
                 .id = id,
@@ -6154,17 +6200,13 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                     .child_alignment = .{ .y = .center },
                 },
             });
-            if (options.selected != null) {
-                const check = self.style(ui, .chip_check, state);
-                const grown = animate(ui, id.child("check"), f32, if (is_selected) 1 else 0, if (is_selected) check.motion else .{ .tween = .{ .duration = 0 } });
-                if (is_selected) {
-                    ui.open(.{ .layout = .{ .sizing = .{ .width = .fixed(check.size[0] * grown) }, .child_alignment = .{ .x = .center } }, .clip = .both });
-                    self.iconCentered(ui, .check, check, .vertical);
-                    ui.close();
-                }
+            if (grown > 0) {
+                ui.open(.{ .layout = .{ .sizing = .{ .width = .fixed(check.size[0] * grown) }, .child_alignment = .{ .x = .center } }, .clip = .both });
+                self.iconCentered(ui, .check, check, .vertical);
+                ui.close();
             }
             if (options.leading_icon) |name| self.icon(ui, name, self.style(ui, .chip_icon, state));
-            centeredText(ui, content, singleLine(look.text), if (is_selected or options.leading_icon != null or options.closable) .vertical else .both);
+            centeredText(ui, content, singleLine(look.text), if (grown > 0 or options.leading_icon != null or options.closable) .vertical else .both);
             if (options.closable) {
                 const close = self.style(ui, .chip_close, if (options.disabled) .disabled else nestedState(ui, close_id, state));
                 ui.open(.{
@@ -6206,8 +6248,10 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             if (toggled) on.* = !on.*;
             const state = stateOf(ui, id, options.disabled);
             const row = self.style(ui, .toggle, state);
-            const track = self.style(ui, if (on.*) .toggle_track_on else .toggle_track, state);
-            const thumb = self.style(ui, if (on.*) .toggle_thumb_on else .toggle_thumb, state);
+            const thumb_off = self.style(ui, .toggle_thumb, state);
+            const switched = animate(ui, id.child("switched"), f32, if (on.*) 1 else 0, thumb_off.motion);
+            const track = blendedStyle(Ui, self.style(ui, .toggle_track, state), self.style(ui, .toggle_track_on, state), switched);
+            const thumb = blendedStyle(Ui, thumb_off, self.style(ui, .toggle_thumb_on, state), switched);
             const inset = (track.size[1] - thumb.size[1]) / 2;
             const widening = if (state == .pressed) thumb.gap else 0;
             const travel = track.size[0] - 2 * inset - thumb.size[0] - widening;

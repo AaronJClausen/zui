@@ -37,6 +37,8 @@ const icon_tokens = TokensIn(Ui, true, .{ .theme = .dark });
 const drawing_tokens = TokensIn(DrawingUi, false, .{ .theme = .dark });
 const Widgets = zui_widgets.Widgets(Ui, zui_widgets.DesignSkin(Ui));
 const widgets: Widgets = .{ .skin = .{ .tokens = &tokens } };
+const no_motion_tokens = TokensIn(Ui, false, .{ .theme = .dark, .factors = .{ .motion_style = .none } });
+const no_motion_widgets: Widgets = .{ .skin = .{ .tokens = &no_motion_tokens } };
 const icon_widgets: Widgets = .{ .skin = .{ .tokens = &icon_tokens } };
 const DrawingWidgets = zui_widgets.Widgets(DrawingUi, zui_widgets.DesignSkin(DrawingUi));
 const drawing_widgets: DrawingWidgets = .{ .skin = .{ .tokens = &drawing_tokens } };
@@ -554,6 +556,22 @@ const Agreement = struct {
         _ = widgets.checkbox(ui, id, "I agree", &app.agreed, .{});
     }
 
+    fn declareWithoutMotion(app: *Agreement, ui: *Ui) void {
+        _ = no_motion_widgets.checkbox(ui, id, "I agree", &app.agreed, .{});
+    }
+
+    fn fillOf(ui: *const Ui, part: zui_widgets.Part) zui.Color {
+        return widgets.style(ui, part, ui.widgetState(id)).background.?;
+    }
+
+    fn boxFill(frame: *const Ui.Frame) ?zui.Color {
+        const side = widgets.skin.zuiStyle(.checkbox_box, .idle, &.{}).size[0];
+        for (frame.commands()) |command| {
+            if (command.payload == .rectangle and command.bounds.width == side and command.bounds.height == side) return command.payload.rectangle.color;
+        }
+        return null;
+    }
+
     fn markSide(frame: *const Ui.Frame) ?f32 {
         const box = frame.rectOf(id).?;
         for (frame.commands()) |command| {
@@ -580,16 +598,68 @@ test "a checkbox's mark grows in through the check motion, and at once under red
     try testing.expect(partway < full);
     for (0..20) |_| frame = try driver.frame(&app, Agreement.declare, &.{});
     try testing.expectApproxEqAbs(full, Agreement.markSide(frame).?, 0.5);
+    try testing.expectEqual(zui.NextFrame.on_event, fixture.ui.nextFrame());
 
     _ = try driver.focus(&app, Agreement.declare, Agreement.id);
     frame = try driver.pressKeys(&app, Agreement.declare, &.{.space});
     try testing.expect(!app.agreed);
+    frame = try driver.frame(&app, Agreement.declare, &.{});
+    const leaving = Agreement.markSide(frame) orelse return error.NoMark;
+    try testing.expect(leaving > 0 and leaving < full);
+    try testing.expectEqual(zui.NextFrame.next_display_frame, fixture.ui.nextFrame());
+    for (0..20) |_| frame = try driver.frame(&app, Agreement.declare, &.{});
     try testing.expectEqual(null, Agreement.markSide(frame));
+    try testing.expectEqual(zui.NextFrame.on_event, fixture.ui.nextFrame());
 
     _ = try driver.frame(&app, Agreement.declare, &.{.{ .environment = .{ .reduced_motion = true } }});
     frame = try driver.pressKeys(&app, Agreement.declare, &.{.space});
     try testing.expect(app.agreed);
     try testing.expectApproxEqAbs(full, Agreement.markSide(frame).?, 0.5);
+    frame = try driver.pressKeys(&app, Agreement.declare, &.{.space});
+    try testing.expect(!app.agreed);
+    try testing.expectEqual(null, Agreement.markSide(frame));
+    try testing.expectEqual(zui.NextFrame.on_event, fixture.ui.nextFrame());
+}
+
+test "a checkbox's mark and box lands at once under the motion style none" {
+    var fixture: Fixture(Ui) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    var app: Agreement = .{};
+    var frame = try driver.frame(&app, Agreement.declareWithoutMotion, &.{});
+    const full = no_motion_widgets.skin.zuiStyle(.checkbox_mark, .idle, &.{}).size[0];
+    frame = try driver.click(&app, Agreement.declareWithoutMotion, Agreement.id);
+    try testing.expectApproxEqAbs(full, Agreement.markSide(frame).?, 0.5);
+    try testing.expectEqual(zui.NextFrame.on_event, fixture.ui.nextFrame());
+    frame = try driver.click(&app, Agreement.declareWithoutMotion, Agreement.id);
+    try testing.expect(!app.agreed);
+    try testing.expectEqual(null, Agreement.markSide(frame));
+    try testing.expectEqual(zui.NextFrame.on_event, fixture.ui.nextFrame());
+}
+
+test "a checkbox's box fill mixes between its unchecked and checked fills as the mark grows and shrinks" {
+    var fixture: Fixture(Ui) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    var app: Agreement = .{};
+    var frame = try driver.frame(&app, Agreement.declare, &.{});
+    try testing.expectEqual(Agreement.fillOf(&fixture.ui, .checkbox_box), Agreement.boxFill(frame).?);
+
+    _ = try driver.click(&app, Agreement.declare, Agreement.id);
+    frame = try driver.frame(&app, Agreement.declare, &.{});
+    const growing = Agreement.boxFill(frame).?;
+    try testing.expect(!growing.eql(Agreement.fillOf(&fixture.ui, .checkbox_box)) and !growing.eql(Agreement.fillOf(&fixture.ui, .checkbox_box_checked)));
+    for (0..20) |_| frame = try driver.frame(&app, Agreement.declare, &.{});
+    try testing.expectEqual(Agreement.fillOf(&fixture.ui, .checkbox_box_checked), Agreement.boxFill(frame).?);
+
+    _ = try driver.click(&app, Agreement.declare, Agreement.id);
+    frame = try driver.frame(&app, Agreement.declare, &.{});
+    const shrinking = Agreement.boxFill(frame).?;
+    try testing.expect(!shrinking.eql(Agreement.fillOf(&fixture.ui, .checkbox_box)) and !shrinking.eql(Agreement.fillOf(&fixture.ui, .checkbox_box_checked)));
+    for (0..20) |_| frame = try driver.frame(&app, Agreement.declare, &.{});
+    try testing.expectEqual(Agreement.fillOf(&fixture.ui, .checkbox_box), Agreement.boxFill(frame).?);
 }
 
 const Volume = struct {
@@ -1161,6 +1231,58 @@ test "a radio group chooses by click, and the arrow keys move the choice and the
     try testing.expectEqual(.single, app.room);
     frame = try driver.frame(&app, Rooms.declare, &.{});
     try testing.expect(frame.rectOf(Rooms.option(1)).?.x > frame.rectOf(Rooms.option(0)).?.x);
+}
+
+const RoomsDrawn = struct {
+    fn declare(app: *Rooms, ui: *DrawingUi) void {
+        _ = drawing_widgets.radioGroup(ui, Rooms.id, &app.room, .{ .label = "Room" });
+    }
+
+    fn circleFill(frame: anytype, index: usize) ?zui.Color {
+        const option = frame.rectOf(Rooms.option(index)).?;
+        const side = drawing_tokens.control_heights.get(.small) / 2 + 4;
+        for (frame.commands()) |command| {
+            if (command.payload == .rectangle and command.bounds.x == option.x and command.bounds.y >= option.y and command.bounds.y < option.y + option.height and command.bounds.width == side and command.bounds.height == side) return command.payload.rectangle.color;
+        }
+        return null;
+    }
+
+    fn fillOf(ui: *const DrawingUi, index: usize, part: zui_widgets.Part) zui.Color {
+        return drawing_widgets.style(ui, part, ui.widgetState(Rooms.option(index))).background.?;
+    }
+};
+
+test "a radio's dot grows in the chosen option and fades from the one left, at once under reduced motion" {
+    var fixture: Fixture(DrawingUi) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    var app: Rooms = .{};
+    var frame = try driver.frame(&app, RoomsDrawn.declare, &.{});
+    try testing.expectEqual(RoomsDrawn.fillOf(&fixture.ui, 0, .radio_circle_selected), RoomsDrawn.circleFill(frame, 0).?);
+    try testing.expectEqual(RoomsDrawn.fillOf(&fixture.ui, 2, .radio_circle), RoomsDrawn.circleFill(frame, 2).?);
+    try testing.expectEqual(zui.NextFrame.on_event, fixture.ui.nextFrame());
+
+    _ = try driver.click(&app, RoomsDrawn.declare, Rooms.option(2));
+    try testing.expectEqual(.family_suite, app.room);
+    frame = try driver.frame(&app, RoomsDrawn.declare, &.{});
+    for ([_]usize{ 0, 2 }) |index| {
+        const fill = RoomsDrawn.circleFill(frame, index).?;
+        try testing.expect(!fill.eql(RoomsDrawn.fillOf(&fixture.ui, index, .radio_circle)) and !fill.eql(RoomsDrawn.fillOf(&fixture.ui, index, .radio_circle_selected)));
+    }
+    try testing.expectEqual(zui.NextFrame.next_display_frame, fixture.ui.nextFrame());
+    for (0..20) |_| frame = try driver.frame(&app, RoomsDrawn.declare, &.{});
+    try testing.expectEqual(RoomsDrawn.fillOf(&fixture.ui, 0, .radio_circle), RoomsDrawn.circleFill(frame, 0).?);
+    try testing.expectEqual(RoomsDrawn.fillOf(&fixture.ui, 2, .radio_circle_selected), RoomsDrawn.circleFill(frame, 2).?);
+    try testing.expectEqual(zui.NextFrame.on_event, fixture.ui.nextFrame());
+
+    _ = try driver.frame(&app, RoomsDrawn.declare, &.{.{ .environment = .{ .reduced_motion = true } }});
+    frame = try driver.click(&app, RoomsDrawn.declare, Rooms.option(1));
+    try testing.expectEqual(.double, app.room);
+    try testing.expectEqual(RoomsDrawn.fillOf(&fixture.ui, 1, .radio_circle_selected), RoomsDrawn.circleFill(frame, 1).?);
+    try testing.expectEqual(RoomsDrawn.fillOf(&fixture.ui, 2, .radio_circle), RoomsDrawn.circleFill(frame, 2).?);
+    _ = try driver.frame(&app, RoomsDrawn.declare, &.{});
+    try testing.expectEqual(zui.NextFrame.on_event, fixture.ui.nextFrame());
 }
 
 test "only the chosen option is in the Tab order, and each says whether it is chosen" {
@@ -1942,6 +2064,42 @@ test "a filter chip toggles by click and Space, filling in accent_container and 
     try testing.expectEqual(@as(u32, 2), app.toggles);
 }
 
+test "a filter chip's check shrinks away and its fill fades when it is deselected, at once under reduced motion" {
+    var fixture: Fixture(DrawingUi) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    var app: Filters = .{ .sea_view = true };
+    var frame = try driver.frame(&app, Filters.declare, &.{});
+    const resting_width = frame.rectOf(Filters.sea).?.width;
+    const full = drawing_tokens.icon_sizes.get(.small) + drawing_tokens.space(.xs);
+    try testing.expectEqual(drawing_tokens.colors.get(.idle).get(.accent_container), rectangleOf(frame, Filters.sea).?.color);
+    try testing.expectEqual(zui.NextFrame.on_event, fixture.ui.nextFrame());
+
+    _ = try driver.click(&app, Filters.declare, Filters.sea);
+    try testing.expect(!app.sea_view);
+    frame = try driver.frame(&app, Filters.declare, &.{});
+    const leaving = frame.rectOf(Filters.sea).?.width;
+    try testing.expect(leaving < resting_width and leaving > resting_width - full);
+    const fill = rectangleOf(frame, Filters.sea).?.color;
+    const selected_fill = drawing_widgets.style(&fixture.ui, .chip_selected, fixture.ui.widgetState(Filters.sea)).background.?;
+    const plain_fill = drawing_widgets.style(&fixture.ui, .chip, fixture.ui.widgetState(Filters.sea)).background.?;
+    try testing.expect(!fill.eql(selected_fill) and !fill.eql(plain_fill));
+    try testing.expectEqual(zui.NextFrame.next_display_frame, fixture.ui.nextFrame());
+    for (0..20) |_| frame = try driver.frame(&app, Filters.declare, &.{});
+    try testing.expectApproxEqAbs(resting_width - full, frame.rectOf(Filters.sea).?.width, 0.5);
+    try testing.expectEqual(plain_fill, rectangleOf(frame, Filters.sea).?.color);
+    try testing.expectEqual(zui.NextFrame.on_event, fixture.ui.nextFrame());
+
+    _ = try driver.frame(&app, Filters.declare, &.{.{ .environment = .{ .reduced_motion = true } }});
+    _ = try driver.click(&app, Filters.declare, Filters.sea);
+    try testing.expect(app.sea_view);
+    frame = try driver.click(&app, Filters.declare, Filters.sea);
+    try testing.expect(!app.sea_view);
+    try testing.expectApproxEqAbs(resting_width - full, frame.rectOf(Filters.sea).?.width, 0.5);
+    try testing.expectEqual(zui.NextFrame.on_event, fixture.ui.nextFrame());
+}
+
 test "a closable chip closes by its button, by Delete or Backspace, and by a dismiss action" {
     var fixture: Fixture(DrawingUi) = .{};
     try fixture.init();
@@ -1992,6 +2150,34 @@ const Breakfast = struct {
         _ = widgets.toggle(ui, id, "Breakfast", &app.on, .{});
     }
 
+    fn declareWithoutMotion(app: *Breakfast, ui: *Ui) void {
+        _ = no_motion_widgets.toggle(ui, id, "Breakfast", &app.on, .{});
+    }
+
+    fn thumbBounds(frame: anytype) ?zui.Rect {
+        const side = drawing_tokens.control_heights.get(.small) - 8;
+        for (frame.commands()) |command| {
+            if (command.payload == .rectangle and command.bounds.height == side) return command.bounds;
+        }
+        return null;
+    }
+
+    fn thumbColor(frame: anytype) ?zui.Color {
+        const side = drawing_tokens.control_heights.get(.small) - 8;
+        for (frame.commands()) |command| {
+            if (command.payload == .rectangle and command.bounds.height == side) return command.payload.rectangle.color;
+        }
+        return null;
+    }
+
+    fn trackColor(frame: anytype) ?zui.Color {
+        const track_height = drawing_tokens.control_heights.get(.small) - 4;
+        for (frame.commands()) |command| {
+            if (command.payload == .rectangle and command.bounds.height == track_height) return command.payload.rectangle.color;
+        }
+        return null;
+    }
+
     /// The rectangle as tall as the thumb, which is in `state`'s layer of
     /// `surface`.
     fn thumb(frame: anytype, surface: zui.design.ColorRole, state: zui.WidgetState) ?zui.Rect {
@@ -2021,7 +2207,7 @@ test "a toggle switches by click and Space, its thumb springing across, and at o
     try testing.expect(app.on);
     frame = try driver.frame(&app, Breakfast.declare, &.{});
     const travel = 2 * track_height - 8 - 4 - off.width;
-    const partway = (Breakfast.thumb(frame, .surface_raised, .hovered) orelse return error.NoThumb).x;
+    const partway = (Breakfast.thumbBounds(frame) orelse return error.NoThumb).x;
     try testing.expect(partway > off.x and partway < off.x + travel);
     for (0..40) |_| frame = try driver.frame(&app, Breakfast.declare, &.{});
     try testing.expectApproxEqAbs(off.x + travel, Breakfast.thumb(frame, .surface_raised, .hovered).?.x, 0.5);
@@ -2037,6 +2223,59 @@ test "a toggle switches by click and Space, its thumb springing across, and at o
     try testing.expect(!app.on);
     frame = try driver.frame(&app, Breakfast.declare, &.{});
     try testing.expectApproxEqAbs(off.x, Breakfast.thumb(frame, .outline, .hovered).?.x, 0.5);
+}
+
+test "a toggle's thumb springs back and its track and thumb colors fade when it is switched off, at once under reduced motion" {
+    var fixture: Fixture(DrawingUi) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    var app: Breakfast = .{ .on = true };
+    var frame = try driver.frame(&app, Breakfast.declare, &.{});
+    const on_bounds = Breakfast.thumbBounds(frame) orelse return error.NoThumb;
+    try testing.expectEqual(drawing_tokens.colors.get(.idle).get(.accent), Breakfast.trackColor(frame).?);
+    try testing.expectEqual(zui.NextFrame.on_event, fixture.ui.nextFrame());
+
+    _ = try driver.click(&app, Breakfast.declare, Breakfast.id);
+    try testing.expect(!app.on);
+    frame = try driver.frame(&app, Breakfast.declare, &.{});
+    const leaving = (Breakfast.thumbBounds(frame) orelse return error.NoThumb).x;
+    try testing.expect(leaving < on_bounds.x);
+    const state = fixture.ui.widgetState(Breakfast.id);
+    const accent = drawing_tokens.colors.get(state).get(.accent);
+    const muted = drawing_tokens.colors.get(state).get(.outline_muted);
+    try testing.expect(!Breakfast.trackColor(frame).?.eql(accent) and !Breakfast.trackColor(frame).?.eql(muted));
+    try testing.expectEqual(zui.NextFrame.next_display_frame, fixture.ui.nextFrame());
+    for (0..60) |_| frame = try driver.frame(&app, Breakfast.declare, &.{});
+    const off_x = Breakfast.thumbBounds(frame).?.x;
+    try testing.expect(off_x < leaving);
+    try testing.expectEqual(muted, Breakfast.trackColor(frame).?);
+    try testing.expectEqual(drawing_tokens.colors.get(state).get(.outline), Breakfast.thumbColor(frame).?);
+    try testing.expectEqual(zui.NextFrame.on_event, fixture.ui.nextFrame());
+
+    _ = try driver.frame(&app, Breakfast.declare, &.{.{ .environment = .{ .reduced_motion = true } }});
+    _ = try driver.click(&app, Breakfast.declare, Breakfast.id);
+    try testing.expect(app.on);
+    frame = try driver.click(&app, Breakfast.declare, Breakfast.id);
+    try testing.expect(!app.on);
+    try testing.expectEqual(muted, Breakfast.trackColor(frame).?);
+    try testing.expectApproxEqAbs(off_x, Breakfast.thumbBounds(frame).?.x, 0.5);
+    try testing.expectEqual(zui.NextFrame.on_event, fixture.ui.nextFrame());
+}
+
+test "a toggle lands at once under the motion style none" {
+    var fixture: Fixture(Ui) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    var app: Breakfast = .{};
+    _ = try driver.frame(&app, Breakfast.declareWithoutMotion, &.{});
+    _ = try driver.click(&app, Breakfast.declareWithoutMotion, Breakfast.id);
+    try testing.expect(app.on);
+    try testing.expectEqual(zui.NextFrame.on_event, fixture.ui.nextFrame());
+    _ = try driver.click(&app, Breakfast.declareWithoutMotion, Breakfast.id);
+    try testing.expect(!app.on);
+    try testing.expectEqual(zui.NextFrame.on_event, fixture.ui.nextFrame());
 }
 
 test "a pressed toggle's thumb widens toward its travel, and the switch reports itself on or off" {

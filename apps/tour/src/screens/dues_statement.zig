@@ -273,6 +273,9 @@ pub fn Using(comptime kit: type) type {
                 if (ui.clicked(id)) on.* = !on.*;
                 const colors = look.colors;
                 const track_height = look.toggleTrackHeight();
+                const track_width = track_height * 1.8;
+                const thumb_side = track_height - 4;
+                const switched = zui.motion.spring(ui, id.child("switched"), f32, if (on.*) 1 else 0, look.tokens.motion.toggle);
                 ui.open(.{
                     .id = id,
                     .focusable = true,
@@ -285,14 +288,20 @@ pub fn Using(comptime kit: type) type {
                 look.label(ui, .caption, colors.get(.on_surface), content);
                 ui.box(.{ .layout = .{ .sizing = .{ .width = .grow } } });
                 ui.open(.{
-                    .layout = .{ .sizing = .{ .width = .fixed(track_height * 1.8), .height = .fixed(track_height) }, .padding = .all(2), .child_alignment = .{ .x = if (on.*) .end else .start } },
-                    .decoration = .{ .background = if (on.*) colors.get(.accent) else colors.get(.outline), .corner_radius = .all(track_height / 2) },
+                    .layout = .{ .sizing = .{ .width = .fixed(track_width), .height = .fixed(track_height) } },
+                    .decoration = .{ .background = mixedBy(colors.get(.outline), colors.get(.accent), switched), .corner_radius = .all(track_height / 2) },
                 });
                 ui.box(.{
-                    .layout = .{ .sizing = .{ .width = .fixed(track_height - 4), .height = .fixed(track_height - 4) } },
-                    .decoration = .{ .background = if (on.*) colors.get(.on_accent) else colors.get(.surface), .corner_radius = .all((track_height - 4) / 2) },
+                    .floating = .{ .attach_to = .parent, .anchor = .center_left, .attach_point = .center_left, .offset = .{ 2 + switched * (track_width - 4 - thumb_side), 0 }, .z = 1, .capture = false },
+                    .layout = .{ .sizing = .{ .width = .fixed(thumb_side), .height = .fixed(thumb_side) } },
+                    .decoration = .{ .background = mixedBy(colors.get(.surface), colors.get(.on_accent), switched), .corner_radius = .all(thumb_side / 2) },
                 });
                 ui.close();
+            }
+
+            fn mixedBy(from: anytype, to: @TypeOf(from), share: f32) @TypeOf(from) {
+                if (!(share > 0)) return from;
+                return if (share >= 1) to else from.mixOklab(to, share);
             }
 
             fn widgets(look: Look) Widgets {

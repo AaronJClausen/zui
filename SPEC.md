@@ -8721,13 +8721,18 @@ motion drops its pace. A row fades under a veil of the popup's surface
 rather than in its own color, so the contrast audit reads its label as
 designed; the disclosure's chevron turns through
 `Tokens.motion.disclosure` and is drawn unturned once at rest, a pressed
-button shrinks through `motion.press` and a checkbox's mark grows in
-through `motion.check`, each landing at once under reduced motion. A
-skin draws icons through an optional
-`zuiIcon(name) ?zui.design.IconGlyph`, which `DesignSkin` answers from
-`Tokens.icon`. A component's own indicator without one falls back to the
-skin's glyph; an icon with no glyph to fall back to, such as one the
-application asked for, is not drawn and is counted in
+button shrinks through `motion.press` and a checkbox's mark grows in and
+out through `motion.check`, each landing at once under reduced motion. A
+checkbox, a filter chip, a radio option and a switch move both ways by
+one value from 0 to 1, `motion.check` for the first three and the
+thumb's spring, `motion.toggle`, for the switch: the mark, check or dot
+is declared while it is above 0, and the fill, the border and the
+thumb's color mix by it between the two styles of the state the control
+is in, so hover and focus answer at once. A skin draws icons through an
+optional `zuiIcon(name) ?zui.design.IconGlyph`, which `DesignSkin`
+answers from `Tokens.icon`. A component's own indicator without one
+falls back to the skin's glyph; an icon with no glyph to fall back to,
+such as one the application asked for, is not drawn and is counted in
 `Diagnostics.missing_icons`, which is not a failure.
 
 What floats over the page is declared after what it floats beside. A
