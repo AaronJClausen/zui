@@ -104,9 +104,9 @@ jobs:
 
   # The root forwards core's steps under their own names, so core's legs run
   # there. A release build of every unit test outlasts a small runner, so
-  # each mode's tests run as `test-unit`'s two shards, in jobs of their own.
+  # each mode's tests run as `test-unit`'s three shards, in jobs of their own.
   core-release:
-    name: "core: unit tests ${{ matrix.optimize }}, shard ${{ matrix.shard }} of 2 (${{ matrix.os }})"
+    name: "core: unit tests ${{ matrix.optimize }}, shard ${{ matrix.shard }} of 3 (${{ matrix.os }})"
     needs: changes
     if: needs.changes.outputs.core == 'true' || needs.changes.outputs.root-build == 'true'
     runs-on: ${{ matrix.os }}
@@ -116,7 +116,7 @@ jobs:
       matrix:
         os: [ubuntu-latest]
         optimize: [ReleaseSafe]
-        shard: [1, 2]
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup-zig
@@ -126,7 +126,8 @@ jobs:
 
   # `test` is the unit tests in Debug, the compile errors and the benchmark
   # tools, which no optimize mode changes. The compile errors are the same on
-  # every OS, so Windows and macOS leave them out.
+  # every OS, so Windows and macOS leave them out. There every unit test in
+  # one job outlasts a slow runner, so two jobs share them.
   core:
     name: "core: ${{ matrix.leg }} (${{ matrix.os }})"
     needs: changes
@@ -139,8 +140,10 @@ jobs:
         include:
           # A run adds about 0.85 GB to these caches, and a day's fourth run outgrows 2 GiB.
           - { leg: tests, os: ubuntu-latest, run: zig build test && zig build test-unit-tracy -Dzui-tracy=true, cache-size-limit: 4096 }
-          - { leg: tests, os: windows-latest, run: zig build test-unit check-bench-tools && zig build test-unit-tracy -Dzui-tracy=true }
-          - { leg: tests, os: macos-latest, run: zig build test-unit check-bench-tools && zig build test-unit-tracy -Dzui-tracy=true }
+          - { leg: tests in shards 1 and 2, os: windows-latest, run: zig build test-unit-1 test-unit-2 }
+          - { leg: tests in shard 3 with the benchmark tools and Tracy, os: windows-latest, run: zig build test-unit-3 check-bench-tools && zig build test-unit-tracy -Dzui-tracy=true }
+          - { leg: tests in shards 1 and 2, os: macos-latest, run: zig build test-unit-1 test-unit-2 }
+          - { leg: tests in shard 3 with the benchmark tools and Tracy, os: macos-latest, run: zig build test-unit-3 check-bench-tools && zig build test-unit-tracy -Dzui-tracy=true }
           - leg: 32-bit tests and other targets
             os: ubuntu-latest
             run: >-

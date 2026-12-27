@@ -39,10 +39,10 @@ jobs:
           echo "run=$run" | tee -a "$GITHUB_OUTPUT"
 
   # A release build of every unit test outlasts a small runner, so each
-  # mode's tests run as `test-unit`'s two shards, in jobs of their own. A push
+  # mode's tests run as `test-unit`'s three shards, in jobs of their own. A push
   # runs Linux's ReleaseSafe shards.
   core-release:
-    name: "core: unit tests ${{ matrix.optimize }}, shard ${{ matrix.shard }} of 2 (${{ matrix.os }})"
+    name: "core: unit tests ${{ matrix.optimize }}, shard ${{ matrix.shard }} of 3 (${{ matrix.os }})"
     needs: fresh
     if: needs.fresh.outputs.run == 'true'
     runs-on: ${{ matrix.os }}
@@ -52,7 +52,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
         optimize: [ReleaseSafe, ReleaseFast]
-        shard: [1, 2]
+        shard: [1, 2, 3]
         exclude:
           - { os: ubuntu-latest, optimize: ReleaseSafe }
     steps:
@@ -63,7 +63,8 @@ jobs:
       - run: zig build test-unit-${{ matrix.shard }} -Doptimize=${{ matrix.optimize }}
 
   # `test` is the unit tests in Debug, the compile errors and the benchmark
-  # tools, which no optimize mode changes.
+  # tools, which no optimize mode changes. On Windows, on macOS and under
+  # ThreadSanitizer, one job of it all outlasts a slow runner, so two share it.
   core:
     name: "core: ${{ matrix.leg }} (${{ matrix.os }})"
     needs: fresh
@@ -74,14 +75,18 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { leg: tests, os: windows-latest, run: zig build test }
-          - { leg: tests, os: macos-latest, run: zig build test }
+          - { leg: tests in shards 1 and 2, os: windows-latest, run: zig build test-unit-1 test-unit-2 }
+          - { leg: tests in shard 3 with the compile errors and benchmark tools, os: windows-latest, run: zig build test-unit-3 test-compile-errors check-bench-tools }
+          - { leg: tests in shards 1 and 2, os: macos-latest, run: zig build test-unit-1 test-unit-2 }
+          - { leg: tests in shard 3 with the compile errors and benchmark tools, os: macos-latest, run: zig build test-unit-3 test-compile-errors check-bench-tools }
           - { leg: zui-debug, os: ubuntu-latest, run: zig build test -Dzui-debug=true }
           # ThreadSanitizer cannot place its shadow memory with the runner's
           # default ASLR entropy, and exits before any test runs.
-          - { leg: ThreadSanitizer, os: ubuntu-latest, run: sudo sysctl vm.mmap_rnd_bits=28 && zig build test-unit -Dzui-sanitize-thread=true }
-          - { leg: "unit tests x86-linux ReleaseFast, shard 1 of 2", os: ubuntu-latest, run: zig build test-unit-1 -Dtarget=x86-linux -Doptimize=ReleaseFast }
-          - { leg: "unit tests x86-linux ReleaseFast, shard 2 of 2", os: ubuntu-latest, run: zig build test-unit-2 -Dtarget=x86-linux -Doptimize=ReleaseFast }
+          - { leg: ThreadSanitizer in shards 1 and 2, os: ubuntu-latest, run: sudo sysctl vm.mmap_rnd_bits=28 && zig build test-unit-1 test-unit-2 -Dzui-sanitize-thread=true }
+          - { leg: ThreadSanitizer in shard 3, os: ubuntu-latest, run: sudo sysctl vm.mmap_rnd_bits=28 && zig build test-unit-3 -Dzui-sanitize-thread=true }
+          - { leg: "unit tests x86-linux ReleaseFast, shard 1 of 3", os: ubuntu-latest, run: zig build test-unit-1 -Dtarget=x86-linux -Doptimize=ReleaseFast }
+          - { leg: "unit tests x86-linux ReleaseFast, shard 2 of 3", os: ubuntu-latest, run: zig build test-unit-2 -Dtarget=x86-linux -Doptimize=ReleaseFast }
+          - { leg: "unit tests x86-linux ReleaseFast, shard 3 of 3", os: ubuntu-latest, run: zig build test-unit-3 -Dtarget=x86-linux -Doptimize=ReleaseFast }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup-zig

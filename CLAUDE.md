@@ -212,8 +212,8 @@ the cheapest stage that can catch what it exists to catch.
 
 - **While working,** after each change: Debug, on this machine's target,
   in the package changed, with the narrowest step that covers the
-  change. In core that is `test-unit-1` or `test-unit-2`, and
-  `test-compile-errors` only when a contract check or its message
+  change. In core that is `test-unit-1`, `test-unit-2` or `test-unit-3`,
+  and `test-compile-errors` only when a contract check or its message
   changed. `-Dtest-filter=<text>`, given once or more, compiles and runs
   only the tests whose names contain the text; every package's test
   steps take it.

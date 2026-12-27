@@ -3,9 +3,28 @@ description: Install what the native host links on Linux, and start a headless W
 runs:
   using: composite
   steps:
-    - name: Install Wayland, xkbcommon, X11 and xcb, EGL, Mesa's OpenGL, Weston, Xvfb and a D-Bus daemon
+    # Ubuntu's mirror has served these 72 MB at 0.2 MB/s, over five minutes of
+    # the job's ten. A package fits only the image it was resolved on, so each
+    # image keeps its own.
+    - id: image
       shell: bash
-      run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev libx11-xcb-dev libxcb1-dev libxcb-xkb-dev libxcb-cursor-dev libegl-dev libx11-dev libgl1-mesa-dev weston xvfb xauth dbus-daemon
+      run: mkdir -p "$HOME/.cache/wayland-session/partial" && echo "version=$ImageOS-$ImageVersion" >> "$GITHUB_OUTPUT"
+    - name: Restore the packages
+      id: packages
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/wayland-session/*.deb
+        key: wayland-session-${{ steps.image.outputs.version }}-${{ hashFiles('.github/actions/wayland-session/action.yml') }}
+    - name: Install the restored packages
+      id: restored
+      if: steps.packages.outputs.cache-hit == 'true'
+      continue-on-error: true
+      shell: bash
+      run: sudo dpkg --install "$HOME"/.cache/wayland-session/*.deb
+    - name: Install Wayland, xkbcommon, X11 and xcb, EGL, Mesa's OpenGL, Weston, Xvfb and a D-Bus daemon
+      if: steps.restored.outcome != 'success'
+      shell: bash
+      run: sudo apt-get update && sudo apt-get install -y --no-install-recommends --option=Dir::Cache::Archives=$HOME/.cache/wayland-session --option=APT::Keep-Downloaded-Packages=true libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev libx11-xcb-dev libxcb1-dev libxcb-xkb-dev libxcb-cursor-dev libegl-dev libx11-dev libgl1-mesa-dev weston xvfb xauth dbus-daemon
     - name: Start a headless Weston
       shell: bash
       run: |

@@ -16,7 +16,7 @@ at, `off` by default; no application collects at it yet.
 |---|---|
 | `test` | `test-unit`, `test-compile-errors` and `check-bench-tools` |
 | `test-unit` | the unit tests, in the selected optimize mode |
-| `test-unit-1`, `test-unit-2` | the two shards of `test-unit`: zui's own tests with the small modules, then `zui_testing`, `zui_app`, `zui_debug`, `zui_async`, the widgets, `zui_appearance` and `zui_wire` |
+| `test-unit-1`, `test-unit-2`, `test-unit-3` | the three shards of `test-unit`: zui's own tests with the benchmark tools'; `zui_widgets`, `zui_widgets_views`, `zui_appearance` and the small modules; then `zui_testing`, `zui_app`, `zui_debug`, `zui_async`, `zui_wire`, `zui_widgets_data`, `zui_design`, `zui_curves` and `zui_motion` |
 | `test-unit-tracy` | `zui_tracy`'s tests alone, the only unit tests `-Dzui-tracy` changes |
 | `test-compile-errors` | check every compile error's message |
 | `check-bench-tools` | type-check `counts`, `bench-compare` and `bench-report` |
@@ -114,9 +114,9 @@ A push covers:
 - the root: `fmt-check`, `docs`, `check` and the tests of
   `.github/scripts/` and `tools/ci/`, on every run;
 - core: `test` on Linux, `test-unit` and `check-bench-tools` on Windows
-  and macOS, `test-unit-tracy` with Tracy on all three, `test-unit`'s
-  shards in ReleaseSafe on Linux, `test-unit` for 32-bit x86 Linux, and
-  `check` for six other targets;
+  and macOS in two jobs each, `test-unit-tracy` with Tracy on all three,
+  `test-unit`'s shards in ReleaseSafe on Linux, `test-unit` for 32-bit
+  x86 Linux, and `check` for six other targets;
 - the benchmarks of core and of `draw/`, failing on an allocation after
   `init`, and their instruction counts, failing on more than 2% growth
   over the base;
@@ -144,13 +144,18 @@ moved, by hand, and on a tag `v*`. It adds:
 
 - core's shards in ReleaseSafe on Windows and macOS, and in ReleaseFast
   on all three, and on 32-bit x86 Linux;
-- core's `test` on Windows and macOS, `test -Dzui-debug=true`, and
-  `test-unit` under ThreadSanitizer;
+- core's `test` on Windows and macOS and its `test-unit` under
+  ThreadSanitizer, in two jobs each, and `test -Dzui-debug=true`;
 - each package of its `packages` matrix, and `hosts/web/`, in
   ReleaseSafe and ReleaseFast, and `hosts/web/`'s `test-demo` in
   ReleaseSafe;
 - `hosts/native/`, `examples/template/` and `examples/` in ReleaseSafe,
   and the CPU the tour uses while idle.
+
+GitHub reports a job stopped at its ten minutes and a job it never gave
+a runner both as cancelled. The annotation on the run's page, and in
+`gh run view <run>`, tells them apart: "exceeded the maximum execution
+time", or "not acquired by Runner", which a rerun mends.
 
 The Pages workflow publishes the site after CI passes on a push to
 `main` that ran `test-site`, or by hand. The Cache cleanup workflow
