@@ -36,12 +36,12 @@ other text of that color. Then §18.8 and §18.4 say what the code does.
 
 **Spec.** §18.2, §18.4, §18.8.
 
-**Status.** Built, and waiting for the owner's look and the gate.
-`AuditOptions.unchecked` takes `UncheckedScope`s, each a component's
-`unchecked_colors` or a design's pins in one theme, with the id of the
-element they are drawn in, and `zui_design.auditListing` lists the text
-and focus rings there with the reason and the contrast measured.
-`zui_design.audit` fails none of them, and its callers are unchanged.
+**Status.** Done. `AuditOptions.unchecked` takes `UncheckedScope`s, each
+a component's `unchecked_colors` or a design's pins in one theme, with
+the id of the element they are drawn in, and `zui_design.auditListing`
+lists the text and focus rings there with the reason and the contrast
+measured. `zui_design.audit` fails none of them, and its callers are
+unchanged.
 
 - **The match.** A finished frame holds an element's id, parent and
   colors, not the part or role a color came from, so a marked text and

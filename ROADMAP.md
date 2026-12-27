@@ -171,7 +171,6 @@ last package has landed.
 | `11-polish:101-corner-system` | `SPEC.md`, `core/src/`, `core/zui_design/`, `draw/`, `themes/` | | open decision 12: its first slice, discovery planned outside this repository, lays out the options; then the owner's choice |
 | `11-polish:112-padded-text` | `core/src/`, `core/zui_widgets/`, `core/zui_testing/` | | |
 | `11-polish:113-compact-terminal-text` | `renderers/terminal/`, `core/zui_design/`, `core/src/`, `apps/tour/` | | |
-| `16-defects:114-unchecked-in-audit` | `core/zui_design/`, `SPEC.md` | | |
 | `16-defects:115-today-number-centering` | `core/zui_widgets_data/`, `core/zui_testing/` | | |
 | `16-defects:116-ci-job-headroom` | `.github/workflows/`, `.github/actions/`, `core/build.zig` | | |
 | `16-defects:117-inspections-sweep-flake` | `apps/tour/` | | |

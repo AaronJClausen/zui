@@ -102,7 +102,6 @@ slices it then.
 | `16-defects:111-system-over-slider` System overrides a slider without moving it | not started |
 | `16-defects:112-color-picker-clipping` The color picker stays inside itself | not started |
 | `16-defects:113-blank-window-at-launch` An application's window opens with its content | not started; open decision 14, its first slice finds the cause and measures |
-| `16-defects:114-unchecked-in-audit` A color marked unchecked is listed, not failed | not started |
 | `16-defects:115-today-number-centering` Today's number is in the middle of its day | not started |
 | `16-defects:116-ci-job-headroom` CI's jobs fit their ten minutes with room to spare | not started |
 | `16-defects:117-inspections-sweep-flake` The tour's placement sweep passes every time | not started |
