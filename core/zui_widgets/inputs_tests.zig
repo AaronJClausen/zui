@@ -737,7 +737,7 @@ fn expectCheckedBoxDrawsOnlyItsCheck(comptime ContextType: type, comptime with_i
         try testing.expectEqual(0, frame.diagnostics.missing_icons);
 
         const check = mark orelse return error.NoCheck;
-        // The test text measures each byte of the three-byte character as a letter, so it is checked across only.
+        // The test text measures each byte of the three-byte character as a letter, so it is checked up and down only.
         try testing.expect(check.y >= around.y and check.y + check.height <= around.y + around.height);
         if (drawn != .fallback_glyph) try testing.expect(check.x >= around.x and check.x + check.width <= around.x + around.width);
         if (drawn != .fallback_glyph) try testing.expectApproxEqAbs(around.x + around.width / 2, check.x + check.width / 2, 0.5);

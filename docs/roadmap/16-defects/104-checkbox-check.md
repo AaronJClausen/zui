@@ -68,7 +68,7 @@ the icon font: each finds the one check (icon glyph, path or "✓"), no
 rectangle but the box, no `lowered` path and no missing icon, and the
 check inside and centered within half a unit of the box (the
 fixed-metrics test text measures "✓" as three letters, so that one is
-checked across only). SPEC.md §19.2 describes the mark.
+checked up and down only). SPEC.md §19.2 describes the mark.
 
 Remains: the approved images and snapshots of every screen with a
 checked box change, for the orchestrator to regenerate and inspect; the

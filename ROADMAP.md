@@ -181,7 +181,7 @@ last package has landed.
 | `16-defects:101-scrollbar-look` | `core/zui_widgets/` | | |
 | `16-defects:102-scroll-areas` | `core/zui_widgets_views/`, `apps/tour/` | `16-defects:101-scrollbar-look` | |
 | `16-defects:103-uncheck-transition` | `core/zui_widgets/`, `apps/tour/` | | waiting on the owner: built; the look at the checkbox, chip, radio option and switch turning off, in the review or the tour |
-| `16-defects:104-checkbox-check` | `core/zui_widgets/` | `16-defects:103-uncheck-transition` | |
+| `16-defects:104-checkbox-check` | `core/zui_widgets/` | `16-defects:103-uncheck-transition` | waiting on the owner: built; the look at the checkbox's check in the review |
 | `16-defects:105-manifests-table` | `apps/tour/`, `core/zui_widgets/` | | |
 | `16-defects:106-photo-tile-corners` | `apps/tour/` | | |
 | `11-polish:105-photos-fill-row` | `apps/tour/` | `16-defects:106-photo-tile-corners` | |
