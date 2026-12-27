@@ -170,7 +170,7 @@ last package has landed.
 | `26-profile:05-analyzer` | `profile/` | `26-profile:03-io-and-waits`, `26-profile:04-counters-and-sampling` | waiting on `26-profile:08-startup-and-close`: built, but for the slow close |
 | `11-polish:101-corner-system` | `SPEC.md`, `core/src/`, `core/zui_design/`, `draw/`, `themes/` | | open decision 12: its first slice, discovery planned outside this repository, lays out the options; then the owner's choice |
 | `11-polish:112-padded-text` | `core/src/`, `core/zui_widgets/`, `core/zui_testing/` | | |
-| `11-polish:113-compact-terminal-text` | `renderers/terminal/`, `core/zui_design/`, `core/src/`, `apps/tour/` | | |
+| `11-polish:113-compact-terminal-text` | `renderers/terminal/`, `core/zui_design/`, `core/src/`, `apps/tour/` | | waiting on the owner: built; the look at the tour's terminal dumps and the test card's terminal snapshots |
 | `16-defects:115-today-number-centering` | `core/zui_widgets_data/`, `core/zui_testing/` | | waiting on the owner: built; the look at the review's `today_*` previews at larger text |
 | `16-defects:116-ci-job-headroom` | `.github/workflows/`, `.github/actions/`, `core/build.zig` | | |
 | `16-defects:118-label-overflow` | `core/zui_widgets/`, `core/zui_widgets_data/`, `core/zui_widgets_views/`, `core/src/layout.zig` | `11-polish:112-padded-text` | |
