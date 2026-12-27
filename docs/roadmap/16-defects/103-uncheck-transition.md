@@ -64,6 +64,4 @@ after it turns off and at rest after, land in one frame under reduced
 motion (the checkbox and the switch also under the motion style `none`),
 and find `nextFrame` at `.on_event` once settled. The old checkbox
 test's instant removal now asserts the shrinking; the toggle test finds
-the thumb by size, not color, since its color mixes. Not run here: the
-tour's tests, the widget and design sweeps, `zig build gate`, and the
-native smoke.
+the thumb by size, not color, since its color mixes.
