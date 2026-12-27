@@ -492,3 +492,142 @@ test "options from tokens take their page, focus ring, floor and title size" {
     try testing.expectEqual(tokens.text_styles.get(.title).size, from_tokens.large_text_size);
     try testing.expectEqual(1, from_tokens.contrast);
 }
+
+const brand_grey: zui.Color = .rgb(0xa1a1aa);
+const brand_yellow: zui.Color = .rgb(0xffee00);
+
+const BrandBadge = struct {
+    pub const Part = enum { container, label };
+
+    pub const zuiAppearance = design.Appearance(Part, .{
+        .container = .{ .surface = .unchecked(brand_yellow, "the brand's yellow"), .shape = .chip },
+        .label = .{ .text = .unchecked(brand_grey, "the brand's wordmark"), .type = .label, .on = .container },
+    });
+};
+
+const marked_id = zui.Id.of("marked");
+const unmarked_id = zui.Id.of("unmarked");
+
+const ListedAudit = struct {
+    findings_room: [4]zui_design.Finding = undefined,
+    unmeasured_room: [4]zui_design.Unmeasured = undefined,
+    unchecked_room: [4]zui_design.UncheckedDrawing = undefined,
+    result: zui_design.AuditResult = undefined,
+
+    fn run(self: *ListedAudit, frame: *const Ui.Frame, audit_options: zui_design.AuditOptions) void {
+        self.result = zui_design.auditListing(frame, audit_options, .{ .findings = &self.findings_room, .unmeasured = &self.unmeasured_room, .unchecked = &self.unchecked_room });
+    }
+};
+
+fn frameOfMarkedAndUnmarked(scene: *Scene, text_color: zui.Color, surface: ?zui.Color) *const Ui.Frame {
+    scene.ui.beginFrame(&.{ .params = .{ .now = .zero, .viewport = .{ 400, 200 } } });
+    scene.ui.open(.{ .layout = .{ .direction = .top_to_bottom, .child_gap = 8 } });
+    for ([_]zui.Id{ marked_id, unmarked_id }) |id| {
+        scene.ui.open(.{ .id = id, .decoration = .{ .background = surface } });
+        scene.ui.text("Harbor", .{ .color = text_color, .wrap = .none });
+        scene.ui.close();
+    }
+    scene.ui.close();
+    return scene.ui.endFrame();
+}
+
+fn expectOnlyTheUnmarkedFails(frame: *const Ui.Frame, audit_options: zui_design.AuditOptions, mark: zui_design.UncheckedDrawing.Mark) !void {
+    var listed: ListedAudit = .{};
+    listed.run(frame, audit_options);
+    try testing.expectEqual(1, listed.result.unchecked.slice().len);
+    const drawing = listed.result.unchecked.slice()[0];
+    try testing.expectEqual(frame.lookup(marked_id.hash).?, frame.inspect(@intCast(drawing.element)).parent.?);
+    try testing.expectEqual(.text_contrast, drawing.check);
+    try testing.expectEqualDeep(mark, drawing.mark);
+    try testing.expect(!drawing.measured.?.measured.meets(drawing.measured.?.target));
+
+    try testing.expectEqual(1, listed.result.findings.slice().len);
+    try expectInside(frame, listed.result.findings.slice()[0], unmarked_id);
+
+    var room: [4]zui_design.Finding = undefined;
+    try testing.expectEqualDeep(listed.result.findings.slice(), zui_design.audit(frame, audit_options, &room).slice());
+}
+
+test "text in a part's unchecked color is listed with its reason, and the same color unmarked still fails" {
+    var scene: Scene = .{};
+    try scene.init();
+    defer scene.deinit();
+    const frame = frameOfMarkedAndUnmarked(&scene, brand_grey, null);
+    defer scene.ui.release(frame);
+    var with_marks = options;
+    with_marks.unchecked = &.{.ofComponent(BrandBadge, marked_id)};
+    try expectOnlyTheUnmarkedFails(frame, with_marks, .{ .component = @typeName(BrandBadge), .name = "label", .reason = "the brand's wordmark" });
+}
+
+test "text over a part's unchecked surface is listed with its reason, and over the same color unmarked still fails" {
+    var scene: Scene = .{};
+    try scene.init();
+    defer scene.deinit();
+    const frame = frameOfMarkedAndUnmarked(&scene, white, brand_yellow);
+    defer scene.ui.release(frame);
+    var with_marks = options;
+    with_marks.unchecked = &.{.ofComponent(BrandBadge, marked_id)};
+    try expectOnlyTheUnmarkedFails(frame, with_marks, .{ .component = @typeName(BrandBadge), .name = "container", .reason = "the brand's yellow" });
+}
+
+test "text in a role pinned unchecked is listed with its reason in the pin's theme, and the same color unmarked still fails" {
+    var branded = harbor;
+    branded.pins = &.{.{ .role = "on_surface_muted", .light = .{ .unchecked = .{ .color = brand_grey, .reason = "the brand's grey" } } }};
+    var tokens: design.Tokens(Ui, void) = .{};
+    _ = zui_design.resolve(branded, .{}, &tokens);
+    var scene: Scene = .{};
+    try scene.init();
+    defer scene.deinit();
+    const frame = frameOfMarkedAndUnmarked(&scene, tokens.colors.get(.idle).get(.on_surface_muted), null);
+    defer scene.ui.release(frame);
+    var with_marks: zui_design.AuditOptions = .fromTokens(&tokens, .normal);
+    with_marks.unchecked = &.{.ofPins(branded, .light, marked_id)};
+    try expectOnlyTheUnmarkedFails(frame, with_marks, .{ .component = null, .name = "on_surface_muted", .reason = "the brand's grey" });
+
+    with_marks.unchecked = &.{.ofPins(branded, .dark, marked_id)};
+    var listed: ListedAudit = .{};
+    listed.run(frame, with_marks);
+    try testing.expect(listed.result.unchecked.isEmpty());
+    try testing.expectEqual(2, listed.result.findings.countOf(.text_contrast));
+}
+
+test "a focus ring in a focus color pinned unchecked is listed once and fails nothing, and one beside an unchecked surface is still measured on its other side" {
+    var scene: Scene = .{};
+    try scene.init();
+    defer scene.deinit();
+    const frame = scene.frame(.{ .ring_on_its_own_color = true });
+    defer scene.ui.release(frame);
+    var branded = harbor;
+    branded.pins = &.{.{ .role = "focus", .light = .{ .unchecked = .{ .color = ring_color, .reason = "the brand's blue" } } }};
+    var with_marks = options;
+    with_marks.unchecked = &.{.ofPins(branded, .light, ids.ring)};
+    var listed: ListedAudit = .{};
+    listed.run(frame, with_marks);
+    try testing.expect(listed.result.findings.isEmpty());
+    try testing.expectEqual(1, listed.result.unchecked.slice().len);
+    try testing.expectEqual(.focus_ring_contrast, listed.result.unchecked.slice()[0].check);
+    try testing.expectEqualStrings("focus", listed.result.unchecked.slice()[0].mark.name);
+
+    branded.pins = &.{.{ .role = "surface", .light = .{ .unchecked = .{ .color = white, .reason = "the brand's white" } } }};
+    with_marks.unchecked = &.{.ofPins(branded, .light, ids.ring)};
+    listed.run(frame, with_marks);
+    try testing.expectEqual(1, listed.result.unchecked.slice().len);
+    try testing.expectEqual(1, listed.result.findings.countOf(.focus_ring_contrast));
+}
+
+test "unchecked text past the room given is counted, and a scope whose element is not in the frame excuses nothing" {
+    var scene: Scene = .{};
+    try scene.init();
+    defer scene.deinit();
+    const frame = frameOfMarkedAndUnmarked(&scene, brand_grey, null);
+    defer scene.ui.release(frame);
+    var with_marks = options;
+    with_marks.unchecked = &.{ .ofComponent(BrandBadge, marked_id), .ofComponent(BrandBadge, unmarked_id) };
+    var room: [4]zui_design.Finding = undefined;
+    const uncounted = zui_design.auditListing(frame, with_marks, .{ .findings = &room });
+    try testing.expect(uncounted.findings.isEmpty());
+    try testing.expectEqual(2, uncounted.unchecked.dropped);
+
+    with_marks.unchecked = &.{.ofComponent(BrandBadge, .of("absent"))};
+    try testing.expectEqual(2, zui_design.audit(frame, with_marks, &room).countOf(.text_contrast));
+}

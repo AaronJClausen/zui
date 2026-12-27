@@ -292,8 +292,8 @@ pub fn rampOf(role: ColorRole) Ramp {
     };
 }
 
-/// A `chosen_accent` is the accent fill as it is, its lightness included, in
-/// every scheme. The scrim's alpha lies between
+/// A `chosen_accent` is placed as it is, its lightness included, in every
+/// scheme, before any pair is solved. The scrim's alpha lies between
 /// `scrim_alpha_at_no_transparency` and its rule's by `transparency`.
 pub fn idlePalette(ramps: std.EnumArray(Ramp, Oklch), placed_page_lightness: f32, scheme: DialedScheme, transparency: f32, chosen_accent: ?zui.Color) Palette {
     var palette: Palette = undefined;

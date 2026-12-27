@@ -7165,12 +7165,13 @@ const look = tokens.look(Chip, .container, ui.widgetState(id));
   (§18.4).
 
 - **A raw color** is `.unchecked(.rgb(0xff00ff), "the brand's logo")`.
-  It compiles, it is drawn in every state as given, and the audit
-  (§18.8) lists it with its reason, every time, from the appearance's
-  `unchecked_colors`. It colors one part of one component; a color of
-  its own for a role every component shares is the design's, a pin
-  (§18.4), still checked and its text still solved unless it too is
-  `.unchecked`:
+  It compiles and it is drawn in every state as given. The audit
+  (§18.8), told the component and the element it is drawn in, takes it
+  from the appearance's `unchecked_colors` and lists the text in it or
+  over it with its reason, failing none of it. It colors one part of one
+  component; a color of its own for a role every component shares is the
+  design's, a pin (§18.4), still checked and its text still solved
+  unless it too is `.unchecked`:
 
   ```zig
   .pins = &.{.{ .role = "accent_container", .light = .{ .checked = .rgb(0xdde6ff) } }},
@@ -7357,8 +7358,12 @@ if (!std.meta.eql(preferences, app.preferences)) {
   than their light text, all but `warning`, a light amber under dark
   text in every theme, which leaves the three status fills room to
   differ in lightness. A chosen accent, the user's or the system's, is
-  the accent fill as it is, its lightness included; the design's accent
-  seed gives only its hue and chroma.
+  placed as the accent fill as it is, its lightness included, and stays
+  so where the text on it meets its target. Where it does not, the fill
+  keeps its hue and chroma and moves in lightness until it does, as any
+  pair is solved (below), and `Repairs` reports it: under the rules'
+  white `on_accent` that is always darker. The design's accent seed
+  gives only its hue and chroma.
 
 - **From bases.** Every color is computed from five bases, in place of a
   table of lightness per role and scheme. A design gives its pages, each
@@ -7378,7 +7383,7 @@ if (!std.meta.eql(preferences, app.preferences)) {
   | Base | Given by | Read |
   |---|---|---|
   | the page, in light and in dark | `Design.bases.light_page` and `.dark_page`, or `Preferences.page` | its lightness, hue and chroma; null is L 0.979 in light and 0.185 in dark on the neutral's hue and chroma, today's page |
-  | the accent | `Factors.accent`, the system's, or `Design.seeds.accent` | a chosen accent as it is; the seed's hue and chroma |
+  | the accent | `Factors.accent`, the system's, or `Design.seeds.accent` | a chosen accent's lightness, hue and chroma, its lightness then solved against its text; the seed's hue and chroma |
   | contrast | `Preferences.contrast`, 0 to 1 | the targets and the rules between their two ends |
   | transparency | `Preferences.transparency`, 0 to 1 | how much of each material's translucency is drawn (§18.9) |
   | the color adjustment | `Preferences.color_adjustment` | the status hues and their separation |
@@ -7517,13 +7522,14 @@ if (!std.meta.eql(preferences, app.preferences)) {
   lightness of the partner that passes, and a pair no move of its free
   side can repair names the pin (§18.12); at run time it is left as
   given and returned in `Repairs` as `.pinned`. An `.unchecked` pin is
-  drawn as given, in every state, outside every check, is not held apart
-  from the other status roles, and is listed by the audit with its
-  reason, as a part's `.unchecked` color is, through
-  `zui_design.uncheckedPins(design)`. A pin that names no role, or a
-  role pinned twice, fails at comptime (§18.12); at run time it is
-  passed over and its role's name returned in
-  `Repairs.passed_over_pins`.
+  drawn as given, in every state, is not solved, is not held apart from
+  the other status roles, and is listed with its reason by
+  `zui_design.uncheckedPins(design)`. The audit, told the design, its
+  theme and the element that holds the pin's uses, lists the text and
+  focus rings in it or over it and fails none of them, as for a part's
+  `.unchecked` color (§18.8). A pin that names no role, or a role pinned
+  twice, fails at comptime (§18.12); at run time it is passed over and
+  its role's name returned in `Repairs.passed_over_pins`.
 
 - **Contrast is solved, not only checked.** Each declared pair must meet
   both APCA's lightness contrast and WCAG 2's ratio:
@@ -8112,16 +8118,16 @@ parser reads a former name.
   | `full` | every combination, for the audit in CI | thousands |
 
 - **The audit** (`zui_design.audit`) checks a finished frame's commands,
-  not the declarations, so custom drawing and `.unchecked` colors are
-  caught too: text against what is painted beneath it, the focus ring
-  against its surroundings, hit target sizes, read from each element's
-  hit region (§11.1), text cut short and overlapping controls, read from
-  their drawn boxes, since grown regions may overlap and the nearer box
-  takes the pointer. A frame does not say which part of a component an
-  element is, so each `zuiDistinguish` pair is checked under every
-  simulation in the resolved tokens, by `zui_design.auditDistinguished`,
-  and each part's padding within 2:1 by `zui_design.auditPaddingBalance`
-  (§18.5). Nor does it say which parts were meant to line up, so
+  not the declarations, so custom drawing is caught too: text against
+  what is painted beneath it, the focus ring against its surroundings,
+  hit target sizes, read from each element's hit region (§11.1), text
+  cut short and overlapping controls, read from their drawn boxes, since
+  grown regions may overlap and the nearer box takes the pointer. A
+  frame does not say which part of a component an element is, so each
+  `zuiDistinguish` pair is checked under every simulation in the
+  resolved tokens, by `zui_design.auditDistinguished`, and each part's
+  padding within 2:1 by `zui_design.auditPaddingBalance` (§18.5). Nor
+  does it say which parts were meant to line up, so
   `zui_design.auditAlignment` takes what `zui_testing.findMisplacements`
   lists, which needs the frame declared a second time at a finer scale
   and the font system, and records each as a `misalignment`: a lone
@@ -8140,7 +8146,18 @@ parser reads a former name.
   one that declares none, or over a custom command, are not measured and
   not failed: `zui_design.auditListingUnmeasured` lists each in a second
   room the caller gives, so that no finding is not taken for every
-  element measured.
+  element measured. Nor does a frame say which colors were marked
+  `.unchecked`, so `AuditOptions.unchecked` names them, each
+  `UncheckedScope` a component's or a design's pins in one theme, with
+  the element they are drawn in: text and focus rings inside that
+  element, in one of its colors or directly over one, fail no contrast
+  check, and `zui_design.auditListing` lists each in a third room with
+  its reason and what it measured. The same color outside the element
+  still fails, and so does a marked color drawn translucent or faded,
+  whose drawn color is another. Inside the element, other text in the
+  same color or on the same surface is listed too, never silently
+  passed, so the caller names the smallest element that holds the marked
+  ones.
 
 - **Keys and hashes.** Each permutation has a `PermutationKey`: the
   component, its preview and every axis value, written

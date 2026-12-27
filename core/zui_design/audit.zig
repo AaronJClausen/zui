@@ -4,9 +4,11 @@ const contrast = @import("contrast.zig");
 const color_adjustment = @import("color_adjustment.zig");
 const over = contrast.over;
 const contrastDialOf = @import("palette.zig").contrastDialOf;
+const pins_file = @import("pins.zig");
 
 const Rect = zui.Rect;
 const WidgetState = zui.WidgetState;
+const Unchecked = zui.design.Unchecked;
 
 pub const Check = enum {
     /// A line of text against what is painted beneath its middle.
@@ -175,38 +177,137 @@ pub const Unmeasured = struct {
 
 /// The elements an audit could not measure, kept in its caller's room, and
 /// a count of the rest.
-pub const Unmeasureds = struct {
-    room: []Unmeasured,
-    kept_count: u32 = 0,
-    /// Found but not kept, past the room.
-    dropped: u32 = 0,
+pub const Unmeasureds = Listing(Unmeasured);
 
-    pub fn init(room: []Unmeasured) Unmeasureds {
-        return .{ .room = room };
-    }
+/// A text or focus ring drawn in, or over, a color marked `.unchecked`,
+/// which fails nothing.
+pub const UncheckedDrawing = struct {
+    /// The element's index in the frame, as `Frame.inspect` takes it.
+    element: u32,
+    /// The element's id hash, as its commands carry it.
+    id: u64,
+    /// `text_contrast` or `focus_ring_contrast`.
+    check: Check,
+    mark: Mark,
+    /// Null over something that declares no color it stands for.
+    measured: ?MeasuredContrast,
 
-    pub fn record(self: *Unmeasureds, unmeasured: Unmeasured) void {
-        if (self.kept_count == self.room.len) {
-            self.dropped += 1;
-            return;
+    /// Where the color was marked, and why.
+    pub const Mark = struct {
+        /// The type name of the component whose part it is; null for a pin.
+        component: ?[]const u8,
+        /// The part, or the role pinned.
+        name: []const u8,
+        reason: []const u8,
+    };
+};
+
+/// The unchecked drawings an audit kept in its caller's room, and a count
+/// of the rest.
+pub const UncheckedDrawings = Listing(UncheckedDrawing);
+
+fn Listing(comptime Item: type) type {
+    return struct {
+        const Self = @This();
+
+        room: []Item,
+        kept_count: u32 = 0,
+        /// Found but not kept, past the room.
+        dropped: u32 = 0,
+
+        pub fn init(room: []Item) Self {
+            return .{ .room = room };
         }
-        self.room[self.kept_count] = unmeasured;
-        self.kept_count += 1;
+
+        pub fn record(self: *Self, item: Item) void {
+            if (self.kept_count == self.room.len) {
+                self.dropped += 1;
+                return;
+            }
+            self.room[self.kept_count] = item;
+            self.kept_count += 1;
+        }
+
+        pub fn slice(self: *const Self) []const Item {
+            return self.room[0..self.kept_count];
+        }
+
+        pub fn isEmpty(self: *const Self) bool {
+            return self.kept_count == 0 and self.dropped == 0;
+        }
+    };
+}
+
+/// The colors a component or a design marks `.unchecked`, and the element
+/// they are drawn in. The same color outside that element still fails.
+/// Inside it a frame does not tell a marked text from another in the same
+/// color, so name the smallest element that holds the marked ones.
+///
+/// ```zig
+/// options.unchecked = &.{
+///     .ofComponent(BrandBadge, ids.badge),
+///     .ofPins(app.design, .light, ids.page),
+/// };
+/// ```
+pub const UncheckedScope = struct {
+    within: zui.Id,
+    colors: Colors,
+
+    pub const Colors = union(enum) {
+        component: struct { name: []const u8, parts: []const PartColor },
+        pins: struct { design_pins: []const zui.design.Pin, theme: zui.Environment.Theme },
+    };
+
+    pub const PartColor = struct { part: []const u8, unchecked: Unchecked };
+
+    /// The raw colors of `Component`'s `zuiAppearance`.
+    pub fn ofComponent(comptime Component: type, within: zui.Id) UncheckedScope {
+        return .{ .within = within, .colors = .{ .component = .{ .name = @typeName(Component), .parts = comptime partColorsOf(Component) } } };
     }
 
-    pub fn slice(self: *const Unmeasureds) []const Unmeasured {
-        return self.room[0..self.kept_count];
+    /// The `.unchecked` pins of `resolved_design` in the theme it was
+    /// resolved in.
+    pub fn ofPins(resolved_design: zui.design.Design, theme: zui.Environment.Theme, within: zui.Id) UncheckedScope {
+        return .{ .within = within, .colors = .{ .pins = .{ .design_pins = resolved_design.pins, .theme = theme } } };
     }
 
-    pub fn isEmpty(self: *const Unmeasureds) bool {
-        return self.kept_count == 0 and self.dropped == 0;
+    fn partColorsOf(comptime Component: type) []const PartColor {
+        var colors: []const PartColor = &.{};
+        for (Component.zuiAppearance.unchecked_colors) |marked| {
+            colors = colors ++ .{PartColor{ .part = @tagName(marked.part), .unchecked = marked.unchecked }};
+        }
+        return colors;
+    }
+
+    fn markOf(self: UncheckedScope, color: zui.Color) ?UncheckedDrawing.Mark {
+        switch (self.colors) {
+            .component => |component| for (component.parts) |marked| {
+                if (marked.unchecked.color.eql(color)) return .{ .component = component.name, .name = marked.part, .reason = marked.unchecked.reason };
+            },
+            .pins => |pins| {
+                var unchecked: pins_file.UncheckedPins = .{ .pins = pins.design_pins };
+                while (unchecked.next()) |pin| {
+                    if (pin.theme == pins.theme and pin.unchecked.color.eql(color)) return .{ .component = null, .name = pin.role, .reason = pin.unchecked.reason };
+                }
+            },
+        }
+        return null;
     }
 };
 
-/// What `auditListingUnmeasured` returns.
+/// What `auditListing` and `auditListingUnmeasured` return.
 pub const AuditResult = struct {
     findings: Findings,
     unmeasured: Unmeasureds,
+    unchecked: UncheckedDrawings,
+};
+
+/// Where `auditListing` keeps what it lists. A list given no room is only
+/// counted, as dropped.
+pub const Rooms = struct {
+    findings: []Finding,
+    unmeasured: []Unmeasured = &.{},
+    unchecked: []UncheckedDrawing = &.{},
 };
 
 pub const Options = struct {
@@ -225,6 +326,9 @@ pub const Options = struct {
     target_floor: f32 = 24,
     /// A border drawn in this color is a focus ring; null checks none.
     focus_ring_color: ?zui.Color = null,
+    /// Text and focus rings in or over these colors are listed by
+    /// `auditListing` and fail nothing.
+    unchecked: []const UncheckedScope = &.{},
 
     /// The page, the focus ring, the floor and the large text's size of
     /// `tokens`, a `*const zui.design.Tokens(Ui, ExtraRoles)`, at one end
@@ -255,8 +359,7 @@ pub const Options = struct {
 };
 
 pub fn audit(frame: anytype, options: Options, room: []Finding) Findings {
-    var no_room: [0]Unmeasured = undefined;
-    return auditListingUnmeasured(frame, options, room, &no_room).findings;
+    return auditListing(frame, options, .{ .findings = room }).findings;
 }
 
 /// As `audit`, and lists in `unmeasured_room` each text and focus ring over
@@ -269,14 +372,27 @@ pub fn audit(frame: anytype, options: Options, room: []Finding) Findings {
 /// const result = zui_design.auditListingUnmeasured(frame, options, &room, &unmeasured_room);
 /// ```
 pub fn auditListingUnmeasured(frame: anytype, options: Options, room: []Finding, unmeasured_room: []Unmeasured) AuditResult {
-    var findings: Findings = .init(room);
-    var unmeasured: Unmeasureds = .init(unmeasured_room);
+    return auditListing(frame, options, .{ .findings = room, .unmeasured = unmeasured_room });
+}
+
+/// As `auditListingUnmeasured`, and lists each text and focus ring in or
+/// over a color of `options.unchecked`, with the reason it was marked.
+///
+/// ```zig
+/// var room: [64]zui_design.Finding = undefined;
+/// var unchecked_room: [16]zui_design.UncheckedDrawing = undefined;
+/// options.unchecked = &.{.ofComponent(BrandBadge, ids.badge)};
+/// const result = zui_design.auditListing(frame, options, .{ .findings = &room, .unchecked = &unchecked_room });
+/// for (result.unchecked.slice()) |drawing| log.info("{s} is drawn as given: {s}", .{ drawing.mark.name, drawing.mark.reason });
+/// ```
+pub fn auditListing(frame: anytype, options: Options, rooms: Rooms) AuditResult {
+    var result: AuditResult = .{ .findings = .init(rooms.findings), .unmeasured = .init(rooms.unmeasured), .unchecked = .init(rooms.unchecked) };
     const commands = frame.commands();
-    if (options.checks.contains(.text_contrast) or options.checks.contains(.focus_ring_contrast)) checkContrasts(frame, commands, options, &findings, &unmeasured);
-    if (options.checks.contains(.target_size)) checkTargetSizes(frame, options, &findings);
-    if (options.checks.contains(.text_cut_short)) checkTextCutShort(frame, commands, &findings);
-    if (options.checks.contains(.overlapping_controls)) checkOverlaps(frame, &findings);
-    return .{ .findings = findings, .unmeasured = unmeasured };
+    if (options.checks.contains(.text_contrast) or options.checks.contains(.focus_ring_contrast)) checkContrasts(frame, commands, options, &result);
+    if (options.checks.contains(.target_size)) checkTargetSizes(frame, options, &result.findings);
+    if (options.checks.contains(.text_cut_short)) checkTextCutShort(frame, commands, &result.findings);
+    if (options.checks.contains(.overlapping_controls)) checkOverlaps(frame, &result.findings);
+    return result;
 }
 
 fn encodedColor(color: anytype) zui.Color {
@@ -287,10 +403,29 @@ fn tagIs(comptime tag: anytype, comptime name: []const u8) bool {
     return comptime std.mem.eql(u8, @tagName(tag), name);
 }
 
-fn checkContrasts(frame: anytype, commands: anytype, options: Options, findings: *Findings, unmeasured: *Unmeasureds) void {
+/// The mark on `foreground`, or else on `background`, that holds at `element`.
+fn markAt(frame: anytype, options: Options, element: ?u32, foreground: zui.Color, background: ?zui.Color) ?UncheckedDrawing.Mark {
+    const drawn_at = element orelse return null;
+    for ([_]?zui.Color{ foreground, background }) |given| {
+        const color = given orelse continue;
+        for (options.unchecked) |scope| {
+            const mark = scope.markOf(color) orelse continue;
+            if (isWithin(frame, drawn_at, scope.within)) return mark;
+        }
+    }
+    return null;
+}
+
+fn isWithin(frame: anytype, element: u32, ancestor_id: zui.Id) bool {
+    const ancestor = frame.lookup(ancestor_id.hash) orelse return false;
+    return element >= ancestor and element < frame.inspect(ancestor).subtree_end;
+}
+
+fn checkContrasts(frame: anytype, commands: anytype, options: Options, result: *AuditResult) void {
     var transform_depth: u32 = 0;
     var last_text_reported: ?u64 = null;
     var last_text_unmeasured: ?u64 = null;
+    var last_text_unchecked: ?u64 = null;
     var cursor: u32 = 0;
     for (commands, 0..) |command, index| switch (command.payload) {
         inline else => |payload, tag| {
@@ -302,13 +437,20 @@ fn checkContrasts(frame: anytype, commands: anytype, options: Options, findings:
                 if (options.checks.contains(.text_contrast) and transform_depth == 0 and last_text_reported != command.id and !disabled) {
                     const large = payload.style.size >= options.large_text_size;
                     const tier: contrast.Tier = if (large) .large_text else .text;
-                    if (measuredAgainstBeneath(frame, commands, index, middleOf(command.bounds), encodedColor(payload.style.color), tier.target(options.contrast), pageOf(options))) |measured| {
+                    const text_color = encodedColor(payload.style.color);
+                    const against_beneath = measuredAgainstBeneath(frame, commands, index, middleOf(command.bounds), text_color, tier.target(options.contrast), pageOf(options));
+                    if (markAt(frame, options, element, text_color, if (against_beneath) |measured| measured.background else null)) |mark| {
+                        if (last_text_unchecked != command.id) {
+                            result.unchecked.record(.{ .element = element.?, .id = command.id, .check = .text_contrast, .mark = mark, .measured = against_beneath });
+                            last_text_unchecked = command.id;
+                        }
+                    } else if (against_beneath) |measured| {
                         if (!measured.measured.meets(measured.target)) {
-                            findings.record(.{ .element = element, .id = command.id, .measured = .{ .text_contrast = measured } });
+                            result.findings.record(.{ .element = element, .id = command.id, .measured = .{ .text_contrast = measured } });
                             last_text_reported = command.id;
                         }
                     } else if (last_text_unmeasured != command.id) {
-                        unmeasured.record(.{ .element = element, .id = command.id, .check = .text_contrast });
+                        result.unmeasured.record(.{ .element = element, .id = command.id, .check = .text_contrast });
                         last_text_unmeasured = command.id;
                     }
                 }
@@ -316,7 +458,7 @@ fn checkContrasts(frame: anytype, commands: anytype, options: Options, findings:
             if (comptime tagIs(tag, "border")) {
                 if (options.focus_ring_color) |ring_color| {
                     if (options.checks.contains(.focus_ring_contrast) and transform_depth == 0 and encodedColor(payload.color).eql(ring_color)) {
-                        checkFocusRing(frame, commands, index, elementOf(frame, command.id, &cursor), command.id, command.bounds, payload.widths, ring_color, options, findings, unmeasured);
+                        checkFocusRing(frame, commands, index, elementOf(frame, command.id, &cursor), command.id, command.bounds, payload.widths, ring_color, options, result);
                     }
                 }
             }
@@ -324,23 +466,30 @@ fn checkContrasts(frame: anytype, commands: anytype, options: Options, findings:
     };
 }
 
-fn checkFocusRing(frame: anytype, commands: anytype, index: usize, element: ?u32, id: u64, bounds: Rect, widths: zui.Edges, ring_color: zui.Color, options: Options, findings: *Findings, unmeasured: *Unmeasureds) void {
+fn checkFocusRing(frame: anytype, commands: anytype, index: usize, element: ?u32, id: u64, bounds: Rect, widths: zui.Edges, ring_color: zui.Color, options: Options, result: *AuditResult) void {
     const middle_y = bounds.y + bounds.height / 2;
     const just_outside: [2]f32 = .{ bounds.x - 1, middle_y };
     const just_inside: [2]f32 = .{ bounds.x + widths.left + 1, middle_y };
     const target = contrast.Tier.non_text.target(options.contrast);
     var weakest: ?MeasuredContrast = null;
     var any_unmeasured = false;
+    var unchecked: ?UncheckedDrawing = null;
     for ([_][2]f32{ just_outside, just_inside }) |point| {
-        const measured = measuredAgainstBeneath(frame, commands, index, point, ring_color, target, pageOf(options)) orelse {
+        const against_beneath = measuredAgainstBeneath(frame, commands, index, point, ring_color, target, pageOf(options));
+        if (markAt(frame, options, element, ring_color, if (against_beneath) |measured| measured.background else null)) |mark| {
+            if (unchecked == null) unchecked = .{ .element = element.?, .id = id, .check = .focus_ring_contrast, .mark = mark, .measured = against_beneath };
+            continue;
+        }
+        const measured = against_beneath orelse {
             any_unmeasured = true;
             continue;
         };
         if (weakest == null or @abs(measured.measured.lightness_contrast) < @abs(weakest.?.measured.lightness_contrast)) weakest = measured;
     }
-    if (any_unmeasured) unmeasured.record(.{ .element = element, .id = id, .check = .focus_ring_contrast });
+    if (unchecked) |drawing| result.unchecked.record(drawing);
+    if (any_unmeasured) result.unmeasured.record(.{ .element = element, .id = id, .check = .focus_ring_contrast });
     const found = weakest orelse return;
-    if (!found.measured.meets(found.target)) findings.record(.{ .element = element, .id = id, .measured = .{ .focus_ring_contrast = found } });
+    if (!found.measured.meets(found.target)) result.findings.record(.{ .element = element, .id = id, .measured = .{ .focus_ring_contrast = found } });
 }
 
 fn pageOf(options: Options) Beneath {

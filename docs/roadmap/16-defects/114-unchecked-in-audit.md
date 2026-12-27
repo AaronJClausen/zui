@@ -26,14 +26,40 @@ other text of that color. Then §18.8 and §18.4 say what the code does.
 
 **Done when.**
 
-- [ ] a test finds text in an `.unchecked` color, a part's and a pin's,
+- [x] a test finds text in an `.unchecked` color, a part's and a pin's,
   listed with its reason and failing nothing, and the same color
   unmarked still failing
-- [ ] SPEC.md §18.2, §18.4 and §18.8 and the guide agree with the code
+- [x] SPEC.md §18.2, §18.4 and §18.8 and the guide agree with the code
 
 **Waits for** nothing; `34-consumers:03-evals`, which tries an agent on
 `.unchecked`, waits for it.
 
 **Spec.** §18.2, §18.4, §18.8.
 
-**Status.** Not started.
+**Status.** Built, and waiting for the owner's look and the gate.
+`AuditOptions.unchecked` takes `UncheckedScope`s, each a component's
+`unchecked_colors` or a design's pins in one theme, with the id of the
+element they are drawn in, and `zui_design.auditListing` lists the text
+and focus rings there with the reason and the contrast measured.
+`zui_design.audit` fails none of them, and its callers are unchanged.
+
+- **The match.** A finished frame holds an element's id, parent and
+  colors, not the part or role a color came from, so a marked text and
+  an unmarked one alike in color cannot be told apart from it alone.
+  Color and ground together would still excuse the same color on the
+  same ground anywhere. The caller names the element instead, which
+  costs frames and commands nothing.
+- **What it still excuses.** Inside the element named, other text in a
+  marked color or on a marked surface is listed as if marked; a pin
+  scoped to the whole page takes in every text of its color. A marked
+  color drawn translucent or faded does not match, and still fails.
+- **Over a marked color too.** The solver skips a pair with either side
+  `.unchecked`, so text over a marked surface is listed as text in a
+  marked color is.
+- **The accent.** §18.4 now says a chosen accent is placed as it is and
+  its lightness solved where its text misses. The solver is unchanged.
+
+Five tests in `core/zui_design/audit_tests.zig` cover a part's text and
+surface, a pin in its theme, the focus ring, and the rooms. The
+template's `harness.audit` gives no scopes, so an app that marks a color
+adds one there.

@@ -3012,11 +3012,12 @@ drawn, and a part that forgets fails to compile with a message naming
 it. `zuiDistinguish` lists the parts, or one part in two states, that
 must not look alike. A raw color is allowed only as
 `.unchecked(color, reason)`, and the appearance lists each one with its
-reason. `tokens.look(Component, part, state)` answers a part's
-decoration, padding, gap, text style and least size from a
-`zui.design.Tokens`, and checks the component's contract at compile
-time. `zui_design` resolves the tokens from a `Design`'s seeds and the
-user's preferences (below), or you can fill them by hand.
+reason, for the audit to list and not fail.
+`tokens.look(Component, part, state)` answers a part's decoration,
+padding, gap, text style and least size from a `zui.design.Tokens`, and
+checks the component's contract at compile time. `zui_design` resolves
+the tokens from a `Design`'s seeds and the user's preferences (below),
+or you can fill them by hand.
 
 `src/ui/album_chip.zig`
 
@@ -3231,12 +3232,13 @@ background, and its hovered, focused and pressed layers derive from it.
 A pair that a pin keeps from its contrast target, such as a pair with
 both roles pinned, fails to compile with a message naming the pair and
 the scheme. A pin marked `.unchecked`, with its reason, is drawn as
-given in every state, outside every check and not held apart from the
-other status fills, and `zui_design.uncheckedPins(design)` lists it with
-its reason, as an appearance's `unchecked_colors` lists a part's. A pin
-that names no role, or a role pinned twice, fails to compile; resolved
-at run time, as the review's workbench does with the pins its design
-file gives, it is passed over and named in `Repairs.passed_over_pins`.
+given in every state, not solved and not held apart from the other
+status fills, and `zui_design.uncheckedPins(design)` lists it with its
+reason, as an appearance's `unchecked_colors` lists a part's; the audit
+lists the text in it once told where it is drawn. A pin that names no
+role, or a role pinned twice, fails to compile; resolved at run time, as
+the review's workbench does with the pins its design file gives, it is
+passed over and named in `Repairs.passed_over_pins`.
 
 `src/appearance.zig`
 
@@ -3588,22 +3590,27 @@ pub fn designFor(comptime name: []const u8) zui.design.Design {
 ### `zui_design.audit`: checks of a finished frame · *shipped*
 
 `zui_design.audit` checks a frame after `endFrame`, so it sees what the
-declarations cannot: custom drawing, colors declared `.unchecked`, and
-text laid over a photo's tint. Each line of text is measured against
-what is painted beneath its middle, blending translucent fills, and held
-to Lc 75 and 4.5:1, or Lc 60 and 3:1 from the title size up; a border in
-the focus color is measured against what is just outside and just inside
-it; every enabled control is held to the 24-unit floor; a line that runs
-past the side of a clip that does not scroll is reported as cut short;
-and two controls whose visible areas overlap in one layer are reported.
-Text over an image, a stream or a material is measured against what it
-declares it stands for: `stands_for` on the `Image` or `Stream` you pass
-to `ui.image` or `ui.stream`, and `material_stands_for` on a decoration,
+declarations cannot: custom drawing, and text laid over a photo's tint.
+Each line of text is measured against what is painted beneath its
+middle, blending translucent fills, and held to Lc 75 and 4.5:1, or Lc
+60 and 3:1 from the title size up; a border in the focus color is
+measured against what is just outside and just inside it; every enabled
+control is held to the 24-unit floor; a line that runs past the side of
+a clip that does not scroll is reported as cut short; and two controls
+whose visible areas overlap in one layer are reported. Text over an
+image, a stream or a material is measured against what it declares it
+stands for: `stands_for` on the `Image` or `Stream` you pass to
+`ui.image` or `ui.stream`, and `material_stands_for` on a decoration,
 each a `zui.ColorRange` of its darkest and lightest color, or
 `.only(color)` for one, and the text must meet its target against both.
 Text over one that declares none is not measured, and
 `auditListingUnmeasured` lists each such text and focus ring in room you
-give, so that no findings is not mistaken for everything measured.
+give, so that no findings is not mistaken for everything measured. A
+color you marked `.unchecked` fails like any other until
+`AuditOptions.unchecked` names the component or the design's pins and
+the element they are drawn in; then the text and focus rings there, in
+that color or over it, fail nothing, and `auditListing` lists each with
+its reason. The same color outside that element still fails.
 `auditDistinguished` checks your components' `zuiDistinguish` pairs in
 the tokens you resolved, with the user's accent and color adjustment.
 `auditPaddingBalance` finds the parts of your components whose larger
@@ -3617,8 +3624,11 @@ with a count of those that did not fit, and each names the element
 pub fn auditFrame(app: *App, frame: *const Ui.Frame) void {
     var room: [64]zui_design.Finding = undefined;
     var unmeasured_room: [16]zui_design.Unmeasured = undefined;
-    const options: zui_design.AuditOptions = .fromTokensAt(&app.appearance.tokens, app.appearance.preferences.?.contrast);
-    const result = zui_design.auditListingUnmeasured(frame, options, &room, &unmeasured_room);
+    var unchecked_room: [16]zui_design.UncheckedDrawing = undefined;
+    var options: zui_design.AuditOptions = .fromTokensAt(&app.appearance.tokens, app.appearance.preferences.?.contrast);
+    // The studio's logo is pinned `.unchecked`, and drawn only in the header.
+    options.unchecked = &.{.ofPins(darkroom_pinned, app.appearance.preferences.?.theme, .of("header"))};
+    const result = zui_design.auditListing(frame, options, .{ .findings = &room, .unmeasured = &unmeasured_room, .unchecked = &unchecked_room });
     var findings = result.findings;
     zui_design.auditDistinguished(&app.appearance.tokens, .{AlbumChip}, &findings);
     zui_design.auditPaddingBalance(&app.appearance.tokens, .{AlbumChip}, &findings);
@@ -3629,6 +3639,7 @@ pub fn auditFrame(app: *App, frame: *const Ui.Frame) void {
     };
     if (findings.dropped > 0) log.warn("{d} more findings", .{findings.dropped});
     for (result.unmeasured.slice()) |unmeasured| log.warn("{t} at element {?d} stands over something with no declared colors", .{ unmeasured.check, unmeasured.element });
+    for (result.unchecked.slice()) |drawing| log.info("{s} at element {d} is drawn as given: {s}", .{ drawing.mark.name, drawing.element, drawing.mark.reason });
 }
 ```
 

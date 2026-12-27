@@ -99,15 +99,21 @@ test "a search narrows the list, and one that finds nothing can be cleared" {
 - [ ] `zig build test` and `zig build check` pass, and you looked at the
   images.
 
-A color that must be exactly as given, such as a brand's logo, is not
-failed by the checks: write it
-`.unchecked(.rgb(0xff00ff), "the brand's logo")` in a component's part,
-or as a pin in the design, and it is drawn as given in every state, and
-listed with its reason where the audit is read. It is not measured, so
-look at it yourself. Prefer a seed or a pin that is checked, and keep
-`.unchecked` for what is not the app's to change. As a pin, in
-`src/design.zig`'s `base`, give the role's `.light` (and `.dark`)
-`.{ .unchecked = .{ .color = …, .reason = … } }` in `app_design.pins`.
+A color that must be exactly as given, such as a brand's logo, is
+written `.unchecked(.rgb(0xff00ff), "the brand's logo")` in a
+component's part, or as a pin in the design, and is drawn as given in
+every state. The build does not check it. The audit fails text in it or
+over it until it is told where the color is drawn: in
+`AuditOptions.unchecked`, give `.ofComponent(BrandBadge, badge_id)` or
+`.ofPins(design, .light, page_id)`, with the id of the smallest element
+that holds it. `zui_design.audit` then passes over that text, and
+`zui_design.auditListing` lists it with its reason and its contrast, so
+look at it yourself. `harness.audit` takes its options in
+`src/harness.zig`: add the scope there. Prefer a seed or a pin that is
+checked, and keep `.unchecked` for what is not the app's to change. As a
+pin, in `src/design.zig`'s `base`, give the role's `.light` (and
+`.dark`) `.{ .unchecked = .{ .color = …, .reason = … } }` in
+`app_design.pins`.
 
 Text in other languages is longer: if the app will be translated, use
 `zui_locale` from the start, and look at it in the pseudo-locale and

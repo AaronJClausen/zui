@@ -138,8 +138,11 @@ export fn zuiCheckFrame(width: f32, height: f32, pointer_x: f32, pointer_y: f32)
     const inspected_content = @intFromEnum(inspected.content) + @intFromBool(inspected.effects != null and inspected.floating != null);
     var audit_room: [8]zui_design.Finding = undefined;
     const findings = zui_design.audit(frame, .{ .page_background = .white, .focus_ring_color = .black }, &audit_room);
+    var unchecked_room: [4]zui_design.UncheckedDrawing = undefined;
+    const unchecked_scopes = [_]zui_design.UncheckedScope{ .ofComponent(CheckChip, .of("save")), .ofPins(zui_design.default, .light, .of("save")) };
+    const listed = zui_design.auditListing(frame, .{ .page_background = .white, .unchecked = &unchecked_scopes }, .{ .findings = &audit_room, .unchecked = &unchecked_room });
     const command_hash: usize = @truncate(zui_design.hashCommands(frame.commands(), frame.textDecorations()));
-    return command_hash +% findings.slice().len + findings.dropped + frame.commands().len + @intFromBool(ui.nextFrame() == .immediately) + violation_count + failed_check + broken_invariant + frame.elementCount() + host_requests + frame.semantics().len + frame.chromeRegions().len + inspected_content + inspector.rows().len;
+    return command_hash +% findings.slice().len + findings.dropped + listed.unchecked.slice().len + frame.commands().len + @intFromBool(ui.nextFrame() == .immediately) + violation_count + failed_check + broken_invariant + frame.elementCount() + host_requests + frame.semantics().len + frame.chromeRegions().len + inspected_content + inspector.rows().len;
 }
 
 const MotionCard = struct { offset: [2]f32, background: zui.Color, glow: zui.ExtendedColor, opacity: f32 };

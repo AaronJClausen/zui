@@ -238,8 +238,8 @@ pub const Repair = repairs_file.Repair;
 /// and a count of the rest.
 pub const PassedOverPins = repairs_file.PassedOverPins;
 
-/// The `.unchecked` pins of a design, each with its reason, which the audit
-/// lists since no check measures them.
+/// The `.unchecked` pins of a design, each with its reason, which no check
+/// fails.
 ///
 /// ```zig
 /// var unchecked = zui_design.uncheckedPins(app.design);
@@ -803,6 +803,8 @@ pub fn checkDistinguished(comptime resolved_design: Design, comptime components:
 pub const audit = audit_file.audit;
 /// As `audit`, and lists each text and focus ring it could not measure.
 pub const auditListingUnmeasured = audit_file.auditListingUnmeasured;
+/// As `auditListingUnmeasured`, and lists each text and focus ring in or over a color marked `.unchecked`.
+pub const auditListing = audit_file.auditListing;
 /// Adds a finding for each `zuiDistinguish` pair that a resolve's tokens
 /// draw too alike, unless a part declares a `cue`: `checkDistinguished` at
 /// run time, seeing a chosen accent and color adjustment too.
@@ -853,7 +855,15 @@ pub const Findings = audit_file.Findings;
 pub const Unmeasured = audit_file.Unmeasured;
 /// The elements an audit could not measure, kept in its caller's room.
 pub const Unmeasureds = audit_file.Unmeasureds;
-/// What `auditListingUnmeasured` returns.
+/// Colors marked `.unchecked`, and the element they are drawn in, for `AuditOptions.unchecked`.
+pub const UncheckedScope = audit_file.UncheckedScope;
+/// A text or focus ring in or over a color marked `.unchecked`, with its reason.
+pub const UncheckedDrawing = audit_file.UncheckedDrawing;
+/// The unchecked drawings an audit kept in its caller's room, and a count of the rest.
+pub const UncheckedDrawings = audit_file.UncheckedDrawings;
+/// The rooms `auditListing` keeps its lists in.
+pub const AuditRooms = audit_file.Rooms;
+/// What `auditListing` and `auditListingUnmeasured` return.
 pub const AuditResult = audit_file.AuditResult;
 
 /// One value of every axis a component is seen under but its content, by
