@@ -435,7 +435,7 @@ pub fn Using(comptime kit: type) type {
                 if (self.layers.get(.weather)) self.readWeather(ui, shell);
                 self.sampleSpeed(snapshot);
 
-                ui.open(.{ .layout = .{ .direction = .top_to_bottom, .sizing = .grow_both, .child_gap = 12 } });
+                ui.open(.{ .layout = .{ .direction = .top_to_bottom, .sizing = .grow_both, .child_gap = if (in_cells) 0 else 12 } });
                 defer ui.close();
                 self.toolbar(ui, shell, light);
                 if (shell.stress.active()) self.stressNotice(ui, shell);

@@ -401,7 +401,7 @@ fn expectTextInRow(frame: anytype, content: []const u8, row: f32) !void {
     return error.TextNotDrawn;
 }
 
-test "texts one row and two rows tall share the row a line above or below them leaves free" {
+test "texts declared one row and a row and a half tall share the row a line above or below them leaves free" {
     var harness: support.Harness = .{};
     try harness.init();
     defer harness.deinit();
@@ -422,12 +422,33 @@ test "texts one row and two rows tall share the row a line above or below them l
         });
         ui.text("one row", .{ .line_height = 16 });
         ui.open(.{ .decoration = if (is_button_drawn) .{ .background = .black } else null, .layout = .{ .child_alignment = .{ .y = .center } } });
-        ui.text("two rows", .{ .line_height = 24 });
+        ui.text("row and a half", .{ .line_height = 24 });
         ui.text("beside", .{ .line_height = 16 });
         ui.close();
         ui.close();
         const frame = try endAt(ui);
-        for ([_][]const u8{ "one row", "two rows", "beside" }) |content| try expectTextInRow(frame, content, case.row);
+        for ([_][]const u8{ "one row", "row and a half", "beside" }) |content| try expectTextInRow(frame, content, case.row);
+    };
+}
+
+test "each line of text takes one row among cells, and its declared height on a grid of pixels" {
+    var harness: support.Harness = .{};
+    try harness.init();
+    defer harness.deinit();
+    const ui = &harness.ui;
+    const caption_line = 16;
+    const label_line = 20;
+    const body_code_and_numeric_line = 24;
+    const headline_line = 32;
+    for ([_][2]f32{ .{ 1, 1 }, terminal_scale }) |scale| for ([_]f32{ caption_line, label_line, body_code_and_numeric_line, headline_line }) |line_height| {
+        beginAt(ui, scale, .{ 0, 0 });
+        ui.open(.{ .id = .of("paragraph"), .layout = .{ .direction = .top_to_bottom } });
+        ui.text("above\nbelow", .{ .line_height = line_height });
+        ui.close();
+        const frame = try endAt(ui);
+        const drawn_height = if (scale[1] == 1) line_height else terminal_cell[1];
+        try testing.expectEqual(2 * drawn_height, frame.rectOf(.of("paragraph")).?.height);
+        try expectTextInRow(frame, "below", drawn_height / terminal_cell[1]);
     };
 }
 

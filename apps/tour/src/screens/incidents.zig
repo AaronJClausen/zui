@@ -1,5 +1,6 @@
 const std = @import("std");
 const zui = @import("zui");
+const zui_glyphs = @import("zui_glyphs");
 const messages_module = @import("../messages.zig");
 const port_feed = @import("../port_feed.zig");
 const port = port_feed.port;
@@ -24,7 +25,9 @@ const most_live_incidents = port_feed.capacity.incidents;
 const channel_metres = @as(u32, @intCast(port.pilot_station_decimetres[1] - port.turning_basin_decimetres[1])) / 10;
 const berthing_metres = 400;
 const list_width = 300;
-const approach_height = 72;
+const approach_height_on_pixels = 72;
+const approach_height_in_cells = 48;
+const card_gap = 10;
 const quay_width = 6;
 const hull_width = 56;
 const hull_height = 18;
@@ -193,6 +196,11 @@ pub fn Using(comptime kit: type) type {
     const Ui = kit.Ui;
     const Shell = kit.Shell;
     const views_of = kit.zui_widgets_views.of;
+    const draws_cells = switch (comptime zui_glyphs.placementOf(kit.Renderer)) {
+        .cells => true,
+        else => false,
+    };
+    const approach_height = if (draws_cells) approach_height_in_cells else approach_height_on_pixels;
     return struct {
         pub const Incidents = struct {
             pub const parts = incidents_file;
@@ -362,10 +370,22 @@ pub fn Using(comptime kit: type) type {
                     shell.label(ui, .heading, shell.message(.incidents_recorded_incident, .{ .kind = kind, .berth = @as(u32, incident.berth) + 1, .moment = momentText(incident.at, &moment_buffer), .vessel = messages_module.textOf(recorded_scenario.fleet[0].name, &name_buffer) }));
                     shell.label(ui, .caption, shell.message(.incidents_recorded_struck, .{ .speed = metresPerSecond(incident.impact_millimetres_per_second), .gust = knots(incident.wind_deciknots) }));
                 }
-                self.approach(ui, shell);
-                self.scrubber(ui, shell);
-                self.proof(ui, shell);
+                {
+                    openReplayGroup(ui);
+                    defer ui.close();
+                    self.approach(ui, shell);
+                }
+                {
+                    openReplayGroup(ui);
+                    defer ui.close();
+                    self.scrubber(ui, shell);
+                    self.proof(ui, shell);
+                }
                 self.whatIf(ui, shell);
+            }
+
+            fn openReplayGroup(ui: *Ui) void {
+                ui.open(.{ .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .grow }, .child_gap = if (draws_cells) 0 else card_gap } });
             }
 
             fn approach(self: *const Incidents, ui: *Ui, shell: *const Shell) void {

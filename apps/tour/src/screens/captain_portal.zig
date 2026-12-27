@@ -1,6 +1,7 @@
 const std = @import("std");
 const zui = @import("zui");
 const portal_file = @This();
+const zui_glyphs = @import("zui_glyphs");
 const zui_widgets = @import("zui_widgets");
 const zui_widgets_data = @import("zui_widgets_data");
 const port_feed = @import("../port_feed.zig");
@@ -31,6 +32,9 @@ const tide_chart_hours_before = 6;
 const passage_days = 4;
 const side_column_width = 360;
 const voyage_column_width = 320;
+const speed_chart_height = 150;
+const speed_chart_height_in_cells = 128;
+const voyage_column_gap = 10;
 const centimetres_per_second_per_knot = 51.444;
 const decimetres_per_nautical_mile = 18_520;
 /// Minutes early or late that still count as on schedule.
@@ -331,6 +335,10 @@ pub fn Using(comptime kit: type) type {
     const Ui = kit.Ui;
     const Shell = kit.Shell;
     const views_of = kit.zui_widgets_views.of;
+    const draws_cells = switch (comptime zui_glyphs.placementOf(kit.Renderer)) {
+        .cells => true,
+        else => false,
+    };
     return struct {
         pub const CaptainPortal = struct {
             pub const parts = portal_file;
@@ -847,7 +855,7 @@ pub fn Using(comptime kit: type) type {
             fn speedAndLine(portal: *CaptainPortal, ui: *Ui, shell: *const Shell) void {
                 const widgets = shell.widgets;
                 const data = kit.zui_widgets_data.of(widgets);
-                const area = widgets.scrollArea(ui, ids.@"captain.voyage_side", .{ .width = .fixed(voyage_column_width), .child_gap = 10, .label = shell.message(.captain_speed_and_line, .{}) });
+                const area = widgets.scrollArea(ui, ids.@"captain.voyage_side", .{ .width = .fixed(voyage_column_width), .child_gap = voyage_column_gap, .label = shell.message(.captain_speed_and_line, .{}) });
                 defer area.end(ui);
                 widgets.labelWith(ui, shell.message(.captain_speed_title, .{}), .{ .role = .title });
                 const samples = &portal.speeds;
@@ -858,10 +866,14 @@ pub fn Using(comptime kit: type) type {
                         .{ .name = shell.message(.captain_series_planned, .{}), .values = samples.planned[0..samples.count] },
                         .{ .name = shell.message(.captain_series_sailed, .{}), .values = samples.actual[0..samples.count] },
                     };
-                    _ = views_of(widgets).chart(ui, speed_chart_id, &series, .{ .kind = .line, .label = shell.message(.captain_speed_chart, .{}), .height = .fixed(150) });
+                    _ = views_of(widgets).chart(ui, speed_chart_id, &series, .{ .kind = .line, .label = shell.message(.captain_speed_chart, .{}), .height = .fixed(if (draws_cells) speed_chart_height_in_cells else speed_chart_height) });
                 }
-                widgets.labelWith(ui, shell.message(.captain_line_color, .{}), .{ .role = .title });
-                widgets.labelWith(ui, shell.message(.captain_line_color_hint, .{}), .{ .role = .caption, .tone = .muted });
+                {
+                    ui.open(.{ .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .grow }, .child_gap = if (draws_cells) 0 else voyage_column_gap } });
+                    defer ui.close();
+                    widgets.labelWith(ui, shell.message(.captain_line_color, .{}), .{ .role = .title });
+                    widgets.labelWith(ui, shell.message(.captain_line_color_hint, .{}), .{ .role = .caption, .tone = .muted });
+                }
                 _ = data.colorPicker(ui, line_color_id, &portal.line_color, .{ .alpha = false, .swatches = &line_colors, .label = shell.message(.captain_line_color, .{}) });
             }
 

@@ -208,15 +208,15 @@ pub inline fn stepsAreCells(steps_per_unit: [2]f32) bool {
     return steps_per_unit[1] < steps_per_unit[0];
 }
 
-/// A line of text and a border's line each take a whole row of cells, however
-/// thin they are declared. A column that pads its content from its border by
+/// A line of text and a border's line each take one row of cells, whatever
+/// height they are declared. A column that pads its content from its border by
 /// less than half a row would lose the padding, and draw the border over its
 /// first or last child.
 fn makeRoomForRows(comptime Ui: type, frame: *Ui.Frame) void {
     const steps: Steps = .of(frame, .y);
     const row = 1 / steps.per_unit;
     if (Ui.has_text) for (frame.texts[0..frame.text_count]) |*record| {
-        record.metrics.line_height = larger(record.metrics.line_height, row);
+        record.metrics.line_height = row;
     };
     for (0..frame.element_count) |index| {
         const element: Ui.Index = @intCast(index);

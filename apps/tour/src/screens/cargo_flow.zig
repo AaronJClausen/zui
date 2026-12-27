@@ -386,7 +386,7 @@ pub fn Using(comptime kit: type) type {
                 for (flows.jams, 0..) |jam, index| if (jam != null) page.drawGlow(ui, shell, index, look);
                 var edges: [most_edges]Edge = undefined;
                 const edge_count = edgesOf(snapshot, flows, &edges);
-                for (edges[0..edge_count], 0..) |flow, index| page.drawEdge(ui, shell, index, flow, look);
+                for (edges[0..edge_count], 0..) |flow, index| page.drawEdge(ui, shell, index, flow);
             }
 
             fn drawGlow(page: *const CargoFlow, ui: *Ui, shell: *const Shell, index: usize, look: anytype) void {
@@ -406,12 +406,13 @@ pub fn Using(comptime kit: type) type {
                 });
             }
 
-            fn drawEdge(page: *const CargoFlow, ui: *Ui, shell: *const Shell, index: usize, flow: Edge, look: anytype) void {
+            fn drawEdge(page: *const CargoFlow, ui: *Ui, shell: *const Shell, index: usize, flow: Edge) void {
                 const view = &page.view;
                 const from = page.nodes[flow.from];
                 const to = page.nodes[flow.to];
-                const start = onCanvas(view, portAt(look, from, flow.from_port, .output));
-                const end = onCanvas(view, portAt(look, to, flow.to_port, .input));
+                const views = views_of(shell.widgets);
+                const start = views.portOnCanvas(ui, view, from, flow.from_port, .output);
+                const end = views.portOnCanvas(ui, view, to, flow.to_port, .input);
                 const touches_selected = if (view.selected) |selected| selected == flow.from or selected == flow.to else false;
                 const color = if (touches_selected) shell.colors.get(.accent) else if (flow.rate == 0) shell.colors.get(.outline_muted) else shell.colors.get(.on_surface_accent);
                 const thickness = (2 + @min(10, @as(f32, @floatFromInt(flow.rate)) / 8)) * view.zoom;
@@ -528,14 +529,6 @@ pub fn Using(comptime kit: type) type {
             const row_height = @max(look.size[1], 1);
             const rows: f32 = @floatFromInt(@max(node.inputs.len, node.outputs.len));
             return look.padding.top + look.padding.bottom + row_height * (1 + rows);
-        }
-
-        const Side = enum { input, output };
-
-        fn portAt(look: anytype, node: zui_widgets_views.GraphNode, row: usize, side: Side) [2]f32 {
-            const row_height = @max(look.size[1], 1);
-            const y = look.padding.top + row_height * (1.5 + @as(f32, @floatFromInt(row)));
-            return .{ node.top_left[0] + if (side == .output) node.width else 0, node.top_left[1] + y };
         }
     };
 }

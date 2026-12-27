@@ -1694,14 +1694,11 @@ declared equal are drawn equal wherever they land:
   lost, so nesting leaves one odd step in all. This is worked out only
   in a frame that has a length off the steps.
 - **A terminal's rows are tall,** so a line of text and a border's line
-  each fill one, however thin they are declared, and texts beside each
-  other share theirs. A text line shorter than a row takes a row. A text
-  whose lines are several rows tall moves down to the middle one, and of
-  two stays in the first, or takes the second where it is centered half
-  a row early, also through a box that is drawn. Content under a border
-  with a line above and none below, and no row of padding between, is
-  centered in the rows that line leaves, so its odd row goes before it.
-  A column's padding beside a border's line is at least a row, unless it
+  each take exactly one, whatever height they are declared (§9.1), and
+  texts beside each other share theirs. Content under a border with a
+  line above and none below, and no row of padding between, is centered
+  in the rows that line leaves, so its odd row goes before it. A
+  column's padding beside a border's line is at least a row, unless it
   is none.
 - **Rounding can fill a box past its end:** fixed children and padding
   that add up to a fixed box as declared may come out a step longer. An
@@ -1922,6 +1919,13 @@ type, so a text contract names it with that type: `zui.MeasureKey(u16)`.
 
 Text is UTF-8 and is copied into the frame arena, so the caller's buffer
 may be reused at once.
+
+**Among a terminal's cells a line is one row,** whatever `line_height`
+declares, so a taller line is not drawn there. A terminal draws text of
+every size one cell tall, and leading is a share of a row, which could
+only be drawn as a whole empty one: body text's 24 units would take two
+rows of 16. An application that wants the space gives it as a gap or a
+padding.
 
 **A decoration** changes how text is drawn and never how it measures or
 wraps, so it is in no `MeasureKey` and no cache's key: a text underlined
@@ -9249,7 +9253,9 @@ step of the grid and Enter selects it. In a context with
 node holds its pointer with a custom recognizer, so it does not coast.
 `GraphView.visible()` is the part of the graph in sight, which a minimap
 edits, `show` pans to one, and `fit` zooms, to at most 1, to show an
-extent. The canvas reports the `group` role and each node a `button`,
+extent. Among a terminal's cells a port is in the row its name is drawn
+in, and `portOnCanvas` says where, for a graph that draws edges of its
+own. The canvas reports the `group` role and each node a `button`,
 selected while it is.
 
 A minimap draws the whole of its content scaled into a frame of 160 by

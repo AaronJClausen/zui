@@ -6,18 +6,18 @@ glyphs
 |   oac    acc    oacc   sec    osec   dg     odg    dgc    odgc   wn     own    |
 |   wnc    ownc   ok     ook    okc    ookc   sel    osel   ol     olm    fo     |
 |   scr    sh     rim  grey                                                      |
-|                    code                                                        |
-| display                                                                        |
-|                    numeric               row 3                                 |
-| headline                                                                       |
-|                    label                 row 4                                 |
-| title              label_strong                                                |
-|                    caption                                                     |
-| body                                    Tab: a tooltip over the page           |
-|                                                                                |
-| body_strong                               Anchor                               |
-|                                                                                |
+| display            code                                                        |
+| headline           numeric               row 4                                 |
+| title              label                 row 5                                 |
+| body               label_strong          row 6                                 |
+| body_strong        caption               row 7                                 |
 | Hxgjpqy WMW 0123456789                                                         |
+| This line is longer than                                                       |
+|                                         Tab: a tooltip over the page           |
+|                                                                                |
+|                                           Anchor                               |
+|                                                                                |
+|                                                                                |
 |                                                                                |
 |                                           Button   clicks 0    Checkbox on     |
 | ┌──┐ ┌──┐ ┌──┐                                                                 |
@@ -32,10 +32,10 @@ backgrounds
 04 0-0 #ffffff 1-2 #ffefdb 3-7 #ffffff 8-9 #624000 10-14 #ffffff 15-16 #00823a 17-28 #ffffff 29-30 #def8e2 31-35 #ffffff 36-37 #005423 38-42 #ffffff 43-44 #c5ddff 45-49 #ffffff 50-51 #14161a 52-56 #ffffff 57-58 #83868b 59-63 #ffffff 64-65 #dce0e5 66-70 #ffffff 71-72 #2a71d6 73-79 #ffffff
 05 0-0 #ffffff 1-2 #99999b 3-7 #ffffff 8-9 #0b0d11 10-14 #ffffff 15-16 #eeeeee 17-26 #ffffff 27-28 #000000 29-30 #111111 31-32 #222222 33-34 #333333 35-36 #444444 37-38 #555555 39-40 #666666 41-42 #777777 43-44 #888888 45-46 #999999 47-48 #aaaaaa 49-50 #bbbbbb 51-52 #cccccc 53-54 #dddddd 55-56 #eeeeee 57-79 #ffffff
 06 0-39 #eef1f7 40-79 #f5f8fe
-07 0-39 #eef1f7 40-40 #f5f8fe 41-77 #eef1f7 78-78 #b2b5bb 79-79 #f5f8fe
-08 0-39 #eef1f7 40-40 #f5f8fe 41-47 #ffffff 48-77 #2269cd 78-78 #1f539c 79-79 #f5f8fe
-09 0-39 #eef1f7 40-40 #f5f8fe 41-78 #ffffff 79-79 #f5f8fe
-10 0-39 #eef1f7 40-40 #f5f8fe 41-78 #eef1f7 79-79 #f5f8fe
+07 0-39 #eef1f7 40-40 #f5f8fe 41-78 #eef1f7 79-79 #f5f8fe
+08 0-39 #eef1f7 40-40 #f5f8fe 41-77 #ffffff 78-78 #bfc0c0 79-79 #f5f8fe
+09 0-39 #eef1f7 40-40 #f5f8fe 41-77 #eef1f7 78-78 #b2b5bb 79-79 #f5f8fe
+10 0-39 #eef1f7 40-40 #f5f8fe 41-78 #ffffff 79-79 #f5f8fe
 11 0-39 #eef1f7 40-79 #f5f8fe
 12 0-39 #eef1f7 40-79 #ffffff
 13 0-39 #eef1f7 40-79 #ffffff
@@ -56,18 +56,18 @@ foregrounds
 03 3-75 #181b1e
 04 3-74 #181b1e
 05 3-25 #181b1e
-06 20-23 #181b1e
-07 1-7 #181b1e
-08 20-46 #181b1e
-09 1-8 #181b1e
-10 20-46 #181b1e
-11 1-31 #181b1e
-12 20-26 #181b1e
-13 1-68 #181b1e
+06 1-23 #181b1e
+07 1-46 #181b1e
+08 1-46 #181b1e
+09 1-46 #181b1e
+10 1-46 #181b1e
+11 1-22 #181b1e
+12 1-24 #181b1e
+13 41-68 #181b1e
 14
-15 1-11 #181b1e 43-48 #233146
+15 43-48 #233146
 16
-17 1-22 #181b1e
+17
 18
 19 43-48 #ffffff 52-74 #181b1e
 20 1-14 #181b1e

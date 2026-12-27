@@ -50,6 +50,8 @@ pub const GraphNode = struct {
     width: f32 = 160,
 };
 
+pub const PortSide = enum { input, output };
+
 /// A node's index, and the port's index among its inputs or outputs.
 pub const PortRef = struct {
     node: usize,
@@ -922,8 +924,8 @@ pub fn Views(comptime UiType: type, comptime Skin: type) type {
                 if (edge.from.port >= from.outputs.len or edge.to.port >= to.inputs.len) continue;
                 const touches_selected = if (view.selected) |selected| selected == edge.from.node or selected == edge.to.node else false;
                 const look = if (touches_selected) selected_edge else plain_edge;
-                const start = onCanvas(view, outerRimOfPort(portAt(from, node_look, row_height, edge.from.port, .output), .output, port_radius));
-                const end = onCanvas(view, outerRimOfPort(portAt(to, node_look, row_height, edge.to.port, .input), .input, port_radius));
+                const start = rowOnCanvas(ui, view, from, node_look, edge.from.port, onCanvas(view, outerRimOfPort(portAt(from, node_look, row_height, edge.from.port, .output), .output, port_radius)));
+                const end = rowOnCanvas(ui, view, to, node_look, edge.to.port, onCanvas(view, outerRimOfPort(portAt(to, node_look, row_height, edge.to.port, .input), .input, port_radius)));
                 curve(ui, start, end, view.zoom, look.background, look.size[0]);
             }
             for (graph.nodes, 0..) |node, index| self.graphNode(ui, id.indexedChild("node", index), node, view, view.selected == index, row_height);
@@ -1036,8 +1038,14 @@ pub fn Views(comptime UiType: type, comptime Skin: type) type {
                 ui.close();
             }
             const scaled_port = zoomedDot(port, zoom);
-            for (0..node.inputs.len) |row| dot(ui, scaled_port, port.background, withinNode(portAt(node, look, row_height, row, .input), node.top_left, zoom), 2);
-            for (0..node.outputs.len) |row| dot(ui, scaled_port, port.background, withinNode(portAt(node, look, row_height, row, .output), node.top_left, zoom), 2);
+            for ([_]PortSide{ .input, .output }) |side| {
+                const ports = if (side == .input) node.inputs else node.outputs;
+                for (0..ports.len) |row| {
+                    var center = withinNode(portAt(node, look, row_height, row, side), node.top_left, zoom);
+                    if (labelRowCenterInCells(ui, look, row, zoom)) |label_center| center[1] = label_center;
+                    dot(ui, scaled_port, port.background, center, 2);
+                }
+            }
             ui.close();
         }
 
@@ -1227,7 +1235,34 @@ pub fn Views(comptime UiType: type, comptime Skin: type) type {
             return scaled;
         }
 
-        const PortSide = enum { input, output };
+        /// Where a port's dot is centered on the canvas, for a graph that
+        /// draws edges of its own.
+        ///
+        /// ```zig
+        /// const start = views.portOnCanvas(ui, &app.graph_view, app.nodes[0], 0, .output);
+        /// ```
+        pub fn portOnCanvas(self: Self, ui: *Ui, view: *const GraphView, node: GraphNode, row: usize, side: PortSide) [2]f32 {
+            const look = self.widgets.style(ui, .node_graph_node, .idle);
+            return rowOnCanvas(ui, view, node, look, row, onCanvas(view, portAt(node, look, @max(look.size[1], 1), row, side)));
+        }
+
+        fn rowOnCanvas(ui: *Ui, view: *const GraphView, node: GraphNode, look: SkinStyle, row: usize, point: [2]f32) [2]f32 {
+            const label_center = labelRowCenterInCells(ui, look, row, view.zoom) orelse return point;
+            return .{ point[0], zui_widgets.wholeSteps(ui, onCanvas(view, node.top_left)[1], .y) + label_center };
+        }
+
+        /// Below the node's top. A port's label fills one cell of a row that
+        /// may be several tall, so the row's own middle can lie in another.
+        fn labelRowCenterInCells(ui: *Ui, look: SkinStyle, row: usize, zoom: f32) ?f32 {
+            const steps_per_unit = ui.pixelsPerUnit();
+            if (steps_per_unit[1] >= steps_per_unit[0]) return null;
+            const padding_top = look.padding.top * zoom * steps_per_unit[1];
+            const has_line_above = if (look.border) |border| border.widths.top > 0 and padding_top > 0 else false;
+            const cells_above_rows = @max(@round(padding_top), @as(f32, if (has_line_above) 1 else 0));
+            const cells_per_row = @round(@max(look.size[1], 1) * zoom * steps_per_unit[1]);
+            const cells_above_label = @floor(@max(cells_per_row - 1, 0) / 2);
+            return (cells_above_rows + cells_per_row * @as(f32, @floatFromInt(row + 1)) + cells_above_label + 0.5) / steps_per_unit[1];
+        }
 
         /// In the graph's units.
         fn portAt(node: GraphNode, look: SkinStyle, row_height: f32, row: usize, side: PortSide) [2]f32 {

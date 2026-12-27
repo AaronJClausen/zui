@@ -19,11 +19,13 @@ const samples_per_hour = std.time.s_per_hour / sample_seconds;
 const kpi_card_width = 208;
 const section_gap = 12;
 const middle_row_height = 236;
-const bottom_row_height = 236;
+const bottom_row_height_on_pixels = 236;
+const bottom_row_height_in_cells = 208;
+const panel_gap = 8;
 const activity_width = 380;
 const activity_capacity = 64;
 const berth_row_height = 28;
-const berth_row_height_in_cells = 32;
+const berth_row_height_in_cells = 16;
 const activity_row_padding = 6;
 const berth_name_width = 36;
 const vessel_name_width = 150;
@@ -355,6 +357,7 @@ pub fn Using(comptime kit: type) type {
         .cells => true,
         else => false,
     };
+    const bottom_row_height = if (draws_cells) bottom_row_height_in_cells else bottom_row_height_on_pixels;
     return struct {
         pub const Dashboard = struct {
             pub const parts = dashboard_file;
@@ -520,7 +523,7 @@ pub fn Using(comptime kit: type) type {
                 ui.open(.{
                     .id = id,
                     .clip = .both,
-                    .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = width, .height = .grow }, .padding = .all(14), .child_gap = 8 },
+                    .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = width, .height = .grow }, .padding = .all(14), .child_gap = panel_gap },
                     .decoration = .{ .background = shell.cardSurface(), .border = .{ .color = shell.colors.get(.outline_muted), .widths = .all(1) }, .corner_radius = .all(8), .corner_shape = kit.panel_corner_shape },
                 });
                 shell.label(ui, .heading, title);
@@ -621,6 +624,8 @@ pub fn Using(comptime kit: type) type {
             fn berthsPanel(ui: *Ui, shell: *const Shell, tour: anytype) void {
                 const snapshot = shell.port.snapshot;
                 openPanel(ui, shell, berths_id, shell.message(.dashboard_berths, .{}), .grow);
+                defer ui.close();
+                ui.open(.{ .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .grow }, .child_gap = if (draws_cells) 0 else panel_gap } });
                 defer ui.close();
                 for (snapshot.berths, 0..) |berth, index| {
                     const occupant = if (berth.occupant == 0) null else snapshot.vesselBySerial(berth.occupant);

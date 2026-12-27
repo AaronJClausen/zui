@@ -648,6 +648,44 @@ test "a graph's edges run in segments from the outer rim of an output's port to 
     try testing.expect(paintedAt(frame, .{ texture.x + texture.width, texture.y + texture.height * 0.6 }, port.background.?));
 }
 
+const LabeledPort = struct { label: []const u8, row: usize, side: zui_widgets_views.PortSide };
+const mix_ports = [_]LabeledPort{
+    .{ .label = "A", .row = 0, .side = .input },
+    .{ .label = "B", .row = 1, .side = .input },
+    .{ .label = "Out", .row = 0, .side = .output },
+};
+
+const PortFinder = struct {
+    workshop: Workshop,
+    mix_centers: [mix_ports.len][2]f32 = undefined,
+
+    fn declare(finder: *PortFinder, ui: *Ui) void {
+        finder.workshop.declare(ui);
+        for (&finder.mix_centers, mix_ports) |*center, port| center.* = views.portOnCanvas(ui, &finder.workshop.view, finder.workshop.nodes[1], port.row, port.side);
+    }
+};
+
+test "among a terminal's cells each port is in its label's row, wherever its node lands and at every zoom" {
+    var fixture: Fixture = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const cell: [2]f32 = .{ 8, 16 };
+    fixture.driver.scale = .{ 1 / cell[0], 1 / cell[1] };
+    const port_color = skinColor(.node_graph_port);
+    for ([_]f32{ 0.8, 1, 1.06, 1.25, 2 }) |zoom| for (0..8) |offset| {
+        const pan_y = @as(f32, @floatFromInt(offset)) * cell[1] / 8;
+        var finder: PortFinder = .{ .workshop = .{ .view = .{ .pan = .{ -200 * zoom, pan_y }, .zoom = zoom } } };
+        _ = try fixture.driver.frame(&finder, PortFinder.declare, &.{});
+        const frame = try fixture.driver.frame(&finder, PortFinder.declare, &.{});
+        const canvas = frame.rectOf(graph_id).?;
+        for (mix_ports, finder.mix_centers) |port, port_center| {
+            const label = textCommand(frame, port.label).?.bounds;
+            try testing.expectEqual(label.y + cell[1] / 2, canvas.y + port_center[1]);
+            try testing.expect(paintedAt(frame, .{ canvas.x + port_center[0], label.y + cell[1] / 2 }, port_color));
+        }
+    };
+}
+
 test "dragging a node moves it, and dragging the canvas pans the view" {
     var fixture: Fixture = .{};
     try fixture.init();

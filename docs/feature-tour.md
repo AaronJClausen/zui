@@ -2889,8 +2889,9 @@ lines, with a tooltip of each series' value at the point under the
 pointer or the keyboard; a seventh series fails to compile. A timeline
 scrubs a playhead along a track of ranges and markers. A node graph
 joins the ports of its nodes with curved edges on a canvas you pan and
-zoom, and drags its nodes. A minimap shows the whole of any content with
-the part in view, which you drag.
+zoom, and drags its nodes; `portOnCanvas` gives a port's place to a
+graph that draws its own edges. A minimap shows the whole of any content
+with the part in view, which you drag.
 
 `src/ui/bridge.zig`
 

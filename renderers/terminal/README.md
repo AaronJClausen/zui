@@ -143,6 +143,9 @@ host's viewport and the pointer shrink by it, over the same cells.
 
 What a terminal cannot do:
 
+- **One row a line.** Every line of text takes one row, whatever
+  `line_height` its style declares; space between lines is a gap or a
+  padding.
 - **One font, one size.** `Text.zuiMeasure` ignores both: every code
   point is one cell, plus the letter spacing after it, and an invalid
   byte one cell of U+FFFD. Wide characters (CJK, most emoji) take two
