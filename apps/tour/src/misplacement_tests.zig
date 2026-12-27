@@ -44,6 +44,7 @@ fn settledFrames(harness: *tests.Harness(kit), screen: tour.Screen) ![2]*const k
         const window: [2]f32 = .{ tests.default_window[0] + larger, tests.default_window[1] + larger };
         harness.scale = scale;
         harness.ui.release(harness.settledFrame(screen, window));
+        try harness.awaitDecodes(window);
         const settled = harness.settledFrame(screen, window);
         harness.scale = scale * 1024;
         harness.frame_number -= 1;

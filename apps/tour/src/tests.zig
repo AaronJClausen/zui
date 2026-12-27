@@ -34,6 +34,8 @@ test {
 const testing = std.testing;
 
 const harness_frames_per_second = 60;
+const most_decode_waits = 2000;
+const decode_wait_milliseconds = 10;
 const port_speedup = 30;
 pub const frames_per_model_tick = harness_frames_per_second * tour.port.tick_seconds / port_speedup;
 
@@ -159,6 +161,25 @@ pub fn Harness(comptime kit: type) type {
             harness.tour.show(screen);
             for (0..3) |_| harness.ui.release(harness.frame(viewport));
             return harness.frame(viewport);
+        }
+
+        /// Frames, with short sleeps between, until every photo decode has landed
+        /// or been refused, so that none arrives in a frame drawn next.
+        pub fn awaitDecodes(harness: *Self, viewport: [2]f32) !void {
+            for (0..most_decode_waits) |_| {
+                harness.ui.release(harness.frame(viewport));
+                if (!harness.hasDecodesInFlight()) return;
+                try std.Io.sleep(testing.io, .fromMilliseconds(decode_wait_milliseconds), .awake);
+            }
+            return error.DecodesNeverFinished;
+        }
+
+        fn hasDecodesInFlight(harness: *const Self) bool {
+            for (harness.tour.sources.gate_photos.slots) |slot| switch (slot.state) {
+                .wanted, .loading, .abandoned => return true,
+                .free, .ready, .releasing => {},
+            };
+            return false;
         }
 
         /// Clips deeper inside a screen, like the marquee's, are deliberate and
