@@ -254,6 +254,12 @@ In progress: [the group](../roadmap/11-polish/README.md).
 | [`11-polish:77-alignment-pass`](11-polish/77-alignment-pass.md) Every part aligned at every setting | done: the audit finds nothing in any component or tour screen; a tour frame takes 8% to 33% more instructions, which `11-polish:112-padded-text` would cut; accepted by the owner |
 | [`11-polish:82-sibling-input-sizes`](11-polish/82-sibling-input-sizes.md) Controls side by side share a width, and keep it | done: accepted by the owner in the tour |
 | [`11-polish:95-shared-column-track`](11-polish/95-shared-column-track.md) Controls share a column's width in the frame they appear | done: `ui.shareWidth`; no slowdown without a track; accepted by the owner |
+| [`11-polish:80-dropdown-window`](11-polish/80-dropdown-window.md) A dropdown whose field is a window onto its options | done: `.window`, a sliding column in three treatments, `drum` the default; accepted by the owner |
+| [`11-polish:83-date-range-shapes`](11-polish/83-date-range-shapes.md) A chosen range of dates is one seamless shape | done: one band a row, a short fade across rows, the end a click moves dimmed on hover; accepted by the owner |
+| [`11-polish:85-today-marker`](11-polish/85-today-marker.md) Today is marked so it reads as today | done: a fill inside a ring, with a tooltip; accepted by the owner, but for its number's place, `16-defects:115-today-number-centering` |
+| [`11-polish:87-clock-face`](11-polish/87-clock-face.md) A clock shows the time chosen, by day or night | done: twelve ticks over a band, moving hands and phase icons; accepted by the owner |
+| [`11-polish:96-icon-font-everywhere`](11-polish/96-icon-font-everywhere.md) Every app draws its icons | done: every app loads the icon font and `Diagnostics.missing_icons` is 0; accepted by the owner |
+| [`11-polish:97-hit-area-apart`](11-polish/97-hit-area-apart.md) A control's hit area grows without its look | done: `hit_size` grows a region without its look; `init` 1.2% slower, kept; accepted by the owner |
 
 ## 12-font-system: The font system
 
@@ -376,6 +382,7 @@ In progress: [the group](../roadmap/16-defects/README.md).
 | [`16-defects:96-concealed-text`](16-defects/96-concealed-text.md) A concealed field does not show what is typed | done: a password or pin field draws a mask per character, its caret, clicks and selection on the masked run, its semantic value the masks alone; `state.concealed` waits on `20-input` |
 | [`16-defects:108-date-beside-time`](16-defects/108-date-beside-time.md) A date and a time side by side share a middle | done: the delay report's row is centered; tests find the middles within half a pixel and the controls apart once they wrap, and the alignment check finds such a row |
 | [`16-defects:93-systemic-snapping`](16-defects/93-systemic-snapping.md) One snapping rule, so designed alignment survives to the pixel | done: the layout rounds lengths to whole device steps; the sweep finds nothing at any scale, and the owner accepted the tour |
+| [`16-defects:89-menu-check-marks`](16-defects/89-menu-check-marks.md) A checkable menu item shows a check the size of its text | done: a check at the text's size at every text scale; accepted by the owner |
 
 ## 17-draw: Drawing
 

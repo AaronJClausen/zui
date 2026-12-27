@@ -21,33 +21,32 @@ the design's motion.
 
 **Done when.**
 
-- [ ] a test of the commands at each hour finds the hands and the phase
+- [x] a test of the commands at each hour finds the hands and the phase
   right
-- [ ] the review shows it in every scheme and size
+- [x] the review shows it in every scheme and size
 
 **Waits for** `11-polish:96-icon-font-everywhere`, for its phases'
 icons.
 
 **Spec.** §19.2.1.
 
-**Status.** Built; waiting on the owner's look at the ticks, the band
-and the phase icons (the `Clock` previews in the review). On 2026-12-18
-the owner accepted the face and hands and asked for more: a tick at each
-of the twelve hours, and behind them a band round the face that stands
-for the minute ticks as an eye sees many small marks from afar, one
-shade, without drawing them. The phase symbols drawn from boxes are too
-clunky; they become icons with `11-polish:96-icon-font-everywhere`,
-which this item waits on for them. Built:
-`data.clock(ui, id, time, .{})` in `zui_widgets_data` draws a face with
-a tick at each of the twelve hours, turned by transforms, over a band
-round the face in one shade that stands for the minute ticks, an hour
-hand and a minute hand (a context without transforms shows the four
-ticks at the quarter hours and no hands), and beside it the phase of the
-day (`DayPhase`: morning from 05:00, day from 12:00, twilight from
-18:00, night from 21:00) as an icon drawn through `Widgets.icon`, a
-sunrise, a sun, a sunset or a moon, with its name from `DayPhaseNames`.
-A design without the icon font counts each phase in
-`Diagnostics.missing_icons`. The hands move with the
+**Status.** Done: built, and the ticks, the band and the phase icons
+accepted by the owner in the review on 2026-12-27. On 2026-12-18 the
+owner accepted the face and hands and asked for more: a tick at each of
+the twelve hours, and behind them a band round the face that stands for
+the minute ticks as an eye sees many small marks from afar, one shade,
+without drawing them. The phase symbols drawn from boxes are too clunky;
+they become icons with `11-polish:96-icon-font-everywhere`, which this
+item waits on for them. Built: `data.clock(ui, id, time, .{})` in
+`zui_widgets_data` draws a face with a tick at each of the twelve hours,
+turned by transforms, over a band round the face in one shade that
+stands for the minute ticks, an hour hand and a minute hand (a context
+without transforms shows the four ticks at the quarter hours and no
+hands), and beside it the phase of the day (`DayPhase`: morning from
+05:00, day from 12:00, twilight from 18:00, night from 21:00) as an icon
+drawn through `Widgets.icon`, a sunrise, a sun, a sunset or a moon, with
+its name from `DayPhaseNames`. A design without the icon font counts
+each phase in `Diagnostics.missing_icons`. The hands move with the
 `disclosure_collapsed` motion the short way round midnight and land at
 once under reduced motion. `timePicker` takes `.clock = true` to show
 the clock beside its list in the popover; it is off by default. The

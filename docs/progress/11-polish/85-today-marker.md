@@ -35,10 +35,12 @@ replace.
 
 **Spec.** §19.2.1.
 
-**Status.** Built, waiting on the owner: the review's `Calendar`
-previews named `today_*` show the default and the alternatives. On
-2026-12-18 the owner chose `fill_and_ring` as the default look, and the
-tooltip on by default, as the most accessible and discoverable. Built:
+**Status.** Done: built, and the mark accepted by the owner in the
+review on 2026-12-27, but for its number, which is not always in the
+middle down, most of all at larger text:
+`16-defects:115-today-number-centering`. On 2026-12-18 the owner chose
+`fill_and_ring` as the default look, and the tooltip on by default, as
+the most accessible and discoverable. Built:
 `CalendarOptions.today_mark` (and `DatePickerOptions.today_mark`), a
 `TodayMark`, sets how today's day is marked: `look` is `fill_and_ring`
 (the default), `ring` or `fill`, and `tooltip` (on by default) names the
@@ -65,6 +67,6 @@ over a range's band and on a range's end; every one passes the glance
 audit in every scheme, density and color adjustment. The month and year
 pickers still ring the current month and year with `calendar_today`. The
 tooltip is not in the previews, since it shows on hover. SPEC.md's text
-on `today_mark` does not yet name the new defaults. The review's
-approved snapshots of `Calendar` change: its default previews now draw
-today filled and ringed, and the new previews are added.
+on `today_mark` names the defaults. The review's approved snapshots of
+`Calendar` change: its default previews now draw today filled and
+ringed, and the new previews are added.

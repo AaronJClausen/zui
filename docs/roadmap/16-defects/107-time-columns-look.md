@@ -24,8 +24,8 @@ and `timeColumns` in `zui_widgets_data`.
   asked with the first images.
 - The owner accepted every mode of `11-polish:89-time-entry` on
   2026-12-18; this opens that look again at the owner's request.
-  `11-polish:80-dropdown-window` shares `slidingColumn` and is waiting
-  on the owner.
+  `11-polish:80-dropdown-window` shares `slidingColumn`; the owner
+  accepted its look on 2026-12-27.
 
 **Plan.**
 

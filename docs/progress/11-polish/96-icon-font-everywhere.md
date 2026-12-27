@@ -45,13 +45,14 @@ and gains the symbols the widgets improvise today.
   review permutation, on the native and web targets
 - [x] the clock's phases and the calendar's arrows are icons
 - [x] the site ships Tabler's licence, checked by `test-site`
-- [ ] the owner's look at the tour and the review with icons
+- [x] the owner's look at the tour and the review with icons
 
 **Waits for** nothing.
 
 **Spec.** §18.6, §19.2.
 
-**Status.** Built; waiting on the owner's look.
+**Status.** Done: built, and accepted by the owner in the tour and the
+review on 2026-12-27.
 
 Built: the subset was cut again from `@tabler/icons-webfont` 3.52.0 (its
 51 glyphs' outlines and metrics compared equal to the old subset's, and
@@ -86,5 +87,3 @@ The icons that failed the audit once they drew (the text field's error,
 the toasts' tones and the clock's phases) took ink roles of the surface
 they sit on, and the approved review and test-card images were drawn
 again.
-
-Remains: the owner's look at the tour and the review with icons.

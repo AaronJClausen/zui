@@ -169,12 +169,12 @@ last package has landed.
 | `16-defects:43-small-packages-time` | `.github/workflows/ci.yml`, `docs/development.md` | | waiting on CI: the first run of a UTC day, whose cold cache must leave the small packages' job under 10 minutes; `themes: tests and checks` took 6 cold |
 | `26-profile:05-analyzer` | `profile/` | `26-profile:03-io-and-waits`, `26-profile:04-counters-and-sampling` | waiting on `26-profile:08-startup-and-close`: built, but for the slow close |
 | `11-polish:101-corner-system` | `SPEC.md`, `core/src/`, `core/zui_design/`, `draw/`, `themes/` | | open decision 12: its first slice, discovery planned outside this repository, lays out the options; then the owner's choice |
-| `16-defects:89-menu-check-marks` | `core/zui_widgets/` | waiting on the owner: built; `Menu`'s `checkable` permutations | waiting on the owner: built; the look at the check icon, now that every app loads the icon font |
 | `11-polish:112-padded-text` | `core/src/`, `core/zui_widgets/`, `core/zui_testing/` | | |
 | `11-polish:113-compact-terminal-text` | `renderers/terminal/`, `core/zui_design/`, `core/src/`, `apps/tour/` | | |
 | `16-defects:114-unchecked-in-audit` | `core/zui_design/`, `SPEC.md` | | |
-| `11-polish:96-icon-font-everywhere` | `apps/`, `hosts/`, `text/fonts/`, `core/zui_icons/`, `core/src/design.zig`, `examples/template/` | | waiting on the owner: built; the look at the tour and the review with icons |
-| `11-polish:97-hit-area-apart` | `SPEC.md`, `core/src/`, `core/zui_design/`, `core/zui_widgets/` | | waiting on the owner: built, `counts` within 2%, `bench-compare` measured (`init` 1.2% slower, kept); a look at the tour with a coarse pointer |
+| `16-defects:115-today-number-centering` | `core/zui_widgets_data/`, `core/zui_testing/` | | |
+| `16-defects:116-ci-job-headroom` | `.github/workflows/`, `.github/actions/`, `core/build.zig` | | |
+| `16-defects:117-inspections-sweep-flake` | `apps/tour/` | | |
 | `11-polish:104-tour-window-material` | `apps/tour/`, `core/zui_widgets/`, `core/zui_design/`, `hosts/native/` | | waiting on the owner: built; the owner's look at the tour on Mica, in `hosts/native/` |
 | `16-defects:98-steady-corners` | `core/src/`, `core/zui_testing/`, `core/zui_design/` | | |
 | `16-defects:99-first-frame-placement` | `SPEC.md`, `core/src/`, `core/zui_widgets/`, `core/zui_widgets_data/`, `core/zui_appearance/` | | |
@@ -225,10 +225,6 @@ last package has landed.
 | `11-polish:114-contrast-balance` | `SPEC.md`, `core/zui_design/`, `core/src/`, `plugins/zui/` | | open decision 18: its first slices research and prototype the options; then the owner's choice |
 | `11-polish:115-user-settings-button` | `SPEC.md`, `core/zui_appearance/`, `core/zui_app/`, `examples/template/`, `apps/tour/`, `plugins/zui/` | `11-polish:114-contrast-balance` and `11-polish:107-settings-groups`, for its building slice | open decision 19: its first slices research and prototype the options; then the owner's choice |
 | `11-polish:100-brand-over-design` | `SPEC.md`, `core/zui_design/`, `core/zui_widgets/`, `core/src/`, `apps/review/`, `examples/template/`, `plugins/zui/` | | |
-| `11-polish:80-dropdown-window` | `core/zui_widgets/`, `apps/review/` | `11-polish:79-steady-dropdown-width` | waiting on the owner: the column's motion, the wheel a notch an option and `drum` the default, in the review's `SlidingColumn` previews and a `.window` dropdown |
-| `11-polish:83-date-range-shapes` | `core/zui_widgets_data/`, `core/zui_widgets/` | `16-defects:85-steady-snapping` | waiting on the owner: the defaults (a band of 0.8 of a day, a short fade across rows, plain ends, no border), the short fade and the hover (any day's hover inside the range, dimming the end a click moves) in the review |
-| `11-polish:85-today-marker` | `core/zui_widgets_data/`, `core/zui_widgets/` | `11-polish:83-date-range-shapes` | waiting on the owner: today's mark in the review's `Calendar` previews named `today_*`, the default (a fill inside a ring, with the tooltip on) and the one ring, the same alone, over a chosen day, in a range and on its ends |
-| `11-polish:87-clock-face` | `core/zui_widgets_data/`, `core/zui_icons/` | `11-polish:96-icon-font-everywhere` | waiting on the owner: the twelve ticks, the band behind them and the phase icons of `Clock`'s previews |
 | `11-polish:88-daylight-by-place` | `core/zui_widgets_data/`, `core/zui_locale/`, `hosts/` | `11-polish:87-clock-face` | in progress: built on Linux and the web; Windows' time zones and the user's own place remain |
 | `11-polish:12-developer-experience-audit` | `examples/`, `README.md`, `docs/` | `11-polish:09-template-project`, `11-polish:10-samples`, `18-gpu:08-retire-sokol` | |
 | `17-draw:09-color-filter` | `core/src/`, `core/zui_design/`, `draw/`, `gpu/`, `renderers/`, `apps/tour/` | `11-polish:63-color-adjustments-and-high-contrast`, `17-draw:05-renderers-on-draw`, `19-present:01-contract`, `18-gpu:03-direct3d`, `18-gpu:04-opengl`, `18-gpu:05-webgl2` | |

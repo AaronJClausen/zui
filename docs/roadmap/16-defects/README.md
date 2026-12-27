@@ -70,7 +70,11 @@ cap, and `16-defects:93-systemic-snapping`, from the owner's review the
 same day, and `16-defects:94-silent-input-queries`, from open decision 1
 the same day, are not started; and `16-defects:98-steady-corners` to
 `16-defects:113-blank-window-at-launch`, added on 2026-12-23 from the
-owner's second review of the tour, are not started.
+owner's second review of the tour, are not started; and
+`16-defects:115-today-number-centering`, from the owner's review of the
+calendar, `16-defects:116-ci-job-headroom` and
+`16-defects:117-inspections-sweep-flake`, added on 2026-12-27, are not
+started.
 
 Each item's Grounding is the audit's, at `dbdf313`; the session that
 takes an item confirms it, as CLAUDE.md says, and researches, plans and
@@ -83,7 +87,6 @@ slices it then.
 | `16-defects:20-pipeline-in-stages` A pipeline that runs each check once, at the stage that can catch it | waiting on CI: every package of `PIPELINE-AUDIT-2026-11-29-c93dd25.md` landed; §7's first runs to read |
 | `16-defects:30-windows-runner-exit` core's test runner exits on Windows in ReleaseFast | in progress: a hang of `zui_app` reproduced on Windows, its stacks taken and fixed; three full-matrix runs to pass |
 | `16-defects:43-small-packages-time` The small packages' CI job fits its ten minutes cold | waiting on CI: the first run of a UTC day, whose cold cache must leave `themes: tests and checks` and the small packages' job under 10 minutes |
-| `16-defects:89-menu-check-marks` A checkable menu item shows a check the size of its text | built; the owner's look waits on `11-polish:96-icon-font-everywhere` |
 | `16-defects:98-steady-corners` A part's corners hold still while its children change | not started |
 | `16-defects:99-first-frame-placement` An overlay opens where it will stay | not started |
 | `16-defects:100-last-frame-sizes` Nothing on a fresh screen moves a frame late | not started; waits on `16-defects:99-first-frame-placement` and `11-polish:95-shared-column-track` |
@@ -100,3 +103,6 @@ slices it then.
 | `16-defects:112-color-picker-clipping` The color picker stays inside itself | not started |
 | `16-defects:113-blank-window-at-launch` An application's window opens with its content | not started; open decision 14, its first slice finds the cause and measures |
 | `16-defects:114-unchecked-in-audit` A color marked unchecked is listed, not failed | not started |
+| `16-defects:115-today-number-centering` Today's number is in the middle of its day | not started |
+| `16-defects:116-ci-job-headroom` CI's jobs fit their ten minutes with room to spare | not started |
+| `16-defects:117-inspections-sweep-flake` The tour's placement sweep passes every time | not started |

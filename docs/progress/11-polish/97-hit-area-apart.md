@@ -43,39 +43,38 @@ leaving its look and its layout alone. Several users have asked for it.
 - [x] neighbours' overlapping regions give each pointer position to the
   nearer control, and a clip cuts a region
 - [x] the audit's target check passes on the hit regions
-- [ ] `counts` within 2% and `bench-compare` calls no slowdown
-- [ ] the owner's look at the tour with a coarse pointer
+- [x] `counts` within 2% and `bench-compare` calls no slowdown
+- [x] the owner's look at the tour with a coarse pointer
 
 **Waits for** nothing.
 
 **Spec.** §10.1, §11.1, §13.5, §18.5, §18.8, §19.2.
 
-**Status.** Built; waiting on the owner. SPEC.md states the hit region
-(§11.1, `Element.hit_size` in §10.1, accessible bounds in §13.5, the
-floors in §18.5, the audit in §18.8, the widgets in §19.2): a region
-grows evenly about its box, cut by its clip; a point on a drawn box goes
-to that element as before, and the growth takes a point only inside the
-element it lies in, or on none, the nearer box winning between two grown
-regions, ties to the one painted last; the layout keeps no room for it.
-The core keeps the box of each grown region beside it and tests it only
-when a hit lands outside a box. `Look.min_size` is now `hit_size`; the
-widgets' `Style.hit_size` carries it, and a check box, a radio, a
-switch, a link, a chip's close and a toast's or a banner's action and
-close declare it, drawn at `zui.design.pointer_floor`;
-`control_height_growth` holds what a coarse pointer added too, so the
-marks keep a fine pointer's size. The audit's `target_size` reads hit
-regions; `overlapping_controls` keeps the drawn boxes. `counts` against
-`f0384ea3`: every scenario within 2%, the most +1.19% (4096
-static-styled boxes, declare), `--compare` passing. `bench-compare` in
-benchmarking mode, against `f0384ea3`, with this machine's noise bands
-calibrated on 2026-12-21: the declare phases 1.0% to 2.4% faster (4096
-static-styled boxes, 4096 interactive boxes, 1000 new strings), the
-endFrame of 4096 static-styled boxes −1.5% and not called, and
-`init, default config` 1.2% slower, 63.6 µs to 64.3 µs, since `Memory`
-holds each element's hit size and each region's box (`initBuffer`
-unchanged). Kept, by the owner's choice of 2026-12-21: a table of hit
-sizes bounded by a new limit made `init` the same and `Memory` about 80
-KB smaller, but with the same instructions and simulated misses it made
-most declare phases 1% to 3.5% slower over eight layouts, where
-`Frame`'s other per-element arrays moved. Remains: the owner's look at
-the tour with a coarse pointer.
+**Status.** Done: built, and accepted by the owner in the tour on
+2026-12-27. SPEC.md states the hit region (§11.1, `Element.hit_size` in
+§10.1, accessible bounds in §13.5, the floors in §18.5, the audit in
+§18.8, the widgets in §19.2): a region grows evenly about its box, cut
+by its clip; a point on a drawn box goes to that element as before, and
+the growth takes a point only inside the element it lies in, or on none,
+the nearer box winning between two grown regions, ties to the one
+painted last; the layout keeps no room for it. The core keeps the box of
+each grown region beside it and tests it only when a hit lands outside a
+box. `Look.min_size` is now `hit_size`; the widgets' `Style.hit_size`
+carries it, and a check box, a radio, a switch, a link, a chip's close
+and a toast's or a banner's action and close declare it, drawn at
+`zui.design.pointer_floor`; `control_height_growth` holds what a coarse
+pointer added too, so the marks keep a fine pointer's size. The audit's
+`target_size` reads hit regions; `overlapping_controls` keeps the drawn
+boxes. `counts` against `f0384ea3`: every scenario within 2%, the most
++1.19% (4096 static-styled boxes, declare), `--compare` passing.
+`bench-compare` in benchmarking mode, against `f0384ea3`, with this
+machine's noise bands calibrated on 2026-12-21: the declare phases 1.0%
+to 2.4% faster (4096 static-styled boxes, 4096 interactive boxes, 1000
+new strings), the endFrame of 4096 static-styled boxes −1.5% and not
+called, and `init, default config` 1.2% slower, 63.6 µs to 64.3 µs,
+since `Memory` holds each element's hit size and each region's box
+(`initBuffer` unchanged). Kept, by the owner's choice of 2026-12-21: a
+table of hit sizes bounded by a new limit made `init` the same and
+`Memory` about 80 KB smaller, but with the same instructions and
+simulated misses it made most declare phases 1% to 3.5% slower over
+eight layouts, where `Frame`'s other per-element arrays moved.

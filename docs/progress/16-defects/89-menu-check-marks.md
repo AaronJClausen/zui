@@ -23,33 +23,28 @@ is small beside the item's text.
 
 **Done when.**
 
-- [ ] a checked item's mark is a check at least as tall as the text's
+- [x] a checked item's mark is a check at least as tall as the text's
   x-height, at every text scale, pinned by a test in
   `core/zui_widgets/overlays_tests.zig`
-- [ ] `Menu`'s `checkable` permutations approved by the owner in the
+- [x] `Menu`'s `checkable` permutations approved by the owner in the
   review
 
 **Waits for** nothing.
 
 **Spec.** §19.2.
 
-**Status.** Built. A checked item's mark (the design's `check` icon, or
-the `•` glyph when the design has no icon font) is drawn at the item's
-text size, and the leading column is at least that wide, so the mark is
-never smaller than the label's text at any text scale; an unchecked item
-keeps the empty slot, so labels stay aligned. Pinned by the test "a
-checked menu item draws its check at least as tall as its text's
-x-height at every text scale" in `core/zui_widgets/overlays_tests.zig`
-(text scales 0.75 to 2), which passes, with `zig build check` in
-`core/`. The checkbox's own mark is a filled rounded square, not a check
-glyph, so it was not reused. The fallback is still a dot, only as large
-as the text. Remains: the owner's look at `Menu`'s `checkable`
-permutations; counts and benchmarks are the orchestrator's.
+**Status.** Done: built, and accepted by the owner in the review on
+2026-12-27. A checked item's mark (the design's `check` icon, or the `•`
+glyph when the design has no icon font) is drawn at the item's text
+size, and the leading column is at least that wide, so the mark is never
+smaller than the label's text at any text scale; an unchecked item keeps
+the empty slot, so labels stay aligned. Pinned by the test "a checked
+menu item draws its check at least as tall as its text's x-height at
+every text scale" in `core/zui_widgets/overlays_tests.zig` (text scales
+0.75 to 2), which passes, with `zig build check` in `core/`. The
+checkbox's own mark is a filled rounded square, not a check glyph, so it
+was not reused. The fallback is still a dot, only as large as the text.
 
 Counts against the run's start, 7155f084, with the whole run landed:
 within 2% in core and draw, the largest +0.51% (`depth 64`'s declare),
 the box tree's declare −0.81% and endFrame +0.46%.
-
-The owner's look waits on `11-polish:96-icon-font-everywhere`
-(2026-12-21): no app loads the icon font yet, so only the `•` fallback
-can be seen.
